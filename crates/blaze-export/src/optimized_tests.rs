@@ -831,9 +831,9 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         let members = functions.map(|f| Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
         let order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         let mut by_symbol = order;
-        by_symbol.sort_unstable_by_key(|&i| members[idx(i)].symbol);
+        by_symbol.sort_unstable_by_key(|&i| members[(i as usize)].symbol);
         let mut by_target = [0, 1, 2, 3];
-        by_target.sort_unstable_by_key(|&i| data[idx(i)].target);
+        by_target.sort_unstable_by_key(|&i| data[(i as usize)].target);
         let runner = ThreadExportRunner::new_forced(2 + tape.index(3, "export worker count"));
         {
             let dedup = icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[], alloc).map_err(ExportError::from)?;
@@ -932,7 +932,7 @@ fn the_oracle_catches_merge_non_identical_icf() {
         ];
         let order = [0, 1, 2, 3];
         let mut by_symbol = order;
-        by_symbol.sort_unstable_by_key(|&i| members[idx(i)].symbol);
+        by_symbol.sort_unstable_by_key(|&i| members[(i as usize)].symbol);
         {
             let clean = icf::fold_records_fixed_point_par(
                 &members, &order, &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,

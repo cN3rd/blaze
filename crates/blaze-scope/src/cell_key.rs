@@ -140,8 +140,8 @@ impl<'a> BindingKeys<'a> {
         let mut at = self.heads.get(&print).copied();
         let mut last: Option<u32> = None;
         while let Some(i) = at {
-            let row = &self.rows[idx(i)];
-            let (s, e) = (idx(row.at), idx(row.at) + idx(row.len));
+            let row = &self.rows[(i as usize)];
+            let (s, e) = ((row.at as usize), (row.at as usize) + (row.len as usize));
             if row.module == module && row.ns == ns && &self.names[s..e] == name.as_bytes() {
                 return BindingKey { key: row.key, fresh: false };
             }
@@ -159,7 +159,7 @@ impl<'a> BindingKeys<'a> {
         self.names.extend_from_slice(name.as_bytes());
         self.rows.push(BindingRow { module, ns, at: start, len, key, next: None });
         match last {
-            Some(prev) => self.rows[idx(prev)].next = Some(slot),
+            Some(prev) => self.rows[(prev as usize)].next = Some(slot),
             None => {
                 self.heads.insert(print, slot);
             }

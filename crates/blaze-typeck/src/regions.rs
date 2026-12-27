@@ -59,7 +59,7 @@ impl<'a> BinderPath {
 
     /// Called once per fn pointer or trait object, including those without slots.
     pub(crate) fn enter(&mut self, depth: u32) -> Result<(), CheckError> {
-        self.open.truncate(idx(depth));
+        self.open.truncate((depth as usize));
         self.open.push(self.next);
         // The column walk is bounded by MOST_REGION_STEPS.
         self.next += 1;
@@ -67,7 +67,7 @@ impl<'a> BinderPath {
     }
 
     pub(crate) fn distance(&self, depth: u32, binder: u32) -> Option<u32> {
-        let active = self.open.get(..idx(depth))?;
+        let active = self.open.get(..(depth as usize))?;
         let Ok(index) = active.binary_search(&binder) else { return None };
         let Ok(index) = u32::try_from(index) else { return None };
         depth.checked_sub(1)?.checked_sub(index)
@@ -243,7 +243,7 @@ impl<'a> PTys<'a> {
     pub fn region_list(&self, list: List) -> Result<&'a [PTy], RegionError> {
         list.start
             .checked_add(list.len)
-            .and_then(|end| self.list_at(idx(list.start)..idx(end)))
+            .and_then(|end| self.list_at((list.start as usize)..(end as usize)))
             .ok_or_else(|| RegionError::TableList(list))
     }
 }
@@ -432,7 +432,7 @@ where
         let children = kids(tys, t, node)?;
         // Charge pending siblings too, before growing the worklist.
         let pending = overflow.as_ref().map_or(inline_len, |v| v.len());
-        if pending.saturating_add(children.len()) > idx(*budget) {
+        if pending.saturating_add(children.len()) > ((*budget) as usize) {
             return Err(RegionError::Bound { ty, limit: MOST_REGION_STEPS });
         }
         visit(t, *node, own)?;
@@ -499,7 +499,7 @@ impl<A: Allocator + Clone> RegionCol<A> {
         let mut budget = MOST_REGION_STEPS - 1;
         let own = region_arity(ty, *root, facts)?;
         let children = kids(tys, ty, root)?;
-        if children.len() > idx(budget) {
+        if children.len() > (budget as usize) {
             return Err(RegionError::Bound { ty, limit: MOST_REGION_STEPS });
         }
         let starts_cap = children.len() + 1;
@@ -555,12 +555,12 @@ impl<A: Allocator> RegionCol<A> {
 
     /// The slot `i`; `None` past the column.
     pub fn slot(&self, i: u32) -> Option<Region> {
-        self.slots.get(idx(i)).copied()
+        self.slots.get((i as usize)).copied()
     }
 
     /// The root node's own slots (before any child's).
     pub fn own(&self) -> &[Region] {
-        let end = idx(self.kids.first().copied().unwrap_or(0));
+        let end = (self.kids.first().copied().unwrap_or(0) as usize);
         self.slots.get(..end).unwrap_or(&[])
     }
 
@@ -572,9 +572,9 @@ impl<A: Allocator> RegionCol<A> {
 
     /// The slots of the root's child `k`, in slot order; `None` past its children.
     pub fn child(&self, k: u32) -> Option<&[Region]> {
-        let k = idx(k);
-        let start = idx(*self.kids.get(k)?);
-        let end = idx(*self.kids.get(k.checked_add(1)?)?);
+        let k = (k as usize);
+        let start = ((*self.kids.get(k)?) as usize);
+        let end = ((*self.kids.get(k.checked_add(1)?)?) as usize);
         self.slots.get(start..end)
     }
 }

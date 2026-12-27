@@ -330,7 +330,7 @@ fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSectio
     let padded = rows_end.checked_add(strings.len()).and_then(crate::names_record::padded_end)
         .filter(|&n| isize::try_from(n).is_ok())
         .ok_or(TestsRecordError::TooBig { what: "the padded record" })?;
-    let of = |s: (u32, u32)| &strings[idx(s.0)..idx(s.0) + idx(s.1)];
+    let of = |s: (u32, u32)| &strings[(s.0 as usize)..(s.0 as usize) + (s.1 as usize)];
     found.sort_unstable_by(|a, b| of(a.path).cmp(of(b.path)).then(a.key.cmp(&b.key)));
     let found = found.as_slice();
 
@@ -544,7 +544,7 @@ impl<'a> TestsRecord<'a> {
         if bytes.len() < HEADER || bytes[..4] != MAGIC || le32(bytes, 4) != VERSION {
             return Err(TestsRecordError::NotThisRecord);
         }
-        let (count, strings_at, strings_len) = (idx(le32(bytes, 8)), idx(le32(bytes, 12)), idx(le32(bytes, 16)));
+        let (count, strings_at, strings_len) = ((le32(bytes, 8) as usize), (le32(bytes, 12) as usize), (le32(bytes, 16) as usize));
         let rows_end = count.checked_mul(ROW).and_then(|n| n.checked_add(HEADER));
         if rows_end != Some(strings_at) {
             return Err(TestsRecordError::Short { what: "the test rows", at: HEADER });
@@ -571,7 +571,7 @@ impl<'a> TestsRecord<'a> {
 
     fn string(&self, row: usize, at: usize, what: &'static str) -> Result<&'a str, TestsRecordError> {
         let bytes: &'a [u8] = self.bytes;
-        let (start, len) = (idx(le32(bytes, at)), idx(le32(bytes, at + 4)));
+        let (start, len) = ((le32(bytes, at) as usize), (le32(bytes, at + 4) as usize));
         if start.checked_add(len).map_or(true, |end| end > self.strings_len) {
             return Err(TestsRecordError::Row { row, what });
         }

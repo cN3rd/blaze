@@ -150,8 +150,8 @@ pub(super) struct ValueTable {
 impl ValueTable {
     /// The unfiled list ends the record unless a final, aligned value table follows.
     pub(super) fn open(bytes: &[u8], previous_end: usize) -> Result<Option<Self>, ItemsRecordError> {
-        let base = idx(le32(bytes, 8 + 4 * F_VALUES_AT));
-        let count = idx(le32(bytes, 8 + 4 * F_VALUES_COUNT));
+        let base = (le32(bytes, 8 + 4 * F_VALUES_AT) as usize);
+        let count = (le32(bytes, 8 + 4 * F_VALUES_COUNT) as usize);
         let short = || ItemsRecordError::Short { what: "the value table", at: base };
         if count == 0 {
             if base != 0 || previous_end != bytes.len() {
@@ -166,7 +166,7 @@ impl ValueTable {
         }
         let head = count.checked_mul(VALUE_ROW).and_then(|len| base.checked_add(len)).ok_or_else(short)?;
         let text_at = head.checked_add(TEXT_HEAD).filter(|&end| end <= bytes.len()).ok_or_else(short)?;
-        if idx(le32(bytes, head)) != bytes.len() - text_at {
+        if (le32(bytes, head) as usize) != bytes.len() - text_at {
             return Err(short());
         }
         Ok(Some(Self { base, count, text_at }))
@@ -201,7 +201,7 @@ impl<'a> ItemsRecord<'a> {
             return Ok(None);
         }
         let r = base + lo * VALUE_ROW;
-        let (state, start, len) = (self.bytes[r + 33], idx(le32(self.bytes, r + 36)), idx(le32(self.bytes, r + 40)));
+        let (state, start, len) = (self.bytes[r + 33], (le32(self.bytes, r + 36) as usize), (le32(self.bytes, r + 40) as usize));
         let short = || ItemsRecordError::Short { what: "a value row's text", at: lo };
         let at = text_at.checked_add(start).ok_or_else(short)?;
         let bytes = at.checked_add(len).and_then(|end| self.bytes.get(at..end)).ok_or_else(short)?;

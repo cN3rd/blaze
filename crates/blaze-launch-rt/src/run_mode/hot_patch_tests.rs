@@ -167,7 +167,7 @@ extern "C" fn test_hot_checkpoint(stage: c_int, val: c_int) -> c_int {
     let stage_u = stage.cast_unsigned();
     let mut guard = LIVE_GATE.mu.lock().expect("lock gate");
     if (1..=3).contains(&stage_u) {
-        guard.observed[blaze_own::blaze_int::idx(stage_u - 1)] = (pid, val);
+        guard.observed[((stage_u - 1) as usize)] = (pid, val);
     }
     guard.reached_stage = stage_u;
     LIVE_PID_CHECK.store(pid, Ordering::Release);

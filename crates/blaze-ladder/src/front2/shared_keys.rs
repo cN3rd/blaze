@@ -236,7 +236,7 @@ impl<'a> ByPlace {
         for (lib, _module, place) in names.items(krate) {
             let At::File(file) = place.at else { continue };
             let Some((text, outline)) = names.outline_at(place.krate, place.at) else { continue };
-            let Some(source) = owner.files.get(blaze_own::blaze_int::idx(file)) else { continue };
+            let Some(source) = owner.files.get((file as usize)) else { continue };
             let chain = blaze_zir::item_chain(outline, outline.item(place.item), text);
             let id = Hasher::new(PLACE_DOMAIN).part(source.path.as_bytes()).id(&chain).finish();
             let low = u64::from_le_bytes({

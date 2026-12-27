@@ -66,7 +66,7 @@ impl<'a> Heat {
         if config.bound == 0 {
             return Err(Error::Config { what: "a bound of 0 makes every function hot", value: 0 });
         }
-        let count = idx(slots);
+        let count = (slots as usize);
         let mut hot = GuardedVec::new(alloc);
         hot.try_reserve(count).map_err(|cause| Error::Config {
             what: match cause {

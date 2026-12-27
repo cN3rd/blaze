@@ -39,8 +39,8 @@ fn table(region: &mut Region) -> Waits<'_> {
 
 const EMPTY: Row = Row { slot: 0, thread: Thread(0), what: What::Code, arg: 0, since: 0 };
 
-fn waiting(waits: &Waits<'_>, now: u64, bound: u64) -> (Snapshot, [Row; blaze_own::blaze_int::idx(ROWS)]) {
-    let mut out = [EMPTY; blaze_own::blaze_int::idx(ROWS)];
+fn waiting(waits: &Waits<'_>, now: u64, bound: u64) -> (Snapshot, [Row; (ROWS as usize)]) {
+    let mut out = [EMPTY; (ROWS as usize)];
     let found = waits.snapshot(now, bound, &mut out);
     (found, out)
 }
@@ -149,7 +149,7 @@ fn interleave(checked: bool, reads: usize, stop_at_first: bool) -> usize {
             }
         });
         let mut torn = 0;
-        let mut out = [EMPTY; blaze_own::blaze_int::idx(ROWS)];
+        let mut out = [EMPTY; (ROWS as usize)];
         for _ in 0..reads {
             assert!(Instant::now() < deadline, "the interleaving ran past its 20 s");
             let found = if checked {

@@ -678,7 +678,7 @@ pub(crate) fn re_solve_planted<'a, S: GroupSolver<'a>>(edit: Edit<'_, 'a>, solve
     let mut groups: GuardedVec<'a, NameGroup<'a>> = GuardedVec::new_in(alloc);
     groups.extend(now.slots.into_iter().flatten());
     groups.sort_unstable_by_key(|g| g.members.first().copied());
-    let replaced = u32::try_from(replaced_old.len()).map_err(|_| EditError::TooManyEntries { most: idx(u32::MAX) })?;
+    let replaced = u32::try_from(replaced_old.len()).map_err(|_| EditError::TooManyEntries { most: (u32::MAX as usize) })?;
     Ok(Edited { groups, entered, replaced })
 }
 

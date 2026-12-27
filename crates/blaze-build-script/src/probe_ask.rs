@@ -598,7 +598,7 @@ impl Rejection {
             Rejection::RemovedFeature { .. } => out.push_str("error[E0557]: feature has been removed\n"),
             Rejection::UnknownFeature { at, len } => {
                 use blaze_own::blaze_int::idx;
-                let Some(bytes) = snippet.get(idx(at)..).and_then(|rest| rest.get(..idx(len))) else {
+                let Some(bytes) = snippet.get((at as usize)..).and_then(|rest| rest.get(..(len as usize))) else {
                     out.push_str("error[E0635]: unknown feature (range outside probe source)\n");
                     return out;
                 };

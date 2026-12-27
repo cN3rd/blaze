@@ -60,7 +60,7 @@ impl EnvField {
     // Validate the entire run, even for a prefix query. Otherwise a truncated
     // place could still claim a use of its parent in cover.
     fn in_bounds(&self, ck: &Checked<'_>) -> bool {
-        self.start.checked_add(self.len).is_some_and(|end| idx(end) <= ck.capture_projs.len())
+        self.start.checked_add(self.len).is_some_and(|end| (end as usize) <= ck.capture_projs.len())
     }
 
     /// Projection `i` of the place and the type it yields.
@@ -230,7 +230,7 @@ impl<'a> Checked<'a> {
     /// Row `i` of `capture_projs`: the projection and the type it yields; `None` for a kind no
     /// projection has (the record's reader refuses one) or a row past the column.
     pub fn capture_proj(&self, i: u32) -> Option<(CaptureProj, PTy)> {
-        let (&tag, &variant, &field, &after) = self.capture_projs.get(idx(i))?;
+        let (&tag, &variant, &field, &after) = self.capture_projs.get((i as usize))?;
         let kind = match tag {
             0 => CaptureProj::Deref,
             1 => CaptureProj::Field { variant, field },
@@ -328,10 +328,10 @@ fn apply_rows(ck: &Checked<'_>, x: ExprId, n: u32, path: &mut UsePath) -> Result
     let tys = ck.types.view();
     let mut before = *ck.expr_ty.get(x.ix()).ok_or(PathError::Malformed(x))?;
     let rows = rows_of(ck, x);
-    if n != u32::MAX && idx(n) > rows.len() {
+    if n != u32::MAX && (n as usize) > rows.len() {
         return Err(PathError::Malformed(x));
     }
-    for r in rows.take(idx(n)) {
+    for r in rows.take((n as usize)) {
         let (_, &kind, &target) = ck.adjusts.get(r).ok_or(PathError::Malformed(x))?;
         match kind {
             AdjustKind::Deref { overloaded: None } => {
@@ -488,7 +488,7 @@ pub fn cover(ck: &Checked<'_>, fields: &[EnvField], path: &UsePath) -> Cover {
         if f.base != path.root || !f.in_bounds(ck) {
             continue;
         }
-        let n = idx(f.len);
+        let n = (f.len as usize);
         let common = (0..f.len).zip(steps.iter()).take_while(|&(i, &step)| {
             f.proj(ck, i).is_some_and(|(p, _)| same(step, p))
         }).count();

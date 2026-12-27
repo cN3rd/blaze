@@ -69,7 +69,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let names = self.record_names(schema)?;
         let n = names.len();
         let list_len = self.ty.list_len(list);
-        if idx(list_len) == n {
+        if (list_len as usize) == n {
             Some((n, None))
         } else if RecordSchema::is_open_arity(n, list_len) {
             Some((n, Some(self.ty.list_get(list, list_len - 1))))
@@ -181,7 +181,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some(names) = self.record_names(schema) else { return Ok(None) };
             let n = names.len();
             let list_len = self.ty.list_len(list);
-            let next_tail = if idx(list_len) == n {
+            let next_tail = if (list_len as usize) == n {
                 None
             } else if RecordSchema::is_open_arity(n, list_len) {
                 Some(self.ty.list_get(list, list_len - 1))
@@ -235,7 +235,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         open: bool,
     ) -> Option<(RecordSchema, Vec<Name, Alloc<'a>>)> {
         for &(schema, list) in self.record_schemas.iter() {
-            if idx(list.len) != want_len {
+            if (list.len as usize) != want_len {
                 continue;
             }
             let names: &[Name] = if list.len == 0 {
@@ -532,7 +532,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 };
                 let len = m.ty.list_len(la);
                 if len != m.ty.list_len(lb)
-                    || idx(len) > idx(MAX_ROW_UNIFY_STEPS - steps).saturating_sub(work.len())
+                    || (len as usize) > ((MAX_ROW_UNIFY_STEPS - steps) as usize).saturating_sub(work.len())
                 {
                     return Ok(None);
                 }
@@ -610,7 +610,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         };
 
-        if plan.matched.len() > idx(MAX_ROW_UNIFY_STEPS).saturating_sub(work.len()) {
+        if plan.matched.len() > (MAX_ROW_UNIFY_STEPS as usize).saturating_sub(work.len()) {
             return Ok(false);
         }
 

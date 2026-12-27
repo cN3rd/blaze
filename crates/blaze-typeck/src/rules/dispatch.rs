@@ -502,7 +502,7 @@ const METHOD_ROWS: [(u64, MethodTag); METHODS.len()] = {
 // integers and verify the full ID on lookup, including for names outside the vocabulary.
 const fn method_slot(id: u64, multiplier: u64) -> usize {
     let [high, ..] = id.wrapping_mul(multiplier).to_be_bytes();
-    Cast::<u8, usize>::widen(high)
+    (high as usize)
 }
 
 const METHOD_NAME_PHF: (u64, [u8; 256]) = {
@@ -602,7 +602,7 @@ pub(crate) fn run<'a, W: World, C: TypeCtx>(
     }
     let body = machine.body;
     // visit() pairs each column with representable item-relative identifiers.
-    if body.exprs.len().max(body.pats.len()).max(body.stmts.len()) > idx(u32::MAX) {
+    if body.exprs.len().max(body.pats.len()).max(body.stmts.len()) > (u32::MAX as usize) {
         return Err(CheckError::Limit(Limit::Table).into());
     }
     let alloc = machine.alloc;
@@ -693,7 +693,7 @@ impl LintRow {
         if self.0 == Self::MISSING.0 {
             return None;
         }
-        rows.get(idx(self.0))
+        rows.get((self.0 as usize))
     }
 }
 
@@ -811,7 +811,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
     }
 
     pub(super) fn text(&self, range: Range) -> Option<&str> {
-        self.source?.get(idx(range.start)..idx(range.end))
+        self.source?.get((range.start as usize)..(range.end as usize))
     }
 
     pub(super) fn callee(&self, e: ExprId) -> Option<ItemKey> {

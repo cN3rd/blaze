@@ -288,7 +288,7 @@ impl<'r> Head<'r> {
         if bytes.len() < HEADER || !bytes.starts_with(&MAGIC) || le32(bytes, 4) != VERSION {
             return Err(HeadError::NotThisRecord);
         }
-        let (tests, asks, reads) = (idx(le32(bytes, 8)), idx(le32(bytes, 12)), idx(le32(bytes, 16)));
+        let (tests, asks, reads) = ((le32(bytes, 8) as usize), (le32(bytes, 12) as usize), (le32(bytes, 16) as usize));
         let Some((rows_end, asks_end, len)) = table_ends(tests, asks, reads) else {
             return Err(HeadError::Length { tests, asks, reads, len: bytes.len() });
         };
@@ -330,7 +330,7 @@ impl<'r> Head<'r> {
                 return Err(HeadError::Order { row });
             }
             previous = Some(test);
-            let (start, n) = (idx(le32(bytes, START_AT)), idx(le32(bytes, COUNT_AT)));
+            let (start, n) = ((le32(bytes, START_AT) as usize), (le32(bytes, COUNT_AT) as usize));
             if start != next || n > asks - next {
                 return Err(HeadError::AsksRange { row });
             }
@@ -418,7 +418,7 @@ impl<'r> Head<'r> {
         let bytes = self.rows.chunks_exact(ROW).nth(at)?;
         let last = last_of(bytes)?;
         let kept = Kept { test: TestId(word(bytes, 0)), last, micros: le64(bytes, MICROS_AT) };
-        Some(RowRef { kept, start: idx(le32(bytes, START_AT)), count: idx(le32(bytes, COUNT_AT)) })
+        Some(RowRef { kept, start: (le32(bytes, START_AT) as usize), count: (le32(bytes, COUNT_AT) as usize) })
     }
 
     /// The read table's row of `name`, by one binary search.

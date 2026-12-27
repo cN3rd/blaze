@@ -148,7 +148,7 @@ impl<A: Allocator> DirectAirLowering<A> {
                 let mut at = start;
                 loop {
                     let slot = order.get_mut(at).ok_or(malformed("an AIR statement order index"))?;
-                    let next = idx(core::mem::replace(slot, ix(at)?));
+                    let next = (core::mem::replace(slot, ix(at)?) as usize);
                     if next == start {
                         break;
                     }
@@ -216,14 +216,14 @@ pub(crate) fn lower_checked_direct<A: Allocator + Copy + core::alloc::AllocatorC
     let (source_entry, wrong_args) = match entry {
         LowerEntry::Build => {
             let count = generics.ok_or(malformed("a generic count past u32"))?;
-            if subst.args.len() != idx(count) {
+            if subst.args.len() != (count as usize) {
                 return Err(malformed("an instance whose argument count is not its fn's generic count"));
             }
             (true, false)
         }
         LowerEntry::Owned { source_entry } => {
             let count = generics.ok_or(malformed("generic count"))?;
-            (source_entry, subst.args.len() != idx(count))
+            (source_entry, subst.args.len() != (count as usize))
         }
     };
     let variadic = adts.c_variadic(body.owner);
@@ -231,7 +231,7 @@ pub(crate) fn lower_checked_direct<A: Allocator + Copy + core::alloc::AllocatorC
     if wrong_args
         || sig.c_variadic != variadic.is_some()
         || input_count.checked_add(usize::from(variadic.is_some())) != Some(body.params.len())
-        || variadic.map_or(false, |fixed| idx(fixed) != input_count)
+        || variadic.map_or(false, |fixed| (fixed as usize) != input_count)
     {
         return Err(malformed("checked AIR function parameter count"));
     }
@@ -272,7 +272,7 @@ fn allocator_parameter(sig: &FnSig<'_>) -> Result<Option<usize>, BuildError> {
         return Ok(None);
     };
     let skipped = sig.caller_location_param().is_some_and(|p| p.param_index < cap.param_index);
-    idx(cap.param_index).checked_sub(usize::from(skipped)).map(Some)
+    (cap.param_index as usize).checked_sub(usize::from(skipped)).map(Some)
         .ok_or(malformed("an invalid allocator parameter index"))
 }
 
@@ -1204,14 +1204,14 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                     }
                 }
                 end = end.checked_add(1).ok_or(malformed("an AIR statement count past u32"))?;
-                if idx(end) > work.stmt_next.len() {
+                if (end as usize) > work.stmt_next.len() {
                     return Err(malformed("a cycle in AIR statement links"));
                 }
                 at = *work.stmt_next.get(pos).ok_or(malformed("an AIR statement link"))?;
             }
             self.air.0.blocks.push(BlockDecl { stmts: Range { start, end }, kind: block.kind });
         }
-        if idx(end) != work.stmt_next.len() {
+        if (end as usize) != work.stmt_next.len() {
             return Err(malformed("unlinked AIR statements"));
         }
         self.air.0.origins = ix(self.air.0.loans.len())?;
@@ -1235,7 +1235,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 let decl = self.air.0.locals.get(local.index()).ok_or(malformed("an AIR drop local"))?;
                 return Err(match decl.kind {
                     LocalKind::Var(id) => BuildError::UnsupportedPat { pat: PatId(id), what },
-                    LocalKind::Param(i) => self.body.params.get(idx(i)).copied()
+                    LocalKind::Param(i) => self.body.params.get((i as usize)).copied()
                         .map_or(BuildError::UnsupportedSig { what }, |pat| BuildError::UnsupportedPat { pat, what }),
                     LocalKind::Temp(id) => BuildError::Unsupported { expr: ExprId(id), what },
                     LocalKind::DropFlag(_) | LocalKind::Return => BuildError::UnsupportedSig { what },
@@ -2318,7 +2318,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         }
         let pending = work.blocks.get_mut(block.index()).ok_or(malformed("an AIR block index"))?;
         if let Some(last) = pending.last {
-            *work.stmt_next.get_mut(idx(last)).ok_or(malformed("an AIR statement predecessor"))? = at;
+            *work.stmt_next.get_mut((last as usize)).ok_or(malformed("an AIR statement predecessor"))? = at;
         } else {
             pending.first = Some(at);
         }

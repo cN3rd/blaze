@@ -321,7 +321,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             xs.clear();
             ys.clear();
-            let remaining = blaze_own::blaze_int::idx(MOST_SIG_STEPS - steps).saturating_sub(work.len());
+            let remaining = ((MOST_SIG_STEPS - steps) as usize).saturating_sub(work.len());
             self.bounded_ty_children(vx, &mut xs, remaining)?;
             self.bounded_ty_children(vy, &mut ys, remaining)?;
             if xs.len() != ys.len() {

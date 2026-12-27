@@ -224,7 +224,7 @@ fn wire_len(what: &'static str, len: usize, cap: usize) -> Result<u32, WireError
     if len > cap {
         return Err(WireError::TooLong { what, len, cap });
     }
-    u32::try_from(len).map_err(|_| WireError::TooLong { what, len, cap: idx(u32::MAX) })
+    u32::try_from(len).map_err(|_| WireError::TooLong { what, len, cap: (u32::MAX as usize) })
 }
 
 /// The header's first 24 bytes.
@@ -349,7 +349,7 @@ fn header(bytes: &[u8; HEADER]) -> Result<(u8, usize), WireError> {
     zero(bytes, 0, 9, 12)?;
     zero(bytes, 0, 20, 24)?;
     // Both framing and direct opens add HEADER only after this bound, even on 32-bit hosts.
-    let body = idx(le32(bytes, 16));
+    let body = (le32(bytes, 16) as usize);
     if body > cap {
         return Err(WireError::TooLong { what: "body", len: body, cap });
     }
@@ -396,9 +396,9 @@ fn open_ended(row: u32, body: &[u8]) -> Result<TestEnded<'_>, WireError> {
     let len = body.len();
     let (body, payload) = body.split_first_chunk::<ENDED_FIXED>().ok_or(WireError::Short { len, least: ENDED_FIXED })?;
     let at = |offset: usize| HEADER + offset;
-    let text_len = idx(le32(body, 4));
-    let entered = idx(le32(body, 8));
-    let reads = idx(le32(body, 12));
+    let text_len = (le32(body, 4) as usize);
+    let entered = (le32(body, 8) as usize);
+    let reads = (le32(body, 12) as usize);
     if text_len > TEXT_CAP {
         return Err(WireError::TooLong { what: "text", len: text_len, cap: TEXT_CAP });
     }
@@ -454,7 +454,7 @@ fn in_order(names: &[u8], what: &'static str) -> Result<(), WireError> {
 fn open_stacks(row: u32, body: &[u8]) -> Result<Stacks<'_>, WireError> {
     let len = body.len();
     let (body, frames) = body.split_first_chunk::<STACKS_FIXED>().ok_or(WireError::Short { len, least: STACKS_FIXED })?;
-    let count = idx(le32(body, 0));
+    let count = (le32(body, 0) as usize);
     if count > FRAMES_CAP {
         return Err(WireError::TooLong { what: "frame count", len: count, cap: FRAMES_CAP });
     }

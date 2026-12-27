@@ -1000,7 +1000,7 @@ impl<'b> KeptRead<'b> {
     }
 
     fn u32(&mut self, what: &str) -> usize {
-        idx(u32::from_le_bytes(must_ok(self.take(4, what).try_into(), "four bytes")))
+        (u32::from_le_bytes(must_ok(self.take(4, what).try_into(), "four bytes")) as usize)
     }
 
     fn u64(&mut self, what: &str) -> usize {
@@ -1549,7 +1549,7 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
         n.imports += m.decls.as_ref().uses.len();
         n.macro_paths += m.decls.as_ref().calls.len();
     }
-    let use_loc = |fragment, index: u32| c.tables.use_locs.get(&fragment).and_then(|locs| locs.get(idx(index)).copied());
+    let use_loc = |fragment, index: u32| c.tables.use_locs.get(&fragment).and_then(|locs| locs.get((index as usize)).copied());
     for r in c.done.values() {
         let mpath = c.path_of(r.scope.as_ref().module).unwrap_or_default().to_string();
         for error in r.scope.as_ref().errors.iter() {
@@ -1558,7 +1558,7 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
                     n.unresolved += 1;
                     let fragment = site.expansion.unwrap_or(r.scope.as_ref().module);
                     let place = use_loc(fragment, site.index).map_or_else(|| mpath.clone(), |loc| at(c, loc));
-                    let segment_index = idx(*segment);
+                    let segment_index = ((*segment) as usize);
                     let seg = path.segments.get(segment_index).copied().unwrap_or("");
                     // The crate the missing name is looked for in: the crate of what the path
                     // before it names, followed through every alias (`extern crate
@@ -2211,7 +2211,7 @@ fn run_names(heap: &'static blaze_own::Heap) -> Result<(), Box<dyn std::error::E
                 facts.cfg_if |= call.name == "cfg_if";
             }
             facts.deps = c.input.deps.iter().map(|(n, d)| (*n, world.crates[*d].proc_macro, *d)).collect();
-            let tag = if i < idx(world.toolchain_crates) { format!("toolchain {}", c.package) } else { c.package.to_string() };
+            let tag = if i < (world.toolchain_crates as usize) { format!("toolchain {}", c.package) } else { c.package.to_string() };
             waits.push(facts.out_dir && facts.script_missing);
             let n = count(&names, by_records.as_ref().map(|(all, _)| &all[..]), i, &mut defs, &facts, &tag, &mut causes, &mut misses);
             let into = if c.proc_macro { &mut in_macro_crates } else { &mut total };

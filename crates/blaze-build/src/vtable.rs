@@ -173,7 +173,7 @@ impl fmt::Display for VtableError {
 fn table_bytes(body: usize, header: u32) -> Result<usize, VtableError> {
     let header = usize::try_from(header).map_err(|_| VtableError::TooLarge)?;
     let bytes = body.checked_add(header)
-        .and_then(|words| words.checked_mul(idx(WORD_BYTES)))
+        .and_then(|words| words.checked_mul((WORD_BYTES as usize)))
         .ok_or(VtableError::TooLarge)?;
     if u32::try_from(bytes).is_err() || isize::try_from(bytes).is_err() {
         return Err(VtableError::TooLarge);
@@ -398,7 +398,7 @@ const RECORD_DOMAIN: &str = "blaze-build fn record key 2";
 /// gives them: expression order, deterministic).
 pub fn record_key(instance: InstanceKey, reads: &[ObjectRead]) -> RecordKey {
     let mut h = Hasher::new(RECORD_DOMAIN);
-    h.id(&instance.0).update(&Cast::<usize, u64>::widen(reads.len()).to_le_bytes());
+    h.id(&instance.0).update(&(reads.len() as u64).to_le_bytes());
     for r in reads {
         match *r {
             ObjectRead::Call { principal, method, slot } => {
@@ -471,7 +471,7 @@ impl<A: Allocator + Copy> Vtable<A> {
         let header_words = if witness.is_some() { WITNESS_HEADER_WORDS } else { HEADER_WORDS };
         let len = table_bytes(shape.words.len(), header_words)
             .map_err(|_| BuildError::Malformed { what: "a vtable past the relocation byte limit" })?;
-        let words = len / idx(WORD_BYTES);
+        let words = len / (WORD_BYTES as usize);
         let too_large = |_| BuildError::Malformed { what: "a vtable too large for host storage" };
         let mut bytes = Vec::new_in(alloc);
         bytes.try_reserve_exact(len).map_err(too_large)?;
@@ -887,8 +887,8 @@ impl PolyWitness {
     /// Total byte length of this witness table (`8 * (WITNESS_HEADER_WORDS + body_words)`).
     #[inline]
     pub const fn byte_len(self) -> u64 {
-        Cast::<u32, u64>::widen(WORD_BYTES)
-            * (Cast::<u32, u64>::widen(self.header_words) + Cast::<u32, u64>::widen(self.body_words))
+        (WORD_BYTES as u64)
+            * ((self.header_words as u64) + (self.body_words as u64))
     }
 
     /// Byte offset of method slot `slot`: `8 * (WITNESS_HEADER_WORDS + slot)`.

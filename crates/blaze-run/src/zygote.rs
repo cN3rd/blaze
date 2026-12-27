@@ -401,7 +401,7 @@ impl<'a> Capture {
 
     fn take(&mut self, bytes: &[u8]) {
         self.hasher.update(bytes);
-        self.total = self.total.saturating_add(Cast::<usize, u64>::widen(bytes.len()));
+        self.total = self.total.saturating_add((bytes.len() as u64));
         if let Some(tail) = bytes.last_chunk::<OUTPUT_CAP>() {
             self.tail.clear();
             self.tail.extend_from_slice(tail);
@@ -510,7 +510,7 @@ impl<'a> Pool<'a> {
 
     /// Starts what fits.
     pub fn pump(&mut self, out: &mut impl Extend<Effect>) {
-        while self.running() < idx(self.width) {
+        while self.running() < (self.width as usize) {
             let Some(next) = self.queue.0.pop_front() else { return };
             self.live.push(Live {
                 row: next.row,
@@ -572,8 +572,8 @@ impl<'a> Pool<'a> {
             }
             Stream::Report => {}
         }
-        live.report_total = live.report_total.saturating_add(Cast::<usize, u64>::widen(bytes.len()));
-        if live.report_total > Cast::<usize, u64>::widen(STREAM_CAP) {
+        live.report_total = live.report_total.saturating_add((bytes.len() as u64));
+        if live.report_total > (STREAM_CAP as u64) {
             live.report.clear();
             return Ok(());
         }
@@ -725,7 +725,7 @@ impl<'a> Pool<'a> {
             State::Forking | State::Running => None,
         };
         let stacks_asked = matches!(live.state, State::Dumping { .. } | State::Killed { .. });
-        let read = match live.report_total > Cast::<usize, u64>::widen(STREAM_CAP) {
+        let read = match live.report_total > (STREAM_CAP as u64) {
             true => Read::Bad,
             false => read_stream(report.as_slice(), live.row, check_digest, stacks_asked),
         };

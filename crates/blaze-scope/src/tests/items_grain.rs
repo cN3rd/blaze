@@ -86,7 +86,7 @@ fn key_of(record: &ItemsRecord<'_>, name: &str) -> ItemKey {
 fn text_of<'t>(text: &'t str, row: &ItemRow<'_>) -> &'t str {
     let span = row.text.unwrap_or_else(|| panic!("row {:?} has no place", row.name));
     assert!(span.at == At::File(0), "row {:?} is not in the file: {:?}", row.name, span.at);
-    &text[idx(span.start)..idx(span.start + span.len)]
+    &text[(span.start as usize)..((span.start + span.len) as usize)]
 }
 
 /// A fresh row read at today's place: its text is `want` and its body changed as `body`.

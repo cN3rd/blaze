@@ -79,7 +79,7 @@ fn a_hundred_thousand_reads_of_fifty_cells_keep_fifty() {
 #[test]
 fn ten_thousand_lookups_of_thirty_seven_names_derive_thirty_seven_keys() {
     let read = |i: u32| -> (ItemKey, Namespace, &'static str) {
-        let at = blaze_own::blaze_int::idx(i * 7 + i / 5) % NAMES.len();
+        let at = ((i * 7 + i / 5) as usize) % NAMES.len();
         // The module and namespace are functions of the name: 37 distinct reads in all.
         let ns = if at % 2 == 0 { Namespace::Types } else { Namespace::Values };
         (key(crate::must_ok(u32::try_from(at % 3), "module below three")), ns, NAMES[at])

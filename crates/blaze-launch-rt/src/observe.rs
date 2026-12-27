@@ -2261,7 +2261,7 @@ mod tests {
         #[cfg(target_os = "macos")]
         fn marked(&self) -> u8 {
             // SAFETY: the bitmap is in the data region, live with `code`; byte MARKED of it.
-            unsafe { core::ptr::with_exposed_provenance::<u8>(self.code.data_base() + BITMAP + blaze_own::blaze_int::idx(MARKED)).read() }
+            unsafe { core::ptr::with_exposed_provenance::<u8>(self.code.data_base() + BITMAP + (MARKED as usize)).read() }
         }
     }
 

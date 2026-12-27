@@ -437,7 +437,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
             if matches!(op, Op::Call | Op::TailCall)
                 && journal.cold_blocks.as_slice().binary_search(&self.current.0).is_err()
             {
-                let Some(callee) = extra.first().and_then(|&id| tables.refs.get(idx(id))) else {
+                let Some(callee) = extra.first().and_then(|&id| tables.refs.get((id as usize))) else {
                     self.error = Some(BuildError::Operand { op, rule: "invalid direct callee" });
                     return;
                 };

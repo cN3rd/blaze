@@ -407,7 +407,7 @@ pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segm
             if written.scope != scope || written.lang.is_some() || written.inferred_enum {
                 return Err(ReadsError::UnnamedPath(q));
             }
-            let (start, len) = (blaze_own::blaze_int::idx(written.segments.start), blaze_own::blaze_int::idx(written.segments.len));
+            let (start, len) = ((written.segments.start as usize), (written.segments.len as usize));
             let names = start.checked_add(len).and_then(|end| segments.get(start..end)).ok_or(ReadsError::UnnamedPath(q))?;
             let mut h = StableHasher::new(NAME_DOMAIN);
             h.u32(scope.0);

@@ -754,7 +754,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 | Pat::Tuple { .. } | Pat::Ref { .. } | Pat::Record { .. } | Pat::Or { .. }
                 | Pat::Slice { .. } | Pat::Range { .. } | Pat::Regex { .. } => continue,
             }
-            if let Some(slot) = covered.get_mut(idx(variant)) {
+            if let Some(slot) = covered.get_mut((variant as usize)) {
                 *slot = true;
             }
         }
@@ -1071,7 +1071,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             TyView::Tuple(list) | TyView::Record(_, list) | TyView::Union(list) => {
                 let decisive = !matches!(view, TyView::Union(_));
                 let len = self.ty.list_len(list);
-                if idx(len) >= MAX_UNINHAB_STEPS {
+                if (len as usize) >= MAX_UNINHAB_STEPS {
                     return None;
                 }
                 for i in 0..len {
@@ -1164,7 +1164,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 match self.view(t) {
                     TyView::Never => {}
                     TyView::Union(members) => {
-                        if idx(self.ty.list_len(members)) > MAX_STEPS {
+                        if (self.ty.list_len(members) as usize) > MAX_STEPS {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
                         for i in (0..self.ty.list_len(members)).rev() {
@@ -1173,7 +1173,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                     }
                     TyView::Tuple(elems) | TyView::Record(_, elems) => {
-                        if idx(self.ty.list_len(elems)) > MAX_STEPS {
+                        if (self.ty.list_len(elems) as usize) > MAX_STEPS {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
                         variants.push(fields.len());
@@ -1512,7 +1512,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
             TyView::Tuple(elems) => {
                 let count = self.ty.list_len(elems);
-                let arity = idx(count);
+                let arity = (count as usize);
                 let mut next_tys_tup = scratch.types(arity.saturating_add(rest_tys.len()), self.alloc)?;
                 for i in 0..count {
                     next_tys_tup.push(self.ty.list_get(elems, i));
@@ -1731,7 +1731,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     has_slice = true;
                     let len = self.body.pat_list(elems)?.len();
                     if let Some(pos) = rest {
-                        let prefix = idx(pos);
+                        let prefix = (pos as usize);
                         if prefix >= len {
                             return Err(CheckError::Malformed(crate::Malformed::Pat(p)).into());
                         }
@@ -1808,9 +1808,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     let list = self.body.pat_list(elems)?;
                                     let min_len = list.len().saturating_sub(1);
                                     if min_len <= len {
-                                        let prefix = list.get(..idx(rpos))
+                                        let prefix = list.get(..(rpos as usize))
                                             .ok_or(CheckError::Malformed(crate::Malformed::Pat(p)))?;
-                                        let (&rest_pat, suffix) = list.get(idx(rpos)..).and_then(|s| s.split_first())
+                                        let (&rest_pat, suffix) = list.get((rpos as usize)..).and_then(|s| s.split_first())
                                             .ok_or(CheckError::Malformed(crate::Malformed::Pat(p)))?;
                                         // Only an unconstrained rest can justify wildcard gap cells.
                                         let mut gap_pat = rest_pat;
@@ -1944,9 +1944,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         scratch: &mut MatrixScratch<'a>,
     ) -> Result<(), Stop> {
         let count = self.ty.list_len(members);
-        let groups = group_rows(norm, idx(count), self.alloc, |p| {
+        let groups = group_rows(norm, (count as usize), self.alloc, |p| {
             match self.union_pattern(p, Some(members), scratch)? {
-                Some(UnionPat::Variant(v)) => Ok(Some(idx(v))),
+                Some(UnionPat::Variant(v)) => Ok(Some((v as usize))),
                 Some(UnionPat::Residual) | None => Ok(None),
             }
         })?;
@@ -1961,7 +1961,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
 
             let mut sub = scratch.matrix(self.alloc);
-            let branch = branches.get(idx(vi)).ok_or(CheckError::Limit(Limit::Table))?;
+            let branch = branches.get((vi as usize)).ok_or(CheckError::Limit(Limit::Table))?;
             for &i in branch.iter().chain(defaults.iter()) {
                 let r = norm.get(i).ok_or(CheckError::Limit(Limit::Table))?;
                 let payload_cell = match r.first().copied() {
@@ -2200,7 +2200,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let groups = group_rows(norm, count, self.alloc, |p| {
             Ok(if is_enum {
-                scratch.pat_ctor_def(p).and_then(|(owner, v)| (owner == adt_key).then_some(idx(v)))
+                scratch.pat_ctor_def(p).and_then(|(owner, v)| (owner == adt_key).then_some((v as usize)))
             } else {
                 Some(0)
             })
@@ -2285,7 +2285,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let Some(pos) = self.find_adt_field(adt_key, variant, declared, fp.name)? else {
                         return Ok(false);
                     };
-                    let Some(slot) = base.checked_add(idx(pos)).and_then(|i| out.get_mut(i)) else {
+                    let Some(slot) = base.checked_add((pos as usize)).and_then(|i| out.get_mut(i)) else {
                         return Ok(false);
                     };
                     if *slot != Cell::Wild {

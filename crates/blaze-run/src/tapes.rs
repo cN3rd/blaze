@@ -313,12 +313,12 @@ impl core::error::Error for TapesError {
 pub fn encode(rec: &TapesRecord<'_>, out: &mut GuardedVec<u8>) -> Result<(), TapesError> {
     let (least, most) = rec.kind.counts();
     let count = match u32::try_from(rec.tapes.len()) {
-        Ok(n) if (least..=most).contains(&idx(n)) => n,
+        Ok(n) if (least..=most).contains(&(n as usize)) => n,
         Ok(_) | Err(_) => return Err(TapesError::Count { kind: rec.kind, count: rec.tapes.len() }),
     };
     let path = rec.path.as_bytes();
     let path_len = match u32::try_from(path.len()) {
-        Ok(n) if idx(n) <= MOST_PATH => n,
+        Ok(n) if (n as usize) <= MOST_PATH => n,
         Ok(_) | Err(_) => return Err(TapesError::Path { problem: PathProblem::TooLong { len: path.len() } }),
     };
     let mut size = HEADER + path.len();
@@ -395,14 +395,14 @@ pub fn open(bytes: &[u8]) -> Result<TapesView<'_>, TapesError> {
             return Err(TapesError::Padding { at });
         }
     }
-    let count = idx(le32(header, COUNT_AT));
+    let count = (le32(header, COUNT_AT) as usize);
     let (least, most) = kind.counts();
     if !(least..=most).contains(&count) {
         return Err(TapesError::Count { kind, count });
     }
     let test = crate::head::word(header, TEST_AT);
     let address = crate::head::word(header, ADDRESS_AT);
-    let path_len = idx(le32(header, PATH_LEN_AT));
+    let path_len = (le32(header, PATH_LEN_AT) as usize);
     if path_len > MOST_PATH {
         return Err(TapesError::Path { problem: PathProblem::TooLong { len: path_len } });
     }
@@ -412,7 +412,7 @@ pub fn open(bytes: &[u8]) -> Result<TapesView<'_>, TapesError> {
     let mut before: Option<&[u8]> = None;
     for tape in 0..count {
         let (entry, tail) = rest.split_first_chunk::<ENTRY_HEAD>().ok_or_else(|| cut(Field::EntryHead { tape }))?;
-        let len = idx(le32(entry, 4));
+        let len = (le32(entry, 4) as usize);
         if len > MOST_TAPE_BYTES {
             return Err(TapesError::TapeTooLong { tape, len });
         }
@@ -514,7 +514,7 @@ impl<'r> Iterator for Entries<'r> {
         }
         let (entry, tail) = self.bytes.split_first_chunk::<ENTRY_HEAD>()?;
         let primitives = le32(entry, 0);
-        let len = idx(le32(entry, 4));
+        let len = (le32(entry, 4) as usize);
         let (tape, next) = tail.split_at_checked(len)?;
         self.bytes = next;
         self.left -= 1;

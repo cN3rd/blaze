@@ -96,7 +96,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
             for (&module, r) in names.done.iter() {
                 for error in r.scope.0.errors.iter() {
                     let ScopeError::Import { site, path, segment, why } = error else { continue };
-                    let Some(krate) = w.cause(module, path, idx(*segment), *why) else { continue };
+                    let Some(krate) = w.cause(module, path, ((*segment) as usize), *why) else { continue };
                     match w.form(module, *site) {
                         Some(UseForm::Glob) => grew |= keep_least(&mut w.whole, module, krate),
                         Some(UseForm::Named { rename, .. }) => {
@@ -147,7 +147,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
             for error in r.scope.0.errors.iter() {
                 let ScopeError::Macro { call, path, segment, why } = error else { continue };
                 let Some(&(fragment, CallShape::Derive, _, item)) = w.call_items.get(call) else { continue };
-                let Some(krate) = w.cause(module, path, idx(*segment), *why) else { continue };
+                let Some(krate) = w.cause(module, path, ((*segment) as usize), *why) else { continue };
                 keep_least(&mut w.waited_derive_items, (fragment, item), krate);
                 // Propagate across multi-stage `Keep` expansions of the same derived item (Rule 18 bound).
                 let mut cur_frag = fragment;
@@ -177,9 +177,9 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
     /// as the resolver gave it.
     pub fn waits_on(&self, module: ItemKey, error: &ScopeError<&'a str, Path<'_, &'a str>>) -> Option<&'c str> {
         match error {
-            ScopeError::Import { path, segment, why, .. } => self.cause(module, path, idx(*segment), *why),
+            ScopeError::Import { path, segment, why, .. } => self.cause(module, path, ((*segment) as usize), *why),
             ScopeError::Macro { call, path, segment, why } => {
-                if let Some(krate) = self.cause(module, path, idx(*segment), *why) {
+                if let Some(krate) = self.cause(module, path, ((*segment) as usize), *why) {
                     return Some(krate);
                 }
                 if *why == Unresolved::NotFound
@@ -289,7 +289,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
             None => &self.names.decls.get(&module)?.1.0.uses,
             Some(call) => &self.names.expansions.get(&call)?.decls()?.uses,
         };
-        uses.get(idx(site.index)).map(|it| it.leaf)
+        uses.get((site.index as usize)).map(|it| it.leaf)
     }
 }
 

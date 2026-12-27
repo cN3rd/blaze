@@ -45,8 +45,8 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             .ok_or(malformed("AIR assembly clobber list"))?;
         let text = self.body.asm_text.as_bytes();
         let text_range = |first: u32, len: u32| {
-            let first = idx(first);
-            text.get(first..).and_then(|tail| tail.get(..idx(len))).ok_or(malformed("AIR assembly text range"))
+            let first = (first as usize);
+            text.get(first..).and_then(|tail| tail.get(..(len as usize))).ok_or(malformed("AIR assembly text range"))
         };
         let options = u32::from(options);
         let mark = self.expr_scratch.0.operands.len();
@@ -124,7 +124,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                     AsmPieceRec { kind: AsmPieceRec::TEXT, a: start, b: 1 }
                 }
                 AsmPiece::Operand { index, modifier } => {
-                    match *template_operands.get(idx(index))
+                    match *template_operands.get((index as usize))
                         .ok_or(malformed("an AIR assembly template operand index"))?
                     {
                         Ok(index) => AsmPieceRec {

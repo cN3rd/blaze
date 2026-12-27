@@ -585,7 +585,7 @@ impl core::fmt::Debug for Trap {
 /// `slot`'s path, or the slot by number when `paths` has none for it (a placement with more
 /// slots than the build named: said as such, never guessed).
 fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32, alloc: Alloc<'_>) {
-    match paths.get(blaze_own::blaze_int::idx(slot)) {
+    match paths.get((slot as usize)) {
         Some(path) => out.push_str(path),
         None => {
             format_into(out, format_args!("slot {slot}, which the build gave no path"), alloc);
@@ -721,7 +721,7 @@ fn thread_token() -> usize {
     #[cfg(target_os = "linux")]
     {
         // Linux gettid always returns a positive pid_t (i32), which fits a native word.
-        blaze_own::blaze_int::idx(rustix::thread::gettid().as_raw_pid().unsigned_abs())
+        (rustix::thread::gettid().as_raw_pid().unsigned_abs() as usize)
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {

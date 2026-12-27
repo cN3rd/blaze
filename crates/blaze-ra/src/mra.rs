@@ -313,7 +313,7 @@ pub fn is_redundant_self_move(op: MOp) -> bool {
 
 #[inline]
 pub fn to_idx(v: u32) -> usize {
-    blaze_own::blaze_int::idx(v)
+    (v as usize)
 }
 
 #[inline]

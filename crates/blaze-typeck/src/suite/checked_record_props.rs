@@ -242,7 +242,7 @@ fn trusting_read(bytes: &[u8]) {
     for (i, col) in COLS.iter().enumerate() {
         let at = magic + 4 + 4 * i;
         let n = u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-        end += blaze_own::blaze_int::idx(n) * col.width();
+        end += (n as usize) * col.width();
     }
     core::hint::black_box(bytes[end - 1]);
 }

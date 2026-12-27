@@ -168,7 +168,7 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
     let got = k.c.decide_stalled_with_storage(&view, &out, &[(k.block, t)], &k.fx, alloc, |_, _, _| {}).expect("decided");
     assert_eq!(got.found.len(), 1, "{:?}", got.found);
     let w = got.found[0].why.expect("the stalled finding carries its chain");
-    let steps = got.why.get(idx(w.start)..idx(w.start + w.len)).expect("the chain's rows in the decision's column");
+    let steps = got.why.get((w.start as usize)..((w.start + w.len) as usize)).expect("the chain's rows in the decision's column");
     let tys = got.types.view();
     let mut said = alloc::vec::Vec::with_capacity_in(steps.len(), alloc);
     for s in steps {

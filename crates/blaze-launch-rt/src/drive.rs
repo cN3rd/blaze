@@ -329,7 +329,7 @@ impl Driver {
     /// threads and lives for the process, as the queue does (the stubs keep a count of it).
     pub fn new_in(config: Config, alloc: blaze_own::SharedAlloc<'static>) -> Result<Driver, Error> {
         let page = sys::page()?;
-        let slots = idx(config.slots);
+        let slots = (config.slots as usize);
         let stubs = (slots * 8).next_multiple_of(16);
         let thunks = stubs + STUB_HEAD + slots * STUB;
         let end = thunks + slots * THUNK;
@@ -452,7 +452,7 @@ impl Driver {
     /// Records an initial pre-placed body address (e.g. from `BZEX01`) for `slot` so a first
     /// atomic gate edit transitions cleanly from `body_addr` to the newly compiled body.
     pub(crate) fn set_initial_target(&mut self, slot: Slot, body_addr: usize) {
-        let idx = idx(slot.0);
+        let idx = (slot.0 as usize);
         if let Some(entry) = self.initial_targets.get_mut().as_mut_slice().get_mut(idx) {
             *entry = Some(body_addr);
         } else {
@@ -519,7 +519,7 @@ impl Driver {
         match to {
             Target::Stub => self
                 .initial_targets.as_slice()
-                .get(idx(slot.0))
+                .get((slot.0 as usize))
                 .copied()
                 .flatten()
                 .unwrap_or_else(|| self.shared.stub(slot)),
@@ -541,18 +541,18 @@ impl Driver {
         for slot in first.0..first.0 + count {
             self.scratch.extend_from_slice(&arch::stub(slot).map_err(Error::Reach)?);
         }
-        let at = self.stubs + STUB_HEAD + idx(first.0) * STUB;
+        let at = self.stubs + STUB_HEAD + (first.0 as usize) * STUB;
         self.code.write(at, &self.scratch)?;
         // Their entry thunks, which no code names until a record that takes the function's
         // address is placed; that is after this.
         self.scratch.clear();
         let base = self.code.base();
         for slot in first.0..first.0 + count {
-            let at = wide(base + self.thunks + idx(slot) * THUNK);
-            let word = wide(base + idx(slot) * 8);
+            let at = wide(base + self.thunks + (slot as usize) * THUNK);
+            let word = wide(base + (slot as usize) * 8);
             self.scratch.extend_from_slice(&arch::thunk(at, word).map_err(Error::Reach)?);
         }
-        let at = self.thunks + idx(first.0) * THUNK;
+        let at = self.thunks + (first.0 as usize) * THUNK;
         self.code.write(at, &self.scratch)?;
         self.switch("declare", &mut Nothing)?;
         Ok(first)
@@ -682,7 +682,7 @@ impl Driver {
                 let Write::Place { bind, range } = *write else {
                     return Err(Error::Write { during: "stage of an image", write: *write });
                 };
-                let body = image.bodies.get(idx(bind))
+                let body = image.bodies.get((bind as usize))
                     .ok_or(Error::Write { during: "stage of an image", write: *write })?;
                 if (range.at, range.len) != (body.at, body.len) {
                     return Err(refuse(format!(
@@ -733,7 +733,7 @@ impl Driver {
         for &write in self.out.as_slice().iter() {
             match write {
                 Write::Place { bind, range } => {
-                    let bind = binds.get(idx(bind))
+                    let bind = binds.get((bind as usize))
                         .ok_or(Error::Write { during: "stage", write })?;
                     let slot = bind.slot;
                     let place = Place { at: base + range.at, words, thunks, slots };
@@ -758,7 +758,7 @@ impl Driver {
                 }
                 Write::GateEntry { gate, entry, old, new } => {
                     let offset = gate.at + GATE_HEAD + u64::from(entry) * GATE_ENTRY;
-                    let slot = binds.get(idx(entry))
+                    let slot = binds.get((entry as usize))
                         .ok_or(Error::Write { during: "stage", write })?.slot;
                     let old = wide(self.address(slot, old));
                     let code = arch::gate_entry(base + offset, base + gate.at, old, base + new.at)
@@ -791,9 +791,9 @@ impl Driver {
                         return Err(Error::Write { during, write });
                     }
                     let address = wide(self.address(slot, to));
-                    self.code.store(idx(slot.0) * 8, address)?;
+                    self.code.store((slot.0 as usize) * 8, address)?;
                     if matches!(to, Target::Body(_)) {
-                        if let Some(entry) = self.initial_targets.get_mut().as_mut_slice().get_mut(idx(slot.0)) {
+                        if let Some(entry) = self.initial_targets.get_mut().as_mut_slice().get_mut((slot.0 as usize)) {
                             *entry = None;
                         }
                     }

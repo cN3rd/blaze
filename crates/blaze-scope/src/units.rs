@@ -533,7 +533,7 @@ fn toolchain_closure<'a>(
         if !*seen {
             *seen = true;
             if row.kind != ToolchainKind::ProcMacro {
-                todo.extend(row.deps().map(|(_, d)| idx(d)));
+                todo.extend(row.deps().map(|(_, d)| (d as usize)));
             }
         }
     }
@@ -557,16 +557,16 @@ fn toolchain_crates<'a>(
 ) -> Result<(Sysroot, Option<usize>), UnitsError<'a>> {
     let no_target = || UnitsError::NoTarget { triple };
     let test_unit = if rust_test { blaze_toolchain::test_unit(&view, triple, false) } else { None };
-    let mut todo = GuardedVec::from_iter_in([idx(sys.core.0), idx(sys.alloc.0)], alloc);
+    let mut todo = GuardedVec::from_iter_in([(sys.core.0 as usize), (sys.alloc.0 as usize)], alloc);
     todo.extend(substitutions.iter().copied().filter(|&u| u != usize::MAX));
     if rust_std {
-        todo.push(idx(sys.std.0));
+        todo.push((sys.std.0 as usize));
         if let Ok(pm) = usize::try_from(sys.proc_macro.0) {
             todo.push(pm);
         }
     }
     if let Some(tu) = test_unit {
-        todo.push(idx(tu.0));
+        todo.push((tu.0 as usize));
     }
     let keep = toolchain_closure(all, todo)?;
     let kept = |row: &blaze_toolchain::UnitRow<'_>| row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host);
@@ -612,9 +612,9 @@ fn toolchain_crates<'a>(
         let mut deps = GuardedVec::new_in(alloc);
         if !proc_macro {
             for (name, d) in row.deps() {
-                let to = at_of[idx(d)];
+                let to = at_of[(d as usize)];
                 if to == usize::MAX {
-                    let dep = &all[idx(d)];
+                    let dep = &all[(d as usize)];
                     return Err(UnitsError::DependencyNotKept {
                         krate: krate.lib,
                         kind: "lib",

@@ -147,7 +147,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         }
         let Some(u) = self.clause_use(expr)? else { return Ok(whole) };
         let preds = self.reads.predicates(u.item)?;
-        let Some(&clause) = preds.clauses.get(blaze_own::blaze_int::idx(nth)) else {
+        let Some(&clause) = preds.clauses.get((nth as usize)) else {
             let len = u32::try_from(preds.clauses.len()).unwrap_or(u32::MAX);
             return Err(CheckError::Malformed(Malformed::List { column: "predicates", start: nth, len }).into());
         };

@@ -135,7 +135,7 @@ fn facts_with_head<'a>(record: &ItemsRecord<'a>, text: &str) -> std::vec::Vec<Fa
         if row.text.is_none() {
             continue;
         }
-        let Some(item) = outline.items().get(idx(row.outline.0)) else { continue };
+        let Some(item) = outline.items().get((row.outline.0 as usize)) else { continue };
         out.push(Fact::Head { key: row.key, head: blaze_zir::file_items::head_of(item) });
     }
     out
@@ -197,7 +197,7 @@ fn a_type_only_edit_is_fresh_through_the_old_record() {
             match read.item_now_since(key, &base) {
                 Ok(Some(ItemNow::Fresh { row, text: today, body_changed: true })) => {
                     let span = row.text.unwrap_or_else(|| panic!("{what}: `{name}` fresh with no place"));
-                    let seen = &today[idx(span.start)..idx(span.start + span.len)];
+                    let seen = &today[(span.start as usize)..((span.start + span.len) as usize)];
                     assert!(seen.contains(&**name), "{what}: `{name}` read at today's place gave `{seen}`");
                 }
                 other => panic!("{what}: `{name}` is not fresh with its text changed through the old record: {other:?}"),

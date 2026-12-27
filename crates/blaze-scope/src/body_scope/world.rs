@@ -174,7 +174,7 @@ impl<'w, 'a: 'w, 's> crate::names::ScopeRead<'w, &'s str> for RecordBodyScopeRea
     fn textual_prefix(self, len: u32, name: &'s str) -> Option<Option<(ItemKey, blaze_surface::MacroShapes)>> {
         match self {
             RecordBodyScopeRead::Built(s) => {
-                let prefix = s.textual.get(..idx(len))?;
+                let prefix = s.textual.get(..(len as usize))?;
                 Some(prefix.iter().rev().find(|d| d.name == name).map(|d| (d.def, d.shapes)))
             }
             RecordBodyScopeRead::View(v) => <blaze_surface::ScopeView<'a> as crate::names::ScopeRead<'a, &'s str>>::textual_prefix(v, len, name),
@@ -283,7 +283,7 @@ impl HeadNames for RecordBodyWorld<'_, '_> {
         if let Some((it, at)) = self.body.solved.tables.texts.get(&key) {
             let outline = match *at {
                 At::Expansion(call) => self.body.solved.expansions.get(&call).and_then(|e| e.made).map(|made| &made.outline),
-                At::File(file) => self.host.files.get(idx(file)).map(|file| &file.outline),
+                At::File(file) => self.host.files.get((file as usize)).map(|file| &file.outline),
             };
             if let Some(outline) = outline {
                 return Ok(outline.items().get(it.item.at()).map(|item| item.detail.kind()));

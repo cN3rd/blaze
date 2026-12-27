@@ -244,7 +244,7 @@ impl<'r> Waits<'r> {
         const {
             assert!(blaze_own::blaze_int::idx(u32::MAX) <= (isize::MAX.cast_unsigned() - size_of::<Header>()) / size_of::<RawRow>());
         }
-        size_of::<Header>() + blaze_own::blaze_int::idx(rows) * size_of::<RawRow>()
+        size_of::<Header>() + (rows as usize) * size_of::<RawRow>()
     }
 
     /// Makes a fresh table of every row the region has room for: the program's call, once, at
@@ -258,7 +258,7 @@ impl<'r> Waits<'r> {
     // SAFETY: the caller supplies exclusive storage and preserves the resulting table.
     pub unsafe fn init(base: NonNull<u8>, bytes: usize) -> Result<Self, RegionError> {
         let count = Self::rows_in(base, bytes)?;
-        let rows = blaze_own::blaze_int::idx(count);
+        let rows = (count as usize);
         let header = base.cast::<Header>();
         // SAFETY: rows_in found room for the header and at least one row in this allocation.
         let first = unsafe { base.add(size_of::<Header>()).cast::<RawRow>() };
@@ -313,7 +313,7 @@ impl<'r> Waits<'r> {
         // SAFETY: `rows` rows fit after the header (just checked), aligned, readable for `'r`,
         // atomics valid at any bits.
         let rows = unsafe {
-            core::slice::from_raw_parts(base.add(size_of::<Header>()).cast::<RawRow>().as_ptr(), blaze_own::blaze_int::idx(count))
+            core::slice::from_raw_parts(base.add(size_of::<Header>()).cast::<RawRow>().as_ptr(), (count as usize))
         };
         Ok(Self { rows, count })
     }

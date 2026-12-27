@@ -128,10 +128,10 @@ impl<'t> ExpansionTokens<'t> {
                 let before = self.places.partition_point(|p| p.0 < at);
                 let open = before.checked_sub(1).and_then(|i| self.places.get(i)).filter(|p| p.1 == at).ok_or(NestedInputError::NoOpen { at })?;
                 let open = open.2;
-                if !visible_open(self.stream, idx(open)) {
+                if !visible_open(self.stream, (open as usize)) {
                     return Err(NestedInputError::NotADelimiter { token: open });
                 }
-                let close = self.stream.close_of(idx(open)).ok_or(NestedInputError::Unclosed { token: open })?;
+                let close = self.stream.close_of((open as usize)).ok_or(NestedInputError::Unclosed { token: open })?;
                 let close = u32::try_from(close).map_err(|_| NestedInputError::TooLarge)?;
                 (open.checked_add(1).ok_or(NestedInputError::TooLarge)?, close)
             }
@@ -142,7 +142,7 @@ impl<'t> ExpansionTokens<'t> {
                 for place in inside {
                     lo = lo.min(place.2);
                     // A `$`+`crate` pair is placed at its `$`: its `crate` is in the item too.
-                    let span = self.stream.dollar_crate_len(idx(place.2)).unwrap_or(1);
+                    let span = self.stream.dollar_crate_len((place.2 as usize)).unwrap_or(1);
                     let span = u32::try_from(span).map_err(|_| NestedInputError::TooLarge)?;
                     hi = hi.max(place.2.checked_add(span).ok_or(NestedInputError::TooLarge)?);
                 }
@@ -165,7 +165,7 @@ impl<'t> ExpansionTokens<'t> {
     }
 
     fn word(&self, token: u32) -> Option<u32> {
-        self.words.get(idx(token)).copied().flatten()
+        self.words.get((token as usize)).copied().flatten()
     }
 
     /// The same tokens placing `text`, a text written of `copies` of slices of
@@ -193,7 +193,7 @@ impl<'t> ExpansionTokens<'t> {
                     // A malformed copy places no token outside the destination text.
                     let moved = |at: u32| at.checked_sub(copy.from)?.checked_add(copy.to);
                     if let (Some(lo), Some(hi)) = (moved(start), moved(stop)) {
-                        if text.get(idx(lo)..idx(hi)).is_some() {
+                        if text.get((lo as usize)..(hi as usize)).is_some() {
                             places.push((lo, hi, token));
                         }
                     }
@@ -212,14 +212,14 @@ impl<'t> ExpansionTokens<'t> {
 /// A visible delimiter that does not pair is refused. Bounded by the stream's length.
 fn balanced(stream: &TokenStream<'_>, mut lo: u32, mut hi: u32) -> Result<(u32, u32), NestedInputError> {
     let tokens = stream.tokens();
-    if idx(hi) > tokens.len() {
+    if (hi as usize) > tokens.len() {
         return Err(NestedInputError::TooLarge);
     }
     // Back: closes in the range with no open in it, innermost first.
     let mut depth = 0i64;
     let mut need_back = 0u32;
     for at in lo..hi {
-        match tokens.get(idx(at)).ok_or(NestedInputError::TooLarge)?.kind {
+        match tokens.get((at as usize)).ok_or(NestedInputError::TooLarge)?.kind {
             TokenKind::Open(_) => depth += 1,
             TokenKind::Close(_) if depth > 0 => depth -= 1,
             TokenKind::Close(Delim::Invisible) => need_back += 1,
@@ -229,7 +229,7 @@ fn balanced(stream: &TokenStream<'_>, mut lo: u32, mut hi: u32) -> Result<(u32, 
     }
     while need_back > 0 {
         lo = lo.checked_sub(1).ok_or(NestedInputError::Unbalanced { token: 0 })?;
-        if tokens.get(idx(lo)).map(|t| t.kind) != Some(TokenKind::Open(Delim::Invisible)) {
+        if tokens.get((lo as usize)).map(|t| t.kind) != Some(TokenKind::Open(Delim::Invisible)) {
             return Err(NestedInputError::Unbalanced { token: lo });
         }
         need_back -= 1;
@@ -237,7 +237,7 @@ fn balanced(stream: &TokenStream<'_>, mut lo: u32, mut hi: u32) -> Result<(u32, 
     // Forward: opens left open at the end, each closed by an invisible close after it.
     // The prepended opens pair exactly the unmatched closes counted above.
     while depth > 0 {
-        if tokens.get(idx(hi)).map(|t| t.kind) != Some(TokenKind::Close(Delim::Invisible)) {
+        if tokens.get((hi as usize)).map(|t| t.kind) != Some(TokenKind::Close(Delim::Invisible)) {
             return Err(NestedInputError::Unbalanced { token: hi });
         }
         depth -= 1;
@@ -248,7 +248,7 @@ fn balanced(stream: &TokenStream<'_>, mut lo: u32, mut hi: u32) -> Result<(u32, 
 
 impl<'t> InputTokens<'t> {
     fn range(&self) -> Option<core::ops::Range<usize>> {
-        let range = idx(self.start)..idx(self.end);
+        let range = (self.start as usize)..(self.end as usize);
         self.of.stream.tokens().get(range.clone())?;
         Some(range)
     }

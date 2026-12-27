@@ -304,7 +304,7 @@ impl NativeLoad {
                 return refuse(NativeError::NoDescriptor { record });
             }
         }
-        if blaze_own::blaze_int::idx(d.words) != slots.len() {
+        if (d.words as usize) != slots.len() {
             let declared = u32::try_from(slots.len()).unwrap_or(u32::MAX);
             return refuse(NativeError::Words { record, image: d.words, declared });
         }
@@ -331,7 +331,7 @@ impl NativeLoad {
             if r.pad != 0 {
                 return Err(RunModeError::Native(NativeError::Reserved { record, row }));
             }
-            let Some(word) = slots.get(blaze_own::blaze_int::idx(r.word)) else {
+            let Some(word) = slots.get((r.word as usize)) else {
                 return Err(RunModeError::Native(NativeError::PointerWord { record, row, word: r.word, words: d.words }));
             };
             let cell = native_range(record, "pointer cell", base, r.at, 8, 1)?;

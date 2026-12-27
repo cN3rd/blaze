@@ -376,7 +376,7 @@ impl Shared {
     /// The address of `slot`'s word, which is the slot's for the life of the process: what
     /// a call's instructions name. `None` past the table's end.
     pub fn word(&self, slot: Slot) -> Option<usize> {
-        (slot.0 < self.slots).then(|| self.table + Cast::<u32, usize>::widen(slot.0) * 8)
+        (slot.0 < self.slots).then(|| self.table + (slot.0 as usize) * 8)
     }
 
     /// What a call of `slot` loads from its word: the address it jumps to. Zero for a slot
@@ -390,12 +390,12 @@ impl Shared {
     /// The address of `slot`'s entry thunk: the function's address, as a `fn` pointer holds
     /// it. Code is there once the slot is declared. `None` past the table's end.
     pub fn thunk(&self, slot: Slot) -> Option<usize> {
-        (slot.0 < self.slots).then(|| self.thunks + Cast::<u32, usize>::widen(slot.0) * arch::THUNK)
+        (slot.0 < self.slots).then(|| self.thunks + (slot.0 as usize) * arch::THUNK)
     }
 
     /// The address of `slot`'s stub.
     pub(crate) fn stub(&self, slot: Slot) -> usize {
-        self.stubs + arch::STUB_HEAD + Cast::<u32, usize>::widen(slot.0) * arch::STUB
+        self.stubs + arch::STUB_HEAD + (slot.0 as usize) * arch::STUB
     }
 
     /// Only exact stub entry addresses identify slots. `word` checks the table bound.

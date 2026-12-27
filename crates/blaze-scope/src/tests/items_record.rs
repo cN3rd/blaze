@@ -136,7 +136,7 @@ impl LoadItems<'static> for Loaded {
     }
 
     fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _: blaze_id::ContentId, edition: blaze_surface::Edition, alloc: blaze_own::Bump<'static>) -> Result<Option<CurrentFile<'static>>, ItemsRecordError> {
-        let Some(file) = self.names.get(krate).and_then(|names| names.files.get(idx(index))) else { return Ok(None) };
+        let Some(file) = self.names.get(krate).and_then(|names| names.files.get((index as usize))) else { return Ok(None) };
         assert_eq!(file.package, path);
         if let Some((k, p, text)) = self.changed {
             if k == krate && p == file.path {
@@ -198,7 +198,7 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'static, Loaded>, all: &[&'sta
         for (call, e) in crate::resolve::by_item_key(&n.expansions, n.files.allocator()) {
             let Some(m) = e.made else { continue };
             made += 1;
-            same(Some(m.text.len()), r.expansion(*call).map(|x| idx(x.len)), &format!("`{c}`: the expansion of {call:?}"))?;
+            same(Some(m.text.len()), r.expansion(*call).map(|x| (x.len as usize)), &format!("`{c}`: the expansion of {call:?}"))?;
             same(m.text, rec(read.whole(k, At::Expansion(*call)), "an expansion's text")?, &format!("`{c}`: the text of the expansion of {call:?}"))?;
         }
         same(made, r.expansions(), &format!("`{c}`'s expansions"))?;
@@ -825,7 +825,7 @@ fn after() -> u8 { let x = value!(); x }
             assert_eq!(scope.mark(body), Some(len));
             let cut = record.scope(c.root).expect("root").mark(body);
             assert_eq!(cut, Some(len));
-            let expected = scope.textual[idx(len) - 1].def;
+            let expected = scope.textual[(len as usize) - 1].def;
             assert_eq!(names.macro_at_cut(c.root, plain, cut, alloc).expect("solved").def.key, expected);
             assert_eq!(crate::names::body_macro_path(&record, c.root, cut, plain, alloc).expect("record").def.key, expected);
         }
@@ -880,7 +880,7 @@ write_body!();
     let names_rec = NamesRecord::open(VerifiedNames::check(aligned(&names_bytes, bump)).expect("check NamesRecord"));
     let items_bytes = encode(c, alloc).expect("encode ItemsRecord");
     let items_rec = ItemsRecord::open_with_files(aligned(&items_bytes, bump), alloc, move |index, _, _, _| {
-        let Some(file) = c.files.get(idx(index)) else { return Ok(None) };
+        let Some(file) = c.files.get((index as usize)) else { return Ok(None) };
         CurrentFile::from_outline(index, file.text, &file.outline, bump).map(Some)
     }).expect("open ItemsRecord");
     let Inventory::Complete(inventory) = c.code_unit(alloc) else { panic!("held file and expansion bodies") };

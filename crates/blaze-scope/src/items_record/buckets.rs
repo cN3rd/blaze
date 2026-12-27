@@ -629,7 +629,7 @@ pub struct BucketImpl {
 impl<'a> ItemsRecord<'a> {
     /// A fixed-width table of this section: its offset and row count, checked to lie in the record.
     fn bucket_table(&self, what: &'static str, at: usize, count: usize, width: usize) -> Result<(usize, usize), ItemsRecordError> {
-        let (base, count) = (idx(self.field(at)), idx(self.field(count)));
+        let (base, count) = ((self.field(at) as usize), (self.field(count) as usize));
         if count.checked_mul(width).and_then(|len| base.checked_add(len)).map_or(true, |end| end > self.bytes.len()) {
             return Err(ItemsRecordError::Short { what, at: base });
         }
@@ -701,7 +701,7 @@ impl<'a> ItemsRecord<'a> {
 
     /// How many impls the writer filed under no bucket.
     pub fn unfiled(&self) -> usize {
-        idx(self.field(F_UNFILED_COUNT))
+        (self.field(F_UNFILED_COUNT) as usize)
     }
 
     /// Row `i` of the unfiled list: the impl and why the writer did not file it.
@@ -712,7 +712,7 @@ impl<'a> ItemsRecord<'a> {
         }
         let r = base + i * UNFILED_ROW;
         let why = NotFiled::from_byte(self.bytes[r + 4]).ok_or(ItemsRecordError::Byte { what: "why an impl is unfiled", byte: self.bytes[r + 4] })?;
-        Ok(Some((self.filed_impl("an unfiled row's impl row", idx(le32(self.bytes, r)))?, why)))
+        Ok(Some((self.filed_impl("an unfiled row's impl row", (le32(self.bytes, r) as usize))?, why)))
     }
 
     /// The digest of the unfiled list (each impl's key and why): part of every question the

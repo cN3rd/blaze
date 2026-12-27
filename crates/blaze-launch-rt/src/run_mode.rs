@@ -8284,7 +8284,7 @@ mod boot_image_native_tests {
         let mut memory = make_memory_for_mode(heap.shared(), BundleAll);
         let call_word = memory.word(SlotId(0));
         let address_word = memory.address_word(SlotId(0));
-        let area_at = memory.at(blaze_own::blaze_int::idx(g.area_start));
+        let area_at = memory.at((g.area_start as usize));
         let mut load = |code_off: u32, code_len: u32, align: u32, duplicate: bool| {
             // One 19-byte body in the builder's 16-byte-aligned executable slab.
             let mut bytes = [0u8; HEADER_LEN + 32 + SLOT_ROW_LEN + 2 * STATIC_ROW_LEN];

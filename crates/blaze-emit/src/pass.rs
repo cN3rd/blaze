@@ -169,7 +169,7 @@ const MOST_SLOT_ALIGN: u8 = 12;
 /// rows' alignments of placement: [`crate::Code::align`] in the literal-word form, the
 /// record's `code_align` and `relro_align` in the record form (pass/sites.rs, and the Fast
 /// tier's compose/emit.rs `place_rows`).
-pub(crate) const MOST_DATA_ALIGN: u32 = Cast::<u8, u32>::widen(blaze_code::record::MOST_PART_ALIGN);
+pub(crate) const MOST_DATA_ALIGN: u32 = (blaze_code::record::MOST_PART_ALIGN as u32);
 /// The refusal of a row aligned past [`MOST_DATA_ALIGN`].
 pub(crate) const DATA_ALIGN_PAST: &str = "data aligned past a 4 KiB page (the most a code record's part asks of its placement)";
 
@@ -424,14 +424,14 @@ impl<'a> A64MemOperands<'a> {
             let mut counted = Some(());
             view.try_each_value(inst, |v| {
                 counted = counted.and_then(|()| {
-                    *uses.as_mut_slice().get_mut(idx(v))? += 1;
+                    *uses.as_mut_slice().get_mut((v as usize))? += 1;
                     Some(())
                 });
             })?;
             counted?;
         }
         for &v in kept_values {
-            if let Some(uses) = uses.as_mut_slice().get_mut(idx(v)) {
+            if let Some(uses) = uses.as_mut_slice().get_mut((v as usize)) {
                 *uses += 1;
             }
         }
@@ -503,7 +503,7 @@ pub(crate) fn run<A: Allocator>(
     if view.head.ptr_bits != 64 {
         return Err(EmitError::Signature { why: "a target whose pointers are not 64 bits" });
     }
-    let Some(&sig_rec) = view.sigs.get(idx(view.head.sig)) else {
+    let Some(&sig_rec) = view.sigs.get((view.head.sig as usize)) else {
         return Err(EmitError::Signature { why: "no signature row" });
     };
     let sig = view.sig(SigId(view.head.sig));
@@ -985,13 +985,13 @@ impl<A: Allocator> Pass<'_, '_, A> {
     }
 
     fn word_at(&self, at: u32) -> Result<u32, EmitError> {
-        let bytes = self.out.bytes.get(idx(at)..).and_then(|tail| tail.first_chunk::<4>())
+        let bytes = self.out.bytes.get((at as usize)..).and_then(|tail| tail.first_chunk::<4>())
             .ok_or(EmitError::TooLarge { what: "an instruction read outside the code buffer" })?;
         Ok(u32::from_le_bytes(*bytes))
     }
 
     fn set(&mut self, at: u32, word: u32) -> Result<(), EmitError> {
-        let bytes = self.out.bytes.get_mut(idx(at)..).and_then(|tail| tail.first_chunk_mut::<4>())
+        let bytes = self.out.bytes.get_mut((at as usize)..).and_then(|tail| tail.first_chunk_mut::<4>())
             .ok_or(EmitError::TooLarge { what: "an instruction patch outside the code buffer" })?;
         *bytes = word.to_le_bytes();
         Ok(())
@@ -1211,7 +1211,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
 
     /// Data row `row`'s index among the rows placed after the code, placed once.
     fn place_data(&mut self, row: u32) -> Result<u32, EmitError> {
-        let entry = self.data_index.get_mut(idx(row))
+        let entry = self.data_index.get_mut((row as usize))
             .ok_or(EmitError::Data { row, why: "a row outside the data table" })?;
         if *entry == NONE {
             let Ok(index) = u32::try_from(self.placed.len()) else {
@@ -1248,7 +1248,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     *child = index;
                     break;
                 }
-                node = idx(*child);
+                node = ((*child) as usize);
                 bits >>= 1;
             }
         }
@@ -1265,7 +1265,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             return Err(unsupported(inst, op, "a reference to a static or thread-local (only functions are reached by literal words)"));
         }
         let place = rec.place;
-        let via = *self.via.get(idx(place)).ok_or(EmitError::NoVia { place })?;
+        let via = *self.via.get((place as usize)).ok_or(EmitError::NoVia { place })?;
         let next = self.offset(self.out.fixups.len(), "an index outside the u32 range in fixups");
         let index = self.pool_index(u64::from(place), next);
         if index == next {
@@ -1363,15 +1363,15 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 let src = self.value_word_at(arg.index(), w) / 8;
                 let dst = self.value_word_at(start + k, w) / 8;
                 if src != dst {
-                    clobbered |= *self.edge_writes.get(idx(src / 64)).ok_or(bounds)? & (1u64 << (src % 64)) != 0;
-                    *self.edge_writes.get_mut(idx(dst / 64)).ok_or(bounds)? |= 1u64 << (dst % 64);
+                    clobbered |= *self.edge_writes.get(((src / 64) as usize)).ok_or(bounds)? & (1u64 << (src % 64)) != 0;
+                    *self.edge_writes.get_mut(((dst / 64) as usize)).ok_or(bounds)? |= 1u64 << (dst % 64);
                 }
             }
         }
         for (k, arg) in to.args.iter().enumerate() {
             for w in 0..self.words_of(arg) {
                 let dst = self.value_word_at(start + k, w) / 8;
-                *self.edge_writes.get_mut(idx(dst / 64)).ok_or(bounds)? = 0;
+                *self.edge_writes.get_mut(((dst / 64) as usize)).ok_or(bounds)? = 0;
             }
         }
         // A pair moves both of its words, a wide pair all three; a parameter has its
@@ -1850,7 +1850,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     return Err(unsupported(inst, op, "`data_addr` of other than a static, a vtable or the function's own data"));
                 }
                 let row = rec.place;
-                let data = view.datas.get(idx(row)).ok_or(unsupported(inst, op, "an unknown data row"))?;
+                let data = view.datas.get((row as usize)).ok_or(unsupported(inst, op, "an unknown data row"))?;
                 if data.align > MOST_DATA_ALIGN {
                     return Err(unsupported(inst, op, DATA_ALIGN_PAST));
                 }
@@ -1873,7 +1873,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     // The record form: the function's import word holds its address.
                     let place = self.func_place(inst, op, reference)?;
                     self.import_load(X9, RelocTo::Func(place));
-                } else if self.via.get(idx(place)) == Some(&Via::Slot) {
+                } else if self.via.get((place as usize)) == Some(&Via::Slot) {
                     // A slot function's address is its slot stub's, stable across patches.
                     self.ld_word(X9, RelocTo::SlotStub(place));
                 } else {
@@ -2400,7 +2400,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// Bound the whole region before forming any of its 32-bit offsets.
     fn code_end(&self, extra: usize) -> Result<usize, EmitError> {
         self.out.bytes.len().checked_add(extra)
-            .filter(|&end| end <= idx(u32::MAX) / 2)
+            .filter(|&end| end <= (u32::MAX as usize) / 2)
             .ok_or(EmitError::TooLarge { what: "the code (2 GiB)" })
     }
 
@@ -2451,12 +2451,12 @@ impl<A: Allocator> Pass<'_, '_, A> {
         let mut inner = { let alloc = scratch; scratch_vec(cap::Vec::<(u32, u32, i64)>::new(), alloc) };
         let mut at = 0;
         while let Some(&row) = self.placed.get(at) {
-            let rec = self.view.datas.get(idx(row)).ok_or(EmitError::Data { row, why: "an unknown placed row" })?;
+            let rec = self.view.datas.get((row as usize)).ok_or(EmitError::Data { row, why: "an unknown placed row" })?;
             if rec.align > MOST_DATA_ALIGN {
                 return Err(EmitError::Data { row, why: DATA_ALIGN_PAST });
             }
             self.pad_to(8usize.max(1 << rec.align));
-            self.code_end(idx(rec.bytes_len))?;
+            self.code_end((rec.bytes_len as usize))?;
             let start = self.here();
             {  data_at.0.push(start); }
             self.out.bytes.extend_from_slice(self.view.data_bytes_of(DataId(row)));
@@ -2486,7 +2486,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                         {  inner.0.push((word, index, r.addend)); }
                         continue;
                     }
-                    Some(RefKind::Func) => match self.via.get(idx(target.place)) {
+                    Some(RefKind::Func) => match self.via.get((target.place as usize)) {
                         Some(Via::Address) => RelocTo::Func(target.place),
                         // A function pointer to program code is its slot stub's address.
                         Some(Via::Slot) => RelocTo::SlotStub(target.place),
@@ -2501,7 +2501,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             at += 1;
         }
         for &(word, index, addend) in inner.as_slice().iter() {
-            let &offset = data_at.as_slice().get(idx(index))
+            let &offset = data_at.as_slice().get((index as usize))
                 .ok_or(EmitError::TooLarge { what: "an unknown data relocation target" })?;
             self.out.relocs.push(Reloc { at: word, to: RelocTo::Code(offset), addend });
         }
@@ -2521,9 +2521,9 @@ impl<A: Allocator> Pass<'_, '_, A> {
         };
         for patch in patches.as_slice().iter() {
             let to = match patch.to {
-                Label::Block(block) => *self.block_at.get(idx(block)).filter(|&&at| at != NONE).ok_or(too_far)?,
+                Label::Block(block) => *self.block_at.get((block as usize)).filter(|&&at| at != NONE).ok_or(too_far)?,
                 Label::Literal(index) => literals_at + 8 * index,
-                Label::Data(index) => *data_at.get(idx(index)).ok_or(too_far)?,
+                Label::Data(index) => *data_at.get((index as usize)).ok_or(too_far)?,
                 Label::Word(index) => words_at + 8 * index,
                 Label::At(at) => at,
             };

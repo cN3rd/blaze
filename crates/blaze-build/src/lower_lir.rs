@@ -89,7 +89,7 @@ impl FieldLayout {
     pub const fn bitfield(ty: Option<AirTy>, bit_offset: u32, bit_width: u16, signed: bool) -> Self {
         Self {
             ty,
-            offset: Cast::<u32, u64>::widen(bit_offset / 8),
+            offset: ((bit_offset / 8) as u64),
             bit: Some(BitFieldLayout { bit_offset, bit_width, signed }),
         }
     }
@@ -164,11 +164,11 @@ impl<'a> TypeLayout<'a> {
 
     fn variant_fields(self, index: u32) -> Option<&'a [FieldLayout]> {
         match self.kind {
-            LayoutKind::Enum(layout) => layout.variants.get(idx(index)).copied(),
+            LayoutKind::Enum(layout) => layout.variants.get((index as usize)).copied(),
             LayoutKind::FlatEnum { tag: EnumTag::Single { variant, .. }, .. } => {
                 (index == variant).then_some(self.fields)
             }
-            LayoutKind::FlatEnum { variants, .. } => self.fields.get(variants.get(idx(index))?.clone()),
+            LayoutKind::FlatEnum { variants, .. } => self.fields.get(variants.get((index as usize))?.clone()),
             LayoutKind::Scalar(_)
             | LayoutKind::WidePointer(_)
             | LayoutKind::Unsized { .. }
@@ -288,7 +288,7 @@ impl UnionStageBLayout {
         for (index, &member) in member_ids.iter().enumerate() {
             fields.push(FieldLayout::byte(Some(member), payload_offset));
             variants.push(index..index + 1);
-            tags.push(Cast::<usize, u128>::widen(index));
+            tags.push((index as u128));
         }
         Ok(Self {
             size,
@@ -840,7 +840,7 @@ pub trait StageBLowerCx {
         } else {
             layout.fields
         };
-        Ok(fields.get(idx(index)).copied().map(|field| FieldAt { field, container_size: layout.size }))
+        Ok(fields.get((index as usize)).copied().map(|field| FieldAt { field, container_size: layout.size }))
     }
 
     /// Return the sole present variant index when `ty` is a single-variant enum, without
@@ -1184,12 +1184,12 @@ impl BlockLiveness<'_> {
         for (w_idx, &raw_word) in row.iter().enumerate() {
             let mut word = raw_word;
             while word != 0 {
-                let bit = idx(word.trailing_zeros());
+                let bit = (word.trailing_zeros() as usize);
                 word &= word - 1;
                 let ssa_idx = w_idx * 64 + bit;
                 let local = self.ssa_locals.get(ssa_idx)
                     .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA local" })?;
-                visit(idx(*local))?;
+                visit(((*local) as usize))?;
             }
         }
         Ok(())
@@ -1216,7 +1216,7 @@ fn for_each_air_block_succ(
     if stmts.start >= stmts.end {
         return;
     }
-    let index = idx(stmts.end - 1);
+    let index = ((stmts.end - 1) as usize);
     let last = executable_stmt(view.statement_at(index).kind, index, skipped);
     blaze_typeck::typed_body::air_stmt_succs(view.cases, last, visit);
 }
@@ -1242,14 +1242,14 @@ fn blocks_after_elision(
     let mut pending = scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(view.blocks.len()).map_err(blaze_own::AllocFailure::from).map_err(allocation)?, alloc);
     let mut invalid = false;
     let mut visit = |target: u32, fold: bool, pending: &mut Vec<usize>| {
-        if let Some(mark) = seen.get_mut(idx(target)) {
+        if let Some(mark) = seen.get_mut((target as usize)) {
             if *mark == DropBlock::Unreachable {
-                *mark = if fold && view.blocks.get(idx(target)).map_or(false, |b| b.kind == AirBlockKind::Normal) {
+                *mark = if fold && view.blocks.get((target as usize)).map_or(false, |b| b.kind == AirBlockKind::Normal) {
                     DropBlock::Inline
                 } else {
                     DropBlock::Separate
                 };
-                pending.push(idx(target));
+                pending.push((target as usize));
             } else {
                 *mark = DropBlock::Separate;
             }
@@ -1265,7 +1265,7 @@ fn blocks_after_elision(
     }
     while let Some(index) = pending.pop() {
         let block = view.blocks.get(index).ok_or(StageBError::CoroutineLayout)?;
-        let fold = block.stmts.end.checked_sub(1).and_then(|last| skipped.get(idx(last))) == Some(&true);
+        let fold = block.stmts.end.checked_sub(1).and_then(|last| skipped.get((last as usize))) == Some(&true);
         for_each_air_block_succ(view, block.stmts, skipped, |target, _| visit(target, fold, &mut pending));
     }
     if invalid {
@@ -1293,7 +1293,7 @@ fn blocks_after_elision(
             let stmts = block.stmts;
             if current == 0 || block.kind != AirBlockKind::Normal
                 || stmts.end.checked_sub(stmts.start) != Some(1)
-                || skipped.get(idx(stmts.start)) != Some(&true)
+                || skipped.get((stmts.start as usize)) != Some(&true)
                 || plan.map_or(false, |p| {
                     [Some(p.unresumed), p.panic_returned, p.panic_panicked]
                         .into_iter().flatten().any(|root| root.index() == current)
@@ -1301,7 +1301,7 @@ fn blocks_after_elision(
             {
                 break current;
             }
-            let StmtKind::DropWith { place, next, .. } = view.statement_at(idx(stmts.start)).kind else {
+            let StmtKind::DropWith { place, next, .. } = view.statement_at((stmts.start as usize)).kind else {
                 return Err(error());
             };
             // Redirecting this edge would bypass the flag stores on the drop path.
@@ -1340,7 +1340,7 @@ fn compute_block_liveness(
     let allocation = StageBError::allocation(0, "SSA liveness allocation");
     let mut local_to_ssa = scratch(blaze_own::cap::try_from_elem(NO_SSA, view.locals.len()).map_err(allocation)?, alloc);
     for (ssa_idx, &local_idx) in ssa_locals.iter().enumerate() {
-        let slot = local_to_ssa.get_mut(idx(local_idx))
+        let slot = local_to_ssa.get_mut((local_idx as usize))
             .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA local" })?;
         *slot = u32::try_from(ssa_idx)
             .map_err(|_| StageBError::Unsupported { statement: 0, operation: "SSA index" })?;
@@ -1354,7 +1354,7 @@ fn compute_block_liveness(
 
     #[inline]
     fn bit_word(bits: &mut [u64], base: usize, ssa_idx: u32) -> Result<&mut u64, StageBError> {
-        let i = idx(ssa_idx);
+        let i = (ssa_idx as usize);
         base.checked_add(i >> 6).and_then(|index| bits.get_mut(index))
             .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA bitset word" })
     }
@@ -1434,7 +1434,7 @@ fn compute_block_liveness(
             Value::SizeOf(_) | Value::AlignOf(_) | Value::ThreadLocalAddr(_) | Value::OffsetOf { .. } => Ok(()),
         };
 
-        if idx(block.stmts.end) > view.stmt_len() || block.stmts.start > block.stmts.end {
+        if (block.stmts.end as usize) > view.stmt_len() || block.stmts.start > block.stmts.end {
             return Err(StageBError::Unsupported { statement: block.stmts.start, operation: "SSA statements" });
         }
         for stmt_idx in block.stmts.range().rev() {
@@ -1603,12 +1603,12 @@ fn compute_block_liveness(
     let mut pred_offsets = scratch(blaze_own::cap::try_from_elem(0u32, offsets_len).map_err(allocation)?, alloc);
     // Each offset is a prefix of the edge count. Bound both the u32 prefix
     // sum and the byte size of the eventual predecessor allocation.
-    let edge_limit = idx(u32::MAX).min((usize::MAX >> 1) / core::mem::size_of::<(u32, u32)>());
+    let edge_limit = (u32::MAX as usize).min((usize::MAX >> 1) / core::mem::size_of::<(u32, u32)>());
     let mut total_edges = 0usize;
     for block in view.blocks {
         let mut error = None;
         for_each_air_block_succ(view, block.stmts, skipped, |succ, _| {
-            let succ = idx(succ);
+            let succ = (succ as usize);
             if total_edges == edge_limit {
                 error = Some("predecessor edge count");
             } else if let Some(count) = succ.checked_add(1).and_then(|i| pred_offsets.get_mut(i)) {
@@ -1639,11 +1639,11 @@ fn compute_block_liveness(
         let kill = *resume_kill.get(b).ok_or_else(edge_error)?;
         let mut error = None;
         for_each_air_block_succ(view, block.stmts, skipped, |succ, is_resume| {
-            let Some(pos) = cursor.get_mut(idx(succ)) else {
+            let Some(pos) = cursor.get_mut((succ as usize)) else {
                 error = Some(edge_error());
                 return;
             };
-            let Some(edge) = pred_edges.get_mut(idx(*pos)) else {
+            let Some(edge) = pred_edges.get_mut(((*pos) as usize)) else {
                 error = Some(edge_error());
                 return;
             };
@@ -1671,18 +1671,18 @@ fn compute_block_liveness(
         let word = index % words;
         let word_error = || StageBError::Unsupported { statement: 0, operation: "SSA worklist word" };
         let delta = core::mem::take(pending.get_mut(index).ok_or_else(word_error)?);
-        let start = idx(*pred_offsets.get(block).ok_or_else(edge_error)?);
-        let end = idx(*pred_offsets.get(block + 1).ok_or_else(edge_error)?);
+        let start = ((*pred_offsets.get(block).ok_or_else(edge_error)?) as usize);
+        let end = ((*pred_offsets.get(block + 1).ok_or_else(edge_error)?) as usize);
         #[cfg(test)]
         {
             _stats.liveness_edges += end - start;
         }
         for &(pred, kill) in pred_edges.get(start..end).ok_or_else(edge_error)? {
-            let dest = idx(pred) * words + word;
+            let dest = (pred as usize) * words + word;
             let defined = *def_bits.get(dest).ok_or_else(word_error)?;
             let live = live_in.get_mut(dest).ok_or_else(word_error)?;
             let mut added = delta & !(defined | *live);
-            if kill != NO_SSA && (idx(kill) >> 6) == word {
+            if kill != NO_SSA && ((kill as usize) >> 6) == word {
                 added &= !(1u64 << (kill & 63));
             }
             if added != 0 {
@@ -3577,7 +3577,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                         let length = match kind {
                             LayoutKind::Scalar(Ty::PTR) => None,
                             LayoutKind::WidePointer(metadata) if metadata == self.builder.usize_ty() => {
-                                Some(self.builder.iconst(metadata, Cast::<usize, u128>::widen(data.len())))
+                                Some(self.builder.iconst(metadata, (data.len() as u128)))
                             }
                             LayoutKind::Scalar(_)
                             | LayoutKind::WidePointer(_)
@@ -3996,7 +3996,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 if (first_tagged..=last_tagged).contains(&variant) => (offset, ty, values),
             EnumTag::Niche { .. } => return Err(StageBError::Layout { ty: air_ty }),
         };
-        let bits = *values.get(idx(variant)).ok_or(StageBError::Layout { ty: air_ty })?;
+        let bits = *values.get((variant as usize)).ok_or(StageBError::Layout { ty: air_ty })?;
         let addr = self.address(place)?;
         let addr = self.add_offset(addr, offset);
         let value = self.tag_bits(ty, bits)?;
@@ -4015,8 +4015,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 if values.len() != discriminants.len() || first_tagged > last_tagged {
                     return Err(StageBError::Layout { ty: air_ty });
                 }
-                let default = *discriminants.get(idx(data_variant)).ok_or(StageBError::Layout { ty: air_ty })?;
-                let tagged = idx(first_tagged)..=idx(last_tagged);
+                let default = *discriminants.get((data_variant as usize)).ok_or(StageBError::Layout { ty: air_ty })?;
+                let tagged = (first_tagged as usize)..=(last_tagged as usize);
                 let physical = values.get(tagged.clone()).ok_or(StageBError::Layout { ty: air_ty })?;
                 let logical = discriminants.get(tagged).ok_or(StageBError::Layout { ty: air_ty })?;
                 let mut comparisons = scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(physical.len()).map_err(blaze_own::AllocFailure::from)
@@ -4757,7 +4757,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 (Target::Direct(self.builder.reference(RefKind::Func, reference)), conv, pass_witnesses)
             }
             WitnessPlan::Shared { table_arg, method_offset, conv } => {
-                let table_arg = witnesses.get(idx(table_arg)).copied()
+                let table_arg = witnesses.get((table_arg as usize)).copied()
                     .ok_or(StageBError::Witness { callee })?;
                 let table = self.operand(table_arg)?;
                 if table == ZST || !self.builder.ty(table).is_ptr() {
@@ -4989,7 +4989,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 for (i, slot) in (0u32..).zip(values.iter_mut()) {
                     *slot = if i == 0 && returns.is_empty() {
                         indirect.unwrap_or(ZST)
-                    } else if idx(i) >= returns.len() {
+                    } else if (i as usize) >= returns.len() {
                         ZST
                     } else if returns.len() == 1 {
                         value
@@ -5033,7 +5033,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             let range = self.drop_affected.get(place.index())
                 .filter(|range| range.start < range.end)
                 .ok_or_else(|| self.unsupported("missing runtime drop flag"))?;
-            let slot = self.drop_slots.get(idx(range.start))
+            let slot = self.drop_slots.get((range.start as usize))
                 .ok_or_else(|| self.unsupported("drop flag index"))?.0;
             let condition = self.load_drop_flag(slot);
             let drop = self.builder.create_block(BlockKind::Normal);
@@ -5810,7 +5810,7 @@ mod tests {
                 let mut operands = view.operands(inst);
                 let op = view.op(inst);
                 if matches!(op, Op::Call | Op::Invoke) {
-                    let reference = view.refs[idx(operands.reference().0)].place;
+                    let reference = view.refs[(operands.reference().0 as usize)].place;
                     if len == events.len() {
                         return Err(Broken::Oracle(DropOracle::Exit));
                     }
@@ -5873,7 +5873,7 @@ mod tests {
                     live[live_len] = DropStep::Field(DropField { place, flagged: false });
                     live_len += 1;
                     let value = ConstId(fixture_index(body.consts.len()));
-                    body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits: Cast::<usize, u128>::widen(index) + 1 } });
+                    body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits: (index as u128) + 1 } });
                     add_statement(&mut body, StmtKind::Assign { dest: place, value: Value::Use(Operand::Const(value)) });
                 }
             }
@@ -6285,7 +6285,7 @@ mod tests {
         {
             // Feed nonzero values even into unused x7. Each field gets a distinct increment
             // so a reversed pair on entry and a reversed pair at the call cannot cancel out.
-            let input: [Val; 12] = core::array::from_fn(|i| Val::Int(Cast::<usize, u128>::widen(i) + 1));
+            let input: [Val; 12] = core::array::from_fn(|i| Val::Int((i as u128) + 1));
             let cases: [(bool, u32, u32, &[u128]); 5] = [
                 (true, 7, 1, &[1, 2, 3, 4, 5, 6, 7, 0, 109, 210, 11]),
                 (true, 6, 1, &[1, 2, 3, 4, 5, 6, 107, 208, 9]),
@@ -6901,7 +6901,7 @@ mod tests {
     #[test]
     fn wide_struct_queries_each_field_once_per_read_or_write() {
         const N: u32 = 64;
-        const SIZE: u64 = 4 * Cast::<u32, u64>::widen(N);
+        const SIZE: u64 = 4 * (N as u64);
 
         struct WideFacts {
             wide: AirTy,
@@ -7907,7 +7907,7 @@ mod tests {
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             let view = lowered.view();
-            let ssa_locals = idx(lowered.stats().ssa_promoted_locals);
+            let ssa_locals = (lowered.stats().ssa_promoted_locals as usize);
             assert_eq!(ssa_locals, 13);
             assert_eq!(view.blocks(), 4);
             let non_entry_params: usize = (1..view.blocks())

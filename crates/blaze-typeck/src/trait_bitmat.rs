@@ -99,7 +99,7 @@ impl TraitBitRow<'_> {
     }
 
     pub fn impl_key(&self, ordinal: u32) -> Option<ItemKey> {
-        self.impls.get(idx(ordinal)).copied()
+        self.impls.get((ordinal as usize)).copied()
     }
 
     #[inline]
@@ -279,7 +279,7 @@ impl TraitBitMatrix {
                 }
                 let bucket = reads.impls_of(column.key, shape)?;
                 if let Some(imp) = masks.record(&mut reads, column.key, shape, bucket, slot)? {
-                    if impls.len() >= idx(u32::MAX) {
+                    if impls.len() >= (u32::MAX as usize) {
                         return Err(crate::CheckError::Limit(crate::Limit::Table).into());
                     }
                     impls.push(imp);
@@ -547,7 +547,7 @@ mod tests {
         assert_eq!(all.filter_obligations_mask128([!0; 2]),
             ObligationFilter { unsat: [0; 2], residual: [0; 2] });
         for ordinal in 0u32..128 {
-            let i = idx(ordinal);
+            let i = (ordinal as usize);
             assert_eq!(matrix.slot(traits[i]), Some(i));
             assert_eq!(all.verdict(i), ProvenUnconditional(ordinal));
             assert_eq!(all.impl_key(ordinal), Some(winners[i]));

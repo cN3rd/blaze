@@ -764,7 +764,7 @@ impl<'b> Cursor<'b> {
 
     pub(crate) fn text(&mut self) -> Result<&'b str, RecordError> {
         let at = self.at;
-        let len = blaze_own::blaze_int::idx(self.u32()?);
+        let len = ((self.u32()?) as usize);
         core::str::from_utf8(self.take(len)?).map_err(|source| RecordError::NotUtf8 { at, source })
     }
 
@@ -1043,7 +1043,7 @@ impl<'b> OutputsRef<'b> {
         // Walk the fixed-width index and the payload together. Verify each distinct
         // blob once, even if many states refer to it by digest.
         let mut index = cur;
-        let count = blaze_own::blaze_int::idx(n);
+        let count = (n as usize);
         let size = count.checked_mul(C_BYTES_ENTRY).ok_or(RecordError::Short { at: cur.at })?;
         let c_bytes = cur.take(size)?;
         let c_blobs = cur.at;

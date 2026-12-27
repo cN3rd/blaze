@@ -362,7 +362,7 @@ fn a_path_to_another_crate_s_private_name_is_reported_private() {
     for r in all[0].names.done.values() {
         for error in r.scope.0.errors.iter() {
             if let ScopeError::Import { path, segment, why, .. } = error {
-                let at = blaze_own::blaze_int::idx(*segment);
+                let at = ((*segment) as usize);
                 let written = crate::names::Written { kind: path.kind, segments: &path.segments[..at] };
                 let owner = names.item_at(r.scope.0.module, blaze_surface::Namespace::Types, written, g).unwrap_or_else(|e| panic!("the owner of `{:?}`: {e:?}", path.segments));
                 let reported = why_reported(*why, &all[owner.krate].inner, owner.def.key, path.segments[at], g).unwrap_or_else(|e| panic!("the inner record: {e:?}"));

@@ -195,7 +195,7 @@ impl ExprBuckets {
             *end = acc;
         }
 
-        let n = idx(acc);
+        let n = (acc as usize);
         let mut entries = crate::scratch_vec(alloc);
         ({ entries.try_resize(n, ExprId(0)) }).map_err(table_alloc)?;
         let lit_count = counts.get(ExprArchetype::Lit.index()).copied().map(idx).unwrap_or(0);
@@ -205,7 +205,7 @@ impl ExprBuckets {
         for (expr, i) in exprs {
             let tag = ExprArchetype::of(expr).index();
             if let Some(cursor) = cursors.get_mut(tag) {
-                if let Some(dst) = entries.get_mut(idx(*cursor)) {
+                if let Some(dst) = entries.get_mut(((*cursor) as usize)) {
                     *dst = ExprId(i);
                     *cursor += 1;
                     if let Expr::Lit(lit) = *expr {
@@ -226,7 +226,7 @@ impl ExprBuckets {
     pub(crate) fn of(&self, kind: ExprArchetype) -> &[ExprId] {
         let tag = kind.index();
         let Some(&[lo, hi]) = self.offsets.get(tag..=tag + 1) else { return &[] };
-        self.entries.get(idx(lo)..idx(hi)).unwrap_or_default()
+        self.entries.get((lo as usize)..(hi as usize)).unwrap_or_default()
     }
 
     /// Packed `(ExprId, Lit)` parallel columns for tight homogeneous literal batch sweeps.

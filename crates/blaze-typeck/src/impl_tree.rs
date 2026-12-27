@@ -188,7 +188,7 @@ impl<'a> ImplTree<'a> {
 
     fn presence_bit(key: u32) -> (usize, u64) {
         let slot = key.wrapping_mul(0x9e37_79b9) >> 25;
-        (idx(slot >> 6), 1u64 << (slot & 63))
+        (((slot >> 6) as usize), 1u64 << (slot & 63))
     }
 
     fn from_sorted(rows: &[(u32, u32)], lane: usize, alloc: Alloc<'a>) -> Result<Self, CheckError> {
@@ -226,7 +226,7 @@ impl<'a> ImplTree<'a> {
         };
         let mut tree = empty();
         // An empty index delegates to the full scan. Never truncate a tagged offset.
-        if words > idx(POSTING) {
+        if words > (POSTING as usize) {
             return Ok(tree);
         }
         {
@@ -267,8 +267,8 @@ impl<'a> ImplTree<'a> {
         if !cols.valid_layout() || cols.len > MAX_INDEX_ROWS {
             return Self::from_sorted(&[], DEEP, alloc);
         }
-        let stride = idx(cols.stride);
-        let len = idx(cols.len);
+        let stride = (cols.stride as usize);
+        let len = (cols.len as usize);
         // Rank lanes by the largest rigid posting list plus its wildcards.
         // Counting distinct bytes alone favors mostly-wildcard columns.
         // Any deep byte bounds the full deep posting list, even when its low
@@ -310,7 +310,7 @@ impl<'a> ImplTree<'a> {
         let mut rows = crate::scratch_vec(alloc);
         ({ rows.try_reserve_exact(len) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..cols.len {
-            let at = lane * stride + idx(i);
+            let at = lane * stride + (i as usize);
             let Some(bytes @ [first, ..]) = cols.bytes.get(at..) else {
                 return Self::from_sorted(&[], DEEP, alloc);
             };
@@ -334,11 +334,11 @@ impl<'a> ImplTree<'a> {
         if *entry < POSTING {
             return core::slice::from_ref(entry);
         }
-        let at = idx(*entry & !POSTING);
+        let at = ((*entry & !POSTING) as usize);
         let Some((count, rows)) = self.postings.as_slice().get(at..).and_then(|words| words.split_first()) else {
             return &[];
         };
-        rows.get(..idx(*count)).unwrap_or(&[])
+        rows.get(..((*count) as usize)).unwrap_or(&[])
     }
 
     /// A goal wildcard admits every row.
@@ -353,7 +353,7 @@ impl<'a> ImplTree<'a> {
     pub(crate) fn filter(&self, goal: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>) -> Result<(), CheckError> {
         let Some(rows) = cols.valid_layout().then(|| self.candidates(goal)).flatten() else {
             // The external SIMD filter appends each ordinal at most once.
-            out.try_reserve(idx(cols.len)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            out.try_reserve((cols.len as usize)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             prefilter::filter(goal, cols, out);
             return Ok(());
         };
@@ -363,7 +363,7 @@ impl<'a> ImplTree<'a> {
                 break;
             }
             if goal.iter().enumerate().all(|(p, &g)| {
-                let at = p * idx(cols.stride) + idx(row);
+                let at = p * (cols.stride as usize) + (row as usize);
                 g == 0 || cols.bytes.get(at).map_or(true, |&b| b == 0 || b == g)
             }) {
                 out.push(row);

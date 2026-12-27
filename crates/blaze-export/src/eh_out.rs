@@ -1843,7 +1843,7 @@ pub fn eh_sections_with_par<R: ExportRunner>(
             })?;
             by_symbol.push(member);
         }
-        by_symbol.sort_unstable_by_key(|&i| functions.get(idx(i)).map(|m| m.symbol));
+        by_symbol.sort_unstable_by_key(|&i| functions.get((i as usize)).map(|m| m.symbol));
     }
     let active = active_placed.as_slice();
     let placed = laid.placed.as_slice();

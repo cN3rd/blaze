@@ -507,7 +507,7 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
         let relocs = e.relocs.iter().map(|r| (r.at, r.target));
         let words = e.words.iter().map(|w| (w.at, w.target));
         for (at, target) in relocs.chain(words) {
-            if target != OWN_CODE && target != OWN_RELRO && idx(target) >= e.targets.len() {
+            if target != OWN_CODE && target != OWN_RELRO && (target as usize) >= e.targets.len() {
                 return Err(FormError::NoSuchTarget { at, target });
             }
         }
@@ -519,12 +519,12 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
         for i in 0..e.targets.len() {
             order.push(u32::try_from(i).map_err(|_| too_many)?);
         }
-        let target = |index: u32| e.targets.get(idx(index));
+        let target = |index: u32| e.targets.get((index as usize));
         order.sort_unstable_by(|&a, &b| target(a).cmp(&target(b)));
         let mut renumber = cap::Vec::from_iter(core::iter::repeat_n(0u32, e.targets.len()));
         let mut sorted = cap::Vec::with_capacity(e.targets.len());
         for &old in order.iter() {
-            let old = idx(old);
+            let old = (old as usize);
             let &t = e.targets.get(old).ok_or(too_many)?;
             if sorted.last() != Some(&t) {
                 sorted.push(t);
@@ -538,7 +538,7 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
                 continue;
             }
             let missing = FormError::NoSuchTarget { at: reloc.at, target: reloc.target };
-            let index = idx(reloc.target);
+            let index = (reloc.target as usize);
             reloc.target = *renumber.get(index).ok_or(missing)?;
         }
         for word in e.words.iter_mut() {
@@ -546,7 +546,7 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
                 continue;
             }
             let missing = FormError::NoSuchTarget { at: word.at, target: word.target };
-            let index = idx(word.target);
+            let index = (word.target as usize);
             word.target = *renumber.get(index).ok_or(missing)?;
         }
         drop(renumber);
@@ -1254,8 +1254,8 @@ pub fn read(bytes: &[u8]) -> Result<RecordView<'_>, FormError> {
 }
 
 fn prefix(bytes: &[u8]) -> Result<&[u8], FormError> {
-    let least = Cast::<usize, u64>::widen(HEAD + DIGEST);
-    let have = Cast::<usize, u64>::widen(bytes.len());
+    let least = ((HEAD + DIGEST) as u64);
+    let have = (bytes.len() as u64);
     let head = bytes.get(..MAGIC.len()).ok_or(FormError::Length { need: least, have })?;
     if head != MAGIC.as_slice() {
         return Err(match form_number(head) {
@@ -1273,7 +1273,7 @@ fn prefix(bytes: &[u8]) -> Result<&[u8], FormError> {
 // sum of the 19 padded u32 counts times their fixed strides fits in u64.
 fn layout(bytes: &[u8]) -> Result<RecordView<'_>, FormError> {
     let oversized = FormError::TooLarge { what: "record" };
-    let have = Cast::<usize, u64>::widen(bytes.len());
+    let have = (bytes.len() as u64);
     let frame = try_get32(bytes, 8)?;
     let unwind_frame = Frame::of_word(try_get32(bytes, 12)?).map_err(FormError::Unwind)?;
     let flags = try_get32(bytes, FLAGS_AT)?;
@@ -1292,17 +1292,17 @@ fn layout(bytes: &[u8]) -> Result<RecordView<'_>, FormError> {
         return Err(FormError::Reserved { word: reserved });
     }
     let mut spans = [(0u64, 0u64); SECTIONS];
-    let mut at = Cast::<usize, u64>::widen(HEAD);
+    let mut at = (HEAD as u64);
     for (i, ((span, width), what)) in spans.iter_mut().zip(ROW).zip(SECTION_NAME).enumerate() {
         let error = FormError::TooLarge { what };
         let count = u64::from(try_get32(bytes, 16 + 4 * i)?);
-        let stride = Cast::<usize, u64>::widen(width);
+        let stride = (width as u64);
         let used = count.checked_mul(stride).ok_or(error)?;
         let end = at.checked_add(used).ok_or(error)?;
         *span = (at, end);
         at = up8(end).ok_or(error)?;
     }
-    let trailer = Cast::<usize, u64>::widen(DIGEST);
+    let trailer = (DIGEST as u64);
     let need = at.checked_add(trailer).ok_or(oversized)?;
     if need != have {
         return Err(FormError::Length { need, have });
@@ -2274,7 +2274,7 @@ fn check(r: &impl Rows) -> Result<(), FormError> {
         }
     }
     let target_of = |at: u32, index: u32| -> Result<Target, FormError> {
-        let slot = idx(index);
+        let slot = (index as usize);
         match slot < r.targets() {
             true => Ok(r.target(slot)),
             false => Err(FormError::NoSuchTarget { at, target: index }),
@@ -2632,7 +2632,7 @@ fn check_slots(r: &impl Rows) -> Result<(), FormError> {
             PositionPart::Code => r.code_bytes(),
             PositionPart::Relro => r.relro_bytes(),
         };
-        let start = idx(at);
+        let start = (at as usize);
         match bytes.get(start..).and_then(|tail| tail.get(..4)) {
             None => return Err(FormError::SlotOutside { part, at }),
             Some(slot) if slot != [0; 4] => return Err(FormError::SlotNonzero { part, at }),

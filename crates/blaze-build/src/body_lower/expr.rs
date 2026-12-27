@@ -1076,12 +1076,12 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
             return Ok(CallAlloc::None);
         };
         let rows = self.checked.call_using_args_of(expr);
-        let count = idx(using_args.len());
+        let count = (using_args.len() as usize);
         let classify = |this: &Self, i: usize, eligible: bool| -> Result<CallAlloc, BuildError> {
             let args = this.air.0.operands.get(using_args.range()).ok_or(malformed("AIR capability operands"))?;
             if eligible && rows.len() == count
                 && let Some(row) = rows.get(i)
-                && idx(row.ordinal) == i
+                && (row.ordinal as usize) == i
                 && matches!(row.pass, UsingPassMode::CopyLocal | UsingPassMode::Convert { .. })
                 && let Some(Operand::Copy(p) | Operand::Move(p)) = args.get(i)
                 && this.is_active_provider(*p)
@@ -2174,7 +2174,7 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
                 };
                 let value = self.consume(place)?;
                 self.expr_scratch.0.fields.get_mut(mark..)
-                    .and_then(|fields| fields.get_mut(idx(index)))
+                    .and_then(|fields| fields.get_mut((index as usize)))
                     .ok_or(malformed("a struct update field outside its constructor"))?.value = Some(value);
             }
             if indices.is_empty() {
@@ -2192,7 +2192,7 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
                 let item = self.item(item, ref_kind::CONST)?;
                 let value = self.constant(field_ty, ConstKind::Item { item, args })?;
                 self.expr_scratch.0.fields.get_mut(mark..)
-                    .and_then(|fields| fields.get_mut(idx(index)))
+                    .and_then(|fields| fields.get_mut((index as usize)))
                     .ok_or(malformed("a default field outside its constructor"))?.value = Some(value);
             }
         }
@@ -2865,7 +2865,7 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
                 WriteSource::Place(child)
             }
             WriteSource::Aggregate(operands) => {
-                let operand = self.air.0.operands.get(operands.range()).and_then(|ops| ops.get(idx(k)))
+                let operand = self.air.0.operands.get(operands.range()).and_then(|ops| ops.get((k as usize)))
                     .ok_or(malformed("a missing contextual field operand"))?;
                 WriteSource::operand(*operand)
             }
@@ -3150,7 +3150,7 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
     pub(super) fn variant_discriminant(
         &self, item: ItemKey, variant: u32, variant_count: usize,
     ) -> Result<u128, BuildError> {
-        if idx(variant) >= variant_count {
+        if (variant as usize) >= variant_count {
             return Err(malformed("an AIR discriminant outside the enum variant table"));
         }
         let facts = self.adts.facts();
@@ -3526,7 +3526,7 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
                 })
             }
             Some(Def::TyParam(index)) => {
-                let arg = self.subst.args.get(idx(index)).copied()
+                let arg = self.subst.args.get((index as usize)).copied()
                     .ok_or(malformed("a const generic argument"))?;
                 self.const_arg_kind(arg)
             }
@@ -4316,7 +4316,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         for (byte, &class) in compiled.classes.iter().enumerate() {
             if class == compiled.classes[0] { continue; }
             let target = *class_blocks.get(usize::from(class)).ok_or(malformed("a regex byte class"))?;
-            self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(byte), target });
+            self.air.0.cases.push(SwitchCase { value: (byte as u128), target });
         }
         let default_class = *class_blocks.get(usize::from(compiled.classes[0]))
             .ok_or(malformed("a default regex byte class"))?;
@@ -4327,7 +4327,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         }, span)?;
         for (class, &block) in class_blocks.iter().enumerate() {
             self.begin(block)?;
-            let value = self.constant(byte_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(class) })?;
+            let value = self.constant(byte_ty, ConstKind::Scalar { bits: (class as u128) })?;
             self.assign(cls, Value::Use(value), span)?;
             self.emit(StmtKind::Goto(transition), span)?;
         }
@@ -4343,14 +4343,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if s.dead { continue; }
             let block = *next_blocks.get(index).ok_or(malformed("a regex next state"))?;
             self.begin(block)?;
-            let value = self.constant(u32_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(index) })?;
+            let value = self.constant(u32_ty, ConstKind::Scalar { bits: (index as u128) })?;
             self.assign(state, Value::Use(value), span)?;
             self.emit(StmtKind::Goto(loop_head), span)?;
         }
         self.begin(transition)?;
         let state_cases_start = ix(self.air.0.cases.len())?;
         for (index, &target) in dispatch_blocks.iter().enumerate() {
-            self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(index), target });
+            self.air.0.cases.push(SwitchCase { value: (index as u128), target });
         }
         self.emit(StmtKind::SwitchInt {
             on: Operand::Copy(state),
@@ -4368,7 +4368,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 let target = *next_blocks.get(usize::try_from(next).map_err(|_| malformed("a regex next index"))?)
                     .ok_or(malformed("a regex next state"))?;
                 if target != default {
-                    self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(class), target });
+                    self.air.0.cases.push(SwitchCase { value: (class as u128), target });
                 }
             }
             self.emit(StmtKind::SwitchInt {
@@ -4382,7 +4382,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         for (index, s) in compiled.states.iter().enumerate() {
             if let Some(arm) = s.winning_arm {
                 let &target = arm_blocks.get(arm).ok_or(malformed("a regex winning arm"))?;
-                self.air.0.cases.push(SwitchCase { value: Cast::<usize, u128>::widen(index), target });
+                self.air.0.cases.push(SwitchCase { value: (index as u128), target });
             }
         }
         self.emit(StmtKind::SwitchInt {

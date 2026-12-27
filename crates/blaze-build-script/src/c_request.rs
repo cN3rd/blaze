@@ -68,7 +68,7 @@ pub struct ArgAt {
 impl ArgAt {
     /// The argument's text in the request text it came from; `None` if `argv_nul` is another text.
     pub fn text<'t>(&self, argv_nul: &'t str) -> Option<&'t str> {
-        argv_nul.get(idx(self.start)..idx(self.end))
+        argv_nul.get((self.start as usize)..(self.end as usize))
     }
 }
 

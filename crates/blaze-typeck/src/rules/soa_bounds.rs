@@ -240,7 +240,7 @@ impl SoaLenEnv {
         let mut cur = sym.0;
         let mut steps = 0usize;
         while steps < len {
-            let idx = Cast::<u32, usize>::widen(cur);
+            let idx = (cur as usize);
             let Some(&parent) = self.parents.get(idx) else {
                 return SymLen(cur);
             };
@@ -263,8 +263,8 @@ impl SoaLenEnv {
         // Always attach the larger root under the smaller root for deterministic representatives
         // and strictly acyclic parent chains.
         let (root, child) = if ra.0 < rb.0 { (ra, rb) } else { (rb, ra) };
-        let root_idx = Cast::<u32, usize>::widen(root.0);
-        let child_idx = Cast::<u32, usize>::widen(child.0);
+        let root_idx = (root.0 as usize);
+        let child_idx = (child.0 as usize);
         if let Some(slot) = self.parents.get_mut(child_idx) {
             *slot = root.0;
         }
@@ -358,7 +358,7 @@ impl SoaLenEnv {
     /// Returns the canonical [`SymLen`] of `container`, or `None` if untracked.
     pub(crate) fn len_of(&self, container: ContainerRef) -> Option<SymLen> {
         let raw = self.containers.iter().find(|(c, _)| *c == container).map(|(_, s)| *s)?;
-        self.parents.get(Cast::<u32, usize>::widen(raw.0))?;
+        self.parents.get((raw.0 as usize))?;
         Some(self.canonical_len(raw))
     }
 
@@ -546,7 +546,7 @@ impl SoaLenEnv {
     /// canonical [`SymLen`] class (e.g. after proving `v.len() >= k`).
     pub(crate) fn set_min_len(&mut self, container: ContainerRef, min_len: u128) -> Option<SymLen> {
         let sym = self.len_of(container)?;
-        let idx = Cast::<u32, usize>::widen(sym.0);
+        let idx = (sym.0 as usize);
         if let Some(slot) = self.min_lens.get_mut(idx) {
             if min_len > *slot {
                 *slot = min_len;
@@ -559,7 +559,7 @@ impl SoaLenEnv {
     /// (e.g. fixed-length array `[T; N]`), also raising `known_min_len` monotonically.
     pub(crate) fn set_exact_len(&mut self, container: ContainerRef, exact_len: u128) -> Option<SymLen> {
         let sym = self.len_of(container)?;
-        let idx = Cast::<u32, usize>::widen(sym.0);
+        let idx = (sym.0 as usize);
         if let Some(slot) = self.exact_lens.get_mut(idx) {
             *slot = Some(exact_len);
         }
@@ -574,14 +574,14 @@ impl SoaLenEnv {
     /// Returns the statically known inclusive minimum length of `container` (`0` when unknown).
     pub(crate) fn min_len_of(&self, container: ContainerRef) -> u128 {
         self.len_of(container)
-            .and_then(|sym| self.min_lens.get(Cast::<u32, usize>::widen(sym.0)).copied())
+            .and_then(|sym| self.min_lens.get((sym.0 as usize)).copied())
             .unwrap_or(0)
     }
 
     /// Returns the statically known exact length of `container`, if any.
     pub(crate) fn exact_len_of(&self, container: ContainerRef) -> Option<u128> {
         self.len_of(container)
-            .and_then(|sym| self.exact_lens.get(Cast::<u32, usize>::widen(sym.0)).copied().flatten())
+            .and_then(|sym| self.exact_lens.get((sym.0 as usize)).copied().flatten())
     }
 
     /// All [`BoundsCheckElided`] proof witnesses emitted so far for LIR lowering.
@@ -1197,7 +1197,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some(base_int) = self.idx_int_ty_of(ty) else { return Ok(None) };
         let bit_width = base_int.bit_width();
         let signed = base_int.is_signed();
-        let pair_count = Cast::<u32, usize>::widen(n / 2);
+        let pair_count = ((n / 2) as usize);
         let mut ranges = crate::scratch_vec::<IntInterval>(self.alloc);
         ({  ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from)
             .map_err(table_alloc)?;
@@ -1433,7 +1433,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 TyView::FnPtr(..) => resolved = Some((8, 8, false, false)),
                 TyView::Tuple(l) | TyView::Record(_, l) => {
-                    if blaze_own::blaze_int::idx(self.ty.list_len(l)) > remaining {
+                    if (self.ty.list_len(l) as usize) > remaining {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for i in 0..self.ty.list_len(l) {
@@ -1560,7 +1560,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if n == 0 || n > u32::from(u16::MAX) + 1 {
             return Ok(None);
         }
-        let n_usize = blaze_own::blaze_int::idx(n);
+        let n_usize = (n as usize);
         let mut names_copy = crate::scratch_vec::<Name>(self.alloc);
         {
             let Some(names) = self.record_names(schema) else {

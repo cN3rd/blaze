@@ -37,7 +37,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             f.state = 1;
         }
         if f.state == 1 {
-            if let Some(&s) = list.get(blaze_own::blaze_int::idx(f.b)) {
+            if let Some(&s) = list.get((f.b as usize)) {
                 f.b += 1;
                 self.resume(f, 1)?;
                 self.push_stmt(s)?;

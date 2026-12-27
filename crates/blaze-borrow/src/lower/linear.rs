@@ -462,10 +462,10 @@ const MOST_TY_DEPTH: u32 = 128;
 /// A sparse entry includes the place key as well as the row.
 const MOST_STATE_BYTES: usize = (1 << 23) * (2 + core::mem::size_of::<Option<blaze_flow::flow::Span>>());
 const TY_BOUND: NotChecked = NotChecked::Bound {
-    what: "the linearity check's type walk (nesting)", limit: Cast::<u32, u64>::widen(MOST_TY_DEPTH),
+    what: "the linearity check's type walk (nesting)", limit: (MOST_TY_DEPTH as u64),
 };
 const INDEX_BOUND: NotChecked = NotChecked::Bound {
-    what: "the linearity check's table indices", limit: Cast::<u32, u64>::widen(u32::MAX),
+    what: "the linearity check's table indices", limit: (u32::MAX as u64),
 };
 
 fn table_index(body: &BodyView<'_>, i: usize) -> Result<u32, NotChecked> {
@@ -1539,7 +1539,7 @@ impl<A: Allocator + Copy> State<A> {
             } else {
                 *budget = budget.checked_sub(core::mem::size_of::<(Place, Row)>()).ok_or(NotChecked::Bound {
                     what: "the linearity check's occupied block-entry rows (bytes)",
-                    limit: Cast::<usize, u64>::widen(MOST_STATE_BYTES),
+                    limit: (MOST_STATE_BYTES as u64),
                 })?;
                 entry.push((place, row));
                 changed = true;
@@ -1815,7 +1815,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         let mut forwards: Vec<(u32, u32), A> = Vec::new_in(self.alloc);
         let mut indirect = Vec::new_in(self.alloc);
         let bound = NotChecked::Bound {
-            what: "the linearity check's mutable loan propagation", limit: Cast::<usize, u64>::widen(MOST_TOUCHED),
+            what: "the linearity check's mutable loan propagation", limit: (MOST_TOUCHED as u64),
         };
         writes.resize(crate::index32(flow.locals), (0, None));
         for row in flow.stmts.iter() {
@@ -3958,8 +3958,8 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
         let mut edge = State::new_in(m, self.alloc);
         let mut targets: Vec<(Block, Option<(Stmt, u32)>), A> = Vec::new_in(self.alloc);
         // Each row's bits only grow: four row bits, OPEN, origin and context move.
-        let blocks = Cast::<usize, u64>::widen(nb);
-        let limit = blocks.saturating_mul(Cast::<usize, u64>::widen(m)).saturating_mul(7)
+        let blocks = (nb as u64);
+        let limit = blocks.saturating_mul((m as u64)).saturating_mul(7)
             .saturating_add(blocks).saturating_add(1);
         let mut pops = 0u64;
         // Word-parallel 64-block bitset pop preserving exact lowest-block-index order.

@@ -280,7 +280,7 @@ fn decide<'a, 's, W: World>(
             if !first {
                 continue;
             }
-            if idx(t.0) >= record.len() {
+            if (t.0 as usize) >= record.len() {
                 return Err(mismatch);
             }
             let node = record.node(t)?;
@@ -663,7 +663,7 @@ impl Stalled {
         let TyView::Tuple(fields) = cx.view(stored) else { return Ok(None) };
         let stored_types = types.list(list)?;
         let field_count = cx.list_len(fields);
-        if stored_types.len() != idx(field_count) {
+        if stored_types.len() != (field_count as usize) {
             return Err(StalledError::TableNotExtended { ty: interior });
         }
         for (i, &field) in (0..field_count).zip(stored_types.iter()) {

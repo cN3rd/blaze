@@ -531,7 +531,7 @@ impl ShmRingLayout {
         let pending_word_count = config.slot_count.div_ceil(64);
         let req_cells_offset = align_up_64(size_of::<ShmPromoteRingHeader>())
             .ok_or(ShmRingError::LayoutOverflow)?;
-        let req_cap_usize = blaze_own::blaze_int::idx(config.req_capacity);
+        let req_cap_usize = (config.req_capacity as usize);
         let req_bytes = req_cap_usize
             .checked_mul(size_of::<ReqCell>())
             .ok_or(ShmRingError::LayoutOverflow)?;
@@ -539,7 +539,7 @@ impl ShmRingLayout {
             .checked_add(req_bytes)
             .and_then(align_up_64)
             .ok_or(ShmRingError::LayoutOverflow)?;
-        let done_cap_usize = blaze_own::blaze_int::idx(config.done_capacity);
+        let done_cap_usize = (config.done_capacity as usize);
         let done_bytes = done_cap_usize
             .checked_mul(size_of::<DoneCell>())
             .ok_or(ShmRingError::LayoutOverflow)?;
@@ -547,7 +547,7 @@ impl ShmRingLayout {
             .checked_add(done_bytes)
             .and_then(align_up_64)
             .ok_or(ShmRingError::LayoutOverflow)?;
-        let pending_words_usize = blaze_own::blaze_int::idx(pending_word_count);
+        let pending_words_usize = (pending_word_count as usize);
         let pending_bytes = pending_words_usize
             .checked_mul(size_of::<AtomicU64>())
             .ok_or(ShmRingError::LayoutOverflow)?;
@@ -741,7 +741,7 @@ impl ShmPromoteRing {
     fn pending_words(&self) -> &[AtomicU64] {
         // SAFETY: `self.layout.pending_bits_offset` is 64-byte aligned and strictly within `0..self.mapped_len`.
         let ptr = unsafe { self.base.as_ptr().add(self.layout.pending_bits_offset) }.cast::<AtomicU64>();
-        let len = blaze_own::blaze_int::idx(self.layout.pending_word_count);
+        let len = (self.layout.pending_word_count as usize);
         // SAFETY: `len` initialized `AtomicU64` words live at `ptr` for the entire lifetime of `&self`.
         unsafe { core::slice::from_raw_parts(ptr.cast_const(), len) }
     }
@@ -753,7 +753,7 @@ impl ShmPromoteRing {
         if slot_idx >= self.layout.slot_count {
             return false;
         }
-        let word_idx = blaze_own::blaze_int::idx(slot_idx >> 6);
+        let word_idx = ((slot_idx >> 6) as usize);
         let bit = 1u64 << (slot_idx & 63);
         let Some(word) = self.pending_words().get(word_idx) else {
             return false;
@@ -770,7 +770,7 @@ impl ShmPromoteRing {
         if slot_idx >= self.layout.slot_count {
             return;
         }
-        let word_idx = blaze_own::blaze_int::idx(slot_idx >> 6);
+        let word_idx = ((slot_idx >> 6) as usize);
         let bit = 1u64 << (slot_idx & 63);
         if let Some(word) = self.pending_words().get(word_idx) {
             word.fetch_and(!bit, Ordering::Release);
@@ -812,7 +812,7 @@ impl ShmPromoteRing {
         }
 
         let header = self.header();
-        let word_idx = blaze_own::blaze_int::idx(req.slot_idx >> 6);
+        let word_idx = ((req.slot_idx >> 6) as usize);
         let bit = 1u64 << (req.slot_idx & 63);
         let Some(pending_word) = self.pending_words().get(word_idx) else {
             return EnqueueStatus::SlotOutOfRange {
@@ -1078,10 +1078,10 @@ impl ShmPromoteRing {
             let Some(done) = self.try_pop_done() else {
                 break;
             };
-            let slot = slot_table.get(blaze_own::blaze_int::idx(done.slot_idx));
+            let slot = slot_table.get((done.slot_idx as usize));
             let native_addr = usize::try_from(done.native_offset).ok().and_then(|off| {
                 let addr = native_base.checked_add(off)?;
-                addr.checked_add(blaze_own::blaze_int::idx(done.code_len))?;
+                addr.checked_add((done.code_len as usize))?;
                 Some(addr)
             });
 
@@ -1228,7 +1228,7 @@ fn init_mapped_region(
     layout: ShmRingLayout,
 ) -> ShmPromoteRing {
     // Initialize request cells first (`seq = index`).
-    let req_cap = blaze_own::blaze_int::idx(layout.req_capacity);
+    let req_cap = (layout.req_capacity as usize);
     // SAFETY: `layout.req_cells_offset` is 64-byte aligned and within `0..mapped_len`.
     let req_ptr = unsafe { base.as_ptr().add(layout.req_cells_offset) }.cast::<ReqCell>();
     for idx in 0..req_cap {
@@ -1241,7 +1241,7 @@ fn init_mapped_region(
     }
 
     // Initialize completion cells (`seq = index`).
-    let done_cap = blaze_own::blaze_int::idx(layout.done_capacity);
+    let done_cap = (layout.done_capacity as usize);
     // SAFETY: `layout.done_cells_offset` is 64-byte aligned and within `0..mapped_len`.
     let done_ptr = unsafe { base.as_ptr().add(layout.done_cells_offset) }.cast::<DoneCell>();
     for idx in 0..done_cap {
@@ -1253,7 +1253,7 @@ fn init_mapped_region(
     }
 
     // Initialize atomic pending bitset words to 0.
-    let pending_words = blaze_own::blaze_int::idx(layout.pending_word_count);
+    let pending_words = (layout.pending_word_count as usize);
     // SAFETY: `layout.pending_bits_offset` is 64-byte aligned and within `0..mapped_len`.
     let bits_ptr = unsafe { base.as_ptr().add(layout.pending_bits_offset) }.cast::<AtomicU64>();
     for idx in 0..pending_words {
@@ -1702,7 +1702,7 @@ mod tests {
         const TOTAL_ITEMS: u32 = PRODUCERS * ITEMS_PER_PRODUCER;
         const NATIVE_BASE: usize = 0x1000_0000;
 
-        let slot_table = [const { AtomicUsize::new(0) }; blaze_own::blaze_int::idx(SLOTS)];
+        let slot_table = [const { AtomicUsize::new(0) }; (SLOTS as usize)];
         let producers_done = AtomicBool::new(false);
         let enqueued_count = AtomicU32::new(0);
         let dropped_full_count = AtomicU32::new(0);

@@ -1150,7 +1150,7 @@ mod tests {
         while at + 8 <= bytes.len() {
             let len = u32::from_le_bytes(crate::ok(bytes[at..at + 4].try_into()));
             let sum = u32::from_le_bytes(crate::ok(bytes[at + 4..at + 8].try_into()));
-            let Some(end) = (at + 8).checked_add(blaze_own::blaze_int::idx(len)) else { break };
+            let Some(end) = (at + 8).checked_add((len as usize)) else { break };
             if end > bytes.len() {
                 break;
             }

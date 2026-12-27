@@ -114,7 +114,7 @@ impl<'w, N: Name> ScopeRead<'w, N> for &'w ScopeBuilder<'_, N> {
     }
 
     fn textual_prefix(self, len: u32, name: N) -> Option<Option<(ItemKey, MacroShapes)>> {
-        let prefix = self.textual.get(..idx(len))?;
+        let prefix = self.textual.get(..(len as usize))?;
         Some(prefix.iter().rev().find(|d| d.name == name).map(|d| (d.def, d.shapes)))
     }
 
@@ -153,10 +153,10 @@ impl<'w, N: Name> ScopeRead<'w, N> for ScopeView<'w> {
 
     fn textual_prefix(self, len: u32, name: N) -> Option<Option<(ItemKey, MacroShapes)>> {
         let defs = ScopeView::textual(&self);
-        if idx(len) > defs.len() {
+        if (len as usize) > defs.len() {
             return None;
         }
-        Some(defs.take(idx(len)).filter(|d| d.name == name.as_ref()).last().map(|d| (d.def, d.shapes)))
+        Some(defs.take((len as usize)).filter(|d| d.name == name.as_ref()).last().map(|d| (d.def, d.shapes)))
     }
 
     fn each_trait(self, each: &mut dyn FnMut(TraitEntry<'w>)) {

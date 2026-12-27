@@ -65,7 +65,7 @@ fn written_in_header<'n, S: NamesSource<'n>>(names: S, k: LibKey, start: u32, en
     let it = names.signature_text_of(k).ok_or("the impl has no text")?;
     let header = it.impl_header.ok_or("the impl's row has no header text")?;
     let at = header_at(it.text, header).ok_or("the header's text is not in the impl's text")?;
-    let (start, end) = (blaze_own::blaze_int::idx(start), blaze_own::blaze_int::idx(end));
+    let (start, end) = ((start as usize), (end as usize));
     if start >= end || start < at || end > at + header.len() {
         return Err("a member's range, or one past the header");
     }

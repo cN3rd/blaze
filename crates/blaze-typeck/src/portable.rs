@@ -675,7 +675,7 @@ impl ContentHash for PTys<'_> {
                 h.u64(tag);
             }
         }
-        h.u64(Cast::<usize, u64>::widen(self.lists_len()));
+        h.u64((self.lists_len() as u64));
         for t in self.lists() {
             h.u32(t.0);
         }
@@ -693,7 +693,7 @@ impl ContentHash for PTys<'_> {
 /// so the next hashed value cannot be mistaken for this table's metadata.
 fn hash_table_len(h: &mut StableHasher, nodes: usize, rows: usize, fields: usize) {
     let has_metadata = u64::from(rows != 0 || fields != 0);
-    h.u64(Cast::<usize, u64>::widen(nodes) | (has_metadata << 63));
+    h.u64((nodes as u64) | (has_metadata << 63));
 }
 
 /// Bind the field lookup table as well as the record nodes. Preserve the
@@ -708,12 +708,12 @@ fn hash_record_columns(
     if rows == 0 && fields == 0 {
         return;
     }
-    h.u64(Cast::<usize, u64>::widen(rows));
+    h.u64((rows as u64));
     for [schema, list] in schemas {
         h.u64(schema);
         h.u64(list);
     }
-    h.u64(Cast::<usize, u64>::widen(fields));
+    h.u64((fields as u64));
     for name in names {
         h.u64(name);
     }
@@ -1214,7 +1214,7 @@ fn stable_end(start: u32, count: usize) -> Result<u32, Full> {
     if count > u32_to_usize(u32::MAX - start) {
         return Err(Full);
     }
-    Ok(start + Cast::<usize, u32>::truncate(count))
+    Ok(start + (count as u32))
 }
 
 /// A table's own nodes and list entries in one of its two forms.
@@ -1280,7 +1280,7 @@ impl NodeIndex {
             return Err(Some(0));
         }
         let mask = self.slots.len() - 1;
-        let hash = foldhash::fast::FixedState::default().hash_one(n) & Cast::<usize, u64>::widen(mask);
+        let hash = foldhash::fast::FixedState::default().hash_one(n) & (mask as u64);
         let Ok(mut slot) = usize::try_from(hash) else { return Err(None) };
         for _ in 0..self.slots.len() {
             let Some(&ordinal) = self.slots.get(slot) else { return Err(None) };
@@ -1876,7 +1876,7 @@ impl<'a> PortableTys<'a> {
             if let PNode::Param(index) | PNode::ConstParam(index) = node {
                 let site = crate::error::ParamSite::PortableSubstitution { root, node: at };
                 let count = table_index(args.len())?;
-                let &arg = args.get(Cast::<u32, usize>::widen(index)).ok_or(CheckError::Malformed(Malformed::Param {
+                let &arg = args.get((index as usize)).ok_or(CheckError::Malformed(Malformed::Param {
                     index, args: count, site,
                 }))?;
                 view.node(arg)?;
@@ -1935,7 +1935,7 @@ impl<'a> PortableTys<'a> {
             if let (Some(repl), PNode::Param(index) | PNode::ConstParam(index)) = (args, node) {
                 let site = crate::error::ParamSite::PortableSubstitution { root, node: at };
                 let count = table_index(repl.len())?;
-                let &arg = repl.get(Cast::<u32, usize>::widen(index)).ok_or(CheckError::Malformed(Malformed::Param {
+                let &arg = repl.get((index as usize)).ok_or(CheckError::Malformed(Malformed::Param {
                     index,
                     args: count,
                     site,
@@ -2807,7 +2807,7 @@ impl<'a> OwnTys<'a> {
         if self.whole {
             return Ok(base.view());
         }
-        let (bn, bl) = (Cast::<u32, usize>::widen(self.base_nodes), Cast::<u32, usize>::widen(self.base_lists));
+        let (bn, bl) = ((self.base_nodes as usize), (self.base_lists as usize));
         let (brs, brn, brd) = (
             u32_to_usize(self.base_record_schemas),
             u32_to_usize(self.base_record_names),
@@ -2920,18 +2920,18 @@ pub(crate) mod encoded_ty_tag {
 
 const fn split_u128_words(v: u128) -> (u32, u32, u32, u32) {
     (
-        Cast::<u128, u32>::truncate(v),
-        Cast::<u128, u32>::truncate(v >> 32),
-        Cast::<u128, u32>::truncate(v >> 64),
-        Cast::<u128, u32>::truncate(v >> 96),
+        (v as u32),
+        ((v >> 32) as u32),
+        ((v >> 64) as u32),
+        ((v >> 96) as u32),
     )
 }
 
 const fn join_u128_words([w0, w1, w2, w3]: [u32; 4]) -> u128 {
-    Cast::<u32, u128>::widen(w0)
-        | (Cast::<u32, u128>::widen(w1) << 32)
-        | (Cast::<u32, u128>::widen(w2) << 64)
-        | (Cast::<u32, u128>::widen(w3) << 96)
+    (w0 as u128)
+        | ((w1 as u128) << 32)
+        | ((w2 as u128) << 64)
+        | ((w3 as u128) << 96)
 }
 
 const fn encode_int_ty(t: IntTy) -> u32 {
@@ -2951,7 +2951,7 @@ const fn decode_uint_ty(code: u32) -> Option<UintTy> {
 }
 
 const fn encode_float_ty(t: FloatTy) -> u32 {
-    Cast::<u8, u32>::widen(float_tag(t))
+    (float_tag(t) as u32)
 }
 
 const fn decode_float_ty(code: u32) -> Option<FloatTy> {
@@ -2965,7 +2965,7 @@ const fn decode_float_ty(code: u32) -> Option<FloatTy> {
 }
 
 const fn encode_mutbl_word(m: Mutbl) -> u32 {
-    Cast::<u8, u32>::widen(mutbl_tag(m))
+    (mutbl_tag(m) as u32)
 }
 
 const fn decode_mutbl_word(code: u32) -> Option<Mutbl> {
@@ -2979,7 +2979,7 @@ const fn decode_mutbl_word(code: u32) -> Option<Mutbl> {
 /// Encodes one [`PNode`] into its canonical 40-byte [`EncodedTyNode`].
 pub(crate) fn encode_pnode(n: PNode) -> EncodedTyNode {
     let [mut w0, mut w1, mut w2, mut w3, mut w4, mut w5, mut w6, mut w7, mut w8] = [ENCODED_TY_NONE; 9];
-    let split_u64 = |v: u64| (Cast::<u64, u32>::truncate(v), Cast::<u64, u32>::truncate(v >> 32));
+    let split_u64 = |v: u64| ((v as u32), ((v >> 32) as u32));
     let tag = match n {
         PNode::Bool => encoded_ty_tag::BOOL,
         PNode::Char => encoded_ty_tag::CHAR,
@@ -3497,8 +3497,8 @@ impl<'b> PTysView<'b> {
     fn visit_schemas(&self, mut accept: impl FnMut(RecordSchema, &'b [u64]) -> bool) -> Result<(), CheckError> {
         let mut next = 0u32;
         for (i, &[key, packed]) in self.record_schemas.iter().enumerate() {
-            let start = Cast::<u64, u32>::truncate(packed);
-            let len = Cast::<u64, u32>::truncate(packed >> 32);
+            let start = (packed as u32);
+            let len = ((packed >> 32) as u32);
             let bad = CheckError::Malformed(Malformed::List { column: "types.record_names", start, len });
             if start != (if len == 0 { 0 } else { next }) {
                 return Err(bad);

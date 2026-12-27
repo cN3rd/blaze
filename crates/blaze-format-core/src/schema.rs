@@ -121,7 +121,7 @@ impl<'a> Reader<'a> {
             match part {
                 Part::Str(text) => {
                     self.bytes = text.as_bytes();
-                    self.pending = Cast::<usize, u128>::widen(text.len());
+                    self.pending = (text.len() as u128);
                 }
                 Part::Schema(schema) => {
                     self.bytes = &schema.0.0;
@@ -129,7 +129,7 @@ impl<'a> Reader<'a> {
                 }
                 Part::U64(value) => {
                     self.remaining = 16;
-                    self.pending = 8 | (Cast::<u64, u128>::widen(*value) << 64);
+                    self.pending = 8 | (((*value) as u128) << 64);
                 }
             }
         }
@@ -237,7 +237,7 @@ const fn chunk(reader: &mut Reader<'_>, key: &[u32; 8], flags: u32) -> Output {
             let mut shift = 0;
             while shift < 32 {
                 let Some(byte) = reader.next() else { break 'fill };
-                *word |= Cast::<u8, u32>::widen(byte) << shift;
+                *word |= (byte as u32) << shift;
                 len += 1;
                 shift += 8;
             }

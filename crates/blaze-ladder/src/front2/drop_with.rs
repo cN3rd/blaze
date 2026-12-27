@@ -222,7 +222,7 @@ impl<'a> Env<'a> {
         let node = *self.tys.get(ty)?;
         if let Some((body, subst)) = self.subst {
             if let tc::PNode::Param(i) | tc::PNode::ConstParam(i) = node {
-                if let Some(bound) = *subst.get(blaze_own::blaze_int::idx(i))? {
+                if let Some(bound) = *subst.get((i as usize))? {
                     return Some((Self { tys: body, subst: None }, *body.get(bound)?));
                 }
             }
@@ -252,7 +252,7 @@ impl<'a> Env<'a> {
             let ((Param(i), Param(j)) | (ConstParam(i), ConstParam(j))) = (x, y) else {
                 return false;
             };
-            let index = blaze_own::blaze_int::idx(i);
+            let index = (i as usize);
             let already_used = renaming.contains(&Some(j));
             let Some(slot) = renaming.get_mut(index) else { return false };
             if already_used || slot.is_some() {
@@ -279,7 +279,7 @@ impl MatchedNeed {
         }
         let (Some(&x), Some(&y)) = (store.get(a), store.get(b)) else { return false };
         if let Param(i) | ConstParam(i) = y {
-            let index = blaze_own::blaze_int::idx(i);
+            let index = (i as usize);
             let Some(bound) = other.subst.get(index) else { return false };
             if let Some(value) = *bound {
                 return unify_pattern(store, a, body, value, &mut self.subst, depth);
@@ -357,7 +357,7 @@ pub(crate) fn unify_pattern(
     }
     let (Some(&pn), Some(&vn)) = (pat_tys.get(pat), val_tys.get(val)) else { return false };
     if let tc::PNode::Param(i) | tc::PNode::ConstParam(i) = pn {
-        let Some(slot) = subst.get_mut(blaze_own::blaze_int::idx(i)) else { return false };
+        let Some(slot) = subst.get_mut((i as usize)) else { return false };
         if let Some(prev) = *slot {
             return ptys_equal(val_tys, prev, val_tys, val, depth + 1);
         }
@@ -429,7 +429,7 @@ where
         let mut common = Vec::<MatchedNeed>::new();
         let mut base_subst = subst;
         let context = if let tc::PNode::Param(i) = ctx_node {
-            let Some(slot) = base_subst.get_mut(blaze_own::blaze_int::idx(i)) else {
+            let Some(slot) = base_subst.get_mut((i as usize)) else {
                 continue;
             };
             // Self may already fix C to a reference. Peel only the binding
@@ -457,7 +457,7 @@ where
         }
         for del_pat in pat.delegates.into_iter().flatten() {
             let inner_ty = if let tc::PNode::Param(i) = store_tys.node(del_pat)? {
-                let Some(bound) = subst.get(blaze_own::blaze_int::idx(i)).copied().flatten() else {
+                let Some(bound) = subst.get((i as usize)).copied().flatten() else {
                     continue 'patterns;
                 };
                 bound
@@ -621,7 +621,7 @@ pub(crate) fn copy_ty_into_portable<'a>(
     };
     let mapped = match node {
         tc::PNode::Param(i) | tc::PNode::ConstParam(i) => {
-            if let Some(&rep) = subst_args.get(blaze_own::blaze_int::idx(i)) {
+            if let Some(&rep) = subst_args.get((i as usize)) {
                 return Some(rep);
             }
             node

@@ -1606,15 +1606,15 @@ impl ItemWork<'_> {
     ) {
         if self.flags & SANS_IO == 0 {
             if let At::File(file) = self.at {
-                if let Some(index) = files.get(idx(file)).filter(|index| index.mentions_sans_io()) {
+                if let Some(index) = files.get((file as usize)).filter(|index| index.mentions_sans_io()) {
                     let text = self.whole;
                     let enclosing = || {
                         let Some((offset, _)) = span_in(text, self.it.text) else { return false };
                         #[cfg(test)]
                         if _rescan {
-                            return enclosing_block_has_sans_io(text, idx(offset));
+                            return enclosing_block_has_sans_io(text, (offset as usize));
                         }
-                        index.contains(intervals, idx(offset))
+                        index.contains(intervals, (offset as usize))
                     };
                     if (file != 0 && index.leading) || enclosing() {
                         self.flags |= SANS_IO;
@@ -1649,7 +1649,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         out.extend_from_slice(&key.0.0[8..]);
         Ok(())
     };
-    if names.files.len() >= idx(EXPANSION) {
+    if names.files.len() >= (EXPANSION as usize) {
         return Err(ItemsRecordError::TooBig { what: "a crate's files" });
     }
     let made_calls = names.expansions.values().filter(|e| e.made.is_some()).count();
@@ -1657,7 +1657,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     calls.extend(names.expansions.iter().filter_map(|(k, e)| e.made.map(|m| (*k, m))));
     calls.sort_unstable_by_key(|c| c.0);
     let calls = calls.as_slice();
-    if calls.len() >= idx(EXPANSION) {
+    if calls.len() >= (EXPANSION as usize) {
         return Err(ItemsRecordError::TooBig { what: "a crate's expansions" });
     }
 
@@ -2010,7 +2010,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
                 if tables.ctors.contains_key(key) {
                     flags |= CTOR_OR_WRITTEN_BY;
                 }
-                if module_sans_io.contains(idx(module)) {
+                if module_sans_io.contains((module as usize)) {
                     flags |= SANS_IO;
                 }
                 let foreign = if foreign_items.peek().map_or(false, |&&(row, _)| row == ordinal) {
@@ -2670,10 +2670,10 @@ impl From<SnapshotError<'_, '_>> for ItemsRecordError {
     #[inline(never)]
     fn from(error: SnapshotError<'_, '_>) -> Self {
         match error {
-            SnapshotError::MissingFile(index) => Self::Short { what: "a file row", at: idx(index) },
+            SnapshotError::MissingFile(index) => Self::Short { what: "a file row", at: (index as usize) },
             SnapshotError::MissingEntry(index) => Self::Short { what: "an entry of the current FileItems record", at: index.at() },
             SnapshotError::Cached(files, index) => files.get(&index).and_then(|answer| answer.as_ref().err())
-                .cloned().unwrap_or(Self::Short { what: "a cached file error", at: idx(index) }),
+                .cloned().unwrap_or(Self::Short { what: "a cached file error", at: (index as usize) }),
             SnapshotError::Unavailable(error) => Box::into_inner(error),
         }
     }
@@ -3712,7 +3712,7 @@ impl<'a> ItemsRecord<'a> {
     }
 
     fn module_key(&self, index: u32) -> Result<ItemKey, ItemReadError> {
-        let index = idx(index);
+        let index = (index as usize);
         if index < self.counts[T_MODULES] {
             Ok(key_at(self.bytes, self.row(T_MODULES, index)))
         } else {
@@ -3726,14 +3726,14 @@ impl<'a> ItemsRecord<'a> {
             return Ok(None);
         }
         if code & EXPANSION != 0 {
-            let i = idx(code & !EXPANSION);
+            let i = ((code & !EXPANSION) as usize);
             if i >= self.counts[T_EXPANSIONS] {
                 return Err(ItemReadError::Short { what: "an expansion row", at: i });
             }
             return Ok(Some(At::Expansion(key_at(self.bytes, self.row(T_EXPANSIONS, i)))));
         }
-        if idx(code) >= self.counts[T_FILES] {
-            return Err(ItemReadError::Short { what: "a file row", at: idx(code) });
+        if (code as usize) >= self.counts[T_FILES] {
+            return Err(ItemReadError::Short { what: "a file row", at: (code as usize) });
         }
         Ok(Some(At::File(code)))
     }
@@ -3804,7 +3804,7 @@ impl<'a> ItemsRecord<'a> {
 
     /// File `index` of the crate.
     pub fn file_surface(&self, index: u32) -> Result<Option<FileSurface<'a>>, ItemsRecordError> {
-        let index = idx(index);
+        let index = (index as usize);
         if index >= self.counts[T_FILES] {
             return Ok(None);
         }
@@ -3847,7 +3847,7 @@ impl<'a> ItemsRecord<'a> {
             None => {}
         }
         drop(files);
-        if idx(index) >= self.files() {
+        if (index as usize) >= self.files() {
             return Err(SnapshotError::MissingFile(index));
         }
         let answer = self.load_snapshot(index);
@@ -3876,7 +3876,7 @@ impl<'a> ItemsRecord<'a> {
 
     #[inline(never)]
     fn load_snapshot(&self, index: u32) -> Result<Snapshot<'a>, ItemsRecordError> {
-        let row = self.file_surface(index)?.ok_or(ItemsRecordError::Short { what: "a file row", at: idx(index) })?;
+        let row = self.file_surface(index)?.ok_or(ItemsRecordError::Short { what: "a file row", at: (index as usize) })?;
         let gone = || ItemsRecordError::Gone { krate: self.key, file: Some(index), call: None };
         let source = self.source.as_ref().ok_or_else(gone)?;
         let current = source(index, row.path, row.surface, self.edition())?.ok_or_else(gone)?;
@@ -3938,7 +3938,7 @@ impl<'a> ItemsRecord<'a> {
         let digests = { let alloc = self.alloc; FileItemsId::of_each(&texts, alloc) };
         // The zipped prefix is bounded by the record's u32 file count.
         for ((&source, digest), index) in files.iter().zip(digests).zip(0u32..) {
-            let saw = id_at(self.bytes, self.row(T_FILES, idx(index)));
+            let saw = id_at(self.bytes, self.row(T_FILES, (index as usize)));
             let result = check_solved_text(source)
                 .map_err(|why| ItemsRecordError::FileItemsBuild { file: index, why })
                 .and_then(|()| {
@@ -4018,7 +4018,7 @@ impl<'a> ItemsRecord<'a> {
     /// The stretch `span` of its text, the text checked as [`ItemsRecord::whole`] checks it.
     pub fn slice(&self, span: TextSpan, read: &dyn Fn(TextOf<'_>) -> Option<&'a str>) -> Result<&'a str, ItemsRecordError> {
         let text = self.whole(span.at, read)?;
-        let (start, len) = (idx(span.start), idx(span.len));
+        let (start, len) = ((span.start as usize), (span.len as usize));
         start
             .checked_add(len)
             .and_then(|end| text.get(start..end))
@@ -4381,7 +4381,7 @@ impl<'a> ItemsRecord<'a> {
         let (parent, flags) = (le32(b, r + 32), le32(b, r + 44));
         if flags & !(LISTED | MADE | HAS_PATH | MOD_SANS_IO | MOD_ANON_BLOCK) != 0
             || (flags & MADE != 0 && flags & LISTED == 0)
-            || (flags & MOD_ANON_BLOCK != 0 && (flags & MADE == 0 || parent == NONE || idx(parent) == i))
+            || (flags & MOD_ANON_BLOCK != 0 && (flags & MADE == 0 || parent == NONE || (parent as usize) == i))
         {
             return Err(ItemsRecordError::Byte { what: "anonymous module flags", byte: u8::try_from(flags).unwrap_or(u8::MAX) });
         }

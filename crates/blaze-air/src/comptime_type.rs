@@ -23,7 +23,7 @@ pub struct SynthTypeId(pub u32);
 
 impl SynthTypeId {
     pub const fn index(self) -> usize {
-        idx(self.0)
+        (self.0 as usize)
     }
 }
 
@@ -268,7 +268,7 @@ impl ComptimeTypeTable {
         let count = self.digests.len();
         let Ok(row) = len32(count) else {
             return Err(SynthTypeError::LimitExceeded {
-                what: "type index", count, max: idx(u32::MAX),
+                what: "type index", count, max: (u32::MAX as usize),
             });
         };
         let id = SynthTypeId(row);

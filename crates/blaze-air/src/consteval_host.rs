@@ -170,7 +170,7 @@ fn encode_args(mut h: Hasher, arena: &ComptimeTypeArena, args: &[ComptimeArgVal<
                 h.update(&[2, u8::from(b)]);
             }
             ComptimeArgVal::Str(s) => {
-                let len = Cast::<usize, u64>::widen(s.len());
+                let len = (s.len() as u64);
                 h.update(&[3]).update(&len.to_le_bytes()).update(s.as_bytes());
             }
         }
@@ -372,7 +372,7 @@ use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
 
     impl<H: ConstEvalHost> Walk<'_, H> {
         fn number(&mut self, n: usize) {
-            self.hash.update(&Cast::<usize, u64>::widen(n).to_le_bytes());
+            self.hash.update(&(n as u64).to_le_bytes());
         }
 
         fn text(&mut self, s: &str) {

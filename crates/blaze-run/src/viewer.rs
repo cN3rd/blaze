@@ -108,7 +108,7 @@ pub fn toggle(slots: &[SlotId], hooks: Hooks, on: bool, out: &mut GuardedVec<u8>
     head(UINT, TOGGLE, out);
     head(UINT, u64::from(hooks.0), out);
     out.push(if on { TRUE } else { FALSE });
-    head(ARRAY, Cast::<usize, u64>::widen(slots.len()), out);
+    head(ARRAY, (slots.len() as u64), out);
     for slot in slots {
         head(UINT, u64::from(slot.0), out);
     }
@@ -187,12 +187,12 @@ pub fn read(bytes: &[u8], most_slots: usize, slots: &mut GuardedVec<SlotId>) -> 
     };
     let at = reader.at;
     let len = reader.head(ARRAY, "array of slots")?;
-    if len > Cast::<usize, u64>::widen(most_slots) {
+    if len > (most_slots as u64) {
         return Err(Bad::TooMany { slots: len, most: most_slots });
     }
     // Even the shortest slot occupies one byte. A length head alone must
     // never drive an allocation, even with an unrestricted caller cap.
-    if len > Cast::<usize, u64>::widen(bytes.len() - reader.at) {
+    if len > ((bytes.len() - reader.at) as u64) {
         return Err(Bad::Truncated { at: bytes.len() });
     }
     let count = usize::try_from(len).map_err(|_| Bad::TooLarge { at, what: "slot count", found: len })?;
@@ -324,7 +324,7 @@ mod presence_tests {
     fn a_truncated_slot_array_cannot_reserve_its_declared_length() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = GuardedVec::from_slice_in(&[0x85, 1, 0, 1, TRUE], alloc);
-        head(ARRAY, Cast::<usize, u64>::widen(usize::MAX), &mut bytes);
+        head(ARRAY, (usize::MAX as u64), &mut bytes);
         let mut slots = GuardedVec::new_in(alloc);
         assert_eq!(read(&bytes, usize::MAX, &mut slots), Err(Bad::Truncated { at: bytes.len() }));
         assert!(slots.is_empty());

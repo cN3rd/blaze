@@ -141,7 +141,7 @@ fn copy_substitution(
     subst: &mut alloc::vec::Vec<Ty>
 ) -> Result<(), CheckError> {
     let n = cx.list_len(args);
-    subst.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+    subst.try_reserve_exact((n as usize).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
     for i in 0..n {
         subst.push(cx.list_get(args, i));
     }
@@ -204,7 +204,7 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
         let Some(own) = self.own.filter(|o| o.owner == owner) else {
             return self.asked.closure_of(cx, owner, ordinal, args, depth);
         };
-        let i = idx(ordinal);
+        let i = (ordinal as usize);
         let (Some(&kind), Some(&sig), Some(&env)) = (own.kinds.get(i), own.sigs.get(i), own.upvars.get(i)) else {
             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))).into());
         };
@@ -343,7 +343,7 @@ impl RegionWalk<'_, '_> {
         }
         let own = region_arity(t, node, self.arity).map_err(|n| self.malformed(RegionColumnWhy::NotKnown(n)))?;
         let overflow = || self.malformed(RegionColumnWhy::Overflow { node: t });
-        let end = self.pos.checked_add(idx(own)).ok_or_else(overflow)?;
+        let end = self.pos.checked_add((own as usize)).ok_or_else(overflow)?;
         let Some(slots) = self.slots.get(self.pos..end) else {
             return Err(self.malformed(RegionColumnWhy::Short {
                 node: t, pos: u32::try_from(self.pos).unwrap_or(u32::MAX), len: u32::try_from(self.slots.len()).unwrap_or(u32::MAX),
@@ -564,12 +564,12 @@ fn import_iter<S: ClosureSource>(
             PNode::Error => cx.mk(TyView::Error)?,
             PNode::ExAuto(k) => cx.mk(TyView::ExAuto(k))?,
             PNode::Foreign(k) => cx.mk(TyView::Foreign(k))?,
-            PNode::Param(i) => match subst.get(idx(i)) {
+            PNode::Param(i) => match subst.get((i as usize)) {
                 Some(&s) if cx.terms.cx.tys.node_at(s.0).and_then(|n| n.as_ty()).is_some() => s,
                 Some(&s) => return Err(CheckError::Malformed(Malformed::Sort { node: s.0 }).into()),
                 None => cx.mk(TyView::Param(i))?,
             },
-            PNode::ConstParam(i) => match subst.get(idx(i)) {
+            PNode::ConstParam(i) => match subst.get((i as usize)) {
                 Some(&s) if cx.terms.cx.tys.node_at(s.0).and_then(|n| n.as_const()).is_some() => s,
                 Some(&s) => return Err(CheckError::Malformed(Malformed::Sort { node: s.0 }).into()),
                 None => cx.mk(TyView::ConstParam(i))?,
@@ -1041,7 +1041,7 @@ pub(crate) fn export_list_as(
     let n = cx.list_len(l);
     let mut v = crate::scratch_vec(cx.alloc());
     { 
-        v.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        v.try_reserve_exact((n as usize).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = cx.list_get(l, i);
             let Some(p) = export_as(cx, t, ground, keep, depth)? else { return Ok(None) };
@@ -1554,7 +1554,7 @@ fn resolve_in<W: World>(
     let Some(parent) = reads.assoc_parent(item)? else { return Ok(Resolved { item, args }) };
     let Some(t) = reads.trait_def(parent.container)? else { return Ok(Resolved { item, args }) };
     let trait_ = parent.container;
-    let n = idx(t.generics);
+    let n = (t.generics as usize);
     if n == 0 {
         return Err(ResolveError::NotGround { item });
     }

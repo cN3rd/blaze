@@ -272,7 +272,7 @@ fn plan_moves(
     }
     let poll = record.poll(lo);
     // The seal refuses a poll naming no loop (record/form.rs `PollHeader`).
-    let header = record.loop_header(blaze_own::blaze_int::idx(poll.header));
+    let header = record.loop_header((poll.header as usize));
     let frame: Frame = record.unwind_frame().ok_or(PollError::NoFrame { offset })?;
     let entry = records.variant(base, poll.header).ok_or(PollError::NoVariant { offset, header: poll.header })?;
     if available == RegisterSet::GeneralOnly && frame.d_pairs != 0 {
@@ -718,7 +718,7 @@ impl OsrRegistry {
         }
         if ptr::eq(self, &GLOBAL_OSR_REGISTRY) {
             let Some((base, view)) = self.holding(fast_base) else { return false };
-            if base != fast_base || blaze_own::blaze_int::idx(header) >= view.loops() {
+            if base != fast_base || (header as usize) >= view.loops() {
                 return false;
             }
         }

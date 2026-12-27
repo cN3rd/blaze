@@ -313,7 +313,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 }
                 AsmPieceRec::OPERAND => {
                     let p = placed
-                        .get(idx(piece.a))
+                        .get((piece.a as usize))
                         .copied()
                         .flatten()
                         .ok_or(unsupported(inst, op, "an `asm!` placeholder past its operands"))?;
@@ -344,7 +344,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         }
         let sym_sites = reader.finish().map_err(refused)?;
         for s in sym_sites.as_slice().iter() {
-            let sym = idx(s.sym);
+            let sym = (s.sym as usize);
             let &target = syms.get(sym).ok_or(unsupported(inst, op, "an assembler site past its `sym` operands"))?;
             match target {
                 SymTarget::Record { place } => {
@@ -371,7 +371,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             let (ty, off) = match pair {
                 None => (result, self.cell_of(inst)),
                 Some(tys) => {
-                    let &ty = tys.get(idx(member)).ok_or(unsupported(inst, op, "output index outside the result pair"))?;
+                    let &ty = tys.get((member as usize)).ok_or(unsupported(inst, op, "output index outside the result pair"))?;
                     (ty, self.value_word_at(inst, member))
                 }
             };

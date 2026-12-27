@@ -314,7 +314,7 @@ fn side_toolchain<'a>(
         }
         keep[u] = true;
         if all[u].kind != ToolchainKind::ProcMacro {
-            todo.extend(all[u].deps().map(|(_, d)| idx(d)));
+            todo.extend(all[u].deps().map(|(_, d)| (d as usize)));
         }
     }
     let kept = |row: &UnitRow<'_>| row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host);
@@ -348,9 +348,9 @@ fn side_toolchain<'a>(
         let mut deps = GuardedVec::new_in(alloc);
         if !proc_macro_kind {
             for (name, d) in row.deps() {
-                let to = at_of[idx(d)];
+                let to = at_of[(d as usize)];
                 if to == usize::MAX {
-                    let dep = &all[idx(d)];
+                    let dep = &all[(d as usize)];
                     return Err(UnitsError::DependencyNotKept {
                         krate: krate.lib,
                         kind: "lib",

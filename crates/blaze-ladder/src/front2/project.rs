@@ -1341,8 +1341,8 @@ fn local_non_exhaustive_enum_requires_named_variants() {
     assert_eq!(finding.lint, "wildcard-enum-match");
     assert!(finding.text.contains("model::State`"), "{finding:?}");
     let item = crate::must_some(names.item_text(ready), "ready source").text;
-    let start = blaze_own::blaze_int::idx(finding.start);
-    let end = blaze_own::blaze_int::idx(finding.end);
+    let start = (finding.start as usize);
+    let end = (finding.end as usize);
     assert_eq!(item.get(start..end), Some("_"));
 }
 

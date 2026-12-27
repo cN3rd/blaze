@@ -960,7 +960,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         None => self.ty.list_len(field_tys),
                     };
                     let tail = if cur_state == 2
-                        && RecordSchema::is_open_arity(blaze_own::blaze_int::idx(explicit_n), self.ty.list_len(field_tys))
+                        && RecordSchema::is_open_arity((explicit_n as usize), self.ty.list_len(field_tys))
                     {
                         Some(self.ty.list_get(field_tys, explicit_n))
                     } else {

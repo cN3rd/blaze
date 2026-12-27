@@ -202,7 +202,7 @@ struct Sink<'a> {
 impl WantSink for Sink<'_> {
     fn want(&self, krate: u32, module: Option<ItemKey>, walk: bool) {
         let mut w = self.wants.borrow_mut();
-        let e = w.entry(krate).or_insert_with(|| Want { krate: idx(krate), modules: GuardedVec::new_in(self.alloc), walk: false });
+        let e = w.entry(krate).or_insert_with(|| Want { krate: (krate as usize), modules: GuardedVec::new_in(self.alloc), walk: false });
         e.walk |= walk;
         if let Some(m) = module {
             e.modules.push(m);

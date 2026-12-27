@@ -372,7 +372,7 @@ fn decimal(n: usize, out: &mut GuardedString<'_>) {
     }
     while place != 0 {
         // The remainder is a single decimal digit.
-        out.push(char::from(b'0' + Cast::<usize, u8>::truncate(n / place % 10)));
+        out.push(char::from(b'0' + ((n / place % 10) as u8)));
         place /= 10;
     }
 }
@@ -633,7 +633,7 @@ fn read_array<const N: usize>(cur: &mut &[u8], err: ShimError) -> Result<[u8; N]
 }
 
 fn read_u32(cur: &mut &[u8], err: ShimError) -> Result<usize, ShimError> {
-    Ok(idx(u32::from_le_bytes(read_array(cur, err)?)))
+    Ok((u32::from_le_bytes(read_array(cur, err)?) as usize))
 }
 
 fn read_bytes_u32<'b>(cur: &mut &'b [u8], err: ShimError) -> Result<&'b [u8], ShimError> {

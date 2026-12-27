@@ -74,7 +74,7 @@ fn off32(at: u64) -> Result<u32, UnwindInfoError> {
 
 /// What the rows make: checked once, before anything is written.
 struct Shape {
-    personalities: [u32; idx(MOST_PERSONALITIES)],
+    personalities: [u32; (MOST_PERSONALITIES as usize)],
     count: usize,
     entries: usize,
     lsdas: usize,
@@ -104,7 +104,7 @@ impl Shape {
             + LSDA_ENTRY_LEN.widen_to::<u64>() * self.lsdas.widen_to::<u64>()
             + PAGE_HEADER_LEN.widen_to::<u64>() * pages
             + PAGE_ENTRY_LEN.widen_to::<u64>() * self.entries.widen_to::<u64>();
-        let len = idx(off32(bytes)?);
+        let len = ((off32(bytes)?) as usize);
         if len > isize::MAX.unsigned_abs() {
             return Err(UnwindInfoError::Unsorted { at: bytes });
         }
@@ -123,7 +123,7 @@ impl Shape {
 }
 
 fn shape(rows: &[Row]) -> Result<Shape, UnwindInfoError> {
-    let mut s = Shape { personalities: [0; idx(MOST_PERSONALITIES)], count: 0, entries: 0, lsdas: 0, end: 0 };
+    let mut s = Shape { personalities: [0; (MOST_PERSONALITIES as usize)], count: 0, entries: 0, lsdas: 0, end: 0 };
     let mut prev: Option<u64> = None;
     for row in rows {
         let start = off32(row.start)?;
@@ -400,7 +400,7 @@ fn read_cie(b: &[u8], cie: usize, error: UnwindInfoError) -> Result<Cie, UnwindI
     if length < 4 || length == u32::MAX {
         return Err(error);
     }
-    let length = idx(length);
+    let length = (length as usize);
     let end = cie.checked_add(4).ok_or(error)?.checked_add(length).ok_or(error)?;
     let b = b.get(..end).ok_or(error)?;
     if read32(b, cie + 4).ok_or(error)? != 0 {
@@ -528,7 +528,7 @@ fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -
         if length == u32::MAX {
             return Err(bad(eh_frame_at, at)); // 64-bit DWARF is not written by any aarch64 compiler
         }
-        let length = idx(length);
+        let length = (length as usize);
         let end = (at + 4).checked_add(length).ok_or(bad(eh_frame_at, at))?;
         if length < 4 {
             return Err(bad(eh_frame_at, at));
@@ -551,7 +551,7 @@ fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -
             cached = Some((at, cie));
         } else {
             let error = bad(eh_frame_at, at);
-            let id = idx(id);
+            let id = (id as usize);
             let offset = (at + 4).checked_sub(id).ok_or(error)?;
             let cie = match cached {
                 Some((pos, Ok(info))) if pos == offset => Ok(info),
@@ -584,7 +584,7 @@ fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -
                             if len < 4 || len == u32::MAX {
                                 return Err(error);
                             }
-                            let len = idx(len);
+                            let len = (len as usize);
                             cur = (cur + 4).checked_add(len).ok_or(error)?;
                         }
                         if cur != offset {

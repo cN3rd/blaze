@@ -122,7 +122,7 @@ fn a_member_finds_its_owner_in_one_search() {
     }
 
     // PLANTED BUG 1: the section's first row names another owner's row.
-    let at = idx(u32::from_le_bytes(bytes[8 + 4 * F_OWNED_AT..][..4].try_into().expect("four bytes")));
+    let at = (u32::from_le_bytes(bytes[8 + 4 * F_OWNED_AT..][..4].try_into().expect("four bytes")) as usize);
     assert!(at % 16 == 0 && at + members.len() * OWNED_ROW <= bytes.len(), "the section at {at} lies in the record's {} bytes", bytes.len());
     let first: ItemKey = record.owned_key_at(0).unwrap_or_else(|e| panic!("first owned key: {e:?}")).unwrap_or_else(|| panic!("no first owned row"));
     let (_, true_owner, first_name) = *members.iter().find(|m| m.0 == first).unwrap_or_else(|| panic!("the section's first key {first:?} is no listed member"));

@@ -174,7 +174,7 @@ impl core::fmt::Debug for AirLirMeta {
 pub struct AirTy(pub u32);
 
 impl AirTy {
-    pub const fn index(self) -> usize { idx(self.0) }
+    pub const fn index(self) -> usize { (self.0 as usize) }
 }
 
 impl Wire for AirTy {
@@ -189,7 +189,7 @@ impl Wire for AirTy {
 pub struct ItemId(pub u32);
 
 impl ItemId {
-    pub const fn index(self) -> usize { idx(self.0) }
+    pub const fn index(self) -> usize { (self.0 as usize) }
 }
 
 impl Wire for ItemId {
@@ -203,7 +203,7 @@ impl Wire for ItemId {
 pub struct Local(pub u32);
 
 impl Local {
-    pub const fn index(self) -> usize { idx(self.0) }
+    pub const fn index(self) -> usize { (self.0 as usize) }
 }
 
 impl Wire for Local {
@@ -217,7 +217,7 @@ impl Wire for Local {
 pub struct PlaceId(pub u32);
 
 impl PlaceId {
-    pub const fn index(self) -> usize { idx(self.0) }
+    pub const fn index(self) -> usize { (self.0 as usize) }
 }
 
 impl Wire for PlaceId {
@@ -231,7 +231,7 @@ impl Wire for PlaceId {
 pub struct Block(pub u32);
 
 impl Block {
-    pub const fn index(self) -> usize { idx(self.0) }
+    pub const fn index(self) -> usize { (self.0 as usize) }
 }
 
 impl Wire for Block {
@@ -245,7 +245,7 @@ impl Wire for Block {
 pub struct CalleeId(pub u32);
 
 impl CalleeId {
-    pub const fn index(self) -> usize { idx(self.0) }
+    pub const fn index(self) -> usize { (self.0 as usize) }
 }
 
 impl Wire for CalleeId {
@@ -259,7 +259,7 @@ impl Wire for CalleeId {
 pub struct ConstId(pub u32);
 
 impl ConstId {
-    pub const fn index(self) -> usize { idx(self.0) }
+    pub const fn index(self) -> usize { (self.0 as usize) }
 }
 
 impl Wire for ConstId {
@@ -273,7 +273,7 @@ impl Wire for ConstId {
 pub struct ConstBitsId(pub u32);
 
 impl ConstBitsId {
-    pub const fn index(self) -> usize { idx(self.0) }
+    pub const fn index(self) -> usize { (self.0 as usize) }
 }
 
 impl Wire for ConstBitsId {
@@ -292,7 +292,7 @@ impl Range {
     pub const EMPTY: Self = Self { start: 0, end: 0 };
 
     pub const fn range(self) -> core::ops::Range<usize> {
-        idx(self.start)..idx(self.end)
+        (self.start as usize)..(self.end as usize)
     }
 
     pub const fn len(self) -> u32 {
@@ -304,7 +304,7 @@ impl Range {
     }
 
     const fn fits(self, len: usize) -> bool {
-        self.start <= self.end && idx(self.end) <= len
+        self.start <= self.end && (self.end as usize) <= len
     }
 }
 
@@ -538,13 +538,13 @@ fn decode_ty_form(words: TyWords) -> Option<PortableTy> {
         CHAR => Char,
         NEVER => Never,
         STR => Str,
-        INT => *SIGNED.get(idx(a))?,
-        UINT => *UNSIGNED.get(idx(a))?,
+        INT => *SIGNED.get((a as usize))?,
+        UINT => *UNSIGNED.get((a as usize))?,
         BIT_INT if a <= 1 && (1..=127).contains(&b) && !matches!(b, 8 | 16 | 32 | 64) => {
             let Ok(bits) = u8::try_from(b) else { return None };
             BitInt { signed: a == 1, bits }
         }
-        FLOAT => *FLOATS.get(idx(a))?,
+        FLOAT => *FLOATS.get((a as usize))?,
         REF if a == 0 => SharedRef(AirTy(b)),
         REF if a == 1 => MutRef(AirTy(b)),
         PTR if a == 0 => RawConst(AirTy(b)),
@@ -735,10 +735,10 @@ const fn split_wide(bits: u128) -> [u32; 4] {
 }
 
 const fn join_wide([a, b, c, d]: [u32; 4]) -> u128 {
-    Cast::<u32, u128>::widen(a)
-        | (Cast::<u32, u128>::widen(b) << 32)
-        | (Cast::<u32, u128>::widen(c) << 64)
-        | (Cast::<u32, u128>::widen(d) << 96)
+    (a as u128)
+        | ((b as u128) << 32)
+        | ((c as u128) << 64)
+        | ((d as u128) << 96)
 }
 
 /// Enumerate word-level representations alongside their Rust forms. The only persisted values
@@ -2796,7 +2796,7 @@ impl<'a> LoweringView<'a> {
 
 fn physical_index(order: Option<&[u32]>, index: usize) -> Option<usize> {
     match order {
-        Some(order) => Some(idx(*order.get(index)?)),
+        Some(order) => Some(((*order.get(index)?) as usize)),
         None => Some(index),
     }
 }
@@ -3047,7 +3047,7 @@ fn verify_order(order: &[u32], len: usize, scratch: Option<Alloc<'_>>) -> Result
 
 fn valid_order_prefix(order: &[u32], len: usize, start: usize, seen: &mut [u64]) -> usize {
     for (logical, &physical) in order.iter().enumerate() {
-        let index = idx(physical);
+        let index = (physical as usize);
         if index >= len {
             return logical;
         }
@@ -3133,8 +3133,8 @@ impl Columns<'_> {
             if !item(ItemId(entry.item))
                 || entry.body_start < last_body_end
                 || entry.body_start >= entry.body_end
-                || idx(entry.body_start) % blaze_format::ALIGN != 0
-                || idx(entry.body_end) > self.data.len()
+                || (entry.body_start as usize) % blaze_format::ALIGN != 0
+                || (entry.body_end as usize) > self.data.len()
                 || previous_item.is_some_and(|id| id >= entry.item)
             {
                 return Err(bad_row(BodyColumn::LocalItems, index));
@@ -3179,7 +3179,7 @@ impl Columns<'_> {
             match row.kind {
                 LocalKind::Return => false,
                 LocalKind::Param(param) => {
-                    !params_finished && idx(param) == index - 1
+                    !params_finished && (param as usize) == index - 1
                 }
                 LocalKind::Var(_) | LocalKind::Temp(_) => {
                     params_finished = true;
@@ -3236,7 +3236,7 @@ impl Columns<'_> {
         verify_rows(self.loans, BodyColumn::Loans, |index, loan| {
             place(loan.place)
                 && loan.origin < self.origins
-                && self.statement_at(idx(loan.statement)).is_some_and(|row| {
+                && self.statement_at((loan.statement as usize)).is_some_and(|row| {
                     matches!(
                         row.kind,
                         StmtKind::BorrowPlace { place, kind, loan: id, .. }
@@ -3245,7 +3245,7 @@ impl Columns<'_> {
                 })
         })?;
         verify_rows(self.subsets, BodyColumn::Subsets, |_, subset| {
-            idx(subset.statement) < self.statements.len()
+            (subset.statement as usize) < self.statements.len()
                 && subset.from < self.origins
                 && subset.into < self.origins
         })?;
@@ -3260,8 +3260,8 @@ impl Columns<'_> {
             end = block.stmts.end;
             true
         })?;
-        if idx(end) != self.statements.len() {
-            return Err(bad_row(BodyColumn::Statements, idx(end)));
+        if (end as usize) != self.statements.len() {
+            return Err(bad_row(BodyColumn::Statements, (end as usize)));
         }
         for index in 0..self.blocks.len() {
             let block = self.blocks.get(index).ok_or_else(|| bad_row(BodyColumn::Blocks, index))?;
@@ -3269,7 +3269,7 @@ impl Columns<'_> {
                 let row = self.statement_at(statement)
                     .ok_or_else(|| bad_row(BodyColumn::Statements, statement))?;
                 if row.span.lo > row.span.hi
-                    || row.kind.is_terminator() != (statement + 1 == idx(block.stmts.end))
+                    || row.kind.is_terminator() != (statement + 1 == (block.stmts.end as usize))
                     || !self.statement(block.stmts, statement, row.kind, work)
                 {
                     return Err(bad_row(BodyColumn::Statements, statement));
@@ -3324,7 +3324,7 @@ impl Columns<'_> {
             }
             Proj::Field(field) => {
                 if let PortableTy::Tuple(fields) | PortableTy::Record { fields, .. } = parent {
-                    return self.tys.list(fields).and_then(|mut tys| tys.nth(idx(field))) == Some(result);
+                    return self.tys.list(fields).and_then(|mut tys| tys.nth((field as usize))) == Some(result);
                 }
                 true
             }
@@ -3387,7 +3387,7 @@ impl Columns<'_> {
 
     fn valid_asm_references(&self) -> bool {
         for piece in self.lir.asm_pieces {
-            if piece.kind == ASM_CONST_PIECE && !self.consts.get(idx(piece.a)).is_some_and(|row| {
+            if piece.kind == ASM_CONST_PIECE && !self.consts.get((piece.a as usize)).is_some_and(|row| {
                 matches!(row.kind, ConstKind::Scalar { .. } | ConstKind::Item { .. }
                     | ConstKind::Anon(_) | ConstKind::Param(_))
             }) {
@@ -3399,11 +3399,11 @@ impl Columns<'_> {
             if kind != AsmOperandKind::Sym {
                 return kind != AsmOperandKind::Label && reg.aux == 0;
             }
-            let Some(reference) = self.lir.refs.get(idx(reg.aux)) else { return false };
+            let Some(reference) = self.lir.refs.get((reg.aux as usize)) else { return false };
             match RefKind::from_word(reference.kind) {
                 Some(RefKind::Func) => matches!(self.callees.get(idx(reference.place)),
                     Some(Callee::FnItem { .. } | Callee::Method { .. })),
-                Some(RefKind::Static) => self.refs.get(idx(reference.place))
+                Some(RefKind::Static) => self.refs.get((reference.place as usize))
                     .is_some_and(|item| item.kind == ref_kind::STATIC
                         && item.flags & ref_flags::IS_THREAD_LOCAL == 0),
                 Some(RefKind::Tls | RefKind::Data | RefKind::Vtable) | None => false,
@@ -3425,14 +3425,14 @@ impl Columns<'_> {
         match stmt {
             StmtKind::Assign { dest, value } => place(dest) && self.value(value),
             StmtKind::BorrowPlace { dest, place: src, kind, loan } => {
-                place(dest) && place(src) && self.loans.get(idx(loan)).is_some_and(|row| {
-                    row.place == src && row.kind == kind && idx(row.statement) == index
+                place(dest) && place(src) && self.loans.get((loan as usize)).is_some_and(|row| {
+                    row.place == src && row.kind == kind && (row.statement as usize) == index
                 })
             }
             // Across blocks, logical order need not be dominance order.
-            StmtKind::TwoPhaseActivate(loan) => self.loans.get(idx(loan))
+            StmtKind::TwoPhaseActivate(loan) => self.loans.get((loan as usize))
                 .is_some_and(|row| row.kind == BorrowKind::TwoPhase
-                    && (idx(row.statement) < index || row.statement >= stmts.end)),
+                    && ((row.statement as usize) < index || row.statement >= stmts.end)),
             StmtKind::LoadPlace { dest, place: src } | StmtKind::MovePlace { dest, place: src } => {
                 place(dest) && place(src)
             }
@@ -3459,7 +3459,7 @@ impl Columns<'_> {
             }
             StmtKind::SwitchInt { on, cases, otherwise } => {
                 self.operand(on) && block(otherwise) && cases.fits(self.cases.len())
-                    && charge(work, idx(cases.len()).saturating_mul(size_of::<[u32; 5]>()))
+                    && charge(work, (cases.len() as usize).saturating_mul(size_of::<[u32; 5]>()))
                     && cases.range().zip(cases.range().skip(1)).all(|(left, right)| {
                         self.cases.get(left).zip(self.cases.get(right))
                             .is_some_and(|(a, b)| a.value < b.value)
@@ -3467,7 +3467,7 @@ impl Columns<'_> {
             }
             StmtKind::Goto(id) | StmtKind::Defer(id) => block(id),
             StmtKind::InlineAsm { asm, operands: ops, outputs, next, unwind, .. } => {
-                let Some(row) = self.lir.asms.get(idx(asm)) else { return false };
+                let Some(row) = self.lir.asms.get((asm as usize)) else { return false };
                 let Some(registers) = table_rows(self.lir.asm_operands, row.operands_first, row.operands_len)
                 else { return false };
                 if next.is_none() != (row.options & AsmRec::NORETURN != 0)
@@ -3520,7 +3520,7 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
 
     let head = lir.head;
     if !matches!(head.ptr_bits, 0 | 32 | 64) || head.attrs & !FnAttrs::ALL != 0
-        || (idx(head.sig) >= lir.sigs.len() && !(head.sig == 0 && lir.sigs.is_empty()))
+        || ((head.sig as usize) >= lir.sigs.len() && !(head.sig == 0 && lir.sigs.is_empty()))
         || core::str::from_utf8(lir.features).is_err()
     {
         return false;
@@ -3533,7 +3533,7 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
             let Some(next) = first.checked_add(len) else { return false };
             end = next;
             true
-        }) && idx(end) == total
+        }) && (end as usize) == total
     }
     if !tiles(lir.compounds.iter().map(|r| (r.first, r.len)), lir.compound_tys.len())
         || !tiles(lir.sigs.iter().map(|r| (r.first, u32::from(r.params) + u32::from(r.rets))), lir.sig_params.len())
@@ -3557,17 +3557,17 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
         || lir.sig_params.iter().any(|r| {
             let ty = Ty(r.ty);
             !ty.is_valid() || ty.is_none()
-                || ty.compound_row().is_some_and(|id| idx(id) >= lir.compounds.len())
+                || ty.compound_row().is_some_and(|id| (id as usize) >= lir.compounds.len())
                 || Ext::from_byte(r.ext).is_none() || ParamKind::from_byte(r.kind).is_none()
-                || idx(r.facts) > lir.param_facts.len()
+                || (r.facts as usize) > lir.param_facts.len()
         })
-        || lir.param_facts.iter().any(|r| idx(r.range) > lir.ranges.len()
+        || lir.param_facts.iter().any(|r| (r.range as usize) > lir.ranges.len()
             || r.align >= 64 || r.pad != [0; 6])
-        || lir.mem_attrs.iter().any(|r| idx(r.range) > lir.ranges.len()
+        || lir.mem_attrs.iter().any(|r| (r.range as usize) > lir.ranges.len()
             || r.bits & !mem_bits != 0 || r.align >= 64 || r.src_align >= 64 || r.pointee_align >= 64)
         || lir.refs.iter().any(|r| match RefKind::from_word(r.kind) {
             None => true,
-            Some(RefKind::Data) => idx(r.place) >= lir.datas.len(),
+            Some(RefKind::Data) => (r.place as usize) >= lir.datas.len(),
             Some(RefKind::Func | RefKind::Static | RefKind::Tls | RefKind::Vtable) => false,
         })
     {
@@ -3592,7 +3592,7 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
         for reloc in relocs {
             let Some(end) = reloc.offset.checked_add(width) else { return false };
             let i = positions.partition_point(|p| u64::from(p.offset) + 4 <= u64::from(reloc.offset));
-            if idx(reloc.target) >= lir.refs.len() || end > data.bytes_len
+            if (reloc.target as usize) >= lir.refs.len() || end > data.bytes_len
                 || positions.get(i).is_some_and(|p| p.offset < end)
             {
                 return false;
@@ -3616,28 +3616,28 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
             return false;
         }
     }
-    let parent = |id: u32, len: usize| id == NONE || idx(id) < len;
+    let parent = |id: u32, len: usize| id == NONE || (id as usize) < len;
     lir.asm_operands.iter().all(|r| {
         let Some(kind) = AsmOperandKind::from_byte(r.kind) else { return false };
         r.class <= 1 && r.pad == [0; 2] && text(lir.asm_text, r.reg_first, r.reg_len)
-            && (kind != AsmOperandKind::Sym || idx(r.aux) < lir.refs.len())
+            && (kind != AsmOperandKind::Sym || (r.aux as usize) < lir.refs.len())
     })
-        && lir.intrinsics.iter().all(|r| idx(r.sig) < lir.sigs.len()
+        && lir.intrinsics.iter().all(|r| (r.sig as usize) < lir.sigs.len()
             && text(lir.names, r.name_first, r.name_len))
         && lir.slots.iter().all(|r| SlotKind::from_byte(r.kind).is_some() && r.pad == [0; 2] && r.align < 32)
         && (lir.span_scopes.is_empty() || lir.span_scopes.len() == lir.spans.len())
         && (lir.span_inlined.is_empty() || lir.span_inlined.len() == lir.spans.len())
-        && lir.span_scopes.iter().all(|&s| s < SCOPE_IN || idx(s - SCOPE_IN) < lir.scope_parents.len())
+        && lir.span_scopes.iter().all(|&s| s < SCOPE_IN || ((s - SCOPE_IN) as usize) < lir.scope_parents.len())
         && lir.span_inlined.iter().all(|&i| parent(i, lir.inlined.len()))
         && lir.scope_parents.iter().enumerate().all(|(i, &p)| parent(p, i))
         && lir.inlined.iter().enumerate().all(|(i, r)| parent(r.parent, i))
-        && lir.variables.iter().all(|r| idx(r.slot) < lir.slots.len()
+        && lir.variables.iter().all(|r| (r.slot as usize) < lir.slots.len()
             && parent(r.scope, lir.scope_parents.len()) && r.param <= 1)
 }
 
 fn table_rows<T>(rows: &[T], first: u32, len: u32) -> Option<&[T]> {
     let end = first.checked_add(len)?;
-    rows.get(idx(first)..idx(end))
+    rows.get((first as usize)..(end as usize))
 }
 
 blaze_format::record! {
@@ -3888,7 +3888,7 @@ fn walk_local_items<'a>(
     loop {
         if let Some((entry, rest)) = entries.split_first() {
             let invalid = || (outer, AirBodyRecordError::StageA(bad_row(BodyColumn::LocalItems, outer)));
-            let bytes = data.get(idx(entry.body_start)..idx(entry.body_end))
+            let bytes = data.get((entry.body_start as usize)..(entry.body_end as usize))
                 .ok_or_else(invalid)?;
             if !charge(&mut work, bytes.len()) {
                 return Err(invalid());

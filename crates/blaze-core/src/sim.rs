@@ -4605,7 +4605,7 @@ mod tests {
     /// and are the records written, in order. `Err` says which commit names what is not.
     fn barrier_log_holds((data, commits): &(Vec<u8>, Vec<u8>)) -> Result<(), String> {
         for (n, end) in commits.chunks_exact(4).enumerate() {
-            let end = blaze_own::blaze_int::idx(u32::from_le_bytes(crate::ok(end.try_into())));
+            let end = (u32::from_le_bytes(crate::ok(end.try_into())) as usize);
             let want: Vec<u8> = (0..end).map(|at| (at / 700).to_le_bytes()[0] + 1).collect();
             if data.get(..end) != Some(&want[..]) {
                 return Err(format!(

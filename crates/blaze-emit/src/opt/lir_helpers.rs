@@ -308,7 +308,7 @@ impl DataOutput<'_, '_> {
                 start.saturating_add(p.offset)
             } else {
                 let at = start.checked_add(p.offset).ok_or_else(|| data_too_large("relro position offset"))?;
-                let begin = blaze_own::blaze_int::idx(at);
+                let begin = (at as usize);
                 let slot = bytes.get_mut(begin..begin.saturating_add(4))
                     .ok_or(DataError::Unsupported("data position past row end"))?;
                 slot.fill(0);
@@ -447,7 +447,7 @@ pub(super) fn place_data_rows<'a>(
                     return Err(Unsupported("invalid data reloc offset"));
                 }
                 if !direct {
-                    let begin = blaze_own::blaze_int::idx(at);
+                    let begin = (at as usize);
                     let bytes = match &mut out {
                         Emitted(o) => &mut o.relro,
                         Selected(o, _) | Direct(o, _) => &mut o.relro.0,

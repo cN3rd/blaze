@@ -56,7 +56,7 @@ const COUNT: usize = SoftFloat::ALL.len();
 
 /// The legalizer gives each routine one bit, in `SoftFloat::ALL` order.
 const fn routine_index(r: SoftFloat) -> usize {
-    blaze_own::blaze_int::idx(r.bit().trailing_zeros())
+    (r.bit().trailing_zeros() as usize)
 }
 
 /// What [`find`] found for one routine.

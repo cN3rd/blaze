@@ -369,7 +369,7 @@ impl<'a> Tier0DispatchRuntime<'a> {
         if native_base == 0 {
             return Err(DispatchInitError::ZeroNativeBase);
         }
-        let slot_count = blaze_own::blaze_int::idx(ring.slot_count());
+        let slot_count = (ring.slot_count() as usize);
         // The validated ring bounds this count by the launcher slot limit.
         // Install the owner before the first reservation so both failure paths
         // release the ring and any storage already allocated.

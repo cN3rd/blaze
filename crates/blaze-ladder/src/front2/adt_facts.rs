@@ -537,7 +537,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                     let output = next.as_mut_slice().get_mut(from..)?;
                     // An explicit contract also constrains unused parameters and
                     // participates in recursive constraints from the first round.
-                    let types = output.get_mut(blaze_own::blaze_int::idx(row.lifetimes)..)?;
+                    let types = output.get_mut((row.lifetimes as usize)..)?;
                     let declared = self.declared.as_slice().get(row.declared.0..row.declared.1)?;
                     types.get_mut(..declared.len())?.copy_from_slice(declared);
                     for f in self.fields.as_slice().get(row.fields.0..row.fields.1)? {

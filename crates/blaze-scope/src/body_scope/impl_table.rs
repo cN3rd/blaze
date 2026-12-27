@@ -117,10 +117,10 @@ impl<'o> ModulesSide<'o> {
         }
 
         // Assign one dense chain id per module and size the flat copy before allocating.
-        let item = |r: &CompactScopeImpl| source.get(idx(r.source))
-            .ok_or(ItemsRecordError::Short { what: "impl source", at: idx(r.source) });
+        let item = |r: &CompactScopeImpl| source.get((r.source as usize))
+            .ok_or(ItemsRecordError::Short { what: "impl source", at: (r.source as usize) });
         let chain = |m: ItemKey| c.chains.get(&m).map_or(&[][..], |keys| keys.as_slice());
-        order.sort_unstable_by_key(|r| source.get(idx(r.source)).map(|i| i.module));
+        order.sort_unstable_by_key(|r| source.get((r.source as usize)).map(|i| i.module));
         let mut modules = 0u32;
         let mut total = 0usize;
         let mut previous = None;
@@ -147,14 +147,14 @@ impl<'o> ModulesSide<'o> {
                 let end = at.checked_add(keys.len()).ok_or(ItemsRecordError::TooBig { what: "impl module chains" })?;
                 ancestors.get_mut(at..end).ok_or(ItemsRecordError::Short { what: "impl module chains", at })?
                     .copy_from_slice(keys);
-                let entry = chains.get_mut(idx(r.module)).ok_or(ItemsRecordError::NotListed { module })?;
+                let entry = chains.get_mut((r.module as usize)).ok_or(ItemsRecordError::NotListed { module })?;
                 entry.end = u32::try_from(end).map_err(|_| ItemsRecordError::TooBig { what: "impl module chains" })?;
                 at = end;
             }
         }
 
         // Intern by exact bytes, with no hash table and no growth in the output bump.
-        order.sort_unstable_by_key(|r| source.get(idx(r.source)).map(|i| i.header));
+        order.sort_unstable_by_key(|r| source.get((r.source as usize)).map(|i| i.header));
         let mut range = HeaderRange { start: 0, end: 0 };
         let mut previous = None;
         for r in order.iter_mut() {
@@ -168,14 +168,14 @@ impl<'o> ModulesSide<'o> {
             }
             r.header = range;
         }
-        let text = arena.put_iter((0..idx(range.end)).map(|_| 0u8));
+        let text = arena.put_iter((0..(range.end as usize)).map(|_| 0u8));
         let mut previous_header = None;
         for r in order.iter() {
             if previous_header != Some(r.header) {
                 previous_header = Some(r.header);
-                let start = idx(r.header.start);
+                let start = (r.header.start as usize);
                 let header = item(r)?.header.as_bytes();
-                let dst = text.get_mut(start..idx(r.header.end)).filter(|dst| dst.len() == header.len())
+                let dst = text.get_mut(start..(r.header.end as usize)).filter(|dst| dst.len() == header.len())
                     .ok_or(ItemsRecordError::Short { what: "impl headers", at: start })?;
                 dst.copy_from_slice(header);
             }
@@ -183,11 +183,11 @@ impl<'o> ModulesSide<'o> {
         let text = core::str::from_utf8(text)
             .map_err(|err| ItemsRecordError::Utf8 { what: "impl headers", at: err.valid_up_to() })?;
 
-        order.sort_unstable_by_key(|r| (source.get(idx(r.source)).map(|i| i.key), r.source));
+        order.sort_unstable_by_key(|r| (source.get((r.source as usize)).map(|i| i.key), r.source));
         let mut rows = GuardedVec::with_capacity_in(source.len(), out.alloc());
         for (row, r) in (0..count).zip(order.iter()) {
             let i = item(r)?;
-            chains.get_mut(idx(r.module)).ok_or(ItemsRecordError::NotListed { module: i.module })?.row = row;
+            chains.get_mut((r.module as usize)).ok_or(ItemsRecordError::NotListed { module: i.module })?.row = row;
             rows.push(filed_row(c, i, scratch)?);
         }
         let headers = arena.put_iter(order.iter().map(|r| r.header));
@@ -200,9 +200,9 @@ impl<'o> ModulesSide<'o> {
         if self.rows.len() != self.headers.len() {
             return None;
         }
-        let i = self.chains.binary_search_by_key(&Some(module), |c| self.rows.get(idx(c.row)).map(|r| r.module)).ok()?;
+        let i = self.chains.binary_search_by_key(&Some(module), |c| self.rows.get((c.row as usize)).map(|r| r.module)).ok()?;
         let start = if i == 0 { 0 } else { self.chains.get(i - 1)?.end };
-        self.ancestors.get(idx(start)..idx(self.chains.get(i)?.end))
+        self.ancestors.get((start as usize)..((self.chains.get(i)?.end) as usize))
     }
 }
 
@@ -343,7 +343,7 @@ impl<'a> ImplHeaders<'a> {
         // ModulesSide::of builds these offsets from whole UTF-8 headers.
         // A missing range stays absent for Named's missing-header diagnostic.
         self.rows.extend(side.rows.iter().zip(side.headers).filter_map(|(row, h)| {
-            text.get(idx(h.start)..idx(h.end)).map(|header| (row.key, header))
+            text.get((h.start as usize)..(h.end as usize)).map(|header| (row.key, header))
         }));
         self.rows.sort_unstable_by_key(|r| r.0);
         self.rows.dedup_by_key(|r| r.0);

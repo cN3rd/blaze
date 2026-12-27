@@ -164,7 +164,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let mut work = crate::scratch_vec::<Ty>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
-        if idx(n) > MOST_GOAL_NODES {
+        if (n as usize) > MOST_GOAL_NODES {
             return Err(CheckError::Limit(Limit::Steps).into());
         }
         for i in (0..n).rev() {

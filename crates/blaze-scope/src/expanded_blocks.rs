@@ -130,11 +130,11 @@ pub(crate) fn written<'a>(nested: &Nested, alloc: Alloc<'a>) -> GuardedVec<'a, b
         // A chain is at most as long as the body's blocks.
         for _ in 0..blocks.len() {
             let Some(b) = at else { break };
-            let Some(slot) = written.get_mut(idx(b)) else { break };
+            let Some(slot) = written.get_mut((b as usize)) else { break };
             if core::mem::replace(slot, true) {
                 break;
             }
-            at = blocks.get(idx(b)).and_then(|block| block.parent);
+            at = blocks.get((b as usize)).and_then(|block| block.parent);
         }
     }
     written
@@ -192,7 +192,7 @@ pub(crate) fn render<'a>(
     {
         return out;
     }
-    let is_written = |b: u32| written.get(idx(b)).copied().unwrap_or(false);
+    let is_written = |b: u32| written.get((b as usize)).copied().unwrap_or(false);
     let mut event_storage = alloc::vec::Vec::new();
     let events = &mut event_storage;
     for (b, block) in (0u32..u32::MAX).zip(nested.blocks.iter()) {
@@ -228,7 +228,7 @@ pub(crate) fn render<'a>(
                 // removes the block and so the module, its items and its calls with it (hyper's
                 // `trace!`: `#[cfg(feature = "tracing")] { tracing::trace!(..); }`). The
                 // Reference, "Conditional compilation": a false `cfg` removes the thing it is on.
-                let Some(block) = nested.blocks.get(idx(b)) else { continue };
+                let Some(block) = nested.blocks.get((b as usize)) else { continue };
                 emit_cfg_attrs(text, block.attrs, &mut out, copied, alloc);
                 emit_cfg_attrs(text, block.elem_attrs, &mut out, copied, alloc);
                 // Record the exact byte offset of the synthetic block module's name in `out`,
@@ -246,7 +246,7 @@ pub(crate) fn render<'a>(
             }
             Event::Close => out.push_str("}\n"),
             Event::Item(i) => {
-                let Some(item) = nested.items.get(idx(i)) else { continue };
+                let Some(item) = nested.items.get((i as usize)) else { continue };
                 let r = item.range;
                 let Some(item) = r.get(text) else { continue };
                 copied(crate::crate_roots::Copied { from: r.start, to: u32::try_from(out.len()).unwrap_or(u32::MAX), len: r.len() });
@@ -254,7 +254,7 @@ pub(crate) fn render<'a>(
                 out.push('\n');
             }
             Event::Call(i) => {
-                let Some(c) = nested.calls.get(idx(i)) else { continue };
+                let Some(c) = nested.calls.get((i as usize)) else { continue };
                 let r = c.range;
                 let Some(call) = r.get(text) else { continue };
                 // An expression call goes under its statement's/field's/param's outer `#[cfg(..)]`
@@ -284,7 +284,7 @@ pub const WRAP_OPEN: u32 = 1;
 /// `{ .. }` around it stands for that block (block 0 of the scan).
 fn wrapped<'a>(text: &str, alloc: Alloc<'a>) -> Result<GuardedString<'a>, StatementsRefused> {
     // The scan must be able to address both the opening and closing brace.
-    if text.len() > idx(u32::MAX).min(usize::MAX >> 1) - 3 {
+    if text.len() > (u32::MAX as usize).min(usize::MAX >> 1) - 3 {
         return Err(StatementsRefused::Unbalanced);
     }
     let mut wrapped = GuardedString::new_in(alloc);

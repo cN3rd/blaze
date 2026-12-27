@@ -50,11 +50,11 @@ impl<'a> ItemsRecord<'a> {
     /// How many rows the member owners section has: one per named member of the crate's
     /// traits and impls.
     pub fn owned_members(&self) -> usize {
-        idx(self.field(F_OWNED_COUNT))
+        (self.field(F_OWNED_COUNT) as usize)
     }
 
     fn owned_section(&self) -> Result<(usize, usize), ItemsRecordError> {
-        let (base, count) = (idx(self.field(F_OWNED_AT)), self.owned_members());
+        let (base, count) = ((self.field(F_OWNED_AT) as usize), self.owned_members());
         if count.checked_mul(OWNED_ROW).and_then(|len| base.checked_add(len)).map_or(true, |end| end > self.bytes.len()) {
             return Err(ItemsRecordError::Short { what: "the member owners section", at: base });
         }

@@ -134,7 +134,7 @@ pub fn block_modules<'a>(krate: CrateItemKey, body: ItemKey, nested: &Nested, al
         // A block's `{` is written after its parent's, so the parent's key is made; a written
         // block's parent is written.
         let outer = match block.parent {
-            Some(p) => keys.get(idx(p)).copied().flatten(),
+            Some(p) => keys.get((p as usize)).copied().flatten(),
             None => Some(fragment),
         };
         let mut name = GuardedString::new_in(alloc);

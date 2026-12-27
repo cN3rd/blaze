@@ -352,7 +352,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let formals = self.ty.list_len(f.l);
         // Two passes over the arguments at most.
         for _ in 0..2 {
-            while let Some(&arg) = args.get(blaze_own::blaze_int::idx(f.a)) {
+            while let Some(&arg) = args.get((f.a as usize)) {
                 let i = f.a;
                 f.a = i.checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
                 let is_closure = matches!(self.body.expr(arg)?, Expr::Closure { .. });

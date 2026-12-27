@@ -83,7 +83,7 @@ fn section<'o>(obj: &'o [u8], name: &[u8]) -> (&'o [u8], u64, u32) {
     let names_at = usize::from_ne_bytes(u64_at(obj, names + 24).to_ne_bytes());
     for i in 0..count {
         let header = shoff + 64 * i;
-        if cstr(obj, names_at + blaze_own::blaze_int::idx(u32_at(obj, header))) == name {
+        if cstr(obj, names_at + (u32_at(obj, header) as usize)) == name {
             let (offset, size) = (usize::from_ne_bytes(u64_at(obj, header + 24).to_ne_bytes()), usize::from_ne_bytes(u64_at(obj, header + 32).to_ne_bytes()));
             let kind = u32_at(obj, header + 4);
             let bytes = if kind == 8 { &obj[0..0] } else { &obj[offset..offset + size] };
@@ -99,9 +99,9 @@ type Read<'o> = (u64, &'o [u8], i64, u64);
 
 /// Runs the line program of the unit at `unit`, appending its rows; gives the next unit's offset.
 fn run_unit<'o>(line: &'o [u8], unit: usize, out: &mut cap::Vec<Read<'o>>, alloc: Alloc<'_>) -> usize {
-    let end = unit + 4 + blaze_own::blaze_int::idx(u32_at(line, unit));
+    let end = unit + 4 + (u32_at(line, unit) as usize);
     assert_eq!(u16_at(line, unit + 4), 4, "DWARF 4");
-    let program = unit + 10 + blaze_own::blaze_int::idx(u32_at(line, unit + 6));
+    let program = unit + 10 + (u32_at(line, unit + 6) as usize);
     let mut at = unit + 10 + 6 + 12;
     assert_eq!(line[at], 0, "no include directories");
     at += 1;

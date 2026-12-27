@@ -84,7 +84,7 @@ impl RecordSchema {
     /// `list_len` total list entries carries an open row tail at `list[names_len]`.
     #[inline]
     pub const fn is_open_arity(names_len: usize, list_len: u32) -> bool {
-        list_len != 0 && blaze_own::blaze_int::idx(list_len - 1) == names_len
+        list_len != 0 && ((list_len - 1) as usize) == names_len
     }
 
     /// Deterministic synthetic key under which anonymous record type-level field defaults are

@@ -113,7 +113,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         most_slots: u32,
         alloc: &BrandedAlloc<'id, Alloc<'a>>,
     ) -> Result<Parent<'id, 'a>, Error> {
-        if blaze_own::blaze_int::idx(most_slots) < functions.len() {
+        if (most_slots as usize) < functions.len() {
             return Err(Error::Config {
                 what: "a reservation of fewer slots than the functions it starts with",
                 value: u64::from(most_slots),

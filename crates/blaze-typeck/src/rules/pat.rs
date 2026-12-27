@@ -228,7 +228,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
             }
             Pat::Tuple { elems, rest } => {
                 let pats = self.body.pat_list(elems)?;
-                if rest.is_some_and(|r| idx(r) > pats.len()) {
+                if rest.is_some_and(|r| (r as usize) > pats.len()) {
                     return Err(CheckError::Malformed(Malformed::Pat(p)).into());
                 }
                 let t = self.try_structurally_resolve(expected)?;
@@ -236,7 +236,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 // elements actually matched, without allocating fresh variables for skipped fields.
                 let len = pats.len();
                 if let (Some(_), TyView::Tuple(tys)) = (rest, self.view(t)) {
-                    if idx(self.ty.list_len(tys)) >= len {
+                    if (self.ty.list_len(tys) as usize) >= len {
                         self.push_sub_pats(pats, rest, tys, mode)?;
                         return Ok(expected);
                     }
@@ -341,9 +341,9 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                     return Ok(expected);
                 };
                 self.demand_eq(at, expected, output)?;
-                let n = idx(self.ty.list_len(inputs));
+                let n = (self.ty.list_len(inputs) as usize);
                 let fits = match rest {
-                    Some(r) => idx(r) <= pats.len() && pats.len() <= n,
+                    Some(r) => (r as usize) <= pats.len() && pats.len() <= n,
                     None => pats.len() == n,
                 };
                 if !fits {
@@ -389,7 +389,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 }
                 let mut tys = crate::scratch_vec::<Ty>(self.alloc);
                 for fp in fps {
-                    let field_ty = match self.find_adt_field(adt_key, variant, declared, fp.name)?.and_then(|i| declared.get(idx(i))) {
+                    let field_ty = match self.find_adt_field(adt_key, variant, declared, fp.name)?.and_then(|i| declared.get((i as usize))) {
                         Some(d) => {
                             if adt.kind != AdtKind::Enum && !self.reads.member_visible(adt_key, d.name)? {
                                 self.diag(DiagCode::PrivateField, At::Pat(fp.pat), About::found_named(adt_ty, d.name));
@@ -530,7 +530,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                     (self.common.err, self.common.err)
                 };
                 for (i, &sp) in pats.iter().enumerate().rev() {
-                    let ty = if rest.is_some_and(|r| idx(r) == i) { rest_ty } else { elem };
+                    let ty = if rest.is_some_and(|r| (r as usize) == i) { rest_ty } else { elem };
                     self.push_pat(sp, ty, mode)?;
                 }
                 Ok(expected)
@@ -646,7 +646,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         &mut self, p: PatId, ty: Ty, key: ItemKey, variant: u32, rest: bool,
     ) -> Result<(Adt<'w>, &'w [Field]), Stop> {
         let adt = self.reads.adt(key)?.ok_or(CheckError::Malformed(Malformed::NoRecord(Question::Adt(key))))?;
-        let v = adt.variants.get(idx(variant)).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
+        let v = adt.variants.get((variant as usize)).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
         // A foreign non-exhaustive tuple struct also hides its constructor.
         let constructor = adt.kind == AdtKind::Struct && matches!(self.body.pat(p)?, Pat::TupleStruct { .. });
         if (!rest || constructor) && self.foreign_non_exhaustive(key, adt.kind, v.key)? {

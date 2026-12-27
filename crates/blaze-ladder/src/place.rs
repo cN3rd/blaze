@@ -143,7 +143,7 @@ impl VtableWord {
         if let Self::Table(_) = self {
             slot.as_method()?;
         }
-        let start = idx(offset);
+        let start = (offset as usize);
         (start.checked_add(size_of::<u64>())? <= len).then_some(start)
     }
 }
@@ -202,7 +202,7 @@ impl Vtables<'_> {
         for (n, image) in images.iter().enumerate() {
             for &(offset, word) in image.words.iter() {
                 if let VtableWord::Table(t) = word {
-                    let Some(&target) = tables.at.as_slice().get(idx(t)) else {
+                    let Some(&target) = tables.at.as_slice().get((t as usize)) else {
                         return Err(PlaceError::NoVtable { table: t });
                     };
                     tables.store(n, offset, word, target)?;
@@ -243,7 +243,7 @@ impl Vtables<'_> {
             }
             self.slots_filled = true;
         }
-        self.at.as_slice().get(idx(t)).copied().ok_or_else(|| format!("vtable {t} is not one of the program's {}", self.at.len()))
+        self.at.as_slice().get((t as usize)).copied().ok_or_else(|| format!("vtable {t} is not one of the program's {}", self.at.len()))
     }
 }
 
@@ -491,12 +491,12 @@ impl Records for Table<'_> {
     fn code(&mut self, bind: &wire::Bind<'_>, place: Place, into: &mut Vec<u8>) -> Result<(), String> {
         into.clear();
         let slot = bind.slot.0;
-        let Some(body) = self.bodies.get(idx(slot)) else {
+        let Some(body) = self.bodies.get((slot as usize)) else {
             return Err(format!("slot {slot} has no body in the skeleton's table"));
         };
         into.extend_from_slice(&body.code.bytes);
         for &Fixup { at, place: p } in body.code.fixups.iter() {
-            let value = match body.targets.get(idx(p)) {
+            let value = match body.targets.get((p as usize)) {
                 Some(Target::Slot(callee)) => match place.word(Slot(*callee)) {
                     Some(word) => word,
                     None => return Err(format!("slot {slot}: callee slot {callee} is not declared")),
@@ -515,7 +515,7 @@ impl Records for Table<'_> {
                 Some(Target::Stop) => blaze_own::Int::widen_to::<u64>((crate::stub::stopped as *const ()).expose_provenance()),
                 None => return Err(format!("slot {slot}: reference {p} is not in the body's table")),
             };
-            let at = idx(at);
+            let at = (at as usize);
             match into.get_mut(at..).and_then(|tail| tail.get_mut(..8)) {
                 Some(word) => word.copy_from_slice(&value.to_le_bytes()),
                 None => return Err(format!("slot {slot}: a literal word at {at} is past the code's end")),
@@ -527,7 +527,7 @@ impl Records for Table<'_> {
                     .ok_or_else(|| format!("slot {slot}: code address overflows at offset {offset}"))?,
                 // A function's address as a value: its slot's entry thunk, which stays the same
                 // however often the slot word is patched; an outside function's own address.
-                RelocTo::SlotStub(p) | RelocTo::Func(p) => match body.targets.get(idx(p)) {
+                RelocTo::SlotStub(p) | RelocTo::Func(p) => match body.targets.get((p as usize)) {
                     Some(Target::Slot(callee)) => match place.thunk(Slot(*callee)) {
                         Some(thunk) => thunk,
                         None => return Err(format!("slot {slot}: slot {callee} is not declared")),
@@ -555,7 +555,7 @@ impl Records for Table<'_> {
                         }
                     }
                 }
-                RelocTo::Static(p) => match body.statics.get(idx(p)) {
+                RelocTo::Static(p) => match body.statics.get((p as usize)) {
                     Some(StaticAt::Image(key)) => {
                         let found = self.image.and_then(|(image, base)| base.checked_add(u64::from(image.static_at(*key)?)));
                         match found {
@@ -574,11 +574,11 @@ impl Records for Table<'_> {
                 },
                 // The code builder's `Built::vtables` names the (type, principal) table at each
                 // place; run.rs made each program table once (`Body::vtables`).
-                RelocTo::Vtable(p) => match body.vtables.get(idx(p)) {
+                RelocTo::Vtable(p) => match body.vtables.get((p as usize)) {
                     Some(&t) => self.vtables.address(t, place)?,
                     None => return Err(format!("slot {slot}: vtable reference {p} is not in the body's table")),
                 },
-                RelocTo::TlsIndex(p) => match body.tls.get(idx(p)) {
+                RelocTo::TlsIndex(p) => match body.tls.get((p as usize)) {
                     Some(&index) => u64::from(index),
                     None => return Err(format!("slot {slot}: thread-local reference {p} is not in the body's table")),
                 },
@@ -597,7 +597,7 @@ impl Records for Table<'_> {
                 }
             };
             let value = base.wrapping_add_signed(addend);
-            let at = idx(at);
+            let at = (at as usize);
             match into.get_mut(at..).and_then(|tail| tail.get_mut(..8)) {
                 Some(word) => word.copy_from_slice(&value.to_le_bytes()),
                 None => return Err(format!("slot {slot}: an address word at {at} is past the code's end")),
@@ -607,7 +607,7 @@ impl Records for Table<'_> {
             return Err(PositionError::Count { slot, rows: body.code.positions.len(), values: body.positions.len() }.to_string());
         }
         for (p, &value) in body.code.positions.iter().zip(body.positions.iter()) {
-            let at = idx(p.at);
+            let at = (p.at as usize);
             match into.get_mut(at..).and_then(|tail| tail.get_mut(..4)) {
                 Some(field) => field.copy_from_slice(&value.to_le_bytes()),
                 None => return Err(PositionError::Past { slot, at: p.at }.to_string()),

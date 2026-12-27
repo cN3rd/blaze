@@ -883,7 +883,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             region_capacity(sig.param_regions.len())?;
             let incoming = if explicit_empty_using { &[] } else { sig.using_params };
             for u in incoming {
-                if let Some(&pat) = self.body.params.get(idx(u.param_index)) {
+                if let Some(&pat) = self.body.params.get((u.param_index as usize)) {
                     let local_ty = self.checked_local_ty(pat)?;
                     let ty = self.ty.shallow_resolve(local_ty);
                     ctx_bindings.push(ActiveCap {
@@ -915,7 +915,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
             for &(p_idx, r_name) in sig.param_regions {
-                if let Some(&pat) = self.body.params.get(idx(p_idx)) {
+                if let Some(&pat) = self.body.params.get((p_idx as usize)) {
                     if let Some(r) = active_regions.named(r_name) {
                         let rty = region_env.analysis.region_ref(r.id, scalar_rty, None);
                         *pat_region_ty.get_mut(pat.ix()).ok_or(CheckError::Malformed(Malformed::Pat(pat)))? = rty;
@@ -2574,7 +2574,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // `O: OrdStrategy<T>` — including `impl Trait` anonymous type parameters).
         // Inspect the callee's uninstantiated signature so we classify accurately even if an
         // earlier `select()` already unified a sole-impl type variable.
-        let Some(&sig_input) = sig.inputs.get(idx(param_index)) else {
+        let Some(&sig_input) = sig.inputs.get((param_index as usize)) else {
             return Ok(ScopedParamKind::Concrete);
         };
         let sig_inner = if let PNode::Ref(_, inner) = sig.types.node(sig_input)? { inner } else { sig_input };
@@ -2605,7 +2605,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let full = self.lower_list(preds.types, args, fargs, Cause::Expr(call))?;
             let full_len = self.ty.list_len(full);
             let mut tail = crate::scratch_vec::<Ty>(alloc);
-            let capacity = region_capacity(idx(full_len.saturating_sub(1)))?;
+            let capacity = region_capacity((full_len.saturating_sub(1) as usize))?;
             ({ tail.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for i in 1..full_len {
                 tail.push(self.ty.shallow_resolve(self.ty.list_get(full, i)));
@@ -2633,7 +2633,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for &(tr, tail) in bounds {
             let tail_len = self.ty.list_len(tail);
             let mut full = crate::scratch_vec::<Ty>(alloc);
-            let capacity = 1 + region_capacity(idx(tail_len))?;
+            let capacity = 1 + region_capacity((tail_len as usize))?;
             ({ full.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             full.push(cand_self);
             for i in 0..tail_len {
@@ -2697,7 +2697,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let tail_len = self.ty.list_len(primary_tail);
         let mut lower_buf = crate::scratch_vec::<Ty>(alloc);
-        let capacity = 1 + region_capacity(idx(tail_len))?;
+        let capacity = 1 + region_capacity((tail_len as usize))?;
         ({ lower_buf.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         lower_buf.push(self.common.unit);
         for i in 0..tail_len {
@@ -3366,8 +3366,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             matched = true;
             let arg = match receiver {
                 Some(recv) if sig.self_param && input == 0 => Some(recv),
-                Some(_) if sig.self_param => arg_list.get(self.param_to_source(call, idx(input - 1))).copied(),
-                Some(_) | None => arg_list.get(self.param_to_source(call, idx(input))).copied(),
+                Some(_) if sig.self_param => arg_list.get(self.param_to_source(call, ((input - 1) as usize))).copied(),
+                Some(_) | None => arg_list.get(self.param_to_source(call, (input as usize))).copied(),
             };
             // Arity errors are diagnosed during call checking.
             let Some(arg) = arg else { continue };

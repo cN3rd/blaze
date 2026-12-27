@@ -22,9 +22,9 @@ fn relocation_limits_count_header_bytes_before_allocation() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let limit = idx(u32::MAX).min(max_size) / 8;
+    let limit = (u32::MAX as usize).min(max_size) / 8;
     for header in [HEADER_WORDS, super::WITNESS_HEADER_WORDS] {
-        let body = limit - idx(header);
+        let body = limit - (header as usize);
         assert_eq!(super::table_bytes(body, header), Ok(limit * 8));
         assert_eq!(super::table_bytes(body + 1, header), Err(VtableError::TooLarge));
         assert_eq!(super::table_bytes(usize::MAX, header), Err(VtableError::TooLarge));
@@ -515,7 +515,7 @@ fn place_table(f: &TraitGraph, t: ItemKey, concrete: blaze_typeck::PTy, size: u6
     }).collect();
     let words: &'static mut [u64] = Vec::leak(words);
     for &(offset, to) in table.relocs.iter() {
-        words[idx(offset) / 8] = match to {
+        words[(offset as usize) / 8] = match to {
             VtableTarget::Fn(i) | VtableTarget::ByValueShim(i) => {
                 let Ok(item) = u64::try_from(i.item.0) else { panic!("item does not fit in a vtable word") };
                 0x1000 + item
@@ -523,7 +523,7 @@ fn place_table(f: &TraitGraph, t: ItemKey, concrete: blaze_typeck::PTy, size: u6
             VtableTarget::Super(sup) => place_table(f, sup.principal, concrete, size, align, g),
         };
     }
-    Cast::<usize, u64>::widen(words.as_ptr().expose_provenance())
+    (words.as_ptr().expose_provenance() as u64)
 }
 
 /// The address of a vtable in generated code (codegen.md, "Trait objects": "A wide pointer ...
@@ -571,7 +571,7 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
     assert_eq!(named, [RelocTo::Vtable(0)], "one literal word, the table's");
     let table = place_table(&f, C, concrete, 24, 8, &mut g);
     let exec = match Executable::written(code.bytes.len(), 0, |out, _| {
-        let base = Cast::<usize, u64>::widen(out.as_ptr().expose_provenance());
+        let base = (out.as_ptr().expose_provenance() as u64);
         out.copy_from_slice(&code.bytes);
         for r in code.relocs.iter() {
             let to = match r.to {
@@ -579,7 +579,7 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
                 RelocTo::Code(off) => base + u64::from(off),
                 other => panic!("no {other:?} here"),
             };
-            let at = idx(r.at);
+            let at = (r.at as usize);
             out[at..at + 8].copy_from_slice(&to.wrapping_add_signed(r.addend).to_le_bytes());
         }
     }) {

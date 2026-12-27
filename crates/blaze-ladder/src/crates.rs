@@ -218,7 +218,7 @@ impl Toolchain {
             // name), but what it is built from is the host's: not followed.
             let row = all.get(u).ok_or_else(bad_unit)?;
             if row.kind != UnitKind::ProcMacro {
-                todo.extend(row.deps().map(|(_, d)| blaze_own::blaze_int::idx(d)));
+                todo.extend(row.deps().map(|(_, d)| (d as usize)));
             }
         }
         let mut cfg: Vec<(String, Option<String>)> = view
@@ -260,7 +260,7 @@ impl Toolchain {
                 shown_from: base,
                 features: row.features().map(str::to_owned).collect(),
                 // A proc macro's dependencies are the host's, not in this graph.
-                deps: if proc_macro { Vec::new() } else { row.deps().map(|(n, d)| (n.to_owned(), blaze_own::blaze_int::idx(d))).collect() },
+                deps: if proc_macro { Vec::new() } else { row.deps().map(|(n, d)| (n.to_owned(), (d as usize))).collect() },
                 implicit,
                 key: CrateItemKey(key),
                 pack,

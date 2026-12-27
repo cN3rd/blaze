@@ -118,7 +118,7 @@ pub(crate) struct TypeStack<'a> {
 
 impl<'a> TypeStack<'a> {
     pub(crate) fn new(roots: &[PTy], alloc: Alloc<'a>) -> Result<Self, CheckError> {
-        let remaining = blaze_own::blaze_int::idx(MOST_NODES).checked_sub(roots.len()).ok_or(CheckError::Limit(Limit::Solver))?;
+        let remaining = (MOST_NODES as usize).checked_sub(roots.len()).ok_or(CheckError::Limit(Limit::Solver))?;
         let mut pending = GuardedVec::with_capacity_in(roots.len(), alloc);
         for &root in roots {
             pending.push(root);

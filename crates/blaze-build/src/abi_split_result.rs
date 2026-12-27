@@ -142,7 +142,7 @@ fn hot_field<A: Allocator + Copy>(
         }
         let mut children = crate::guarded::scratch(CapVec::new(), cx.scratch);
         ({  layouts.field_types(ty, cx, &mut children) }).map_err(crate::shims::layout_error)?;
-        if children.len() != idx(len) {
+        if children.len() != (len as usize) {
             return Ok(false);
         }
         for (i, &child) in children.iter().enumerate() {
@@ -195,7 +195,7 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
             return Ok(None);
         };
         if !matches!(row.rust_pass(cx.ground.view()), Ok(crate::abi::Pass::Ref))
-            || i32::try_from(row.size).is_err() || idx(count) != adt.variants.len()
+            || i32::try_from(row.size).is_err() || (count as usize) != adt.variants.len()
             || encoding == TagEncoding::TbiTopByte
         {
             return Ok(None);
@@ -321,7 +321,7 @@ impl Arm {
                 return None;
             }
             let at = mask.trailing_zeros();
-            let lane = idx(at / 8);
+            let lane = ((at / 8) as usize);
             let available = (mask >> at).trailing_ones().min(8 - at % 8);
             let (width, ty) = match available {
                 // The first set bit of a nonzero mask always contributes a byte.
@@ -562,7 +562,7 @@ impl<P: Allocator> Transport<P> {
     // operation in the same block. No cleanup or other use may intervene.
     fn direct_hot(&self, view: LoweringView<'_>, stmt: u32) -> Option<(Arm, Range)> {
         use blaze_typeck::typed_body::{AggregateKind, Value as AirValue};
-        let previous = idx(stmt.checked_sub(1)?);
+        let previous = ((stmt.checked_sub(1)?) as usize);
         if previous >= view.stmt_len() {
             return None;
         }
@@ -809,7 +809,7 @@ pub(crate) fn lower<R, P: Allocator>(
                 continue;
             }
             let last = block.stmts.end.checked_sub(1).ok_or_else(malformed)?;
-            let index = idx(last);
+            let index = (last as usize);
             if index >= view.stmt_len() {
                 return Err(malformed());
             }
@@ -830,7 +830,7 @@ pub(crate) fn lower<R, P: Allocator>(
         { 
             let call = Block(air_column_start(blocks.len(), 2)?);
             let call_stmt = air_column_start(statements.len(), 2)?;
-            let row = statements.get_mut(idx(statement)).ok_or_else(malformed)?;
+            let row = statements.get_mut((statement as usize)).ok_or_else(malformed)?;
             let StmtKind::CallPoly {
                 callee, witness_args, using_args, args, dest: Some(dest), next: Some(next), unwind,
             } = row.kind else { return Err(malformed()) };

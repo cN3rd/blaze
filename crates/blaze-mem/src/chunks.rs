@@ -72,9 +72,9 @@ pub(crate) const WARM_KEEP_MAX: u32 = 256;
 /// `keep = (cpus * 2).clamp(32, 256)`, `most = keep * 2`.
 pub(crate) const fn warm_bounds_for_cpus(cpus: usize) -> (u32, u32) {
     let raw = cpus.saturating_mul(2);
-    let keep = if raw < idx(WARM_KEEP_MIN) {
+    let keep = if raw < (WARM_KEEP_MIN as usize) {
         WARM_KEEP_MIN
-    } else if raw > idx(WARM_KEEP_MAX) {
+    } else if raw > (WARM_KEEP_MAX as usize) {
         WARM_KEEP_MAX
     } else {
         Cast::<usize, u32>::saturate(raw)
@@ -104,7 +104,7 @@ const _: () = assert!(MAG_BATCH > 0 && MAG_BATCH * 2 <= MAG_CAP);
 const SHIFT: u32 = 17;
 
 /// The unplaced space, then one per node.
-const PLACES: usize = 1 + idx(MAX_NODES);
+const PLACES: usize = 1 + (MAX_NODES as usize);
 
 const _: () = assert!(COUNT <= 1 << SHIFT);
 const _: () = assert!((Cast::<usize, u64>::widen(PLACES) << SHIFT) < Cast::<u32, u64>::widen(crate::stack::NONE));
@@ -119,7 +119,7 @@ const _: () = assert!((Cast::<usize, u64>::widen(PLACES) << SHIFT) < Cast::<u32,
 const SEGMENT_CHUNKS: u32 = if cfg!(target_os = "linux") || COUNT < 2048 { COUNT } else { 2048 };
 
 /// The segments of a space, at most.
-const SEGMENTS: usize = crate::align::units_for(idx(COUNT), idx(SEGMENT_CHUNKS));
+const SEGMENTS: usize = crate::align::units_for((COUNT as usize), (SEGMENT_CHUNKS as usize));
 
 /// A space's address space: segments of `per` chunks, each reserved when its first chunk is
 /// carved. A chunk's segment and offset follow from its local index, so a chunk never moves
@@ -142,15 +142,15 @@ impl<const N: usize> Segments<N> {
     }
 
     fn split(&self, local: u32) -> (usize, usize) {
-        (idx(local / self.per), idx(local % self.per) * CHUNK)
+        (((local / self.per) as usize), ((local % self.per) as usize) * CHUNK)
     }
 
     /// Chunk `local`'s segment, reserved now when it is the first chunk carved there.
     fn reserve(&self, local: u32) -> Result<&Region, MemError> {
         let (segment, _) = self.split(local);
-        let bytes = idx(self.per) * CHUNK;
+        let bytes = (self.per as usize) * CHUNK;
         let Some(slot) = self.regions.get(segment) else {
-            return Err(MemError::Exhausted { tag: self.tag, reserved: SPACE_BYTES, wanted: (idx(local) + 1) * CHUNK });
+            return Err(MemError::Exhausted { tag: self.tag, reserved: SPACE_BYTES, wanted: ((local as usize) + 1) * CHUNK });
         };
         once_value(slot.get_or_try_init(|| match self.node {
             None => Region::reserve_huge(bytes, self.tag),
@@ -206,8 +206,8 @@ pub(crate) fn coalesce_chunk_ranges(
         if local == run_end {
             run_end += 1;
         } else {
-            let offset = idx(run_start % per) * CHUNK;
-            let len = idx(run_end - run_start) * CHUNK;
+            let offset = ((run_start % per) as usize) * CHUNK;
+            let len = ((run_end - run_start) as usize) * CHUNK;
             if let Some(slot) = out.get_mut(range_count) {
                 *slot = offset..(offset + len);
             }
@@ -216,8 +216,8 @@ pub(crate) fn coalesce_chunk_ranges(
             run_end = local + 1;
         }
     }
-    let offset = idx(run_start % per) * CHUNK;
-    let len = idx(run_end - run_start) * CHUNK;
+    let offset = ((run_start % per) as usize) * CHUNK;
+    let len = ((run_end - run_start) as usize) * CHUNK;
     if let Some(slot) = out.get_mut(range_count) {
         *slot = offset..(offset + len);
     }
@@ -369,7 +369,7 @@ pub(crate) fn set_thread_node(node: Option<u32>) -> Result<(), MemError> {
             return Err(MemError::TooLarge {
                 tag: Tag::Chunks,
                 what: "a NUMA node number (chunks are placed on nodes 0 to 15)",
-                wanted: idx(node),
+                wanted: (node as usize),
             });
         }
     };
@@ -426,7 +426,7 @@ fn made(place: usize) -> &'static Space {
 }
 
 const fn place_of(index: u32) -> usize {
-    idx(index >> SHIFT)
+    ((index >> SHIFT) as usize)
 }
 
 const fn local_of(index: u32) -> u32 {
@@ -579,8 +579,8 @@ fn carve<const N: usize>(space: &Space<N>) -> Result<u32, MemError> {
         if local >= count {
             return Err(MemError::Exhausted {
                 tag: space.segments.tag,
-                reserved: idx(count) * CHUNK,
-                wanted: (idx(count) + 1) * CHUNK,
+                reserved: (count as usize) * CHUNK,
+                wanted: ((count as usize) + 1) * CHUNK,
             });
         }
         // Both commitments are idempotent. A refusal must leave the index available
@@ -797,7 +797,7 @@ pub(crate) fn carved_bytes() -> usize {
 pub(crate) fn carved_on(node: Option<u32>) -> usize {
     let place = match node {
         None => 0,
-        Some(node) if node < MAX_NODES => idx(node) + 1,
+        Some(node) if node < MAX_NODES => (node as usize) + 1,
         Some(_) => return 0,
     };
     SPACES.get(place).and_then(Once::get).map_or(0, Space::carved_bytes)
@@ -815,7 +815,7 @@ impl Drop for TrimGuard<'_> {
 
 impl<const N: usize> Space<N> {
     fn carved_bytes(&self) -> usize {
-        idx(self.carved.0.load(Ordering::Relaxed).min(COUNT)) * CHUNK
+        (self.carved.0.load(Ordering::Relaxed).min(COUNT) as usize) * CHUNK
     }
 
     /// This space's part of [`cached`].
@@ -942,7 +942,7 @@ impl<const N: usize> Space<N> {
             if warm <= keep {
                 break;
             }
-            let want = idx(warm - keep).min(PURGE_BATCH);
+            let want = ((warm - keep) as usize).min(PURGE_BATCH);
             let popped = match batch.get_mut(..want) {
                 Some(dst) => self.warm.pop_some(&self.links, dst),
                 None => 0,
@@ -976,11 +976,11 @@ impl<const N: usize> Space<N> {
         let mut total_purged = 0usize;
         let mut rest: &[u32] = locals;
         while let Some(&first) = rest.first() {
-            let segment = idx(first / per);
+            let segment = ((first / per) as usize);
             let max_len = PURGE_BATCH.min(rest.len());
             let seg_len = rest
                 .get(..max_len)
-                .map_or(0, |s| s.iter().take_while(|&&c| idx(c / per) == segment).count());
+                .map_or(0, |s| s.iter().take_while(|&&c| ((c / per) as usize) == segment).count());
             let (seg_locals, tail) = rest.split_at(seg_len);
             rest = tail;
             const EMPTY_RANGE: Range<usize> = 0..0;

@@ -303,7 +303,7 @@ fn decode_u64(rest: &[u8]) -> Result<(u64, usize), LebError> {
     let ends = !word & STOPS;
     if ends != 0 {
         let stop = ends.trailing_zeros();
-        return Ok((compact(word & (u64::MAX >> (63 - stop))), idx(stop / 8 + 1)));
+        return Ok((compact(word & (u64::MAX >> (63 - stop))), ((stop / 8 + 1) as usize)));
     }
     let tail = VerifiedTail::read(rest, Encoding::Unsigned)?;
     Ok((compact(word) | (u64::from(tail.high) << 56), tail.len))
@@ -341,7 +341,7 @@ fn decode_i64(rest: &[u8]) -> Result<(i64, usize), LebError> {
         let len = stop / 8 + 1;
         let unused = 64 - 7 * len;
         let value = compact(word & (u64::MAX >> (63 - stop)));
-        return Ok((i64::from_le_bytes((value << unused).to_le_bytes()) >> unused, idx(len)));
+        return Ok((i64::from_le_bytes((value << unused).to_le_bytes()) >> unused, (len as usize)));
     }
     let tail = VerifiedTail::read(rest, Encoding::Signed)?;
     let bits = compact(word) | (u64::from(tail.high) << 56);
@@ -405,7 +405,7 @@ pub fn skip(bytes: &[u8], at: &mut usize) -> Result<(), LebError> {
     let len = match crate::derive_record::read_le_array::<8>(rest, 0) {
         Some(word) => match !u64::from_le_bytes(word) & STOPS {
             0 => VerifiedTail::read(rest, Encoding::Either)?.len,
-            ends => idx(ends.trailing_zeros() / 8 + 1),
+            ends => ((ends.trailing_zeros() / 8 + 1) as usize),
         },
         None => rest.iter().position(|&byte| byte < 0x80).ok_or(LebError::Truncated)? + 1,
     };

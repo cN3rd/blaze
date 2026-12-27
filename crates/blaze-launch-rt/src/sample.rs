@@ -61,7 +61,7 @@ fn slots<'a, T>(
     }
     let cleanup: for<'b> fn((Vec<T>, SharedAlloc<'b>)) = release::<T>;
     { 
-        let values = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blaze_own::blaze_int::idx(count))
+        let values = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved((count as usize))
             .map_err(|_| SampleError::Alloc { what, count: u64::from(count) })?;
         let mut slots = values;
         for _ in 0..count {

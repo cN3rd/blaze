@@ -38,7 +38,7 @@ use super::{Act, HashIndexMap, MOST_STATICS, Memory, RunMode, RunModeError, Stat
 
 // CAP is a wire u64. Ensure all rows fit the host reservation before narrowing.
 const _: () = assert!(CAP <= crate::wide((usize::MAX - DESC_BYTES) / ROW_BYTES));
-pub(super) const DESCRIPTOR_LEN: usize = DESC_BYTES + Cast::<u64, usize>::truncate(CAP) * ROW_BYTES;
+pub(super) const DESCRIPTOR_LEN: usize = DESC_BYTES + (CAP as usize) * ROW_BYTES;
 
 /// Only the next unpublished row and its freshly reserved index may be filled.
 /// A failed publication can restart that row with a new index word.
@@ -186,7 +186,7 @@ impl RunMode<'_> {
         let Ok(index) = u32::try_from(self.statics.len()) else {
             return Err(RunModeError::StaticsFull);
         };
-        if self.told.len() >= idx(MOST_STATICS.saturating_sub(index)) {
+        if self.told.len() >= (MOST_STATICS.saturating_sub(index) as usize) {
             return Err(RunModeError::StaticsFull);
         }
         let (slot, new) = self.slots.number(ender)?;

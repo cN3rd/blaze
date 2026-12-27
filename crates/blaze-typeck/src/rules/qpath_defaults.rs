@@ -48,13 +48,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             TraitDefaults::Known(d) => d,
             TraitDefaults::NotKnown => return Err(CheckError::TraitDefaultsNotKnown { trait_: tr }.into()),
         };
-        if defaults.len() != idx(after_self) {
+        if defaults.len() != (after_self as usize) {
             let len = crate::table_index(defaults.len())?;
             return Err(CheckError::Malformed(Malformed::List { column: "trait defaults", start: 0, len }).into());
         }
         let consts = self.reads.const_params(tr)?;
         let mut args = crate::scratch_vec::<Ty>(self.alloc);
-        ({  args.try_reserve_exact(idx(def.generics)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        ({  args.try_reserve_exact((def.generics as usize)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         {  args.push(self_ty) };
         for (i, default) in (1..def.generics).zip(defaults.iter()) {
             let t = match *default {

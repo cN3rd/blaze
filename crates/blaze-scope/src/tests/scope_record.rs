@@ -506,7 +506,7 @@ fn lazy_header_rejects_unsorted_module_keys_before_binary_search() -> Result<(),
     ];
     let bytes = record_of(&Parts { modules: &modules, ..base("order", root) }, bump);
     Verified::check_header(bytes)?;
-    let first = idx(le32(bytes, field(1) + 4));
+    let first = (le32(bytes, field(1) + 4) as usize);
     let second = first + 64;
     let mut bad = bytes.to_vec();
     for offset in 0..32 {
@@ -534,7 +534,7 @@ fn hostile_bytes_are_refused_by_table_and_offset_never_a_panic() {
     bad[75] = 1;
     let as_inner = crate::scope_record::inner_binds(aligned(&bad, g), solved[0].names.root, "a");
     assert!(matches!(as_inner, Err(RecordRead::BadByte { what: "declarations in an inner record", .. })));
-    let base = idx(le32(&k0, field(8) + 4));
+    let base = (le32(&k0, field(8) + 4) as usize);
     let mut bad = k0.clone();
     bad[base] = u8::MAX;
     assert!(matches!(check_or_read(&bad), Err(RecordRead::BadByte { at, .. }) if at == base));
@@ -572,14 +572,14 @@ fn hostile_bytes_are_refused_by_table_and_offset_never_a_panic() {
         assert!(matches!(check_or_read(&bad), Err(RecordRead::Past { table: "crate name", at: 108 })), "{what}: a name past the strings");
         // A row lying about its run: the first enum's count, the first module's scope length.
         if le32(good, field(3)) > 0 {
-            let row = idx(le32(good, field(3) + 4));
+            let row = (le32(good, field(3) + 4) as usize);
             let mut bad = good.clone();
             set32(&mut bad, row + 36, le32(good, row + 36) + 1);
             let e = check_or_read(&bad).err().unwrap_or_else(|| panic!("{what}: an enum's count one too many, accepted"));
             assert!(matches!(table_of(&e), Some("variant rows" | "enum rows")), "{what}: {e:?}");
         }
         if le32(good, field(1)) > 0 {
-            let row = idx(le32(good, field(1) + 4));
+            let row = (le32(good, field(1) + 4) as usize);
             let mut bad = good.clone();
             set32(&mut bad, row + 36, le32(good, row + 36) + 16);
             assert!(check_or_read(&bad).is_err(), "{what}: a module scope 16 bytes long too many, accepted");
@@ -639,7 +639,7 @@ fn rebind_distinguishes_remap_match_header_change_and_corruption() -> Result<(),
         assert!(matches!(head.try_rebind(bytes), Err(RebindError::HeaderMismatch)));
     }
     bytes[8] ^= 1;
-    let strings = idx(le32(bytes, field(6) + 4));
+    let strings = (le32(bytes, field(6) + 4) as usize);
     bytes[strings] = 0xff;
     let bitmap = ModuleBitmap::<1>::for_bytes(bytes);
     for head in heads {

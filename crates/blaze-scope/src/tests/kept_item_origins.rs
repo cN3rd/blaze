@@ -102,8 +102,8 @@ fn a_kept_item_s_origins_name_its_entry() {
     let at = u32::try_from(made.text.find("u16").expect("the kept text holds `b: u16`")).expect("token offset");
     let Mapped::Input { first, last } = map_range(view.column, at, at + 3) else { panic!("`u16` is an input token") };
     let input_at = entry.range.start + view.input_start;
-    let written = &USER[idx(input_at)..idx(input_at + view.input_len)];
+    let written = &USER[(input_at as usize)..((input_at + view.input_len) as usize)];
     let written_places = input_places(written, InputShape::Whole, Edition::E2021, alloc).expect("the call's input lexes");
-    let (start, end) = (input_at + written_places[idx(first)].0, input_at + written_places[idx(last)].1);
+    let (start, end) = (input_at + written_places[(first as usize)].0, input_at + written_places[(last as usize)].1);
     assert_eq!((idx(start), &USER[idx(start)..idx(end)]), (USER.find("u16").expect("the file holds `u16`"), "u16"), "`u16` maps to its own bytes");
 }

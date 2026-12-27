@@ -363,7 +363,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         if let Some(at) = pairs.iter().zip(pairs.iter().skip(1)).position(|(a, b)| a.0 >= b.0) {
             return Err(Error::Config {
                 what: "two slots run one instance",
-                value: Cast::<usize, u64>::widen(at + 1),
+                value: ((at + 1) as u64),
             });
         }
         let mut ids = BTreeMap::new();
@@ -544,7 +544,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         // must leave no partial start that could later emit Begin.
         let alloc = self.alloc;
         let mut startup = BTreeSet::new();
-        let available = idx(self.config.most_waiters).saturating_sub(self.waiters.len());
+        let available = (self.config.most_waiters as usize).saturating_sub(self.waiters.len());
         for slot in needed {
             match self.state(*slot) {
                 State::Ready { .. } => continue,
@@ -655,7 +655,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     }
 
     fn record_wait(&mut self, slot: SlotId, thread: ThreadId) -> Result<(), Error> {
-        let available = idx(self.config.most_waiters).saturating_sub(self.startup.len());
+        let available = (self.config.most_waiters as usize).saturating_sub(self.startup.len());
         if !self.waiters.admit(slot, thread, available) {
             return Err(Error::TooManyWaiters { most: self.config.most_waiters, slot });
         }

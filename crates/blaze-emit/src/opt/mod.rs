@@ -2405,7 +2405,7 @@ pub fn apply_trap_sources<'a>(emitted: &mut Emitted<'a>, traps: &[TrapSource], a
     emitted.traps.retain_mut(|row| {
         if let Some((0, ordinal)) = row.site {
             let source = if traps_sorted {
-                let direct_idx = blaze_own::blaze_int::idx(ordinal);
+                let direct_idx = (ordinal as usize);
                 traps.get(direct_idx).filter(|s| {
                     s.ordinal == ordinal && (direct_idx == 0 || traps.get(direct_idx - 1).is_some_and(|prev| prev.ordinal < ordinal))
                 }).or_else(|| {

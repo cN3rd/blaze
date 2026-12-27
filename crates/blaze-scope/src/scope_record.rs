@@ -509,7 +509,7 @@ pub(crate) fn peek_reaches(bytes: &[u8]) -> Result<(CrateItemKey, &[[u8; KEY]]),
         return Err(RecordRead::NotThisRecord);
     }
     let field = field_of(REACHES);
-    let (count, at) = (idx(le32(bytes, field)), idx(le32(bytes, field + 4)));
+    let (count, at) = ((le32(bytes, field) as usize), (le32(bytes, field + 4) as usize));
     let keys = count.checked_mul(KEY).and_then(|len| bytes.get(at..at.checked_add(len)?)).ok_or(RecordRead::Past { table: "reaches", at: field })?;
     Ok((CrateItemKey(key_at(bytes, 8).0), blaze_own::pod::must_cast_slice(keys)))
 }
@@ -520,8 +520,8 @@ pub(crate) fn peek_name(bytes: &[u8]) -> Option<(CrateItemKey, &str)> {
     if !is_this(bytes) {
         return None;
     }
-    let strings = idx(le32(bytes, field_of(STRINGS) + 4));
-    let (at, len) = (idx(le32(bytes, NAME_AT)), idx(le32(bytes, NAME_AT + 4)));
+    let strings = (le32(bytes, field_of(STRINGS) + 4) as usize);
+    let (at, len) = ((le32(bytes, NAME_AT) as usize), (le32(bytes, NAME_AT + 4) as usize));
     let start = strings.checked_add(at)?;
     let name = core::str::from_utf8(bytes.get(start..start.checked_add(len)?)?).ok()?;
     Some((CrateItemKey(key_at(bytes, 8).0), name))
@@ -590,7 +590,7 @@ impl Head {
         let mut end = HEADER;
         for (i, &(table, width)) in SECTIONS.iter().enumerate() {
             let field = field_of(i);
-            let (count, at) = (idx(le32(bytes, field)), idx(le32(bytes, field + 4)));
+            let (count, at) = ((le32(bytes, field) as usize), (le32(bytes, field + 4) as usize));
             if crate::names_record::padded_end(end) != Some(at) {
                 // The section before ends elsewhere: its count (or this offset) is not the
                 // writer's. Named by the section whose rows end there, at its count's field.
@@ -610,7 +610,7 @@ impl Head {
         if errored && sections[DECLARATIONS].0 != 0 {
             return Err(RecordRead::BadByte { at: field_of(DECLARATIONS), what: "declarations in an error record" });
         }
-        let name = (idx(le32(bytes, NAME_AT)), idx(le32(bytes, NAME_AT + 4)));
+        let name = ((le32(bytes, NAME_AT) as usize), (le32(bytes, NAME_AT + 4) as usize));
         if name.0.checked_add(name.1).map_or(true, |e| e > sections[STRINGS].0) {
             return Err(RecordRead::Past { table: "crate name", at: NAME_AT });
         }
@@ -699,7 +699,7 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
     for i in 0..modules {
         let row = modules_at + i * MODULE_ROW;
         let module = key_at(bytes, row);
-        let (at, len) = (idx(le32(bytes, row + 32)), idx(le32(bytes, row + 36)));
+        let (at, len) = ((le32(bytes, row + 32) as usize), (le32(bytes, row + 36) as usize));
         if at != scope_end {
             return Err(RecordRead::Misplaced { table: "module scope", at: row + 32 });
         }
@@ -717,13 +717,13 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
         if stored_bloom != want_bloom {
             return Err(RecordRead::BadByte { at: row + 48, what: "module export bloom" });
         }
-        let (first, n) = (le32(bytes, row + 40), idx(le32(bytes, row + 44)));
+        let (first, n) = (le32(bytes, row + 40), (le32(bytes, row + 44) as usize));
         if first == NONE {
             if n != 0 {
                 return Err(RecordRead::BadByte { at: row + 44, what: "chain length of a module with no chain" });
             }
         } else {
-            if idx(first) != chain_end {
+            if (first as usize) != chain_end {
                 return Err(RecordRead::Misplaced { table: "chain keys", at: row + 40 });
             }
             chain_end = chain_end.checked_add(n).filter(|e| *e <= chain_keys).ok_or(RecordRead::Past { table: "chain keys", at: row + 44 })?;
@@ -741,14 +741,14 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
     let mut variant_end = 0usize;
     for i in 0..enums {
         let row = enums_at + i * ENUM_ROW;
-        let (first, count) = (idx(le32(bytes, row + 32)), idx(le32(bytes, row + 36)));
+        let (first, count) = ((le32(bytes, row + 32) as usize), (le32(bytes, row + 36) as usize));
         if first != variant_end {
             return Err(RecordRead::Misplaced { table: "variant rows", at: row + 32 });
         }
         variant_end = first.checked_add(count).filter(|e| *e <= variants).ok_or(RecordRead::Past { table: "variant rows", at: row + 36 })?;
         for k in first..variant_end {
             let v = variants_at + k * VARIANT_ROW;
-            text("variant name", v + 32, idx(le32(bytes, v + 32)), idx(le32(bytes, v + 36)))?;
+            text("variant name", v + 32, (le32(bytes, v + 32) as usize), (le32(bytes, v + 36) as usize))?;
             flag(bytes, v + 40, "variant record flag")?;
             zeros(bytes, v + 41..v + VARIANT_ROW, "variant row pad")?;
         }
@@ -760,7 +760,7 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
     let (macros, macros_at) = head.sections[MACROS];
     for i in 0..macros {
         let row = macros_at + i * MACRO_ROW;
-        text("macro name", row + 64, idx(le32(bytes, row + 64)), idx(le32(bytes, row + 68)))?;
+        text("macro name", row + 64, (le32(bytes, row + 64) as usize), (le32(bytes, row + 68) as usize))?;
         flag(bytes, row + 88, "macro export flag")?;
         flag(bytes, row + 89, "macro local-inner flag")?;
         let extra = bytes[row + 91];
@@ -785,7 +785,7 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
             _ => return Err(RecordRead::BadByte { at: row + 90, what: "macro body tag" }),
         };
         for (used, field) in [(uses_a, row + 72), (uses_b, row + 80)] {
-            let (at, len) = (idx(le32(bytes, field)), idx(le32(bytes, field + 4)));
+            let (at, len) = ((le32(bytes, field) as usize), (le32(bytes, field + 4) as usize));
             if used {
                 text("macro text", field, at, len)?;
             } else if (at, len) != (0, 0) {
@@ -1127,8 +1127,8 @@ impl<'a> DepRecord<'a> {
         let (count, at) = self.head.sections[MODULES];
         let Some(index) = find_row(bytes, at, MODULE_ROW, count, module) else { return Ok(None) };
         let row = at + index * MODULE_ROW;
-        let rel = idx(le32(bytes, row + 32));
-        let len = idx(le32(bytes, row + 36));
+        let rel = (le32(bytes, row + 32) as usize);
+        let len = (le32(bytes, row + 36) as usize);
         let (blob_len, blob_at) = self.head.sections[BLOB];
         let past = || RecordRead::Past { table: "module scope", at: row + 36 };
         let end = rel.checked_add(len).filter(|e| *e <= blob_len).ok_or_else(past)?;
@@ -1199,7 +1199,7 @@ impl<'a> DepRecord<'a> {
     pub fn variants(&self, owner: ItemKey) -> Option<Variants<'a>> {
         let bytes: &'a [u8] = self.bytes;
         let row = self.row(ENUMS, owner)?;
-        let (first, count) = (idx(le32(bytes, row + 32)), idx(le32(bytes, row + 36)));
+        let (first, count) = ((le32(bytes, row + 32) as usize), (le32(bytes, row + 36) as usize));
         let end_variants = first.checked_add(count)?;
         if end_variants > self.head.sections[VARIANTS].0 {
             return None;
@@ -1210,8 +1210,8 @@ impl<'a> DepRecord<'a> {
             for k in 0..count {
                 let v = rows_at.checked_add(k.checked_mul(VARIANT_ROW)?)?;
                 flag(bytes, v + 40, "variant record flag").ok()?;
-                let at = idx(le32(bytes, v + 32));
-                let len = idx(le32(bytes, v + 36));
+                let at = (le32(bytes, v + 32) as usize);
+                let len = (le32(bytes, v + 36) as usize);
                 if at.checked_add(len).map_or(true, |end| end > strings_len) {
                     return None;
                 }
@@ -1238,7 +1238,7 @@ impl<'a> DepRecord<'a> {
 
     fn macro_at(&self, row: usize) -> Option<MacroSrc<'a>> {
         let bytes: &'a [u8] = self.bytes;
-        let range = |field: usize| self.checked_text(idx(le32(bytes, field)), idx(le32(bytes, field + 4)));
+        let range = |field: usize| self.checked_text((le32(bytes, field) as usize), (le32(bytes, field + 4) as usize));
         let extra = bytes[row + 91];
         let body = match bytes[row + 90] {
             0 => MacroBody::Rules(range(row + 72)?),
@@ -1626,7 +1626,7 @@ mod bzcs_v12_export_bloom_tests {
         assert!(matches!(record.try_scope(root), Ok(Some(_))));
         assert!(matches!(record.try_scope(root), Ok(Some(_))));
         assert!(matches!(record.try_scope(key("missing")), Ok(None)));
-        let blob_at = idx(le32(&raw, field_of(BLOB) + 4));
+        let blob_at = (le32(&raw, field_of(BLOB) + 4) as usize);
         raw[blob_at] ^= 1;
         let copied = crate::resolve::aligned(&raw, bump);
         let other = Verified::check_header(copied).expect("intact outer header");
@@ -1635,7 +1635,7 @@ mod bzcs_v12_export_bloom_tests {
         assert!(corrupt.scope(root).is_none());
         assert!(Verified::check(copied).is_err());
         raw[blob_at] ^= 1;
-        let mod_at = idx(le32(&raw, field_of(MODULES) + 4));
+        let mod_at = (le32(&raw, field_of(MODULES) + 4) as usize);
         raw[mod_at + 48] ^= 0xFF;
         let aligned_corrupt = crate::resolve::aligned(&raw, bump);
         assert!(matches!(Verified::check(aligned_corrupt), Err(RecordRead::BadByte { what: "module export bloom", .. })));

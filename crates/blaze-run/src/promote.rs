@@ -151,7 +151,7 @@ impl<'a> Promote {
         if config.max_cluster == 0 {
             return Err(Error::Config { what: "a cluster maximum of no bytes", value: 0 });
         }
-        let count = idx(slots);
+        let count = (slots as usize);
         let heat = Heat::new(slots, heat, alloc)?;
         let mut samples = GuardedVec::new_in(alloc);
         let mut admitted = GuardedVec::new_in(alloc);
@@ -258,7 +258,7 @@ impl<'a> Promote {
     pub fn place(&mut self, out: &mut GuardedVec<Placement>) -> Result<(), Error> {
         let invalid = Error::Config {
             what: "invalid promotion cluster for batch size",
-            value: Cast::<usize, u64>::widen(self.ready.len()),
+            value: (self.ready.len() as u64),
         };
         let batch;
         let order: &[usize] = match self.ready.len() {

@@ -275,9 +275,9 @@ impl WaitRing {
         })?;
         let (sq, cq) = (&params.sq_off, &params.cq_off);
         let extent = |offset: u32, count: u32, stride: usize| {
-            idx(count)
+            (count as usize)
                 .checked_mul(stride)
-                .and_then(|bytes| idx(offset).checked_add(bytes))
+                .and_then(|bytes| (offset as usize).checked_add(bytes))
                 .filter(|&len| isize::try_from(len).is_ok())
                 .ok_or_else(|| io::Error::other("wait ring: mapping size overflow"))
         };
@@ -289,10 +289,10 @@ impl WaitRing {
         let sqe_map =
             Map::new(fd.as_raw_fd(), sqe_len, OFF_SQES)
                 .map_err(|error| refused("mapping its requests", error))?;
-        let array: *mut u32 = rings.at(idx(sq.array))?;
+        let array: *mut u32 = rings.at((sq.array as usize))?;
         for index in 0..params.sq_entries {
             // SAFETY: the kernel's array has `sq_entries` slots in `rings`, not yet read by it.
-            unsafe { array.add(idx(index)).write(index) };
+            unsafe { array.add((index as usize)).write(index) };
         }
         let arg = if force_arg == Some(WaitArgKind::Inline) {
             WaitArg::Inline
@@ -347,22 +347,22 @@ impl WaitRing {
             |error| refused("enabling it", io::Error::from(error)),
         )?;
         // SAFETY: the kernel put each ring's mask, a `u32` it never changes, at its offset.
-        let sq_mask = unsafe { *rings.at::<u32>(idx(sq.ring_mask))? };
+        let sq_mask = unsafe { *rings.at::<u32>((sq.ring_mask as usize))? };
         // SAFETY: as above.
-        let cq_mask = unsafe { *rings.at::<u32>(idx(cq.ring_mask))? };
+        let cq_mask = unsafe { *rings.at::<u32>((cq.ring_mask as usize))? };
         if sq_mask.checked_add(1) != Some(params.sq_entries) || cq_mask.checked_add(1) != Some(params.cq_entries) {
             return Err(io::Error::other("wait ring: masks disagree with entry counts"));
         }
         Ok(WaitRing {
-            sq_head: rings.at::<AtomicU32>(idx(sq.head))?.cast_const(),
-            sq_tail: rings.at::<AtomicU32>(idx(sq.tail))?.cast_const(),
+            sq_head: rings.at::<AtomicU32>((sq.head as usize))?.cast_const(),
+            sq_tail: rings.at::<AtomicU32>((sq.tail as usize))?.cast_const(),
             sq_mask,
             sq_entries: params.sq_entries,
             sqes: sqe_map.at::<Sqe>(0)?,
-            cq_head: rings.at::<AtomicU32>(idx(cq.head))?.cast_const(),
-            cq_tail: rings.at::<AtomicU32>(idx(cq.tail))?.cast_const(),
+            cq_head: rings.at::<AtomicU32>((cq.head as usize))?.cast_const(),
+            cq_tail: rings.at::<AtomicU32>((cq.tail as usize))?.cast_const(),
             cq_mask,
-            cqes: rings.at::<Cqe>(idx(cq.cqes))?.cast_const(),
+            cqes: rings.at::<Cqe>((cq.cqes as usize))?.cast_const(),
             tail: 0,
             arg,
             // SAFETY: a zeroed C siginfo record is valid for waitid's output.
@@ -383,7 +383,7 @@ impl WaitRing {
             return false;
         }
         // SAFETY: masked below `sq_entries`; a slot past the kernel's tail is not the kernel's.
-        unsafe { self.sqes.add(idx(self.tail & self.sq_mask)).write(sqe) };
+        unsafe { self.sqes.add(((self.tail & self.sq_mask) as usize)).write(sqe) };
         self.tail = self.tail.wrapping_add(1);
         // SAFETY: only this thread writes the tail; the release publishes the request.
         unsafe { (*self.sq_tail).store(self.tail, Ordering::Release) };
@@ -457,7 +457,7 @@ impl WaitRing {
             // SAFETY: masked below the completion ring's entries; posted (the acquire above)
             // and not reused until the head moves past it.
             let Cqe { user_data, res, .. } =
-                unsafe { self.cqes.add(idx(head & self.cq_mask)).read() };
+                unsafe { self.cqes.add(((head & self.cq_mask) as usize)).read() };
             if user_data == target {
                 waited = Some(res);
             }

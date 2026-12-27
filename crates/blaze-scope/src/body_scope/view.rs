@@ -222,7 +222,7 @@ impl<'a> BodyScopeView<'a> {
         for pair in ordinals.windows(2) {
             if let [(left, _), (right, at)] = pair {
                 if left == right {
-                    return Err(BodyScopeReadError::Order { at: idx(*at) });
+                    return Err(BodyScopeReadError::Order { at: ((*at) as usize) });
                 }
             }
         }
@@ -234,7 +234,7 @@ impl<'a> BodyScopeView<'a> {
     /// such written block (a gap, never "unbound").
     pub fn binding_at(&self, ordinal: u32, ns: Namespace, name: &str) -> Option<Option<Binding>> {
         let i = self.ordinals.binary_search_by_key(&ordinal, |o| o.0).ok()?;
-        Some(self.blocks.get(idx(self.ordinals.get(i)?.1))?.1.get(ns, name))
+        Some(self.blocks.get(((self.ordinals.get(i)?.1) as usize))?.1.get(ns, name))
     }
 
     /// The direct binding of `name` in `ns` in block `module`, before its globs: `None` when

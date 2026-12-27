@@ -280,7 +280,7 @@ impl Loaded {
             place::place_datum(&datum, bounds, addresses.as_slice(), &mut (scratch.get_mut(), scratch_alloc))
                 .map_err(|why| format!("a datum of `{}`: {why}", record.name))?;
             let address = data
-                .reserve(scratch.as_slice().len(), idx(datum.align))
+                .reserve(scratch.as_slice().len(), (datum.align as usize))
                 .and_then(|address| data.fill(address, scratch.as_slice()).map(|()| address))
                 .map_err(|why| format!("a datum of `{}`: {why}", record.name))?;
             placed.insert(datum.id, wide(address));
@@ -376,7 +376,7 @@ fn check_cfi(bytes: &[u8]) -> Result<(), String> {
 /// the system unwinder, check the extent and links written by frame::write_entry.
 fn image_frame(data: &[u8], entry: usize, fde: usize, start: u64, len: u64) -> Option<&[u8]> {
     let bytes = data.get(entry..)?;
-    let word = |bytes: &[u8]| Some(idx(u32::from_le_bytes(*bytes.first_chunk::<4>()?)));
+    let word = |bytes: &[u8]| Some((u32::from_le_bytes(*bytes.first_chunk::<4>()?) as usize));
     if entry % 8 != 0 || fde % 8 != 0 || fde < 24 || word(bytes)?.checked_add(4)? != fde
         || word(bytes.get(4..)?)? != 0
     {
@@ -458,7 +458,7 @@ impl Records for Loaded {
                 // alloc: an error
                 return Err(format!("static {} (`{}`) is defined twice", def.number, record.name));
             }
-            let (Ok(size), align) = (usize::try_from(record.size), idx(record.align)) else {
+            let (Ok(size), align) = (usize::try_from(record.size), (record.align as usize)) else {
                 // alloc: an error
                 return Err(format!("`{}` is {} bytes, past the address space", record.name, record.size));
             };
@@ -587,12 +587,12 @@ impl Records for Loaded {
                     Bound::At(_) | Bound::Tls { .. } => None,
                 };
                 let personality = match entry.personality {
-                    Some(it) => Some(bounds.get(idx(it)).and_then(address)
+                    Some(it) => Some(bounds.get((it as usize)).and_then(address)
                         .ok_or_else(|| format!("`{}`: invalid personality function {it}", record.name))?),
                     None => None,
                 };
                 let lsda = match entry.lsda {
-                    Some(it) => Some(*addresses.get(idx(it))
+                    Some(it) => Some(*addresses.get((it as usize))
                         .ok_or_else(|| format!("`{}`: missing LSDA datum {it}", record.name))?),
                     None => None,
                 };
@@ -745,7 +745,7 @@ impl Records for Loaded {
                 statics.insert(number, match of {
                     StaticAt::Data(at) if *at < wide(image.data.len()) => Static::At(wide(base) + at),
                     StaticAt::Data(at) => return Err(format!("image static {number} outside data at {at:#x}")),
-                    StaticAt::Tls(var) => Static::Tls(*vars.get(idx(*var))
+                    StaticAt::Tls(var) => Static::Tls(*vars.get(((*var) as usize))
                         .ok_or_else(|| format!("image static {number} names missing TLS descriptor {var}"))?),
                 });
             }
@@ -766,7 +766,7 @@ impl Records for Loaded {
             }
             let frame = match body.frame {
                 Some((entry, fde)) => {
-                    let fde = idx(fde);
+                    let fde = (fde as usize);
                     let frame = image_frame(&image.data, usize::from_ne_bytes(entry.to_ne_bytes()), fde, at, body.len)
                         .ok_or_else(|| format!("`{}`: invalid unwind entry at {entry:#x} in the image", body.name))?;
                     // All addresses in this format are absolute. Keep a private

@@ -115,8 +115,8 @@ impl<'a> ItemsRecord<'a> {
                 self.file_body_hash(file, self.item_outline(i))?
             }
             Some(At::Expansion(_)) => {
-                let offset = idx(offset);
-                let limit = idx(self.field(super::owners::F_OWNED_AT));
+                let offset = (offset as usize);
+                let limit = (self.field(super::owners::F_OWNED_AT) as usize);
                 let hashes = self.counts[T_ITEMS].checked_mul(GRAIN_ROW).and_then(|n| base.checked_add(n)).ok_or(short)?;
                 let pos = hashes.checked_add(offset).filter(|n| offset % 32 == 0 && n.checked_add(32).map_or(false, |end| end <= limit))
                     .ok_or(ItemsRecordError::Short { what: "an expansion item hash", at: offset })?;

@@ -322,10 +322,10 @@ impl<N: crate::Name> Cells<'_, N> {
         let mut queries: GuardedVec<'_, (FragId, u32, usize)> = GuardedVec::with_capacity_in(at.len(), self.alloc);
         for (i, &(owner, pos)) in at.iter().enumerate() {
             let f = match self.by_key.get(&owner) {
-                Some(&m) => self.modules[idx(m)].text,
+                Some(&m) => self.modules[(m as usize)].text,
                 None => {
                     let Some(&j) = self.call_ids.get(&owner) else { continue };
-                    let Some(expansion) = self.items[idx(j)].expansion else { continue };
+                    let Some(expansion) = self.items[(j as usize)].expansion else { continue };
                     expansion
                 }
             };
@@ -343,8 +343,8 @@ impl<N: crate::Name> Cells<'_, N> {
         // record invalidates the rest of every active module, but earlier cuts stand.
         let mut totals: HashMap<ModId, Option<u32>, foldhash::fast::FixedState, Alloc<'_>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &(target, _, _) in queries.iter() {
-            let module = self.frags[idx(target)].module;
-            let root = self.modules[idx(module)].text;
+            let module = self.frags[(target as usize)].module;
+            let root = self.modules[(module as usize)].text;
             if root == FragId::MAX || totals.contains_key(&module) {
                 continue;
             }
@@ -352,10 +352,10 @@ impl<N: crate::Name> Cells<'_, N> {
             stack.clear();
             stack.push(enter(root, 0));
             while let Some(frame) = stack.last_mut() {
-                let frag = &self.frags[idx(frame.frag)];
+                let frag = &self.frags[(frame.frag as usize)];
                 // MAX encodes a missing cut in both held-body and body-scope records.
                 let add = |a: u32, b: u32| a.checked_add(b).filter(|&n| n != u32::MAX)
-                    .ok_or_else(|| self.modules[idx(module)].key);
+                    .ok_or_else(|| self.modules[(module as usize)].key);
                 let next = frag.slots.get(frame.slot).copied();
                 while let Some(&(f, pos, i)) = queries.get(frame.query) {
                     if f != frame.frag || next.map_or(false, |(p, _)| p <= pos) {
@@ -386,7 +386,7 @@ impl<N: crate::Name> Cells<'_, N> {
                     }
                     Slot::Mod(_, false) => {}
                     Slot::Mod(child, true) => {
-                        let c = &self.modules[idx(child)];
+                        let c = &self.modules[(child as usize)];
                         if c.foreign || c.unread {
                             continue;
                         }
@@ -403,7 +403,7 @@ impl<N: crate::Name> Cells<'_, N> {
                         }
                     }
                     Slot::Call(j) => {
-                        if let Some(e) = self.items.get(idx(j)).and_then(|it| it.expansion) {
+                        if let Some(e) = self.items.get((j as usize)).and_then(|it| it.expansion) {
                             let count = frame.count;
                             stack.push(enter(e, count));
                         }

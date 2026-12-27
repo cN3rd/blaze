@@ -177,7 +177,7 @@ fn in_core_kind<'n, S: super::source::NamesSource<'n>>(resolver: crate::resolve:
             return Err("its path in core does not resolve");
         }
     };
-    if blaze_own::blaze_int::idx(found.consumed) != n || found.kind != kind {
+    if (found.consumed as usize) != n || found.kind != kind {
         return Err(if kind == Kind::Trait { "its path in core names no trait" } else { "its path in core names no function" });
     }
     Ok(Some(found.key))

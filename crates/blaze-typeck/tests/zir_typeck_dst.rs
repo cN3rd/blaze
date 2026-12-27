@@ -289,7 +289,7 @@ fn compare(expected: BodyView<'_>, actual: BodyView<'_>, domain: Domain, source:
     if expected.expr_ranges != actual.expr_ranges || expected.pat_ranges != actual.pat_ranges
         || actual.expr_ranges.len() != actual.exprs.len() || actual.pat_ranges.len() != actual.pats.len()
         || actual.expr_ranges.iter().chain(actual.pat_ranges).any(|r| {
-            source.get(idx(r.start)..idx(r.end)).is_none()
+            source.get((r.start as usize)..(r.end as usize)).is_none()
         })
     {
         return Err(Failure::Span);
@@ -452,7 +452,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
         .and_then(|item| item.body()).ok_or(Failure::Parse("eager body range"))?;
     let slab_view = slab.view();
     let block = slab_view.outline().source();
-    let body_inst = idx(eager_view.item_body_range[eager_index].start);
+    let body_inst = (eager_view.item_body_range[eager_index].start as usize);
     let tokens = eager_view.inst_tokens[body_inst].as_range();
     if file_text.get(block_range.as_range()) != Some(block)
         || eager_view.raw_tokens.get(tokens) != Some(slab_view.raw_tokens)

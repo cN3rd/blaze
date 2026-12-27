@@ -67,7 +67,7 @@ fn drawn_offset(at: u64) -> usize {
 }
 
 fn from_span(from: &crate::Span) -> Vec<u8> {
-    pattern(drawn_offset(from.offset), blaze_own::blaze_int::idx(from.len))
+    pattern(drawn_offset(from.offset), (from.len as usize))
 }
 
 fn oracle(why: String) -> Broke {
@@ -427,7 +427,7 @@ fn answer(sim: &Sim, world: &Disk, flying: &Flying, done: &Done, alone: bool) ->
             }
         }
         (Effect::WriteFrom { file, at, from, .. }, Done::Failed(why)) => match world.find(number(file)) {
-            Some(found) => Told::FailedLanding(mask(sim, file, *at, blaze_own::blaze_int::idx(from.len), world.files[found].changes.len())?),
+            Some(found) => Told::FailedLanding(mask(sim, file, *at, (from.len as usize), world.files[found].changes.len())?),
             None if injected(why) => Told::Failed,
             None => Told::Missing,
         },

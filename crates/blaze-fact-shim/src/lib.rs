@@ -58,7 +58,7 @@ pub const REPLY_V1: &str = "pkg-config-reply-v1\n";
 const PROBE_READ_LIMIT: usize = 4 * 1024 * 1024;
 const MAX_FACT_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum byte length accepted for a `rustc` probe snippet (stdin or file).
-pub const MAX_PROBE_SNIPPET_BYTES: u64 = Cast::<usize, u64>::widen(PROBE_READ_LIMIT);
+pub const MAX_PROBE_SNIPPET_BYTES: u64 = (PROBE_READ_LIMIT as u64);
 #[cfg(unix)]
 const RPC_DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(unix)]
@@ -77,7 +77,7 @@ pub fn reply_digest(code: i32, stdout: &[u8], stderr: &[u8]) -> ContentId {
         let mut hash = blaze_ids::Hasher::new("blaze build-script spawn reply wide 1");
         hash.update(&code.to_le_bytes());
         for part in [stdout, stderr] {
-            hash.update(&Cast::<usize, u64>::widen(part.len()).to_le_bytes()).update(part);
+            hash.update(&(part.len() as u64).to_le_bytes()).update(part);
         }
         return hash.finish();
     };

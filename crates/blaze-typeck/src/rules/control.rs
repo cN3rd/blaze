@@ -808,7 +808,7 @@ use hashbrown::HashSet;
                 TyView::Never | TyView::Error | TyView::Infer(_) | TyView::ConstInfer(_) => {}
                 TyView::Union(list) => {
                     let n = self.ty.list_len(list);
-                    if stack.len().saturating_add(idx(n)) > idx(1024 - steps) {
+                    if stack.len().saturating_add((n as usize)) > ((1024 - steps) as usize) {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for i in (0..n).rev() {
@@ -942,7 +942,7 @@ use hashbrown::HashSet;
         if !matches {
             self.diag(DiagCode::IfWithoutElse, At::Expr(e), About::types(merged, unit));
         }
-        let entry = self.coerce_many.get_mut(idx(site)).ok_or(CheckError::Malformed(Malformed::List {
+        let entry = self.coerce_many.get_mut((site as usize)).ok_or(CheckError::Malformed(Malformed::List {
             column: "coerce_many", start: site, len: 1,
         }))?;
         if matches {
@@ -1034,7 +1034,7 @@ use hashbrown::HashSet;
             }
             2 => {
                 if f.c & 4 != 0 {
-                    let prev_arm = f.a.checked_sub(1).and_then(|i| arm_list.get(idx(i)))
+                    let prev_arm = f.a.checked_sub(1).and_then(|i| arm_list.get((i as usize)))
                         .ok_or(CheckError::Malformed(Malformed::List { column: "arms", start: arms.start, len: arms.len }))?;
                     let mut narrow = self.match_narrow.pop().ok_or(CheckError::Malformed(Malformed::Pat(prev_arm.pat)))?;
                     // An untyped binding preserves the union column. Once only one
@@ -1115,7 +1115,7 @@ use hashbrown::HashSet;
             }
             3 => {
                 // The arm's guard is done (or there was none): its body.
-                let &arm = arm_list.get(idx(f.a)).ok_or(CheckError::Malformed(Malformed::List {
+                let &arm = arm_list.get((f.a as usize)).ok_or(CheckError::Malformed(Malformed::List {
                     column: "arms", start: arms.start, len: arms.len,
                 }))?;
                 self.diverges = false;
@@ -1183,7 +1183,7 @@ use hashbrown::HashSet;
 
     /// The patterns of every arm, in order, then the first arm.
     fn match_pats(&mut self, mut f: Frame, _e: ExprId, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
-        if let Some(arm) = arms.get(idx(f.a)) {
+        if let Some(arm) = arms.get((f.a as usize)) {
             f.a += 1;
             self.resume(f, 2)?;
             let narrowing = f.c & 4 != 0 && matches!(self.body.pat(arm.pat)?, Pat::Wild | Pat::Bind { ty: None, .. });
@@ -1191,7 +1191,7 @@ use hashbrown::HashSet;
                 let orig_members = narrow.orig_members;
                 let rem_len = narrow.remaining.len();
                 let mode = narrow.peeled_mode;
-                if rem_len < idx(self.ty.list_len(orig_members)) {
+                if rem_len < (self.ty.list_len(orig_members) as usize) {
                     let pattern = narrow.remaining.residual_pattern();
                     let bound = match pattern {
                         None => self.common.never,
@@ -1232,7 +1232,7 @@ use hashbrown::HashSet;
 
     /// Arm `f.a`'s guard, or the end of the match.
     fn match_arm(&mut self, f: Frame, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
-        let Some(arm) = arms.get(idx(f.a)) else {
+        let Some(arm) = arms.get((f.a as usize)) else {
             if self.in_device_body {
                 self.uniformity.leave_scope();
             }
@@ -1300,7 +1300,7 @@ use hashbrown::HashSet;
             self.uniformity.taint_enclosing_on_early_exit(e, false);
         }
         if !self.diverges {
-            let context = self.breaks.get_mut(idx(f.a)).ok_or(CheckError::Malformed(Malformed::BreakTarget(target)))?;
+            let context = self.breaks.get_mut((f.a as usize)).ok_or(CheckError::Malformed(Malformed::BreakTarget(target)))?;
             context.may_break = true;
         }
         Ok(Flow::Done(self.common.never))

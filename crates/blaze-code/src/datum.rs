@@ -272,7 +272,7 @@ impl<'a> Datum<'a> {
                 }
                 len
             }
-            Place::ReadOnly | Place::Writable => Cast::<usize, u64>::widen(bytes.len()),
+            Place::ReadOnly | Place::Writable => (bytes.len() as u64),
         };
         let len = u32::try_from(len).map_err(|_| DatumError::TooLarge { what: "length" })?;
         // Public vectors may have been populated directly, bypassing target().
@@ -407,7 +407,7 @@ impl<'a> SealedDatum<'a> {
         out.extend_from_slice(&[0; 6]);
         let len = match d.place {
             Place::Zeroed { len } => len,
-            Place::ReadOnly | Place::Writable => Cast::<usize, u64>::widen(d.bytes.len()),
+            Place::ReadOnly | Place::Writable => (d.bytes.len() as u64),
         };
         out.extend_from_slice(&len.to_le_bytes());
         let names = names_len(d.names.rows.len(), d.names.text.len());
@@ -501,7 +501,7 @@ impl<'b> DatumView<'b> {
         };
         let consistent = match place {
             Place::Zeroed { .. } => count_bytes == 0 && count_words == 0 && count_names == 0,
-            Place::ReadOnly | Place::Writable => len == Cast::<usize, u64>::widen(count_bytes),
+            Place::ReadOnly | Place::Writable => len == (count_bytes as u64),
         };
         if !consistent {
             return Err(DatumError::ZeroedHolds);
@@ -630,7 +630,7 @@ impl<'b> DatumView<'b> {
     pub fn len(&self) -> u64 {
         match self.place {
             Place::Zeroed { len } => len,
-            Place::ReadOnly | Place::Writable => Cast::<usize, u64>::widen(self.data.len()),
+            Place::ReadOnly | Place::Writable => (self.data.len() as u64),
         }
     }
 

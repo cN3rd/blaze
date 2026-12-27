@@ -921,7 +921,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     work.push(elem);
                 }
                 TyView::Tuple(list) | TyView::Record(_, list) | TyView::Union(list) => {
-                    if blaze_own::blaze_int::idx(self.ty.list_len(list)) > (MOST_TY_NODES - steps).saturating_sub(work.len()) {
+                    if (self.ty.list_len(list) as usize) > (MOST_TY_NODES - steps).saturating_sub(work.len()) {
                         return Ok(true);
                     }
                     for i in 0..self.ty.list_len(list) {
@@ -929,7 +929,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
                 TyView::Adt(adt, args) => {
-                    if blaze_own::blaze_int::idx(self.ty.list_len(args)) > (MOST_TY_NODES - steps).saturating_sub(work.len()) {
+                    if (self.ty.list_len(args) as usize) > (MOST_TY_NODES - steps).saturating_sub(work.len()) {
                         return Ok(true);
                     }
                     for i in 0..self.ty.list_len(args) {

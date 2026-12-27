@@ -407,8 +407,8 @@ pub(crate) const fn int_size(n: PNode, ptr_bytes: u64) -> Option<u64> {
         PNode::Int(IntTy::Isize) | PNode::Uint(UintTy::Usize) => ptr_bytes,
         PNode::Int(IntTy::I128) | PNode::Uint(UintTy::U128) => 16,
         PNode::Int(IntTy::Bits(w)) | PNode::Uint(UintTy::Bits(w)) if w.get() > 128 => return None,
-        PNode::Int(IntTy::Bits(w)) => Cast::<u8, u64>::widen(IntTy::Bits(w).storage_bytes(64)),
-        PNode::Uint(UintTy::Bits(w)) => Cast::<u8, u64>::widen(UintTy::Bits(w).storage_bytes(64)),
+        PNode::Int(IntTy::Bits(w)) => (IntTy::Bits(w).storage_bytes(64) as u64),
+        PNode::Uint(UintTy::Bits(w)) => (UintTy::Bits(w).storage_bytes(64) as u64),
         PNode::Float(_) | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..)
         | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
         | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)

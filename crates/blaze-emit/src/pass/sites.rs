@@ -220,7 +220,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         let mut at = 0;
         // The list grows as it is walked: a row reached only from another row's address.
         while let Some(&row) = self.placed.get(at) {
-            let rec = view.datas.get(idx(row)).ok_or(EmitError::Data { row, why: "missing data row" })?;
+            let rec = view.datas.get((row as usize)).ok_or(EmitError::Data { row, why: "missing data row" })?;
             if rec.align > MOST_DATA_ALIGN {
                 return Err(EmitError::Data { row, why: DATA_ALIGN_PAST });
             }
@@ -257,7 +257,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     Some(blaze_lir::PositionField::Col) => PositionField::Col,
                     None => return Err(EmitError::Data { row, why: "a source position of no known field" }),
                 };
-                let offset = idx(p.offset);
+                let offset = (p.offset as usize);
                 let slot = placed.get_mut(offset..).and_then(|tail| tail.get_mut(..4))
                     .ok_or(EmitError::Data { row, why: "a source position past its row's end" })?;
                 slot.fill(0);
@@ -275,7 +275,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 let word = start.checked_add(r.offset).ok_or(too_large)?;
                 // The image writes the whole word: the record's bytes there are zero whatever
                 // the row held.
-                form.relro.get_mut(idx(word)..).and_then(|tail| tail.get_mut(..8))
+                form.relro.get_mut((word as usize)..).and_then(|tail| tail.get_mut(..8))
                     .ok_or(EmitError::Data { row, why: "relocation outside relro" })?.fill(0);
                 let target = view.reference(RefId(r.target));
                 let to = match RefKind::from_word(target.kind) {
@@ -298,13 +298,13 @@ impl<A: Allocator> Pass<'_, '_, A> {
         // The last data row can end mid-word. Fixed ARM64 slots require whole words.
         self.pad_to(4);
         for &(word, index, addend) in inner.as_slice().iter() {
-            let &row = self.placed.get(idx(index))
+            let &row = self.placed.get((index as usize))
                 .ok_or(EmitError::Record { why: "missing relocation target row" })?;
             let to = match view.data_relocs_of(DataId(row)).is_empty() {
                 true => WordTo::OwnCode,
                 false => WordTo::OwnRelro,
             };
-            let addend = i64::from(*form.data_at.get(idx(index))
+            let addend = i64::from(*form.data_at.get((index as usize))
                 .ok_or(EmitError::Data { row, why: "missing relocation target offset" })?)
                 .checked_add(addend)
                 .ok_or(EmitError::Data { row, why: "an addend past what a word holds" })?;

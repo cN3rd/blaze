@@ -261,12 +261,12 @@ pub fn compute_requires_proof_digest(
     args: &[RequiresArgBinding<'_>],
 ) -> [u8; 32] {
     fn field(h: &mut Hasher, bytes: &[u8]) {
-        h.update(&Cast::<usize, u64>::widen(bytes.len()).to_le_bytes()).update(bytes);
+        h.update(&(bytes.len() as u64).to_le_bytes()).update(bytes);
     }
 
     let mut h = Hasher::new("blaze-air requires predicate proof 1");
     h.update(&callee_key.to_le_bytes()).update(&pred_expr.to_le_bytes());
-    h.update(&Cast::<usize, u64>::widen(args.len()).to_le_bytes());
+    h.update(&(args.len() as u64).to_le_bytes());
     for arg in args {
         field(&mut h, arg.param_name.as_bytes());
         match arg.value {

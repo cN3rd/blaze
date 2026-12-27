@@ -363,7 +363,7 @@ fn validate_block(
     blocks: &[OutFlowBlock<'_>],
     block: OutBlockId,
 ) -> Result<usize, OutInitDiagnostic> {
-    let idx = idx(block.0);
+    let idx = (block.0 as usize);
     if idx < blocks.len() {
         Ok(idx)
     } else {
@@ -736,7 +736,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                     OutFlowOp::Break { expr, depth } => {
                         let target_idx = scope_stack
                             .len()
-                            .checked_sub(1usize.saturating_add(idx(depth)));
+                            .checked_sub(1usize.saturating_add((depth as usize)));
                         if let Some(sf) = target_idx.and_then(|idx| scope_stack.get_mut(idx)) {
                             if let Some(bs) = sf.break_states_start {
                                 for ix in 0..param_count {
@@ -770,7 +770,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                     OutFlowOp::Continue { expr, depth } => {
                         let target_idx = scope_stack
                             .len()
-                            .checked_sub(1usize.saturating_add(idx(depth)));
+                            .checked_sub(1usize.saturating_add((depth as usize)));
                         if let Some(sf) = target_idx.and_then(|idx| scope_stack.get(idx)).filter(|sf| sf.is_loop) {
                             for ix in 0..param_count {
                                 let (Some(&entry_s), Some(&cur_s), Some(param_info)) = (
@@ -1224,7 +1224,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
                 LowerTask::Op { block, op } => {
-                    let ops = block_ops.get_mut(idx(block.0)).ok_or(CheckError::Malformed(
+                    let ops = block_ops.get_mut((block.0 as usize)).ok_or(CheckError::Malformed(
                         Malformed::List { column: "out blocks", start: block.0, len: 1 },
                     ))?;
                     ops.push(op);

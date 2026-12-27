@@ -1199,7 +1199,7 @@ impl<'w> Ref<'w> {
     /// is failed in a sink of the wait graph, so what is undecided is taken as absent.
     /// `Err` also carries what the leaf found so far in each namespace.
     fn try_import(&self, f: ItemKey, i: u32, stall: bool) -> Result<Imp, (Vec<Bk>, [Option<B>; 3])> {
-        let u = &self.w.decls[&f].0.uses[idx(i)];
+        let u = &self.w.decls[&f].0.uses[(i as usize)];
         let m = self.module_of(f);
         let mut cur = match u.path.kind {
             PathKind::Crate => self.root,
@@ -1349,7 +1349,7 @@ impl<'w> Ref<'w> {
     /// module's own scope, then for a type the outer candidate (the extern prelude, R8). This
     /// states no R6 finding for the leaf: the generator writes no such import.
     fn try_one_segment(&self, f: ItemKey, i: u32, stall: bool) -> Result<Imp, (Vec<Bk>, [Option<B>; 3])> {
-        let u = &self.w.decls[&f].0.uses[idx(i)];
+        let u = &self.w.decls[&f].0.uses[(i as usize)];
         let m = self.module_of(f);
         let me = Some(Bk::Imp(f, i));
         let leaf = u.path.segments[0];

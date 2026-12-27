@@ -650,14 +650,14 @@ impl TestWorld {
         {
             let mut fs = CapVec::new();
             let mut vs = CapVec::with_capacity(variants.len());
-            let mut params = CapVec::with_capacity(idx(generics));
+            let mut params = CapVec::with_capacity((generics as usize));
             params.extend((0..generics).map(|p| self.ty(PNode::Param(p))));
             let args = fixture_ok(self.types.intern_list(&params), "variant parameters intern");
             let output = PNode::Adt(ItemKey(key), args);
             for (i, &(name, ctor, fields)) in variants.iter().enumerate() {
                 let start = fixture_ok(len32(fs.len()), "fixture row fits u32");
                 fs.extend(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }));
-                let vkey = key + 1 + Cast::<usize, u128>::widen(i);
+                let vkey = key + 1 + (i as u128);
                 let len = fixture_ok(len32(fs.len()), "fixture row fits u32") - start;
                 vs.push(Variant {
                     key: ItemKey(vkey), name: Name::of(name), ctor, is_cold: false, fields: List { start, len },
@@ -1381,7 +1381,7 @@ fn cold_air_binds_generated_references_and_streams_the_same_record() {
     impl Names for Resolved<'_> {
         fn name(&self, outside: Outside) -> Option<Named<'_>> {
             let Outside::Func(place) = outside else { return None };
-            match self.0.get(idx(place))?.item {
+            match self.0.get((place as usize))?.item {
                 PANIC_CONST => Some(Named::C("fixture_panic")),
                 DROP_IN_PLACE => Some(Named::C("fixture_drop")),
                 _ => None,
@@ -2218,7 +2218,7 @@ fn fixed_array_indices_use_direct_offsets() {
     for (index, expected) in [(0u128, 1u128), (15, 16), (3, 42)] {
         let mut b = BodyBuf::new();
         let a = b.bind("a");
-        let elems: [ExprId; 16] = core::array::from_fn(|i| b.int(Cast::<usize, u128>::widen(i) + 1, SU32));
+        let elems: [ExprId; 16] = core::array::from_fn(|i| b.int((i as u128) + 1, SU32));
         let arr = b.array(&elems);
         let base = b.local(a);
         let path = b.path("K");
@@ -2387,7 +2387,7 @@ fn nested_array_indices_keep_the_base_effect() {
     let rhs = b.int(40, SU32);
     let write = b.e(Expr::Assign { lhs, rhs });
     let rows: [ExprId; 2] = core::array::from_fn(|i| {
-        let first = b.int(Cast::<usize, u128>::widen(i) + 1, SU32);
+        let first = b.int((i as u128) + 1, SU32);
         let second = b.int(9, SU32);
         b.array(&[first, second])
     });
@@ -2482,7 +2482,7 @@ fn past_the_end_of_an_array_and_zero_on_a_slice_keep_the_bounds_check() {
     w.func(1, "main", &[], U32);
     let bounds = w.bounds_fn();
     let mut b = BodyBuf::new();
-    let elems: [ExprId; 16] = core::array::from_fn(|i| b.int(Cast::<usize, u128>::widen(i), SU32));
+    let elems: [ExprId; 16] = core::array::from_fn(|i| b.int((i as u128), SU32));
     let arr = b.array(&elems);
     let a = b.bind("a");
     let base = b.local(a);
@@ -3195,7 +3195,7 @@ fn ub_checks_is_the_building_profiles_answer() {
 
 /// Expose a typed host function pointer for an absolute relocation in native test code.
 pub(crate) fn host_address<F: core::ops::FnPtr>(entry: F) -> u64 {
-    Cast::<usize, u64>::widen(entry.as_ptr().expose_provenance().get())
+    (entry.as_ptr().expose_provenance().get() as u64)
 }
 
 /// `panic_bounds_check` on the host: an index out of bounds stops the test.
@@ -3667,7 +3667,7 @@ fn a_rust_call_fn_takes_its_tuples_fields_as_parameters() {
     assert_eq!(own_sig(&gb), (vec_of(&[Ty::I32]), vec_of(&[Ty::I32])), "{text}");
 
     let mut b = BodyBuf::new();
-    let n: [ExprId; 5] = core::array::from_fn(|i| b.int(Cast::<usize, u128>::widen(i) + 1, None));
+    let n: [ExprId; 5] = core::array::from_fn(|i| b.int((i as u128) + 1, None));
     let inner_e = b.tuple(&[n[3], n[4]]);
     let tuple_e = b.tuple(&[n[1], n[2], inner_e]);
     let call_f = b.call("f", &[n[0], tuple_e]);
@@ -3762,7 +3762,7 @@ impl Tables<'_> {
                 .collect();
             let words: &'static mut [u64] = alloc::vec::Vec::leak(words);
             for &(offset, to) in table.relocs.iter() {
-                words[idx(offset) / 8] = match to {
+                words[(offset as usize) / 8] = match to {
                     VtableTarget::Fn(i) if Some(i.item) == glue => fn_addr(i.item, Some(i.args)),
                     VtableTarget::Fn(i) | VtableTarget::ByValueShim(i) => {
                         let &(_, _, f) = self
@@ -3780,7 +3780,7 @@ impl Tables<'_> {
                     }
                 };
             }
-            self.placed.push((t, Cast::<usize, u64>::widen(words.as_ptr().expose_provenance())));
+            self.placed.push((t, (words.as_ptr().expose_provenance() as u64)));
             stack.pop();
         }
         let Some((_, address)) = self.placed.iter().find(|(r, _)| *r == want) else {
@@ -3845,11 +3845,11 @@ fn place_native_vt<A: core::alloc::Allocator + Copy>(
                 let Some(t) = tables.as_deref_mut() else {
                     panic!("a fn names a vtable and the run was given no tables");
                 };
-                table_at.push((p, t.place(built.vtables[idx(p)], &fn_addr)));
+                table_at.push((p, t.place(built.vtables[(p as usize)], &fn_addr)));
             }
         }
         let callee = |place: u32| -> u64 {
-            let Instance { item, args } = built.refs[idx(place)];
+            let Instance { item, args } = built.refs[(place as usize)];
             if let Some(&(_, at)) = host.iter().find(|(k, _)| *k == item) {
                 return at;
             }
@@ -3860,10 +3860,10 @@ fn place_native_vt<A: core::alloc::Allocator + Copy>(
             exec.code_address()
         };
         let mapping = Executable::written(code.bytes.len(), 0, |out, _| {
-            let base = Cast::<usize, u64>::widen(out.as_ptr().expose_provenance());
+            let base = (out.as_ptr().expose_provenance() as u64);
             out.copy_from_slice(&code.bytes);
             for f in code.fixups.iter() {
-                let at = idx(f.at);
+                let at = (f.at as usize);
                 out[at..at + 8].copy_from_slice(&callee(f.place).to_le_bytes());
             }
             for r in code.relocs.iter() {
@@ -3880,7 +3880,7 @@ fn place_native_vt<A: core::alloc::Allocator + Copy>(
                     RelocTo::Static(_) | RelocTo::SlotStub(_) | RelocTo::TlsDesc
                     | RelocTo::TlsGetter | RelocTo::TlsIndex(_) => panic!("the native run places no {:?}", r.to),
                 };
-                let at = idx(r.at);
+                let at = (r.at as usize);
                 out[at..at + 8].copy_from_slice(&to.wrapping_add_signed(r.addend).to_le_bytes());
             }
         });

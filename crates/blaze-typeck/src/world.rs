@@ -1026,7 +1026,7 @@ impl TypeAttrs {
     /// Sets `#[repr(align(1 << log2))]` minimum alignment.
     pub const fn with_repr_align_log2(self, log2: Option<u8>) -> Self {
         let code: u64 = match log2 {
-            Some(k) if k < 30 => Cast::<u8, u64>::widen(k) + 1,
+            Some(k) if k < 30 => (k as u64) + 1,
             Some(_) => 30,
             None => 0,
         };
@@ -1047,7 +1047,7 @@ impl TypeAttrs {
     pub const fn with_repr_packed_log2(self, log2: Option<u8>) -> Self {
         match log2 {
             Some(k) => {
-                let code: u64 = if k < 30 { Cast::<u8, u64>::widen(k) + 1 } else { 30 };
+                let code: u64 = if k < 30 { (k as u64) + 1 } else { 30 };
                 TypeAttrs(((self.0 & !Self::REPR_PACKED_MASK) | Self::PACKED) | (code << Self::REPR_PACKED_SHIFT))
             }
             None => TypeAttrs(self.0 & !Self::REPR_PACKED_MASK),
@@ -1159,7 +1159,7 @@ impl TypeAttrs {
 
     /// These attributes with a complexity cost contract set.
     pub const fn with_cost(self, c: CostContract) -> Self {
-        TypeAttrs((self.0 & !Self::COST_MASK) | ((Cast::<u16, u64>::widen(c.bits()) & 0x01ff) << Self::COST_SHIFT))
+        TypeAttrs((self.0 & !Self::COST_MASK) | (((c.bits() as u64) & 0x01ff) << Self::COST_SHIFT))
     }
 
     /// The complexity cost contract carried by this item (`CostContract::NONE` when unannotated).
@@ -1173,8 +1173,8 @@ impl TypeAttrs {
         let code = match d {
             DiscrRepr::Unread => 0,
             DiscrRepr::Int(IntTy::Bits(_)) | DiscrRepr::Uint(UintTy::Bits(_)) => 0,
-            DiscrRepr::Int(i) => 1 + Cast::<u32, u64>::widen(i.code()),
-            DiscrRepr::Uint(u) => 7 + Cast::<u32, u64>::widen(u.code()),
+            DiscrRepr::Int(i) => 1 + (i.code() as u64),
+            DiscrRepr::Uint(u) => 7 + (u.code() as u64),
         };
         TypeAttrs((self.0 & !Self::DISCR) | (code << 8))
     }
@@ -1182,7 +1182,7 @@ impl TypeAttrs {
     /// An enum's discriminant type, as the world read it.
     pub const fn discr(self) -> DiscrRepr {
         let [code, ..] = ((self.0 & Self::DISCR) >> 8).to_le_bytes();
-        match Cast::<u8, u32>::widen(code) {
+        match (code as u32) {
             c @ 1..=6 => match IntTy::of_code(c - 1) {
                 Some(i) => DiscrRepr::Int(i),
                 None => DiscrRepr::Unread,
@@ -2271,7 +2271,7 @@ fn check_condition_keys(clauses: &[PClause]) -> Result<(), CheckError> {
 
 /// A clause's shape: its kind and keys, never its handles (`Tabled::hash_shape`).
 fn clauses_shape(cs: &[PClause], h: &mut StableHasher) {
-    h.u64(Cast::<usize, u64>::widen(cs.len()));
+    h.u64((cs.len() as u64));
     for c in cs {
         match *c {
             PClause::Trait { trait_, .. } => {
@@ -2342,7 +2342,7 @@ impl Tabled for TraitDef<'_> {
             None => h.tag(0),
         }
         clauses_shape(self.supertraits, h);
-        h.u64(Cast::<usize, u64>::widen(self.assoc_types.len()));
+        h.u64((self.assoc_types.len() as u64));
         for a in self.assoc_types {
             h.u64(a.name.0);
             h.u128(a.item.0);
@@ -2353,7 +2353,7 @@ impl Tabled for TraitDef<'_> {
             TraitDefaults::NotKnown => h.tag(0),
             TraitDefaults::Known(ds) => {
                 h.tag(1);
-                h.u64(Cast::<usize, u64>::widen(ds.len()));
+                h.u64((ds.len() as u64));
                 for d in ds {
                     h.tag(u8::from(d.is_some()));
                 }
@@ -2369,7 +2369,7 @@ fn hash_list_len(h: &mut StableHasher, len: usize) {
         Ok(n) => h.u32(n),
         Err(_) => {
             h.u32(u32::MAX);
-            h.u64(Cast::<usize, u64>::widen(len));
+            h.u64((len as u64));
         }
     }
 }
@@ -2400,11 +2400,11 @@ impl Tabled for FnSig<'_> {
         h.tag(u8::from(self.self_param));
         h.tag(fn_mode_tag(self.fn_mode));
         h.tag(self.header.bits() | if self.c_variadic { 0x40 } else { 0 });
-        h.u64(Cast::<usize, u64>::widen(self.legacy_const_generics.len()));
+        h.u64((self.legacy_const_generics.len() as u64));
         for &i in self.legacy_const_generics {
             h.u32(i);
         }
-        h.u64(Cast::<usize, u64>::widen(self.using_params.len()));
+        h.u64((self.using_params.len() as u64));
         for u in self.using_params {
             h.u64(u.name.0);
             h.tag(u8::from(matches!(u.mutbl, Mutbl::Mut)));
@@ -2420,19 +2420,19 @@ impl Tabled for FnSig<'_> {
         }
         if !self.return_regions.is_empty() {
             h.tag(0x52);
-            h.u64(Cast::<usize, u64>::widen(self.return_regions.len()));
+            h.u64((self.return_regions.len() as u64));
             for &r in self.return_regions {
                 h.u64(r.0);
             }
         }
-        h.u64(Cast::<usize, u64>::widen(self.param_regions.len()));
+        h.u64((self.param_regions.len() as u64));
         for &(idx, r) in self.param_regions {
             h.u32(idx);
             h.u64(r.0);
         }
         if !self.param_views.is_empty() {
             h.tag(0x56);
-            h.u64(Cast::<usize, u64>::widen(self.param_views.len()));
+            h.u64((self.param_views.len() as u64));
             for &(idx, view) in self.param_views {
                 h.u32(u32::from(idx));
                 for w in view.readable.0 {
@@ -2443,14 +2443,14 @@ impl Tabled for FnSig<'_> {
                 }
             }
         }
-        h.u64(Cast::<usize, u64>::widen(self.inputs.len()));
+        h.u64((self.inputs.len() as u64));
     }
 }
 
 // Portable nodes omit lifetimes. Read keys and full answer hashes must
 // distinguish the same regions as the solver, including binder identity.
 fn hash_region_slots(slots: &[Region], h: &mut StableHasher) {
-    h.u64(Cast::<usize, u64>::widen(slots.len()));
+    h.u64((slots.len() as u64));
     for &r in slots {
         match r {
             Region::Static => h.tag(1),
@@ -2474,7 +2474,7 @@ fn hash_pred_regions(regions: Option<&dyn crate::region_facts::HeadRegionRead>, 
         return;
     }
     h.tag(1);
-    h.u64(Cast::<usize, u64>::widen(n));
+    h.u64((n as u64));
     for i in 0..n {
         match hr.clause(i) {
             None => h.tag(0),
@@ -2541,7 +2541,7 @@ impl Tabled for Adt<'_> {
         h.tag(adt_kind_tag(self.kind));
         h.u32(self.generics);
         self.variants.hash_into(h);
-        h.u64(Cast::<usize, u64>::widen(self.fields.len()));
+        h.u64((self.fields.len() as u64));
         for f in self.fields {
             h.u64(f.name.0);
         }
@@ -2558,7 +2558,7 @@ impl Tabled for ImplHeader<'_> {
     fn hash_shape(&self, h: &mut StableHasher) {
         h.u32(self.generics);
         self.trait_.hash_into(h);
-        h.u64(Cast::<usize, u64>::widen(self.assoc_types.len()));
+        h.u64((self.assoc_types.len() as u64));
         for (n, _) in self.assoc_types {
             h.u64(n.0);
         }
@@ -2674,7 +2674,7 @@ impl Tabled for AliasDef<'_> {
     }
     fn hash_shape(&self, h: &mut StableHasher) {
         h.u32(self.generics);
-        h.u64(Cast::<usize, u64>::widen(self.defaults.len()));
+        h.u64((self.defaults.len() as u64));
         for d in self.defaults {
             h.tag(u8::from(d.is_some()));
         }
@@ -2685,7 +2685,7 @@ impl ContentHash for AliasDef<'_> {
     fn hash_into(&self, h: &mut StableHasher) {
         h.u32(self.generics);
         h.u32(self.ty.0);
-        h.u64(Cast::<usize, u64>::widen(self.defaults.len()));
+        h.u64((self.defaults.len() as u64));
         for d in self.defaults {
             match d {
                 Some(t) => {
@@ -3528,10 +3528,10 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
 
     /// The read list and the needs of the run, sorted and deduplicated (rule 25).
     pub(crate) fn finish<'b>(mut self, alloc: Alloc<'b>) -> (ReadList<'b>, Needs<'b>) {
-        let recorded = Cast::<usize, u64>::widen(self.entries.len());
+        let recorded = (self.entries.len() as u64);
         self.entries.sort_unstable();
         self.entries.dedup();
-        let kept = Cast::<usize, u64>::widen(self.entries.len());
+        let kept = (self.entries.len() as u64);
         if let Some(t) = self.tally() {
             t.solve.entries_recorded = t.solve.entries_recorded.saturating_add(recorded);
             t.solve.entries_kept = t.solve.entries_kept.saturating_add(kept);
@@ -3577,11 +3577,11 @@ impl ContentHash for FnSig<'_> {
         h.tag(u8::from(self.self_param));
         h.tag(fn_mode_tag(self.fn_mode));
         h.tag(self.header.bits() | if self.c_variadic { 0x40 } else { 0 });
-        h.u64(Cast::<usize, u64>::widen(self.legacy_const_generics.len()));
+        h.u64((self.legacy_const_generics.len() as u64));
         for &i in self.legacy_const_generics {
             h.u32(i);
         }
-        h.u64(Cast::<usize, u64>::widen(self.using_params.len()));
+        h.u64((self.using_params.len() as u64));
         for u in self.using_params {
             h.u64(u.name.0);
             h.tag(u8::from(matches!(u.mutbl, Mutbl::Mut)));
@@ -3597,19 +3597,19 @@ impl ContentHash for FnSig<'_> {
         }
         if !self.return_regions.is_empty() {
             h.tag(0x52);
-            h.u64(Cast::<usize, u64>::widen(self.return_regions.len()));
+            h.u64((self.return_regions.len() as u64));
             for &r in self.return_regions {
                 h.u64(r.0);
             }
         }
-        h.u64(Cast::<usize, u64>::widen(self.param_regions.len()));
+        h.u64((self.param_regions.len() as u64));
         for &(idx, r) in self.param_regions {
             h.u32(idx);
             h.u64(r.0);
         }
         if !self.param_views.is_empty() {
             h.tag(0x56);
-            h.u64(Cast::<usize, u64>::widen(self.param_views.len()));
+            h.u64((self.param_views.len() as u64));
             for &(idx, view) in self.param_views {
                 h.u32(u32::from(idx));
                 for w in view.readable.0 {
@@ -3750,13 +3750,13 @@ impl ContentHash for AdtHeader<'_> {
         h.tag(u8::from(self.always_sized));
         match self.variants {
             AdtVariantNames::Names(ns) => {
-                h.u64(Cast::<usize, u64>::widen(ns.len()));
+                h.u64((ns.len() as u64));
                 for &n in ns {
                     h.u64(n.0);
                 }
             }
             AdtVariantNames::Variants(vs) => {
-                h.u64(Cast::<usize, u64>::widen(vs.len()));
+                h.u64((vs.len() as u64));
                 for v in vs {
                     h.u64(v.name.0);
                 }
@@ -3784,7 +3784,7 @@ impl ContentHash for ImplHeader<'_> {
         self.trait_.hash_into(h);
         h.u32(self.trait_args.list().start);
         h.u32(self.trait_args.list().len);
-        h.u64(Cast::<usize, u64>::widen(self.assoc_types.len()));
+        h.u64((self.assoc_types.len() as u64));
         for (n, t) in self.assoc_types {
             h.u64(n.0);
             h.u32(t.0);
@@ -3908,7 +3908,7 @@ impl ContentHash for TraitDef<'_> {
             None => h.tag(0),
         }
         self.supertraits.hash_into(h);
-        h.u64(Cast::<usize, u64>::widen(self.assoc_types.len()));
+        h.u64((self.assoc_types.len() as u64));
         for a in self.assoc_types {
             h.u64(a.name.0);
             h.u128(a.item.0);
@@ -3926,7 +3926,7 @@ impl ContentHash for TraitDef<'_> {
             TraitDefaults::NotKnown => h.tag(0),
             TraitDefaults::Known(ds) => {
                 h.tag(1);
-                h.u64(Cast::<usize, u64>::widen(ds.len()));
+                h.u64((ds.len() as u64));
                 for d in ds {
                     match d {
                         Some(t) => {
@@ -3949,7 +3949,7 @@ impl ContentHash for TraitMembers<'_> {
             TraitMembers::Known(ms) => ms,
         };
         h.tag(1);
-        h.u64(Cast::<usize, u64>::widen(ms.len()));
+        h.u64((ms.len() as u64));
         for m in *ms {
             h.u64(m.name.0);
             match m.shape {

@@ -1068,12 +1068,12 @@ impl<'a> CellDirectory<'a> {
     }
 
     fn node(&self, id: NodeId) -> Result<CellNode, CellsError> {
-        self.nodes.get(idx(id)).copied().ok_or(CellsError::NotATable { at: idx(id) })
+        self.nodes.get((id as usize)).copied().ok_or(CellsError::NotATable { at: (id as usize) })
     }
 
     fn child_slice(&self, children_start: u32, mask: u16) -> Result<&[NodeId], CellsError> {
-        let start = idx(children_start);
-        self.children.get(start..start.saturating_add(idx(mask.count_ones())))
+        let start = (children_start as usize);
+        self.children.get(start..start.saturating_add((mask.count_ones() as usize)))
             .ok_or(CellsError::NotATable { at: start })
     }
 
@@ -1088,14 +1088,14 @@ impl<'a> CellDirectory<'a> {
 
     fn lookup(&self, mut id: NodeId, key: [u8; 16]) -> Option<ContentId> {
         loop {
-            match *self.nodes.get(idx(id))? {
+            match *self.nodes.get((id as usize))? {
                 CellNode::Leaf { key: found, digest } => return (found == key).then(|| expand_digest(digest)),
                 CellNode::Branch { mask, depth, prefix, children_start } => {
                     let bit = 1u16 << nibble(key, depth);
                     if mask & bit == 0 || prefix_at(key, depth) != prefix {
                         return None;
                     }
-                    id = *self.children.get(idx(children_start) + idx((mask & (bit - 1)).count_ones()))?;
+                    id = *self.children.get((children_start as usize) + ((mask & (bit - 1)).count_ones() as usize))?;
                 }
             }
         }
@@ -1120,7 +1120,7 @@ impl<'a> CellDirectory<'a> {
     fn publish_batch<T: Copy + Into<CellDelta>>(&mut self, base: DirectoryRoot, batch: &mut [T]) -> Result<(DirectoryRoot, PublishStats), CellsError> {
         self.check_root(base)?;
         let (nodes, children) = self.pool_lengths();
-        let mut stats = PublishStats { total_rows: idx(base.rows), ..PublishStats::default() };
+        let mut stats = PublishStats { total_rows: (base.rows as usize), ..PublishStats::default() };
         let result = self.edit(base.node, batch, &mut stats).and_then(|node| {
             if stats.total_rows > MAX_ROWS {
                 return Err(CellsError::TooManyRows { rows: stats.total_rows });
@@ -1205,7 +1205,7 @@ impl<'a> CellDirectory<'a> {
             prior[usize::from(nibble(key, depth))] = old;
         } else if let Some(CellNode::Branch { mut mask, children_start, .. }) = node {
             for &id in self.child_slice(children_start, mask)? {
-                prior[idx(mask.trailing_zeros())] = Some(id);
+                prior[(mask.trailing_zeros() as usize)] = Some(id);
                 mask &= mask - 1;
             }
         }
@@ -1222,7 +1222,7 @@ impl<'a> CellDirectory<'a> {
             };
             changed |= child != prior[edge];
             if let Some(id) = child {
-                packed[idx(mask.count_ones())] = id;
+                packed[(mask.count_ones() as usize)] = id;
                 mask |= 1u16 << edge;
             }
             start = end;
@@ -1230,7 +1230,7 @@ impl<'a> CellDirectory<'a> {
         if !changed {
             return Ok(old);
         }
-        let count = idx(mask.count_ones());
+        let count = (mask.count_ones() as usize);
         if count == 0 {
             return Ok(None);
         }
@@ -1245,7 +1245,7 @@ impl<'a> CellDirectory<'a> {
 
     pub fn write_flat_rows<'b>(&self, root: DirectoryRoot, alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
         self.check_root(root)?;
-        let mut out = GuardedVec::with_capacity_in(idx(root.rows) * TABLE_ROW, alloc);
+        let mut out = GuardedVec::with_capacity_in((root.rows as usize) * TABLE_ROW, alloc);
         if let Some(id) = root.node {
             self.write_subtree(id, &mut out)?;
         }
@@ -1590,7 +1590,7 @@ where
 
 fn solved_text<'n>(names: &CrateNames<'n>, of: TextOf<'_>) -> Option<&'n str> {
     match of {
-        TextOf::File { index, .. } => names.files.get(idx(index)).map(|file| file.text),
+        TextOf::File { index, .. } => names.files.get((index as usize)).map(|file| file.text),
         TextOf::Expansion { call } => names.expansions.get(&call).and_then(|expansion| expansion.made).map(|made| made.text),
     }
 }
@@ -3311,7 +3311,7 @@ const BRANCH_HEAD: usize = 1 + 2 + 16;
 impl CellDirectory<'_> {
     pub fn encode_at<'b>(&self, root: DirectoryRoot, alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
         self.check_root(root)?;
-        let mut out = GuardedVec::with_capacity_in(DIRECTORY_HEADER + idx(root.rows) * LEAF_SIZE, alloc);
+        let mut out = GuardedVec::with_capacity_in(DIRECTORY_HEADER + (root.rows as usize) * LEAF_SIZE, alloc);
         out.extend_from_slice(&DIRECTORY_MAGIC);
         out.extend_from_slice(&DIRECTORY_VERSION.to_le_bytes());
         out.extend_from_slice(&root.rows.to_le_bytes());
@@ -3366,11 +3366,11 @@ fn directory_rows(bytes: &[u8]) -> Result<u32, CellsError> {
         return Err(CellsError::NotATable { at: 0 });
     }
     let rows = u32::from_le_bytes(directory_field(bytes, 8, 0)?);
-    let n = idx(rows);
+    let n = (rows as usize);
     if n > MAX_ROWS {
         return Err(CellsError::TooManyRows { rows: n });
     }
-    if idx(u32::from_le_bytes(directory_field(bytes, 12, 0)?)) != bytes.len() {
+    if (u32::from_le_bytes(directory_field(bytes, 12, 0)?) as usize) != bytes.len() {
         return Err(CellsError::NotATable { at: 12 });
     }
     // Every non-root node has exactly one incoming four-byte offset.
@@ -3421,25 +3421,25 @@ fn visit_directory(
         return Err(invalid());
     }
     let mut offset = BRANCH_HEAD;
-    let mut start = offset + 4 * idx(mask.count_ones());
+    let mut start = offset + 4 * (mask.count_ones() as usize);
     if let Some(key) = query {
         let bit = 1u16 << nibble(key, depth);
         if mask & bit == 0 || prefix_at(key, depth) != prefix {
             return Ok(None);
         }
-        let rank = idx((mask & (bit - 1)).count_ones());
+        let rank = ((mask & (bit - 1)).count_ones() as usize);
         let at = offset + 4 * rank;
         if rank != 0 {
-            start = idx(u32::from_le_bytes(directory_field(bytes, at - 4, base)?));
+            start = (u32::from_le_bytes(directory_field(bytes, at - 4, base)?) as usize);
         }
-        let end = idx(u32::from_le_bytes(directory_field(bytes, at, base)?));
+        let end = (u32::from_le_bytes(directory_field(bytes, at, base)?) as usize);
         let child = bytes.get(start..end).ok_or_else(invalid)?;
         return visit_directory(child, base + start, query, leaves);
     }
     while mask != 0 {
         let edge = u8::try_from(mask.trailing_zeros()).map_err(|_| invalid())?;
         mask &= mask - 1;
-        let end = idx(u32::from_le_bytes(directory_field(bytes, offset, base)?));
+        let end = (u32::from_le_bytes(directory_field(bytes, offset, base)?) as usize);
         let child = bytes.get(start..end).ok_or(CellsError::NotATable { at: base + offset })?;
         let child_depth = *child.first().ok_or(CellsError::NotATable { at: base + offset })?;
         if child_depth <= depth || child_depth > LEAF_DEPTH

@@ -241,18 +241,18 @@ impl<V: Copy> Dirs<V> {
     }
 
     fn key_of(&self, entry: &Entry<V>) -> Option<&[u8]> {
-        self.strings.bytes(entry.span).get(..idx(entry.key))
+        self.strings.bytes(entry.span).get(..(entry.key as usize))
     }
 
     fn name_of(&self, entry: &Entry<V>) -> Option<&str> {
-        let name = self.strings.bytes(entry.span).get(idx(entry.key)..)?;
+        let name = self.strings.bytes(entry.span).get((entry.key as usize)..)?;
         core::str::from_utf8(name).ok()
     }
 
     fn find(&self, key: &[u8]) -> Option<u32> {
         let mut at = *self.heads.get(&hash(key))?;
         while at != NONE {
-            let entry = self.entries.get(idx(at))?;
+            let entry = self.entries.get((at as usize))?;
             if self.key_of(entry)? == key {
                 return Some(at);
             }
@@ -262,7 +262,7 @@ impl<V: Copy> Dirs<V> {
     }
 
     fn get(&self, key: &[u8]) -> Option<(V, &str)> {
-        let entry = self.entries.get(idx(self.find(key)?))?;
+        let entry = self.entries.get(((self.find(key)?) as usize))?;
         Some((entry.value, self.name_of(entry)?))
     }
 
@@ -292,7 +292,7 @@ impl<V: Copy> Dirs<V> {
                 at
             }
             at => {
-                let slot = self.entries.get_mut(idx(at))
+                let slot = self.entries.get_mut((at as usize))
                     .ok_or_else(|| io::Error::other("invalid free directory slot"))?;
                 self.free = slot.next;
                 *slot = entry;
@@ -310,7 +310,7 @@ impl<V: Copy> Dirs<V> {
         let Some(&first) = self.heads.get(&hash) else { return true };
         let (mut before, mut at) = (NONE, first);
         while at != NONE {
-            let Some(entry) = self.entries.get(idx(at)) else { return false };
+            let Some(entry) = self.entries.get((at as usize)) else { return false };
             let Some(stored) = self.key_of(entry) else { return false };
             let next = entry.next;
             if stored != key {
@@ -321,11 +321,11 @@ impl<V: Copy> Dirs<V> {
                 (NONE, NONE) => _ = self.heads.remove(&hash),
                 (NONE, next) => _ = self.heads.insert(hash, next),
                 (before, next) => {
-                    let Some(prior) = self.entries.get_mut(idx(before)) else { return false };
+                    let Some(prior) = self.entries.get_mut((before as usize)) else { return false };
                     prior.next = next;
                 }
             }
-            let Some(entry) = self.entries.get_mut(idx(at)) else { return false };
+            let Some(entry) = self.entries.get_mut((at as usize)) else { return false };
             self.strings.free(core::mem::take(&mut entry.span));
             entry.next = self.free;
             self.free = at;

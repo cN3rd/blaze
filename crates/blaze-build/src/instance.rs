@@ -1024,7 +1024,7 @@ impl<V, A: Allocator> PtyMap<V, A> {
 fn hash_slot(hash: u64, len: usize) -> usize {
     let mixed = hash.wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let mask = len - 1;
-    Cast::<u64, usize>::truncate(mixed ^ (mixed >> 31)) & mask
+    ((mixed ^ (mixed >> 31)) as usize) & mask
 }
 
 #[inline]

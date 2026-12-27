@@ -137,32 +137,32 @@ impl Geometry {
 
     /// Offset of slot `slot`'s jump word from `Code::base()`.
     pub const fn slot_word_off(self, slot: u32) -> u64 {
-        Cast::<u32, u64>::widen(self.words) + Cast::<u32, u64>::widen(slot) * 8
+        (self.words as u64) + (slot as u64) * 8
     }
 
     /// Offset of slot `slot`'s function-address word from `Code::base()`.
     pub const fn address_word_off(self, slot: u32) -> u64 {
-        Cast::<u32, u64>::widen(self.address_words) + Cast::<u32, u64>::widen(slot) * 8
+        (self.address_words as u64) + (slot as u64) * 8
     }
 
     /// Offset of slot `slot`'s entry thunk from `Code::base()`.
     pub const fn thunk_off(self, slot: u32) -> u64 {
-        Cast::<u32, u64>::widen(self.thunks) + Cast::<u32, u64>::widen(slot) * wide(ARCH_THUNK)
+        (self.thunks as u64) + (slot as u64) * wide(ARCH_THUNK)
     }
 
     /// Offset of external symbol `index`'s address word from `Code::base()`.
     pub const fn outside_word_off(self, index: u32) -> u64 {
-        Cast::<u32, u64>::widen(self.outside) + Cast::<u32, u64>::widen(index) * 8
+        (self.outside as u64) + (index as u64) * 8
     }
 
     /// Offset of static `index`'s address word from `Code::base()`.
     pub const fn static_word_off(self, index: u32) -> u64 {
-        Cast::<u32, u64>::widen(self.statics) + Cast::<u32, u64>::widen(index) * 8
+        (self.statics as u64) + (index as u64) * 8
     }
 
     /// Offset of slot `slot`'s lazy stub from `Code::base()`.
     pub const fn stub_off(self, slot: u32) -> u64 {
-        Cast::<u32, u64>::widen(self.stubs) + wide(ARCH_STUB_HEAD) + Cast::<u32, u64>::widen(slot) * wide(ARCH_STUB)
+        (self.stubs as u64) + wide(ARCH_STUB_HEAD) + (slot as u64) * wide(ARCH_STUB)
     }
 }
 
@@ -362,7 +362,7 @@ pub(crate) fn validate_eh_run(
     word: impl Fn(usize) -> Option<u32>,
 ) -> Result<(), BzexError> {
     let invalid = BzexError::BadSection { what: "invalid BZEX01 unwind entry" };
-    let fde = idx(word(0).ok_or(invalid)?).checked_add(4).ok_or(invalid)?;
+    let fde = ((word(0).ok_or(invalid)?) as usize).checked_add(4).ok_or(invalid)?;
     // Both entries are padded to 8 bytes. The FDE includes two absptrs
     // followed by the augmentation length and at least 8 bytes of CFI.
     if fde < 24 || !fde.is_multiple_of(8) || word(4) != Some(0)
@@ -493,7 +493,7 @@ fn manifest(bytes: &[u8]) -> Result<UnifiedExtentManifest<'_>, BzexError> {
     if manifest.header.mode != ExtentManifestMode::InlineStream
         || manifest.header.role != ManifestRole::BootImage
         || manifest.contract.len() != CONTRACT_LEN
-        || idx(manifest.header.count) != EXTENT_COUNT
+        || (manifest.header.count as usize) != EXTENT_COUNT
     {
         return Err(BzexError::BadSection { what: "wrong boot manifest shape" });
     }
@@ -701,7 +701,7 @@ impl<'b> BzexView<'b> {
             });
         }
 
-        let expected = Geometry::for_page_size(idx(page_size))?;
+        let expected = Geometry::for_page_size((page_size as usize))?;
         if geometry != expected {
             return Err(BzexError::InvalidGeometry {
                 what: "header geometry does not match page_size",
@@ -709,7 +709,7 @@ impl<'b> BzexView<'b> {
         }
 
         let check_cap = |count: u32, cap: usize, what: &'static str| -> Result<usize, BzexError> {
-            let n = idx(count);
+            let n = (count as usize);
             if n > cap {
                 return Err(BzexError::LimitExceeded { what, count: n, cap });
             }
@@ -732,7 +732,7 @@ impl<'b> BzexView<'b> {
         if code_exec_len > area_bytes_len || area_bytes_len > area_reserved_len {
             return Err(BzexError::BadSection { what: "area length ordering invalid" });
         }
-        let area_end = idx(area_start).checked_add(idx(area_reserved_len))
+        let area_end = (area_start as usize).checked_add((area_reserved_len as usize))
             .ok_or(BzexError::Overflow { what: "area_reserved_len" })?;
         if area_end > REACH_BYTES - HOT_BYTES {
             return Err(BzexError::BadSection { what: "image area exceeds code reservation" });
@@ -740,7 +740,7 @@ impl<'b> BzexView<'b> {
         if data_bytes_len > data_reserved_len {
             return Err(BzexError::BadSection { what: "data length ordering invalid" });
         }
-        if idx(data_reserved_len) > DATA_BYTES {
+        if (data_reserved_len as usize) > DATA_BYTES {
             return Err(BzexError::BadSection { what: "data_reserved_len exceeds DATA_BYTES" });
         }
         if personality_slot != NONE_U32 && personality_slot >= slot_count {
@@ -812,8 +812,8 @@ impl<'b> BzexView<'b> {
                 Ok(slice)
             };
 
-        let area_len = idx(area_bytes_len);
-        let data_len = idx(data_bytes_len);
+        let area_len = (area_bytes_len as usize);
+        let data_len = (data_bytes_len as usize);
         let area_bytes = take_padded(&mut cursor, area_len, "area_bytes")?;
         let data_bytes = take_padded(&mut cursor, data_len, "data_bytes")?;
         let slots = take_padded(
@@ -977,9 +977,9 @@ impl<'b> BzexView<'b> {
         let mut remaining_text = self.outside_text.len();
         for i in 0..self.outside_count() {
             let o = self.outside_entry(i)?;
-            let start = idx(o.name_off);
+            let start = (o.name_off as usize);
             let end = start
-                .checked_add(idx(o.name_len))
+                .checked_add((o.name_len as usize))
                 .ok_or(BzexError::Overflow { what: "outside name end" })?;
             let Some(name_bytes) = self.outside_text.get(start..end) else {
                 return Err(BzexError::BadSection { what: "outside name past outside_text" });
@@ -1045,13 +1045,13 @@ impl<'b> BzexView<'b> {
             if eh_end > u64::from(area_bytes_len) || span.slot >= slot_count {
                 return Err(BzexError::BadSection { what: "unwind span eh/slot out of range" });
             }
-            let owner = self.slot(idx(span.slot));
+            let owner = self.slot((span.slot as usize));
             if owner.code_off != span.code_lo_off || owner.code_len != span.code_hi_off - span.code_lo_off
                 || span.eh_at_off < code_exec_len || !span.eh_at_off.is_multiple_of(8)
             {
                 return Err(BzexError::BadSection { what: "unwind span does not match placed slot or EH alignment" });
             }
-            let eh = self.area_bytes.get(idx(span.eh_at_off)..usize::from_ne_bytes(eh_end.to_ne_bytes()))
+            let eh = self.area_bytes.get((span.eh_at_off as usize)..usize::from_ne_bytes(eh_end.to_ne_bytes()))
                 .ok_or(BzexError::BadSection { what: "unwind span outside area" })?;
             let code_at = u64::from(self.header.geometry.area_start) + u64::from(owner.code_off);
             validate_eh_run(eh.len(), code_at, owner.code_len, |at| {
@@ -1079,7 +1079,7 @@ impl<'b> BzexView<'b> {
     }
 
     fn extents(&self) -> [InlineExtent<'b>; EXTENT_COUNT] {
-        let (code, ro) = self.area_bytes.split_at(idx(self.header.code_exec_len));
+        let (code, ro) = self.area_bytes.split_at((self.header.code_exec_len as usize));
         let startup = |kind, alignment, bytes: &'b [u8]| InlineExtent { kind, alignment, bytes };
         // Alignment describes the installed address, independent of transport
         // padding. Code starts after the veneers (4 KiB into a 16 KiB page on
@@ -1215,8 +1215,8 @@ impl<'b> BzexView<'b> {
     }
 
     pub fn outside_name(&self, entry: OutsideEntry) -> Option<&'b str> {
-        let start = idx(entry.name_off);
-        let len = idx(entry.name_len);
+        let start = (entry.name_off as usize);
+        let len = (entry.name_len as usize);
         let end = start.checked_add(len)?;
         core::str::from_utf8(self.outside_text.get(start..end)?).ok()
     }
@@ -1313,11 +1313,11 @@ pub fn rebase_buffers(
             FixKind::DataBase => data_base,
             FixKind::Outside => {
                 *outside_addrs
-                    .get(idx(fix.index))
+                    .get((fix.index as usize))
                     .ok_or(BzexError::BadSection { what: "outside fix index out of range" })?
             }
         };
-        let off = idx(fix.offset);
+        let off = (fix.offset as usize);
         let target_buf: &mut [u8] = match fix.slab {
             Slab::Area => area_buf,
             Slab::Data => data_buf,
@@ -1484,7 +1484,7 @@ mod sealed {
         if view.fix_count() == 0 {
             return Ok(Box::default());
         }
-        let start = idx(view.header.geometry.area_start);
+        let start = (view.header.geometry.area_start as usize);
         let base = start / page;
         let pages = (start + view.area_bytes().len()).div_ceil(page) - base;
         let alloc = crate::PROCESS_ALLOC.handle();
@@ -1494,7 +1494,7 @@ mod sealed {
         for i in 0..view.fix_count() {
             let fix = view.fix_entry(i)?;
             if fix.slab == Slab::Area {
-                let at = start + idx(fix.offset);
+                let at = start + (fix.offset as usize);
                 // The parser checked all eight bytes, including unaligned page crossings.
                 let last = (at + 7) / page - base;
                 if last >= pages {
@@ -1533,11 +1533,11 @@ mod sealed {
     ) -> Result<PageMapping, BzexError> {
         let g = view.header.geometry;
         let (first, stride) = if stubs {
-            (idx(g.stubs) + ARCH_STUB_HEAD, ARCH_STUB)
+            ((g.stubs as usize) + ARCH_STUB_HEAD, ARCH_STUB)
         } else {
-            (idx(g.thunks), ARCH_THUNK)
+            ((g.thunks as usize), ARCH_THUNK)
         };
-        let page = idx(g.page_size);
+        let page = (g.page_size as usize);
         let mut extent = whole_pages(
             page, ExtentAccess::Execute, file_offset + first % page, first,
             view.slot_count() * stride,
@@ -1585,12 +1585,12 @@ mod sealed {
             let g = view.header.geometry;
             let page = crate::sys::page()
                 .map_err(|_| BzexError::InvalidGeometry { what: "host page size" })?;
-            if page != idx(g.page_size) {
+            if page != (g.page_size as usize) {
                 return Err(BzexError::InvalidGeometry { what: "image and host page size differ" });
             }
             // All supported targets are 64-bit. Image, code reservation, slot count and
             // data lengths are already bounded by the structural parser.
-            let area = idx(g.area_start);
+            let area = (g.area_start as usize);
             let start = (area - HEADER_LEN) % page;
             let wire = start..start + bytes.len();
             let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
@@ -1599,7 +1599,7 @@ mod sealed {
             write_at(&fd, start, bytes)?;
             let area_file = start + HEADER_LEN;
             let overflow = BzexError::Overflow { what: "sealed image alignment" };
-            let exec = area.checked_add(idx(view.header.code_exec_len))
+            let exec = area.checked_add((view.header.code_exec_len as usize))
                 .and_then(|end| end.checked_next_multiple_of(page))
                 .ok_or(overflow)?.saturating_sub(area).min(view.area_bytes().len());
             let data_file = view.area_bytes().len().checked_next_multiple_of(8)
@@ -2040,7 +2040,7 @@ mod extent_tests {
     fn patch_pages_include_both_sides_of_a_crossing_only_once() {
         let page = crate::sys::page().expect("page size");
         let mut bytes = image(page);
-        let start = idx(BzexView::read(&bytes).expect("test image").header.geometry.area_start);
+        let start = (BzexView::read(&bytes).expect("test image").header.geometry.area_start as usize);
         let edge = (start + 2 * page).next_multiple_of(page);
         bytes[MANIFEST_HEADER_LEN + 100..MANIFEST_HEADER_LEN + 104].copy_from_slice(&3u32.to_le_bytes());
         for (at, slab) in [
@@ -2095,7 +2095,7 @@ mod extent_tests {
             );
             assert!(rustix::io::pwrite(sealed.fd(), &[0xff], extent.file_offset as u64).is_err());
             if extent == stubs {
-                let first = (stubs.target_offset - idx(g.stubs) - ARCH_STUB_HEAD) / ARCH_STUB;
+                let first = (stubs.target_offset - (g.stubs as usize) - ARCH_STUB_HEAD) / ARCH_STUB;
                 let expected = crate::arch::stub(u32::try_from(first).expect("fixture index fits")).expect("cold stub");
                 assert_eq!(&mapped.as_bytes()[..ARCH_STUB], &expected);
                 assert!(mapped.as_bytes()[stubs.len - page..].iter().all(|&b| b == 0));

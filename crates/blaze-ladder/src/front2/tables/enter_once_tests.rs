@@ -243,7 +243,7 @@ fn a_chain_of_three_hundred_needs_is_one_entry_where_the_restart_path_stops_at_i
     assert_agree(&old, &new);
     // Past `MOST_PROGRESS_ROUNDS` (2048): the restart path stops at its progress cap while
     // the one ask still enters once.
-    let big_links = blaze_own::blaze_int::idx(MOST_PROGRESS_ROUNDS) / 2 + 20;
+    let big_links = (MOST_PROGRESS_ROUNDS as usize) / 2 + 20;
     let big = chain(big_links);
     let big_new = run(big, big_links, Side::Once);
     assert_entered_once(&big_new);

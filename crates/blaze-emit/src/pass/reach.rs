@@ -178,14 +178,14 @@ const fn owed_of(to: Label) -> u64 {
 
 impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
     fn pending_patch(&self, index: u32) -> Result<Patch, EmitError> {
-        self.patches.get(idx(index)).copied().ok_or(EmitError::Record { why: "missing pending branch patch" })
+        self.patches.get((index as usize)).copied().ok_or(EmitError::Record { why: "missing pending branch patch" })
     }
 
     /// Whether a patch needs no island: its block is placed (in reach: the
     /// safe points saw to it), or an island already pointed it at a veneer.
     fn settled(&self, to: Label) -> bool {
         match to {
-            Label::Block(block) => self.block_at.get(idx(block)).is_some_and(|&at| at != NONE),
+            Label::Block(block) => self.block_at.get((block as usize)).is_some_and(|&at| at != NONE),
             Label::At(_) => true,
             Label::Literal(_) | Label::Word(_) | Label::Data(_) => false,
         }
@@ -207,7 +207,7 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
     /// `over`, the inverted test branching 8 bytes on, then `b to`.
     pub(super) fn branch_if(&mut self, short: u32, over: u32, to: u32) {
         // Unresolved targets stay on the patch list for settlement.
-        let far = self.far.reach == Reach::Islands && self.block_at.get(idx(to))
+        let far = self.far.reach == Reach::Islands && self.block_at.get((to as usize))
             .is_some_and(|&placed| placed != NONE && self.here().saturating_sub(placed) > 1 << 20);
         match far {
             true => {
@@ -341,7 +341,7 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
                     Patch { at: patch.at, field: Field::Imm26, to: Label::At(veneer) }
                 }
                 Label::Literal(literal) => {
-                    let i = idx(literal);
+                    let i = (literal as usize);
                     let missing = EmitError::Record { why: "missing island literal" };
                     let place = self.out.fixups.get(i).ok_or(missing)?.place;
                     if i >= self.far.literal_copies.len() {
@@ -356,7 +356,7 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
                     Patch { to: Label::At(at), ..patch }
                 }
                 Label::Word(word) => {
-                    let i = idx(word);
+                    let i = (word as usize);
                     let missing = EmitError::Record { why: "missing island word" };
                     let to = *self.words.get(i).ok_or(missing)?;
                     if i >= self.far.word_copies.len() {
@@ -372,7 +372,7 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
                 }
                 Label::At(_) => patch,
             };
-            *self.patches.get_mut(idx(index))
+            *self.patches.get_mut((index as usize))
                 .ok_or(EmitError::Record { why: "lost branch patch during island emission" })? = replacement;
         }
         if fallthrough {

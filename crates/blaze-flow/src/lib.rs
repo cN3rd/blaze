@@ -80,12 +80,12 @@ pub const fn wide(index: u32) -> usize {
 
 #[inline]
 fn low32(index: usize) -> u32 {
-    Cast::<usize, u32>::truncate(index)
+    (index as u32)
 }
 
 #[inline]
 fn count64(count: usize) -> u64 {
-    Cast::<usize, u64>::widen(count)
+    (count as u64)
 }
 
 // Register cleanup immediately so errors release every completed column.

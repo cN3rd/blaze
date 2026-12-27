@@ -1334,7 +1334,7 @@ impl MOp {
     /// all variants so any new FP/NEON instruction must declare its scratch demand here).
     #[inline]
     pub const fn max_fp_uses(&self) -> usize {
-        idx(self.facts().max_fp_uses)
+        (self.facts().max_fp_uses as usize)
     }
 }
 
@@ -1542,7 +1542,7 @@ impl<'a> MFunc<'a> {
 
     /// Append an existing note, preserving its chain link during a rebuild.
     pub fn push_note(&mut self, note: MNote) {
-        if self.notes().len() >= idx(NO_NOTE) {
+        if self.notes().len() >= (NO_NOTE as usize) {
             self.build_limit_exceeded = true;
             return;
         }

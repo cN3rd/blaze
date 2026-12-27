@@ -544,7 +544,7 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
     assert_eq!(relro_word, mem.thunk(g_slot), "relro word must hold G's entry thunk");
     assert!(!mem.eh.is_empty(), "System V AMD64 eh_frame entry must be emitted");
     // CIE layout: 0..4 id (0), 4 version (1), 5..8 "zR\0", 8 code_align (1), 9 data_align (-8), 10 ret_reg (RIP=16).
-    let cie_len = blaze_own::blaze_int::idx(u32::from_le_bytes(mem.eh.as_slice()[0..4].try_into().unwrap()));
+    let cie_len = (u32::from_le_bytes(mem.eh.as_slice()[0..4].try_into().unwrap()) as usize);
     let cie = &mem.eh[4..4 + cie_len];
     assert_eq!(cie[10], 16, "x86-64 CIE return-address register must be DWARF RIP (16)");
 

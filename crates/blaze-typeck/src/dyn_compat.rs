@@ -467,7 +467,7 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::ve
     // Children are pushed reversed so the walk meets types in written order.
     roots.reverse();
     while let Some(p) = roots.pop() {
-        if idx(p.0) >= len_now {
+        if (p.0 as usize) >= len_now {
             return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into());
         }
         if seen_nodes.reserve_and_replace(p).map_err(|r| table_alloc(r.why))?.is_some() {
@@ -515,7 +515,7 @@ pub(crate) fn names_self(t: PTys<'_>, l: &[PTy], alloc: Alloc<'_>) -> Result<boo
     let mut roots = l.iter().rev().copied();
     let mut kids = crate::scratch_vec::<PTy>(alloc);
     while let Some(p) = todo.pop().or_else(|| roots.next()) {
-        if idx(p.0) >= t_len {
+        if (p.0 as usize) >= t_len {
             return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into());
         }
         if seen.reserve_and_replace(p).map_err(|r| table_alloc(r.why))?.is_some() {

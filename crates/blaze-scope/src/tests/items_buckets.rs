@@ -210,7 +210,7 @@ fn an_impl_question_is_one_search() {
         "a missing negative impl must invalidate the record");
 
     // PLANTED BUG 2: an unfiled row's why is no reason.
-    let at = idx(u32::from_le_bytes(bytes[8 + 4 * F_UNFILED_AT..][..4].try_into().expect("four bytes")));
+    let at = (u32::from_le_bytes(bytes[8 + 4 * F_UNFILED_AT..][..4].try_into().expect("four bytes")) as usize);
     let planted = ItemsRecord::open(with_u32(bytes, at + 4, 200), g).unwrap_or_else(|e| panic!("open the second planted record: {e:?}"));
     assert!(
         matches!(planted.unfiled_at(0), Err(ItemsRecordError::Byte { what: "why an impl is unfiled", byte: 200 })),

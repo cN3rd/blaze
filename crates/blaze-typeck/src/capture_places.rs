@@ -333,14 +333,14 @@ fn append<T: Copy>(out: &mut Vec<T>, value: T) -> Result<(), CheckError> {
 }
 
 fn projections(arena: &[Proj], start: u32, len: u32) -> Option<&[Proj]> {
-    arena.get(idx(start)..)?.get(..idx(len))
+    arena.get((start as usize)..)?.get(..(len as usize))
 }
 
 impl<'a> CapturePlaces<'a> {
     /// The places of a finished owner, in capture order.
     pub(crate) fn places(&self, p: Precise) -> &[CapturedPlace] {
         // Only finish constructs Precise, and done_places is append-only.
-        self.done_places.get(idx(p.first)..idx(p.end)).unwrap_or(&[])
+        self.done_places.get((p.first as usize)..(p.end as usize)).unwrap_or(&[])
     }
 
     /// Every binding an owner of the body captures whole although its uses name places below
@@ -372,7 +372,7 @@ impl<'a> CapturePlaces<'a> {
 
     fn proj(&self, place: PlaceRef, i: u32) -> Result<Proj, CheckError> {
         projections(&self.arena, place.start, place.len)
-            .and_then(|run| run.get(idx(i))).copied()
+            .and_then(|run| run.get((i as usize))).copied()
             .ok_or(CheckError::Malformed(Malformed::Pat(place.base)))
     }
 
@@ -388,7 +388,7 @@ impl<'a> CapturePlaces<'a> {
     /// `place` with one more projection. The run is copied when another place was made after
     /// it, so every place stays one contiguous run.
     fn extend(&mut self, place: PlaceRef, kind: ProjKind, ty: Ty, limit: usize) -> Result<PlaceRef, Halt> {
-        if self.arena.len().saturating_add(idx(place.len)) >= limit {
+        if self.arena.len().saturating_add((place.len as usize)) >= limit {
             return Err(CheckError::Limit(Limit::Steps).into());
         }
         let start = if place.start.checked_add(place.len) == Some(crate::table_index(self.arena.len())?) {
@@ -449,7 +449,7 @@ fn peeled_mode(mode: u32, m: Mutbl) -> u32 {
 /// field `n - (len - i)` past the rest.
 fn sub_index(i: usize, len: usize, rest: Option<u32>, n: usize) -> Option<usize> {
     match rest {
-        Some(r) if i >= idx(r) => n.checked_sub(len.checked_sub(i)?),
+        Some(r) if i >= (r as usize) => n.checked_sub(len.checked_sub(i)?),
         Some(_) | None => Some(i),
     }
 }
@@ -768,7 +768,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// expression chain, so a chain of `d` adjusted links costs `d * d`; the cap allows that for
     /// any chain a body holds and stops a runaway.
     fn arena_cap(&self) -> usize {
-        self.walk_limit().saturating_mul(64).max(1 << 20).min(idx(u32::MAX))
+        self.walk_limit().saturating_mul(64).max(1 << 20).min((u32::MAX as usize))
     }
 
     fn walk_limit(&self) -> usize {
@@ -1038,12 +1038,12 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         };
         let limit = self.arena_cap();
         for i in p.first..p.end {
-            let c = *cp.done_places.get(idx(i)).ok_or(CheckError::Malformed(Malformed::Expr(child)))?;
+            let c = *cp.done_places.get((i as usize)).ok_or(CheckError::Malformed(Malformed::Expr(child)))?;
             // A finished child passed merge's root-slot bounds check.
             if cp.bound.contains_or_oob(c.base) {
                 continue;
             }
-            if cp.arena.len().saturating_add(idx(c.len)) > limit {
+            if cp.arena.len().saturating_add((c.len as usize)) > limit {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             let start = crate::table_index(cp.arena.len())?;
@@ -1064,8 +1064,8 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     fn capture_adjustment(&self, cp: &CapturePlaces<'a>, e: ExprId, r: usize) -> Result<(AdjustKind, Ty), CheckError> {
         let bad = CheckError::Malformed(Malformed::Expr(e));
         let &(_, row) = cp.adjust_ix.get(r).ok_or(bad)?;
-        let kind = *self.adjust.column::<1>().get(idx(row)).ok_or(bad)?;
-        let target = *self.adjust.column::<2>().get(idx(row)).ok_or(bad)?;
+        let kind = *self.adjust.column::<1>().get((row as usize)).ok_or(bad)?;
+        let target = *self.adjust.column::<2>().get((row as usize)).ok_or(bad)?;
         Ok((kind, target))
     }
 
@@ -1385,7 +1385,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 | Def::Trait(_) | Def::TyParam(_) | Def::Prim(_)) | None =>
                 return Err(gap(At::Pat(p), CaptureGapKind::PatternResolution)),
         };
-        let Some(v) = adt.variants.get(idx(variant)) else {
+        let Some(v) = adt.variants.get((variant as usize)) else {
             return Err(gap(At::Pat(p), CaptureGapKind::PatternResolution));
         };
         Ok((adt, variant, adt.checked_fields(v)?, args))
@@ -1471,7 +1471,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 }
                 Pat::Tuple { elems, rest } => {
                     let TyView::Tuple(l) = self.view(t) else { return Err(gap(At::Pat(p), CaptureGapKind::PatternType)) };
-                    let n = idx(self.ty.list_len(l));
+                    let n = (self.ty.list_len(l) as usize);
                     let pats = self.body.pat_list(elems)?;
                     for (i, &c) in pats.iter().enumerate().rev() {
                         let Some(at) = sub_index(i, pats.len(), rest, n).filter(|&at| at < n) else {
@@ -1511,7 +1511,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         let Some(field) = self.find_adt_field(k, variant, declared, fp.name)? else {
                             return Err(gap(At::Pat(fp.pat), CaptureGapKind::PatternField));
                         };
-                        let ty = self.variant_field_ty(adt, declared, idx(field), args, fp.pat)?;
+                        let ty = self.variant_field_ty(adt, declared, (field as usize), args, fp.pat)?;
                         let sub = cp.extend(place, ProjKind::Field { variant, field }, ty, limit)?;
                         append(&mut cp.pat_stack, (fp.pat, sub, mode))?;
                     }
@@ -1796,7 +1796,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 }
             }
             let kind = |s: &PlaceRef| projections(&cp.arena, s.start, s.len)
-                .and_then(|run| run.get(idx(i))).map(|proj| proj.kind);
+                .and_then(|run| run.get((i as usize))).map(|proj| proj.kind);
             let lo = ancestors.partition_point(|s| kind(s) < Some(p.kind));
             let bad = CheckError::Malformed(Malformed::Pat(cap.place.base));
             let tail = ancestors.get(lo..).ok_or(bad)?;

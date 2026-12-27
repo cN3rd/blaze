@@ -48,7 +48,7 @@ pub fn write32(code: &mut [u8], at: u64, value: u32) {
 /// separate, exact form because they deliberately load into XZR.
 pub fn expect(code: &[u8], at: u64, (mask, value): (u32, u32), symbol: Symbol, want: &'static str) -> Result<u32, ImageError> {
     let invalid = ImageError::NotInstruction { symbol, at, want };
-    if at & 3 != 0 || Cast::<usize, u64>::widen(code.len()).saturating_sub(at) < 4 {
+    if at & 3 != 0 || (code.len() as u64).saturating_sub(at) < 4 {
         return Err(invalid);
     }
     let inst = read32(code, at);

@@ -686,7 +686,7 @@ impl<'n, 'a> Prepared<'n, 'a> {
                 if prior == key {
                     let representative = |slot: usize| {
                         self.call_to_unique.iter().zip(self.calls.iter())
-                            .find(|&(&index, _)| idx(index) == slot)
+                            .find(|&(&index, _)| (index as usize) == slot)
                             .map(|(_, call)| call.call)
                             .ok_or(ExpansionRecordsError::Short { what: "expansion representatives", len: slot, want: n_rec })
                     };
@@ -718,7 +718,7 @@ impl<'n, 'a> Prepared<'n, 'a> {
         let mut at = 0u32;
         for (c, &u) in self.calls.iter().zip(self.call_to_unique.iter()) {
             directory.extend_from_slice(&c.call.0.0);
-            let r = *rank.get(idx(u)).ok_or(ExpansionRecordsError::RecordIndex {
+            let r = *rank.get((u as usize)).ok_or(ExpansionRecordsError::RecordIndex {
                 call: c.call, index: u, records: rec_count,
             })?;
             directory.extend_from_slice(&r.to_le_bytes());
@@ -962,7 +962,7 @@ impl<'s> Entry<'s> {
     }
 
     fn check(&self, record: &ExpansionRecord<'_>) -> Result<(), ExpansionRecordsError> {
-        if record.text.len() != idx(self.text_len) || record.column.len() != idx(self.column_len) {
+        if record.text.len() != (self.text_len as usize) || record.column.len() != (self.column_len as usize) {
             return Err(ExpansionRecordsError::NotItsRecord { call: self.call, key: self.record });
         }
         Ok(())
@@ -991,9 +991,9 @@ impl<'s> Directory<'s> {
         if found != DIRECTORY_FORM {
             return Err(ExpansionRecordsError::OldForm { what: "an expansions directory", found });
         }
-        let count = idx(u32_at(bytes, 0));
+        let count = (u32_at(bytes, 0) as usize);
         let records = u32_at(bytes, 8);
-        let record_count = idx(records);
+        let record_count = (records as usize);
         if record_count > count {
             return Err(ExpansionRecordsError::Short { what: "calls for distinct expansion records", len: count, want: record_count });
         }
@@ -1033,18 +1033,18 @@ impl<'s> Directory<'s> {
                     if (len == 0) != (column_len == 0) {
                         return Err(ExpansionRecordsError::Origins { call: call(), error: OriginsError::Head { what: "column length inconsistent with call part", word: column_len } });
                     }
-                    end = start.checked_add(len).filter(|&next| start == end && idx(next) <= blob.len())
+                    end = start.checked_add(len).filter(|&next| start == end && (next as usize) <= blob.len())
                         .ok_or_else(|| ExpansionRecordsError::Range { call: call(), start, len })?;
                 }
-                let bit = idx(index).wrapping_sub(first);
+                let bit = (index as usize).wrapping_sub(first);
                 if bit < slots {
                     seen[bit / 64] |= 1u64 << (bit % 64);
                 }
             }
-            if idx(end) != blob.len() {
-                return Err(ExpansionRecordsError::Short { what: "a crate's call parts", len: blob.len(), want: idx(end) });
+            if (end as usize) != blob.len() {
+                return Err(ExpansionRecordsError::Short { what: "a crate's call parts", len: blob.len(), want: (end as usize) });
             }
-            let used: usize = seen[..blaze_ids::bits::words_for(slots)].iter().map(|word| idx(word.count_ones())).sum();
+            let used: usize = seen[..blaze_ids::bits::words_for(slots)].iter().map(|word| (word.count_ones() as usize)).sum();
             if used != slots {
                 return Err(ExpansionRecordsError::Short { what: "referenced expansion record keys in window", len: used, want: slots });
             }
@@ -1084,11 +1084,11 @@ impl<'s> Directory<'s> {
         let call = key_at(self.rows, r);
         let rec_idx = u32_at(self.rows, r + 32);
         let bad_index = ExpansionRecordsError::RecordIndex { call, index: rec_idx, records: self.records };
-        let bytes = self.record_keys.chunks_exact(32).nth(idx(rec_idx)).ok_or_else(|| bad_index.clone())?;
+        let bytes = self.record_keys.chunks_exact(32).nth((rec_idx as usize)).ok_or_else(|| bad_index.clone())?;
         let record = <[u8; 32]>::try_from(bytes).map_err(|_| bad_index)?;
         let (text_len, column_len) = (u32_at(self.rows, r + 36), u32_at(self.rows, r + 40));
         let (start, len) = (u32_at(self.rows, r + 44), u32_at(self.rows, r + 48));
-        let call_part = start.checked_add(len).and_then(|end| self.blob.get(idx(start)..idx(end)))
+        let call_part = start.checked_add(len).and_then(|end| self.blob.get((start as usize)..(end as usize)))
             .ok_or(ExpansionRecordsError::Range { call, start, len })?;
         Ok(Entry { call, record: ContentId(record), text_len, column_len, call_part })
     }

@@ -337,7 +337,7 @@ fn nested_includes_follow_the_writing_file_across_package_boundaries() {
         for (path, spelling) in [(deep, r#"include!("expr/start.in")"#), (start, r#"include!("next.in")"#)] {
             let offset = byte_of(path, spelling);
             let src = solved.tables.calls.values().find(|src| {
-                src.name == "include" && src.loc.offset == offset && solved.files[idx(src.loc.file)].path == path
+                src.name == "include" && src.loc.offset == offset && solved.files[(src.loc.file as usize)].path == path
             }).unwrap_or_else(|| panic!("missing call in {path} at {offset}"));
             let crate::nested_input::CallTokens::Expansion(input) = src.tokens else {
                 panic!("lost include tokens in {path} at {offset}");

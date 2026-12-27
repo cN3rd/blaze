@@ -232,8 +232,8 @@ pub fn column_of<'a>(
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let mut roots = roots.iter().peekable();
     for (place, &(start, end, token)) in places.iter().enumerate() {
-        let (token, start, end) = (idx(token), idx(start), idx(end));
-        let root = roots.next_if(|(at, _)| idx(*at) == place).map(|(_, krate)| *krate);
+        let (token, start, end) = ((token as usize), (start as usize), (end as usize));
+        let root = roots.next_if(|(at, _)| ((*at) as usize) == place).map(|(_, krate)| *krate);
         let origin = origins.get(token).and_then(|origin| origin.token_origin())
             .ok_or(OriginsError::Places { call, tokens: count(origins.len()), places: count(places.len()) })?;
         // Paired `$` + `crate` takes the context of the keyword.
@@ -241,7 +241,7 @@ pub fn column_of<'a>(
         let ctx = stream.tokens().get(last)
             .ok_or(OriginsError::Places { call, tokens: count(stream.len()), places: count(places.len()) })?.ctx;
         let mark = if let Some(index) = ctx.node() {
-            let slot = marks.get_mut(idx(index))
+            let slot = marks.get_mut((index as usize))
                 .ok_or(OriginsError::Places { call, tokens: count(stream.len()), places: count(places.len()) })?;
             if slot.is_none() {
                 *slot = stream.text_mark_of(ctx, this);
@@ -320,7 +320,7 @@ fn call_len(bytes: &[u8]) -> Result<usize, OriginsError> {
         return Err(OriginsError::Short { len: bytes.len(), want: FIXED });
     }
     // The path's length is the sixth word after the 40 bytes of tag, file and calling call.
-    let path_len = idx(u32_at(bytes, 40 + 4 * 5));
+    let path_len = (u32_at(bytes, 40 + 4 * 5) as usize);
     let column_at = path_len.checked_add(FIXED + 3)
         .ok_or(OriginsError::Short { len: bytes.len(), want: usize::MAX })? & !3;
     if bytes.len() < column_at {
@@ -389,7 +389,7 @@ impl<'s> CallView<'s> {
         if word(4) != 0 {
             return Err(OriginsError::Head { what: "reserved call flag", word: word(4) });
         }
-        let name_end = FIXED + idx(word(5));
+        let name_end = FIXED + (word(5) as usize);
         let macro_name = core::str::from_utf8(&bytes[FIXED..name_end]).map_err(OriginsError::MacroPath)?;
         Ok(CallView { text, item: ItemIndex(word(0)), input_start: word(1), input_len: word(2), shape, macro_name })
     }

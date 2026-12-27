@@ -270,7 +270,7 @@ impl Pages {
                 let Done::Read(bytes) = completion.done else { panic!("{completion:?}") };
                 if !bytes.is_empty() {
                     let count = u32::from_le_bytes(crate::ok(bytes[..4].try_into()));
-                    self.committed = blaze_own::blaze_int::idx(count);
+                    self.committed = (count as usize);
                     self.crcs = bytes[4..]
                         .chunks(4)
                         .map(|it| u32::from_le_bytes(crate::ok(it.try_into())))

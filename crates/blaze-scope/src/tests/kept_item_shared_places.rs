@@ -107,14 +107,14 @@ fn a_kept_item_with_a_doc_comment_and_a_lifetime_keeps_a_column_that_reads() {
     assert!((0..view.column.len()).all(|i| view.column.mark(i).is_none()), "a kept text's tokens keep no mark");
     // A range maps to the user's own bytes: the doc comment, and `'a` of the field.
     let input_at = names.outline(0, 0).expect("the root file's outline").item(view.item).range.start + view.input_start;
-    let written = &USER[idx(input_at)..idx(input_at + view.input_len)];
+    let written = &USER[(input_at as usize)..((input_at + view.input_len) as usize)];
     let written_places = input_places(written, InputShape::Whole, Edition::E2021, alloc).expect("the call's input lexes");
     let user_bytes = |needle: &str, from: usize| {
         let at = u32::try_from(from + made.text[from..].find(needle).expect("the kept text holds the needle")).expect("token offset");
         let len = u32::try_from(needle.len()).expect("needle length");
         let Mapped::Input { first, last } = map_range(view.column, at, at + len) else { panic!("`{needle}` is input") };
-        let (start, end) = (input_at + written_places[idx(first)].0, input_at + written_places[idx(last)].1);
-        &USER[idx(start)..idx(end)]
+        let (start, end) = (input_at + written_places[(first as usize)].0, input_at + written_places[(last as usize)].1);
+        &USER[(start as usize)..(end as usize)]
     };
     assert_eq!(user_bytes("/// The kind of a call, as a tracer names it.", 0), "/// The kind of a call, as a tracer names it.");
     let field = made.text.find("name:").expect("the field");

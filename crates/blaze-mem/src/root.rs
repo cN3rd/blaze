@@ -86,7 +86,7 @@ const STEPS: usize = 4;
 const TOP_SHIFT: u32 = if usize::BITS >= 64 { 46 } else { 29 };
 
 /// How many size classes a root has.
-pub(crate) const CLASSES: usize = SMALL_CLASSES + STEPS * idx(TOP_SHIFT - SMALL_SHIFT + 1);
+pub(crate) const CLASSES: usize = SMALL_CLASSES + STEPS * ((TOP_SHIFT - SMALL_SHIFT + 1) as usize);
 
 /// The largest block a root gives.
 pub(crate) const LARGEST: usize = class_size(CLASSES - 1);
@@ -142,7 +142,7 @@ pub(crate) const fn class_of(size: usize) -> Option<usize> {
     let shift = usize::BITS - 1 - (size - 1).leading_zeros();
     let base = 1usize << shift;
     let step = crate::align::units_for(size - base, base / STEPS);
-    Some(SMALL_CLASSES + STEPS * idx(shift - SMALL_SHIFT) + (step - 1))
+    Some(SMALL_CLASSES + STEPS * ((shift - SMALL_SHIFT) as usize) + (step - 1))
 }
 
 /// Why a root refused a take (kept as [`Root::refused_why`] says).
@@ -515,7 +515,7 @@ const fn large_bin_of(len: usize) -> usize {
         return 0;
     }
     let msb = usize::BITS - 1 - len.leading_zeros();
-    let group = idx(msb - BIN_BASE_SHIFT);
+    let group = ((msb - BIN_BASE_SHIFT) as usize);
     let sub = (len >> (msb - 1)) & 1;
     let bin = group * 2 + sub;
     if bin >= LARGE_BINS { LARGE_BINS - 1 } else { bin }
@@ -523,8 +523,8 @@ const fn large_bin_of(len: usize) -> usize {
 
 /// Minimum extent length of any extent stored in `bin`.
 const fn large_bin_min_size(bin: usize) -> usize {
-    let shift = idx(BIN_BASE_SHIFT) + (bin / 2);
-    if shift >= idx(usize::BITS) {
+    let shift = (BIN_BASE_SHIFT as usize) + (bin / 2);
+    if shift >= (usize::BITS as usize) {
         return usize::MAX;
     }
     let base = 1usize << shift;
@@ -1088,7 +1088,7 @@ impl LargeState {
         let mut m = mask & (!0u64 << min_bin);
         let scan_limit = if full_scan { usize::MAX } else { 32 };
         while m != 0 {
-            let b = idx(m.trailing_zeros());
+            let b = (m.trailing_zeros() as usize);
             let Some(&head) = heads.get(b) else {
                 m &= m - 1;
                 continue;
@@ -1131,7 +1131,7 @@ impl LargeState {
             if eligible == 0 {
                 break;
             }
-            let bin = idx(63 - eligible.leading_zeros());
+            let bin = ((63 - eligible.leading_zeros()) as usize);
             let Some(&node_idx) = self.warm_heads.get(bin) else {
                 break;
             };
@@ -1911,8 +1911,8 @@ impl Root {
                     return Ok(());
                 }
                 let need_free = state.live_blocks.saturating_add(extra);
-                let add_needed = idx(need_free - state.free_nodes);
-                let old_cap = idx(state.node_cap);
+                let add_needed = ((need_free - state.free_nodes) as usize);
+                let old_cap = (state.node_cap as usize);
                 let grow = add_needed.max(META_GROW_SLOTS);
                 let new_cap_usize =
                     old_cap.checked_add(grow).ok_or(Refused::Exhausted { wanted: usize::MAX })?;

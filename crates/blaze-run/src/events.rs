@@ -147,7 +147,7 @@ fn column<T: Record>(
 pub fn write<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<u8> {
     // Per row: one kind, two u64s, a key and at most one checkout. Only
     // the kinds column needs padding (to the next u64).
-    const MAX_ROWS: usize = (idx(i32::MAX.unsigned_abs()) - 7) / 81;
+    const MAX_ROWS: usize = ((i32::MAX.unsigned_abs() as usize) - 7) / 81;
     if events.len() > MAX_ROWS {
         let began = events.iter().filter(|event| matches!(event, RunEvent::Began { .. })).count();
         let padded = events.len().saturating_add(7) & !7usize;
@@ -177,7 +177,7 @@ fn write_batch<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<u8> {
         | RunEvent::Memory { .. } | RunEvent::Ended { .. } => None,
     });
     let root = writer.next::<Batch>();
-    let field = |offset: usize| root + Cast::<usize, u64>::widen(offset);
+    let field = |offset: usize| root + (offset as u64);
     let batch = Batch {
         kinds: Slice::between(field(offset_of!(Batch, kinds)), kinds.0, kinds.1),
         at: Slice::between(field(offset_of!(Batch, at)), at.0, at.1),
@@ -191,7 +191,7 @@ fn write_batch<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<u8> {
 
 /// Read one flush, including consecutive batches for oversized flushes.
 pub fn read(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> {
-    if buffer.len() <= idx(i32::MAX.unsigned_abs()) {
+    if buffer.len() <= (i32::MAX.unsigned_abs() as usize) {
         return read_batch(buffer, out);
     }
     let mut rest = buffer;
@@ -256,7 +256,7 @@ fn read_batch(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> 
             MEMORY => RunEvent::Memory { at: time, bytes: value },
             ENDED => {
                 let bits = u32::try_from(value).map_err(|_| Bad::Format(FormatError::Bound {
-                    at: Cast::<usize, u64>::widen(core::ptr::from_ref(value_ref).addr() - buffer.as_ptr().addr()),
+                    at: ((core::ptr::from_ref(value_ref).addr() - buffer.as_ptr().addr()) as u64),
                     what: "event exit status",
                     found: value,
                     bound: u64::from(u32::MAX),

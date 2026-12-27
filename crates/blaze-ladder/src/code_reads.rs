@@ -1832,7 +1832,7 @@ pub(crate) fn verify_today<'r>(
                 1 => { recorded.fn_call_sig(item); }
                 2..=u64::MAX => {
                     let slot = u32::try_from(extra - 2).map_err(|_| ReadsError::Question)?;
-                    recorded.fn_param_default(item, blaze_own::blaze_int::idx(slot));
+                    recorded.fn_param_default(item, (slot as usize));
                 }
             },
             ReadKind::Nounwind => {
@@ -2137,7 +2137,7 @@ mod tests {
     fn shared_pattern_lists_charge_full_arity_before_descent() {
         let alloc = blaze_own::testing::heap().alloc();
         let depth = 1024u32;
-        let arity = TERM_EDGES / blaze_own::blaze_int::idx(depth);
+        let arity = TERM_EDGES / (depth as usize);
         let ranges = List { start: 0, len: crate::must_ok(u32::try_from(arity - 1), "pattern arity fits u32") };
         let lists = std::vec![PTy(0); arity - 1];
         let mut nodes = std::vec![PNode::Bool];

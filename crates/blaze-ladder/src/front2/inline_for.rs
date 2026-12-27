@@ -1374,7 +1374,7 @@ fn pty_type_tag<'n, S: NamesSource<'n>>(
             }
             Some(PNode::Param(i)) => {
                 return param_tags
-                    .get(blaze_own::blaze_int::idx(*i))
+                    .get(((*i) as usize))
                     .copied()
                     .unwrap_or("opaque");
             }
@@ -1412,7 +1412,7 @@ impl LayoutFacts for ReflectionFacts<'_, '_> {
 
     fn discriminant(&self, key: ItemKey, variant: u32) -> Result<Option<i128>, Missing> {
         self.0.adts.get(&key)
-            .and_then(|row| row.discrs.as_slice().get(blaze_own::blaze_int::idx(variant)))
+            .and_then(|row| row.discrs.as_slice().get((variant as usize)))
             .copied().map(Some).ok_or(Missing { item: key })
     }
 

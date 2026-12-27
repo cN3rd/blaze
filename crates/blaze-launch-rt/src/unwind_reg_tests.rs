@@ -254,7 +254,7 @@ mod placed {
         unsafe {
             _Unwind_SetGR(context, 0, exception.expose_provenance());
             _Unwind_SetGR(context, 1, 0);
-            _Unwind_SetIP(context, start + blaze_own::blaze_int::idx(LANDING));
+            _Unwind_SetIP(context, start + (LANDING as usize));
         }
         INSTALL_CONTEXT
     }

@@ -415,7 +415,7 @@ impl<'a> Checked<'a> {
     /// they are not this record's rows (a finding of another record).
     pub fn why_of(&self, w: crate::diag::Why) -> Option<&[crate::diag::WhyStep]> {
         use blaze_own::blaze_int::idx;
-        self.why.get(idx(w.start)..idx(w.start.checked_add(w.len)?))
+        self.why.get((w.start as usize)..((w.start.checked_add(w.len)?) as usize))
     }
 
     pub fn coroutine_witness(&self, block: ExprId) -> Option<CoroutineWitness> {

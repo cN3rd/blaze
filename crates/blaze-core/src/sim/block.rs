@@ -147,13 +147,13 @@ impl Shape {
 
     /// The device's bytes.
     pub(crate) const fn bytes(&self) -> u64 {
-        self.blocks.saturating_mul(blaze_int::Cast::<u32, u64>::widen(self.logical))
+        self.blocks.saturating_mul((self.logical as u64))
     }
 
     /// The atomic unit's bytes.
     pub(crate) const fn unit(&self) -> u64 {
-        blaze_int::Cast::<u32, u64>::widen(self.atomic)
-            * blaze_int::Cast::<u32, u64>::widen(self.logical)
+        (self.atomic as u64)
+            * (self.logical as u64)
     }
 
     /// A shape drawn by `below(n)` (a number under `n`): every field over its whole range, the
@@ -735,7 +735,7 @@ mod tests {
                     // device's, and no reader may rely on either), nor a forced write with any.
                     let start = crate::ok(usize::try_from(first));
                     let range = start..start + crate::ok(usize::try_from(count));
-                    if device.in_flight() >= blaze_own::blaze_int::idx(shape.queue_depth) || fua || range.clone().any(|u| busy[u]) {
+                    if device.in_flight() >= (shape.queue_depth as usize) || fua || range.clone().any(|u| busy[u]) {
                         while device.complete_any().is_some() {}
                         busy.iter_mut().for_each(|b| *b = false);
                     }

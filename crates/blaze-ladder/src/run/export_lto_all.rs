@@ -9583,7 +9583,7 @@ use super::{
         let mut node_scc = [0u32; 3];
         for scc_idx in 0..sccs.len() {
             for &n in sccs.component(scc_idx) {
-                node_scc[blaze_own::blaze_int::idx(n)] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
+                node_scc[(n as usize)] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
             }
         }
         let make_nodes = |lirs: [Option<[u8; 32]>; 3], ext: [bool; 3]| {
@@ -10529,7 +10529,7 @@ use super::{
         let mut node_scc = [0u32; 2];
         for scc_idx in 0..sccs.len() {
             for &n in sccs.component(scc_idx) {
-                node_scc[blaze_own::blaze_int::idx(n)] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
+                node_scc[(n as usize)] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
             }
         }
         let mut nodes = { NodeTable::with_capacity(2, alloc) };
@@ -11194,7 +11194,7 @@ use super::{
         let mut scc_of = [0usize; 5];
         for s in 0..sccs.len() {
             for &n in sccs.component(s) {
-                scc_of[blaze_own::blaze_int::idx(n)] = s;
+                scc_of[(n as usize)] = s;
             }
         }
         // Build reverse CSR scc_callers: scc(0) -> [scc(1)], scc(1) -> [scc(2)].

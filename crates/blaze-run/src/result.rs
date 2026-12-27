@@ -166,12 +166,12 @@ impl<'r> Captured<'r> {
             Some(tail) => tail.as_slice(),
             None => all,
         };
-        Captured { digest, total: Cast::<usize, u64>::widen(all.len()), tail }
+        Captured { digest, total: (all.len() as u64), tail }
     }
 
     /// How many of the first bytes are not kept here.
     pub const fn cut(&self) -> u64 {
-        self.total.saturating_sub(Cast::<usize, u64>::widen(self.tail.len()))
+        self.total.saturating_sub((self.tail.len() as u64))
     }
 }
 
@@ -337,7 +337,7 @@ fn check_output(tail: usize, total: u64) -> Result<(), ResultError> {
     if tail > OUTPUT_CAP {
         return Err(ResultError::TooLong { field: Capped::Output, len: tail, cap: OUTPUT_CAP });
     }
-    if Cast::<usize, u64>::widen(tail) != total.min(Cast::<usize, u64>::widen(OUTPUT_CAP)) {
+    if (tail as u64) != total.min((OUTPUT_CAP as u64)) {
         return Err(ResultError::Output { tail, total });
     }
     Ok(())
@@ -444,8 +444,8 @@ fn open_pass<'a>(bytes: &'a [u8], header: &[u8; HEADER]) -> Result<Verdict<'a>, 
 fn open_fail(bytes: &[u8]) -> Result<Verdict<'_>, ResultError> {
     let len = bytes.len();
     let (bytes, payload) = bytes.split_first_chunk::<FAIL_FIXED>().ok_or(ResultError::Short { len, least: FAIL_FIXED })?;
-    let text_len = idx(le32(bytes, 108));
-    let tail_len = idx(le32(bytes, 152));
+    let text_len = (le32(bytes, 108) as usize);
+    let tail_len = (le32(bytes, 152) as usize);
     let total = le64(bytes, 144);
     if text_len > TEXT_CAP {
         return Err(ResultError::TooLong { field: Capped::Text, len: text_len, cap: TEXT_CAP });

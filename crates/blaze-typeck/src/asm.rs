@@ -339,7 +339,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
             f.a = 0;
             f.b = 0;
         } else {
-            let o = *ops.get(idx(f.a)).ok_or(CheckError::Malformed(crate::error::Malformed::Expr(ExprId(f.a))))?;
+            let o = *ops.get((f.a as usize)).ok_or(CheckError::Malformed(crate::error::Malformed::Expr(ExprId(f.a))))?;
             let t = self.ret;
             let class = match o.reg {
                 Some(reg) => match lookup(&self.body, arch, reg)? {
@@ -393,7 +393,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
             f.a += 1;
             f.b = 0;
         }
-        while let Some(&o) = ops.get(idx(f.a)) {
+        while let Some(&o) = ops.get((f.a as usize)) {
             if o.kind.is_output() && !o.kind.is_input() && self.body.expr(o.expr)? == Expr::Underscore {
                 // `out(reg) _` / `lateout(reg) _`: discarded output, mark reached with `()` so
                 // writeback never rejects its slot as unreached.

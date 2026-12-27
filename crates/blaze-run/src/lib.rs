@@ -100,7 +100,7 @@ pub struct SlotId(pub u32);
 
 impl SlotId {
     pub const fn index(self) -> usize {
-        blaze_own::blaze_int::idx(self.0)
+        (self.0 as usize)
     }
 }
 

@@ -49,7 +49,7 @@ pub struct CrateId(pub u32);
 
 impl CrateId {
     pub fn index(self) -> usize {
-        idx(self.0)
+        (self.0 as usize)
     }
 }
 
@@ -290,7 +290,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
             }
             stack.push(s.0);
             while let Some(c) = stack.pop() {
-                let Some((bits, source)) = built_from.get_mut(idx(c)).zip(crates.get(idx(c))) else {
+                let Some((bits, source)) = built_from.get_mut((c as usize)).zip(crates.get((c as usize))) else {
                     return Err(GraphError::NoSuchSysrootCrate { index: c });
                 };
                 if *bits & (1 << bit) != 0 {
@@ -324,7 +324,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         let mut wave: GuardedVec<'a, u32> = GuardedVec::with_capacity_in(n, alloc);
         wave.resize(n, 0);
         for &(_, dependent) in edges.iter() {
-            left[idx(dependent)] += 1;
+            left[(dependent as usize)] += 1;
         }
         let mut order: GuardedVec<'a, CrateId> = GuardedVec::with_capacity_in(n, alloc);
         let mut current = Vec::new();
@@ -337,12 +337,12 @@ impl<'a, N: Name> CrateGraph<'a, N> {
         while !current.is_empty() {
             let mut next = Vec::new();
             for &c in current.iter() {
-                wave[idx(c)] = depth;
+                wave[(c as usize)] = depth;
                 order.push(CrateId(c));
                 let start = edges.partition_point(|e| e.0 < c);
                 for &(_, dependent) in edges.iter().skip(start).take_while(|e| e.0 == c) {
-                    left[idx(dependent)] -= 1;
-                    if left[idx(dependent)] == 0 {
+                    left[(dependent as usize)] -= 1;
+                    if left[(dependent as usize)] == 0 {
                         next.push(dependent);
                     }
                 }
@@ -485,7 +485,7 @@ impl<'a, N: Name> CrateGraph<'a, N> {
 /// driver that resolves one crate at a time (blaze-cli names/scope.rs) gives each crate the
 /// sysroot crates by this one rule.
 pub fn sysroot_before(built_from: u8, bit: usize) -> bool {
-    bit < idx(built_from.trailing_zeros())
+    bit < (built_from.trailing_zeros() as usize)
 }
 
 /// The module of Rust's standard prelude of `edition`, under `prelude`.

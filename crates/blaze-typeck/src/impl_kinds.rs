@@ -46,8 +46,8 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
     check(h.self_ty, h.generics, 0)?;
     let mut kinds = Vec::new();
     let mut type_params = crate::scratch_vec(alloc);
-    kinds.try_resize(idx(h.generics), VarKind::Ty).map_err(crate::error::table_alloc)?;
-    type_params.try_resize(idx(h.generics), false).map_err(crate::error::table_alloc)?;
+    kinds.try_resize((h.generics as usize), VarKind::Ty).map_err(crate::error::table_alloc)?;
+    type_params.try_resize((h.generics as usize), false).map_err(crate::error::table_alloc)?;
     let mut work = crate::scratch_vec(alloc);
     let push = |work: &mut alloc::vec::Vec<PTy>, t| work.push(t);
     push(&mut work, h.self_ty);
@@ -82,13 +82,13 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
             Ok(())
         };
         match h.types.node(t)? {
-            PNode::Param(i) => match type_params.get_mut(idx(i)) {
-                Some(seen) if kinds.get(idx(i)) == Some(&VarKind::Ty) => *seen = true,
+            PNode::Param(i) => match type_params.get_mut((i as usize)) {
+                Some(seen) if kinds.get((i as usize)) == Some(&VarKind::Ty) => *seen = true,
                 None if from_assoc => {}
                 Some(_) | None => return Err(CheckError::Malformed(Malformed::Sort { node: t.0 })),
             },
-            PNode::ConstParam(i) => match kinds.get_mut(idx(i)) {
-                Some(k) if type_params.get(idx(i)) == Some(&false) => *k = VarKind::Const,
+            PNode::ConstParam(i) => match kinds.get_mut((i as usize)) {
+                Some(k) if type_params.get((i as usize)) == Some(&false) => *k = VarKind::Const,
                 Some(_) => return Err(CheckError::Malformed(Malformed::Sort { node: t.0 })),
                 None if from_assoc => {}
                 None => return Err(CheckError::Malformed(Malformed::Sort { node: t.0 })),

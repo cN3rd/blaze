@@ -198,7 +198,7 @@ fn read_source(path: &Path) -> String {
 
 /// `path:line:col` of byte `at` of `text`.
 fn place(path: &str, text: &str, at: u32) -> String {
-    let before = text.get(..idx(at)).unwrap_or(text);
+    let before = text.get(..(at as usize)).unwrap_or(text);
     let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
     let col = before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1;
     format!("{path}:{line}:{col}")

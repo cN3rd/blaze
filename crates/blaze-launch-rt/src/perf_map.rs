@@ -199,8 +199,8 @@ pub fn format_perf_map_line(entry: &PerfMapEntry, out: &mut [u8]) -> Result<usiz
         .expect("eight bytes take 16 hex digits");
     let start_len = (64 - entry.pc_start.leading_zeros()).div_ceil(4).max(1);
     let size_len = (64 - entry.size.leading_zeros()).div_ceil(4);
-    let start_len = blaze_own::blaze_int::idx(start_len);
-    let size_len = blaze_own::blaze_int::idx(size_len);
+    let start_len = (start_len as usize);
+    let size_len = (size_len as usize);
     let sym_bytes = if entry.symbol.is_empty() {
         b"<unnamed>".as_slice()
     } else {

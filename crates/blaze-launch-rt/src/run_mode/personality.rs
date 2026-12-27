@@ -49,7 +49,7 @@ impl RunMode<'_> {
 
 /// One entry per slot at the tier the run mode places.
 pub(super) fn run_registry(alloc: SharedAlloc<'static>) -> Result<Arc<RunRegistry>, RunModeError> {
-    RunRegistry::install(blaze_own::blaze_int::idx(MOST_SLOTS), alloc).map_err(RunModeError::Unwinder)
+    RunRegistry::install((MOST_SLOTS as usize), alloc).map_err(RunModeError::Unwinder)
 }
 
 /// The registry's row for a record on its way in: its code's range, its entry's `.eh_frame`

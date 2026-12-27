@@ -502,7 +502,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let mut astack = crate::scratch_vec::<PTy>(alloc);
                 astack.push(h.self_ty);
                 let args = h.types.list(h.trait_args.list())?;
-                if args.len() >= idx(MOST_NODES) {
+                if args.len() >= (MOST_NODES as usize) {
                     return Err(CheckError::Limit(Limit::Solver));
                 }
                 ({ astack.try_extend_from_slice(args) }).map_err(table_alloc)?;
@@ -521,7 +521,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if let PNode::Alias { trait_: nt, name: nn, args: na } = node {
                         aliases.push((nt, nn, na));
                     }
-                    let remaining = idx(MOST_NODES - asteps).saturating_sub(astack.len());
+                    let remaining = ((MOST_NODES - asteps) as usize).saturating_sub(astack.len());
                     bounded_portable_children(h.types, node, &mut astack, remaining, Limit::Solver)?;
                 }
                 let iargs_u32 = crate::table_index(iargs.len())?;
@@ -690,7 +690,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             } else {
                 let node = ex.out.view().node(cur_ty)?;
                 let base = kids.len();
-                bounded_portable_children(ex.out.view(), node, &mut kids, idx(fuel), Limit::Solver)?;
+                bounded_portable_children(ex.out.view(), node, &mut kids, (fuel as usize), Limit::Solver)?;
                 if let Some(&first_kid) = kids.get(base) {
                     let next_depth = cur_depth + 1;
                     stack.push(NormFrame { orig: cur_ty, node, base, next: base, changed: false, norm_depth: cur_depth });
@@ -1671,7 +1671,7 @@ fn erased_exact_in_env(at: PTys<'_>, a: PTy, bt: PTys<'_>, b: PTy, alloc: Alloc<
         }
         ka.clear();
         kb.clear();
-        let remaining = idx(MOST_NODES - steps).saturating_sub(stack.len());
+        let remaining = ((MOST_NODES - steps) as usize).saturating_sub(stack.len());
         bounded_portable_children(at, nx, &mut ka, remaining, Limit::Solver)?;
         bounded_portable_children(bt, ny, &mut kb, remaining, Limit::Solver)?;
         if ka.len() != kb.len() {
@@ -1777,7 +1777,7 @@ fn portable_unsize_dyn_pair(tys: PTys<'_>, from: PTy, to: PTy, alloc: Alloc<'_>)
                 }
                 for (&a, &b) in ax.iter().zip(ay).rev() {
                     if a != b {
-                        if work.len() >= idx(MAX_PAIRS) {
+                        if work.len() >= (MAX_PAIRS as usize) {
                             return Err(CheckError::Limit(Limit::Solver));
                         }
                         work.push((a, b));
@@ -1889,7 +1889,7 @@ fn may_equal_in_env(
         }
         ka.clear();
         kb.clear();
-        let remaining = idx(MOST_NODES - steps).saturating_sub(stack.len());
+        let remaining = ((MOST_NODES - steps) as usize).saturating_sub(stack.len());
         bounded_portable_children(at, nx, &mut ka, remaining, Limit::Solver)?;
         bounded_portable_children(bt, ny, &mut kb, remaining, Limit::Solver)?;
         if ka.len() != kb.len() {
@@ -1925,7 +1925,7 @@ fn may_equal(at: PTys<'_>, a: PTy, bt: PTys<'_>, b: PTy, alloc: Alloc<'_>) -> Re
         }
         ka.clear();
         kb.clear();
-        let remaining = idx(MOST_NODES - steps).saturating_sub(stack.len());
+        let remaining = ((MOST_NODES - steps) as usize).saturating_sub(stack.len());
         bounded_portable_children(at, nx, &mut ka, remaining, Limit::Solver)?;
         bounded_portable_children(bt, ny, &mut kb, remaining, Limit::Solver)?;
         if ka.len() != kb.len() {
@@ -2002,7 +2002,7 @@ fn copy_into(src: PTys<'_>, root: PTy, params: Params<'_>, out: &mut PortableTys
             if let PNode::Param(index) | PNode::ConstParam(index) = node {
                 let site = ParamSite::PortableSubstitution { root, node: at };
                 let arity = crate::table_index(args.len())?;
-                let &arg = args.get(idx(index)).ok_or(CheckError::Malformed(Malformed::Param { index, args: arity, site }))?;
+                let &arg = args.get((index as usize)).ok_or(CheckError::Malformed(Malformed::Param { index, args: arity, site }))?;
                 mapped.insert(at, arg);
                 continue;
             }
@@ -2010,7 +2010,7 @@ fn copy_into(src: PTys<'_>, root: PTy, params: Params<'_>, out: &mut PortableTys
         kids.clear();
         // A shared child can already be pending. Limit the pending work as well as
         // the number of distinct nodes expanded, before copying a wide argument list.
-        let remaining = if expanded { idx(MOST_NODES) } else { idx(MOST_NODES).saturating_sub(stack.len()).saturating_sub(1) };
+        let remaining = if expanded { (MOST_NODES as usize) } else { (MOST_NODES as usize).saturating_sub(stack.len()).saturating_sub(1) };
         bounded_portable_children(src, node, &mut kids, remaining, Limit::Solver)?;
         if !expanded && !kids.is_empty() {
             stack.push((at, true));
@@ -2067,7 +2067,7 @@ fn exact_equal(at: PTys<'_>, a: PTy, bt: PTys<'_>, b: PTy, alloc: Alloc<'_>) -> 
         }
         ka.clear();
         kb.clear();
-        let remaining = idx(MOST_NODES - steps).saturating_sub(stack.len());
+        let remaining = ((MOST_NODES - steps) as usize).saturating_sub(stack.len());
         bounded_portable_children(at, nx, &mut ka, remaining, Limit::Solver)?;
         bounded_portable_children(bt, ny, &mut kb, remaining, Limit::Solver)?;
         if ka.len() != kb.len() {

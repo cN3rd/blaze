@@ -1693,9 +1693,9 @@ impl<'r> CheckedRecord<'r> {
         if bytes.get(..magic) != Some(CHECKED_RECORD_MAGIC.as_slice()) {
             return Err(E::Magic);
         }
-        let byte_len = Cast::<usize, u64>::widen(bytes.len());
+        let byte_len = (bytes.len() as u64);
         let word = |at: usize| -> Result<u32, E> {
-            word_at(bytes, at).ok_or(E::Length { need: Cast::<usize, u64>::widen(at + 4), have: byte_len })
+            word_at(bytes, at).ok_or(E::Length { need: ((at + 4) as u64), have: byte_len })
         };
         let have = word(magic)?;
         if u32_to_usize(have) != COLS.len() {
@@ -1703,17 +1703,17 @@ impl<'r> CheckedRecord<'r> {
         }
         let raw_hdr_end = magic + 4 + 4 * COLS.len();
         let padding = bytes.get(raw_hdr_end..HEADER_LEN)
-            .ok_or(E::Length { need: Cast::<usize, u64>::widen(HEADER_LEN), have: byte_len })?;
+            .ok_or(E::Length { need: (HEADER_LEN as u64), have: byte_len })?;
         if let Some(&b) = padding.iter().find(|&&b| b != 0) {
             return Err(E::Tag { column: "header", row: 0, tag: b });
         }
         let mut rows = [0u32; COLS.len()];
         let mut at = [0usize; COLS.len()];
-        let mut next = Cast::<usize, u64>::widen(HEADER_LEN);
+        let mut next = (HEADER_LEN as u64);
         const { assert!(COLS.len() <= 64); }
         for col in COLS {
             let n = word(magic + 4 + 4 * col.at())?;
-            let mask = Cast::<usize, u64>::widen(COL_MASK);
+            let mask = (COL_MASK as u64);
             let aligned = next.checked_add(mask).ok_or(E::TooBig { column: col.name() })? & !mask;
             let full = E::TooBig { column: col.name() };
             let offset = |cause| E::Narrowed { column: col.name(), cause };
@@ -1725,7 +1725,7 @@ impl<'r> CheckedRecord<'r> {
             }
             *rows.get_mut(col.at()).ok_or(full)? = n;
             *at.get_mut(col.at()).ok_or(full)? = end;
-            next = aligned + u64::from(n) * Cast::<usize, u64>::widen(col.width());
+            next = aligned + u64::from(n) * (col.width() as u64);
         }
         if next != byte_len {
             return Err(E::Length { need: next, have: byte_len });
@@ -2171,7 +2171,7 @@ impl<'r> CheckedRecord<'r> {
         })?;
         let mut capture_places = Soa::try_with_capacity_in(soa_for(Col::CapturePlaces), alloc)
             .map_err(|cause| E::Allocation { column: Col::CapturePlaces.name(), cause })?;
-        let n_projs = Cast::<usize, u64>::widen(capture_projs.len());
+        let n_projs = (capture_projs.len() as u64);
         self.each(Col::CapturePlaces, |g| {
             let e = ExprId(g.u32()?);
             let p = PatId(g.u32()?);

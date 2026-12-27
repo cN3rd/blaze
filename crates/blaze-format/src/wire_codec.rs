@@ -1336,8 +1336,8 @@ fn decode_dict_bitpack(
     if body.len() < 9 {
         return Err(WireCodecError::Malformed { what: "DictBitPack header truncated", at: 0 });
     }
-    let dict_len = idx(u32::from_le_bytes([body[0], body[1], body[2], body[3]]));
-    let dict_wire_len = idx(u32::from_le_bytes([body[4], body[5], body[6], body[7]]));
+    let dict_len = (u32::from_le_bytes([body[0], body[1], body[2], body[3]]) as usize);
+    let dict_wire_len = (u32::from_le_bytes([body[4], body[5], body[6], body[7]]) as usize);
     if dict_len == 0 || dict_len > DICT_MAX_LEN || dict_len > elem_count {
         return Err(WireCodecError::Malformed { what: "DictBitPack dictionary length out of range", at: 0 });
     }
@@ -1796,7 +1796,7 @@ fn rans4_decode_with<'a>(
     }
 
     let mut frequencies = [0u32; 256];
-    let mut sym_table = [0u8; idx(RANS_TOTAL)];
+    let mut sym_table = [0u8; (RANS_TOTAL as usize)];
     let mut total = 0u32;
     let mut prev_sym: Option<u8> = None;
     for entry in header_slice[2..header_bytes - RANS_LANES * 4].chunks_exact(3) {
@@ -1807,7 +1807,7 @@ fn rans4_decode_with<'a>(
         }
         prev_sym = Some(sym);
         frequencies[usize::from(sym)] = freq;
-        sym_table[idx(total)..idx(total + freq)].fill(sym);
+        sym_table[(total as usize)..((total + freq) as usize)].fill(sym);
         total += freq;
     }
     if total != RANS_TOTAL {
@@ -1831,7 +1831,7 @@ fn rans4_decode_with<'a>(
 
     for group in output()?.chunks_mut(RANS_LANES) {
         let slots = states.map(|state| state & (RANS_TOTAL - 1));
-        let decoded = slots.map(|slot| sym_table[idx(slot)]);
+        let decoded = slots.map(|slot| sym_table[(slot as usize)]);
         let advanced: [u32; RANS_LANES] = core::array::from_fn(|lane| {
             let sym = usize::from(decoded[lane]);
             frequencies[sym] * (states[lane] >> RANS_SCALE) + slots[lane] - starts[sym]
@@ -1869,7 +1869,7 @@ fn rans4_decode_with<'a>(
 #[inline]
 fn lz_hash4(bytes: &[u8], at: usize) -> usize {
     let v = u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-    idx(v.wrapping_mul(0x9E37_79B1) >> (32 - LZ_HASH_BITS))
+    ((v.wrapping_mul(0x9E37_79B1) >> (32 - LZ_HASH_BITS)) as usize)
 }
 
 fn push_varint_u32(mut v: u32, out: &mut cap::Vec<u8>) -> Result<(), WireCodecError> {
@@ -1951,7 +1951,7 @@ fn lz_rans4_encode(
             if prev != u32::MAX {
                 // Slots hold low position bits. Recover the distance modulo 2^32 so
                 // the window keeps working beyond 4 GiB. Verify even stale hits.
-                let dist = idx(tbl[h].wrapping_sub(prev));
+                let dist = (tbl[h].wrapping_sub(prev) as usize);
                 let cand = pos.saturating_sub(dist);
                 if dist >= 1 && dist <= pos.min(LZ_MAX_OFFSET) && input[cand..cand + 4] == input[pos..pos + 4] {
                     let mut mlen = 4usize;
@@ -1980,7 +1980,7 @@ fn lz_rans4_encode(
                         ]);
                         let diff = a ^ b;
                         if diff != 0 {
-                            mlen += idx(diff.trailing_zeros() / 8);
+                            mlen += ((diff.trailing_zeros() / 8) as usize);
                             break;
                         }
                         mlen += 8;
@@ -2122,8 +2122,8 @@ fn lz_rans4_decode(
 
     for i in 0..LZ_SUBSTREAM_COUNT {
         let h_off = i * LZ_SUBSTREAM_HDR_BYTES;
-        let len = idx(u32::from_le_bytes([body[h_off], body[h_off + 1], body[h_off + 2], body[h_off + 3]]));
-        let wire_len = idx(u32::from_le_bytes([body[h_off + 4], body[h_off + 5], body[h_off + 6], body[h_off + 7]]));
+        let len = (u32::from_le_bytes([body[h_off], body[h_off + 1], body[h_off + 2], body[h_off + 3]]) as usize);
+        let wire_len = (u32::from_le_bytes([body[h_off + 4], body[h_off + 5], body[h_off + 6], body[h_off + 7]]) as usize);
         let end = cursor.checked_add(wire_len).ok_or(WireCodecError::Malformed {
             what: "LzRans4 sub-stream offset overflow",
             at: usize_to_u64(h_off),
@@ -2209,7 +2209,7 @@ fn lz_rans4_decode(
         let mat_code = usize::from(tok & 0x0F);
 
         let lit_len = if lit_code == 15 {
-            let extra = idx(read_varint_u32(extra_slice, &mut extra_pos)?);
+            let extra = ((read_varint_u32(extra_slice, &mut extra_pos)?) as usize);
             15usize.checked_add(extra).ok_or(WireCodecError::Malformed { what: "LZ77 literal len overflow", at: 0 })?
         } else {
             lit_code
@@ -2229,7 +2229,7 @@ fn lz_rans4_decode(
             }
             0
         } else if mat_code == 15 {
-            let extra = idx(read_varint_u32(extra_slice, &mut extra_pos)?);
+            let extra = ((read_varint_u32(extra_slice, &mut extra_pos)?) as usize);
             18usize.checked_add(extra).ok_or(WireCodecError::Malformed { what: "LZ77 match len overflow", at: 0 })?
         } else {
             mat_code + 3

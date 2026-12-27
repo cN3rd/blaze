@@ -478,7 +478,7 @@ impl<'s> Bytes<'s> {
 
     fn u32(&mut self, what: &'static str) -> Result<usize, ReadListError> {
         let b = self.take(4, what)?;
-        Ok(idx(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+        Ok((u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize))
     }
 
     fn id(&mut self, what: &'static str) -> Result<ContentId, ReadListError> {
@@ -497,7 +497,7 @@ pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Op
         return Err(ReadListError::NotThisRecord);
     }
     let version = r.u32("the version")?;
-    if version != 2 && version != idx(VERSION) {
+    if version != 2 && version != (VERSION as usize) {
         return Err(ReadListError::NotThisRecord);
     }
     let here = CrateItemKey(r.id("the crate's key")?);
@@ -529,7 +529,7 @@ pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Op
     }
     // Version 2 has the same layout but used the miss tag for a failed Lookup.
     // Replay those questions once even if every handed digest stayed the same.
-    if moved.is_empty() && version == idx(VERSION) {
+    if moved.is_empty() && version == (VERSION as usize) {
         return Ok(None);
     }
     let built = Built { crates: &slots, by_prefix: &by_prefix, asked: None };

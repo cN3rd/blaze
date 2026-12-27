@@ -647,8 +647,8 @@ impl Strings {
     }
 
     pub(crate) fn bytes(&self, span: Span) -> &[u8] {
-        let start = idx(span.start);
-        self.bytes[..].get(start..start.saturating_add(idx(span.len))).unwrap_or_default()
+        let start = (span.start as usize);
+        self.bytes[..].get(start..start.saturating_add((span.len as usize))).unwrap_or_default()
     }
 
     /// The name at `span`, pushed as a `str`.
@@ -658,7 +658,7 @@ impl Strings {
 
     /// `span`'s name is no longer kept.
     pub(crate) fn free(&mut self, span: Span) {
-        self.holes = self.holes.saturating_add(idx(span.len));
+        self.holes = self.holes.saturating_add((span.len as usize));
     }
 
     /// Whether holes are most of it, so that its owner should squeeze it.
@@ -690,7 +690,7 @@ impl Strings {
                 moves.clear();
                 return;
             };
-            if start < previous || idx(end) > bytes.len() {
+            if start < previous || (end as usize) > bytes.len() {
                 moves.clear();
                 return;
             }
@@ -698,11 +698,11 @@ impl Strings {
         }
         let mut to = 0u32;
         for (start, len, now) in moves.iter_mut() {
-            bytes.copy_within(idx(*start)..idx(*start + *len), idx(to));
+            bytes.copy_within(((*start) as usize)..((*start + *len) as usize), (to as usize));
             *now = to;
             to += *len;
         }
-        bytes.truncate(idx(to));
+        bytes.truncate((to as usize));
         *holes = 0;
     }
 
@@ -1219,7 +1219,7 @@ impl Inotify {
             let wd = i32::from_ne_bytes([a, b, c, d]);
             let mask = u32::from_ne_bytes([e, f, g, h]);
             let len = u32::from_ne_bytes([i, j, k, l]);
-            let Some(end) = HEAD.checked_add(idx(len)) else {
+            let Some(end) = HEAD.checked_add((len as usize)) else {
                 *lost = true;
                 return;
             };

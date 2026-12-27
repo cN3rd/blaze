@@ -128,7 +128,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let prefix = usize::from(first.is_some()) + usize::from(second.is_some());
         let n = list.map_or(0, |l| self.ty.list_len(l));
-        if prefix > remaining || idx(n) > remaining.saturating_sub(prefix) {
+        if prefix > remaining || (n as usize) > remaining.saturating_sub(prefix) {
             return Err(CheckError::Limit(Limit::Steps));
         }
         out.extend(first);
@@ -143,7 +143,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn writeback_list_len(&self, list: TyList) -> Result<u32, CheckError> {
         let len = self.ty.list_len(list);
-        if idx(len) > MOST_TYPE_WORK {
+        if (len as usize) > MOST_TYPE_WORK {
             return Err(CheckError::Limit(Limit::Table));
         }
         Ok(len)
@@ -153,7 +153,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn export_top_args(&mut self, ex: &mut Export<'a>, args: TyList, at: At) -> Result<List, CheckError> {
         let n = self.writeback_list_len(args)?;
         let mut v = crate::scratch_vec::<PTy>(self.alloc);
-        ({  v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        ({  v.try_reserve_exact((n as usize).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = self.ty.list_get(args, i);
             let arg = self.export(ex, t, at)?;
@@ -301,7 +301,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn export_why(&mut self, ex: &mut Export<'a>, w: crate::diag::PendingWhy, at: At, out: &mut Vec<crate::diag::WhyStep, Alloc<'a>>) -> Result<crate::diag::Why, CheckError> {
         let start = crate::table_index(out.len())?;
         for i in 0..w.len {
-            let Some(&step) = w.start.checked_add(i).and_then(|j| self.why_steps.get(idx(j))) else {
+            let Some(&step) = w.start.checked_add(i).and_then(|j| self.why_steps.get((j as usize))) else {
                 return Err(CheckError::Malformed(Malformed::List { column: "why_steps", start: w.start, len: w.len }));
             };
             let goal = match step.goal {
@@ -317,7 +317,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn export_list(&mut self, ex: &mut Export<'a>, parent: Ty, l: TyList) -> Result<List, CheckError> {
         let n = self.writeback_list_len(l)?;
         let mut v = crate::scratch_vec::<PTy>(self.alloc);
-        ({  v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        ({  v.try_reserve_exact((n as usize).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = self.ty.list_get(l, i);
             let t = self.ty.shallow_resolve(t);
@@ -328,11 +328,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     }
 
     fn owner_args(&self, out: &mut PortableTys<'a>) -> Result<List, CheckError> {
-        if idx(self.own_params) > MOST_TYPE_WORK {
+        if (self.own_params as usize) > MOST_TYPE_WORK {
             return Err(CheckError::Limit(Limit::Table));
         }
         let mut ps = crate::scratch_vec::<PTy>(self.alloc);
-        ({  ps.try_reserve_exact(idx(self.own_params).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        ({  ps.try_reserve_exact((self.own_params as usize).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..self.own_params {
             let is_const = self.own_consts.binary_search_by_key(&i, |&(index, _)| index).is_ok();
             let arg = out.intern(if is_const { PNode::ConstParam(i) } else { PNode::Param(i) })?;
@@ -388,7 +388,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             TyView::ExProj { trait_, name, args_term } => {
                 let n = self.writeback_list_len(args_term)?;
                 let mut v = crate::scratch_vec::<PTy>(self.alloc);
-                ({  v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+                ({  v.try_reserve_exact((n as usize).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
                 for i in 0..n {
                     let c = self.ty.list_get(args_term, i);
                     let arg = one(ex, c, self.ty)?;
@@ -524,7 +524,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             children.clear();
             bounded_portable_children(view, node, &mut children, MOST_TYPE_WORK, Limit::Steps)?;
             for &child in children.iter() {
-                let child_idx = idx(child.0);
+                let child_idx = (child.0 as usize);
                 if child_idx >= at {
                     return Err(CheckError::Malformed(Malformed::TypeOrder { node: at_u32, child: child.0 }));
                 }
@@ -549,7 +549,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         kids: &mut alloc::vec::Vec<PTy>,
     ) -> Result<PTy, CheckError> {
         let lookup = |c: PTy| -> Result<PTy, CheckError> {
-            mapped.get(idx(c.0)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: at_u32, child: c.0 }))
+            mapped.get((c.0 as usize)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: at_u32, child: c.0 }))
         };
         let map_list = |out: &mut PortableTys<'a>, l: List, kids: &mut alloc::vec::Vec<PTy>| -> Result<(List, bool), CheckError> {
             kids.clear();
@@ -680,7 +680,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     #[inline(never)]
     fn canonicalize_futures(&self, out: &mut PortableTys<'a>, root: PTy) -> Result<PTy, CheckError> {
         out.view().node(root)?;
-        let top = idx(root.0);
+        let top = (root.0 as usize);
         let len = top.checked_add(1).ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }))?;
         let mut reached = crate::scratch_vec::<bool>(self.alloc);
         ({  reached.try_resize(len, false) }).map_err(table_alloc)?;
@@ -907,11 +907,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let (c, p, start, len, k, t) = writeback_row(&self.capture_place_rows, i, "capture_place_rows")?;
             let malformed = CheckError::Malformed(Malformed::List { column: "capture_projs", start, len });
             let end = start.checked_add(len).ok_or(malformed)?;
-            if idx(start) != capture_projs.len() || idx(end) > self.capture_proj_rows.len() {
+            if (start as usize) != capture_projs.len() || (end as usize) > self.capture_proj_rows.len() {
                 return Err(malformed);
             }
             for j in start..end {
-                let (pk, v, f, pt) = writeback_row(&self.capture_proj_rows, idx(j), "capture_projs")?;
+                let (pk, v, f, pt) = writeback_row(&self.capture_proj_rows, (j as usize), "capture_projs")?;
                 let pt = self.export(ex, pt, At::Expr(c))?;
                 capture_projs.try_push((pk, v, f, pt)).map_err(|r| table_alloc(r.why))?;
             }
@@ -1431,8 +1431,8 @@ fn first_unknown(r: Recs<'_, '_>, alloc: Alloc<'_>) -> Result<Option<crate::erro
     let mut bad = crate::scratch_vec::<bool>(alloc);
     ({ bad.try_reserve_exact(v.len().min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
     for &n in v.nodes() {
-        let any = |l: List| -> Result<bool, CheckError> { Ok(v.list(l)?.iter().any(|c| bad.get(idx(c.0)).copied().unwrap_or(true))) };
-        let one = |c: PTy| bad.get(idx(c.0)).copied().unwrap_or(true);
+        let any = |l: List| -> Result<bool, CheckError> { Ok(v.list(l)?.iter().any(|c| bad.get((c.0 as usize)).copied().unwrap_or(true))) };
+        let one = |c: PTy| bad.get((c.0 as usize)).copied().unwrap_or(true);
         let held = match n {
             PNode::Error | PNode::Infer => true,
             PNode::Bool
@@ -1464,7 +1464,7 @@ fn first_unknown(r: Recs<'_, '_>, alloc: Alloc<'_>) -> Result<Option<crate::erro
         };
         bad.push(held);
     }
-    let is_bad = |t: PTy| bad.get(idx(t.0)).copied().unwrap_or(true);
+    let is_bad = |t: PTy| bad.get((t.0 as usize)).copied().unwrap_or(true);
     if let Some(i) = r.expr_ty.iter().enumerate().position(|(i, &t)| !r.holes.get(i).copied().unwrap_or(false) && is_bad(t)) {
         return Ok(Some(Recorded::ExprTy(ExprId(crate::table_index(i)?))));
     }

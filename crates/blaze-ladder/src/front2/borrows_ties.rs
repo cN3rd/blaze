@@ -147,16 +147,16 @@ impl<'a> TiesTable {
                 continue;
             }
             let own = match &views {
-                Ok(vs) => vs.iter().find(|v| blaze_own::blaze_int::idx(v.nth) == nth).map(|v| v.col.own()),
+                Ok(vs) => vs.iter().find(|v| (v.nth as usize) == nth).map(|v| v.col.own()),
                 Err(_) => None,
             };
             match own {
-                Some(own) if own.len() == blaze_own::blaze_int::idx(count) => {
+                Some(own) if own.len() == (count as usize) => {
                     if let Some(t) = self.ties.iter().skip(start).find(|t| t.param == p && t.trait_ == trait_) {
                         // The same bound again (a trait method's inherited `Self: Trait<'a..>`
                         // beside its implicit row) is one row; two that differ
                         // (`T: Tr<'a> + Tr<'b>`) are not: which answers is unread.
-                        let same = t.read && self.regions.as_slice().get(blaze_own::blaze_int::idx(t.lo)..blaze_own::blaze_int::idx(t.hi)) == Some(own);
+                        let same = t.read && self.regions.as_slice().get((t.lo as usize)..(t.hi as usize)) == Some(own);
                         if !same {
                             self.unread(start, p, trait_);
                         }
@@ -184,7 +184,7 @@ impl<'a> TiesTable {
             hasher.u128(t.trait_.0);
             hasher.tag(u8::from(t.read));
             hasher.u32(t.hi - t.lo);
-            for &r in self.regions.iter().skip(blaze_own::blaze_int::idx(t.lo)).take(blaze_own::blaze_int::idx(t.hi - t.lo)) {
+            for &r in self.regions.iter().skip((t.lo as usize)).take(((t.hi - t.lo) as usize)) {
                 region(&mut hasher, r);
             }
         }
@@ -344,7 +344,7 @@ mod tests {
         let got = crate::must_some(table.get(tc::ItemKey(F)), "ties for F");
         assert_eq!(got.rows.len(), 1, "one row for the one bound: {:?}", got.rows);
         let t = got.rows[0];
-        (t, got.regions[blaze_own::blaze_int::idx(t.lo)..blaze_own::blaze_int::idx(t.hi)].to_vec())
+        (t, got.regions[(t.lo as usize)..(t.hi as usize)].to_vec())
     }
 
     #[test]

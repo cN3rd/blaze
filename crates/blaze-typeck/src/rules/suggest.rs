@@ -82,8 +82,8 @@ impl<'a> Suggests<'a> {
 
     /// `hole`'s candidates.
     pub fn cands_of(&self, hole: &Hole) -> &[Cand] {
-        let start = idx(hole.first);
-        self.cands.get(start..).and_then(|tail| tail.get(..idx(hole.len))).unwrap_or(&[])
+        let start = (hole.first as usize);
+        self.cands.get(start..).and_then(|tail| tail.get(..(hole.len as usize))).unwrap_or(&[])
     }
 }
 
@@ -136,7 +136,7 @@ pub trait NameText {
 
 impl NameText for [u8] {
     fn bytes(&self, r: Range) -> Option<&[u8]> {
-        self.get(idx(r.start)..idx(r.end))
+        self.get((r.start as usize)..(r.end as usize))
     }
 }
 
@@ -185,7 +185,7 @@ pub fn pick(s: &Suggests<'_>, hole: &Hole, text: &dyn NameText, rules: Rules, al
         let unused = rules == Rules::All && c.unused && !on_purpose;
         let measured = { distance(written, name, &mut row, &mut cells) };
         let Ok(distance) = measured else { return Ok(Pick::Nothing) };
-        if !unused && idx(distance) > limit {
+        if !unused && (distance as usize) > limit {
             continue;
         }
         let rank = Rank { used: u8::from(!unused), distance, depth: c.depth };

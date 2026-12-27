@@ -37,7 +37,7 @@ impl IntKind {
             Self::I32 | Self::U32 => 32,
             Self::I64 | Self::U64 | Self::Isize | Self::Usize => 64,
             Self::I128 | Self::U128 => 128,
-            Self::SignedBits(n) | Self::UnsignedBits(n) => Cast::<u16, u32>::widen(n),
+            Self::SignedBits(n) | Self::UnsignedBits(n) => (n as u32),
         }
     }
 

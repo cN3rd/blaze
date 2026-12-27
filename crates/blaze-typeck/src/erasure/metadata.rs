@@ -85,17 +85,17 @@ impl Types<'_, '_> {
                     }
                     if let PNode::Closure { owner, ref mut ordinal, .. } = node {
                         if owner == self.owner {
-                            *ordinal = self.closures.get(idx(*ordinal)).copied().flatten()
+                            *ordinal = self.closures.get(((*ordinal) as usize)).copied().flatten()
                                 .ok_or(CheckError::Malformed(Malformed::UnseenBodyType { node: at.0 }))?;
                         }
                     }
                     if let PNode::Coroutine { owner, ref mut ordinal, .. } = node {
                         if owner == self.owner {
                             let new = if *ordinal >= CLOSURE_BASE {
-                                self.closures.get(idx(*ordinal - CLOSURE_BASE)).copied().flatten()
+                                self.closures.get(((*ordinal - CLOSURE_BASE) as usize)).copied().flatten()
                                     .and_then(|n: u32| CLOSURE_BASE.checked_add(n))
                             } else {
-                                self.blocks.get(idx(*ordinal)).copied().flatten()
+                                self.blocks.get(((*ordinal) as usize)).copied().flatten()
                             };
                             *ordinal = new.ok_or(CheckError::Malformed(Malformed::UnseenBodyType { node: at.0 }))?;
                         }
@@ -291,7 +291,7 @@ pub(super) fn compact<'a>(
             let bad = CheckError::Malformed(Malformed::List { column: "capture_projs", start, len });
             let end = start.checked_add(len).ok_or(bad)?;
             for i in start..end {
-                let (&proj, &variant, &field, &after) = checked.capture_projs.get(idx(i)).ok_or(bad)?;
+                let (&proj, &variant, &field, &after) = checked.capture_projs.get((i as usize)).ok_or(bad)?;
                 out.capture_projs.try_push((proj, variant, field, types.ty(after)?)).map_err(|r| table_alloc(r.why))?;
             }
             out.capture_places.try_push((e, p, new_start, len, kind, types.ty(ty)?)).map_err(|r| table_alloc(r.why))?;

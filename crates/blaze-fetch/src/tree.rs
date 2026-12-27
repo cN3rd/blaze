@@ -176,8 +176,8 @@ pub(crate) fn bad_path(path: &str) -> Option<&'static str> {
 }
 
 // Bound both copies of the listing and the component index built by blaze-pack.
-const MAX_ENTRIES: usize = Cast::<u32, usize>::widen(crate::unpack::Limits::REAL.pack.most_files);
-const MAX_PATH: usize = Cast::<u16, usize>::widen(crate::unpack::Limits::REAL.pack.most_path);
+const MAX_ENTRIES: usize = (crate::unpack::Limits::REAL.pack.most_files as usize);
+const MAX_PATH: usize = (crate::unpack::Limits::REAL.pack.most_path as usize);
 pub(crate) const MAX_PATH_BYTES: usize = 32 << 20;
 pub(crate) const MAX_COMPONENTS: usize = 2 << 20;
 

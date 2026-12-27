@@ -190,13 +190,13 @@ fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], _alloc: Alloc<'_>) {
     // group so identical macro ranges never count each other as containers.
     rows.sort_unstable_by_key(|row| (row.0, row.1));
     let mut counts = Vec::new();
-    counts.resize(blaze_own::blaze_int::idx(ranks), 0u32);
+    counts.resize((ranks as usize), 0u32);
     let mut remaining = &mut *rows;
     while let Some(&(start, end_rank, _, _)) = remaining.first() {
         let len = remaining.iter().take_while(|row| (row.0, row.1) == (start, end_rank)).count();
         let (group, rest) = remaining.split_at_mut(len);
         remaining = rest;
-        let rank = blaze_own::blaze_int::idx(end_rank);
+        let rank = (end_rank as usize);
         let mut depth = 0;
         let mut i = rank;
         while i != 0 {

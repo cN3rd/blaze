@@ -214,7 +214,7 @@ pub(crate) struct Decider<'c, 'a, 's, N> {
 
 impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
     pub(crate) fn new(core: &'c mut Cells<'a, N>, scratch: Alloc<'s>) -> Decider<'c, 'a, 's, N> {
-        let root_module = core.modules[idx(core.root)].key;
+        let root_module = core.modules[(core.root as usize)].key;
         let mut cell_at = GuardedVec::new_in(scratch);
         cell_at.resize(core.cells.len(), NONE);
         let mut item_at = GuardedVec::new_in(scratch);
@@ -250,7 +250,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
             Read::Speculated => Seen::Speculated,
             Read::Value(v) => digest(v),
         };
-        HopRow { table: self.core.modules[idx(cell.module)].key, cell: cell_key(cell.ns, cell.name.as_ref()), layer: cell.layer, seen }
+        HopRow { table: self.core.modules[(cell.module as usize)].key, cell: cell_key(cell.ns, cell.name.as_ref()), layer: cell.layer, seen }
     }
 
     /// Decides `name` in `ns` of module `m`, layer `layer`.
@@ -315,7 +315,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
             }
             self.mark[c] = self.epoch;
             let cell = &self.core.cells[c];
-            let module = &self.core.modules[idx(cell.module)];
+            let module = &self.core.modules[(cell.module as usize)];
             let read = if module.growth > 0 && !module.foreign {
                 Read::Speculated
             } else {
@@ -332,10 +332,10 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
     fn place(&self, n: Node) -> Option<usize> {
         let p = match n {
             Node::Cell(c) => self.cell_at.get(c),
-            Node::Item(i) => self.item_at.get(idx(i)),
+            Node::Item(i) => self.item_at.get((i as usize)),
         };
         match p {
-            Some(&p) if p != NONE => Some(idx(p)),
+            Some(&p) if p != NONE => Some((p as usize)),
             Some(_) | None => None,
         }
     }
@@ -343,7 +343,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
     fn set_place(&mut self, n: Node, p: u32) {
         let (at, k) = match n {
             Node::Cell(c) => (&mut self.cell_at, c),
-            Node::Item(i) => (&mut self.item_at, idx(i)),
+            Node::Item(i) => (&mut self.item_at, (i as usize)),
         };
         if at.len() <= k {
             at.resize(k + 1, NONE);
@@ -355,7 +355,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
     fn has_read(&self, p: usize, x: Node) -> bool {
         let mut k = self.open[p].reads;
         while k != NONE {
-            let (r, next) = self.reads[idx(k)];
+            let (r, next) = self.reads[(k as usize)];
             if r == x {
                 return true;
             }
@@ -367,16 +367,16 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
     fn decided(&self, n: Node) -> bool {
         match n {
             Node::Cell(c) => self.core.cells[c].value.is_some(),
-            Node::Item(i) => self.core.items[idx(i)].outcome.is_some(),
+            Node::Item(i) => self.core.items[(i as usize)].outcome.is_some(),
         }
     }
 
     fn module_of(&self, n: Node) -> ItemKey {
         let m = match n {
             Node::Cell(c) => self.core.cells[c].module,
-            Node::Item(i) => self.core.items[idx(i)].module,
+            Node::Item(i) => self.core.items[(i as usize)].module,
         };
-        self.core.modules[idx(m)].key
+        self.core.modules[(m as usize)].key
     }
 
     fn run(&mut self, root: Node) -> Result<Option<DecideWait>, DecideError> {
@@ -436,7 +436,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
 
     fn clear_waits(&mut self, n: Node) {
         if let Node::Item(i) = n {
-            self.core.items[idx(i)].waits.clear();
+            self.core.items[(i as usize)].waits.clear();
         }
     }
 
@@ -446,7 +446,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
         let mut g = Guess::new_in(alloc);
         let mut k = self.open[p].reads;
         while k != NONE {
-            let (r, next) = self.reads[idx(k)];
+            let (r, next) = self.reads[(k as usize)];
             match r {
                 Node::Cell(c) => {
                     g.cells.insert(c, None);
@@ -525,7 +525,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
             return Err(DecideError::Stuck { module: self.module_of(x) });
         }
         if let Node::Item(j) = x {
-            let item = &self.core.items[idx(j)];
+            let item = &self.core.items[(j as usize)];
             if let Some(at) = item.call.filter(|_| !item.grown) {
                 return Ok(Some(self.wait_on(j, at.key)));
             }
@@ -538,7 +538,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
         let mut by = None;
         for &n in self.walk.iter().rev() {
             if let Node::Item(i) = n {
-                by = Some(if self.core.items[idx(i)].call.is_some() { WaitBy::MacroPath } else { WaitBy::Import });
+                by = Some(if self.core.items[(i as usize)].call.is_some() { WaitBy::MacroPath } else { WaitBy::Import });
                 break;
             }
         }
@@ -546,7 +546,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
             Some(&Node::Cell(c)) => WaitBy::Lookup(self.core.cells[c].ns),
             Some(&Node::Item(_)) | None => WaitBy::Lookup(Namespace::Types),
         });
-        let module = self.core.modules[idx(self.core.items[idx(j)].module)].key;
+        let module = self.core.modules[(self.core.items[(j as usize)].module as usize)].key;
         DecideWait { module, call, by }
     }
 
@@ -626,7 +626,7 @@ impl<'c, 'a, 's, N: crate::Name> Decider<'c, 'a, 's, N> {
 /// are decided when made and stay.
 fn freeze<N: crate::Name>(core: &mut Cells<'_, N>) -> Result<(), DecideError> {
     for k in 0..core.cells.len() {
-        let m = idx(core.cells[k].module);
+        let m = (core.cells[k].module as usize);
         if core.modules[m].foreign || core.modules[m].unread {
             continue;
         }
@@ -720,7 +720,7 @@ impl<'a, N: crate::Name> DecideCheck<'a, N> {
         self.differences += 1;
         if self.examples.len() < 8 {
             let cell = &core.cells[c];
-            let module = core.modules[idx(cell.module)].key;
+            let module = core.modules[(cell.module as usize)].key;
             self.examples.push(Difference { module, ns: cell.ns, name: cell.name, layer: cell.layer, whole, decided });
         }
     }
@@ -783,7 +783,7 @@ pub(crate) fn check<'a, 'o, N: crate::Name>(core: &mut Cells<'a, N>, now: &dyn F
     let alloc = core.alloc;
     let mut want: GuardedVec<'a, (CellId, Value)> = GuardedVec::new_in(alloc);
     for (id, c) in core.cells.iter().enumerate() {
-        let m = &core.modules[idx(c.module)];
+        let m = &core.modules[(c.module as usize)];
         if m.foreign || m.unread {
             continue;
         }
@@ -835,7 +835,7 @@ pub(crate) fn check<'a, 'o, N: crate::Name>(core: &mut Cells<'a, N>, now: &dyn F
     let mut text: GuardedVec<'a, (CellId, Value)> = GuardedVec::new_in(alloc);
     for &(c, v) in want.iter() {
         let cell = &core.cells[c];
-        if cell.layer == Layer::Full && core.modules[idx(cell.module)].explicit.contains_key(&(cell.ns, cell.name)) {
+        if cell.layer == Layer::Full && core.modules[(cell.module as usize)].explicit.contains_key(&(cell.ns, cell.name)) {
             text.push((c, v));
         }
     }

@@ -22,7 +22,7 @@ use super::super::{Abi, BuildError, FmtPiece, list_range};
 /// A literal piece's longest length in the one-byte form.
 const SHORT_MAX: usize = 0x7F;
 /// The longest literal piece; a longer one is split at char boundaries.
-const PIECE_MAX: usize = Cast::<u16, usize>::widen(u16::MAX);
+const PIECE_MAX: usize = (u16::MAX as usize);
 /// The byte of a placeholder with default options formatting the next argument.
 const PLAIN_PLACEHOLDER: u8 = 0xC0;
 
@@ -82,7 +82,7 @@ const ALIGN_RIGHT: u32 = 1 << 29;
 const ALIGN_CENTER: u32 = 2 << 29;
 const ALIGN_UNKNOWN: u32 = 3 << 29;
 /// `FormattingOptions::new()`'s flags: fill `' '`, alignment not set.
-const DEFAULT_FLAGS: u32 = Cast::<u8, u32>::widen(b' ') | ALIGN_UNKNOWN;
+const DEFAULT_FLAGS: u32 = ((b' ') as u32) | ALIGN_UNKNOWN;
 
 /// A placeholder's options as `fmt::write` reads them: the flags word (with its width-set and
 /// precision-set bits), the width and the precision.
@@ -408,7 +408,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         use_: FmtUse,
         alloc: Alloc<'a>,
     ) -> Result<(Operand, PTy), BuildError> {
-        let arg = refs.get_mut(idx(use_.arg)).ok_or(malformed("a format use past its arguments"))?;
+        let arg = refs.get_mut((use_.arg as usize)).ok_or(malformed("a format use past its arguments"))?;
         let value = if use_.trait_ == FmtTrait::Count {
             match arg.count {
                 CountRef::Ready(value) => value,

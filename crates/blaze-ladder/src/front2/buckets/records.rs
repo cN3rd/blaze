@@ -3945,7 +3945,7 @@ mod read_id_tests {
         aligned_bytes[first_length..first_length + 4].fill(0);
         assert_eq!(check_framed(krate, aligned_bytes), Err(ShelfError::Malformed { krate, at: first_length }));
         aligned_bytes.copy_from_slice(&raw);
-        let row_at = blaze_own::blaze_int::idx(read_u32_le(aligned_bytes, 44));
+        let row_at = (read_u32_le(aligned_bytes, 44) as usize);
         aligned_bytes.copy_within(row_at..row_at + 32, row_at + 32);
         assert_eq!(check_framed(krate, aligned_bytes),
             Err(ShelfError::Malformed { krate, at: row_at + 32 }));
@@ -4215,8 +4215,8 @@ mod read_id_tests {
         // A malformed nested record must never become a deleted impl in a
         // successful delta, even when the outer frame still checks out.
         let frame = crate::must_ok(FramedView::open_header_unaligned(krate_key, &framed_v1), "open previous frame");
-        let first_bucket = blaze_own::blaze_int::idx(read_u32_le(&framed_v1, frame.toc.offsets));
-        let digest_at = blaze_own::blaze_int::idx(read_u32_le(&framed_v1, 44)) + frame.row_count() * 32;
+        let first_bucket = (read_u32_le(&framed_v1, frame.toc.offsets) as usize);
+        let digest_at = (read_u32_le(&framed_v1, 44) as usize) + frame.row_count() * 32;
         let hash_at = digest_at + frame.row_count() * 32;
         for at in [first_bucket, frame.no_impls_off, digest_at, hash_at] {
             framed_v1[at] ^= 1;

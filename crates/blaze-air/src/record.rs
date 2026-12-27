@@ -88,7 +88,7 @@ impl<'a> Layout<'a> {
         if field.is_empty() {
             return (field.offset == 0).then_some(());
         }
-        let at = Verified::at(field).checked_sub(idx(field.offset.unsigned_abs()))?;
+        let at = Verified::at(field).checked_sub((field.offset.unsigned_abs() as usize))?;
         (field.offset < 0 && self.place::<T>(field.count())? == at).then_some(())
     }
 
@@ -656,7 +656,7 @@ pub(super) fn open_stage_b_record(bytes: &[u8]) -> Result<OpenAirRecord<'_>, Air
         places: field!(root, AirRecord, places).items().as_slice(),
     };
     // LIR uses zero for no source location and one-based span indices otherwise.
-    if columns.locs.iter().any(|&loc| idx(loc) > tables.spans.len()) {
+    if columns.locs.iter().any(|&loc| (loc as usize) > tables.spans.len()) {
         return Err(AirRecordError::Invalid("location"));
     }
     columns.check_wire(root.return_ty)?;
@@ -692,7 +692,7 @@ impl OpenAirRecord<'_> {
         }
         let mut offset = 0usize;
         for (block, &start) in self.block_starts.iter().enumerate() {
-            let start = idx(start);
+            let start = (start as usize);
             let end = self.block_starts.get(block + 1).copied().map_or(count, idx);
             for inst in start..end {
                 let &byte = self.ops.get(inst).ok_or(AirRecordError::Invalid("column lengths"))?;
@@ -717,7 +717,7 @@ impl OpenAirRecord<'_> {
                     return Err(AirRecordError::Invalid("instruction type"));
                 }
                 for (&kind, &arg) in schema.iter().zip(args) {
-                    let index = idx(arg);
+                    let index = (arg as usize);
                     let valid = match kind {
                         Arg::Immediate => true,
                         Arg::Place => index < self.places.len(),

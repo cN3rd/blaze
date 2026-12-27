@@ -1742,7 +1742,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let span = self.pat_span(pat);
         let length = self.pattern_len(source, expr, span, alloc)?;
         let expected = self.constant(
-            self.operand_type(length)?, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(bytes.len()) },
+            self.operand_type(length)?, ConstKind::Scalar { bits: (bytes.len() as u128) },
         )?;
         let matches = self.test_value(expr, BinOp::Eq, length, expected, alloc)?;
         self.test_switch(matches, 0, fail, span)?;

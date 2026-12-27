@@ -91,7 +91,7 @@ impl<'i> Idx<'i> {
                 return Err(((IDS - 4).widen_to::<u64>(), StoreWhy::IdxOver { count: last, most }));
             }
             // Each row requires a 20-byte id, 4-byte CRC and 4-byte offset.
-            let rows = idx(last).checked_mul(28).ok_or((0, StoreWhy::IdxShort))?;
+            let rows = (last as usize).checked_mul(28).ok_or((0, StoreWhy::IdxShort))?;
             let extra = (bytes.len() - IDS - 40).checked_sub(rows).ok_or((0, StoreWhy::IdxShort))?;
             if extra % 8 != 0 {
                 return Err((0, StoreWhy::IdxShort));
@@ -174,10 +174,10 @@ impl<'i> Idx<'i> {
             return &[];
         }
         if self.version == 1 {
-            let start = V1_IDS + idx(at) * 24 + 4;
+            let start = V1_IDS + (at as usize) * 24 + 4;
             return self.bytes.get(start..start + 20).unwrap_or(&[]);
         }
-        let start = IDS + idx(at) * 20;
+        let start = IDS + (at as usize) * 20;
         &self.bytes[start..start + 20]
     }
 
@@ -204,23 +204,23 @@ impl<'i> Idx<'i> {
             return Err((0, StoreWhy::IdxOffset { entry: at }));
         }
         if self.version == 1 {
-            let off_at = V1_IDS + idx(at) * 24;
+            let off_at = V1_IDS + (at as usize) * 24;
             let offset = u64::from(be32(self.bytes, off_at));
             if offset < 12 || offset >= pack_end {
                 return Err((off_at.widen_to::<u64>(), StoreWhy::IdxOffset { entry: at }));
             }
             return Ok(offset);
         }
-        let small_at = IDS + idx(self.count) * 24 + idx(at) * 4;
+        let small_at = IDS + (self.count as usize) * 24 + (at as usize) * 4;
         let small = be32(self.bytes, small_at);
         let offset = if small & 0x8000_0000 == 0 {
             u64::from(small)
         } else {
-            let entry = idx(small & 0x7fff_ffff);
+            let entry = ((small & 0x7fff_ffff) as usize);
             if entry >= self.large {
                 return Err((small_at.widen_to::<u64>(), StoreWhy::IdxOffset { entry: at }));
             }
-            let big_at = IDS + idx(self.count) * 28 + entry * 8;
+            let big_at = IDS + (self.count as usize) * 28 + entry * 8;
             let bytes = self.bytes.get(big_at..).and_then(|rest| rest.first_chunk::<8>())
                 .ok_or((big_at.widen_to::<u64>(), StoreWhy::IdxShort))?;
             u64::from_be_bytes(*bytes)

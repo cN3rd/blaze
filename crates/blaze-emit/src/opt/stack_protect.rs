@@ -107,7 +107,7 @@ pub(super) fn stack_protector_policy(view: &View<'_>, mode: StackProtectorMode) 
                 }
                 let mut operand = 0;
                 view.each_value(inst, |value| {
-                    let producer = blaze_own::blaze_int::idx(value);
+                    let producer = (value as usize);
                     if view.op(producer) == Op::SlotAddr {
                         let slot = view.slots.get(view.operands(producer).slot().index());
                         if let Some(slot) = slot.filter(|s| SlotKind::from_byte(s.kind) != Some(SlotKind::WorkgroupShared)) {

@@ -243,7 +243,7 @@ impl<'id, 'a> Tier<'id, 'a> {
             return Err(Error::Config { what: "no worker" });
         }
         let raw = *alloc.alloc();
-        let count = idx(slots);
+        let count = (slots as usize);
         let rows = Rows::try_from_elem_in(
             alloc,
             Row { state: State::Fast, instance: None },

@@ -419,7 +419,7 @@ impl<'a> ContextEnv<'a> {
     /// Provenance of lexical binding `id`.
     #[inline]
     pub fn origin_of(&self, id: BindingId) -> Option<ContextBindingOrigin> {
-        self.origins.get(blaze_own::blaze_int::idx(id.0)).copied()
+        self.origins.get((id.0 as usize)).copied()
     }
 
     /// Binds one entry in the current innermost lexical frame, returning its [`BindingId`].
@@ -606,7 +606,7 @@ pub fn resolve_call_contexts<'a>(
         }
     })?;
     // The ABI planner requires the combined parameter count to fit its u32 slot IDs.
-    let available = blaze_own::blaze_int::idx(u32::MAX - explicit_arg_count);
+    let available = ((u32::MAX - explicit_arg_count) as usize);
     if clause.len() > available {
         return Err(ContextDiagnostic {
             at: call_expr,

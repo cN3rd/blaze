@@ -7754,7 +7754,7 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
                         let crate::front2::poly_canon::WitnessEnumPayload::Parameter(idx) = p else {
                             return false;
                         };
-                        args.get(blaze_own::blaze_int::idx(idx)).is_some_and(|&arg| {
+                        args.get((idx as usize)).is_some_and(|&arg| {
                             matches!(tys.node(arg), Ok(PNode::Param(gp)) if active_witness.as_slice().get(blaze_own::blaze_int::idx(gp)).copied().flatten() == Some(CanonLevel::WitnessByVal))
                         })
                     });
@@ -7765,7 +7765,7 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
                         let crate::front2::poly_canon::WitnessEnumPayload::Parameter(idx) = p else {
                             continue;
                         };
-                        let Some(&arg) = args.get(blaze_own::blaze_int::idx(idx)) else {
+                        let Some(&arg) = args.get((idx as usize)) else {
                             bad_enum = true;
                             return;
                         };

@@ -202,7 +202,7 @@ pub fn type_index(slot: u32, consts: &[(u32, PTy)]) -> Option<usize> {
     if consts.get(before).is_some_and(|&(index, _)| index == slot) {
         return None;
     }
-    blaze_own::blaze_int::idx(slot).checked_sub(before)
+    (slot as usize).checked_sub(before)
 }
 
 /// Collect caller slots from a checked substitution, visiting shared subtrees
@@ -244,7 +244,7 @@ pub fn check_parametric_body(
     let invalid = (decl.required.0 | decl.nominal.0) & !valid;
     if invalid != 0 {
         return Err(ParametricViolation::ParamIndexOutOfRange {
-            param_index: blaze_own::blaze_int::idx(invalid.trailing_zeros()),
+            param_index: (invalid.trailing_zeros() as usize),
         });
     }
     let ParametricBodyEvidence::Complete(uses) = evidence else {

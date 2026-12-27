@@ -1360,7 +1360,7 @@ pub struct Pending {
 impl Pending {
     /// The row being made.
     pub fn row(&self) -> usize {
-        blaze_own::blaze_int::idx(self.row)
+        (self.row as usize)
     }
 
     /// The make, apart from the walk: what a worker runs ([`Order::make`]).
@@ -1681,7 +1681,7 @@ pub(crate) const DEFAULT_RECURSION_LIMIT: u32 = 128;
 /// The longest instance name the walk files (rule 18): a forest at its cap
 /// ([`crate::symbols::NAME_MOST_BYTES`]) and its header (item key, argument count, node count)
 /// and argument references, the arguments bounded by the cap's nodes.
-pub(crate) const WALK_MOST_NAME: usize = crate::symbols::NAME_MOST_BYTES + 24 + 4 * blaze_own::blaze_int::idx(crate::symbols::NAME_MOST_NODES);
+pub(crate) const WALK_MOST_NAME: usize = crate::symbols::NAME_MOST_BYTES + 24 + 4 * (crate::symbols::NAME_MOST_NODES as usize);
 
 /// Reusable, self-freeing output for a make.
 pub type EntryBuffer<'a> = CapVec<u8>;
@@ -2961,7 +2961,7 @@ use super::{
                     at += 20;
                     continue;
                 }
-                let len = blaze_own::blaze_int::idx(len);
+                let len = (len as usize);
                 out.push(ItemKey(u128::from_le_bytes(wide)), &entry[at + 20..at + 20 + len]);
                 at += 20 + len;
             }
@@ -3607,7 +3607,7 @@ use super::{
             let declared = |walk: &Walk<'_>, row: usize| {
                 {
                     let mut out = CapVec::new();
-                    out.extend(walk.declared(row).iter().map(|&c| walk.symbol(blaze_own::blaze_int::idx(c))));
+                    out.extend(walk.declared(row).iter().map(|&c| walk.symbol((c as usize))));
                     out
                 }
             };
@@ -3732,8 +3732,8 @@ use super::{
             let symbol = eager.symbol(row);
             let other = crate::must_some(lazy.row_of(&symbol), "every instance run reached is reached");
             assert_eq!((lazy.tabled(other), lazy.name(other), lazy.key(other), lazy.how(other)), (eager.tabled(row), eager.name(row), eager.key(row), eager.how(row)));
-            let eager_declared = eager.declared(row).iter().map(|&r| eager.symbol(blaze_own::blaze_int::idx(r)));
-            let lazy_declared = lazy.declared(other).iter().map(|&r| lazy.symbol(blaze_own::blaze_int::idx(r)));
+            let eager_declared = eager.declared(row).iter().map(|&r| eager.symbol((r as usize)));
+            let lazy_declared = lazy.declared(other).iter().map(|&r| lazy.symbol((r as usize)));
             assert!(eager_declared.eq(lazy_declared), "the same callees in the same order");
             let key = crate::must_some(eager.key(row), "every model instance is keyed");
             assert_eq!(crate::must_ok(lazy_store.get(key), "a memory store reads"), crate::must_ok(eager_store.get(key), "a memory store reads"));

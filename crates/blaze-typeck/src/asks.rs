@@ -373,7 +373,7 @@ pub fn entries_histogram<const N: usize>(all: &[Restarts]) -> [u32; N] {
     let mut counts = [0u32; N];
     let Some(last) = N.checked_sub(1) else { return counts };
     for r in all {
-        let n = idx(r.entries.saturating_sub(1)).min(last);
+        let n = (r.entries.saturating_sub(1) as usize).min(last);
         if let Some(count) = counts.get_mut(n) {
             *count = count.saturating_add(1);
         }

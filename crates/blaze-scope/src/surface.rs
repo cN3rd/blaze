@@ -591,7 +591,7 @@ impl<'t, 's> Locals<'t, 's> {
         // Block numbers increase inward. Textual definitions enter at their
         // end, path bindings at the opening brace (even for a later use).
         let mut add = |name: LocalName<'t>, b: u32, from: Option<u32>| {
-            let block = &nested.blocks[idx(b)];
+            let block = &nested.blocks[(b as usize)];
             out.active.push((name, from.unwrap_or(block.open), Some(b)));
             out.active.push((name, block.close, None));
         };
@@ -812,7 +812,7 @@ impl<'a, 'p, 'r, 'o, N: BodyNames<'a>> Pass<'p, 'r, 'o, N> {
             let Some(&f) = frames.get(p.frame) else { break };
             let mut block = p.block;
             while let Some(start) = block {
-                let pos = f.nested.blocks[idx(start)].open;
+                let pos = f.nested.blocks[(start as usize)].open;
                 let named = f.locals.nearest(name, pos);
                 let glob = f.locals.nearest(LocalName::Glob, pos);
                 let Some(b) = named.max(glob).max(f.locals.nearest(LocalName::Unread, pos)) else { break };
@@ -824,7 +824,7 @@ impl<'a, 'p, 'r, 'o, N: BodyNames<'a>> Pass<'p, 'r, 'o, N> {
                         if misses > MAX_USE_DEPTH {
                             return MacroEffect::ANY;
                         }
-                        block = f.nested.blocks[idx(b)].parent;
+                        block = f.nested.blocks[(b as usize)].parent;
                     }
                     Binding::Some(effect) => {
                         found = Some(effect);

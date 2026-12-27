@@ -80,7 +80,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let region = self
             .outline_plan
             .regions()
-            .get(blaze_own::blaze_int::idx(region_index))
+            .get((region_index as usize))
             .ok_or_else(|| malformed("an outlined call outside its plan"))?;
         let target = MonoOutlineTarget {
             owner: self.body.owner,

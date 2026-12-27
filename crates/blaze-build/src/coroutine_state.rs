@@ -57,7 +57,7 @@ const REST_WORD_COUNT: u32 = 4;
 /// Number of 64-bit words in a partial-move field-flags bitset (`rest` / `Held::Moved`).
 /// Shared between `lay_state` and `walk/moves.rs` so coroutine state reservations and stack slots
 /// always agree in size.
-pub const REST_WORDS: usize = blaze_own::blaze_int::idx(REST_WORD_COUNT);
+pub const REST_WORDS: usize = (REST_WORD_COUNT as usize);
 
 /// Byte size of one partial-move field-flags bitset (`REST_WORDS * 8` = 32 bytes, 8-byte aligned).
 pub const REST_BYTES: u32 = REST_BITS / 8;
