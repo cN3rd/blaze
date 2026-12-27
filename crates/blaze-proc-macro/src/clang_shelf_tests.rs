@@ -238,7 +238,6 @@ fn sha256_mismatch_rejects_before_unpack_and_leaves_no_partial_dir() {
         ShelfMode::Online,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .expect_err("SHA-256 mismatch must fail");
 
@@ -269,7 +268,6 @@ fn sha256_mismatch_rejects_before_unpack_and_leaves_no_partial_dir() {
         ShelfMode::Online,
         &mut over_fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .expect_err("oversized payload must fail");
     assert!(matches!(err2, ClangShelfError::SizeOrDigestMismatch { .. }), "{err2}");
@@ -308,7 +306,6 @@ fn member_pin_mismatch_rejects_and_leaves_no_partial_dir() {
         ShelfMode::Online,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .expect_err("member SHA-256 mismatch must fail");
 
@@ -339,7 +336,6 @@ fn idempotent_hit_when_shelf_already_exists_skips_fetch_and_unpack() {
             mode,
             &mut fetcher,
             &mut unpacker,
-            blaze_own::testing::heap(),
         )
         .required("idempotent hit must succeed");
         assert_eq!(outcome, EnsureOutcome::Hit { shelf_dir: paths.dir.clone() });
@@ -353,14 +349,14 @@ fn idempotent_hit_when_shelf_already_exists_skips_fetch_and_unpack() {
         let path = Path::new(&paths.dir).join(alias);
         fs::write(&path, b"clang-24").required("mutate only a regular-file alias");
         let error = ensure_shelf_with(
-            &table, &paths, ShelfMode::Offline, &mut fetcher, &mut unpacker, blaze_own::testing::heap(),
+            &table, &paths, ShelfMode::Offline, &mut fetcher, &mut unpacker,
         ).expect_err("the pinned program must not vouch for different alias bytes");
         assert!(matches!(error, ClangShelfError::MemberPin { ref member, .. } if member == alias), "{error}");
         fs::remove_file(path).required("remove corrupt alias");
         populate_fake_macos_shelf(Path::new(&paths.dir), b"clang-23");
     }
     fs::write(Path::new(&paths.dir).join("bin/clang-23"), b"clang-24").required("same-size mutation");
-    let error = ensure_shelf_with(&table, &paths, ShelfMode::Offline, &mut fetcher, &mut unpacker, blaze_own::testing::heap())
+    let error = ensure_shelf_with(&table, &paths, ShelfMode::Offline, &mut fetcher, &mut unpacker)
         .expect_err("cached programs must still match their pins");
     assert!(matches!(error, ClangShelfError::MemberPin { .. }), "{error}");
 
@@ -384,7 +380,6 @@ fn incomplete_existing_shelf_refuses_loudly_naming_missing_member() {
         ShelfMode::Online,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .expect_err("incomplete shelf must refuse");
     assert!(matches!(err, ClangShelfError::Incomplete { member: "bin/llvm-nm", .. }), "{err}");
@@ -410,7 +405,6 @@ fn offline_mode_returns_actionable_error_naming_warm_toolchain_and_shelf_path() 
         ShelfMode::Offline,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .expect_err("offline missing shelf must fail");
 
@@ -485,7 +479,6 @@ fn real_tar_xz_fetch_verify_atomic_unpack_and_idempotent_second_call() {
         ShelfMode::Online,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .required("real tar.xz unpack must succeed");
 
@@ -514,7 +507,6 @@ fn real_tar_xz_fetch_verify_atomic_unpack_and_idempotent_second_call() {
         ShelfMode::Online,
         &mut fetcher2,
         &mut unpacker2,
-        blaze_own::testing::heap(),
     )
     .required("second call hit");
     assert_eq!(second, EnsureOutcome::Hit { shelf_dir: paths.dir.clone() });
@@ -541,11 +533,10 @@ fn warm_shelf_rebuilds_regular_aliases_before_offline_reuse() {
         }
         Ok(())
     });
-    let heap = blaze_own::testing::heap();
-    let fetched = ensure_shelf_with(&table, &paths, ShelfMode::Online, &mut fetcher, &mut unpacker, heap)
+    let fetched = ensure_shelf_with(&table, &paths, ShelfMode::Online, &mut fetcher, &mut unpacker)
         .required("warm shelf");
     assert!(matches!(fetched, EnsureOutcome::Fetched { .. }));
-    let hit = ensure_shelf_with(&table, &paths, ShelfMode::Offline, &mut fetcher, &mut unpacker, heap)
+    let hit = ensure_shelf_with(&table, &paths, ShelfMode::Offline, &mut fetcher, &mut unpacker)
         .required("reuse normalized aliases");
     assert!(matches!(hit, EnsureOutcome::Hit { .. }));
     assert_eq!((fetcher.calls, unpacker.calls), (1, 1));
@@ -584,7 +575,6 @@ fn concurrent_publish_race_returns_raced_and_cleans_staging_dir() {
         ShelfMode::Online,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .required("concurrent publish race must succeed as Raced");
 
@@ -622,7 +612,6 @@ fn pre_staged_corrupt_archive_refused_before_unpack() {
         ShelfMode::Online,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .expect_err("corrupt pre-staged archive must be refused");
 
@@ -803,7 +792,6 @@ fn linux_tar_xz_extracts_versioned_libclang_symlink_chain_cleanly() {
             ShelfMode::Online,
             &mut fetcher,
             &mut unpacker,
-            blaze_own::testing::heap(),
         )
         .unwrap_or_else(|e| panic!("Linux fresh-home unpack for {host} must succeed: {e}"));
 
@@ -898,7 +886,6 @@ fn literal_unpacker_resolves_multihop_libclang_symlink_chain() {
         ShelfMode::Online,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .required("literal unpacker + symlink closure resolver must succeed");
 
@@ -955,7 +942,6 @@ fn escaping_symlink_and_symlink_cycle_are_refused_and_cleaned_up() {
         ShelfMode::Online,
         &mut fetcher,
         &mut unpacker,
-        blaze_own::testing::heap(),
     )
     .expect_err("escaping symlink must be refused");
     assert!(matches!(err, ClangShelfError::Unpack { ref detail, .. } if detail.contains("escapes")), "{err}");
@@ -980,7 +966,6 @@ fn escaping_symlink_and_symlink_cycle_are_refused_and_cleaned_up() {
         ShelfMode::Online,
         &mut fetcher2,
         &mut unpacker2,
-        blaze_own::testing::heap(),
     )
     .expect_err("symlink cycle must be refused");
     assert!(matches!(err2, ClangShelfError::Unpack { ref detail, .. } if detail.contains("cycle")), "{err2}");
@@ -1176,11 +1161,10 @@ fn default_sysroot_uses_live_contents_until_any_install_evidence_exists() {
     let dir = Path::new(&paths.dir);
     fs::create_dir_all(dir).required("managed root");
     fs::write(dir.join(paths.marker), b"{}").required("marker");
-    let alloc = blaze_own::testing::heap().alloc();
-    let resolve = |env: Option<&str>| resolve_verified_pinned_sysroot(target, env, Some(home_str), alloc);
+    let resolve = |env: Option<&str>| resolve_verified_pinned_sysroot(target, env, Some(home_str));
     let (real, live, _) = resolve(None).required("user-installed SDK");
     assert_eq!(live, resolve(Some(paths.dir.as_str())).required("explicit SDK").1);
-    assert_eq!(live, pinned_digest(real.as_str(), paths.marker, alloc).required("live task key"));
+    assert_eq!(live, pinned_digest(real.as_str(), paths.marker).required("live task key"));
     let mut fetcher = BytesFetcher::new(std::vec![], 1);
     let mut unpacker = CountingUnpacker::new(|_, _, _| panic!("must preserve user SDK"));
     fs::write(dir.join("user.h"), b"custom").required("user header");
@@ -1191,7 +1175,7 @@ fn default_sysroot_uses_live_contents_until_any_install_evidence_exists() {
     assert_eq!(fetcher.calls, 0);
     let changed = resolve(None).required("updated SDK").1;
     assert_ne!(live, changed);
-    assert_eq!(changed, pinned_digest(real.as_str(), paths.marker, alloc).required("updated task key"));
+    assert_eq!(changed, pinned_digest(real.as_str(), paths.marker).required("updated task key"));
 
     fs::write(dir.join(SYSROOT_ARCHIVE_STAMP), std::format!("{}\n", paths.digest)).required("archive stamp");
     assert!(resolve(None).is_err());
@@ -1204,7 +1188,7 @@ fn default_sysroot_uses_live_contents_until_any_install_evidence_exists() {
     assert!(resolve(None).is_err());
     fs::write(&receipt, &hex).required("installer receipt");
     let (real, key, _) = resolve(None).required("verified tree");
-    assert_eq!(key, pinned_digest(real.as_str(), paths.marker, alloc).required("task key"));
+    assert_eq!(key, pinned_digest(real.as_str(), paths.marker).required("task key"));
     fs::write(dir.join(paths.marker), b"[]").required("mutate marker");
     assert!(resolve(None).is_err());
     fs::write(dir.join(paths.marker), b"{}").required("restore marker");

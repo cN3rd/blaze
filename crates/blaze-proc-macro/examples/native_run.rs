@@ -18,8 +18,6 @@ use blaze_build_script::{
     probe::Table,
     toolchain::{CInputs, Shelf},
 };
-use blaze_build_script::guarded::GuardedVec;
-use blaze_own::Alloc;
 use blaze_proc_macro::{
     native_script::{NativeScript, run_script},
 };
@@ -51,9 +49,6 @@ fn run_native() -> Result<u8, String> {
         return Err("expected absolute paths and at most one links argument".into());
     }
     let fs_root = std::path::Path::new("/");
-    let frame = blaze_mem::Frame::with_reserve(1 << 36, blaze_mem::Tag::Usercode).map_err(|e| format!("entry frame: {e}"))?;
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc: Alloc<'_> = erased.handle();
     let settings = String::from_utf8(read(&fs_root, sdk, "SDKSettings.json")?).map_err(|e| format!("SDKSettings.json: {e}"))?;
     let sdk_version = blaze_proc_macro::native_unit::sdk_version(&settings).ok_or("SDKSettings.json: missing Version")?;
     let sysroot_key = format!("macos-sdk {sdk_version}");
@@ -83,11 +78,11 @@ fn run_native() -> Result<u8, String> {
         ("target_vendor", Some("apple")),
         ("unix", None),
     ];
-    let cfg: std::vec::Vec<blaze_unit_graph::CfgAtom<'_>> = pairs
+    let cfg: std::vec::Vec<blaze_unit_graph::CfgAtom> = pairs
         .iter()
         .map(|(n, v)| match v {
-            Some(v) => blaze_unit_graph::CfgAtom::pair(n, v, alloc),
-            None => blaze_unit_graph::CfgAtom::flag(n, alloc),
+            Some(v) => blaze_unit_graph::CfgAtom::pair(n, v),
+            None => blaze_unit_graph::CfgAtom::flag(n),
         })
         .collect();
     // The script's features: `BLAZE_FEATURES` (comma-separated, as the unit has them: tempo's
@@ -101,20 +96,20 @@ fn run_native() -> Result<u8, String> {
     let mut feature_list: std::vec::Vec<&str> = features_text.split(',').filter(|f| !f.is_empty()).collect();
     feature_list.sort_unstable();
     feature_list.dedup();
-    let features: std::vec::Vec<blaze_unit_graph::Text<'_>> = feature_list.iter().map(|f| blaze_unit_graph::Text::from_str_in(f, alloc)).collect();
+    let features: Vec<String> = feature_list.iter().copied().map(String::from).collect();
     let given = Given { package, seen: blaze_expand::seen::SeenRoot::Package, features: &features, target_cfg: &cfg, target: TARGET, host: TARGET, deps: &[] };
-    let env = blaze_build_script::env(&given, alloc);
+    let env = blaze_build_script::env(&given);
     // D71: the host tools the pin table grants this package (sha3-asm: perl), each by its
     // binary's digest in the key.
-    let table_tools = host_tools::host_tools(blaze_pins::CLANG_JSON, TARGET, alloc).map_err(|e| e.to_string())?;
-    let tools = host_tools::granted(&table_tools, name, alloc);
+    let table_tools = host_tools::host_tools(blaze_pins::CLANG_JSON, TARGET).map_err(|e| e.to_string())?;
+    let tools = host_tools::granted(&table_tools, name);
     // Each tool under its name, then each program it starts under `<tool>+<path>`, as
     // native_unit keys them.
     // nm-row: each at its real path, a shelf row's under the shelf.
     let names: std::vec::Vec<(std::string::String, std::string::String, &host_tools::HostTool<'_>)> = tools
         .iter()
         .flat_map(|tool| {
-            tool.programs_in(shelf, alloc).into_iter().enumerate().map(move |(at, p)| {
+            tool.programs_in(shelf).into_iter().enumerate().map(move |(at, p)| {
                 let p = p.as_str().to_owned();
                 (if at == 0 { tool.name.to_owned() } else { format!("{}+{p}", tool.name) }, p, tool)
             })
@@ -136,14 +131,14 @@ fn run_native() -> Result<u8, String> {
         limits: RunLimits::STANDARD,
         runner: RunnerKey::Native { compiler, target: TARGET, sysroot: &sysroot_key, host_tools: &tool_keys },
     };
-    let mut scratch = GuardedVec::new_in(alloc);
+    let mut scratch = Vec::new();
     let key = base(&inputs, &mut scratch);
     println!("key {} (native, {TARGET}, {sysroot_key}, compiler {}, features {feature_list:?})", const_hex::display(&key.0), const_hex::display(&compiler));
     for tool in tool_keys.iter() {
         println!("host tool {} granted (D71), binary sha256 {}; the record is marked {}", tool.name, const_hex::display(&tool.digest), host_tools::MARK);
     }
 
-    let mut records = GuardedVec::with_capacity_in(2, alloc);
+    let mut records = Vec::with_capacity(2);
     for (pass, package_dir, out_dir) in [("A", pkg_a, out_a), ("B", pkg_b, out_b)] {
         let c = CInputs {
             shelf: Shelf { dir: shelf, clang_major: blaze_build_script::toolchain::clang_major(blaze_pins::CLANG_JSON).map_err(|e| e.to_string())? },
@@ -162,7 +157,7 @@ fn run_native() -> Result<u8, String> {
         let area = format!("{}/files", out_dir.trim_end_matches('/').rsplit_once('/').ok_or("expected an absolute output folder")?.0);
         std::fs::create_dir_all(&area).map_err(|e| format!("{area}: {e}"))?;
         let script = NativeScript { key, program: script, c, env: &env, reads: &[], shown: &[], host_tools: &tools, facts: None, jobs: None, confined: None, limits: RunLimits::STANDARD, deadline: Duration::from_secs(600), files: &area, fs_root: &fs_root };
-        let ran = match run_script(&script, alloc) {
+        let ran = match run_script(&script) {
             Ok(ran) => ran,
             Err(error) => {
                 // Standard output: the runner keeps standard error for its timing.
@@ -193,7 +188,7 @@ fn run_native() -> Result<u8, String> {
             const_hex::display(&ran.headers.0),
             ran.other_reads
         );
-        let mut encoded = GuardedVec::new_in(alloc);
+        let mut encoded = Vec::new();
         o.encode_into(&mut encoded);
         println!("run {pass}: record {} bytes, sha256 {}", encoded.len(), const_hex::display(&<sha2::Sha256 as sha2::Digest>::digest(encoded.as_slice())));
         records.push(encoded);

@@ -1,17 +1,17 @@
 //! Borrow the original spellings. Validate literals and delimiters even in skipped branches.
 
-use super::{Alloc, BailReason, GuardedVec};
+use super::BailReason;
 use BailReason::{Limit, Syntax};
 
 const SOURCE_LIMIT: usize = 64 * 1024;
 
-pub(super) fn tokens<'s, 'm>(source: &'s str, alloc: Alloc<'m>) -> Result<GuardedVec<'m, &'s str>, BailReason> {
+pub(super) fn tokens<'s>(source: &'s str) -> Result<Vec<&'s str>, BailReason> {
     if source.len() > SOURCE_LIMIT {
         return Err(Limit);
     }
     let mut rest = source;
-    let mut result = GuardedVec::new(alloc);
-    let mut closers = GuardedVec::new(alloc);
+    let mut result = Vec::new();
+    let mut closers = Vec::new();
     while let Some(&first) = rest.as_bytes().first() {
         if first.is_ascii_whitespace() {
             rest = rest.get(1..).ok_or(Syntax)?;
@@ -95,8 +95,8 @@ fn comment_len(bytes: &[u8]) -> Result<usize, BailReason> {
     Err(Syntax)
 }
 
-pub(super) fn literal<'m>(token: &str, alloc: Alloc<'m>) -> Result<GuardedVec<'m, u8>, BailReason> {
-    let mut decoded = GuardedVec::with_capacity(token.len().min(SOURCE_LIMIT), alloc);
+pub(super) fn literal(token: &str) -> Result<Vec<u8>, BailReason> {
+    let mut decoded = crate::initial_vec(token.len().min(SOURCE_LIMIT));
     if scan_literal(token.as_bytes(), |byte| decoded.push(byte))? != token.len() {
         return Err(Syntax);
     }

@@ -19,14 +19,12 @@ use std::{path::Path, sync::Arc};
 use blaze_build_script::{
     Env,
     fact_shim::{PROGRAMS, program_name},
-    guarded::{GuardedString, GuardedVec},
     key::RunLimits,
     probe::Table,
     probe_check::{Cause, CheckerId, Checked, ProbeAnswer, ProbeChecker, Question},
     toolchain::{CInputs, Shelf},
 };
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use blaze_proc_macro::{
     native_facts::{self, IMAGE_SUBJECT, ProbeRpcServer, ShimRun},
     native_script::{NativeScript, run_script},
@@ -98,7 +96,6 @@ struct Run {
 }
 
 fn run_once(name: &str, pins: Option<&FactPins>) -> Run {
-    let alloc = blaze_own::testing::heap().alloc();
     let root = std::env::temp_dir().join(format!("blaze-n7-{}-{name}", std::process::id()));
     _ = std::fs::remove_dir_all(&root);
     for dir in ["package", "out", "shelf", "sdk/include", "work", "files"] {
@@ -115,10 +112,10 @@ fn run_once(name: &str, pins: Option<&FactPins>) -> Run {
 
     // The command's edge, then the run: the shim (this binary) placed, a facts folder made.
     let shim = native_facts::place_shim(&work, &exe).unwrap_or_else(|e| panic!("{e}"));
-    let facts: ShimRun = native_facts::prepare(&shim, &work, "k", pins, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let facts: ShimRun = native_facts::prepare(&shim, &work, "k", pins).unwrap_or_else(|e| panic!("{e}"));
 
-    let mut vars = GuardedVec::new_in(alloc);
-    let pair = |n: &str, v: &str| (GuardedString::from_str_in(n, alloc), GuardedString::from_str_in(v, alloc));
+    let mut vars = Vec::new();
+    let pair = |n: &str, v: &str| (String::from(n), String::from(v));
     vars.push(pair("CARGO_MANIFEST_DIR", "/package"));
     vars.push(pair("OUT_DIR", "/target/debug/build/n7-0/out"));
     vars.push(pair(CHILD, "1"));
@@ -162,7 +159,7 @@ fn run_once(name: &str, pins: Option<&FactPins>) -> Run {
         files: &files,
         fs_root: &fs_root,
     };
-    let ran = run_script(&script, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let ran = run_script(&script).unwrap_or_else(|e| panic!("{e}"));
     // A stored file of the record: its bytes in the file area under its digest.
     let stored = ran.outputs.stored_file("answer").unwrap_or_else(|| panic!("the script's OUT_DIR/answer"));
     let name = const_hex::display(&stored.sha256);
@@ -180,7 +177,7 @@ fn run_once(name: &str, pins: Option<&FactPins>) -> Run {
         "OUT_DIR={out}\nCARGO_MANIFEST_DIR={package}\nTARGET=aarch64-apple-darwin\nHOST=aarch64-apple-darwin\nPROFILE=debug\nNUM_JOBS=1\nLANG=C\nLC_ALL=C\nSOURCE_DATE_EPOCH=0\nTZ=UTC0\nZERO_AR_DATE=1"
     );
     assert_eq!(seen, expected, "what the confined script saw of cargo's variables");
-    let asked = native_facts::reads(&facts, pins, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let asked = native_facts::reads(&facts, pins).unwrap_or_else(|e| panic!("{e}"));
     let reads = asked.reads.iter().map(|r| (r.subject.clone(), r.digest.is_some())).collect();
     _ = std::fs::remove_dir_all(&root);
     Run { answer, reads }
@@ -288,7 +285,7 @@ impl ProbeChecker for TestProbeChecker {
         self.id
     }
 
-    fn check<'a>(&self, question: &Question<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
+    fn check(&self, question: &Question<'_>) -> ProbeAnswer {
         self.calls.fetch_add(1, Ordering::Relaxed);
         match question {
             Question::Compile(c) => {
@@ -298,27 +295,24 @@ impl ProbeChecker for TestProbeChecker {
                     if c.bootstrap == Some("-1") {
                         ProbeAnswer::Checked(Checked {
                             errors: 1,
-                            first: Some(GuardedString::from_str_in(
-                                "error[E0554]: `#![feature]` may not be used on the stable release channel",
-                                alloc,
-                            )),
-                            env_read: GuardedVec::new_in(alloc),
+                            first: Some(String::from("error[E0554]: `#![feature]` may not be used on the stable release channel")),
+                            env_read: Vec::new(),
                         })
                     } else {
                         ProbeAnswer::Checked(Checked {
                             errors: 0,
                             first: None,
-                            env_read: GuardedVec::new_in(alloc),
+                            env_read: Vec::new(),
                         })
                     }
                 } else {
                     ProbeAnswer::Unknown(Cause::Incomplete {
-                        item: GuardedString::from_str_in("unknown_incomplete_probe", alloc),
-                        why: GuardedString::from_str_in("planted unknown probe", alloc),
+                        item: String::from("unknown_incomplete_probe"),
+                        why: String::from("planted unknown probe"),
                     })
                 }
             }
-            Question::Print(_) => ProbeAnswer::Printed(GuardedString::from_str_in("target_arch=\"aarch64\"\nunix\n", alloc)),
+            Question::Print(_) => ProbeAnswer::Printed(String::from("target_arch=\"aarch64\"\nunix\n")),
         }
     }
 }
@@ -328,7 +322,6 @@ fn run_probe_case(
     mode: &str,
     probes: Option<ScriptProbes>,
 ) -> (std::string::String, native_facts::Asked) {
-    let alloc = blaze_own::testing::heap().alloc();
     let root = std::env::temp_dir().join(format!("blaze-anyhow-rpc-{}-{name}", std::process::id()));
     _ = std::fs::remove_dir_all(&root);
     for dir in ["package/src/probe", "out", "shelf", "sdk/include", "work", "files"] {
@@ -348,14 +341,14 @@ fn run_probe_case(
     let exe = exe.to_str().unwrap_or_else(|| panic!("utf8")).to_owned();
 
     let shim = native_facts::place_shim(&work, &exe).unwrap_or_else(|e| panic!("{e}"));
-    let facts: ShimRun = native_facts::prepare_with_probes(&shim, &work, "anyhow-k", None, PROBE_HOST, &Table::EMPTY, alloc)
+    let facts: ShimRun = native_facts::prepare_with_probes(&shim, &work, "anyhow-k", None, PROBE_HOST, &Table::EMPTY)
         .unwrap_or_else(|e| panic!("{e}"));
     let rpc_server = probes.map(|p| {
         ProbeRpcServer::start(&facts, PROBE_HOST, p, Duration::from_secs(30)).unwrap_or_else(|e| panic!("{e}"))
     });
 
-    let mut vars = GuardedVec::new_in(alloc);
-    let pair = |n: &str, v: &str| (GuardedString::from_str_in(n, alloc), GuardedString::from_str_in(v, alloc));
+    let mut vars = Vec::new();
+    let pair = |n: &str, v: &str| (String::from(n), String::from(v));
     vars.push(pair("CARGO_MANIFEST_DIR", "/package"));
     vars.push(pair("OUT_DIR", "/target/debug/build/anyhow-0/out"));
     vars.push(pair(PROBE_CHILD, mode));
@@ -396,7 +389,7 @@ fn run_probe_case(
         files: &files,
         fs_root: &fs_root,
     };
-    let ran = run_script(&script, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let ran = run_script(&script).unwrap_or_else(|e| panic!("{e}"));
     let rpc_report = rpc_server.map(|s| s.finish().unwrap_or_else(|e| panic!("{e}")));
     let stored = ran.outputs.stored_file("probe_report").unwrap_or_else(|| panic!("OUT_DIR/probe_report"));
     let report = std::string::String::from_utf8_lossy(
@@ -404,7 +397,7 @@ fn run_probe_case(
             .unwrap_or_else(|e| panic!("stored probe_report: {e:?}")),
     )
     .into_owned();
-    let asked = native_facts::reads_with_rpc(&facts, None, rpc_report.as_ref(), alloc).unwrap_or_else(|e| panic!("{e}"));
+    let asked = native_facts::reads_with_rpc(&facts, None, rpc_report.as_ref()).unwrap_or_else(|e| panic!("{e}"));
     _ = std::fs::remove_dir_all(&root);
     (report, asked)
 }

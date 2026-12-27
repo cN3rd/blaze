@@ -130,14 +130,13 @@ fn jobserver_replaces_a_stale_fifo_and_one_worker_lends_nothing() {
 /// and `RunWorkGuard` removes all private directories and lock files on drop.
 #[test]
 fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
-    let alloc = blaze_own::testing::heap().alloc();
     let work_dir = work("run-isolation");
     let cmd_a = Jobserver::new(JobserverOpts { work: &work_dir, workers: NonZeroU32::new(2).required("2"), id: 101 }).required("cmd_a");
     let cmd_b = Jobserver::new(JobserverOpts { work: &work_dir, workers: NonZeroU32::new(2).required("2"), id: 202 }).required("cmd_b");
 
     let root = std::path::Path::new(&work_dir);
     std::fs::write(root.join("fake-shim"), b"#!/bin/sh\nexit 0\n").required("write shim");
-    let scratch = |args: core::fmt::Arguments<'_>| crate::guarded::format_scratch(alloc, args);
+    let scratch = |args: core::fmt::Arguments<'_>| (args).to_string();
     let shim_path = scratch(format_args!("{work_dir}/fake-shim"));
     let placed = crate::native_facts::place_shim(&work_dir, shim_path.as_str()).required("place shim");
 
@@ -158,10 +157,10 @@ fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
     let (_fs_io, fs_root) = crate::record::native_fs_root_for_test(work_dir.as_ref()).required("fs root");
     let work_root = crate::record::subdir_for_abs(&fs_root, &work_dir).required("work root");
     {
-        let mut guard_a0 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone(), alloc);
-        let out_a0 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_a0_rel.as_str(), &[], "tikv-jemalloc-sys", alloc).required("out a0");
+        let mut guard_a0 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
+        let out_a0 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_a0_rel.as_str(), &[], "tikv-jemalloc-sys").required("out a0");
         guard_a0.push_dir(out_a0_rel.as_str());
-        let _facts_a0 = crate::native_facts::prepare(&placed, &work_dir, rk_a0.as_str(), None, alloc).required("facts a0");
+        let _facts_a0 = crate::native_facts::prepare(&placed, &work_dir, rk_a0.as_str(), None).required("facts a0");
         guard_a0.push_dir(scratch(format_args!("facts/{}", rk_a0.as_str())).as_str());
         guard_a0.push_file(lock_a0_rel.as_str());
 
@@ -171,22 +170,22 @@ fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
         std::fs::create_dir_all(nested.parent().required("parent")).required("create nested directory");
         std::fs::write(nested, b"archive-a0").required("write a0");
 
-        let mut guard_a1 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone(), alloc);
-        let _out_a1 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_a1_rel.as_str(), &[], "tikv-jemalloc-sys", alloc).required("out a1");
+        let mut guard_a1 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
+        let _out_a1 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_a1_rel.as_str(), &[], "tikv-jemalloc-sys").required("out a1");
         guard_a1.push_dir(out_a1_rel.as_str());
-        let _facts_a1 = crate::native_facts::prepare(&placed, &work_dir, rk_a1.as_str(), None, alloc).required("facts a1");
+        let _facts_a1 = crate::native_facts::prepare(&placed, &work_dir, rk_a1.as_str(), None).required("facts a1");
         guard_a1.push_dir(scratch(format_args!("facts/{}", rk_a1.as_str())).as_str());
         guard_a1.push_file(scratch(format_args!("facts/{}.lock", rk_a1.as_str())).as_str());
 
-        let mut guard_b0 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone(), alloc);
-        let _out_b0 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_b0_rel.as_str(), &[], "tikv-jemalloc-sys", alloc).required("out b0");
+        let mut guard_b0 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
+        let _out_b0 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_b0_rel.as_str(), &[], "tikv-jemalloc-sys").required("out b0");
         guard_b0.push_dir(out_b0_rel.as_str());
-        let _facts_b0 = crate::native_facts::prepare(&placed, &work_dir, rk_b0.as_str(), None, alloc).required("facts b0");
+        let _facts_b0 = crate::native_facts::prepare(&placed, &work_dir, rk_b0.as_str(), None).required("facts b0");
         guard_b0.push_dir(scratch(format_args!("facts/{}", rk_b0.as_str())).as_str());
         guard_b0.push_file(scratch(format_args!("facts/{}.lock", rk_b0.as_str())).as_str());
 
         // Run a0's `list_output` must still see its file cleanly (never ENOENT from a1/b0).
-        let entries = crate::native_script::listed_under(std::path::Path::new(&out_a0), &out_a0, alloc)
+        let entries = crate::native_script::listed_under(std::path::Path::new(&out_a0), &out_a0)
             .required("list output despite overlapping runs");
         assert_eq!(entries.iter().filter(|item| item.kind.is_file()).count(), 1);
     }
@@ -208,12 +207,11 @@ fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
 /// scripts against (which otherwise causes `EngineError::TwoValues` on `Name { kind: Given, .. }`).
 #[test]
 fn place_shim_content_addresses_distinct_shims_without_clobbering() {
-    let alloc = blaze_own::testing::heap().alloc();
     let work_dir = work("shim-content-addr");
 
     let write_shim = |name: &str, bytes: &[u8]| {
         std::fs::write(std::path::Path::new(&work_dir).join(name), bytes).required("write");
-        crate::guarded::format_scratch(alloc, format_args!("{work_dir}/{name}"))
+        (format_args!("{work_dir}/{name}")).to_string()
     };
 
     let bytes_a = b"#!/bin/sh\necho shim-a\n";

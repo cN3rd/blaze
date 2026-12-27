@@ -18,7 +18,7 @@ pub(crate) struct NumEnumPlan {
     derive: Derive,
 }
 
-pub(crate) fn plan_num_enum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<NumEnumPlan, Declined> {
+pub(crate) fn plan_num_enum(stream: &TokenStream, macro_name: &str) -> Result<NumEnumPlan, Declined> {
     let adt = parse_adt(stream).ok_or(Declined::Unparsed)?;
     adt.check_attributes()?;
     if adt.kind != AdtKind::Enum || adt.variants.is_empty() {

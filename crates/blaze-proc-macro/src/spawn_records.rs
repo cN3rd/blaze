@@ -6,9 +6,6 @@
 //! key already holding other bytes is refused naming the key (rule 21): two answers under one
 //! key mean the key misses an input, and the fix is the key.
 
-use blaze_own::Alloc;
-use blaze_own::cap;
-use crate::guarded::{Scratch, guard};
 use blaze_build_script::spawn::{Executor, Files, Seen, SpawnAnswer, SpawnRefused, SpawnRequest, Status};
 
 use crate::record::{DirStore, MAX_RECORD, SEAL_LEN};
@@ -51,13 +48,13 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         self.inner.name()
     }
 
-    fn answer(&self, request: &SpawnRequest, files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
-        let key = request.key(alloc);
+    fn answer(&self, request: &SpawnRequest, files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> {
+        let key = request.key();
         let program = request.program.name.as_str();
         let refused = |what: String| {
             SpawnRefused::Refused {
-                program: cap::String::from(program),
-                what: cap::String::from(&what),
+                program: String::from(program),
+                what: String::from(&what),
             }
         };
         let lookup = || {
@@ -65,13 +62,13 @@ impl<E: Executor> Executor for Recorded<'_, E> {
                 .map_err(|error| refused(format!("the spawn record {}: {error}", const_hex::display(&key.0))))?;
             match bytes {
                 None => Ok(None),
-                Some(bytes) => SpawnAnswer::decode(&bytes, alloc)
-                    .map(|answer| Some(guard(answer, alloc)))
+                Some(bytes) => SpawnAnswer::decode(&bytes)
+                    .map(|answer| Some(answer))
                     .map_err(|why| refused(format!("the spawn record {} is not an answer: {why:?}", const_hex::display(&key.0)))),
             }
         };
         if let Some(answer) = lookup()? {
-            return Ok(answer.dismiss().0);
+            return Ok(answer);
         }
         // The winner may have published while we waited. Keep the lock through
         // publication and retain ownership of either result until unlock succeeds.
@@ -79,23 +76,22 @@ impl<E: Executor> Executor for Recorded<'_, E> {
             if let Some(answer) = lookup()? {
                 return Ok(answer);
             }
-            let answer = guard(self.inner.answer(request, files, alloc)?, alloc);
-            if !answer_fits(&answer.0) {
+            let answer = self.inner.answer(request, files)?;
+            if !answer_fits(&answer) {
                 return Err(refused(format!("spawn answer {} exceeds record limit", const_hex::display(&key.0))));
             }
-            let mut encoded = Scratch::new(alloc);
-            answer.0.encode(&mut encoded, alloc);
+            let mut encoded = Vec::new();
+            answer.encode(&mut encoded);
             self.records.put_spawn(&key, encoded.as_slice())
                 .map_err(|error| refused(format!("the spawn record {}: {error}", const_hex::display(&key.0))))?;
             Ok(answer)
         }).map_err(|error| refused(format!("locking spawn {}: {error}", const_hex::display(&key.0))))?;
         match (result, unlocked) {
-            (Ok(answer), Ok(())) => Ok(answer.dismiss().0),
+            (Ok(answer), Ok(())) => Ok(answer),
             (Err(error), Ok(())) => Err(error),
             (Ok(_answer), Err(unlock)) => Err(refused(format!("unlocking spawn {}: {unlock}", const_hex::display(&key.0)))),
             (Err(error), Err(unlock)) => {
-                let error = guard(error, alloc);
-                Err(refused(format!("{}; unlocking spawn {} also failed: {unlock}", error.0, const_hex::display(&key.0))))
+                Err(refused(format!("{}; unlocking spawn {} also failed: {unlock}", error, const_hex::display(&key.0))))
             }
         }
     }

@@ -30,7 +30,7 @@ pub(crate) struct ZerocopyPlan {
 // A repr(C) tail can be an alias or associated type for a DST, even when it
 // looks like a primitive name. The sized implementation needs a syntactic
 // proof here because upstream can emit a different, unsized implementation.
-fn sized_tail(stream: &TokenStream<'_>, start: usize, end: usize, ty: &str) -> bool {
+fn sized_tail(stream: &TokenStream, start: usize, end: usize, ty: &str) -> bool {
     let tokens = stream.tokens();
     let Some(token) = tokens.get(start) else { return false };
     match token.kind {
@@ -52,8 +52,8 @@ fn sized_tail(stream: &TokenStream<'_>, start: usize, end: usize, ty: &str) -> b
     }
 }
 
-pub(crate) fn plan_zerocopy<'a>(
-    stream: &TokenStream<'a>,
+pub(crate) fn plan_zerocopy(
+    stream: &TokenStream,
     macro_name: &str,
     version: Option<&str>,
 ) -> Result<ZerocopyPlan, Declined> {

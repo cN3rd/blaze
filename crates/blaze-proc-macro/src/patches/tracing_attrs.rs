@@ -48,14 +48,14 @@ struct Field {
     value: String,
 }
 
-fn paren(stream: &TokenStream<'_>, at: usize, end: usize) -> Result<usize, Declined> {
+fn paren(stream: &TokenStream, at: usize, end: usize) -> Result<usize, Declined> {
     if matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Open(Delim::Paren))) {
         return stream.close_of(at).filter(|close| *close < end).ok_or(Declined::Attribute);
     }
     Err(Declined::Attribute)
 }
 
-fn comma(stream: &TokenStream<'_>, at: &mut usize, end: usize) -> Result<(), Declined> {
+fn comma(stream: &TokenStream, at: &mut usize, end: usize) -> Result<(), Declined> {
     if *at < end {
         if !is_punct(stream, *at, ',') {
             return Err(Declined::Attribute);
@@ -65,12 +65,12 @@ fn comma(stream: &TokenStream<'_>, at: &mut usize, end: usize) -> Result<(), Dec
     Ok(())
 }
 
-fn string_literal(stream: &TokenStream<'_>, at: usize) -> Result<String, Declined> {
+fn string_literal(stream: &TokenStream, at: usize) -> Result<String, Declined> {
     let text = render_tokens(stream, at, at + 1);
     decode_str_literal(&text, |_| {}).then_some(text).ok_or(Declined::Attribute)
 }
 
-fn level(stream: &TokenStream<'_>, start: usize, end: usize, path: &str) -> Result<String, Declined> {
+fn level(stream: &TokenStream, start: usize, end: usize, path: &str) -> Result<String, Declined> {
     let text = render_tokens(stream, start, end);
     let mut name = String::new();
     let literal = decode_str_literal(&text, |ch| name.push(ch));
@@ -89,7 +89,7 @@ fn level(stream: &TokenStream<'_>, start: usize, end: usize, path: &str) -> Resu
     }
 }
 
-fn format_mode(stream: &TokenStream<'_>, at: &mut usize, end: usize, default: char) -> Result<char, Declined> {
+fn format_mode(stream: &TokenStream, at: &mut usize, end: usize, default: char) -> Result<char, Declined> {
     if *at == end || is_punct(stream, *at, ',') {
         return Ok(default);
     }
@@ -108,7 +108,7 @@ fn format_mode(stream: &TokenStream<'_>, at: &mut usize, end: usize, default: ch
     Ok(mode)
 }
 
-fn field_mode(stream: &TokenStream<'_>, at: &mut usize) -> Option<char> {
+fn field_mode(stream: &TokenStream, at: &mut usize) -> Option<char> {
     let mode = if is_punct(stream, *at, '?') {
         '?'
     } else if is_punct(stream, *at, '%') {
@@ -120,12 +120,11 @@ fn field_mode(stream: &TokenStream<'_>, at: &mut usize) -> Option<char> {
     Some(mode)
 }
 
-fn parse_fields<'a>(
-    stream: &TokenStream<'a>, mut at: usize, end: usize, path: &str,
+fn parse_fields(
+    stream: &TokenStream, mut at: usize, end: usize, path: &str,
 ) -> Result<GuardedVec<Field>, Declined> {
-    let alloc = stream.allocator();
-    let syntax = SyntaxExtents::new(stream, alloc);
-    let mut fields = { GuardedVec::<Field>::empty(alloc) };
+    let syntax = SyntaxExtents::new(stream);
+    let mut fields = { GuardedVec::<Field>::empty() };
     while at < end {
         let shorthand = field_mode(stream, &mut at);
         let start = at;
@@ -146,7 +145,7 @@ fn parse_fields<'a>(
             }
             at += 1;
             let mode = field_mode(stream, &mut at);
-            let value_end = syntax.expression_end(at, alloc).map_err(Declined::Expression)?;
+            let value_end = syntax.expression_end(at).map_err(Declined::Expression)?;
             if at >= value_end || value_end > end {
                 return Err(Declined::Attribute);
             }
@@ -170,7 +169,7 @@ fn parse_fields<'a>(
     Ok(fields)
 }
 
-fn parse_args<'a>(args: Option<&TokenStream<'a>>, path: &str) -> Result<Instrument, Declined> {
+fn parse_args(args: Option<&TokenStream>, path: &str) -> Result<Instrument, Declined> {
     let mut options = Instrument::default();
     let Some(stream) = args else { return Ok(options) };
     let end = stream.len();
@@ -184,7 +183,7 @@ fn parse_args<'a>(args: Option<&TokenStream<'a>>, path: &str) -> Result<Instrume
         match key {
             "skip" if options.skip.is_none() && !options.skip_all => {
                 let close = paren(stream, at, end)?;
-                let mut skip = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+                let mut skip = {  GuardedVec::empty() };
                 at += 1;
                 while at < close {
                     if !is_any_ident(stream, at) {
@@ -230,7 +229,7 @@ fn parse_args<'a>(args: Option<&TokenStream<'a>>, path: &str) -> Result<Instrume
 }
 
 // The upstream attribute chooses Value by the final path segment of the type.
-fn records_value(stream: &TokenStream<'_>, mut at: usize, end: usize, patch: u32) -> bool {
+fn records_value(stream: &TokenStream, mut at: usize, end: usize, patch: u32) -> bool {
     while is_punct(stream, at, '&') {
         at += 1;
         if is_punct(stream, at, '\'') {
@@ -277,10 +276,10 @@ fn records_value(stream: &TokenStream<'_>, mut at: usize, end: usize, patch: u32
     ) || patch >= 28 && matches!(name, "u128" | "i128" | "NonZeroU128" | "NonZeroI128")
 }
 
-fn parameter_fields<'a>(
-    stream: &TokenStream<'a>, mut at: usize, end: usize, skip_all: bool, patch: u32,
+fn parameter_fields(
+    stream: &TokenStream, mut at: usize, end: usize, skip_all: bool, patch: u32,
 ) -> Result<GuardedVec<Field>, Declined> {
-    let mut fields = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+    let mut fields = {  GuardedVec::empty() };
     while at < end {
         let next = find_top_level(stream, at, end, &[',']);
         let mut name = at;
@@ -332,7 +331,7 @@ pub(super) fn passive_function_attr(path: &str) -> bool {
 }
 
 // Keep the declared output's coercion sites inside the new closure or async block.
-fn return_edge(stream: &TokenStream<'_>, params_end: usize, body: usize) -> String {
+fn return_edge(stream: &TokenStream, params_end: usize, body: usize) -> String {
     let start = params_end + 1;
     let ty = if is_pair(stream, start, '-', '>') {
         let end = (start + 2..body).find(|&at| is_ident(stream, at, "where")).unwrap_or(body);
@@ -347,7 +346,7 @@ fn return_edge(stream: &TokenStream<'_>, params_end: usize, body: usize) -> Stri
 }
 
 pub(crate) fn plan_instrument(
-    stream: &TokenStream<'_>, args: Option<&TokenStream<'_>>, version: Option<&str>,
+    stream: &TokenStream, args: Option<&TokenStream>, version: Option<&str>,
 ) -> Result<String, Declined> {
     super::check_attribute_spans(stream)?;
     if let Some(args) = args {

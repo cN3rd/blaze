@@ -49,13 +49,13 @@ fn container_attr(attr: &RawAttr) -> bool {
 
 // These types are re-emitted in new item scopes, where Self could name a different type.
 // A macro invocation could also introduce Self or depend on the input's source position.
-fn changes_scope(stream: &TokenStream<'_>, start: usize, end: usize) -> bool {
+fn changes_scope(stream: &TokenStream, start: usize, end: usize) -> bool {
     (start..end).any(|at| {
         is_ident(stream, at, "Self") || is_punct(stream, at, '!') || is_punct(stream, at, '#')
     })
 }
 
-fn fresh_ident(stream: &TokenStream<'_>, base: &str) -> String {
+fn fresh_ident(stream: &TokenStream, base: &str) -> String {
     let mut name = base.to_owned();
     for (at, token) in stream.tokens().iter().enumerate() {
         if matches!(token.kind, TokenKind::Ident { .. }) {
@@ -72,9 +72,9 @@ fn fresh_ident(stream: &TokenStream<'_>, base: &str) -> String {
     name
 }
 
-pub(crate) fn plan_pin_project<'a>(
-    stream: &TokenStream<'a>,
-    args: Option<&TokenStream<'_>>,
+pub(crate) fn plan_pin_project(
+    stream: &TokenStream,
+    args: Option<&TokenStream>,
     version: Option<&str>,
 ) -> Result<PinProjectPlan, Declined> {
     if args.map_or(false, |args| !args.tokens().is_empty()) {
@@ -130,7 +130,7 @@ pub(crate) fn plan_pin_project<'a>(
     }
     adt.check_attributes()?;
 
-    let mut fields = { let alloc = stream.allocator(); blaze_expand::GuardedVec::empty(alloc) };
+    let mut fields = {  blaze_expand::GuardedVec::empty() };
     let mut item = String::new();
     let mut copy_from = 0;
     at += 1;

@@ -18,7 +18,6 @@
 //!
 //! Fetching or building a module is not this: a module the store lacks stays missing.
 
-use blaze_own::cap::VecCompat;
 use std::{
     path::Path,
     ptr,
@@ -33,12 +32,9 @@ use blaze_expand::{
     Produced, TokenStream,
 };
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
 use std::sync::OnceLock as PublishOnce;
 
 use crate::{
-    guarded::Scratch,
     host::{CallError, CompiledFinding, ExpandError, Limits, Loaded, Runtime, RuntimeError},
     module::{Exported, ModuleError, ModuleRecord, Source},
     parts::Part,
@@ -48,7 +44,6 @@ use crate::{
     },
     sandbox::Package,
 };
-
 /// A macro crate a build reaches, as its unit names it: what its module is keyed by, but the
 /// lock closure, which [`ProcMacros::add_reached`] reads.
 #[derive(Clone, Copy, Debug)]
@@ -144,7 +139,7 @@ enum PatchProvenance {
 }
 
 impl PatchProvenance {
-    fn reached(locked: &crate::module::LockedPackages<'_, '_>, reached: &Reached<'_>) -> Self {
+    fn reached(locked: &crate::module::LockedPackages<'_>, reached: &Reached<'_>) -> Self {
         match reached.source {
             Source::Registry { checksum } if !checksum.is_empty()
                 && locked.has_registry_checksum(reached.name, reached.version, checksum)
@@ -230,7 +225,6 @@ impl MacroCrate {
 /// (`push` + `take_all`). Requires only `T: Send` (never dereferences `&T` concurrently).
 struct AtomicStack<T> {
     head: AtomicPtr<AtomicNode<T>>,
-    alloc: SharedAlloc<'static>,
 }
 
 // SAFETY: `AtomicStack<T>` transfers ownership of `T` across threads via Acquire/Release CAS on `head`.
@@ -240,12 +234,12 @@ unsafe impl<T: Send> Send for AtomicStack<T> {}
 unsafe impl<T: Send> Sync for AtomicStack<T> {}
 
 impl<T> AtomicStack<T> {
-    fn new(alloc: SharedAlloc<'static>) -> Self {
-        Self { head: AtomicPtr::new(ptr::null_mut()), alloc }
+    fn new() -> Self {
+        Self { head: AtomicPtr::new(ptr::null_mut()) }
     }
 
     fn push(&self, value: T) {
-        let node = AtomicNode::allocate(value, self.alloc);
+        let node = AtomicNode::allocate(value);
         let mut head = self.head.load(Ordering::Relaxed);
         loop {
             // SAFETY: `node` is exclusively owned by this thread until the CAS below publishes it.
@@ -262,7 +256,7 @@ impl<T> AtomicStack<T> {
         while !cur.is_null() {
             // SAFETY: `swap(null_mut(), AcqRel)` transferred exclusive ownership of the entire
             // chain to this call; each node was allocated with `self.alloc`.
-            let boxed = unsafe { std::boxed::Box::from_raw_in(cur, self.alloc) };
+            let boxed = unsafe { Box::from_raw(cur) };
             let node = std::boxed::Box::into_inner(boxed);
             cur = node.next;
             emit(node.value);
@@ -273,7 +267,7 @@ impl<T> AtomicStack<T> {
 impl<T> Drop for AtomicStack<T> {
     fn drop(&mut self) {
         // SAFETY: Exclusive access to the chain, allocated by self.alloc.
-        unsafe { AtomicNode::drop_chain(*self.head.get_mut(), self.alloc) };
+        unsafe { AtomicNode::drop_chain(*self.head.get_mut()) };
     }
 }
 
@@ -286,17 +280,17 @@ struct AtomicNode<T> {
 }
 
 impl<T> AtomicNode<T> {
-    fn allocate(value: T, alloc: SharedAlloc<'static>) -> *mut Self {
+    fn allocate(value: T) -> *mut Self {
         let node = Self { value, next: ptr::null_mut() };
-        std::boxed::Box::into_raw_with_allocator(std::boxed::Box::new_in(node, alloc)).0
+        Box::into_raw(Box::new(node))
     }
 
     /// # Safety
     /// The caller must own the entire chain exclusively and supply its original allocator.
-    unsafe fn drop_chain(mut cur: *mut Self, alloc: SharedAlloc<'static>) {
+    unsafe fn drop_chain(mut cur: *mut Self) {
         while !cur.is_null() {
             // SAFETY: Each node is a live, exclusively owned box in alloc by the caller's contract.
-            let boxed = unsafe { std::boxed::Box::from_raw_in(cur, alloc) };
+            let boxed = unsafe { Box::from_raw(cur) };
             cur = boxed.next;
         }
     }
@@ -305,7 +299,6 @@ impl<T> AtomicNode<T> {
 pub(crate) struct AtomicList<T> {
     head: AtomicPtr<AtomicNode<T>>,
     count: core::sync::atomic::AtomicUsize,
-    alloc: SharedAlloc<'static>,
 }
 
 // SAFETY: `AtomicList<T>` transfers ownership of `T` across threads via Acquire/Release CAS on `head`.
@@ -315,11 +308,10 @@ unsafe impl<T: Send> Send for AtomicList<T> {}
 unsafe impl<T: Send + Sync> Sync for AtomicList<T> {}
 
 impl<T> AtomicList<T> {
-    pub(crate) fn new(alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             head: AtomicPtr::new(ptr::null_mut()),
             count: core::sync::atomic::AtomicUsize::new(0),
-            alloc,
         }
     }
 
@@ -349,7 +341,7 @@ impl<T> AtomicList<T> {
 
     /// Return the matching entry and check result, or the newly published entry and None.
     fn insert_checked<R>(&self, value: T, mut check: impl FnMut(&T, &T) -> Option<R>) -> (&T, Option<R>) {
-        let node = AtomicNode::allocate(value, self.alloc);
+        let node = AtomicNode::allocate(value);
         let mut checked_to: *mut AtomicNode<T> = ptr::null_mut();
         loop {
             let head = self.head.load(Ordering::Acquire);
@@ -362,7 +354,7 @@ impl<T> AtomicList<T> {
                 let candidate = unsafe { &(*node).value };
                 if let Some(res) = check(&existing.value, candidate) {
                     // SAFETY: `node` was never published; drop it in `self.alloc`.
-                    drop(unsafe { std::boxed::Box::from_raw_in(node, self.alloc) });
+                    drop(unsafe { Box::from_raw(node) });
                     return (&existing.value, Some(res));
                 }
                 cur = existing.next;
@@ -382,7 +374,7 @@ impl<T> AtomicList<T> {
 
     #[cfg(test)]
     pub(crate) fn prepend(&self, value: T, count_as_new: bool) {
-        let node = AtomicNode::allocate(value, self.alloc);
+        let node = AtomicNode::allocate(value);
         let mut head = self.head.load(Ordering::Relaxed);
         loop {
             // SAFETY: `node` is unlinked and exclusively owned here.
@@ -407,7 +399,7 @@ impl<T> AtomicList<T> {
 impl<T> Drop for AtomicList<T> {
     fn drop(&mut self) {
         // SAFETY: Exclusive access to the chain, allocated by self.alloc.
-        unsafe { AtomicNode::drop_chain(*self.head.get_mut(), self.alloc) };
+        unsafe { AtomicNode::drop_chain(*self.head.get_mut()) };
     }
 }
 
@@ -498,20 +490,19 @@ pub struct ProcMacrosOpts<'r> {
 impl<'r> ProcMacros<'r> {
     pub fn new(opts: ProcMacrosOpts<'r>) -> ProcMacros<'r> {
         let ProcMacrosOpts { runtime, store, limits, comptime_patch } = opts;
-        let shared = runtime.heap().shared();
         ProcMacros {
             runtime,
             store,
             limits,
             crates: std::vec::Vec::new(),
-            findings: AtomicStack::new(shared),
+            findings: AtomicStack::new(),
             comptime_patch,
             patch_hits: AtomicU64::new(0),
             patch_declined: AtomicU64::new(0),
             patch_bugs: AtomicU64::new(0),
             patch_elided_crates: AtomicU64::new(0),
-            slots: AtomicList::new(shared),
-            tables: AtomicList::new(shared),
+            slots: AtomicList::new(),
+            tables: AtomicList::new(),
         }
     }
 
@@ -544,7 +535,7 @@ impl<'r> ProcMacros<'r> {
             return Ok(Arc::clone(results));
         }
         // Opened lock-free: another worker's calls do not wait on this crate's read.
-        let made = Arc::new(table::open(self.store, krate, self.runtime.heap().shared())?);
+        let made = Arc::new(table::open(self.store, krate)?);
         let (kept, _) = self.tables.insert_if_absent(made, |a, b| a.krate() == b.krate());
         // clone: the table, a refcount.
         Ok(Arc::clone(kept))
@@ -574,16 +565,15 @@ impl<'r> ProcMacros<'r> {
         let mut mark = self.runtime.parts().start();
         let mut kept = KeptAll::default();
         // Group once instead of scanning all packages again for every table.
-        let alloc = self.runtime.heap().alloc();
         let no_room = |base, cause| RecordError::NoRoom { base, cause };
-        let mut slots = { Scratch::new(alloc) };
+        let mut slots = { Vec::new() };
         for slot in self.slots.iter() {
             slots.push(slot);
         }
         // Visit tables by crate identity so the first write failure is independent
         // of allocation addresses and which worker registered its package first.
         slots.as_mut_slice().sort_unstable_by_key(|slot| slot.results.krate().0);
-        let mut verdicts = { Scratch::new(alloc) };
+        let mut verdicts = { Vec::new() };
         let mut remaining = slots.as_slice().iter().peekable();
         while let Some(first) = remaining.next() {
             let results = &first.results;
@@ -618,7 +608,7 @@ impl<'r> ProcMacros<'r> {
             return false;
         }
         let label = format!("{name} {version}");
-        let Some(exports) = crate::comptime_patch::patched_module_exports(&label, self.runtime.heap().shared()) else {
+        let Some(exports) = crate::comptime_patch::patched_module_exports(&label) else {
             return false;
         };
         let provenance = PatchProvenance::Elided(exports);
@@ -649,7 +639,7 @@ impl<'r> ProcMacros<'r> {
             module,
             provenance,
             module_store,
-            published: AtomicList::new(self.runtime.heap().shared()),
+            published: AtomicList::new(),
             reported: AtomicBool::new(false),
             loaded: PublishOnce::new(),
         };
@@ -664,7 +654,7 @@ impl<'r> ProcMacros<'r> {
     /// read once) and its host features. Gives the crate key its definitions must carry. A
     /// missing module is registered all the same (one finding at its first call); a crate the
     /// lock does not hold, or a module that cannot be read, is an error naming it.
-    pub fn add_reached(&mut self, store: &std::path::Path, locked: &crate::module::LockedPackages<'_, '_>, reached: &Reached<'_>) -> Result<CrateItemKey, AddError> {
+    pub fn add_reached(&mut self, store: &std::path::Path, locked: &crate::module::LockedPackages<'_>, reached: &Reached<'_>) -> Result<CrateItemKey, AddError> {
         let named = |why| AddError { name: reached.name.to_owned(), version: reached.version.to_owned(), why };
         let deps = locked.closure(reached.name, reached.version).map_err(|e| named(AddWhy::Closure(e)))?;
         let id = crate::module::CrateId {
@@ -711,8 +701,7 @@ impl<'r> ProcMacros<'r> {
 
     /// The findings so far, taken, with the compiled records the runtime refused.
     pub fn take_findings(&self) -> Vec<Finding> {
-        let alloc = self.runtime.heap().alloc();
-        let mut findings = { Scratch::new(alloc) };
+        let mut findings = { Vec::new() };
         let keyed = |finding: Finding| (finding.to_string(), finding);
         self.findings.drain_into(|finding| { findings.push(keyed(finding)) });
         for finding in self.runtime.take_findings() {
@@ -733,7 +722,7 @@ impl<'r> ProcMacros<'r> {
     /// load is reported once, as its first call would. Gives how many modules were compiled
     /// (the rest came from their compiled records).
     pub fn load_all(&self, workers: usize) -> Result<u64, RuntimeError> {
-        let mut modules = { let alloc = self.runtime.heap().alloc(); blaze_expand::GuardedVec::empty(alloc) };
+        let mut modules = {  blaze_expand::GuardedVec::empty() };
         for krate in self.crates.iter() {
             if let Ok(module) = &krate.module {
                 modules.push(module);
@@ -773,8 +762,8 @@ impl<'r> ProcMacros<'r> {
     /// `Some`, the patch's expansion; `None`, declined (the real macro's call, which the
     /// caller runs); `Err`, the patch accepted and failed: a bug, reported, the call failed,
     /// the real macro never run after it.
-    fn patch_route<'a>(&self, macro_crate: &MacroCrate, kind: ProcKind, name: &str, call: &ProcCall<'_>, edition: Edition, alloc: Alloc<'a>) -> Result<Option<Produced<'a>>, RunRefused> {
-        match crate::comptime_patch::route(&macro_crate.label, kind, name, call, edition, alloc) {
+    fn patch_route(&self, macro_crate: &MacroCrate, kind: ProcKind, name: &str, call: &ProcCall<'_>, edition: Edition) -> Result<Option<Produced>, RunRefused> {
+        match crate::comptime_patch::route(&macro_crate.label, kind, name, call, edition) {
             Ok(crate::comptime_patch::Route::Patch(produced)) => {
                 self.patch_hits.fetch_add(1, Ordering::Relaxed);
                 Ok(Some(produced))
@@ -799,7 +788,7 @@ impl<'r> ProcMacros<'r> {
     /// can name the reason at the call (blaze-scope call_refusal.rs). `None`: the module can run
     /// it (a refusal was the run's own), or `def` is no proc macro. Asks nothing new: a load is
     /// the runtime's kept answer.
-    pub fn refusal_of(&self, def: &MacroDefinition<'_>) -> Option<Finding> {
+    pub fn refusal_of(&self, def: &MacroDefinition) -> Option<Finding> {
         let MacroKind::ProcMacro { krate, kind } = def.kind() else { return None };
         let Some(macro_crate) = self.crates.iter().find(|it| it.key == krate) else { return Some(Finding::UnknownCrate { krate }) };
         let name = def.proc_name().unwrap_or("");
@@ -824,14 +813,14 @@ impl<'r> ProcMacros<'r> {
 
     /// Runs the proc macro `def` on `call`, expanded in `package` at `edition`: from its record,
     /// or run and kept. Its error is what blaze-expand takes; the finding it made is kept.
-    pub fn run<'a>(&self, def: &MacroDefinition<'_>, call: &ProcCall<'_>, edition: Edition, package: &Arc<Package>, alloc: Alloc<'a>) -> Result<Produced<'a>, HostError> {
-        self.run_why(def, call, edition, package, alloc).map_err(|refused| refused.host)
+    pub fn run(&self, def: &MacroDefinition, call: &ProcCall<'_>, edition: Edition, package: &Arc<Package>) -> Result<Produced, HostError> {
+        self.run_why(def, call, edition, package).map_err(|refused| refused.host)
     }
 
     /// [`ProcMacros::run`], whose error also holds, when the run itself stopped, why
     /// ([`RunRefused::call`]): what a caller that keeps a refused call's reason (blaze-cli's
     /// names jobs, into the names record's row) names it by (rule 19).
-    pub fn run_why<'a>(&self, def: &MacroDefinition<'_>, call: &ProcCall<'_>, edition: Edition, package: &Arc<Package>, alloc: Alloc<'a>) -> Result<Produced<'a>, RunRefused> {
+    pub fn run_why(&self, def: &MacroDefinition, call: &ProcCall<'_>, edition: Edition, package: &Arc<Package>) -> Result<Produced, RunRefused> {
         let refused = RunRefused::bare(HostWhy::Refused);
         let failed = RunRefused::bare(HostWhy::Failed);
         let MacroKind::ProcMacro { krate, kind } = def.kind() else { return Err(refused) };
@@ -852,7 +841,7 @@ impl<'r> ProcMacros<'r> {
                 // even when no wasm module has been compiled.
                 if matches!(error, ModuleError::Missing { .. }) && self.patched(macro_crate, kind, name) {
                     // Declined: the real macro's call, and it has no module (below).
-                    if let Some(produced) = self.patch_route(macro_crate, kind, name, call, edition, alloc)? {
+                    if let Some(produced) = self.patch_route(macro_crate, kind, name, call, edition)? {
                         return Ok(produced);
                     }
                 }
@@ -873,7 +862,7 @@ impl<'r> ProcMacros<'r> {
         // the real macro (its record, or its wasm module) runs it. Accepted and then failed:
         // the call fails as a patch bug; the real macro is not run after it (rule 3).
         if self.patched(macro_crate, kind, &export.name) {
-            if let Some(produced) = self.patch_route(macro_crate, kind, &export.name, call, edition, alloc)? {
+            if let Some(produced) = self.patch_route(macro_crate, kind, &export.name, call, edition)? {
                 return Ok(produced);
             }
         }
@@ -881,7 +870,7 @@ impl<'r> ProcMacros<'r> {
         let mut mark = parts.start();
         let base = base_key(&module.wasm_sha256, export, edition, call);
         mark.lap(Part::Key);
-        let found = self.slot(package).and_then(|slot| Ok((slot.results.find(self.store, &base, package, &slot.verdicts, call.file.ok(), edition, alloc)?, slot)));
+        let found = self.slot(package).and_then(|slot| Ok((slot.results.find(self.store, &base, package, &slot.verdicts, call.file.ok(), edition)?, slot)));
         mark.lap(Part::Find);
         let slot = match found {
             Ok((Some(produced), _)) => return Ok(produced),
@@ -905,7 +894,7 @@ impl<'r> ProcMacros<'r> {
             }
         };
         use crate::ShareArc as _;
-        match self.runtime.expand(&loaded, export, call, edition, package.share_arc(), self.limits, alloc) {
+        match self.runtime.expand(&loaded, export, call, edition, package.share_arc(), self.limits) {
             Ok(ran) => {
                 let mut mark = parts.start();
                 let kept = slot.results.insert(self.store, base, &ran.produced);
@@ -973,7 +962,7 @@ impl<C: ExpandCx> ExpandCx for ProcCx<'_, '_, C> {
         self.inner.env(name)
     }
 
-    fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError> {
         self.inner.cfg(predicate)
     }
 
@@ -995,8 +984,8 @@ impl<C: ExpandCx> ExpandCx for ProcCx<'_, '_, C> {
         self.inner.place_of_call(what, call)
     }
 
-    fn run_proc_macro<'a>(&self, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'a>) -> Result<Produced<'a>, HostError> {
-        self.procs.run(def, &call, self.edition, &self.package, alloc)
+    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+        self.procs.run(def, &call, self.edition, &self.package)
     }
 }
 
@@ -1014,8 +1003,7 @@ mod exports_tests {
         use crate::module::{Exported, ModuleError, ModuleRecord};
         use crate::record::DirStore;
 
-        let heap = blaze_own::testing::heap();
-        let runtime = Runtime::new(heap).required("runtime");
+        let runtime = Runtime::new().required("runtime");
         let home = std::env::temp_dir().join(format!("blaze-hook-{}", std::process::id()));
         let store = DirStore::expansions(&home);
         let mut procs = super::ProcMacros::new(super::ProcMacrosOpts { runtime: &runtime, store: &store, limits: Limits::STANDARD, comptime_patch: super::ComptimePatch::Off });

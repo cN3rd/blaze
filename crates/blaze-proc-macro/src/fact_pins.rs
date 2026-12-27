@@ -19,23 +19,18 @@ use core::fmt::Display;
 use blaze_build_script::{
     fact_pins::{self, CLANG_GUEST_DIR, FactPinsError, OwnedPins, SYSTEM_VERSION_PLIST, UserlandError},
     facts,
-    guarded::GuardedString,
-};
-use blaze_pins::CLANG_JSON;
+    };use blaze_pins::CLANG_JSON;
 use blaze_ids::ContentId;
 use std::string::String as CapString;
-use blaze_own::Alloc;
 use blaze_record::Digest;
 
 use crate::{
-    guarded::Scratch,
     script_sandbox::{Tree, answer_now},
     spawn_route::{FactPins, SpawnSetting, reply_digest},
 };
-
 impl FactPins {
     /// The owned pins of the producer, as the spawn setting holds them.
-    pub fn from_owned(pins: &OwnedPins<'_>) -> FactPins {
+    pub fn from_owned(pins: &OwnedPins) -> FactPins {
         FactPins {
             clang_version_text: pins.clang_version_text.as_str().to_owned(),
             macos_product_version: pins.macos_product_version.as_str().to_owned(),
@@ -70,21 +65,21 @@ impl core::fmt::Debug for UserlandText {
 
 /// Why the command has no pins for the derived facts: what was read or asked, and why.
 #[derive(Debug)]
-pub enum CommandPinsError<'a> {
+pub enum CommandPinsError {
     /// The userland's version file could not be read.
     ReadUserland { path: &'static str, error: std::io::Error },
     /// `uname` failed, or its release is not UTF-8 (`error` is then `InvalidData`).
     KernelRelease { error: std::io::Error },
     /// The userland's text declares no userland ([`UserlandError`], owned).
     NoUserlandKey { key: &'static str },
-    MalformedUserland { what: &'static str, text: GuardedString<'a> },
+    MalformedUserland { what: &'static str, text: String },
     /// The clang pin table cannot give `clang --version` ([`FactPinsError`], owned).
     ClangPin { field: &'static str },
-    VersionMismatch { pinned: GuardedString<'a> },
-    NoTriple { target: GuardedString<'a> },
+    VersionMismatch { pinned: String },
+    NoTriple { target: String },
 }
 
-impl core::fmt::Display for CommandPinsError<'_> {
+impl core::fmt::Display for CommandPinsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             CommandPinsError::ReadUserland { path, error } => {
@@ -102,24 +97,24 @@ impl core::fmt::Display for CommandPinsError<'_> {
     }
 }
 
-fn owned_userland<'a>(error: UserlandError<'_>, alloc: Alloc<'a>) -> CommandPinsError<'a> {
+fn owned_userland(error: UserlandError<'_>) -> CommandPinsError {
     match error {
         UserlandError::NoKey { key } => CommandPinsError::NoUserlandKey { key },
-        UserlandError::Malformed { what, text } => CommandPinsError::MalformedUserland { what, text: GuardedString::from_str(text, alloc) },
+        UserlandError::Malformed { what, text } => CommandPinsError::MalformedUserland { what, text: String::from(text) },
     }
 }
 
-fn owned_pin<'a>(error: FactPinsError<'_>, alloc: Alloc<'a>) -> CommandPinsError<'a> {
+fn owned_pin(error: FactPinsError<'_>) -> CommandPinsError {
     match error {
         FactPinsError::Pin { field } => CommandPinsError::ClangPin { field },
-        FactPinsError::VersionMismatch { pinned } => CommandPinsError::VersionMismatch { pinned: GuardedString::from_str(pinned, alloc) },
-        FactPinsError::NoTriple { target } => CommandPinsError::NoTriple { target: GuardedString::from_str(target, alloc) },
+        FactPinsError::VersionMismatch { pinned } => CommandPinsError::VersionMismatch { pinned: String::from(pinned) },
+        FactPinsError::NoTriple { target } => CommandPinsError::NoTriple { target: String::from(target) },
     }
 }
 
 /// The kernel's release, as `uname -r` prints it.
 #[cfg(unix)]
-fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<CapString, CommandPinsError<'a>> {
+fn kernel_release() -> Result<CapString, CommandPinsError> {
     let name = rustix::system::uname();
     let bytes = name.release().to_bytes();
     let text = core::str::from_utf8(&bytes)
@@ -129,7 +124,7 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<CapString, CommandPinsError<'a
 
 /// The kernel's release: `uname` is Unix-only (used only for Apple userland pins).
 #[cfg(not(unix))]
-fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<CapString, CommandPinsError<'a>> {
+fn kernel_release<'a>() -> Result<CapString, CommandPinsError<'a>> {
     Err(CommandPinsError::KernelRelease {
         error: std::io::ErrorKind::Unsupported.into(),
     })
@@ -137,28 +132,28 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<CapString, CommandPinsError<'a
 
 /// The host's Apple userland, read once by the command (the edge; rule 75): its
 /// `SystemVersion.plist` and kernel release. Nothing below the command reads the machine.
-pub(crate) fn read_apple_userland<'a>(alloc: Alloc<'a>) -> Result<UserlandText, CommandPinsError<'a>> {
+pub(crate) fn read_apple_userland() -> Result<UserlandText, CommandPinsError> {
     let read = std::fs::read_to_string(SYSTEM_VERSION_PLIST).map_err(|error| CommandPinsError::ReadUserland { path: SYSTEM_VERSION_PLIST, error })?;
-    let darwin_release = { kernel_release(alloc)? };
+    let darwin_release = { kernel_release()? };
     let plist = { CapString::from(&read) };
     Ok(UserlandText { plist, darwin_release })
 }
 
 /// The spawn setting with the derived facts' pins for scripts whose guest is `host`, from the
 /// userland's `text` and the clang pin table ([`CLANG_JSON`], at `pins/clang.json`).
-pub(crate) fn pinned_setting<'a>(host: &str, text: &UserlandText, alloc: Alloc<'a>) -> Result<SpawnSetting, CommandPinsError<'a>> {
+pub(crate) fn pinned_setting(host: &str, text: &UserlandText) -> Result<SpawnSetting, CommandPinsError> {
     let userland = fact_pins::apple_userland(text.plist.as_str(), text.darwin_release.as_str())
-        .map_err(|e| { owned_userland(e, alloc) })?;
-    let pins = fact_pins::fact_pins(CLANG_JSON, host, &userland, CLANG_GUEST_DIR, alloc)
-        .map_err(|e| { owned_pin(e, alloc) })?;
+        .map_err(|e| { owned_userland(e) })?;
+    let pins = fact_pins::fact_pins(CLANG_JSON, host, &userland, CLANG_GUEST_DIR)
+        .map_err(|e| { owned_pin(e) })?;
     Ok(SpawnSetting::facts_only(FactPins::from_owned(&pins)))
 }
 
 /// The spawn setting with the derived facts' pins for Linux scripts whose guest is `host`, from
 /// the clang pin table ([`CLANG_JSON`], at `pins/clang.json`).
-pub fn linux_pinned_setting<'a>(host: &str, alloc: Alloc<'a>) -> Result<SpawnSetting, CommandPinsError<'a>> {
-    let pins = fact_pins::linux_fact_pins(CLANG_JSON, host, CLANG_GUEST_DIR, alloc)
-        .map_err(|e| { owned_pin(e, alloc) })?;
+pub fn linux_pinned_setting(host: &str) -> Result<SpawnSetting, CommandPinsError> {
+    let pins = fact_pins::linux_fact_pins(CLANG_JSON, host, CLANG_GUEST_DIR)
+        .map_err(|e| { owned_pin(e) })?;
     Ok(SpawnSetting::facts_only(FactPins::from_owned(&pins)))
 }
 
@@ -167,13 +162,13 @@ pub fn linux_pinned_setting<'a>(host: &str, alloc: Alloc<'a>) -> Result<SpawnSet
 /// derived facts' pins from `pins/clang.json` (no Apple userland); a read or a pin that fails stops
 /// the command naming it. Any other host gets [`SpawnSetting::off`] and each fact is refused by
 /// name at its spawn.
-pub fn command_spawn_setting<'a>(host: &str, alloc: Alloc<'a>) -> Result<SpawnSetting, CommandPinsError<'a>> {
+pub fn command_spawn_setting(host: &str) -> Result<SpawnSetting, CommandPinsError> {
     if host.ends_with("-apple-darwin") {
-        let text = read_apple_userland(alloc)?;
-        return pinned_setting(host, &text, alloc);
+        let text = read_apple_userland()?;
+        return pinned_setting(host, &text);
     }
     if matches!(host, "aarch64-unknown-linux-gnu" | "x86_64-unknown-linux-gnu") {
-        return linux_pinned_setting(host, alloc);
+        return linux_pinned_setting(host);
     }
     Ok(SpawnSetting::off())
 }
@@ -196,38 +191,36 @@ pub enum FactNow {
 /// [`crate::probe_clang::CScriptProbes`]. Fallible because computing a live C-probe runtime
 /// closure identity can fail on host filesystem/deadline errors and must propagate rather than
 /// downgrading into cache invalidation.
-pub fn fact_now_with_probes<'a>(
+pub fn fact_now_with_probes(
     subject: &str,
     pins: Option<&FactPins>,
     c_probes: Option<&crate::probe_clang::CScriptProbes>,
-    alloc: Alloc<'a>,
-) -> Result<FactNow, GuardedString<'a>> {
+) -> Result<FactNow, String> {
     // A program found missing (spawn_route.rs `ABSENT_HEAD`, D192): a fact of the pinned base
     // tool set's names and blaze's answered list, not of these pins, so answered with none.
-    if let Some(now) = crate::spawn_route::absent_now(subject, alloc) {
+    if let Some(now) = crate::spawn_route::absent_now(subject) {
         return Ok(FactNow::Answer(now));
     }
     if facts::parse_cc_probe_subject(subject).is_some() {
         let Some(probes) = c_probes else {
             return Ok(FactNow::NoPins);
         };
-        let active_answerer = probes.answerer.id(alloc).map_err(|error| GuardedString::from_str_in(error.as_str(), alloc))?;
+        let active_answerer = probes.answerer.id().map_err(|error| String::from(error.as_str()))?;
         let now = crate::probe_clang::c_probe_reply_now(
             subject,
             &active_answerer,
             &probes.clang_sha256,
             &probes.sdk_digest,
             Some(&*probes.records),
-            alloc,
         )?
         .flatten();
         return Ok(FactNow::Answer(now));
     }
-    Ok({ fact_now_pinned(subject, pins, alloc) })
+    Ok({ fact_now_pinned(subject, pins) })
 }
 
-fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> FactNow {
-    if let Some(now) = crate::spawn_route::absent_now(subject, alloc) {
+fn fact_now_pinned(subject: &str, pins: Option<&FactPins>) -> FactNow {
+    if let Some(now) = crate::spawn_route::absent_now(subject) {
         return FactNow::Answer(now);
     }
     if facts::parse_cc_probe_subject(subject).is_some() {
@@ -239,7 +232,7 @@ fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> 
         return FactNow::NotAFact;
     }
     let Some(pins) = pins else { return FactNow::NoPins };
-    let mut args = Scratch::new(alloc);
+    let mut args = Vec::new();
     for line in lines {
         // Replay cannot legitimately need more arguments than a spawn can carry.
         if args.len() >= crate::wide(crate::spawn_route::MAX_ARGUMENTS) {
@@ -257,7 +250,7 @@ fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> 
         (program, args) => facts::question(program, args),
     };
     let Some(fact) = question else { return FactNow::Answer(None) };
-    match facts::answer(&fact, &pins.as_pins(), alloc) {
+    match facts::answer(&fact, &pins.as_pins()) {
         Ok(answer) => FactNow::Answer(Some(reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes()))),
         Err(_) => FactNow::Answer(None),
     }
@@ -265,15 +258,15 @@ fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> 
 
 /// `subject` answered now with `pins` (no C probe store: `cc-probe` subjects return
 /// [`FactNow::NoPins`]).
-pub fn fact_now(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> FactNow {
-    fact_now_pinned(subject, pins, alloc)
+pub fn fact_now(subject: &str, pins: Option<&FactPins>) -> FactNow {
+    fact_now_pinned(subject, pins)
 }
 
 /// What the read `subject` is now for a record's lookup: a fact answered with `pins`
 /// ([`fact_now`]), anything else by [`answer_now`] in `tree`; `None` where it cannot be worked
 /// out now, which passes over that read list.
-pub fn read_now(tree: &Tree, subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> Option<Digest> {
-    match fact_now(subject, pins, alloc) {
+pub fn read_now(tree: &Tree, subject: &str, pins: Option<&FactPins>) -> Option<Digest> {
+    match fact_now(subject, pins) {
         FactNow::NotAFact => answer_now(tree, subject).ok().map(|now| now.map_or(Digest::Nothing, Digest::Is)),
         FactNow::NoPins => None,
         FactNow::Answer(now) => Some(now.map_or(Digest::Nothing, Digest::Is)),

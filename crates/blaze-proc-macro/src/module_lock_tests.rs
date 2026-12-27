@@ -206,7 +206,7 @@ fn old_read(lock: &str) -> Vec<OldLocked<'_>> {
 
 /// The old closure, verbatim but for its error (a [`ClosureError`] where it had one, the
 /// dependency text where it named an unresolved one).
-fn old_closure(lock: &str, name: &str, version: &str, corrections: &Table<blaze_own::Alloc<'_>>) -> Result<String, Result<ClosureError, String>> {
+fn old_closure(lock: &str, name: &str, version: &str, corrections: &Table) -> Result<String, Result<ClosureError, String>> {
     let packages = old_read(lock);
     let root = packages
         .iter()
@@ -251,10 +251,9 @@ fn old_closure(lock: &str, name: &str, version: &str, corrections: &Table<blaze_
 type Compared = Vec<(String, Result<String, Result<ClosureError, String>>, Result<String, ClosureError>)>;
 
 fn compare(old_text: &str, new_text: &str) -> Compared {
-    let alloc = blaze_own::testing::heap().alloc();
-    let table = Table::checked_in(alloc);
-    let lock = Lock::read(new_text.as_bytes(), alloc).required("tempo's lock excerpt reads");
-    let locked = LockedPackages::of_in(&lock, alloc);
+    let table = Table::checked_in();
+    let lock = Lock::read(new_text.as_bytes()).required("tempo's lock excerpt reads");
+    let locked = LockedPackages::of(&lock);
     let mut out = Vec::new();
     for package in lock.packages.iter() {
         let (name, version) = (package.name.as_str(), package.version.to_string());
@@ -310,7 +309,7 @@ fn control_a_changed_pin_is_seen_by_the_comparison() {
 #[test]
 fn a_malformed_entry_is_refused_with_its_line_not_a_package_named_empty() {
     let text = "version = 4\n\n[[package]]\nname = \"m\"\nversion = \"1.0.0\"\n\n[[package]]\nversion = \"2.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
-    match Lock::read(text.as_bytes(), blaze_own::testing::heap().alloc()) {
+    match Lock::read(text.as_bytes()) {
         Err(LockRefused::Bad { line, package, why, .. }) => assert_eq!((line, package.as_str(), why), (7, "", "has no `name`")),
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("a lock entry with no name read"),
@@ -346,9 +345,8 @@ dependencies = [
 name = "dev-only"
 version = "0.0.0"
 "#;
-    let alloc = blaze_own::testing::heap().alloc();
-    let lock = Lock::read(text.as_bytes(), alloc).required("lock reads");
-    let locked = LockedPackages::of_in(&lock, alloc);
+    let lock = Lock::read(text.as_bytes()).required("lock reads");
+    let locked = LockedPackages::of(&lock);
     let pm = lock.named("pm").next().required("pm");
     let shared = lock.named("shared").next().required("shared");
     let dev_only = lock.named("dev-only").next().required("dev-only");
@@ -361,7 +359,6 @@ version = "0.0.0"
 
     // UnitGraph closure contains only `shared`, not `dev-only`: pins cleanly and changes when
     // `shared`'s files digest changes.
-    let alloc = blaze_own::testing::heap().alloc();
     let d1 = locked
         .closure_of_packages(
             pm,
@@ -370,19 +367,18 @@ version = "0.0.0"
                 assert_ne!(id, dev_only, "uncompiled dev-dep must never be queried");
                 Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("aaa"))
             },
-            alloc,
         )
         .required("pin lookup is infallible")
         .required("compiled path dep pinned");
     let d2 = locked
-        .closure_of_packages(pm, [shared], |id| Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("bbb")), alloc)
+        .closure_of_packages(pm, [shared], |id| Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("bbb")))
         .required("pin lookup is infallible")
         .required("compiled path dep pinned");
     assert_ne!(d1.as_str(), d2.as_str(), "changing a compiled path dep's digest must change the closure key");
 
     // Negative: missing pin for an actual compiled path dep is still refused.
     let missing = locked
-        .closure_of_packages(pm, [shared], |_| Ok::<Option<&str>, core::convert::Infallible>(None), alloc)
+        .closure_of_packages(pm, [shared], |_| Ok::<Option<&str>, core::convert::Infallible>(None))
         .required("pin lookup is infallible");
     assert_eq!(missing, Err(ClosureError::Unpinned { name: "shared".into(), version: "0.0.0".into() }));
 }

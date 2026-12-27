@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let all: Vec<_> = modules.iter().collect();
     for pass in ["first", "second"] {
-        let runtime = Runtime::new(blaze_own::Heap::process())?;
+        let runtime = Runtime::new()?;
         let started = Instant::now();
         let loaded = runtime.load_all(&all, workers)?;
         let took = started.elapsed();

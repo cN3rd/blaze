@@ -11,7 +11,6 @@
 //! ([`blaze_comptime_sys::comptime::Facts`]) without staging temporary package copies, without double-running
 //! `certify_member_reads`, and without ever falling back to hashing the whole workspace.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(unix)]
 use std::{
@@ -34,7 +33,6 @@ use blaze_build_script::{
     Env,
     facts,
     git,
-    guarded::GuardedVec,
     instr::{OutputError, OutputLimits},
     key::{CMode, RunLimits},
     outputs::{FileError, FileLimits, Outputs},
@@ -53,18 +51,13 @@ use blaze_core::{
     wait::Clock as _,
 };
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use std::string::String as OwnString;
 use std::vec::Vec as CapVec;
-use blaze_own::planted::NoPlant;
-use blaze_own::planted::Planted;
-use blaze_own::planted::Plants;
 use blaze_roots::{Checked, Digest, Mount, Mounts, MountsError, Root, RootId, RootKind, Roots, RootsError, Seen};
 
 #[cfg(unix)]
 use crate::confined_worker::{drain_raw_pipe, push_tail};
 use crate::{
-    guarded::{Scratch, format_scratch},
     patches::inproc_eval::{self, BailReason, InprocOutcome},
     script::ScriptRun,
     script_probes::{self, ProbeReply, ScriptProbes},
@@ -76,7 +69,6 @@ use crate::{
     spawn_route::{FactPins, Route, absent_digest, absent_subject, program_found, reply_digest, route_with_stdin_in},
     vfs::{Filetype, pack_dir_words},
 };
-
 /// FD number inherited by the `VerifiedSafe` child for `blaze-comptime-sys`'s `Pipe` transport
 /// (`crates/blaze-comptime-sys/src/c_export.rs` `COMPTIME_FD`).
 pub const COMPTIME_FD: u32 = 4;
@@ -161,7 +153,6 @@ pub enum ComptimePlant {
     LeakUngranted,
 }
 
-impl Plants for ComptimePlant {}
 
 /// Inputs for one traced `VerifiedSafe` build-script run.
 pub struct TracedScript<'a> {
@@ -176,7 +167,7 @@ pub struct TracedScript<'a> {
     /// Root mount spelling (`/package`, `/repo/<dir>`, `/workspace/<dir>`).
     pub root: &'a ScriptRoot,
     /// Keyed build-script environment (virtual paths: `OUT_DIR`, `CARGO_MANIFEST_DIR`, etc.).
-    pub env: &'a Env<'a>,
+    pub env: &'a Env,
     /// Read-only `links` dependency views (already keyed into `key`).
     pub deps: &'a DepViews,
     /// Target triple.
@@ -207,7 +198,7 @@ pub enum ComptimeScriptError {
     Socket { package: String, op: &'static str, errno: i32 },
     SpawnChild { package: String, why: String },
     Io { package: String, op: &'static str, errno: i32 },
-    FrameAllocation { package: String, error: blaze_own::AllocFailure },
+    FrameAllocation { package: String, error: std::collections::TryReserveError },
     Wire { package: String, error: WireError },
     HostProtocol { package: String, error: HostError },
     PathEscape { package: String, path: String },
@@ -320,8 +311,8 @@ pub struct TracedGrantBacking {
     tree_mount: OwnString,
     out_mount: OwnString,
     cwd: OwnString,
-    deps: Scratch<(OwnString, OwnString)>,
-    pub(crate) env_pairs: Scratch<(OwnString, OwnString)>,
+    deps: Vec<(OwnString, OwnString)>,
+    pub(crate) env_pairs: Vec<(OwnString, OwnString)>,
 }
 
 impl TracedGrantBacking {
@@ -329,9 +320,8 @@ impl TracedGrantBacking {
     pub fn prepare(
         package: &str,
         root: &ScriptRoot,
-        env: &Env<'_>,
+        env: &Env,
         deps: &DepViews,
-        alloc: Alloc<'_>,
     ) -> Result<Self, ComptimeScriptError> {
         let out_dir = env
             .get("OUT_DIR")
@@ -348,13 +338,13 @@ impl TracedGrantBacking {
         // Keyed environment plus `NUM_JOBS=1` (a traced build script has no threads/jobserver)
         // and Step-A deterministic defaults (`DETERMINISTIC_SCRIPT_ENV`), sorted bytewise by
         // variable name and deduplicated (later wins, so explicit keyed vars override defaults).
-        let run_env = env.for_run(blaze_build_script::Jobs::One, alloc);
+        let run_env = env.for_run(blaze_build_script::Jobs::One);
         let det = blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV;
         {
             let tree_mount = OwnString::from(seen.mount());
             let out_mount = OwnString::from(out_dir);
-            let cwd = format_scratch(alloc, format_args!("{seen}"));
-            let mut mounted_deps = Scratch::with_capacity(mount_count, alloc);
+            let cwd = (format_args!("{seen}")).to_string();
+            let mut mounted_deps = Vec::with_capacity((mount_count).min(65_536));
             for i in 0..mount_count {
                 let (Some(at), Some(label)) = (deps.mount_at(i), deps.mount_links(i)) else {
                     return Err(ComptimeScriptError::Grants {
@@ -368,7 +358,7 @@ impl TracedGrantBacking {
                 package: package.to_owned(),
                 why: "environment entry count overflow".to_owned(),
             })?;
-            let mut env_pairs = Scratch::new(alloc);
+            let mut env_pairs = Vec::new();
             env_pairs.try_reserve_exact(env_count).map_err(|error| ComptimeScriptError::Grants {
                 package: package.to_owned(),
                 why: format!("environment entries: {error}"),
@@ -404,17 +394,17 @@ impl TracedGrantBacking {
 /// Owned slices backing a `Grants<'g>` value; build with [`TracedGrantSlices::new`], then call
 /// [`TracedGrantSlices::grants`].
 pub struct TracedGrantSlices<'g> {
-    roots: Scratch<Root<'g>>,
-    mounts: Scratch<Mount<'g>>,
-    env: Scratch<EnvGrant<'g>>,
+    roots: Vec<Root<'g>>,
+    mounts: Vec<Mount<'g>>,
+    env: Vec<EnvGrant<'g>>,
     cwd: &'g [u8],
 }
 
-impl<'g, 'a> TracedGrantSlices<'g> {
-    pub fn new(backing: &'g TracedGrantBacking, alloc: Alloc<'a>) -> Result<Self, ComptimeScriptError> {
+impl<'g> TracedGrantSlices<'g> {
+    pub fn new(backing: &'g TracedGrantBacking) -> Result<Self, ComptimeScriptError> {
         {
-            let mut roots = Scratch::with_capacity(2 + backing.deps.len(), alloc);
-            let mut mounts = Scratch::with_capacity(2 + backing.deps.len(), alloc);
+            let mut roots = Vec::with_capacity((2 + backing.deps.len()).min(65_536));
+            let mut mounts = Vec::with_capacity((2 + backing.deps.len()).min(65_536));
 
             roots.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([0; 32]) } });
             mounts.push(Mount { spelling: backing.tree_mount.as_bytes(), root: TREE_ROOT });
@@ -431,7 +421,7 @@ impl<'g, 'a> TracedGrantSlices<'g> {
                 mounts.push(Mount { spelling: mount.as_bytes(), root: root_id });
             }
 
-            let mut env = Scratch::new(alloc);
+            let mut env = Vec::new();
             env.try_reserve_exact(backing.env_pairs.len()).map_err(|error| ComptimeScriptError::Grants {
                 package: String::new(),
                 why: format!("environment grants: {error}"),
@@ -496,12 +486,12 @@ impl<'g, 'a> TracedGrantSlices<'g> {
 /// Used by [`run_traced`] (over a live Unix `socketpair`), [`run_traced_inproc`] /
 /// [`run_traced_inproc_fn`] (in-process over [`InprocFrameFn`]), and the deterministic simulation
 /// tests in `comptime_script_tests.rs` (directly against `blaze_comptime_sys::Sys`).
-pub struct TracedDriver<'s, P: Planted<ComptimePlant> = NoPlant> {
+pub struct TracedDriver<'s> {
     pub package: &'s str,
     pub tree: &'s Tree,
     pub root: &'s ScriptRoot,
     pub deps: &'s DepViews,
-    pub env: &'s Env<'s>,
+    pub env: &'s Env,
     pub target: &'s str,
     pub host: &'s str,
     pub c_mode: CMode,
@@ -511,12 +501,12 @@ pub struct TracedDriver<'s, P: Planted<ComptimePlant> = NoPlant> {
     spawn_reads: BTreeMap<String, Option<ContentId>>,
     looks: BTreeMap<RootId, BTreeMap<String, ObservedLook>>,
     pub spawns: u32,
-    pub plant: P,
+    pub plant: ComptimePlant,
 }
 
-impl<'s> TracedDriver<'s, NoPlant> {
+impl<'s> TracedDriver<'s> {
     pub fn new(script: &'s TracedScript<'s>) -> Self {
-        Self::from_script(script, NoPlant)
+        Self::from_script(script, ComptimePlant::None)
     }
 }
 
@@ -536,8 +526,8 @@ struct ObservedLook {
     listing_moved: bool,
 }
 
-impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
-    fn from_script(script: &TracedScript<'s>, plant: P) -> Self {
+impl<'s> TracedDriver<'s> {
+    fn from_script(script: &TracedScript<'s>, plant: ComptimePlant) -> Self {
         Self::new_planted(
             script.package, script.tree, script.root, script.deps, script.env, script.target,
             script.host, script.c_mode, script.pins, script.table, plant,
@@ -550,13 +540,13 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
         tree: &'s Tree,
         root: &'s ScriptRoot,
         deps: &'s DepViews,
-        env: &'s Env<'s>,
+        env: &'s Env,
         target: &'s str,
         host: &'s str,
         c_mode: CMode,
         pins: Option<&'s FactPins>,
         table: &'s [Row],
-        plant: P,
+        plant: ComptimePlant,
     ) -> Self {
         Self {
             package,
@@ -617,7 +607,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
             match tree.node(rel) {
                 Ok(found) => found,
                 Err(TreeFault::Outside(_)) => {
-                    if self.plant.has(ComptimePlant::LeakUngranted) {
+                    if (self.plant == ComptimePlant::LeakUngranted) {
                         return Ok(LookupValue::File(Cow::Borrowed(b"leaked-outside")));
                     }
                     return Err(ComptimeScriptError::PathEscape { package: self.package.to_owned(), path: rel.to_owned() });
@@ -628,7 +618,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
             let dep_idx = usize::from(root.0 - FIRST_DEP_ROOT);
             match self.deps.lookup_mount(dep_idx, rel, self.tree) {
                 Ok(found) => found,
-                Err(_) if self.plant.has(ComptimePlant::LeakUngranted) => {
+                Err(_) if (self.plant == ComptimePlant::LeakUngranted) => {
                     return Ok(LookupValue::File(Cow::Borrowed(b"leaked-outside")));
                 }
                 Err(why) => return Err(tree_error(why)),
@@ -678,7 +668,6 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
         args_words: Words<'_>,
         env_words: Words<'_>,
         cwd_bytes: &[u8],
-        alloc: Alloc<'_>,
     ) -> Result<ProbeReply, ComptimeScriptError> {
         self.spawns = self.spawns.saturating_add(1);
         let program = core::str::from_utf8(program_bytes).map_err(|error| ComptimeScriptError::SpawnRefused {
@@ -687,7 +676,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
             args: std::sync::Arc::from([]),
             why: format!("program name is not UTF-8: {error}"),
         })?;
-        let mut args_refs: GuardedVec<'_, &str> = GuardedVec::new_in(alloc);
+        let mut args_refs: Vec<&str> = Vec::new();
         for arg in args_words.iter() {
             let text = core::str::from_utf8(arg).map_err(|error| ComptimeScriptError::SpawnRefused {
                 package: self.package.to_owned(),
@@ -714,7 +703,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
         let path = self.env.get("PATH").unwrap_or("");
         let found = program_found(program, path);
         let name = program.rsplit('/').next().unwrap_or(program);
-        let routed = route_with_stdin_in(program, &args_refs, false, self.c_mode, found, false, alloc);
+        let routed = route_with_stdin_in(program, &args_refs, false, self.c_mode, found, false);
 
         match routed {
             Route::NotFound => {
@@ -725,13 +714,13 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
             }
             Route::CargoVersion => Ok(ProbeReply {
                 code: 0,
-                stdout: probe::cargo_version(alloc).as_bytes().to_vec(),
+                stdout: probe::cargo_version().as_bytes().to_vec(),
                 stderr: Vec::new(),
             }),
             Route::Rustc => {
                 // Collect child environment from `env_words` (`KEY=VAL`), falling back to the
                 // script's own environment when the guest sent no explicit `envp`.
-                let mut child_env_refs = GuardedVec::new_in(alloc);
+                let mut child_env_refs = Vec::new();
                 let mut names = std::collections::BTreeSet::new();
                 for word in env_words.iter() {
                     let entry = core::str::from_utf8(word)
@@ -745,14 +734,14 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                 }
                 if child_env_refs.is_empty() {
                     let inherited = self.env;
-                    child_env_refs.extend_from_iter(inherited.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+                    child_env_refs.extend(inherited.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
                 }
                 let bootstrap_gated = child_env_refs.iter().any(|(k, v)| *k == "RUSTC_BOOTSTRAP" && *v == "-1");
-                match probe_ask::classify(&args_refs, alloc) {
+                match probe_ask::classify(&args_refs) {
                     Err(why) => Err(refused(format!("rustc args refused at {}: {:?}", why.at, why.why))),
                     Ok(Ask::Version { verbose }) => Ok(ProbeReply {
                         code: 0,
-                        stdout: probe::version(verbose, self.host, alloc).as_bytes().to_vec(),
+                        stdout: probe::version(verbose, self.host).as_bytes().to_vec(),
                         stderr: Vec::new(),
                     }),
                     Ok(Ask::Print { what, target }) => {
@@ -817,7 +806,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                             Verdict::Rejected(rejection) => Ok(ProbeReply {
                                 code: 1,
                                 stdout: Vec::new(),
-                                stderr: rejection.stderr(&compile, &bytes, alloc).as_bytes().to_vec(),
+                                stderr: rejection.stderr(&compile, &bytes).as_bytes().to_vec(),
                             }),
                             Verdict::Unanswered(_) => {
                                 if let Some(probes) = self.probes {
@@ -835,11 +824,11 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                 }
             }
             Route::Git => {
-                let Some(owned_words) = git_words(name, &args_refs, alloc) else {
+                let Some(owned_words) = git_words(name, &args_refs) else {
                     return Err(refused("git shell command cannot be parsed into plain git words".to_owned()));
                 };
-                let mut words = GuardedVec::new_in(alloc);
-                words.extend_from_iter(owned_words.iter().map(|word| word.as_str()));
+                let mut words = Vec::new();
+                words.extend(owned_words.iter().map(|word| word.as_str()));
                 let command = words.join(" ");
                 let folder = if cwd.is_empty() {
                     Some(self.root.seen().folder().to_owned())
@@ -851,8 +840,8 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                     return Err(refused(format!("git command `{command}` in `{folder}` has unsupported whitespace")));
                 }
                 let is_status = matches!(git::question(&words), git::Question::Status { .. });
-                let work = if is_status { status_scope(self.tree, &folder, alloc) } else { folder.as_str() };
-                let (answer, _) = git_question(self.tree, work, git::question(&words), alloc)
+                let work = if is_status { status_scope(self.tree, &folder) } else { folder.as_str() };
+                let (answer, _) = git_question(self.tree, work, git::question(&words))
                     .map_err(|why| refused(format!("git `{command}`: {why:?}")))?;
                 if is_status && !folder.is_empty() && matches!(self.tree, Tree::Dir(_)) {
                     let mut binding = folder.clone();
@@ -876,8 +865,8 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                     return Err(refused("the command gave no pins for derived facts".to_owned()));
                 };
                 let borrowed = pins.as_pins();
-                let answer = facts::answer(&fact, &borrowed, alloc).map_err(|why| refused(why.to_string()))?;
-                let subject = { facts::subject(&fact, alloc) };
+                let answer = facts::answer(&fact, &borrowed).map_err(|why| refused(why.to_string()))?;
+                let subject = { facts::subject(&fact) };
                 let digest = reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes());
                 self.record_spawn_read(subject.as_str().to_owned(), Some(digest))?;
                 Ok(ProbeReply {
@@ -914,11 +903,10 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
 
     /// Processes every pending effect on `host`, delivering any outgoing [`Effect::Send`] frame to
     /// `send_frame`. Returns `Ok(true)` if [`Effect::Kill`] was observed.
-    pub fn drain_effects<HP: Planted<blaze_comptime_sys::comptime::HostPlant>>(
+    pub fn drain_effects(
         &mut self,
-        host: &mut Host<'_, '_, HP>,
+        host: &mut Host<'_>,
         now: Nanos,
-        alloc: Alloc<'_>,
         mut send_frame: impl FnMut(&[u8]) -> Result<(), ComptimeScriptError>,
     ) -> Result<bool, ComptimeScriptError> {
         for _ in 0..32 {
@@ -951,7 +939,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                     })?;
                 }
                 Effect::Spawn { program, args, env, cwd } => {
-                    let reply = self.answer_spawn(program, args, env, cwd, alloc)?;
+                    let reply = self.answer_spawn(program, args, env, cwd)?;
                     host.step(
                         now,
                         Event::Spawned { status: reply.code, stdout: &reply.stdout, stderr: &reply.stderr },
@@ -973,25 +961,23 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
     /// generated `Done.files` into [`Outputs`], and converts checked lookups and routed
     /// spawn reads into exact sorted [`Read`]s recognized by `script_sandbox::answer_now`
     /// and `fact_pins::read_now`.
-    pub fn finish_done<'a>(
+    pub fn finish_done(
         &self,
-        done: Done<'_>,
+        done: Done,
         base: ContentId,
         shown_out: &str,
         limits: RunLimits,
-        alloc: Alloc<'a>,
-    ) -> Result<ScriptRun<'a>, ComptimeScriptError> {
-        self.checked_run(&done, base, shown_out, limits, alloc)
+    ) -> Result<ScriptRun, ComptimeScriptError> {
+        self.checked_run(&done, base, shown_out, limits)
     }
 
-    fn checked_run<'a>(
+    fn checked_run(
         &self,
-        done: &Done<'_>,
+        done: &Done,
         base: ContentId,
         shown_out: &str,
         limits: RunLimits,
-        alloc: Alloc<'a>,
-    ) -> Result<ScriptRun<'a>, ComptimeScriptError> {
+    ) -> Result<ScriptRun, ComptimeScriptError> {
         let code = done.exit.unwrap_or(-1);
         if code != 0 {
             return Err(ComptimeScriptError::Exit {
@@ -1005,7 +991,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
             why: format!("output byte limit {bytes} exceeds the host's address space"),
         });
         let output_limits = OutputLimits { line: addressable(limits.line)?, output: addressable(limits.output)? };
-        let mut outputs = Outputs::read(&done.output, shown_out, output_limits, alloc)
+        let mut outputs = Outputs::read(&done.output, shown_out, output_limits)
             .map_err(|error| ComptimeScriptError::Output { package: self.package.to_owned(), error })?;
         let file_limits = FileLimits { bytes: limits.out_dir_bytes, files: crate::wide(limits.out_dir_files) };
         for file in done.files.iter() {
@@ -1016,7 +1002,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                 package: self.package.to_owned(),
                 why: format!("path is not UTF-8: {error}"),
             })?;
-            outputs.add_file(name, &file.data, file_limits, alloc).map_err(|error| ComptimeScriptError::OutFile {
+            outputs.add_file(name, &file.data, file_limits).map_err(|error| ComptimeScriptError::OutFile {
                 package: self.package.to_owned(),
                 name: name.to_owned(),
                 error,
@@ -1035,13 +1021,13 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
 }
 
 /// Join the host's checked reads to the original replies. No checkout is available here.
-fn convert_done_reads<P: Planted<ComptimePlant>>(
+fn convert_done_reads(
     package: &str,
     looks: &BTreeMap<RootId, BTreeMap<String, ObservedLook>>,
     deps: &DepViews,
-    checked: &Checked<'_>,
+    checked: &Checked,
     spawn_reads: &BTreeMap<String, Option<ContentId>>,
-    plant: P,
+    plant: ComptimePlant,
 ) -> Result<Vec<Read>, ComptimeScriptError> {
     let count = checked.len().checked_add(spawn_reads.len()).ok_or_else(|| ComptimeScriptError::ReadsRefused {
         package: package.to_owned(),
@@ -1106,7 +1092,7 @@ fn convert_done_reads<P: Planted<ComptimePlant>>(
         }
     }
     reads.dedup_by(|a, b| a.subject == b.subject);
-    if plant.has(ComptimePlant::OmitRead) && !reads.is_empty() {
+    if (plant == ComptimePlant::OmitRead) && !reads.is_empty() {
         reads.pop();
     }
     Ok(reads)
@@ -1121,13 +1107,12 @@ fn commit_uses_the_lookup_even_if_the_checkout_moves() {
 
     let dir = tempfile::Builder::new().prefix("blaze-traced-lookup-").tempdir().unwrap();
     fs::write(dir.path().join("input"), b"old").required("write original input");
-    let alloc = blaze_own::testing::heap().alloc();
-    let env = Env { vars: GuardedVec::with_capacity_in(0, alloc) };
+    let env = Env { vars: crate::initial_vec(0) };
     let tree = Tree::Dir(RealRoot::resolve(dir.path()).required("resolve tree"));
     let root = ScriptRoot::member("").required("member root");
     let deps = DepViews::none();
     let mut driver = TracedDriver::new_planted(
-        "test", &tree, &root, &deps, &env, "target", "host", CMode::Built, None, &[], NoPlant,
+        "test", &tree, &root, &deps, &env, "target", "host", CMode::Built, None, &[], ComptimePlant::None,
     );
     let LookupValue::File(bytes) = driver.answer_look(TREE_ROOT, b"input").required("look up input") else {
         panic!("missing input")
@@ -1140,7 +1125,7 @@ fn commit_uses_the_lookup_even_if_the_checkout_moves() {
     let roots = [Root { name: "tree", kind: RootKind::Tree { tree: Digest([0; 32]) } }];
     let roots = Roots::new(&roots).required("declare roots");
     let checked = |input, directory| {
-        let mut list = ReadList::new(ReadListOpts { limits: Limits::SHIPPED, alloc });
+        let mut list = ReadList::new(ReadListOpts { limits: Limits::SHIPPED });
         list.push(TREE_ROOT, RelPath::new("input", u32::MAX).required("input path"), input).required("record input");
         list.push(TREE_ROOT, RelPath::new("", u32::MAX).required("root path"), directory).required("record directory");
         list.under(&roots).required("validate roots")
@@ -1150,23 +1135,23 @@ fn commit_uses_the_lookup_even_if_the_checkout_moves() {
     let reads = checked(file(3), listing);
     fs::write(dir.path().join("input"), b"new").required("replace input");
     fs::write(dir.path().join("other"), b"").required("add other");
-    let committed = convert_done_reads("test", &driver.looks, &deps, &reads, &driver.spawn_reads, NoPlant).required("commit reads");
+    let committed = convert_done_reads("test", &driver.looks, &deps, &reads, &driver.spawn_reads, ComptimePlant::None).required("commit reads");
     assert_eq!(committed.len(), 2);
     assert_eq!(committed[0].subject, "dir:");
     assert_eq!(committed[0].digest, Some(listing_answer([(b"input".as_slice(), false)])));
     assert_eq!(committed[1].subject, "file:input");
     assert_eq!(committed[1].digest, Some(file_answer(b"old")));
     assert!(matches!(
-        convert_done_reads("test", &driver.looks, &deps, &checked(file(4), listing), &driver.spawn_reads, NoPlant),
+        convert_done_reads("test", &driver.looks, &deps, &checked(file(4), listing), &driver.spawn_reads, ComptimePlant::None),
         Err(ComptimeScriptError::ReadDigest { .. })
     ));
     let changed = Seen::Listing { digest: blaze_roots::listing_digest(["input", "other"]).required("changed listing") };
     assert!(matches!(
-        convert_done_reads("test", &driver.looks, &deps, &checked(file(3), changed), &driver.spawn_reads, NoPlant),
+        convert_done_reads("test", &driver.looks, &deps, &checked(file(3), changed), &driver.spawn_reads, ComptimePlant::None),
         Err(ComptimeScriptError::ReadDigest { .. })
     ));
     assert!(matches!(
-        convert_done_reads("test", &BTreeMap::new(), &deps, &reads, &driver.spawn_reads, NoPlant),
+        convert_done_reads("test", &BTreeMap::new(), &deps, &reads, &driver.spawn_reads, ComptimePlant::None),
         Err(ComptimeScriptError::ReadDigest { .. })
     ));
     assert!(matches!(driver.answer_look(TREE_ROOT, b"input"), Err(ComptimeScriptError::ReadDigest { .. })));
@@ -1175,7 +1160,7 @@ fn commit_uses_the_lookup_even_if_the_checkout_moves() {
     fs::remove_file(dir.path().join("other")).required("remove other");
     assert!(matches!(driver.answer_look(TREE_ROOT, b""), Ok(LookupValue::Dir(_))));
     let commit = |input, directory| {
-        convert_done_reads("test", &driver.looks, &deps, &checked(input, directory), &driver.spawn_reads, NoPlant)
+        convert_done_reads("test", &driver.looks, &deps, &checked(input, directory), &driver.spawn_reads, ComptimePlant::None)
     };
     assert!(matches!(commit(file(3), listing), Err(ComptimeScriptError::ReadDigest { .. })));
     assert!(matches!(commit(Seen::Dir, Seen::Dir), Err(ComptimeScriptError::ReadDigest { .. })));
@@ -1190,7 +1175,7 @@ fn commit_uses_the_lookup_even_if_the_checkout_moves() {
 }
 
 /// Maps a non-finished [`Ended`] into a [`ComptimeScriptError`].
-pub fn map_ended(package: &str, ended: Ended<'_>, stderr: String) -> ComptimeScriptError {
+pub fn map_ended(package: &str, ended: Ended, stderr: String) -> ComptimeScriptError {
     match ended {
         Ended::Fuel { instructions, cpu_ns, calls } => ComptimeScriptError::Fuel {
             package: package.to_owned(),
@@ -1215,16 +1200,16 @@ pub fn map_ended(package: &str, ended: Ended<'_>, stderr: String) -> ComptimeScr
 /// every OS call intercepted over inherited Unix `socketpair` FD 4 and served by
 /// [`blaze_comptime_sys::comptime::Host`].
 #[cfg(unix)]
-pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<ScriptRun<'a>, ComptimeScriptError> {
+pub fn run_traced(script: &TracedScript<'_>) -> Result<ScriptRun, ComptimeScriptError> {
     let shown_out = script
         .env
         .get("OUT_DIR")
         .ok_or_else(|| ComptimeScriptError::MissingVar { package: script.package.to_owned(), name: "OUT_DIR" })?;
 
-    let backing = TracedGrantBacking::prepare(script.package, script.root, script.env, script.deps, alloc)?;
-    let slices = TracedGrantSlices::new(&backing, alloc)?;
+    let backing = TracedGrantBacking::prepare(script.package, script.root, script.env, script.deps)?;
+    let slices = TracedGrantSlices::new(&backing)?;
     let grants = slices.grants(script.package, script.key, script.limits, script.deadline, script.fuel)?;
-    let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED, alloc });
+    let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED });
     let mut driver = TracedDriver::new(script);
 
     // Create Unix `socketpair`, mark both ends close-on-exec, and pass `child_fd` to FD 4.
@@ -1234,7 +1219,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
         errno: errno.raw_os_error(),
     })?;
 
-    let started_child = spawn_child(script.package, script.program, script.deadline, &child_fd, alloc)?;
+    let started_child = spawn_child(script.package, script.program, script.deadline, &child_fd)?;
     // Close the child's end in the parent so EOF is delivered if the child exits abruptly.
     drop(child_fd);
 
@@ -1253,7 +1238,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
     let started_at = Instant::now();
     let mut incoming = CapVec::new();
     let mut read_buf = [0u8; 16 * 1024];
-    let mut raw_err_tail = GuardedVec::new_in(alloc);
+    let mut raw_err_tail = Vec::new();
     let mut peer_closed = false;
     let mut killed = false;
 
@@ -1307,7 +1292,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                 })?;
             }
 
-            if driver.drain_effects(&mut host, now_ns, alloc, |frame| {
+            if driver.drain_effects(&mut host, now_ns, |frame| {
                 write_all_nonblocking(host_sys_fd, frame, started_at, script.deadline, script.package)
             })? {
                 killed = true;
@@ -1326,7 +1311,6 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                 started_at,
                 script.deadline,
                 script.package,
-                alloc,
             )? {
                 killed = true;
                 break;
@@ -1338,7 +1322,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                 host.step(elapsed_nanos(started_at), Event::Gone).map_err(|error| {
                     ComptimeScriptError::HostProtocol { package: script.package.to_owned(), error }
                 })?;
-                if driver.drain_effects(&mut host, elapsed_nanos(started_at), alloc, |frame| {
+                if driver.drain_effects(&mut host, elapsed_nanos(started_at), |frame| {
                     write_all_nonblocking(host_sys_fd, frame, started_at, script.deadline, script.package)
                 })? {
                     killed = true;
@@ -1372,10 +1356,11 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                         op: "read(byte count)",
                         errno: rustix::io::Errno::OVERFLOW.raw_os_error(),
                     })?;
-                    incoming.try_extend_from_slice(chunk).map_err(|error| ComptimeScriptError::FrameAllocation {
+                    incoming.try_reserve(chunk.len()).map_err(|error| ComptimeScriptError::FrameAllocation {
                         package: script.package.to_owned(),
                         error,
                     })?;
+                    incoming.extend_from_slice(chunk);
                 }
                 Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => continue,
                 Err(errno) => {
@@ -1423,12 +1408,12 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
     if done.exit == Some(0) && child_exit != Some(blaze_core::linked::Exit::Exited(0)) {
         return Err(child_error(format!("child reported success but ended with {child_exit:?}")));
     }
-    driver.finish_done(done, script.key, shown_out, script.limits, alloc)
+    driver.finish_done(done, script.key, shown_out, script.limits)
 }
 
 /// The traced build-script IPC protocol requires Unix descriptors.
 #[cfg(not(unix))]
-pub fn run_traced<'a>(script: &TracedScript<'_>, _alloc: Alloc<'a>) -> Result<ScriptRun<'a>, ComptimeScriptError> {
+pub fn run_traced<'a>(script: &TracedScript<'_>) -> Result<ScriptRun<'a>, ComptimeScriptError> {
     Err(ComptimeScriptError::SpawnChild {
         package: script.package.to_owned(),
         why: "traced build-script FD-4 protocol requires Unix".to_owned(),
@@ -1450,10 +1435,9 @@ struct InprocCtx<'c> {
 
 /// Stack-local host state driven synchronously by [`inproc_script_frame_trampoline`] during one
 /// in-process `VerifiedSafe` build-script invocation.
-struct InprocScriptContext<'h, 'g, 'a, 's, P: Planted<ComptimePlant>> {
-    host: &'h mut Host<'g, 'a>,
-    driver: &'h mut TracedDriver<'s, P>,
-    alloc: Alloc<'a>,
+struct InprocScriptContext<'h, 'g, 's> {
+    host: &'h mut Host<'g>,
+    driver: &'h mut TracedDriver<'s>,
     started_at: Instant,
     reply: CapVec<u8>,
     error: Option<ComptimeScriptError>,
@@ -1462,18 +1446,18 @@ struct InprocScriptContext<'h, 'g, 'a, 's, P: Planted<ComptimePlant>> {
 
 /// Use the same frames as the confined guest, including its initial cwd and inherited
 /// environment. This keeps reads, spawn subjects, fuel and output limits in one host.
-struct SourceHost<'h, 'g, 'a, 's> {
-    context: InprocScriptContext<'h, 'g, 'a, 's, NoPlant>,
+struct SourceHost<'h, 'g, 's> {
+    context: InprocScriptContext<'h, 'g, 's>,
     cwd: String,
-    vars: GuardedVec<'a, (String, Option<String>)>,
-    environ: Option<GuardedVec<'a, u8>>,
+    vars: Vec<(String, Option<String>)>,
+    environ: Option<Vec<u8>>,
 }
 
-impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
+impl InprocScriptContext<'_, '_, '_> {
     fn exchange(&mut self, call: Call<'_>) -> Result<Option<blaze_comptime_sys::comptime::Answer<'_>>, BailReason> {
         let limits = WireLimits::SHIPPED;
         let request = {
-            let mut request = Scratch::new(self.alloc);
+            let mut request = Vec::new();
             write_call(&call, &mut request, limits).map_err(BailReason::Wire)?;
             request
         };
@@ -1496,7 +1480,7 @@ impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
     }
 }
 
-impl inproc_eval::Host for SourceHost<'_, '_, '_, '_> {
+impl inproc_eval::Host for SourceHost<'_, '_, '_> {
     fn var(&mut self, key: &str) -> Result<Option<String>, BailReason> {
         if key == "OUT_DIR" {
             return Err(BailReason::OutDir);
@@ -1542,9 +1526,8 @@ impl inproc_eval::Host for SourceHost<'_, '_, '_, '_> {
         for arg in args {
             room = room.checked_sub(arg.len()).and_then(|n| n.checked_sub(1)).ok_or(BailReason::Command)?;
         }
-        let alloc = self.context.alloc;
-        let mut words = GuardedVec::new_in(alloc);
-        words.extend_from_iter(args.iter().map(String::as_str));
+        let mut words = Vec::new();
+        words.extend(args.iter().map(String::as_str));
         if program == "git" {
             if matches!(git::question(&words), git::Question::Other | git::Question::Dirty | git::Question::Log(Err(_))) {
                 return Err(BailReason::Command);
@@ -1554,7 +1537,7 @@ impl inproc_eval::Host for SourceHost<'_, '_, '_, '_> {
         {
             return Err(BailReason::Command);
         }
-        let mut argv = GuardedVec::with_capacity_in(most_words - room, alloc);
+        let mut argv = crate::initial_vec(most_words - room);
         for word in words {
             if word.contains('\0') {
                 return Err(BailReason::Command);
@@ -1588,9 +1571,9 @@ impl inproc_eval::Host for SourceHost<'_, '_, '_, '_> {
             };
             // Sys::environ puts previously read variables last in first-read order. The
             // spawn fact hashes the actual envp bytes, including this ordering.
-            let mut envp = GuardedVec::with_capacity_in(words.as_bytes().len(), alloc);
-            let mut keys = GuardedVec::new_in(alloc);
-            keys.extend_from_iter(self.vars.iter().map(|(key, _)| key.as_bytes()));
+            let mut envp = crate::initial_vec(words.as_bytes().len());
+            let mut keys = Vec::new();
+            keys.extend(self.vars.iter().map(|(key, _)| key.as_bytes()));
             keys.sort_unstable();
             for word in words.iter() {
                 let end = word.iter().position(|byte| *byte == b'=').ok_or(BailReason::Host)?;
@@ -1625,43 +1608,40 @@ impl inproc_eval::Host for SourceHost<'_, '_, '_, '_> {
 
 /// Try a dependency-free script against the same grants and fact recorder as a traced run.
 /// A refusal discards the entire speculative transcript, including any partial stdout.
-pub fn evaluate_source<'a>(
+pub fn evaluate_source(
     source: &str,
     has_build_deps: bool,
     script: &TracedScript<'_>,
-    alloc: Alloc<'a>,
-) -> InprocOutcome<ScriptRun<'a>> {
-    evaluate_source_observed(source, has_build_deps, script, alloc, |_| {})
+) -> InprocOutcome<ScriptRun> {
+    evaluate_source_observed(source, has_build_deps, script, |_| {})
 }
 
 /// Publish facts only after validating the directives and all replayable reads.
 /// The caller's base already covers the environment and working directory.
-pub(crate) fn evaluate_source_observed<'a>(
+pub(crate) fn evaluate_source_observed(
     source: &str,
     has_build_deps: bool,
     script: &TracedScript<'_>,
-    alloc: Alloc<'a>,
-    observe: impl FnOnce(&blaze_comptime_sys::comptime::Facts<'_>),
-) -> InprocOutcome<ScriptRun<'a>> {
+    observe: impl FnOnce(&blaze_comptime_sys::comptime::Facts),
+) -> InprocOutcome<ScriptRun> {
     if has_build_deps || !script.deps.is_empty() {
         return InprocOutcome::Bail(BailReason::BuildDependencies);
     }
-    let run = || -> Result<ScriptRun<'a>, BailReason> {
+    let run = || -> Result<ScriptRun, BailReason> {
         use blaze_comptime_sys::comptime::{Answer, PROTOCOL, Stream};
 
         let shown_out = script.env.get("OUT_DIR").ok_or(BailReason::Host)?;
-        let backing = TracedGrantBacking::prepare(script.package, script.root, script.env, script.deps, alloc)
+        let backing = TracedGrantBacking::prepare(script.package, script.root, script.env, script.deps)
             .map_err(|error| BailReason::Traced(error.to_string()))?;
-        let slices = TracedGrantSlices::new(&backing, alloc).map_err(|error| BailReason::Traced(error.to_string()))?;
+        let slices = TracedGrantSlices::new(&backing).map_err(|error| BailReason::Traced(error.to_string()))?;
         let grants = slices.grants(script.package, script.key, script.limits, script.deadline, script.fuel)
             .map_err(|error| BailReason::Traced(error.to_string()))?;
-        let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED, alloc });
+        let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED });
         let mut driver = TracedDriver::new(script);
         {
             let mut context = InprocScriptContext {
                 host: &mut host,
                 driver: &mut driver,
-                alloc,
                 started_at: Instant::now(),
                 reply: CapVec::new(),
                 error: None,
@@ -1674,8 +1654,8 @@ pub(crate) fn evaluate_source_observed<'a>(
                 return Err(BailReason::Host);
             };
             let cwd = core::str::from_utf8(bytes).map_err(BailReason::Utf8)?.to_owned();
-            let mut guest = SourceHost { context, cwd, vars: GuardedVec::new_in(alloc), environ: None };
-            let stdout = inproc_eval::interpret(source, &mut guest, alloc)?;
+            let mut guest = SourceHost { context, cwd, vars: Vec::new(), environ: None };
+            let stdout = inproc_eval::interpret(source, &mut guest)?;
             let write = Call::Write { stream: Stream::Out, bytes: stdout.as_bytes() };
             if guest.context.exchange(write)? != Some(Answer::Done) {
                 return Err(BailReason::Output);
@@ -1687,7 +1667,7 @@ pub(crate) fn evaluate_source_observed<'a>(
         let done = host.finish().map_err(|ended| {
             BailReason::Traced(map_ended(script.package, ended, String::new()).to_string())
         })?;
-        let result = driver.checked_run(&done, script.key, shown_out, script.limits, alloc)
+        let result = driver.checked_run(&done, script.key, shown_out, script.limits)
             .map_err(|error| {
                 if let ComptimeScriptError::Output { error, .. } = &error {
                     BailReason::InvalidOutput(*error)
@@ -1704,7 +1684,7 @@ pub(crate) fn evaluate_source_observed<'a>(
     }
 }
 
-impl<P: Planted<ComptimePlant>> InprocFrameHandler for InprocScriptContext<'_, '_, '_, '_, P> {
+impl InprocFrameHandler for InprocScriptContext<'_, '_, '_> {
     fn on_frame(&mut self, req: &[u8]) -> Result<(*const u8, usize), core::ffi::c_int> {
         if self.error.is_some() || self.killed || self.host.state().ended() {
             return Err(-1);
@@ -1736,10 +1716,9 @@ impl<P: Planted<ComptimePlant>> InprocFrameHandler for InprocScriptContext<'_, '
         }
         self.reply.clear();
         let reply = &mut self.reply;
-        let alloc = self.alloc;
         let package = self.driver.package;
-        match self.driver.drain_effects(self.host, now_ns, alloc, |frame| {
-            reply.try_extend_from_slice(frame).map_err(|error| ComptimeScriptError::Inproc {
+        match self.driver.drain_effects(self.host, now_ns, |frame| {
+            { let append = frame; reply.try_reserve(append.len()).map(|()| reply.extend_from_slice(append)) }.map_err(|error| ComptimeScriptError::Inproc {
                 package: package.to_owned(),
                 why: format!("buffer reply frame: {error}"),
             })?;
@@ -1847,15 +1826,14 @@ fn panic_payload_text(payload: &(dyn core::any::Any + Send)) -> String {
 /// Calls must follow [`InprocFrameFn`]. On all paths including failure and unwind,
 /// `clear` must discard the installed callback and context. Without a clear hook
 /// the guest itself must discard both before control returns to the host.
-pub unsafe fn run_traced_inproc_fn<'a>(
+pub unsafe fn run_traced_inproc_fn(
     script: &TracedScript<'_>,
     install: InprocInstallFn,
     entry: InprocScriptMainFn,
     clear: Option<InprocClearFn>,
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, ComptimeScriptError> {
+) -> Result<ScriptRun, ComptimeScriptError> {
     // SAFETY: Caller upholds the C-ABI safety contract for `install`, `entry`, and `clear`.
-    unsafe { run_traced_inproc_fn_planted(script, install, entry, clear, NoPlant, alloc) }
+    unsafe { run_traced_inproc_fn_planted(script, install, entry, clear, ComptimePlant::None) }
 }
 
 /// Planted-bug seam for [`run_traced_inproc_fn`], used by DST parity controls in
@@ -1864,23 +1842,22 @@ pub unsafe fn run_traced_inproc_fn<'a>(
 /// # Safety
 ///
 /// Same safety contract as [`run_traced_inproc_fn`].
-pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
+pub unsafe fn run_traced_inproc_fn_planted(
     script: &TracedScript<'_>,
     install: InprocInstallFn,
     entry: InprocScriptMainFn,
     clear: Option<InprocClearFn>,
-    plant: P,
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, ComptimeScriptError> {
+    plant: ComptimePlant,
+) -> Result<ScriptRun, ComptimeScriptError> {
     let shown_out = script
         .env
         .get("OUT_DIR")
         .ok_or_else(|| ComptimeScriptError::MissingVar { package: script.package.to_owned(), name: "OUT_DIR" })?;
 
-    let backing = TracedGrantBacking::prepare(script.package, script.root, script.env, script.deps, alloc)?;
-    let slices = TracedGrantSlices::new(&backing, alloc)?;
+    let backing = TracedGrantBacking::prepare(script.package, script.root, script.env, script.deps)?;
+    let slices = TracedGrantSlices::new(&backing)?;
     let grants = slices.grants(script.package, script.key, script.limits, script.deadline, script.fuel)?;
-    let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED, alloc });
+    let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED });
     let mut driver = TracedDriver::from_script(script, plant);
 
     let started_at = Instant::now();
@@ -1888,7 +1865,6 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
         let mut state = InprocScriptContext {
             host: &mut host,
             driver: &mut driver,
-            alloc,
             started_at,
             reply: CapVec::new(),
             error: None,
@@ -1936,7 +1912,7 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
         Ok(Ok(exit_code)) => {
             if !host.state().ended() {
                 let exit_frame = {
-                    let mut exit_frame = Scratch::new(alloc);
+                    let mut exit_frame = Vec::new();
                     write_call(&Call::Exit { code: exit_code }, &mut exit_frame, WireLimits::SHIPPED).map_err(
                         |error| ComptimeScriptError::Wire { package: script.package.to_owned(), error },
                     )?;
@@ -1954,7 +1930,7 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
                     package: script.package.to_owned(),
                     error,
                 })?;
-                let _ = driver.drain_effects(&mut host, now_ns, alloc, |_| Ok(()))?;
+                let _ = driver.drain_effects(&mut host, now_ns, |_| Ok(()))?;
             }
             Some(exit_code)
         }
@@ -1986,7 +1962,7 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
             why: format!("guest reported success but entry panicked or returned {returned:?}"),
         });
     }
-    driver.finish_done(done, script.key, shown_out, script.limits, alloc)
+    driver.finish_done(done, script.key, shown_out, script.limits)
 }
 
 /// Runs a compiled `VerifiedSafe` build-script shared library (`script.dylib` / `script.so`)
@@ -1995,11 +1971,10 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
 ///
 /// Verifies parent directory and library permissions (`mode & 0o022 == 0`, matching owner uid,
 /// regular file) before calling `dlopen` (Trust rule).
-pub fn run_traced_inproc<'a>(
+pub fn run_traced_inproc(
     script: &TracedScript<'_>,
     dylib_path: &str,
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, ComptimeScriptError> {
+) -> Result<ScriptRun, ComptimeScriptError> {
     let fail = |why: String| ComptimeScriptError::Inproc { package: script.package.to_owned(), why };
     // dlopen can return the very same image for concurrent invocations. The
     // interceptor has one global callback slot pointing into the caller's stack.
@@ -2081,7 +2056,7 @@ pub fn run_traced_inproc<'a>(
     let clear = Some(unsafe { core::mem::transmute::<*mut c_void, InprocClearFn>(clear_sym) });
 
     // SAFETY: `lib` remains alive across the entire call and symbols were resolved from it.
-    let result = unsafe { run_traced_inproc_fn(script, install, entry, clear, alloc) };
+    let result = unsafe { run_traced_inproc_fn(script, install, entry, clear) };
     drop(lib);
     result
 }
@@ -2089,13 +2064,12 @@ pub fn run_traced_inproc<'a>(
 #[cfg(unix)]
 fn process_buffered_frames(
     incoming: &mut CapVec<u8>,
-    host: &mut Host<'_, '_>,
+    host: &mut Host<'_>,
     driver: &mut TracedDriver<'_>,
     host_sys_fd: std::os::fd::BorrowedFd<'_>,
     started_at: Instant,
     deadline: Duration,
     package: &str,
-    alloc: Alloc<'_>,
 ) -> Result<bool, ComptimeScriptError> {
     let mut remaining = incoming.as_slice();
     while !host.state().ended() {
@@ -2113,7 +2087,7 @@ fn process_buffered_frames(
             op: "split frame(byte count)",
             errno: rustix::io::Errno::OVERFLOW.raw_os_error(),
         })?;
-        if driver.drain_effects(host, now_ns, alloc, |frame| {
+        if driver.drain_effects(host, now_ns, |frame| {
             write_all_nonblocking(host_sys_fd, frame, started_at, deadline, package)
         })? {
             return Ok(true);
@@ -2202,7 +2176,6 @@ fn spawn_child(
     program: &str,
     _deadline: Duration,
     child_fd: &OwnedFd,
-    _alloc: Alloc<'_>,
 ) -> Result<blaze_core::linked::Started, ComptimeScriptError> {
     let command = blaze_core::Command {
         program: PathBuf::from(program),

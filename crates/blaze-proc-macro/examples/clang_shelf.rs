@@ -31,7 +31,6 @@ fn main() -> ExitCode {
         eprintln!("clang shelf path must be UTF-8");
         return ExitCode::FAILURE;
     };
-    let heap = blaze_own::Heap::process();
     let started = std::time::Instant::now();
     let mut on_progress = |got: u64, total: u64| {
         println!("{got} of {total} bytes, {:.0?}", started.elapsed());
@@ -40,7 +39,6 @@ fn main() -> ExitCode {
         shelf_root,
         host,
         ShelfMode::Online,
-        heap,
         Some(&mut on_progress),
     ) {
         Ok(EnsureOutcome::Hit { shelf_dir }) => {

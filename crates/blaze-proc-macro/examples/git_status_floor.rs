@@ -12,7 +12,6 @@
 use std::{path::PathBuf, time::{Duration, Instant}};
 
 use blaze_build_script::git;
-use blaze_own::Alloc;
 use blaze_proc_macro::script_sandbox::{answer_now, Tree};
 
 const ROUNDS: usize = 5;
@@ -31,9 +30,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = folder.to_str().ok_or("git folder must be UTF-8")?;
     // An entry that takes no grant yet (a plain `fn main`): the run's memory is one frame
     // taken from the OS here and handed down.
-    let frame = blaze_mem::Frame::with_reserve(usize::try_from(1_u64 << 34)?, blaze_mem::Tag::Other)?;
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc: Alloc<'_> = erased.handle();
     let root = PathBuf::from(checkout);
     let mut floor = [Duration::ZERO; ROUNDS];
     let mut with_folders = [Duration::ZERO; ROUNDS];
@@ -42,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for round in 0..ROUNDS {
         let start = Instant::now();
         let bytes = std::fs::read(root.join(".git/index"))?;
-        let paths = git::index_paths(&bytes, alloc).map_err(|e| format!("index: {e}"))?;
+        let paths = git::index_paths(&bytes).map_err(|e| format!("index: {e}"))?;
         for path in paths.iter() {
             std::hint::black_box(std::fs::symlink_metadata(root.join(path.as_str())).is_ok());
         }
@@ -51,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let start = Instant::now();
         let bytes = std::fs::read(root.join(".git/index"))?;
-        let paths = git::index_paths(&bytes, alloc).map_err(|e| format!("index: {e}"))?;
+        let paths = git::index_paths(&bytes).map_err(|e| format!("index: {e}"))?;
         let mut seen: Vec<&str> = Vec::new();
         for path in paths.iter() {
             for (end, _) in path.match_indices('/') {

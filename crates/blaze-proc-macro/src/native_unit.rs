@@ -9,7 +9,6 @@
 
 // #![blaze::host_glue]
 
-use blaze_own::cap::VecCompat;
 use std::{env::var_os, fs::{DirBuilder, symlink_metadata}, io::ErrorKind, path::{Path, PathBuf}, time::Duration};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, symlink as unix_symlink};
@@ -25,12 +24,9 @@ use blaze_build_script::{
 use blaze_pins::{CLANG_JSON, CLANG_PATH};
 use blaze_ids::ContentId;
 use std::string::String as CapString;
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
-use blaze_own::Alloc;
 
 use blaze_unit_graph::{UnitGraph, UnitId};
 use crate::{
-    guarded::{Scratch, format_scratch, join_parts},
     native_facts,
     native_script::{NativeScript, NativeScriptError, list_files, listed_workspace_with_dirs, run_script, walk_tree},
     script::ScriptRun,
@@ -39,7 +35,6 @@ use crate::{
         dep_mount::{self, DepProducer, native::LayError},
     },
 };
-
 /// The deployment target every native script compiles for: its one home is blaze-build-script
 /// toolchain.rs, which the keyed environment gives every script (the interim builder links the
 /// scripts for the same).
@@ -56,8 +51,8 @@ pub use blaze_build_script::toolchain::MACOS_MIN;
 /// sandbox runs; records local. A script placed native runs with the command's
 /// [`NativeSetting`] (made once by [`crate::native_setting::command_native_setting`]) or is
 /// refused by name ([`NativeUnitError::NoNativeSetting`]); it is never tried as wasm (rule 3).
-pub fn placed(graph: &UnitGraph<'_>, script: UnitId, mode: Mode, alloc: Alloc<'_>) -> Runner {
-    let closure = native::closure(graph, script, alloc);
+pub fn placed(graph: &UnitGraph, script: UnitId, mode: Mode) -> Runner {
+    let closure = native::closure(graph, script);
     match graph.units.get(script.index()) {
         Some(unit) => toolchain::placement(closure, mode, unit.name.as_str()),
         None => closure.runner,
@@ -68,13 +63,12 @@ pub fn placed(graph: &UnitGraph<'_>, script: UnitId, mode: Mode, alloc: Alloc<'_
 /// since all build scripts run as native child processes.
 pub fn placed_in_store(
     _store: &Path,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
     mode: Mode,
     _host: &str,
-    alloc: Alloc<'_>,
 ) -> Runner {
-    placed(graph, script, mode, alloc)
+    placed(graph, script, mode)
 }
 
 /// Zero-allocation, `Copy + Send + Sync` view over NUL-separated Linux runtime library search
@@ -383,9 +377,8 @@ pub fn module_is_verified_safe(module_dir: &str) -> Result<bool, NativeUnitError
 }
 
 fn script_closure_is_pure_rust(
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
-    alloc: Alloc<'_>,
 ) -> bool {
     let Some(unit) = graph.units.get(script.index()) else {
         return false;
@@ -397,7 +390,7 @@ fn script_closure_is_pure_rust(
     {
         return false;
     }
-    matches!(native::closure(graph, script, alloc).runner, Runner::Native { because } if because == script)
+    matches!(native::closure(graph, script).runner, Runner::Native { because } if because == script)
 }
 
 /// Returns `true` iff the compiled build script `script` is statically proven
@@ -407,29 +400,28 @@ fn script_closure_is_pure_rust(
 /// downloading or unpacking the 1.83 GiB pinned Clang archive (Rule 3, Rule 30).
 pub fn script_can_skip_clang_shelf(
     store: &Path,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
     host: &str,
     inputs: crate::script_unit::NativeInputs<'_>,
-    alloc: Alloc<'_>,
 ) -> bool {
     let Some(unit) = graph.units.get(script.index()) else {
         return false;
     };
-    if !script_closure_is_pure_rust(graph, script, alloc) {
+    if !script_closure_is_pure_rust(graph, script) {
         return false;
     }
-    let table = match host_tools::host_tools(CLANG_JSON, host, alloc) {
+    let table = match host_tools::host_tools(CLANG_JSON, host) {
         Ok(table) => table,
         Err(err) => {
             drop(err);
             return false;
         }
     };
-    if !host_tools::granted(&table, unit.name.as_str(), alloc).is_empty() {
+    if !host_tools::granted(&table, unit.name.as_str()).is_empty() {
         return false;
     }
-    let features = { crate::module::sorted_unit_features(unit, alloc) };
+    let features = { crate::module::sorted_unit_features(unit) };
     let module_dir = match crate::script_unit::module_of_native_inputs(
         store,
         unit.name.as_str(),
@@ -537,18 +529,17 @@ fn remove_tree_under_on(root: &Path, rel: &str) {
 pub(crate) struct RunWorkGuard<'w> {
     fs_root: &'w Path,
     work_root: PathBuf,
-    dirs: Scratch<CapString>,
-    external_dirs: Scratch<(CapString, CapString)>,
-    files: Scratch<CapString>,
+    dirs: Vec<CapString>,
+    external_dirs: Vec<(CapString, CapString)>,
+    files: Vec<CapString>,
 }
 
 impl<'w> RunWorkGuard<'w> {
     pub(crate) fn with_world(
         fs_root: &'w Path,
         work_root: PathBuf,
-        alloc: Alloc<'_>,
     ) -> Self {
-        Self { fs_root, work_root, dirs: Scratch::new(alloc), external_dirs: Scratch::new(alloc), files: Scratch::new(alloc) }
+        Self { fs_root, work_root, dirs: Vec::new(), external_dirs: Vec::new(), files: Vec::new() }
     }
 
     pub(crate) fn push_dir(&mut self, rel: &str) {
@@ -619,11 +610,10 @@ fn ensure_private_parent_dir(path: &str) -> std::io::Result<()> {
 /// requiring exact mode `0o700` AND ownership by `expected_uid` (`st_uid == geteuid()`).
 /// Never touches shared `/tmp`, never probes `exists()` or removes an existing directory before
 /// creation, and returns a typed error when no private whitespace-free parent is available.
-fn create_private_cfg_dir_in<'a>(
+fn create_private_cfg_dir_in(
     candidates: &[(&str, bool)],
     tag: &str,
     expected_uid: u32,
-    alloc: Alloc<'a>,
 ) -> Result<(CapString, CapString), CapString> {
     #[cfg(not(unix))]
     let _ = expected_uid;
@@ -659,7 +649,7 @@ fn create_private_cfg_dir_in<'a>(
             rel.push_str(blaze_core::decimal::decimal(seq, &mut [0; 20]));
             rel.push('-');
             rel.push_str(blaze_core::decimal::decimal(attempt, &mut [0; 20]));
-            let full = join_parts(&[base, "/", rel.as_str()], alloc);
+            let full = ([base, "/", rel.as_str()]).concat();
             let mut builder = DirBuilder::new();
             builder.recursive(false);
             #[cfg(unix)]
@@ -676,7 +666,7 @@ fn create_private_cfg_dir_in<'a>(
     }
     let reason = "no whitespace-free private user-owned directory ($XDG_RUNTIME_DIR or $HOME/.blaze/cfg-tmp) is available for Linux clang.cfg staging";
     Err(match last_error {
-        Some((base, error)) => format_scratch(alloc, format_args!("{reason}. Last I/O failure under {base}: {error}")),
+        Some((base, error)) => (format_args!("{reason}. Last I/O failure under {base}: {error}")).to_string(),
         None => CapString::from(reason),
     })
 }
@@ -684,9 +674,8 @@ fn create_private_cfg_dir_in<'a>(
 /// Atomically creates a private mode-`0700` whitespace-free directory under `$XDG_RUNTIME_DIR` or
 /// `$HOME/.blaze/cfg-tmp` (never shared `/tmp`) for staging Linux `clang.cfg` when the command
 /// work directory contains ASCII whitespace.
-pub(crate) fn create_private_cfg_dir<'a>(
+pub(crate) fn create_private_cfg_dir(
     tag: &str,
-    alloc: Alloc<'a>,
 ) -> Result<(CapString, CapString), CapString> {
     let xdg = var_os("XDG_RUNTIME_DIR");
     let home = var_os("HOME");
@@ -694,20 +683,20 @@ pub(crate) fn create_private_cfg_dir<'a>(
     let home = home.as_deref().and_then(|path| path.to_str()).map(|path| path.trim_end_matches('/'));
     let home_cfg = home
         .filter(|home| home.starts_with('/') && !home.bytes().any(|b| b.is_ascii_whitespace()))
-        .map(|home| { join_parts(&[home, "/", blaze_paths::home::ROOT, "/cfg-tmp"], alloc) });
+        .map(|home| { ([home, "/", blaze_paths::home::ROOT, "/cfg-tmp"]).concat() });
     #[cfg(unix)]
     let expected_uid = rustix::process::geteuid().as_raw();
     #[cfg(not(unix))]
     let expected_uid = 0u32;
     {
-        let mut candidates = Scratch::with_capacity(2, alloc);
+        let mut candidates = Vec::with_capacity((2).min(65_536));
         if let Some(dir) = xdg {
             candidates.push((dir, false));
         }
         if let Some(dir) = &home_cfg {
             candidates.push((dir.as_str(), true));
         }
-        create_private_cfg_dir_in(candidates.as_slice(), tag, expected_uid, alloc)
+        create_private_cfg_dir_in(candidates.as_slice(), tag, expected_uid)
     }
 }
 
@@ -717,7 +706,7 @@ pub(crate) fn create_private_cfg_dir<'a>(
 /// stages directly under `work`; when `work` contains whitespace (e.g. `/home/Build User/.blaze`),
 /// atomically creates a private mode-`0700` directory under `$XDG_RUNTIME_DIR` or
 /// `$HOME/.blaze/cfg-tmp` (never shared `/tmp`) cleaned up on drop via `work_guard`.
-fn stage_linux_clang_cfg<'a>(
+fn stage_linux_clang_cfg(
     native: &NativeSetting<'_>,
     target: &str,
     run_key: &str,
@@ -726,10 +715,9 @@ fn stage_linux_clang_cfg<'a>(
     shelf: Shelf<'_>,
     embed_runtime_paths: bool,
     work_guard: &mut RunWorkGuard<'_>,
-    alloc: Alloc<'a>,
 ) -> Result<CapString, NativeUnitError> {
-    let default_rel = join_parts(&["cfg/", run_key], alloc);
-    let default_dir = join_parts(&[native.work, "/", default_rel.as_str()], alloc);
+    let default_rel = (["cfg/", run_key]).concat();
+    let default_dir = ([native.work, "/", default_rel.as_str()]).concat();
     let (stage_base, stage_rel, cfg_dir) = if default_dir.as_str().bytes().any(|b| b.is_ascii_whitespace()) {
         let fifo_leaf = native
             .jobs
@@ -739,18 +727,18 @@ fn stage_linux_clang_cfg<'a>(
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.'))
             .unwrap_or("run");
         let short_key = run_key.get(..16).unwrap_or(run_key);
-        let tag = join_parts(&["blaze-clang-cfg-", fifo_leaf, "-", short_key], alloc);
-        let (base, rel) = create_private_cfg_dir(tag.as_str(), alloc).map_err(|why| NativeUnitError::Files {
+        let tag = (["blaze-clang-cfg-", fifo_leaf, "-", short_key]).concat();
+        let (base, rel) = create_private_cfg_dir(tag.as_str()).map_err(|why| NativeUnitError::Files {
             package: pkg_label.to_owned(),
             folder: default_dir.as_str().to_owned(),
             why: why.as_str().to_owned(),
         })?;
         work_guard.push_external_dir(base.as_str(), rel.as_str());
-        let full = join_parts(&[base.as_str(), "/", rel.as_str()], alloc);
+        let full = ([base.as_str(), "/", rel.as_str()]).concat();
         (base, rel, full)
     } else {
         work_guard.push_dir(default_rel.as_str());
-        let created = fresh_folder_on(&work_guard.work_root, native.work, default_rel.as_str(), &[], pkg_label, alloc)?;
+        let created = fresh_folder_on(&work_guard.work_root, native.work, default_rel.as_str(), &[], pkg_label)?;
         (CapString::from(native.work), default_rel, CapString::from(&created))
     };
     let failed = |why: &str| NativeUnitError::Files {
@@ -761,20 +749,20 @@ fn stage_linux_clang_cfg<'a>(
     let cfg_text = match native.sysroot {
         Sysroot::LinuxHost => {
             let ld_lld_path = {
-                let shelf_ld = join_parts(&[native.shelf, "/bin/ld.lld"], alloc);
+                let shelf_ld = ([native.shelf, "/bin/ld.lld"]).concat();
                 if Path::new(shelf_ld.as_str()).exists() {
                     Some(shelf_ld)
                 } else {
                     #[cfg(unix)]
-                    let shelf_lld = join_parts(&[native.shelf, "/bin/lld"], alloc);
-                    let staged_ld = join_parts(&[cfg_dir.as_str(), "/ld.lld"], alloc);
+                    let shelf_lld = ([native.shelf, "/bin/lld"]).concat();
+                    let staged_ld = ([cfg_dir.as_str(), "/ld.lld"]).concat();
                     #[cfg(unix)]
                     unix_symlink(shelf_lld.as_str(), staged_ld.as_str())
-                        .map_err(|e| failed(format_scratch(alloc, format_args!("could not link ld.lld: {e}")).as_str()))?;
+                        .map_err(|e| failed((format_args!("could not link ld.lld: {e}")).to_string().as_str()))?;
                     Some(staged_ld)
                 }
             };
-            let mut rpath_strs = Scratch::new(alloc);
+            let mut rpath_strs = Vec::new();
             for rpath in native.sdk_rpaths.iter() {
                 rpath_strs.push(rpath);
             }
@@ -786,7 +774,7 @@ fn stage_linux_clang_cfg<'a>(
                 ld_lld: ld_lld_path.as_ref().map(|path| path.as_str()),
                 embed_runtime_paths,
             };
-            toolchain::format_linux_clang_cfg(native.sdk, link, shown_maps, shelf, alloc)
+            toolchain::format_linux_clang_cfg(native.sdk, link, shown_maps, shelf)
         }
         Sysroot::Pinned { sha256 } => {
             let verified = toolchain::verify_pinned_sysroot(
@@ -796,16 +784,16 @@ fn stage_linux_clang_cfg<'a>(
                 sha256,
                 |_| Some(sha256),
             )
-            .map_err(|err| { failed(err.format_message(alloc).as_str()) })?;
-            toolchain::format_pinned_cross_clang_cfg(&verified, shown_maps, shelf, alloc)
+            .map_err(|err| { failed(err.format_message().as_str()) })?;
+            toolchain::format_pinned_cross_clang_cfg(&verified, shown_maps, shelf)
         }
         Sysroot::MacosSdk => {
             return Err(failed("stage_linux_clang_cfg called for MacosSdk"));
         }
     };
-    let cfg_path = join_parts(&[cfg_dir.as_str(), "/clang.cfg"], alloc);
+    let cfg_path = ([cfg_dir.as_str(), "/clang.cfg"]).concat();
     std::fs::write(cfg_path.as_str(), cfg_text.as_bytes())
-        .map_err(|e| failed(format_scratch(alloc, format_args!("clang.cfg: {e}")).as_str()))?;
+        .map_err(|e| failed((format_args!("clang.cfg: {e}")).to_string().as_str()))?;
     Ok(cfg_path)
 }
 
@@ -817,7 +805,6 @@ fn fresh_folder_on(
     rel: &str,
     files: &[(String, std::vec::Vec<u8>)],
     package: &str,
-    alloc: Alloc<'_>,
 ) -> Result<String, NativeUnitError> {
     let folder = format!("{work}/{rel}");
     let failed = |why: String| NativeUnitError::Files { package: package.to_owned(), folder: folder.clone(), why };
@@ -860,8 +847,8 @@ fn fresh_folder_on(
 /// `work/<rel>/` made to hold exactly `files` (none when `files` is empty: an empty folder):
 /// what an earlier run left there is removed completely (subdirectories included) first, reusing
 /// `work_root` with zero nested `Io::native` calls.
-pub(crate) fn fresh_folder(work_root: &Path, work: &str, rel: &str, files: &[(String, std::vec::Vec<u8>)], package: &str, alloc: Alloc<'_>) -> Result<String, NativeUnitError> {
-    fresh_folder_on(work_root, work, rel, files, package, alloc)
+pub(crate) fn fresh_folder(work_root: &Path, work: &str, rel: &str, files: &[(String, std::vec::Vec<u8>)], package: &str) -> Result<String, NativeUnitError> {
+    fresh_folder_on(work_root, work, rel, files, package)
 }
 
 /// Content-addressed read-only cache of an immutable `Tree::Mem` package under
@@ -874,7 +861,6 @@ fn cached_mem_pkg_folder(
     run_key: &str,
     package: &str,
     files: &[(String, std::vec::Vec<u8>)],
-    alloc: Alloc<'_>,
 ) -> Result<String, NativeUnitError> {
     let mut h = blaze_ids::Hasher::new("blaze-proc-macro native pkg-cache 1");
     h.update(&crate::wire_len(files.len()).to_le_bytes());
@@ -886,7 +872,7 @@ fn cached_mem_pkg_folder(
     }
     let digest = h.finish();
     let cache_hex = const_hex::display(&digest.0);
-    let final_rel = format_scratch(alloc, format_args!("pkg-cache/{cache_hex}"));
+    let final_rel = (format_args!("pkg-cache/{cache_hex}")).to_string();
     let final_dir = format!("{work}/{}", final_rel.as_str());
     let failed = |why: String| NativeUnitError::Files { package: package.to_owned(), folder: final_dir.clone(), why };
     let present = || match symlink_metadata(&final_dir) {
@@ -897,7 +883,7 @@ fn cached_mem_pkg_folder(
             }
             // Recheck the complete published tree, including empty directories.
             let dir = Path::new(&final_dir);
-            let entries = list_files(dir, &final_dir, true, alloc, |_| true).map_err(|e| failed(e.to_string()))?;
+            let entries = list_files(dir, &final_dir, true, |_| true).map_err(|e| failed(e.to_string()))?;
             let mut expected = std::collections::BTreeMap::new();
             for (name, bytes) in files {
                 for (end, _) in name.match_indices('/') {
@@ -942,8 +928,8 @@ fn cached_mem_pkg_folder(
     if present()? {
         return Ok(final_dir);
     }
-    let stage_rel = format_scratch(alloc, format_args!("pkg-cache/.stage-{run_key}"));
-    let stage = fresh_folder_on(root, work, stage_rel.as_str(), files, package, alloc)?;
+    let stage_rel = (format_args!("pkg-cache/.stage-{run_key}")).to_string();
+    let stage = fresh_folder_on(root, work, stage_rel.as_str(), files, package)?;
     if let Err(error) = std::fs::rename(&stage, &final_dir) {
         remove_tree_under_on(root, stage_rel.as_str());
         if !present()? {
@@ -953,7 +939,7 @@ fn cached_mem_pkg_folder(
     Ok(final_dir)
 }
 
-fn graph_unit<'g, 'u>(graph: &'g UnitGraph<'u>, id: UnitId) -> Result<&'g blaze_unit_graph::Unit<'u>, NativeUnitError> {
+fn graph_unit<'g>(graph: &'g UnitGraph, id: UnitId) -> Result<&'g blaze_unit_graph::Unit, NativeUnitError> {
     graph.units.get(id.index()).ok_or_else(|| NativeUnitError::Read {
         path: "native build-script unit graph".to_owned(),
         why: format!("missing unit {}", id.index()),
@@ -965,9 +951,9 @@ fn graph_unit<'g, 'u>(graph: &'g UnitGraph<'u>, id: UnitId) -> Result<&'g blaze_
 /// error when no setting is given).
 /// `producers` are the runs of its `links` dependencies, each with its `links` (brief N8):
 /// `deps`' paths are resolved against them, laid read-only for the run.
-pub fn native_outputs<'a>(
+pub fn native_outputs(
     setting: &crate::script_unit::Setting<'_>,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
     serves: UnitId,
     because: UnitId,
@@ -975,18 +961,17 @@ pub fn native_outputs<'a>(
     root: crate::script_sandbox::ScriptRoot,
     deps: &[DepMetadata<'_>],
     producers: &[(&str, &DepProducer)],
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, NativeUnitError> {
+) -> Result<ScriptRun, NativeUnitError> {
     let placement = NativePlacement { script, serves, because, target_cfg: graph_unit(graph, serves)?.cfg.as_slice() };
-    native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc)
+    native_outputs_in(setting, graph, placement, tree, root, deps, producers)
 }
 
 /// The selected side can override the served unit's cfg without changing the graph.
-pub(crate) struct NativePlacement<'s, 'u> {
+pub(crate) struct NativePlacement<'s> {
     pub(crate) script: UnitId,
     pub(crate) serves: UnitId,
     pub(crate) because: UnitId,
-    pub(crate) target_cfg: &'s [blaze_unit_graph::CfgAtom<'u>],
+    pub(crate) target_cfg: &'s [blaze_unit_graph::CfgAtom],
 }
 
 /// The pure tier has no native store, SDK, binary, or try-compile capability.
@@ -999,11 +984,11 @@ pub struct SourceInputs<'s> {
     pub deadline: Duration,
 }
 
-pub fn source_outputs<'a>(
-    inputs: SourceInputs<'_>, graph: &UnitGraph<'_>, script: UnitId,
-    side_cfg: Option<&[blaze_unit_graph::CfgAtom<'_>]>,
-    tree: &Tree, root: &crate::script_sandbox::ScriptRoot, alloc: Alloc<'a>,
-) -> crate::patches::inproc_eval::InprocOutcome<ScriptRun<'a>> {
+pub fn source_outputs(
+    inputs: SourceInputs<'_>, graph: &UnitGraph, script: UnitId,
+    side_cfg: Option<&[blaze_unit_graph::CfgAtom]>,
+    tree: &Tree, root: &crate::script_sandbox::ScriptRoot,
+) -> crate::patches::inproc_eval::InprocOutcome<ScriptRun> {
     use crate::patches::inproc_eval::{BailReason, InprocOutcome};
     let Some(unit) = graph.units.get(script.index()) else { return InprocOutcome::Bail(BailReason::Unsupported) };
     let Some(serves) = crate::script_unit::served(graph, script) else { return InprocOutcome::Bail(BailReason::Unsupported) };
@@ -1018,12 +1003,12 @@ pub fn source_outputs<'a>(
     let target_cfg = side_cfg.unwrap_or(served.cfg.as_slice());
     let name = unit.name.as_str();
     let version = unit.version.as_str();
-    let features = { crate::module::sorted_unit_features(unit, alloc) };
+    let features = { crate::module::sorted_unit_features(unit) };
     let given = Given {
         package: PackageFacts { name, version, meta: graph.meta_of(unit.package).map(|meta| meta.vars()), links: None },
         seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: inputs.target, host: inputs.host, deps: &[],
     };
-    let env = blaze_build_script::env(&given, alloc);
+    let env = blaze_build_script::env(&given);
     crate::script::source_run(
         unit, served, target_cfg, features.as_slice(), false,
         crate::comptime_script::TracedScript {
@@ -1035,20 +1020,18 @@ pub fn source_outputs<'a>(
             pins: inputs.spawn.pins.as_ref(), table: &[], probes: None,
             limits: RunLimits::STANDARD, deadline: inputs.deadline, fuel: blaze_comptime_sys::comptime::Fuel::SCRIPT,
         },
-        alloc,
     )
 }
 
-pub(crate) fn native_outputs_in<'a>(
+pub(crate) fn native_outputs_in(
     setting: &crate::script_unit::Setting<'_>,
-    graph: &UnitGraph<'_>,
-    placement: NativePlacement<'_, '_>,
+    graph: &UnitGraph,
+    placement: NativePlacement<'_>,
     tree: Tree,
     root: crate::script_sandbox::ScriptRoot,
     deps: &[DepMetadata<'_>],
     producers: &[(&str, &DepProducer)],
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, NativeUnitError> {
+) -> Result<ScriptRun, NativeUnitError> {
     let NativePlacement { script, serves, because, target_cfg } = placement;
     let unit = graph_unit(graph, script)?;
     let (name, version) = (unit.name.as_str(), unit.version.as_str());
@@ -1060,12 +1043,12 @@ pub(crate) fn native_outputs_in<'a>(
     // Use the same grants for the preflight, the run key and execution. A malformed
     // pin table cannot establish that all required tools were granted.
     let pin = |why: String| NativeUnitError::PinTable { package: pkg(), why };
-    let table = host_tools::host_tools(CLANG_JSON, setting.host, alloc).map_err(|e| pin(e.to_string()))?;
-    let tools = host_tools::granted(&table, name, alloc);
-    if native::closure_has_crate(graph, script, "cmake", alloc) && !tools.iter().any(|tool| tool.name == "cmake") {
+    let table = host_tools::host_tools(CLANG_JSON, setting.host).map_err(|e| pin(e.to_string()))?;
+    let tools = host_tools::granted(&table, name);
+    if native::closure_has_crate(graph, script, "cmake") && !tools.iter().any(|tool| tool.name == "cmake") {
         return Err(NativeUnitError::MissingHostTool { package: pkg(), tool: "cmake" });
     }
-    if let Some(missing) = host_tools::missing_for_target(CLANG_JSON, setting.host, name, alloc).map_err(|e| pin(e.to_string()))? {
+    if let Some(missing) = host_tools::missing_for_target(CLANG_JSON, setting.host, name).map_err(|e| pin(e.to_string()))? {
         return Err(NativeUnitError::MissingHostTool { package: pkg(), tool: missing });
     }
 
@@ -1079,25 +1062,25 @@ pub(crate) fn native_outputs_in<'a>(
             spawn: &setting.spawn_setting, deadline: native.deadline,
         };
         if let crate::patches::inproc_eval::InprocOutcome::Done(run) =
-            source_outputs(inputs, graph, script, Some(target_cfg), &tree, &root, alloc)
+            source_outputs(inputs, graph, script, Some(target_cfg), &tree, &root)
         {
             return Ok(run);
         }
     }
-    let features = crate::module::sorted_unit_features(unit, alloc);
+    let features = crate::module::sorted_unit_features(unit);
     let facts = PackageFacts { name, version, meta: graph.meta_of(unit.package).map(|meta| meta.vars()), links: unit.links.as_ref().map(|l| l.as_str()) };
     // Brief N8: the key holds each `links` value in the record's form (the wasm sight: a
     // function of the producers' records alone) and what the producers serve (`views.key`
     // below), as a wasm reader's key does; the run is given the values as IT sees them (laid
     // below). A value under neither of a producer's trees is refused here, naming it.
     let dep_error = |why: LayError| NativeUnitError::DepLinks { package: pkg(), why };
-    let viewed = dep_mount::view_with_stored(&tree, producers, deps, alloc).map_err(|e| dep_error(LayError::View(e)))?;
-    let mut keyed = Scratch::new(alloc);
+    let viewed = dep_mount::view_with_stored(&tree, producers, deps).map_err(|e| dep_error(LayError::View(e)))?;
+    let mut keyed = Vec::new();
     for (dep, value) in deps.iter().zip(viewed.values.iter()) {
         keyed.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() });
     }
     let given = Given { package: facts, seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: setting.target, host: setting.host, deps: &keyed };
-    let env = blaze_build_script::env(&given, alloc);
+    let env = blaze_build_script::env(&given);
 
     let pkg_label = pkg();
     let module = crate::script_unit::module_for_setting(setting, name, version, features.as_slice()).map_err(NativeUnitError::Lookup)?.ok_or_else(|| NativeUnitError::NoModule {
@@ -1129,9 +1112,9 @@ pub(crate) fn native_outputs_in<'a>(
     // Every granted program is keyed at its real path: the tool under its name, then each
     // program it starts under `<tool>+<path>` (sorted after the tool's own name, in the table's
     // sorted order); a shelf row's program (nm-row: nm, the shelf's llvm-nm) under the shelf.
-    let mut programs = Scratch::new(alloc);
+    let mut programs = Vec::new();
     for tool in tools.iter() {
-        for (at, program) in tool.programs_in(native.shelf, alloc).into_iter().enumerate() {
+        for (at, program) in tool.programs_in(native.shelf).into_iter().enumerate() {
             let mut name = CapString::from(tool.name);
             if at > 0 {
                 name.push('+');
@@ -1140,7 +1123,7 @@ pub(crate) fn native_outputs_in<'a>(
             programs.push((name, program, *tool));
         }
     }
-    let mut tool_keys = Scratch::new(alloc);
+    let mut tool_keys = Vec::new();
     for (name, program, tool) in programs.iter() {
         let program = program.as_str();
         let real = std::fs::canonicalize(program).map_err(|e| NativeUnitError::Read { path: program.to_owned(), why: e.to_string() })?;
@@ -1161,16 +1144,16 @@ pub(crate) fn native_outputs_in<'a>(
             };
             let (settings, built) = (text(blaze_apple_sdk::SETTINGS)?, text(blaze_apple_sdk::SYSTEM_VERSION)?);
             let (_, id) = blaze_apple_sdk::identity_of(&settings, &built).map_err(|why| NativeUnitError::Read { path: native.sdk.to_owned(), why: format!("{why}, which a native script's key holds (D69)") })?;
-            join_parts(&["macos-sdk ", &id.to_string()], alloc)
+            (["macos-sdk ", &id.to_string()]).concat()
         }
         Sysroot::LinuxHost => {
             // `OwnedNativeSetting::sdk_version` covers the complete FHS `/usr` or NixOS split
             // header/lib/gcc/rpath/dynamic-linker content tree (Rule 21).
-            join_parts(&["linux-host ", native.sdk_version], alloc)
+            (["linux-host ", native.sdk_version]).concat()
         }
         Sysroot::Pinned { sha256 } => {
             let hex = const_hex::encode(&sha256);
-            join_parts(&["pinned ", hex.as_str()], alloc)
+            (["pinned ", hex.as_str()]).concat()
         }
     };
     let compiler = if native.shelf.is_empty() {
@@ -1178,7 +1161,7 @@ pub(crate) fn native_outputs_in<'a>(
         // unpacking the 1.83 GiB pinned Clang archive while preserving the exact canonical pin
         // digest in the run key (Rule 3, Rule 25). Every other script is refused loudly.
         if !tools.is_empty()
-            || !script_closure_is_pure_rust(graph, script, alloc)
+            || !script_closure_is_pure_rust(graph, script)
             || !module_is_verified_safe(&module)?
         {
             return Err(NativeUnitError::Shelf { shelf: native.shelf.to_owned(), error: None });
@@ -1234,7 +1217,7 @@ pub(crate) fn native_outputs_in<'a>(
         limits: RunLimits::STANDARD,
         runner: runner_key(Runner::Native { because }, &parts),
     };
-    let mut scratch = GuardedVec::new(alloc);
+    let mut scratch = Vec::new();
     // What the producers serve is in the key, as for a wasm reader (rule 21).
     let base: ContentId = viewed.views.key(key::base(&inputs, &mut scratch));
 
@@ -1267,9 +1250,9 @@ pub(crate) fn native_outputs_in<'a>(
             };
             return if tier == BuildScriptExecTier::InProcVerifiedSafe {
                 let inproc_lib = format!("{module}/{}", crate::comptime_script::INPROC_SCRIPT_LIB_FILE);
-                crate::comptime_script::run_traced_inproc(&traced, &inproc_lib, alloc)
+                crate::comptime_script::run_traced_inproc(&traced, &inproc_lib)
             } else {
-                crate::comptime_script::run_traced(&traced, alloc)
+                crate::comptime_script::run_traced(&traced)
             }
             .map_err(NativeUnitError::Traced);
         }
@@ -1283,9 +1266,9 @@ pub(crate) fn native_outputs_in<'a>(
     // `pkg/`, `out/`, `facts/`, or `deps/`.
     let key_hex = const_hex::display(&base.0);
     let (cmd_id, run_seq) = native.jobs.next_run_id();
-    let run_key = format_scratch(alloc, format_args!("{key_hex}-{cmd_id}-{run_seq}"));
+    let run_key = (format_args!("{key_hex}-{cmd_id}-{run_seq}")).to_string();
     let work_root = Path::new(native.work).to_path_buf();
-    let mut work_guard = RunWorkGuard::with_world(native.fs_root, work_root, alloc);
+    let mut work_guard = RunWorkGuard::with_world(native.fs_root, work_root);
     // `written_root`: a fetched tree written out whose package is a folder in it (a git
     // dependency's repository, D230): granted read-only beside the package, as a member's
     // workspace root is, so `$CARGO_MANIFEST_DIR/../../vendor/x` reads the tree.
@@ -1320,7 +1303,7 @@ pub(crate) fn native_outputs_in<'a>(
                     why: format!("package contains unpopulated git submodule `{sub}` at commit {hex}; native build-script materialization refuses unpopulated submodules"),
                 });
             }
-            let dir = cached_mem_pkg_folder(&work_guard.work_root, native.work, run_key.as_str(), &pkg(), files, alloc)?;
+            let dir = cached_mem_pkg_folder(&work_guard.work_root, native.work, run_key.as_str(), &pkg(), files)?;
             // The tree is cached read-only under `pkg-cache/<digest>/` and never deleted per run;
             // the package is at the root's folder in it (`""` for a registry crate, whose tree is
             // its package; a git package's dir, D230), the folder `CARGO_MANIFEST_DIR` and the cwd
@@ -1331,9 +1314,9 @@ pub(crate) fn native_outputs_in<'a>(
             }
         }
     };
-    let out_rel = format_scratch(alloc, format_args!("out/{}", run_key.as_str()));
+    let out_rel = (format_args!("out/{}", run_key.as_str())).to_string();
     let out_dir = {
-        fresh_folder_on(&work_guard.work_root, native.work, out_rel.as_str(), &[], &pkg(), alloc)?
+        fresh_folder_on(&work_guard.work_root, native.work, out_rel.as_str(), &[], &pkg())?
     };
     work_guard.push_dir(out_rel.as_str());
     let clang_major = toolchain::clang_major(CLANG_JSON).map_err(|e| pin(e.to_string()))?;
@@ -1357,11 +1340,10 @@ pub(crate) fn native_outputs_in<'a>(
         pins,
         setting.host,
         &probe_table,
-        alloc,
     )
     .map_err(facts_error)?;
-    work_guard.push_dir(format_scratch(alloc, format_args!("facts/{}", run_key.as_str())).as_str());
-    work_guard.push_file(format_scratch(alloc, format_args!("facts/{}.lock", run_key.as_str())).as_str());
+    work_guard.push_dir((format_args!("facts/{}", run_key.as_str())).to_string().as_str());
+    work_guard.push_file((format_args!("facts/{}.lock", run_key.as_str())).to_string().as_str());
     // The home's file area: each file the script leaves goes there by digest, renamed, never
     // read whole (librocksdb-sys's 810 MB archive); made once, canonical as Seatbelt's paths.
     let area = setting.store.join(blaze_build_script::outputs::FILE_AREA);
@@ -1371,23 +1353,23 @@ pub(crate) fn native_outputs_in<'a>(
     let area = area.to_str().ok_or_else(|| area_failed("not UTF-8".to_owned()))?.to_owned();
     // Brief N8: the producers' trees laid read-only under this run's own folder, each value as
     // this run sees it; what the script prints under them is kept in the record's form.
-    let deps_rel = format_scratch(alloc, format_args!("deps/{}", run_key.as_str()));
+    let deps_rel = (format_args!("deps/{}", run_key.as_str())).to_string();
     let laid = {
-        dep_mount::native::lay_with_area(&work_guard.work_root, native.work, deps_rel.as_str(), Some(Path::new(&area)), producers, deps, alloc).map_err(dep_error)?
+        dep_mount::native::lay_with_area(&work_guard.work_root, native.work, deps_rel.as_str(), Some(Path::new(&area)), producers, deps).map_err(dep_error)?
     };
     if !laid.folders.is_empty() {
         work_guard.push_dir(deps_rel.as_str());
     }
-    let mut run_deps = Scratch::new(alloc);
+    let mut run_deps = Vec::new();
     for (dep, value) in deps.iter().zip(laid.values.iter()) {
         run_deps.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() });
     }
-    let run_env = blaze_build_script::env(&Given { deps: &run_deps, ..given }, alloc);
-    let mut laid_folders = Scratch::new(alloc);
+    let run_env = blaze_build_script::env(&Given { deps: &run_deps, ..given });
+    let mut laid_folders = Vec::new();
     for folder in laid.folders.iter() {
         laid_folders.push(folder.as_str());
     }
-    let mut dep_reads = Scratch::new(alloc);
+    let mut dep_reads = Vec::new();
     if let Some(ws) = ws_root_dir.as_deref().filter(|&ws| ws != package_dir.as_str()) {
         dep_reads.push(ws);
     }
@@ -1395,14 +1377,14 @@ pub(crate) fn native_outputs_in<'a>(
         dep_reads.push(written);
     }
     dep_reads.extend_from_slice(&laid_folders);
-    let mut dep_shown = Scratch::new(alloc);
+    let mut dep_shown = Vec::new();
     for (real, shown) in laid.shown.iter() {
         dep_shown.push((real.as_str(), shown.as_str()));
     }
     // Linux Landlock extra sysroot roots — exact 1:1 parity with `resolve_linux_sysroot`'s
     // `sdk_version` (`<sdk_extra>/include`, NixOS `sdk_lib`/`sdk_rpaths`, keyed FHS libc/CRT
     // files, external symlink targets, and external `sdk_dynamic_linker`) (Rule 21, Rule 30).
-    let mut sysroot_extra_reads = Scratch::new(alloc);
+    let mut sysroot_extra_reads = Vec::new();
     if native.sysroot == Sysroot::LinuxHost {
         for path in native.sdk_extra_reads.iter() {
             sysroot_extra_reads.push(path);
@@ -1410,7 +1392,7 @@ pub(crate) fn native_outputs_in<'a>(
     }
     let shelf = Shelf { dir: native.shelf, clang_major };
     let linux_clang_cfg = if !native.shelf.is_empty() && matches!(native.sysroot, Sysroot::LinuxHost | Sysroot::Pinned { .. }) {
-        let mut shown_maps = Scratch::new(alloc);
+        let mut shown_maps = Vec::new();
         shown_maps.push(("/out", out_dir.as_str()));
         shown_maps.push((root.seen().mount(), package_dir.as_str()));
         for (real, shown) in dep_shown.iter() {
@@ -1439,7 +1421,6 @@ pub(crate) fn native_outputs_in<'a>(
             shelf,
             host_tools::runs_out_dir(&tools),
             &mut work_guard,
-            alloc,
         )?)
     } else {
         None
@@ -1478,12 +1459,12 @@ pub(crate) fn native_outputs_in<'a>(
         ),
         None => None,
     };
-    let ran = run_script(&run, alloc);
+    let ran = run_script(&run);
     let rpc_report = match probe_rpc {
         Some(server) => Some(server.finish().map_err(facts_error)?),
         None => None,
     };
-    let asked = native_facts::reads_with_rpc(&facts, pins, rpc_report.as_ref(), alloc).map_err(facts_error)?;
+    let asked = native_facts::reads_with_rpc(&facts, pins, rpc_report.as_ref()).map_err(facts_error)?;
     let ran = match ran {
         Ok(ran) => ran,
         Err(run) if !asked.refused.is_empty() => return Err(NativeUnitError::FactRefused { package: pkg(), refused: asked.refused, run }),
@@ -1494,7 +1475,7 @@ pub(crate) fn native_outputs_in<'a>(
     // watches the entire package. The script binary and its supplied environment are
     // already part of `base`, including values of watched environment variables.
     let certified = match ws_root_dir.as_deref() {
-        Some(ws_real) => cargo_member_reads(native.fs_root, &tree, ws_real, &package_dir, &out_dir, &ran.rerun_if_changed, !ran.rerun_if_env_changed.is_empty(), alloc),
+        Some(ws_real) => cargo_member_reads(native.fs_root, &tree, ws_real, &package_dir, &out_dir, &ran.rerun_if_changed, !ran.rerun_if_env_changed.is_empty()),
         None => None,
     };
     let mut reads = std::vec::Vec::new();
@@ -1507,7 +1488,7 @@ pub(crate) fn native_outputs_in<'a>(
     } else if let Some(ws_real) = ws_root_dir.as_deref() {
         // Fetched memory packages are pinned by the lock and base key. Only direct workspace
         // trees need a coarse read for each name when certification cannot narrow the set.
-        let entries = listed_workspace_with_dirs(Path::new(ws_real), ws_real, &tree, alloc)
+        let entries = listed_workspace_with_dirs(Path::new(ws_real), ws_real, &tree)
             .map_err(|e| NativeUnitError::Files { package: pkg(), folder: ws_real.to_owned(), why: e.to_string() })?;
         // File digests alone cannot invalidate a negative lookup when a new name appears.
         reads.reserve(entries.len() + 1);
@@ -1538,23 +1519,22 @@ enum RerunTarget {
 
 /// Materialize Cargo's declared dependency set as the same checked file/listing rows
 /// consumed by the script cache. An unrepresentable path falls back to the whole workspace.
-fn cargo_member_reads<'a>(
+fn cargo_member_reads(
     _fs_root: &Path,
     tree: &Tree,
     ws_real: &str,
     pkg_real: &str,
     out_dir: &str,
-    rerun_if_changed: &[GuardedString<'_>],
+    rerun_if_changed: &[String],
     has_rerun_env: bool,
-    alloc: Alloc<'a>,
-) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<ContentId>)>> {
+) -> Option<Vec<(&'static str, String, Option<ContentId>)>> {
     let pkg_rel = strip_dir_prefix(pkg_real, ws_real)?;
-    let mut paths = Scratch::new(alloc);
+    let mut paths = Vec::new();
     if rerun_if_changed.is_empty() && !has_rerun_env {
         paths.push(CapString::from(pkg_rel));
     } else {
         for raw in rerun_if_changed {
-            match resolve_rerun_path(raw.as_str(), ws_real, pkg_rel, out_dir, alloc) {
+            match resolve_rerun_path(raw.as_str(), ws_real, pkg_rel, out_dir) {
                 RerunTarget::WorkspaceRel(rel) => paths.push(rel),
                 RerunTarget::WorkspaceRoot => paths.push(CapString::from("")),
                 RerunTarget::OutDir => {}
@@ -1562,27 +1542,27 @@ fn cargo_member_reads<'a>(
             }
         }
     }
-    let mut reads = GuardedVec::new(alloc);
+    let mut reads = Vec::new();
     for path in paths.iter() {
         let rel = path.as_str();
         match TreeRead::File.answer(tree, rel).ok()? {
             Some(digest) if digest != NOT_A_FILE => {
-                reads.push(("file:", GuardedString::from_str(rel, alloc), Some(digest)));
+                reads.push(("file:", String::from(rel), Some(digest)));
             }
             None if !rel.is_empty() => {
-                reads.push(("file:", GuardedString::from_str(rel, alloc), None));
+                reads.push(("file:", String::from(rel), None));
             }
             Some(_) | None => {
                 let full = if rel.is_empty() { pkg_real.to_owned() } else { format!("{ws_real}/{rel}") };
-                let (dirs, files) = walk_tree(Path::new(&full), alloc).ok()?;
-                reads.push(("dir:", GuardedString::from_str(rel, alloc), TreeRead::Listing.answer(tree, rel).ok()?));
+                let (dirs, files) = walk_tree(Path::new(&full)).ok()?;
+                reads.push(("dir:", String::from(rel), TreeRead::Listing.answer(tree, rel).ok()?));
                 for (entries, prefix) in [(dirs.as_slice(), "dir:"), (files.as_slice(), "file:")] {
                     for entry in entries {
-                        let name = join_rel(rel, entry.as_str(), alloc);
+                        let name = join_rel(rel, entry.as_str());
                         if !tree.is_direct(name.as_str()) {
                             return None;
                         }
-                        reads.push((prefix, GuardedString::from_str(name.as_str(), alloc), answer_now(tree, &format!("{prefix}{name}")).ok()?));
+                        reads.push((prefix, String::from(name.as_str()), answer_now(tree, &format!("{prefix}{name}")).ok()?));
                     }
                 }
             }
@@ -1602,8 +1582,8 @@ fn strip_dir_prefix<'p>(path: &'p str, dir: &str) -> Option<&'p str> {
     }
 }
 
-fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>) -> RerunTarget {
-    let mut segs = Scratch::new(alloc);
+fn normalize_under_workspace(base_rel: &str, raw_rel: &str) -> RerunTarget {
+    let mut segs = Vec::new();
     if !base_rel.is_empty() {
         for seg in base_rel.split('/') {
             if !seg.is_empty() {
@@ -1638,7 +1618,7 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>
 /// Resolves a `cargo:rerun-if-changed=<raw>` path to a normalized workspace-relative path.
 /// Returns `WorkspaceRoot` or `Escape` when the path cannot be safely narrowed below the full
 /// workspace root, causing certification to fall back to the coarse workspace read list.
-fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str, alloc: Alloc<'a>) -> RerunTarget {
+fn resolve_rerun_path(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str) -> RerunTarget {
     if raw.is_empty() {
         return RerunTarget::Escape;
     }
@@ -1650,23 +1630,23 @@ fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str
             return RerunTarget::OutDir;
         }
         if let Some(rest) = strip_dir_prefix(raw, ws_real) {
-            return normalize_under_workspace("", rest, alloc);
+            return normalize_under_workspace("", rest);
         }
         if let Some(rest) = strip_dir_prefix(raw, "/workspace") {
-            return normalize_under_workspace("", rest, alloc);
+            return normalize_under_workspace("", rest);
         }
         return RerunTarget::Escape;
     }
-    normalize_under_workspace(pkg_rel, raw, alloc)
+    normalize_under_workspace(pkg_rel, raw)
 }
 
-fn join_rel<'a>(base: &str, sub: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
+fn join_rel(base: &str, sub: &str) -> String {
     if base.is_empty() {
-        GuardedString::from_str(sub, alloc)
+        String::from(sub)
     } else if sub.is_empty() {
-        GuardedString::from_str(base, alloc)
+        String::from(base)
     } else {
-        let mut path = GuardedString::with_capacity(base.len() + 1 + sub.len(), alloc);
+        let mut path = crate::initial_text(base.len() + 1 + sub.len());
         path.push_str(base);
         path.push('/');
         path.push_str(sub);
@@ -1688,11 +1668,10 @@ pub(crate) mod tests {
         toolchain::Mode,
     };
     use blaze_manifest::lock::LockId;
-    use blaze_unit_graph::{CfgAtom, Resolver, Scratch, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
+    use blaze_unit_graph::{CfgAtom, Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
     use edition::PackageEdition;
 
     use super::{NativeKeyParts, placed, runner_key, sdk_version};
-    use blaze_unit_graph::scratch as graph_column;
 
     #[test]
     fn cached_package_rechecks_nested_bytes_and_empty_directories() {
@@ -1704,7 +1683,7 @@ pub(crate) mod tests {
         let name = work.to_str().required("utf8");
         let root = crate::record::subdir_for_abs(&fs_root, name).required("work root");
         let files = [("sub/.input".to_owned(), b"abc".to_vec())];
-        let cached = || super::cached_mem_pkg_folder(&root, name, "run", "pkg", &files, blaze_own::testing::heap().alloc());
+        let cached = || super::cached_mem_pkg_folder(&root, name, "run", "pkg", &files);
         let folder = cached().required("publish");
         assert_eq!(cached().required("hit"), folder);
         let nested = std::path::Path::new(&folder).join("sub/.input");
@@ -1716,12 +1695,11 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(work).required("cleanup");
     }
 
-    pub(crate) fn unit_text(s: &str) -> Text<'static> {
-        Text::from_str_in(s, blaze_own::testing::heap().alloc())
+    pub(crate) fn unit_text(s: &str) -> String {
+        String::from(s)
     }
 
-    pub(crate) fn unit(name: &str, kind: UnitKind<'static>, deps: &[u32], build_script: Option<u32>) -> Unit<'static> {
-        let alloc = blaze_own::testing::heap().alloc();
+    pub(crate) fn unit(name: &str, kind: UnitKind, deps: &[u32], build_script: Option<u32>) -> Unit {
         Unit {
             package: LockId(0),
             name: unit_text(name),
@@ -1732,10 +1710,10 @@ pub(crate) mod tests {
             edition: PackageEdition::of_manifest("2021").required("an edition"),
             crate_name: unit_text(name),
             root: unit_text("build.rs"),
-            features: graph_column(alloc),
-            cfg: graph_column(alloc),
+            features: Vec::new(),
+            cfg: Vec::new(),
             deps: {
-                Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: unit_text("dep"), unit: UnitId(u) }), alloc)
+                Vec::from_iter(deps.iter().map(|&u| UnitDep { name: unit_text("dep"), unit: UnitId(u) }))
             },
             build_script: build_script.map(UnitId),
             links: None,
@@ -1743,10 +1721,9 @@ pub(crate) mod tests {
     }
 
     /// The external unit graph owns its vectors. Fixtures supply fixed arrays.
-    pub(crate) fn unit_graph<const N: usize>(resolver: Resolver, units: [Unit<'static>; N]) -> UnitGraph<'static> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let units = { Scratch::from_iter(units, alloc) };
-        UnitGraph { units, resolver, meta: graph_column(alloc), left_out: graph_column(alloc) }
+    pub(crate) fn unit_graph<const N: usize>(resolver: Resolver, units: [Unit; N]) -> UnitGraph {
+        let units = { Vec::from_iter(units) };
+        UnitGraph { units, resolver, meta: Vec::new(), left_out: Vec::new() }
     }
 
     /// Every build script is placed natively across `Check`, `Build`, and `Run`, preserving the
@@ -1754,7 +1731,6 @@ pub(crate) mod tests {
     /// the native compiler/sysroot parts.
     #[test]
     fn script_unit_places_a_native_class_script_native_for_build_and_keys_it_apart() {
-        let alloc = blaze_own::testing::heap().alloc();
         let graph = unit_graph(Resolver::V3, [
             unit("zstd-sys", UnitKind::BuildScript, &[1], None), // 0
             unit("cc", UnitKind::Lib, &[], None), // 1
@@ -1764,15 +1740,15 @@ pub(crate) mod tests {
             unit("pure", UnitKind::Lib, &[], Some(2)), // 5
         ]);
 
-        let native = placed(&graph, UnitId(0), Mode::Build, alloc);
-        let pure_native = placed(&graph, UnitId(2), Mode::Build, alloc);
+        let native = placed(&graph, UnitId(0), Mode::Build);
+        let pure_native = placed(&graph, UnitId(2), Mode::Build);
         assert_eq!(native, Runner::Native { because: UnitId(1) });
         assert_eq!(pure_native, Runner::Native { because: UnitId(2) });
-        assert_eq!(placed(&graph, UnitId(0), Mode::Run, alloc), native);
-        assert_eq!(placed(&graph, UnitId(0), Mode::Check, alloc), native);
-        assert_eq!(placed(&graph, UnitId(2), Mode::Check, alloc), pure_native);
+        assert_eq!(placed(&graph, UnitId(0), Mode::Run), native);
+        assert_eq!(placed(&graph, UnitId(0), Mode::Check), native);
+        assert_eq!(placed(&graph, UnitId(2), Mode::Check), pure_native);
 
-        let cfg = [CfgAtom::flag("unix", alloc)];
+        let cfg = [CfgAtom::flag("unix")];
         let given = Given {
             package: PackageFacts { name: "zstd-sys", version: "1.0.0", ..PackageFacts::default() },
             seen: blaze_expand::seen::SeenRoot::Package,
@@ -1782,7 +1758,7 @@ pub(crate) mod tests {
             host: "aarch64-apple-darwin",
             deps: &[],
         };
-        let env = blaze_build_script::env(&given, alloc);
+        let env = blaze_build_script::env(&given);
         let parts_a = NativeKeyParts { compiler: [4; 32], target: "aarch64-apple-darwin", sysroot: "macos-sdk 27.2", host_tools: &[] };
         let parts_b = NativeKeyParts { compiler: [5; 32], target: "aarch64-apple-darwin", sysroot: "macos-sdk 27.2", host_tools: &[] };
         let key_of = |runner: Runner, parts: &NativeKeyParts<'_>| {
@@ -1794,7 +1770,7 @@ pub(crate) mod tests {
                 limits: RunLimits::STANDARD,
                 runner: runner_key(runner, parts),
             };
-            key::base(&inputs, &mut super::GuardedVec::new_in(alloc))
+            key::base(&inputs, &mut Vec::new())
         };
         assert_ne!(key_of(native, &parts_a), key_of(native, &parts_b));
         println!("placed: zstd-sys build {native:?}, pure build {pure_native:?}");
@@ -1804,7 +1780,6 @@ pub(crate) mod tests {
     /// every mode, naming the least toolchain-class unit in their closure.
     #[test]
     fn a_script_whose_closure_cannot_be_wasm_is_native_in_check() {
-        let alloc = blaze_own::testing::heap().alloc();
         let graph = unit_graph(Resolver::V3, [
             unit("turso_sdk_kit", UnitKind::BuildScript, &[1], None), // 0
             unit("bindgen", UnitKind::Lib, &[2], None), // 1
@@ -1815,9 +1790,9 @@ pub(crate) mod tests {
             unit("spawns_only", UnitKind::BuildScript, &[5], None), // 6
         ]);
         for mode in [Mode::Check, Mode::Build, Mode::Run] {
-            assert_eq!(placed(&graph, UnitId(0), mode, alloc), Runner::Native { because: UnitId(1) }, "{mode:?}");
-            assert_eq!(placed(&graph, UnitId(4), mode, alloc), Runner::Native { because: UnitId(1) }, "{mode:?}");
-            assert_eq!(placed(&graph, UnitId(6), mode, alloc), Runner::Native { because: UnitId(5) }, "{mode:?}");
+            assert_eq!(placed(&graph, UnitId(0), mode), Runner::Native { because: UnitId(1) }, "{mode:?}");
+            assert_eq!(placed(&graph, UnitId(4), mode), Runner::Native { because: UnitId(1) }, "{mode:?}");
+            assert_eq!(placed(&graph, UnitId(6), mode), Runner::Native { because: UnitId(5) }, "{mode:?}");
         }
     }
 
@@ -1833,11 +1808,10 @@ pub(crate) mod tests {
 
     #[test]
     fn rerun_if_changed_path_resolution_handles_member_root_and_escapes() {
-        let alloc = blaze_own::testing::heap().alloc();
         let ws = "/repo";
         let pkg = "crates/chainspec";
         let out = "/work/out/abc";
-        let resolved = |raw: &str| { super::resolve_rerun_path(raw, ws, pkg, out, alloc) };
+        let resolved = |raw: &str| { super::resolve_rerun_path(raw, ws, pkg, out) };
         assert!(matches!(resolved("build.rs"), super::RerunTarget::WorkspaceRel(path) if path.as_str() == "crates/chainspec/build.rs"));
         assert!(matches!(resolved("src/zone_verifier/pcrs.json"), super::RerunTarget::WorkspaceRel(path) if path.as_str() == "crates/chainspec/src/zone_verifier/pcrs.json"));
         assert!(matches!(resolved("../../mainnet-network-identity.json"), super::RerunTarget::WorkspaceRel(path) if path.as_str() == "mainnet-network-identity.json"));
@@ -1854,7 +1828,6 @@ pub(crate) mod tests {
 
     #[test]
     fn cargo_rerun_directives_track_declared_files_and_absence() {
-        let alloc = blaze_own::testing::heap().alloc();
         let root = std::env::current_dir().required("cwd");
         let (_io, fs_root) = crate::record::native_fs_root_for_test(&root).required("fs root");
         let tree = crate::script_sandbox::mem_tree(
@@ -1862,24 +1835,23 @@ pub(crate) mod tests {
             "", None,
         );
         let changed = [
-            blaze_build_script::guarded::GuardedString::from_str("build.rs", alloc),
-            blaze_build_script::guarded::GuardedString::from_str("new.json", alloc),
+            String::from("build.rs"),
+            String::from("new.json"),
         ];
-        let reads = super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &changed, false, alloc)
+        let reads = super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &changed, false)
             .required("Cargo directives");
         assert!(reads.iter().any(|(kind, path, digest)| *kind == "file:" && path.as_str() == "pkg/build.rs" && digest.is_some()));
         assert!(reads.iter().any(|(kind, path, digest)| *kind == "file:" && path.as_str() == "pkg/new.json" && digest.is_none()));
         assert!(!reads.iter().any(|(_, path, _)| path.as_str().contains("other")));
-        assert!(super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &[], true, alloc)
+        assert!(super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &[], true)
             .required("environment-only directive").is_empty());
-        let escape = [blaze_build_script::guarded::GuardedString::from_str("../../../secret", alloc)];
-        assert!(super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &escape, false, alloc).is_none());
+        let escape = [String::from("../../../secret")];
+        assert!(super::cargo_member_reads(&fs_root, &tree, "/workspace", "/workspace/pkg", "/out", &escape, false).is_none());
     }
 
     #[test]
     fn archive_only_scripts_cannot_be_replaced_by_an_interpretable_source() {
         use crate::patches::inproc_eval::{BailReason, InprocOutcome};
-        let alloc = blaze_own::testing::heap().alloc();
         let tree = crate::script_sandbox::mem_tree([
             ("build.rs", b"fn main() {}".as_slice()),
             ("extra.rs", b"".as_slice()),
@@ -1900,7 +1872,7 @@ pub(crate) mod tests {
                 deadline: crate::native_setting::NATIVE_RUN_DEADLINE,
             };
             let result = super::source_outputs(
-                inputs, &graph, UnitId(0), None, &tree, &crate::script_sandbox::ScriptRoot::package(), alloc,
+                inputs, &graph, UnitId(0), None, &tree, &crate::script_sandbox::ScriptRoot::package(),
             );
             assert!(matches!(result, InprocOutcome::Bail(BailReason::Unsupported)), "{name}");
         }
@@ -1910,7 +1882,6 @@ pub(crate) mod tests {
     fn linux_reports_missing_host_tools_without_falling_back() {
         const LINUX: &str = "aarch64-unknown-linux-gnu";
         const MACOS: &str = "aarch64-apple-darwin";
-        let alloc = blaze_own::testing::heap().alloc();
         let graph = unit_graph(Resolver::V3, [
             unit("libz-ng-sys", UnitKind::BuildScript, &[1], None), // 0: cmake
             unit("cmake", UnitKind::Lib, &[], None), // 1
@@ -1967,10 +1938,10 @@ pub(crate) mod tests {
             producer: None,
         };
 
-        assert_eq!(placed(&graph, UnitId(0), Mode::Build, alloc), Runner::Native { because: UnitId(1) });
-        assert_eq!(placed(&graph, UnitId(2), Mode::Check, alloc), Runner::Native { because: UnitId(3) });
-        assert_eq!(placed(&graph, UnitId(7), Mode::Build, alloc), Runner::Native { because: UnitId(3) });
-        assert_eq!(super::placed_in_store(store.as_path(), &graph, UnitId(7), Mode::Build, LINUX, alloc), Runner::Native { because: UnitId(3) });
+        assert_eq!(placed(&graph, UnitId(0), Mode::Build), Runner::Native { because: UnitId(1) });
+        assert_eq!(placed(&graph, UnitId(2), Mode::Check), Runner::Native { because: UnitId(3) });
+        assert_eq!(placed(&graph, UnitId(7), Mode::Build), Runner::Native { because: UnitId(3) });
+        assert_eq!(super::placed_in_store(store.as_path(), &graph, UnitId(7), Mode::Build, LINUX), Runner::Native { because: UnitId(3) });
 
         let linux_setting = make_setting(LINUX, blaze_build_script::toolchain::Sysroot::LinuxHost);
         let run_native = |setting: &crate::script_unit::Setting<'_>, script: UnitId, because: UnitId| {
@@ -1979,7 +1950,7 @@ pub(crate) mod tests {
                 submodules: std::sync::Arc::from([]),
                 git: None,
             };
-            super::native_outputs(setting, &graph, script, script, because, tree, crate::script_sandbox::ScriptRoot::package(), &[], &[], alloc)
+            super::native_outputs(setting, &graph, script, script, because, tree, crate::script_sandbox::ScriptRoot::package(), &[], &[])
         };
         assert!(matches!(run_native(&linux_setting, UnitId(0), UnitId(1)), Err(super::NativeUnitError::MissingHostTool { tool: "cmake", .. })));
         assert!(matches!(run_native(&linux_setting, UnitId(2), UnitId(3)), Err(super::NativeUnitError::MissingHostTool { tool: "perl", .. })));
@@ -1996,12 +1967,12 @@ pub(crate) mod tests {
         // A supported script needs no module. Refusal must still require the
         // binary even when the script already emitted a valid instruction.
         let runtime = crate::script::ScriptRuntime::new(&store, fs_root.clone()).required("runtime");
-        let side_cfg = [CfgAtom::pair("target_os", "linux", alloc)];
+        let side_cfg = [CfgAtom::pair("target_os", "linux")];
         let run_source = |setting: &crate::script_unit::Setting<'_>, source: &str| {
             let tree = crate::script_sandbox::mem_tree([("build.rs", source.as_bytes())], "", None);
             crate::script_unit::outputs_given(
                 &runtime, setting, &graph, UnitId(8), Some(&side_cfg), tree,
-                crate::script_sandbox::ScriptRoot::package(), &[], alloc,
+                crate::script_sandbox::ScriptRoot::package(), &[],
             )
         };
         // Only the selected side has target_os. Dropping side_cfg would bail
@@ -2029,7 +2000,6 @@ pub(crate) mod tests {
 
     #[test]
     fn stage_linux_clang_cfg_supports_whitespace_in_work_and_cleans_up_on_drop() {
-        let alloc = blaze_own::testing::heap().alloc();
         let base = std::env::temp_dir().join(format!("blaze home with spaces {}", std::process::id()));
         let work = base.join(blaze_paths::home::NATIVE_WORK).join("check");
         let shelf = base.join(blaze_paths::home::TOOLCHAIN).join("clang/deadbeef");
@@ -2065,7 +2035,7 @@ pub(crate) mod tests {
         };
         let staged_dir_path;
         {
-            let mut guard = super::RunWorkGuard::with_world(&fs_root, work_root, alloc);
+            let mut guard = super::RunWorkGuard::with_world(&fs_root, work_root);
             let cfg_path = ({
                 super::stage_linux_clang_cfg(
                     &native,
@@ -2076,7 +2046,6 @@ pub(crate) mod tests {
                     blaze_build_script::toolchain::Shelf { dir: native.shelf, clang_major: "23" },
                     false,
                     &mut guard,
-                    alloc,
                 )
             })
             .unwrap_or_else(|e| panic!("whitespace home must stage clang.cfg cleanly: {e}"));
@@ -2110,7 +2079,6 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn create_private_cfg_dir_in_enforces_0700_atomic_creation_and_refuses_shared_or_missing_parents() {
-        let alloc = blaze_own::testing::heap().alloc();
         let root = std::env::temp_dir().join(format!("blaze-private-cfg-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let shared_dir = root.join("world-writable");
@@ -2132,7 +2100,6 @@ pub(crate) mod tests {
                 &[("/tmp", false), (shared_s, false), ("/path with spaces", false), (private_s, false)],
                 "blaze-test-cfg",
                 my_uid,
-                alloc,
             )
         })
         .ok()
@@ -2143,19 +2110,19 @@ pub(crate) mod tests {
 
         // 2. Subsequent call creates a distinct atomic dir without touching the earlier one.
         std::fs::write(created.join("sentinel"), b"keep").required("sentinel");
-        let (base2, rel2) = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid, alloc) }).ok().required("second dir");
+        let (base2, rel2) = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid) }).ok().required("second dir");
         assert_eq!(base2.as_str(), private_s);
         assert_ne!(rel.as_str(), rel2.as_str());
         assert_eq!(std::fs::read(created.join("sentinel")).required("sentinel intact"), b"keep");
 
         // 3. A mode-0700 parent owned by a different uid is refused loudly.
         let wrong_uid = my_uid.wrapping_add(1);
-        let uid_err = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid, alloc) }).err()
+        let uid_err = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid) }).err()
             .required("mode-0700 directory owned by another uid must be refused");
         assert!(uid_err.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", uid_err.as_str());
 
         // 4. When only shared/world-writable or whitespace paths are offered, refuses loudly.
-        let err = ({ super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid, alloc) }).err()
+        let err = ({ super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid) }).err()
             .required("must refuse when no private whitespace-free parent exists");
         assert!(err.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", err.as_str());
         let _ = std::fs::remove_dir_all(&root);
@@ -2163,8 +2130,7 @@ pub(crate) mod tests {
 
     #[test]
     fn script_closure_is_pure_rust_allows_pure_scripts_and_blocks_cc_and_native_every_mode() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mk = |pkg: u32, name: &str, kind: UnitKind<'static>, deps: &[u32]| Unit {
+        let mk = |pkg: u32, name: &str, kind: UnitKind, deps: &[u32]| Unit {
             package: LockId(pkg),
             feature_side: blaze_unit_graph::HostFeatureSide::Host,
             crate_name: unit_text(&name.replace('-', "_")),
@@ -2183,15 +2149,15 @@ pub(crate) mod tests {
         ]);
 
         assert!(
-            super::script_closure_is_pure_rust(&graph, UnitId(0), alloc),
+            super::script_closure_is_pure_rust(&graph, UnitId(0)),
             "pure-Rust build script without C-toolchain deps can skip clang shelf when VerifiedSafe"
         );
         assert!(
-            !super::script_closure_is_pure_rust(&graph, UnitId(2), alloc),
+            !super::script_closure_is_pure_rust(&graph, UnitId(2)),
             "build script depending on `cc` must NEVER skip clang shelf"
         );
         assert!(
-            !super::script_closure_is_pure_rust(&graph, UnitId(3), alloc),
+            !super::script_closure_is_pure_rust(&graph, UnitId(3)),
             "NATIVE_EVERY_MODE build script must NEVER skip clang shelf"
         );
     }

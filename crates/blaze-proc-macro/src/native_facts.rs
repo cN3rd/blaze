@@ -42,7 +42,6 @@ use blaze_build_script::{
         self, BIN_DIR, LOG_DIR, LOG_FILE, PINS_FILE, PROBES_FILE, PROGRAMS,
         RUSTC_PROBE_PREFIX, SHIM_NAME,
     },
-    guarded::{GuardedString, GuardedVec},
     probe::Table,
 };
 #[cfg(unix)]
@@ -59,9 +58,6 @@ use blaze_fact_shim::{REPLY_V1, pkg_config};
 use blaze_fact_shim::{format_rustc_subject, make_fifo_path, open_fifo_rw_nonblock, reply_digest};
 pub use blaze_fact_shim::{load_rpc_ready, rpc_ask_rustc_probe, shim_main};
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-#[cfg(unix)]
-use blaze_own::Heap;
 #[cfg(unix)]
 use rustix::event::{PollFd, PollFlags};
 
@@ -75,13 +71,11 @@ const RPC_POLL_SLICE: Duration = Duration::from_millis(250);
 #[cfg(unix)]
 use crate::script_probes;
 use crate::{
-    guarded::{format_scratch, join_parts},
     fact_pins::{FactNow, fact_now},
     script_probes::ScriptProbes,
     script_sandbox::{Read, file_answer},
     spawn_route::FactPins,
 };
-
 /// Where the shim is placed under a command's native work folder.
 pub const SHIM_IN_WORK: &str = "fact-shim";
 
@@ -91,8 +85,8 @@ pub const IMAGE_SUBJECT: &str = "native-shim-image";
 
 /// The entire read-only pins file the runner gives its shim. A native child can remove a
 /// question from its writable log. This coarse witness covers such questions as well.
-pub fn pins_digest(pins: Option<&FactPins>, alloc: Alloc<'_>) -> ContentId {
-    let mut text = GuardedString::new_in(alloc);
+pub fn pins_digest(pins: Option<&FactPins>) -> ContentId {
+    let mut text = String::new();
     let borrowed = pins.map(FactPins::as_pins);
     fact_shim::encode_pins(borrowed.as_ref(), &mut text);
     file_answer(text.as_bytes())
@@ -210,8 +204,8 @@ pub struct ShimRun {
 
 /// A fresh facts folder for the run keyed `key_hex` under `work`, answering from `pins`
 /// (`None`: every question is refused by name) and an empty `rustc` probe table.
-pub fn prepare(shim: &str, work: &str, key_hex: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> Result<ShimRun, NativeFactsError> {
-    prepare_with_probes(shim, work, key_hex, pins, "", &Table::EMPTY, alloc)
+pub fn prepare(shim: &str, work: &str, key_hex: &str, pins: Option<&FactPins>) -> Result<ShimRun, NativeFactsError> {
+    prepare_with_probes(shim, work, key_hex, pins, "", &Table::EMPTY)
 }
 
 /// Like [`prepare`], also writing the command's keyed `rustc` probe table (`host` + `table`)
@@ -224,19 +218,18 @@ pub fn prepare_with_probes(
     pins: Option<&FactPins>,
     host: &str,
     table: &Table<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<ShimRun, NativeFactsError> {
     if key_hex.is_empty() || !key_hex.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
         return Err(NativeFactsError::Files { path: key_hex.to_owned(), why: "invalid fact run directory name".to_owned() });
     }
-    let parent = { join_parts(&[work, "/facts"], alloc) };
+    let parent = { ([work, "/facts"]).concat() };
     std::fs::create_dir_all(parent.as_str()).map_err(files(parent.as_str()))?;
     // The child sees this folder on PATH. Keep it stable for a given run key, and hold the
     // lease until reads() has consumed the log. The lock file lies outside the child's grants.
-    let lock = format_scratch(alloc, format_args!("{}/{key_hex}.lock", parent.as_str()));
+    let lock = (format_args!("{}/{key_hex}.lock", parent.as_str())).to_string();
     let lease = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(lock.as_str()).map_err(files(lock.as_str()))?;
     lease.try_lock().map_err(|error| NativeFactsError::Files { path: lock.as_str().to_owned(), why: error.to_string() })?;
-    let name = format_scratch(alloc, format_args!("{}/{key_hex}", parent.as_str()));
+    let name = (format_args!("{}/{key_hex}", parent.as_str())).to_string();
     match std::fs::remove_dir_all(name.as_str()) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -245,7 +238,7 @@ pub fn prepare_with_probes(
     std::fs::create_dir(name.as_str()).map_err(files(name.as_str()))?;
     let real = std::fs::canonicalize(name.as_str()).map_err(files(name.as_str()))?;
     let folder = real.to_str().ok_or_else(|| NativeFactsError::Files { path: name.as_str().to_owned(), why: "not UTF-8".to_owned() })?.to_owned();
-    let snapshot = format_scratch(alloc, format_args!("{folder}/{SHIM_NAME}"));
+    let snapshot = (format_args!("{folder}/{SHIM_NAME}")).to_string();
     // Copy before granting execute. Upgrading the deployed path, even in place, cannot
     // replace the image the run uses. The script may write only to log/ and OUT_DIR.
     let (image, meta) = crate::include_reads::open_artifact(Path::new(shim)).map_err(files(shim))?;
@@ -269,23 +262,23 @@ pub fn prepare_with_probes(
     let log_dir = format!("{folder}/{LOG_DIR}");
     std::fs::create_dir_all(&bin).map_err(files(&bin))?;
     std::fs::create_dir_all(&log_dir).map_err(files(&log_dir))?;
-    let log = format_scratch(alloc, format_args!("{log_dir}/{LOG_FILE}"));
+    let log = (format_args!("{log_dir}/{LOG_FILE}")).to_string();
     std::fs::File::create_new(log.as_str()).map_err(files(log.as_str()))?;
     let links = PROGRAMS.map(|program| format!("{bin}/{program}"));
     for link in &links {
         #[cfg(unix)]
         std::os::unix::fs::symlink(snapshot.as_str(), link).map_err(files(link))?;
         #[cfg(not(unix))]
-        std::fs::hard_link(snapshot.0.as_str(), link).map_err(files(link))?;
+        std::fs::hard_link(snapshot.as_str(), link).map_err(files(link))?;
     }
-    let mut text = GuardedString::new_in(alloc);
+    let mut text = String::new();
     let borrowed = pins.map(FactPins::as_pins);
     fact_shim::encode_pins(borrowed.as_ref(), &mut text);
     let pins_path = format!("{folder}/{PINS_FILE}");
     write_file(&pins_path, text.as_bytes()).map_err(files(&pins_path))?;
-    let mut probes_bytes = GuardedVec::new_in(alloc);
+    let mut probes_bytes = Vec::new();
     fact_shim::encode_probes(host, table, &mut probes_bytes);
-    let probes_path = { join_parts(&[folder.as_str(), "/", PROBES_FILE], alloc) };
+    let probes_path = { ([folder.as_str(), "/", PROBES_FILE]).concat() };
     write_file(probes_path.as_str(), probes_bytes.as_slice()).map_err(files(probes_path.as_str()))?;
     Ok(ShimRun { shim: snapshot.as_str().to_owned(), bin, log_dir, links, folder, _lease: Arc::new(lease) })
 }
@@ -353,8 +346,8 @@ fn read_child_file(path: &str, cap: usize) -> std::io::Result<std::vec::Vec<u8>>
 }
 
 #[cfg(unix)]
-fn write_rpc_response_and_wake(rpc_dir: &str, id: &str, resp: &ProbeRpcResponse<'_>, alloc: Alloc<'_>) -> Result<(), NativeFactsError> {
-    let mut encoded = GuardedVec::new_in(alloc);
+fn write_rpc_response_and_wake(rpc_dir: &str, id: &str, resp: &ProbeRpcResponse<'_>) -> Result<(), NativeFactsError> {
+    let mut encoded = Vec::new();
     let res_tmp = format!("{rpc_dir}/a-{id}.res.tmp");
     let res_path = format!("{rpc_dir}/a-{id}.res");
     fact_shim::encode_probe_rpc_response(resp, &mut encoded)
@@ -373,7 +366,7 @@ fn write_rpc_response_and_wake(rpc_dir: &str, id: &str, resp: &ProbeRpcResponse<
 }
 
 #[cfg(unix)]
-fn refuse_rpc(rpc_dir: &str, id: &str, stderr: &str, alloc: Alloc<'_>) -> Result<(), NativeFactsError> {
+fn refuse_rpc(rpc_dir: &str, id: &str, stderr: &str) -> Result<(), NativeFactsError> {
     let resp = ProbeRpcResponse {
         answered: false,
         code: REFUSED_CODE,
@@ -382,7 +375,7 @@ fn refuse_rpc(rpc_dir: &str, id: &str, stderr: &str, alloc: Alloc<'_>) -> Result
         stdout: b"",
         stderr: stderr.as_bytes(),
     };
-    write_rpc_response_and_wake(rpc_dir, id, &resp, alloc)
+    write_rpc_response_and_wake(rpc_dir, id, &resp)
 }
 
 #[cfg(unix)]
@@ -393,22 +386,11 @@ fn handle_one_probe_rpc(
     host: &str,
     probes: &ScriptProbes,
     report: &mut ProbeRpcReport,
-    refusal_alloc: Alloc<'_>,
 ) -> Result<(), NativeFactsError> {
-    let Ok(frame) = blaze_mem::Frame::new(blaze_mem::Tag::Other) else {
-        let err_msg = format!("{SHIM_NAME}: probe RPC failed: unable to reserve scratch frame\n");
-        report.refused.push(ProbeRpcRefusal {
-            subject: "rustc\n<probe-rpc>".to_owned(),
-            why: "unable to reserve scratch frame".to_owned(),
-        });
-        return refuse_rpc(rpc_dir, id, &err_msg, refusal_alloc);
-    };
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
     let mut refuse_request = |why: std::string::String| {
         let stderr = format!("{SHIM_NAME}: probe RPC refused (rule 3): {why}\n");
         report.refused.push(ProbeRpcRefusal { subject: "rustc\n<probe-rpc>".to_owned(), why });
-        refuse_rpc(rpc_dir, id, &stderr, alloc)
+        refuse_rpc(rpc_dir, id, &stderr)
     };
     let req_path = format!("{rpc_dir}/q-{id}.req");
     let read = read_child_file(&req_path, MAX_RPC_REQ_BYTES);
@@ -420,7 +402,7 @@ fn handle_one_probe_rpc(
             "reading probe RPC request `{req_path}`: {read}; removing request: {remove}"
         )),
     };
-    let req = match fact_shim::decode_probe_rpc_request(raw.as_slice(), alloc) {
+    let req = match fact_shim::decode_probe_rpc_request(raw.as_slice()) {
         Ok(req) if &req.token == expected_token => req,
         Ok(_) => {
             return refuse_request("probe RPC authentication token mismatch".to_owned());
@@ -449,14 +431,14 @@ fn handle_one_probe_rpc(
                 stdout: &reply.stdout,
                 stderr: &reply.stderr,
             };
-            write_rpc_response_and_wake(rpc_dir, id, &resp, alloc)
+            write_rpc_response_and_wake(rpc_dir, id, &resp)
         }
         Err(err) => {
             let subject = format_rustc_subject(req.args.as_slice());
             let why = err.to_string();
             let stderr = format!("{SHIM_NAME}: `{}` refused (rule 3): {why}\n", subject.replace('\n', " "));
             report.refused.push(ProbeRpcRefusal { subject, why });
-            refuse_rpc(rpc_dir, id, &stderr, alloc)
+            refuse_rpc(rpc_dir, id, &stderr)
         }
     }
 }
@@ -490,7 +472,6 @@ impl ProbeRpcServer {
         let rpc_dir_thread = rpc_dir.clone();
         let server_budget = deadline.saturating_add(Duration::from_secs(5));
 
-        let heap = Heap::process();
         let handle = std::thread::Builder::new()
             .name("blaze-probe-rpc".to_owned())
             .spawn(move || -> Result<ProbeRpcReport, NativeFactsError> {
@@ -505,7 +486,7 @@ impl ProbeRpcServer {
                     Ok(())
                 };
                 let mut report = ProbeRpcReport::default();
-                let mut pending = GuardedVec::new_in(heap.alloc());
+                let mut pending = Vec::new();
                 let mut read_buf = [0u8; 4096];
                 let mut req_file = req_read;
                 let mut handled = 0usize;
@@ -577,7 +558,7 @@ impl ProbeRpcServer {
                                         subject: "rustc\n<probe-rpc>".to_owned(),
                                         why,
                                     });
-                                    refuse_rpc(&rpc_dir_thread, id, &stderr, heap.alloc())?;
+                                    refuse_rpc(&rpc_dir_thread, id, &stderr)?;
                                     break 'outer;
                                 }
                                 handle_one_probe_rpc(
@@ -587,7 +568,6 @@ impl ProbeRpcServer {
                                     &host_owned,
                                     &probes,
                                     &mut report,
-                                    heap.alloc(),
                                 )?;
                             }
                             Err(e) => {
@@ -617,7 +597,7 @@ impl ProbeRpcServer {
         // Own the join handle before the first fallible publication step.
         let server = ProbeRpcServer { req_fifo_path, req_wake, shutdown, handle: Some(handle) };
         // Publish `rpc/ready` ONLY after `req.fifo` is open `O_RDWR` and the server thread is running.
-        let mut ready_bytes = GuardedVec::new_in(heap.alloc());
+        let mut ready_bytes = Vec::new();
         fact_shim::encode_rpc_ready(&RpcReady { token, timeout_ms }, &mut ready_bytes);
         let ready_tmp = format!("{rpc_dir}/{RPC_READY_FILE}.tmp");
         let ready_path = format!("{rpc_dir}/{RPC_READY_FILE}");
@@ -735,8 +715,8 @@ fn receipt(text: &str) -> Option<(&str, ContentId)> {
 }
 
 /// The questions `run`'s shim logged, as reads (without dynamic parent probe RPC).
-pub fn reads(run: &ShimRun, pins: Option<&FactPins>, alloc: Alloc<'_>) -> Result<Asked, NativeFactsError> {
-    reads_with_rpc(run, pins, None, alloc)
+pub fn reads(run: &ShimRun, pins: Option<&FactPins>) -> Result<Asked, NativeFactsError> {
+    reads_with_rpc(run, pins, None)
 }
 
 /// The questions `run`'s shim logged combined with the parent [`ProbeRpcServer`]'s authoritative
@@ -747,7 +727,6 @@ pub fn reads_with_rpc(
     run: &ShimRun,
     pins: Option<&FactPins>,
     rpc: Option<&ProbeRpcReport>,
-    alloc: Alloc<'_>,
 ) -> Result<Asked, NativeFactsError> {
     let path = format!("{}/{LOG_FILE}", run.log_dir);
     // prepare() creates an empty log even when no probe runs. A missing log is a failed
@@ -756,7 +735,7 @@ pub fn reads_with_rpc(
     if log.iter().filter(|&&byte| byte == 0).nth(MAX_FACT_LOG_ENTRIES).is_some() {
         return Err(NativeFactsError::Files { path, why: format!("fact log exceeds {MAX_FACT_LOG_ENTRIES} entries") });
     }
-    let entries = fact_shim::log_entries(&log, alloc).map_err(|error| NativeFactsError::Log { path: path.clone(), error })?;
+    let entries = fact_shim::log_entries(&log).map_err(|error| NativeFactsError::Log { path: path.clone(), error })?;
     let mut asked = Asked::default();
     let mut saw_image = false;
     for &(answered, logged) in entries.iter() {
@@ -785,7 +764,7 @@ pub fn reads_with_rpc(
             // would certify bytes it never attested to having delivered.
             (logged, None)
         } else {
-            let digest = match fact_now(logged, pins, alloc) {
+            let digest = match fact_now(logged, pins) {
                 FactNow::Answer(digest) => digest,
                 FactNow::NoPins => None,
                 FactNow::NotAFact => return Err(NativeFactsError::NotAFact { path: path.clone(), subject: logged.to_owned() }),
@@ -824,12 +803,10 @@ pub fn reads_with_rpc(
 mod rustc_probe_tests {
     use crate::TestValue as _;
     use super::{IMAGE_SUBJECT, LOG_FILE, PROBES_FILE, prepare_with_probes, reads};
-    use blaze_build_script::{
+use blaze_build_script::{
         fact_shim::{self, Reply},
-        guarded::{GuardedString, GuardedVec},
         probe::{Row, Table},
-    };
-    use blaze_ids::ContentId;
+    };    use blaze_ids::ContentId;
 
     #[cfg(unix)]
     #[test]
@@ -861,7 +838,6 @@ mod rustc_probe_tests {
 
     #[test]
     fn prepare_with_probes_writes_table_and_reads_accepts_rustc_probe_entries() {
-        let alloc = blaze_own::testing::heap().alloc();
         let root = std::env::temp_dir().join(format!("blaze-nf-probes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).required("temp dir");
@@ -879,12 +855,11 @@ mod rustc_probe_tests {
             None,
             "aarch64-unknown-linux-gnu",
             &table,
-            alloc,
         )
         .required("prepare_with_probes");
 
         let encoded = std::fs::read(format!("{}/{PROBES_FILE}", run.folder)).required("read probes");
-        let (host, decoded) = { fact_shim::decode_probes(&encoded, alloc).required("decode probes") };
+        let (host, decoded) = { fact_shim::decode_probes(&encoded).required("decode probes") };
         assert_eq!(host, "aarch64-unknown-linux-gnu");
         assert_eq!(decoded.len(), 1);
         assert_eq!(decoded[0].key, ContentId([0xab; 32]));
@@ -892,18 +867,18 @@ mod rustc_probe_tests {
 
         // Append an answered `rustc-probe\n...` log entry and verify `reads` records the shim
         // image witness without failing `NotAFact`.
-        let mut entry = GuardedVec::new_in(alloc);
+        let mut entry = Vec::new();
         let reply = Reply {
             code: 0,
-            stdout: GuardedString::new_in(alloc),
-            stderr: GuardedString::new_in(alloc),
+            stdout: String::new(),
+            stderr: String::new(),
             answered: true,
-            subject: GuardedString::from_str_in(&format!("rustc-probe\n{:x}", rows[0].key), alloc),
+            subject: String::from(&format!("rustc-probe\n{:x}", rows[0].key)),
         };
         fact_shim::log_entry(&reply, &mut entry);
         std::fs::write(format!("{}/{LOG_FILE}", run.log_dir), entry.as_slice()).required("write log");
 
-        let asked = reads(&run, None, alloc).required("reads accepts rustc-probe");
+        let asked = reads(&run, None).required("reads accepts rustc-probe");
         assert!(asked.refused.is_empty());
         assert_eq!(asked.reads.len(), 1);
         assert_eq!(asked.reads[0].subject, IMAGE_SUBJECT);
@@ -912,10 +887,10 @@ mod rustc_probe_tests {
         let key = rows[0].key;
         let log = format!("{}/{LOG_FILE}", run.log_dir);
         std::fs::write(&log, format!("arustc-probe\n{key:x}\n{key:x}\0")).required("write complete receipt");
-        reads(&run, None, alloc).required("key and digest");
+        reads(&run, None).required("key and digest");
         for fields in [format!("{key:x}\n"), format!("{key:x}\n{key:x}\nextra"), "ab".to_owned()] {
             std::fs::write(&log, format!("arustc-probe\n{fields}\0")).required("write malformed receipt");
-            assert!(matches!(reads(&run, None, alloc), Err(super::NativeFactsError::Receipt { .. })));
+            assert!(matches!(reads(&run, None), Err(super::NativeFactsError::Receipt { .. })));
         }
 
         // File-backed `rustc` probe snippets enforce the exact same 4 MiB bound as stdin probes.
@@ -932,17 +907,16 @@ mod rustc_probe_tests {
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
 
         // `cargo metadata` is refused honestly with exit 127 and recorded in `asked.refused`.
-        let mut meta_log = GuardedVec::new_in(alloc);
+        let mut meta_log = Vec::new();
         let refused_meta = fact_shim::ask(
             "/run/bin/cargo",
             &["metadata", "--all-features", "--format-version", "1"],
             None,
-            alloc,
         );
         assert_eq!((refused_meta.code, refused_meta.answered), (fact_shim::REFUSED_CODE, false));
         fact_shim::log_entry(&refused_meta, &mut meta_log);
         std::fs::write(format!("{}/{LOG_FILE}", run.log_dir), meta_log.as_slice()).required("write refused meta log");
-        let asked_refused = reads(&run, None, alloc).required("reads parses refused cargo metadata");
+        let asked_refused = reads(&run, None).required("reads parses refused cargo metadata");
         assert_eq!(asked_refused.refused, ["cargo metadata --all-features --format-version 1"]);
 
         let _ = std::fs::remove_dir_all(&root);
@@ -957,7 +931,6 @@ mod rustc_probe_tests {
         use std::sync::Arc;
 
         use blaze_build_script::probe_check::{Cause, CheckerId, Checked, ProbeAnswer, ProbeChecker, Question};
-        use blaze_own::Alloc;
 
         use super::{ProbeRpcServer, load_rpc_ready, reads_with_rpc, rpc_ask_rustc_probe};
         use crate::script_probes::{MemProbeStore, ScriptProbes};
@@ -977,33 +950,32 @@ mod rustc_probe_tests {
                 self.id
             }
 
-            fn check<'a>(&self, question: &Question<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
+            fn check(&self, question: &Question<'_>) -> ProbeAnswer {
                 self.calls.fetch_add(1, Ordering::Relaxed);
                 match question {
                     Question::Compile(c) => {
                         assert_eq!(c.target, HOST);
                         assert!(c.line.cfgs.iter().any(|cfg| *cfg == "anyhow_build_probe"));
                         if c.source == NIGHTLY {
-                            ProbeAnswer::Checked(Checked { errors: 0, first: None, env_read: GuardedVec::new_in(alloc) })
+                            ProbeAnswer::Checked(Checked { errors: 0, first: None, env_read: Vec::new() })
                         } else if c.source == REJECTED {
                             ProbeAnswer::Checked(Checked {
                                 errors: 1,
-                                first: Some(GuardedString::from_str_in("error[E0308]: mismatched types", alloc)),
-                                env_read: GuardedVec::new_in(alloc),
+                                first: Some(String::from("error[E0308]: mismatched types")),
+                                env_read: Vec::new(),
                             })
                         } else {
                             ProbeAnswer::Unknown(Cause::Incomplete {
-                                item: GuardedString::from_str_in("probe_unknown", alloc),
-                                why: GuardedString::from_str_in("planted unknown", alloc),
+                                item: String::from("probe_unknown"),
+                                why: String::from("planted unknown"),
                             })
                         }
                     }
-                    Question::Print(_) => ProbeAnswer::Printed(GuardedString::from_str_in("unix\n", alloc)),
+                    Question::Print(_) => ProbeAnswer::Printed(String::from("unix\n")),
                 }
             }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
         let root = std::env::temp_dir().join(format!("blaze-nf-rpc-e2e-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).required("temp dir");
@@ -1019,7 +991,6 @@ mod rustc_probe_tests {
             None,
             HOST,
             &Table::EMPTY,
-            alloc,
         )
         .required("prepare_with_probes");
 
@@ -1071,7 +1042,7 @@ mod rustc_probe_tests {
         assert_eq!((r4.code, r4.answered, r4.stdout.as_str()), (0, true, "unix\n"));
 
         // 5. Log answered entries and verify `reads_with_rpc` admits cleanly.
-        let mut log_bytes = GuardedVec::new_in(alloc);
+        let mut log_bytes = Vec::new();
         for reply in [&r1, &r2, &r3, &r4] {
             fact_shim::log_entry(reply, &mut log_bytes);
         }
@@ -1084,7 +1055,7 @@ mod rustc_probe_tests {
         assert_eq!(report.answered[0].key, report.answered[1].key);
         assert_eq!(report.answered[0].digest, report.answered[1].digest);
 
-        let asked = reads_with_rpc(&run, None, Some(&report), alloc).required("reads_with_rpc");
+        let asked = reads_with_rpc(&run, None, Some(&report)).required("reads_with_rpc");
         assert!(asked.refused.is_empty());
         assert_eq!(asked.probes.len(), 4);
         assert_eq!(asked.reads.len(), 1);
@@ -1099,7 +1070,6 @@ mod rustc_probe_tests {
             None,
             HOST,
             &Table::EMPTY,
-            alloc,
         )
         .required("prepare_with_probes unk");
         let probes2 = ScriptProbes {
@@ -1114,7 +1084,7 @@ mod rustc_probe_tests {
         let report2 = server2.finish().required("finish server2");
         assert_eq!(report2.refused.len(), 1);
         // Even with empty log file (tampered child), parent ledger still records refusal + digest: None!
-        let asked2 = reads_with_rpc(&run2, None, Some(&report2), alloc).required("reads_with_rpc unk");
+        let asked2 = reads_with_rpc(&run2, None, Some(&report2)).required("reads_with_rpc unk");
         assert!(!asked2.refused.is_empty());
         assert!(asked2.reads.iter().any(|r| r.subject.starts_with("rustc\n--cfg=anyhow_build_probe") && r.digest.is_none()));
 

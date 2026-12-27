@@ -17,22 +17,19 @@ use blaze_record::Digest;
 use crate::TestValue;
 use crate::{
     fact_pins::{FactNow, UserlandText, command_spawn_setting, fact_now, linux_pinned_setting, pinned_setting, read_now},
-    guarded::{format_scratch, guard},
     script_sandbox::{Refusal, ScriptSandbox, SpawnRefusal, Tree},
     spawn_route::SpawnSetting,
     spawn_route_tests::{script, shim},
 };
-
 fn setting(product_version: &str, build_version: &str, darwin_release: &str) -> SpawnSetting {
-    let alloc = blaze_own::testing::heap().alloc();
-    let plist = format_scratch(alloc, format_args!(
+    let plist = (format_args!(
         "<plist version=\"1.0\">\n<dict>\n\t<key>ProductBuildVersion</key>\n\t<string>{build_version}</string>\n\t<key>ProductVersion</key>\n\t<string>{product_version}</string>\n</dict>\n</plist>\n"
-    ));
+    )).to_string();
     let text = UserlandText {
         plist,
         darwin_release: { CapString::from(darwin_release) },
     };
-    pinned_setting("aarch64-apple-darwin", &text, alloc).unwrap_or_else(|e| panic!("{e}"))
+    pinned_setting("aarch64-apple-darwin", &text).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The reply the shim reads back: code, stdout, stderr.
@@ -63,7 +60,7 @@ fn fact_pins_libusb1_sys_pkg_config_is_answered_with_pins() {
     assert!(stderr.starts_with("Package libusb-1.0 was not found in the pkg-config search path.\n"), "{stderr}");
     assert!(stderr.ends_with("Package 'libusb-1.0', required by 'virtual:world', not found\n"), "{stderr}");
     let read = sandbox.reads.iter().find(|read| read.subject == LIBUSB_SUBJECT).required("the fact is in the read list");
-    assert_eq!(FactNow::Answer(read.digest), fact_now(LIBUSB_SUBJECT, script.spawn_setting.pins.as_ref(), blaze_own::testing::heap().alloc()));
+    assert_eq!(FactNow::Answer(read.digest), fact_now(LIBUSB_SUBJECT, script.spawn_setting.pins.as_ref()));
 }
 
 #[test]
@@ -84,7 +81,6 @@ fn fact_pins_none_is_refused_by_name() {
 /// worked out (the list is passed over), and a file read is not a fact's.
 #[test]
 fn fact_pins_reads_are_answered_again_under_todays_pins() {
-    let alloc = blaze_own::testing::heap().alloc();
     let today = setting("27.0.1", "26A434", "27.0.0");
     let script = script(CMode::Deferred, None, today.clone());
     let mut sandbox = ScriptSandbox::new(std::sync::Arc::clone(&script));
@@ -95,19 +91,18 @@ fn fact_pins_reads_are_answered_again_under_todays_pins() {
     let recorded = read.digest.required("an answered fact has a digest");
 
     let tree = Tree::Mem { files: std::sync::Arc::new(Vec::new()), submodules: std::sync::Arc::from([]), git: None };
-    assert_eq!(read_now(&tree, subject, today.pins.as_ref(), alloc), Some(Digest::Is(recorded)));
+    assert_eq!(read_now(&tree, subject, today.pins.as_ref()), Some(Digest::Is(recorded)));
     let upgraded = setting("27.1", "26B12", "27.1.0");
-    assert_ne!(read_now(&tree, subject, upgraded.pins.as_ref(), alloc), Some(Digest::Is(recorded)), "another userland misses");
-    assert_eq!(fact_now(subject, None, alloc), FactNow::NoPins);
-    assert_eq!(read_now(&tree, subject, None, alloc), None);
-    assert_eq!(fact_now("file:build.rs", today.pins.as_ref(), alloc), FactNow::NotAFact);
+    assert_ne!(read_now(&tree, subject, upgraded.pins.as_ref()), Some(Digest::Is(recorded)), "another userland misses");
+    assert_eq!(fact_now(subject, None), FactNow::NoPins);
+    assert_eq!(read_now(&tree, subject, None), None);
+    assert_eq!(fact_now("file:build.rs", today.pins.as_ref()), FactNow::NotAFact);
 }
 
 #[test]
 fn linux_arm64_command_spawn_setting_answers_cc_and_pkg_config_and_refuses_sw_vers() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let setting = command_spawn_setting("aarch64-unknown-linux-gnu", alloc).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(setting, linux_pinned_setting("aarch64-unknown-linux-gnu", alloc).unwrap_or_else(|e| panic!("{e}")));
+    let setting = command_spawn_setting("aarch64-unknown-linux-gnu").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(setting, linux_pinned_setting("aarch64-unknown-linux-gnu").unwrap_or_else(|e| panic!("{e}")));
     let script = script(CMode::Deferred, None, setting);
     let mut sandbox = ScriptSandbox::new(std::sync::Arc::clone(&script));
 

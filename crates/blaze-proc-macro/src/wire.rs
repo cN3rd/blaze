@@ -8,7 +8,6 @@
 
 use core::ops::Bound;
 
-use blaze_build_script::guarded::GuardedVec;
 use blaze_format::cursor;
 
 /// A request outside the bridge protocol supported by this server.
@@ -115,11 +114,11 @@ impl<'a> Reader<'a> {
 }
 
 /// A reply, written into a buffer the server reuses.
-pub(crate) struct Writer<'s, 'a> {
-    pub(crate) out: &'s mut GuardedVec<'a, u8>,
+pub(crate) struct Writer<'s> {
+    pub(crate) out: &'s mut Vec<u8>,
 }
 
-impl Writer<'_, '_> {
+impl Writer<'_> {
     /// Writes `value` over the `usize` written at `at`: a count known only once what it
     /// counts is written.
     pub(crate) fn set_usize(&mut self, at: usize, value: u64) -> Result<(), Malformed> {
@@ -168,11 +167,10 @@ impl Writer<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bound, GuardedVec, Reader, Writer};
-
+use super::{Bound, Reader, Writer};
     #[test]
     fn what_is_written_is_read_back_in_the_bridges_encoding() {
-        let mut out = GuardedVec::new_in(blaze_own::Alloc::global());
+        let mut out = Vec::new();
         let mut w = Writer { out: &mut out };
         w.u8(7);
         w.bool(true);
@@ -226,7 +224,7 @@ mod tests {
     /// `TokenStream::from_str("42")` shows.
     #[test]
     fn a_usize_is_eight_bytes_from_every_client_and_a_count_is_patched_in_place() {
-        let mut out = GuardedVec::new_in(blaze_own::Alloc::global());
+        let mut out = Vec::new();
         let mut w = Writer { out: &mut out };
         w.usize(0);
         w.str("42");

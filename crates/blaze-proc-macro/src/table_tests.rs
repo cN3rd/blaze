@@ -28,7 +28,7 @@ fn answer(k: u32) -> Vec<u8> {
 fn table_bytes(order: &[u32]) -> Vec<u8> {
     let owned: Vec<_> = order.iter().map(|&k| (key(k), list(), answer(k))).collect();
     let mut rows: Vec<_> = owned.iter().map(|(key, list, answer)| (&key.0[..], &list[..], Answer::Loose(&answer[..]))).collect();
-    file_of(&krate(), None, &mut rows, blaze_own::testing::heap().alloc())
+    file_of(&krate(), None, &mut rows)
         .required("canonical table").as_slice().to_vec()
 }
 
@@ -41,7 +41,7 @@ fn table_is_canonical_and_reads_back_complete() {
     for k in 1..=3 {
         let range = table.rows_of(&key(k));
         assert_eq!(range.len(), 1);
-        assert_eq!(table.loose_answer(range.start, blaze_own::testing::heap().alloc()).required("answer").as_slice(), answer(k));
+        assert_eq!(table.loose_answer(range.start).required("answer").as_slice(), answer(k));
     }
 }
 
@@ -49,9 +49,9 @@ fn table_is_canonical_and_reads_back_complete() {
 fn table_store_publishes_whole_and_reopens() {
     let dir = tempfile::Builder::new().prefix("blaze-pm-table-").tempdir_in(".").required("fixture");
     let store = DirStore::expansions(dir.path());
-    let first = super::open(&store, krate(), blaze_own::testing::heap().shared()).required("open empty");
+    let first = super::open(&store, krate()).required("open empty");
     first.insert_bytes(&store, key(1), list(), answer(1)).required("insert");
     assert!(matches!(first.keep(&store, &[]), Ok(Kept::Written { rows: 1, .. })));
-    let again = super::open(&store, krate(), blaze_own::testing::heap().shared()).required("reopen");
+    let again = super::open(&store, krate()).required("reopen");
     assert_eq!(again.table().len(), 1);
 }

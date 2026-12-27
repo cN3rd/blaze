@@ -14,9 +14,6 @@ use std::{
 
 use blaze_comptime_sys::comptime::{Call as ComptimeCall, Want as ComptimeWant, WireLimits, wire::write_call};
 use blaze_expand::{CallPath, Edition, ProcCall, ProcKind, ReadKind, lex};
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-use blaze_own::cap;
 use blaze_proc_macro::{
     host::{CallError, Limits, ProcMacroExecTier, Runtime, RuntimeError, SandboxError},
     module::{Exported, ModuleRecord, NATIVE_MODULE_FILE, SAFETY_MARKER_FILE, sha256_hex},
@@ -579,9 +576,8 @@ fn make_module_record(base: &Path, key: &str, dylib_src: &Path, safety_marker: O
 }
 
 fn make_package(escape_path: &Path) -> Arc<Package> {
-    let alloc = blaze_own::testing::heap().alloc();
     let req_hex = {
-        let mut framed = cap::Vec::new();
+        let mut framed = Vec::new();
         write_call(
             &ComptimeCall::Look { path: b"/package/hello.txt", want: ComptimeWant::Read },
             &mut framed,
@@ -602,7 +598,7 @@ fn make_package(escape_path: &Path) -> Arc<Package> {
     Arc::new(Package::new(files, env).unwrap_or_else(|e| panic!("package: {e:?}")))
 }
 
-fn render_tokens(stream: &blaze_expand::TokenStream<'_>) -> String {
+fn render_tokens(stream: &blaze_expand::TokenStream) -> String {
     use blaze_expand::{Delim, TokenKind};
     let mut out = String::new();
     for tok in stream.tokens() {
@@ -638,8 +634,6 @@ fn extract_pid_from_expanded(rendered: &str) -> u32 {
 
 blaze_sim::kind_test! {
     process fn proc_macro_worker_fd_protocol_and_crash_containment() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
         let host_pid = std::process::id();
 
         let root = std::env::temp_dir().join(format!("blaze-confined-pm-test-{host_pid}"));
@@ -659,7 +653,7 @@ blaze_sim::kind_test! {
         let _ = fs::remove_file(&escape_path);
 
         let package = make_package(&escape_path);
-        let input = lex("", Edition::E2024, alloc).unwrap_or_else(|e| panic!("lex empty input: {e:?}"));
+        let input = lex("", Edition::E2024).unwrap_or_else(|e| panic!("lex empty input: {e:?}"));
         let call = ProcCall {
             kind: ProcKind::FnLike,
             input: &input,
@@ -675,7 +669,7 @@ blaze_sim::kind_test! {
             reads.list().iter().map(|r| (r.kind, reads.subject(r).to_owned(), r.answer)).collect()
         };
 
-        let rt = Runtime::new(heap)
+        let rt = Runtime::new()
             .unwrap_or_else(|e| panic!("create runtime: {e:?}")).with_worker_exe(worker_bin);
 
         // 1. VerifiedSafe proc macro runs via InProcVerifiedSafe (same PID, zero spawn, exact reads).
@@ -684,7 +678,7 @@ blaze_sim::kind_test! {
         let loaded_safe = rt.load(&safe_mod).unwrap_or_else(|e| panic!("load VerifiedSafe module: {e:?}"));
         assert_eq!(loaded_safe.tier(), ProcMacroExecTier::InProcVerifiedSafe);
         let ran_safe = rt
-            .expand(&loaded_safe, &safe_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD, alloc)
+            .expand(&loaded_safe, &safe_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD)
             .unwrap_or_else(|e| panic!("expand VerifiedSafe: {e:?}"));
         let safe_text = render_tokens(&ran_safe.produced.tokens);
         let safe_pid = extract_pid_from_expanded(&safe_text);
@@ -699,7 +693,7 @@ blaze_sim::kind_test! {
         assert_eq!(loaded_mem.tier(), ProcMacroExecTier::ConfinedWorker);
 
         let ran_mem1 = rt
-            .expand(&loaded_mem, &mem_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD, alloc)
+            .expand(&loaded_mem, &mem_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD)
             .unwrap_or_else(|e| panic!("expand MemUnsafeOnly #1: {e:?}"));
         let mem_text1 = render_tokens(&ran_mem1.produced.tokens);
         let mem_pid1 = extract_pid_from_expanded(&mem_text1);
@@ -711,7 +705,7 @@ blaze_sim::kind_test! {
         );
 
         let ran_mem2 = rt
-            .expand(&loaded_mem, &mem_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD, alloc)
+            .expand(&loaded_mem, &mem_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD)
             .unwrap_or_else(|e| panic!("expand MemUnsafeOnly #2: {e:?}"));
         let mem_pid2 = extract_pid_from_expanded(&render_tokens(&ran_mem2.produced.tokens));
         assert_eq!(mem_pid2, mem_pid1, "ConfinedWorker pool must reuse warm worker across calls");
@@ -721,7 +715,7 @@ blaze_sim::kind_test! {
         let loaded_ffi = rt.load(&ffi_mod).unwrap_or_else(|e| panic!("load NativeFfi module: {e:?}"));
         assert_eq!(loaded_ffi.tier(), ProcMacroExecTier::ConfinedWorker);
         let ran_ffi = rt
-            .expand(&loaded_ffi, &ffi_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD, alloc)
+            .expand(&loaded_ffi, &ffi_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD)
             .unwrap_or_else(|e| panic!("expand NativeFfi: {e:?}"));
         let ffi_pid = extract_pid_from_expanded(&render_tokens(&ran_ffi.produced.tokens));
         assert_ne!(ffi_pid, host_pid, "NativeFfi must run in a worker child");
@@ -732,7 +726,7 @@ blaze_sim::kind_test! {
 
         // 3. A plain child may write through ordinary host filesystem access.
         let ran_escape = rt
-            .expand(&loaded_mem, &mem_mod.macros[1], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD, alloc)
+            .expand(&loaded_mem, &mem_mod.macros[1], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD)
             .unwrap_or_else(|e| panic!("escape_write returns its result: {e:?}"));
         let escape_text = render_tokens(&ran_escape.produced.tokens);
         assert!(
@@ -748,7 +742,7 @@ blaze_sim::kind_test! {
         // 4. Crash (`abort()` / `SIGABRT` and `SIGSEGV`) inside ConfinedWorker is trapped as a
         //    typed single-job error without crashing the host test process, AND the pool discards
         //    the dead worker so subsequent expansions succeed on a fresh worker!
-        let abort_err = match rt.expand(&loaded_mem, &mem_mod.macros[2], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD, alloc) {
+        let abort_err = match rt.expand(&loaded_mem, &mem_mod.macros[2], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD) {
             Ok(_) => panic!("crash_abort must fail with typed error"),
             Err(err) => err,
         };
@@ -758,7 +752,7 @@ blaze_sim::kind_test! {
             abort_err.error
         );
 
-        let segv_err = match rt.expand(&loaded_mem, &mem_mod.macros[3], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD, alloc) {
+        let segv_err = match rt.expand(&loaded_mem, &mem_mod.macros[3], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD) {
             Ok(_) => panic!("crash_segv must fail with typed error"),
             Err(err) => err,
         };
@@ -769,7 +763,7 @@ blaze_sim::kind_test! {
         );
 
         let ran_after_crash = rt
-            .expand(&loaded_mem, &mem_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD, alloc)
+            .expand(&loaded_mem, &mem_mod.macros[0], &call, Edition::E2024, Arc::clone(&package), Limits::STANDARD)
             .unwrap_or_else(|e| panic!("pool must spawn a fresh confined worker after a worker crash: {e:?}"));
         let recovered_pid = extract_pid_from_expanded(&render_tokens(&ran_after_crash.produced.tokens));
         assert_ne!(recovered_pid, host_pid);
@@ -778,7 +772,7 @@ blaze_sim::kind_test! {
         // 5. Rule 3 & Rule 9: if the confined worker executable cannot be resolved, fail loudly
         //    at load time with `RuntimeError::Sandbox(SandboxError::WorkerExe { .. })` — NEVER
         //    fall back to unconfined in-process execution!
-        let broken_rt = Runtime::new(heap)
+        let broken_rt = Runtime::new()
             .unwrap_or_else(|e| panic!("create runtime: {e:?}"))
             .with_worker_exe(PathBuf::from("/nonexistent/blaze-worker-missing"));
         let load_err = match broken_rt.load(&mem_mod) {

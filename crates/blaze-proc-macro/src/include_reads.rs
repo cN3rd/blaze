@@ -536,9 +536,8 @@ fn child(dir: &File, name: &std::ffi::OsStr, directory: bool) -> io::Result<File
     use windows_sys::Win32::Storage::FileSystem as win;
     let kind = if directory { 0x0000_0001 } else { 0x0000_0040 };
     use std::os::windows::ffi::OsStrExt;
-    let storage = blaze_own::Erased::new(std::alloc::Global);
-    let mut wide = blaze_build_script::guarded::GuardedVec::new_in(storage.handle());
-    wide.extend_from_iter(name.encode_wide());
+    let mut wide = Vec::new();
+    wide.extend(name.encode_wide());
     let handle = crate::windows_host::open_beneath(
         dir, &wide, win::FILE_READ_DATA | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
         win::FILE_SHARE_READ, 1, 0x0000_0020 | kind,
@@ -582,9 +581,8 @@ mod publication {
         } else {
             (0x0000_0040, win::FILE_WRITE_DATA | win::DELETE, 2, 0)
         };
-        let storage = blaze_own::Erased::new(std::alloc::Global);
-        let mut wide = blaze_build_script::guarded::GuardedVec::new_in(storage.handle());
-        wide.extend_from_iter(name.encode_utf16());
+        let mut wide = Vec::new();
+        wide.extend(name.encode_utf16());
         let opened = crate::windows_host::open_beneath(
             dir, &wide, access | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
             share, disposition, 0x0000_0020 | kind,

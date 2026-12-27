@@ -28,21 +28,17 @@
 //! write equal bytes (rule 25). The depfile names host paths; it is never in the object, and
 //! its reads are made guest paths before any key sees them.
 
-use blaze_own::cap::VecCompat;
 use core::time::Duration;
 use std::io::{Read as _, Write as _};
 
 use blaze_build_script::c_tasks::{Area, CCompiler, Compile, CompilerKind, Compiled, ERROR_LINES, FactError, FileRef, GuestRoots, Lang, Refused, StoreFailed, Today};
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::outputs::{FileLimits, Outputs};
 use blaze_build_script::toolchain::{self, Sysroot};
 use parking_lot::Mutex;
 use blaze_core::linked::Exit;
 use blaze_ids::ContentId;
-use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::Alloc;
+use std::{string::String as CapString, vec::Vec as CapVec};
 
-use crate::guarded::Scratch;
 use blaze_roots::{Digest, ReadList, ReadListOpts, RelPath, Root, RootId, RootKind, Roots, Seen};
 
 use crate::include_reads::{open_artifact, verify_unchanged};
@@ -131,18 +127,17 @@ enum Fact {
 pub struct DiskFacts<'a> {
     fs_root: &'a std::path::Path,
     memo: Mutex<CapVec<(ContentId, Fact)>>,
-    alloc: Alloc<'a>,
 }
 
 impl<'a> DiskFacts<'a> {
-    pub fn new(fs_root: &'a std::path::Path, alloc: Alloc<'a>) -> DiskFacts<'a> {
-        DiskFacts { fs_root, memo: Mutex::new(CapVec::new()), alloc }
+    pub fn new(fs_root: &'a std::path::Path) -> DiskFacts<'a> {
+        DiskFacts { fs_root, memo: Mutex::new(CapVec::new()) }
     }
 
-    fn held(&self, key: ContentId) -> Result<(Option<Fact>, Alloc<'a>), u16> {
+    fn held(&self, key: ContentId) -> Result<Option<Fact>, u16> {
         let memo = self.memo.try_lock_for(LOCK_MOST).ok_or(BUSY)?;
         let found = memo.binary_search_by(|(k, _)| k.0.cmp(&key.0)).ok().and_then(|at| memo.get(at)).map(|entry| entry.1);
-        Ok((found, self.alloc))
+        Ok(found)
     }
 
     fn keep(&self, key: ContentId, fact: Fact) -> Result<(), u16> {
@@ -161,7 +156,7 @@ fn os_code(error: &std::io::Error) -> u16 {
 impl HostFacts for DiskFacts<'_> {
     fn file(&self, host: &str) -> Result<Option<(Digest, u64)>, u16> {
         let key = ContentId::of("native_c host file", host.as_bytes());
-        if let (Some(Fact::File(fact)), _) = self.held(key)? {
+        if let Some(Fact::File(fact)) = self.held(key)? {
             return Ok(fact);
         }
         let fact = match open_artifact(host.as_ref()) {
@@ -188,7 +183,7 @@ impl HostFacts for DiskFacts<'_> {
 
     fn listing(&self, host: &str) -> Result<Option<Digest>, u16> {
         let key = ContentId::of("native_c host listing", host.as_bytes());
-        let (held, alloc) = self.held(key)?;
+        let held = self.held(key)?;
         if let Some(Fact::Listing(fact)) = held {
             return Ok(fact);
         }
@@ -201,7 +196,7 @@ impl HostFacts for DiskFacts<'_> {
                 let host_dir = std::path::Path::new(host);
                 // Clang can probe any subtree, including target/ and hidden directories.
                 // A directory becoming a header changes search even if its name stays put.
-                let listed = list_files(&host_dir, host, true, alloc, |_| true).map_err(|_| INCOMPLETE)?;
+                let listed = list_files(&host_dir, host, true, |_| true).map_err(|_| INCOMPLETE)?;
                 let mut hash = blaze_ids::Hasher::new("native_c search tree 2");
                 let mut previous = None;
                 for entry in &listed {
@@ -293,7 +288,7 @@ impl Area for FileArea<'_> {
         let mut opened = self.open(file)?;
         let len = usize::try_from(file.len).map_err(|_| StoreFailed)?;
         into.clear();
-        into.try_resize(len, 0).map_err(|_| StoreFailed)?;
+        { let len = len; into.try_reserve(len.saturating_sub(into.len())).map(|()| into.resize(len, 0)) }.map_err(|_| StoreFailed)?;
         opened.read_exact(into).map_err(|_| StoreFailed)?;
         // One byte more would be a file other than the one named.
         if opened.read(&mut [0u8; 1]).map_err(|_| StoreFailed)? != 0 || <[u8; 32]>::from(crate::sha256(into.as_slice())) != file.sha256 {
@@ -414,9 +409,9 @@ impl<'s> ShelfClang<'s> {
     }
 
     /// The guest path `guest` at its host folder.
-    fn host<'a>(&self, guest: &str, alloc: Alloc<'a>) -> Result<CapString, Refused<'a>> {
+    fn host(&self, guest: &str) -> Result<CapString, Refused> {
         let Some((laid, rest)) = laid_of(self.laid(), guest) else {
-            return Err(refused(alloc, &["a path under no laid root: ", guest]));
+            return Err(refused(&["a path under no laid root: ", guest]));
         };
         let mut out = CapString::from(laid.host);
         out.push_str(rest);
@@ -424,15 +419,15 @@ impl<'s> ShelfClang<'s> {
     }
 
     /// One argument with its guest paths made host paths.
-    fn host_arg<'a>(&self, arg: &str, alloc: Alloc<'a>) -> Result<CapString, Refused<'a>> {
+    fn host_arg(&self, arg: &str) -> Result<CapString, Refused> {
         if arg.starts_with('/') {
-            return self.host(arg, alloc);
+            return self.host(arg);
         }
         if let Some((flag, value)) = PREFIX_MAPS.iter().find_map(|&flag| arg.strip_prefix(flag).map(|value| (flag, value))) {
             let (from, to) = value.split_once('=').unwrap_or((value, ""));
             let mut out = CapString::from(flag);
             if from.starts_with('/') {
-                let host = self.host(from, alloc)?;
+                let host = self.host(from)?;
                 out.push_str(host.as_str());
             } else {
                 out.push_str(from);
@@ -448,7 +443,7 @@ impl<'s> ShelfClang<'s> {
                     out.push('=');
                 }
                 match part.starts_with('/') {
-                    true => out.push_str(self.host(part, alloc)?.as_str()),
+                    true => out.push_str(self.host(part)?.as_str()),
                     false => out.push_str(part),
                 }
             }
@@ -456,19 +451,19 @@ impl<'s> ShelfClang<'s> {
         }
         if let Some((flag, path)) = JOINED.iter().find_map(|&flag| arg.strip_prefix(flag).filter(|path| path.starts_with('/')).map(|path| (flag, path))) {
             let mut out = CapString::from(flag);
-            out.push_str(self.host(path, alloc)?.as_str());
+            out.push_str(self.host(path)?.as_str());
             return Ok(out);
         }
         Ok(CapString::from(arg))
     }
 
     /// `text` with each laid host folder (and the task folder) shown as its guest spelling.
-    fn shown<'a>(&self, text: &str, alloc: Alloc<'a>) -> CapString {
+    fn shown(&self, text: &str) -> CapString {
         let mut shown = CapString::from(text);
         for laid in self.laid() {
-            shown = replace_all(shown.as_str(), laid.host, laid.guest, alloc);
+            shown = replace_all(shown.as_str(), laid.host, laid.guest);
         }
-        replace_all(shown.as_str(), self.task_out, self.roots.out, alloc)
+        replace_all(shown.as_str(), self.task_out, self.roots.out)
     }
 }
 
@@ -481,8 +476,8 @@ fn lang_flags(lang: Lang) -> &'static [&'static str] {
     }
 }
 
-pub(super) fn refused<'a>(alloc: Alloc<'a>, parts: &[&str]) -> Refused<'a> {
-    let mut words = GuardedString::new_in(alloc);
+pub(super) fn refused(parts: &[&str]) -> Refused {
+    let mut words = String::new();
     for part in parts {
         words.push_str(part);
     }
@@ -503,10 +498,9 @@ const CLANG_SYSROOT_EQ: &str = "--sysroot=";
 ///   headers live at `<sdk_host>/include/features.h`) emit `--sysroot=<sdk_host>` (preventing
 ///   ambient `/usr/include` and `/usr/local/include` lookups) plus `-idirafter <sdk_host>/include`
 ///   so Clang's `-resource-dir/include` builtin headers are searched before glibc headers.
-fn push_linux_sysroot_flags<'a>(
+fn push_linux_sysroot_flags(
     sdk_host: &str,
     out: &mut CapVec<CapString>,
-    alloc: Alloc<'a>,
 ) {
     match sdk_host.strip_suffix("/usr") {
         Some("") => out.push(CapString::from("--sysroot=/")),
@@ -531,12 +525,11 @@ fn push_linux_sysroot_flags<'a>(
 /// `--target=<target>` (when not already in `existing_args`), `--sysroot <sdk_host>` (when no
 /// `-isysroot` / `--sysroot` is already present), and `-mmacosx-version-min=13.0` for Darwin
 /// targets (when not already present). Sans-IO.
-pub(crate) fn push_pinned_sysroot_flags<'a>(
+pub(crate) fn push_pinned_sysroot_flags(
     target: &str,
     sdk_host: &str,
     existing_args: &[&str],
     out: &mut CapVec<CapString>,
-    alloc: Alloc<'a>,
 ) {
     let target_flag = CLANG_TARGET_EQ.trim_end_matches('=');
     let sysroot_flag = CLANG_SYSROOT_EQ.trim_end_matches('=');
@@ -576,27 +569,27 @@ pub(crate) fn push_pinned_sysroot_flags<'a>(
 impl CCompiler for ShelfClang<'_> {
     const KIND: CompilerKind = CompilerKind::ShelfClang;
 
-    fn compile<'a>(&mut self, unit: &Compile<'_, '_>, alloc: Alloc<'a>) -> Result<Compiled<'a>, Refused<'a>> {
-        self.compile_in(unit, alloc)
+    fn compile(&mut self, unit: &Compile<'_>) -> Result<Compiled, Refused> {
+        self.compile_in(unit)
     }
 }
 
 impl ShelfClang<'_> {
-    fn read_depfile<'a>(&self, depfile: &str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, GuardedString<'a>>, Refused<'a>> {
+    fn read_depfile(&self, depfile: &str) -> Result<Vec<String>, Refused> {
         use std::io::Read as _;
         let (opened, meta) = open_artifact(std::path::Path::new(depfile))
-            .map_err(|e| refused(alloc, &["cannot open clang depfile: ", &e.to_string()]))?;
+            .map_err(|e| refused(&["cannot open clang depfile: ", &e.to_string()]))?;
         if meta.len() > 16 << 20 {
-            return Err(refused(alloc, &["clang depfile exceeds 16 MiB"]));
+            return Err(refused(&["clang depfile exceeds 16 MiB"]));
         }
         let mut text = Vec::new();
         let mut opened = opened.take(meta.len().saturating_add(1));
-        opened.read_to_end(&mut text).map_err(|e| refused(alloc, &["cannot read clang depfile: ", &e.to_string()]))?;
-        verify_unchanged(&opened, &meta).map_err(|e| refused(alloc, &["clang depfile changed: ", &e.to_string()]))?;
+        opened.read_to_end(&mut text).map_err(|e| refused(&["cannot read clang depfile: ", &e.to_string()]))?;
+        verify_unchanged(&opened, &meta).map_err(|e| refused(&["clang depfile changed: ", &e.to_string()]))?;
         let laid: Vec<_> = self.laid().collect();
         let roots: Vec<_> = laid.iter().map(|l| Root { name: l.name, kind: RootKind::Tree { tree: Digest(l.digest) } }).collect();
-        let roots = Roots::new(&roots).map_err(|e| refused(alloc, &["invalid clang roots: ", &format!("{e:?}")]))?;
-        let mut reads = ReadList::new(ReadListOpts { limits: blaze_roots::Limits::SHIPPED, alloc });
+        let roots = Roots::new(&roots).map_err(|e| refused(&["invalid clang roots: ", &format!("{e:?}")]))?;
+        let mut reads = ReadList::new(ReadListOpts { limits: blaze_roots::Limits::SHIPPED });
         Depfile.paths(&text, &mut |word| {
             let fail = |why: String| why;
             if word.first() != Some(&b'/') {
@@ -620,12 +613,12 @@ impl ShelfClang<'_> {
             let seen = self.facts.file(spelled).map_err(|e| format!("cannot inspect clang dependency: {e}"))?
                 .map_or(Seen::Absent, |(digest, len)| Seen::File { digest, len });
             reads.push(id, path, seen).map_err(|e| format!("too many clang dependencies: {e:?}"))
-        }).map_err(|e| refused(alloc, &["invalid clang depfile: ", &e]))?;
-        let checked = reads.under(&roots).map_err(|e| refused(alloc, &["clang dependency outside allowed roots: ", &format!("{:?}", e.why())]))?;
-        let mut out = GuardedVec::new_in(alloc);
+        }).map_err(|e| refused(&["invalid clang depfile: ", &e]))?;
+        let checked = reads.under(&roots).map_err(|e| refused(&["clang dependency outside allowed roots: ", &format!("{:?}", e.why())]))?;
+        let mut out = Vec::new();
         for entry in checked.entries() {
             let Some(folder) = self.sources.get(entry.root.index()) else { continue };
-            let mut name = GuardedString::from_str_in(folder.guest, alloc);
+            let mut name = String::from(folder.guest);
             name.push('/');
             name.push_str(entry.path.as_str());
             out.push(name);
@@ -633,9 +626,9 @@ impl ShelfClang<'_> {
         Ok(out)
     }
 
-    fn compile_in<'a>(&mut self, unit: &Compile<'_, '_>, alloc: Alloc<'a>) -> Result<Compiled<'a>, Refused<'a>> {
+    fn compile_in(&mut self, unit: &Compile<'_>) -> Result<Compiled, Refused> {
         let object_name = unit.output.rsplit('/').next().unwrap_or(unit.output);
-        let mut held = Scratch::new(alloc);
+        let mut held = Vec::new();
         let text = |parts: &[&str]| {
             {
                 let mut out = CapString::new();
@@ -654,7 +647,7 @@ impl ShelfClang<'_> {
             // Under Linux Landlock `/proc/self/exe` is outside the roots, so pin Clang's builtin
             // resource directory explicitly to the shelf.
             let major = toolchain::clang_major(blaze_pins::CLANG_JSON)
-                .map_err(|error| refused(alloc, &["invalid clang toolchain pin: ", &format!("{error:?}")]))?;
+                .map_err(|error| refused(&["invalid clang toolchain pin: ", &format!("{error:?}")]))?;
             held.push(text(&["-resource-dir"]));
             held.push(text(&[self.shelf.host, "/lib/clang/", major]));
         } else {
@@ -678,10 +671,10 @@ impl ShelfClang<'_> {
                 continue;
             }
             has_sysroot |= arg.starts_with("-isysroot") || arg.starts_with(CLANG_SYSROOT_EQ.trim_end_matches('='));
-            held.push(self.host_arg(arg, alloc)?);
+            held.push(self.host_arg(arg)?);
         }
         if skip_value {
-            return Err(refused(alloc, &["missing value for a clang dependency flag"]));
+            return Err(refused(&["missing value for a clang dependency flag"]));
         }
         match self.sysroot {
             Sysroot::MacosSdk => {
@@ -692,11 +685,11 @@ impl ShelfClang<'_> {
             }
             Sysroot::LinuxHost => {
                 if !has_sysroot {
-                    push_linux_sysroot_flags(self.sdk.host, &mut held, alloc);
+                    push_linux_sysroot_flags(self.sdk.host, &mut held);
                 }
             }
             Sysroot::Pinned { .. } => {
-                push_pinned_sysroot_flags(self.target, self.sdk.host, unit.args.as_slice(), &mut held, alloc);
+                push_pinned_sysroot_flags(self.target, self.sdk.host, unit.args.as_slice(), &mut held);
             }
         }
         // The maps last: a later map wins where two match (clang applies them last first).
@@ -707,14 +700,14 @@ impl ShelfClang<'_> {
         // Flat in the task folder: cc-rs's objects are in a folder of `OUT_DIR` the run does not
         // make; the object's path in the archive is its file name alone.
         let object = text(&[self.task_out, "/", object_name]);
-        let source = self.host(unit.source, alloc)?;
+        let source = self.host(unit.source)?;
         let depfile = text(&[self.task_out, "/", DEPFILE]);
         // The preprocessor's text, when the compile is two runs (assigned in that arm alone).
         let text_at;
         // What every run of this compile shares (the flags above), then each run's own tail.
-        let mut first = Scratch::with_capacity(held.len() + 8, alloc);
+        let mut first = Vec::with_capacity((held.len() + 8).min(65_536));
         first.extend(held.iter().map(|a| a.as_str()));
-        let mut second = Scratch::new(alloc);
+        let mut second = Vec::new();
         first.extend(["-MD", "-MF", depfile.as_str()]);
         match jobs_of(unit.lang, self.sysroot) {
             // Assembly through the preprocessor (`.S`: aws-lc's, ring's) is two jobs in one
@@ -741,7 +734,7 @@ impl ShelfClang<'_> {
             // same file) and the depfile, then the assembler reads that text from the task folder.
             // Neither run can start a program (`helpers` empty), as for C.
             Jobs::PreprocessThenAssemble => {
-                let stem = preprocessed_stem(unit.source).ok_or_else(|| refused(alloc, &["a source with no file name: ", unit.source]))?;
+                let stem = preprocessed_stem(unit.source).ok_or_else(|| refused(&["a source with no file name: ", unit.source]))?;
                 text_at = text(&[self.task_out, "/", stem, ".s"]);
                 first.extend(["-E", source.as_str(), "-o", text_at.as_str()]);
                 second.extend(held.iter().map(|a| a.as_str()));
@@ -752,39 +745,39 @@ impl ShelfClang<'_> {
         }
 
         std::fs::remove_dir_all(self.task_out)
-            .map_err(|e| refused(alloc, &["the task folder could not be emptied: ", self.task_out, ": ", &e.to_string()]))?;
+            .map_err(|e| refused(&["the task folder could not be emptied: ", self.task_out, ": ", &e.to_string()]))?;
         std::fs::create_dir(self.task_out)
-            .map_err(|e| refused(alloc, &["the task folder could not be recreated: ", self.task_out, ": ", &e.to_string()]))?;
+            .map_err(|e| refused(&["the task folder could not be recreated: ", self.task_out, ": ", &e.to_string()]))?;
         let task_out_dir = std::path::Path::new(self.task_out);
         // The first run's depfile is the compile's read list (the preprocessor's, when two).
-        let reads = match self.run_clang(&first, alloc)? {
-            Ok(()) => self.read_depfile(&depfile, alloc)?,
+        let reads = match self.run_clang(&first)? {
+            Ok(()) => self.read_depfile(&depfile)?,
             Err(failed) => return Ok(failed),
         };
         // A compile reads its source at least: none read is a clang that wrote no depfile and
         // still exited 0, whose object no read list could find again (rule 3).
         if reads.is_empty() {
-            return Err(refused(alloc, &["clang exited 0 but wrote no depfile naming its reads: ", unit.source]));
+            return Err(refused(&["clang exited 0 but wrote no depfile naming its reads: ", unit.source]));
         }
         // The assembler's run reads the preprocessor's text in the task folder alone (the output
         // root; no package root, so the whole-roots report names nothing).
         if !second.is_empty() {
-            if let Err(failed) = self.run_clang(&second, alloc)? {
+            if let Err(failed) = self.run_clang(&second)? {
                 return Ok(failed);
             }
         }
         // The depfile was the report; the object alone goes to the file area, renamed in.
-        std::fs::remove_file(depfile.as_str()).map_err(|e| refused(alloc, &["the depfile could not be removed: ", depfile.as_str(), ": ", &e.to_string()]))?;
-        let mut listed = list_files(&task_out_dir, self.task_out, false, alloc, |_| true)
-            .map_err(|e| refused(alloc, &["the task folder could not be listed: ", &e.to_string()]))?;
+        std::fs::remove_file(depfile.as_str()).map_err(|e| refused(&["the depfile could not be removed: ", depfile.as_str(), ": ", &e.to_string()]))?;
+        let mut listed = list_files(&task_out_dir, self.task_out, false, |_| true)
+            .map_err(|e| refused(&["the task folder could not be listed: ", &e.to_string()]))?;
         // The object alone: the preprocessed text (`-save-temps=obj`'s, or the first of two
         // runs') is the compile's own step.
         listed.retain(|entry| entry.name.as_str() == object_name);
-        let mut stored = Outputs::new_in(self.roots.out, alloc);
-        store_out_dir(self.fs_root, self.task_out, self.area, &listed, &mut stored, FileLimits { bytes: u64::MAX, files: 1 }, alloc)
-            .map_err(|e| refused(alloc, &["the object could not be stored: ", &e.to_string()]))?;
+        let mut stored = Outputs::new_in(self.roots.out);
+        store_out_dir(self.fs_root, self.task_out, self.area, &listed, &mut stored, FileLimits { bytes: u64::MAX, files: 1 })
+            .map_err(|e| refused(&["the object could not be stored: ", &e.to_string()]))?;
         let Some(object) = stored.stored.iter().find(|file| file.name.as_str() == object_name) else {
-            return Err(refused(alloc, &["the compile left no object named ", object_name]));
+            return Err(refused(&["the compile left no object named ", object_name]));
         };
         Ok(Compiled::Made { object: FileRef { sha256: object.sha256, len: object.len }, reads })
     }
@@ -796,10 +789,10 @@ impl ShelfClang<'_> {
     /// status and first lines), else the guest paths `report` named (none for
     /// `ReportSpec::WholeRoots`). The spec starts no program (`helpers` empty): each run is ONE
     /// driver job, run in clang's own process ([`jobs_of`]).
-    fn run_clang<'a>(&self, args: &[&str], alloc: Alloc<'a>) -> Result<Result<(), Compiled<'a>>, Refused<'a>> {
+    fn run_clang(&self, args: &[&str]) -> Result<Result<(), Compiled>, Refused> {
         #[cfg(target_os = "linux")]
         let verified = crate::confinement::sealed_clang(self.clang)
-            .map_err(|e| refused(alloc, &["cannot verify pinned clang: ", &e.to_string()]))?;
+            .map_err(|e| refused(&["cannot verify pinned clang: ", &e.to_string()]))?;
         #[cfg(target_os = "linux")]
         let executable = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&verified));
         #[cfg(not(target_os = "linux"))]
@@ -815,16 +808,16 @@ impl ShelfClang<'_> {
             memory: 16 << 30, cpu: self.deadline.saturating_mul(16),
         };
         let ran = run_confined(&mut command, self.deadline, MOST_STREAM as usize, MOST_STREAM as usize, &policy)
-            .map_err(|e| refused(alloc, &["the compile was stopped or refused: ", &e.to_string()]))?;
+            .map_err(|e| refused(&["the compile was stopped or refused: ", &e.to_string()]))?;
         if ran.exit != Exit::Exited(0) {
             let status = match ran.exit {
                 Exit::Exited(code) => code,
                 Exit::Signaled(signal) => -signal,
             };
             let stderr = std::string::String::from_utf8_lossy(&ran.stderr);
-            let mut first_lines = GuardedString::new(alloc);
+            let mut first_lines = String::new();
             for line in stderr.lines().take(ERROR_LINES) {
-                let shown = self.shown(line, alloc);
+                let shown = self.shown(line);
                 first_lines.push_str(shown.as_str());
                 first_lines.push('\n');
             }
@@ -862,7 +855,7 @@ fn preprocessed_stem(source: &str) -> Option<&str> {
     (!stem.is_empty()).then_some(stem)
 }
 
-pub(super) fn replace_all<'a>(text: &str, from: &str, to: &str, alloc: Alloc<'a>) -> CapString {
+pub(super) fn replace_all(text: &str, from: &str, to: &str) -> CapString {
     if from.is_empty() {
         return CapString::from(text);
     }
@@ -895,7 +888,6 @@ mod tests {
         let mut area = super::FileArea { folder: root.to_str().required("UTF-8 area") };
         let file = area.put(b"object").required("store object");
         let path = &root.join(const_hex::display(&file.sha256).to_string());
-        let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = super::CapVec::new();
         area.read(file, &mut bytes).required("read object");
         assert_eq!(bytes.as_slice(), b"object");
@@ -931,8 +923,7 @@ mod tests {
         let root = root.canonicalize().required("canonical search root");
         let host = root.to_str().required("UTF-8 root");
         let (_io, fs_root) = crate::record::native_fs_root_for_test(&root).required("native filesystem root");
-        let alloc = blaze_own::testing::heap().alloc();
-        let listing = || DiskFacts::new(&fs_root, alloc).listing(host).required("read listing").required("directory exists");
+        let listing = || DiskFacts::new(&fs_root).listing(host).required("read listing").required("directory exists");
         let empty = listing();
         let header = root.join("target/.git/.blaze/.blaze-tmp/.file.h");
         fs::create_dir_all(header.parent().required("header parent")).required("create header directories");
@@ -941,7 +932,7 @@ mod tests {
         fs::write(&header, b"old").required("write header");
         let named = listing();
         assert_ne!(named, folders);
-        let file = || DiskFacts::new(&fs_root, alloc).file(header.to_str().required("UTF-8 header path"));
+        let file = || DiskFacts::new(&fs_root).file(header.to_str().required("UTF-8 header path"));
         let old = file().required("read header").required("header exists");
         fs::write(&header, b"new").required("rewrite header");
         assert_eq!(named, listing());
@@ -954,7 +945,7 @@ mod tests {
             fs::remove_dir(&header).required("remove directory");
             std::os::unix::fs::symlink(&root, &header).required("link root");
             assert!(file().is_err());
-            assert!(DiskFacts::new(&fs_root, alloc).listing(host).is_err());
+            assert!(DiskFacts::new(&fs_root).listing(host).is_err());
         }
         fs::remove_dir_all(root).required("remove test tree");
     }
@@ -1021,11 +1012,10 @@ mod tests {
 
     #[test]
     fn linux_sysroot_flags_handle_fhs_and_nixos_flat_sysroots() {
-        let alloc = blaze_own::testing::heap().alloc();
         let flags = |sdk_host: &str| {
             let out = {
-                let mut out = crate::guarded::Scratch::new(alloc);
-                push_linux_sysroot_flags(sdk_host, &mut out, alloc);
+                let mut out = Vec::new();
+                push_linux_sysroot_flags(sdk_host, &mut out);
                 out
             };
             out.iter().map(|s| s.as_str().to_owned()).collect::<std::vec::Vec<_>>()

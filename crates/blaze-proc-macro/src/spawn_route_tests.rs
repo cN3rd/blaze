@@ -6,18 +6,13 @@
 //! process.rs, `Command::env`, `env_remove`, `env_clear`: "the child inherits the parent's
 //! environment unless `env_clear` is called; later calls for one key replace earlier ones").
 
-use blaze_own::cap::SharedStrIn;
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use blaze_build_script::facts::Fact;
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::key::{CMode, RunLimits};
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::cap;
 use crate::TestValue;
-use crate::guarded::{Scratch, guard};
 use blaze_build_script::spawn::{Executor, Files, MACHINE_V1, NoSandbox, Personality, SpawnAnswer, SpawnRefused, SpawnRequest, Status, Tool, Written};
 
 use crate::record::DirStore;
@@ -153,13 +148,12 @@ const HOST: &str = "aarch64-apple-darwin";
 #[test]
 fn child_path_controls_unanswered_programs_and_absence() {
     use crate::spawn_route::{absent_digest, absent_now, absent_subject};
-    let alloc = blaze_own::testing::heap().alloc();
     assert!(program_found("ls", "/bin:/usr/bin"));
     assert!(!program_found("ls", "/no-such-tool-directory"));
     let missing = absent_subject(HOST, "ls", "/no-such-tool-directory");
-    assert_eq!(absent_now(&missing, alloc), Some(Some(absent_digest(HOST, "ls", "/no-such-tool-directory"))));
+    assert_eq!(absent_now(&missing), Some(Some(absent_digest(HOST, "ls", "/no-such-tool-directory"))));
     let present = absent_subject(HOST, "ls", "/bin:/usr/bin");
-    assert_eq!(absent_now(&present, alloc), Some(None));
+    assert_eq!(absent_now(&present), Some(None));
 }
 
 /// Every name an arm of `route` answers is found: the shim asks `found` before it spawns, so a
@@ -206,19 +200,18 @@ fn found_covers_every_answered_route() {
 #[test]
 fn a_missing_program_is_not_found_and_its_absence_is_read() {
     use crate::fact_pins::{FactNow, fact_now};
-    let alloc = blaze_own::testing::heap().alloc();
     let mut sandbox = ScriptSandbox::new(script(CMode::Deferred, None, SpawnSetting::off()));
     assert_eq!(sandbox.found(b"emcc").map_err(|stop| stop.0), Ok(false), "emcc: the OS's NotFound");
     let subject = format!("absent-program\n{HOST}\nemcc\n");
     let read = sandbox.reads.iter().find(|read: &&Read| read.subject == subject).unwrap_or_else(|| panic!("no {subject:?} read: {:?}", sandbox.reads));
     let Some(digest) = read.digest else { panic!("the absence was recorded without its answer") };
-    assert_eq!(fact_now(&subject, None, alloc), FactNow::Answer(Some(digest)), "answered again equal, with no pins");
-    assert!(crate::spawn_route::is_fact_reply(&subject, alloc), "kept as a derived fact's reply (scripts.rs `admit_reads`)");
+    assert_eq!(fact_now(&subject, None), FactNow::Answer(Some(digest)), "answered again equal, with no pins");
+    assert!(crate::spawn_route::is_fact_reply(&subject), "kept as a derived fact's reply (scripts.rs `admit_reads`)");
 
     assert_eq!(sandbox.found(b"/bin/sh").map_err(|stop| stop.0), Ok(true), "an absolute executable needs no PATH search");
     assert!(!sandbox.reads.iter().any(|read| read.subject.contains("/bin/sh")), "a found program records no absence");
     let grown = format!("absent-program\n{HOST}\n/bin/sh\n");
-    assert_eq!(fact_now(&grown, None, alloc), FactNow::Answer(None), "a present program invalidates a stale absence");
+    assert_eq!(fact_now(&grown, None), FactNow::Answer(None), "a present program invalidates a stale absence");
 
     let stop = match sandbox.spawn(&shim(&["emcc", "-dumpversion"], false, &[], None, b"", [2, 2])) {
         Ok(()) => panic!("an unasked spawn of a missing program was answered"),
@@ -234,11 +227,10 @@ fn a_missing_program_is_not_found_and_its_absence_is_read() {
 }
 
 fn decoded<'w>(env_clear: bool, env_ops: &[(bool, &'w str, &'w str)]) -> Decoded<'w> {
-    let alloc = blaze_own::Alloc::global();
-    let mut argv = blaze_build_script::guarded::GuardedVec::new_in(alloc);
+    let mut argv = Vec::new();
     argv.push("perl");
-    let mut operations = blaze_build_script::guarded::GuardedVec::new_in(alloc);
-    operations.extend_from_iter(env_ops.iter().copied());
+    let mut operations = Vec::new();
+    operations.extend(env_ops.iter().copied());
     Decoded { argv, env_clear, env_ops: operations, cwd: None, stdin: &[], modes: [2, 2] }
 }
 
@@ -250,21 +242,20 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 /// order; the result sorted by name.
 #[test]
 fn child_env_follows_command_semantics() {
-    let alloc = blaze_own::Alloc::global();
     let parent = pairs(&[("B", "2"), ("A", "1")]);
     assert_eq!(
-        child_env(&pairs(&[("A", "first"), ("B", "old"), ("A", "last")]), &decoded(false, &[(false, "B", ""), (true, "B", "new")]), alloc).as_slice(),
+        child_env(&pairs(&[("A", "first"), ("B", "old"), ("A", "last")]), &decoded(false, &[(false, "B", ""), (true, "B", "new")])).as_slice(),
         &[("A", "last"), ("B", "new")],
     );
-    assert_eq!(child_env(&parent, &decoded(false, &[]), alloc).as_slice(), &[("A", "1"), ("B", "2")], "inherited, sorted");
+    assert_eq!(child_env(&parent, &decoded(false, &[])).as_slice(), &[("A", "1"), ("B", "2")], "inherited, sorted");
     assert_eq!(
-        child_env(&parent, &decoded(false, &[(true, "C", "3"), (true, "A", "9"), (false, "B", "")]), alloc).as_slice(),
+        child_env(&parent, &decoded(false, &[(true, "C", "3"), (true, "A", "9"), (false, "B", "")])).as_slice(),
         &[("A", "9"), ("C", "3")],
         "set inserts, set replaces, unset removes"
     );
-    assert_eq!(child_env(&parent, &decoded(true, &[(true, "Z", "1"), (false, "Z", ""), (true, "Y", "2")]), alloc).as_slice(), &[("Y", "2")], "cleared first, then in order");
-    assert_eq!(child_env(&parent, &decoded(false, &[(true, "X", "1"), (true, "X", "2")]), alloc).as_slice(), &[("A", "1"), ("B", "2"), ("X", "2")], "the later set wins");
-    assert_eq!(child_env(&parent, &decoded(false, &[(false, "Q", "")]), alloc).as_slice(), &[("A", "1"), ("B", "2")], "unsetting an absent name is nothing");
+    assert_eq!(child_env(&parent, &decoded(true, &[(true, "Z", "1"), (false, "Z", ""), (true, "Y", "2")])).as_slice(), &[("Y", "2")], "cleared first, then in order");
+    assert_eq!(child_env(&parent, &decoded(false, &[(true, "X", "1"), (true, "X", "2")])).as_slice(), &[("A", "1"), ("B", "2"), ("X", "2")], "the later set wins");
+    assert_eq!(child_env(&parent, &decoded(false, &[(false, "Q", "")])).as_slice(), &[("A", "1"), ("B", "2")], "unsetting an absent name is nothing");
 }
 
 #[test]
@@ -277,10 +268,10 @@ fn cargo_version_respects_inherited_output_and_consumes_exactly_one_request() {
     assert!(sandbox.stdout.starts_with(b"cargo "));
     assert_eq!(sandbox.reply.as_slice(), &[0u8; 12]);
     request.push(1);
-    assert!(crate::spawn_route::decode_full(&request, blaze_own::Alloc::global()).is_err());
+    assert!(crate::spawn_route::decode_full(&request).is_err());
     let mut invalid = shim(&["cargo"], false, &[], None, b"", [2, 2]);
     invalid[4 + 4 + "cargo".len()] = 2;
-    assert!(crate::spawn_route::decode_full(&invalid, blaze_own::Alloc::global()).is_err());
+    assert!(crate::spawn_route::decode_full(&invalid).is_err());
 }
 
 /// The oracle: `perl` in a build with no executor is refused, never deferred (a deferred
@@ -330,26 +321,26 @@ impl Executor for Model {
         "model"
     }
 
-    fn answer(&self, request: &SpawnRequest, files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
-        *self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(request.key(alloc));
+    fn answer(&self, request: &SpawnRequest, files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> {
+        *self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(request.key());
         let refused = |what: &str| {
             SpawnRefused::Refused {
-                program: cap::String::from("perl"),
-                what: cap::String::from(what),
+                program: String::from("perl"),
+                what: String::from(what),
             }
         };
         // The script the tool runs is read through the request's grant.
         if files.bytes("/workspace/gen.pl").is_none() {
             return Err(refused("the model found no /workspace/gen.pl through its files"));
         }
-        let mut bytes = cap::Vec::new();
+        let mut bytes = Vec::new();
         bytes.extend_from_slice(b"ret\n");
-        let mut written = cap::Vec::new();
-        written.push(Written { path: cap::String::from("/out/x.S"), bytes: Some(bytes) });
-        let mut stdout = cap::Vec::new();
+        let mut written = Vec::new();
+        written.push(Written { path: String::from("/out/x.S"), bytes: Some(bytes) });
+        let mut stdout = Vec::new();
         stdout.extend_from_slice(b"cargo:rustc-cfg=from_child\n");
-        SpawnAnswer::new(Status::Code(0), stdout, cap::Vec::new(), written, cap::Vec::new(), alloc)
-            .map_err(|why| refused(&format!("the model's answer: {:?}", guard(why, alloc))))
+        SpawnAnswer::new(Status::Code(0), stdout, Vec::new(), written, Vec::new())
+            .map_err(|why| refused(&format!("the model's answer: {:?}", why)))
     }
 }
 
@@ -392,14 +383,14 @@ impl Executor for Counting<'_> {
         "counting"
     }
 
-    fn answer(&self, _request: &SpawnRequest, _files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
+    fn answer(&self, _request: &SpawnRequest, _files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> {
         self.calls.fetch_add(1, Ordering::Relaxed);
-        let mut stdout = cap::Vec::new();
+        let mut stdout = Vec::new();
         stdout.extend_from_slice(b"23.1.4\n");
-        SpawnAnswer::new(Status::Code(0), stdout, cap::Vec::new(), cap::Vec::new(), cap::Vec::new(), alloc).map_err(|why| {
+        SpawnAnswer::new(Status::Code(0), stdout, Vec::new(), Vec::new(), Vec::new()).map_err(|why| {
             SpawnRefused::Refused {
-                program: cap::String::from("cc"),
-                what: cap::String::from(&format!("the counting answer: {:?}", guard(why, alloc))),
+                program: String::from("cc"),
+                what: String::from(&format!("the counting answer: {:?}", why)),
             }
         })
     }
@@ -416,7 +407,6 @@ impl Files for NoFiles {
 /// Rule 77: the second spawn of one request is the record's, the executor asked once.
 #[test]
 fn recorded_answers_a_second_time_without_the_inner_executor() {
-    let alloc = blaze_own::testing::heap().alloc();
     let store = std::env::temp_dir().join(format!("blaze-spawn-records-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&store);
     std::fs::create_dir_all(&store).required("a temporary folder");
@@ -424,31 +414,28 @@ fn recorded_answers_a_second_time_without_the_inner_executor() {
     let calls = AtomicU32::new(0);
     let recorded = Recorded { inner: Counting { calls: &calls }, records: &records };
     let bytes = {
-        let text = |value: &str| { cap::String::from(value) };
+        let text = |value: &str| { String::from(value) };
         let request = SpawnRequest::new(
             ContentId([1; 32]),
             Personality::Xnu,
             MACHINE_V1,
             ContentId([2; 32]),
             Tool { name: text("cc"), digest: [5; 32], guest_path: text("/usr/bin/cc") },
-            cap::Vec::new(),
-            cap::Vec::new(),
-            cap::Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
             text("/workspace"),
-            cap::Vec::new(),
-            cap::Vec::new(),
-            cap::Vec::new(),
-            cap::Vec::new(),
-            alloc,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
         )
-        .unwrap_or_else(|why| panic!("the request: {:?}", guard(why, alloc)));
-        let request = guard(request, alloc);
+        .unwrap_or_else(|why| panic!("the request: {:?}", why));
         let mut bytes = [Vec::new(), Vec::new()];
         for held in &mut bytes {
-            let answer = recorded.answer(&request.0, &NoFiles, alloc).unwrap_or_else(|why| panic!("{}", guard(why, alloc).0));
-            let answer = guard(answer, alloc);
-            let mut encoded = Scratch::new(alloc);
-            answer.0.encode(&mut encoded, alloc);
+            let answer = recorded.answer(&request, &NoFiles).unwrap_or_else(|why| panic!("{}", why));
+            let mut encoded = Vec::new();
+            answer.encode(&mut encoded);
             held.extend_from_slice(encoded.as_slice());
         }
         bytes
@@ -488,13 +475,13 @@ fn defer(sandbox: &mut ScriptSandbox, argv: &[&str]) {
 
 /// The script's record as script.rs makes it at the run's end: its files, then its requests
 /// and their states (`c_inputs`).
-fn record_of<'a>(sandbox: &ScriptSandbox, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
-    let mut outputs = blaze_build_script::Outputs::new_in("/out", alloc);
+fn record_of(sandbox: &ScriptSandbox) -> Vec<u8> {
+    let mut outputs = blaze_build_script::Outputs::new_in("/out");
     for (name, bytes) in sandbox.out_files() {
-        outputs.add_file(name, bytes, blaze_build_script::outputs::FileLimits { bytes: 1 << 20, files: 16 }, alloc).required("a file of OUT_DIR");
+        outputs.add_file(name, bytes, blaze_build_script::outputs::FileLimits { bytes: 1 << 20, files: 16 }).required("a file of OUT_DIR");
     }
-    crate::script::c_inputs(sandbox, &mut outputs, alloc);
-    let mut bytes = GuardedVec::new(alloc);
+    crate::script::c_inputs(sandbox, &mut outputs);
+    let mut bytes = Vec::new();
     outputs.encode_into(&mut bytes);
     bytes
 }
@@ -504,15 +491,14 @@ fn record_of<'a>(sandbox: &ScriptSandbox, alloc: Alloc<'a>) -> GuardedVec<'a, u8
 /// driver lays them (`laid_state`). CONTROL: `OUT_DIR` as the script left it has no `gone.c`.
 #[test]
 fn a_deferred_compile_keeps_a_source_the_script_deleted() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut sandbox = ScriptSandbox::new(script(CMode::Deferred, None, SpawnSetting::off()));
     put(&mut sandbox, "gone.c", Some(X_A));
     defer(&mut sandbox, &["cc", "-o", "/out/gone.o", "-c", "/out/gone.c"]);
     put(&mut sandbox, "gone.c", None);
-    let record = { record_of(&sandbox, alloc) };
+    let record = { record_of(&sandbox) };
     let outputs = blaze_build_script::outputs::OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outputs.c_request_states().collect::<Vec<_>>(), [0]);
-    let laid = blaze_build_script::c_tasks::laid_state(&outputs, 0, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let laid = blaze_build_script::c_tasks::laid_state(&outputs, 0).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(laid.as_slice(), [("gone.c", Some(X_A))], "the compile's state holds the source as written");
     assert!(outputs.file("gone.c").is_none(), "CONTROL: the record's OUT_DIR holds no gone.c: reading it at run time finds nothing");
 }
@@ -524,14 +510,13 @@ fn a_deferred_compile_keeps_a_source_the_script_deleted() {
 /// for both.
 #[test]
 fn a_deferred_compile_keeps_each_version_of_a_rewritten_source() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut sandbox = ScriptSandbox::new(script(CMode::Deferred, None, SpawnSetting::off()));
     put(&mut sandbox, "x.c", Some(X_A));
     defer(&mut sandbox, &["cc", "-o", "/out/x1.o", "-c", "/out/x.c"]);
     put(&mut sandbox, "x.c", Some(X_B));
     defer(&mut sandbox, &["cc", "-o", "/out/x2.o", "-c", "/out/x.c"]);
     defer(&mut sandbox, &["ar", "cqD", "/out/libx.a", "/out/x1.o", "/out/x2.o"]);
-    let record = { record_of(&sandbox, alloc) };
+    let record = { record_of(&sandbox) };
     let outputs = blaze_build_script::outputs::OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outputs.c_request_states().collect::<Vec<_>>(), [0, 1, 1]);
     assert_eq!(outputs.c_state_count(), 2);
@@ -539,7 +524,7 @@ fn a_deferred_compile_keeps_each_version_of_a_rewritten_source() {
     let a = blaze_build_script::outputs::snap_digest(X_A);
     assert_eq!(snaps(0), [("x.c", blaze_build_script::outputs::Snap::Held(a))]);
     assert_eq!(snaps(1), [("x.c", blaze_build_script::outputs::Snap::Final)], "B is the final file, not held twice");
-    let lay = |state| blaze_build_script::c_tasks::laid_state(&outputs, state, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let lay = |state| blaze_build_script::c_tasks::laid_state(&outputs, state).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((lay(0).as_slice(), lay(1).as_slice()), ([("x.c", Some(X_A))].as_slice(), [("x.c", Some(X_B))].as_slice()));
     assert!(outputs.c_held(&blaze_build_script::outputs::snap_digest(X_B)).is_none(), "B's bytes are only the file's");
     let last = match outputs.file("x.c") {
@@ -551,9 +536,8 @@ fn a_deferred_compile_keeps_each_version_of_a_rewritten_source() {
 
 #[test]
 fn compiler_probe_cwd_validation_accepts_out_dir_subdirs_and_rejects_escapes() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let relative = |cwd: &str, base: &str| { guest_dir_under_rel(cwd, base, alloc) };
-    let classify = |cwd: &str, mount: &str, out_dir: &str| { classify_probe_cwd(cwd, mount, out_dir, alloc) };
+    let relative = |cwd: &str, base: &str| { guest_dir_under_rel(cwd, base) };
+    let classify = |cwd: &str, mount: &str, out_dir: &str| { classify_probe_cwd(cwd, mount, out_dir) };
     let mount = "/package";
     let out_dir = "/target/debug/build/aws-lc-sys-0123456789abcdef/out";
 
@@ -640,30 +624,28 @@ fn compiler_probe_cwd_validation_accepts_out_dir_subdirs_and_rejects_escapes() {
 fn spawn_probe_accepts_out_dir_subdir_and_refuses_escapes() {
     use blaze_build_script::c_tasks_probe::{CanonicalProbe, ProbeAnswer, ProbeAnswerer};
     use std::sync::Arc as OwnArc;
-    use blaze_own::SharedAlloc;
 
     use crate::probe_clang::{CProbeSetting, CProbeStore, CScriptProbes, MemCProbeStore};
 
     struct StubProbeAnswerer;
 
     impl ProbeAnswerer for StubProbeAnswerer {
-        fn id<'a>(&self, _alloc: Alloc<'a>) -> Result<ContentId, GuardedString<'a>> {
+        fn id(&self) -> Result<ContentId, String> {
             Ok(ContentId([0x42; 32]))
         }
 
-        fn answer<'a, 'b>(
+        fn answer<'b>(
             &self,
-            probe: &CanonicalProbe<'_, '_>,
+            probe: &CanonicalProbe<'_>,
             input_bytes: &mut dyn FnMut(&str) -> Option<&'b [u8]>,
-            alloc: Alloc<'a>,
-        ) -> Result<ProbeAnswer<'a>, GuardedString<'a>> {
+        ) -> Result<ProbeAnswer, String> {
             assert_eq!(probe.input_rels.len(), 1, "expected one probe input file");
             let bytes = input_bytes(probe.input_rels[0].1.as_str()).required("probe input staged in OUT_DIR");
             assert_eq!(bytes, b"int main(void) { return 0; }\n");
             Ok(ProbeAnswer {
                 code: 0,
-                stdout: GuardedString::new_in(alloc),
-                stderr: GuardedString::new_in(alloc),
+                stdout: String::new(),
+                stderr: String::new(),
             })
         }
     }
@@ -671,16 +653,15 @@ fn spawn_probe_accepts_out_dir_subdir_and_refuses_escapes() {
     let out_dir = "/target/debug/build/aws-lc-sys-0123456789abcdef/out";
     let host = "x86_64-unknown-linux-gnu";
     let clang_pin = blaze_build_script::toolchain::clang_pin(blaze_pins::CLANG_JSON, host).required("linux x64 clang pin");
-    let shared = blaze_own::testing::heap().shared();
-    let answerer: OwnArc<dyn ProbeAnswerer + Send + Sync, SharedAlloc<'static>> = OwnArc::new_in(StubProbeAnswerer, shared);
-    let records: OwnArc<dyn CProbeStore, SharedAlloc<'static>> = OwnArc::new_in(MemCProbeStore::new_in(shared), shared);
+    let answerer: OwnArc<dyn ProbeAnswerer + Send + Sync> = OwnArc::new(StubProbeAnswerer);
+    let records: OwnArc<dyn CProbeStore> = OwnArc::new(MemCProbeStore::new());
     let c_probes = CProbeSetting::Ready(CScriptProbes {
         answerer,
         #[cfg(target_os = "linux")]
         hermetic: None,
         records,
-        sdk_dir: OwnArc::from_str_in("", shared),
-        sdk_id: OwnArc::from_str_in("", shared),
+        sdk_dir: OwnArc::from(""),
+        sdk_id: OwnArc::from(""),
         sdk_digest: blaze_build_script::facts::sdk_id_digest(""),
         clang_sha256: clang_pin.sha256,
     });

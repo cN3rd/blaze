@@ -64,7 +64,6 @@ enum RootAt {
     Member(Arc<str>),
 }
 
-impl blaze_own::Share for ScriptRoot {}
 
 impl ScriptRoot {
     /// A registry or toolchain dependency's script: it sees `/package`.
@@ -1492,7 +1491,6 @@ mod dir_fd_tests {
     use std::os::unix::fs::symlink;
 
     use blaze_expand::ProcLimit;
-    use crate::guarded::Scratch;
     use crate::vfs::{Errno, Filetype, Open, ROOT_FD, System};
 
     #[cfg(unix)]
@@ -1511,11 +1509,10 @@ mod dir_fd_tests {
     };
     const WRITE_ONLY: Open = Open { dirflags: 1, oflags: 1, rights_base: 1 << 6, rights_inheriting: 0, fdflags: 0 };
 
-    type Entry = (Scratch<u8>, Filetype);
+    type Entry = (Vec<u8>, Filetype);
 
-    fn read_all(sandbox: &mut Sandbox, fd: u32) -> Scratch<u8> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = { Scratch::new(alloc) };
+    fn read_all(sandbox: &mut Sandbox, fd: u32) -> Vec<u8> {
+        let mut out = { Vec::new() };
         let mut buf = [0u8; 64];
         loop {
             match sandbox.read(fd, &mut buf) {
@@ -1528,15 +1525,14 @@ mod dir_fd_tests {
         }
     }
 
-    fn collect_dir_entries(sandbox: &mut Sandbox, fd: u32) -> Scratch<Entry> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = { Scratch::new(alloc) };
+    fn collect_dir_entries(sandbox: &mut Sandbox, fd: u32) -> Vec<Entry> {
+        let mut out = { Vec::new() };
         let mut cookie = 0u64;
         loop {
             match sandbox.dir_entry(fd, cookie) {
                 Ok(Ok(Some(ent))) => {
                     {
-                        let mut name = Scratch::new(alloc);
+                        let mut name = Vec::new();
                         name.extend_from_slice(ent.name);
                         out.push((name, ent.filetype));
                     }

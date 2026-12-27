@@ -28,8 +28,6 @@ use blaze_build_script::{
     key::RunLimits,
     toolchain::{CInputs, Shelf},
 };
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
-use blaze_own::Alloc;
 use blaze_proc_macro::{
     jobserver::{Jobserver, JobserverOpts},
     native_script::{NativeScript, run_script},
@@ -78,7 +76,6 @@ fn child() {
 }
 
 fn run_once(name: &str, workers: Option<u32>) -> (std::string::String, Option<(std::string::String, u64)>) {
-    let alloc = blaze_own::testing::heap().alloc();
     let root = std::env::temp_dir().join(format!("blaze-jobs-{}-{name}", std::process::id()));
     _ = std::fs::remove_dir_all(&root);
     for dir in ["package", "out", "shelf", "sdk/include", "work", "files"] {
@@ -97,8 +94,8 @@ fn run_once(name: &str, workers: Option<u32>) -> (std::string::String, Option<(s
         Jobserver::new(JobserverOpts { work: &work, workers, id: 1 }).unwrap_or_else(|e| panic!("{e}"))
     });
 
-    let mut vars = GuardedVec::new_in(alloc);
-    let pair = |n: &str, v: &str| (GuardedString::from_str_in(n, alloc), GuardedString::from_str_in(v, alloc));
+    let mut vars = Vec::new();
+    let pair = |n: &str, v: &str| (String::from(n), String::from(v));
     vars.push(pair(CHILD, "1"));
     vars.push(pair("CARGO_MANIFEST_DIR", "/package"));
     vars.push(pair("OUT_DIR", "/target/debug/build/jobs-0/out"));
@@ -138,7 +135,7 @@ fn run_once(name: &str, workers: Option<u32>) -> (std::string::String, Option<(s
         files: &files,
         fs_root: &fs_root,
     };
-    let ran = run_script(&script, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let ran = run_script(&script).unwrap_or_else(|e| panic!("{e}"));
     // The file the script left is a stored file of the record: its bytes are in the file area
     // under its digest's lowercase hex.
     let stored = ran.outputs.stored_file("jobs").unwrap_or_else(|| panic!("the script's OUT_DIR/jobs"));

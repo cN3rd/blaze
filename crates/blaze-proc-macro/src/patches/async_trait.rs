@@ -37,7 +37,7 @@ struct Arguments {
     captures: String,
 }
 
-fn arguments(stream: &TokenStream<'_>, mut at: usize, end: usize) -> Result<Arguments, Declined> {
+fn arguments(stream: &TokenStream, mut at: usize, end: usize) -> Result<Arguments, Declined> {
     let start = at;
     let mut receiver = Receiver::None;
     let mut signature = String::new();
@@ -113,7 +113,7 @@ fn arguments(stream: &TokenStream<'_>, mut at: usize, end: usize) -> Result<Argu
 
 // Receiver bindings move into the future's body so their destruction follows the body-local
 // argument bindings. Only rewrite expression-position self in bodies with no competing scope.
-fn receiver_body(stream: &TokenStream<'_>, start: usize, end: usize) -> Result<String, Declined> {
+fn receiver_body(stream: &TokenStream, start: usize, end: usize) -> Result<String, Declined> {
     let mut out = String::new();
     let mut emit_from = start;
     for at in start..end {
@@ -132,7 +132,7 @@ fn receiver_body(stream: &TokenStream<'_>, start: usize, end: usize) -> Result<S
 
 // Skip groups in signatures and initializer expressions. Only method and brace-delimited macro
 // items end at a bare brace; associated types and constants end at a semicolon.
-fn member_end(stream: &TokenStream<'_>, mut at: usize, end: usize, method: bool) -> Result<usize, Declined> {
+fn member_end(stream: &TokenStream, mut at: usize, end: usize, method: bool) -> Result<usize, Declined> {
     while at < end {
         if is_punct(stream, at, ';') {
             return Ok(at);
@@ -152,7 +152,7 @@ fn member_end(stream: &TokenStream<'_>, mut at: usize, end: usize, method: bool)
 }
 
 fn emit_async_method(
-    stream: &TokenStream<'_>, out: &mut String, start: usize, async_at: usize, end: usize,
+    stream: &TokenStream, out: &mut String, start: usize, async_at: usize, end: usize,
     kind: ItemKind, send: bool,
 ) -> Result<usize, Declined> {
     let name = async_at + 2;
@@ -238,7 +238,7 @@ fn emit_async_method(
     Ok(close + 1)
 }
 
-fn trait_impl(stream: &TokenStream<'_>, mut at: usize, end: usize) -> bool {
+fn trait_impl(stream: &TokenStream, mut at: usize, end: usize) -> bool {
     while at < end {
         if is_ident(stream, at, "where") {
             return false;
@@ -258,7 +258,7 @@ fn trait_impl(stream: &TokenStream<'_>, mut at: usize, end: usize) -> bool {
 }
 
 pub(crate) fn plan_async_trait(
-    stream: &TokenStream<'_>, args: Option<&TokenStream<'_>>,
+    stream: &TokenStream, args: Option<&TokenStream>,
 ) -> Result<String, Declined> {
     super::check_attribute_spans(stream)?;
     let send = match args {

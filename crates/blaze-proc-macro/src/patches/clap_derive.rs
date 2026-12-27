@@ -14,7 +14,7 @@ const MATCHES: &str = "__clap_matches";
 type MetaItem<'a> = (&'a str, Option<&'a str>);
 
 pub(crate) fn plan_clap(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     macro_name: &str,
     version: Option<&str>,
 ) -> Result<String, Declined> {
@@ -41,12 +41,12 @@ pub(crate) fn plan_clap(
     }
 }
 
-fn attrs<'a, 's>(
-    stream: &TokenStream<'s>,
+fn attrs<'a>(
+    stream: &TokenStream,
     attrs: &'a [RawAttr],
     expected: &str,
 ) -> Result<GuardedVec<MetaItem<'a>>, Declined> {
-    let mut items = { let alloc = stream.allocator(); GuardedVec::<MetaItem<'a>>::empty(alloc) };
+    let mut items = {  GuardedVec::<MetaItem<'a>>::empty() };
     for attr in attrs {
         match attr.path.as_str() {
             path if path == expected => {
@@ -101,7 +101,7 @@ struct CommandAttrs {
     subcommand: bool,
 }
 
-fn command_attrs(stream: &TokenStream<'_>, raw: &[RawAttr], allow_subcommand: bool) -> Result<CommandAttrs, Declined> {
+fn command_attrs(stream: &TokenStream, raw: &[RawAttr], allow_subcommand: bool) -> Result<CommandAttrs, Declined> {
     let mut command = CommandAttrs {
         name: None,
         methods: String::new(),
@@ -149,7 +149,7 @@ enum FieldShape {
     OptionalOptional,
 }
 
-fn wrapper(stream: &TokenStream<'_>, range: (usize, usize), name: &str) -> Option<(usize, usize)> {
+fn wrapper(stream: &TokenStream, range: (usize, usize), name: &str) -> Option<(usize, usize)> {
     let (start, end) = range;
     // Clap checks the sole path segment, including whether it is raw. The
     // shared type helper can otherwise peel the *last* segment of a path
@@ -168,7 +168,7 @@ fn wrapper(stream: &TokenStream<'_>, range: (usize, usize), name: &str) -> Optio
     (inner.0 == open + 1).then_some(inner)
 }
 
-fn field_shape(stream: &TokenStream<'_>, field: &ParsedField) -> Result<(FieldShape, String), Declined> {
+fn field_shape(stream: &TokenStream, field: &ParsedField) -> Result<(FieldShape, String), Declined> {
     if field.ty == "()" {
         return Err(Declined::Shape);
     }
@@ -200,7 +200,7 @@ struct Arg {
 }
 
 fn argument(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     field: &ParsedField,
     field_name: &str,
     legacy_errors: bool,
@@ -343,7 +343,7 @@ struct Fields {
 }
 
 fn fields(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     fields: &[ParsedField],
     for_variant: bool,
     legacy_errors: bool,
@@ -418,7 +418,7 @@ fn group(id: &str, plan: &Fields) -> String {
 }
 
 fn command_impl(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     adt: &ParsedAdt,
     parser: bool,
     legacy_errors: bool,
@@ -473,7 +473,7 @@ fn matches_impl(name: &str, construct: &str, update: &str) -> String {
 }
 
 fn args_impl(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     adt: &ParsedAdt,
     command: &CommandAttrs,
     legacy_errors: bool,
@@ -504,7 +504,7 @@ fn args_impl(
 }
 
 fn subcommand_impl(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     adt: &ParsedAdt,
     command: &CommandAttrs,
     legacy_errors: bool,
@@ -639,7 +639,7 @@ fn subcommand_impl(
     ))
 }
 
-fn value_enum(stream: &TokenStream<'_>, adt: &ParsedAdt) -> Result<String, Declined> {
+fn value_enum(stream: &TokenStream, adt: &ParsedAdt) -> Result<String, Declined> {
     if !attrs(stream, &adt.attrs, "value")?.is_empty() {
         return Err(Declined::Attribute);
     }

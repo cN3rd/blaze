@@ -14,7 +14,6 @@ use blaze_build_script::{
     key::{CMode, RunLimits},
     probe::{Known, pinned_rows},
 };
-use blaze_own::Alloc;
 use blaze_proc_macro::{
     script::ScriptRuntime,
     script_sandbox::{Script, dir_tree, owned_env},
@@ -45,22 +44,19 @@ fn run_script_example() -> Result<u8, String> {
         eprintln!("usage: script_run <store> <script.bin> <package folder> <name> <version>");
         return Ok(2);
     };
-    let frame = blaze_mem::Frame::with_reserve(1 << 36, blaze_mem::Tag::Usercode).map_err(|e| format!("entry frame: {e}"))?;
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc: Alloc<'_> = erased.handle();
     let binary = std::fs::read(module).map_err(|e| format!("{module}: {e}"))?;
     let path = std::path::absolute(folder).map_err(|e| format!("{folder}: {e}"))?;
     let root = blaze_proc_macro::script_sandbox::RealRoot::resolve(&path).map_err(|e| format!("{folder}: {e:?}"))?;
     let package = PackageFacts { name, version, ..PackageFacts::default() };
     // The folder is a package's copy: it runs as a dependency, at `/package` (D96).
     let given = Given { package, seen: blaze_expand::seen::SeenRoot::Package, features: &[], target_cfg: &[], target: TARGET, host: TARGET, deps: &[] };
-    let env = blaze_build_script::env(&given, alloc);
-    let table = { Arc::new(pinned_rows(TARGET, KNOWN, alloc).to_vec()) };
+    let env = blaze_build_script::env(&given);
+    let table = { Arc::new(pinned_rows(TARGET, KNOWN).to_vec()) };
     let script = Arc::new(Script {
         package: format!("{name} {version}"),
         tree: dir_tree(&root),
         root: blaze_proc_macro::script_sandbox::ScriptRoot::package(),
-        env: owned_env(&env, alloc),
+        env: owned_env(&env),
         target: TARGET.to_owned(),
         host: TARGET.to_owned(),
         c_mode: CMode::Deferred,
@@ -70,7 +66,7 @@ fn run_script_example() -> Result<u8, String> {
         c_probes: None,
         spawner: None,
         step: blaze_ids::ContentId::default(),
-        spawn_setting: Arc::new(blaze_proc_macro::fact_pins::command_spawn_setting(TARGET, alloc).map_err(|e| e.to_string())?),
+        spawn_setting: Arc::new(blaze_proc_macro::fact_pins::command_spawn_setting(TARGET).map_err(|e| e.to_string())?),
         deps: Arc::new(blaze_proc_macro::script_sandbox::dep_mount::DepViews::none()),
     });
     let fs_root = std::path::PathBuf::from("/");
@@ -81,7 +77,7 @@ fn run_script_example() -> Result<u8, String> {
     let mut status = 0;
     for pass in ["first", "second"] {
         let started = Instant::now();
-        match runtime.run(&loaded, Arc::clone(&script), &env, alloc) {
+        match runtime.run(&loaded, Arc::clone(&script), &env) {
             Ok(ran) => {
                 let o = &ran.outputs;
                 println!(

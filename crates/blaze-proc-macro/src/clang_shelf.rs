@@ -16,7 +16,6 @@
 
 // #![blaze::host_glue]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
@@ -31,11 +30,8 @@ use std::time::Instant;
 
 use blaze_build_script::shelf_pins;
 use blaze_build_script::toolchain::{self, ClangPin, Sysroot};
-use blaze_own::Alloc;
-use blaze_own::Heap;
 use blaze_pins::{CLANG_JSON, CLANG_PATH};
 
-use crate::guarded::Scratch;
 use crate::native_setting::SHELF_DIR;
 
 /// Per-process monotonic sequence so concurrent downloads/unpacks in the same process never
@@ -305,7 +301,6 @@ fn verify_shelf(
     source: ShelfSource<'_>,
     pin_table: &str,
     paths: &ShelfPaths<'_>,
-    heap: &'static Heap,
 ) -> Result<(), ClangShelfError> {
     let dir = match source {
         ShelfSource::Staging(dir) | ShelfSource::ReadOnly(dir) => dir,
@@ -317,7 +312,7 @@ fn verify_shelf(
     let root = fs::canonicalize(dir).map_err(|err| ClangShelfError::Io {
         path: dir.display().to_string(), detail: err.to_string(),
     })?;
-    let programs = shelf_pins::shelf_programs(pin_table, paths.pin.target, heap.alloc()).map_err(|err| {
+    let programs = shelf_pins::shelf_programs(pin_table, paths.pin.target).map_err(|err| {
         ClangShelfError::Pin { host: cat_str(&[paths.pin.target]), detail: err.to_string() }
     })?;
     for program in ["bin/clang-23", "bin/lld", "bin/llvm-ar", "bin/llvm-nm"] {
@@ -336,7 +331,7 @@ fn verify_shelf(
         if !member.starts_with(&root) {
             return Err(failed(io::Error::new(io::ErrorKind::InvalidData, "member leaves shelf")));
         }
-        let (_, got_sha) = hash_file(&member, heap.alloc()).map_err(failed)?;
+        let (_, got_sha) = hash_file(&member).map_err(failed)?;
         let _proof = shelf_pins::check_member(paths.pin.target, row, got_sha).map_err(|err| {
             ClangShelfError::MemberPin { member: cat_str(&[row.member]), detail: err.to_string() }
         })?;
@@ -380,7 +375,7 @@ fn verify_shelf(
                 return Err(error(io::Error::new(io::ErrorKind::InvalidData, "alias leaves shelf")));
             }
             if resolved != member {
-                let (_, digest) = hash_file(&resolved, heap.alloc()).map_err(error)?;
+                let (_, digest) = hash_file(&resolved).map_err(error)?;
                 shelf_pins::check_member(paths.pin.target, row, digest).map_err(|err| {
                     ClangShelfError::MemberPin { member: alias.to_owned(), detail: err.to_string() }
                 })?;
@@ -389,7 +384,7 @@ fn verify_shelf(
     }
     // A previously verified member could itself link through a rebuilt alias.
     if rebuilt_alias {
-        return verify_shelf(ShelfSource::ReadOnly(dir), pin_table, paths, heap);
+        return verify_shelf(ShelfSource::ReadOnly(dir), pin_table, paths);
     }
     Ok(())
 }
@@ -695,8 +690,6 @@ pub struct EnsureClangShelfOpts<'a> {
     pub host: &'a str,
     /// Online vs offline policy.
     pub mode: ShelfMode,
-    /// Process heap handle for pin-table scratch.
-    pub heap: &'static Heap,
 }
 
 /// Ensures `<home>/.blaze/toolchain/clang/<sha256>` exists for `opts.host`, fetching over HTTPS
@@ -706,7 +699,7 @@ pub fn ensure_clang_shelf(
     on_progress: Option<&mut dyn FnMut(u64, u64)>,
 ) -> Result<EnsureOutcome, ClangShelfError> {
     let paths = resolve_shelf_paths(opts.home, opts.host)?;
-    ensure_with_default_transport(CLANG_JSON, &paths, opts.mode, opts.heap, on_progress)
+    ensure_with_default_transport(CLANG_JSON, &paths, opts.mode, on_progress)
 }
 
 /// Same as [`ensure_clang_shelf`], targeting an explicit shelf root folder
@@ -715,11 +708,10 @@ pub fn ensure_clang_shelf_at_root(
     shelf_root: &str,
     host: &str,
     mode: ShelfMode,
-    heap: &'static Heap,
     on_progress: Option<&mut dyn FnMut(u64, u64)>,
 ) -> Result<EnsureOutcome, ClangShelfError> {
     let paths = resolve_shelf_paths_at_root(CLANG_JSON, shelf_root, host)?;
-    ensure_with_default_transport(CLANG_JSON, &paths, mode, heap, on_progress)
+    ensure_with_default_transport(CLANG_JSON, &paths, mode, on_progress)
 }
 
 fn path_exists_no_follow(path: &Path) -> bool {
@@ -780,11 +772,10 @@ fn ensure_with_default_transport(
     pin_table: &str,
     paths: &ShelfPaths<'_>,
     mode: ShelfMode,
-    heap: &'static Heap,
     on_progress: Option<&mut dyn FnMut(u64, u64)>,
 ) -> Result<EnsureOutcome, ClangShelfError> {
     with_fetcher(&paths.dir, paths.pin.target, on_progress, |fetcher| {
-        ensure_shelf_with(pin_table, paths, mode, fetcher, &mut TarXzUnpacker, heap)
+        ensure_shelf_with(pin_table, paths, mode, fetcher, &mut TarXzUnpacker)
     })
 }
 
@@ -984,7 +975,6 @@ pub fn ensure_shelf_with(
     mode: ShelfMode,
     fetcher: &mut dyn ArchiveFetcher,
     unpacker: &mut dyn ArchiveUnpacker,
-    heap: &'static Heap,
 ) -> Result<EnsureOutcome, ClangShelfError> {
     let shelf_dir = Path::new(&paths.dir);
     let shelf_root = Path::new(&paths.root);
@@ -997,7 +987,7 @@ pub fn ensure_shelf_with(
 
     // 1. Fast-path check: already present?
     if path_exists_no_follow(shelf_dir) {
-        verify_shelf(ShelfSource::ReadOnly(shelf_dir), pin_table, paths, heap)?;
+        verify_shelf(ShelfSource::ReadOnly(shelf_dir), pin_table, paths)?;
         return Ok(EnsureOutcome::Hit { shelf_dir: cat_str(&[&paths.dir]) });
     }
 
@@ -1015,7 +1005,7 @@ pub fn ensure_shelf_with(
     let incoming_dir = shelf_root.join("incoming");
     let pre_staged = shelf_root.join(cat_str(&[&paths.digest, ".tar.xz"]));
     let (_part_guard, archive_path, archive_bytes) = if path_exists_no_follow(&pre_staged) {
-        let (got_size, got_sha) = hash_file(&pre_staged, heap.alloc()).map_err(|err| ClangShelfError::Io {
+        let (got_size, got_sha) = hash_file(&pre_staged).map_err(|err| ClangShelfError::Io {
             path: pre_staged.display().to_string(),
             detail: std::format!("reading pre-staged archive: {err}"),
         })?;
@@ -1048,9 +1038,8 @@ pub fn ensure_shelf_with(
     let (stage_path, stage_guard) = create_stage_dir(shelf_root, &paths.digest)?;
 
     let required_members = toolchain::shelf_members_for(paths.sysroot);
-    let alloc = heap.alloc();
     let archive_members = {
-        let mut members = Scratch::new(alloc);
+        let mut members = Vec::new();
         for member in required_members {
             members.push(cat_str(&[&paths.archive_top, "/", member]));
         }
@@ -1069,7 +1058,7 @@ pub fn ensure_shelf_with(
     //     expand wildcards or a symlink targets a different name), refusing escaping targets or
     //     cycles loudly so no extracted symlink in the published shelf is ever dangling.
     ({
-        resolve_dangling_symlinks(&archive_path, &stage_path, &paths.archive_top, unpacker, alloc)
+        resolve_dangling_symlinks(&archive_path, &stage_path, &paths.archive_top, unpacker)
     }).map_err(
         |detail| ClangShelfError::Unpack {
             archive: archive_path.display().to_string(),
@@ -1077,7 +1066,7 @@ pub fn ensure_shelf_with(
         },
     )?;
 
-    verify_shelf(ShelfSource::Staging(&stage_path), pin_table, paths, heap)?;
+    verify_shelf(ShelfSource::Staging(&stage_path), pin_table, paths)?;
 
     // 8. Write shelf config files / Linux ld.lld alias inside the staging directory before publish.
     match paths.sysroot {
@@ -1111,7 +1100,7 @@ pub fn ensure_shelf_with(
 
     // 9. Atomically publish `<stage>` -> `<shelf_root>/<digest>`.
     publish_stage_dir(&stage_path, stage_guard, shelf_dir, &paths.dir, archive_bytes, |dir| {
-        verify_shelf(ShelfSource::ReadOnly(dir), pin_table, paths, heap).is_ok()
+        verify_shelf(ShelfSource::ReadOnly(dir), pin_table, paths).is_ok()
     })
 }
 
@@ -1122,7 +1111,6 @@ pub fn ensure_shelf_with(
 fn resolve_stage_symlink_target(
     link_rel: &Path,
     target: &Path,
-    alloc: Alloc<'_>,
 ) -> Result<OwnedStr, OwnedStr> {
     if target.is_absolute() {
         return Err(std::format!(
@@ -1131,7 +1119,7 @@ fn resolve_stage_symlink_target(
             target.display()
         ));
     }
-    let mut parts = Scratch::new(alloc);
+    let mut parts = Vec::new();
     if let Some(parent) = link_rel.parent() {
         for comp in parent.components() {
             if let Component::Normal(seg) = comp {
@@ -1188,9 +1176,8 @@ fn resolve_stage_symlink_target(
 #[cfg(test)]
 #[test]
 fn staged_library_links_resolve_to_literal_members_only() {
-    let alloc = blaze_own::testing::heap().alloc();
     let resolve = |target: &str| {
-        resolve_stage_symlink_target(Path::new("lib/alias"), Path::new(target), alloc)
+        resolve_stage_symlink_target(Path::new("lib/alias"), Path::new(target))
     };
     assert_eq!(resolve("../bin/clang").as_deref(), Ok("bin/clang"));
     for target in ["../../outside", "/outside", "C:other", "lib*.so", "name\n", "a\0b"] {
@@ -1201,15 +1188,13 @@ fn staged_library_links_resolve_to_literal_members_only() {
 /// Walks `stage_dir` deterministically (without following symlinked directories) and returns
 /// `(link_rel, resolved_target_rel)` for every symlink missing its target.
 /// Other resolution failures cannot be repaired by extracting more members.
-fn collect_dangling_symlinks<'a>(
+fn collect_dangling_symlinks(
     stage_dir: &Path,
-    alloc: Alloc<'a>,
-) -> Result<Scratch<(OwnedStr, OwnedStr)>, OwnedStr> {
+) -> Result<Vec<(OwnedStr, OwnedStr)>, OwnedStr> {
     let root = fs::canonicalize(stage_dir)
         .map_err(|err| std::format!("resolving {}: {err}", stage_dir.display()))?;
-    let mut dangling = Scratch::new(alloc);
-    let mut dirs = Scratch::new(alloc);
-    let dir_error = |err: blaze_own::Refused<PathBuf>| std::format!("allocating directory stack: {}", err.why);
+    let mut dangling = Vec::new();
+    let mut dirs = Vec::new();
     dirs.push(PathBuf::new());
     let mut entries_left = MAX_SHELF_ENTRIES;
     let mut bytes_left = MAX_SHELF_PATH_BYTES;
@@ -1223,7 +1208,7 @@ fn collect_dangling_symlinks<'a>(
         let read_dir = fs::read_dir(&abs_dir).map_err(|err| {
             std::format!("scanning staged directory `{}` for symlinks: {err}", abs_dir.display())
         })?;
-        let mut names = Scratch::new(alloc);
+        let mut names = Vec::new();
         for entry in read_dir {
             let entry = entry.map_err(|err| {
                 std::format!("reading staged directory `{}`: {err}", abs_dir.display())
@@ -1251,7 +1236,7 @@ fn collect_dangling_symlinks<'a>(
                 let target = fs::read_link(&abs_path).map_err(|err| {
                     std::format!("reading symlink target `{}`: {err}", rel_path.display())
                 })?;
-                let target_rel = resolve_stage_symlink_target(&rel_path, &target, alloc)?;
+                let target_rel = resolve_stage_symlink_target(&rel_path, &target)?;
                 bytes_left = bytes_left.checked_sub(target_rel.len()).ok_or_else(path_limit)?;
                 match fs::canonicalize(&abs_path) {
                     Ok(path) if path.starts_with(&root) => {}
@@ -1280,11 +1265,10 @@ fn resolve_dangling_symlinks(
     stage_path: &Path,
     archive_top: &str,
     unpacker: &mut dyn ArchiveUnpacker,
-    alloc: Alloc<'_>,
 ) -> Result<(), OwnedStr> {
     let mut requested: BTreeSet<std::string::String> = BTreeSet::new();
     for _hop in 0..MAX_SYMLINK_HOPS {
-        let dangling = collect_dangling_symlinks(stage_path, alloc)?;
+        let dangling = collect_dangling_symlinks(stage_path)?;
         if dangling.is_empty() {
             return Ok(());
         }
@@ -1301,7 +1285,7 @@ fn resolve_dangling_symlinks(
             ));
         }
         let mut bytes_left = MAX_SHELF_PATH_BYTES;
-        let mut archive_targets = Scratch::new(alloc);
+        let mut archive_targets = Vec::new();
         for target_rel in missing {
             bytes_left = bytes_left.checked_sub(archive_top.len())
                 .and_then(|left| left.checked_sub(target_rel.len() + 1))
@@ -1316,7 +1300,7 @@ fn resolve_dangling_symlinks(
         unpacker.unpack(archive_path, stage_path, archive_targets.as_slice())?;
     }
 
-    let remaining = collect_dangling_symlinks(stage_path, alloc)?;
+    let remaining = collect_dangling_symlinks(stage_path)?;
     if remaining.is_empty() {
         return Ok(());
     }
@@ -1377,8 +1361,6 @@ pub struct EnsureCrossSysrootOpts<'a> {
     pub target: &'a str,
     /// Online vs offline policy.
     pub mode: ShelfMode,
-    /// Process heap handle for pin-table scratch.
-    pub heap: &'static Heap,
 }
 
 /// Resolves the pinned cross-sysroot paths and archive pin metadata for `target` under `home`
@@ -1704,7 +1686,7 @@ pub fn ensure_cross_sysroot_with(
 }
 
 /// Streams a regular file and computes `(byte_len, sha256)`.
-fn hash_file(path: &Path, alloc: Alloc<'_>) -> io::Result<(u64, [u8; 32])> {
+fn hash_file(path: &Path) -> io::Result<(u64, [u8; 32])> {
     let (file, meta) = crate::include_reads::open_artifact(path)?;
     if meta.len() > MAX_SHA256_BYTES {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "file exceeds SHA-256 length limit"));
@@ -1712,8 +1694,8 @@ fn hash_file(path: &Path, alloc: Alloc<'_>) -> io::Result<(u64, [u8; 32])> {
     let mut file = file.take(meta.len() + 1);
     let mut sha = crate::Sha256::new();
     let mut buf = {
-        let mut buf = Scratch::new(alloc);
-        buf.try_resize(HASH_BUF_BYTES, 0u8).map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
+        let mut buf = Vec::new();
+        { let len = HASH_BUF_BYTES; buf.try_reserve(len.saturating_sub(buf.len())).map(|()| buf.resize(len, 0u8)) }.map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
         buf
     };
     loop {

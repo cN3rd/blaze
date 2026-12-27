@@ -31,7 +31,6 @@ use blaze_build_script::{
     key::RunLimits,
     toolchain::{CInputs, Shelf},
 };
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_proc_macro::{
     native_script::{NativeScript, NativeScriptError, run_script},
     script_sandbox::{
@@ -92,7 +91,6 @@ fn producer() -> DepProducer {
 /// One confined run: `resolved` lays the trees and gives the run's values; else the record's
 /// values are passed as written (the control).
 fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::String, std::string::String, std::vec::Vec<u8>)>, NativeScriptError> {
-    let alloc = blaze_own::testing::heap().alloc();
     let root = std::env::temp_dir().join(format!("blaze-n8-{}-{name}", std::process::id()));
     _ = std::fs::remove_dir_all(&root);
     for dir in ["package", "out", "shelf", "sdk/include", "work", "files"] {
@@ -116,7 +114,7 @@ fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::St
     let fs_root = Path::new("/");
     let work_dir = Path::new(&work);
     let (values, reads, shown): (std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>, std::vec::Vec<(std::string::String, std::string::String)>) = if resolved {
-        let laid = lay(&work_dir, &work, "deps/k", &producers, &deps, alloc).unwrap_or_else(|e| panic!("{e}"));
+        let laid = lay(&work_dir, &work, "deps/k", &producers, &deps).unwrap_or_else(|e| panic!("{e}"));
         (
             laid.values.iter().map(|v| v.as_str().to_owned()).collect(),
             laid.folders.iter().map(|f| f.as_str().to_owned()).collect(),
@@ -132,8 +130,8 @@ fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::St
         assert_eq!(reads, [format!("{work}/deps/k/lz4/out"), format!("{work}/deps/k/lz4/package")]);
     }
 
-    let mut vars = GuardedVec::new_in(alloc);
-    let pair = |n: &str, v: &str| (GuardedString::from_str_in(n, alloc), GuardedString::from_str_in(v, alloc));
+    let mut vars = Vec::new();
+    let pair = |n: &str, v: &str| (String::from(n), String::from(v));
     vars.push(pair("CARGO_MANIFEST_DIR", "/package"));
     vars.push(pair("OUT_DIR", "/target/debug/build/librocksdb-sys-0/out"));
     vars.push(pair("DEP_LZ4_INCLUDE", &values[0]));
@@ -176,7 +174,7 @@ fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::St
         files: &files,
         fs_root: &fs_root,
     };
-    let ran = run_script(&script, alloc);
+    let ran = run_script(&script);
     // The file the script left is a stored file of the record: its bytes are in the file area
     // under its digest, read here (before the folder goes) as a reader of the record would.
     let file = match &ran {

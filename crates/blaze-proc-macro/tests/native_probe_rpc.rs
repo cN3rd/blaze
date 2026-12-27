@@ -14,12 +14,10 @@ use std::sync::Arc;
 
 use blaze_build_script::{
     fact_shim::{self, LOG_FILE, REFUSED_CODE, RUSTC_PROBE_PREFIX},
-    guarded::{GuardedString, GuardedVec},
     probe::Table,
     probe_check::{Cause, CheckerId, Checked, ProbeAnswer, ProbeChecker, Question},
 };
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use blaze_proc_macro::{
     native_facts::{
         self, IMAGE_SUBJECT, ProbeRpcServer, load_rpc_ready, prepare_with_probes, reads_with_rpc,
@@ -44,7 +42,7 @@ impl ProbeChecker for AnyhowTestChecker {
         self.id
     }
 
-    fn check<'a>(&self, question: &Question<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
+    fn check(&self, question: &Question<'_>) -> ProbeAnswer {
         self.calls.fetch_add(1, Ordering::Relaxed);
         match question {
             Question::Compile(c) => {
@@ -58,23 +56,23 @@ impl ProbeChecker for AnyhowTestChecker {
                     ProbeAnswer::Checked(Checked {
                         errors: 0,
                         first: None,
-                        env_read: GuardedVec::new_in(alloc),
+                        env_read: Vec::new(),
                     })
                 } else if c.source == REJECTED_SNIPPET {
                     ProbeAnswer::Checked(Checked {
                         errors: 1,
-                        first: Some(GuardedString::from_str_in("error[E0308]: mismatched types", alloc)),
-                        env_read: GuardedVec::new_in(alloc),
+                        first: Some(String::from("error[E0308]: mismatched types")),
+                        env_read: Vec::new(),
                     })
                 } else {
                     ProbeAnswer::Unknown(Cause::Incomplete {
-                        item: GuardedString::from_str_in("probe_unknown", alloc),
-                        why: GuardedString::from_str_in("planted unknown probe", alloc),
+                        item: String::from("probe_unknown"),
+                        why: String::from("planted unknown probe"),
                     })
                 }
             }
             Question::Print(_) => {
-                ProbeAnswer::Printed(GuardedString::from_str_in("target_arch=\"aarch64\"\nunix\n", alloc))
+                ProbeAnswer::Printed(String::from("target_arch=\"aarch64\"\nunix\n"))
             }
         }
     }
@@ -82,7 +80,6 @@ impl ProbeChecker for AnyhowTestChecker {
 
 #[test]
 fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
-    let alloc = blaze_own::testing::heap().alloc();
     let root = std::env::temp_dir().join(format!("blaze-int-probe-rpc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("temp dir: {e:?}"));
@@ -98,7 +95,6 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
         None,
         HOST,
         &Table::EMPTY,
-        alloc,
     )
     .unwrap_or_else(|e| panic!("prepare_with_probes: {e:?}"));
 
@@ -159,7 +155,7 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
     );
 
     // Log all 4 answered replies and verify `reads_with_rpc` produces clean image witness + receipts.
-    let mut log_bytes = GuardedVec::new_in(alloc);
+    let mut log_bytes = Vec::new();
     for reply in [&r1, &r2, &r3, &r4] {
         fact_shim::log_entry(reply, &mut log_bytes);
     }
@@ -173,7 +169,7 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
     assert_eq!(report.answered[0].key, report.answered[1].key);
     assert_eq!(report.answered[0].digest, report.answered[1].digest);
 
-    let asked = reads_with_rpc(&run, None, Some(&report), alloc)
+    let asked = reads_with_rpc(&run, None, Some(&report))
         .unwrap_or_else(|e| panic!("reads_with_rpc: {e:?}"));
     assert!(asked.refused.is_empty());
     assert_eq!(asked.probes.len(), 4);
@@ -190,7 +186,6 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
         None,
         HOST,
         &Table::EMPTY,
-        alloc,
     )
     .unwrap_or_else(|e| panic!("prepare_with_probes unk: {e:?}"));
     let probes2 = ScriptProbes {
@@ -207,7 +202,7 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
     assert_eq!((r_unk.code, r_unk.answered), (REFUSED_CODE, false));
     let report2 = server2.finish().unwrap_or_else(|e| panic!("finish server2: {e:?}"));
     assert_eq!(report2.refused.len(), 1);
-    let asked2 = reads_with_rpc(&run2, None, Some(&report2), alloc)
+    let asked2 = reads_with_rpc(&run2, None, Some(&report2))
         .unwrap_or_else(|e| panic!("reads_with_rpc unk: {e:?}"));
     assert!(!asked2.refused.is_empty());
     assert!(
@@ -220,7 +215,7 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
     );
 
     // 6. Verify `native_facts::reads` (without RPC) stays backward-clean for empty logs.
-    let empty_asked = native_facts::reads(&run2, None, alloc).unwrap_or_else(|e| panic!("reads empty: {e:?}"));
+    let empty_asked = native_facts::reads(&run2, None).unwrap_or_else(|e| panic!("reads empty: {e:?}"));
     assert_eq!(empty_asked.reads.len(), 1);
     assert_eq!(empty_asked.reads[0].subject, IMAGE_SUBJECT);
 

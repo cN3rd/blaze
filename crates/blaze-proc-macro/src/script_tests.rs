@@ -93,9 +93,8 @@ fn checkout(name: &str, files: &[(&str, &str)]) -> (PathBuf, Tree) {
 
 /// `git <args>` asked in `folder` of `tree`: the answer's code and output, and the reads.
 fn ask(tree: &Tree, folder: &str, args: &[&str]) -> (Result<(i32, String), git::Refused>, Vec<Read>) {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut reads = Vec::new();
-    let answered = { git::answer(git::question(args), folder, tree.vcs(), &mut GitView::new(tree, &mut reads, alloc), alloc) };
+    let answered = { git::answer(git::question(args), folder, tree.vcs(), &mut GitView::new(tree, &mut reads)) };
     (answered.map(|answer| (answer.code, answer.stdout.as_str().to_owned())), reads)
 }
 
@@ -104,42 +103,41 @@ fn ask(tree: &Tree, folder: &str, args: &[&str]) -> (Result<(i32, String), git::
 fn git_view_never_passes_through_a_linked_folder() {
     use std::os::unix::fs::symlink;
     use blaze_build_script::git::GitFiles;
-    let alloc = blaze_own::testing::heap().alloc();
     let outside = folder("git-view-outside");
     fs::write(outside.join("secret"), "outside").required("a fixture file");
     let (root, tree) = checkout("git-view-link", &[("inner/f", "inside")]);
     symlink(&outside, root.join("link")).required("a link");
     symlink(outside.join("secret"), root.join("inner/last")).required("a link");
     let mut reads = Vec::new();
-    let mut view = GitView::new(&tree, &mut reads, alloc);
+    let mut view = GitView::new(&tree, &mut reads);
     assert_eq!(view.stat("inner/f").map(|stat| (stat.kind, stat.size)), Some((git::FileKind::File, 6)));
     assert_eq!(view.stat("link").map(|stat| stat.kind), Some(git::FileKind::Symlink));
     assert_eq!(view.stat("inner/last").map(|stat| stat.kind), Some(git::FileKind::Symlink));
     assert!(view.stat("link/secret").is_none());
     assert!(view.stat("inner/../link/secret").is_none());
     {
-        let mut names = crate::guarded::Scratch::new(alloc);
-        view.list("link", &mut names, alloc);
+        let mut names = Vec::new();
+        view.list("link", &mut names);
         assert!(names.is_empty());
-        view.list("inner", &mut names, alloc);
+        view.list("inner", &mut names);
         assert!(names.iter().map(|name| name.as_str()).eq(["f", "last"]));
-        let mut bytes = crate::guarded::Scratch::new(alloc);
-        assert!(!view.read_range("link/secret", 0, 7, &mut bytes, alloc));
-        assert!(!view.read_range("inner/last", 0, 7, &mut bytes, alloc));
-        assert!(view.read_range("inner/f", 0, 6, &mut bytes, alloc));
+        let mut bytes = Vec::new();
+        assert!(!view.read_range("link/secret", 0, 7, &mut bytes));
+        assert!(!view.read_range("inner/last", 0, 7, &mut bytes));
+        assert!(view.read_range("inner/f", 0, 6, &mut bytes));
         assert_eq!(&bytes[..], b"inside");
     }
 }
 
 #[test]
 fn streaming_git_answer_matches_the_record_encoding() {
-    { let alloc = blaze_own::testing::heap().alloc();
+    {
         let answer = git::Answer {
             code: -1,
-            stdout: blaze_build_script::guarded::GuardedString::from_str("file\0name", alloc),
+            stdout: String::from("file\0name"),
             stderr: "failure\n",
         };
-        let mut bytes = crate::guarded::Scratch::new(alloc);
+        let mut bytes = Vec::new();
         answer.digest_bytes(&mut bytes);
         assert_eq!(crate::script_sandbox::answer_digest(&answer), crate::script_sandbox::file_answer(&bytes));
     }
@@ -214,10 +212,9 @@ fn git_follows_a_linked_worktree_to_its_common_folder() {
 
 #[test]
 fn no_repository_is_gits_own_answer() {
-    let alloc = blaze_own::testing::heap().alloc();
     let full = |tree: &Tree, folder: &str, args: &[&str]| {
         let mut reads = Vec::new();
-        let answered = { git::answer(git::question(args), folder, tree.vcs(), &mut GitView::new(tree, &mut reads, alloc), alloc) };
+        let answered = { git::answer(git::question(args), folder, tree.vcs(), &mut GitView::new(tree, &mut reads)) };
         let answer = answered.unwrap_or_else(|why| panic!("git {args:?} in {folder:?}: {why}"));
         (answer.code, answer.stdout.as_str().to_owned(), answer.stderr, reads)
     };
@@ -250,13 +247,12 @@ fn no_repository_is_gits_own_answer() {
     assert!(terminated(&["show", "-s", "--format=%ct", "HEAD"]));
     assert!(terminated(&["log", "-1", "--format=%H"]));
     assert!(!terminated(&["log", "-1", "--pretty=format:%H"]));
-    assert_eq!(git::relative_to("a/b", "a/c/.git", alloc).as_str(), "../c/.git");
-    assert_eq!(git::relative_to(".git", ".git", alloc).as_str(), ".");
+    assert_eq!(git::relative_to("a/b", "a/c/.git").as_str(), "../c/.git");
+    assert_eq!(git::relative_to(".git", ".git").as_str(), ".");
 }
 
 #[test]
 fn git_refuses_by_name_what_it_cannot_answer_exactly() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (_, unborn) = checkout("git-refusals", &[(".git/HEAD", "ref: refs/heads/unborn\n")]);
     assert_eq!(ask(&unborn, "", &["rev-parse", "HEAD"]).0, Err(git::Refused::NoCommit));
     assert_eq!(ask(&unborn, "", &["rev-parse", "--short", "HEAD"]).0, Err(git::Refused::NoCommit));
@@ -270,7 +266,7 @@ fn git_refuses_by_name_what_it_cannot_answer_exactly() {
     assert_eq!(ask(&unborn, "", &["log", "-1", "--pretty=format:%an"]).0, Err(git::Refused::Placeholder(*b"an")));
     assert_eq!(ask(&tree(0, 0), "", &["rev-parse", "HEAD"]).0, Ok((128, String::new())));
     assert_eq!(ask(&tree(0, 0), "", &["status", "--porcelain"]).0, Ok((128, String::new())));
-    let words = |command: &str| git::shell_git(command, alloc).map(|words| words.iter().map(|w| w.as_str().to_owned()).collect::<Vec<_>>());
+    let words = |command: &str| git::shell_git(command).map(|words| words.iter().map(|w| w.as_str().to_owned()).collect::<Vec<_>>());
     assert_eq!(words("git rev-parse --abbrev-ref --symbolic-full-name HEAD").required("plain"), ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "HEAD"]);
     assert_eq!(words("git log -1 --pretty=format:'%cI'").required("quoted"), ["log", "-1", "--pretty=format:%cI"]);
     assert_eq!(words("git describe --always --tags --match \"tempo/v[0-9]*\"").required("quoted"), ["describe", "--always", "--tags", "--match", "tempo/v[0-9]*"]);
@@ -355,9 +351,8 @@ printf '%s' "$value" > "$OUT_DIR/result"
 "#;
     let loaded = rt.load("demo", bin).required("stage script");
     let request = script("demo", tree.clone(), vec![("OUT_DIR".to_owned(), "/target/demo/out".to_owned())]);
-    let alloc = blaze_own::testing::heap().alloc();
-    let env = blaze_build_script::Env { vars: blaze_build_script::guarded::GuardedVec::new_in(alloc) };
-    let run = rt.run(&loaded, request.clone(), &env, alloc).required("direct run");
+    let env = blaze_build_script::Env { vars: Vec::new() };
+    let run = rt.run(&loaded, request.clone(), &env).required("direct run");
     assert_eq!(run.outputs.file("result"), Some(&b"abc"[..]));
     let subjects: Vec<&str> = run.reads.iter().map(|r| r.subject.as_str()).collect();
     assert_eq!(run.outputs.file("root"), Some(crate::sandbox::os_bytes(root.as_os_str())));
@@ -384,7 +379,7 @@ printf '%s' "$value" > "$OUT_DIR/result"
         assert_ne!(answer_now(&tree, subject), Ok(read.digest));
     }
     symlink(&store, root.join("escape")).required("outside link");
-    assert!(matches!(rt.run(&loaded, request, &env, alloc), Err(e) if matches!(e.why, ScriptWhy::Refused(_))));
+    assert!(matches!(rt.run(&loaded, request, &env), Err(e) if matches!(e.why, ScriptWhy::Refused(_))));
     fs::remove_dir_all(root).required("remove workspace");
     fs::remove_dir_all(store).required("remove store");
 }
@@ -442,7 +437,7 @@ fn native_script_runtime_rejects_stale_wasm_stages_and_dedups_and_refuses_open_s
     let held = rt.load_path("demo 0.1.0", &script).required("unchanged inputs");
     fs::write(store.join("optional.txt"), b"new").required("create workspace input");
     let request = self::script("demo", tree(0, 0), Vec::new());
-    assert!(matches!(rt.fresh(&held, request, blaze_ids::ContentId::default(), blaze_own::testing::heap().alloc()),
+    assert!(matches!(rt.fresh(&held, request, blaze_ids::ContentId::default()),
         Err(e) if matches!(&e.why, ScriptWhy::Load(msg) if msg.contains("optional.txt"))));
     assert!(matches!(rt.load_path("demo 0.1.0", &script),
         Err(e) if matches!(&e.why, ScriptWhy::Load(msg) if msg.contains("optional.txt"))));

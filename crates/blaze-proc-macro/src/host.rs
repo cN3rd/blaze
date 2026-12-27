@@ -23,7 +23,6 @@
 //! module's slot with a deadline ([`LOAD_DEADLINE`]) and a tracing span naming the module; past
 //! it the wait is [`RuntimeError::Wait`].
 
-use blaze_own::cap::VecCompat;
 #[cfg(unix)]
 use std::os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _};
 #[cfg(windows)]
@@ -43,12 +42,9 @@ use std::{
 };
 
 use blaze_expand::{Edition, HostAsk, HostError, HostWhy, ProcCall, ProcLimit, Produced, ReadAnswer, ReadKind, Reads};
-use blaze_build_script::guarded::GuardedVec;
-use blaze_own::Alloc;
 use std::sync::OnceLock as PublishOnce;
 
 use crate::{
-    guarded::Scratch,
     confined_worker::{ConfinedWorkerPool, MAX_PAYLOAD_BYTES, WORKER_EXPAND_DEADLINE},
     hook::AtomicList,
     module::{Exported, ModuleRecord, SAFETY_MARKER_FILE, sha256_hex},
@@ -58,7 +54,6 @@ use crate::{
     server::{Outcome, ProduceError, Server, ServerError, ServerLimits, Tracked},
     vfs::{Errno, Stop},
 };
-
 pub use crate::{
     confined_worker::{SandboxError, is_worker_invocation, maybe_run_worker_and_exit, run_worker_main},
     module::ProcMacroExecTier,
@@ -496,7 +491,6 @@ pub struct Runtime {
     /// Per-phase expansion timing ([`Runtime::timed`] gives the clock).
     parts: Parts,
     /// Heap each call's [`Server`] lexes in (D102).
-    heap: &'static blaze_own::Heap,
     /// Optional explicit worker executable path for [`ProcMacroExecTier::ConfinedWorker`]
     /// (defaults to `std::env::current_exe()`).
     worker_exe: Option<PathBuf>,
@@ -552,12 +546,12 @@ impl core::fmt::Display for ModuleLoads {
 
 impl Runtime {
     /// Creates a runtime with [`Settings::standard`].
-    pub fn new(heap: &'static blaze_own::Heap) -> Result<Runtime, RuntimeError> {
-        Runtime::with_settings(&Settings::standard(), heap)
+    pub fn new() -> Result<Runtime, RuntimeError> {
+        Runtime::with_settings(&Settings::standard())
     }
 
     /// Creates a runtime with `settings`; its calls' servers lex in `heap`.
-    pub fn with_settings(settings: &Settings, heap: &'static blaze_own::Heap) -> Result<Runtime, RuntimeError> {
+    pub fn with_settings(settings: &Settings) -> Result<Runtime, RuntimeError> {
         let mut bytes = Bytes::default();
         bytes.write(b"blaze proc-macro host native 1\n");
         settings.hash(&mut bytes);
@@ -566,12 +560,11 @@ impl Runtime {
         let code_id = const_hex::display(&bytes.0.finish()).to_string();
         Ok(Runtime {
             code_id,
-            slots: AtomicList::new(heap.shared()),
+            slots: AtomicList::new(),
             compiles: AtomicU64::new(0),
             compile_ns: AtomicU64::new(0),
             taken: AtomicU64::new(0),
             parts: Parts::counted(),
-            heap,
             worker_exe: None,
         })
     }
@@ -580,15 +573,15 @@ impl Runtime {
     /// (defaults to `std::env::current_exe()`).
     pub fn with_worker_exe(mut self, worker_exe: PathBuf) -> Self {
         if self.worker_exe.as_ref() != Some(&worker_exe) {
-            self.slots = AtomicList::new(self.heap.shared());
+            self.slots = AtomicList::new();
         }
         self.worker_exe = Some(worker_exe);
         self
     }
 
     /// Creates a runtime with [`Settings::standard`], its calls' parts timed by `clock`.
-    pub fn timed(clock: Clock, heap: &'static blaze_own::Heap) -> Result<Runtime, RuntimeError> {
-        let mut runtime = Runtime::new(heap)?;
+    pub fn timed(clock: Clock) -> Result<Runtime, RuntimeError> {
+        let mut runtime = Runtime::new()?;
         runtime.parts = Parts::timed(clock);
         Ok(runtime)
     }
@@ -599,9 +592,6 @@ impl Runtime {
     }
 
     /// The heap the runtime was handed ([`Runtime::new`]).
-    pub fn heap(&self) -> &'static blaze_own::Heap {
-        self.heap
-    }
 
     /// Host/settings identity hashed into [`Runtime::code_key`].
     pub fn code_id(&self) -> &str {
@@ -711,7 +701,6 @@ impl Runtime {
     /// `modules`' order.
     pub fn load_all(&self, modules: &[&ModuleRecord], workers: usize) -> Result<Vec<Result<Arc<Loaded>, RuntimeError>>, RuntimeError> {
         let next = AtomicUsize::new(0);
-        let shared = self.heap.shared();
         let worker = || {
             let mut done = std::vec::Vec::new();
             loop {
@@ -723,8 +712,7 @@ impl Runtime {
             }
         };
         let mut all = std::thread::scope(|scope| {
-            let alloc = shared.local();
-            let mut handles = GuardedVec::new_in(alloc);
+            let mut handles = Vec::new();
             let mut failure = None;
             for n in 0..workers.clamp(1, modules.len().max(1)) {
                 let handle = std::thread::Builder::new()
@@ -739,7 +727,7 @@ impl Runtime {
                     }
                 }
             }
-            let mut all = GuardedVec::with_capacity_in(modules.len(), alloc);
+            let mut all = crate::initial_vec(modules.len());
             // Join every worker even after failures so the scope never rethrows a worker panic.
             for handle in handles {
                 match handle.join() {
@@ -939,12 +927,12 @@ pub(crate) struct CallContext {
     pub(crate) sandbox: Sandbox,
     pub(crate) output_limit: usize,
     /// Reply buffer filled by `host_dispatch` and drained by `host_reply`.
-    pub(crate) reply: GuardedVec<'static, u8>,
+    pub(crate) reply: Vec<u8>,
     /// Reply buffer filled by `host_comptime_frame`, kept live until the next `comptime_frame`
     /// call (matching `blaze_comptime_sys::c_export::InprocFrameFn`).
     pub(crate) comptime_reply: std::vec::Vec<u8>,
     /// Final expansion output frame written once by `host_output`.
-    output: Option<Scratch<u8>>,
+    output: Option<Vec<u8>>,
     /// First fatal host-side stop recorded during the call.
     pub(crate) stop: Option<Stop>,
     pub(crate) server_error: Option<ServerError>,
@@ -1068,9 +1056,9 @@ pub(crate) fn output_from_host(ctx: &mut CallContext, slice: &[u8]) {
         ctx.stop = Some(Stop(format!("gave {} bytes of output, more than its {}", slice.len(), ctx.output_limit)));
         return;
     }
-    { let alloc = Alloc::global();
-        let mut output = Scratch::new(alloc);
-        match output.try_extend_from_slice(slice) {
+    {
+        let mut output = Vec::new();
+        match { let append = slice; output.try_reserve(append.len()).map(|()| output.extend_from_slice(append)) } {
             Ok(()) => ctx.output = Some(output),
             Err(error) => ctx.stop = Some(Stop(format!("copying {} bytes of macro output: {error:?}", slice.len()))),
         }
@@ -1314,8 +1302,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
         }
         Call::EnvAll => {
             let package = ctx.sandbox.track_env_names();
-            let alloc = Alloc::global();
-            let mut words = { Scratch::new(alloc) };
+            let mut words = { Vec::new() };
             for name in package.env_names() {
                 match ctx.sandbox.var(name) {
                     Ok(Some(val)) => {
@@ -1402,9 +1389,8 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             if len > WireLimits::SHIPPED.most_random {
                 write_comptime_answer(ctx, &Answer::Error(SysError::TooLarge))
             } else {
-                let alloc = Alloc::global();
-                let mut zeros = { Scratch::new(alloc) };
-                if let Err(error) = { zeros.try_resize(crate::wide(len), 0u8) } {
+                let mut zeros = { Vec::new() };
+                if let Err(error) = { { let len = crate::wide(len); zeros.try_reserve(len.saturating_sub(zeros.len())).map(|()| zeros.resize(len, 0u8)) } } {
                     ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));
                     return -1;
                 }
@@ -1559,8 +1545,8 @@ impl core::fmt::Display for ExpandError {
 impl core::error::Error for ExpandError {}
 
 /// What one call gave, with its accounting.
-pub struct Ran<'a> {
-    pub produced: Produced<'a>,
+pub struct Ran {
+    pub produced: Produced,
     pub fuel: u64,
     pub peak_memory: usize,
     pub requests: u64,
@@ -1572,7 +1558,7 @@ impl Runtime {
     /// - [`ProcMacroExecTier::InProcVerifiedSafe`]: direct in-process `dlopen` call.
     /// - [`ProcMacroExecTier::ConfinedWorker`]: pooled OS-confined worker child over FD 4.
     /// - [`ProcMacroExecTier::InProcSfiVerified`]: reserved for Lean-4 SFI in-process executor.
-    pub fn expand<'a>(
+    pub fn expand(
         &self,
         loaded: &Loaded,
         export: &Exported,
@@ -1580,14 +1566,13 @@ impl Runtime {
         edition: Edition,
         package: Arc<Package>,
         limits: Limits,
-        alloc: Alloc<'a>,
-    ) -> Result<Ran<'a>, ExpandError> {
+    ) -> Result<Ran, ExpandError> {
         match &loaded.backend {
             LoadedBackend::InProcVerifiedSafe { expand, decls_ptr, .. } => {
                 // SAFETY: `loaded` owns the `NativeLib` handle keeping both `expand` and
                 // `decls_ptr` valid for the entire duration of this synchronous call.
                 unsafe {
-                    self.expand_with_fn(&loaded.crate_name, *expand, *decls_ptr, export, call, edition, package, limits, alloc)
+                    self.expand_with_fn(&loaded.crate_name, *expand, *decls_ptr, export, call, edition, package, limits)
                 }
             }
             LoadedBackend::InProcSfiVerified => Err(ExpandError {
@@ -1599,13 +1584,13 @@ impl Runtime {
                 }),
             }),
             LoadedBackend::ConfinedWorker(pool) => {
-                self.expand_confined(&loaded.crate_name, pool, export, call, edition, package, limits, alloc)
+                self.expand_confined(&loaded.crate_name, pool, export, call, edition, package, limits)
             }
         }
     }
 
     /// Alias for [`Runtime::expand`].
-    pub fn run<'a>(
+    pub fn run(
         &self,
         loaded: &Loaded,
         export: &Exported,
@@ -1613,9 +1598,8 @@ impl Runtime {
         edition: Edition,
         package: Arc<Package>,
         limits: Limits,
-        alloc: Alloc<'a>,
-    ) -> Result<Ran<'a>, ExpandError> {
-        self.expand(loaded, export, call, edition, package, limits, alloc)
+    ) -> Result<Ran, ExpandError> {
+        self.expand(loaded, export, call, edition, package, limits)
     }
 
     fn prepare_call(
@@ -1626,10 +1610,10 @@ impl Runtime {
         package: Arc<Package>,
         limits: Limits,
         mark: &mut crate::parts::Mark<'_>,
-    ) -> Result<(CallContext, GuardedVec<'static, u8>), CallError> {
+    ) -> Result<(CallContext, Vec<u8>), CallError> {
         CallError::check_kind(export.kind, call)?;
-        let mut run_input = GuardedVec::new_in(self.heap.alloc());
-        let server = Server::new(edition, limits.server, call, self.heap.alloc(), &mut run_input).map_err(|error| {
+        let mut run_input = Vec::new();
+        let server = Server::new(edition, limits.server, call, &mut run_input).map_err(|error| {
             if let ServerError::Limit(limit) = error {
                 CallError::Limit { limit, why: error.to_string() }
             } else {
@@ -1642,7 +1626,7 @@ impl Runtime {
             server,
             sandbox: Sandbox::new(package),
             output_limit: limits.output.min(MAX_PAYLOAD_BYTES),
-            reply: GuardedVec::new_in(self.heap.alloc()),
+            reply: Vec::new(),
             comptime_reply: std::vec::Vec::new(),
             output: None,
             stop: None,
@@ -1658,7 +1642,7 @@ impl Runtime {
 
     /// Runs `export` inside `pool`'s OS-confined worker child over FD 4, driving the exact same
     /// [`CallContext`] (`Server` + `Sandbox` + `resolve_outcome` + `Reads`) as in-process runs.
-    fn expand_confined<'a>(
+    fn expand_confined(
         &self,
         crate_name: &str,
         pool: &ConfinedWorkerPool,
@@ -1667,8 +1651,7 @@ impl Runtime {
         edition: Edition,
         package: Arc<Package>,
         limits: Limits,
-        alloc: Alloc<'a>,
-    ) -> Result<Ran<'a>, ExpandError> {
+    ) -> Result<Ran, ExpandError> {
         let named = |error| ExpandError {
             krate: crate_name.to_owned(),
             name: format!("{} ({:?})", export.name, export.kind),
@@ -1680,7 +1663,7 @@ impl Runtime {
             .map_err(&named)?;
 
         let call_result = pool
-            .expand(&mut call_ctx, export.index, &run_input, WORKER_EXPAND_DEADLINE, self.heap.shared())
+            .expand(&mut call_ctx, export.index, &run_input, WORKER_EXPAND_DEADLINE)
             .map_err(|err| named(CallError::Sandbox(err)))?;
 
         let in_call = mark.split();
@@ -1689,7 +1672,7 @@ impl Runtime {
         self.parts.add_many(Part::Bridge, bridge, call_ctx.requests);
         mark.lap(Part::Free);
 
-        finish_expansion(&mut call_ctx, export, call, &mut mark, call_result, named, failed, alloc)
+        finish_expansion(&mut call_ctx, export, call, &mut mark, call_result, named, failed)
     }
 
     /// Runs `export` directly through a `NativeExpandFn` + `decls_ptr` pair using stack-local
@@ -1700,7 +1683,7 @@ impl Runtime {
     /// and buffer contract of [`BlazePmHostCallbacks`]. The caller must keep the function
     /// and its matching declaration table live throughout the call. The guest may only
     /// read the input and declarations and must retain no pointers past return.
-    pub unsafe fn expand_with_fn<'a>(
+    pub unsafe fn expand_with_fn(
         &self,
         crate_name: &str,
         expand_fn: NativeExpandFn,
@@ -1710,8 +1693,7 @@ impl Runtime {
         edition: Edition,
         package: Arc<Package>,
         limits: Limits,
-        alloc: Alloc<'a>,
-    ) -> Result<Ran<'a>, ExpandError> {
+    ) -> Result<Ran, ExpandError> {
         let named = |error| ExpandError {
             krate: crate_name.to_owned(),
             name: format!("{} ({:?})", export.name, export.kind),
@@ -1745,13 +1727,13 @@ impl Runtime {
         self.parts.add_many(Part::Bridge, bridge, call_ctx.requests);
         mark.lap(Part::Free);
 
-        finish_expansion(&mut call_ctx, export, call, &mut mark, call_result, named, failed, alloc)
+        finish_expansion(&mut call_ctx, export, call, &mut mark, call_result, named, failed)
     }
 }
 
 /// Shared post-execution finalization for both in-process and OS-confined proc-macro expansions
 /// (Rule 30: one outcome resolution, tracked-read collection, and token production path).
-fn finish_expansion<'a>(
+fn finish_expansion(
     call_ctx: &mut CallContext,
     export: &Exported,
     call: &ProcCall<'_>,
@@ -1759,8 +1741,7 @@ fn finish_expansion<'a>(
     call_result: Result<u32, Box<dyn std::any::Any + Send>>,
     named: impl Fn(CallError) -> ExpandError,
     failed: impl Fn(String) -> ExpandError,
-    alloc: Alloc<'a>,
-) -> Result<Ran<'a>, ExpandError> {
+) -> Result<Ran, ExpandError> {
     let outcome = resolve_outcome(call_ctx, export.index, call_result).map_err(&named)?;
     mark.lap(Part::Outcome);
     // Record any tracked environment variables and paths from the bridge server.
@@ -1781,7 +1762,7 @@ fn finish_expansion<'a>(
             }
         }
     }
-    let mut reads = Reads::new_in(alloc);
+    let mut reads = Reads::new();
     for read in &call_ctx.sandbox.reads {
         let answer = read.digest.map_or(ReadAnswer::Absent, ReadAnswer::Digest);
         reads.push(ReadKind::ProcMacro, &read.subject, answer).map_err(|e| failed(format!("its reads do not fit: {e:?}")))?;
@@ -1796,7 +1777,7 @@ fn finish_expansion<'a>(
         Outcome::Tokens(handle) => (*handle, None),
         Outcome::Panicked(message) => (None, Some(message.as_str())),
     };
-    let produced = call_ctx.server.produce(handle, panicked, reads, alloc).map_err(|error| {
+    let produced = call_ctx.server.produce(handle, panicked, reads).map_err(|error| {
         if let ProduceError::Server(ServerError::Limit(limit)) = error {
             named(CallError::Limit { limit, why: format!("{error:?}") })
         } else {

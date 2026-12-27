@@ -11,7 +11,6 @@
 //!   `Sandbox`), preserving exact incremental read-lists (Rule 21) while isolating crashes
 //!   (`SIGSEGV`, `SIGABRT`, `SIGSYS`) and hangs from the `blaze` process.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(unix)]
 use std::{
@@ -28,13 +27,9 @@ use std::{path::PathBuf, time::Duration};
 
 #[cfg(unix)]
 use parking_lot::Mutex;
-use blaze_own::SharedAlloc;
 #[cfg(any(unix, test))]
-use blaze_own::Alloc;
 #[cfg(any(unix, test))]
-use blaze_build_script::guarded::GuardedVec;
 #[cfg(unix)]
-use blaze_own::Heap;
 
 use crate::host::CallContext;
 #[cfg(unix)]
@@ -226,14 +221,14 @@ impl WorkerTag {
 
 /// Encodes one framed message `[body_len: u32 LE][tag: u8][payload...]` where `body_len = 1 + payload.len()`.
 #[cfg(any(unix, test))]
-fn encode_frame<'a>(tag: u8, payload: &[u8], alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, String> {
+fn encode_frame(tag: u8, payload: &[u8]) -> Result<Vec<u8>, String> {
     let body_len = payload
         .len()
         .checked_add(1)
         .filter(|&n| n <= MAX_FRAME_BYTES)
         .ok_or_else(|| format!("IPC frame payload of {} bytes exceeds limit {MAX_FRAME_BYTES}", payload.len()))?;
     let body_len_u32 = u32::try_from(body_len).map_err(|e| format!("IPC frame length {body_len} exceeds u32: {e}"))?;
-    let mut out = GuardedVec::with_capacity_in(4 + body_len, alloc);
+    let mut out = crate::initial_vec(4 + body_len);
     out.extend_from_slice(&body_len_u32.to_le_bytes());
     out.push(tag);
     out.extend_from_slice(payload);
@@ -270,7 +265,6 @@ struct ConfinedWorker {
     raw_stdout: Option<OwnedFd>,
     raw_stderr: Option<OwnedFd>,
     incoming: std::vec::Vec<u8>,
-    shared: SharedAlloc<'static>,
 }
 
 #[cfg(unix)]
@@ -282,9 +276,7 @@ impl ConfinedWorker {
         worker_exe: &str,
         dylib_path: &str,
         decls_sym: &str,
-        shared: SharedAlloc<'static>,
     ) -> Result<Self, SandboxError> {
-        let alloc = shared.local();
 
         let [host_fd, child_fd] = ipc_pair().map_err(|(op, errno)| SandboxError::Socket {
             module: module.to_owned(),
@@ -292,7 +284,7 @@ impl ConfinedWorker {
             errno: errno.raw_os_error(),
         })?;
 
-        let started = spawn_confined_worker_process(module, worker_exe, dylib_path, decls_sym, &child_fd, alloc)?;
+        let started = spawn_confined_worker_process(module, worker_exe, dylib_path, decls_sym, &child_fd)?;
         // Close the child's end in the parent so abrupt child exit delivers EOF immediately.
         drop(child_fd);
 
@@ -315,10 +307,9 @@ impl ConfinedWorker {
             raw_stdout,
             raw_stderr,
             incoming: std::vec::Vec::new(),
-            shared,
         };
 
-        let mut stderr_tail = GuardedVec::new_in(alloc);
+        let mut stderr_tail = Vec::new();
         let started_at = Instant::now();
         match worker.read_frame(started_at, WORKER_INIT_DEADLINE, &mut stderr_tail) {
             Ok((tag, payload)) => match WorkerTag::from_byte(tag) {
@@ -373,7 +364,7 @@ impl ConfinedWorker {
         }
     }
 
-    fn drain_pipes(&self, stderr_tail: &mut GuardedVec<'_, u8>) {
+    fn drain_pipes(&self, stderr_tail: &mut Vec<u8>) {
         if let Some(ref fd) = self.raw_stdout {
             drain_raw_pipe(fd, &mut |_| {});
         }
@@ -383,7 +374,7 @@ impl ConfinedWorker {
     }
 
     fn send_frame(&self, tag: HostTag, payload: &[u8], started_at: Instant, deadline: Duration) -> Result<(), String> {
-        let frame = encode_frame(tag.byte(), payload, self.shared.local())?;
+        let frame = encode_frame(tag.byte(), payload)?;
         let fd = self.host_fd.as_fd();
         write_all_nonblocking(fd, &frame, started_at, deadline)
     }
@@ -392,14 +383,14 @@ impl ConfinedWorker {
         &mut self,
         started_at: Instant,
         deadline: Duration,
-        stderr_tail: &mut GuardedVec<'_, u8>,
-    ) -> Result<(u8, GuardedVec<'static, u8>), String> {
+        stderr_tail: &mut Vec<u8>,
+    ) -> Result<(u8, Vec<u8>), String> {
         let fd = self.host_fd.as_fd();
         let mut read_buf = [0u8; 16 * 1024];
         loop {
             self.drain_pipes(stderr_tail);
             if let Some((tag, payload, consumed)) = try_split_frame(&self.incoming)? {
-                let owned = GuardedVec::from_slice_in(payload, self.shared.local());
+                let owned = <[_]>::to_vec(payload);
                 let keep = self.incoming.len() - consumed;
                 self.incoming.copy_within(consumed.., 0);
                 self.incoming.truncate(keep);
@@ -421,7 +412,7 @@ impl ConfinedWorker {
                 Ok(0) => return Err("worker closed IPC socket unexpectedly (EOF)".to_owned()),
                 Ok(n) => { 
                     let chunk = read_buf.get(..n).ok_or("invalid IPC read count")?;
-                    self.incoming.try_extend_from_slice(chunk).map_err(|error| format!("buffering IPC frame: {error}"))?;
+                    { let append = chunk; self.incoming.try_reserve(append.len()).map(|()| self.incoming.extend_from_slice(append)) }.map_err(|error| format!("buffering IPC frame: {error}"))?;
                 },
                 Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => continue,
                 Err(errno) => return Err(format!("read failed (errno {})", errno.raw_os_error())),
@@ -431,7 +422,7 @@ impl ConfinedWorker {
 
     /// Reaps a failed/crashed child, waiting briefly first so a crashing signal (`SIGSEGV`,
     /// `SIGABRT`, `SIGSYS`, etc.) is captured before force-killing its process group.
-    fn reap_after_failure(&mut self, stderr_tail: &mut GuardedVec<'_, u8>, end: WorkerEnd) -> Option<String> {
+    fn reap_after_failure(&mut self, stderr_tail: &mut Vec<u8>, end: WorkerEnd) -> Option<String> {
         let mut child = self.child.take()?;
         let exit = match wait_worker(&mut child, CRASH_REAP_GRACE) {
             // A worker acknowledges Abort by exiting successfully.
@@ -539,7 +530,7 @@ impl ConfinedWorkerPool {
     }
 
     #[cfg(unix)]
-    fn checkout(&self, alloc: SharedAlloc<'static>) -> Result<ConfinedWorker, SandboxError> {
+    fn checkout(&self) -> Result<ConfinedWorker, SandboxError> {
         loop {
             let candidate = {
                 let mut guard = self.idle.lock();
@@ -554,7 +545,6 @@ impl ConfinedWorkerPool {
                         &self.worker_exe,
                         &self.dylib_path,
                         &self.decls_sym,
-                        alloc,
                     );
                 }
             }
@@ -583,7 +573,6 @@ impl ConfinedWorkerPool {
         index: u32,
         run_input: &[u8],
         deadline: Duration,
-        shared: SharedAlloc<'static>,
     ) -> Result<Result<u32, Box<dyn std::any::Any + Send>>, SandboxError> {
         #[cfg(not(unix))]
         {
@@ -597,12 +586,11 @@ impl ConfinedWorkerPool {
             call_ctx.stop = Some(Stop(format!("confined worker input of {} bytes exceeds frame limit", run_input.len())));
             return Ok(Ok(0));
         }
-        let mut worker = self.checkout(shared)?;
-        let alloc = shared.local();
+        let mut worker = self.checkout()?;
         let started_at = Instant::now();
-        let mut stderr_tail = GuardedVec::new_in(alloc);
+        let mut stderr_tail = Vec::new();
 
-        let mut payload = GuardedVec::with_capacity_in(4 + run_input.len(), alloc);
+        let mut payload = crate::initial_vec(4 + run_input.len());
         payload.extend_from_slice(&index.to_le_bytes());
         payload.extend_from_slice(run_input);
 
@@ -676,7 +664,7 @@ impl ConfinedWorkerPool {
                     }
                 }
                 WorkerTag::EnvVar => {
-                    let mut reply = GuardedVec::new_in(alloc);
+                    let mut reply = Vec::new();
                     if req.len() > crate::wide(blaze_comptime_sys::comptime::WireLimits::SHIPPED.most_name) {
                         call_ctx.stop = Some(Stop(format!("environment variable name of {} bytes exceeds wire limit", req.len())));
                     }
@@ -727,7 +715,7 @@ impl ConfinedWorkerPool {
                         call_ctx.stop = Some(Stop("current directory exceeds IPC frame limit".to_owned()));
                         break;
                     }
-                    let mut reply = GuardedVec::with_capacity_in(1 + dir.len(), alloc);
+                    let mut reply = crate::initial_vec(1 + dir.len());
                     reply.push(1u8);
                     reply.extend_from_slice(dir.as_bytes());
                     let send_res = if call_ctx.stop.is_some() {
@@ -746,7 +734,7 @@ impl ConfinedWorkerPool {
                 }
                 WorkerTag::ComptimeFrame => {
                     let rc = handle_comptime_frame(call_ctx, &req);
-                    let mut reply = GuardedVec::new_in(alloc);
+                    let mut reply = Vec::new();
                     if rc == 0 && call_ctx.comptime_reply.len() > MAX_FRAME_BYTES - 2 {
                         call_ctx.stop = Some(Stop("comptime reply exceeds IPC frame limit".to_owned()));
                     } else if rc == 0 {
@@ -968,7 +956,7 @@ pub(crate) fn drain_raw_pipe(fd: &OwnedFd, take: &mut dyn FnMut(&[u8])) {
 }
 
 #[cfg(unix)]
-pub(crate) fn push_tail(tail: &mut GuardedVec<'_, u8>, chunk: &[u8], cap: usize) {
+pub(crate) fn push_tail(tail: &mut Vec<u8>, chunk: &[u8], cap: usize) {
     tail.extend_from_slice(chunk);
     if tail.len() > cap {
         let drop_len = tail.len() - cap;
@@ -992,7 +980,6 @@ fn spawn_confined_worker_process(
     dylib_path: &str,
     decls_sym: &str,
     child_fd: &OwnedFd,
-    _alloc: Alloc<'_>,
 ) -> Result<StartedWorker, SandboxError> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
@@ -1073,8 +1060,8 @@ fn worker_write_all(fd: std::os::fd::BorrowedFd<'_>, mut bytes: &[u8]) -> Result
 }
 
 #[cfg(unix)]
-fn worker_send_frame(fd: std::os::fd::BorrowedFd<'_>, tag: WorkerTag, payload: &[u8], alloc: Alloc<'_>) -> Result<(), String> {
-    encode_frame(tag.byte(), payload, alloc).and_then(|frame| worker_write_all(fd, &frame)).map_err(|error| {
+fn worker_send_frame(fd: std::os::fd::BorrowedFd<'_>, tag: WorkerTag, payload: &[u8]) -> Result<(), String> {
+    encode_frame(tag.byte(), payload).and_then(|frame| worker_write_all(fd, &frame)).map_err(|error| {
         worker_diagnostic(format_args!("sending frame 0x{:02x}: {error}", tag.byte()));
         error
     })
@@ -1098,7 +1085,7 @@ fn worker_read_exact(fd: std::os::fd::BorrowedFd<'_>, buf: &mut [u8]) -> Result<
 }
 
 #[cfg(unix)]
-fn worker_read_frame(fd: std::os::fd::BorrowedFd<'_>, alloc: Alloc<'static>) -> Result<Option<(HostTag, GuardedVec<'static, u8>)>, ()> {
+fn worker_read_frame(fd: std::os::fd::BorrowedFd<'_>) -> Result<Option<(HostTag, Vec<u8>)>, ()> {
     let mut hdr = [0u8; 4];
     if !worker_read_exact(fd, &mut hdr)? {
         return Ok(None);
@@ -1124,7 +1111,7 @@ fn worker_read_frame(fd: std::os::fd::BorrowedFd<'_>, alloc: Alloc<'static>) -> 
     if !valid {
         return Err(());
     }
-    let mut payload = GuardedVec::new_in(alloc);
+    let mut payload = Vec::new();
     payload.resize(len, 0u8);
     if !worker_read_exact(fd, &mut payload)? {
         return Err(());
@@ -1134,25 +1121,24 @@ fn worker_read_frame(fd: std::os::fd::BorrowedFd<'_>, alloc: Alloc<'static>) -> 
 
 #[cfg(unix)]
 struct WorkerCallCtx {
-    alloc: Alloc<'static>,
     fd: std::os::fd::RawFd,
-    reply_buf: GuardedVec<'static, u8>,
-    comptime_reply: GuardedVec<'static, u8>,
+    reply_buf: Vec<u8>,
+    comptime_reply: Vec<u8>,
     /// Single-entry probe-then-fill cache for the shim's 2-call `answer()` pattern on `env_var`.
-    cached_env: Option<(GuardedVec<'static, u8>, GuardedVec<'static, u8>)>,
+    cached_env: Option<(Vec<u8>, Vec<u8>)>,
     /// Single-entry probe-then-fill cache for `current_dir`.
-    cached_cwd: Option<GuardedVec<'static, u8>>,
+    cached_cwd: Option<Vec<u8>>,
     aborted: bool,
 }
 
 #[cfg(unix)]
 impl WorkerCallCtx {
     /// Only a frame of the expected kind can complete a synchronous callback.
-    fn request(&mut self, tag: WorkerTag, bytes: &[u8], expected: HostTag) -> Option<GuardedVec<'static, u8>> {
+    fn request(&mut self, tag: WorkerTag, bytes: &[u8], expected: HostTag) -> Option<Vec<u8>> {
         // SAFETY: the worker owns its inherited IPC descriptor throughout each callback.
         let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(self.fd) };
-        if worker_send_frame(fd, tag, bytes, self.alloc).is_ok() {
-            if let Ok(Some((reply, payload))) = worker_read_frame(fd, self.alloc) {
+        if worker_send_frame(fd, tag, bytes).is_ok() {
+            if let Ok(Some((reply, payload))) = worker_read_frame(fd) {
                 if reply == expected {
                     return Some(payload);
                 }
@@ -1162,10 +1148,10 @@ impl WorkerCallCtx {
         None
     }
 
-    fn value(&mut self, tag: WorkerTag, bytes: &[u8], expected: HostTag) -> Option<GuardedVec<'static, u8>> {
+    fn value(&mut self, tag: WorkerTag, bytes: &[u8], expected: HostTag) -> Option<Vec<u8>> {
         let payload = self.request(tag, bytes, expected)?;
         match payload.as_slice() {
-            [1, value @ ..] => Some(GuardedVec::from_slice_in(value, self.alloc)),
+            [1, value @ ..] => Some(<[_]>::to_vec(value)),
             [0] => None,
             _ => {
                 self.aborted = true;
@@ -1271,7 +1257,7 @@ unsafe extern "C" fn worker_cb_env_var(
                 return -1;
             };
             // Only keep an owned name if the caller still needs a second call.
-            let key = GuardedVec::from_slice_in(if val.len() > capacity { name_bytes } else { &[] }, ctx.alloc);
+            let key = <[_]>::to_vec(if val.len() > capacity { name_bytes } else { &[] });
             (key, val)
         }
     };
@@ -1370,9 +1356,8 @@ pub fn run_worker_main() -> i32 {
     if flag.as_bytes() != PM_WORKER_FLAG.as_bytes() {
         return 2;
     }
-    let alloc = Heap::process().alloc();
     let send_err = |msg: &str| {
-        if worker_send_frame(fd, WorkerTag::ReadyErr, msg.as_bytes(), alloc).is_err() {
+        if worker_send_frame(fd, WorkerTag::ReadyErr, msg.as_bytes()).is_err() {
             worker_diagnostic(format_args!("initialization failed: {msg}"));
         }
     };
@@ -1420,13 +1405,13 @@ pub fn run_worker_main() -> i32 {
     let expand_fn: NativeExpandFn = unsafe { core::mem::transmute::<*mut c_void, NativeExpandFn>(expand_sym) };
     let decls_ptr: *const c_void = decls_sym.cast_const();
 
-    if worker_send_frame(fd, WorkerTag::ReadyOk, &[], alloc).is_err() {
+    if worker_send_frame(fd, WorkerTag::ReadyOk, &[]).is_err() {
         return 1;
     }
 
     // Serve pooled expansion requests until `HostTag::Shutdown` or EOF.
     loop {
-        let frame = match worker_read_frame(fd, alloc) {
+        let frame = match worker_read_frame(fd) {
             Ok(Some(frame)) => frame,
             Ok(None) => return 0,
             Err(()) => return 1,
@@ -1443,10 +1428,9 @@ pub fn run_worker_main() -> i32 {
                     }
                 }
                 let mut call_ctx = WorkerCallCtx {
-                    alloc,
                     fd: raw_fd,
-                    reply_buf: GuardedVec::new_in(alloc),
-                    comptime_reply: GuardedVec::new_in(alloc),
+                    reply_buf: Vec::new(),
+                    comptime_reply: Vec::new(),
                     cached_env: None,
                     cached_cwd: None,
                     aborted: false,
@@ -1470,13 +1454,13 @@ pub fn run_worker_main() -> i32 {
                 }
                 match result {
                     Ok(status) => {
-                        if worker_send_frame(fd, WorkerTag::ExpandDoneOk, &status.to_le_bytes(), alloc).is_err() {
+                        if worker_send_frame(fd, WorkerTag::ExpandDoneOk, &status.to_le_bytes()).is_err() {
                             return 1;
                         }
                     }
                     Err(payload) => {
                         let msg = crate::host::panic_payload_message(&*payload);
-                        if worker_send_frame(fd, WorkerTag::ExpandDonePanic, msg.as_bytes(), alloc).is_err() {
+                        if worker_send_frame(fd, WorkerTag::ExpandDonePanic, msg.as_bytes()).is_err() {
                             return 1;
                         }
                     }
@@ -1499,11 +1483,10 @@ pub fn run_worker_main() -> i32 {
 mod tests {
     use super::{HostTag, MAX_FRAME_BYTES, MAX_PAYLOAD_BYTES, encode_frame, try_split_frame};
     #[cfg(unix)]
-    use super::{
-        ConfinedWorker, GuardedVec, Instant, PM_WORKER_FD, WORKER_INIT_DEADLINE, WorkerCallCtx,
+use super::{
+        ConfinedWorker, Instant, PM_WORKER_FD, WORKER_INIT_DEADLINE, WorkerCallCtx,
         WorkerTag, worker_cb_dispatch, worker_cb_reply, worker_read_frame,
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    };    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     use super::run_worker_main;
     use crate::TestValue as _;
 
@@ -1535,12 +1518,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn failed_dispatch_cannot_copy_a_stale_reply() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut ctx = WorkerCallCtx {
-            alloc,
             fd: PM_WORKER_FD as i32,
-            reply_buf: GuardedVec::from_slice_in(&[1, 2], alloc),
-            comptime_reply: GuardedVec::new_in(alloc),
+            reply_buf: <[_]>::to_vec(&[1, 2]),
+            comptime_reply: Vec::new(),
             cached_env: None,
             cached_cwd: None,
             aborted: false,
@@ -1561,12 +1542,11 @@ mod tests {
     #[test]
     fn worker_checks_payload_lengths_before_dispatch() {
         use std::{io::Write as _, os::fd::AsFd as _, os::unix::net::UnixStream};
-        let alloc = blaze_own::testing::heap().alloc();
         let accepts = |tag: HostTag, payload: &[u8]| {
             let (reader, mut writer) = UnixStream::pair().required("socket pair");
-            writer.write_all(&encode_frame(tag.byte(), payload, alloc).required("encode frame")).required("write frame");
+            writer.write_all(&encode_frame(tag.byte(), payload).required("encode frame")).required("write frame");
             drop(writer);
-            matches!(worker_read_frame(reader.as_fd(), alloc), Ok(Some(_)))
+            matches!(worker_read_frame(reader.as_fd()), Ok(Some(_)))
         };
         for tag in [HostTag::Shutdown, HostTag::Abort, HostTag::OutputAck] {
             assert!(accepts(tag, &[]));
@@ -1584,8 +1564,6 @@ mod tests {
     #[test]
     fn complete_frames_precede_eof_even_when_the_worker_has_already_exited() {
         use std::{io::Write as _, os::unix::net::UnixStream};
-        let shared = blaze_own::testing::heap().shared();
-        let alloc = shared.local();
         let (reader, mut writer) = UnixStream::pair().required("socket pair");
         reader.set_nonblocking(true).required("nonblocking reader");
         let mut worker = ConfinedWorker {
@@ -1594,13 +1572,12 @@ mod tests {
             raw_stdout: None,
             raw_stderr: None,
             incoming: std::vec::Vec::new(),
-            shared,
         };
         let tag = WorkerTag::ReadyErr.byte();
-        writer.write_all(&encode_frame(tag, b"first", alloc).required("encode frame")).required("write frame");
-        writer.write_all(&encode_frame(tag, b"last", alloc).required("encode frame")).required("write frame");
+        writer.write_all(&encode_frame(tag, b"first").required("encode frame")).required("write frame");
+        writer.write_all(&encode_frame(tag, b"last").required("encode frame")).required("write frame");
         drop(writer);
-        let mut tail = GuardedVec::new_in(alloc);
+        let mut tail = Vec::new();
         for expected in [b"first".as_slice(), b"last".as_slice()] {
             let (actual, bytes) = worker.read_frame(Instant::now(), WORKER_INIT_DEADLINE, &mut tail).required("read frame");
             assert_eq!((actual, bytes.as_slice()), (tag, expected));
@@ -1619,7 +1596,7 @@ mod tests {
 
     #[test]
     fn frame_codec_round_trips_and_rejects_oversized_or_zero_frames() {
-        let encoded = encode_frame(HostTag::Expand.byte(), b"hello", blaze_own::testing::heap().alloc()).required("encodes");
+        let encoded = encode_frame(HostTag::Expand.byte(), b"hello").required("encodes");
         assert_eq!(try_split_frame(&encoded[..3]).required("partial hdr"), None);
         assert_eq!(try_split_frame(&encoded[..6]).required("partial body"), None);
         let (tag, payload, consumed) = try_split_frame(&encoded).required("valid").required("complete");

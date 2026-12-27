@@ -36,27 +36,23 @@ use blaze_build_script::{
     dep_paths::{DepMount, Sight},
     env::DepMetadata,
 };
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
-use blaze_own::Alloc;
 
 use super::{DepProducer, DepViewError, resolve};
 use crate::{
-    guarded::Scratch,
     native_script::remove,
     script_sandbox::Tree,
 };
-
 /// What a native run is given of its `links` dependencies.
 #[derive(Debug)]
-pub struct Laid<'a> {
+pub struct Laid {
     /// Each pair's value as the native run sees it, in the order of the `deps` given.
-    pub values: GuardedVec<'a, GuardedString<'a>>,
+    pub values: Vec<String>,
     /// The folders laid, sorted, each once: granted read-only, and nothing else of the
     /// producers is.
-    pub folders: GuardedVec<'a, GuardedString<'a>>,
+    pub folders: Vec<String>,
     /// Each laid folder with the text the wasm sight gives it, for the run's output: what the
     /// script prints under a laid folder is kept as the record's form.
-    pub shown: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>,
+    pub shown: Vec<(String, String)>,
 }
 
 /// Why a native run's `links` dependencies could not be laid; each names the thing.
@@ -102,36 +98,34 @@ impl core::error::Error for LayError {}
 /// already-open directory capability over `work`; `rel` a relative folder of this run's own
 /// (`deps/<run key>`), emptied first. `producers` are the reading script's `links` producers,
 /// each with its `links`.
-pub fn lay<'a>(
+pub fn lay(
     work_dir: &Path,
     work: &str,
     rel: &str,
     producers: &[(&str, &DepProducer)],
     deps: &[DepMetadata<'_>],
-    alloc: Alloc<'a>,
-) -> Result<Laid<'a>, LayError> {
-    lay_with_area(work_dir, work, rel, None, producers, deps, alloc)
+) -> Result<Laid, LayError> {
+    lay_with_area(work_dir, work, rel, None, producers, deps)
 }
 
 /// Like [`lay`], also streaming stored `OUT_DIR` files from `file_area` into
 /// private files. Publish each only after its digest matches the record.
-pub fn lay_with_area<'a>(
+pub fn lay_with_area(
     work_dir: &Path,
     work: &str,
     rel: &str,
     file_area: Option<&Path>,
     producers: &[(&str, &DepProducer)],
     deps: &[DepMetadata<'_>],
-    alloc: Alloc<'a>,
-) -> Result<Laid<'a>, LayError> {
+) -> Result<Laid, LayError> {
     let work = work.trim_end_matches('/');
     crate::include_reads::validate(rel).map_err(|error| LayError::Files { folder: rel.to_owned(), why: error.to_string() })?;
     let root = format!("{work}/{rel}");
-    let resolved = { resolve(Sight::Native { root: &root }, producers, deps, alloc) }?;
+    let resolved = { resolve(Sight::Native { root: &root }, producers, deps) }?;
 
     // Each folder once, sorted: (where the native run sees it, where the wasm sight does, its
     // inline files, its stored files). Two pairs under one tree share it.
-    let mut places = { Scratch::with_capacity(resolved.serve.len().min(4096), alloc) };
+    let mut places = { Vec::with_capacity((resolved.serve.len().min(4096)).min(65_536)) };
     for &(mount, producer) in resolved.serve.iter() {
         let links = match mount {
             DepMount::Out { links, .. } | DepMount::Tree { links } => links,
@@ -165,23 +159,23 @@ pub fn lay_with_area<'a>(
         for name in files.iter().map(|(name, _)| name).chain(stored.iter().map(|(name, _)| name)) {
             crate::include_reads::validate(name).map_err(|error| LayError::Files { folder: root.clone(), why: error.to_string() })?;
         }
-        let mut native = GuardedString::new_in(alloc);
+        let mut native = String::new();
         Sight::Native { root: &root }.seen_at(mount, &mut native);
-        let mut shown = GuardedString::new_in(alloc);
+        let mut shown = String::new();
         Sight::Wasm.seen_at(mount, &mut shown);
         places.push((native, shown, files, stored));
     }
     places.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
     places.reverse();
     if places.is_empty() {
-        return Ok(Laid { values: resolved.values, folders: GuardedVec::new_in(alloc), shown: GuardedVec::new_in(alloc) });
+        return Ok(Laid { values: resolved.values, folders: Vec::new(), shown: Vec::new() });
     }
 
-    empty(work_dir, rel, &root, alloc)?;
+    empty(work_dir, rel, &root)?;
     use crate::include_reads::{ensure_child, open_root, stage_file};
     let work_root = open_root(work_dir).map_err(|e| LayError::Files { folder: work.to_owned(), why: e.to_string() })?;
-    let mut folders: GuardedVec<'a, GuardedString<'a>> = GuardedVec::with_capacity_in(places.len().min(4096), alloc);
-    let mut shown: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::with_capacity_in(places.len().min(4096), alloc);
+    let mut folders: Vec<String> = crate::initial_vec(places.len().min(4096));
+    let mut shown: Vec<(String, String)> = crate::initial_vec(places.len().min(4096));
     while let Some((native, wasm, files, stored)) = places.pop() {
         if shown.last().map_or(false, |(previous, _)| previous.as_str() == native.as_str()) {
             continue;
@@ -234,7 +228,7 @@ pub fn lay_with_area<'a>(
         if empty_tree {
             remove(&Path::new(work).join(under), folder, ".blaze-made").map_err(|e| failed(e.to_string()))?;
         }
-        folders.push(GuardedString::from_str_in(native.as_str(), alloc));
+        folders.push(String::from(native.as_str()));
         shown.push((native, wasm));
     }
     Ok(Laid { values: resolved.values, folders, shown })
@@ -258,7 +252,7 @@ mod tests {
     const LZ4_OUT: &str = "/target/debug/build/lz4-sys-0123456789abcdef/out";
     const HEADER: &[u8] = b"#define LZ4_VERSION_MAJOR 1\n";
 
-    fn unit(package: u32, name: &str, kind: UnitKind<'static>, deps: &[u32], build_script: Option<u32>, links: Option<&str>) -> Unit<'static> {
+    fn unit(package: u32, name: &str, kind: UnitKind, deps: &[u32], build_script: Option<u32>, links: Option<&str>) -> Unit {
         Unit {
             package: LockId(package),
             for_host: false,
@@ -270,7 +264,7 @@ mod tests {
 
     /// librocksdb-sys (script 0, its library 1) depends on lz4-sys (`links = "lz4"`, script 2,
     /// its library 3), as in tempo's graph.
-    fn graph() -> UnitGraph<'static> {
+    fn graph() -> UnitGraph {
         unit_graph(Resolver::V2, [
             unit(0, "librocksdb-sys", UnitKind::BuildScript, &[], None, None),
             unit(0, "librocksdb-sys", UnitKind::Lib, &[3], Some(0), Some("rocksdb")),
@@ -290,12 +284,11 @@ mod tests {
     /// Prints `dep_mount native: librocksdb-sys given lz4's record, lz4.h and b.h laid`.
     #[test]
     fn a_native_reader_is_given_its_links_dependency_s_record_and_reads_its_files() {
-        let alloc = blaze_own::testing::heap().alloc();
         let graph = graph();
         let printed = format!("cargo:include={LZ4_OUT}/include\ncargo:root=/package/inc\n");
-        let mut outputs = Outputs::read(printed.as_bytes(), LZ4_OUT, OutputLimits::DEFAULT, alloc.clone()).unwrap_or_else(|e| panic!("{e:?}"));
-        outputs.add_file("include/lz4.h", HEADER, FileLimits::DEFAULT, alloc.clone()).unwrap_or_else(|e| panic!("{e:?}"));
-        let mut record = super::GuardedVec::new_in(alloc);
+        let mut outputs = Outputs::read(printed.as_bytes(), LZ4_OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+        outputs.add_file("include/lz4.h", HEADER, FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut record = Vec::new();
         outputs.encode_into(&mut record);
         let opened = OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
         let tree = Tree::Mem { files: Arc::new(vec![("inc/b.h".to_owned(), b"int b;\n".to_vec())]), submodules: Arc::from([]), git: None };
@@ -315,7 +308,7 @@ mod tests {
         let work_dir = work.clone();
         let work = work.to_str().required("a UTF-8 temp path").to_owned();
         for invalid in ["", "../deps", "/deps", "deps/../key", "a\nb", "C:dir"] {
-            assert!(matches!(lay(&work_dir, &work, invalid, &producers, &served.deps, alloc.clone()), Err(super::LayError::Files { .. })));
+            assert!(matches!(lay(&work_dir, &work, invalid, &producers, &served.deps), Err(super::LayError::Files { .. })));
         }
         #[cfg(unix)]
         {
@@ -326,7 +319,7 @@ mod tests {
             let source = area.join(const_hex::display(&digest).to_string());
             producer.stored = Arc::new(vec!["lib/nested/file".to_owned()]);
             producer.stored_files = Arc::new(vec![("lib/nested/file".to_owned(), digest)]);
-            let mount = |rel: &str| super::lay_with_area(&work_dir, &work, rel, Some(&area), &[("lz4", &producer)], &served.deps, alloc);
+            let mount = |rel: &str| super::lay_with_area(&work_dir, &work, rel, Some(&area), &[("lz4", &producer)], &served.deps);
             std::fs::write(&source, HEADER).required("stored bytes");
             mount("deps/good").required("verified stored file");
             let laid_file = |key: &str| format!("{work}/deps/{key}/lz4/out/lib/nested/file");
@@ -339,7 +332,7 @@ mod tests {
             std::os::unix::fs::symlink("other", &source).required("link");
             assert!(mount("deps/link").is_err());
         }
-        let laid = lay(&work_dir, &work, "deps/k", &producers, &served.deps, alloc.clone());
+        let laid = lay(&work_dir, &work, "deps/k", &producers, &served.deps);
         let read = |path: String| std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let (header, b) = match &laid {
             Ok(laid) => (read(format!("{}/lz4.h", laid.values[0].as_str())), read(format!("{}/b.h", laid.values[1].as_str()))),
@@ -361,7 +354,7 @@ mod tests {
 }
 
 /// `root` holding nothing: what an earlier run of the same key left there is removed.
-fn empty(work_dir: &Path, rel: &str, root: &str, _alloc: Alloc<'_>) -> Result<(), LayError> {
+fn empty(work_dir: &Path, rel: &str, root: &str) -> Result<(), LayError> {
     let failed = |why: String| LayError::Files { folder: root.to_owned(), why };
     crate::include_reads::validate(rel).map_err(|e| failed(e.to_string()))?;
     let path = work_dir.join(rel);

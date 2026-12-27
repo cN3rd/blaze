@@ -59,9 +59,7 @@ use blaze_expand::{
     Delim, Edition, LitKind, ProcCall, ProcKind, Produced, Raw, Reads, Spacing, SyntaxExtents, TokenKind,
     TokenOrigin, TokenStream, Transparency, lex,
 };
-use blaze_own::Alloc;
 use blaze_expand::GuardedVec;
-use crate::guarded::Scratch;
 
 use crate::patches::{
     PatchKind, async_trait, proc_macro_version_entry, registry_entry, tracing_attrs,
@@ -96,9 +94,9 @@ pub struct ComptimePatchStats {
 /// The one route a call of a patched macro takes, decided by the patch's predicate on the
 /// input's shape before any expansion runs (rule 3: a choice made once and counted, never a
 /// second route tried after the first failed).
-pub enum Route<'a> {
+pub enum Route {
     /// The predicate accepted the input: its expansion.
-    Patch(Produced<'a>),
+    Patch(Produced),
     /// The predicate declined the input: the real proc macro runs it, and only it.
     Real(Declined),
 }
@@ -356,7 +354,7 @@ pub fn total_macro_archive(name: &str, version: &str, checksum: &str) -> bool {
 
 /// Synthetic module exports with indices in catalog order.
 pub(crate) fn patched_module_exports(
-    crate_name: &str, shared: blaze_own::SharedAlloc<'static>,
+    crate_name: &str,
 ) -> Option<std::vec::Vec<crate::module::Exported>> {
     let exports = patched_exports(crate_name)?;
     let mut out = std::vec::Vec::new();
@@ -418,22 +416,19 @@ pub enum ElisionPlant {
     ElideBlindly,
 }
 
-impl blaze_own::planted::Plants for ElisionPlant {}
 
 /// Checks written macro calls across the consumer sources supplied by the graph.
 pub fn check_sources_elision(
     crate_name: &str,
     sources: &[(&str, Edition)],
-    alloc: Alloc<'_>,
 ) -> ElisionVerdict {
-    check_sources_elision_with_plant(crate_name, sources, ElisionPlant::None, alloc)
+    check_sources_elision_with_plant(crate_name, sources, ElisionPlant::None)
 }
 
 pub fn check_sources_elision_with_plant(
     crate_name: &str,
     sources: &[(&str, Edition)],
     plant: ElisionPlant,
-    alloc: Alloc<'_>,
 ) -> ElisionVerdict {
     // Scanning consumers cannot establish which implementation defines the attribute.
     if is_identity_macro(crate_name) {
@@ -451,11 +446,11 @@ pub fn check_sources_elision_with_plant(
     }
     let mut checked_calls = 0;
     for &(source, edition) in sources {
-        let tokens = match lex(source, edition, alloc) {
+        let tokens = match lex(source, edition) {
             Ok(tokens) => tokens,
             Err(error) => return ElisionVerdict::Required { reason: ElisionDeclined::Lex(error) },
         };
-        match check_source_elision(crate_name, catalog, covered, &tokens, edition, plant, alloc) {
+        match check_source_elision(crate_name, catalog, covered, &tokens, edition, plant) {
             Ok(calls) => checked_calls += calls,
             Err(reason) => return ElisionVerdict::Required { reason },
         }
@@ -464,7 +459,7 @@ pub fn check_sources_elision_with_plant(
 }
 
 impl PatchCatalog {
-    fn mentions_macro(&self, tokens: &TokenStream<'_>, range: core::ops::Range<usize>) -> bool {
+    fn mentions_macro(&self, tokens: &TokenStream, range: core::ops::Range<usize>) -> bool {
         range.into_iter().any(|at| {
             if !is_any_ident(tokens, at) {
                 return false;
@@ -480,10 +475,9 @@ fn check_source_elision(
     label: &str,
     catalog: &PatchCatalog,
     covered: &[PatchedExport],
-    tokens: &TokenStream<'_>,
+    tokens: &TokenStream,
     edition: Edition,
     plant: ElisionPlant,
-    alloc: Alloc<'_>,
 ) -> Result<u64, ElisionDeclined> {
     use ElisionDeclined::{DynamicMacroExpansion, UnpatchedMacro, UnsupportedItem};
     let unparsed = UnsupportedItem(Declined::Unparsed);
@@ -504,10 +498,10 @@ fn check_source_elision(
             let open = at + if name == "macro_rules" { 3 } else { 2 };
             if let Some(close) = tokens.close_of(open) {
                 if covered.iter().any(|export| export.kind == ProcKind::FnLike && export.name == name) {
-                    let body = tokens.copy_in(open + 1..close, alloc).map_err(ElisionDeclined::Stream)?;
+                    let body = tokens.copy(open + 1..close).map_err(ElisionDeclined::Stream)?;
                     let planned = plan(label, ProcKind::FnLike, name, &body).map_err(UnsupportedItem)?;
                     let expanded = emit(&planned, &body).ok_or(unparsed)?;
-                    let output = lex(&expanded, edition, alloc).map_err(ElisionDeclined::Lex)?;
+                    let output = lex(&expanded, edition).map_err(ElisionDeclined::Lex)?;
                     if (0..output.len()).any(|i| is_punct(&output, i, '#') || is_punct(&output, i, '!')) {
                         return Err(DynamicMacroExpansion);
                     }
@@ -541,8 +535,8 @@ fn check_source_elision(
             continue;
         }
         let start = at;
-        let mut derives = { GuardedVec::empty(alloc) };
-        let mut attrs = { GuardedVec::empty(alloc) };
+        let mut derives = { GuardedVec::empty() };
+        let mut attrs = { GuardedVec::empty() };
         while is_punct(tokens, at, '#') {
             let attr_start = at;
             let inner = is_punct(tokens, at + 1, '!');
@@ -631,18 +625,18 @@ fn check_source_elision(
                 {
                     return Err(UnsupportedItem(Declined::Attribute));
                 }
-                let args = tokens.copy_in(args.start + 1..args.end - 1, alloc).map_err(ElisionDeclined::Stream)?;
+                let args = tokens.copy(args.start + 1..args.end - 1).map_err(ElisionDeclined::Stream)?;
                 if (0..args.len()).any(|i| is_any_ident(&args, i) && is_punct(&args, i + 1, '!')) {
                     return Err(DynamicMacroExpansion);
                 }
                 Some(args)
             };
-            let item = item_without_attr(tokens, start..end, removed, alloc).map_err(ElisionDeclined::Stream)?;
+            let item = item_without_attr(tokens, start..end, removed).map_err(ElisionDeclined::Stream)?;
             plan_with_attr(label, ProcKind::Attr, name, args.as_ref(), &item).map_err(UnsupportedItem)?;
             checked_calls += 1;
         }
         for (name, removed) in derives.iter().cloned() {
-            let item = item_without_attr(tokens, start..end, removed, alloc).map_err(ElisionDeclined::Stream)?;
+            let item = item_without_attr(tokens, start..end, removed).map_err(ElisionDeclined::Stream)?;
             if plant == ElisionPlant::IgnoreUnknownSerdeAttr && crate_name == "serde_derive" {
                 plan_serde_with_plant(&item, name == "Deserialize", true).map_err(UnsupportedItem)?;
             } else {
@@ -655,20 +649,19 @@ fn check_source_elision(
     Ok(checked_calls)
 }
 
-fn item_without_attr<'a>(
-    tokens: &TokenStream<'_>,
+fn item_without_attr(
+    tokens: &TokenStream,
     item: core::ops::Range<usize>,
     removed: core::ops::Range<usize>,
-    alloc: Alloc<'a>,
-) -> Result<TokenStream<'a>, blaze_expand::StreamError> {
-    let mut result = TokenStream::new_in(alloc);
+) -> Result<TokenStream, blaze_expand::StreamError> {
+    let mut result = TokenStream::new();
     for i in (item.start..removed.start).chain(removed.end..item.end) {
         result.push_from(tokens, i)?;
     }
     Ok(result)
 }
 
-fn attribute_path<'t>(tokens: &'t TokenStream<'_>, mut at: usize, end: usize) -> Option<(Option<&'t str>, &'t str, usize)> {
+fn attribute_path<'t>(tokens: &'t TokenStream, mut at: usize, end: usize) -> Option<(Option<&'t str>, &'t str, usize)> {
     let absolute = is_pair(tokens, at, ':', ':');
     if absolute {
         at += 2;
@@ -714,7 +707,7 @@ fn helper_attr(name: &str) -> bool {
         | "zeroable" | "transparent")
 }
 
-fn item_qualifiers(tokens: &TokenStream<'_>, mut at: usize) -> (usize, bool) {
+fn item_qualifiers(tokens: &TokenStream, mut at: usize) -> (usize, bool) {
     parse_visibility(tokens, &mut at, tokens.len());
     let mut asynchronous = false;
     while is_any_ident(tokens, at) {
@@ -733,12 +726,12 @@ fn item_qualifiers(tokens: &TokenStream<'_>, mut at: usize) -> (usize, bool) {
     (at, asynchronous)
 }
 
-fn async_function(tokens: &TokenStream<'_>, at: usize) -> bool {
+fn async_function(tokens: &TokenStream, at: usize) -> bool {
     let (at, asynchronous) = item_qualifiers(tokens, at);
     asynchronous && is_ident(tokens, at, "fn")
 }
 
-fn attributed_item_end(tokens: &TokenStream<'_>, at: usize) -> Option<usize> {
+fn attributed_item_end(tokens: &TokenStream, at: usize) -> Option<usize> {
     let (mut at, _) = item_qualifiers(tokens, at);
     let len = tokens.len();
     if is_any_ident(tokens, at) && matches!(tokens.text_at(at), "fn" | "trait" | "impl") {
@@ -779,7 +772,7 @@ fn attributed_item_end(tokens: &TokenStream<'_>, at: usize) -> Option<usize> {
 
 /// Returns `true` for expansion contexts, invisible fragments and crate paths whose hygiene
 /// the patch cannot preserve when it re-lexes output.
-pub(crate) fn has_hygiene_sensitive_tokens(stream: &TokenStream<'_>) -> bool {
+pub(crate) fn has_hygiene_sensitive_tokens(stream: &TokenStream) -> bool {
     let tokens = stream.tokens();
     for (i, token) in tokens.iter().enumerate() {
         if token.ctx.node().is_some() {
@@ -814,7 +807,7 @@ pub(crate) fn has_hygiene_sensitive_tokens(stream: &TokenStream<'_>) -> bool {
 pub(crate) const MAX_PATCH_BYTES: usize = 8 << 20;
 const MAX_PATCH_TOKENS: usize = 1 << 18;
 
-fn well_formed_tokens(stream: &TokenStream<'_>) -> bool {
+fn well_formed_tokens(stream: &TokenStream) -> bool {
     if stream.len() > MAX_PATCH_TOKENS || stream.contexts().len() > MAX_PATCH_TOKENS
         || stream.text_table().len() > MAX_PATCH_BYTES
     {
@@ -822,7 +815,7 @@ fn well_formed_tokens(stream: &TokenStream<'_>) -> bool {
     }
     let Ok(table) = core::str::from_utf8(stream.text_table()) else { return false };
     let mut remaining = MAX_PATCH_BYTES;
-    let mut groups = { let alloc = stream.allocator(); Scratch::new(alloc) };
+    let mut groups = {  Vec::new() };
     for token in stream.tokens() {
         // Charge each reference, including repeated ranges of the same text.
         let Ok(start) = usize::try_from(token.text.at) else { return false };
@@ -856,14 +849,13 @@ fn well_formed_tokens(stream: &TokenStream<'_>) -> bool {
 /// input, rule 74) or declines with a [`Declined`] reason, and nothing has been expanded
 /// either way. On a decline the caller runs the real macro. On an accept the patch's emitter
 /// runs, and a failure there is a [`PatchBug`]: an error, never a decline after the fact.
-pub fn route<'a>(
+pub fn route(
     crate_name: &str,
     kind: ProcKind,
     macro_name: &str,
     call: &ProcCall<'_>,
     edition: Edition,
-    alloc: Alloc<'a>,
-) -> Result<Route<'a>, PatchBug> {
+) -> Result<Route, PatchBug> {
     let plan = match plan_with_attr(crate_name, kind, macro_name, call.attr_args, call.input) {
         Ok(plan) => plan,
         Err(declined) => return Ok(Route::Real(declined)),
@@ -872,7 +864,7 @@ pub fn route<'a>(
     if matches!(plan.what, Planned::Identity) {
         // Rendering and lexing an identity expansion loses hygiene and joint spacing.
         let mut out = {
-            crate::record::new_produced(call.input.clone(), Reads::new_in(alloc), alloc)
+            crate::record::new_produced(call.input.clone(), Reads::new())
         };
         for at in 0..out.tokens.len() {
             out.origins.push(TokenOrigin::Input(u32::try_from(at).map_err(|_| bug(PatchStep::Emit))?));
@@ -880,10 +872,10 @@ pub fn route<'a>(
         return Ok(Route::Patch(out));
     }
     if let Planned::Paste(words) = &plan.what {
-        return emit_paste(call.input, words, alloc).map(Route::Patch).ok_or_else(|| bug(PatchStep::Emit));
+        return emit_paste(call.input, words).map(Route::Patch).ok_or_else(|| bug(PatchStep::Emit));
     }
     let code = emit(&plan, call.input).ok_or_else(|| bug(PatchStep::Emit))?;
-    let produced = lex_to_produced(&code, edition, alloc).map_err(|error| bug(PatchStep::Lex(error)))?;
+    let produced = lex_to_produced(&code, edition).map_err(|error| bug(PatchStep::Lex(error)))?;
     Ok(Route::Patch(produced))
 }
 
@@ -904,22 +896,22 @@ enum Planned {
     Zerocopy(ZerocopyPlan),
     NumEnum(NumEnumPlan),
     PinProject(PinProjectPlan),
-    Paste(Scratch<String>),
+    Paste(Vec<String>),
 }
 
 /// The patch's predicate: whether it covers `input` for `(crate_name, kind, macro_name)`,
 /// total over every input (see the module docs' table per macro).
-pub fn plan<'a>(crate_name: &str, kind: ProcKind, macro_name: &str, input: &TokenStream<'a>) -> Result<Plan, Declined> {
+pub fn plan(crate_name: &str, kind: ProcKind, macro_name: &str, input: &TokenStream) -> Result<Plan, Declined> {
     plan_with_attr(crate_name, kind, macro_name, None, input)
 }
 
 /// Checks a macro's input and its optional attribute arguments before expansion.
-pub fn plan_with_attr<'a>(
+pub fn plan_with_attr(
     crate_name: &str,
     kind: ProcKind,
     macro_name: &str,
-    attr_args: Option<&TokenStream<'_>>,
-    input: &TokenStream<'a>,
+    attr_args: Option<&TokenStream>,
+    input: &TokenStream,
 ) -> Result<Plan, Declined> {
     if !has_patch(crate_name, kind, macro_name) {
         return Err(Declined::NotPatched);
@@ -968,10 +960,10 @@ pub fn plan_with_attr<'a>(
 
 /// The emitter: the text of an accepted plan. `None` is a bug (a shape the predicate accepted
 /// that the emitter cannot write), which [`route`] names.
-fn emit(plan: &Plan, input: &TokenStream<'_>) -> Option<String> {
+fn emit(plan: &Plan, input: &TokenStream) -> Option<String> {
     let code = match &plan.what {
         Planned::Identity => Some(render_tokens(input, 0, input.len())),
-        Planned::Serde(p) => emit_serde(p, input.allocator()),
+        Planned::Serde(p) => emit_serde(p),
         Planned::Bytemuck(p) => emit_bytemuck(p),
         Planned::Thiserror(p) => emit_thiserror(p, input),
         Planned::DeriveMore(adt, which) => emit_derive_more(adt, *which),
@@ -981,16 +973,16 @@ fn emit(plan: &Plan, input: &TokenStream<'_>) -> Option<String> {
         Planned::NumEnum(p) => Some(emit_num_enum(p)),
         Planned::PinProject(p) => Some(emit_pin_project(p)),
         Planned::Paste(pasted) => {
-            let out = emit_paste(input, pasted, input.allocator())?;
+            let out = emit_paste(input, pasted)?;
             Some(render_tokens(&out.tokens, 0, out.tokens.len()))
         }
     }?;
     (code.len() <= MAX_PATCH_BYTES).then_some(code)
 }
 
-fn lex_to_produced<'a>(code: &str, edition: Edition, alloc: Alloc<'a>) -> Result<Produced<'a>, blaze_expand::LexError> {
-    let tokens = lex(code, edition, alloc)?;
-    let mut out = { crate::record::new_produced(tokens, Reads::new_in(alloc), alloc) };
+fn lex_to_produced(code: &str, edition: Edition) -> Result<Produced, blaze_expand::LexError> {
+    let tokens = lex(code, edition)?;
+    let mut out = { crate::record::new_produced(tokens, Reads::new()) };
     for _ in 0..out.tokens.len() {
         out.origins.push(TokenOrigin::Made(Transparency::Transparent));
     }
@@ -1209,7 +1201,7 @@ fn must_separate_punct(prev: TokenKind, next: char) -> bool {
 }
 
 /// Render a token slice `[start..end)` back into valid Rust source text.
-pub(crate) fn render_tokens(stream: &TokenStream<'_>, start: usize, end: usize) -> String {
+pub(crate) fn render_tokens(stream: &TokenStream, start: usize, end: usize) -> String {
     let tokens = stream.tokens();
     let mut out = String::new();
     let mut previous = None;
@@ -1310,32 +1302,32 @@ pub(crate) fn render_tokens(stream: &TokenStream<'_>, start: usize, end: usize) 
     out.trim().to_owned()
 }
 
-pub(crate) fn is_punct(stream: &TokenStream<'_>, at: usize, ch: char) -> bool {
+pub(crate) fn is_punct(stream: &TokenStream, at: usize, ch: char) -> bool {
     matches!(stream.tokens().get(at).map(|t| t.kind), Some(TokenKind::Punct { char: c, .. }) if c == ch)
 }
 
-pub(crate) fn is_pair(stream: &TokenStream<'_>, at: usize, first: char, second: char) -> bool {
+pub(crate) fn is_pair(stream: &TokenStream, at: usize, first: char, second: char) -> bool {
     matches!(stream.tokens().get(at).map(|t| t.kind),
         Some(TokenKind::Punct { char: ch, spacing: Spacing::Joint }) if ch == first)
         && is_punct(stream, at + 1, second)
 }
 
-fn arrow_end(stream: &TokenStream<'_>, at: usize) -> bool {
+fn arrow_end(stream: &TokenStream, at: usize) -> bool {
     at.checked_sub(1).map_or(false, |before| is_pair(stream, before, '-', '>'))
 }
 
-pub(crate) fn is_ident(stream: &TokenStream<'_>, at: usize, want: &str) -> bool {
+pub(crate) fn is_ident(stream: &TokenStream, at: usize, want: &str) -> bool {
     matches!(stream.tokens().get(at).map(|t| t.kind), Some(TokenKind::Ident { .. }))
         && stream.text_at(at) == want
 }
 
-pub(crate) fn is_any_ident(stream: &TokenStream<'_>, at: usize) -> bool {
+pub(crate) fn is_any_ident(stream: &TokenStream, at: usize) -> bool {
     matches!(stream.tokens().get(at).map(|t| t.kind), Some(TokenKind::Ident { .. }))
 }
 
-pub(crate) fn parse_attrs<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<RawAttr>> {
+pub(crate) fn parse_attrs(stream: &TokenStream, i: &mut usize, end: usize) -> Option<GuardedVec<RawAttr>> {
     let tokens = stream.tokens();
-    let mut attrs = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+    let mut attrs = {  GuardedVec::empty() };
     while *i < end && is_punct(stream, *i, '#') {
         // Inner attributes `#![...]` are unexpected on derive input: declined.
         if *i + 1 < end && is_punct(stream, *i + 1, '!') {
@@ -1372,7 +1364,7 @@ pub(crate) fn parse_attrs<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usiz
     Some(attrs)
 }
 
-pub(crate) fn parse_visibility(stream: &TokenStream<'_>, i: &mut usize, end: usize) -> String {
+pub(crate) fn parse_visibility(stream: &TokenStream, i: &mut usize, end: usize) -> String {
     let start = *i;
     if *i < end && is_ident(stream, *i, "pub") {
         *i += 1;
@@ -1388,7 +1380,7 @@ pub(crate) fn parse_visibility(stream: &TokenStream<'_>, i: &mut usize, end: usi
 }
 
 /// Skip balanced tokens until top-level stop punctuation or `end`.
-pub(crate) fn find_top_level(stream: &TokenStream<'_>, start: usize, end: usize, stop: &[char]) -> usize {
+pub(crate) fn find_top_level(stream: &TokenStream, start: usize, end: usize, stop: &[char]) -> usize {
     let tokens = stream.tokens();
     let mut i = start;
     let mut angle_depth: usize = 0;
@@ -1421,15 +1413,15 @@ pub(crate) fn find_top_level(stream: &TokenStream<'_>, start: usize, end: usize,
     end
 }
 
-pub(crate) fn parse_generics<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<GenericParam>> {
+pub(crate) fn parse_generics(stream: &TokenStream, i: &mut usize, end: usize) -> Option<GuardedVec<GenericParam>> {
     if *i >= end || !is_punct(stream, *i, '<') {
-        return Some({ let alloc = stream.allocator(); GuardedVec::empty(alloc) });
+        return Some({  GuardedVec::empty() });
     }
     let close = find_top_level(stream, *i + 1, end, &['>']);
     if close >= end || !is_punct(stream, close, '>') {
         return None;
     }
-    let mut params = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+    let mut params = {  GuardedVec::empty() };
     let mut p = *i + 1;
     while p < close {
         // Attributes on generic params: declined.
@@ -1465,9 +1457,9 @@ pub(crate) fn parse_generics<'a>(stream: &TokenStream<'a>, i: &mut usize, end: u
     Some(params)
 }
 
-pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<String>> {
+pub(crate) fn parse_where_clause(stream: &TokenStream, i: &mut usize, end: usize) -> Option<GuardedVec<String>> {
     if *i >= end || !is_ident(stream, *i, "where") {
-        return Some({ let alloc = stream.allocator(); GuardedVec::empty(alloc) });
+        return Some({  GuardedVec::empty() });
     }
     *i += 1;
     let tokens = stream.tokens();
@@ -1491,7 +1483,7 @@ pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, en
         clause_end += 1;
     }
 
-    let mut preds = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+    let mut preds = {  GuardedVec::empty() };
     let mut p = *i;
     while p < clause_end {
         let comma = find_top_level(stream, p, clause_end, &[',']);
@@ -1505,8 +1497,8 @@ pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, en
     Some(preds)
 }
 
-fn parse_fields<'a>(stream: &TokenStream<'a>, open: usize, close: usize, shape: FieldsShape) -> Option<GuardedVec<ParsedField>> {
-    let mut fields = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+fn parse_fields(stream: &TokenStream, open: usize, close: usize, shape: FieldsShape) -> Option<GuardedVec<ParsedField>> {
+    let mut fields = {  GuardedVec::empty() };
     let mut p = open + 1;
     while p < close {
         let attrs = parse_attrs(stream, &mut p, close)?;
@@ -1540,7 +1532,7 @@ fn parse_fields<'a>(stream: &TokenStream<'a>, open: usize, close: usize, shape: 
     Some(fields)
 }
 
-pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt> {
+pub(crate) fn parse_adt(stream: &TokenStream) -> Option<ParsedAdt> {
     let tokens = stream.tokens();
     let end = tokens.len();
     let mut i = 0;
@@ -1584,7 +1576,7 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt> {
             let (shape, fields) = if i + 1 == end && is_punct(stream, i, ';') {
                 match tuple {
                     Some(fields) => (FieldsShape::Tuple, fields),
-                    None => (FieldsShape::Unit, { let alloc = stream.allocator(); GuardedVec::empty(alloc) }),
+                    None => (FieldsShape::Unit, {  GuardedVec::empty() }),
                 }
             } else if tuple.is_none() && i < end && matches!(tokens.get(i)?.kind, TokenKind::Open(Delim::Brace))
                 && stream.close_of(i)? + 1 == end
@@ -1593,9 +1585,9 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt> {
             } else {
                 return None;
             };
-            let mut variants = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+            let mut variants = {  GuardedVec::empty() };
             variants.push(ParsedVariant {
-                attrs: { let alloc = stream.allocator(); GuardedVec::empty(alloc) },
+                attrs: {  GuardedVec::empty() },
                 name: name.clone(),
                 shape,
                 fields,
@@ -1612,7 +1604,7 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt> {
                 return None;
             }
             let mut p = i + 1;
-            let mut variants = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+            let mut variants = {  GuardedVec::empty() };
             let mut extents = None;
             while p < close {
                 let v_attrs = parse_attrs(stream, &mut p, close)?;
@@ -1631,7 +1623,7 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt> {
                         | TokenKind::Ident { .. } | TokenKind::Literal { .. }) => FieldsShape::Unit,
                 };
                 let fields = if shape == FieldsShape::Unit {
-                    { let alloc = stream.allocator(); GuardedVec::empty(alloc) }
+                    {  GuardedVec::empty() }
                 } else {
                     let c = stream.close_of(p)?;
                     let fields = parse_fields(stream, p, c, shape)?;
@@ -1639,9 +1631,8 @@ pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt> {
                     fields
                 };
                 let (discriminant, comma) = if is_punct(stream, p, '=') && p + 1 < close {
-                    let alloc = stream.allocator();
-                    let extents = extents.get_or_insert_with(|| SyntaxExtents::new(stream, alloc));
-                    let comma = extents.expression_end(p + 1, alloc).ok()?;
+                    let extents = extents.get_or_insert_with(|| SyntaxExtents::new(stream));
+                    let comma = extents.expression_end(p + 1).ok()?;
                     if comma <= p + 1 || comma > close {
                         return None;
                     }
@@ -2020,7 +2011,7 @@ fn parse_serde_container_attrs(attrs: &[RawAttr], ignore_unknown: bool) -> Optio
     Some(out)
 }
 
-fn parse_serde_field_attrs<'a>(alloc: Alloc<'a>, attrs: &[RawAttr], variant: bool, ignore_unknown: bool) -> Option<SerdeFieldAttrs> {
+fn parse_serde_field_attrs(attrs: &[RawAttr], variant: bool, ignore_unknown: bool) -> Option<SerdeFieldAttrs> {
     let mut out = SerdeFieldAttrs::default();
     for attr in attrs {
         if attr.path != "serde" {
@@ -2051,7 +2042,7 @@ fn parse_serde_field_attrs<'a>(alloc: Alloc<'a>, attrs: &[RawAttr], variant: boo
                 match k {
                     "rename" => out.rename = Some(unquote_str(v)?),
                     "rename_all" if variant => out.rename_all = RenameRule::parse(&unquote_str(v)?)?,
-                    "alias" => out.aliases.get_or_insert_with(|| { GuardedVec::empty(alloc) }).push(unquote_str(v)?),
+                    "alias" => out.aliases.get_or_insert_with(|| { GuardedVec::empty() }).push(unquote_str(v)?),
                     "default" if !variant => {
                         out.default = true;
                         out.default_path = Some(attribute_path_value(v)?);
@@ -2090,8 +2081,7 @@ fn serde_type_mentions(ty: &str, name: &str) -> bool {
         .any(|token| token == name)
 }
 
-fn serde_borrowed_lifetimes<'a, 'scratch>(
-    alloc: Alloc<'scratch>,
+fn serde_borrowed_lifetimes<'a>(
     adt: &'a ParsedAdt,
     field: &ParsedField,
     attrs: &SerdeFieldAttrs,
@@ -2108,12 +2098,12 @@ fn serde_borrowed_lifetimes<'a, 'scratch>(
         // Serde installs a specialized, borrowing visitor for these fields.
         return None;
     }
-    let available = collect_column(alloc, adt.generics.iter().filter_map(|g| {
+    let available = collect_column(adt.generics.iter().filter_map(|g| {
         (g.kind == GenericParamKind::Lifetime && serde_type_mentions(ty, &g.arg))
             .then_some(g.arg.as_str())
     }));
     let Some(explicit) = attrs.borrow.as_deref() else {
-        return Some(if implied { available } else { GuardedVec::empty(alloc) });
+        return Some(if implied { available } else { GuardedVec::empty() });
     };
     if explicit.is_empty() {
         return (!available.is_empty()).then_some(available);
@@ -2122,7 +2112,7 @@ fn serde_borrowed_lifetimes<'a, 'scratch>(
     if requested.clone().any(|name| !available.contains(&name)) {
         return None;
     }
-    Some(collect_column(alloc, available.iter().copied().filter(|name| implied || requested.clone().any(|item| item == *name))))
+    Some(collect_column(available.iter().copied().filter(|name| implied || requested.clone().any(|item| item == *name))))
 }
 
 fn serde_default_expr(path: Option<&str>) -> String {
@@ -2172,7 +2162,6 @@ fn serde_variant_name(rule: RenameRule, variant: &str) -> String {
 }
 
 fn serde_where_clause(
-    alloc: Alloc<'_>,
     adt: &ParsedAdt,
     container: &SerdeContainerAttrs,
     variants: &[SerdeFieldAttrs],
@@ -2204,7 +2193,7 @@ fn serde_where_clause(
                 add(bound);
             }
             if deserialize && !va.skip_deserializing && !fa.skip_deserializing {
-                if let Some(lifetimes) = serde_borrowed_lifetimes(alloc, adt, f, fa) {
+                if let Some(lifetimes) = serde_borrowed_lifetimes(adt, f, fa) {
                     for lt in lifetimes.iter() {
                         add(&format!("'de: {lt}"));
                     }
@@ -2251,11 +2240,11 @@ fn serde_visitor_declaration(adt: &ParsedAdt) -> String {
 }
 
 /// serde's predicate (module docs' table): every check the emitters rely on is made here.
-fn plan_serde<'a>(stream: &TokenStream<'a>, is_deserialize: bool) -> Result<SerdePlan, Declined> {
+fn plan_serde(stream: &TokenStream, is_deserialize: bool) -> Result<SerdePlan, Declined> {
     plan_serde_with_plant(stream, is_deserialize, false)
 }
 
-fn plan_serde_with_plant<'a>(stream: &TokenStream<'a>, is_deserialize: bool, ignore_unknown: bool) -> Result<SerdePlan, Declined> {
+fn plan_serde_with_plant(stream: &TokenStream, is_deserialize: bool, ignore_unknown: bool) -> Result<SerdePlan, Declined> {
     let adt = parse_adt(stream).ok_or(Declined::Unparsed)?;
     adt.check_attributes()?;
     let cattrs = parse_serde_container_attrs(&adt.attrs, ignore_unknown).ok_or(Declined::Attribute)?;
@@ -2280,12 +2269,11 @@ fn plan_serde_with_plant<'a>(stream: &TokenStream<'a>, is_deserialize: bool, ign
     {
         return Err(Declined::Attribute);
     }
-    let alloc = stream.allocator();
-    let mut variant_attrs = { GuardedVec::empty(alloc) };
-    let mut field_attrs = { GuardedVec::empty(alloc) };
+    let mut variant_attrs = { GuardedVec::empty() };
+    let mut field_attrs = { GuardedVec::empty() };
     for v in adt.variants.iter() {
         if adt.kind == AdtKind::Enum {
-            let va = parse_serde_field_attrs(alloc, &v.attrs, true, ignore_unknown).ok_or(Declined::Attribute)?;
+            let va = parse_serde_field_attrs(&v.attrs, true, ignore_unknown).ok_or(Declined::Attribute)?;
             if va.other || (is_deserialize && (va.untagged || va.deserialize_with.is_some())) {
                 return Err(Declined::Attribute);
             }
@@ -2298,16 +2286,16 @@ fn plan_serde_with_plant<'a>(stream: &TokenStream<'a>, is_deserialize: bool, ign
         } else {
             variant_attrs.push(SerdeFieldAttrs::default());
         }
-        let mut v_fattrs = { GuardedVec::empty(alloc) };
+        let mut v_fattrs = { GuardedVec::empty() };
         for f in v.fields.iter() {
-            let fa = parse_serde_field_attrs(alloc, &f.attrs, false, ignore_unknown).ok_or(Declined::Attribute)?;
+            let fa = parse_serde_field_attrs(&f.attrs, false, ignore_unknown).ok_or(Declined::Attribute)?;
             if (fa.skip_serializing_if.is_some() && v.shape == FieldsShape::Tuple && v.fields.len() == 1)
                 || serde_type_mentions(&f.ty, "Self")
                 || (is_deserialize && serde_type_mentions(&f.ty, "'static") && f.ty.trim_start().starts_with('&'))
             {
                 return Err(Declined::Attribute);
             }
-            if fa.borrow.is_some() && serde_borrowed_lifetimes(alloc, &adt, f, &fa).is_none() {
+            if fa.borrow.is_some() && serde_borrowed_lifetimes(&adt, f, &fa).is_none() {
                 return Err(Declined::Attribute);
             }
             v_fattrs.push(fa);
@@ -2372,8 +2360,8 @@ impl PatchText {
     }
 }
 
-fn collect_column<'a, T>(alloc: Alloc<'a>, items: impl Iterator<Item = T>) -> GuardedVec<T> {
-    let mut column = { GuardedVec::empty(alloc) };
+fn collect_column<T>(items: impl Iterator<Item = T>) -> GuardedVec<T> {
+    let mut column = { GuardedVec::empty() };
     for item in items {
         column.push(item);
     }
@@ -2381,7 +2369,7 @@ fn collect_column<'a, T>(alloc: Alloc<'a>, items: impl Iterator<Item = T>) -> Gu
 }
 
 /// serde's emitter over an accepted plan.
-fn emit_serde(plan: &SerdePlan, alloc: Alloc<'_>) -> Option<String> {
+fn emit_serde(plan: &SerdePlan) -> Option<String> {
     let SerdePlan { adt, cattrs, variant_attrs, field_attrs, is_deserialize } = plan;
     let serde_path = cattrs.crate_path.as_deref().unwrap_or("_serde");
     let extern_crate = if cattrs.crate_path.is_none() {
@@ -2391,9 +2379,9 @@ fn emit_serde(plan: &SerdePlan, alloc: Alloc<'_>) -> Option<String> {
     };
 
     let body = if !*is_deserialize {
-        gen_serde_serialize(alloc, adt, cattrs, variant_attrs, field_attrs, serde_path)?
+        gen_serde_serialize(adt, cattrs, variant_attrs, field_attrs, serde_path)?
     } else {
-        gen_serde_deserialize(alloc, adt, cattrs, variant_attrs, field_attrs, serde_path)?
+        gen_serde_deserialize(adt, cattrs, variant_attrs, field_attrs, serde_path)?
     };
 
     let mut out = PatchText::default();
@@ -2402,7 +2390,6 @@ fn emit_serde(plan: &SerdePlan, alloc: Alloc<'_>) -> Option<String> {
 }
 
 fn gen_serde_serialize(
-    alloc: Alloc<'_>,
     adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
     vattrs: &[SerdeFieldAttrs],
@@ -2413,7 +2400,7 @@ fn gen_serde_serialize(
     let container_wire = quote_str(cattrs.rename.as_deref().unwrap_or(name.trim_start_matches("r#")));
     let impl_g = adt.impl_generics(None);
     let ty_g = adt.ty_generics();
-    let where_c = serde_where_clause(alloc, adt, cattrs, vattrs, fattrs, false, sp);
+    let where_c = serde_where_clause(adt, cattrs, vattrs, fattrs, false, sp);
     let ctx = SerdeSer { adt, where_c: &where_c, sp };
     let mut out = PatchText::default();
     if cattrs.content.is_some() {
@@ -2436,7 +2423,7 @@ impl {sp}::Serialize for __AdjacentTag {{
         let va = vattrs.get(i)?;
         let fa = fattrs.get(i)?;
         let is_enum = adt.kind == AdtKind::Enum;
-        let accesses = collect_column(alloc, variant.fields.iter().enumerate().map(|(field_i, item)| {
+        let accesses = collect_column(variant.fields.iter().enumerate().map(|(field_i, item)| {
             if is_enum { format!("__f{field_i}") }
             else if let Some(field) = &item.name { format!("&self.{field}") }
             else { format!("&self.{field_i}") }
@@ -2470,7 +2457,7 @@ impl {sp}::Serialize for __AdjacentTag {{
                 let _ = writeln!(out, "        {sp}::ser::SerializeStruct::serialize_field(&mut __outer, {tag}, &__AdjacentTag({container_wire}, {i}u32, {wire}))?;");
                 if !is_unit {
                     let mut body = PatchText::default();
-                    let payload_accesses = collect_column(alloc, (0..variant.fields.len()).map(|j| format!("self.0.{j}")));
+                    let payload_accesses = collect_column((0..variant.fields.len()).map(|j| format!("self.0.{j}")));
                     let payload = SerdeSerFields { access: &payload_accesses, ..data };
                     ctx.variant_payload(&mut body, &payload, &container_wire, SerdeSerMode::Untagged, va)?;
                     let types = variant.fields.iter().map(|f| f.ty.as_str());
@@ -2680,7 +2667,6 @@ impl{decl_g} {sp}::Serialize for {wrapper}{use_g}{where_c} {{
 }
 
 fn gen_serde_deserialize(
-    alloc: Alloc<'_>,
     adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
     vattrs: &[SerdeFieldAttrs],
@@ -2691,7 +2677,7 @@ fn gen_serde_deserialize(
     let container_wire = cattrs.rename.as_deref().unwrap_or(name.trim_start_matches("r#"));
     let impl_g = adt.impl_generics(Some("'de"));
     let ty_g = adt.ty_generics();
-    let where_c = serde_where_clause(alloc, adt, cattrs, vattrs, fattrs, true, sp);
+    let where_c = serde_where_clause(adt, cattrs, vattrs, fattrs, true, sp);
     let marker_ty = if adt.generics.is_empty() {
         String::new()
     } else {
@@ -2893,7 +2879,6 @@ impl{impl_g} {sp}::Deserialize<'de> for {wrapper}{ty_g}{where_c} {{
                     }
                     FieldsShape::Named => {
                         gen_serde_struct_visitor(
-                            alloc,
                             &mut out,
                             adt,
                             cattrs,
@@ -2913,7 +2898,6 @@ impl{impl_g} {sp}::Deserialize<'de> for {wrapper}{ty_g}{where_c} {{
         AdtKind::Enum => {
             // `plan_serde` declined an enum with no variants.
             gen_serde_enum_deserialize(
-                alloc,
                 &mut out,
                 adt,
                 cattrs,
@@ -3056,7 +3040,6 @@ fn emit_serde_identifier(
 }
 
 fn gen_serde_struct_visitor(
-    alloc: Alloc<'_>,
     out: &mut PatchText,
     adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
@@ -3072,7 +3055,7 @@ fn gen_serde_struct_visitor(
     let name = &adt.name;
     let vi = variant_index.unwrap_or(0);
     let ctor = if variant_index.is_some() { format!("{name}::{}", v.name) } else { name.clone() };
-    let active = collect_column(alloc, v.fields.iter().zip(fs.iter()).enumerate()
+    let active = collect_column(v.fields.iter().zip(fs.iter()).enumerate()
         .filter(|(_, (_, attr))| !attr.skip_deserializing)
         .map(|(i, (field, attr))| {
             let raw = field.name.as_deref().unwrap_or("");
@@ -3331,7 +3314,6 @@ fn emit_serde_missing_field_helper(out: &mut impl core::fmt::Write, sp: &str) {
 }
 
 fn gen_serde_enum_deserialize(
-    alloc: Alloc<'_>,
     out: &mut PatchText,
     adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
@@ -3346,7 +3328,7 @@ fn gen_serde_enum_deserialize(
 ) -> Option<()> {
     // Externally tagged enums use VariantAccess for all four variant shapes.
     let name = &adt.name;
-    let active_vars = collect_column(alloc, adt.variants.iter().zip(vattrs).enumerate()
+    let active_vars = collect_column(adt.variants.iter().zip(vattrs).enumerate()
         .filter(|(_, (_, attr))| !attr.skip_deserializing)
         .map(|(i, (variant, attr))| {
             let wire = match attr.rename.as_deref() {
@@ -3436,7 +3418,7 @@ fn gen_serde_enum_deserialize(
                 let _ = writeln!(out, "                    (__Field::Variant{vi}, __variant) => {{");
                 let mut fields_container = cattrs.clone();
                 fields_container.rename_all = serde_variant_field_rule(cattrs, vattrs.get(vi)?);
-                gen_serde_struct_visitor(alloc, out, adt, &fields_container, v, fattrs.get(vi)?,
+                gen_serde_struct_visitor(out, adt, &fields_container, v, fattrs.get(vi)?,
                     &v.name, impl_g, ty_g, where_c, Some(vi), sp)?;
                 let _ = writeln!(out, "                    }}");
             }
@@ -3540,7 +3522,7 @@ fn bytemuck_crate_path(attrs: &[RawAttr]) -> Option<String> {
 }
 
 /// bytemuck's predicate (module docs' table).
-fn plan_bytemuck<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<BytemuckPlan, Declined> {
+fn plan_bytemuck(stream: &TokenStream, macro_name: &str) -> Result<BytemuckPlan, Declined> {
     let which = match macro_name {
         "Zeroable" => BytemuckMacro::Zeroable,
         "Pod" => BytemuckMacro::Pod,
@@ -3668,7 +3650,7 @@ fn emit_bytemuck(plan: &BytemuckPlan) -> Option<String> {
 /// Skip a balanced `<...>` group starting at `start` in `stream[..end]`, returning the token
 /// index immediately after the matching `>`. Delimiter groups (`()`, `[]`, `{}`), `->` arrows,
 /// and literal tokens (such as `'>'`) are skipped atomically.
-fn skip_angle_group(stream: &TokenStream<'_>, start: usize, end: usize) -> Option<usize> {
+fn skip_angle_group(stream: &TokenStream, start: usize, end: usize) -> Option<usize> {
     if start >= end || !is_punct(stream, start, '<') {
         return None;
     }
@@ -3712,7 +3694,7 @@ fn skip_angle_group(stream: &TokenStream<'_>, start: usize, end: usize) -> Optio
 ///
 /// Matches `thiserror_impl::expand::type_parameter_of_option` directly on tokens.
 pub(crate) fn option_inner_range(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     start: usize,
     end: usize,
 ) -> Option<(usize, usize)> {
@@ -3720,7 +3702,7 @@ pub(crate) fn option_inner_range(
 }
 
 pub(crate) fn generic_inner_range(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     start: usize,
     end: usize,
     name: &str,
@@ -3853,7 +3835,7 @@ struct ErrVariant {
 
 /// thiserror's predicate (module docs' table): validate the fields used for display,
 /// source chaining, and backtrace capture before emitting their implementations.
-fn plan_thiserror<'a>(stream: &TokenStream<'a>) -> Result<ThiserrorPlan, Declined> {
+fn plan_thiserror(stream: &TokenStream) -> Result<ThiserrorPlan, Declined> {
     let adt = parse_adt(stream).ok_or(Declined::Unparsed)?;
     adt.check_attributes()?;
     // `thiserror` v2 auto-calls `.display()` on `Path`/`PathBuf` fields and uses `AsDynError`
@@ -3878,7 +3860,7 @@ fn plan_thiserror<'a>(stream: &TokenStream<'a>) -> Result<ThiserrorPlan, Decline
     if adt.kind == AdtKind::Enum && adt.variants.is_empty() {
         return Err(Declined::Shape);
     }
-    let mut variants = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+    let mut variants = {  GuardedVec::empty() };
     for v in adt.variants.iter() {
         let is_struct = adt.kind == AdtKind::Struct;
         if !is_struct && field_only(&v.attrs) {
@@ -3890,7 +3872,7 @@ fn plan_thiserror<'a>(stream: &TokenStream<'a>) -> Result<ThiserrorPlan, Decline
         if errors.next().is_some() {
             return Err(Declined::Attribute);
         }
-        let (display, transparent, display_fields) = parse_thiserror_attr(stream.allocator(), err_attr, v, is_struct)?;
+        let (display, transparent, display_fields) = parse_thiserror_attr(err_attr, v, is_struct)?;
         // `#[from]` / `#[source]` fields (explicit attrs take priority over implicit `source`).
         let mut from = None;
         let mut explicit_source = None;
@@ -3952,7 +3934,7 @@ fn plan_thiserror<'a>(stream: &TokenStream<'a>) -> Result<ThiserrorPlan, Decline
 }
 
 fn thiserror_from_impl(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     adt: &ParsedAdt,
     variant: &ParsedVariant,
     error: &ErrVariant,
@@ -4007,7 +3989,7 @@ fn thiserror_where(adt: &ParsedAdt, inferred: impl IntoIterator<Item = String>) 
     if predicates.is_empty() { String::new() } else { format!(" where {}", predicates.join(", ")) }
 }
 
-fn thiserror_type_is_generic(adt: &ParsedAdt, stream: &TokenStream<'_>, range: (usize, usize)) -> bool {
+fn thiserror_type_is_generic(adt: &ParsedAdt, stream: &TokenStream, range: (usize, usize)) -> bool {
     !adt.generics.is_empty()
         && (range.0..range.1).any(|at| {
             is_ident(stream, at, "Self") || adt.generics.iter().any(|g| {
@@ -4020,7 +4002,7 @@ fn thiserror_type_is_generic(adt: &ParsedAdt, stream: &TokenStream<'_>, range: (
         })
 }
 
-fn thiserror_provide(plan: &ThiserrorPlan, stream: &TokenStream<'_>) -> Option<String> {
+fn thiserror_provide(plan: &ThiserrorPlan, stream: &TokenStream) -> Option<String> {
     let adt = &plan.adt;
     let mut out = String::new();
     if !plan.variants.iter().any(|v| v.backtrace.is_some()) {
@@ -4077,7 +4059,7 @@ fn thiserror_provide(plan: &ThiserrorPlan, stream: &TokenStream<'_>) -> Option<S
 }
 
 /// thiserror's emitter over an accepted plan; `None` only for a bug.
-fn emit_thiserror(plan: &ThiserrorPlan, stream: &TokenStream<'_>) -> Option<String> {
+fn emit_thiserror(plan: &ThiserrorPlan, stream: &TokenStream) -> Option<String> {
     let adt = &plan.adt;
     let name = &adt.name;
     let impl_g = adt.impl_generics(None);
@@ -4085,8 +4067,8 @@ fn emit_thiserror(plan: &ThiserrorPlan, stream: &TokenStream<'_>) -> Option<Stri
     let mut display_arms = String::new();
     let mut source_arms = String::new();
     let mut from_impls = String::new();
-    let mut display_bounds = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
-    let mut error_bounds = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
+    let mut display_bounds = {  GuardedVec::empty() };
+    let mut error_bounds = {  GuardedVec::empty() };
     for (v, ev) in adt.variants.iter().zip(plan.variants.iter()) {
         if ev.from.is_some() {
             from_impls.push_str(&thiserror_from_impl(stream, adt, v, ev)?);
@@ -4219,8 +4201,7 @@ fn variant_ref_pattern(enum_name: &str, v: &ParsedVariant) -> String {
 /// Parse `#[error("...")]` or `#[error(transparent)]` into a Rust Display expression: part of
 /// thiserror's predicate. Declines extra format args (`#[error("...", x)]`), format specs
 /// (`{0:?}`), and placeholders naming no field.
-fn parse_thiserror_attr<'a>(
-    alloc: Alloc<'a>,
+fn parse_thiserror_attr(
     attr: &RawAttr,
     v: &ParsedVariant,
     is_struct: bool,
@@ -4240,20 +4221,20 @@ fn parse_thiserror_attr<'a>(
         } else {
             "__f0".to_owned()
         };
-        let mut fields = { GuardedVec::empty(alloc) };
+        let mut fields = { GuardedVec::empty() };
         fields.push(0);
         return Ok((format!("::core::fmt::Display::fmt({target}, __f)"), true, fields));
     }
     // Single string literal with optional `{0}` or `{field_name}` placeholders (no extra args).
-    format_thiserror(alloc, args, v, is_struct).ok_or(Declined::Format)
+    format_thiserror(args, v, is_struct).ok_or(Declined::Format)
 }
 
 /// The Display expression of thiserror's format string `args`; `None`: one it does not render.
-fn format_thiserror<'a>(alloc: Alloc<'a>, args: &str, v: &ParsedVariant, is_struct: bool) -> Option<(String, bool, GuardedVec<usize>)> {
+fn format_thiserror(args: &str, v: &ParsedVariant, is_struct: bool) -> Option<(String, bool, GuardedVec<usize>)> {
     let fmt_str = unquote_str(args)?;
     let mut new_fmt = String::new();
-    let mut fmt_args = { GuardedVec::empty(alloc) };
-    let mut display_fields = { GuardedVec::empty(alloc) };
+    let mut fmt_args = { GuardedVec::empty() };
+    let mut display_fields = { GuardedVec::empty() };
     let mut chars = fmt_str.chars();
     while let Some(ch) = chars.next() {
         if ch == '{' {
@@ -4321,8 +4302,8 @@ fn format_thiserror<'a>(alloc: Alloc<'a>, args: &str, v: &ParsedVariant, is_stru
 /// declined by [`plan`] already): every `[< ... >]` group holds only idents and string or
 /// integer literals, each followed by `:lower`/`:upper`/`:snake`/`:camel` modifiers, and pastes
 /// to a non-empty word. Its answer: the pasted words, in the order the emitter meets them.
-fn plan_paste<'a>(stream: &TokenStream<'a>) -> Result<Scratch<String>, Declined> {
-    let mut pasted = { let alloc = stream.allocator(); Scratch::new(alloc) };
+fn plan_paste(stream: &TokenStream) -> Result<Vec<String>, Declined> {
+    let mut pasted = {  Vec::new() };
     let mut remaining = MAX_PATCH_BYTES;
     walk_paste(stream, |start, end| {
         if end > start + 1 {
@@ -4338,10 +4319,10 @@ fn plan_paste<'a>(stream: &TokenStream<'a>) -> Result<Scratch<String>, Declined>
 
 /// Visit one input token or one entire paste group per step. Pair brackets once,
 /// without recursing through arbitrarily deep user input.
-fn walk_paste(stream: &TokenStream<'_>, mut visit: impl FnMut(usize, usize) -> Option<()>) -> Option<()> {
-    let mut stack = { let alloc = stream.allocator(); Scratch::new(alloc) };
-    let mut ends = { let alloc = stream.allocator();
-        let mut ends = Scratch::new(alloc);
+fn walk_paste(stream: &TokenStream, mut visit: impl FnMut(usize, usize) -> Option<()>) -> Option<()> {
+    let mut stack = {  Vec::new() };
+    let mut ends = {
+        let mut ends = Vec::new();
         ends.resize(stream.len(), 0usize);
         ends
     };
@@ -4369,9 +4350,9 @@ fn walk_paste(stream: &TokenStream<'_>, mut visit: impl FnMut(usize, usize) -> O
 }
 
 /// Copy untouched tokens verbatim. A text round trip changes spacing, spans and origins.
-fn emit_paste<'a>(stream: &TokenStream<'_>, pasted: &[String], alloc: Alloc<'a>) -> Option<Produced<'a>> {
+fn emit_paste(stream: &TokenStream, pasted: &[String]) -> Option<Produced> {
     let mut out = {
-        crate::record::new_produced(TokenStream::new_in(alloc), Reads::new_in(alloc), alloc)
+        crate::record::new_produced(TokenStream::new(), Reads::new())
     };
     let mut groups = pasted.iter();
     walk_paste(stream, |start, end| {
@@ -4390,7 +4371,7 @@ fn emit_paste<'a>(stream: &TokenStream<'_>, pasted: &[String], alloc: Alloc<'a>)
     Some(out)
 }
 
-fn eval_paste_group(stream: &TokenStream<'_>, start: usize, end: usize, remaining: &mut usize) -> Option<String> {
+fn eval_paste_group(stream: &TokenStream, start: usize, end: usize, remaining: &mut usize) -> Option<String> {
     let tokens = stream.tokens();
     let mut out = String::new();
     let mut i = start;
@@ -4468,11 +4449,10 @@ mod elision_tests {
         Declined, Edition, ElisionDeclined, ElisionPlant, ElisionVerdict, check_sources_elision,
         check_sources_elision_with_plant,
     };
-    use blaze_own::testing::heap;
-    use blaze_sim::{Broken, Config, Tape, check, controls};
+    use blaze_sim::{Broken, Config, Tape, check};
 
     fn scan(krate: &str, source: &str) -> ElisionVerdict {
-        check_sources_elision(krate, &[(source, Edition::E2021)], heap().alloc())
+        check_sources_elision(krate, &[(source, Edition::E2021)])
     }
 
     #[test]
@@ -4492,7 +4472,6 @@ mod elision_tests {
                     ("#[derive(Serialize)] struct First;", Edition::E2021),
                     ("#[derive(Deserialize)] struct Second { n: u32 }", Edition::E2024),
                 ],
-                heap().alloc(),
             ),
             ElisionVerdict::Elided { checked_calls: 2 },
         );
@@ -4527,21 +4506,11 @@ mod elision_tests {
         }
     }
 
-    blaze_sim::plants! {
-        impl ElisionPlant breaks OracleFailure {
-            None,
-            IgnoreUnknownSerdeAttr => OracleFailure::UnsupportedAttribute,
-            IgnoreUnknownAttr => OracleFailure::DynamicExpansion,
-            ElideBlindly => OracleFailure::DynamicExpansion,
-        }
-    }
-
     fn elision_case(tape: &Tape, plant: ElisionPlant) -> Result<(), Broken<OracleFailure>> {
         let scan = |input| check_sources_elision_with_plant(
             "serde_derive",
             &[(input, Edition::E2021)],
             plant,
-            heap().alloc(),
         );
         let dynamic = if tape.coin("derive inside a macro definition") {
             "macro_rules! generated { () => { #[derive(Deserialize)] struct S; } } generated!();"
@@ -4578,14 +4547,19 @@ mod elision_tests {
 
     #[test]
     fn elision_controls_detect_unsound_elision() {
-        controls(Config::cases(64), elision_case);
+        for (plant, failure) in [
+            (ElisionPlant::IgnoreUnknownSerdeAttr, OracleFailure::UnsupportedAttribute),
+            (ElisionPlant::IgnoreUnknownAttr, OracleFailure::DynamicExpansion),
+            (ElisionPlant::ElideBlindly, OracleFailure::DynamicExpansion),
+        ] {
+            crate::assert_plant(Config::cases(64), &failure.to_string(), |tape| elision_case(tape, plant));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use blaze_expand::{Edition, ProcCall, ProcKind, lex};
-    use blaze_own::testing::heap;
 
     use crate::TestValue as _;
     use super::{
@@ -4595,8 +4569,7 @@ mod tests {
     };
 
     fn expand_code(krate: &str, kind: ProcKind, mac: &str, input: &str) -> Option<String> {
-        let alloc = heap().alloc();
-        let stream = lex(input, Edition::E2021, alloc).required("test input lexes");
+        let stream = lex(input, Edition::E2021).required("test input lexes");
         let call = ProcCall {
             kind,
             input: &stream,
@@ -4605,7 +4578,7 @@ mod tests {
             call_path: blaze_expand::CallPath::Written,
         };
         // `None`: the predicate declined (the real macro's input). A patch bug fails the test.
-        match route(krate, kind, mac, &call, Edition::E2021, alloc) {
+        match route(krate, kind, mac, &call, Edition::E2021) {
             Ok(Route::Patch(prod)) => Some(render_tokens(&prod.tokens, 0, prod.tokens.len())),
             Ok(Route::Real(_)) => None,
             Err(bug) => panic!("{bug}"),
@@ -4614,7 +4587,7 @@ mod tests {
 
     /// The predicate's reason for `input`, or `None` when it accepts.
     fn declined(krate: &str, kind: ProcKind, mac: &str, input: &str) -> Option<Declined> {
-        let stream = lex(input, Edition::E2021, heap().alloc()).required("test input lexes");
+        let stream = lex(input, Edition::E2021).required("test input lexes");
         plan(krate, kind, mac, &stream).err()
     }
 
@@ -4652,7 +4625,7 @@ mod tests {
         assert_eq!(declined("paste", ProcKind::FnLike, "paste", "fn [<a b:upper>]() {}"), None);
 
         // An accepted plan whose emitter cannot finish is a bug, not a decline.
-        let stream = lex("fn [<a b>]() {} fn [<c d>]() {}", Edition::E2021, heap().alloc()).required("lexes");
+        let stream = lex("fn [<a b>]() {} fn [<c d>]() {}", Edition::E2021).required("lexes");
         let mut planned = plan("paste", ProcKind::FnLike, "paste", &stream).required("accepted");
         let Planned::Paste(words) = &mut planned.what else { panic!("a paste plan") };
         assert_eq!(words.len(), 2);
@@ -5062,9 +5035,8 @@ mod tests {
 
         // 6. Helper unit checks directly on lexed tokens: Unicode paths, literals inside
         //    qualified paths, braced macros, non-Option types, and const/lifetime args.
-        let alloc = heap().alloc();
         let opt_inner = |src: &str| -> Option<String> {
-            let stream = lex(src, Edition::E2021, alloc).required("lex test tokens");
+            let stream = lex(src, Edition::E2021).required("lex test tokens");
             let (s, e) = option_inner_range(&stream, 0, stream.len())?;
             Some(render_tokens(&stream, s, e))
         };
@@ -5271,9 +5243,8 @@ mod tests {
     /// and its asserts are the fixture; no rustc runs, rule 1).
     #[test]
     fn generated_expansions_parse_as_items() {
-        let alloc = heap().alloc();
         let expand_raw = |krate: &str, kind: ProcKind, mac: &str, src: &str| -> String {
-            let stream = lex(src, Edition::E2021, alloc).required("lex test tokens");
+            let stream = lex(src, Edition::E2021).required("lex test tokens");
             let call = ProcCall {
                 kind,
                 input: &stream,
@@ -5281,7 +5252,7 @@ mod tests {
                 file: Ok("/workspace/src/lib.rs"),
                 call_path: blaze_expand::CallPath::Written,
             };
-            let Ok(Route::Patch(prod)) = route(krate, kind, mac, &call, Edition::E2021, alloc) else {
+            let Ok(Route::Patch(prod)) = route(krate, kind, mac, &call, Edition::E2021) else {
                 panic!("expected comptime patch expansion for {krate}::{mac}");
             };
             render_tokens(&prod.tokens, 0, prod.tokens.len())
@@ -5564,7 +5535,7 @@ fn main() {{
         );
 
         let mut scratch = blaze_zir::file_items::OutlineScratch::new();
-        let outline = scratch.outline_with(&program, blaze_surface::Edition::E2021, blaze_zir::Bodies::Parsed, alloc);
+        let outline = scratch.outline_with(&program, blaze_surface::Edition::E2021, blaze_zir::Bodies::Parsed);
         let errors: Vec<&str> = outline.errors().iter().map(|error| outline.message(error)).collect();
         assert!(errors.is_empty(), "the patch's expansions do not parse: {errors:?}\n--- SOURCE ---\n{program}");
         assert!(program.contains("fn compute_answer"), "paste's expansion is in the program:\n{program}");
@@ -5572,11 +5543,10 @@ fn main() {{
 
     #[test]
     fn rendered_numbers_and_punctuation_keep_token_boundaries() {
-        let alloc = heap().alloc();
         for src in ["1 . 2", "1. 2", "1. f32", "1. . 2", "x & *p", "a + !b", "x :: y", "a -> b", "&'a T"] {
-            let input = lex(src, Edition::E2021, alloc).required("lex test tokens");
+            let input = lex(src, Edition::E2021).required("lex test tokens");
             let rendered = render_tokens(&input, 0, input.len());
-            let output = lex(&rendered, Edition::E2021, alloc).required("lex test tokens");
+            let output = lex(&rendered, Edition::E2021).required("lex test tokens");
             assert_eq!(input.len(), output.len(), "{src} became {rendered}");
             for (at, token) in input.tokens().iter().enumerate() {
                 assert_eq!(input.text_at(at), output.text_at(at), "{src} became {rendered}");
@@ -5590,23 +5560,21 @@ fn main() {{
 
     #[test]
     fn patch_paths_and_arrows_require_joint_punctuation() {
-        let alloc = heap().alloc();
         for (src, accepted) in [("std::option::Option<T>", true), ("std : : option::Option<T>", false)] {
-            let input = lex(src, Edition::E2021, alloc).required("lex test tokens");
+            let input = lex(src, Edition::E2021).required("lex test tokens");
             assert_eq!(option_inner_range(&input, 0, input.len()).is_some(), accepted);
         }
         for (src, accepted) in [("async fn f() -> i32 { 0 }", true), ("async fn f() - > i32 { 0 }", false)] {
-            let input = lex(src, Edition::E2021, alloc).required("lex test tokens");
+            let input = lex(src, Edition::E2021).required("lex test tokens");
             assert_eq!(plan_tokio(&input, "main", None).is_ok(), accepted);
         }
     }
 
     #[test]
     fn paste_and_render_tokens_preserve_alone_punct_boundaries() {
-        let alloc = heap().alloc();
-        let input = lex("before [<foo bar>] after", Edition::E2021, alloc).required("lex test tokens");
+        let input = lex("before [<foo bar>] after", Edition::E2021).required("lex test tokens");
         let words = plan_paste(&input).required("plan paste");
-        let output = emit_paste(&input, &words, alloc).required("emit paste");
+        let output = emit_paste(&input, &words).required("emit paste");
         assert_eq!(output.tokens.text_at(1), "foobar");
         assert_eq!(output.origins.as_slice(), &[
             TokenOrigin::Input(0), TokenOrigin::Made(Transparency::Transparent), TokenOrigin::Input(7),
@@ -5629,7 +5597,7 @@ fn main() {{
             pasted.contains("& &probe()"),
             "Spacing::Alone `&` followed by `&` must not fuse into short-circuit `&&`: {pasted}"
         );
-        let relexed = lex(&pasted, Edition::E2021, alloc).required("pasted output re-lexes");
+        let relexed = lex(&pasted, Edition::E2021).required("pasted output re-lexes");
         let has_alone_amp_pair = relexed.tokens().windows(2).any(|w| {
             matches!(
                 (w[0].kind, w[1].kind),
@@ -5661,14 +5629,13 @@ fn main() {{
         let stream = lex(
             "false & &probe(); x < < y; a : : b; p | > q; r ? : s; #[attr] # \"s\"",
             Edition::E2024,
-            alloc,
         )
         .required("lexes test tokens");
         let rendered = render_tokens(&stream, 0, stream.tokens().len());
         assert!(rendered.contains("& &probe()"), "render_tokens must not fuse `& &`: {rendered}");
         assert!(rendered.contains("#[attr]"), "render_tokens must keep `#[attr]` intact: {rendered}");
         assert!(rendered.contains("# \"s\""), "render_tokens must not fuse `# \"s\"`: {rendered}");
-        let roundtrip = lex(&rendered, Edition::E2024, alloc).required("rendered tokens re-lex cleanly");
+        let roundtrip = lex(&rendered, Edition::E2024).required("rendered tokens re-lex cleanly");
         let has_alone_pair = |first: char, second: char| {
             roundtrip.tokens().windows(2).any(|w| {
                 matches!(

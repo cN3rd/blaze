@@ -7,15 +7,11 @@
 use core::cell::Cell;
 use std::sync::{Arc, Mutex};
 
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::key::CMode;
 use blaze_build_script::probe_check::fake::{FakeChecker, FakeRow, FakeVerdict};
 use blaze_build_script::probe_check::{CheckerId, ProbeAnswer, ProbeChecker, ProbeKey, Question};
 use blaze_comptime_sys::comptime::{Call, Effect, Event, Fuel, Host, HostOpts, Nanos, WireLimits, Words};
 use blaze_ids::ContentId;
-use blaze_mem::{Frame, Tag};
-use blaze_own::Alloc;
-use blaze_own::Erased;
 
 use crate::TestValue;
 use crate::comptime_script::{ComptimeScriptError, TracedDriver, TracedGrantBacking, TracedGrantSlices};
@@ -64,8 +60,8 @@ impl ProbeChecker for Shared {
         crate::host::lock(&self.0).id
     }
 
-    fn check<'a>(&self, question: &Question<'_, '_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
-        crate::host::lock(&self.0).check(question, alloc)
+    fn check(&self, question: &Question<'_>) -> ProbeAnswer {
+        crate::host::lock(&self.0).check(question)
     }
 }
 
@@ -145,9 +141,9 @@ fn a_rustc_line_the_checker_does_not_model_is_refused_by_its_argument() {
 }
 
 /// `TracedDriver` (`comptime_script.rs`) delegates probes not answered by the fast static table
-fn encode_probe_args_words<'a>(probe_file: &str, alloc: Alloc<'a>) -> crate::guarded::Scratch<u8> {
+fn encode_probe_args_words(probe_file: &str) -> Vec<u8> {
     {
-        let mut args_buf = crate::guarded::Scratch::new(alloc);
+        let mut args_buf = Vec::new();
         for a in ["--crate-name", "autocfg_0", "--crate-type=lib", "--out-dir", "/out", "--emit=llvm-ir", "--target", HOST, probe_file] {
             args_buf.extend_from_slice(a.as_bytes());
             args_buf.push(0);
@@ -191,9 +187,6 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
     assert_eq!((checker.calls(), store.len()), (1, 1), "renamed autocfg crate hits same CAS key");
 
     // Drive `TracedDriver` through `Effect::Spawn` with a file-based probe not in the empty table.
-    let frame = Frame::new(Tag::Other).required("frame");
-    let erased = Erased::new(&frame);
-    let alloc = erased.handle();
     let files = Arc::new(vec![
         ("probe_ok.rs".to_owned(), BIGDECIMAL_SNIPPET.to_vec()),
         ("probe_unknown.rs".to_owned(), UNKNOWN_SNIPPET.to_vec()),
@@ -203,7 +196,7 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
     let deps = DepViews::none();
     let env = blaze_build_script::Env {
         vars: {
-            let mut v = GuardedVec::new(alloc);
+            let mut v = Vec::new();
             for (k, val) in [
                 ("CARGO_MANIFEST_DIR", "/package"),
                 ("OUT_DIR", "/target/debug/build/p-0/out"),
@@ -211,15 +204,15 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
                 ("TARGET", HOST),
                 ("HOST", HOST),
             ] {
-                v.push((GuardedString::from_str(k, alloc), GuardedString::from_str(val, alloc)));
+                v.push((String::from(k), String::from(val)));
             }
             v
         },
     };
 
     let run_one_spawn = |probe_file: &str, with_probes: Option<&ScriptProbes>| -> Result<i32, ComptimeScriptError> {
-        let backing = TracedGrantBacking::prepare("p 0.1.0", &root, &env, &deps, alloc)?;
-        let slices = TracedGrantSlices::new(&backing, alloc)?;
+        let backing = TracedGrantBacking::prepare("p 0.1.0", &root, &env, &deps)?;
+        let slices = TracedGrantSlices::new(&backing)?;
         let grants = slices.grants(
             "p 0.1.0",
             ContentId([7; 32]),
@@ -227,7 +220,7 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
             core::time::Duration::from_secs(10),
             Fuel::SCRIPT,
         )?;
-        let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED, alloc });
+        let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED });
         let mut driver = TracedDriver::new_planted(
             "p 0.1.0",
             &tree,
@@ -239,12 +232,12 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
             CMode::Deferred,
             None,
             &[],
-            blaze_own::planted::NoPlant,
+            crate::comptime_script::ComptimePlant::None,
         )
         .with_probes(with_probes);
         // Handshake (`Call::Hello`) before sending `Call::Spawn`.
         let hello_buf = {
-            let mut hello_buf = crate::guarded::Scratch::new(alloc);
+            let mut hello_buf = Vec::new();
             blaze_comptime_sys::comptime::wire::write_call(
                 &Call::Hello { protocol: blaze_comptime_sys::comptime::PROTOCOL },
                 &mut hello_buf,
@@ -257,11 +250,11 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
             .required("split hello")
             .required("hello body");
         host.step(Nanos(1), Event::Frame(hello_body)).required("step hello");
-        driver.drain_effects(&mut host, Nanos(2), alloc, |_| Ok(()))?;
+        driver.drain_effects(&mut host, Nanos(2), |_| Ok(()))?;
 
-        let args_buf = encode_probe_args_words(probe_file, alloc);
+        let args_buf = encode_probe_args_words(probe_file);
         let frame_buf = {
-            let mut frame_buf = crate::guarded::Scratch::new(alloc);
+            let mut frame_buf = Vec::new();
             blaze_comptime_sys::comptime::wire::write_call(
                 &Call::Spawn {
                     program: b"rustc",
@@ -280,7 +273,7 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
             .required("spawn body");
         host.step(Nanos(3), Event::Frame(spawn_body)).required("step frame");
         let mut reply_status = None;
-        driver.drain_effects(&mut host, Nanos(4), alloc, |sent| {
+        driver.drain_effects(&mut host, Nanos(4), |sent| {
             if let Ok(Some((body, _))) = blaze_comptime_sys::comptime::wire::split_frame(sent, WireLimits::SHIPPED) {
                 if let Ok(blaze_comptime_sys::comptime::Answer::Spawned { status, .. }) = blaze_comptime_sys::comptime::wire::read_answer(body, WireLimits::SHIPPED) {
                     reply_status = Some(status);
@@ -314,10 +307,10 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
     std::fs::create_dir_all(&probe_dir).required("probe store directory");
     let dir_store = crate::record::DirStore::probes(&probe_dir);
     let key = ProbeKey(ContentId([0x55; 32]));
-    assert!(crate::script_probes::ProbeStore::get(&dir_store, &key, alloc).required("get empty").is_none());
+    assert!(crate::script_probes::ProbeStore::get(&dir_store, &key).required("get empty").is_none());
     crate::script_probes::ProbeStore::put(&dir_store, &key, &[0]).required("put once");
     assert_eq!(
-        crate::script_probes::ProbeStore::get(&dir_store, &key, alloc).required("get hit").as_deref(),
+        crate::script_probes::ProbeStore::get(&dir_store, &key).required("get hit").as_deref(),
         Some(&[0u8][..])
     );
     // Putting identical bytes is idempotent; differing bytes under same key is refused (Rule 21).

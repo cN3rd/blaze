@@ -28,13 +28,6 @@ impl fmt::Display for EscapeBroken {
     }
 }
 
-blaze_sim::plants! {
-    impl TreePlant breaks EscapeBroken {
-        None,
-        PrefixUnchecked => EscapeBroken::Served { .. },
-    }
-}
-
 /// Where a path of the fixture leads.
 #[derive(Clone, Copy, Debug)]
 enum Leads {
@@ -90,7 +83,9 @@ fn asks(tape: &Tape, root: &RealRoot, plant: TreePlant) -> Result<(), Broken<Esc
 fn a_link_out_of_the_served_tree_is_refused() {
     let tree = fixture("links");
     let root = RealRoot::resolve(&tree).required("the fixture's root resolves");
-    blaze_sim::controls(Config::cases(64), |tape, plant: TreePlant| asks(tape, &root, plant));
+    blaze_sim::check(Config::cases(64), |tape| asks(tape, &root, TreePlant::None));
+    crate::assert_plant(Config::cases(64), "leads out of the served tree and was served",
+        |tape| asks(tape, &root, TreePlant::PrefixUnchecked));
     std::fs::remove_dir_all(tree.parent().required("the fixture's folder")).required("the fixture removed");
 }
 
@@ -98,7 +93,7 @@ fn a_link_out_of_the_served_tree_is_refused() {
 fn reopening_a_resolved_file_refuses_a_replaced_parent() {
     let tree = fixture("changed-parent");
     let root = RealRoot::resolve(&tree).required("fixture root");
-    let (path, _) = disk_node(&root, "in/a.txt", blaze_own::planted::NoPlant)
+    let (path, _) = disk_node(&root, "in/a.txt", TreePlant::None)
         .required("resolve").required("regular file");
     assert!(crate::include_reads::open_resolved(&path).is_ok());
     std::fs::rename(tree.join("in"), tree.join("moved")).required("move parent");
@@ -129,13 +124,6 @@ impl fmt::Display for StartBroken {
     }
 }
 
-blaze_sim::plants! {
-    impl StartPlant breaks StartBroken {
-        None,
-        LeftRelative => StartBroken::Relative { .. },
-    }
-}
-
 /// Checkouts relative to the folder the test runs in (cargo runs a crate's tests in its
 /// folder), each with a file beneath it.
 const CHECKOUTS: [(&str, &str); 3] = [(".", "src/script_sandbox.rs"), ("src", "script_sandbox.rs"), ("src/script_sandbox", "escape_tests.rs")];
@@ -146,15 +134,18 @@ const CHECKOUTS: [(&str, &str); 3] = [(".", "src/script_sandbox.rs"), ("src", "s
 /// files are served at it. The control leaves the root relative, and the oracle sees it.
 #[test]
 fn the_checkout_root_is_resolved_once_with_no_environment() {
-    blaze_sim::controls(Config::cases(16), |tape: &Tape, plant: StartPlant| {
+    let case = |tape: &Tape, plant| {
         let Some(&(checkout, file)) = tape.pick(&CHECKOUTS, "a checkout") else { return Err(Broken::Harness("no checkout to pick".to_owned())) };
         let root = RealRoot::of_start(std::path::Path::new(checkout), plant).map_err(|error| Broken::Harness(format!("`{checkout}`: {error}")))?;
         if !root.path().is_absolute() {
             return Err(Broken::Oracle(StartBroken::Relative { checkout }));
         }
-        match disk_node(&root, file, blaze_own::planted::NoPlant) {
+        match disk_node(&root, file, TreePlant::None) {
             Ok(Some(_)) => Ok(()),
             other => Err(Broken::Harness(format!("`{checkout}`: `{file}` not served: {other:?}"))),
         }
-    });
+    };
+    blaze_sim::check(Config::cases(16), |tape| case(tape, StartPlant::None));
+    crate::assert_plant(Config::cases(16), "was left relative",
+        |tape| case(tape, StartPlant::LeftRelative));
 }

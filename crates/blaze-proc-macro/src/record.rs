@@ -28,11 +28,8 @@ use blaze_expand::{
     TokenKind, TokenOrigin, TokenStream, Transparency,
 };
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use blaze_record::{Kind, Store, Tally};
 
-#[cfg(feature = "runtime")]
-use blaze_build_script::guarded::GuardedVec;
 use crate::module::Exported;
 
 /// What a record file ends in: the digest of every byte before it under this domain. A file
@@ -238,18 +235,14 @@ impl OnDir {
 #[derive(Debug)]
 pub enum RecordStop {
     Limit,
-    Frame(blaze_mem::MemError),
     Reserve(std::collections::TryReserveError),
-    Alloc(blaze_own::AllocFailure),
 }
 
 impl core::fmt::Display for RecordStop {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Limit => f.write_str("record size or offset outside the supported range"),
-            Self::Frame(error) => write!(f, "{error}"),
             Self::Reserve(error) => write!(f, "{error}"),
-            Self::Alloc(error) => write!(f, "{error}"),
         }
     }
 }
@@ -295,10 +288,9 @@ fn combine_repair_and_unlock(
         (Ok(()), Err(unlock)) => Err(unlock),
         (Err(op), Ok(())) => Err(op),
         (Err(op), Err(unlock)) => {
-            let shared = blaze_own::SharedAlloc::global();
             Err(FilesError::RepairAndUnlock {
-                op: std::boxed::Box::new_in(op, shared),
-                unlock: std::boxed::Box::new_in(unlock, shared),
+                op: Box::new(op),
+                unlock: Box::new(unlock),
             })
         }
     }
@@ -502,11 +494,11 @@ impl DirStore {
     /// `c-probe/<64 hex of the canonical ProbeKey>`, bounded at [`crate::probe_clang::MAX_RECORD_BYTES`]
     /// before allocating.
     #[cfg(feature = "runtime")]
-    pub(crate) fn get_c_probe<'a>(&self, key: &ContentId, alloc: Alloc<'a>) -> Result<Option<GuardedVec<'a, u8>>, FilesError> {
+    pub(crate) fn get_c_probe(&self, key: &ContentId) -> Result<Option<Vec<u8>>, FilesError> {
         let name = Self::named(b"c-probe/", key);
         // Read straight into the CProbeStore return type.
         let held = self.files.read_sealed_bounded(&name, crate::probe_clang::MAX_RECORD_BYTES, |len| {
-            let mut bytes = GuardedVec::with_capacity_in(len, alloc);
+            let mut bytes = crate::initial_vec(len);
             bytes.resize(len, 0);
             bytes
         })?;
@@ -527,10 +519,7 @@ impl DirStore {
     pub(crate) fn put_c_probe(&self, key: &ContentId, bytes: &[u8]) -> Result<(), FilesError> {
         let name = Self::named(b"c-probe/", key);
         name.sealed_len(bytes.len(), crate::probe_clang::MAX_RECORD_BYTES)?;
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Frame(cause) })?;
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut whole = { sealed_probe(bytes, alloc) };
+        let mut whole = { sealed_probe(bytes) };
         if self.files.publish_if_absent(&name, whole.as_slice())? {
             return Ok(());
         }
@@ -542,15 +531,15 @@ impl DirStore {
         if let Some((held, len)) = held {
             return if held.as_slice().get(..len) == Some(bytes) { Ok(()) } else { Err(FilesError::OtherBytes { name }) };
         }
-        self.repair_c_probe_after_invalid(&name, bytes, alloc)
+        self.repair_c_probe_after_invalid(&name, bytes)
     }
 
     /// Repair path taken after `publish_if_absent` saw an existing entry and the initial bounded
     /// read found it invalid (torn/corrupted/oversized): acquires `c-probe/.repair.lock`, re-checks
     /// under the lock so a concurrent valid repair is never overwritten, and atomically publishes.
     #[cfg(feature = "runtime")]
-    fn repair_c_probe_after_invalid(&self, name: &RecordName, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), FilesError> {
-        let whole = sealed_probe(bytes, alloc);
+    fn repair_c_probe_after_invalid(&self, name: &RecordName, bytes: &[u8]) -> Result<(), FilesError> {
+        let whole = sealed_probe(bytes);
         let lock_name = RecordName::from_ascii(b"c-probe/.repair.lock");
         self.files.repair_sealed(
             lock_name, name, bytes, whole.as_slice(),
@@ -585,7 +574,7 @@ impl DirStore {
         }
         let len = name.sealed_len(bytes.len(), MAX_RECORD)?;
         let mut whole = std::vec::Vec::new();
-        whole.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause.into()) })?;
+        whole.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Reserve(cause) })?;
         whole.extend_from_slice(bytes);
         whole.extend_from_slice(&ContentId::of(SEAL, bytes).0);
         if self.files.publish_if_absent(&name, &whole)? {
@@ -707,7 +696,7 @@ fn token_of(bytes: [u8; 8]) -> Option<TokenKind> {
 
 /// The tokens of `stream` as the macro sees them: kind, spacing and text, each piece handed to
 /// `out` in order (a record's buffer, or the key's hasher, which then holds no copy).
-fn stream_pieces(stream: &TokenStream<'_>, mut out: impl FnMut(&[u8])) {
+fn stream_pieces(stream: &TokenStream, mut out: impl FnMut(&[u8])) {
     // TokenStream::check_growth limits both tables to 64 MiB, so the
     // stream count and every text length fit the record's u32 words.
     out(&u32::try_from(stream.len()).unwrap_or(u32::MAX).to_le_bytes());
@@ -794,7 +783,7 @@ pub(crate) fn base_key_under(host_version: u32, module_wasm_sha256: &str, export
 
 /// `stream`'s tokens' written flags (a root context: no expansion made the token), eight to
 /// a byte, after the count.
-fn written_pieces(stream: &TokenStream<'_>, mut out: impl FnMut(&[u8])) {
+fn written_pieces(stream: &TokenStream, mut out: impl FnMut(&[u8])) {
     out(&u32::try_from(stream.len()).unwrap_or(u32::MAX).to_le_bytes());
     let mut byte = 0u8;
     for (at, token) in stream.tokens().iter().enumerate() {
@@ -841,14 +830,14 @@ fn origin_of(tag: u8, value: u32) -> Option<TokenOrigin> {
 /// diagnostics and their text. What a crate's results table keeps a call's answer as
 /// ([`table`]); the reads are the row's read list.
 #[cfg(test)]
-fn answer_into(out: &mut Vec<u8>, produced: &Produced<'_>) {
+fn answer_into(out: &mut Vec<u8>, produced: &Produced) {
     answer_pieces(produced, |piece| out.extend_from_slice(piece));
 }
 
 /// The canonical answer bytes, each piece handed to `out` in order: what a buffer is filled from,
 /// and what [`answer_len`] measures, so an answer is written into ONE buffer of its own length
 /// (two passes: measure, then write), never into one grown a push at a time.
-fn answer_pieces(produced: &Produced<'_>, mut out: impl FnMut(&[u8])) {
+fn answer_pieces(produced: &Produced, mut out: impl FnMut(&[u8])) {
     stream_pieces(&produced.tokens, &mut out);
     for origin in produced.origins.iter() {
         out(&origin_piece(*origin));
@@ -881,7 +870,7 @@ fn answer_pieces(produced: &Produced<'_>, mut out: impl FnMut(&[u8])) {
 }
 
 /// Measure before writing. Overflow saturates above MAX_RECORD and is rejected by row_lengths.
-fn answer_len(produced: &Produced<'_>) -> usize {
+fn answer_len(produced: &Produced) -> usize {
     let mut len = 0usize;
     answer_pieces(produced, |piece| len = len.saturating_add(piece.len()));
     len
@@ -896,7 +885,7 @@ pub enum Corrupt {
     Utf8 { what: &'static str, cause: core::str::Utf8Error },
     Stream(blaze_expand::StreamError),
     Atoms(blaze_expand::atoms::AtomsError),
-    Allocation(blaze_own::AllocFailure),
+    Allocation(std::collections::TryReserveError),
 }
 
 impl core::fmt::Display for Corrupt {
@@ -1044,21 +1033,21 @@ impl<'b> Cursor<'b> {
 }
 
 /// Fill blaze-expand's own output buffers directly for live, loose and dense answers.
-pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads, alloc: Alloc<'a>) -> Produced<'a> {
+pub(crate) fn new_produced(tokens: TokenStream, reads: Reads) -> Produced {
     Produced {
         tokens,
         reads,
-        origins: blaze_expand::GuardedVec::empty(alloc),
-        diagnostics: blaze_expand::GuardedVec::empty(alloc),
-        text: blaze_expand::GuardedVec::empty(alloc),
+        origins: blaze_expand::GuardedVec::empty(),
+        diagnostics: blaze_expand::GuardedVec::empty(),
+        text: blaze_expand::GuardedVec::empty(),
     }
 }
 
 /// The [`Produced`] whose answer ([`answer_pieces`]'s bytes) is all `c` still holds, with the
 /// reads `reads`, in `alloc`.
-fn answer_of<'a>(mut c: Cursor<'_>, reads: Reads, edition: Edition, alloc: Alloc<'a>) -> Result<Produced<'a>, Corrupt> {
+fn answer_of(mut c: Cursor<'_>, reads: Reads, edition: Edition) -> Result<Produced, Corrupt> {
     let ctx = Ctx::root(edition);
-    let mut tokens = TokenStream::new_in(alloc);
+    let mut tokens = TokenStream::new();
     let count = c.loose_count()?;
     for _ in 0..count {
         let &kind = c.array::<8>("a token")?;
@@ -1066,7 +1055,7 @@ fn answer_of<'a>(mut c: Cursor<'_>, reads: Reads, edition: Edition, alloc: Alloc
         let text = c.str("a token's text")?;
         tokens.push(kind, text, ctx).map_err(Corrupt::Stream)?;
     }
-    let mut out = { new_produced(tokens, reads, alloc) };
+    let mut out = { new_produced(tokens, reads) };
     for _ in 0..count {
         out.origins.push(c.origin()?);
     }
@@ -1076,7 +1065,7 @@ fn answer_of<'a>(mut c: Cursor<'_>, reads: Reads, edition: Edition, alloc: Alloc
 
 /// An answer's diagnostics and their text: what `c` holds after the tokens and their origins,
 /// in the loose form ([`answer_pieces`]) and in a table's dense one alike.
-fn tail_of(mut c: Cursor<'_>, out: &mut Produced<'_>) -> Result<(), Corrupt> {
+fn tail_of(mut c: Cursor<'_>, out: &mut Produced) -> Result<(), Corrupt> {
     let count = Corrupt::Shape("the diagnostic count").index(c.u32("the diagnostic count")?)?;
     if count > MAX_DIAGNOSTICS || count > c.bytes.len() / 9 {
         return Err(Corrupt::Shape("the diagnostic count"));
@@ -1120,9 +1109,9 @@ fn tail_of(mut c: Cursor<'_>, out: &mut Produced<'_>) -> Result<(), Corrupt> {
 }
 
 #[cfg(feature = "runtime")]
-fn sealed_probe<'a>(body: &[u8], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
+fn sealed_probe(body: &[u8]) -> Vec<u8> {
     // put_c_probe bounds the body by MAX_RECORD_BYTES minus the seal before either write path.
-    let mut whole = GuardedVec::with_capacity(body.len() + SEAL_LEN + 1, alloc);
+    let mut whole = crate::initial_vec(body.len() + SEAL_LEN + 1);
     whole.extend_from_slice(body);
     whole.extend_from_slice(&ContentId::of(SEAL, body).0);
     whole
@@ -1149,7 +1138,7 @@ pub enum RecordError {
     TooLarge { krate: ContentId, what: &'static str, count: usize },
     /// Allocation failed for a results row or for scratch space while grouping crate results.
     /// `base` identifies the expansion for a row and the crate for scratch space.
-    NoRoom { base: ContentId, cause: blaze_own::AllocFailure },
+    NoRoom { base: ContentId, cause: std::collections::TryReserveError },
 }
 
 impl core::fmt::Display for RecordError {

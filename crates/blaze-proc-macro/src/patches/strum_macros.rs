@@ -78,11 +78,10 @@ fn default_name(name: &str, rule: RenameRule) -> Option<String> {
     Some(rule.apply(name))
 }
 
-fn variant_names<'a>(
-    alloc: blaze_own::Alloc<'a>,
+fn variant_names(
     variant: &ParsedVariant, rule: RenameRule, container_case_insensitive: bool,
 ) -> Option<VariantNames> {
-    let mut serializations = { blaze_expand::GuardedVec::empty(alloc) };
+    let mut serializations = { blaze_expand::GuardedVec::empty() };
     let mut preferred = None;
     let mut ascii_case_insensitive = None;
     for attr in variant.attrs.iter().filter(|attr| attr.path == "strum") {
@@ -141,7 +140,7 @@ fn discriminant_type(attrs: &[RawAttr]) -> Option<&'static str> {
     TYPES.iter().copied().find(|ty| *ty == arg)
 }
 
-pub(crate) fn plan_strum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<StrumPlan, Declined> {
+pub(crate) fn plan_strum(stream: &TokenStream, macro_name: &str) -> Result<StrumPlan, Declined> {
     let which = match macro_name {
         "AsRefStr" => StrumMacro::AsRefStr,
         "IntoStaticStr" => StrumMacro::IntoStaticStr,
@@ -188,12 +187,12 @@ pub(crate) fn plan_strum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Resu
     } else {
         rule
     };
-    let mut names = { let alloc = stream.allocator(); blaze_expand::GuardedVec::empty(alloc) };
+    let mut names = {  blaze_expand::GuardedVec::empty() };
     for variant in adt.variants.iter() {
         if variant.fields.iter().any(|field| field.attrs.iter().any(|attr| attr.path == "strum")) {
             return Err(Declined::Attribute);
         }
-        let names_for_variant = variant_names(stream.allocator(), variant, variant_rule, ascii_case_insensitive)
+        let names_for_variant = variant_names(variant, variant_rule, ascii_case_insensitive)
             .ok_or(Declined::Attribute)?;
         if which == StrumMacro::Display && names_for_variant.preferred.contains(['{', '}']) {
             return Err(Declined::Format);

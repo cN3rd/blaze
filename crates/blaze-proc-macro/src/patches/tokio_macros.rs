@@ -49,7 +49,7 @@ fn worker_count(text: &str) -> Option<NonZeroU32> {
 
 // The attribute stream excludes its enclosing parentheses. Every setting is exactly
 // three tokens, with one optional final comma and no repeated keys.
-fn runtime(args: Option<&TokenStream<'_>>, is_test: bool, multithread: bool) -> Result<Runtime, Declined> {
+fn runtime(args: Option<&TokenStream>, is_test: bool, multithread: bool) -> Result<Runtime, Declined> {
     let mut flavor = None;
     let mut worker_threads = None;
     let mut start_paused = None;
@@ -116,9 +116,9 @@ fn runtime(args: Option<&TokenStream<'_>>, is_test: bool, multithread: bool) -> 
 }
 
 pub(crate) fn plan_tokio(
-    stream: &TokenStream<'_>,
+    stream: &TokenStream,
     macro_name: &str,
-    args: Option<&TokenStream<'_>>,
+    args: Option<&TokenStream>,
 ) -> Result<TokioPlan, Declined> {
     let (is_test, multithread) = match macro_name {
         "main" => (false, true),

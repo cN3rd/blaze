@@ -131,12 +131,11 @@ fn a_git_dependency_s_script_is_refused_what_leaves_its_repository() {
 /// A record of `kind` for `source` (a commit's id, then twelve zeros) with `files`, gitlinks
 /// given as `Mode::Submodule` rows of their commit's 20 bytes.
 fn record(source: [u8; 20], files: &[(&str, Mode, &[u8])]) -> Vec<u8> {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut digest = [0u8; 32];
     digest[..20].copy_from_slice(&source);
     let total: u64 = files.iter().map(|(_, _, bytes)| u64::try_from(bytes.len()).required("file length")).sum();
     let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
-    let mut builder = Builder::new(Kind::Git, digest, limits, total, alloc).required("a builder");
+    let mut builder = Builder::new(Kind::Git, digest, limits, total).required("a builder");
     for &(path, mode, bytes) in files {
         builder.file(path, mode, bytes).required("a row");
     }
@@ -164,31 +163,30 @@ fn superproject() -> Vec<u8> {
 /// crate (`git` `None`) is its package at `/package`. Prints nothing; passes.
 #[test]
 fn a_git_dependency_s_tree_is_its_repository_with_each_submodule_at_its_gitlink() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (super_bytes, flecs_bytes, other_bytes) = (superproject(), record(FLECS, &[("distr/flecs.c", Mode::File, FLECS_C)]), record(OTHER, &[("distr/flecs.c", Mode::File, SECRET)]));
     let view = PackView::open(&super_bytes).required("the superproject's record");
     let commit = Some(blaze_build_script::git::Oid(SUPER));
     let flecs = Populated { path: "vendor/flecs", view: PackView::open(&flecs_bytes).required("flecs's record") };
 
-    let (tree, root) = fetched_tree(&view, "crates/flecs-c", commit, &[flecs], alloc).required("the repository's tree");
+    let (tree, root) = fetched_tree(&view, "crates/flecs-c", commit, &[flecs]).required("the repository's tree");
     assert_eq!(root.seen().to_string(), "/repo/crates/flecs-c");
     assert_eq!(tree.file_bytes("vendor/flecs/distr/flecs.c").required("vendor source").as_deref(), Some(FLECS_C));
     assert_eq!(tree.file_bytes("crates/flecs-c/build.rs").required("member script").as_deref(), Some(b"fn main() {}\n".as_slice()));
 
     let other = Populated { path: "vendor/flecs", view: PackView::open(&other_bytes).required("another record") };
-    let refused = fetched_tree(&view, "crates/flecs-c", commit, &[other], alloc).err().required("another commit's record");
+    let refused = fetched_tree(&view, "crates/flecs-c", commit, &[other]).err().required("another commit's record");
     assert!(matches!(&refused, FetchedTreeError::SubmoduleCommit { path, gitlink } if path == "vendor/flecs" && *gitlink == FLECS), "{refused}");
 
-    let (unfilled, _) = fetched_tree(&view, "crates/flecs-c", commit, &[], alloc).required("the repository's tree");
+    let (unfilled, _) = fetched_tree(&view, "crates/flecs-c", commit, &[]).required("the repository's tree");
     let mut script = sandbox(unfilled, ScriptRoot::git("crates/flecs-c").required("a plain dir"));
     let stopped = read(&mut script, "/repo/vendor/flecs/distr/flecs.c").expect_err("an unpopulated submodule");
     assert!(stopped.contains("unpopulated git submodule `vendor/flecs`"), "{stopped}");
 
     let stray = Populated { path: "vendor/none", view: PackView::open(&flecs_bytes).required("flecs's record") };
-    let refused = fetched_tree(&view, "crates/flecs-c", commit, &[flecs, stray], alloc).err().required("a record no gitlink names");
+    let refused = fetched_tree(&view, "crates/flecs-c", commit, &[flecs, stray]).err().required("a record no gitlink names");
     assert!(matches!(&refused, FetchedTreeError::SubmoduleUnlinked { path } if path == "vendor/none"), "{refused}");
 
-    let (crate_tree, crate_root) = fetched_tree(&view, "", None, &[], alloc).required("a crate's tree");
+    let (crate_tree, crate_root) = fetched_tree(&view, "", None, &[]).required("a crate's tree");
     assert_eq!(crate_root, ScriptRoot::package());
     assert!(crate_tree.file_bytes("crates/flecs-c/build.rs").required("crate script").is_some());
 }

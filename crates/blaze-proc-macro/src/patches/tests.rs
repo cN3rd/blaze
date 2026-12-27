@@ -1,6 +1,5 @@
 use crate::TestValue;
 use blaze_expand::{CallPath, Edition, ProcCall, ProcKind, lex};
-use blaze_own::testing::heap;
 use blaze_zir::{Bodies, file_items::OutlineScratch};
 
 use super::build_scripts::{
@@ -114,12 +113,11 @@ const MACROS: &[MacroCase] = &[
 
 #[test]
 fn ecosystem_expansions_route_and_outline() {
-    let alloc = heap().alloc();
     let mut scratch = OutlineScratch::new();
     for case in MACROS {
         let (input, args) = case.input(false);
-        let tokens = lex(&input, Edition::E2021, alloc).required("item must lex");
-        let args = args.map(|text| lex(text, Edition::E2021, alloc).required("arguments must lex"));
+        let tokens = lex(&input, Edition::E2021).required("item must lex");
+        let args = args.map(|text| lex(text, Edition::E2021).required("arguments must lex"));
         let call = ProcCall {
             kind: case.kind,
             input: &tokens,
@@ -127,7 +125,7 @@ fn ecosystem_expansions_route_and_outline() {
             file: Ok("/workspace/src/lib.rs"),
             call_path: CallPath::Written,
         };
-        let patched = route(case.krate, case.kind, case.name, &call, Edition::E2021, alloc)
+        let patched = route(case.krate, case.kind, case.name, &call, Edition::E2021)
             .required("accepted patch must emit and lex");
         let Route::Patch(produced) = patched else {
             panic!("expected expansion for {}::{}", case.krate, case.name);
@@ -136,7 +134,7 @@ fn ecosystem_expansions_route_and_outline() {
         for &expected in case.expected {
             assert!(output.contains(expected), "{} must emit {expected}:\n{output}", case.krate);
         }
-        let outline = scratch.outline_with(&output, Edition::E2021, Bodies::Parsed, alloc);
+        let outline = scratch.outline_with(&output, Edition::E2021, Bodies::Parsed);
         let errors: Vec<_> = outline.errors().iter().map(|error| outline.message(error)).collect();
         assert!(errors.is_empty(), "{} generated {errors:?}:\n{output}", case.krate);
     }
@@ -144,17 +142,16 @@ fn ecosystem_expansions_route_and_outline() {
 
 #[test]
 fn ecosystem_elision_admits_covered_items_and_declines_exotic_attributes() {
-    let alloc = heap().alloc();
     for case in MACROS {
         let (input, args) = case.input(false);
         let source = case.source(&input, args);
-        let accepted = check_sources_elision(case.krate, &[(&source, Edition::E2021)], alloc);
+        let accepted = check_sources_elision(case.krate, &[(&source, Edition::E2021)]);
         assert!(matches!(accepted, ElisionVerdict::Elided { checked_calls } if checked_calls >= 1),
             "{}: {accepted:?}\n{source}", case.krate);
 
         let (input, args) = case.input(true);
-        let tokens = lex(&input, Edition::E2021, alloc).required("item must lex");
-        let args_tokens = args.map(|text| lex(text, Edition::E2021, alloc).required("arguments must lex"));
+        let tokens = lex(&input, Edition::E2021).required("item must lex");
+        let args_tokens = args.map(|text| lex(text, Edition::E2021).required("arguments must lex"));
         assert_eq!(
             plan_with_attr(case.krate, case.kind, case.name, args_tokens.as_ref(), &tokens).err(),
             Some(Declined::Attribute),
@@ -163,7 +160,7 @@ fn ecosystem_elision_admits_covered_items_and_declines_exotic_attributes() {
         );
         let source = case.source(&input, args);
         assert_eq!(
-            check_sources_elision(case.krate, &[(&source, Edition::E2021)], alloc),
+            check_sources_elision(case.krate, &[(&source, Edition::E2021)]),
             ElisionVerdict::Required { reason: ElisionDeclined::UnsupportedItem(Declined::Attribute) },
             "{}: {source}",
             case.krate,
@@ -173,7 +170,6 @@ fn ecosystem_elision_admits_covered_items_and_declines_exotic_attributes() {
 
 #[test]
 fn ecosystem_elision_distinguishes_attribute_paths_and_composition() {
-    let alloc = heap().alloc();
     for (krate, source, checked_calls) in [
         ("tokio_macros", "#[test] fn builtin() {} #[test] async fn wrapped() {}", 1),
         ("tokio_macros", "#[tokio::test] async fn a() {} #[tokio_macros::test] async fn b() {}", 2),
@@ -183,7 +179,7 @@ fn ecosystem_elision_distinguishes_attribute_paths_and_composition() {
         ("pin_project_internal", "#[pin_project] struct Task(#[pin] u32);", 1),
     ] {
         assert_eq!(
-            check_sources_elision(krate, &[(source, Edition::E2021)], alloc),
+            check_sources_elision(krate, &[(source, Edition::E2021)]),
             ElisionVerdict::Elided { checked_calls },
             "{source}",
         );
@@ -203,7 +199,7 @@ fn ecosystem_elision_distinguishes_attribute_paths_and_composition() {
             ElisionDeclined::UnpatchedMacro),
     ] {
         assert_eq!(
-            check_sources_elision(krate, &[(source, Edition::E2021)], alloc),
+            check_sources_elision(krate, &[(source, Edition::E2021)]),
             ElisionVerdict::Required { reason },
             "{source}",
         );
@@ -212,13 +208,11 @@ fn ecosystem_elision_distinguishes_attribute_paths_and_composition() {
 
 #[test]
 fn ecosystem_elision_oracle_catches_ignored_unknown_attr() {
-    let alloc = heap().alloc();
     let scan = |plant| {
         check_sources_elision_with_plant(
             "clap_derive",
             &[("#[external_rewrite] fn f() {} #[derive(clap::ValueEnum)] enum Color { Red }", Edition::E2021)],
             plant,
-            alloc,
         )
     };
     let oracle = |verdict| verdict == ElisionVerdict::Required {
@@ -232,14 +226,13 @@ fn ecosystem_elision_oracle_catches_ignored_unknown_attr() {
 
 #[test]
 fn attribute_wrappers_preserve_source_observing_macros_by_declining() {
-    let alloc = heap().alloc();
     for (krate, name, input, args) in [
         ("tokio_macros", "test", "async fn t() { let n = line!(); }", None),
         ("async_trait", "async_trait", "impl T for U { async fn f() -> u32 { column!() } }", None),
         ("tracing_attributes", "instrument", "fn f() {}", Some("fields(location = here!())")),
     ] {
-        let input = lex(input, Edition::E2021, alloc).required("item must lex");
-        let args = args.map(|text| lex(text, Edition::E2021, alloc).required("arguments must lex"));
+        let input = lex(input, Edition::E2021).required("item must lex");
+        let args = args.map(|text| lex(text, Edition::E2021).required("arguments must lex"));
         assert_eq!(
             plan_with_attr(krate, ProcKind::Attr, name, args.as_ref(), &input).err(),
             Some(Declined::HygieneSensitive),
@@ -251,13 +244,12 @@ fn attribute_wrappers_preserve_source_observing_macros_by_declining() {
 fn malformed_macro_tokens_are_declined() {
     use blaze_expand::{Ctx, Delim, LitKind, TokenStream};
 
-    let alloc = heap().alloc();
     let ctx = Ctx::root(Edition::E2021);
-    let mut malformed = TokenStream::new_in(alloc);
+    let mut malformed = TokenStream::new();
     assert!(malformed.literal(LitKind::Str, "é", 1, ctx).is_err(), "token builder rejects an invalid UTF-8 byte length");
 
-    let input = lex("async fn entry() {}", Edition::E2021, alloc).required("entry must lex");
-    let mut args = TokenStream::new_in(alloc);
+    let input = lex("async fn entry() {}", Edition::E2021).required("entry must lex");
+    let mut args = TokenStream::new();
     args.open(Delim::Paren, ctx).required("opening delimiter");
     args.close(Delim::Bracket, ctx).required("closing delimiter");
     assert_eq!(
@@ -265,7 +257,7 @@ fn malformed_macro_tokens_are_declined() {
         Some(Declined::Attribute),
     );
     for source in ["struct T { #[doc = \"dangling\"] }", "struct T(#[doc = \"dangling\"]);"] {
-        let tokens = lex(source, Edition::E2021, alloc).required("item must lex");
+        let tokens = lex(source, Edition::E2021).required("item must lex");
         assert_eq!(
             plan_with_attr("derive_more", ProcKind::Derive, "Constructor", None, &tokens).err(),
             Some(Declined::Unparsed),
@@ -560,15 +552,13 @@ fn multiversion_is_total_and_preserves_input_origins() {
     assert!(!total_macro_archive("multiversion_no_op", "1.0.0", "changed"));
     let label = "multiversion_no_op 1.0.0";
     assert!(!super::supports_proc_macro_version("multiversion_no_op", "1.0.0"));
-    let shared = heap().shared();
-    assert!(patched_module_exports("multiversion_no_op", shared).is_none());
-    let exports = patched_module_exports(label, shared).required("synthetic exports");
+    assert!(patched_module_exports("multiversion_no_op").is_none());
+    let exports = patched_module_exports(label).required("synthetic exports");
     let exports = exports.as_slice();
     assert_eq!(exports.len(), 1);
     assert_eq!(exports[0].name, "multiversion");
     assert_eq!(exports[0].kind, ProcKind::Attr);
-    assert!(patched_module_exports("multiversion_no_op 1.0.1", shared).is_none());
-    let alloc = heap().alloc();
+    assert!(patched_module_exports("multiversion_no_op 1.0.1").is_none());
     // Consumer spelling cannot prove which package implements the attribute.
     for source in [
         "#[multiversion] fn f() {}",
@@ -576,18 +566,18 @@ fn multiversion_is_total_and_preserves_input_origins() {
         "#[crate::multiversion] fn f() {}",
     ] {
         assert_eq!(
-            check_sources_elision(label, &[(source, Edition::E2021)], alloc),
+            check_sources_elision(label, &[(source, Edition::E2021)]),
             ElisionVerdict::Required { reason: ElisionDeclined::NotPatchedCrate },
             "{source}",
         );
     }
-    let input = lex("fn example<'a>(x: &'a u8) -> &'a u8 { macro_rules! id { ($e:expr) => { $e } } id!(x) }", Edition::E2021, alloc).required("macro item must lex");
-    let args = lex(r#"targets("x86_64+avx2")"#, Edition::E2021, alloc).required("targets must lex");
+    let input = lex("fn example<'a>(x: &'a u8) -> &'a u8 { macro_rules! id { ($e:expr) => { $e } } id!(x) }", Edition::E2021).required("macro item must lex");
+    let args = lex(r#"targets("x86_64+avx2")"#, Edition::E2021).required("targets must lex");
     let call = ProcCall {
         kind: ProcKind::Attr, input: &input, attr_args: Some(&args),
         file: Ok("/package/src/mem.rs"), call_path: CallPath::Written,
     };
-    let Route::Patch(out) = route(label, call.kind, "multiversion", &call, Edition::E2021, alloc).required("identity attribute") else {
+    let Route::Patch(out) = route(label, call.kind, "multiversion", &call, Edition::E2021).required("identity attribute") else {
         panic!("identity attribute requested the native module");
     };
     assert_eq!(out.tokens, input);

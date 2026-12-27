@@ -19,10 +19,8 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use blaze_build_script::guarded::GuardedVec;
 use blaze_build_script::probe_ask::Snippet;
 use blaze_build_script::probe_check::{self, CheckerId, Child, Line, ProbeChecker, ProbeKey, ProbeRecords, Stop as ProbeStop};
-use blaze_own::Alloc;
 
 use crate::record::{DirStore, FilesError};
 use crate::script_sandbox::{Refusal, ScriptSandbox, SpawnRefusal};
@@ -39,7 +37,6 @@ pub struct ScriptProbes {
     pub records: Arc<dyn ProbeStore + Send + Sync>,
 }
 
-impl blaze_own::Share for ScriptProbes {}
 
 impl ScriptProbes {
     /// The checker's identity: what the run's key holds in place of the pinned table's.
@@ -52,7 +49,7 @@ impl ScriptProbes {
 /// written once, so two runs putting one key put equal bytes or one is refused).
 pub trait ProbeStore {
     /// The record under `key`, copied into `alloc`, if one was written.
-    fn get<'a>(&self, key: &ProbeKey, alloc: Alloc<'a>) -> Result<Option<GuardedVec<'a, u8>>, ProbeStoreError>;
+    fn get(&self, key: &ProbeKey) -> Result<Option<Vec<u8>>, ProbeStoreError>;
     /// Writes `bytes` under `key`: equal bytes again are no write; other bytes are refused.
     fn put(&self, key: &ProbeKey, bytes: &[u8]) -> Result<(), ProbeStoreError>;
 }
@@ -77,9 +74,9 @@ impl core::fmt::Display for ProbeStoreError {
 
 /// The build scripts' records (`DirStore::build_scripts`), `probe/<64 hex of the key>`.
 impl ProbeStore for DirStore {
-    fn get<'a>(&self, key: &ProbeKey, alloc: Alloc<'a>) -> Result<Option<GuardedVec<'a, u8>>, ProbeStoreError> {
+    fn get(&self, key: &ProbeKey) -> Result<Option<Vec<u8>>, ProbeStoreError> {
         let held = self.get_probe(&key.0).map_err(ProbeStoreError::Files)?;
-        Ok(held.map(|bytes| GuardedVec::from_slice_in(&bytes, alloc)))
+        Ok(held.map(|bytes| <[_]>::to_vec(&bytes)))
     }
 
     fn put(&self, key: &ProbeKey, bytes: &[u8]) -> Result<(), ProbeStoreError> {
@@ -111,9 +108,9 @@ impl MemProbeStore {
 }
 
 impl ProbeStore for MemProbeStore {
-    fn get<'a>(&self, key: &ProbeKey, alloc: Alloc<'a>) -> Result<Option<GuardedVec<'a, u8>>, ProbeStoreError> {
+    fn get(&self, key: &ProbeKey) -> Result<Option<Vec<u8>>, ProbeStoreError> {
         let held = self.rows.lock().get(key).cloned();
-        Ok(held.map(|bytes| GuardedVec::from_slice_in(&bytes, alloc)))
+        Ok(held.map(|bytes| <[_]>::to_vec(&bytes)))
     }
 
     fn put(&self, key: &ProbeKey, bytes: &[u8]) -> Result<(), ProbeStoreError> {
@@ -129,8 +126,8 @@ struct Records<'s>(&'s (dyn ProbeStore + Send + Sync));
 impl ProbeRecords for Records<'_> {
     type Error = ProbeStoreError;
 
-    fn get<'a>(&self, key: &ProbeKey, alloc: Alloc<'a>) -> Result<Option<GuardedVec<'a, u8>>, ProbeStoreError> {
-        self.0.get(key, alloc)
+    fn get(&self, key: &ProbeKey) -> Result<Option<Vec<u8>>, ProbeStoreError> {
+        self.0.get(key)
     }
 
     fn put(&mut self, key: &ProbeKey, bytes: &[u8]) -> Result<(), ProbeStoreError> {
@@ -186,19 +183,16 @@ pub fn answer_probe_keyed(
     env: &[(&str, &str)],
     stdout_read: bool,
 ) -> Result<(ProbeReply, blaze_ids::ContentId), ProbeRunError> {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(|error| ProbeRunError::NoFrame(error.to_string()))?;
-    let erased = blaze_own::Erased::new(&frame);
-    let alloc = erased.handle();
-    let line = probe_check::read_line(args_text, alloc).map_err(|refused| ProbeRunError::Line { at: refused.at, why: refused.why })?;
+    let line = probe_check::read_line(args_text).map_err(|refused| ProbeRunError::Line { at: refused.at, why: refused.why })?;
     let child = Child { host, env, stdout_read };
-    let probe = probe_check::probe(line, args_text, source, &child, alloc)
+    let probe = probe_check::probe(line, args_text, source, &child)
         .map_err(|refused| ProbeRunError::Line { at: refused.at, why: refused.why })?;
     let key = match &probe {
         probe_check::Probe::Asks(question) => question.key(&probes.checker.id()).0,
         probe_check::Probe::Version { verbose, host } => {
             let mut h = blaze_ids::Hasher::new("blaze build-script probe version key 2");
             h.update(&[u8::from(*verbose)]).part(host.as_bytes())
-                .part(blaze_build_script::probe::version(*verbose, host, alloc).as_str().as_bytes());
+                .part(blaze_build_script::probe::version(*verbose, host).as_str().as_bytes());
             h.finish()
         }
         probe_check::Probe::Rejected { stderr } => {
@@ -208,7 +202,7 @@ pub fn answer_probe_keyed(
         }
     };
     let mut records = Records(&*probes.records);
-    match probe_check::answer(&probe, &*probes.checker, &mut records, alloc) {
+    match probe_check::answer(&probe, &*probes.checker, &mut records) {
         Ok(exit) => Ok((
             ProbeReply { code: exit.code, stdout: exit.stdout.to_vec(), stderr: exit.stderr.to_vec() },
             key,
@@ -241,13 +235,7 @@ impl ScriptSandbox {
     /// The spawn of `rustc` with the same arguments and environment answered through
     /// `probes`: the child's exit code and its two outputs, or the script stopped by name.
     pub(crate) fn checked_probe(&mut self, probes: &ScriptProbes, args_text: &[&str], spawned: &Decoded<'_>, env: &[(&str, &str)]) -> Result<(i32, Vec<u8>, Vec<u8>), Stop> {
-        let frame = match blaze_mem::Frame::new(blaze_mem::Tag::Other) {
-            Ok(frame) => frame,
-            Err(error) => return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Fact { program: "rustc".to_owned(), args: spawned.refused_args(), why: format!("no frame for the probe's answer: {error}") }))),
-        };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let line = match probe_check::read_line(args_text, alloc) {
+        let line = match probe_check::read_line(args_text) {
             Ok(line) => line,
             Err(refused) => return Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeLine { args: spawned.refused_args(), at: refused.at, why: refused.why }))),
         };

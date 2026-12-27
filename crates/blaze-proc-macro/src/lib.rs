@@ -18,8 +18,6 @@
 //!   the input, with the reads as its read-list.
 
 #![feature(box_into_inner)]
-#![feature(btreemap_alloc)]
-#![feature(allocator_ext)]
 
 #[cfg(target_os = "macos")]
 mod macos_host;
@@ -90,6 +88,18 @@ pub(crate) fn wire_len(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
+const INITIAL_BYTES: usize = 64 * 1024;
+
+fn initial_vec<T>(capacity: usize) -> Vec<T> {
+    let limit = INITIAL_BYTES / core::mem::size_of::<T>().max(1);
+    Vec::with_capacity(capacity.min(limit))
+}
+
+#[cfg(feature = "runtime")]
+fn initial_text(capacity: usize) -> String {
+    String::with_capacity(capacity.min(INITIAL_BYTES))
+}
+
 // Without `runtime`: a module's identity and key, the module store's lookup, the expansion
 // record's key and lookup.
 pub mod comptime_patch;
@@ -158,7 +168,18 @@ pub mod spawn_route;
 #[cfg(feature = "runtime")]
 pub mod wire;
 
-mod guarded;
+#[cfg(test)]
+fn assert_plant<E: core::fmt::Display>(
+    config: blaze_sim::Config,
+    expected: &str,
+    run: impl FnMut(&blaze_sim::Tape) -> Result<(), blaze_sim::Broken<E>>,
+) {
+    use blaze_sim::{Origin, Verdict};
+    let verdict = blaze_sim::search(config, run);
+    assert!(matches!(&verdict, Verdict::Failed(failure)
+        if failure.failure.origin == Origin::Oracle && failure.failure.text.contains(expected)),
+        "unexpected verdict: {verdict:?}");
+}
 
 #[cfg(all(test, feature = "runtime"))]
 mod clang_shelf_tests;

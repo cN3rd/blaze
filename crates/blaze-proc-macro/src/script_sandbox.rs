@@ -22,7 +22,6 @@
 
 // #![blaze::host_glue]
 
-use blaze_own::cap::VecCompat;
 #[cfg(not(unix))]
 use std::{
     io::{self, ErrorKind},
@@ -39,12 +38,10 @@ use std::{
 
 use blaze_build_script::key::{CMode, RunLimits};
 use blaze_build_script::git::{self, GitFiles};
-use blaze_build_script::guarded::GuardedVec;
 use blaze_build_script::probe::{self, Row, Table};
 use blaze_build_script::probe_ask::{self, Ask, Snippet, Verdict};
 use blaze_expand::seen::RepoDirError;
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
 use crate::vfs::{self, filestat, Answer, Dirent, Errno, Filestat, Filetype, Open, ROOT_FD, Stop, System};
 
 pub use crate::sandbox::{Read, ScriptRoot};
@@ -110,17 +107,15 @@ pub struct Populated<'v> {
 ///   unpopulated submodule, whose reads are refused by name ([`TreeFault::Submodule`]).
 /// - `git` `None`: a registry crate's record (`dir` `""`): its package at `/package`.
 ///
-/// A row is decoded in `alloc`, then copied into the tree.
-pub fn fetched_tree<A: core::alloc::Allocator + Copy>(
+pub fn fetched_tree(
     view: &blaze_fetch::PackView<'_>,
     dir: &str,
     git: Option<git::Oid>,
     populated: &[Populated<'_>],
-    alloc: A,
 ) -> Result<(Tree, ScriptRoot), FetchedTreeError> {
     let mut remaining = blaze_fetch::unpack::Limits::REAL.pack;
     let Some(commit) = git else {
-        let (files, submodules) = record_rows(view, "", alloc, &mut remaining)?;
+        let (files, submodules) = record_rows(view, "", &mut remaining)?;
         let tree = mem_tree_with_submodules(files.iter().map(|(p, b)| (p.as_str(), b.as_slice())), submodules.iter().map(|(p, c)| (p.as_str(), *c)), dir, None);
         return Ok((tree, ScriptRoot::package()));
     };
@@ -128,7 +123,7 @@ pub fn fetched_tree<A: core::alloc::Allocator + Copy>(
     if populated.len() > crate::wide(remaining.most_files) {
         return Err(FetchedTreeError::Decode { path: dir.to_owned(), why: blaze_fetch::PackRefused::FilesOver { most: remaining.most_files } });
     }
-    let (mut files, mut unfilled) = record_rows(view, "", alloc, &mut remaining)?;
+    let (mut files, mut unfilled) = record_rows(view, "", &mut remaining)?;
     let mut used = vec![false; populated.len()];
     // Each round fills the gitlinks a record handed for their path covers; a filled record's
     // own gitlinks join `unfilled` for the next round. Bounded: each record is used once.
@@ -143,7 +138,7 @@ pub fn fetched_tree<A: core::alloc::Allocator + Copy>(
             return Err(FetchedTreeError::SubmoduleCommit { path, gitlink });
         }
         *filled = true;
-        let (sub_files, sub_links) = record_rows(sub, &path, alloc, &mut remaining)?;
+        let (sub_files, sub_links) = record_rows(sub, &path, &mut remaining)?;
         files.extend(sub_files);
         unfilled.extend(sub_links);
     }
@@ -156,10 +151,9 @@ pub fn fetched_tree<A: core::alloc::Allocator + Copy>(
 
 /// The files and the gitlinks of `view`, each path under `prefix` (`""`: as the record has it).
 #[expect(clippy::type_complexity, reason = "the two lists one record gives")]
-fn record_rows<A: core::alloc::Allocator + Copy>(
+fn record_rows(
     view: &blaze_fetch::PackView<'_>,
     prefix: &str,
-    alloc: A,
     remaining: &mut blaze_fetch::pack::Limits,
 ) -> Result<(Vec<(String, Vec<u8>)>, Vec<(String, [u8; 20])>), FetchedTreeError> {
     // All populated submodules contribute to the same in-memory checkout.
@@ -181,7 +175,7 @@ fn record_rows<A: core::alloc::Allocator + Copy>(
             links.push((under(entry.path), commit));
             continue;
         }
-        let bytes = entry.read_in(alloc).map_err(|why| FetchedTreeError::Decode { path: under(entry.path), why })?;
+        let bytes = entry.read_in().map_err(|why| FetchedTreeError::Decode { path: under(entry.path), why })?;
         files.push((under(entry.path), bytes.as_slice().to_vec()));
     }
     Ok((files, links))
@@ -199,7 +193,6 @@ pub(crate) const STDERR_TAIL: usize = 64 << 10;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RealRoot(Arc<Path>);
 
-impl blaze_own::Share for RealRoot {}
 
 /// Why a served checkout's root has no [`RealRoot`].
 #[derive(Debug)]
@@ -238,8 +231,8 @@ impl RealRoot {
     /// `realpath`, which asks the kernel for the folder once). Never `PWD`: an environment
     /// variable is ambient, can be stale or unset (`env -i`), and is never read for this (rule
     /// 75). `Err` names the path and the OS's error.
-    pub fn of_start(rel: &Path, plant: impl blaze_own::planted::Planted<StartPlant>) -> Result<RealRoot, RootUnresolved> {
-        if plant.has(StartPlant::LeftRelative) {
+    pub fn of_start(rel: &Path, plant: StartPlant) -> Result<RealRoot, RootUnresolved> {
+        if (plant == StartPlant::LeftRelative) {
             return Ok(RealRoot::from_path(rel));
         }
         std::fs::canonicalize(rel).map(RealRoot::from_path).map_err(|error| RootUnresolved::Io { path: rel.to_owned(), error })
@@ -260,7 +253,6 @@ pub enum StartPlant {
     LeftRelative,
 }
 
-impl blaze_own::planted::Plants for StartPlant {}
 
 impl core::ops::Deref for RealRoot {
     type Target = Path;
@@ -284,7 +276,6 @@ pub enum TreePlant {
     PrefixUnchecked,
 }
 
-impl blaze_own::planted::Plants for TreePlant {}
 
 /// The workspace's files.
 #[derive(Clone, Debug)]
@@ -298,7 +289,6 @@ pub enum Tree {
     Mem { files: Arc<Vec<(String, Vec<u8>)>>, submodules: Arc<[(String, [u8; 20])]>, git: Option<git::Oid> },
 }
 
-impl blaze_own::Share for Tree {}
 
 /// A file or a folder of the tree.
 pub(crate) enum Node<'t> {
@@ -340,7 +330,7 @@ fn missing(error: &std::io::Error) -> bool {
 /// `rel` of the tree at `root`, every link resolved: one `realpath` of an absolute path, held
 /// inside the root by a prefix check against the root resolved once ([`RealRoot`]). A link out
 /// of the tree, or one whose target leaves it, is [`TreeFault::Outside`].
-pub(crate) fn disk_node(root: &RealRoot, rel: impl AsRef<Path>, plant: impl blaze_own::planted::Planted<TreePlant>) -> Result<Option<(PathBuf, std::fs::Metadata)>, TreeFault> {
+pub(crate) fn disk_node(root: &RealRoot, rel: impl AsRef<Path>, plant: TreePlant) -> Result<Option<(PathBuf, std::fs::Metadata)>, TreeFault> {
     let rel = rel.as_ref();
     let fault = |op, error| TreeFault::Io { path: PathBuf::from(rel), op, error };
     if rel.components().any(|part| !matches!(part, std::path::Component::Normal(_))) {
@@ -351,7 +341,7 @@ pub(crate) fn disk_node(root: &RealRoot, rel: impl AsRef<Path>, plant: impl blaz
         Err(error) if missing(&error) => return Ok(None),
         Err(error) => return Err(fault("resolve", error)),
     };
-    if !plant.has(TreePlant::PrefixUnchecked) && !real.starts_with(root.path()) {
+    if !(plant == TreePlant::PrefixUnchecked) && !real.starts_with(root.path()) {
         return Err(TreeFault::Outside(PathBuf::from(rel)));
     }
     // blaze's own folder and cargo's tagged build folder are no part of the checkout a script
@@ -479,7 +469,7 @@ impl Tree {
                 {
                     return false;
                 }
-                match disk_node(root, rel, blaze_own::planted::NoPlant) {
+                match disk_node(root, rel, TreePlant::None) {
                     Ok(Some((real, meta))) => {
                         if real != root.path().join(rel) {
                             return false;
@@ -512,7 +502,7 @@ impl Tree {
     fn file_bytes(&self, rel: &str) -> Result<Option<Cow<'_, [u8]>>, TreeFault> {
         match self {
             Tree::Dir(root) => {
-                let Some((path, meta)) = disk_node(root, rel, blaze_own::planted::NoPlant)? else { return Ok(None) };
+                let Some((path, meta)) = disk_node(root, rel, TreePlant::None)? else { return Ok(None) };
                 if meta.is_dir() {
                     return Ok(None);
                 }
@@ -538,7 +528,7 @@ impl Tree {
         match self {
             Tree::Dir(root) => {
                 let fault = |op, error| TreeFault::Io { path: PathBuf::from(rel), op, error };
-                let Some((real, meta)) = disk_node(root, rel, blaze_own::planted::NoPlant)? else { return Ok(None) };
+                let Some((real, meta)) = disk_node(root, rel, TreePlant::None)? else { return Ok(None) };
                 if meta.is_dir() {
                     let dir = std::fs::read_dir(&real).map_err(|error| fault("list", error))?;
                     let mut entries = Vec::new();
@@ -554,7 +544,7 @@ impl Tree {
                         let kind = entry.file_type().map_err(|error| fault("stat a directory entry of", error))?;
                         let is_dir = if kind.is_symlink() {
                             let child = Path::new(rel).join(&name);
-                            match disk_node(root, child, blaze_own::planted::NoPlant) {
+                            match disk_node(root, child, TreePlant::None) {
                                 Ok(found) => found.is_some_and(|(_, meta)| meta.is_dir()),
                                 Err(TreeFault::Outside(_)) => continue,
                                 Err(other) => return Err(other),
@@ -649,8 +639,8 @@ pub struct Script {
 /// The environment a wasm run is given, owned, for [`Script::env`]: `env`'s variables and
 /// `NUM_JOBS` `1` (`Jobs::One`: a wasm run has no threads, and no jobserver), made in `alloc`
 /// and copied out. The job count is never in the key: the key takes `env` ([`crate::script`]).
-pub fn owned_env(env: &blaze_build_script::Env<'_>, alloc: blaze_own::Alloc<'_>) -> Vec<(String, String)> {
-    let run = env.for_run(blaze_build_script::Jobs::One, alloc);
+pub fn owned_env(env: &blaze_build_script::Env) -> Vec<(String, String)> {
+    let run = env.for_run(blaze_build_script::Jobs::One);
     run.vars.iter().map(|(name, value)| (name.as_str().to_owned(), value.as_str().to_owned())).collect()
 }
 
@@ -883,7 +873,7 @@ impl core::ops::Deref for OutDir {
 
 /// One `OUT_DIR` state a deferred request saw: each entry's name and, for a file, its digest
 /// (blaze-build-script outputs.rs `snap_digest`).
-pub(crate) type OutState = GuardedVec<'static, (String, Option<[u8; 32]>)>;
+pub(crate) type OutState = Vec<(String, Option<[u8; 32]>)>;
 
 /// One run's sandbox.
 pub struct ScriptSandbox {
@@ -902,11 +892,11 @@ pub struct ScriptSandbox {
     pub(crate) exit: Option<u32>,
     /// The C requests deferred, each argv joined by NUL, with the `OUT_DIR` state it saw (an
     /// index of `c_states`).
-    pub(crate) c_requests: GuardedVec<'static, (String, u32)>,
+    pub(crate) c_requests: Vec<(String, u32)>,
     /// Each deferred process-tree request (c_tasks.rs `is_tree`: `sh configure`, `make`): its
     /// index in `c_requests`, the guest folder it was spawned in, and the environment the
     /// child was given (spawn_route.rs `child_env`, sorted by name, each name once).
-    pub(crate) c_trees: GuardedVec<'static, (u32, String, GuardedVec<'static, (String, String)>)>,
+    pub(crate) c_trees: Vec<(u32, String, Vec<(String, String)>)>,
     /// The `OUT_DIR` states the deferred requests saw, and the bytes of their files by digest
     /// (blaze-build-script outputs.rs, THE C INPUTS).
     pub(crate) c_states: std::vec::Vec<OutState>,
@@ -968,15 +958,11 @@ pub struct UnknownSubject(pub String);
 pub fn answer_now(tree: &Tree, subject: &str) -> Result<Option<ContentId>, UnknownSubject> {
     let unknown = || UnknownSubject(subject.to_owned());
     let (kind, rel) = subject.split_once(':').ok_or_else(unknown)?;
-    let scratch = || blaze_mem::Frame::new(blaze_mem::Tag::Other)
-        .map_err(|error| UnknownSubject(format!("{subject}: cannot allocate read scratch: {error}")));
     if kind == "direct" {
         let Tree::Dir(root) = tree else { return Err(unknown()) };
         let source = crate::include_reads::open_root(root.path())
             .map_err(|error| UnknownSubject(format!("{subject}: cannot open {}: {error}", root.path().display())))?;
-        let frame = scratch()?;
-        let erased = blaze_own::Erased::new(&frame);
-        return crate::script::direct_answer(root, &source, rel, READS_CAP, erased.handle(), |_| {})
+        return crate::script::direct_answer(root, &source, rel, READS_CAP, |_| {})
             .map(|(digest, _)| Some(digest))
             .map_err(|why| UnknownSubject(format!("{subject}: {why:?}")));
     }
@@ -988,16 +974,13 @@ pub fn answer_now(tree: &Tree, subject: &str) -> Result<Option<ContentId>, Unkno
             }
             _ => (rel, None),
         };
-        let frame = scratch()?;
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut words = GuardedVec::new_in(alloc);
-        words.extend_from_iter(command.into_iter().flat_map(|words| words.split(' ')));
+        let mut words = Vec::new();
+        words.extend(command.into_iter().flat_map(|words| words.split(' ')));
         return Ok(match command {
             // A previously answered Git question can become unanswerable (e.g. HEAD
             // disappeared). Absence invalidates the cached answer and reruns the script.
-            Some(_) => git_answer(tree, folder, &words, alloc).ok(),
-            None => Some(scope_answer(status_scope(tree, folder, alloc))),
+            Some(_) => git_answer(tree, folder, &words).ok(),
+            None => Some(scope_answer(status_scope(tree, folder))),
         });
     }
     let op = match kind {
@@ -1051,7 +1034,6 @@ pub(crate) fn normalized_path(path: &str) -> Option<String> {
 
 impl ScriptSandbox {
     pub fn new(script: Arc<Script>) -> ScriptSandbox {
-        let alloc = Alloc::global();
         let mut environ = Vec::new();
         for (name, value) in &script.env {
             environ.extend_from_slice(name.as_bytes());
@@ -1072,8 +1054,8 @@ impl ScriptSandbox {
             read_index: BTreeMap::new(),
             refused: None,
             exit: None,
-            c_requests: GuardedVec::new_in(alloc),
-            c_trees: GuardedVec::new_in(alloc),
+            c_requests: Vec::new(),
+            c_trees: Vec::new(),
             c_states: std::vec::Vec::new(),
             c_held: BTreeMap::new(),
             c_held_bytes: 0,
@@ -1105,7 +1087,7 @@ impl ScriptSandbox {
             }
         }
         let limit = self.script.limits.out_dir_bytes;
-        let mut entries = GuardedVec::with_capacity_in(self.out.len(), Alloc::global());
+        let mut entries = crate::initial_vec(self.out.len());
         let mut over = None;
         for (name, bytes) in self.out.iter() {
             if name.is_empty() {
@@ -1192,8 +1174,8 @@ impl ScriptSandbox {
         let Some(normalized) = normalized_path(text) else {
             return Err(self.refuse(Refusal::Path(format!("path {text:?} climbs above the root or contains a forbidden character"))));
         };
-        let mut parts = GuardedVec::new_in(Alloc::global());
-        parts.extend_from_iter(normalized.split('/').filter(|part| !part.is_empty()));
+        let mut parts = Vec::new();
+        parts.extend(normalized.split('/').filter(|part| !part.is_empty()));
         let mount = self.script.root.seen().mount();
         if let Some((first, rest)) = parts.split_first() {
             if mount.strip_prefix('/') == Some(*first) {
@@ -1201,8 +1183,8 @@ impl ScriptSandbox {
             }
         }
         let out_dir = self.script.out_dir().to_owned();
-        let mut out = GuardedVec::new_in(Alloc::global());
-        out.extend_from_iter(out_dir.split('/').filter(|it| !it.is_empty()));
+        let mut out = Vec::new();
+        out.extend(out_dir.split('/').filter(|it| !it.is_empty()));
         if let Some(rest) = parts.strip_prefix(out.as_slice()) {
             return Ok(Place::Out(rest.join("/")));
         }
@@ -1485,11 +1467,7 @@ impl ScriptSandbox {
         self.spawns += 1;
         // The request lends its text and stdin. Only the argument and environment
         // tables and the answer need storage for the duration of this spawn.
-        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other)
-            .map_err(|error| self.refuse(Refusal::Spawn(SpawnRefusal::NoFrame(error.to_string()))))?;
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let spawned = crate::spawn_route::decode_full(request, alloc)
+        let spawned = crate::spawn_route::decode_full(request)
             .map_err(|why| self.refuse(Refusal::Spawn(SpawnRefusal::Malformed(why))))?;
         let Some((&program, args)) = spawned.argv.split_first() else {
             return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Malformed(Malformed::NoProgram))));
@@ -1503,7 +1481,6 @@ impl ScriptSandbox {
             self.script.c_mode,
             found,
             self.script.spawner.is_some(),
-            alloc,
         );
         let (code, stdout, stderr): (i32, Vec<u8>, Vec<u8>) = match routed {
             crate::spawn_route::Route::NotFound => {
@@ -1511,14 +1488,14 @@ impl ScriptSandbox {
             }
             crate::spawn_route::Route::Rustc => {
                 let script = Arc::clone(&self.script);
-                let env = crate::spawn_route::child_env(&script.env, &spawned, alloc);
+                let env = crate::spawn_route::child_env(&script.env, &spawned);
                 let bootstrap_gated = env.iter().any(|&(k, v)| k == "RUSTC_BOOTSTRAP" && v == "-1");
-                if let Some(probes) = self.script.probes.as_ref().filter(|_| bootstrap_gated).map(blaze_own::Share::share) {
+                if let Some(probes) = self.script.probes.as_ref().filter(|_| bootstrap_gated).cloned() {
                     self.checked_probe(&probes, args, &spawned, &env)?
                 } else {
-                    match probe_ask::classify(args, alloc) {
+                    match probe_ask::classify(args) {
                         Err(refused) => return Err(self.refuse(Refusal::Spawn(SpawnRefusal::RustcLine { args: spawned.refused_args(), at: refused.at, why: refused.why }))),
-                        Ok(Ask::Version { verbose }) => (0, probe::version(verbose, &self.script.host, alloc).as_bytes().to_vec(), Vec::new()),
+                        Ok(Ask::Version { verbose }) => (0, probe::version(verbose, &self.script.host).as_bytes().to_vec(), Vec::new()),
                         Ok(Ask::Print { what, target }) => {
                             match crate::script::answer_rustc_print(
                                 what,
@@ -1530,7 +1507,7 @@ impl ScriptSandbox {
                             ) {
                                 Ok(text) => (0, text.into_bytes(), Vec::new()),
                                 Err(_) => {
-                                    if let Some(probes) = self.script.probes.as_ref().map(blaze_own::Share::share) {
+                                    if let Some(probes) = self.script.probes.as_ref().cloned() {
                                         self.checked_probe(&probes, args, &spawned, &env)?
                                     } else {
                                         return Err(self.refuse(Refusal::Spawn(SpawnRefusal::RustcArgs { args: spawned.refused_args() })));
@@ -1564,9 +1541,9 @@ impl ScriptSandbox {
                             let answered = probe_ask::answer(&compile, &self.script.host, bytes, &Table { rows: &self.script.table });
                             match answered.verdict {
                                 Verdict::Accepted(_) => (0, Vec::new(), Vec::new()),
-                                Verdict::Rejected(rejection) => (1, Vec::new(), rejection.stderr(&compile, bytes, alloc).as_bytes().to_vec()),
+                                Verdict::Rejected(rejection) => (1, Vec::new(), rejection.stderr(&compile, bytes).as_bytes().to_vec()),
                                 Verdict::Unanswered(_) => {
-                                    if let Some(probes) = self.script.probes.as_ref().map(blaze_own::Share::share) {
+                                    if let Some(probes) = self.script.probes.as_ref().cloned() {
                                         self.checked_probe(&probes, args, &spawned, &env)?
                                     } else {
                                         let snippet = String::from_utf8_lossy(bytes).into_owned();
@@ -1579,16 +1556,16 @@ impl ScriptSandbox {
                     }
                 }
             }
-            crate::spawn_route::Route::CargoVersion => (0, probe::cargo_version(alloc).as_bytes().to_vec(), Vec::new()),
+            crate::spawn_route::Route::CargoVersion => (0, probe::cargo_version().as_bytes().to_vec(), Vec::new()),
             crate::spawn_route::Route::Git => {
-                let Some(owned_words) = git_words(name, args, alloc) else {
+                let Some(owned_words) = git_words(name, args) else {
                     // A shell's `-c "git ..."` with quoting, a format or a glob (`log -1
                     // --pretty=format:'%cI'`, `describe --match "v*"`): no row reads it yet.
                     let rest = args.get(1).and_then(|command| command.strip_prefix("git ")).unwrap_or("");
                     return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Git { command: rest.to_owned(), why: git::Refused::CannotAnswerYet })));
                 };
-                let mut words = GuardedVec::with_capacity_in(owned_words.len(), alloc);
-                words.extend_from_iter(owned_words.iter().map(|word| word.as_str()));
+                let mut words = crate::initial_vec(owned_words.len());
+                words.extend(owned_words.iter().map(|word| word.as_str()));
                 let command = words.join(" ");
                 let folder = match spawned.cwd {
                     None => Some(self.script.root.seen().folder().to_owned()),
@@ -1600,8 +1577,8 @@ impl ScriptSandbox {
                         return Err(git::Refused::CannotAnswerYet);
                     }
                     let status = matches!(git::question(&words), git::Question::Status { .. });
-                    let work = if status { status_scope(&script.tree, folder, alloc) } else { folder };
-                    let answer = git_fact(&script.tree, work, &words, alloc)?;
+                    let work = if status { status_scope(&script.tree, folder) } else { folder };
+                    let answer = git_fact(&script.tree, work, &words)?;
                     if status && !folder.is_empty() && matches!(script.tree, Tree::Dir(_)) {
                         let mut binding = folder.to_owned();
                         binding.insert_str(0, "git-scope:");
@@ -1618,7 +1595,7 @@ impl ScriptSandbox {
                 }
             }
             crate::spawn_route::Route::Fact(fact) => return self.spawn_fact(&fact, program, args, &spawned),
-            crate::spawn_route::Route::Deferred => return self.spawn_deferred(program, &spawned, alloc),
+            crate::spawn_route::Route::Deferred => return self.spawn_deferred(program, &spawned),
             crate::spawn_route::Route::Executor => return self.spawn_executor(program, args, &spawned),
             crate::spawn_route::Route::Refused => {
                 let why = self.script.spawn_setting.no_sandbox();
@@ -1630,7 +1607,7 @@ impl ScriptSandbox {
 
     /// Records a deferred C/native compile request (`CMode::Deferred`) and replies exit 0 with
     /// empty streams. Shared by `Route::Deferred` and oversized-probe fallthrough.
-    pub(crate) fn spawn_deferred(&mut self, program: &str, spawned: &crate::spawn_route::Decoded<'_>, alloc: Alloc<'_>) -> Result<(), Stop> {
+    pub(crate) fn spawn_deferred(&mut self, program: &str, spawned: &crate::spawn_route::Decoded<'_>) -> Result<(), Stop> {
         // Its inputs the script made are captured now, by content: the script may remove or
         // rewrite them before the request runs (outputs.rs, THE C INPUTS).
         let state = self.snap_out()?;
@@ -1659,8 +1636,8 @@ impl ScriptSandbox {
         // A process tree runs later with the folder and environment it was spawned with
         // (outputs.rs `CTree`): `configure` reads CC, CFLAGS and the rest.
         if blaze_build_script::c_tasks::is_tree(program) {
-            let mut env = GuardedVec::new_in(Alloc::global());
-            env.extend_from_iter(crate::spawn_route::child_env(&self.script.env, spawned, alloc)
+            let mut env = Vec::new();
+            env.extend(crate::spawn_route::child_env(&self.script.env, spawned)
                 .into_iter().map(|(key, value)| (key.to_owned(), value.to_owned())));
             let index = u32::try_from(self.c_requests.len())
                 .map_err(|_| self.refuse(Refusal::Output("too many deferred commands".into())))?;
@@ -1673,14 +1650,14 @@ impl ScriptSandbox {
 
 /// `git`'s arguments when the spawn is `git ...` or a shell's `-c "git ..."` (how smolgen and
 /// vergen call it) with one plain git command; `None` for anything else.
-pub(crate) fn git_words<'a>(name: &str, args: &[&str], alloc: Alloc<'a>) -> Option<GuardedVec<'a, blaze_build_script::guarded::GuardedString<'a>>> {
+pub(crate) fn git_words(name: &str, args: &[&str]) -> Option<Vec<String>> {
     match (name, args) {
         ("git", args) => {
-            let mut words = GuardedVec::with_capacity_in(args.len(), alloc);
-            words.extend_from_iter(args.iter().map(|arg| blaze_build_script::guarded::GuardedString::from_str_in(arg, alloc)));
+            let mut words = crate::initial_vec(args.len());
+            words.extend(args.iter().copied().map(String::from));
             Some(words)
         }
-        ("sh" | "bash", ["-c", command]) => git::shell_git(command, alloc),
+        ("sh" | "bash", ["-c", command]) => git::shell_git(command),
         _ => None,
     }
 }
@@ -1689,15 +1666,15 @@ pub(crate) fn git_words<'a>(name: &str, args: &[&str], alloc: Alloc<'a>) -> Opti
 /// ([`git_subject`]) and the digest of its answer ([`answer_digest`]), not the `.git` files read
 /// to make it; a later command recomputes the answer ([`answer_now`]) and reruns the script
 /// only when it changed, so an edit that leaves the answer alone reruns nothing (early cutoff).
-fn git_fact<'a>(tree: &Tree, folder: &str, words: &[&str], alloc: Alloc<'a>) -> Result<git::Answer<'a>, git::Refused> {
-    git_question(tree, folder, git::question(words), alloc).map(|(answer, _)| answer)
+fn git_fact(tree: &Tree, folder: &str, words: &[&str]) -> Result<git::Answer, git::Refused> {
+    git_question(tree, folder, git::question(words)).map(|(answer, _)| answer)
 }
 
 /// `question` asked in `folder` on the tree granted to the script, through the one reader a
 /// run's spawn reads it by ([`GitView`]), with what it listed and read of the ignore files.
-pub fn git_question<'a>(tree: &Tree, folder: &str, question: git::Question, alloc: Alloc<'a>) -> Result<(git::Answer<'a>, GitCounts), git::Refused> {
-    let mut view = GitView::for_fact(tree, alloc);
-    let answer = { git::answer(question, folder, tree.vcs(), &mut view, alloc) };
+pub fn git_question(tree: &Tree, folder: &str, question: git::Question) -> Result<(git::Answer, GitCounts), git::Refused> {
+    let mut view = GitView::for_fact(tree);
+    let answer = { git::answer(question, folder, tree.vcs(), &mut view) };
     match view.fault {
         Some(why) => Err(why),
         None => answer.map(|answer| (answer, view.counts)),
@@ -1708,24 +1685,22 @@ pub fn git_question<'a>(tree: &Tree, folder: &str, question: git::Question, allo
 /// granted to the script, through the same reader as [`git_question`] (E3, blaze-build-script
 /// git.rs `status_after`): byte-equal to its answer; the answer, how it was made, and what it
 /// listed and read of the ignore files.
-pub fn status_after<'a>(
+pub fn status_after(
     tree: &Tree,
     work: &str,
     untracked: bool,
     all: bool,
-    previous: Option<&git::StatusAnswer<'_>>,
+    previous: Option<&git::StatusAnswer>,
     covered: Option<&git::CoveredSince<'_>>,
     now: git::Gen,
-    alloc: Alloc<'a>,
-    plant: impl blaze_own::planted::Planted<git::StatusPlant>,
-) -> Result<(git::After<'a>, GitCounts), git::Refused> {
+) -> Result<(git::After, GitCounts), git::Refused> {
     // A fetched source has no `.git` and no journal: its status is its commit's, answered by
     // [`git_question`] alone. The checkout sweep serves only a checkout.
     if let git::Vcs::Fetched(_) = tree.vcs() {
         return Err(git::Refused::CannotAnswerYet);
     }
-    let mut view = GitView::for_fact(tree, alloc);
-    let after = git::status_after(work, untracked, all, previous, covered, now, &mut view, alloc, plant);
+    let mut view = GitView::for_fact(tree);
+    let after = git::status_after(work, untracked, all, previous, covered, now, &mut view);
     match view.fault {
         Some(why) => Err(why),
         None => after.map(|after| (after, view.counts)),
@@ -1734,13 +1709,13 @@ pub fn status_after<'a>(
 
 /// Replay on the very tree granted to the script. In particular status sees the
 /// same lstat fields, link targets, config, index and listing as the spawn.
-pub fn git_answer(tree: &Tree, folder: &str, words: &[&str], alloc: Alloc<'_>) -> Result<ContentId, git::Refused> {
-    git_fact(tree, folder, words, alloc).map(|answer| answer_digest(&answer))
+pub fn git_answer(tree: &Tree, folder: &str, words: &[&str]) -> Result<ContentId, git::Refused> {
+    git_fact(tree, folder, words).map(|answer| answer_digest(&answer))
 }
 
 /// The nearest marker consumed by git.rs `find`, relative to the granted tree.
 /// A .git directory without a readable HEAD does not bind the question.
-pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str, alloc: Alloc<'_>) -> &'f str {
+pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str) -> &'f str {
     let mut marker = std::string::String::new();
     while !folder.is_empty() {
         marker.clear();
@@ -1773,7 +1748,7 @@ pub(crate) fn git_subject(folder: &str, mut command: String) -> String {
 
 /// A git answer's digest as a run's read records it: the digest of
 /// [`git::Answer::digest_bytes`], whatever made the answer.
-pub fn answer_digest(answer: &git::Answer<'_>) -> ContentId {
+pub fn answer_digest(answer: &git::Answer) -> ContentId {
     let mut digest = blaze_ids::Hasher::new("blaze build-script read");
     digest.update(&answer.code.to_le_bytes());
     digest.part(answer.stdout.as_bytes());
@@ -1817,11 +1792,11 @@ impl GitCounts {
 
 impl<'s> GitView<'s> {
     #[cfg(test)]
-    pub(crate) fn new(tree: &'s Tree, reads: &'s mut Vec<Read>, alloc: Alloc<'s>) -> Self {
-        GitView { reads: Some(reads), ..Self::for_fact(tree, alloc) }
+    pub(crate) fn new(tree: &'s Tree, reads: &'s mut Vec<Read>) -> Self {
+        GitView { reads: Some(reads), ..Self::for_fact(tree) }
     }
 
-    fn for_fact(tree: &'s Tree, alloc: Alloc<'s>) -> Self {
+    fn for_fact(tree: &'s Tree) -> Self {
         GitView {
             tree,
             reads: None,
@@ -1906,7 +1881,7 @@ impl GitFiles for GitView<'_> {
     /// command's opens). A link on the way, or as the file, is refused, never followed: git
     /// reads its own files and an ignore or attributes file through no link either, and a link
     /// out of the tree was refused before as well.
-    fn read(&mut self, rel: &str, into: &mut std::vec::Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read(&mut self, rel: &str, into: &mut std::vec::Vec<u8>) -> bool {
         self.count_read(rel);
         let tree: &Tree = self.tree;
         if let Tree::Dir(root) = tree {
@@ -1975,7 +1950,7 @@ impl GitFiles for GitView<'_> {
         true
     }
 
-    fn read_range(&mut self, rel: &str, at: u64, raw_len: u64, into: &mut std::vec::Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read_range(&mut self, rel: &str, at: u64, raw_len: u64, into: &mut std::vec::Vec<u8>) -> bool {
         let Ok(len) = usize::try_from(raw_len) else { return false };
         let tree: &Tree = self.tree;
         match tree {
@@ -2067,7 +2042,7 @@ impl GitFiles for GitView<'_> {
                 let Ok(start) = usize::try_from(at) else { return false };
                 let Some(end) = start.checked_add(len) else { return false };
                 let Some(range) = bytes.get(start..end) else { return false };
-                if into.try_extend_from_slice(range).is_err() {
+                if { let append = range; into.try_reserve(append.len()).map(|()| into.extend_from_slice(append)) }.is_err() {
                     self.fault.get_or_insert(git::Refused::CannotAnswerYet);
                     return false;
                 }
@@ -2164,7 +2139,7 @@ impl GitFiles for GitView<'_> {
         }
     }
 
-    fn list<'a>(&mut self, rel: &str, into: &mut std::vec::Vec<blaze_build_script::guarded::GuardedString<'a>>, alloc: Alloc<'a>) {
+    fn list(&mut self, rel: &str, into: &mut std::vec::Vec<String>) {
         self.counts.lists = self.counts.lists.saturating_add(1);
         let tree: &Tree = self.tree;
         if let Tree::Dir(root) = tree {
@@ -2206,7 +2181,7 @@ impl GitFiles for GitView<'_> {
                     self.fault.get_or_insert(git::Refused::QuotedPath);
                     return;
                 };
-                into.push(blaze_build_script::guarded::GuardedString::from_str(&name, alloc));
+                into.push(String::from(&name));
             }
             let Some(names) = into.as_mut_slice().get_mut(start..) else {
                 self.fault.get_or_insert(git::Refused::CannotAnswerYet);
@@ -2225,7 +2200,7 @@ impl GitFiles for GitView<'_> {
         };
         for (name, _) in entries {
             if let Ok(name) = core::str::from_utf8(&name) {
-                into.push(blaze_build_script::guarded::GuardedString::from_str(name, alloc));
+                into.push(String::from(name));
             }
         }
     }
@@ -2509,7 +2484,7 @@ pub fn mem_tree_with_submodules<'f>(
 
 /// A folder of the checkout as a [`Tree::Dir`], at the root the command resolved once.
 pub fn dir_tree(root: &RealRoot) -> Tree {
-    Tree::Dir(blaze_own::Share::share(root))
+    Tree::Dir((root).clone())
 }
 
 #[cfg(test)]
@@ -2552,11 +2527,10 @@ mod submodule_tests {
             assert!(msg.contains("abababababababababababababababababababab"), "{msg}");
             assert!(tree.file_bytes(bad).is_err());
         }
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut view = GitView::for_fact(&tree, alloc);
+        let mut view = GitView::for_fact(&tree);
         {
-            let mut names = crate::guarded::Scratch::new(alloc);
-            view.list("v8", &mut names, alloc);
+            let mut names = Vec::new();
+            view.list("v8", &mut names);
         }
         assert!(matches!(view.fault, Some(git::Refused::CannotAnswerYet)));
     }

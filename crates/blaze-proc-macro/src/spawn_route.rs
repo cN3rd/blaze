@@ -14,26 +14,21 @@
 
 // #![blaze::host_glue]
 
-use blaze_own::cap::VecCompat;
 use std::sync::Arc;
 
 use blaze_build_script::c_tasks_probe;
 use blaze_build_script::facts::{self, Fact};
 use blaze_build_script::host_tools::{SPAWN_ANSWER, SPAWN_GRANT};
-use blaze_build_script::guarded::GuardedVec;
 use blaze_build_script::key::CMode;
 use blaze_build_script::probe;
 use blaze_format::cursor::{self, Put as _};
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::cap;
 use std::collections::BTreeMap;
 use blaze_build_script::spawn::{Files, Input, MACHINE_V1, NoSandbox, Personality, SpawnRefused, SpawnRequest, Status, Tool, Written};
 use crate::vfs::Stop;
 
 use blaze_expand::seen::SeenRoot;
 
-use crate::guarded::{Scratch, format_scratch, guard};
 use crate::script_sandbox::{Malformed, Refusal, STDERR_TAIL, Script, ScriptSandbox, SpawnRefusal, Tree, git_words};
 
 const MAX_TOOLS: usize = 1 << 16;
@@ -44,10 +39,10 @@ pub(crate) const MAX_ARGUMENTS: u32 = 1 << 16;
 /// environment and the modes decide where its output goes.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Decoded<'w> {
-    pub argv: GuardedVec<'w, &'w str>,
+    pub argv: Vec<&'w str>,
     pub env_clear: bool,
     /// `(set, name, value)` in the order the script made them: `set` false is an unset.
-    pub env_ops: GuardedVec<'w, (bool, &'w str, &'w str)>,
+    pub env_ops: Vec<(bool, &'w str, &'w str)>,
     pub cwd: Option<&'w str>,
     pub stdin: &'w [u8],
     /// `[stdout, stderr]`: 0 inherit, 1 null, 2 pipe, 3 a file, 4 the parent's stdout, 5 the
@@ -65,7 +60,7 @@ impl Decoded<'_> {
 /// The shim's request (guest/script_process.rs): argc, argv, env_clear u8, env count, (u8 set,
 /// key, value) each, cwd (u8 has, string, empty without), stdin, stdout mode u8, stderr mode u8;
 /// numbers u32 LE, strings length-first.
-pub(crate) fn decode_full<'w>(bytes: &'w [u8], alloc: Alloc<'w>) -> Result<Decoded<'w>, Malformed> {
+pub(crate) fn decode_full<'w>(bytes: &'w [u8]) -> Result<Decoded<'w>, Malformed> {
     if crate::wire_len(bytes.len()) > crate::record::MAX_RECORD {
         return Err(Malformed::Invalid("oversized spawn request"));
     }
@@ -81,12 +76,12 @@ pub(crate) fn decode_full<'w>(bytes: &'w [u8], alloc: Alloc<'w>) -> Result<Decod
     if argc > MAX_ARGUMENTS {
         return Err(Malformed::Arguments(argc));
     }
-    let mut argv = GuardedVec::new_in(alloc);
+    let mut argv = Vec::new();
     for _ in 0..argc {
         argv.push(text(&mut r, "an argument")?);
     }
     let env_clear = flag(&mut r, "env_clear flag")?;
-    let mut env_ops = GuardedVec::new_in(alloc);
+    let mut env_ops = Vec::new();
     let operations = r.u32().map_err(field("environment operation count"))?;
     if operations > 1 << 16 {
         return Err(Malformed::Invalid("too many environment operations"));
@@ -110,11 +105,10 @@ pub(crate) fn decode_full<'w>(bytes: &'w [u8], alloc: Alloc<'w>) -> Result<Decod
 
 /// The child's environment by std's `Command` semantics: the script's own unless `env_clear`,
 /// then each operation in order (a set inserts or replaces, an unset removes); sorted by name.
-pub(crate) fn child_env<'s, 'a>(
+pub(crate) fn child_env<'s>(
     script_env: &'s [(String, String)],
     d: &Decoded<'s>,
-    alloc: Alloc<'a>,
-) -> GuardedVec<'a, (&'s str, &'s str)> {
+) -> Vec<(&'s str, &'s str)> {
     // Apply updates in order without shifting a sorted vector for every insert or removal.
     let mut env = std::collections::BTreeMap::new();
     if !d.env_clear {
@@ -129,8 +123,8 @@ pub(crate) fn child_env<'s, 'a>(
             env.remove(name);
         }
     }
-    let mut pairs = GuardedVec::with_capacity_in(env.len(), alloc);
-    pairs.extend_from_iter(env);
+    let mut pairs = crate::initial_vec(env.len());
+    pairs.extend(env);
     pairs
 }
 
@@ -180,7 +174,7 @@ pub(crate) fn route_with_stdin<'s>(
     found: bool,
     has_executor: bool,
 ) -> Route<'s> {
-    route_with_stdin_in(program, args, has_stdin, c_mode, found, has_executor, Alloc::global())
+    route_with_stdin_in(program, args, has_stdin, c_mode, found, has_executor)
 }
 
 /// Like [`route`], additionally excluding `Fact::CcProbe` when `has_stdin` is true or `program`
@@ -193,7 +187,6 @@ pub(crate) fn route_with_stdin_in<'s>(
     c_mode: CMode,
     found: bool,
     has_executor: bool,
-    alloc: Alloc<'_>,
 ) -> Route<'s> {
     let name = program.rsplit('/').next().unwrap_or(program);
     let is_path_qualified = program.contains('/');
@@ -207,7 +200,7 @@ pub(crate) fn route_with_stdin_in<'s>(
         return Route::CargoVersion;
     }
     let shell_git = matches!(name, "sh" | "bash") && matches!(args, ["-c", command] if command.starts_with("git "));
-    if name == "git" || shell_git || (matches!(name, "sh" | "bash") && git_words(name, args, alloc).is_some()) {
+    if name == "git" || shell_git || (matches!(name, "sh" | "bash") && git_words(name, args).is_some()) {
         return Route::Git;
     }
     if let Some(fact) = facts::question(name, args) {
@@ -262,7 +255,7 @@ pub(crate) fn absent_digest(host: &str, name: &str, path: &str) -> ContentId {
 /// ([`ABSENT_HEAD`]); `Some(Some(digest))` while the program is still missing; `Some(None)`
 /// when it is found now (added to the set, or answered by blaze) or cannot be looked up, which
 /// differs from every recorded answer, so the script runs again.
-pub fn absent_now(subject: &str, _alloc: Alloc<'_>) -> Option<Option<ContentId>> {
+pub fn absent_now(subject: &str) -> Option<Option<ContentId>> {
     let mut lines = subject.splitn(4, '\n');
     if lines.next() != Some(ABSENT_HEAD) {
         return None;
@@ -308,13 +301,13 @@ impl SpawnSetting {
     /// Everything the command can change about the executor's grant without changing the
     /// script or its served tree. Guest paths identify immutable program images. A host
     /// checkout, deployment folder or search path never enters this identity.
-    pub fn executor_id(&self, alloc: Alloc<'_>) -> Option<ContentId> {
+    pub fn executor_id(&self) -> Option<ContentId> {
         let userland = self.userland?;
         if !self.hvbox_allowed || self.tools.is_empty() || self.tools.len() > MAX_TOOLS {
             return None;
         }
         let mut tools = {
-            let mut tools = Scratch::with_capacity(self.tools.len(), alloc);
+            let mut tools = Vec::with_capacity((self.tools.len()).min(65_536));
             tools.extend(self.tools.iter());
             tools
         };
@@ -384,25 +377,24 @@ pub(crate) use blaze_fact_shim::reply_digest;
 /// Whether `subject` is a derived fact's reply (`pkg-config`, `sw_vers`, `cc-version`: the
 /// subjects fact_pins.rs `fact_now` answers): a function of the command's pins, kept as a reply
 /// file under the fact mount and followed under the next command's pins.
-pub fn is_fact_reply(subject: &str, alloc: Alloc<'_>) -> bool {
-    crate::fact_pins::fact_now(subject, None, alloc) != crate::fact_pins::FactNow::NotAFact
+pub fn is_fact_reply(subject: &str) -> bool {
+    crate::fact_pins::fact_now(subject, None) != crate::fact_pins::FactNow::NotAFact
 }
 
 /// Checks the observed digest of a derived fact's reply against what the pins (and optional C
 /// probe cache) answer now. Propagates host/deadline failures from computing the live C-probe
 /// runtime closure identity instead of turning them into a cache miss.
-pub fn fact_reply_matches_with_probes<'a>(
+pub fn fact_reply_matches_with_probes(
     subject: &str,
     observed: Option<ContentId>,
     pins: Option<&FactPins>,
     c_probes: Option<&crate::probe_clang::CScriptProbes>,
-    alloc: Alloc<'a>,
-) -> Result<bool, blaze_own::String<Alloc<'a>>> {
-    if observed.is_none() || !is_fact_reply(subject, alloc) {
+) -> Result<bool, String> {
+    if observed.is_none() || !is_fact_reply(subject) {
         return Ok(false);
     }
-    let now = crate::fact_pins::fact_now_with_probes(subject, pins, c_probes, alloc)
-        .map_err(|why| blaze_own::String::from_str_in(why.as_str(), alloc))?;
+    let now = crate::fact_pins::fact_now_with_probes(subject, pins, c_probes)
+        .map_err(|why| String::from(why.as_str()))?;
     Ok(now == crate::fact_pins::FactNow::Answer(observed))
 }
 
@@ -410,11 +402,11 @@ pub fn fact_reply_matches_with_probes<'a>(
 /// (the deterministic pkg-config database with its nonzero "not found" reply, the pinned
 /// `sw_vers`, the pinned clang's version text). A native caller also has to identify the image
 /// that ran.
-pub fn fact_reply_matches(subject: &str, observed: Option<ContentId>, pins: Option<&FactPins>, alloc: Alloc<'_>) -> bool {
-    if observed.is_none() || !is_fact_reply(subject, alloc) {
+pub fn fact_reply_matches(subject: &str, observed: Option<ContentId>, pins: Option<&FactPins>) -> bool {
+    if observed.is_none() || !is_fact_reply(subject) {
         return false;
     }
-    crate::fact_pins::fact_now(subject, pins, alloc) == crate::fact_pins::FactNow::Answer(observed)
+    crate::fact_pins::fact_now(subject, pins) == crate::fact_pins::FactNow::Answer(observed)
 }
 
 /// A file's digest in a spawn request (`present`).
@@ -502,10 +494,9 @@ pub(crate) fn same_guest_dir(cwd_override: &str, mount: &str) -> bool {
 /// (collapsing trailing/duplicate `/` and `.` components, while rejecting empty, relative,
 /// NUL-containing, root-only `base`, prefix-confusion sibling, or `..`-traversing paths),
 /// returns its normalized `base`-relative path (e.g. `"out-c11"` or `"a/b"`).
-pub(crate) fn guest_dir_under_rel<'a>(
+pub(crate) fn guest_dir_under_rel(
     cwd_override: &str,
     base: &str,
-    alloc: Alloc<'a>,
 ) -> Option<std::string::String> {
     if !cwd_override.starts_with('/')
         || !base.starts_with('/')
@@ -559,7 +550,7 @@ pub(crate) enum ProbeCwd {
 }
 
 /// Classifies `cwd_override` for a compiler probe against `mount` and `out_dir`.
-pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &str, alloc: Alloc<'a>) -> ProbeCwd {
+pub(crate) fn classify_probe_cwd(cwd_override: &str, mount: &str, out_dir: &str) -> ProbeCwd {
     if same_guest_dir(cwd_override, mount) {
         return ProbeCwd::MountOrOutDir;
     }
@@ -572,7 +563,7 @@ pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &
     if same_guest_dir(cwd_override, out_dir) {
         return ProbeCwd::MountOrOutDir;
     }
-    match guest_dir_under_rel(cwd_override, out_dir, alloc) {
+    match guest_dir_under_rel(cwd_override, out_dir) {
         Some(rel) => ProbeCwd::OutSubdir(rel),
         None => ProbeCwd::Disallowed,
     }
@@ -628,12 +619,6 @@ impl ScriptSandbox {
         let refused = |why: String| SpawnRefusal::Fact { program: program.to_owned(), args: spawned.refused_args(), why };
         // The fact's answer and subject live in a frame of this call: both are copied out
         // (the record's subject, the delivered reply) before it ends.
-        let frame = match blaze_mem::Frame::new(blaze_mem::Tag::Other) {
-            Ok(frame) => frame,
-            Err(e) => return Err(self.refuse(Refusal::Spawn(refused(format!("no frame for the fact's answer: {e}"))))),
-        };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
         let Some(pins) = &script.spawn_setting.pins else {
             return Err(self.refuse(Refusal::Spawn(refused("the command gave no pins for derived facts".to_owned()))));
         };
@@ -642,11 +627,11 @@ impl ScriptSandbox {
             macos_product_version: &pins.macos_product_version,
             macos_build_version: &pins.macos_build_version,
         };
-        let answer = match facts::answer(fact, &pins, alloc) {
+        let answer = match facts::answer(fact, &pins) {
             Ok(answer) => answer,
             Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.to_string())))),
         };
-        let subject = { facts::subject(fact, alloc) };
+        let subject = { facts::subject(fact) };
         let digest = reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes());
         self.record(subject.as_str().to_owned(), Some(digest));
         self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes())
@@ -660,17 +645,11 @@ impl ScriptSandbox {
     fn spawn_probe(&mut self, program: &str, args: &[&str], spawned: &Decoded<'_>) -> Result<(), Stop> {
         let script = Arc::clone(&self.script);
         let refused = |why: String| SpawnRefusal::Fact { program: program.to_owned(), args: spawned.refused_args(), why };
-        let frame = match blaze_mem::Frame::new(blaze_mem::Tag::Other) {
-            Ok(frame) => frame,
-            Err(e) => return Err(self.refuse(Refusal::Spawn(refused(format!("no frame for the probe's answer: {e}"))))),
-        };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
         let clang = match blaze_build_script::toolchain::clang_pin(blaze_pins::CLANG_JSON, &script.host) {
             Ok(pin) => pin.sha256,
             Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.to_string())))),
         };
-        let env = child_env(&script.env, spawned, alloc);
+        let env = child_env(&script.env, spawned);
         let sdk = env.iter().find(|(k, _)| *k == "SDKROOT").map_or("", |(_, v)| *v);
         let mount = script.cwd();
         let out_dir = script.out_dir();
@@ -680,7 +659,7 @@ impl ScriptSandbox {
         // clean subdirectories strictly under `out_dir` are hermetic probe working directories
         // (rule 21).
         if let Some(cwd_override) = spawned.cwd {
-            let cwd = { classify_probe_cwd(cwd_override, mount.as_str(), out_dir, alloc) };
+            let cwd = { classify_probe_cwd(cwd_override, mount.as_str(), out_dir) };
             let bad_reason = match cwd {
                 ProbeCwd::MountOrOutDir => None,
                 ProbeCwd::OutSubdir(rel) => match self.out.get(rel.as_str()) {
@@ -701,7 +680,7 @@ impl ScriptSandbox {
 
         #[cfg(not(target_os = "linux"))]
         {
-            let table = match c_tasks_probe::Table::parse(blaze_pins::CLANG_ANSWERS_JSON.as_bytes(), alloc) {
+            let table = match c_tasks_probe::Table::parse(blaze_pins::CLANG_ANSWERS_JSON.as_bytes()) {
                 Ok(table) => table,
                 Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.to_string())))),
             };
@@ -715,7 +694,7 @@ impl ScriptSandbox {
                 sdk_id: "",
                 stdin: spawned.stdin,
             };
-            match table.answer(&clang, &probe, held_digest, alloc) {
+            match table.answer(&clang, &probe, held_digest) {
                 Ok(answer) => self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes()),
                 Err(why) => Err(self.refuse(Refusal::Spawn(refused(why.to_string())))),
             }
@@ -727,7 +706,7 @@ impl ScriptSandbox {
 
             // Oversized probe inputs (exceeding `MAX_PROBE_INPUT_BYTES`) fail explicitly with the
             // named bound error in every `CMode` (rule 3: never silently switch executors or defer).
-            if crate::probe_clang::has_oversized_probe_input(args, script.out_dir(), &mut held_bytes, alloc) {
+            if crate::probe_clang::has_oversized_probe_input(args, script.out_dir(), &mut held_bytes) {
                 return Err(self.refuse(Refusal::Spawn(refused(format!(
                     "compiler probe input exceeds {} bytes (rule 3)",
                     crate::probe_clang::MAX_PROBE_INPUT_BYTES
@@ -753,11 +732,11 @@ impl ScriptSandbox {
                         stdin: spawned.stdin,
                     };
                     let cache = crate::probe_clang::CacheAdapter(&*c_probes.records);
-                    let resolved = match c_tasks_probe::resolve(&*c_probes.answerer, &cache, &clang, &probe, held_digest, &mut held_bytes, alloc) {
+                    let resolved = match c_tasks_probe::resolve(&*c_probes.answerer, &cache, &clang, &probe, held_digest, &mut held_bytes) {
                         Ok(resolved) => resolved,
                         Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.as_str().to_owned())))),
                     };
-                    let subject = { facts::cc_probe_subject(&resolved.answerer_id, &clang, &c_probes.sdk_digest, &resolved.key, alloc) };
+                    let subject = { facts::cc_probe_subject(&resolved.answerer_id, &clang, &c_probes.sdk_digest, &resolved.key) };
                     self.record(subject.as_str().to_owned(), Some(resolved.canonical_digest));
                     let answer = resolved.answered;
                     self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes())
@@ -780,12 +759,6 @@ impl ScriptSandbox {
         // The request, its key and the executor's answer live in a frame of this call: what
         // outlives it (the recorded subjects and digests, the files written to `OUT_DIR`) is
         // copied out before it ends.
-        let frame = match blaze_mem::Frame::new(blaze_mem::Tag::Other) {
-            Ok(frame) => frame,
-            Err(e) => return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Executor(format!("`{program}`: no frame for the spawn's request: {e}"))))),
-        };
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
         let no_sandbox = |why: NoSandbox| Refusal::Spawn(SpawnRefusal::NoSandbox { program: program.to_owned(), args: spawned.refused_args(), why });
         let Some(executor) = script.spawner.as_ref() else {
             return Err(self.refuse(no_sandbox(setting.no_sandbox())));
@@ -814,19 +787,19 @@ impl ScriptSandbox {
         let out_dir = script.out_dir();
         let digest = tree_digest(tree).map_err(|why| self.refuse(why))?;
         let built = {
-            let text = |value: &str| { cap::String::from(value) };
+            let text = |value: &str| { String::from(value) };
 
             let program_tool = Tool { name: text(&tool.name), digest: tool.digest, guest_path: text(&tool.guest_path) };
-            let mut tools = cap::Vec::new();
+            let mut tools = Vec::new();
             for other in setting.tools.iter().filter(|other| other.name != tool.name) {
                 tools.push(Tool { name: text(&other.name), digest: other.digest, guest_path: text(&other.guest_path) });
             }
-            let mut arg_list = cap::Vec::new();
+            let mut arg_list = Vec::new();
             for arg in args {
                 arg_list.push(text(arg));
             }
-            let mut env = cap::Vec::new();
-            for (key, value) in child_env(&script.env, spawned, alloc) {
+            let mut env = Vec::new();
+            for (key, value) in child_env(&script.env, spawned) {
                 env.push((text(key), text(value)));
             }
             let cwd = match spawned.cwd {
@@ -835,11 +808,11 @@ impl ScriptSandbox {
                 Some(path) => format!("{}/{path}", script.cwd()),
             };
             let stdin = <[_]>::to_vec(spawned.stdin);
-            let mut reads = cap::Vec::new();
+            let mut reads = Vec::new();
             reads.push(Input::Tree { path: text(script.root.seen().mount()), digest });
-            let mut writes = cap::Vec::new();
+            let mut writes = Vec::new();
             writes.push(text(out_dir));
-            let mut present = cap::Vec::new();
+            let mut present = Vec::new();
             for (rel, bytes) in self.out_files() {
                 present.push((text(&format!("{out_dir}/{rel}")), file_digest(bytes)));
             }
@@ -857,31 +830,28 @@ impl ScriptSandbox {
                 reads,
                 writes,
                 present,
-                alloc,
             )
         };
         let request = match built {
-            Ok(request) => guard(request, alloc),
+            Ok(request) => request,
             Err(why) => {
-                let why = guard(why, alloc);
                 return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Executor(format!("`{program}`: its spawn request is refused: {why:?}")))));
             }
         };
-        let key = request.0.key(alloc);
+        let key = request.key();
         let answered = {
-            executor.answer(&request.0, &SpawnFiles { tree, seen: script.root.seen(), sandbox: &*self, out_dir }, alloc)
+            executor.answer(&request, &SpawnFiles { tree, seen: script.root.seen(), sandbox: &*self, out_dir })
         };
         let held = match answered {
-            Ok(answer) => guard(answer, alloc),
+            Ok(answer) => answer,
             Err(error) => {
-                let error = guard(error, alloc);
-                if let SpawnRefused::NoSandbox { why, .. } = &error.0 {
+                if let SpawnRefused::NoSandbox { why, .. } = &error {
                     return Err(self.refuse(no_sandbox(*why)));
                 }
-                return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Executor(error.0.to_string()))));
+                return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Executor(error.to_string()))));
             }
         };
-        let answer = &held.0;
+        let answer = &held;
         if !crate::spawn_records::answer_fits(answer) {
             return Err(self.refuse(Refusal::Output("spawn answer exceeds record limit".to_owned())));
         }
@@ -895,15 +865,15 @@ impl ScriptSandbox {
         };
         self.apply_written(program, out_dir, answer.written.as_slice())?;
         let key = const_hex::display(&key.0);
-        let subject = |prefix: &str| format_scratch(alloc, format_args!("{prefix}{key}")).as_str().to_owned();
-        self.record(subject(SPAWN_ANSWER), Some(answer.digest(alloc)));
-        if let Some(grant) = setting.executor_id(alloc) {
+        let subject = |prefix: &str| (format_args!("{prefix}{key}")).to_string().as_str().to_owned();
+        self.record(subject(SPAWN_ANSWER), Some(answer.digest()));
+        if let Some(grant) = setting.executor_id() {
             // The package pin covers a fetched tree (a registry crate's, or a git package's
             // repository at the locked commit, its submodules at their gitlinks' commits: D230).
             // A member's tree is mutable between commands, so reproduce the request's whole
             // read grant with checkout cells.
             if matches!(script.root.seen(), SeenRoot::Package | SeenRoot::Git { .. })
-                || ({ self.record_executor_tree(tree, alloc) })
+                || ({ self.record_executor_tree(tree) })
             {
                 self.record(subject(SPAWN_GRANT), Some(grant));
             }
@@ -915,7 +885,7 @@ impl ScriptSandbox {
     /// listing observations followed by the checkout sweep. Listings cover negative lookups
     /// (including an empty root); file digests cover edits under an unchanged directory.
     /// A noncanonical or too-large grant keeps the ordinary opaque spawn observation.
-    fn record_executor_tree(&mut self, tree: &[(String, Vec<u8>)], alloc: Alloc<'_>) -> bool {
+    fn record_executor_tree(&mut self, tree: &[(String, Vec<u8>)]) -> bool {
         use crate::script_sandbox::{READS_CAP, file_answer, listing_answer};
         let room = READS_CAP.saturating_sub(self.reads.len());
         if room < 2 || tree.len() > room - 2 || tree.windows(2).any(|pair| matches!(pair, [a, b] if a.0 >= b.0)) {
@@ -949,7 +919,7 @@ impl ScriptSandbox {
                 folder = true;
             }
         }
-        let tagged = |tag: &str, path: &str| format_scratch(alloc, format_args!("{tag}{path}")).as_str().to_owned();
+        let tagged = |tag: &str, path: &str| (format_args!("{tag}{path}")).to_string().as_str().to_owned();
         for (path, bytes) in tree {
             self.record(tagged("file:", path), Some(file_answer(bytes)));
         }

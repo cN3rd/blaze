@@ -4,9 +4,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use blaze_build_script::guarded::GuardedString;
 use blaze_proc_macro::{
-    module::{CrateId, LockedPackages, ModuleRecord, Source, package_files_digest_in, read_module},
+    module::{CrateId, LockedPackages, ModuleRecord, Source, package_files_digest, read_module},
     record::DirStore,
     sandbox::{Files, Package},
 };
@@ -19,12 +18,12 @@ pub(crate) fn expansion_records(_fs_root: &Path, store: &Path) -> io::Result<Dir
 
 /// Typed error returned from example entry points so failures exit non-zero cleanly without
 /// ambient `eprintln!` or `process::exit`.
-pub(crate) struct RunError(pub GuardedString<'static>);
+pub(crate) struct RunError(pub String);
 
 impl RunError {
-    pub(crate) fn new(alloc: blaze_own::Alloc<'static>, args: core::fmt::Arguments<'_>) -> Self {
-        let mut out = GuardedString::new_in(alloc);
-        blaze_own::text::format_into(&mut out, args);
+    pub(crate) fn new(args: core::fmt::Arguments<'_>) -> Self {
+        let mut out = String::new();
+        std::fmt::Write::write_fmt(&mut out, args).expect("formatting into a String");
         Self(out)
     }
 }
@@ -41,18 +40,17 @@ pub(crate) fn modules(
     store: &Path,
     checkout: &Path,
     locked: &LockedPackages<'_, '_>,
-    alloc: blaze_own::Alloc<'static>,
 ) -> Result<Vec<ModuleRecord>, RunError> {
     let mut out = Vec::new();
     let root = store.join("proc-macro/modules");
-    let failed = |e: io::Error| RunError::new(alloc, format_args!("{}: {e}", root.display()));
+    let failed = |e: io::Error| RunError::new(format_args!("{}: {e}", root.display()));
     let mut dirs = std::fs::read_dir(&root).map_err(failed)?
         .map(|entry| entry.map(|it| it.path()))
         .collect::<io::Result<Vec<_>>>().map_err(failed)?;
     dirs.sort();
     for dir in dirs {
         let identity = std::fs::read_to_string(dir.join("identity"))
-            .map_err(|e| RunError::new(alloc, format_args!("identity in {}: {e}", dir.display())))?;
+            .map_err(|e| RunError::new(format_args!("identity in {}: {e}", dir.display())))?;
         let field = |name: &str| identity.lines().find_map(|line| line.strip_prefix(name).and_then(|it| it.strip_prefix(' '))).unwrap_or("").to_owned();
         let (name, version, checksum, git, files, features) =
             (field("name"), field("version"), field("checksum"), field("git"), field("files"), field("features"));
@@ -62,19 +60,19 @@ pub(crate) fn modules(
         let digest;
         let source = if !files.is_empty() {
             let dir = package_dir(checkout, &name)
-                .map_err(|e| RunError::new(alloc, format_args!("package {name}: {e}")))?;
-            digest = package_files_digest_in(&dir, alloc)
-                .map_err(|e| RunError::new(alloc, format_args!("the path package's files: {e}")))?;
+                .map_err(|e| RunError::new(format_args!("package {name}: {e}")))?;
+            digest = package_files_digest(&dir)
+                .map_err(|e| RunError::new(format_args!("the path package's files: {e}")))?;
             Source::Path { files_sha256: digest.as_str() }
         } else if !git.is_empty() {
             let (commit, path) = git.split_once(' ')
-                .ok_or_else(|| RunError::new(alloc, format_args!("invalid git identity in {}", dir.display())))?;
+                .ok_or_else(|| RunError::new(format_args!("invalid git identity in {}", dir.display())))?;
             Source::Git { commit, path }
         } else {
             Source::Registry { checksum: &checksum }
         };
         let deps = locked.closure(&name, &version)
-            .map_err(|e| RunError::new(alloc, format_args!("closure of {name} {version}: {e}")))?;
+            .map_err(|e| RunError::new(format_args!("closure of {name} {version}: {e}")))?;
         let id = CrateId { name: &name, version: &version, source, deps: &deps, features: &features, compiler: "" };
         match read_module(store, &id) {
             // The identity of a record an older builder keyed otherwise now names another

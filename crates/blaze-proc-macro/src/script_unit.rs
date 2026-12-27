@@ -16,18 +16,14 @@ use std::{
 use blaze_build_script::{
     Env, Outputs, OutputsRef,
     env::{DepMetadata, Given, PackageFacts},
-    guarded::GuardedVec,
     key::{CMode, RunLimits},
     probe::Row,
     served::{InPackage, in_package},
     toolchain::Mode,
 };
-use blaze_own::Alloc;
 use blaze_manifest::lock::{Checksum, LockId, LockSource};
-use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_unit_graph::{CfgAtom, Unit, UnitGraph, UnitId, UnitKind};
+use std::{string::String as CapString, vec::Vec as CapVec};use blaze_unit_graph::{CfgAtom, Unit, UnitGraph, UnitId, UnitKind};
 
-use crate::guarded::{Scratch, format_into, format_scratch};
 use crate::module::{classify_unit_features, sorted_unit_features};
 
 use crate::{
@@ -81,10 +77,10 @@ pub struct Setting<'s> {
 }
 
 /// A script ready to run: its loaded module, its sandboxed inputs, its environment.
-pub struct Prepared<'a> {
+pub struct Prepared {
     pub loaded: LoadedScript,
     pub script: Arc<Script>,
-    pub env: Env<'a>,
+    pub env: Env,
 }
 
 /// Why a unit's script gave no outputs.
@@ -276,7 +272,7 @@ pub(crate) fn module_for_setting(
 /// Dependency keys require a digest for every checkout package in the build closure.
 #[derive(Debug)]
 pub enum DepsDigestError<E = &'static str> {
-    Frame(blaze_mem::MemError),
+    UnitIndex(usize),
     Path { package: LockId, error: E },
     InvalidPackage(LockId),
 }
@@ -284,7 +280,7 @@ pub enum DepsDigestError<E = &'static str> {
 impl<E: core::fmt::Display> core::fmt::Display for DepsDigestError<E> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Frame(error) => write!(f, "allocating build-script dependency-digest scratch frame: {error:?}"),
+            Self::UnitIndex(index) => write!(f, "wasm build-script unit index {index} exceeds the supported range"),
             Self::Path { package, error } => write!(f, "reading build dependency {package:?}: {error}"),
             Self::InvalidPackage(package) => write!(f, "build dependency {package:?} is outside the lock"),
         }
@@ -308,28 +304,27 @@ impl<E: core::fmt::Debug + core::fmt::Display> core::error::Error for DepsDigest
 /// Returns `Ok(None)` when the build script has no build-dependencies, no WASI-added root features
 /// beyond `graph`, and (in fallback mode) no lock dependencies.
 pub fn script_deps_digest(
-    graph: &UnitGraph<'_>,
-    wasm_graph: Option<&UnitGraph<'_>>,
-    lock: &blaze_manifest::lock::Lock<'_>,
+    graph: &UnitGraph,
+    wasm_graph: Option<&UnitGraph>,
+    lock: &blaze_manifest::lock::Lock,
     script: UnitId,
     mut path_files: impl FnMut(blaze_manifest::lock::LockId) -> Option<String>,
 ) -> Result<Option<String>, DepsDigestError> {
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(DepsDigestError::Frame)?;
-    Ok(script_deps_digest_with(graph, wasm_graph, lock, script, |id| path_files(id).ok_or("missing required path digest"), &frame)?.map(|s| s.as_str().to_owned()))
+    script_deps_digest_with(graph, wasm_graph, lock, script, |id| path_files(id).ok_or("missing required path digest"))
 }
 
 /// Resolved graph and root unit for walking a build script's dependency closure.
 /// Encodes the exact matching outcome so impossible states (such as a host fallback carrying
 /// WASI-added root features) cannot be represented.
 #[derive(Clone, Copy)]
-enum ScriptClosureSource<'g, 'u> {
-    HostFallback { graph: &'g UnitGraph<'u>, root: UnitId },
-    WasmExact { graph: &'g UnitGraph<'u>, root: UnitId },
-    WasmSuperset { graph: &'g UnitGraph<'u>, root: UnitId },
+enum ScriptClosureSource<'g> {
+    HostFallback { graph: &'g UnitGraph, root: UnitId },
+    WasmExact { graph: &'g UnitGraph, root: UnitId },
+    WasmSuperset { graph: &'g UnitGraph, root: UnitId },
 }
 
-impl<'g, 'u> ScriptClosureSource<'g, 'u> {
-    fn graph_and_root(self) -> (&'g UnitGraph<'u>, UnitId) {
+impl<'g> ScriptClosureSource<'g> {
+    fn graph_and_root(self) -> (&'g UnitGraph, UnitId) {
         match self {
             Self::HostFallback { graph, root } | Self::WasmExact { graph, root } | Self::WasmSuperset { graph, root } => (graph, root),
         }
@@ -344,11 +339,11 @@ impl<'g, 'u> ScriptClosureSource<'g, 'u> {
     }
 }
 
-fn push_unit_deps<'g, 'u>(
-    active_graph: &'g UnitGraph<'u>,
-    u: &Unit<'_>,
+fn push_unit_deps<'g>(
+    active_graph: &'g UnitGraph,
+    u: &Unit,
     visited: &mut [bool],
-    stack: &mut CapVec<(&'g Unit<'u>, &'static str)>
+    stack: &mut CapVec<(&'g Unit, &'static str)>
 ) {
     for dep in u.deps.iter() {
         let idx = dep.unit.index();
@@ -374,12 +369,11 @@ fn enqueue_package<E>(id: LockId, seen: &mut [bool], stack: &mut CapVec<LockId>)
     Ok(())
 }
 
-fn write_path_pin_cached<'a, S: AsRef<str>, E>(
+fn write_path_pin_cached<S: AsRef<str>, E>(
     path_cache: &mut CapVec<Option<CapString>>,
     path_files: &mut impl FnMut(LockId) -> Result<S, E>,
     row: &mut CapString,
     pkg_id: LockId,
-    alloc: Alloc<'a>,
 ) -> Result<(), DepsDigestError<E>> {
     let slot = path_cache.get_mut(pkg_id.index()).ok_or(DepsDigestError::InvalidPackage(pkg_id))?;
     let hex = match slot {
@@ -389,45 +383,37 @@ fn write_path_pin_cached<'a, S: AsRef<str>, E>(
             slot.insert(CapString::from(pin.as_ref()))
         }
     };
-    format_into(row, format_args!("files:{}", hex.as_str()), alloc);
+    std::fmt::Write::write_fmt(row, format_args!("files:{}", hex.as_str())).expect("formatting into a String");
     Ok(())
 }
 
 /// Like [`script_deps_digest`], accepting any `AsRef<str>` return from `path_files` (e.g. `&str`
 /// from a caller-side memoization cache) and allocating the returned hex digest in `alloc` so
 /// callers avoid global heap allocations on both cache hits and results.
-pub fn script_deps_digest_with<S: AsRef<str>, E, A: core::alloc::Allocator>(
-    graph: &UnitGraph<'_>,
-    wasm_graph: Option<&UnitGraph<'_>>,
-    lock: &blaze_manifest::lock::Lock<'_>,
+pub fn script_deps_digest_with<S: AsRef<str>, E>(
+    graph: &UnitGraph,
+    wasm_graph: Option<&UnitGraph>,
+    lock: &blaze_manifest::lock::Lock,
     script: UnitId,
     path_files: impl FnMut(blaze_manifest::lock::LockId) -> Result<S, E>,
-    alloc: A,
-) -> Result<Option<blaze_own::String<A>>, DepsDigestError<E>> {
+) -> Result<Option<String>, DepsDigestError<E>> {
     let Some(root) = graph.units.get(script.index()) else { return Ok(None) };
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(DepsDigestError::Frame)?;
-    let scratch = blaze_own::Erased::new(&frame);
-    let scratch_alloc = scratch.handle();
-    let Some(digest) = ({ let alloc = scratch_alloc;
-        script_deps_digest_inner(graph, root, wasm_graph, lock, script, path_files, alloc)
-    })? else {
+    let Some(digest) = script_deps_digest_inner(graph, root, wasm_graph, lock, script, path_files)? else {
         return Ok(None);
     };
-    Ok(Some(blaze_own::String::from_str_in(&const_hex::encode(&digest), alloc)))
+    Ok(Some(String::from(&const_hex::encode(&digest))))
 }
 
-fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
-    graph: &UnitGraph<'_>,
-    root: &Unit<'_>,
-    wasm_graph: Option<&UnitGraph<'_>>,
-    lock: &blaze_manifest::lock::Lock<'_>,
+fn script_deps_digest_inner<S: AsRef<str>, E>(
+    graph: &UnitGraph,
+    root: &Unit,
+    wasm_graph: Option<&UnitGraph>,
+    lock: &blaze_manifest::lock::Lock,
     script: UnitId,
     mut path_files: impl FnMut(blaze_manifest::lock::LockId) -> Result<S, E>,
-    alloc: Alloc<'a>,
 ) -> Result<Option<[u8; 32]>, DepsDigestError<E>> {
     let package = |id: LockId| lock.packages.get(id.index()).ok_or(DepsDigestError::<E>::InvalidPackage(id));
     let root_package = package(root.package)?;
-    let scratch_alloc = alloc;
     {
         // When the resolved `wasm64-blaze-wasip1` host-unit graph is available and contains a unique
         // side-and-feature match for `script` (preferring an exact feature match, else accepting a
@@ -441,15 +427,13 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         let source = match wasm_graph {
             Some(wg) => {
                 let want_side = graph.host_unit_side(script);
-                let want_feats = sorted_unit_features(root, alloc);
+                let want_feats = sorted_unit_features(root);
                 let mut exact_uid: Option<UnitId> = None;
                 let mut exact_count: usize = 0;
                 let mut superset_uid: Option<UnitId> = None;
                 let mut superset_count: usize = 0;
                 for (i, u) in wg.units.iter().enumerate() {
-                    let uid_raw = u32::try_from(i).map_err(|_| DepsDigestError::Frame(blaze_mem::MemError::TooLarge {
-                        tag: blaze_mem::Tag::Other, what: "wasm build-script unit index", wanted: i,
-                    }))?;
+                    let uid_raw = u32::try_from(i).map_err(|_| DepsDigestError::UnitIndex(i))?;
                     let uid = UnitId(uid_raw);
                     if u.package != root.package
                         || u.kind != UnitKind::BuildScript
@@ -457,7 +441,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                     {
                         continue;
                     }
-                    match classify_unit_features(u, want_feats.as_slice(), alloc) {
+                    match classify_unit_features(u, want_feats.as_slice()) {
                         crate::module::FeatureMatch::Missing => {}
                         crate::module::FeatureMatch::Exact => {
                             exact_uid.get_or_insert(uid);
@@ -486,9 +470,9 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             return Ok(None);
         }
 
-        let mut visited = Scratch::with_capacity(active_graph.units.len(), alloc);
+        let mut visited = Vec::with_capacity((active_graph.units.len()).min(65_536));
         visited.resize(active_graph.units.len(), false);
-        let mut stack = Scratch::new(alloc);
+        let mut stack = Vec::new();
         if let Some(slot) = visited.get_mut(active_root.index()) {
             *slot = true;
         }
@@ -498,14 +482,14 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
 
         // Memoize `path_files(pkg_id)` inside this call so each `LockId` is hashed at most once even
         // when multiple units in `active_graph` share a package.
-        let mut path_cache: Scratch<Option<CapString>> =
-            Scratch::with_capacity(lock.packages.len(), alloc);
+        let mut path_cache: Vec<Option<CapString>> =
+            Vec::with_capacity((lock.packages.len()).min(65_536));
         for _ in 0..lock.packages.len() {
             path_cache.push(None);
         }
 
-        let mut lock_seen = Scratch::with_capacity(if source.is_wasm() { 0 } else { lock.packages.len() }, alloc);
-        let mut lock_stack = Scratch::new(alloc);
+        let mut lock_seen = Vec::with_capacity((if source.is_wasm() { 0 } else { lock.packages.len() }).min(65_536));
+        let mut lock_stack = Vec::new();
         if !source.is_wasm() {
             lock_seen.resize(lock.packages.len(), false);
             // Without a unique `wasm_graph` match, seed the lock walk from `root.package` so WASI-only
@@ -519,9 +503,9 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             }
         }
 
-        let mut lines = Scratch::new(alloc);
+        let mut lines = Vec::new();
         if let Some(active_root_unit) = active_root_unit.filter(|_| source.has_extra_wasm_root_feats()) {
-            let root_feats = sorted_unit_features(active_root_unit, alloc);
+            let root_feats = sorted_unit_features(active_root_unit);
             let mut row = CapString::from("root-wasm-features ");
             for (i, f) in root_feats.iter().enumerate() {
                 if i > 0 {
@@ -545,8 +529,8 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             if !source.is_wasm() {
                 enqueue_package(u.package, &mut lock_seen, &mut lock_stack)?;
             }
-            let feats = sorted_unit_features(u, alloc);
-            let mut row = format_scratch(scratch_alloc, format_args!("{} {} {} ", u.name.as_str(), u.version.as_str(), kind_word));
+            let feats = sorted_unit_features(u);
+            let mut row = (format_args!("{} {} {} ", u.name.as_str(), u.version.as_str(), kind_word)).to_string();
             for (i, f) in feats.iter().enumerate() {
                 if i > 0 {
                     row.push(',');
@@ -556,29 +540,29 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             row.push(' ');
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
-                    format_into(&mut row, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
+                    std::fmt::Write::write_fmt(&mut row, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str())).expect("formatting into a String");
                 }
-                (Checksum::Absent, LockSource::Path) => write_path_pin_cached(&mut path_cache, &mut path_files, &mut row, u.package, alloc)?,
+                (Checksum::Absent, LockSource::Path) => write_path_pin_cached(&mut path_cache, &mut path_files, &mut row, u.package)?,
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    format_into(&mut row, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()), alloc);
+                    std::fmt::Write::write_fmt(&mut row, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str())).expect("formatting into a String");
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    format_into(&mut row, format_args!("source:{}", pkg.source_text.as_str()), alloc);
+                    std::fmt::Write::write_fmt(&mut row, format_args!("source:{}", pkg.source_text.as_str())).expect("formatting into a String");
                 }
             }
             lines.push(row);
         }
 
-        let mut lock_lines = Scratch::new(alloc);
+        let mut lock_lines = Vec::new();
         while let Some(pkg_id) = lock_stack.pop() {
             let pkg = package(pkg_id)?;
             for &child in pkg.deps.iter() {
                 enqueue_package(child, &mut lock_seen, &mut lock_stack)?;
             }
-            let mut row = format_scratch(scratch_alloc, format_args!("lock {} {} ", pkg.name.as_str(), pkg.version));
+            let mut row = (format_args!("lock {} {} ", pkg.name.as_str(), pkg.version)).to_string();
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
-                    format_into(&mut row, format_args!("checksum:{}", sum.as_str()), alloc);
+                    std::fmt::Write::write_fmt(&mut row, format_args!("checksum:{}", sum.as_str())).expect("formatting into a String");
                 }
                 // When `wasm_graph` was supplied for a wasm script but lacked an exact side-and-feature
                 // match, pin lock-reachable path dependencies by their actual file contents so WASI-only
@@ -588,16 +572,16 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                 // `Cargo.lock` mixes normal/dev deps not in `UnitGraph`'s key (prevents `TwoValues`).
                 (Checksum::Absent, LockSource::Path) => {
                     if wasm_graph.is_some() {
-                        write_path_pin_cached(&mut path_cache, &mut path_files, &mut row, pkg_id, alloc)?;
+                        write_path_pin_cached(&mut path_cache, &mut path_files, &mut row, pkg_id)?;
                     } else {
                         row.push_str("path:lock");
                     }
                 }
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    format_into(&mut row, format_args!("git:{}", commit.as_str()), alloc);
+                    std::fmt::Write::write_fmt(&mut row, format_args!("git:{}", commit.as_str())).expect("formatting into a String");
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    format_into(&mut row, format_args!("source:{}", pkg.source_text.as_str()), alloc);
+                    std::fmt::Write::write_fmt(&mut row, format_args!("source:{}", pkg.source_text.as_str())).expect("formatting into a String");
                 }
             }
             lock_lines.push(row);
@@ -712,12 +696,8 @@ fn script_modules(
     // table itself, independently of the bytes read from the file.
     const MAX_TOKENS: usize = (64 << 20) / core::mem::size_of::<&str>();
     let mut scanner = crate::server::source_tokens(text);
-    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::OutOfMemory, format!("script module scan: {error}")))?;
-    let scratch = blaze_own::Erased::new(&frame);
-    let alloc = scratch.handle();
-    let mut tokens = GuardedVec::new_in(alloc);
-    tokens.extend_from_iter(scanner.by_ref().take(MAX_TOKENS));
+    let mut tokens = Vec::new();
+    tokens.extend(scanner.by_ref().take(MAX_TOKENS));
     if scanner.next().is_some() {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("too many script tokens in {}", file.display())));
     }
@@ -750,7 +730,7 @@ fn script_modules(
                 // Expansion resolves '..' lexically, even when a cancelled
                 // directory does not exist or is a symlink.
                 let root = blaze_expand::ReadRoot { origin: blaze_expand::SourceOrigin::Package, package: "" };
-                let parts = blaze_expand::include_target(root, folder, written, alloc).map_err(|error| {
+                let parts = blaze_expand::include_target(root, folder, written).map_err(|error| {
                     std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("{}: {decoded}: {error}", file.display()))
                 })?;
                 let path = parts.iter().copied().collect::<PathBuf>();
@@ -772,12 +752,12 @@ fn script_modules(
         }
     }
     rest = tokens.as_slice();
-    let mut paths = GuardedVec::new_in(alloc);
+    let mut paths = Vec::new();
     let mut use_default = true;
-    let mut dirs = GuardedVec::new_in(alloc);
+    let mut dirs = Vec::new();
     dirs.push(module_dir);
     let mut in_inline = false;
-    let mut scopes = GuardedVec::new_in(alloc);
+    let mut scopes = Vec::new();
     // Outer inline scopes retain all their directories. A per-level cap alone
     // permits quadratic growth with deeply nested declarations.
     let mut path_bytes = 64usize << 20;
@@ -834,7 +814,7 @@ fn script_modules(
                     return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
                         format!("too many conditional module paths in {}", file.display())));
                 }
-                let mut children = GuardedVec::new_in(alloc);
+                let mut children = Vec::new();
                 for &literal in &paths {
                     let mut decoded = String::new();
                     if !blaze_expand::decode_str_literal(literal, |ch| decoded.push(ch)) {
@@ -1291,9 +1271,8 @@ fn select_module(
     sorted.sort_unstable();
     let lines = [format!("name {name}"), format!("version {version}"), format!("features {}", sorted.join(","))];
 
-    let scratch = blaze_own::Erased::new(sorted.allocator());
-    let mut exact_matches = GuardedVec::new_in(scratch.handle());
-    let mut fallback_matches = GuardedVec::new_in(scratch.handle());
+    let mut exact_matches = Vec::new();
+    let mut fallback_matches = Vec::new();
 
     for (dir, identity) in records(store)? {
         let first_line = identity.lines().next();
@@ -1353,7 +1332,7 @@ fn select_module(
 
 /// The unit build-script unit `script` serves: the library (or proc macro) whose
 /// `build_script` it is, else the first such unit.
-pub fn served(graph: &UnitGraph<'_>, script: UnitId) -> Option<UnitId> {
+pub fn served(graph: &UnitGraph, script: UnitId) -> Option<UnitId> {
     let mut first = None;
     for (at, unit) in graph.units.iter().enumerate() {
         if unit.build_script != Some(script) {
@@ -1369,13 +1348,13 @@ pub fn served(graph: &UnitGraph<'_>, script: UnitId) -> Option<UnitId> {
     first
 }
 
-fn build_script<'g, 'u>(graph: &'g UnitGraph<'u>, script: UnitId) -> Result<&'g Unit<'u>, UnitScriptError> {
+fn build_script<'g>(graph: &'g UnitGraph, script: UnitId) -> Result<&'g Unit, UnitScriptError> {
     graph.units.get(script.index())
         .filter(|unit| unit.kind == UnitKind::BuildScript)
         .ok_or(UnitScriptError::NotAScript { unit: script })
 }
 
-fn package(unit: &Unit<'_>) -> String {
+fn package(unit: &Unit) -> String {
     format!("{} {}", unit.name.as_str(), unit.version.as_str())
 }
 
@@ -1385,52 +1364,49 @@ fn package(unit: &Unit<'_>) -> String {
 /// the `links` metadata of the served unit's
 /// direct dependencies ([`dep_metadata`] of each of [`links_inputs`]); it is in the
 /// environment, so in the run's key.
-pub fn prepare<'a>(
+pub fn prepare(
     runtime: &ScriptRuntime,
     setting: &Setting<'_>,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
     tree: Tree,
     root: ScriptRoot,
     deps: &[DepMetadata<'_>],
-    alloc: Alloc<'a>,
-) -> Result<Prepared<'a>, UnitScriptError> {
-    prepare_viewing(runtime, setting, graph, script, tree, root, deps, DepViews::none(), alloc)
+) -> Result<Prepared, UnitScriptError> {
+    prepare_viewing(runtime, setting, graph, script, tree, root, deps, DepViews::none())
 }
 
 /// [`prepare`] with `views`, the read-only mounts of the script's `links` dependencies
 /// ([`dep_mount::view`], brief S1); `deps` are then the values as the script sees them
 /// ([`dep_mount::Viewed::values`]).
-pub fn prepare_viewing<'a>(
+pub fn prepare_viewing(
     runtime: &ScriptRuntime,
     setting: &Setting<'_>,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
     tree: Tree,
     root: ScriptRoot,
     deps: &[DepMetadata<'_>],
     views: DepViews,
-    alloc: Alloc<'a>,
-) -> Result<Prepared<'a>, UnitScriptError> {
-    prepare_viewing_on(runtime, setting, graph, script, None, tree, root, deps, views, alloc)
+) -> Result<Prepared, UnitScriptError> {
+    prepare_viewing_on(runtime, setting, graph, script, None, tree, root, deps, views)
 }
 
 /// [`prepare_viewing`] for the side whose cfg is `side_cfg` (sorted; `CARGO_CFG_*` and the
 /// `OUT_DIR` configuration are made from it): the cfg of the crate of the list the run is for
 /// (ruling D115 (2): a macro-side run sees wasm32-wasip1's atoms, with `setting.target` that
 /// triple). `None`: the served unit's cfg as the graph holds it.
-pub fn prepare_viewing_on<'a>(
+pub fn prepare_viewing_on(
     runtime: &ScriptRuntime,
     setting: &Setting<'_>,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
-    side_cfg: Option<&[CfgAtom<'_>]>,
+    side_cfg: Option<&[CfgAtom]>,
     tree: Tree,
     root: ScriptRoot,
     deps: &[DepMetadata<'_>],
     views: DepViews,
-    alloc: Alloc<'a>,
-) -> Result<Prepared<'a>, UnitScriptError> {
+) -> Result<Prepared, UnitScriptError> {
     let unit = build_script(graph, script)?;
     let package = package(unit);
     let serves = served(graph, script).and_then(|id| graph.units.get(id.index()))
@@ -1451,24 +1427,24 @@ pub fn prepare_viewing_on<'a>(
         meta: graph.meta_of(unit.package).map(|meta| meta.vars()),
         links: unit.links.as_ref().map(|l| l.as_str()),
     };
-    let target_cfg: &[CfgAtom<'_>] = match side_cfg {
+    let target_cfg: &[CfgAtom] = match side_cfg {
         Some(cfg) => cfg,
         None => serves.cfg.as_slice(),
     };
     let given = Given { package: facts, seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: setting.target, host: setting.host, deps };
-    let env = blaze_build_script::env(&given, alloc);
+    let env = blaze_build_script::env(&given);
     let script = Arc::new(Script {
         package,
         tree,
         root,
-        env: owned_env(&env, alloc),
+        env: owned_env(&env),
         target: setting.target.to_owned(),
         host: setting.host.to_owned(),
         c_mode: setting.c_mode,
         limits: RunLimits::STANDARD,
         table: Arc::clone(&setting.table),
-        probes: setting.probes.as_ref().map(blaze_own::Share::share),
-        c_probes: setting.c_probes.as_ref().map(blaze_own::Share::share),
+        probes: setting.probes.as_ref().cloned(),
+        c_probes: setting.c_probes.as_ref().cloned(),
         spawner: None,
         step: blaze_ids::ContentId::default(),
         spawn_setting: Arc::clone(&setting.spawn_setting),
@@ -1478,51 +1454,48 @@ pub fn prepare_viewing_on<'a>(
 }
 
 /// `script`'s outputs, using the same execution tiers as [`crate::native_unit::native_outputs`].
-pub fn outputs<'a>(
+pub fn outputs(
     _runtime: &ScriptRuntime,
     setting: &Setting<'_>,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
     tree: Tree,
     root: ScriptRoot,
     deps: &[DepMetadata<'_>],
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, UnitScriptError> {
+) -> Result<ScriptRun, UnitScriptError> {
     // No producers given: a `links` value is refused by name (brief N8), never passed as written.
-    outputs_viewing(_runtime, setting, graph, script, tree, root, deps, &[], alloc)
+    outputs_viewing(_runtime, setting, graph, script, tree, root, deps, &[])
 }
 
 /// [`outputs`] for a script whose `links` dependencies' runs are `producers` (each with its
 /// `links`), so the paths in `deps` are served natively (laid read-only under the run's folder,
 /// brief N8).
-pub fn outputs_viewing<'a>(
+pub fn outputs_viewing(
     runtime: &ScriptRuntime,
     setting: &Setting<'_>,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
     tree: Tree,
     root: ScriptRoot,
     deps: &[DepMetadata<'_>],
     producers: &[(&str, &DepProducer)],
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, UnitScriptError> {
-    outputs_viewing_on(runtime, setting, graph, script, None, tree, root, deps, producers, alloc)
+) -> Result<ScriptRun, UnitScriptError> {
+    outputs_viewing_on(runtime, setting, graph, script, None, tree, root, deps, producers)
 }
 
 /// [`outputs_viewing`] for the side whose cfg is `side_cfg`. Refused when `side_cfg` names a
 /// cross-target side (`setting.target != setting.host`, [`UnitScriptError::NativeOnSide`]).
-pub fn outputs_viewing_on<'a>(
+pub fn outputs_viewing_on(
     _runtime: &ScriptRuntime,
     setting: &Setting<'_>,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
-    side_cfg: Option<&[CfgAtom<'_>]>,
+    side_cfg: Option<&[CfgAtom]>,
     tree: Tree,
     root: ScriptRoot,
     deps: &[DepMetadata<'_>],
     producers: &[(&str, &DepProducer)],
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, UnitScriptError> {
+) -> Result<ScriptRun, UnitScriptError> {
     let unit = build_script(graph, script)?;
     if side_cfg.is_some() && setting.target != setting.host {
         return Err(UnitScriptError::NativeOnSide { package: package(unit), target: setting.target.to_owned() });
@@ -1531,7 +1504,7 @@ pub fn outputs_viewing_on<'a>(
     let target = graph.units.get(serves.index()).ok_or_else(|| UnitScriptError::ServesNothing { package: package(unit) })?;
     let target_cfg = side_cfg.unwrap_or(target.cfg.as_slice());
     let placement = NativePlacement { script, serves, because: script, target_cfg };
-    native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc).map_err(UnitScriptError::Native)
+    native_outputs_in(setting, graph, placement, tree, root, deps, producers).map_err(UnitScriptError::Native)
 }
 
 /// One run a reading script is served of: a script of its `links` closure ([`links_closure`]),
@@ -1565,17 +1538,16 @@ pub struct ServedLinks<'g> {
 /// the `links` each serves and whether it is a direct input. A work list, no recursion; sorted
 /// by unit, each once (a script reached directly and upstream is direct).
 /// Invalid dependency IDs invalidate the entire list.
-pub fn links_closure<'g>(graph: &'g UnitGraph<'_>, script: UnitId) -> Vec<(UnitId, &'g str, bool)> {
+pub fn links_closure<'g>(graph: &'g UnitGraph, script: UnitId) -> Vec<(UnitId, &'g str, bool)> {
     checked_links_closure(graph, script).unwrap_or_default()
 }
 
-fn checked_links_closure<'g>(graph: &'g UnitGraph<'_>, script: UnitId) -> Result<Vec<(UnitId, &'g str, bool)>, UnitScriptError> {
+fn checked_links_closure<'g>(graph: &'g UnitGraph, script: UnitId) -> Result<Vec<(UnitId, &'g str, bool)>, UnitScriptError> {
     let mut found = BTreeMap::<UnitId, (&'g str, bool)>::new();
     let target = served(graph, script).and_then(|id| graph.units.get(id.index()));
     let direct = inputs_of(graph, target)?;
-    let scratch = blaze_own::Erased::new(direct.allocator());
-    let mut stack = GuardedVec::new_in(scratch.handle());
-    stack.extend_from_iter(direct.iter().map(|&(unit, links)| (unit, links, true)));
+    let mut stack = Vec::new();
+    stack.extend(direct.iter().map(|&(unit, links)| (unit, links, true)));
     if stack.is_empty() {
         return Ok(Vec::new());
     }
@@ -1585,7 +1557,7 @@ fn checked_links_closure<'g>(graph: &'g UnitGraph<'_>, script: UnitId) -> Result
             Some(seen) => seen.1 |= direct,
             None => {
                 found.insert(unit, (links, direct));
-                stack.extend_from_iter(inputs_of(graph, index.get(&unit).copied())?.into_iter().map(|(up, links)| (up, links, false)));
+                stack.extend(inputs_of(graph, index.get(&unit).copied())?.into_iter().map(|(up, links)| (up, links, false)));
             }
         }
     }
@@ -1598,7 +1570,7 @@ fn checked_links_closure<'g>(graph: &'g UnitGraph<'_>, script: UnitId) -> Result
 /// direct one is a pair of the reader's environment. A direct `links` input of `script` that
 /// `given` lacks is refused naming it ([`UnitScriptError::Dependency`]): a script is never run
 /// without a `DEP_<LINKS>_*` cargo gives it (rule 3).
-pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph<'_>, script: UnitId, given: &'g [GivenRun<'r>]) -> Result<ServedLinks<'g>, UnitScriptError> {
+pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph, script: UnitId, given: &'g [GivenRun<'r>]) -> Result<ServedLinks<'g>, UnitScriptError> {
     let unit = build_script(graph, script)?;
     let missing = |input: UnitId, links: &str| UnitScriptError::Dependency {
         package: package(unit),
@@ -1614,9 +1586,7 @@ pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph<'_>, script: UnitId, given: &'
         }
     }
     let closure = checked_links_closure(graph, script)?;
-    let scratch = blaze_own::Erased::new(closure.allocator());
-    let alloc = scratch.handle();
-    let mut ids = GuardedVec::with_capacity_in(given.len(), alloc);
+    let mut ids = crate::initial_vec(given.len());
     for &(input, links, direct) in &closure {
         if !runs.get(&input).map_or(false, |run| run.links == links && run.direct == direct) {
             return Err(missing(input, links));
@@ -1634,7 +1604,7 @@ pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph<'_>, script: UnitId, given: &'
         return Ok(ServedLinks { deps: Vec::new(), producers: Vec::new() });
     }
     let index = served_index(graph);
-    let order = ordered_scripts(graph, &ids, &index, alloc)?;
+    let order = ordered_scripts(graph, &ids, &index)?;
     let mut deps: Vec<DepMetadata<'g>> = Vec::new();
     let mut made = BTreeMap::new();
     for id in order {
@@ -1642,13 +1612,13 @@ pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph<'_>, script: UnitId, given: &'
         if run.direct {
             deps.extend(run.outputs.metadata().map(|(key, value)| DepMetadata { links: run.links, key, value }));
         }
-        let mut ups = GuardedVec::new_in(alloc);
+        let mut ups = Vec::new();
         for (up, links) in inputs_of(graph, index.get(&id).copied())? {
             ups.push((links, made.get(&up).ok_or_else(|| missing(up, links))?));
         }
         let upstream = DepProducer::closure(&ups);
         drop(ups);
-        made.insert(id, DepProducer::of_record(blaze_own::Share::share(&run.tree), blaze_own::Share::share(&run.root), &run.outputs).with_upstream(upstream));
+        made.insert(id, DepProducer::of_record((&run.tree).clone(), (&run.root).clone(), &run.outputs).with_upstream(upstream));
     }
     let producers = given
         .iter()
@@ -1662,21 +1632,20 @@ pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph<'_>, script: UnitId, given: &'
 /// runs `given` of its `links` closure ([`served_links`]): THE run a command's `Script` task and
 /// the census's exporter both make, wasm or native as [`placed`] says, the producers' files
 /// served to either alike.
-pub fn outputs_given<'a>(
+pub fn outputs_given(
     runtime: &ScriptRuntime,
     setting: &Setting<'_>,
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     script: UnitId,
-    side_cfg: Option<&[CfgAtom<'_>]>,
+    side_cfg: Option<&[CfgAtom]>,
     tree: Tree,
     root: ScriptRoot,
     given: &[GivenRun<'_>],
-    alloc: Alloc<'a>,
-) -> Result<ScriptRun<'a>, UnitScriptError> {
+) -> Result<ScriptRun, UnitScriptError> {
     let served = served_links(graph, script, given)?;
-    let mut producers = GuardedVec::with_capacity_in(served.producers.len(), alloc);
-    producers.extend_from_iter(served.producers.iter().map(|(links, producer)| (*links, producer)));
-    outputs_viewing_on(runtime, setting, graph, script, side_cfg, tree, root, &served.deps, &producers, alloc)
+    let mut producers = crate::initial_vec(served.producers.len());
+    producers.extend(served.producers.iter().map(|(links, producer)| (*links, producer)));
+    outputs_viewing_on(runtime, setting, graph, script, side_cfg, tree, root, &served.deps, &producers)
 }
 
 /// The build-script units whose metadata `script` is given: for each direct dependency of the
@@ -1684,12 +1653,12 @@ pub fn outputs_given<'a>(
 /// `links` (cargo: a package's `cargo::metadata` reaches the scripts of the packages that
 /// depend on it directly, as `DEP_<LINKS>_<KEY>`). Sorted by unit, each once.
 /// Invalid dependency IDs invalidate the entire list.
-pub fn links_inputs<'g>(graph: &'g UnitGraph<'_>, script: UnitId) -> Vec<(UnitId, &'g str)> {
+pub fn links_inputs<'g>(graph: &'g UnitGraph, script: UnitId) -> Vec<(UnitId, &'g str)> {
     inputs_of(graph, served(graph, script).and_then(|id| graph.units.get(id.index()))).unwrap_or_default()
 }
 
 // Same priority as served(), built once for a traversal of many scripts.
-fn served_index<'g, 'u>(graph: &'g UnitGraph<'u>) -> BTreeMap<UnitId, &'g Unit<'u>> {
+fn served_index<'g>(graph: &'g UnitGraph) -> BTreeMap<UnitId, &'g Unit> {
     let mut index = BTreeMap::new();
     for unit in graph.units.iter() {
         if let Some(script) = unit.build_script {
@@ -1704,7 +1673,7 @@ fn served_index<'g, 'u>(graph: &'g UnitGraph<'u>) -> BTreeMap<UnitId, &'g Unit<'
     index
 }
 
-fn inputs_of<'g>(graph: &'g UnitGraph<'_>, serves: Option<&Unit<'_>>) -> Result<Vec<(UnitId, &'g str)>, UnitScriptError> {
+fn inputs_of<'g>(graph: &'g UnitGraph, serves: Option<&Unit>) -> Result<Vec<(UnitId, &'g str)>, UnitScriptError> {
     let Some(serves) = serves else { return Ok(Vec::new()) };
     let mut inputs = Vec::new();
     for dep in serves.deps.iter() {
@@ -1722,7 +1691,7 @@ fn inputs_of<'g>(graph: &'g UnitGraph<'_>, serves: Option<&Unit<'_>>) -> Result<
 /// The build-script units of `graph` in an order where each comes after every script of its
 /// [`links_inputs`]: a work list over those edges (Kahn's), ties by unit id, no recursion.
 /// If any scripts remain blocked, name one that participates in a cycle.
-pub fn links_order(graph: &UnitGraph<'_>) -> Result<Vec<UnitId>, UnitScriptError> {
+pub fn links_order(graph: &UnitGraph) -> Result<Vec<UnitId>, UnitScriptError> {
     let mut scripts = Vec::new();
     for (at, unit) in graph.units.iter().enumerate() {
         if unit.kind == UnitKind::BuildScript {
@@ -1734,23 +1703,21 @@ pub fn links_order(graph: &UnitGraph<'_>) -> Result<Vec<UnitId>, UnitScriptError
         return Ok(scripts);
     }
     let index = served_index(graph);
-    let scratch = blaze_own::Erased::new(scripts.allocator());
-    ordered_scripts(graph, &scripts, &index, scratch.handle())
+    ordered_scripts(graph, &scripts, &index)
 }
 
 fn ordered_scripts(
-    graph: &UnitGraph<'_>,
+    graph: &UnitGraph,
     scripts: &[UnitId],
-    index: &BTreeMap<UnitId, &Unit<'_>>,
-    alloc: Alloc<'_>,
+    index: &BTreeMap<UnitId, &Unit>,
 ) -> Result<Vec<UnitId>, UnitScriptError> {
-    let mut inputs = GuardedVec::with_capacity_in(scripts.len(), alloc);
+    let mut inputs = crate::initial_vec(scripts.len());
     for id in scripts {
-        let mut edges = GuardedVec::new_in(alloc);
-        edges.extend_from_iter(inputs_of(graph, index.get(id).copied())?.into_iter().map(|(up, _)| up));
+        let mut edges = Vec::new();
+        edges.extend(inputs_of(graph, index.get(id).copied())?.into_iter().map(|(up, _)| up));
         inputs.push(edges);
     }
-    order_after(scripts, &inputs, alloc).map_err(|at| UnitScriptError::LinksCycle {
+    order_after(scripts, &inputs).map_err(|at| UnitScriptError::LinksCycle {
         package: scripts.get(at).and_then(|id| graph.units.get(id.index())).map(package)
             .unwrap_or_else(|| format!("script at position {at}")),
     })
@@ -1761,13 +1728,12 @@ fn ordered_scripts(
 fn order_after(
     items: &[UnitId],
     inputs: &[impl core::ops::Deref<Target = [UnitId]>],
-    alloc: Alloc<'_>,
 ) -> Result<Vec<UnitId>, usize> {
     let at = |id: UnitId| items.binary_search(&id).ok();
-    let mut waiting = GuardedVec::with_capacity_in(inputs.len(), alloc);
-    waiting.extend_from_iter(inputs.iter().map(|i| i.iter().filter(|u| at(**u).is_some()).count()));
-    let mut dependents = GuardedVec::with_capacity_in(items.len(), alloc);
-    dependents.extend_from_iter(items.iter().map(|_| GuardedVec::new_in(alloc)));
+    let mut waiting = crate::initial_vec(inputs.len());
+    waiting.extend(inputs.iter().map(|i| i.iter().filter(|u| at(**u).is_some()).count()));
+    let mut dependents = crate::initial_vec(items.len());
+    dependents.extend(items.iter().map(|_| Vec::new()));
     for (i, ins) in inputs.iter().enumerate() {
         for d in ins.iter().filter_map(|u| at(*u)) {
             dependents.get_mut(d).ok_or(d)?.push(i);
@@ -1799,7 +1765,7 @@ fn order_after(
 
 /// A dependency's `links` metadata as its dependents' scripts take it: each `cargo::metadata`
 /// (or old `cargo:K=V`) pair of its outputs, under its `links`.
-pub fn dep_metadata<'o>(links: &'o str, outputs: &'o Outputs<'_>) -> impl Iterator<Item = DepMetadata<'o>> {
+pub fn dep_metadata<'o>(links: &'o str, outputs: &'o Outputs) -> impl Iterator<Item = DepMetadata<'o>> {
     outputs.metadata.iter().map(move |(key, value)| DepMetadata { links, key: key.as_str(), value: value.as_str() })
 }
 
@@ -1807,22 +1773,21 @@ pub fn dep_metadata<'o>(links: &'o str, outputs: &'o Outputs<'_>) -> impl Iterat
 /// that unit: what a reader of the outputs by library takes (blaze-world's `ScriptOutputs`).
 /// `files` gives a package's tree and what its script sees (D96), or `None`. A script whose `links` input gave no
 /// outputs is not run: it fails naming that dependency.
-pub fn outputs_by_served<'a>(
+pub fn outputs_by_served(
     runtime: &ScriptRuntime,
     setting: &Setting<'_>,
-    graph: &UnitGraph<'_>,
-    mut files: impl FnMut(&Unit<'_>) -> Option<(Tree, ScriptRoot)>,
-    alloc: Alloc<'a>,
-) -> (Vec<(UnitId, ScriptRun<'a>)>, Vec<(UnitId, UnitScriptError)>) {
-    let (mut done, mut failed): (Vec<(UnitId, ScriptRun<'a>)>, Vec<(UnitId, UnitScriptError)>) = (Vec::new(), Vec::new());
+    graph: &UnitGraph,
+    mut files: impl FnMut(&Unit) -> Option<(Tree, ScriptRoot)>,
+) -> (Vec<(UnitId, ScriptRun)>, Vec<(UnitId, UnitScriptError)>) {
+    let (mut done, mut failed): (Vec<(UnitId, ScriptRun)>, Vec<(UnitId, UnitScriptError)>) = (Vec::new(), Vec::new());
     let order = match links_order(graph) {
         Ok(order) => order,
         Err(error) => return (done, vec![(UnitId(u32::MAX), error)]),
     };
     // Each script's run, by the script unit, for its dependents' metadata; and, for a script
     // whose served unit has `links`, what its dependents' scripts are served of it (brief S1).
-    let mut ran_by_script = GuardedVec::<(UnitId, usize)>::new_in(alloc);
-    let mut producers = GuardedVec::<(UnitId, DepProducer)>::new_in(alloc);
+    let mut ran_by_script: Vec<(UnitId, usize)> = Vec::new();
+    let mut producers: Vec<(UnitId, DepProducer)> = Vec::new();
     for script in order {
         let unit = match build_script(graph, script) {
             Ok(unit) => unit,
@@ -1835,15 +1800,15 @@ pub fn outputs_by_served<'a>(
             failed.push((script, UnitScriptError::ServesNothing { package: package(unit) }));
             continue;
         };
-        let mut deps = GuardedVec::new_in(alloc);
-        let mut given = GuardedVec::new_in(alloc);
+        let mut deps = Vec::new();
+        let mut given = Vec::new();
         let mut missing = None;
         for (input, links) in links_inputs(graph, script) {
             let producer = producers.iter().find(|(s, _)| *s == input).map(|(_, producer)| producer);
             let previous = ran_by_script.iter().find(|(s, _)| *s == input).and_then(|(_, at)| done.get(*at));
             match (previous, producer) {
                 (Some((_, run)), Some(producer)) => {
-                    deps.extend_from_iter(dep_metadata(links, &run.outputs));
+                    deps.extend(dep_metadata(links, &run.outputs));
                     given.push((links, producer));
                 }
                 (None, Some(_) | None) | (Some(_), None) => {
@@ -1863,7 +1828,7 @@ pub fn outputs_by_served<'a>(
         };
         // Brief S1b: what is upstream of this script, for its readers (a forwarded path).
         let upstream = DepProducer::closure(&given);
-        let ran = outputs_viewing(runtime, setting, graph, script, blaze_own::Share::share(&tree), blaze_own::Share::share(&root), &deps, &given, alloc);
+        let ran = outputs_viewing(runtime, setting, graph, script, (&tree).clone(), (&root).clone(), &deps, &given);
         drop(given);
         drop(deps);
         match ran {
@@ -1882,14 +1847,12 @@ pub fn outputs_by_served<'a>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use crate::TestValue as _;
     use std::{env, fs, process};
 
     use blaze_build_script::{Given, Outputs, env::PackageFacts, instr::OutputLimits};
     use blaze_manifest::lock::{Lock, LockId};
-    use blaze_unit_graph::scratch as graph_column;
-    use blaze_unit_graph::{Resolver, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
+    use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
 
     use super::{dep_metadata, order_after};
 
@@ -1899,11 +1862,10 @@ use crate::TestValue as _;
     /// (so its key). The control: without the dependency's metadata neither variable is there.
     #[test]
     fn a_links_dependencys_metadata_reaches_its_dependents_script() {
-        let alloc = blaze_own::testing::heap().alloc();
         let printed = b"cargo:include=/workspace/include\ncargo::metadata=conf=fips\ncargo:rustc-cfg=x\n";
-        let sys = Outputs::read(printed, "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
+        let sys = Outputs::read(printed, "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
         let deps = {
-            let mut deps = crate::guarded::Scratch::new(alloc);
+            let mut deps = Vec::new();
             deps.extend(dep_metadata("aws-lc", &sys));
             deps
         };
@@ -1916,28 +1878,28 @@ use crate::TestValue as _;
             host: "aarch64-apple-darwin",
             deps,
         };
-        let env = blaze_build_script::env(&given(deps.as_slice()), alloc);
+        let env = blaze_build_script::env(&given(deps.as_slice()));
         assert_eq!(env.get("DEP_AWS_LC_INCLUDE"), Some("/workspace/include"));
         assert_eq!(env.get("DEP_AWS_LC_CONF"), Some("fips"));
-        let bare = blaze_build_script::env(&given(&[]), alloc);
+        let bare = blaze_build_script::env(&given(&[]));
         assert_eq!(bare.get("DEP_AWS_LC_INCLUDE"), None);
-        let other = Outputs::read(b"cargo:include=/workspace/other\n", "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
+        let other = Outputs::read(b"cargo:include=/workspace/other\n", "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
         let changed = {
-            let mut changed = crate::guarded::Scratch::new(alloc);
+            let mut changed = Vec::new();
             changed.extend(dep_metadata("aws-lc", &other));
             changed
         };
-        assert_ne!(blaze_build_script::env(&given(changed.as_slice()), alloc), env);
+        assert_ne!(blaze_build_script::env(&given(changed.as_slice())), env);
         // The order: `user` (unit 3) waits on `sys` (unit 7), though its id is lower; a third
         // script with no inputs keeps its place by id.
         let items = [UnitId(1), UnitId(3), UnitId(7)];
         let inputs = [vec![], vec![UnitId(7)], vec![]];
-        assert_eq!(order_after(&items, &inputs, alloc), Ok(vec![UnitId(1), UnitId(7), UnitId(3)]));
+        assert_eq!(order_after(&items, &inputs), Ok(vec![UnitId(1), UnitId(7), UnitId(3)]));
         // A cycle is refused, never run in some order.
         let cycle = [vec![UnitId(3)], vec![UnitId(1)], vec![]];
-        assert!(order_after(&items, &cycle, alloc).is_err());
+        assert!(order_after(&items, &cycle).is_err());
         let blocked = [vec![UnitId(3)], vec![UnitId(7)], vec![UnitId(3)]];
-        assert_eq!(order_after(&items, &blocked, alloc), Err(1));
+        assert_eq!(order_after(&items, &blocked), Err(1));
     }
 
     #[test]
@@ -2210,8 +2172,7 @@ use crate::TestValue as _;
     #[test]
     fn script_deps_digest_covers_wasm64_only_lock_closure_deps() {
         use blaze_manifest::lock::{Lock, LockId};
-        use blaze_unit_graph::{Resolver, Text, Unit, UnitDep, UnitGraph, UnitKind};
-        let alloc = blaze_own::testing::heap().alloc();
+        use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitKind};
 
         let mk_lock = |errno_sum: &str| {
             format!(
@@ -2223,46 +2184,46 @@ use crate::TestValue as _;
         };
         let lock_a_text = mk_lock("1111111111111111111111111111111111111111111111111111111111111111");
         let lock_b_text = mk_lock("2222222222222222222222222222222222222222222222222222222222222222");
-        let lock_a = Lock::read(lock_a_text.as_bytes(), alloc).required("lock_a");
-        let lock_b = Lock::read(lock_b_text.as_bytes(), alloc).required("lock_b");
+        let lock_a = Lock::read(lock_a_text.as_bytes()).required("lock_a");
+        let lock_b = Lock::read(lock_b_text.as_bytes()).required("lock_b");
 
         // Host Linux UnitGraph has app(BuildScript) -> rustix(Lib), with NO `errno` unit!
-        let mut bs_deps = graph_column(alloc);
-        bs_deps.push(UnitDep { name: Text::from_str_in("rustix", alloc), unit: UnitId(1) });
-        let mut units = graph_column(alloc);
+        let mut bs_deps = Vec::new();
+        bs_deps.push(UnitDep { name: String::from("rustix"), unit: UnitId(1) });
+        let mut units = Vec::new();
         units.push(Unit {
             package: LockId(0),
-            name: Text::from_str_in("app", alloc),
-            version: Text::from_str_in("0.1.0", alloc),
+            name: String::from("app"),
+            version: String::from("0.1.0"),
             kind: UnitKind::BuildScript,
             for_host: true,
             feature_side: blaze_unit_graph::HostFeatureSide::Target,
             edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-            crate_name: Text::from_str_in("build_script_build", alloc),
-            root: Text::from_str_in("build.rs", alloc),
-            features: graph_column(alloc),
-            cfg: graph_column(alloc),
+            crate_name: String::from("build_script_build"),
+            root: String::from("build.rs"),
+            features: Vec::new(),
+            cfg: Vec::new(),
             deps: bs_deps,
             build_script: None,
             links: None,
         });
         units.push(Unit {
             package: LockId(1),
-            name: Text::from_str_in("rustix", alloc),
-            version: Text::from_str_in("1.1.4", alloc),
+            name: String::from("rustix"),
+            version: String::from("1.1.4"),
             kind: UnitKind::Lib,
             for_host: true,
             feature_side: blaze_unit_graph::HostFeatureSide::Host,
             edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-            crate_name: Text::from_str_in("rustix", alloc),
-            root: Text::from_str_in("src/lib.rs", alloc),
-            features: graph_column(alloc),
-            cfg: graph_column(alloc),
-            deps: graph_column(alloc),
+            crate_name: String::from("rustix"),
+            root: String::from("src/lib.rs"),
+            features: Vec::new(),
+            cfg: Vec::new(),
+            deps: Vec::new(),
             build_script: None,
             links: None,
         });
-        let graph = UnitGraph { units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let graph = UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         let d1 = super::script_deps_digest(&graph, None, &lock_a, UnitId(0), |_| None)
             .required("frame ok")
@@ -2287,8 +2248,7 @@ use crate::TestValue as _;
     #[test]
     fn script_deps_digest_covers_direct_wasi_only_build_dep_even_when_host_deps_empty() {
         use blaze_manifest::lock::{Lock, LockId};
-        use blaze_unit_graph::{Resolver, Text, Unit, UnitDep, UnitGraph, UnitKind};
-        let alloc = blaze_own::testing::heap().alloc();
+        use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitKind};
 
         // Case A: `app`'s ONLY build-dep is a WASI-only dep `wasi_only`, so host `Unit.deps` is EMPTY!
         let mk_lock_only = |wasi_sum: &str| {
@@ -2300,27 +2260,27 @@ use crate::TestValue as _;
         };
         let lock_only_a_txt = mk_lock_only("1111111111111111111111111111111111111111111111111111111111111111");
         let lock_only_b_txt = mk_lock_only("2222222222222222222222222222222222222222222222222222222222222222");
-        let lock_only_a = Lock::read(lock_only_a_txt.as_bytes(), alloc).required("lock_only_a");
-        let lock_only_b = Lock::read(lock_only_b_txt.as_bytes(), alloc).required("lock_only_b");
+        let lock_only_a = Lock::read(lock_only_a_txt.as_bytes()).required("lock_only_a");
+        let lock_only_b = Lock::read(lock_only_b_txt.as_bytes()).required("lock_only_b");
 
-        let mut units_empty = graph_column(alloc);
+        let mut units_empty = Vec::new();
         units_empty.push(Unit {
             package: LockId(0),
-            name: Text::from_str_in("app", alloc),
-            version: Text::from_str_in("0.1.0", alloc),
+            name: String::from("app"),
+            version: String::from("0.1.0"),
             kind: UnitKind::BuildScript,
             for_host: true,
             feature_side: blaze_unit_graph::HostFeatureSide::Target,
             edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-            crate_name: Text::from_str_in("build_script_build", alloc),
-            root: Text::from_str_in("build.rs", alloc),
-            features: graph_column(alloc),
-            cfg: graph_column(alloc),
-            deps: graph_column(alloc),
+            crate_name: String::from("build_script_build"),
+            root: String::from("build.rs"),
+            features: Vec::new(),
+            cfg: Vec::new(),
+            deps: Vec::new(),
             build_script: None,
             links: None,
         });
-        let graph_empty = UnitGraph { units: units_empty, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let graph_empty = UnitGraph { units: units_empty, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
         let only_a = super::script_deps_digest(&graph_empty, None, &lock_only_a, UnitId(0), |_| None)
             .required("frame ok")
             .required("must return Some even when host Unit.deps is empty");
@@ -2330,7 +2290,7 @@ use crate::TestValue as _;
         assert_ne!(only_a, only_b, "digest must change when the sole WASI-only direct build-dep changes");
 
         // Control: when `app` truly has NO lock deps at all, still returns `Ok(None)`.
-        let lock_none = Lock::read(b"version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n", alloc).required("lock_none");
+        let lock_none = Lock::read(b"version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n").required("lock_none");
         assert_eq!(super::script_deps_digest(&graph_empty, None, &lock_none, UnitId(0), |_| None).required("frame ok"), None);
 
         // Case B: `app` has a host-active build-dep `host_dep`, a WASI-only direct path build-dep
@@ -2345,39 +2305,39 @@ use crate::TestValue as _;
             [[package]]\nname = \"wasi_path\"\nversion = \"0.1.0\"\n\n\
             [[package]]\nname = \"normal_dep\"\nversion = \"0.1.0\"\n\n\
             [[package]]\nname = \"dev_dep\"\nversion = \"0.1.0\"\n";
-        let lock_sib = Lock::read(lock_sib_txt.as_bytes(), alloc).required("lock_sib");
-        let mk_unit = |pkg: u32, name: &str, kind: UnitKind<'static>, deps: &[(&str, u32)]| {
-            let mut udeps = graph_column(alloc);
+        let lock_sib = Lock::read(lock_sib_txt.as_bytes()).required("lock_sib");
+        let mk_unit = |pkg: u32, name: &str, kind: UnitKind, deps: &[(&str, u32)]| {
+            let mut udeps = Vec::new();
             for &(dname, uid) in deps {
-                udeps.push(UnitDep { name: Text::from_str_in(dname, alloc), unit: UnitId(uid) });
+                udeps.push(UnitDep { name: String::from(dname), unit: UnitId(uid) });
             }
             Unit {
                 package: LockId(pkg),
-                name: Text::from_str_in(name, alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from(name),
+                version: String::from("0.1.0"),
                 kind,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Target,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in(name, alloc),
-                root: Text::from_str_in(if name == "app" { "build.rs" } else { "src/lib.rs" }, alloc),
-                features: graph_column(alloc),
-                cfg: graph_column(alloc),
+                crate_name: String::from(name),
+                root: String::from(if name == "app" { "build.rs" } else { "src/lib.rs" }),
+                features: Vec::new(),
+                cfg: Vec::new(),
                 deps: udeps,
                 build_script: None,
                 links: None,
             }
         };
-        let mut units_sib = graph_column(alloc);
+        let mut units_sib = Vec::new();
         units_sib.push(mk_unit(0, "app", UnitKind::BuildScript, &[("host_dep", 1)]));
         units_sib.push(mk_unit(1, "host_dep", UnitKind::Lib, &[]));
-        let graph_sib = UnitGraph { units: units_sib, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let graph_sib = UnitGraph { units: units_sib, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
-        let mut wg_sib_units = graph_column(alloc);
+        let mut wg_sib_units = Vec::new();
         wg_sib_units.push(mk_unit(0, "app", UnitKind::BuildScript, &[("host_dep", 1), ("wasi_path", 2)]));
         wg_sib_units.push(mk_unit(1, "host_dep", UnitKind::Lib, &[]));
         wg_sib_units.push(mk_unit(2, "wasi_path", UnitKind::Lib, &[]));
-        let wg_sib = UnitGraph { units: wg_sib_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let wg_sib = UnitGraph { units: wg_sib_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         // With `wasm_graph`, `wasi_path` is hashed and changes the digest, while `normal_dep` (3)
         // and `dev_dep` (4) are never even passed to `path_files`.
@@ -2425,46 +2385,46 @@ use crate::TestValue as _;
         // Case C: when `wasm_graph` toggles a WASI-only dep feature (e.g. unified from a sibling),
         // `script_deps_digest` changes even when host `UnitGraph` and `Cargo.lock` are identical!
         let mk_wg = |wasi_feats: &[&str]| {
-            let mut wg_bs_deps = graph_column(alloc);
-            wg_bs_deps.push(UnitDep { name: Text::from_str_in("wasi_only", alloc), unit: UnitId(1) });
-            let mut wf = graph_column(alloc);
+            let mut wg_bs_deps = Vec::new();
+            wg_bs_deps.push(UnitDep { name: String::from("wasi_only"), unit: UnitId(1) });
+            let mut wf = Vec::new();
             for f in wasi_feats {
-                wf.push(Text::from_str_in(f, alloc));
+                wf.push(String::from(*f));
             }
-            let mut u = graph_column(alloc);
+            let mut u = Vec::new();
             u.push(Unit {
                 package: LockId(0),
-                name: Text::from_str_in("app", alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from("app"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::BuildScript,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Target,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in("build_script_build", alloc),
-                root: Text::from_str_in("build.rs", alloc),
-                features: graph_column(alloc),
-                cfg: graph_column(alloc),
+                crate_name: String::from("build_script_build"),
+                root: String::from("build.rs"),
+                features: Vec::new(),
+                cfg: Vec::new(),
                 deps: wg_bs_deps,
                 build_script: None,
                 links: None,
             });
             u.push(Unit {
                 package: LockId(1),
-                name: Text::from_str_in("wasi_only", alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from("wasi_only"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::Lib,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Host,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in("wasi_only", alloc),
-                root: Text::from_str_in("src/lib.rs", alloc),
+                crate_name: String::from("wasi_only"),
+                root: String::from("src/lib.rs"),
                 features: wf,
-                cfg: graph_column(alloc),
-                deps: graph_column(alloc),
+                cfg: Vec::new(),
+                deps: Vec::new(),
                 build_script: None,
                 links: None,
             });
-            UnitGraph { units: u, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) }
+            UnitGraph { units: u, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() }
         };
         let wg_on = mk_wg(&["extra_wasi"]);
         let wg_off = mk_wg(&[]);
@@ -2480,97 +2440,96 @@ use crate::TestValue as _;
     #[test]
     fn script_deps_digest_distinguishes_same_name_version_different_source_feature_swap() {
         use blaze_manifest::lock::{Lock, LockId};
-        use blaze_unit_graph::{Resolver, Text, Unit, UnitDep, UnitGraph, UnitKind};
-        let alloc = blaze_own::testing::heap().alloc();
+        use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitKind};
 
         let lock_text = "version = 4\n\n\
             [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"dup 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"dup 0.1.0 (git+https://example.com/dup.git#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)\",\n]\n\n\
             [[package]]\nname = \"dup\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"1111111111111111111111111111111111111111111111111111111111111111\"\n\n\
             [[package]]\nname = \"dup\"\nversion = \"0.1.0\"\nsource = \"git+https://example.com/dup.git#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n";
-        let lock = Lock::read(lock_text.as_bytes(), alloc).required("lock");
+        let lock = Lock::read(lock_text.as_bytes()).required("lock");
 
         let mk_graph = |feats_reg: &[&str], feats_git: &[&str]| {
-            let mut bs_deps = graph_column(alloc);
-            bs_deps.push(UnitDep { name: Text::from_str_in("dup_reg", alloc), unit: UnitId(1) });
-            bs_deps.push(UnitDep { name: Text::from_str_in("dup_git", alloc), unit: UnitId(2) });
+            let mut bs_deps = Vec::new();
+            bs_deps.push(UnitDep { name: String::from("dup_reg"), unit: UnitId(1) });
+            bs_deps.push(UnitDep { name: String::from("dup_git"), unit: UnitId(2) });
             let mk_feats = |fs: &[&str]| {
-                let mut v = graph_column(alloc);
+                let mut v = Vec::new();
                 for f in fs {
-                    v.push(Text::from_str_in(f, alloc));
+                    v.push(String::from(*f));
                 }
                 v
             };
-            let mut units = graph_column(alloc);
+            let mut units = Vec::new();
             units.push(Unit {
                 package: LockId(0),
-                name: Text::from_str_in("app", alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from("app"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::BuildScript,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Target,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in("build_script_build", alloc),
-                root: Text::from_str_in("build.rs", alloc),
-                features: graph_column(alloc),
-                cfg: graph_column(alloc),
+                crate_name: String::from("build_script_build"),
+                root: String::from("build.rs"),
+                features: Vec::new(),
+                cfg: Vec::new(),
                 deps: bs_deps,
                 build_script: None,
                 links: None,
             });
             units.push(Unit {
                 package: LockId(1),
-                name: Text::from_str_in("dup", alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from("dup"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::Lib,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Host,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in("dup", alloc),
-                root: Text::from_str_in("src/lib.rs", alloc),
+                crate_name: String::from("dup"),
+                root: String::from("src/lib.rs"),
                 features: mk_feats(feats_reg),
-                cfg: graph_column(alloc),
-                deps: graph_column(alloc),
+                cfg: Vec::new(),
+                deps: Vec::new(),
                 build_script: None,
                 links: None,
             });
             units.push(Unit {
                 package: LockId(2),
-                name: Text::from_str_in("dup", alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from("dup"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::Lib,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Host,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in("dup", alloc),
-                root: Text::from_str_in("src/lib.rs", alloc),
+                crate_name: String::from("dup"),
+                root: String::from("src/lib.rs"),
                 features: mk_feats(feats_git),
-                cfg: graph_column(alloc),
-                deps: graph_column(alloc),
+                cfg: Vec::new(),
+                deps: Vec::new(),
                 build_script: None,
                 links: None,
             });
-            UnitGraph { units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) }
+            UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() }
         };
 
         let host_empty = {
-            let mut units = graph_column(alloc);
+            let mut units = Vec::new();
             units.push(Unit {
                 package: LockId(0),
-                name: Text::from_str_in("app", alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from("app"),
+                version: String::from("0.1.0"),
                 kind: UnitKind::BuildScript,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Target,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in("build_script_build", alloc),
-                root: Text::from_str_in("build.rs", alloc),
-                features: graph_column(alloc),
-                cfg: graph_column(alloc),
-                deps: graph_column(alloc),
+                crate_name: String::from("build_script_build"),
+                root: String::from("build.rs"),
+                features: Vec::new(),
+                cfg: Vec::new(),
+                deps: Vec::new(),
                 build_script: None,
                 links: None,
             });
-            UnitGraph { units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) }
+            UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() }
         };
         let wg_ab = mk_graph(&["feat_a"], &["feat_b"]);
         let wg_ba = mk_graph(&["feat_b"], &["feat_a"]);
@@ -2586,17 +2545,16 @@ use crate::TestValue as _;
         );
     }
 
-    fn new_lock_scratch<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<LockId> {
-        crate::guarded::Scratch::new(alloc)
+    fn new_lock_scratch() -> Vec<LockId> {
+        Vec::new()
     }
 
-    fn push_lock_id(out: &mut crate::guarded::Scratch<LockId>, id: LockId) {
+    fn push_lock_id(out: &mut Vec<LockId>, id: LockId) {
         out.push(id);
     }
 
     #[test]
     fn script_deps_digest_scopes_to_build_deps_when_wasm_graph_present_and_memoizes_path_files() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // Lock packages:
         //   0: app (depends on build_dep_direct, normal_or_dev_path in flat Cargo.lock deps)
@@ -2610,30 +2568,30 @@ use crate::TestValue as _;
             [[package]]\nname = \"build_dep_trans\"\nversion = \"0.1.0\"\n\n\
             [[package]]\nname = \"normal_or_dev_path\"\nversion = \"0.1.0\"\n\n\
             [[package]]\nname = \"dep_bs_helper\"\nversion = \"0.1.0\"\n";
-        let lock = Lock::read(lock_txt.as_bytes(), alloc).required("lock");
+        let lock = Lock::read(lock_txt.as_bytes()).required("lock");
 
-        let mk_unit = |pkg: u32, name: &str, kind: UnitKind<'static>, feats: &[&str], deps: &[(&str, u32)], bs: Option<u32>| {
-            let mut d = graph_column(alloc);
+        let mk_unit = |pkg: u32, name: &str, kind: UnitKind, feats: &[&str], deps: &[(&str, u32)], bs: Option<u32>| {
+            let mut d = Vec::new();
             for &(dn, du) in deps {
-                d.push(UnitDep { name: Text::from_str_in(dn, alloc), unit: UnitId(du) });
+                d.push(UnitDep { name: String::from(dn), unit: UnitId(du) });
             }
-            let mut f = graph_column(alloc);
+            let mut f = Vec::new();
             for &feat in feats {
-                f.push(Text::from_str_in(feat, alloc));
+                f.push(String::from(feat));
             }
             let root = if kind == UnitKind::BuildScript { "build.rs" } else { "src/lib.rs" };
             Unit {
                 package: LockId(pkg),
-                name: Text::from_str_in(name, alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from(name),
+                version: String::from("0.1.0"),
                 kind,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Target,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in(name, alloc),
-                root: Text::from_str_in(root, alloc),
+                crate_name: String::from(name),
+                root: String::from(root),
                 features: f,
-                cfg: graph_column(alloc),
+                cfg: Vec::new(),
                 deps: d,
                 build_script: bs.map(UnitId),
                 links: None,
@@ -2642,10 +2600,10 @@ use crate::TestValue as _;
 
         // Negative control 1: std-only build.rs with ZERO build-dependencies in wasm_graph,
         // even though Cargo.lock lists path dependencies on `app`.
-        let mut units_zero = graph_column(alloc);
+        let mut units_zero = Vec::new();
         units_zero.push(mk_unit(0, "app", UnitKind::BuildScript, &[], &[], None));
-        let graph_zero = UnitGraph { units: units_zero, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
-        let mut zero_calls = new_lock_scratch(alloc);
+        let graph_zero = UnitGraph { units: units_zero, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        let mut zero_calls = new_lock_scratch();
         let zero_digest = super::script_deps_digest(&graph_zero, Some(&graph_zero), &lock, UnitId(0), |id| {
             push_lock_id(&mut zero_calls, id);
             Some(format!("digest-{}", id.0))
@@ -2662,17 +2620,17 @@ use crate::TestValue as _;
         //   4: dep_bs_helper Lib -> []
         //   5: build_dep_direct Lib (feat "extra") -> [2 (build_dep_trans)]
         // Note: LockId(3) (`normal_or_dev_path`) is in `app`'s Cargo.lock deps, NOT in the build-dep closure!
-        let mut units = graph_column(alloc);
+        let mut units = Vec::new();
         units.push(mk_unit(0, "app", UnitKind::BuildScript, &[], &[("build_dep_direct", 1), ("build_dep_direct_extra", 5)], None));
         units.push(mk_unit(1, "build_dep_direct", UnitKind::Lib, &[], &[("build_dep_trans", 2)], Some(3)));
         units.push(mk_unit(2, "build_dep_trans", UnitKind::Lib, &[], &[], None));
         units.push(mk_unit(1, "build_dep_direct", UnitKind::BuildScript, &[], &[("dep_bs_helper", 4)], None));
         units.push(mk_unit(4, "dep_bs_helper", UnitKind::Lib, &[], &[], None));
         units.push(mk_unit(1, "build_dep_direct", UnitKind::Lib, &["extra"], &[("build_dep_trans", 2)], None));
-        let wg = UnitGraph { units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let wg = UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         let run = |d1: &str, d2: &str, d3_normal: &str, d4_bs: &str| {
-            let mut calls = new_lock_scratch(alloc);
+            let mut calls = new_lock_scratch();
             let digest = super::script_deps_digest(&wg, Some(&wg), &lock, UnitId(0), |id| {
                 push_lock_id(&mut calls, id);
                 match id {
@@ -2708,7 +2666,7 @@ use crate::TestValue as _;
 
         // Fallback mode (`wasm_graph = None`) must ALSO memoize `path_files` to at most once per LockId
         // even when a package appears in both `lines` and `lock_lines`.
-        let mut fallback_calls = new_lock_scratch(alloc);
+        let mut fallback_calls = new_lock_scratch();
         let _ = super::script_deps_digest(&wg, None, &lock, UnitId(0), |id| {
             push_lock_id(&mut fallback_calls, id);
             Some(format!("fb-{}", id.0))
@@ -2820,7 +2778,6 @@ use crate::TestValue as _;
 
     #[test]
     fn streaming_script_files_digest_matches_exact_wire_format() {
-        let alloc = blaze_own::testing::heap().alloc();
         let dir = env::temp_dir().join(format!("blaze-script-files-streaming-test-{}", process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("build")).required("mkdir build");
@@ -2841,7 +2798,7 @@ use crate::TestValue as _;
         ];
         entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         let wire = {
-            let mut wire = crate::guarded::Scratch::new(alloc);
+            let mut wire = Vec::new();
             for (p, b) in &entries {
                 wire.extend_from_slice(p.as_bytes());
                 wire.push(0);
@@ -2860,8 +2817,7 @@ use crate::TestValue as _;
     #[test]
     fn script_deps_digest_rejects_mismatched_wasm_side_or_features_and_falls_back() {
         use blaze_manifest::lock::{Lock, LockId};
-        use blaze_unit_graph::{Resolver, Text, Unit, UnitDep, UnitGraph, UnitKind};
-        let alloc = blaze_own::testing::heap().alloc();
+        use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitKind};
 
         let mk_lock = |reg_sum: &str| {
             format!(
@@ -2874,31 +2830,31 @@ use crate::TestValue as _;
         };
         let lock_a_txt = mk_lock("1111111111111111111111111111111111111111111111111111111111111111");
         let lock_b_txt = mk_lock("2222222222222222222222222222222222222222222222222222222222222222");
-        let lock_a = Lock::read(lock_a_txt.as_bytes(), alloc).required("lock_a");
-        let lock_b = Lock::read(lock_b_txt.as_bytes(), alloc).required("lock_b");
+        let lock_a = Lock::read(lock_a_txt.as_bytes()).required("lock_a");
+        let lock_b = Lock::read(lock_b_txt.as_bytes()).required("lock_b");
 
-        let mk_unit = |pkg: u32, name: &str, kind: UnitKind<'static>, for_host: bool, feature_side: blaze_unit_graph::HostFeatureSide, feats: &[&str], deps: &[(&str, u32)], bs: Option<u32>| {
-            let mut d = graph_column(alloc);
+        let mk_unit = |pkg: u32, name: &str, kind: UnitKind, for_host: bool, feature_side: blaze_unit_graph::HostFeatureSide, feats: &[&str], deps: &[(&str, u32)], bs: Option<u32>| {
+            let mut d = Vec::new();
             for &(dn, du) in deps {
-                d.push(UnitDep { name: Text::from_str_in(dn, alloc), unit: UnitId(du) });
+                d.push(UnitDep { name: String::from(dn), unit: UnitId(du) });
             }
-            let mut f = graph_column(alloc);
+            let mut f = Vec::new();
             for &feat in feats {
-                f.push(Text::from_str_in(feat, alloc));
+                f.push(String::from(feat));
             }
             let root = if kind == UnitKind::BuildScript { "build.rs" } else { "src/lib.rs" };
             Unit {
                 package: LockId(pkg),
-                name: Text::from_str_in(name, alloc),
-                version: Text::from_str_in("0.1.0", alloc),
+                name: String::from(name),
+                version: String::from("0.1.0"),
                 kind,
                 for_host,
                 feature_side,
                 edition: edition::PackageEdition::of_manifest("2021").required("2021"),
-                crate_name: Text::from_str_in(name, alloc),
-                root: Text::from_str_in(root, alloc),
+                crate_name: String::from(name),
+                root: String::from(root),
                 features: f,
-                cfg: graph_column(alloc),
+                cfg: Vec::new(),
                 deps: d,
                 build_script: bs.map(UnitId),
                 links: None,
@@ -2907,23 +2863,23 @@ use crate::TestValue as _;
 
         use blaze_unit_graph::HostFeatureSide;
         // Host graph: target-side `app` BuildScript (features=["want"]) -> `host_dep` (path).
-        let mut host_units = graph_column(alloc);
+        let mut host_units = Vec::new();
         host_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Target, &["want"], &[("host_dep", 1)], None));
         host_units.push(mk_unit(1, "host_dep", UnitKind::Lib, true, HostFeatureSide::Host, &[], &[], None));
         host_units.push(mk_unit(0, "app", UnitKind::Lib, false, HostFeatureSide::Target, &["want"], &[], Some(0)));
-        let host_graph = UnitGraph { units: host_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let host_graph = UnitGraph { units: host_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         // Case 1: wasm_graph only has `app` BuildScript with WRONG features (`["other"]`) and empty deps.
-        let mut wg_feats_units = graph_column(alloc);
+        let mut wg_feats_units = Vec::new();
         wg_feats_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Target, &["other"], &[], None));
         wg_feats_units.push(mk_unit(0, "app", UnitKind::Lib, false, HostFeatureSide::Target, &["other"], &[], Some(0)));
-        let wg_wrong_feats = UnitGraph { units: wg_feats_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let wg_wrong_feats = UnitGraph { units: wg_feats_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         // Case 2: wasm_graph only has `app` BuildScript with WRONG HostFeatureSide (host-side) and empty deps.
-        let mut wg_side_units = graph_column(alloc);
+        let mut wg_side_units = Vec::new();
         wg_side_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["want"], &[], None));
         wg_side_units.push(mk_unit(0, "app", UnitKind::Lib, true, HostFeatureSide::Host, &["want"], &[], Some(0)));
-        let wg_wrong_side = UnitGraph { units: wg_side_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let wg_wrong_side = UnitGraph { units: wg_side_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         let fallback_v1 = super::script_deps_digest(&host_graph, None, &lock_a, UnitId(0), |id| (id == LockId(1)).then(|| "h-v1".to_owned()))
             .required("ok")
@@ -2934,7 +2890,7 @@ use crate::TestValue as _;
         assert_ne!(fallback_v1, fallback_v2);
 
         for (label, wg) in [("wrong features", &wg_wrong_feats), ("wrong side", &wg_wrong_side)] {
-            let run_wg = |lock: &Lock<'_>, host_hex: &str, wasi_hex: &str| {
+            let run_wg = |lock: &Lock, host_hex: &str, wasi_hex: &str| {
                 super::script_deps_digest(&host_graph, Some(wg), lock, UnitId(0), |id| match id {
                     LockId(1) => Some(host_hex.to_owned()),
                     LockId(3) => Some(wasi_hex.to_owned()),
@@ -2955,15 +2911,15 @@ use crate::TestValue as _;
         // Case 3 (Wave 14 PR 3 positive control): host-side `app` BuildScript in host_graph matches
         // an orphan (`saw_server == false`) host-side `app` BuildScript in wasm_graph with zero
         // deps, returning `Ok(None)` instead of falling back to the lock walk.
-        let mut host_side_units = graph_column(alloc);
+        let mut host_side_units = Vec::new();
         host_side_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["want"], &[("host_dep", 1)], None));
         host_side_units.push(mk_unit(1, "host_dep", UnitKind::Lib, true, HostFeatureSide::Host, &[], &[], None));
         host_side_units.push(mk_unit(0, "app", UnitKind::Lib, true, HostFeatureSide::Host, &["want"], &[], Some(0)));
-        let host_side_graph = UnitGraph { units: host_side_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let host_side_graph = UnitGraph { units: host_side_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
-        let mut wg_orphan_host_units = graph_column(alloc);
+        let mut wg_orphan_host_units = Vec::new();
         wg_orphan_host_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["want"], &[], None));
-        let wg_orphan_host = UnitGraph { units: wg_orphan_host_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let wg_orphan_host = UnitGraph { units: wg_orphan_host_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         assert_eq!(
             super::script_deps_digest(&host_side_graph, Some(&wg_orphan_host), &lock_a, UnitId(0), |_| None).required("ok"),
@@ -2975,18 +2931,18 @@ use crate::TestValue as _;
         // Host-side `app` BuildScript (`["default", "std"]` -> `["default", "extra_traits", "std"]`).
         // Must match wasm_graph without falling back to Cargo.lock, AND must return a distinct
         // `Some(digest)` covering the WASI-added root features (Rule 21).
-        let mut host_libc_units = graph_column(alloc);
+        let mut host_libc_units = Vec::new();
         host_libc_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "std"], &[], None));
         host_libc_units.push(mk_unit(0, "app", UnitKind::Lib, true, HostFeatureSide::Host, &["default", "std"], &[], Some(0)));
-        let host_libc_graph = UnitGraph { units: host_libc_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let host_libc_graph = UnitGraph { units: host_libc_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
-        let mut wg_sup_a_units = graph_column(alloc);
+        let mut wg_sup_a_units = Vec::new();
         wg_sup_a_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "extra_traits", "std"], &[], None));
-        let wg_sup_a = UnitGraph { units: wg_sup_a_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let wg_sup_a = UnitGraph { units: wg_sup_a_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
-        let mut wg_sup_b_units = graph_column(alloc);
+        let mut wg_sup_b_units = Vec::new();
         wg_sup_b_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "extra_other", "std"], &[], None));
-        let wg_sup_b = UnitGraph { units: wg_sup_b_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let wg_sup_b = UnitGraph { units: wg_sup_b_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         let d_sup_a = super::script_deps_digest(&host_libc_graph, Some(&wg_sup_a), &lock_a, UnitId(0), |id| {
             panic!("matched superset wasm root with zero build-deps must not fall back to lock path dep {id:?}")
@@ -3004,18 +2960,18 @@ use crate::TestValue as _;
         // - Wrong HostFeatureSide (Target vs Host) still falls back (reads lock).
         // - Missing requested feature (`["default", "missing", "std"]` vs `["default", "extra_traits", "std"]`) falls back.
         // - Ambiguous superset (two distinct superset units on the same side) falls back.
-        let mut host_target_libc_units = graph_column(alloc);
+        let mut host_target_libc_units = Vec::new();
         host_target_libc_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Target, &["default", "std"], &[], None));
-        let host_target_libc = UnitGraph { units: host_target_libc_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let host_target_libc = UnitGraph { units: host_target_libc_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
-        let mut host_missing_libc_units = graph_column(alloc);
+        let mut host_missing_libc_units = Vec::new();
         host_missing_libc_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "missing", "std"], &[], None));
-        let host_missing_libc = UnitGraph { units: host_missing_libc_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let host_missing_libc = UnitGraph { units: host_missing_libc_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
-        let mut wg_ambig_units = graph_column(alloc);
+        let mut wg_ambig_units = Vec::new();
         wg_ambig_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "extra_a", "std"], &[], None));
         wg_ambig_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "extra_b", "std"], &[], None));
-        let wg_ambig = UnitGraph { units: wg_ambig_units, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
+        let wg_ambig = UnitGraph { units: wg_ambig_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         let lock_pin = |id| match id {
             LockId(1) => Some("h-v1".to_owned()),
