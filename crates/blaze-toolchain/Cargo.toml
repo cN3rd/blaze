@@ -15,7 +15,6 @@ doctest = false
 
 [dependencies]
 # The allocator as a value and the owning types the record is made in.
-blaze-own.workspace = true
 # The pack form each crate's files are in, read in place; BLAKE3; a `.crate`'s record.
 # Directly on `blaze-pack`, severing the 36K LOC `blaze-fetch` + HTTP/git/tar/bzip2 choke edge.
 blaze-pack.workspace = true
@@ -27,7 +26,6 @@ const-hex.workspace = true
 blaze-unit-graph.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-paths.workspace = true
 
 [lints]

@@ -28,12 +28,10 @@ blaze-ids = { path = "../blaze-ids", default-features = false }
 leb128.workspace = true
 blaze-lex.workspace = true
 memchr.workspace = true
-blaze-own.workspace = true
 blaze-surface.workspace = true
 blaze-tokens.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true
 
 [lints]

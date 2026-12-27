@@ -15,7 +15,6 @@ doctest = false
 
 [dependencies]
 # `Vec` in the caller's allocator: the read list's entries and its path text.
-blaze-own.workspace = true
 # The checked read list's digest and a listing's digest, in BLAKE3's key-derivation mode.
 blake3.workspace = true
 # `Glob`: a declared file pattern uses globset's path matching.
@@ -25,7 +24,6 @@ globset.workspace = true
 # The simulation: drawn roots, drawn reads, planted-bug controls.
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: a test's root allocator (D102), never `Global`.
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

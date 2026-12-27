@@ -42,7 +42,6 @@ blaze-apple-sdk.workspace = true
 # `TokenStream`, `Produced`, `ProcDiagnostic`, `TokenOrigin`, `lex`: the hook's types.
 blaze-expand.workspace = true
 # Capability containers and their teardown guards use the caller's allocator.
-blaze-own = { workspace = true, features = ["std"] }
 # `ContentId`, `Hasher`: the expansion's base key and the reads' digests.
 blaze-ids.workspace = true
 # `CrateItemKey`: the crate a proc macro's definition names (`hook.rs`).
@@ -92,7 +91,6 @@ windows-sys.workspace = true
 
 [dev-dependencies]
 # `blaze_own::testing::heap()`: a test's root allocator (D102).
-blaze-own = { workspace = true, features = ["std", "testing"] }
 # A test's table of source corrections, read with the lexer's scalar width.
 blaze-lex.workspace = true
 # The example's check that an expansion's output outlines as items.

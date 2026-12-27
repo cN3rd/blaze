@@ -18,7 +18,6 @@ blaze-fixed.workspace = true
 
 [dev-dependencies]
 blaze-sim.workspace = true
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

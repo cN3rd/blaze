@@ -18,7 +18,6 @@ blaze-ids.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
 # Vec, BTreeMap, BTreeSet with the allocator always named: the crate's only collections.
-blaze-own.workspace = true
 # `ContentId`: every out and cell digest.
 blaze-id.workspace = true
 # Names, kinds, keys, tools and cells (key.rs, cells.rs): kept, not rewritten (end-state.md D157). Depended on until the old machine is deleted, then moved here with their files.
@@ -32,7 +31,6 @@ blaze-answer.workspace = true
 # `check` and `control`: the history simulations and their planted-bug controls.
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: the tests' root allocator capability (D102).
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

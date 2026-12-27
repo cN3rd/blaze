@@ -18,12 +18,10 @@ blaze-code.workspace = true
 const-hex.workspace = true
 blaze-ladder.workspace = true
 blaze-launch.workspace = true
-blaze-own.workspace = true
 blaze-tier.workspace = true
 blaze-typeck.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

@@ -22,14 +22,12 @@ blaze-ids.workspace = true
 blaze-lex.workspace = true
 blaze-lint.workspace = true
 blaze-mem.workspace = true
-blaze-own.workspace = true
 blaze-surface.workspace = true
 toml_edit.workspace = true
 blaze-tool-rt.workspace = true
 blaze-zir.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

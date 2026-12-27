@@ -22,7 +22,6 @@ doctest = false
 blaze-build-script.workspace = true
 const-hex.workspace = true
 blaze-ids.workspace = true
-blaze-own = { workspace = true, features = ["std"] }
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 libc.workspace = true

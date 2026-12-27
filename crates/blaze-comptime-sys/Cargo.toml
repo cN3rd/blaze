@@ -25,7 +25,6 @@ export-c-abi = ["child"]
 
 [dependencies]
 # `Vec` in the caller's allocator; the plant seam.
-blaze-own.workspace = true
 # The protocol, type synthesis, and compile-time machines share this home.
 minicbor = { workspace = true, optional = true }
 blaze-roots = { workspace = true, optional = true }
@@ -36,7 +35,6 @@ unicode-ident.workspace = true
 # The simulation: drawn C call sequences against a model, planted-bug controls.
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: a test's root allocator (D102), never `Global`.
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

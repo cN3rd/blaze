@@ -14,7 +14,6 @@ repository.workspace = true
 # interned id is a `compile_fail` doc test, and its control a doc test that compiles.
 
 [dependencies]
-blaze-own.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
 # By path, not `.workspace`: the workspace entries turn on the adapter features the crates above
@@ -26,7 +25,6 @@ blaze-ids = { path = "../blaze-ids", default-features = false }
 [dev-dependencies]
 blaze-sim.workspace = true
 # `testing::TestHeap`, the tests' and doc tests' allocator (D102) in place of `Global`.
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

@@ -34,7 +34,6 @@ blaze-ids.workspace = true
 blaze-launch.workspace = true
 blaze-manifest = { workspace = true, features = ["native"] }
 blaze-mem.workspace = true
-blaze-own.workspace = true
 blaze-paths.workspace = true
 blaze-proc-macro = { workspace = true, features = ["runtime"] }
 blaze-surface.workspace = true
@@ -51,7 +50,6 @@ sha2.workspace = true
 tar.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-sim.workspace = true
 blaze-zir.workspace = true
 

@@ -23,7 +23,6 @@ hashbrown.workspace = true
 blaze-air.workspace = true
 blaze-flow.workspace = true
 # `Vec`: every column, queue and the work stack, in the allocator the caller gives; no `alloc`.
-blaze-own.workspace = true
 # `HashMap` and `ByHash`: the one hash table (rule 30). By path, not the workspace entry, which
 # turns on the `serde` and `shared` adapters and with them crates from outside the workspace.
 # The real type context (`infer`): blaze-ty's arena and inference tables, blaze-solve's solver
@@ -52,7 +51,7 @@ typed-lints = ["dep:blaze-lint-defs"]
 regex = ["dep:regex-automata", "dep:regex-syntax"]
 # `fixture` (a hand-written world and body builder, on `std`, its allocator the test heap
 # `blaze_own::testing::heap()`) for `examples/cost.rs`; always on under `cfg(test)`.
-testing = ["blaze-own/testing"]
+testing = []
 
 [dev-dependencies]
 blaze-expand.workspace = true
@@ -61,7 +60,6 @@ blaze-typeck = { workspace = true, features = ["testing", "regex"] }
 # `check`, `control`: the properties of typeck.md, "Proof".
 blaze-sim.workspace = true
 # `testing::heap()`/`TestHeap`: the tests' allocator; `testing::Counting`: the overlay's cost test.
-blaze-own = { workspace = true, features = ["testing"] }
 # The solver's case files and runner (`testing::run`), run over `Terms` by `suite`.
 blaze-solve = { workspace = true, features = ["testing"] }
 

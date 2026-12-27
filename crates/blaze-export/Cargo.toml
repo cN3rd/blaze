@@ -26,7 +26,6 @@ blaze-codesign.workspace = true
 blaze-dwarf.workspace = true
 blaze-icf.workspace = true
 # `Vec` and `Alloc`: every table in the allocator the caller names.
-blaze-own.workspace = true
 # O(1) symbol, data, and import index tables (`FixedState` SwissTable, `#![no_std]`).
 # The report's profile and identity digits; a pinned dylib's digest checked as lowercase hex.
 const-hex.workspace = true
@@ -53,7 +52,6 @@ blaze-export.workspace = true
 blaze-icf = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()` and `TestHeap`: the tests' root allocator (D102).
-blaze-own = { workspace = true, features = ["testing"] }
 # The example's entry frame and each test's top frame: memory from the OS, handed down.
 blaze-mem.workspace = true
 # tests/native_run.rs: `toolchain::clang_pin` over `blaze_pins::CLANG_JSON`, the one home of the

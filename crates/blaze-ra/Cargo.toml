@@ -16,15 +16,13 @@ doctest = false
 [dependencies]
 blaze-cfg-layout.workspace = true
 blaze-enc-a64.workspace = true
-blaze-own.workspace = true
 blaze-tier.workspace = true
 
 [features]
 # Shared fixtures for the native execution and allocation harnesses in blaze-emit.
-test-support = ["blaze-own/testing"]
+test-support = []
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true
 
 [lints]

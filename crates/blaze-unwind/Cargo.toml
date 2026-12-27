@@ -16,10 +16,8 @@ doctest = false
 [dependencies]
 gimli.workspace = true
 leb128.workspace = true
-blaze-own.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

@@ -15,7 +15,6 @@ doctest = false
 
 [dependencies]
 # `Vec`, `BTreeMap` and `Alloc`: every table, in the allocator the caller names (no `alloc`).
-blaze-own.workspace = true
 # The domain-separated BLAKE3 `Hasher`: an outside name's symbol, a record's fold digest. By
 # path: the workspace entry turns on its `serde` adapter.
 blaze-ids = { path = "../blaze-ids", default-features = false }
@@ -26,7 +25,6 @@ const-hex.workspace = true
 
 [dev-dependencies]
 # `blaze_own::testing::heap()`, the tests' root allocator (D102), in place of `Alloc::global()`.
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

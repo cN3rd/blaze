@@ -50,7 +50,6 @@ blaze-ty.workspace = true
 # front2/tables/goals.rs: the shared goal table implements the solver's `GoalShare` seam
 # (tests/front2_solver_cost.rs names its question kinds too).
 blaze-solve = { workspace = true }
-blaze-own = { workspace = true, features = ["std"] }
 # Keys, symbols and record ids as hex (a native record's identifier, error lines).
 const-hex.workspace = true
 # The command's frame: a body's local items are kept in it for the command (front2/locals.rs).
@@ -122,7 +121,6 @@ blaze-lir = { workspace = true, features = ["eval"] }
 blaze-cas.workspace = true
 blaze-sim.workspace = true
 # tests/front2_borrows.rs: `blaze_own::testing::heap()`, the test's root allocator.
-blaze-own = { workspace = true, features = ["std", "testing"] }
 # tests/per_fn_bump_frame_allocs.rs: per-function Global heap allocation budget proof.
 
 [features]

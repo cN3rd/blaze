@@ -25,7 +25,6 @@ blaze-tier.workspace = true
 # The output: one function's columns, made with `Builder` and checked with `verify`.
 blaze-lir.workspace = true
 # `Alloc`: the allocator `Checked` is in.
-blaze-own.workspace = true
 # `Refusal`: a borrow AIR lowering error when building a coroutine's state recipe.
 blaze-borrow = { workspace = true, optional = true }
 # `ContentId` and `Hasher`: an instance's key.
@@ -51,7 +50,6 @@ testing = ["blaze-emit/sfi", "dep:blaze-launch-rt"]
 blaze-typeck = { path = "../blaze-typeck", default-features = false, features = ["testing"] }
 # The evaluator a built function's result is compared with.
 blaze-lir = { workspace = true, features = ["eval"] }
-blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-sim.workspace = true
 # Thread-locals' two-thread test: the getter emitted and run for real.
 blaze-emit.workspace = true

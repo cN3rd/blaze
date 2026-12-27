@@ -71,7 +71,6 @@ blaze-ids.workspace = true
 # build-script runner takes its folder, and the scripts' keys its identity (sdk.rs, scripts.rs).
 blaze-apple-sdk.workspace = true
 # Vec, SortedMap, VecDeque in the command's frame.
-blaze-own.workspace = true
 # `syscalls::snapshot`: the memory layer's own system calls, counted and timed, for the profile's
 # `memory` line (rule 17).
 blaze-mem.workspace = true
@@ -194,7 +193,6 @@ blaze-mem = { workspace = true, features = ["testing"] }
 # `check` and `control`: the sweep's simulation and its planted-bug control.
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: the tests' root allocator capability (D102).
-blaze-own = { workspace = true, features = ["std", "testing"] }
 # fetch_tests.rs: a `.crate` made in the test (a gzip of a tar) and its SHA-256, the lock's pin.
 flate2.workspace = true
 # world_run.rs: a program's LIR run on the reference evaluator, with fuel.

@@ -29,7 +29,6 @@ blaze-int.workspace = true
 blaze-keyed.workspace = true
 blaze-machine.workspace = true
 blaze-mem.workspace = true
-blaze-own.workspace = true
 crossbeam-queue.workspace = true
 # `store.json`, decoded directly into its typed value.
 serde.workspace = true

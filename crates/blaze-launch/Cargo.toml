@@ -17,7 +17,6 @@ doctest = false
 # names, and its planted bugs come through blaze-own's seam (`planted`). blaze-own depends on
 # blaze-memchr and blaze-int alone, so no cycle. Not bstd yet (src/lib.rs says why and when).
 [dependencies]
-blaze-own.workspace = true
 # The wire's canonical CBOR validation and format-neutral value model.
 # LEB128 of the unwind entry (frame.rs): the one home, on blaze-own alone.
 leb128.workspace = true
@@ -28,7 +27,6 @@ blake3.workspace = true
 
 [dev-dependencies]
 # A test's root allocator (`blaze_own::testing::heap()`), in place of the global heap.
-blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-sim.workspace = true
 
 [lints]

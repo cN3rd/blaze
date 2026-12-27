@@ -29,7 +29,6 @@ runner = [
 
 [dependencies]
 # Capability containers and their teardown guards use the caller's allocator.
-blaze-own.workspace = true
 # `ContentId`, `Hasher`: the record's base key and the digests of what a run read.
 blaze-ids.workspace = true
 # A unit's cfgs, features, kind and target: what the environment is computed from.
@@ -56,7 +55,6 @@ blaze-fnv.workspace = true
 # Self dev-dep enables `runner` so `blaze test -p blaze-build-script` runs the full suite.
 blaze-build-script.workspace = true
 # `Alloc::global()` in the tests and the census; `testing::heap()`, a test's root allocator (D102).
-blaze-own = { workspace = true, features = ["std", "testing"] }
 # The census's entry frame and each test's top frame: memory from the OS, handed down.
 blaze-mem.workspace = true
 blaze-sim.workspace = true

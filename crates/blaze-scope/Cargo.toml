@@ -35,7 +35,6 @@ zstd = { workspace = true, optional = true }
 # `ScopeBuilder`) and `Items`, which `RecordFacts` reads them through: one home for each.
 blaze-surface.workspace = true
 # `Vec`: every list of the machine, in the allocator it is made in.
-blaze-own.workspace = true
 # `eq_canonical`: Rust's Unicode canonical equivalence for selective `#[macro_use(..)]` allowlists.
 unicode-ident.workspace = true
 unicode-normalization.workspace = true
@@ -76,7 +75,6 @@ blaze-sim.workspace = true
 # tests/target_facts.rs: `cpus::features`, the pinned rustc's features of each CPU, which the
 # target's feature list must equal.
 # `Alloc::global()`: the tests' allocator handle.
-blaze-own = { workspace = true, features = ["std", "testing"] }
 # `Root`: the root heap a test makes at its top (tests/pkg_meta_env.rs, tests/attr_path_from_expansion.rs).
 blaze-mem.workspace = true
 # `testing::MemSurface`: the records the fixtures write, read back through `RecordFacts`.

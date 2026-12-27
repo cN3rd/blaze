@@ -20,13 +20,11 @@ pkg-index = ["dep:blaze-fetch"]
 [dependencies]
 blaze-fetch = { workspace = true, optional = true }
 blaze-text = { workspace = true, optional = true }
-blaze-own.workspace = true
 blaze-paths.workspace = true
 blaze-report.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

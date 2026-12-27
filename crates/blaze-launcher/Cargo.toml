@@ -24,7 +24,6 @@ const-hex.workspace = true
 blaze-ids.workspace = true
 blaze-keyed.workspace = true
 clap.workspace = true
-blaze-own = { workspace = true, features = ["std"] }
 sha2.workspace = true
 
 # On Windows (experimental v0.2), `blaze-launcher.exe` prints a typed refusal naming #1389 and
@@ -50,7 +49,6 @@ libc.workspace = true
 [dev-dependencies]
 blake3.workspace = true
 blaze-code.workspace = true
-blaze-own = { workspace = true, features = ["testing"] }
 blaze-tier.workspace = true
 
 [lints]

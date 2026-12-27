@@ -17,7 +17,6 @@ doctest = false
 # Content-addressed source packs (`PackView`, `Builder`, `SourceId`, `Plan`, `Blake3`, `Cut`).
 blaze-pack.workspace = true
 # The allocator as a value and the owning types every table here is kept in.
-blaze-own.workspace = true
 # Explicit typestate sans-IO machine ABI, state-graph verifier, and Script test handler.
 blaze-machine.workspace = true
 # Text without `core::fmt`: URLs and every error's words.
@@ -55,7 +54,6 @@ tempfile = "3"
 # The tests' git packs: their trailers and index checksums.
 sha1.workspace = true
 # `Alloc::global()`, at the example's top and in tests.
-blaze-own = { workspace = true, features = ["std", "testing"] }
 # The examples' entry frame and each test's top frame: memory from the OS, handed down.
 blaze-mem.workspace = true
 

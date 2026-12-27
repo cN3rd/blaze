@@ -17,7 +17,6 @@ doctest = false
 blaze-fnv.workspace = true
 foldhash.workspace = true
 # Vec, SortedMap, VecDeque with the allocator always named: the crate's only collections.
-blaze-own.workspace = true
 # `ItemKey`, `CrateItemKey`, `ContentId`: every item and file is named by its key.
 blaze-id.workspace = true
 # `Hasher`: the BLAKE3 every key is. By path: the workspace entry turns on serde adapters.
@@ -39,7 +38,6 @@ const-hex.workspace = true
 # and their planted-bug controls.
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: the tests' root allocator capability (D102).
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

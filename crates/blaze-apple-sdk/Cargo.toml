@@ -19,7 +19,6 @@ doctest = false
 
 [dev-dependencies]
 # `FixedString`: the tests read what a refusal prints in a buffer on the stack.
-blaze-own.workspace = true
 
 [lints]
 workspace = true

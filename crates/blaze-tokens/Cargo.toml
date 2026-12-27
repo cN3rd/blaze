@@ -31,13 +31,11 @@ blaze-id.workspace = true
 # `DefSite`, `Transparency`, `Edition`: a mark's words, defined once there.
 blaze-surface.workspace = true
 # `cap::CompactVec` for the builder's columns, `Arena` for the columns and record bytes.
-blaze-own.workspace = true
 # `FrameMap`, `FixedState`: the builder's table from a lexeme's hash to its number. By path: the
 # workspace entry turns on serde and the shared tables.
 
 [dev-dependencies]
 # `testing::arena()` and `testing::CountingBump`: the tests' arena, and one that counts frees.
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

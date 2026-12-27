@@ -26,13 +26,11 @@ alloc = []
 [dependencies]
 blaze-ids = { path = "../blaze-ids", default-features = false }
 blake3.workspace = true
-blaze-own.workspace = true
 
 [dev-dependencies]
 # `verified_tests`: the property test, the fuzz and its planted controls.
 blaze-sim.workspace = true
 # `testing::heap()`, a test's allocator (D170 C1: no `Global` in tests either), and `Inline`.
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

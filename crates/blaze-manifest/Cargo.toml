@@ -22,7 +22,6 @@ native = ["dep:serde_json", "dep:blaze-json-check"]
 cargo_metadata = ["dep:cargo_metadata", "dep:serde_json"]
 
 [dependencies]
-blaze-own.workspace = true
 # Cargo.toml and Cargo.lock, read with every key's byte range (`layout`, `lock`, `rustflags`).
 toml_edit.workspace = true
 toml.workspace = true
@@ -48,7 +47,6 @@ cargo_metadata = { version = "0.23.1", optional = true }
 
 [dev-dependencies]
 # `blaze_own::testing::heap()`, the tests' root allocator.
-blaze-own = { workspace = true, features = ["testing"] }
 # `Root`: the root heap a test makes at its top (src/layout/meta_tests.rs), its handles borrowed.
 blaze-mem.workspace = true
 # `tests/layout.rs` and `native::tests`: exercise `native` + JSON fixture decoding under `blaze test`.

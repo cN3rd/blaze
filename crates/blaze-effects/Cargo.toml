@@ -26,14 +26,12 @@ blaze-ids.workspace = true
 blaze-int.workspace = true
 # `Vec` and `Alloc<'a>`: the walk's side tables and the summaries, in the allocator the caller
 # names.
-blaze-own.workspace = true
 # `EffectSet`, `EffectError`, `check_exact_effects`: the five words and the exact-list rule, one
 # home (crates/blaze-ty/src/effect_ty.rs).
 blaze-ty.workspace = true
 
 [dev-dependencies]
 # The test heap (`blaze_own::testing::heap()`).
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

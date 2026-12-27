@@ -31,14 +31,12 @@ blaze-format.workspace = true
 # A bucket hash's digits through `{}`.
 const-hex.workspace = true
 # `Vec`: every builder's rows, in the allocator its caller names.
-blaze-own.workspace = true
 # `eq_canonical`: Rust's Unicode canonical equivalence for selective `#[macro_use(..)]` allowlists.
 unicode-normalization.workspace = true
 
 [dev-dependencies]
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: the tests' root allocator (D102).
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

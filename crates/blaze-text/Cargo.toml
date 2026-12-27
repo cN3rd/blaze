@@ -16,7 +16,6 @@ doctest = false
 [dependencies]
 # The growable sink (`String<A>`), the collections `Show` is implemented for, the vector
 # `sep_by` fills and `ParseIn`, the error of a parse that also allocates.
-blaze-own.workspace = true
 # Every integer conversion (no bare `as`).
 blaze-int.workspace = true
 # Bytes as hex digits (`Writes::hex_bytes`, JSON's `\u00XX`) and the digit tables of every radix
@@ -25,7 +24,6 @@ const-hex.workspace = true
 
 [dev-dependencies]
 # `blaze_own::testing::heap()` for the tests and `Heap::process()` for the cost example's `main`.
-blaze-own = { workspace = true, features = ["testing"] }
 # Properties: every writer against `core::fmt`, float round trips, parse offsets; with a
 # planted-bug control.
 blaze-sim.workspace = true

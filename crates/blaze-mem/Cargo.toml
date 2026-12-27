@@ -16,7 +16,6 @@ doctest = false
 [dependencies]
 # `String<A>`, `format_in!` and `format_into!` are blaze-own's, re-exported; `std` for its
 # `AsRef<OsStr>` and `AsRef<Path>`.
-blaze-own = { workspace = true, features = ["std"] }
 blaze-reclaim.workspace = true
 # Shared measured counters: allocator, frames, hashing and system calls add to
 # thread-local cells here; stats and telemetry read the same snapshots.
@@ -37,7 +36,6 @@ blaze-check.workspace = true
 
 [dev-dependencies]
 # `testing::heap()`: the general allocator a test holds up against a frame's arena flag.
-blaze-own = { workspace = true, features = ["std", "testing"] }
 rand_xoshiro.workspace = true
 blaze-int.workspace = true
 blaze-sim.workspace = true

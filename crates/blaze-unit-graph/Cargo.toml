@@ -15,7 +15,6 @@ doctest = false
 
 [dependencies]
 # `String`, `Vec`, `BTreeMap`: every owner in the caller's allocator.
-blaze-own.workspace = true
 # A missing record's key in words (`SourceError`).
 const-hex.workspace = true
 # The packages' facts (`layout::Member`) and the lock (`lock::Lock`), on blaze's own crates only.
@@ -41,7 +40,6 @@ toml.workspace = true
 [dev-dependencies]
 # `blaze_own::testing`: the tests' heap and bump (no `Alloc::global()`); `testing` turns on
 # blaze-own's `std` itself.
-blaze-own = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true
 
 [lints]

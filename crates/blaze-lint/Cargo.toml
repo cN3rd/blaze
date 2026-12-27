@@ -21,7 +21,6 @@ hashbrown.workspace = true
 # `tokenize`: an item's own bytes to rustc_lexer's tokens, the one lex every rule shares.
 blaze-lex.workspace = true
 # `cap::Vec` and `Alloc`: the findings' columns and the pass's scratch, in the caller's allocator.
-blaze-own.workspace = true
 # `Put` and `Writes`: a finding's message, written from its template and arguments.
 blaze-text.workspace = true
 # `Hasher::new_derive_key`: a rule set's identity, which joins every finding record's key.
@@ -42,7 +41,6 @@ edition.workspace = true
 [dev-dependencies]
 blaze-sim.workspace = true
 # `testing`: the heap the tests lint in.
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

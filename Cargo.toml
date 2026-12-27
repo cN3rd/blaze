@@ -58,7 +58,6 @@ rustc_lexer.opt-level = 3
 # native_so_descriptor, impls, sha512): opt-level = 2 cuts debug test runtime by ~10x while
 # keeping dev rebuilds fast.
 blaze-fixed.opt-level = 2
-blaze-own.opt-level = 2
 blaze-ids.opt-level = 2
 blaze-ty.opt-level = 2
 blaze-solve.opt-level = 2
@@ -267,7 +266,6 @@ blaze-manifest = { path = "crates/blaze-manifest" }
 blaze-mem = { path = "crates/blaze-mem" }
 blaze-native = { path = "crates/blaze-native" }
 blaze-native-object = { path = "crates/blaze-native-object" }
-blaze-own = { path = "crates/blaze-own" }
 blaze-pack = { path = "crates/blaze-pack" }
 blaze-paths = { path = "crates/blaze-paths" }
 phf = { version = "0.14.0", default-features = false, features = ["macros"] }

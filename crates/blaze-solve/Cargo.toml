@@ -20,17 +20,15 @@ foldhash.workspace = true
 hashbrown.workspace = true
 blaze-fnv.workspace = true
 # `Vec` and `Alloc`: every column, pool and stack, in the allocator the caller names.
-blaze-own.workspace = true
 # `HashMap`: the task cache's index from a canonical input's hash to its row. By path, not the
 # workspace entry, which turns on the `serde` and `shared` adapters and crates from outside.
 
 [features]
 # The test language, its arena and its in-memory world (src/testing/), on `std`: for this crate's
 # tests (always on under `cfg(test)`) and `examples/cost.rs`.
-testing = ["blaze-own/std", "blaze-own/testing"]
+testing = []
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 # The cost example's entry frame and each test's top frame: memory from the OS, handed down.
 blaze-mem.workspace = true
 # `check`, `control`: the prefilter's property and its planted-bug control.

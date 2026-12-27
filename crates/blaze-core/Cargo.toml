@@ -28,7 +28,6 @@ blaze-mem.workspace = true
 # (lock.rs) and parks (wait.rs) add to the thread's cells.
 # `SortedTexts`: a listing's names as one buffer and its ends (`listing`). Already under
 # blaze-mem, so no new crate in the graph.
-blaze-own.workspace = true
 crossbeam-channel.workspace = true
 crossbeam-queue.workspace = true
 rand_xoshiro.workspace = true
@@ -62,5 +61,4 @@ workspace = true
 [dev-dependencies]
 blaze-ids.workspace = true
 # The tests' root allocator (`blaze_own::testing::TestHeap`), never `Global`.
-blaze-own = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true

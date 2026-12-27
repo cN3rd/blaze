@@ -35,7 +35,6 @@ const-hex.workspace = true
 # `Shown` and text writers (`ambient`).
 blaze-text.workspace = true
 # Allocator handles and collections (`blaze-own`).
-blaze-own = { workspace = true, features = ["std"] }
 # A plain `fn main`'s one frame (memory from the OS), handed down in place of a heap from nowhere.
 blaze-lex.workspace = true
 rustc_lexer.workspace = true
@@ -47,7 +46,6 @@ blaze-toolchain.workspace = true
 
 [dev-dependencies]
 # Script tests: a test's root allocator (`blaze_own::testing::heap()`, D102).
-blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-sim.workspace = true
 
 [lints]

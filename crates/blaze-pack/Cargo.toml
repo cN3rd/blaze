@@ -22,7 +22,6 @@ blake3.workspace = true
 # Lock file reader (`Lock`, `LockId`, `LockSource`, `Checksum`) for `plan`.
 blaze-manifest = { workspace = true, default-features = false }
 # Explicit allocator handles and owning containers (`Alloc`, `Bump`, `Vec`, `String`, `FixedString`).
-blaze-own.workspace = true
 # Text formatting without `core::fmt` (`Show`, `Put`, `Writes`).
 blaze-text.workspace = true
 # Unicode NFD decomposition for case- and normalization-insensitive path collision checks.
@@ -31,7 +30,6 @@ unicode-normalization.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

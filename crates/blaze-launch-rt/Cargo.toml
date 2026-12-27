@@ -29,7 +29,6 @@ base64.workspace = true
 # `zygote`: the test pool, a child's steps, the report form and the OS-call classifier it drives.
 blaze-run.workspace = true
 # `zygote`: the driver's vectors, in the allocator the caller names.
-blaze-own.workspace = true
 # Hex, its one home: record paths and ids, `BLAZE_LAUNCH_*` symbols, fault and signal lines.
 const-hex.workspace = true
 # `code_unwind`: a code record's unwind entry (blaze-code eh.rs), registered before its slot's
@@ -64,7 +63,6 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security"] }
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 # examples/fork_smoke: its entry's frame (memory from the OS), handed to the zygote.
 blaze-mem.workspace = true
 # sample/tests.rs: the frame check's property and planted-bug control, the pace's property.

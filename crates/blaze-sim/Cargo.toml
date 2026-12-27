@@ -17,7 +17,6 @@ doctest = false
 # `Vec`, `Arc`, `String<A>` and `Alloc`: the engine's buffers, a drawn name and the observe block's
 # lines; `testing` for `testing::TestHeap`, the test root the engine's own buffers live in (`Root`,
 # lib.rs). It turns on blaze-own's `std` feature too.
-blaze-own = { workspace = true, features = ["testing"] }
 # `SplitMix64`: deterministic choices for a given seed.
 rand_xoshiro.workspace = true
 blaze-int.workspace = true

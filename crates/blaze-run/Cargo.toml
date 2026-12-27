@@ -25,7 +25,6 @@ blaze-code.workspace = true
 # (`Writer<Own<_>>`). By path: the workspace entry turns on its `serde`.
 blaze-format.workspace = true
 # Every collection: `Vec`, `VecDeque`, `SortedMap`, `SortedSet`, `Soa` (no `alloc`).
-blaze-own.workspace = true
 # The two insert-heavy maps (the tier's reverse map, the suite's postings), where a sorted
 # vector would shift its tail on almost every insert.
 # A key's digits in an error (its first eight bytes) and in a report's JSON (all 32).
@@ -38,7 +37,6 @@ blake3.workspace = true
 blaze-sim.workspace = true
 # `blaze_own::testing::heap().alloc()`, the tests' root allocator the simulations hand every
 # machine.
-blaze-own = { workspace = true, features = ["testing"] }
 # `sim/declare.rs`: the run wire's bytes (`blaze_launch::wire::run`) between the parent and
 # the simulated program.
 blaze-launch.workspace = true

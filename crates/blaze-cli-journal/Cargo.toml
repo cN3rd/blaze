@@ -16,7 +16,6 @@ doctest = false
 [dependencies]
 const-hex.workspace = true
 blake3.workspace = true
-blaze-own.workspace = true
 blaze-mem.workspace = true
 object.workspace = true
 tempfile.workspace = true
@@ -25,7 +24,6 @@ blaze-paths.workspace = true
 blaze-tool-rt.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-sim.workspace = true
 
 [lints]

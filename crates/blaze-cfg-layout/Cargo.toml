@@ -15,11 +15,9 @@ doctest = false
 
 [dependencies]
 blaze-lir.workspace = true
-blaze-own.workspace = true
 
 [dev-dependencies]
 blaze-code.workspace = true
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

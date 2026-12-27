@@ -19,11 +19,9 @@ blaze-flow.workspace = true
 blaze-format = { path = "../blaze-format", default-features = false }
 blaze-ids = { path = "../blaze-ids", default-features = false }
 blaze-lir.workspace = true
-blaze-own.workspace = true
 blaze-zir.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

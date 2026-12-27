@@ -17,7 +17,6 @@ doctest = false
 gimli.workspace = true
 blaze-code.workspace = true
 leb128.workspace = true
-blaze-own.workspace = true
 
 [dev-dependencies]
 blaze-mem.workspace = true
