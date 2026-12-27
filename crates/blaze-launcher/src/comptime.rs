@@ -15,8 +15,6 @@
 //! `dlsym` and errno cell on macOS. Linux still refuses execution until its
 //! compile-time guest confinement is established.
 
-use blaze_own::BoxCompat;
-use blaze_own::cap::VecCompat;
 use core::ffi::{c_char, c_int};
 use core::time::Duration;
 
@@ -24,7 +22,7 @@ use blaze_comptime_sys::comptime::wire::split_frame;
 use blaze_comptime_sys::comptime::{Nanos, WireLimits};
 use blaze_comptime_sys::child::{self, Binding, ChildFault, ChildOpts, InstallError, Real, Transport, TransportError};
 use blaze_comptime_sys::{Limits, Os};
-use blaze_own::Alloc;
+use std::{alloc::AllocError, collections::TryReserveError};
 use std::vec::Vec;
 use rustix::{event::{PollFd, PollFlags}, io::Errno, time::{ClockId, Timespec}};
 use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd};
@@ -50,7 +48,7 @@ pub(crate) enum ComptimeError {
     /// The host page size is not a valid power of two.
     Page(usize),
     NoReal { missing: &'static str },
-    TransportAlloc(blaze_own::AllocFailure),
+    TransportAlloc(AllocError),
     Install(InstallError),
     Args(ChildFault),
     /// The table has no `exit` of the layer: a bug of blaze-comptime-sys (every row has a
@@ -108,9 +106,15 @@ fn malformed_frame(why: blaze_comptime_sys::comptime::wire::WireError) -> Transp
     TransportError::Frame
 }
 
-fn frame_alloc(why: blaze_own::AllocFailure) -> TransportError {
+fn frame_alloc(why: TryReserveError) -> TransportError {
     crate::write_stderr_line("blaze: allocating compile-time host frame failed: ", &why);
     io(Errno::NOMEM)
+}
+
+fn append_frame(into: &mut Vec<u8>, bytes: &[u8]) -> Result<(), TransportError> {
+    into.try_reserve(bytes.len()).map_err(frame_alloc)?;
+    into.extend_from_slice(bytes);
+    Ok(())
 }
 
 impl Pipe {
@@ -124,17 +128,17 @@ impl Pipe {
         if into.is_empty() {
             // Coalesced whole frames need only one copy.
             if let Some((body, took)) = split_frame(bytes, WireLimits::SHIPPED).map_err(malformed_frame)? {
-                into.try_extend_from_slice(body).map_err(frame_alloc)?;
+                append_frame(into, body)?;
                 self.pending.start = self.pending.start.checked_add(took)
                     .filter(|end| *end <= self.pending.end)
                     .ok_or(TransportError::Frame)?;
                 return Ok(true);
             }
-            { into.try_extend_from_slice(bytes).map_err(frame_alloc)?; }
+            append_frame(into, bytes)?;
             self.pending.start = self.pending.end;
             return Ok(false);
         }
-        { into.try_extend_from_slice(bytes).map_err(frame_alloc)?; }
+        append_frame(into, bytes)?;
         self.pending.start = self.pending.end;
         let frame = into.as_mut_slice();
         let Some((body, took)) = split_frame(frame, WireLimits::SHIPPED).map_err(malformed_frame)? else {
@@ -165,7 +169,7 @@ impl Transport for Pipe {
         Ok(())
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> Result<(), TransportError> {
+    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> {
         into.clear();
         let deadline = mono().map_err(io)?.saturating_add(ANSWER_WITHIN_NS);
         loop {
@@ -229,9 +233,8 @@ fn real() -> Result<Real, ComptimeError> {
 }
 
 /// Installs the layer on [`FD`]: the host's `Hello`, the working directory and the arguments
-/// cross now. `alloc` is the process's, for the layer's own state (never the code's `malloc`,
-/// never `Global`).
-pub(crate) fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
+/// cross now.
+pub(crate) fn install() -> Result<(), ComptimeError> {
     // Inherited across the launcher's exec only. A later exec must not keep
     // the host waiting for EOF on this child's transport.
     // SAFETY: F_GETFD probes an untrusted inherited number without borrowing it.
@@ -250,15 +253,14 @@ pub(crate) fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
     if page == 0 || !page.is_power_of_two() {
         return Err(ComptimeError::Page(page));
     }
-    let page = blaze_own::blaze_int::Cast::<usize, u64>::widen(page);
+    let page = page as u64;
     let real = real()?;
     // SAFETY: F_GETFD proved ownership of the inherited transport descriptor.
     let pipe = Pipe { fd: unsafe { OwnedFd::from_raw_fd(FD) }, pending: 0..0, chunk: [0; CHUNK] };
-    // The layer keeps its transport for the process's life: a box in `alloc`, never freed.
-    let pipe = blaze_own::try_box_in(pipe, alloc)
-        .map_err(|refused| ComptimeError::TransportAlloc(refused.why))?;
-    let transport: &'static mut dyn Transport = std::boxed::Box::leak_static(pipe);
-    let opts = ChildOpts { os: OS, limits: Limits { page, .. }, alloc, transport, real };
+    // The layer keeps its transport for the process's life.
+    let pipe = Box::try_new(pipe).map_err(ComptimeError::TransportAlloc)?;
+    let transport: &'static mut dyn Transport = Box::leak(pipe);
+    let opts = ChildOpts { os: OS, limits: Limits { page, .. }, transport, real };
     child::install(opts).map_err(ComptimeError::Install)
 }
 

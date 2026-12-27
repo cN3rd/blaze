@@ -29,6 +29,7 @@ sha2.workspace = true
 # On Windows (experimental v0.2), `blaze-launcher.exe` prints a typed refusal naming #1389 and
 # exits 127 without pulling Unix-only runtime dependencies.
 [target.'cfg(unix)'.dependencies]
+arrayvec.workspace = true
 blaze-launch.workspace = true
 blaze-launch-rt.workspace = true
 blaze-report.workspace = true

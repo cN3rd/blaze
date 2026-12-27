@@ -11,6 +11,7 @@
 use crate::comptime;
 
 use std::ffi::{CStr, CString, OsStr, OsString, c_char};
+use std::fmt;
 use std::io::{IsTerminal as _, Read as _, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -22,8 +23,6 @@ use std::time::{Duration, Instant};
 use blaze_launch::wire::run::{COMPLETION_FRAME_MAX, COMPLETION_PREFIX, PANIC_PAYLOAD_MAX, PanicPayload, TestCompletion};
 use blaze_launch_rt::run_mode::{Bind, BindError, Dlsym, End, STOPPED};
 use rustix::io::Errno;
-use blaze_text::adapt::PutDisplay as _;
-use blaze_text::{Put, Show, Writes};
 
 /// The exit status of a launcher that could not start its program: as a shell's for a
 /// command it could not run.
@@ -58,11 +57,9 @@ unsafe fn take_launch_var(name: &CStr) -> Option<OsString> {
 }
 
 fn report_error(why: &str) {
-    use blaze_own::SharedAlloc;
     use std::string::String;
     use blaze_report::frame::{self, Caps, Choice};
 
-    let alloc = SharedAlloc::global().local();
     let caps = if std::io::stderr().is_terminal() {
         let mut vars = std::vec::Vec::new();
         vars.extend(std::env::vars_os());
@@ -80,7 +77,7 @@ fn report_error(why: &str) {
         Caps::LINES
     };
     let mut out = String::new();
-    frame::message(&mut out, blaze_report::Severity::Error, why, &[], caps, alloc);
+    frame::message(&mut out, blaze_report::Severity::Error, why, &[], caps);
     say(&[out.as_bytes()]);
 }
 
@@ -332,7 +329,7 @@ fn read_config(exe: &Path) -> std::io::Result<String> {
     let file = open_launch_file(&sidecar_path_for(exe))?;
     let mut text = String::new();
     // Bound the read itself, including a file growing after the metadata check.
-    file.take(blaze_own::blaze_int::Cast::<usize, u64>::widen(STUB_SLOT_SIZE) + 1).read_to_string(&mut text)?;
+    file.take((STUB_SLOT_SIZE as u64) + 1).read_to_string(&mut text)?;
     if text.len() > STUB_SLOT_SIZE {
         return Err(std::io::ErrorKind::InvalidData.into());
     }
@@ -718,7 +715,7 @@ fn panic_callback_address() -> u64 {
     let ptr = unsafe {
         core::mem::transmute::<unsafe extern "C" fn(*const u8, usize), *const ()>(report_test_panic)
     };
-    blaze_own::blaze_int::Cast::<usize, u64>::widen(ptr.expose_provenance())
+    (ptr.expose_provenance() as u64)
 }
 
 fn return_callback_address() -> u64 {
@@ -726,7 +723,7 @@ fn return_callback_address() -> u64 {
     let ptr = unsafe {
         core::mem::transmute::<extern "C" fn(), *const ()>(report_test_return)
     };
-    blaze_own::blaze_int::Cast::<usize, u64>::widen(ptr.expose_provenance())
+    (ptr.expose_provenance() as u64)
 }
 
 impl Bind for TestBind {
@@ -871,7 +868,6 @@ mod completion_tests {
 fn run_mode(
     fd: OsString,
     boot_image: Option<(&Path, &[u8])>,
-    shared: blaze_own::SharedAlloc<'static>,
 ) -> ! {
     use blaze_launch::{grants, telemetry};
     use blaze_launch_rt::run_mode::{self, EntryForm, Folder, Handed, LauncherOwn, ObservedBind, Start};
@@ -1030,14 +1026,14 @@ fn run_mode(
     }
     let remap_bins = match bin_map {
         None => false,
-        Some(raw) => match run_mode::bin_remap::install(raw.as_encoded_bytes(), shared.local()) {
+        Some(raw) => match run_mode::bin_remap::install(raw.as_encoded_bytes()) {
             Ok(active) => active,
             Err(why) => stop(CANNOT_RUN, &why.to_string()),
         },
     };
     let remap_workspace = match workspace {
         None => false,
-        Some(raw) => match run_mode::bin_remap::install_workspace(raw.as_encoded_bytes(), shared.local()) {
+        Some(raw) => match run_mode::bin_remap::install_workspace(raw.as_encoded_bytes()) {
             Ok(()) => true,
             Err(why) => stop(CANNOT_RUN, &why.to_string()),
         },
@@ -1156,7 +1152,6 @@ fn run_mode(
                 handed,
                 ObservedBind::new(bind),
                 end,
-                shared,
             )
         } else {
             run_mode::run(
@@ -1168,7 +1163,6 @@ fn run_mode(
                 handed,
                 bind,
                 end,
-                shared,
             )
         };
         match ran {
@@ -1194,7 +1188,7 @@ fn run_mode(
         // launcher ends the process as the entry's return from C `main` does, through the
         // layer's `exit`.
         Form::Comptime => 'comptime: {
-            if let Err(why) = comptime::install(shared.local()) {
+            if let Err(why) = comptime::install() {
                 break 'comptime why.to_string();
             }
             let (argc, argv) = match comptime::argv() {
@@ -1215,7 +1209,7 @@ fn run_mode(
                 Err(why) => break 'comptime why.to_string(),
             };
             match run_mode::run(
-                socket, &folder, start.entry, None, None, Handed::Comptime(args), table, End::Return, shared,
+                socket, &folder, start.entry, None, None, Handed::Comptime(args), table, End::Return,
             ) {
                 Ok(status) => comptime::exit(status).to_string(),
                 Err(why) => why.to_string(),
@@ -1251,11 +1245,10 @@ fn viewer_config_from_args() -> blaze_launch_rt::viewer::ViewerConfig {
     cfg
 }
 
-/// Runs the local loopback telemetry viewer daemon until idle expiry, its tables in `shared`
-/// (the heap `main` named).
-fn run_viewer_daemon(shared: blaze_own::SharedAlloc<'static>) -> ! {
+/// Runs the local loopback telemetry viewer daemon until idle expiry.
+fn run_viewer_daemon() -> ! {
     let cfg = viewer_config_from_args();
-    match blaze_launch_rt::viewer::start_in(cfg, shared, blaze_core::wait::Monotonic::new()) {
+    match blaze_launch_rt::viewer::start_in(cfg, blaze_core::wait::Monotonic::new()) {
         Ok(handle) => {
             handle.wait();
             std::process::exit(0);
@@ -1461,55 +1454,39 @@ enum BundleReadError {
     PayloadSize(u64),
 }
 
-fn write_errno<P: Put + ?Sized>(out: &mut P, operation: &str, errno: Errno) {
-    out.str("cannot ");
-    out.str(operation);
-    out.str(": ");
-    out.str(&std::io::Error::from(errno).to_string());
+fn write_errno(out: &mut fmt::Formatter<'_>, operation: &str, errno: Errno) -> fmt::Result {
+    write!(out, "cannot {operation}: {}", std::io::Error::from(errno))
 }
 
 fn sys_errno(error: rustix::io::Errno) -> Errno {
     error
 }
 
-impl Show for BundleReadError {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl fmt::Display for BundleReadError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             #[cfg(target_os = "macos")]
             Self::Path(errno) => write_errno(out, "prepare executable path", errno),
             Self::Open(errno) => write_errno(out, "open executable", errno),
             Self::Stat(errno) => write_errno(out, "read executable metadata", errno),
             Self::Read(errno) => write_errno(out, "read executable", errno),
-            Self::NotRegular => {
-                out.str("bundle executable path does not name a regular file");
-            }
+            Self::NotRegular => out.write_str("bundle executable path does not name a regular file"),
             Self::ExecutableSize(size, why) => {
-                out.str("invalid bundle executable size ").int(size).str(": ").put_display(&why);
+                write!(out, "invalid bundle executable size {size}: {why}")
             }
             Self::InvalidMtime(value, why) => {
-                out.str("invalid bundle executable mtime nanoseconds ").put_display(&value).str(": ").put_display(&why);
+                write!(out, "invalid bundle executable mtime nanoseconds {value}: {why}")
             }
-            Self::ReadRange => {
-                out.str("unexpected end of bundle executable");
-            }
-            Self::OffsetOverflow => {
-                out.str("bundle executable read offset overflow");
-            }
+            Self::ReadRange => out.write_str("unexpected end of bundle executable"),
+            Self::OffsetOverflow => out.write_str("bundle executable read offset overflow"),
             Self::Map(errno) => write_errno(out, "mmap bundle executable", errno),
-            Self::PageSize(why) => {
-                out.str("cannot query host page size for bundle mapping: ");
-                out.put_display(&why);
-            }
-            Self::Format(ref why) => {
-                why.show(out);
-            }
+            Self::PageSize(why) => write!(out, "cannot query host page size for bundle mapping: {why}"),
+            Self::Format(ref why) => fmt::Display::fmt(why, out),
             Self::PayloadOverflow(size, why) => {
-                out.str("invalid bundle payload size ").int(size).str(": ").put_display(&why);
+                write!(out, "invalid bundle payload size {size}: {why}")
             }
             Self::PayloadSize(size) => {
-                out.str("bundle payload exceeds the bundle archive size limit: ");
-                out.int(size);
-                out.str(" bytes");
+                write!(out, "bundle payload exceeds the bundle archive size limit: {size} bytes")
             }
         }
     }
@@ -1520,7 +1497,7 @@ fn read_bundle_at(fd: &OwnedFd, mut at: u64, mut out: &mut [u8]) -> Result<(), B
         match retry_rustix(|| rustix::io::pread(fd, &mut *out, at)) {
             Ok(0) => return Err(BundleReadError::ReadRange),
             Ok(n) => {
-                at = at.checked_add(blaze_own::blaze_int::Cast::<usize, u64>::widen(n))
+                at = at.checked_add((n as u64))
                     .ok_or(BundleReadError::OffsetOverflow)?;
                 out = out.get_mut(n..).ok_or(BundleReadError::ReadRange)?;
             }
@@ -1652,38 +1629,38 @@ fn read_bundle(
     Ok(Some((slice, proof)))
 }
 
+fn stop_bundle(why: fmt::Arguments<'_>, overflow: &str) -> ! {
+    use fmt::Write as _;
+    let mut text = arrayvec::ArrayString::<8192>::new();
+    match text.write_fmt(why) {
+        Ok(()) => stop(CANNOT_RUN, text.as_str()),
+        Err(_) => stop(CANNOT_RUN, overflow),
+    }
+}
+
 fn start_bundle(
     bundle: blaze_launch_rt::run_mode::MmapBundleSlice,
     proof: blaze_launch_rt::run_mode::VerifiedBundleProof,
     exe: &Path,
-    shared: blaze_own::SharedAlloc<'static>,
 ) -> ! {
     use blaze_launch_rt::run_mode::{self, EntryForm, Handed};
 
     let failed = |why: run_mode::RunModeError| -> ! {
-        let mut text = blaze_own::FixedString::<8192>::new();
-        text.str("JIT bundle ")
-            .show(blaze_own::OsStr::from_bytes(exe.as_os_str().as_bytes()))
-            .str(" could not start: ");
-        match why {
-            run_mode::RunModeError::BootImage { why } => {
-                text.str(why);
-            }
-            error => {
-                text.put_display(&error);
-            }
-        }
-        match text.text() {
-            Ok(text) => stop(CANNOT_RUN, text),
-            Err(blaze_own::Overflow { .. }) => stop(CANNOT_RUN, "JIT bundle startup diagnostic exceeds the text limit"),
-        }
+        let why: &dyn fmt::Display = match &why {
+            run_mode::RunModeError::BootImage { why } => why,
+            error => error,
+        };
+        stop_bundle(
+            format_args!("JIT bundle {} could not start: {why}", exe.display()),
+            "JIT bundle startup diagnostic exceeds the text limit",
+        )
     };
     let start = match run_mode::bundle_start(&bundle, &proof) {
         Ok(start) => start,
         Err(why) => failed(why),
     };
     let run = |handed| -> ! {
-        match run_mode::run_bundle(bundle, proof, start, handed, shared) {
+        match run_mode::run_bundle(bundle, proof, start, handed) {
             Ok(never) => match never {},
             Err(why) => failed(why),
         }
@@ -1702,10 +1679,6 @@ pub(crate) fn main() {
     // Before any thread and any wait: a stub's wait and the control thread's use direct
     // system calls, which keep no per-thread state (THREADS.md D6; blaze_launch_rt::stub_wait).
     blaze_core::wait::choose(blaze_core::wait::Waits::Direct);
-    // An entry that takes no grant yet (a plain `fn main`), and the one heap here that must be
-    // shared across threads and freed: a frame is neither, so this stays the global heap's
-    // handle until the launcher's entry is handed one (lane H3's report).
-    let shared = blaze_own::SharedAlloc::global();
     // The root of real-OS authority, taken once here, in the entry, and handed down: only a
     // hosted program's world is made with it (`make_host`); taking it costs nothing.
     let exe = match launcher_path() {
@@ -1714,17 +1687,13 @@ pub(crate) fn main() {
     };
     // Both bundle scopes boot before any EMBEDDED_STUB_SLOT configuration is consulted.
     match read_bundle(&exe) {
-        Ok(Some((bundle, proof))) => start_bundle(bundle, proof, &exe, shared),
+        Ok(Some((bundle, proof))) => start_bundle(bundle, proof, &exe),
         Ok(None) => {}
         Err(why) => {
-            let mut text = blaze_own::FixedString::<8192>::new();
-            text.str("JIT bundle check of ")
-                .show(blaze_own::OsStr::from_bytes(exe.as_os_str().as_bytes()))
-                .str(" failed: ").show(&why);
-            match text.text() {
-                Ok(text) => stop(CANNOT_RUN, text),
-                Err(blaze_own::Overflow { .. }) => stop(CANNOT_RUN, "JIT bundle check diagnostic exceeds the text limit"),
-            }
+            stop_bundle(
+                format_args!("JIT bundle check of {} failed: {why}", exe.display()),
+                "JIT bundle check diagnostic exceeds the text limit",
+            )
         }
     }
     let launch_fd_env = CStr::from_bytes_with_nul(b"BLAZE_LAUNCH_FD\0")
@@ -1744,12 +1713,12 @@ pub(crate) fn main() {
             (None, None) => None,
             (None, Some(_)) | (Some(_), None) => stop(CANNOT_RUN, "incomplete cached program. Rebuild with `blaze build`."),
         };
-        run_mode(fd, boot_image, shared);
+        run_mode(fd, boot_image);
     }
     let helper = if has_patched_stub_slot() { None } else { std::env::args_os().nth(1) };
     if let Some(first) = helper {
         if first == "--viewer" {
-            run_viewer_daemon(shared);
+            run_viewer_daemon();
         } else if first == "--open-explore" {
             ensure_viewer_and_open_explore();
         }
@@ -1821,7 +1790,6 @@ pub(crate) fn main() {
                 handed,
                 LauncherOwn::new(Dlsym),
                 End::Exit,
-                shared,
             ) {
                 Ok(status) => stop(STOPPED, &format!("the run returned status {status} where it ends the process (End::Exit)")),
                 Err(why) => stop(STOPPED, &why.to_string()),

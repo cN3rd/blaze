@@ -119,9 +119,7 @@ fn restricted_launcher_runs_the_parent_entry_without_a_sidecar() {
     use blaze_code::unwind::Frame;
     use blaze_tier::record::{Emitted, encode, seal};
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
-    let mut main = Emitted::new_in(alloc);
+    let mut main = Emitted::new_in();
     // AArch64: mov w0, #0; ret
     for instruction in [0x5280_0000u32, 0xD65F_03C0] {
         main.code.extend_from_slice(&instruction.to_le_bytes());
@@ -351,15 +349,13 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     const MOVZ_W0_42: u32 = 0x5280_0540;
     const MOVZ_X0_256: u32 = 0xD280_2000;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     let main_sym = CodeSymbol([0x11; 32]);
     let work_sym = CodeSymbol([0x22; 32]);
     let malloc_sym = CodeSymbol::of_name("malloc");
     let free_sym = CodeSymbol::of_name("free");
 
     // `work`: `mov w0, #42; ret`
-    let mut work_rec = Emitted::new_in(alloc);
+    let mut work_rec = Emitted::new_in();
     for inst in [MOVZ_W0_42, RET] {
         work_rec.code.extend_from_slice(&inst.to_le_bytes());
     }
@@ -369,7 +365,7 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     let work_id = *blake3::hash(&work_bytes).as_bytes();
 
     // `main`: calls `work()` twice, then `malloc(256)` and `free(ptr)`
-    let mut main_rec = Emitted::new_in(alloc);
+    let mut main_rec = Emitted::new_in();
     let insts: [u32; 17] = [
         STP_FP_LR_PRE32, // 0
         MOV_FP_SP,       // 4
@@ -568,8 +564,6 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
     const CMP_W0_W1: u32 = 0x6B01_001F;
     const B_EQ_PLUS16: u32 = 0x5400_0080;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     let emit = |rec: &mut Emitted<'_>, inst: u32| {
         rec.code.extend_from_slice(&inst.to_le_bytes());
     };
@@ -611,7 +605,7 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
     };
 
     let main_sym = CodeSymbol([0x44; 32]);
-    let mut main_rec = Emitted::new_in(alloc);
+    let mut main_rec = Emitted::new_in();
     emit(&mut main_rec, STP_FP_LR_PRE16);
     emit(&mut main_rec, MOV_FP_SP);
 
@@ -708,8 +702,6 @@ fn linux_teardown_with_concurrent_publishes_never_corrupts_heap() {
     const SLOTS: u32 = 2500;
     const ITERS: usize = 40;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     let sym_of = |idx: u32| -> CodeSymbol {
         let mut bytes = [0u8; 32];
         bytes[0..4].copy_from_slice(&idx.to_le_bytes());
@@ -719,7 +711,7 @@ fn linux_teardown_with_concurrent_publishes_never_corrupts_heap() {
 
     // One tiny valid function with a DWARF `.eh_frame` entry (`Frame::PLAIN`), shared across
     // `main` and all speculative slots so every `Down::Publish` calls `__register_frame`.
-    let mut rec = Emitted::new_in(alloc);
+    let mut rec = Emitted::new_in();
     rec.code.extend_from_slice(&MOVZ_W0_0.to_le_bytes());
     rec.code.extend_from_slice(&RET.to_le_bytes());
     rec.unwind_frame = Some(Frame::PLAIN);
@@ -821,14 +813,12 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     const MOVZ_W0_0: u32 = 0x5280_0000;
     const RET: u32 = 0xD65F_03C0;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     let main_sym = CodeSymbol([0x71; 32]);
     let cb_sym = CodeSymbol([0x72; 32]);
 
     // `cb` (stays stubbed until `exit(0)` invokes it as a guest `atexit` handler!):
     // writes `"atexit-ok\n"` (10 bytes) to stdout (`fd = 1`) via `write` and returns.
-    let mut cb_rec = Emitted::new_in(alloc);
+    let mut cb_rec = Emitted::new_in();
     let emit = |rec: &mut Emitted<'_>, inst: u32| {
         rec.code.extend_from_slice(&inst.to_le_bytes());
     };
@@ -867,7 +857,7 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     // `main`: loads `cb`'s entry thunk address from `address_word` into `x0`, calls `atexit(x0)`,
     // and returns 0. `cb` is NOT published before `main` returns, so its lazy stub MUST fire
     // during `exit(0)` and be answered by `blaze-run-control` before our quiesce hook stops it.
-    let mut main_rec = Emitted::new_in(alloc);
+    let mut main_rec = Emitted::new_in();
     emit(&mut main_rec, STP_FP_LR_PRE32);
     emit(&mut main_rec, MOV_FP_SP);
     let cb_addr_at = u32::try_from(main_rec.code.len()).expect("site offset");
@@ -975,8 +965,6 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     const MAIN_VAL: u64 = 0xDEAD_BEEF_CAFE_BABE;
     const WORKER_VAL: u64 = 0x0000_0000_0000_9999;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     let emit = |rec: &mut Emitted<'_>, inst: u32| {
         rec.code.extend_from_slice(&inst.to_le_bytes());
     };
@@ -1015,14 +1003,14 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     let tls_sym = CodeSymbol([0x87; 32]);
 
     // 1. TLS template datum (`Space::Tls`): 8 bytes holding `INIT_VAL`.
-    let mut tls_datum = Datum::new_in(Place::ReadOnly, 3, alloc);
+    let mut tls_datum = Datum::new_in(Place::ReadOnly, 3);
     tls_datum.bytes.extend_from_slice(&INIT_VAL.to_le_bytes());
     let mut tls_datum_bytes = std::vec::Vec::new();
     tls_datum.seal().expect("tls datum seals").encode(&mut tls_datum_bytes);
     let tls_datum_id = *blake3::hash(&tls_datum_bytes).as_bytes();
 
     // 2. `tls_ender(x0 = table)`: clears `*table.root_at`, frees `table.slots[0]` and `table`.
-    let mut ender_rec = Emitted::new_in(alloc);
+    let mut ender_rec = Emitted::new_in();
     let t_free = ender_rec.outside("free");
     emit(&mut ender_rec, STP_FP_LR_PRE64);
     emit(&mut ender_rec, MOV_FP_SP);
@@ -1047,7 +1035,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     // 3. `tls_getter(x0 = desc, x1 = index, x2 = root_at) -> x0 = copy`:
     //    verifies `desc.root & ROOT_OWN != 0`, allocates table (40B) + copy (8B), copies template
     //    word from `desc.vars[0].init`, publishes `*root_at = table`, arms pthread key, returns copy.
-    let mut getter_rec = Emitted::new_in(alloc);
+    let mut getter_rec = Emitted::new_in();
     let t_calloc = getter_rec.outside("calloc");
     let t_setspec = getter_rec.outside("pthread_setspecific");
     emit(&mut getter_rec, STP_FP_LR_PRE64);
@@ -1108,7 +1096,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     let getter_id = *blake3::hash(&getter_bytes).as_bytes();
 
     // 4. `tls_access() -> *mut u64`: the EXACT `blaze-emit` `tls_addr_indexed` sequence on Linux AArch64.
-    let mut access_rec = Emitted::new_in(alloc);
+    let mut access_rec = Emitted::new_in();
     let t_desc = access_rec.target(Target { space: Space::Static, symbol: desc_sym });
     let t_tls = access_rec.target(Target { space: Space::Tls, symbol: tls_sym });
     let t_getter = access_rec.target(Target { space: Space::Func, symbol: getter_sym });
@@ -1145,7 +1133,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
 
     // 5. `worker(_arg) -> *mut c_void`: verifies fresh `INIT_VAL`, mutates to `WORKER_VAL`,
     //    verifies fast-path returns same pointer & `WORKER_VAL`, returns 0 on success.
-    let mut worker_rec = Emitted::new_in(alloc);
+    let mut worker_rec = Emitted::new_in();
     let t_access_w = worker_rec.target(Target { space: Space::Func, symbol: access_sym });
     emit(&mut worker_rec, STP_FP_LR_PRE64);
     emit(&mut worker_rec, MOV_FP_SP);
@@ -1193,7 +1181,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     //    - touches TLS (sees `INIT_VAL`, writes `MAIN_VAL`, verifies fast-path)
     //    - spawns `worker` via `pthread_create` and joins via `pthread_join`
     //    - verifies main's TLS slot still holds `MAIN_VAL` after worker ran & tore down its table
-    let mut main_rec = Emitted::new_in(alloc);
+    let mut main_rec = Emitted::new_in();
     let t_access_m = main_rec.target(Target { space: Space::Func, symbol: access_sym });
     let t_worker_m = main_rec.target(Target { space: Space::Func, symbol: worker_sym });
     let t_pcreate = main_rec.outside("pthread_create");
