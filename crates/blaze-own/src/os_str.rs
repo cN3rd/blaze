@@ -37,7 +37,7 @@ pub struct NotUtf8 {
     /// How many leading bytes are UTF-8.
     pub valid_up_to: usize,
     /// The length of the bad sequence there, or `None` when the bytes end inside a character.
-    pub bad_len: Option<u8>,
+    pub(crate) bad_len: Option<u8>,
 }
 
 impl OsStr {
@@ -84,7 +84,7 @@ impl OsStr {
     // #[blaze::nopanic(trusted = "core::str::from_utf8 returns Err on invalid UTF-8 and never panics")]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn to_str(&self) -> Result<&str, NotUtf8> {
+    pub(crate) fn to_str(&self) -> Result<&str, NotUtf8> {
         str::from_utf8(&self.bytes).map_err(|error| NotUtf8 {
             valid_up_to: error.valid_up_to(),
             // A UTF-8 error's bad sequence is 1 to 3 bytes long.
@@ -133,7 +133,7 @@ impl OsStr {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn split_once(&self, byte: u8) -> Option<(&OsStr, &OsStr)> {
+    pub(crate) fn split_once(&self, byte: u8) -> Option<(&OsStr, &OsStr)> {
         let at = find_byte(&self.bytes, byte)?;
         let before = self.bytes.get(..at)?;
         let rest = self.bytes.get(at.checked_add(1)?..)?;
@@ -145,7 +145,7 @@ impl OsStr {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn strip_prefix(&self, prefix: &OsStr) -> Option<&OsStr> {
+    pub(crate) fn strip_prefix(&self, prefix: &OsStr) -> Option<&OsStr> {
         strip_byte_prefix(&self.bytes, &prefix.bytes).map(OsStr::from_bytes)
     }
 }
@@ -271,7 +271,7 @@ impl HostPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub const fn from_os_str(text: &OsStr) -> &HostPath {
+    pub(crate) const fn from_os_str(text: &OsStr) -> &HostPath {
         // SAFETY: `HostPath` is `#[repr(transparent)]` over `OsStr`, itself over `[u8]`: the same
         // layout and metadata; the lifetime is carried over.
         unsafe { &*(text as *const OsStr as *const HostPath) }
@@ -336,7 +336,7 @@ impl HostPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn rooted(&self) -> Result<&RootedPath, NotRooted<'_>> {
+    pub(crate) fn rooted(&self) -> Result<&RootedPath, NotRooted<'_>> {
         RootedPath::new(self)
     }
 
@@ -346,7 +346,7 @@ impl HostPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn parts(&self) -> impl Iterator<Item = &OsStr> + '_ {
+    pub(crate) fn parts(&self) -> impl Iterator<Item = &OsStr> + '_ {
         self.as_bytes().split(|&byte| byte == b'/').filter(|part| !part.is_empty()).map(OsStr::from_bytes)
     }
 
@@ -356,7 +356,7 @@ impl HostPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn file_name(&self) -> Option<&OsStr> {
+    pub(crate) fn file_name(&self) -> Option<&OsStr> {
         let mut bytes = self.as_bytes();
         loop {
             while let Some(trimmed) = strip_byte_suffix(bytes, b"/") {
@@ -385,7 +385,7 @@ impl HostPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn parent(&self) -> Option<&HostPath> {
+    pub(crate) fn parent(&self) -> Option<&HostPath> {
         let mut bytes = self.as_bytes();
         while let Some(trimmed) = strip_byte_suffix(bytes, b"/") {
             bytes = trimmed;
@@ -413,7 +413,7 @@ impl HostPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn extension(&self) -> Option<&OsStr> {
+    pub(crate) fn extension(&self) -> Option<&OsStr> {
         let name = self.file_name()?.as_bytes();
         match rfind_byte(name, b'.') {
             Some(0) | None => None,
@@ -428,7 +428,7 @@ impl HostPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn strip_prefix(&self, base: &HostPath) -> Option<&HostPath> {
+    pub(crate) fn strip_prefix(&self, base: &HostPath) -> Option<&HostPath> {
         let mut base_bytes = base.as_bytes();
         while base_bytes.len() > 1 {
             let Some(trimmed) = strip_byte_suffix(base_bytes, b"/") else { break };
@@ -496,7 +496,7 @@ impl RootedPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub const fn as_host_path(&self) -> &HostPath {
+    pub(crate) const fn as_host_path(&self) -> &HostPath {
         &self.path
     }
 
@@ -505,7 +505,7 @@ impl RootedPath {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn parent(&self) -> Option<&RootedPath> {
+    pub(crate) fn parent(&self) -> Option<&RootedPath> {
         let parent = self.path.parent()?;
         // SAFETY: as in `new`; a rooted path's parent keeps its leading `/` (`HostPath::parent`
         // cuts no further than the root of a rooted path).
@@ -537,7 +537,7 @@ impl AsRef<HostPath> for RootedPath {
 pub struct EnvView<'a> {
     /// The variables, name then value, in the order the caller gave; a name given twice is
     /// answered by its first pair.
-    pub vars: &'a [(&'a OsStr, &'a OsStr)],
+    pub(crate) vars: &'a [(&'a OsStr, &'a OsStr)],
 }
 
 impl<'a> EnvView<'a> {
@@ -564,7 +564,7 @@ impl<'a> EnvView<'a> {
     // #[blaze::nopanic]
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
-    pub fn get_str(&self, name: &OsStr) -> Result<Option<&'a str>, NotUtf8> {
+    pub(crate) fn get_str(&self, name: &OsStr) -> Result<Option<&'a str>, NotUtf8> {
         match self.get(name) {
             None => Ok(None),
             Some(value) => value.to_str().map(Some),

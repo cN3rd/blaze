@@ -67,7 +67,7 @@ pub(crate) fn expect_unwind_after_free<R>(body: impl FnOnce() -> R) {
 
 /// Runs `body` with `plant` planted on this thread, and puts the clean code back after, a
 /// panic out of `body` among the ways.
-pub(crate) fn with<R>(plant: Plant, body: impl FnOnce() -> R) -> R {
+pub fn with<R>(plant: Plant, body: impl FnOnce() -> R) -> R {
     let before = PLANTED.with(|p| p.replace(plant));
     let _back = core::mem::DropGuard::new(before, |before| PLANTED.with(|p| p.set(before)));
     body()

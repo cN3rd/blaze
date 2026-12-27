@@ -32,7 +32,7 @@ pub(crate) struct Stack {
 const _: () = assert!(core::mem::align_of::<Stack>() == 128);
 
 impl Stack {
-    pub(crate) const fn new() -> Stack {
+    pub const fn new() -> Stack {
         Stack {
             head: AtomicU32::new(NONE),
             popper: SpinMutex::new(SpinMutexOpts {
@@ -45,12 +45,12 @@ impl Stack {
     }
 
     /// Pushes `item`, which no one else holds or has on any stack.
-    pub(crate) fn push(&self, item: u32, links: &impl Links) {
+    pub fn push(&self, item: u32, links: &impl Links) {
         self.push_chain(item, item, links);
     }
 
     /// Pops the top item, which the caller then holds alone.
-    pub(crate) fn pop(&self, links: &impl Links) -> Option<u32> {
+    pub fn pop(&self, links: &impl Links) -> Option<u32> {
         let mut out = [NONE];
         let taken = self.pop_some(links, &mut out);
         let [item] = out;

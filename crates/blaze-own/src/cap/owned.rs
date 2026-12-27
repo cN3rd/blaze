@@ -17,13 +17,13 @@ use crate::{
 };
 
 mod private {
-    pub trait Sealed {}
+    pub(crate) trait Sealed {}
     impl Sealed for crate::Alloc<'_> {}
     impl Sealed for crate::SharedAlloc<'_> {}
 }
 
 /// A retained handle whose copies always identify the same allocator.
-pub trait OwnerAlloc: private::Sealed + Copy {
+pub(crate) trait OwnerAlloc: private::Sealed + Copy {
     fn handle(&self) -> Alloc<'_>;
 }
 
@@ -94,20 +94,20 @@ impl OwnerAlloc for SharedAlloc<'_> {
 ///     }
 /// }
 /// ```
-pub struct Owner<T, A: OwnerAlloc> {
+pub(crate) struct Owner<T, A: OwnerAlloc> {
     value: ManuallyDrop<T>,
     alloc: A,
     _owns: PhantomData<T>,
 }
 
-pub type Owned<'a, T> = Owner<T, Alloc<'a>>;
-pub type SharedOwned<'a, T> = Owner<T, SharedAlloc<'a>>;
+pub(crate) type Owned<'a, T> = Owner<T, Alloc<'a>>;
+pub(crate) type SharedOwned<'a, T> = Owner<T, SharedAlloc<'a>>;
 /// A vector on the global heap: std's (it frees itself; no owner is needed).
-pub type OwnedVec<'a, T> = Vec<T>;
-pub type OwnedBox<'a, T> = Owned<'a, Box<T>>;
-pub type OwnedSoa<'a, C> = Owned<'a, Soa<C>>;
+pub(crate) type OwnedVec<'a, T> = Vec<T>;
+pub(crate) type OwnedBox<'a, T> = Owned<'a, Box<T>>;
+pub(crate) type OwnedSoa<'a, C> = Owned<'a, Soa<C>>;
 /// A string on the global heap: std's.
-pub type OwnedString<'a> = String;
+pub(crate) type OwnedString<'a> = String;
 
 impl<T, A: OwnerAlloc> Owner<T, A> {
     /// Adopt an existing linear owner.
@@ -119,7 +119,7 @@ impl<T, A: OwnerAlloc> Owner<T, A> {
     /// `DerefMut` must preserve this pairing, including swaps of mutable targets.
     /// Payloads dropped by ordinary drop glue must have no outstanding linear
     /// obligations that require separate contextual teardown.
-    pub unsafe fn from_parts( value: T, alloc: A) -> Self {
+    pub(crate) unsafe fn from_parts( value: T, alloc: A) -> Self {
         Self { value: ManuallyDrop::new(value), alloc, _owns: PhantomData }
     }
 
@@ -141,7 +141,7 @@ impl<T, A: OwnerAlloc> Owner<T, A> {
     ///     let _handle = owner.as_inner();
     /// }
     /// ```
-    pub unsafe fn as_inner(&self) -> &T {
+    pub(crate) unsafe fn as_inner(&self) -> &T {
         &self.value
     }
 
@@ -258,7 +258,7 @@ impl<C: Columns, A: OwnerAlloc> Owner<Soa<C>, A> {
         unsafe { Self::from_parts(Soa::new(), alloc) }
     }
 
-    pub fn push_in(&mut self, row: C) {
+    pub(crate) fn push_in(&mut self, row: C) {
         { let alloc = self.alloc.handle(); self.value.push(row, alloc); }
     }
 

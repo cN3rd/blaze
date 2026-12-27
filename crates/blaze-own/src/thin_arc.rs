@@ -179,7 +179,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     }
 
     /// Fallible version of [`ThinArc::new_in`].
-    pub fn try_new_in<I>(header: H, items: I, alloc: A) -> Result<ThinArc<H, T, A>, AllocFailure>
+    pub(crate) fn try_new_in<I>(header: H, items: I, alloc: A) -> Result<ThinArc<H, T, A>, AllocFailure>
     where
         I: IntoIterator<Item = T>,
         I::IntoIter: ExactSizeIterator,
@@ -234,7 +234,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     /// Allocates a new `ThinArc` with `header` and clones of `slice` in `alloc`; panics with
     /// [`AllocFailure`] on allocation failure.
     #[track_caller]
-    pub fn from_header_and_slice_in(header: H, slice: &[T], alloc: A) -> ThinArc<H, T, A>
+    pub(crate) fn from_header_and_slice_in(header: H, slice: &[T], alloc: A) -> ThinArc<H, T, A>
     where
         T: Clone,
     {
@@ -245,7 +245,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     }
 
     /// Fallible version of [`ThinArc::from_header_and_slice_in`].
-    pub fn try_from_header_and_slice_in(
+    pub(crate) fn try_from_header_and_slice_in(
         header: H,
         slice: &[T],
         alloc: A,
@@ -300,7 +300,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
 
     /// Reference to the inline header `H`.
     #[inline]
-    pub fn header(&self) -> &H {
+    pub(crate) fn header(&self) -> &H {
         // SAFETY: every public `ThinArc` holds a live `ThinArcHeader<H, A>` at offset 0.
         unsafe { &(*self.ptr.as_ptr().cast::<ThinArcHeader<H, A>>()).header }
     }
@@ -337,7 +337,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
 
     /// Pointer to the first element of the inline slice (dangling and aligned when empty).
     #[inline]
-    pub fn as_ptr(&self) -> *const T {
+    pub(crate) fn as_ptr(&self) -> *const T {
         if self.prefix().len == 0 {
             NonNull::dangling().as_ptr()
         } else {
@@ -355,7 +355,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
 
     /// Current strong reference count (`u32::MAX` when immortal).
     #[inline]
-    pub fn strong_count(&self) -> usize {
+    pub(crate) fn strong_count(&self) -> usize {
         let count = self.strong().load(Relaxed);
         if is_immortal_count(count) { IMMORTAL_COUNT } else { idx(count) }
     }
@@ -363,7 +363,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     /// Marks this allocation as immortal so all future [`Clone`] and [`Drop`] calls skip atomic
     /// RMW instructions and never deallocate the block.
     #[inline]
-    pub fn make_immortal(&self) {
+    pub(crate) fn make_immortal(&self) {
         if !is_immortal_count(self.strong().load(Relaxed)) {
             // Relaxed: the block was already published before `&self` was shared and will never
             // be deallocated once immortal.
@@ -373,13 +373,13 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
 
     /// Whether this handle points to an immortal allocation.
     #[inline]
-    pub fn is_immortal(&self) -> bool {
+    pub(crate) fn is_immortal(&self) -> bool {
         is_immortal_count(self.strong().load(Relaxed))
     }
 
     /// Whether `this` and `other` point to the same allocation.
     #[inline]
-    pub fn ptr_eq(this: &ThinArc<H, T, A>, other: &ThinArc<H, T, A>) -> bool {
+    pub(crate) fn ptr_eq(this: &ThinArc<H, T, A>, other: &ThinArc<H, T, A>) -> bool {
         ptr::addr_eq(this.ptr.as_ptr(), other.ptr.as_ptr())
     }
 
@@ -411,13 +411,13 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
 
     /// Mutable reference to the header `H` if this is the sole non-immortal owner.
     #[inline]
-    pub fn get_mut_header(&mut self) -> Option<&mut H> {
+    pub(crate) fn get_mut_header(&mut self) -> Option<&mut H> {
         self.get_mut().map(|(h, _)| h)
     }
 
     /// Mutable reference to the inline slice `[T]` if this is the sole non-immortal owner.
     #[inline]
-    pub fn get_mut_slice(&mut self) -> Option<&mut [T]> {
+    pub(crate) fn get_mut_slice(&mut self) -> Option<&mut [T]> {
         self.get_mut().map(|(_, s)| s)
     }
 }
@@ -425,7 +425,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
 impl<T, A: Allocator> ThinArc<(), T, A> {
     /// Allocates a [`ThinArcSlice`] from clones of `slice` in `alloc`.
     #[track_caller]
-    pub fn from_slice_in(slice: &[T], alloc: A) -> ThinArcSlice<T, A>
+    pub(crate) fn from_slice_in(slice: &[T], alloc: A) -> ThinArcSlice<T, A>
     where
         T: Clone,
     {
@@ -433,7 +433,7 @@ impl<T, A: Allocator> ThinArc<(), T, A> {
     }
 
     /// Fallible version of [`ThinArc::from_slice_in`].
-    pub fn try_from_slice_in(slice: &[T], alloc: A) -> Result<ThinArcSlice<T, A>, AllocFailure>
+    pub(crate) fn try_from_slice_in(slice: &[T], alloc: A) -> Result<ThinArcSlice<T, A>, AllocFailure>
     where
         T: Clone,
     {
@@ -442,7 +442,7 @@ impl<T, A: Allocator> ThinArc<(), T, A> {
 
     /// Allocates a [`ThinArcSlice`] from an exact-size iterator in `alloc`.
     #[track_caller]
-    pub fn from_iter_in<I>(items: I, alloc: A) -> ThinArcSlice<T, A>
+    pub(crate) fn from_iter_in<I>(items: I, alloc: A) -> ThinArcSlice<T, A>
     where
         I: IntoIterator<Item = T>,
         I::IntoIter: ExactSizeIterator,
@@ -451,7 +451,7 @@ impl<T, A: Allocator> ThinArc<(), T, A> {
     }
 
     /// Fallible version of [`ThinArc::from_iter_in`].
-    pub fn try_from_iter_in<I>(items: I, alloc: A) -> Result<ThinArcSlice<T, A>, AllocFailure>
+    pub(crate) fn try_from_iter_in<I>(items: I, alloc: A) -> Result<ThinArcSlice<T, A>, AllocFailure>
     where
         I: IntoIterator<Item = T>,
         I::IntoIter: ExactSizeIterator,
@@ -658,25 +658,25 @@ impl<A: Allocator> ThinStr<A> {
 
     /// Current strong reference count (`u32::MAX` when immortal).
     #[inline]
-    pub fn strong_count(&self) -> usize {
+    pub(crate) fn strong_count(&self) -> usize {
         self.inner.strong_count()
     }
 
     /// Marks this string as immortal (zero atomic RMW on future clones and drops).
     #[inline]
-    pub fn make_immortal(&self) {
+    pub(crate) fn make_immortal(&self) {
         self.inner.make_immortal();
     }
 
     /// Whether this string is immortal (always `true` for empty strings).
     #[inline]
-    pub fn is_immortal(&self) -> bool {
+    pub(crate) fn is_immortal(&self) -> bool {
         self.inner.is_immortal()
     }
 
     /// Whether `this` and `other` point to the same underlying allocation.
     #[inline]
-    pub fn ptr_eq(this: &ThinStr<A>, other: &ThinStr<A>) -> bool {
+    pub(crate) fn ptr_eq(this: &ThinStr<A>, other: &ThinStr<A>) -> bool {
         ThinArc::ptr_eq(&this.inner, &other.inner)
     }
 }

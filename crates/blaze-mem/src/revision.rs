@@ -23,7 +23,7 @@ use blaze_reclaim::{Grace, Guard};
 use crate::{Arena, ArenaLocal, Tag};
 
 /// What one revision is: the type of its value, which borrows the revision's arena.
-pub trait Built: 'static {
+pub(crate) trait Built: 'static {
     type Value<'a>: Send + Sync;
 
     /// Shortens the value's borrow of its arena. Write it as `fn shorten<'s, 'l: 's>(value:
@@ -34,7 +34,7 @@ pub trait Built: 'static {
 
 /// Why a publish did not happen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PublishError {
+pub(crate) enum PublishError {
     /// A task that began before the last publish may still read the revision before it, whose
     /// arena the next revision would reuse: publish again after that task's boundary.
     Readers,
@@ -72,7 +72,7 @@ struct Slot<B: Built> {
 }
 
 /// Two arenas, one revision current in each turn.
-pub struct Revisions<B: Built> {
+pub(crate) struct Revisions<B: Built> {
     tag: Tag,
     slots: [Slot<B>; 2],
     /// The current revision's record; null before the first publish. What readers load.
@@ -93,8 +93,8 @@ unsafe impl<B: Built> Sync for Revisions<B> {}
 unsafe impl<B: Built> Send for Revisions<B> {}
 
 /// The current revision, read for as long as the reader's task guard lives.
-pub struct Current<'g, B: Built> {
-    pub number: u64,
+pub(crate) struct Current<'g, B: Built> {
+    pub(crate) number: u64,
     pub value: &'g B::Value<'g>,
 }
 
@@ -112,7 +112,7 @@ impl<B: Built> Revisions<B> {
 
     /// The current revision, if one was published. `guard` is the calling thread's task (a
     /// `Guard` is not `Send`, so it is this thread's): the value stays valid while it lives.
-    pub fn read<'g>(&'g self, _guard: &'g Guard) -> Option<Current<'g, B>> {
+    pub(crate) fn read<'g>(&'g self, _guard: &'g Guard) -> Option<Current<'g, B>> {
         let placed = self.current.load(Ordering::Acquire);
         if placed.is_null() {
             return None;
@@ -125,7 +125,7 @@ impl<B: Built> Revisions<B> {
     }
 
     /// The number of the current revision; 0 before the first publish.
-    pub fn number(&self) -> u64 {
+    pub(crate) fn number(&self) -> u64 {
         self.state.load(Ordering::Acquire) >> 1
     }
 
@@ -133,7 +133,7 @@ impl<B: Built> Revisions<B> {
     /// one used, and makes it current. Errs, building nothing, when a task may still read that
     /// revision or another thread publishes at once. Returns the new revision's number.
     /// Panics if the 63-bit revision number is exhausted.
-    pub fn publish(
+    pub(crate) fn publish(
         &self,
         build: impl for<'a> FnOnce(&ArenaLocal<'a>) -> B::Value<'a>,
     ) -> Result<u64, PublishError> {

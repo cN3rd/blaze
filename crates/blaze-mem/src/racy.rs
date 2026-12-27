@@ -29,7 +29,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 /// throughout (no Windows decommit or macOS reusable advice). Racing Rust writes must use `AtomicU8`.
 /// Kernel updates must permit concurrent atomic byte loads on this platform.
 #[inline]
-pub unsafe fn copy_out(from: *const u8, out: &mut [u8]) {
+pub(crate) unsafe fn copy_out(from: *const u8, out: &mut [u8]) {
     for (at, byte) in out.iter_mut().enumerate() {
         // SAFETY: at < out.len() within the caller's initialized read/write
         // range. AtomicU8 has byte alignment and the caller permits atomic loads.
@@ -47,7 +47,7 @@ pub unsafe fn copy_out(from: *const u8, out: &mut [u8]) {
 /// mapped, reclaimed for use and free of plain references throughout. Concurrent accesses must use
 /// `AtomicU8`, and readers may load only initialized bytes.
 #[inline]
-pub unsafe fn copy_in(to: *mut u8, bytes: &[u8]) {
+pub(crate) unsafe fn copy_in(to: *mut u8, bytes: &[u8]) {
     for (at, &byte) in bytes.iter().enumerate() {
         // SAFETY: at < bytes.len() within the caller's writable atomic-only
         // range. AtomicU8 has byte alignment.
@@ -62,7 +62,7 @@ pub unsafe fn copy_in(to: *mut u8, bytes: &[u8]) {
 ///
 /// As for [`copy_in`] with a destination of `len` bytes, at most `isize::MAX`.
 #[inline]
-pub unsafe fn zero(to: *mut u8, len: usize) {
+pub(crate) unsafe fn zero(to: *mut u8, len: usize) {
     for at in 0..len {
         // SAFETY: at < len <= isize::MAX within the caller's writable
         // atomic-only range. AtomicU8 has byte alignment.

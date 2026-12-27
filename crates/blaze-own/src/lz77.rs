@@ -41,9 +41,9 @@ const TAG_NONZERO: u32 = 1u32 << WIN_BITS;
 
 /// Hash table size for [`lz77_scan_fast`]: 32,768 `u32` entries = 128 KiB (matches Apple Silicon's
 /// 128 KiB L1D cache, halving hash evictions vs 16K at zero extra instruction cost).
-pub const LZ77_FAST_HASH_LOG: u32 = 15;
+pub(crate) const LZ77_FAST_HASH_LOG: u32 = 15;
 /// Number of `u32` entries in [`lz77_scan_fast`]'s hash table.
-pub const LZ77_FAST_HASH_SIZE: usize = 1 << LZ77_FAST_HASH_LOG;
+pub(crate) const LZ77_FAST_HASH_SIZE: usize = 1 << LZ77_FAST_HASH_LOG;
 
 /// Double-Fast long table (`hash8`, 1-way `u32` entries): 65,536 entries = 256 KiB.
 const DFAST_LONG_LOG: u32 = 16;
@@ -54,7 +54,7 @@ const DFAST_SHORT_LOG: u32 = 16;
 
 /// Number of `u64` words backing [`lz77_scan_default`]'s Double-Fast tables (512 KiB buffer:
 /// 256 KiB `ht_long` + 256 KiB `ht_short`).
-pub const LZ77_DEF_BUCKETS: usize = 65_536;
+pub(crate) const LZ77_DEF_BUCKETS: usize = 65_536;
 
 /// # Safety
 /// `p` must permit reading four initialized bytes in one allocation at any alignment.
@@ -213,7 +213,7 @@ unsafe fn copy_literals_wild16(src: *const u8, dst: *mut u8, len: usize) {
 /// Pre-populates `hash_table` from a raw-content dictionary prefix (`dict`) so subsequent
 /// [`lz77_scan_fast`] calls over `[dict | input]` (starting at `block_start = dict.len()`)
 /// match into `dict` without re-hashing the dictionary per frame.
-pub fn lz77_preload_fast(dict: &[u8], hash_table: &mut [u32; LZ77_FAST_HASH_SIZE]) {
+pub(crate) fn lz77_preload_fast(dict: &[u8], hash_table: &mut [u32; LZ77_FAST_HASH_SIZE]) {
     hash_table.fill(0);
     let Some(limit) = dict.len().checked_sub(8) else {
         return;
@@ -236,7 +236,7 @@ pub fn lz77_preload_fast(dict: &[u8], hash_table: &mut [u32; LZ77_FAST_HASH_SIZE
 /// Pre-populates `buckets` (`ht_long` 1-way `hash8` + `ht_short` 1-way `hash5`) from a
 /// raw-content dictionary prefix (`dict`) so subsequent [`lz77_scan_default`] calls over
 /// `[dict | input]` match into `dict` without re-hashing the dictionary per frame.
-pub fn lz77_preload_default(dict: &[u8], buckets: &mut [u64; LZ77_DEF_BUCKETS]) {
+pub(crate) fn lz77_preload_default(dict: &[u8], buckets: &mut [u64; LZ77_DEF_BUCKETS]) {
     buckets.fill(0);
     let Some(limit) = dict.len().checked_sub(8) else {
         return;
@@ -545,7 +545,7 @@ fn reserve_scan<A: Allocator>(
 /// (`ml >= 8`) & `pos - 2` inserts, zero-literal `rep[1]` + 1-literal `rep[0]` + 2-literal
 /// `rep[1]` chain harvesting, zero inner-loop bounds checks).
 #[inline(never)]
-pub fn lz77_scan_fast<A: Allocator>(
+pub(crate) fn lz77_scan_fast<A: Allocator>(
     input: &[u8],
     block_start: usize,
     block_end: usize,
@@ -1105,7 +1105,7 @@ unsafe fn lz77_scan_default_leaf(
 /// `pos - 2`), zero-literal `rep[1]` + 1-literal `rep[0]` chain harvesting, zero inner-loop
 /// bounds checks.
 #[inline(never)]
-pub fn lz77_scan_default<A: Allocator>(
+pub(crate) fn lz77_scan_default<A: Allocator>(
     input: &[u8],
     block_start: usize,
     block_end: usize,
@@ -1268,7 +1268,7 @@ fn reserve_huff_stream<A: Allocator>(
 /// Each entry in `packed_codes` packs `code | (num_bits << 16)` for byte `0..256`.
 /// Panics if any code exceeds 11 bits.
 #[inline(never)]
-pub fn huff_encode_stream_raw<A: Allocator>(
+pub(crate) fn huff_encode_stream_raw<A: Allocator>(
     segment: &[u8],
     packed_codes: &[u32; 256],
     dst: &mut Vec<u8, A>,
@@ -1386,7 +1386,7 @@ unsafe fn huff_encode_stream_checked_leaf(
 /// Enables zero-histogram `Treeless` Huffman encoding in `Fast` mode by attempting the previous
 /// block's Huffman table directly and falling back only on an unseen literal byte.
 #[inline(never)]
-pub fn huff_encode_stream_checked_raw<A: Allocator>(
+pub(crate) fn huff_encode_stream_checked_raw<A: Allocator>(
     segment: &[u8],
     packed_codes: &[u32; 256],
     dst: &mut Vec<u8, A>,
@@ -1418,25 +1418,25 @@ pub fn huff_encode_stream_checked_raw<A: Allocator>(
 /// `+table_size`-biased `state_table` arrays into one 3 KiB struct frees 5 GPRs inside the
 /// reverse sequence packing loop so zero table pointers spill on AArch64.
 #[repr(C)]
-pub struct FseSeqEncTables {
-    pub ll_tt: [u64; 64],
-    pub of_tt: [u64; 64],
-    pub ml_tt: [u64; 64],
-    pub ll_st: [u16; 256],
-    pub of_st: [u16; 256],
-    pub ml_st: [u16; 256],
-    pub ll_table_size: u16,
-    pub of_table_size: u16,
-    pub ml_table_size: u16,
-    pub ll_log: u8,
-    pub of_log: u8,
-    pub ml_log: u8,
+pub(crate) struct FseSeqEncTables {
+    pub(crate) ll_tt: [u64; 64],
+    pub(crate) of_tt: [u64; 64],
+    pub(crate) ml_tt: [u64; 64],
+    pub(crate) ll_st: [u16; 256],
+    pub(crate) of_st: [u16; 256],
+    pub(crate) ml_st: [u16; 256],
+    pub(crate) ll_table_size: u16,
+    pub(crate) of_table_size: u16,
+    pub(crate) ml_table_size: u16,
+    pub(crate) ll_log: u8,
+    pub(crate) of_log: u8,
+    pub(crate) ml_log: u8,
 }
 
 impl FseSeqEncTables {
     #[inline(always)]
     #[must_use]
-    pub const fn new_zeroed() -> Self {
+    pub(crate) const fn new_zeroed() -> Self {
         Self {
             ll_tt: [0u64; 64],
             of_tt: [0u64; 64],
@@ -1656,7 +1656,7 @@ unsafe fn fse_pack_sequences_leaf(
 /// Reverse FSE sequence packer directly from `&[SeqOp]`. For nonempty input, panics
 /// if sequence lengths, extra bit widths, or table logs exceed the Zstd limits.
 #[inline(never)]
-pub fn fse_pack_sequences_fast<A: Allocator>(
+pub(crate) fn fse_pack_sequences_fast<A: Allocator>(
     raw_seqs: &[SeqOp],
     ll_lut: &[u32; 64],
     ml_lut: &[u32; 128],
@@ -1734,7 +1734,7 @@ pub fn fse_pack_sequences_fast<A: Allocator>(
 /// and the three fixed-size count arrays directly without `Slice::iter` `Option` checks or
 /// slice bounds checks.
 #[inline(never)]
-pub fn count_seq_symbols_fast(
+pub(crate) fn count_seq_symbols_fast(
     raw_seqs: &[SeqOp],
     ll_lut: &[u32; 64],
     ml_lut: &[u32; 128],

@@ -58,7 +58,7 @@ pub struct Pow2Array<T, const N: usize>([T; N]);
 
 impl<T, const N: usize> Pow2Array<T, N> {
     /// Bitmask for wrapping an arbitrary `usize` index into `0..N`.
-    pub const MASK: usize = {
+    pub(crate) const MASK: usize = {
         assert!(N.is_power_of_two(), "Pow2Array length must be a non-zero power of two");
         N - 1
     };
@@ -76,7 +76,7 @@ impl<T, const N: usize> Pow2Array<T, N> {
     /// Create a table with every slot initialized to `val`.
     #[inline(always)]
     #[must_use]
-    pub const fn splat(val: T) -> Self
+    pub(crate) const fn splat(val: T) -> Self
     where
         T: Copy,
     {
@@ -89,7 +89,7 @@ impl<T, const N: usize> Pow2Array<T, N> {
     /// Read the entry at `index & Self::MASK` with zero runtime bounds check.
     #[inline(always)]
     #[must_use]
-    pub fn get_masked(&self, index: usize) -> T
+    pub(crate) fn get_masked(&self, index: usize) -> T
     where
         T: Copy,
     {
@@ -102,7 +102,7 @@ impl<T, const N: usize> Pow2Array<T, N> {
 
     /// Write `value` to the entry at `index & Self::MASK` with zero runtime bounds check.
     #[inline(always)]
-    pub fn set_masked(&mut self, index: usize, value: T) {
+    pub(crate) fn set_masked(&mut self, index: usize, value: T) {
         let idx = index & Self::MASK;
         // SAFETY: `Self::MASK == N - 1` where `N` is a non-zero power of two, so
         // `idx = index & Self::MASK < N`, and `&mut self` grants exclusive access to the
@@ -115,7 +115,7 @@ impl<T, const N: usize> Pow2Array<T, N> {
     /// Read the entry at proven in-bounds `idx` with zero runtime bounds check.
     #[inline(always)]
     #[must_use]
-    pub fn get_idx(&self, idx: Idx<N>) -> T
+    pub(crate) fn get_idx(&self, idx: Idx<N>) -> T
     where
         T: Copy,
     {
@@ -126,7 +126,7 @@ impl<T, const N: usize> Pow2Array<T, N> {
 
     /// Write `value` to the entry at proven in-bounds `idx` with zero runtime bounds check.
     #[inline(always)]
-    pub fn set_idx(&mut self, idx: Idx<N>, value: T) {
+    pub(crate) fn set_idx(&mut self, idx: Idx<N>, value: T) {
         // SAFETY: `Idx<N>` statically proves `idx.get() < N`, and `&mut self` grants exclusive
         // access to the initialized element at `self.0.as_mut_ptr().add(idx.get())`.
         unsafe {
@@ -137,27 +137,27 @@ impl<T, const N: usize> Pow2Array<T, N> {
     /// View the underlying table as a fixed-size array `&[T; N]`.
     #[inline(always)]
     #[must_use]
-    pub const fn as_array(&self) -> &[T; N] {
+    pub(crate) const fn as_array(&self) -> &[T; N] {
         &self.0
     }
 
     /// View the underlying table as a slice of length `N`.
     #[inline(always)]
     #[must_use]
-    pub const fn as_slice(&self) -> &[T] {
+    pub(crate) const fn as_slice(&self) -> &[T] {
         &self.0
     }
 
     /// View the underlying table as a mutable slice of length `N`.
     #[inline(always)]
     #[must_use]
-    pub const fn as_mut_slice(&mut self) -> &mut [T] {
+    pub(crate) const fn as_mut_slice(&mut self) -> &mut [T] {
         &mut self.0
     }
 
     /// Overwrite every entry in the table with `val`.
     #[inline(always)]
-    pub fn fill(&mut self, val: T)
+    pub(crate) fn fill(&mut self, val: T)
     where
         T: Copy,
     {
@@ -184,7 +184,7 @@ impl<T, const N: usize> FixedTable<T, N> {
     /// Create a table with every slot initialized to `val`.
     #[inline(always)]
     #[must_use]
-    pub const fn splat(val: T) -> Self
+    pub(crate) const fn splat(val: T) -> Self
     where
         T: Copy,
     {
@@ -216,27 +216,27 @@ impl<T, const N: usize> FixedTable<T, N> {
     /// View the underlying table as a fixed-size array `&[T; N]`.
     #[inline(always)]
     #[must_use]
-    pub const fn as_array(&self) -> &[T; N] {
+    pub(crate) const fn as_array(&self) -> &[T; N] {
         &self.0
     }
 
     /// View the underlying table as a slice of length `N`.
     #[inline(always)]
     #[must_use]
-    pub const fn as_slice(&self) -> &[T] {
+    pub(crate) const fn as_slice(&self) -> &[T] {
         &self.0
     }
 
     /// View the underlying table as a mutable slice of length `N`.
     #[inline(always)]
     #[must_use]
-    pub const fn as_mut_slice(&mut self) -> &mut [T] {
+    pub(crate) const fn as_mut_slice(&mut self) -> &mut [T] {
         &mut self.0
     }
 
     /// Overwrite every entry in the table with `val`.
     #[inline(always)]
-    pub fn fill(&mut self, val: T)
+    pub(crate) fn fill(&mut self, val: T)
     where
         T: Copy,
     {
@@ -265,7 +265,7 @@ impl<'a, const SLACK: usize> SlackSlice<'a, SLACK> {
     /// `self.len().saturating_sub(SLACK)`.
     #[inline(always)]
     #[must_use]
-    pub const fn limit(&self) -> usize {
+    pub(crate) const fn limit(&self) -> usize {
         self.limit
     }
 
@@ -286,7 +286,7 @@ impl<'a, const SLACK: usize> SlackSlice<'a, SLACK> {
     /// Borrow the underlying byte slice.
     #[inline(always)]
     #[must_use]
-    pub const fn as_slice(&self) -> &'a [u8] {
+    pub(crate) const fn as_slice(&self) -> &'a [u8] {
         self.bytes
     }
 
@@ -295,7 +295,7 @@ impl<'a, const SLACK: usize> SlackSlice<'a, SLACK> {
     /// Returns `None` if `self.len() < SLACK` or `pos > self.limit()`.
     #[inline(always)]
     #[must_use]
-    pub fn read_u32_le(&self, pos: usize) -> Option<u32> {
+    pub(crate) fn read_u32_le(&self, pos: usize) -> Option<u32> {
         const {
             assert!(SLACK >= 4, "SlackSlice::read_u32_le requires SLACK >= 4");
         }
@@ -315,7 +315,7 @@ impl<'a, const SLACK: usize> SlackSlice<'a, SLACK> {
     /// Returns `None` if `self.len() < SLACK` or `pos > self.limit()`.
     #[inline(always)]
     #[must_use]
-    pub fn read_u64_le(&self, pos: usize) -> Option<u64> {
+    pub(crate) fn read_u64_le(&self, pos: usize) -> Option<u64> {
         const {
             assert!(SLACK >= 8, "SlackSlice::read_u64_le requires SLACK >= 8");
         }

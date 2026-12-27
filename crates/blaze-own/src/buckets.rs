@@ -21,12 +21,12 @@ pub(crate) fn bucket_range(ends: &[u32], k: usize) -> Option<Range<usize>> {
 }
 
 /// Exact-size double-ended iterator over all `K` slices, including empty buckets.
-pub struct BucketsIter<'a, T, const K: usize>(crate::lists::Iter<'a, T>);
+pub(crate) struct BucketsIter<'a, T, const K: usize>(crate::lists::Iter<'a, T>);
 
 impl<T, const K: usize> Buckets<T, K> {
     /// Like [`Self::iter`], retaining the number of buckets in the iterator type.
     #[inline]
-    pub fn iter_buckets(&self) -> BucketsIter<'_, T, K> {
+    pub(crate) fn iter_buckets(&self) -> BucketsIter<'_, T, K> {
         BucketsIter(self.iter())
     }
 }
@@ -57,7 +57,7 @@ impl<T, const K: usize> FusedIterator for BucketsIter<'_, T, K> {}
 
 /// Zero-allocation per-bucket counter. Pass the result to [`BucketWriter::try_begin`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BucketCounts<const K: usize> {
+pub(crate) struct BucketCounts<const K: usize> {
     counts: [u32; K],
 }
 
@@ -70,7 +70,7 @@ impl<const K: usize> BucketCounts<K> {
 
     /// Creates counts directly from an array `[u32; K]`.
     #[inline]
-    pub const fn from_array(counts: [u32; K]) -> Self {
+    pub(crate) const fn from_array(counts: [u32; K]) -> Self {
         Self { counts }
     }
 
@@ -81,7 +81,7 @@ impl<const K: usize> BucketCounts<K> {
     /// Panics if `bucket >= K`.
     #[track_caller]
     #[inline]
-    pub fn try_inc(&mut self, bucket: usize) -> Result<(), AllocFailure> {
+    pub(crate) fn try_inc(&mut self, bucket: usize) -> Result<(), AllocFailure> {
         self.try_add(bucket, 1)
     }
 
@@ -92,7 +92,7 @@ impl<const K: usize> BucketCounts<K> {
     /// Panics if `bucket >= K` or on `u32` overflow.
     #[track_caller]
     #[inline]
-    pub fn inc(&mut self, bucket: usize) {
+    pub(crate) fn inc(&mut self, bucket: usize) {
         self.add(bucket, 1);
     }
 
@@ -103,7 +103,7 @@ impl<const K: usize> BucketCounts<K> {
     /// Panics if `bucket >= K`.
     #[track_caller]
     #[inline]
-    pub fn try_add(&mut self, bucket: usize, n: u32) -> Result<(), AllocFailure> {
+    pub(crate) fn try_add(&mut self, bucket: usize, n: u32) -> Result<(), AllocFailure> {
         let Some(count) = self.counts.get_mut(bucket) else {
             out_of_bounds("BucketCounts::add", bucket, K);
         };
@@ -140,13 +140,13 @@ impl<const K: usize> BucketCounts<K> {
 
     /// Raw counts array.
     #[inline]
-    pub const fn counts(&self) -> &[u32; K] {
+    pub(crate) const fn counts(&self) -> &[u32; K] {
         &self.counts
     }
 
     /// Sum of all bucket counts. Panics if the total exceeds `usize::MAX`.
     #[inline]
-    pub fn total(&self) -> usize {
+    pub(crate) fn total(&self) -> usize {
         let mut sum = 0usize;
         for &count in &self.counts {
             let c = count.widen_to::<usize>();
@@ -167,7 +167,7 @@ impl<const K: usize> Default for BucketCounts<K> {
 
 /// Stages tagged values in a bump arena, then scatters them into [`Buckets`]
 /// in insertion order. The final allocation can outlive the scratch arena.
-pub struct BucketBuilder<'a, T, const K: usize> {
+pub(crate) struct BucketBuilder<'a, T, const K: usize> {
     tagged: CompactVec<(u32, T)>,
     counts: BucketCounts<K>,
     _brand: PhantomData<Brand<'a>>,
@@ -214,7 +214,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
 
     /// Per-bucket counts accumulated so far.
     #[inline]
-    pub const fn counts(&self) -> &BucketCounts<K> {
+    pub(crate) const fn counts(&self) -> &BucketCounts<K> {
         &self.counts
     }
 
@@ -265,7 +265,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
 
     /// Allocates the final slab once. On failure, dropping the builder drops
     /// all staged values and leaves the scratch block to its arena.
-    pub fn try_finish(mut self, alloc: Alloc<'_>) -> Result<Buckets<T, K>, AllocFailure> {
+    pub(crate) fn try_finish(mut self, alloc: Alloc<'_>) -> Result<Buckets<T, K>, AllocFailure> {
         let writer = BucketWriter::try_begin(self.counts, alloc)?;
         let mut guard = writer;
         // Pop transfers ownership without cloning. Reverse once for FIFO order.
@@ -278,7 +278,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
 
     /// [`Self::try_finish`], panicking with the allocation failure on error.
     #[track_caller]
-    pub fn finish(self, alloc: Alloc<'_>) -> Buckets<T, K> {
+    pub(crate) fn finish(self, alloc: Alloc<'_>) -> Buckets<T, K> {
         match self.try_finish(alloc) {
             Ok(buckets) => buckets,
             Err(failure) => fail_in(failure, &alloc),

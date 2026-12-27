@@ -32,7 +32,7 @@ pub(crate) fn low_word(value: u64) -> usize {
     ok(usize::try_from(value & mask))
 }
 
-pub(crate) fn low_u32(value: u64) -> u32 {
+pub fn low_u32(value: u64) -> u32 {
     let [a, b, c, d, ..] = value.to_le_bytes();
     u32::from_le_bytes([a, b, c, d])
 }

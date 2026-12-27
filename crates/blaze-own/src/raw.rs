@@ -40,7 +40,7 @@ pub(crate) const fn checked_align_up(value: usize, align: usize) -> Option<usize
 ///   size; the excess is not used), which this value frees when dropped.
 ///
 /// Dropping it frees the block and drops no `T`: which slots hold values is the owner's to know.
-pub struct RawBuf<T, A: Allocator> {
+pub(crate) struct RawBuf<T, A: Allocator> {
     ptr: NonNull<T>,
     cap: usize,
     alloc: A,
@@ -112,14 +112,14 @@ impl<T, A: Allocator> RawBuf<T, A> {
     /// allocator `alloc` is (or is equivalent to), or `cap` is 0 and `ptr` dangling and aligned.
     /// For a `T` sized 0 any `cap` is taken as `usize::MAX`.
     #[inline]
-    pub unsafe fn from_raw_parts_in(ptr: NonNull<T>, cap: usize, alloc: A) -> RawBuf<T, A> {
+    pub(crate) unsafe fn from_raw_parts_in(ptr: NonNull<T>, cap: usize, alloc: A) -> RawBuf<T, A> {
         let cap = if is_zst::<T>() { usize::MAX } else { cap };
         RawBuf { ptr, cap, alloc, _owns: PhantomData }
     }
 
     /// Its pointer, capacity and allocator; nothing is freed.
     #[inline]
-    pub fn into_raw_parts(self) -> (NonNull<T>, usize, A) {
+    pub(crate) fn into_raw_parts(self) -> (NonNull<T>, usize, A) {
         let me = ManuallyDrop::new(self);
         // SAFETY: `me` is never used or dropped again, so the allocator is moved out once.
         let alloc = unsafe { ptr::read(&me.alloc) };
@@ -128,12 +128,12 @@ impl<T, A: Allocator> RawBuf<T, A> {
 
     /// The first slot; dangling when nothing is allocated.
     #[inline]
-    pub const fn ptr(&self) -> *mut T {
+    pub(crate) const fn ptr(&self) -> *mut T {
         self.ptr.as_ptr()
     }
 
     #[inline]
-    pub const fn non_null(&self) -> NonNull<T> {
+    pub(crate) const fn non_null(&self) -> NonNull<T> {
         self.ptr
     }
 
@@ -160,7 +160,7 @@ impl<T, A: Allocator> RawBuf<T, A> {
 
     /// Whether fitting `additional` more values after `len` requires growth.
     #[inline]
-    pub fn needs_to_grow(&self, len: usize, additional: usize) -> bool {
+    pub(crate) fn needs_to_grow(&self, len: usize, additional: usize) -> bool {
         len > self.cap || additional > self.cap - len
     }
 
@@ -211,7 +211,7 @@ impl<T, A: Allocator> RawBuf<T, A> {
 
     /// Room for exactly `additional` more values after `len` (the allocator may give more).
     #[inline]
-    pub fn try_reserve_exact(&mut self, len: usize, additional: usize) -> Result<(), AllocFailure> {
+    pub(crate) fn try_reserve_exact(&mut self, len: usize, additional: usize) -> Result<(), AllocFailure> {
         if !self.needs_to_grow(len, additional) {
             return Ok(());
         }
@@ -240,7 +240,7 @@ impl<T, A: Allocator> RawBuf<T, A> {
     }
 
     /// Shrinks the buffer to `cap` values (no change when it is not smaller); 0 frees it.
-    pub fn try_shrink_to(&mut self, cap: usize) -> Result<(), AllocFailure> {
+    pub(crate) fn try_shrink_to(&mut self, cap: usize) -> Result<(), AllocFailure> {
         let Some(old) = self.current() else { return Ok(()) };
         if cap >= self.cap {
             return Ok(());
@@ -267,7 +267,7 @@ impl<T, A: Allocator> RawBuf<T, A> {
     }
 
     /// [`RawBuf::try_shrink_to`], panicking with the [`AllocFailure`].
-    pub fn shrink_to(&mut self, cap: usize) {
+    pub(crate) fn shrink_to(&mut self, cap: usize) {
         if let Err(failure) = self.try_shrink_to(cap) {
             fail_in(failure, &self.alloc);
         }

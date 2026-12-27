@@ -30,7 +30,7 @@ pub const fn align_up(x: usize, align: usize) -> usize {
 /// The smallest multiple of `align` that is at least `x`, or `None` when it doesn't fit
 /// in the type or the alignment is not a power of two.
 #[inline(always)]
-pub const fn checked_align_up(x: usize, align: usize) -> Option<usize> {
+pub(crate) const fn checked_align_up(x: usize, align: usize) -> Option<usize> {
     if !align.is_power_of_two() {
         return None;
     }
@@ -43,14 +43,14 @@ pub const fn checked_align_up(x: usize, align: usize) -> Option<usize> {
 
 /// The largest multiple of `align` that is at most `x`.
 #[inline(always)]
-pub const fn align_down(x: usize, align: usize) -> usize {
+pub(crate) const fn align_down(x: usize, align: usize) -> usize {
     assert!(align.is_power_of_two());
     x & !(align - 1)
 }
 
 /// Whether `x` is a multiple of `align`.
 #[inline(always)]
-pub const fn is_aligned(x: usize, align: usize) -> bool {
+pub(crate) const fn is_aligned(x: usize, align: usize) -> bool {
     assert!(align.is_power_of_two());
     x & (align - 1) == 0
 }
@@ -58,7 +58,7 @@ pub const fn is_aligned(x: usize, align: usize) -> bool {
 /// The bytes from `x` to the next multiple of `align` (0 when `x` is one). Never
 /// overflows, even where aligning `x` up would.
 #[inline(always)]
-pub const fn padding_for(x: usize, align: usize) -> usize {
+pub(crate) const fn padding_for(x: usize, align: usize) -> usize {
     assert!(align.is_power_of_two());
     // Complementing the preceding offset gives the remaining bytes in its block.
     match x.checked_sub(1) {
@@ -70,13 +70,13 @@ pub const fn padding_for(x: usize, align: usize) -> usize {
 /// The smallest range of whole `align`-sized blocks that covers `range`: its start
 /// aligned down and its end up (the pages a write to `range` touches).
 #[inline(always)]
-pub const fn align_range(range: Range<usize>, align: usize) -> Range<usize> {
+pub(crate) const fn align_range(range: Range<usize>, align: usize) -> Range<usize> {
     align_down(range.start, align)..align_up(range.end, align)
 }
 
 /// The smallest multiple of `align` that is at least `x`.
 #[inline(always)]
-pub const fn align_up_u32(x: u32, align: u32) -> u32 {
+pub(crate) const fn align_up_u32(x: u32, align: u32) -> u32 {
     match checked_align_up_u32(x, align) {
         Some(value) => value,
         None => panic!("invalid alignment or alignment overflow"),
@@ -86,7 +86,7 @@ pub const fn align_up_u32(x: u32, align: u32) -> u32 {
 /// The smallest multiple of `align` that is at least `x`, or `None` when it doesn't fit
 /// in the type or the alignment is not a power of two.
 #[inline(always)]
-pub const fn checked_align_up_u32(x: u32, align: u32) -> Option<u32> {
+pub(crate) const fn checked_align_up_u32(x: u32, align: u32) -> Option<u32> {
     if !align.is_power_of_two() {
         return None;
     }
@@ -99,14 +99,14 @@ pub const fn checked_align_up_u32(x: u32, align: u32) -> Option<u32> {
 
 /// The largest multiple of `align` that is at most `x`.
 #[inline(always)]
-pub const fn align_down_u32(x: u32, align: u32) -> u32 {
+pub(crate) const fn align_down_u32(x: u32, align: u32) -> u32 {
     assert!(align.is_power_of_two());
     x & !(align - 1)
 }
 
 /// Whether `x` is a multiple of `align`.
 #[inline(always)]
-pub const fn is_aligned_u32(x: u32, align: u32) -> bool {
+pub(crate) const fn is_aligned_u32(x: u32, align: u32) -> bool {
     assert!(align.is_power_of_two());
     x & (align - 1) == 0
 }
@@ -114,7 +114,7 @@ pub const fn is_aligned_u32(x: u32, align: u32) -> bool {
 /// The bytes from `x` to the next multiple of `align` (0 when `x` is one). Never
 /// overflows, even where aligning `x` up would.
 #[inline(always)]
-pub const fn padding_for_u32(x: u32, align: u32) -> u32 {
+pub(crate) const fn padding_for_u32(x: u32, align: u32) -> u32 {
     assert!(align.is_power_of_two());
     // Complementing the preceding offset gives the remaining bytes in its block.
     match x.checked_sub(1) {
@@ -126,7 +126,7 @@ pub const fn padding_for_u32(x: u32, align: u32) -> u32 {
 /// The smallest range of whole `align`-sized blocks that covers `range`: its start
 /// aligned down and its end up (the pages a write to `range` touches).
 #[inline(always)]
-pub const fn align_range_u32(range: Range<u32>, align: u32) -> Range<u32> {
+pub(crate) const fn align_range_u32(range: Range<u32>, align: u32) -> Range<u32> {
     align_down_u32(range.start, align)..align_up_u32(range.end, align)
 }
 
@@ -155,14 +155,14 @@ pub const fn checked_align_up_u64(x: u64, align: u64) -> Option<u64> {
 
 /// The largest multiple of `align` that is at most `x`.
 #[inline(always)]
-pub const fn align_down_u64(x: u64, align: u64) -> u64 {
+pub(crate) const fn align_down_u64(x: u64, align: u64) -> u64 {
     assert!(align.is_power_of_two());
     x & !(align - 1)
 }
 
 /// Whether `x` is a multiple of `align`.
 #[inline(always)]
-pub const fn is_aligned_u64(x: u64, align: u64) -> bool {
+pub(crate) const fn is_aligned_u64(x: u64, align: u64) -> bool {
     assert!(align.is_power_of_two());
     x & (align - 1) == 0
 }
@@ -170,7 +170,7 @@ pub const fn is_aligned_u64(x: u64, align: u64) -> bool {
 /// The bytes from `x` to the next multiple of `align` (0 when `x` is one). Never
 /// overflows, even where aligning `x` up would.
 #[inline(always)]
-pub const fn padding_for_u64(x: u64, align: u64) -> u64 {
+pub(crate) const fn padding_for_u64(x: u64, align: u64) -> u64 {
     assert!(align.is_power_of_two());
     // Complementing the preceding offset gives the remaining bytes in its block.
     match x.checked_sub(1) {
@@ -182,7 +182,7 @@ pub const fn padding_for_u64(x: u64, align: u64) -> u64 {
 /// The smallest range of whole `align`-sized blocks that covers `range`: its start
 /// aligned down and its end up (the pages a write to `range` touches).
 #[inline(always)]
-pub const fn align_range_u64(range: Range<u64>, align: u64) -> Range<u64> {
+pub(crate) const fn align_range_u64(range: Range<u64>, align: u64) -> Range<u64> {
     align_down_u64(range.start, align)..align_up_u64(range.end, align)
 }
 

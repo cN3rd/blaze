@@ -5,4 +5,4 @@
 
 /// A double-ended queue of `T` in `A`: std's.
 pub type VecDeque<T, A> = alloc::collections::VecDeque<T, A>;
-pub use alloc::collections::vec_deque::{Drain, IntoIter, Iter, IterMut};
+pub(crate) use alloc::collections::vec_deque::{Drain, IntoIter, Iter, IterMut};

@@ -11,4 +11,4 @@ pub type BTreeSet<T, A> = alloc::collections::BTreeSet<T, A>;
 pub use alloc::collections::btree_map::{
     Entry, IntoIter, Iter, IterMut, Keys, OccupiedEntry, Range, RangeMut, VacantEntry, Values, ValuesMut,
 };
-pub use alloc::collections::btree_set::{IntoIter as SetIntoIter, Iter as SetIter, Range as SetRange};
+pub(crate) use alloc::collections::btree_set::{IntoIter as SetIntoIter, Iter as SetIter, Range as SetRange};

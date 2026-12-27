@@ -84,9 +84,9 @@ impl std::error::Error for MemError {
 #[cfg(unix)]
 pub type SysCode = rustix::io::Errno;
 #[cfg(windows)]
-pub type SysCode = u32;
+pub(crate) type SysCode = u32;
 #[cfg(not(any(unix, windows)))]
-pub type SysCode = core::convert::Infallible;
+pub(crate) type SysCode = core::convert::Infallible;
 
 /// The step of a commit on the reserved hugetlb pool that was refused (os.rs `commit_reserved`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,10 +110,10 @@ pub struct SettingText {
 
 impl SettingText {
     /// The bytes kept of a value.
-    pub const KEPT: usize = 16;
+    pub(crate) const KEPT: usize = 16;
 
     /// The first [`SettingText::KEPT`] bytes of `value`, and its length.
-    pub fn of(value: &[u8]) -> SettingText {
+    pub(crate) fn of(value: &[u8]) -> SettingText {
         let mut bytes = [0u8; SettingText::KEPT];
         for (dst, src) in bytes.iter_mut().zip(value) {
             *dst = *src;
@@ -207,7 +207,7 @@ pub enum OsError {
 impl OsError {
     /// The kernel's error number in it, 0 when it holds none: what a [`Root`](crate::Root) keeps
     /// of a refusal in an atomic ([`OsError::Kept`] gives it back).
-    pub fn code(&self) -> i32 {
+    pub(crate) fn code(&self) -> i32 {
         match *self {
             OsError::Call { code, .. }
             | OsError::Overcommit { code, .. }
@@ -404,6 +404,6 @@ impl fmt::Display for Code {
 #[cold]
 #[inline(never)]
 #[track_caller]
-pub(crate) fn fail(error: &MemError) -> ! {
+pub fn fail(error: &MemError) -> ! {
     panic!("{error}")
 }

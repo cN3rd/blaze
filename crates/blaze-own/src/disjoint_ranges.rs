@@ -17,11 +17,11 @@ use core::slice;
 ///
 /// Zero allocation, `#![no_std]`, zero `unsafe`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DisjointRanges<'a>(&'a [(u32, u32)]);
+pub(crate) struct DisjointRanges<'a>(&'a [(u32, u32)]);
 
 impl<'a> DisjointRanges<'a> {
     /// An empty range set.
-    pub const EMPTY: Self = Self(&[]);
+    pub(crate) const EMPTY: Self = Self(&[]);
 
     /// Returns an empty [`DisjointRanges`].
     #[inline]
@@ -33,7 +33,7 @@ impl<'a> DisjointRanges<'a> {
     /// strictly ascending and disjoint (`prev.1 < next.0`), returning the proof wrapper or `None`.
     // #[blaze::cost(O(n), space = O(1))]
     #[inline]
-    pub fn try_from_sorted_disjoint(slice: &'a [(u32, u32)]) -> Option<Self> {
+    pub(crate) fn try_from_sorted_disjoint(slice: &'a [(u32, u32)]) -> Option<Self> {
         let mut prev_end: Option<u32> = None;
         for &(start, end) in slice {
             if start > end {
@@ -61,19 +61,19 @@ impl<'a> DisjointRanges<'a> {
 
     /// Returns the underlying slice of sorted disjoint `[start, end]` intervals.
     #[inline]
-    pub const fn as_slice(self) -> &'a [(u32, u32)] {
+    pub(crate) const fn as_slice(self) -> &'a [(u32, u32)] {
         self.0
     }
 
     /// Returns the first interval, if non-empty.
     #[inline]
-    pub fn first(self) -> Option<(u32, u32)> {
+    pub(crate) fn first(self) -> Option<(u32, u32)> {
         self.0.first().copied()
     }
 
     /// Returns the last interval, if non-empty.
     #[inline]
-    pub fn last(self) -> Option<(u32, u32)> {
+    pub(crate) fn last(self) -> Option<(u32, u32)> {
         self.0.last().copied()
     }
 
@@ -86,7 +86,7 @@ impl<'a> DisjointRanges<'a> {
     /// Returns `true` if `point` falls within any interval in O(log N).
     // #[blaze::cost(O(log n), space = O(1))]
     #[inline]
-    pub fn contains_point(self, point: u32) -> bool {
+    pub(crate) fn contains_point(self, point: u32) -> bool {
         let i = self.0.partition_point(|&(_, end)| end < point);
         self.0.get(i).is_some_and(|&(start, _)| start <= point)
     }
@@ -98,7 +98,7 @@ impl<'a> DisjointRanges<'a> {
     /// lengths differ sharply, and a linear two-pointer merge when lengths are comparable.
     // #[blaze::cost(O(n), space = O(1))]
     #[inline]
-    pub fn overlaps(self, other: Self) -> bool {
+    pub(crate) fn overlaps(self, other: Self) -> bool {
         let a = self.0;
         let b = other.0;
         let (Some(&(a0_s, a0_e)), Some(&(b0_s, b0_e))) = (a.first(), b.first()) else {

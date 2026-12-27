@@ -51,7 +51,7 @@ pub fn heap() -> &'static crate::Heap {
 /// A refused allocation in a std collection unwinds instead of aborting the test process,
 /// as blaze's collections panicked (and as `blaze-cli`'s `work::unwind_refusals` does for a
 /// task): std's `handle_alloc_error` aborts by default. Idempotent.
-pub fn unwind_refusals() {
+pub(crate) fn unwind_refusals() {
     extern crate std;
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -282,7 +282,7 @@ impl<A> CountingBump<A> {
     }
 
     /// The blocks grown in place through [`ExtendTop`](crate::ExtendTop) (asked and granted).
-    pub fn extends(&self) -> usize {
+    pub(crate) fn extends(&self) -> usize {
         self.extends.load(Relaxed)
     }
 
@@ -400,10 +400,10 @@ impl<const BYTES: usize> crate::ExtendTop for CountingBump<&crate::Inline<BYTES>
 }
 
 /// The byte a fresh block is filled with.
-pub const POISON: u8 = 0xA5;
+pub(crate) const POISON: u8 = 0xA5;
 
 /// How many blocks a [`Counting`] can hold live at once.
-pub const SLOTS: usize = 256;
+pub(crate) const SLOTS: usize = 256;
 
 /// A slot's address word: free, being filled, or a live block's address.
 const FREE: usize = 0;
@@ -431,7 +431,7 @@ impl Slot {
 /// What a [`Counting`] saw done wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum Wrong {
+pub(crate) enum Wrong {
     /// A free of a block not live: freed twice, or never this allocator's.
     NotLive = 1,
     /// A free (or a resize) with another layout than the block was made with.
@@ -468,10 +468,10 @@ impl Wrong {
 /// A block still live: its sequence number among the allocator's allocations (from 0), size
 /// and alignment. No address: it differs between runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Block {
-    pub seq: usize,
-    pub size: usize,
-    pub align: usize,
+pub(crate) struct Block {
+    pub(crate) seq: usize,
+    pub(crate) size: usize,
+    pub(crate) align: usize,
 }
 
 /// What [`Counting::check`] refused: blocks still live (the first few named) or something done
@@ -481,10 +481,10 @@ pub struct Leaked {
     pub live: usize,
     pub live_bytes: usize,
     /// The live blocks of lowest sequence number, up to four.
-    pub first: [Option<Block>; 4],
+    pub(crate) first: [Option<Block>; 4],
     /// How many wrong things were seen (saturating at `usize::MAX`), and the first.
-    pub wrong: usize,
-    pub first_wrong: Option<Wrong>,
+    pub(crate) wrong: usize,
+    pub(crate) first_wrong: Option<Wrong>,
 }
 
 impl fmt::Display for Leaked {
@@ -553,7 +553,7 @@ impl<A: Allocator> Counting<A> {
     }
 
     /// Calls `each` with every live block's address and layout, in table order.
-    pub fn live_blocks(&self, mut each: impl FnMut(usize, Layout)) {
+    pub(crate) fn live_blocks(&self, mut each: impl FnMut(usize, Layout)) {
         for slot in self.slots.iter().take(self.high.load(Acquire)) {
             let addr = slot.addr.load(Acquire);
             if addr > CLAIMED {
@@ -814,7 +814,7 @@ impl<A: Allocator> FailAt<A> {
         self.seen.load(Acquire)
     }
 
-    pub fn inner(&self) -> &A {
+    pub(crate) fn inner(&self) -> &A {
         &self.inner
     }
 
@@ -913,7 +913,7 @@ impl<E: fmt::Display> fmt::Display for EveryFailure<E> {
 
 /// Failure points [`every_failure`] tries under Miri at most. Each point reruns the whole
 /// closure, so the cost is the square of its size, which the interpreter cannot pay.
-pub const MIRI_FAILURE_POINTS: usize = 24;
+pub(crate) const MIRI_FAILURE_POINTS: usize = 24;
 
 /// The allocations and growths to refuse, one run each: all `events` of them, or under Miri
 /// [`MIRI_FAILURE_POINTS`] spread evenly from the first to the last, so the early growth, the

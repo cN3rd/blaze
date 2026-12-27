@@ -13,7 +13,7 @@ pub(crate) struct LinkTable {
 impl LinkTable {
     const STRIDE: usize = mem::size_of::<AtomicU32>();
 
-    pub(crate) fn new(count: u32, tag: Tag) -> Result<LinkTable, MemError> {
+    pub fn new(count: u32, tag: Tag) -> Result<LinkTable, MemError> {
         let bytes = crate::index(count).checked_mul(Self::STRIDE).ok_or(MemError::TooLarge {
             tag,
             what: "a link table's entries",
@@ -24,7 +24,7 @@ impl LinkTable {
 
     /// Commit links through `index` before claiming any slots. Concurrent callers may
     /// prepare overlapping ranges because this does not initialize or overwrite links.
-    pub(crate) fn ensure(&self, index: u32) -> Result<(), MemError> {
+    pub fn ensure(&self, index: u32) -> Result<(), MemError> {
         let end = crate::index(index).checked_add(1)
             .and_then(|count| count.checked_mul(Self::STRIDE))
             .ok_or(MemError::TooLarge {
@@ -47,7 +47,7 @@ impl LinkTable {
 
     /// The bytes its region committed, counted to its tag.
     #[cfg(test)]
-    pub(crate) fn committed(&self) -> usize {
+    pub fn committed(&self) -> usize {
         self.region.committed()
     }
 }

@@ -49,7 +49,7 @@ use crate::{BTreeMap, BTreeSet, Rc, brand::Arena};
 use crate::plant::{self, Plant};
 
 /// A block allocated or resized: the result of every allocating entry.
-pub type Grant = Result<NonNull<[u8]>, AllocError>;
+pub(crate) type Grant = Result<NonNull<[u8]>, AllocError>;
 
 /// What an allocator does, as function pointers over its [`Header`].
 ///
@@ -60,21 +60,21 @@ pub type Grant = Result<NonNull<[u8]>, AllocError>;
 /// `refusal` and `who`.
 /// For deallocation and resizing, follow the corresponding [`Allocator`] method's block
 /// and layout requirements. For `extend_top`, follow [`ExtendTop::extend_top`] instead.
-pub struct Table {
-    pub allocate: unsafe fn(header: NonNull<Header>, layout: Layout) -> Grant,
-    pub allocate_zeroed: unsafe fn(header: NonNull<Header>, layout: Layout) -> Grant,
-    pub deallocate: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, layout: Layout),
-    pub grow: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant,
-    pub grow_zeroed: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant,
-    pub shrink: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant,
+pub(crate) struct Table {
+    pub(crate) allocate: unsafe fn(header: NonNull<Header>, layout: Layout) -> Grant,
+    pub(crate) allocate_zeroed: unsafe fn(header: NonNull<Header>, layout: Layout) -> Grant,
+    pub(crate) deallocate: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, layout: Layout),
+    pub(crate) grow: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant,
+    pub(crate) grow_zeroed: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant,
+    pub(crate) shrink: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, old: Layout, new: Layout) -> Grant,
     /// Why the allocator is full, if it is ([`Describe::refusal`]): what a handle's owner reads
     /// after a refused take, and what [`fail_in`](crate::error) prints.
-    pub refusal: unsafe fn(header: NonNull<Header>) -> Option<Full>,
+    pub(crate) refusal: unsafe fn(header: NonNull<Header>) -> Option<Full>,
     /// Who the allocator is, if it says ([`Describe::who`]).
     pub who: unsafe fn(header: NonNull<Header>) -> Option<Who>,
     /// Grows the arena's newest block where it lies, if `ptr`'s block is it
     /// ([`ExtendTop::extend_top`], whose contract the caller keeps).
-    pub extend_top: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, old: Layout, new: Layout) -> Extension,
+    pub(crate) extend_top: unsafe fn(header: NonNull<Header>, ptr: NonNull<u8>, old: Layout, new: Layout) -> Extension,
 }
 
 /// What an arena answers a request to grow a block where it lies ([`ExtendTop::extend_top`]):
@@ -419,7 +419,7 @@ impl<'a> Alloc<'a> {
     /// covers that whole allocator (invariant 2), and the allocator stays at its address, alive
     /// and not mutably borrowed for `'a` (invariant 3).
     #[inline]
-    pub const unsafe fn from_header(header: NonNull<Header>) -> Alloc<'a> {
+    pub(crate) const unsafe fn from_header(header: NonNull<Header>) -> Alloc<'a> {
         Alloc { header, borrow: PhantomData }
     }
 
@@ -457,7 +457,7 @@ mod global {
         /// the handle's borrow (a task's record in blaze-cli). A vector over any other
         /// allocator is given back unchanged, even one over another `Erased<Global>`: only this
         /// value's handle is known here to free through `Global`.
-        pub fn adopt<'v, T>(&self, vec: Vec<T, Alloc<'v>>) -> Result<Vec<T, Global>, Vec<T, Alloc<'v>>> {
+        pub(crate) fn adopt<'v, T>(&self, vec: Vec<T, Alloc<'v>>) -> Result<Vec<T, Global>, Vec<T, Alloc<'v>>> {
             if !vec.allocator().same(self.handle()) {
                 return Err(vec);
             }

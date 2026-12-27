@@ -30,12 +30,12 @@ use std::path::PathBuf;
 /// holds four lexings at once (a node's, and the text around it lexed joined and in parts),
 /// two `u32` columns each. A shelf only holds buffers that were out at once, so a deeper one
 /// costs a thread nothing it did not already use.
-pub const DEPTH: usize = 8;
+pub(crate) const DEPTH: usize = 8;
 
 /// A thread's buffers of one kind, up to `N` (the nesting depth kept warm): what a
 /// [`Shelved`] implementation keeps in its `thread_local!`, as
 /// `const { RefCell::new(Shelf::new()) }`.
-pub struct Shelf<B: Shelved, const N: usize = DEPTH> {
+pub(crate) struct Shelf<B: Shelved, const N: usize = DEPTH> {
     /// `buffers[..free]` are on the shelf; the rest are `None`, lent out or never made.
     buffers: [Option<B>; N],
     free: usize,
@@ -50,7 +50,7 @@ impl<B: Shelved, const N: usize> Shelf<B, N> {
     }
 
     /// The top buffer, if the shelf has one.
-    pub fn take(&mut self) -> Option<B> {
+    pub(crate) fn take(&mut self) -> Option<B> {
         if self.free == 0 {
             return None;
         }
@@ -60,7 +60,7 @@ impl<B: Shelved, const N: usize> Shelf<B, N> {
 
     /// Shelves `buffer` on top. A full shelf (a buffer lent on another thread coming back
     /// here) keeps its `N` largest and frees the smallest.
-    pub fn give(&mut self, buffer: B) {
+    pub(crate) fn give(&mut self, buffer: B) {
         if let Some(slot) = self.buffers.get_mut(self.free) {
             *slot = Some(buffer);
             self.free += 1;
@@ -263,7 +263,7 @@ impl Shelved for Vec<u64> {
 }
 
 /// Lends the thread's `u64` buffer, empty.
-pub fn with_u64s<R>(f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
+pub(crate) fn with_u64s<R>(f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
     with::<Vec<u64>, R>(f)
 }
 
@@ -298,7 +298,7 @@ pub fn with_string<R>(f: impl FnOnce(&mut String) -> R) -> R {
 }
 
 /// Lends the thread's string buffer, empty, until the returned [`Lent`] is dropped.
-pub fn lend_string() -> Lent<String> {
+pub(crate) fn lend_string() -> Lent<String> {
     lend()
 }
 
@@ -328,14 +328,14 @@ pub fn with_path<R>(f: impl FnOnce(&mut PathBuf) -> R) -> R {
 }
 
 /// Lends the thread's path buffer, empty, until the returned [`Lent`] is dropped.
-pub fn lend_path() -> Lent<PathBuf> {
+pub(crate) fn lend_path() -> Lent<PathBuf> {
     lend()
 }
 
 /// A buffer of `T`s a worker keeps across calls: [`Scratch::take`] lends it empty, keeping
 /// what it grew to.
 #[derive(Default)]
-pub struct Scratch<T> {
+pub(crate) struct Scratch<T> {
     buffer: Vec<T>,
 }
 
@@ -345,18 +345,18 @@ impl<T> Scratch<T> {
     }
 
     /// The buffer, emptied.
-    pub fn take(&mut self) -> &mut Vec<T> {
+    pub(crate) fn take(&mut self) -> &mut Vec<T> {
         self.buffer.clear();
         &mut self.buffer
     }
 
     /// The most elements it has room for without growing.
-    pub fn high_water(&self) -> usize {
+    pub(crate) fn high_water(&self) -> usize {
         self.buffer.capacity()
     }
 
     /// Frees the buffer: after a burst, so it grows again only to the next working set.
-    pub fn shrink(&mut self, keep: usize) {
+    pub(crate) fn shrink(&mut self, keep: usize) {
         self.buffer.clear();
         self.buffer.shrink_to(keep);
     }

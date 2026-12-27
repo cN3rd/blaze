@@ -65,7 +65,7 @@ use crate::Brand;
 /// - `&GhostToken<'id>` permits arbitrary simultaneous [`GhostCell::borrow`] shared reads.
 /// - `&mut GhostToken<'id>` permits exclusive [`GhostCell::borrow_mut`] writes or checked-disjoint
 ///   multi-node writes via [`GhostCell::borrow_mut_disjoint`].
-pub struct GhostToken<'id> {
+pub(crate) struct GhostToken<'id> {
     _brand: PhantomData<fn(&'id ()) -> &'id ()>,
 }
 
@@ -111,13 +111,13 @@ impl<'id> GhostToken<'id> {
 
     /// Shared read of `cell` using `&self`.
     #[inline]
-    pub fn borrow<'a, T: ?Sized>(&'a self, cell: &'a GhostCell<'id, T>) -> &'a T {
+    pub(crate) fn borrow<'a, T: ?Sized>(&'a self, cell: &'a GhostCell<'id, T>) -> &'a T {
         cell.borrow(self)
     }
 
     /// Exclusive mutable borrow of `cell` using `&mut self`.
     #[inline]
-    pub fn borrow_mut<'a, T: ?Sized>(&'a mut self, cell: &'a GhostCell<'id, T>) -> &'a mut T {
+    pub(crate) fn borrow_mut<'a, T: ?Sized>(&'a mut self, cell: &'a GhostCell<'id, T>) -> &'a mut T {
         cell.borrow_mut(self)
     }
 
@@ -125,7 +125,7 @@ impl<'id> GhostToken<'id> {
     ///
     /// Returns `None` if any two entries in `cells` alias or overlap in memory.
     #[inline]
-    pub fn borrow_mut_disjoint<'a, T, const N: usize>(
+    pub(crate) fn borrow_mut_disjoint<'a, T, const N: usize>(
         &'a mut self,
         cells: [&'a GhostCell<'id, T>; N],
     ) -> Option<[&'a mut T; N]> {
@@ -141,7 +141,7 @@ impl<'id> GhostToken<'id> {
 /// links, parent-pointer trees, or cyclic graph edges) may coexist freely while mutation remains
 /// statically exclusive and branch-free.
 #[repr(transparent)]
-pub struct GhostCell<'id, T: ?Sized> {
+pub(crate) struct GhostCell<'id, T: ?Sized> {
     _brand: PhantomData<fn(&'id ()) -> &'id ()>,
     value: UnsafeCell<T>,
 }
@@ -184,7 +184,7 @@ impl<T> GhostCell<'_, T> {
 impl<'id, T> GhostCell<'id, T> {
     /// Reinterprets an exclusive `&mut T` as `&mut GhostCell<'id, T>` in place.
     #[inline]
-    pub fn from_mut(t: &mut T) -> &mut Self {
+    pub(crate) fn from_mut(t: &mut T) -> &mut Self {
         let ptr: *mut Self = (&raw mut *t).cast();
         // SAFETY: `GhostCell<'id, T>` is `#[repr(transparent)]` over `UnsafeCell<T>`, which is
         // `#[repr(transparent)]` over `T`. `t` is a valid, uniquely borrowed `&mut T`, and the
@@ -194,7 +194,7 @@ impl<'id, T> GhostCell<'id, T> {
 
     /// Reinterprets a mutable slice `&mut [T]` as `&mut [GhostCell<'id, T>]` in place.
     #[inline]
-    pub fn from_slice_mut(slice: &mut [T]) -> &mut [Self] {
+    pub(crate) fn from_slice_mut(slice: &mut [T]) -> &mut [Self] {
         let ptr: *mut Self = slice.as_mut_ptr().cast();
         let len = slice.len();
         // SAFETY: `GhostCell<'id, T>` is `#[repr(transparent)]` over `T` with identical size and
@@ -208,7 +208,7 @@ impl<'id, T> GhostCell<'id, T> {
     /// Returns `Some([&mut T; N])` if and only if all `N` cell references are pairwise distinct
     /// and non-overlapping in memory; returns `None` if any two entries alias or overlap.
     #[inline]
-    pub fn borrow_mut_disjoint<'a, const N: usize>(
+    pub(crate) fn borrow_mut_disjoint<'a, const N: usize>(
         cells: [&'a Self; N],
         _token: &'a mut GhostToken<'id>,
     ) -> Option<[&'a mut T; N]> {
@@ -241,7 +241,7 @@ impl<'id, T> GhostCell<'id, T> {
 
     /// Takes the contained value, replacing it with `T::default()`.
     #[inline]
-    pub fn take(&self, token: &mut GhostToken<'id>) -> T
+    pub(crate) fn take(&self, token: &mut GhostToken<'id>) -> T
     where
         T: Default,
     {
@@ -252,7 +252,7 @@ impl<'id, T> GhostCell<'id, T> {
 impl<'id, T: ?Sized> GhostCell<'id, T> {
     /// Returns a shared reference `&T`, proven alias-free against writers by `&GhostToken<'id>`.
     #[inline]
-    pub fn borrow<'a>(&'a self, _token: &'a GhostToken<'id>) -> &'a T {
+    pub(crate) fn borrow<'a>(&'a self, _token: &'a GhostToken<'id>) -> &'a T {
         let ptr = self.value.get();
         // SAFETY: Holding `&'a GhostToken<'id>` proves no `&mut GhostToken<'id>` or
         // `&mut Perm<'id, _>` exists for `'a` (the `'id` token is unique and non-Copy), so no
@@ -262,7 +262,7 @@ impl<'id, T: ?Sized> GhostCell<'id, T> {
 
     /// Returns an exclusive mutable reference `&mut T`, proven unique by `&mut GhostToken<'id>`.
     #[inline]
-    pub fn borrow_mut<'a>(&'a self, _token: &'a mut GhostToken<'id>) -> &'a mut T {
+    pub(crate) fn borrow_mut<'a>(&'a self, _token: &'a mut GhostToken<'id>) -> &'a mut T {
         let ptr = self.value.get();
         // SAFETY: Holding `&'a mut GhostToken<'id>` proves exclusive access across all
         // `'id`-branded cells for `'a`; no other `&T` or `&mut T` to `ptr` can exist.
@@ -277,7 +277,7 @@ impl<'id, T: ?Sized> GhostCell<'id, T> {
 
     /// Returns the raw pointer to the inner value.
     #[inline]
-    pub const fn as_ptr(&self) -> *mut T {
+    pub(crate) const fn as_ptr(&self) -> *mut T {
         self.value.get()
     }
 }

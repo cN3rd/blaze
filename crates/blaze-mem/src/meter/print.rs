@@ -277,7 +277,7 @@ pub struct LocksReport<'a> {
     pub used: &'a Used,
     /// The command's worker time (its workers' busy nanoseconds); `None` where the caller has
     /// no such number.
-    pub worker_ns: Option<u64>,
+    pub(crate) worker_ns: Option<u64>,
 }
 
 impl fmt::Display for LocksReport<'_> {

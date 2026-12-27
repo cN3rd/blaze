@@ -20,11 +20,11 @@ pub(crate) struct DropGuard<T: Copy, F: FnOnce(T)> {
 }
 
 impl<T: Copy, F: FnOnce(T)> DropGuard<T, F> {
-    pub(crate) fn new(token: T, rollback: F) -> Self {
+    pub fn new(token: T, rollback: F) -> Self {
         Self { token, rollback: Some(rollback) }
     }
 
-    pub(crate) fn dismiss(mut self) -> T {
+    pub fn dismiss(mut self) -> T {
         self.rollback = None;
         self.token
     }

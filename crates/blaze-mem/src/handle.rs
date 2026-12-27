@@ -37,7 +37,7 @@ impl<T> Handle<T> {
         self.index
     }
 
-    pub const fn generation(self) -> u32 {
+    pub(crate) const fn generation(self) -> u32 {
         self.generation
     }
 
@@ -156,7 +156,7 @@ impl<T> Slab<T> {
 
     /// Places the value `make` builds from its own handle. If `make` unwinds,
     /// the handle it received stays stale even after this slot is reused.
-    pub fn try_insert_with(
+    pub(crate) fn try_insert_with(
         &mut self,
         make: impl FnOnce(Handle<T>) -> T,
     ) -> Result<Handle<T>, MemError> {
@@ -197,7 +197,7 @@ impl<T> Slab<T> {
     }
 
     #[track_caller]
-    pub fn insert_with(&mut self, make: impl FnOnce(Handle<T>) -> T) -> Handle<T> {
+    pub(crate) fn insert_with(&mut self, make: impl FnOnce(Handle<T>) -> T) -> Handle<T> {
         match self.try_insert_with(make) {
             Ok(handle) => handle,
             Err(error) => fail(&error),
@@ -236,13 +236,13 @@ impl<T> Slab<T> {
         Some(unsafe { entry.value.assume_init_mut() })
     }
 
-    pub fn contains(&self, handle: Handle<T>) -> bool {
+    pub(crate) fn contains(&self, handle: Handle<T>) -> bool {
         self.entry(handle).is_some()
     }
 
     /// The handle of the value in slot `index`, if the slot holds one: for an owner that names
     /// its values by slot alone, such as an I/O tag that completes exactly once.
-    pub fn handle_at(&self, index: u32) -> Option<Handle<T>> {
+    pub(crate) fn handle_at(&self, index: u32) -> Option<Handle<T>> {
         let entry = self.entries.get(crate::index(index))?;
         entry.occupied().then_some(Handle { index, generation: entry.generation, _of: PhantomData })
     }
@@ -279,7 +279,7 @@ impl<T> Slab<T> {
         )
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (Handle<T>, &mut T)> {
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (Handle<T>, &mut T)> {
         (0..NONE).zip(self.entries.iter_mut()).filter(|(_, entry)| entry.occupied()).map(
             |(index, entry)| {
                 let handle = Handle { index, generation: entry.generation, _of: PhantomData };

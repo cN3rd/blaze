@@ -169,7 +169,7 @@ impl Tag {
     }
 
     /// The tag of a name [`Tag::name`] gives; `None` for any other.
-    pub fn from_name(name: &str) -> Option<Tag> {
+    pub(crate) fn from_name(name: &str) -> Option<Tag> {
         Tag::ALL.into_iter().find(|tag| tag.name() == name)
     }
 }
@@ -297,7 +297,7 @@ static HEAP_BY_TAG: AtomicBool = AtomicBool::new(false);
 
 /// The global allocator keeps each tag's blocks apart, so [`Counters::heap`] is what each tag
 /// holds; until this is called every block counts to [`Snapshot::heap_outside`].
-pub fn heap_by_tag() {
+pub(crate) fn heap_by_tag() {
     HEAP_BY_TAG.store(true, Ordering::Relaxed);
 }
 
@@ -310,7 +310,7 @@ static HEAP_COMMITTED: Once<fn() -> u64> = once("blaze-mem tag: the global alloc
 /// ([`Snapshot::heap_committed`]): a free returns a block to the allocator, which may keep its
 /// pages. The first call wins; it allocates nothing and takes no lock, so an allocator may call it
 /// as it makes its first heap.
-pub fn heap_committed_by(committed: fn() -> u64) {
+pub(crate) fn heap_committed_by(committed: fn() -> u64) {
     set_once(&HEAP_COMMITTED, committed);
 }
 
@@ -319,18 +319,18 @@ pub fn heap_committed_by(committed: fn() -> u64) {
 /// kept, by whom. `empty` and `sparse` say what kind of gap: whole free pages the allocator
 /// has not given back, or pages a few live blocks pin.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct HeapPages {
+pub(crate) struct HeapPages {
     /// The allocator's pages (mimalloc's: 64 KiB, 512 KiB or 4 MiB, each of one block size).
-    pub pages: u64,
+    pub(crate) pages: u64,
     /// The bytes of the blocks its pages have ever handed out or made ready (a page's capacity
     /// times its block size): what the pages hold resident, at most.
     pub committed: u64,
     /// The bytes of its live blocks, each at its size class's size.
     pub used: u64,
     /// Of `committed`, what pages with no live block hold.
-    pub empty: u64,
+    pub(crate) empty: u64,
     /// Of `committed`, what pages under a quarter in use hold, `empty` ones aside.
-    pub sparse: u64,
+    pub(crate) sparse: u64,
 }
 
 /// The global allocator's walk of its pages, by tag then the pages of no tag: set once
@@ -339,14 +339,14 @@ static HEAP_PAGES: Once<fn(&mut [HeapPages; Tag::COUNT + 1])> = once("blaze-mem 
 
 /// The global allocator says what its pages hold, heap by heap, with `walk`: it fills one
 /// [`HeapPages`] a tag and a last one for the pages of no tag. The first call wins.
-pub fn heap_pages_by(walk: fn(&mut [HeapPages; Tag::COUNT + 1])) {
+pub(crate) fn heap_pages_by(walk: fn(&mut [HeapPages; Tag::COUNT + 1])) {
     set_once(&HEAP_PAGES, walk);
 }
 
 /// What the global allocator's pages hold now, a tag's heap each and last the heap of no tag;
 /// `None` where the allocator does not say (std's). A diagnostic read while other threads
 /// allocate: each number is one page header's at some moment, so the sums are near, not exact.
-pub fn heap_pages() -> Option<[HeapPages; Tag::COUNT + 1]> {
+pub(crate) fn heap_pages() -> Option<[HeapPages; Tag::COUNT + 1]> {
     let walk = HEAP_PAGES.get()?;
     let mut pages = [HeapPages::default(); Tag::COUNT + 1];
     walk(&mut pages);
@@ -359,7 +359,7 @@ static RESIDENT: Once<fn() -> Option<u64>> = once("blaze-mem tag: the footprint 
 
 /// The process's footprint is read with `read` (macOS's physical footprint, Linux's resident
 /// set): what [`resident`] says. The first call wins.
-pub fn resident_by(read: fn() -> Option<u64>) {
+pub(crate) fn resident_by(read: fn() -> Option<u64>) {
     set_once(&RESIDENT, read);
 }
 
@@ -373,7 +373,7 @@ pub fn resident() -> Option<u64> {
 /// `bytes`: what a thread of the global allocator gathered and folds in. Takes no lock and
 /// allocates nothing, as an allocator's callee must.
 #[inline]
-pub fn heap_moved(holder: Option<Tag>, bytes: i64) {
+pub(crate) fn heap_moved(holder: Option<Tag>, bytes: i64) {
     let (now, high_water) = match holder {
         Some(tag) => {
             let line = line(tag);
@@ -391,7 +391,7 @@ pub fn heap_moved(holder: Option<Tag>, bytes: i64) {
 /// `freed` bytes freed in the global heap, in all: what a thread of the global allocator
 /// gathered and folds in. Takes no lock and allocates nothing, as an allocator's callee must.
 #[inline]
-pub fn heap_churned(holder: Option<Tag>, allocated: u64, freed: u64) {
+pub(crate) fn heap_churned(holder: Option<Tag>, allocated: u64, freed: u64) {
     let (into, out) = match holder {
         Some(tag) => {
             let line = line(tag);
@@ -450,14 +450,14 @@ fn raise(high_water: &AtomicU64, now: u64) {
 }
 
 /// `tag` holds `bytes` fewer.
-pub fn sub(tag: Tag, bytes: usize) {
+pub(crate) fn sub(tag: Tag, bytes: usize) {
     if bytes != 0 {
         line(tag).live.fetch_sub(as_u64(bytes), Ordering::Relaxed);
     }
 }
 
 /// `bytes` held by `from` are now held by `to` (a cached chunk taken by an arena, say).
-pub fn transfer(from: Tag, to: Tag, bytes: usize) {
+pub(crate) fn transfer(from: Tag, to: Tag, bytes: usize) {
     if from != to {
         sub(from, bytes);
         add(to, bytes);
@@ -465,7 +465,7 @@ pub fn transfer(from: Tag, to: Tag, bytes: usize) {
 }
 
 /// `tag` handed out `bytes` more (the source of its allocation rate).
-pub fn allocated(tag: Tag, bytes: usize) {
+pub(crate) fn allocated(tag: Tag, bytes: usize) {
     if bytes != 0 {
         line(tag).allocated.fetch_add(as_u64(bytes), Ordering::Relaxed);
     }
@@ -485,7 +485,7 @@ pub(crate) struct Gathered {
     allocated: [Cell<u64>; Tag::COUNT],
     freed: [Cell<usize>; Tag::COUNT],
     /// By class: blocks given to its warm stack less those taken off it.
-    pub(crate) warm: [Cell<i32>; crate::blocks::CLASS_COUNT],
+    pub warm: [Cell<i32>; crate::blocks::CLASS_COUNT],
     /// By class: blocks given to its cold stack less those taken off it.
     pub(crate) cold: [Cell<i32>; crate::blocks::CLASS_COUNT],
 }
@@ -572,9 +572,9 @@ pub(crate) fn add_allocated(tag: Tag, bytes: u64) {
 /// (another allocation came after it) moves to a new one, copied whole. A frame counts these;
 /// a block growing in place costs nothing and is not counted.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Copied {
+pub(crate) struct Copied {
     /// Blocks moved.
-    pub copies: u64,
+    pub(crate) copies: u64,
     /// Bytes copied moving them.
     pub bytes: u64,
 }
@@ -586,7 +586,7 @@ thread_local! {
 
 /// What the frames of the calling thread's ended tasks copied so far, never decreasing: a
 /// span's part is the difference across it ([`task_ended`] adds a task's at its end).
-pub fn copied_on_thread() -> Copied {
+pub(crate) fn copied_on_thread() -> Copied {
     COPIED.try_with(Cell::get).unwrap_or_default()
 }
 
@@ -605,7 +605,7 @@ pub(crate) fn frame_abandoned(tag: Tag, growths: u64, bytes: u64) {
 /// copied `copied` to grow blocks. Warm, it writes no shared line: the peak is written only
 /// when it rises, the bytes gather per thread, and copies, which only a task that moved a
 /// block has, are added to the tag's line.
-pub fn task_ended(tag: Tag, peak: usize, copied: Copied) {
+pub(crate) fn task_ended(tag: Tag, peak: usize, copied: Copied) {
     if copied.copies != 0 {
         let line = line(tag);
         line.grow_copies.fetch_add(copied.copies, Ordering::Relaxed);
@@ -637,7 +637,7 @@ pub fn task_ended(tag: Tag, peak: usize, copied: Copied) {
 /// Bytes of frees a thread gathers for a tag before taking them off its line.
 const FREES_FOLD_AT: usize = 256 << 10;
 
-pub(crate) fn committed(bytes: usize) {
+pub fn committed(bytes: usize) {
     // The thread's meter (D169): pages committed on the thread that asked for them.
     crate::meter::add(crate::meter::Count::Mapped, as_u64(bytes));
     let now = COMMITTED.now.fetch_add(as_u64(bytes), Ordering::Relaxed) + as_u64(bytes);
@@ -665,7 +665,7 @@ pub(crate) fn purged_sub(bytes: usize) {
 }
 
 /// A region of `tag` reserved `bytes` of address space.
-pub(crate) fn reserved(tag: Tag, bytes: usize) {
+pub fn reserved(tag: Tag, bytes: usize) {
     let line = line(tag);
     let now = line.reserved.fetch_add(as_u64(bytes), Ordering::Relaxed) + as_u64(bytes);
     raise(&line.reserved_high_water, now);
@@ -694,30 +694,30 @@ pub(crate) fn released(tag: Tag, bytes: usize) {
 }
 
 /// The most `tag` should hold; `u64::MAX` (no limit) until set.
-pub fn set_budget(tag: Tag, bytes: u64) {
+pub(crate) fn set_budget(tag: Tag, bytes: u64) {
     line(tag).budget.store(bytes, Ordering::Relaxed);
 }
 
-pub fn budget(tag: Tag) -> u64 {
+pub(crate) fn budget(tag: Tag) -> u64 {
     line(tag).budget.load(Ordering::Relaxed)
 }
 
 /// Whether `tag` holds more than its budget: admission throttles its tasks before the
 /// machine runs short.
-pub fn over_budget(tag: Tag) -> bool {
+pub(crate) fn over_budget(tag: Tag) -> bool {
     let line = line(tag);
     live_of(line.live.load(Ordering::Relaxed)) > line.budget.load(Ordering::Relaxed)
 }
 
 /// What `tag` may still take before it is over budget.
-pub fn headroom(tag: Tag) -> u64 {
+pub(crate) fn headroom(tag: Tag) -> u64 {
     let line = line(tag);
     line.budget.load(Ordering::Relaxed).saturating_sub(live_of(line.live.load(Ordering::Relaxed)))
 }
 
 /// Bytes committed in every region now: [`Snapshot::committed`] without the rest of a
 /// snapshot, one load.
-pub fn committed_now() -> u64 {
+pub(crate) fn committed_now() -> u64 {
     COMMITTED.now.load(Ordering::Relaxed)
 }
 
@@ -726,19 +726,19 @@ pub fn committed_now() -> u64 {
 pub struct Counters {
     pub live: u64,
     pub high_water: u64,
-    pub allocated: u64,
-    pub task_peak: u64,
+    pub(crate) allocated: u64,
+    pub(crate) task_peak: u64,
     /// Blocks its tasks' frames moved to grow them, and the bytes that copied ([`Copied`]).
-    pub grow_copies: u64,
-    pub grow_copied: u64,
+    pub(crate) grow_copies: u64,
+    pub(crate) grow_copied: u64,
     /// Blocks its tasks' frames left behind in bump memory on moved grows/shrinks and their bytes
     /// ([`crate::frame::Abandoned`]).
-    pub grow_abandons: u64,
-    pub grow_abandoned: u64,
-    pub budget: u64,
+    pub(crate) grow_abandons: u64,
+    pub(crate) grow_abandoned: u64,
+    pub(crate) budget: u64,
     /// Address space its live regions reserve now, and at most; how many regions it has.
     pub reserved: u64,
-    pub reserved_high_water: u64,
+    pub(crate) reserved_high_water: u64,
     pub regions: u64,
     /// What it holds in the global heap now, and at most ([`heap_moved`]); 0 where the global
     /// allocator does not keep blocks by tag ([`Snapshot::heap_by_tag`]).
@@ -748,26 +748,26 @@ pub struct Counters {
     /// ([`heap_churned`]): each within a megabyte per thread of what was. 0 where the global
     /// allocator does not keep blocks by tag.
     pub heap_allocated: u64,
-    pub heap_freed: u64,
+    pub(crate) heap_freed: u64,
 }
 
 /// Every tag's counters, read with relaxed loads: each number is exact, the set is not one
 /// instant (no counter is written under a lock, so none can be).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Snapshot {
-    pub tags: [Counters; Tag::COUNT],
+    pub(crate) tags: [Counters; Tag::COUNT],
     /// Bytes committed in every region now, and at most.
     pub committed: u64,
     pub committed_high_water: u64,
     /// Address space every live region reserves now, and at most.
     pub reserved: u64,
-    pub reserved_high_water: u64,
+    pub(crate) reserved_high_water: u64,
     /// Of `reserved`, what base-page regions reserve now and at most: on Linux opted out of
     /// transparent huge pages (`MADV_NOHUGEPAGE`) whatever the host setting.
-    pub base_pages: u64,
-    pub base_pages_high_water: u64,
+    pub(crate) base_pages: u64,
+    pub(crate) base_pages_high_water: u64,
     /// What the process told Linux about transparent huge pages outside our regions.
-    pub thp: crate::huge::Thp,
+    pub(crate) thp: crate::huge::Thp,
     /// What the global heap holds of blocks allocated outside any task, or of every block
     /// where the global allocator does not keep them by tag.
     pub heap_outside: u64,
@@ -777,7 +777,7 @@ pub struct Snapshot {
     pub heap_outside_freed: u64,
     /// Whether the global allocator keeps blocks by tag, so each tag's [`Counters::heap`] is
     /// what it holds ([`heap_by_tag`]).
-    pub heap_by_tag: bool,
+    pub(crate) heap_by_tag: bool,
     /// Of `committed`, what is purged: free chunks whose pages were given to the kernel
     /// (`chunks::Cached::cold`), cold free blocks (`blocks::cold_bytes`), and explicitly purged
     /// extents (`purged_add` / `purged_sub`, e.g. `Root`'s purged large extents). Committed and
@@ -806,7 +806,7 @@ impl Snapshot {
     }
 
     /// The live regions of every tag, summed.
-    pub fn regions(&self) -> u64 {
+    pub(crate) fn regions(&self) -> u64 {
         self.tags.iter().map(|c| c.regions).fold(0, u64::saturating_add)
     }
 
@@ -825,7 +825,7 @@ impl Snapshot {
     /// (`blaze_graph::arena::held`): what its allocator committed where it says, which covers the
     /// live blocks and the free pages it keeps; `live` where it does not say, which is all that is
     /// known of it there.
-    pub fn heap_footprint(&self, live: u64) -> u64 {
+    pub(crate) fn heap_footprint(&self, live: u64) -> u64 {
         self.heap_committed.map_or(live, |committed| committed.max(live))
     }
 
@@ -834,7 +834,7 @@ impl Snapshot {
     /// memory the allocators keep is in it, purged chunks are not; pages the heap purged are too,
     /// and committed pages never touched, so a limit is held to the system's own count where it
     /// says ([`resident`], `blaze_graph::admission::Pressure`) and to this only where it does not.
-    pub fn footprint(&self, live: u64) -> u64 {
+    pub(crate) fn footprint(&self, live: u64) -> u64 {
         self.heap_footprint(live).saturating_add(self.resident_committed())
     }
 }
@@ -910,7 +910,7 @@ fn held(count: &AtomicI64) -> u64 {
 /// Allocation rate per tag, from successive snapshots. The caller gives the time (from its
 /// clock effect), so the rate of a replayed run is the same as the run's.
 #[derive(Clone, Debug, Default)]
-pub struct Rate {
+pub(crate) struct Rate {
     last: Option<(u64, [u64; Tag::COUNT])>,
 }
 
@@ -921,7 +921,7 @@ impl Rate {
 
     /// Bytes per second each tag handed out since the last sample, `now_ns` in nanoseconds of
     /// a monotonic clock; zeros for the first sample or when no time passed.
-    pub fn sample(&mut self, now_ns: u64, snapshot: &Snapshot) -> [u64; Tag::COUNT] {
+    pub(crate) fn sample(&mut self, now_ns: u64, snapshot: &Snapshot) -> [u64; Tag::COUNT] {
         let mut allocated = [0; Tag::COUNT];
         for (out, counters) in allocated.iter_mut().zip(&snapshot.tags) {
             *out = counters.allocated;

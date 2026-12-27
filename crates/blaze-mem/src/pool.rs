@@ -40,7 +40,7 @@ use crate::{
 
 const BATCH_SLOTS: u32 = 64;
 /// Objects moved between a cache and the pool at once.
-pub const BATCH: usize = crate::index(BATCH_SLOTS);
+pub(crate) const BATCH: usize = crate::index(BATCH_SLOTS);
 
 const CACHE: usize = 2 * BATCH;
 
@@ -69,7 +69,7 @@ const SPARE_BATCHES: u32 = 16_384;
 struct Padded<T>(T);
 
 /// A slab of `T`s with free lists, shared by every worker; allocate through [`Pool::cache`].
-pub struct Pool<T> {
+pub(crate) struct Pool<T> {
     slots: Region,
     max: u32,
     carved: Padded<AtomicU32>,
@@ -146,17 +146,17 @@ impl<T> Pool<T> {
         self.tag
     }
 
-    pub fn max(&self) -> u32 {
+    pub(crate) fn max(&self) -> u32 {
         self.max
     }
 
     /// Slots made so far, live or free.
-    pub fn carved(&self) -> u32 {
+    pub(crate) fn carved(&self) -> u32 {
         self.carved.0.load(Ordering::Relaxed).min(self.max)
     }
 
     /// A worker's cache into this pool.
-    pub fn cache(&self) -> Cache<'_, T> {
+    pub(crate) fn cache(&self) -> Cache<'_, T> {
         Cache { pool: self, items: [0; CACHE], len: 0, stash: [0; STASH], stashed: 0 }
     }
 
@@ -224,7 +224,7 @@ impl<T> fmt::Debug for Pool<T> {
 }
 
 /// A worker's cache of free slots of a [`Pool`]. Allocating and freeing require exclusive access.
-pub struct Cache<'p, T> {
+pub(crate) struct Cache<'p, T> {
     pool: &'p Pool<T>,
     items: [u32; CACHE],
     len: usize,
@@ -234,7 +234,7 @@ pub struct Cache<'p, T> {
 }
 
 impl<'p, T> Cache<'p, T> {
-    pub fn pool(&self) -> &'p Pool<T> {
+    pub(crate) fn pool(&self) -> &'p Pool<T> {
         self.pool
     }
 
@@ -255,7 +255,7 @@ impl<'p, T> Cache<'p, T> {
 
     /// Places `value` in a slot of the pool.
     #[inline]
-    pub fn try_alloc(&mut self, value: T) -> Result<Pooled<'p, T>, MemError> {
+    pub(crate) fn try_alloc(&mut self, value: T) -> Result<Pooled<'p, T>, MemError> {
         let index = self.take_slot()?;
         let ptr = self.pool.slot(index);
         // SAFETY: a free slot is committed, aligned for `T`, holds no value and is held by
@@ -289,7 +289,7 @@ impl<'p, T> Cache<'p, T> {
 
     /// Drops the value and keeps its slot for the next allocation.
     #[inline]
-    pub fn recycle(&mut self, pooled: Pooled<'p, T>) {
+    pub(crate) fn recycle(&mut self, pooled: Pooled<'p, T>) {
         drop(self.free(pooled));
     }
 
@@ -405,7 +405,7 @@ impl<T> Drop for Cache<'_, T> {
 /// A `T` in a slot of a [`Pool`], owned like a `Box<T>`. Dropping it drops the value and
 /// returns the slot to the pool (one compare-and-swap); [`Cache::free`] returns it to a cache
 /// instead, which batches.
-pub struct Pooled<'p, T> {
+pub(crate) struct Pooled<'p, T> {
     pool: &'p Pool<T>,
     index: u32,
     ptr: NonNull<T>,
@@ -424,7 +424,7 @@ impl<'p, T> Pooled<'p, T> {
 
     /// The value's address, its slot kept: for a table that publishes it by pointer.
     /// [`Pooled::from_raw`] takes it back.
-    pub fn into_raw(self) -> NonNull<T> {
+    pub(crate) fn into_raw(self) -> NonNull<T> {
         mem::ManuallyDrop::new(self).ptr
     }
 
@@ -437,7 +437,7 @@ impl<'p, T> Pooled<'p, T> {
     /// through outstanding pointers, including on unwind and when dropping the owner.
     /// For guarded readers, unlink before retirement and keep the limbo and pool alive
     /// until those readers have finished.
-    pub unsafe fn from_raw(pool: &'p Pool<T>, ptr: NonNull<T>) -> Pooled<'p, T> {
+    pub(crate) unsafe fn from_raw(pool: &'p Pool<T>, ptr: NonNull<T>) -> Pooled<'p, T> {
         let offset = ptr.as_ptr().addr().wrapping_sub(pool.slots.base().as_ptr().addr());
         let index = offset / Pool::<T>::SIZE;
         assert!(
@@ -501,7 +501,7 @@ const MAX_OWNERS: u32 = u32::MAX >> 1;
 impl<'p, T> Cache<'p, Counted<T>> {
     /// Places `value` in a slot of the pool with one owner.
     #[inline]
-    pub fn try_share(&mut self, value: T) -> Result<Shared<'p, T>, MemError> {
+    pub(crate) fn try_share(&mut self, value: T) -> Result<Shared<'p, T>, MemError> {
         let pooled = self.try_alloc(Counted { owners: AtomicU32::new(1), value })?;
         let pooled = mem::ManuallyDrop::new(pooled);
         Ok(Shared { pool: pooled.pool, index: pooled.index, ptr: pooled.ptr })
@@ -522,7 +522,7 @@ impl<'p, E: Clone, const N: usize> Cache<'p, Counted<[E; N]>> {
     /// Places `head`, then clones of `fill` up to `N` elements, in a slot with one owner. Each
     /// element is written in place: the array never passes through the stack, so a slot of
     /// megabytes works, and a copy (`head` a whole array) is one pass over the slot.
-    pub fn try_share_from(&mut self, head: &[E], fill: &E) -> Result<Shared<'p, [E; N]>, MemError> {
+    pub(crate) fn try_share_from(&mut self, head: &[E], fill: &E) -> Result<Shared<'p, [E; N]>, MemError> {
         if head.len() > N {
             return Err(MemError::TooLarge {
                 tag: self.pool.tag(),
@@ -558,7 +558,7 @@ impl<'p, E: Clone, const N: usize> Cache<'p, Counted<[E; N]>> {
     /// As [`Cache::try_share_from`]; stops when the pool is full.
     #[inline]
     #[track_caller]
-    pub fn share_from(&mut self, head: &[E], fill: &E) -> Shared<'p, [E; N]> {
+    pub(crate) fn share_from(&mut self, head: &[E], fill: &E) -> Shared<'p, [E; N]> {
         match self.try_share_from(head, fill) {
             Ok(shared) => shared,
             Err(error) => fail(&error),
@@ -590,7 +590,7 @@ impl<E, T> Drop for Written<'_, E, T> {
 /// owner, the last owner's drop drops the value and returns the slot, and [`Shared::make_mut`]
 /// copies into a fresh slot only while the value is shared. For copy-on-write chunks that come
 /// and go at a steady rate: their slots are reused, never freed to the global allocator.
-pub struct Shared<'p, T> {
+pub(crate) struct Shared<'p, T> {
     pool: &'p Pool<Counted<T>>,
     index: u32,
     ptr: NonNull<Counted<T>>,
@@ -613,12 +613,12 @@ impl<'p, T> Shared<'p, T> {
     }
 
     /// How many owners the value has now.
-    pub fn owners(this: &Self) -> u32 {
+    pub(crate) fn owners(this: &Self) -> u32 {
         this.counted().owners.load(Ordering::Acquire)
     }
 
     /// Whether both are owners of the same slot.
-    pub fn ptr_eq(this: &Self, other: &Self) -> bool {
+    pub(crate) fn ptr_eq(this: &Self, other: &Self) -> bool {
         this.ptr == other.ptr
     }
 
@@ -637,7 +637,7 @@ impl<'p, T> Shared<'p, T> {
     /// owners share it, which then keep the old one.
     #[inline]
     #[track_caller]
-    pub fn make_mut<'s>(this: &'s mut Self, cache: &mut Cache<'p, Counted<T>>) -> &'s mut T
+    pub(crate) fn make_mut<'s>(this: &'s mut Self, cache: &mut Cache<'p, Counted<T>>) -> &'s mut T
     where
         T: Clone,
     {
@@ -704,7 +704,7 @@ struct Retired {
 /// Graces are held in start order, so the passed ones are a prefix and [`Limbo::collect`]
 /// finds it with a binary search. Its column reserves one record per possible pool slot,
 /// commits pages on demand and reuses a drained prefix in place.
-pub struct Limbo<'p, T> {
+pub(crate) struct Limbo<'p, T> {
     pool: &'p Pool<T>,
     held: RegionColumn<Retired>,
     /// Live entries start at head, wrapping only once the reservation fills.
@@ -719,7 +719,7 @@ impl<'p, T> Limbo<'p, T> {
         Ok(Limbo { pool, held, head: 0, len: 0 })
     }
 
-    pub fn pool(&self) -> &'p Pool<T> {
+    pub(crate) fn pool(&self) -> &'p Pool<T> {
         self.pool
     }
 
@@ -734,14 +734,14 @@ impl<'p, T> Limbo<'p, T> {
 
     /// Retires `pooled`, which the caller has unlinked (its release stores done): it is
     /// dropped once every task that may have read it has ended.
-    pub fn retire(&mut self, pooled: Pooled<'p, T>) {
+    pub(crate) fn retire(&mut self, pooled: Pooled<'p, T>) {
         self.hold(Grace::start(), pooled);
     }
 
     /// Retires `pooled` under a grace the caller started after unlinking it (one grace for a
     /// batch). A grace older than one held already is held as the newer one: later, never
     /// sooner.
-    pub fn hold(&mut self, grace: Grace, pooled: Pooled<'p, T>) {
+    pub(crate) fn hold(&mut self, grace: Grace, pooled: Pooled<'p, T>) {
         // The slot may still have readers. Disarm before even the pool identity check:
         // unwinding before insertion must leak the slot rather than prematurely recycle it.
         let pooled = mem::ManuallyDrop::new(pooled);
@@ -798,7 +798,7 @@ impl<'p, T> Limbo<'p, T> {
 
     /// Drops every object whose grace has passed and returns its slot to the pool. Returns how
     /// many it freed.
-    pub fn collect(&mut self) -> usize {
+    pub(crate) fn collect(&mut self) -> usize {
         let passed = self.passed(Horizon::now());
         for _ in 0..passed {
             let index = self.pop_index();
@@ -819,7 +819,7 @@ impl<'p, T> Limbo<'p, T> {
     /// hundreds of megabytes of maps), and the scan of every reclaim slot that says which graces
     /// passed is the caller's, taken before it locks ([`Horizon::now`]); here it is a binary
     /// search of the held graces. [`Limbo::collect`] is for an owner no other thread waits on.
-    pub fn take_passed<const N: usize>(&mut self, horizon: Horizon) -> Passed<'p, T, N> {
+    pub(crate) fn take_passed<const N: usize>(&mut self, horizon: Horizon) -> Passed<'p, T, N> {
         let passed = self.passed(horizon).min(N);
         let mut taken = Passed { pool: self.pool, indices: [0; N], len: 0, dropped: 0 };
         for slot in taken.indices.iter_mut().take(passed) {
@@ -833,7 +833,7 @@ impl<'p, T> Limbo<'p, T> {
 /// Objects a [`Limbo`] let go of, each past its grace ([`Limbo::take_passed`]): each is dropped,
 /// and its slot given back to the pool, when this drops.
 #[must_use = "dropping it drops the objects: drop it once the limbo's lock is let go"]
-pub struct Passed<'p, T, const N: usize> {
+pub(crate) struct Passed<'p, T, const N: usize> {
     pool: &'p Pool<T>,
     indices: [u32; N],
     len: usize,

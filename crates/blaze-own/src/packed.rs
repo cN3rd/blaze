@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// A value that packs into bytes of its own length.
-pub trait Pack: Sized {
+pub(crate) trait Pack: Sized {
     /// The bytes [`Pack::pack`] writes for this value.
     fn packed_len(&self) -> usize;
     /// Writes the value into `out`, exactly [`Pack::packed_len`] bytes.
@@ -60,7 +60,7 @@ pack_int!(u8, u16, u32, u64, i8, i16, i32, i64);
 
 /// Values of `T` packed end to end in `A`, with a seek checkpoint every `K` values (none when
 /// `K` is 0).
-pub struct Packed<T: Pack, A: Allocator, const K: usize = 0> {
+pub(crate) struct Packed<T: Pack, A: Allocator, const K: usize = 0> {
     bytes: Vec<u8, A>,
     /// The byte offset of values `0, K, 2K, ...`; empty when `K` is 0.
     index: Vec<usize, A>,
@@ -99,7 +99,7 @@ impl<T: Pack, A: Allocator, const K: usize> Packed<T, A, K> {
 
     /// The bytes the values take, checkpoints not counted.
     #[inline]
-    pub fn byte_len(&self) -> usize {
+    pub(crate) fn byte_len(&self) -> usize {
         self.bytes.len()
     }
 
@@ -159,7 +159,7 @@ impl<T: Pack, A: Allocator, const K: usize> Packed<T, A, K> {
 
     /// The values from the one at `at` on: from the checkpoint below it, `at % K` values read
     /// and passed over (all `at` of them when `K` is 0). `None` when `at > len`.
-    pub fn seek(&self, at: usize) -> Option<Iter<'_, T>> {
+    pub(crate) fn seek(&self, at: usize) -> Option<Iter<'_, T>> {
         if at > self.len {
             return None;
         }
@@ -220,7 +220,7 @@ pub struct Iter<'a, T: Pack> {
 
 impl<'a, T: Pack> Iter<'a, T> {
     #[inline]
-    pub(crate) const fn new(rest: &'a [u8], left: usize) -> Self {
+    pub const fn new(rest: &'a [u8], left: usize) -> Self {
         Self { rest, left, _values: PhantomData }
     }
 }

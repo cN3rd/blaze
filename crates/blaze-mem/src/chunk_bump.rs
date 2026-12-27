@@ -38,10 +38,10 @@ use crate::{
 };
 
 /// Size and alignment of one bump sub-chunk: 64 KiB (`32` per 2 MiB [`chunks::CHUNK`]).
-pub const SUB_CHUNK: usize = 64 << 10;
+pub(crate) const SUB_CHUNK: usize = 64 << 10;
 
 /// Number of 64 KiB sub-chunks inside one 2 MiB [`chunks::CHUNK`].
-pub const SUB_CHUNKS_PER_CHUNK: usize = CHUNK / SUB_CHUNK;
+pub(crate) const SUB_CHUNKS_PER_CHUNK: usize = CHUNK / SUB_CHUNK;
 
 /// Size of the cache-line-aligned [`SubChunkHeader`] at offset `0` of every sub-chunk.
 const SUB_HEADER_SIZE: usize = 64;
@@ -50,10 +50,10 @@ const SUB_HEADER_SIZE: usize = 64;
 const CHUNK_META_SIZE: usize = 64;
 
 /// Maximum byte size routed to bump sub-chunks (32 KiB); larger blocks route to [`Kept`].
-pub const MAX_BUMP_SIZE: usize = SUB_CHUNK / 2;
+pub(crate) const MAX_BUMP_SIZE: usize = SUB_CHUNK / 2;
 
 /// Maximum alignment routed to bump sub-chunks (4 KiB); stricter alignments route to [`Kept`].
-pub const MAX_BUMP_ALIGN: usize = 4096;
+pub(crate) const MAX_BUMP_ALIGN: usize = 4096;
 
 /// Debug sentinel written into every initialized [`SubChunkHeader`].
 const SUB_MAGIC: u32 = 0xB04D_50BC;
@@ -144,7 +144,7 @@ struct ChunkMeta {
 /// Return allocations through `Allocator::deallocate`. Dropping the bump releases its chunks,
 /// but oversized blocks belong to `Kept` and require an individual deallocation.
 #[repr(C)]
-pub struct ChunkBump {
+pub(crate) struct ChunkBump {
     /// First field so `ChunkBump` satisfies [`Headed`] invariant 1.
     header: Header,
     /// Currently active 64 KiB sub-chunk receiving bump allocations.
@@ -201,13 +201,13 @@ impl ChunkBump {
 
     /// Number of 2 MiB chunks currently held from [`crate::chunks`].
     #[inline]
-    pub fn chunks_held(&self) -> usize {
+    pub(crate) fn chunks_held(&self) -> usize {
         self.chunk_count.get()
     }
 
     /// Number of live non-zero-sized allocations (sub-chunk + oversized).
     #[inline]
-    pub fn live_allocs(&self) -> usize {
+    pub(crate) fn live_allocs(&self) -> usize {
         self.live_allocs.get()
     }
 

@@ -12,16 +12,16 @@ use crate::{blaze_int::idx, vec::out_of_bounds};
 
 /// A directory of a [`PathsView`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct DirId(pub u32);
+pub(crate) struct DirId(pub u32);
 
 impl DirId {
     /// The root, the directory every relative path starts from; its name is empty.
-    pub const ROOT: DirId = DirId(0);
+    pub(crate) const ROOT: DirId = DirId(0);
 }
 
 /// A file of a [`PathsView`]: two equal paths have equal ids, in one table.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct PathId(pub u32);
+pub(crate) struct PathId(pub u32);
 
 /// Writes directory `d` (its ancestors first, joined by `/`), reading rows through `parent`
 /// and `name`; nothing for the root.
@@ -93,26 +93,26 @@ fn write_dir<'n>(d: u32, parent: &impl Fn(u32) -> u32, name: &impl Fn(u32) -> &'
 
 /// A sealed table's columns: what is stored, and what a [`PathsView`] reads in place.
 #[derive(Clone, Copy, Debug)]
-pub struct PathColumns<'a> {
+pub(crate) struct PathColumns<'a> {
     /// Directory `d`'s parent (the root's is 0).
-    pub dir_parent: &'a [u32],
+    pub(crate) dir_parent: &'a [u32],
     /// Where directory `d`'s run of subdirectories ends; it starts where `d - 1`'s ends (the
     /// root's at 1).
-    pub dirs_end: &'a [u32],
+    pub(crate) dirs_end: &'a [u32],
     /// Where directory `d`'s run of files ends; it starts where `d - 1`'s ends (the root's
     /// at 0).
-    pub files_end: &'a [u32],
-    pub dir_name_ends: &'a [u32],
-    pub dir_name_bytes: &'a [u8],
-    pub file_dir: &'a [u32],
-    pub file_name_ends: &'a [u32],
-    pub file_name_bytes: &'a [u8],
+    pub(crate) files_end: &'a [u32],
+    pub(crate) dir_name_ends: &'a [u32],
+    pub(crate) dir_name_bytes: &'a [u8],
+    pub(crate) file_dir: &'a [u32],
+    pub(crate) file_name_ends: &'a [u32],
+    pub(crate) file_name_bytes: &'a [u8],
 }
 
 /// Why columns are not a sealed table: the rule broken and the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct BadColumns {
-    pub rule: &'static str,
+pub(crate) struct BadColumns {
+    pub(crate) rule: &'static str,
     pub at: usize,
 }
 
@@ -125,7 +125,7 @@ impl fmt::Display for BadColumns {
 /// A sealed table read in place, its columns checked once ([`PathsView::new`]): every read
 /// after is unchecked by that proof.
 #[derive(Clone, Copy, Debug)]
-pub struct PathsView<'a> {
+pub(crate) struct PathsView<'a> {
     cols: PathColumns<'a>,
 }
 
@@ -203,7 +203,7 @@ impl<'a> PathsView<'a> {
         self.cols
     }
 
-    pub fn dirs(&self) -> usize {
+    pub(crate) fn dirs(&self) -> usize {
         self.cols.dir_parent.len()
     }
 
@@ -216,13 +216,13 @@ impl<'a> PathsView<'a> {
     }
 
     /// Returns no parent for the root or an id outside this view.
-    pub fn dir_parent(&self, d: DirId) -> Option<DirId> {
+    pub(crate) fn dir_parent(&self, d: DirId) -> Option<DirId> {
         let parent = *self.cols.dir_parent.get(idx(d.0))?;
         (d != DirId::ROOT).then_some(DirId(parent))
     }
 
     /// Returns an empty name for the root. Panics for an invalid directory id.
-    pub fn dir_name(&self, d: DirId) -> &'a str {
+    pub(crate) fn dir_name(&self, d: DirId) -> &'a str {
         let Some(bytes) = run(self.cols.dir_name_ends, idx(d.0), 0)
             .and_then(|range| self.cols.dir_name_bytes.get(idx(range.start)..idx(range.end)))
         else { out_of_bounds("PathsView::dir_name", idx(d.0), self.dirs()) };
@@ -231,7 +231,7 @@ impl<'a> PathsView<'a> {
     }
 
     /// Panics if the file id is outside this view.
-    pub fn parent(&self, p: PathId) -> DirId {
+    pub(crate) fn parent(&self, p: PathId) -> DirId {
         self.cols.file_dir.get(idx(p.0)).copied().map(DirId)
             .unwrap_or_else(|| out_of_bounds("PathsView::parent", idx(p.0), self.len()))
     }
@@ -247,7 +247,7 @@ impl<'a> PathsView<'a> {
     }
 
     /// Directory `d`'s subdirectories, in name order. Panics for an invalid directory id.
-    pub fn child_dirs(&self, d: DirId) -> core::iter::Map<Range<u32>, fn(u32) -> DirId> {
+    pub(crate) fn child_dirs(&self, d: DirId) -> core::iter::Map<Range<u32>, fn(u32) -> DirId> {
         let to_dir: fn(u32) -> DirId = DirId;
         run(self.cols.dirs_end, idx(d.0), 1)
             .unwrap_or_else(|| out_of_bounds("PathsView::child_dirs", idx(d.0), self.dirs()))
@@ -255,7 +255,7 @@ impl<'a> PathsView<'a> {
     }
 
     /// Directory `d`'s files, in name order. Panics for an invalid directory id.
-    pub fn files_in(&self, d: DirId) -> core::iter::Map<Range<u32>, fn(u32) -> PathId> {
+    pub(crate) fn files_in(&self, d: DirId) -> core::iter::Map<Range<u32>, fn(u32) -> PathId> {
         let to_path: fn(u32) -> PathId = PathId;
         run(self.cols.files_end, idx(d.0), 0)
             .unwrap_or_else(|| out_of_bounds("PathsView::files_in", idx(d.0), self.dirs()))
@@ -276,17 +276,17 @@ impl<'a> PathsView<'a> {
         None
     }
 
-    pub fn find_dir(&self, parent: DirId, name: &str) -> Option<DirId> {
+    pub(crate) fn find_dir(&self, parent: DirId, name: &str) -> Option<DirId> {
         let range = run(self.cols.dirs_end, idx(parent.0), 1)?;
         Self::search(range, name, |c| self.dir_name(DirId(c))).map(DirId)
     }
 
-    pub fn find(&self, dir: DirId, name: &str) -> Option<PathId> {
+    pub(crate) fn find(&self, dir: DirId, name: &str) -> Option<PathId> {
         let range = run(self.cols.files_end, idx(dir.0), 0)?;
         Self::search(range, name, |f| self.name(PathId(f))).map(PathId)
     }
 
-    pub fn find_path(&self, path: &str) -> Option<PathId> {
+    pub(crate) fn find_path(&self, path: &str) -> Option<PathId> {
         let (dirs, file) = match path.rsplit_once('/') {
             Some((dirs, file)) => (Some(dirs), file),
             None => (None, path),
@@ -301,14 +301,14 @@ impl<'a> PathsView<'a> {
     }
 
     /// Emits nothing for the root. Panics for an invalid directory id.
-    pub fn write_dir(&self, d: DirId, put: &mut impl FnMut(&str)) {
+    pub(crate) fn write_dir(&self, d: DirId, put: &mut impl FnMut(&str)) {
         let parent = |id: u32| self.cols.dir_parent.get(idx(id)).copied()
             .unwrap_or_else(|| out_of_bounds("PathsView::write_dir", idx(id), self.dirs()));
         write_dir(d.0, &parent, &|id| self.dir_name(DirId(id)), put);
     }
 
     /// Panics for an invalid file id.
-    pub fn write(&self, p: PathId, put: &mut impl FnMut(&str)) {
+    pub(crate) fn write(&self, p: PathId, put: &mut impl FnMut(&str)) {
         let dir = self.parent(p);
         self.write_dir(dir, put);
         if dir != DirId::ROOT {

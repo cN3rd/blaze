@@ -59,7 +59,7 @@ impl HeapArena {
     }
 
     /// An empty arena with the given options.
-    pub fn with_opts(opts: HeapArenaOpts) -> Self {
+    pub(crate) fn with_opts(opts: HeapArenaOpts) -> Self {
         HeapArena {
             header: crate::Header::of::<HeapArena>(),
             chunks: [const { core::cell::Cell::new((core::ptr::null_mut(), 0)) }; HEAP_ARENA_CHUNKS],

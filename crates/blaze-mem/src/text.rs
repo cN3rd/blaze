@@ -30,7 +30,7 @@
 mod unix;
 
 #[cfg(unix)]
-pub use unix::{OsString, PathBuf};
+pub(crate) use unix::{OsString, PathBuf};
 
 #[doc(hidden)]
 pub use blaze_own::text::{format, format_into};

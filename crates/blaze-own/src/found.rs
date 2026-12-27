@@ -53,7 +53,7 @@ impl<T, C> Found<T, C> {
     }
 
     /// Whether this is [`Found::Known`].
-    pub fn is_known(&self) -> bool {
+    pub(crate) fn is_known(&self) -> bool {
         matches!(self, Found::Known(_))
     }
 }

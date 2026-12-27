@@ -25,9 +25,9 @@ use core::{
 /// The already-initialized prefix `[0..initialized]` has been dropped before this error is
 /// returned.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct PartialInitError {
+pub(crate) struct PartialInitError {
     /// Number of prefix elements that had been initialized (and subsequently dropped).
-    pub initialized: usize,
+    pub(crate) initialized: usize,
     /// Total number of elements required by the target slice.
     pub capacity: usize,
 }
@@ -47,33 +47,33 @@ impl fmt::Display for PartialInitError {
 /// Consuming `self` via [`OutRef::write`] guarantees single initialization and yields `&'a mut T`
 /// with zero `unsafe` code.
 #[repr(transparent)]
-pub struct OutRef<'a, T> {
+pub(crate) struct OutRef<'a, T> {
     slot: &'a mut MaybeUninit<T>,
 }
 
 impl<'a, T> OutRef<'a, T> {
     /// Wraps an uninitialized `MaybeUninit<T>` slot as an [`OutRef`].
     #[inline]
-    pub fn from_uninit(slot: &'a mut MaybeUninit<T>) -> Self {
+    pub(crate) fn from_uninit(slot: &'a mut MaybeUninit<T>) -> Self {
         Self { slot }
     }
 
     /// Initializes the slot with `val`, consuming `self` so it cannot be initialized twice,
     /// and returns a mutable reference to the initialized value.
     #[inline]
-    pub fn write(self, val: T) -> &'a mut T {
+    pub(crate) fn write(self, val: T) -> &'a mut T {
         self.slot.write(val)
     }
 
     /// Computes a value with `make` and writes it into the slot, returning `&'a mut T`.
     #[inline]
-    pub fn write_with(self, make: impl FnOnce() -> T) -> &'a mut T {
+    pub(crate) fn write_with(self, make: impl FnOnce() -> T) -> &'a mut T {
         self.slot.write(make())
     }
 
     /// Writes a copy of `val` into the slot, returning `&'a mut T`.
     #[inline]
-    pub fn write_copy(self, val: &T) -> &'a mut T
+    pub(crate) fn write_copy(self, val: &T) -> &'a mut T
     where
         T: Copy,
     {
@@ -82,7 +82,7 @@ impl<'a, T> OutRef<'a, T> {
 
     /// Returns the underlying uninitialized slot without writing to it.
     #[inline]
-    pub fn into_uninit(self) -> &'a mut MaybeUninit<T> {
+    pub(crate) fn into_uninit(self) -> &'a mut MaybeUninit<T> {
         self.slot
     }
 }
@@ -94,7 +94,7 @@ impl<'a, T> OutRef<'a, T> {
 /// drops every element in `buf[..initialized]` exactly once. Calling [`InitGuard::finish`] or
 /// [`InitGuard::finish_prefix`] disarms the guard and transfers ownership to `&'a mut [T]` with
 /// zero leaks and zero double-drops.
-pub struct InitGuard<'a, T> {
+pub(crate) struct InitGuard<'a, T> {
     buf: &'a mut [MaybeUninit<T>],
     initialized: usize,
 }
@@ -120,7 +120,7 @@ impl<'a, T> InitGuard<'a, T> {
 
     /// Number of initialized elements in the prefix `[0..initialized]`.
     #[inline]
-    pub fn initialized(&self) -> usize {
+    pub(crate) fn initialized(&self) -> usize {
         self.initialized
     }
 
@@ -132,7 +132,7 @@ impl<'a, T> InitGuard<'a, T> {
 
     /// Returns `true` iff every slot in the backing slice is initialized.
     #[inline]
-    pub fn is_full(&self) -> bool {
+    pub(crate) fn is_full(&self) -> bool {
         self.initialized == self.buf.len()
     }
 
@@ -152,7 +152,7 @@ impl<'a, T> InitGuard<'a, T> {
 
     /// Shared view of the already-initialized prefix `[0..initialized]`.
     #[inline]
-    pub fn as_init(&self) -> &[T] {
+    pub(crate) fn as_init(&self) -> &[T] {
         // SAFETY: `InitGuard` maintains the invariant that `self.buf[..self.initialized]`
         // consists of initialized `T` values and `self.initialized <= self.buf.len()`.
         unsafe { slice::from_raw_parts(self.buf.as_ptr().cast::<T>(), self.initialized) }
@@ -160,7 +160,7 @@ impl<'a, T> InitGuard<'a, T> {
 
     /// Exclusive view of the already-initialized prefix `[0..initialized]`.
     #[inline]
-    pub fn as_init_mut(&mut self) -> &mut [T] {
+    pub(crate) fn as_init_mut(&mut self) -> &mut [T] {
         // SAFETY: `InitGuard` maintains the invariant that `self.buf[..self.initialized]`
         // consists of initialized `T` values and `&mut self` grants exclusive access.
         unsafe { slice::from_raw_parts_mut(self.buf.as_mut_ptr().cast::<T>(), self.initialized) }
@@ -171,7 +171,7 @@ impl<'a, T> InitGuard<'a, T> {
     /// If fewer than `self.len()` elements were initialized, drops the initialized prefix
     /// `[0..initialized]` and returns `Err(PartialInitError)`.
     #[inline]
-    pub fn finish(self) -> Result<&'a mut [T], PartialInitError> {
+    pub(crate) fn finish(self) -> Result<&'a mut [T], PartialInitError> {
         let capacity = self.buf.len();
         if self.initialized != capacity {
             return Err(PartialInitError { initialized: self.initialized, capacity });
@@ -182,7 +182,7 @@ impl<'a, T> InitGuard<'a, T> {
     /// Disarms the guard and returns `&'a mut [T]` covering the initialized prefix
     /// `[0..initialized]`, leaving any trailing slots uninitialized.
     #[inline]
-    pub fn finish_prefix(mut self) -> &'a mut [T] {
+    pub(crate) fn finish_prefix(mut self) -> &'a mut [T] {
         let len = self.initialized;
         self.initialized = 0;
         let buf: &'a mut [MaybeUninit<T>] = mem::take(&mut self.buf);
@@ -214,14 +214,14 @@ impl<T> Drop for InitGuard<'_, T> {
 /// initialized prefix `[0..initialized]` is dropped automatically with zero leaks and zero
 /// double-drops.
 #[repr(transparent)]
-pub struct OutSlice<'a, T> {
+pub(crate) struct OutSlice<'a, T> {
     guard: InitGuard<'a, T>,
 }
 
 impl<'a, T> OutSlice<'a, T> {
     /// Wraps an uninitialized slice as an [`OutSlice`].
     #[inline]
-    pub fn from_uninit_slice(buf: &'a mut [MaybeUninit<T>]) -> Self {
+    pub(crate) fn from_uninit_slice(buf: &'a mut [MaybeUninit<T>]) -> Self {
         Self { guard: InitGuard::new(buf) }
     }
 
@@ -239,7 +239,7 @@ impl<'a, T> OutSlice<'a, T> {
 
     /// Number of prefix elements initialized so far.
     #[inline]
-    pub fn initialized(&self) -> usize {
+    pub(crate) fn initialized(&self) -> usize {
         self.guard.initialized()
     }
 
@@ -251,25 +251,25 @@ impl<'a, T> OutSlice<'a, T> {
 
     /// Returns `true` iff all slots have been initialized.
     #[inline]
-    pub fn is_full(&self) -> bool {
+    pub(crate) fn is_full(&self) -> bool {
         self.guard.is_full()
     }
 
     /// Shared view of the initialized prefix.
     #[inline]
-    pub fn as_init(&self) -> &[T] {
+    pub(crate) fn as_init(&self) -> &[T] {
         self.guard.as_init()
     }
 
     /// Exclusive view of the initialized prefix.
     #[inline]
-    pub fn as_init_mut(&mut self) -> &mut [T] {
+    pub(crate) fn as_init_mut(&mut self) -> &mut [T] {
         self.guard.as_init_mut()
     }
 
     /// Appends one initialized element to the prefix, returning `Err(val)` if already full.
     #[inline]
-    pub fn push_init(&mut self, val: T) -> Result<&mut T, T> {
+    pub(crate) fn push_init(&mut self, val: T) -> Result<&mut T, T> {
         self.guard.push(val)
     }
 
@@ -279,7 +279,7 @@ impl<'a, T> OutSlice<'a, T> {
     /// If `make` panics, the underlying [`InitGuard`] drops the already-initialized prefix
     /// `[0..i]` during unwinding.
     #[inline]
-    pub fn fill_with(mut self, mut make: impl FnMut(usize) -> T) -> &'a mut [T] {
+    pub(crate) fn fill_with(mut self, mut make: impl FnMut(usize) -> T) -> &'a mut [T] {
         while !self.guard.is_full() {
             let idx = self.guard.initialized();
             let val = make(idx);
@@ -296,7 +296,7 @@ impl<'a, T> OutSlice<'a, T> {
     /// If `make` returns `Err(e)` or panics, the underlying [`InitGuard`] drops the
     /// already-initialized prefix `[0..i]`.
     #[inline]
-    pub fn try_fill_with<E>(
+    pub(crate) fn try_fill_with<E>(
         mut self,
         mut make: impl FnMut(usize) -> Result<T, E>,
     ) -> Result<&'a mut [T], E> {
@@ -315,20 +315,20 @@ impl<'a, T> OutSlice<'a, T> {
     ///
     /// Otherwise drops the initialized prefix and returns [`PartialInitError`].
     #[inline]
-    pub fn finish(self) -> Result<&'a mut [T], PartialInitError> {
+    pub(crate) fn finish(self) -> Result<&'a mut [T], PartialInitError> {
         self.guard.finish()
     }
 
     /// Finalizes the initialized prefix `[0..initialized]` into `&'a mut [T]`, leaving any
     /// remaining tail slots uninitialized.
     #[inline]
-    pub fn finish_prefix(self) -> &'a mut [T] {
+    pub(crate) fn finish_prefix(self) -> &'a mut [T] {
         self.guard.finish_prefix()
     }
 
     /// Unwraps the underlying [`InitGuard`].
     #[inline]
-    pub fn into_guard(self) -> InitGuard<'a, T> {
+    pub(crate) fn into_guard(self) -> InitGuard<'a, T> {
         self.guard
     }
 }

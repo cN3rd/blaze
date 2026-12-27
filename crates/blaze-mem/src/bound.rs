@@ -57,7 +57,7 @@ impl Share {
     ///
     /// For a fraction that is no part of a whole (`den` 0, `num` 0 or past `den`): a share
     /// written wrong in the code that states it, named.
-    pub fn bytes(self, limit: usize, free: usize) -> usize {
+    pub(crate) fn bytes(self, limit: usize, free: usize) -> usize {
         match self {
             Share::Rest => free,
             Share::Fraction { num, den } => {
@@ -80,12 +80,12 @@ pub struct Lease<'p> {
 
 impl Lease<'_> {
     /// The share's bytes: the child's bound.
-    pub fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         self.bytes
     }
 
     /// Who the child is: its name, where it was made, its parent.
-    pub fn who(&self) -> Who {
+    pub(crate) fn who(&self) -> Who {
         self.who
     }
 }
@@ -120,7 +120,7 @@ impl<'p> Child<'p> {
         (lease, frame)
     }
 
-    pub fn lease(&self) -> &Lease<'p> {
+    pub(crate) fn lease(&self) -> &Lease<'p> {
         &self.lease
     }
 }
@@ -153,7 +153,7 @@ impl<'p> SharedChild<'p, '_> {
         &self.bump
     }
 
-    pub fn lease(&self) -> &Lease<'p> {
+    pub(crate) fn lease(&self) -> &Lease<'p> {
         &self.lease
     }
 }
@@ -164,7 +164,7 @@ impl Frame {
     /// [`Describe`](blaze_own::alloc_ref::Describe) account), when the share is more than it
     /// has neither used nor granted.
     #[track_caller]
-    pub fn lease(&self, opts: ChildOpts) -> Result<Lease<'_>, MemError> {
+    pub(crate) fn lease(&self, opts: ChildOpts) -> Result<Lease<'_>, MemError> {
         let free = self.bound().saturating_sub(self.used());
         let bytes = opts.share.bytes(self.reserved(), free);
         self.grant(bytes)?;

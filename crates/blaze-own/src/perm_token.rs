@@ -25,7 +25,7 @@ use core::{
     ptr::NonNull,
 };
 
-pub use crate::ghost::{GhostCell, GhostToken};
+pub(crate) use crate::ghost::{GhostCell, GhostToken};
 use crate::{Brand, with_brand};
 
 // =================================================================================================
@@ -37,14 +37,14 @@ impl<'id> GhostToken<'id> {
     ///
     /// Consuming `self` guarantees at most one mutable permission token exists for `'id`.
     #[inline]
-    pub const fn into_perm<T: ?Sized>(self) -> Perm<'id, T> {
+    pub(crate) const fn into_perm<T: ?Sized>(self) -> Perm<'id, T> {
         Perm { brand: self.brand(), _target: PhantomData }
     }
 
     /// Consumes this token and permanently freezes `'id` into a copyable read-only
     /// [`SharedPerm<'id, T>`].
     #[inline]
-    pub const fn into_shared<T: ?Sized>(self) -> SharedPerm<'id, T> {
+    pub(crate) const fn into_shared<T: ?Sized>(self) -> SharedPerm<'id, T> {
         SharedPerm { brand: self.brand(), _target: PhantomData }
     }
 }
@@ -52,7 +52,7 @@ impl<'id> GhostToken<'id> {
 impl<'id, T: ?Sized> GhostCell<'id, T> {
     /// Returns a shared reference `&T`, proven alias-free against writers by `&Perm<'id, T>`.
     #[inline]
-    pub fn borrow_perm<'a>(&'a self, _perm: &'a Perm<'id, T>) -> &'a T {
+    pub(crate) fn borrow_perm<'a>(&'a self, _perm: &'a Perm<'id, T>) -> &'a T {
         let ptr = self.as_ptr();
         // SAFETY: Holding `&'a Perm<'id, T>` proves no mutable `'id` permission exists for `'a`.
         unsafe { &*ptr }
@@ -60,7 +60,7 @@ impl<'id, T: ?Sized> GhostCell<'id, T> {
 
     /// Returns an exclusive mutable reference `&mut T`, proven unique by `&mut Perm<'id, T>`.
     #[inline]
-    pub fn borrow_perm_mut<'a>(&'a self, _perm: &'a mut Perm<'id, T>) -> &'a mut T {
+    pub(crate) fn borrow_perm_mut<'a>(&'a self, _perm: &'a mut Perm<'id, T>) -> &'a mut T {
         let ptr = self.as_ptr();
         // SAFETY: Holding `&'a mut Perm<'id, T>` proves exclusive mutable access across `'id` for
         // `'a`; no other `&T` or `&mut T` to `ptr` can exist.
@@ -69,7 +69,7 @@ impl<'id, T: ?Sized> GhostCell<'id, T> {
 
     /// Returns a shared reference `&T` using a permanently frozen [`SharedPerm<'id, T>`].
     #[inline]
-    pub fn borrow_shared<'a>(&'a self, _perm: SharedPerm<'id, T>) -> &'a T {
+    pub(crate) fn borrow_shared<'a>(&'a self, _perm: SharedPerm<'id, T>) -> &'a T {
         let ptr = self.as_ptr();
         // SAFETY: `SharedPerm<'id, T>` can only be created by consuming the sole mutable `'id`
         // token (`GhostToken<'id>` or `Perm<'id, T>`). No mutable borrow of any `'id`-branded cell
@@ -104,7 +104,7 @@ impl<'id, T: ?Sized> GhostCell<'id, T> {
 ///     let _ = shared.borrow(&cell);
 /// });
 /// ```
-pub struct Perm<'id, T: ?Sized> {
+pub(crate) struct Perm<'id, T: ?Sized> {
     brand: Brand<'id>,
     _target: PhantomData<fn(*const T) -> *const T>,
 }
@@ -134,13 +134,13 @@ impl<'id, T: ?Sized> Perm<'id, T> {
 
     /// Shared read of `cell` using `&self`.
     #[inline]
-    pub fn borrow<'a>(&'a self, cell: &'a GhostCell<'id, T>) -> &'a T {
+    pub(crate) fn borrow<'a>(&'a self, cell: &'a GhostCell<'id, T>) -> &'a T {
         cell.borrow_perm(self)
     }
 
     /// Exclusive mutable borrow of `cell` using `&mut self`.
     #[inline]
-    pub fn borrow_mut<'a>(&'a mut self, cell: &'a GhostCell<'id, T>) -> &'a mut T {
+    pub(crate) fn borrow_mut<'a>(&'a mut self, cell: &'a GhostCell<'id, T>) -> &'a mut T {
         cell.borrow_perm_mut(self)
     }
 
@@ -150,14 +150,14 @@ impl<'id, T: ?Sized> Perm<'id, T> {
     /// Because `self` is consumed and `'id` is generative, no mutable reference to any
     /// `'id`-branded cell can ever be formed after this transition.
     #[inline]
-    pub const fn into_shared(self) -> SharedPerm<'id, T> {
+    pub(crate) const fn into_shared(self) -> SharedPerm<'id, T> {
         SharedPerm { brand: self.brand, _target: PhantomData }
     }
 
     /// Consumes this typed permission and restores a general [`GhostToken<'id>`] for the same
     /// scope.
     #[inline]
-    pub const fn into_token(self) -> GhostToken<'id> {
+    pub(crate) const fn into_token(self) -> GhostToken<'id> {
         // SAFETY: `self` is the sole exclusive permission for `'id` and is consumed here, so no
         // duplicate `GhostToken<'id>`, `Perm<'id, _>`, or `SharedPerm<'id, _>` can coexist.
         unsafe { GhostToken::from_exclusive_brand() }
@@ -192,7 +192,7 @@ impl<'id, T> Perm<'id, T> {
     /// (and even recursively split again) with zero runtime borrow checks; neither `'l` nor `'r`
     /// can escape `f` or unify with `'id`.
     #[inline]
-    pub fn split_disjoint<R>(
+    pub(crate) fn split_disjoint<R>(
         &mut self,
         cells: &[GhostCell<'id, T>],
         mid: usize,
@@ -230,7 +230,7 @@ impl<'id, T> Perm<'id, T> {
     /// Returns `None` if `first == second` or either index is out of bounds. Zero extra `unsafe`
     /// beyond [`Perm::split_disjoint`].
     #[inline]
-    pub fn split_pair<R>(
+    pub(crate) fn split_pair<R>(
         &mut self,
         cells: &[GhostCell<'id, T>],
         first: usize,
@@ -262,7 +262,7 @@ impl<'id, T> Perm<'id, T> {
 ///
 /// Allows unbounded simultaneous shared reads (`borrow`) across any number of handles or threads
 /// (`T: Send + Sync`) while statically forbidding mutation forever on `'id`.
-pub struct SharedPerm<'id, T: ?Sized> {
+pub(crate) struct SharedPerm<'id, T: ?Sized> {
     brand: Brand<'id>,
     _target: PhantomData<fn(*const T) -> *const T>,
 }
@@ -293,7 +293,7 @@ impl<'id, T: ?Sized> SharedPerm<'id, T> {
 
     /// Shared read of `cell` using this frozen permission.
     #[inline]
-    pub fn borrow<'a>(self, cell: &'a GhostCell<'id, T>) -> &'a T {
+    pub(crate) fn borrow<'a>(self, cell: &'a GhostCell<'id, T>) -> &'a T {
         cell.borrow_shared(self)
     }
 }
@@ -321,7 +321,7 @@ const _: () = {
 pub struct WindowBoundsError {
     pub offset: usize,
     pub write_len: usize,
-    pub window_len: usize,
+    pub(crate) window_len: usize,
 }
 
 impl fmt::Display for WindowBoundsError {
@@ -434,7 +434,7 @@ impl<'a> TypedCodeWindow<'a, Writable> {
     /// Wraps a plain mutable byte slice in the [`Writable`] state (for sans-IO tests and mock
     /// emitters where no separate RX mapping exists).
     #[inline]
-    pub fn from_writable_slice(buf: &'a mut [u8]) -> Self {
+    pub(crate) fn from_writable_slice(buf: &'a mut [u8]) -> Self {
         Self { write: buf, exec: None, _state: PhantomData }
     }
 
@@ -500,13 +500,13 @@ impl<'a> TypedCodeWindow<'a, Writable> {
 impl<'a> TypedCodeWindow<'a, Executable> {
     /// Returns the non-null executable-view base pointer of this flushed window.
     #[inline]
-    pub const fn exec_ptr(&self) -> NonNull<u8> {
+    pub(crate) const fn exec_ptr(&self) -> NonNull<u8> {
         self.exec_raw()
     }
 
     /// Returns the executable-view base address of this flushed window.
     #[inline]
-    pub fn exec_addr(&self) -> usize {
+    pub(crate) fn exec_addr(&self) -> usize {
         self.exec_raw().as_ptr() as usize
     }
 
@@ -514,7 +514,7 @@ impl<'a> TypedCodeWindow<'a, Executable> {
     /// patching. The window cannot be treated as executable again until [`TypedCodeWindow::flush_icache`]
     /// is called again.
     #[inline]
-    pub fn reopen_for_write(self) -> TypedCodeWindow<'a, Writable> {
+    pub(crate) fn reopen_for_write(self) -> TypedCodeWindow<'a, Writable> {
         TypedCodeWindow { write: self.write, exec: self.exec, _state: PhantomData }
     }
 }

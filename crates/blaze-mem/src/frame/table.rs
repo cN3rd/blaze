@@ -23,7 +23,7 @@ use crate::{MemError, Tag, region_column::RegionColumn};
 
 /// Why a [`FrameTable`] did not grow.
 #[derive(Debug)]
-pub enum TableRefused {
+pub(crate) enum TableRefused {
     /// The table holds as many rows as it was made for: its reservation never moves.
     Full {
         /// The frame's tag: the subsystem whose table it is.
@@ -78,7 +78,7 @@ impl std::error::Error for TableRefused {
 }
 
 /// A growing table of one frame, in its own reservation: see the module's text.
-pub struct FrameTable<'f, T> {
+pub(crate) struct FrameTable<'f, T> {
     rows: RegionColumn<T>,
     frame: &'f Frame,
     /// The most rows it may ever hold: what [`Frame::table`] was asked for.
@@ -96,7 +96,7 @@ impl Frame {
     ///
     /// [`MemError::TooLarge`] when `most` passes `u32::MAX` or its bytes overflow;
     /// [`MemError::Reserve`] when the kernel refuses the address space.
-    pub fn table<T>(&self, most: usize) -> Result<FrameTable<'_, T>, MemError> {
+    pub(crate) fn table<T>(&self, most: usize) -> Result<FrameTable<'_, T>, MemError> {
         let tag = self.tag();
         if u32::try_from(most).is_err() {
             return Err(MemError::TooLarge { tag, what: "a frame table's rows", wanted: most });
@@ -120,7 +120,7 @@ impl<'f, T> FrameTable<'f, T> {
     }
 
     /// The most rows it may ever hold.
-    pub fn most(&self) -> usize {
+    pub(crate) fn most(&self) -> usize {
         self.most
     }
 

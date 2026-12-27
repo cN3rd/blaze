@@ -66,13 +66,13 @@ type InvariantBrand<'id> = PhantomData<fn(&'id ()) -> &'id ()>;
 ///
 /// Every valid index in `0..len` satisfies `idx < u32::MAX`, so [`BrandedRange`] never overflows
 /// `u32` even at `len == MAX_BRANDED_LEN`.
-pub const MAX_BRANDED_LEN: usize = Cast::<u32, usize>::widen(u32::MAX);
+pub(crate) const MAX_BRANDED_LEN: usize = Cast::<u32, usize>::widen(u32::MAX);
 
 /// Failure returned when binding a column whose length disagrees with the scope's [`BrandedLen`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct LenMismatch {
-    pub expected: usize,
-    pub actual: usize,
+    pub(crate) expected: usize,
+    pub(crate) actual: usize,
 }
 
 impl fmt::Display for LenMismatch {
@@ -89,9 +89,9 @@ impl core::error::Error for LenMismatch {}
 
 /// Failure returned by [`try_with_shared_len`] when a length exceeds [`MAX_BRANDED_LEN`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct LenOverflow {
-    pub len: usize,
-    pub max: usize,
+pub(crate) struct LenOverflow {
+    pub(crate) len: usize,
+    pub(crate) max: usize,
 }
 
 impl fmt::Display for LenOverflow {
@@ -138,7 +138,7 @@ impl core::error::Error for LenOverflow {}
 /// });
 /// ```
 #[repr(transparent)]
-pub struct BrandedIdx<'id>(u32, InvariantBrand<'id>);
+pub(crate) struct BrandedIdx<'id>(u32, InvariantBrand<'id>);
 
 const _: () = {
     assert!(size_of::<BrandedIdx<'_>>() == 4);
@@ -193,19 +193,19 @@ impl fmt::Debug for BrandedIdx<'_> {
 impl<'id> BrandedIdx<'id> {
     /// Underlying `u32` index (`0 <= self.raw() < len('id)`).
     #[inline(always)]
-    pub const fn raw(self) -> u32 {
+    pub(crate) const fn raw(self) -> u32 {
         self.0
     }
 
     /// Widens the `u32` index to `usize` losslessly (zero runtime checks).
     #[inline(always)]
-    pub const fn as_usize(self) -> usize {
+    pub(crate) const fn as_usize(self) -> usize {
         Cast::<u32, usize>::widen(self.0)
     }
 }
 
 /// Exact-size double-ended iterator over every [`BrandedIdx<'id>`] in `0..len('id)`.
-pub struct BrandedRange<'id> {
+pub(crate) struct BrandedRange<'id> {
     cur: u32,
     end: u32,
     _brand: InvariantBrand<'id>,
@@ -387,7 +387,7 @@ impl<'id> BrandedLen<'id> {
 
     /// Validates a raw `usize` index once, returning `Some(BrandedIdx<'id>)` iff `raw < self.len()`.
     #[inline(always)]
-    pub const fn check_usize(&self, raw: usize) -> Option<BrandedIdx<'id>> {
+    pub(crate) const fn check_usize(&self, raw: usize) -> Option<BrandedIdx<'id>> {
         if raw < self.0 {
             // `raw < self.0 <= MAX_BRANDED_LEN`, so narrowing is exact.
             Some(BrandedIdx(Cast::<usize, u32>::narrow_or_stop(raw), PhantomData))
@@ -398,13 +398,13 @@ impl<'id> BrandedLen<'id> {
 
     /// First valid index (`0`), or `None` if `self.is_empty()`.
     #[inline(always)]
-    pub const fn first(&self) -> Option<BrandedIdx<'id>> {
+    pub(crate) const fn first(&self) -> Option<BrandedIdx<'id>> {
         self.check(0)
     }
 
     /// Last valid index (`len - 1`), or `None` if `self.is_empty()`.
     #[inline(always)]
-    pub const fn last(&self) -> Option<BrandedIdx<'id>> {
+    pub(crate) const fn last(&self) -> Option<BrandedIdx<'id>> {
         if self.0 == 0 {
             None
         } else {
@@ -415,7 +415,7 @@ impl<'id> BrandedLen<'id> {
     /// Verifies `slice.len() == self.len()` **once** and returns a bounds-check-free
     /// [`BrandedCol<'a, 'id, T>`].
     #[inline]
-    pub fn bind_slice<'a, T>(&self, slice: &'a [T]) -> Result<BrandedCol<'a, 'id, T>, LenMismatch> {
+    pub(crate) fn bind_slice<'a, T>(&self, slice: &'a [T]) -> Result<BrandedCol<'a, 'id, T>, LenMismatch> {
         if slice.len() == self.0 {
             Ok(BrandedCol(slice, PhantomData))
         } else {
@@ -426,7 +426,7 @@ impl<'id> BrandedLen<'id> {
     /// Verifies `slice.len() == self.len()` **once** and returns a bounds-check-free mutable
     /// [`BrandedColMut<'a, 'id, T>`].
     #[inline]
-    pub fn bind_slice_mut<'a, T>(
+    pub(crate) fn bind_slice_mut<'a, T>(
         &self,
         slice: &'a mut [T],
     ) -> Result<BrandedColMut<'a, 'id, T>, LenMismatch> {
@@ -475,7 +475,7 @@ impl<'id> BrandedLen<'id> {
     /// Verifies `col.len() == self.len()` **once** and returns a bounds-check-free
     /// [`BrandedBitCol<'a, 'id>`].
     #[inline]
-    pub fn bind_bit_col<'a, B: BitColView>(
+    pub(crate) fn bind_bit_col<'a, B: BitColView>(
         &self,
         col: &'a B,
     ) -> Result<BrandedBitCol<'a, 'id>, LenMismatch> {
@@ -493,7 +493,7 @@ impl<'id> BrandedLen<'id> {
     /// Verifies `col.len() == self.len()` **once** and returns an allocator-free bounds-check-free
     /// mutable [`BrandedBitColMut<'a, 'id>`].
     #[inline]
-    pub fn bind_bit_col_mut<'a, B: BitColViewMut>(
+    pub(crate) fn bind_bit_col_mut<'a, B: BitColViewMut>(
         &self,
          col: &'a mut B,
     ) -> Result<BrandedBitColMut<'a, 'id>, LenMismatch> {
@@ -557,7 +557,7 @@ impl<'a, 'id, T> BrandedCol<'a, 'id, T> {
 
     /// Underlying slice view.
     #[inline(always)]
-    pub const fn as_slice(&self) -> &'a [T] {
+    pub(crate) const fn as_slice(&self) -> &'a [T] {
         self.0
     }
 
@@ -628,19 +628,19 @@ impl<'a, 'id, T> BrandedColMut<'a, 'id, T> {
 
     /// Underlying immutable slice view.
     #[inline(always)]
-    pub const fn as_slice(&self) -> &[T] {
+    pub(crate) const fn as_slice(&self) -> &[T] {
         self.0
     }
 
     /// Underlying mutable slice view.
     #[inline(always)]
-    pub const fn as_mut_slice(&mut self) -> &mut [T] {
+    pub(crate) const fn as_mut_slice(&mut self) -> &mut [T] {
         self.0
     }
 
     /// Reborrows this mutable column as an immutable [`BrandedCol`] with the exact same `'id`.
     #[inline(always)]
-    pub const fn as_ref_col(&self) -> BrandedCol<'_, 'id, T> {
+    pub(crate) const fn as_ref_col(&self) -> BrandedCol<'_, 'id, T> {
         BrandedCol(self.0, PhantomData)
     }
 
@@ -667,7 +667,7 @@ impl<'a, 'id, T> BrandedColMut<'a, 'id, T> {
     /// Bounds-check-free simultaneous mutable borrow of two distinct elements `a` and `b`,
     /// returning `None` if `a == b`.
     #[inline]
-    pub fn get_disjoint_mut(
+    pub(crate) fn get_disjoint_mut(
         &mut self,
         a: BrandedIdx<'id>,
         b: BrandedIdx<'id>,
@@ -697,7 +697,7 @@ impl<'a, 'id, T> BrandedColMut<'a, 'id, T> {
 
     /// Iterates over elements by mutable reference.
     #[inline]
-    pub fn iter_mut(&mut self) -> core::slice::IterMut<'_, T> {
+    pub(crate) fn iter_mut(&mut self) -> core::slice::IterMut<'_, T> {
         self.0.iter_mut()
     }
 }
@@ -719,12 +719,12 @@ impl<'a, 'id, T> IndexMut<BrandedIdx<'id>> for BrandedColMut<'a, 'id, T> {
 }
 
 mod sealed_branded {
-    pub trait Sealed {}
+    pub(crate) trait Sealed {}
 }
 
 /// Maps a [`Columns`] tuple `(T0, T1, ...)` to its tuples of length-branded column views
 /// `(BrandedCol<'a, 'id, T0>, ...)` and `(BrandedColMut<'a, 'id, T0>, ...)`.
-pub trait BrandedColumns: Columns + sealed_branded::Sealed {
+pub(crate) trait BrandedColumns: Columns + sealed_branded::Sealed {
     /// Tuple of immutable [`BrandedCol`] handles, one per column.
     type Cols<'a, 'id>
     where
@@ -850,7 +850,7 @@ impl<C: Columns> SoaView for cap::Soa<C> {
 impl<C: Columns> SoaViewMut for cap::Soa<C> {}
 
 /// Sealed view over [`cap::BitCol`].
-pub trait BitColView: sealed_branded::Sealed {
+pub(crate) trait BitColView: sealed_branded::Sealed {
     #[doc(hidden)]
     fn bit_col_len(&self) -> usize;
     #[doc(hidden)]
@@ -858,7 +858,7 @@ pub trait BitColView: sealed_branded::Sealed {
 }
 
 /// Mutable sealed view over [`cap::BitCol`].
-pub trait BitColViewMut: BitColView {
+pub(crate) trait BitColViewMut: BitColView {
     #[doc(hidden)]
     fn bit_col_words_mut(&mut self) -> &mut [u64];
 }
@@ -919,7 +919,7 @@ impl<'a, 'id, C: Columns> BrandedSoa<'a, 'id, C> {
 
     /// Projects column `I` as a bounds-check-free [`BrandedCol<'a, 'id, T>`] with zero runtime checks.
     #[inline(always)]
-    pub fn col<const I: usize>(&self) -> BrandedCol<'a, 'id, <C as ColumnAt<I>>::T>
+    pub(crate) fn col<const I: usize>(&self) -> BrandedCol<'a, 'id, <C as ColumnAt<I>>::T>
     where
         C: ColumnAt<I>,
     {
@@ -975,7 +975,7 @@ impl<'a, 'id, C: Columns> BrandedSoaMut<'a, 'id, C> {
 
     /// Reborrows this mutable SoA as an immutable [`BrandedSoa`] with the exact same `'id`.
     #[inline(always)]
-    pub const fn as_ref_soa(&self) -> BrandedSoa<'_, 'id, C> {
+    pub(crate) const fn as_ref_soa(&self) -> BrandedSoa<'_, 'id, C> {
         BrandedSoa {
             base: self.base,
             len: self.len,
@@ -987,7 +987,7 @@ impl<'a, 'id, C: Columns> BrandedSoaMut<'a, 'id, C> {
 
     /// Projects column `I` as a bounds-check-free [`BrandedCol<'_, 'id, T>`].
     #[inline(always)]
-    pub fn col<const I: usize>(&self) -> BrandedCol<'_, 'id, <C as ColumnAt<I>>::T>
+    pub(crate) fn col<const I: usize>(&self) -> BrandedCol<'_, 'id, <C as ColumnAt<I>>::T>
     where
         C: ColumnAt<I>,
     {
@@ -996,7 +996,7 @@ impl<'a, 'id, C: Columns> BrandedSoaMut<'a, 'id, C> {
 
     /// Projects column `I` as a bounds-check-free mutable [`BrandedColMut<'_, 'id, T>`].
     #[inline(always)]
-    pub fn col_mut<const I: usize>(&mut self) -> BrandedColMut<'_, 'id, <C as ColumnAt<I>>::T>
+    pub(crate) fn col_mut<const I: usize>(&mut self) -> BrandedColMut<'_, 'id, <C as ColumnAt<I>>::T>
     where
         C: ColumnAt<I>,
     {
@@ -1035,7 +1035,7 @@ impl<'a, 'id, C: Columns> BrandedSoaMut<'a, 'id, C> {
     /// Consumes this handle and splits the underlying SoA into a tuple of disjoint mutable
     /// [`BrandedColMut<'a, 'id, T_i>`]s carrying the full borrow lifetime `'a`.
     #[inline(always)]
-    pub fn into_columns_mut(self) -> C::ColsMut<'a, 'id>
+    pub(crate) fn into_columns_mut(self) -> C::ColsMut<'a, 'id>
     where
         C: BrandedColumns,
     {
@@ -1047,7 +1047,7 @@ impl<'a, 'id, C: Columns> BrandedSoaMut<'a, 'id, C> {
 
 /// Iterator over the ascending [`BrandedIdx<'id>`] positions of set (`true`) bits in a
 /// [`BrandedBitCol`] or [`BrandedBitColMut`].
-pub struct BrandedOnesIter<'a, 'id> {
+pub(crate) struct BrandedOnesIter<'a, 'id> {
     words: &'a [u64],
     next_word: usize,
     current: u64,
@@ -1183,7 +1183,7 @@ impl<'a, 'id> BrandedBitCol<'a, 'id> {
 
     /// Counts clear (`false`) bits at 64 rows per instruction.
     #[inline]
-    pub fn count_zeros(&self) -> usize {
+    pub(crate) fn count_zeros(&self) -> usize {
         self.len - self.count_ones()
     }
 
@@ -1249,7 +1249,7 @@ impl<'a, 'id> BrandedBitColMut<'a, 'id> {
 
     /// Reborrows this mutable bit column as an immutable [`BrandedBitCol`] with the exact same `'id`.
     #[inline(always)]
-    pub const fn as_ref_col(&self) -> BrandedBitCol<'_, 'id> {
+    pub(crate) const fn as_ref_col(&self) -> BrandedBitCol<'_, 'id> {
         BrandedBitCol { words: self.words, len: self.len, _brand: PhantomData }
     }
 
@@ -1289,7 +1289,7 @@ impl<'a, 'id> BrandedBitColMut<'a, 'id> {
 
     /// Counts clear (`false`) bits at 64 rows per instruction.
     #[inline]
-    pub fn count_zeros(&self) -> usize {
+    pub(crate) fn count_zeros(&self) -> usize {
         self.len - self.count_ones()
     }
 
@@ -1309,7 +1309,7 @@ impl<'a, 'id> BrandedBitColMut<'a, 'id> {
 /// Enters a generative length-branded scope for `len`, returning `Err(LenOverflow)` if
 /// `len > MAX_BRANDED_LEN`.
 #[inline]
-pub fn try_with_shared_len<R>(
+pub(crate) fn try_with_shared_len<R>(
     len: usize,
     f: impl for<'id> FnOnce(BrandedLen<'id>) -> R,
 ) -> Result<R, LenOverflow> {
@@ -1325,7 +1325,7 @@ pub fn try_with_shared_len<R>(
 /// `len` comes from untrusted input.
 #[inline]
 #[track_caller]
-pub fn with_shared_len<R>(len: usize, f: impl for<'id> FnOnce(BrandedLen<'id>) -> R) -> R {
+pub(crate) fn with_shared_len<R>(len: usize, f: impl for<'id> FnOnce(BrandedLen<'id>) -> R) -> R {
     match try_with_shared_len(len, f) {
         Ok(result) => result,
         Err(overflow) => panic!("{overflow}"),
@@ -1337,7 +1337,7 @@ pub fn with_shared_len<R>(len: usize, f: impl for<'id> FnOnce(BrandedLen<'id>) -
 /// length-mismatch checks on any column projection.
 #[inline]
 #[track_caller]
-pub fn with_soa_branded<S: SoaView, R>(
+pub(crate) fn with_soa_branded<S: SoaView, R>(
     soa: &S,
     f: impl for<'id> FnOnce(BrandedLen<'id>, BrandedSoa<'_, 'id, S::Columns>) -> R,
 ) -> R {
@@ -1354,7 +1354,7 @@ pub fn with_soa_branded<S: SoaView, R>(
 /// projection or simultaneous [`BrandedSoaMut::columns_mut`] borrow.
 #[inline]
 #[track_caller]
-pub fn with_soa_branded_mut<S: SoaViewMut, R>(
+pub(crate) fn with_soa_branded_mut<S: SoaViewMut, R>(
      soa: &mut S,
     f: impl for<'id> FnOnce(BrandedLen<'id>, BrandedSoaMut<'_, 'id, S::Columns>) -> R,
 ) -> R {

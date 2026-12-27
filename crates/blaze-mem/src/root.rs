@@ -69,7 +69,7 @@ use blaze_own::{
 use crate::{MemError, OsError, Region, Tag};
 
 /// The smallest block, and the unit of the small classes.
-pub const GRAIN: usize = 16;
+pub(crate) const GRAIN: usize = 16;
 
 /// The small classes: [`GRAIN`] to [`SMALL_MAX`] by [`GRAIN`].
 const SMALL_CLASSES: usize = SMALL_MAX / GRAIN;
@@ -84,21 +84,21 @@ const STEPS: usize = 4;
 const TOP_SHIFT: u32 = if usize::BITS >= 64 { 46 } else { 29 };
 
 /// How many size classes a root has.
-pub const CLASSES: usize = SMALL_CLASSES + STEPS * idx(TOP_SHIFT - SMALL_SHIFT + 1);
+pub(crate) const CLASSES: usize = SMALL_CLASSES + STEPS * idx(TOP_SHIFT - SMALL_SHIFT + 1);
 
 /// The largest block a root gives.
-pub const LARGEST: usize = class_size(CLASSES - 1);
+pub(crate) const LARGEST: usize = class_size(CLASSES - 1);
 
 /// The largest alignment a root gives: a block asking for more is refused. A reservation's base
 /// is aligned to at least this on every system (a region's granule is 64 KiB).
-pub const MAX_ALIGN: usize = 64 << 10;
+pub(crate) const MAX_ALIGN: usize = 64 << 10;
 
 /// A list's lock is spun on this many times before each yield.
 const SPINS: u32 = 64;
 
 /// The yields a lock may be waited through before the wait is a bug (rule 18): at a microsecond
 /// or more each, seconds, against a section of four memory operations.
-pub const YIELDS: u32 = 1 << 22;
+pub(crate) const YIELDS: u32 = 1 << 22;
 
 const _: () = assert!(SMALL_MAX.is_power_of_two() && SMALL_MAX % GRAIN == 0);
 const _: () = assert!(GRAIN >= size_of::<usize>() && GRAIN.is_power_of_two());
@@ -106,7 +106,7 @@ const _: () = assert!(class_size(SMALL_CLASSES) == SMALL_MAX + SMALL_MAX / STEPS
 const _: () = assert!(LARGEST == 2 << TOP_SHIFT);
 
 /// The size of class `index`, or zero outside `0..CLASSES`.
-pub const fn class_size(index: usize) -> usize {
+pub(crate) const fn class_size(index: usize) -> usize {
     if index >= CLASSES {
         return 0;
     }
@@ -121,7 +121,7 @@ pub const fn class_size(index: usize) -> usize {
 
 /// The alignment every block of class `index` has: the largest power of two dividing its size,
 /// at most [`MAX_ALIGN`]. Zero outside `0..CLASSES`.
-pub const fn class_align(index: usize) -> usize {
+pub(crate) const fn class_align(index: usize) -> usize {
     let size = class_size(index);
     let align = size & size.wrapping_neg();
     if align > MAX_ALIGN { MAX_ALIGN } else { align }
@@ -129,7 +129,7 @@ pub const fn class_align(index: usize) -> usize {
 
 /// The smallest class of at least `size` bytes; `None` past [`LARGEST`]. A size of 0 is the
 /// smallest class's.
-pub const fn class_of(size: usize) -> Option<usize> {
+pub(crate) const fn class_of(size: usize) -> Option<usize> {
     if size <= SMALL_MAX {
         return Some(if size == 0 { 0 } else { (size - 1) / GRAIN });
     }
@@ -268,7 +268,7 @@ impl RootOpts {
 
     /// A test's root on a 32-bit target, where a reservation is memory taken whole: 256 MiB.
     #[cfg(not(target_pointer_width = "64"))]
-    pub const TEST: RootOpts = RootOpts { reserve: 256 << 20, tag: Tag::Other, live_at_drop: LiveAtDrop::Refused };
+    pub(crate) const TEST: RootOpts = RootOpts { reserve: 256 << 20, tag: Tag::Other, live_at_drop: LiveAtDrop::Refused };
 
     /// [`RootOpts::TEST`] for code that keeps values to its arena's end ([`LiveAtDrop::Freed`]).
     pub const TEST_ARENA: RootOpts = RootOpts { live_at_drop: LiveAtDrop::Freed, ..RootOpts::TEST };
@@ -283,9 +283,9 @@ pub struct RootUsed {
     pub live_bytes: usize,
     /// Takes in all, a growth or shrink that moved its block among them: "this call allocated
     /// nothing" is this unchanged across it.
-    pub allocations: usize,
+    pub(crate) allocations: usize,
     /// Bytes of the reservation carved into blocks (live or free) and padding.
-    pub carved: usize,
+    pub(crate) carved: usize,
     /// Bytes committed.
     pub committed: usize,
     /// Bytes reserved.
@@ -1338,7 +1338,7 @@ impl Root {
 
     /// Bytes of committed large extents currently purged back to the OS (`MADV_FREE_REUSABLE` /
     /// `MADV_DONTNEED`) and excluded from resident footprint via `crate::tag::purged_add`.
-    pub fn purged(&self) -> usize {
+    pub(crate) fn purged(&self) -> usize {
         self.large.0.purged_bytes.load(Ordering::Acquire)
     }
 
@@ -1519,7 +1519,7 @@ impl Root {
     /// Where `ptr` is within the root's logical address space (`[0, reserved/2)` for small/medium
     /// blocks, `[reserved/2, reserved)` for large extents), if it is in it: the same on every run
     /// of the same calls on one thread (see the module).
-    pub fn offset_of(&self, ptr: NonNull<u8>) -> Option<usize> {
+    pub(crate) fn offset_of(&self, ptr: NonNull<u8>) -> Option<usize> {
         let small_at = ptr.as_ptr().addr().wrapping_sub(self.region.base().as_ptr().addr());
         if small_at < self.region.reserved() {
             return Some(small_at);

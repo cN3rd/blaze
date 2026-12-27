@@ -60,7 +60,7 @@
 
 /// Slot numbers are u32 even on hosts with a wider address space.
 #[inline]
-pub(crate) const fn index(value: u32) -> usize {
+pub const fn index(value: u32) -> usize {
     #[cfg(target_pointer_width = "32")]
     { usize::from_le_bytes(value.to_le_bytes()) }
     #[cfg(target_pointer_width = "64")]
@@ -71,30 +71,30 @@ pub(crate) const fn index(value: u32) -> usize {
 }
 
 pub mod align;
-pub mod append;
+pub(crate) mod append;
 pub mod arena;
 pub mod blocks;
 pub mod bound;
-pub mod chunk_bump;
+pub(crate) mod chunk_bump;
 pub mod chunks;
 pub mod column;
 pub mod counted;
 mod error;
 pub mod frame;
-pub mod handle;
-pub mod hardened;
-pub mod host;
+pub(crate) mod handle;
+pub(crate) mod hardened;
+pub(crate) mod host;
 pub mod huge;
-pub mod lexical_region;
+pub(crate) mod lexical_region;
 /// Shared thread-local measurements consumed by the compiler's statistics and telemetry.
 pub mod meter;
 mod os;
-pub mod pool;
-pub mod racy;
-pub mod region;
+pub(crate) mod pool;
+pub(crate) mod racy;
+pub(crate) mod region;
 mod region_column;
-pub mod revision;
-pub mod root;
+pub(crate) mod revision;
+pub(crate) mod root;
 pub mod scratch;
 mod stack;
 pub mod syscalls;
@@ -103,36 +103,36 @@ pub mod tag;
 pub mod text;
 
 // Preserve the public formatting macros without a second copy of their definitions.
-pub use blaze_own::{format_in, format_into};
+pub(crate) use blaze_own::{format_in, format_into};
 
 pub use append::AppendVec;
 pub use arena::{Arena, ArenaLocal};
 pub use blocks::Kept;
 pub use bound::{Child, ChildOpts, Lease, Share, SharedChild};
-pub use chunk_bump::ChunkBump;
-pub use column::{Block, Column};
+pub(crate) use chunk_bump::ChunkBump;
+pub(crate) use column::{Block, Column};
 pub use error::{HugetlbStep, MemError, OsError, SettingText, SysCode};
 pub use frame::{Frame, Marker};
-pub use hardened::{
+pub(crate) use hardened::{
     Corruption, CorruptionKind, GuardedSpan, HardenedConfig, HardenedError, QuarantineEntry,
     QuarantineRing, QuarantineViolation, RedzoneLayout, zeroize_bytes, zeroize_slice,
 };
 pub use root::SharedBump;
-pub use host::HostMemory;
+pub(crate) use host::HostMemory;
 pub use handle::{Handle, Slab};
-pub use pool::{Cache, Pool, Pooled, Shared};
+pub(crate) use pool::{Cache, Pool, Pooled, Shared};
 pub use region::Region;
-pub use revision::{Built, Revisions};
+pub(crate) use revision::{Built, Revisions};
 pub use root::{LiveAtDrop, Root, RootOpts, RootUsed};
 pub use tag::Tag;
 pub use text::{FromUtf8Error, String};
 #[cfg(unix)]
-pub use text::{OsString, PathBuf};
+pub(crate) use text::{OsString, PathBuf};
 
 /// The size of a huge page on the machines blaze targets (x86-64's and arm64's 2 MB pages
 /// with 4 KB base pages). Every Unix reservation is aligned to it, and a region of huge pages
 /// commits whole ones past its first ([`huge`]).
-pub const HUGE_PAGE: usize = 2 << 20;
+pub(crate) const HUGE_PAGE: usize = 2 << 20;
 
 /// The base page size of this machine (4 KB on x86-64 and most arm64 Linux, 16 KB on Apple
 /// silicon). Regions commit in multiples of it.
@@ -150,7 +150,7 @@ pub fn page_size() -> usize {
 /// `PROT_READ | PROT_WRITE` mapping exclusively owned by the caller. Discard with
 /// `MADV_DONTNEED` must preserve allocator invariants. Exclude stack, static,
 /// file-backed and shared pages.
-pub unsafe fn decommit_zeroed(slice: &mut [u8]) -> Result<(), i32> {
+pub(crate) unsafe fn decommit_zeroed(slice: &mut [u8]) -> Result<(), i32> {
     // SAFETY: the caller owns discardable private anonymous pages on Linux.
     // Elsewhere only the exclusive slice borrow is required.
     unsafe { os::decommit_zeroed(slice) }

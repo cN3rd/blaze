@@ -34,38 +34,38 @@ use crate::{
 /// Distinct from zeroed memory (`0x00`) and typical uninitialized fills (`0xA5`/`0xCD`), so
 /// accidental use-after-free reads observe an invalid sentinel and use-after-free writes are
 /// detected on quarantine eviction.
-pub const DEFAULT_POISON_BYTE: u8 = 0xFE;
+pub(crate) const DEFAULT_POISON_BYTE: u8 = 0xFE;
 
 /// Default bounded quarantine ring depth in [`HardenedConfig::STRICT`].
-pub const DEFAULT_QUARANTINE_CAP: usize = 64;
+pub(crate) const DEFAULT_QUARANTINE_CAP: usize = 64;
 
 /// Default software redzone size (in bytes) placed before and after a sub-page allocation.
 /// 16 bytes preserves maximum scalar/SIMD alignment (`align_of::<u128>() == 16`) for the payload.
-pub const REDZONE_BYTES: usize = 16;
+pub(crate) const REDZONE_BYTES: usize = 16;
 
 /// Opt-in memory-hardening profile controlling secret wiping, poisoning, guard pages/redzones,
 /// and delayed reuse via bounded FIFO quarantine.
 ///
 /// Defaults to [`HardenedConfig::OFF`] (zero runtime overhead).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct HardenedConfig {
+pub(crate) struct HardenedConfig {
     /// Overwrite freed payloads with `0x00` via volatile stores + `SeqCst` compiler fence.
-    pub zero_on_free: bool,
+    pub(crate) zero_on_free: bool,
     /// Optional non-zero poison byte written after zeroization (and checked unchanged on
     /// quarantine eviction to detect use-after-free writes).
-    pub poison_byte: Option<u8>,
+    pub(crate) poison_byte: Option<u8>,
     /// Protect page-backed allocations with leading and trailing `PROT_NONE` / `PAGE_NOACCESS`
     /// guard pages and enforce software redzone canaries on sub-page allocations.
-    pub guard_pages: bool,
+    pub(crate) guard_pages: bool,
     /// Maximum number of recently freed allocations delayed in a [`QuarantineRing`] before
     /// returning memory to the backing allocator (`0` disables quarantine).
-    pub quarantine_cap: usize,
+    pub(crate) quarantine_cap: usize,
 }
 
 impl HardenedConfig {
     /// Zero-runtime-overhead default: no zeroing, no poisoning, no guard pages/redzones, and
     /// no quarantine delay.
-    pub const OFF: Self = Self {
+    pub(crate) const OFF: Self = Self {
         zero_on_free: false,
         poison_byte: None,
         guard_pages: false,
@@ -74,7 +74,7 @@ impl HardenedConfig {
 
     /// Maximum-hardening profile: volatile zero-on-free, `0xFE` freed-memory poisoning,
     /// `PROT_NONE` guard pages / 16-byte software redzones, and a 64-slot FIFO quarantine ring.
-    pub const STRICT: Self = Self {
+    pub(crate) const STRICT: Self = Self {
         zero_on_free: true,
         poison_byte: Some(DEFAULT_POISON_BYTE),
         guard_pages: true,
@@ -84,7 +84,7 @@ impl HardenedConfig {
     /// Returns `true` when every hardening mechanism is disabled (zero-cost passthrough).
     #[inline]
     #[must_use]
-    pub const fn is_off(self) -> bool {
+    pub(crate) const fn is_off(self) -> bool {
         !self.zero_on_free
             && self.poison_byte.is_none()
             && !self.guard_pages
@@ -95,7 +95,7 @@ impl HardenedConfig {
     /// `poison_byte` if set, otherwise `0x00` if `zero_on_free` is enabled, otherwise `None`.
     #[inline]
     #[must_use]
-    pub const fn expected_freed_byte(self) -> Option<u8> {
+    pub(crate) const fn expected_freed_byte(self) -> Option<u8> {
         match self.poison_byte {
             Some(byte) => Some(byte),
             None if self.zero_on_free => Some(0),
@@ -114,7 +114,7 @@ impl Default for HardenedConfig {
 /// Typed errors from hardened allocator operations (guard-page allocation, page protection,
 /// and redzone layout arithmetic).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HardenedError {
+pub(crate) enum HardenedError {
     /// Requested a zero-byte guarded mapping or zero-byte page-protection range.
     ZeroSize,
     /// The padded allocation would exceed the maximum pointer offset.
@@ -152,7 +152,7 @@ impl std::error::Error for HardenedError {
 
 /// Which hardened memory invariant was violated.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CorruptionKind {
+pub(crate) enum CorruptionKind {
     /// Leading software redzone canary was modified (buffer underflow).
     HeadRedzone,
     /// Trailing software redzone canary was modified (buffer overflow).
@@ -163,15 +163,15 @@ pub enum CorruptionKind {
 
 /// Exact byte-level diagnostic for a detected memory corruption event.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Corruption {
+pub(crate) struct Corruption {
     /// Category of memory safety violation detected.
-    pub kind: CorruptionKind,
+    pub(crate) kind: CorruptionKind,
     /// Zero-based byte offset within the checked region (head redzone, tail redzone, or payload).
     pub offset: usize,
     /// Expected canary, poison, or zero byte.
-    pub expected: u8,
+    pub(crate) expected: u8,
     /// Actual corrupted byte observed in memory.
-    pub found: u8,
+    pub(crate) found: u8,
 }
 
 impl fmt::Display for Corruption {
@@ -203,7 +203,7 @@ impl std::error::Error for Corruption {}
 /// Either `len == 0`, or `[ptr, ptr + len)` must be valid for writes and exclusively owned by
 /// the caller for the duration of this call.
 #[inline(never)]
-pub unsafe fn zeroize_bytes(ptr: *mut u8, len: usize) {
+pub(crate) unsafe fn zeroize_bytes(ptr: *mut u8, len: usize) {
     // SAFETY: caller guarantees `[ptr, ptr + len)` is exclusively writable (or `len == 0`).
     unsafe { volatile_fill(ptr, len, 0) };
 }
@@ -216,14 +216,14 @@ pub unsafe fn zeroize_bytes(ptr: *mut u8, len: usize) {
 /// Either `len == 0`, or `[ptr, ptr + len)` must be valid for writes and exclusively owned by
 /// the caller for the duration of this call.
 #[inline(never)]
-pub unsafe fn poison_bytes(ptr: *mut u8, len: usize, byte: u8) {
+pub(crate) unsafe fn poison_bytes(ptr: *mut u8, len: usize, byte: u8) {
     // SAFETY: caller guarantees `[ptr, ptr + len)` is exclusively writable (or `len == 0`).
     unsafe { volatile_fill(ptr, len, byte) };
 }
 
 /// Safe slice wrapper around [`zeroize_bytes`].
 #[inline]
-pub fn zeroize_slice(buf: &mut [u8]) {
+pub(crate) fn zeroize_slice(buf: &mut [u8]) {
     // SAFETY: `buf` is a live, exclusively borrowed writable byte slice of length `buf.len()`.
     unsafe { zeroize_bytes(buf.as_mut_ptr(), buf.len()) };
 }
@@ -239,7 +239,7 @@ pub fn zeroize_slice(buf: &mut [u8]) {
 /// Either `len == 0`, or `[ptr, ptr + len)` must be valid for writes and exclusively owned by
 /// the caller for the duration of this call.
 #[inline]
-pub unsafe fn scrub_on_free(ptr: *mut u8, len: usize, config: HardenedConfig) {
+pub(crate) unsafe fn scrub_on_free(ptr: *mut u8, len: usize, config: HardenedConfig) {
     if config.zero_on_free {
         // SAFETY: caller guarantees `[ptr, ptr + len)` is exclusively writable (or `len == 0`).
         unsafe { zeroize_bytes(ptr, len) };
@@ -256,7 +256,7 @@ pub unsafe fn scrub_on_free(ptr: *mut u8, len: usize, config: HardenedConfig) {
 ///
 /// Either `len == 0`, or `ptr` must cover `len` initialized bytes in one live allocation.
 /// No concurrent writes are permitted. Volatile reads are not atomic.
-pub unsafe fn verify_fill(ptr: *const u8, len: usize, expected: u8) -> Result<(), Corruption> {
+pub(crate) unsafe fn verify_fill(ptr: *const u8, len: usize, expected: u8) -> Result<(), Corruption> {
     let mut i = 0usize;
     while i < len {
         // SAFETY: i < len selects an initialized byte in the caller's readable range.
@@ -318,7 +318,7 @@ fn validate_page_range(ptr: NonNull<u8>, bytes: usize) -> Result<(), HardenedErr
 /// `[ptr, ptr + bytes)` must lie inside a live OS mapping (committed on Windows) owned by the
 /// caller. Exclude all references and accesses until read/write access is restored,
 /// including any zero-on-free writes from destructors during unwinding.
-pub unsafe fn protect_guard_pages(ptr: NonNull<u8>, bytes: usize) -> Result<(), HardenedError> {
+pub(crate) unsafe fn protect_guard_pages(ptr: NonNull<u8>, bytes: usize) -> Result<(), HardenedError> {
     validate_page_range(ptr, bytes)?;
     // SAFETY: range is validated non-empty and page-aligned; caller guarantees ownership and
     // absence of live references.
@@ -333,7 +333,7 @@ pub unsafe fn protect_guard_pages(ptr: NonNull<u8>, bytes: usize) -> Result<(), 
 ///
 /// `[ptr, ptr + bytes)` must lie inside a live OS mapping (committed on Windows) owned by the
 /// caller.
-pub unsafe fn unprotect_guard_pages(ptr: NonNull<u8>, bytes: usize) -> Result<(), HardenedError> {
+pub(crate) unsafe fn unprotect_guard_pages(ptr: NonNull<u8>, bytes: usize) -> Result<(), HardenedError> {
     validate_page_range(ptr, bytes)?;
     // SAFETY: range is validated non-empty and page-aligned; caller guarantees ownership.
     unsafe { os::protect_read_write(ptr, bytes) }.map_err(HardenedError::Os)
@@ -345,7 +345,7 @@ pub unsafe fn unprotect_guard_pages(ptr: NonNull<u8>, bytes: usize) -> Result<()
 /// Any out-of-bounds read or write immediately preceding or following the usable span traps in
 /// hardware (`SIGSEGV`/`SIGBUS` on Unix, `STATUS_ACCESS_VIOLATION` on Windows). When dropped
 /// with `zero_on_free` enabled, the usable pages are wiped with [`zeroize_bytes`] before release.
-pub struct GuardedSpan {
+pub(crate) struct GuardedSpan {
     res: Reservation,
     usable: NonNull<u8>,
     usable_len: usize,
@@ -367,7 +367,7 @@ impl GuardedSpan {
     ///
     /// Fails loudly with [`HardenedError::Os(OsError::ProtectUnsupported)`] on targets without
     /// virtual-memory page protection (never silently falling back to unguarded memory).
-    pub fn allocate(usable_bytes: usize, config: HardenedConfig) -> Result<Self, HardenedError> {
+    pub(crate) fn allocate(usable_bytes: usize, config: HardenedConfig) -> Result<Self, HardenedError> {
         if usable_bytes == 0 {
             return Err(HardenedError::ZeroSize);
         }
@@ -428,42 +428,42 @@ impl GuardedSpan {
     /// Raw writes must exclude other accesses and keep all bytes initialized for slice views.
     #[inline]
     #[must_use]
-    pub const fn as_ptr(&self) -> *mut u8 {
+    pub(crate) const fn as_ptr(&self) -> *mut u8 {
         self.usable.as_ptr()
     }
 
     /// Originally requested byte length (always `<= usable_len()`).
     #[inline]
     #[must_use]
-    pub const fn requested_len(&self) -> usize {
+    pub(crate) const fn requested_len(&self) -> usize {
         self.requested_len
     }
 
     /// Page-rounded usable read/write byte length between the head and tail guard pages.
     #[inline]
     #[must_use]
-    pub const fn usable_len(&self) -> usize {
+    pub(crate) const fn usable_len(&self) -> usize {
         self.usable_len
     }
 
     /// Size in bytes of each guard page (head and tail).
     #[inline]
     #[must_use]
-    pub const fn guard_page_size(&self) -> usize {
+    pub(crate) const fn guard_page_size(&self) -> usize {
         self.guard_size
     }
 
     /// Start address of the leading `PROT_NONE` / `PAGE_NOACCESS` guard page.
     #[inline]
     #[must_use]
-    pub const fn head_guard(&self) -> NonNull<u8> {
+    pub(crate) const fn head_guard(&self) -> NonNull<u8> {
         self.res.base
     }
 
     /// Start address of the trailing `PROT_NONE` / `PAGE_NOACCESS` guard page.
     #[inline]
     #[must_use]
-    pub fn tail_guard(&self) -> NonNull<u8> {
+    pub(crate) fn tail_guard(&self) -> NonNull<u8> {
         // `allocate` checked the full mapping size including a trailing guard page.
         crate::arena::offset(self.usable, self.usable_len)
     }
@@ -505,17 +505,17 @@ impl Drop for GuardedSpan {
 /// Byte layout of a sub-page allocation optionally bracketed by software redzone canaries:
 /// `[head redzone: redzone_len] [payload: payload_len] [tail redzone: redzone_len]`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct RedzoneLayout {
+pub(crate) struct RedzoneLayout {
     /// Total backing allocation size (`2 * redzone_len + payload_len`).
-    pub total_size: usize,
+    pub(crate) total_size: usize,
     /// Byte offset of the usable payload from the allocation base (`== redzone_len`).
-    pub payload_offset: usize,
+    pub(crate) payload_offset: usize,
     /// Usable payload length in bytes.
-    pub payload_len: usize,
+    pub(crate) payload_len: usize,
     /// Byte offset of the trailing redzone (`payload_offset + payload_len`).
-    pub tail_offset: usize,
+    pub(crate) tail_offset: usize,
     /// Byte length of each redzone (`0` when disabled, [`REDZONE_BYTES`] when enabled).
-    pub redzone_len: usize,
+    pub(crate) redzone_len: usize,
 }
 
 impl RedzoneLayout {
@@ -523,7 +523,7 @@ impl RedzoneLayout {
     ///
     /// When `config.guard_pages` is `false` (including [`HardenedConfig::OFF`]), produces a
     /// zero-overhead passthrough layout with `redzone_len == 0` and `total_size == payload_len`.
-    pub const fn for_payload(
+    pub(crate) const fn for_payload(
         payload_len: usize,
         config: HardenedConfig,
     ) -> Result<Self, HardenedError> {
@@ -532,7 +532,7 @@ impl RedzoneLayout {
     }
 
     /// Computes a redzone layout with an explicit per-side `redzone_len`.
-    pub const fn with_redzone_len(
+    pub(crate) const fn with_redzone_len(
         payload_len: usize,
         redzone_len: usize,
     ) -> Result<Self, HardenedError> {
@@ -568,7 +568,7 @@ impl RedzoneLayout {
 /// accidental zero-overwrites always fail, and length/tag confusion is immediately caught.
 #[inline]
 #[must_use]
-pub const fn redzone_canary_byte(
+pub(crate) const fn redzone_canary_byte(
     tag: Tag,
     payload_len: usize,
     is_tail: bool,
@@ -596,7 +596,7 @@ pub const fn redzone_canary_byte(
 ///
 /// `[base, base + layout.total_size)` must be valid for writes and exclusively owned by the
 /// caller for the duration of this call.
-pub unsafe fn write_redzones(base: *mut u8, layout: RedzoneLayout, tag: Tag) {
+pub(crate) unsafe fn write_redzones(base: *mut u8, layout: RedzoneLayout, tag: Tag) {
     if layout.redzone_len == 0 {
         return;
     }
@@ -626,7 +626,7 @@ pub unsafe fn write_redzones(base: *mut u8, layout: RedzoneLayout, tag: Tag) {
 /// `[base, base + layout.total_size)` must be valid for reads and have had its redzones
 /// initialized via [`write_redzones`] with the same `layout` and `tag`. The redzones must
 /// remain initialized and free of concurrent writes throughout this call.
-pub unsafe fn check_redzones(
+pub(crate) unsafe fn check_redzones(
     base: *const u8,
     layout: RedzoneLayout,
     tag: Tag,
@@ -677,7 +677,7 @@ pub unsafe fn check_redzones(
 ///
 /// Invariant upheld by construction: `2 * redzone_len <= len`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct QuarantineEntry {
+pub(crate) struct QuarantineEntry {
     ptr: NonNull<u8>,
     len: usize,
     tag: Tag,
@@ -695,7 +695,7 @@ impl QuarantineEntry {
     /// Creates a redzoned quarantine entry whose backing allocation starts at `ptr` (head
     /// redzone) and spans `redzone_len + payload_len + redzone_len` bytes.
     #[inline]
-    pub const fn with_redzones(
+    pub(crate) const fn with_redzones(
         ptr: NonNull<u8>,
         payload_len: usize,
         tag: Tag,
@@ -710,7 +710,7 @@ impl QuarantineEntry {
     /// Base pointer of the backing allocation (start of head redzone if redzoned).
     #[inline]
     #[must_use]
-    pub const fn ptr(self) -> NonNull<u8> {
+    pub(crate) const fn ptr(self) -> NonNull<u8> {
         self.ptr
     }
 
@@ -731,21 +731,21 @@ impl QuarantineEntry {
     /// Per-side software redzone byte length (`0` if unredzoned).
     #[inline]
     #[must_use]
-    pub const fn redzone_len(self) -> usize {
+    pub(crate) const fn redzone_len(self) -> usize {
         self.redzone_len
     }
 
     /// Usable payload length in bytes (`len - 2 * redzone_len`).
     #[inline]
     #[must_use]
-    pub const fn payload_len(self) -> usize {
+    pub(crate) const fn payload_len(self) -> usize {
         self.len - (self.redzone_len * 2)
     }
 
     /// Reconstructs the [`RedzoneLayout`] describing this entry.
     #[inline]
     #[must_use]
-    pub const fn redzone_layout(self) -> RedzoneLayout {
+    pub(crate) const fn redzone_layout(self) -> RedzoneLayout {
         let payload_len = self.payload_len();
         RedzoneLayout {
             total_size: self.len,
@@ -763,7 +763,7 @@ impl QuarantineEntry {
     /// `self.ptr` must point to a live allocation of at least `self.len` bytes.
     #[inline]
     #[must_use]
-    pub unsafe fn payload_ptr(self) -> NonNull<u8> {
+    pub(crate) unsafe fn payload_ptr(self) -> NonNull<u8> {
         // `self.redzone_len <= self.len` by construction, and caller guarantees `self.ptr`
         // points to a live allocation of at least `self.len` bytes.
         crate::arena::offset(self.ptr, self.redzone_len)
@@ -773,11 +773,11 @@ impl QuarantineEntry {
 /// Corruption reported by [`QuarantineRing::retire`] or [`QuarantineRing::evict_one`], naming
 /// both the offending [`QuarantineEntry`] and the exact byte-level [`Corruption`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct QuarantineViolation {
+pub(crate) struct QuarantineViolation {
     /// Entry whose redzone or quarantined payload failed integrity verification.
-    pub entry: QuarantineEntry,
+    pub(crate) entry: QuarantineEntry,
     /// Exact byte-level mismatch detected.
-    pub corruption: Corruption,
+    pub(crate) corruption: Corruption,
 }
 
 impl fmt::Display for QuarantineViolation {
@@ -812,7 +812,7 @@ impl std::error::Error for QuarantineViolation {
 /// 4. Enqueues the entry in FIFO order; if the ring is full, evicts the oldest entry and
 ///    verifies its redzones + poison/zero bytes before returning it to the backing allocator
 ///    (catching use-after-free writes that occurred while quarantined).
-pub struct QuarantineRing<const N: usize> {
+pub(crate) struct QuarantineRing<const N: usize> {
     config: HardenedConfig,
     slots: [Option<QuarantineEntry>; N],
     head: usize,
@@ -830,7 +830,7 @@ impl<const N: usize> QuarantineRing<N> {
     /// Returns the active [`HardenedConfig`].
     #[inline]
     #[must_use]
-    pub const fn config(&self) -> HardenedConfig {
+    pub(crate) const fn config(&self) -> HardenedConfig {
         self.config
     }
 
@@ -858,7 +858,7 @@ impl<const N: usize> QuarantineRing<N> {
     /// Whether the quarantine ring is at effective capacity (`len() >= capacity()`).
     #[inline]
     #[must_use]
-    pub const fn is_full(&self) -> bool {
+    pub(crate) const fn is_full(&self) -> bool {
         self.len >= self.capacity()
     }
 
@@ -882,7 +882,7 @@ impl<const N: usize> QuarantineRing<N> {
     /// - Keep each queued range live, exclusively owned and readable through its stored
     ///   pointer until returned. Preserve initialization of all redzones and any scrubbed
     ///   payload bytes, even if the bytes change. No concurrent access is permitted.
-    pub unsafe fn retire(
+    pub(crate) unsafe fn retire(
         &mut self,
         entry: QuarantineEntry,
     ) -> Result<Option<QuarantineEntry>, QuarantineViolation> {
@@ -942,7 +942,7 @@ impl<const N: usize> QuarantineRing<N> {
     ///
     /// Maintain the lifetime, exclusivity and initialization required by [`Self::retire`]
     /// for each queued entry until it is returned.
-    pub unsafe fn evict_one(&mut self) -> Option<Result<QuarantineEntry, QuarantineViolation>> {
+    pub(crate) unsafe fn evict_one(&mut self) -> Option<Result<QuarantineEntry, QuarantineViolation>> {
         let old = self.pop_raw()?;
         // SAFETY: retire scrubbed old with this config. Its redzones and scrubbed bytes
         // remain initialized and exclusively readable by the quarantine contract.
@@ -959,7 +959,7 @@ impl<const N: usize> QuarantineRing<N> {
     ///
     /// Maintain [`Self::retire`]'s requirements until each entry is yielded to `on_evict`,
     /// including for entries left queued if the callback unwinds.
-    pub unsafe fn flush<F>(&mut self, mut on_evict: F)
+    pub(crate) unsafe fn flush<F>(&mut self, mut on_evict: F)
     where
         F: FnMut(Result<QuarantineEntry, QuarantineViolation>),
     {

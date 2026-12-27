@@ -8,10 +8,10 @@
 //!
 //! ```ignore
 //! soa! {
-//!     pub struct Span, Spans, SpanRef {
-//!         pub start: u32 => starts / starts_mut,
-//!         pub len: u16 => lens / lens_mut,
-//!         pub file: FileId => files / files_mut,
+//!     pub(crate) struct Span, Spans, SpanRef {
+//!         pub(crate) start: u32 => starts / starts_mut,
+//!         pub(crate) len: u16 => lens / lens_mut,
+//!         pub(crate) file: FileId => files / files_mut,
 //!     }
 //! }
 //! let mut spans = Spans::new_in(&frame);
@@ -61,28 +61,28 @@ use crate::{
 };
 
 /// Maximum arity of the sealed tuple adapter. [`SoaSlab`] has no arity limit.
-pub const MOST_FIELDS: usize = 12;
+pub(crate) const MOST_FIELDS: usize = 12;
 
 /// Logical rows per word of a packed bit column.
-pub const BIT_PACK_WORD_BITS: usize = 64;
+pub(crate) const BIT_PACK_WORD_BITS: usize = 64;
 
 /// Words covering `rows` bits, including a possible partial final word.
-pub const fn bit_words_for(rows: usize) -> usize {
+pub(crate) const fn bit_words_for(rows: usize) -> usize {
     if rows == 0 { 0 } else { (rows - 1) / BIT_PACK_WORD_BITS + 1 }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FieldKind {
+pub(crate) enum FieldKind {
     Dense,
     BitPacked1,
 }
 
 /// Size and alignment describe one storage unit, either an element or a word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Field {
-    pub size: usize,
-    pub align: usize,
-    pub kind: FieldKind,
+pub(crate) struct Field {
+    pub(crate) size: usize,
+    pub(crate) align: usize,
+    pub(crate) kind: FieldKind,
 }
 
 impl Field {
@@ -91,31 +91,31 @@ impl Field {
         Field { size, align, kind: FieldKind::Dense }
     }
 
-    pub const fn of<T>() -> Field {
+    pub(crate) const fn of<T>() -> Field {
         Field::new(size_of::<T>(), align_of::<T>())
     }
 
-    pub const fn bit_packed1() -> Field {
+    pub(crate) const fn bit_packed1() -> Field {
         Field { size: size_of::<u64>(), align: align_of::<u64>(), kind: FieldKind::BitPacked1 }
     }
 
-    pub const fn is_bit_packed(self) -> bool {
+    pub(crate) const fn is_bit_packed(self) -> bool {
         matches!(self.kind, FieldKind::BitPacked1)
     }
 
     /// Checks that the storage unit has a valid stride and alignment for its kind.
-    pub const fn is_valid(self) -> bool {
+    pub(crate) const fn is_valid(self) -> bool {
         match self.kind {
             FieldKind::Dense => self.align.is_power_of_two() && self.size % self.align == 0,
             FieldKind::BitPacked1 => self.size == size_of::<u64>() && self.align == align_of::<u64>(),
         }
     }
 
-    pub const fn is_zst(self) -> bool {
+    pub(crate) const fn is_zst(self) -> bool {
         matches!(self.kind, FieldKind::Dense) && self.size == 0
     }
 
-    pub const fn units_for(self, rows: usize) -> usize {
+    pub(crate) const fn units_for(self, rows: usize) -> usize {
         match self.kind {
             FieldKind::Dense => rows,
             FieldKind::BitPacked1 => bit_words_for(rows),
@@ -125,7 +125,7 @@ impl Field {
 
 /// Dense bytes per row before `field` in descending alignment order, breaking ties by
 /// declaration order. Requires `field < fields.len()`. Saturates on overflow.
-pub const fn col_prefix(fields: &[Field], field: usize) -> usize {
+pub(crate) const fn col_prefix(fields: &[Field], field: usize) -> usize {
     let align = fields[field].align;
     let mut sum = 0usize;
     let mut i = 0;
@@ -140,7 +140,7 @@ pub const fn col_prefix(fields: &[Field], field: usize) -> usize {
 }
 
 /// Packed bit columns before `field` in the same order as [`col_prefix`].
-pub const fn col_bit_prefix(fields: &[Field], field: usize) -> usize {
+pub(crate) const fn col_bit_prefix(fields: &[Field], field: usize) -> usize {
     let align = fields[field].align;
     let mut count = 0;
     let mut i = 0;
@@ -196,7 +196,7 @@ pub(crate) const fn checked_field_totals(fields: &[Field]) -> Option<(usize, usi
 }
 
 /// Only dense rows have an integer byte stride. Use [`slab_bytes`] for packed bits.
-pub const fn checked_row_size(fields: &[Field]) -> Option<usize> {
+pub(crate) const fn checked_row_size(fields: &[Field]) -> Option<usize> {
     let Some((dense, bits)) = checked_field_totals(fields) else { return None };
     if bits == 0 { Some(dense) } else { None }
 }
@@ -209,13 +209,13 @@ const fn checked_column_bytes(dense: usize, bits: usize, capacity: usize) -> Opt
 }
 
 /// Combined column sizes, checked for arithmetic overflow before allocation limits.
-pub const fn checked_slab_bytes(fields: &[Field], capacity: usize) -> Option<usize> {
+pub(crate) const fn checked_slab_bytes(fields: &[Field], capacity: usize) -> Option<usize> {
     let Some((dense, bits)) = checked_field_totals(fields) else { return None };
     checked_column_bytes(dense, bits, capacity)
 }
 
 /// Dense byte count per row, or `usize::MAX` for bit-packed, invalid or overflowing rows.
-pub const fn row_size(fields: &[Field]) -> usize {
+pub(crate) const fn row_size(fields: &[Field]) -> usize {
     match checked_row_size(fields) {
         Some(bytes) => bytes,
         None => usize::MAX,
@@ -223,7 +223,7 @@ pub const fn row_size(fields: &[Field]) -> usize {
 }
 
 /// Maximum alignment, including zero-sized fields. Empty rows have alignment one.
-pub const fn row_align(fields: &[Field]) -> usize {
+pub(crate) const fn row_align(fields: &[Field]) -> usize {
     let mut most = 1;
     let mut i = 0;
     while i < fields.len() {
@@ -236,7 +236,7 @@ pub const fn row_align(fields: &[Field]) -> usize {
 }
 
 /// Largest field stride, or zero for an empty row.
-pub const fn most_size(fields: &[Field]) -> usize {
+pub(crate) const fn most_size(fields: &[Field]) -> usize {
     let mut most = 0;
     let mut i = 0;
     while i < fields.len() {
@@ -272,7 +272,7 @@ pub const fn index_of(names: &[&str], name: &str) -> usize {
 /// Where each column starts, in declaration order.
 #[doc(hidden)]
 #[derive(Clone, Copy)]
-pub struct Cols {
+pub(crate) struct Cols {
     starts: [*mut u8; MOST_FIELDS],
 }
 
@@ -301,7 +301,7 @@ impl Cols {
 }
 
 mod sealed {
-    pub trait Sealed {}
+    pub(crate) trait Sealed {}
 }
 
 /// A tuple of field types a [`Soa`] can hold: implemented here for tuples of 1 to
@@ -417,7 +417,7 @@ pub trait ColumnAt<const I: usize>: Columns {
 }
 
 /// Rows whose every field is `Clone`: a row clones from its references.
-pub trait CloneColumns: Columns {
+pub(crate) trait CloneColumns: Columns {
     #[doc(hidden)]
     fn clone_row(row: Self::Ref<'_>) -> Self;
 
@@ -454,7 +454,7 @@ fn clone_rows<C: CloneColumns, A: Allocator, B: Allocator>(src: &Soa<C, A>, out:
 }
 
 /// Rows whose every field is `Debug`.
-pub trait DebugColumns: Columns {
+pub(crate) trait DebugColumns: Columns {
     #[doc(hidden)]
     fn debug_row(row: Self::Ref<'_>, list: &mut fmt::DebugList<'_, '_>);
 }
@@ -554,7 +554,7 @@ unsafe fn shift_bits(words: *mut u64, from: usize, to: usize, count: usize) {
 }
 
 /// Aligned sentinel for empty slabs and zero-sized columns.
-pub const fn dangling_slab(fields: &[Field]) -> NonNull<u8> {
+pub(crate) const fn dangling_slab(fields: &[Field]) -> NonNull<u8> {
     // SAFETY: row_align starts at one, even for empty or malformed descriptors.
     unsafe { NonNull::new_unchecked(ptr::without_provenance_mut::<u8>(row_align(fields))) }
 }
@@ -574,19 +574,19 @@ const fn checked_layout(fields: &[Field], capacity: usize) -> Option<Layout> {
 }
 
 /// Allocation size, including zero for empty capacity and all-zero-sized rows.
-pub const fn slab_bytes(fields: &[Field], capacity: usize) -> Option<usize> {
+pub(crate) const fn slab_bytes(fields: &[Field], capacity: usize) -> Option<usize> {
     let Some(layout) = checked_layout(fields, capacity) else { return None };
     Some(layout.size())
 }
 
 /// Single allocation for all columns, or `None` for no bytes, bad strides or overflow.
-pub const fn slab_layout(fields: &[Field], capacity: usize) -> Option<Layout> {
+pub(crate) const fn slab_layout(fields: &[Field], capacity: usize) -> Option<Layout> {
     let Some(layout) = checked_layout(fields, capacity) else { return None };
     if layout.size() == 0 { None } else { Some(layout) }
 }
 
 /// Physical byte offset, or `None` for an invalid column or unrepresentable layout.
-pub const fn col_offset(fields: &[Field], capacity: usize, field: usize) -> Option<usize> {
+pub(crate) const fn col_offset(fields: &[Field], capacity: usize, field: usize) -> Option<usize> {
     if field >= fields.len() || checked_layout(fields, capacity).is_none() {
         return None;
     }
@@ -607,7 +607,7 @@ pub(crate) fn scratch_layout<C: Columns>(len: usize) -> Layout {
 
 /// Double capacity with a four-row minimum. Clamp speculative growth to the byte
 /// limit while preserving oversized requests for [`slab_layout`] to reject.
-pub const fn growth_capacity_for(row_size: usize, current: usize, needed: usize) -> usize {
+pub(crate) const fn growth_capacity_for(row_size: usize, current: usize, needed: usize) -> usize {
     growth_capacity_aligned(row_size, 1, current, needed)
 }
 
@@ -1012,7 +1012,7 @@ impl<C: Columns, A: Allocator> Soa<C, A> {
     }
 
     /// Fallible form of [`Soa::from_elem_in`]: `len` copies of `row` in `alloc`.
-    pub fn try_from_elem_in(row: C, len: usize, alloc: A) -> Result<Soa<C, A>, AllocFailure>
+    pub(crate) fn try_from_elem_in(row: C, len: usize, alloc: A) -> Result<Soa<C, A>, AllocFailure>
     where
         C: Copy,
     {
@@ -1235,7 +1235,7 @@ impl<C: Columns, A: Allocator> Soa<C, A> {
     }
 
     /// Fallible form of [`Soa::resize`]; leaves the vector unchanged on allocation failure.
-    pub fn try_resize(&mut self, new_len: usize, row: C) -> Result<(), AllocFailure>
+    pub(crate) fn try_resize(&mut self, new_len: usize, row: C) -> Result<(), AllocFailure>
     where
         C: Copy,
     {
@@ -1477,7 +1477,7 @@ impl<C: DebugColumns, A: Allocator> fmt::Debug for Soa<C, A> {
 /// A [`Soa`]'s rows by reference.
 pub struct Iter<'a, C: Columns> {
     pub(crate) cols: Cols,
-    pub(crate) at: usize,
+    pub at: usize,
     pub(crate) end: usize,
     pub(crate) _rows: PhantomData<&'a C>,
 }
@@ -1763,22 +1763,22 @@ macro_rules! soa {
             }
 
             /// The vector underneath, for what the names do not cover.
-            pub fn as_soa(&self) -> &$crate::soa::Soa<($($ty,)+), A> {
+            pub(crate) fn as_soa(&self) -> &$crate::soa::Soa<($($ty,)+), A> {
                 &self.raw
             }
 
             /// The vector underneath, by mutable reference, for what the names do not cover.
-            pub fn as_soa_mut(&mut self) -> &mut $crate::soa::Soa<($($ty,)+), A> {
+            pub(crate) fn as_soa_mut(&mut self) -> &mut $crate::soa::Soa<($($ty,)+), A> {
                 &mut self.raw
             }
 
             $(
                 #[doc = concat!("Every row's `", stringify!($field), "`, as one slice.")]
-                pub fn $cols(&self) -> &[$ty] {
+                pub(crate) fn $cols(&self) -> &[$ty] {
                     self.raw.column::<{ $crate::soa::index_of($Row::__SOA_FIELDS, stringify!($field)) }>()
                 }
 
-                pub fn $cols_mut(&mut self) -> &mut [$ty] {
+                pub(crate) fn $cols_mut(&mut self) -> &mut [$ty] {
                     self.raw.column_mut::<{ $crate::soa::index_of($Row::__SOA_FIELDS, stringify!($field)) }>()
                 }
             )+
@@ -1816,7 +1816,7 @@ macro_rules! soa {
             }
 
             /// Fallible form of `from_elem_in`, as [`Soa::try_from_elem_in`]($crate::soa::Soa::try_from_elem_in).
-            pub fn try_from_elem_in(
+            pub(crate) fn try_from_elem_in(
                 row: $Row,
                 len: usize,
                 alloc: A,
@@ -1847,7 +1847,7 @@ macro_rules! soa {
             }
 
             /// Fallible form of `resize`, as [`Soa::try_resize`]($crate::soa::Soa::try_resize).
-            pub fn try_resize(
+            pub(crate) fn try_resize(
                 &mut self,
                 new_len: usize,
                 row: $Row,
@@ -2161,7 +2161,7 @@ macro_rules! soa {
             }
 
             #[inline]
-            pub fn as_soa(&self) -> &$crate::cap::Soa<($($ty,)+)> {
+            pub(crate) fn as_soa(&self) -> &$crate::cap::Soa<($($ty,)+)> {
                 &self.raw
             }
 
@@ -2245,12 +2245,12 @@ macro_rules! soa {
             $(
                 #[doc = concat!("Every row's `", stringify!($field), "`, as one slice.")]
                 #[inline]
-                pub fn $cols(&self) -> &[$ty] {
+                pub(crate) fn $cols(&self) -> &[$ty] {
                     self.raw.column::<{ $crate::soa::index_of($Row::__SOA_FIELDS, stringify!($field)) }>()
                 }
 
                 #[inline]
-                pub fn $cols_mut(&mut self) -> &mut [$ty] {
+                pub(crate) fn $cols_mut(&mut self) -> &mut [$ty] {
                     self.raw.column_mut::<{ $crate::soa::index_of($Row::__SOA_FIELDS, stringify!($field)) }>()
                 }
             )+
@@ -2489,22 +2489,22 @@ macro_rules! soa {
             }
 
             /// The vector underneath, for what the names do not cover.
-            pub fn as_soa(&self) -> &$crate::soa::Soa<($($ty,)+), A> {
+            pub(crate) fn as_soa(&self) -> &$crate::soa::Soa<($($ty,)+), A> {
                 &self.raw
             }
 
             /// The vector underneath, by mutable reference, for what the names do not cover.
-            pub fn as_soa_mut(&mut self) -> &mut $crate::soa::Soa<($($ty,)+), A> {
+            pub(crate) fn as_soa_mut(&mut self) -> &mut $crate::soa::Soa<($($ty,)+), A> {
                 &mut self.raw
             }
 
             $(
                 #[doc = concat!("Every row's `", stringify!($field), "`, as one slice.")]
-                pub fn $cols(&self) -> &[$ty] {
+                pub(crate) fn $cols(&self) -> &[$ty] {
                     self.raw.column::<{ $crate::soa::index_of(<$Row<'static>>::__SOA_FIELDS, stringify!($field)) }>()
                 }
 
-                pub fn $cols_mut(&mut self) -> &mut [$ty] {
+                pub(crate) fn $cols_mut(&mut self) -> &mut [$ty] {
                     self.raw.column_mut::<{ $crate::soa::index_of(<$Row<'static>>::__SOA_FIELDS, stringify!($field)) }>()
                 }
             )+
@@ -2537,7 +2537,7 @@ macro_rules! soa {
             }
 
             /// Fallible form of `from_elem_in`, as [`Soa::try_from_elem_in`]($crate::soa::Soa::try_from_elem_in).
-            pub fn try_from_elem_in(
+            pub(crate) fn try_from_elem_in(
                 row: $Row<$lt>,
                 len: usize,
                 alloc: A,
@@ -2568,7 +2568,7 @@ macro_rules! soa {
             }
 
             /// Fallible form of `resize`, as [`Soa::try_resize`]($crate::soa::Soa::try_resize).
-            pub fn try_resize(
+            pub(crate) fn try_resize(
                 &mut self,
                 new_len: usize,
                 row: $Row<$lt>,

@@ -41,7 +41,7 @@ use crate::planted::{NoPlant, Planted, Plants};
 
 /// Rounds of `spin_loop` before each yield: a holder in the middle of a few memory operations
 /// lets go within them.
-pub const SPINS: u32 = 64;
+pub(crate) const SPINS: u32 = 64;
 
 /// Yields a wait makes before it is [`Stuck`], unless its options say otherwise: on the order of
 /// a hundred milliseconds of yields on a loaded machine, far past any section these guard.
@@ -66,7 +66,7 @@ pub struct Stuck {
 
 /// The bugs a control plants in these locks (D165).
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SpinPlant {
+pub(crate) enum SpinPlant {
     /// The code as it is.
     None,
     /// [`SpinMutex`] takes the lock by a load and then a store, not one compare-and-swap: two

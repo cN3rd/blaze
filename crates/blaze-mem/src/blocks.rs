@@ -64,12 +64,12 @@ use crate::{
 /// The address space a size class reserves: 16 GB, free on a 64-bit machine even for every
 /// class at once (about 1.8 TB of the 128 TB user space; only the classes used are made).
 #[cfg(target_pointer_width = "64")]
-pub const CLASS_BYTES: usize = 16 << 30;
+pub(crate) const CLASS_BYTES: usize = 16 << 30;
 
 /// On a 32-bit target (wasm32) a reservation is memory taken whole, so a class reserves 8 MB,
 /// and only the classes used are made.
 #[cfg(not(target_pointer_width = "64"))]
-pub const CLASS_BYTES: usize = 8 << 20;
+pub(crate) const CLASS_BYTES: usize = 8 << 20;
 
 /// Classes to each doubling of size, as a power of two: four on a 64-bit target.
 #[cfg(target_pointer_width = "64")]
@@ -81,43 +81,43 @@ const STEP_BITS: u32 = 2;
 const STEP_BITS: u32 = 0;
 
 /// Classes to each doubling of size.
-pub const STEPS: usize = 1 << STEP_BITS;
+pub(crate) const STEPS: usize = 1 << STEP_BITS;
 
 /// The smallest block: a cache line.
-pub const SMALLEST: usize = 64;
+pub(crate) const SMALLEST: usize = 64;
 
 /// The largest block: a class of one.
-pub const LARGEST: usize = CLASS_BYTES;
+pub(crate) const LARGEST: usize = CLASS_BYTES;
 
 /// The largest alignment a block has for certain: the smallest page of the machines blaze
 /// targets.
-pub const MAX_ALIGN: usize = 4096;
+pub(crate) const MAX_ALIGN: usize = 4096;
 
 /// Blocks at least this large give their pages back as they are given: 4 MiB or more, keeping
 /// small warm per-class caches of 2–4 blocks for `256 KiB..2 MiB` buffers instead of firing
 /// `madvise` on every drop and `MADV_FREE_REUSE` / page faults on every re-alloc.
-pub const AT_ONCE: usize = 4 << 20;
+pub(crate) const AT_ONCE: usize = 4 << 20;
 
 /// The warm bytes a class of smaller blocks keeps, pages and all, before a giver trims it
 /// down to half of this: 4 MiB a class, keeping 2–4 warm blocks for `1 MiB..2 MiB` classes
 /// without mid-wave slab thrash while bounding idle dirty blocks.
-pub const KEEP: usize = 1 << KEEP_SHIFT;
+pub(crate) const KEEP: usize = 1 << KEEP_SHIFT;
 const KEEP_SHIFT: u32 = 22;
 const KEEP_SIGNED: i64 = 1 << KEEP_SHIFT;
 
 /// The net bytes a thread gives or takes of one class before it adds them to the class's
 /// counts: a class's count is short of the truth by at most this per thread.
-pub const GATHER: usize = 64 << 10;
+pub(crate) const GATHER: usize = 64 << 10;
 
 /// Blocks one step of a trim takes off the warm stack in one batch.
-pub const TRIM_STEP: usize = 512;
+pub(crate) const TRIM_STEP: usize = 512;
 
 /// The steps of one trim at most: its bound (`bounded-progress`), 32,768 blocks, whose
 /// indices it sorts together in the class's scratch ([`TRIM_MOST`]).
-pub const TRIM_FUEL: usize = 64;
+pub(crate) const TRIM_FUEL: usize = 64;
 
 /// The blocks one trim takes at most.
-pub const TRIM_MOST: usize = TRIM_STEP * TRIM_FUEL;
+pub(crate) const TRIM_MOST: usize = TRIM_STEP * TRIM_FUEL;
 
 /// The most purgeable contiguous runs [`Class::trim_to`] flushes in one [`Region::purge_batch`]
 /// call: 256 runs per batch (one `process_madvise` syscall and TLB shootdown on Linux).
@@ -149,7 +149,7 @@ const fn class_align(index: usize) -> usize {
 
 /// What a taken block holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fill {
+pub(crate) enum Fill {
     /// Whatever it holds: a caller that writes every byte it reads.
     Any,
     /// Zeros.
@@ -723,22 +723,22 @@ impl Class {
 
 /// One size class's blocks at one moment, in bytes ([`snapshot`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct ClassCounters {
+pub(crate) struct ClassCounters {
     /// Its blocks' size; 0 for a class not made.
-    pub size: u64,
+    pub(crate) size: u64,
     /// Blocks carved so far: held, or given back to the class.
-    pub carved: u64,
+    pub(crate) carved: u64,
     /// Blocks given back whose pages the class keeps.
     pub warm: u64,
     /// Blocks given back whose whole pages went to the kernel.
-    pub cold: u64,
+    pub(crate) cold: u64,
     /// What its region commits: on Linux a page is backed only once touched, so of this the
     /// carved bytes, less the pages given back, are what the class can hold resident.
     pub committed: u64,
     /// Pages given back to the kernel, in all.
-    pub given_back: u64,
+    pub(crate) given_back: u64,
     /// Trims of its warm blocks, in all.
-    pub trims: u64,
+    pub(crate) trims: u64,
 }
 
 impl ClassCounters {
@@ -763,22 +763,22 @@ impl ClassCounters {
 }
 
 /// The classes there are; [`Snapshot::classes`] has one entry each.
-pub const CLASS_COUNT: usize = CLASSES;
+pub(crate) const CLASS_COUNT: usize = CLASSES;
 
 /// Every class's counts, smallest first ([`snapshot`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Snapshot {
-    pub classes: [ClassCounters; CLASSES],
+pub(crate) struct Snapshot {
+    pub(crate) classes: [ClassCounters; CLASSES],
 }
 
 impl Snapshot {
     /// The classes made so far, smallest first.
-    pub fn made(&self) -> impl Iterator<Item = &ClassCounters> {
+    pub(crate) fn made(&self) -> impl Iterator<Item = &ClassCounters> {
         self.classes.iter().filter(|class| class.size != 0)
     }
 
     /// Every class's counts summed (its `size` 0).
-    pub fn total(&self) -> ClassCounters {
+    pub(crate) fn total(&self) -> ClassCounters {
         let mut total = ClassCounters::default();
         for class in self.made() {
             total.add(class);
@@ -809,7 +809,7 @@ pub fn snapshot() -> Snapshot {
 /// Total bytes of cold (purged) free blocks cached across all size classes: committed and counted
 /// to [`Tag::Chunks`], but their pages were given back to the kernel, so not resident. Folds the
 /// calling thread's gathered counts first.
-pub fn cold_bytes() -> usize {
+pub(crate) fn cold_bytes() -> usize {
     let _ = tag::gathered(fold_thread);
     let raw = COLD_BYTES.0.load(Ordering::Relaxed);
     if raw <= 0 { 0 } else { usize::try_from(raw).unwrap_or(usize::MAX) }
@@ -870,12 +870,12 @@ fn class(index: usize) -> Result<&'static Class, MemError> {
 
 /// A block of at least `bytes`, aligned to `align` (a power of two up to [`MAX_ALIGN`]),
 /// counted to `tag` while it lives.
-pub fn take(bytes: usize, align: usize, fill: Fill, tag: Tag) -> Result<Owned, MemError> {
+pub(crate) fn take(bytes: usize, align: usize, fill: Fill, tag: Tag) -> Result<Owned, MemError> {
     class(class_of(bytes, align, tag)?)?.take(fill, tag)
 }
 
 /// A block of its own, given back to its class when dropped.
-pub struct Owned {
+pub(crate) struct Owned {
     at: NonNull<u8>,
     class: &'static Class,
     tag: Tag,
@@ -890,7 +890,7 @@ unsafe impl Sync for Owned {}
 
 impl Owned {
     /// The first byte, aligned to the alignment it was taken with.
-    pub fn as_ptr(&self) -> NonNull<u8> {
+    pub(crate) fn as_ptr(&self) -> NonNull<u8> {
         self.at
     }
 
@@ -924,7 +924,7 @@ impl fmt::Debug for Owned {
 }
 
 /// `Box<[T]>` in a block: `len` values made once, dropped with it, its block given back.
-pub struct Slice<T> {
+pub(crate) struct Slice<T> {
     block: Owned,
     len: usize,
     _owns: PhantomData<T>,
@@ -932,7 +932,7 @@ pub struct Slice<T> {
 
 impl<T> Slice<T> {
     /// `len` values, the one at `at` made by `make(at)`, counted to `tag`.
-    pub fn new_with(
+    pub(crate) fn new_with(
         len: usize,
         tag: Tag,
         mut make: impl FnMut(usize) -> T,
@@ -1014,7 +1014,7 @@ impl Kept {
     /// The allocator of a kept value made now: counted to the tag of the task running on the
     /// thread ([`crate::frame::task`]), or to `outside` when none is, so what a query's results
     /// hold shows as its subsystem's bytes.
-    pub fn here(outside: Tag) -> Kept {
+    pub(crate) fn here(outside: Tag) -> Kept {
         match crate::frame::in_task() {
             true => Kept(crate::frame::current(|frame| frame.tag())),
             false => Kept(outside),

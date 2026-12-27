@@ -13,7 +13,7 @@ use crate::vec::Vec;
 ///
 /// Zero allocation, `#![no_std]`, zero `unsafe`.
 #[derive(Debug, PartialEq, Eq)]
-pub struct SortedSlice<'a, K, V>(&'a [(K, V)]);
+pub(crate) struct SortedSlice<'a, K, V>(&'a [(K, V)]);
 
 impl<K, V> Clone for SortedSlice<'_, K, V> {
     #[inline]
@@ -33,7 +33,7 @@ impl<K, V> Default for SortedSlice<'_, K, V> {
 
 impl<'a, K, V> SortedSlice<'a, K, V> {
     /// An empty sorted slice.
-    pub const EMPTY: Self = Self(&[]);
+    pub(crate) const EMPTY: Self = Self(&[]);
 
     /// Returns an empty [`SortedSlice`].
     #[inline]
@@ -55,7 +55,7 @@ impl<'a, K, V> SortedSlice<'a, K, V> {
 
     /// Returns the underlying sorted slice.
     #[inline]
-    pub const fn as_slice(self) -> &'a [(K, V)] {
+    pub(crate) const fn as_slice(self) -> &'a [(K, V)] {
         self.0
     }
 
@@ -71,7 +71,7 @@ impl<'a, K: Ord, V> SortedSlice<'a, K, V> {
     /// `None` if any adjacent pair is out of order.
     // #[blaze::cost(O(n), space = O(1))]
     #[inline]
-    pub fn try_from_sorted(slice: &'a [(K, V)]) -> Option<Self> {
+    pub(crate) fn try_from_sorted(slice: &'a [(K, V)]) -> Option<Self> {
         if slice.iter().zip(slice.iter().skip(1)).all(|(a, b)| a.0 <= b.0) {
             Some(Self(slice))
         } else {
@@ -82,7 +82,7 @@ impl<'a, K: Ord, V> SortedSlice<'a, K, V> {
     /// Sorts `slice` in place ascending by key and returns the proof wrapper.
     // #[blaze::cost(O(n log n), space = O(1))]
     #[inline]
-    pub fn sort_slice(slice: &'a mut [(K, V)]) -> Self {
+    pub(crate) fn sort_slice(slice: &'a mut [(K, V)]) -> Self {
         slice.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         Self(slice)
     }
@@ -90,7 +90,7 @@ impl<'a, K: Ord, V> SortedSlice<'a, K, V> {
     /// Sorts `vec` in place ascending by key and returns a borrowed proof wrapper over its entries.
     // #[blaze::cost(O(n log n), space = O(1))]
     #[inline]
-    pub fn sort_and_wrap<A: Allocator>(vec: &'a mut Vec<(K, V), A>) -> Self {
+    pub(crate) fn sort_and_wrap<A: Allocator>(vec: &'a mut Vec<(K, V), A>) -> Self {
         Self::sort_slice(vec.as_mut_slice())
     }
 
@@ -109,7 +109,7 @@ impl<'a, K: Ord, V> SortedSlice<'a, K, V> {
     /// Returns `true` if `key` is present in O(log N).
     // #[blaze::cost(O(log n), space = O(1))]
     #[inline]
-    pub fn contains_key<Q: Ord + ?Sized>(self, key: &Q) -> bool
+    pub(crate) fn contains_key<Q: Ord + ?Sized>(self, key: &Q) -> bool
     where
         K: Borrow<Q>,
     {

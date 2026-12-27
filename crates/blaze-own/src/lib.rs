@@ -135,36 +135,36 @@ mod macros;
 
 pub mod alloc_ref;
 pub mod arc;
-pub mod archetypal;
+pub(crate) mod archetypal;
 pub mod indexed_soa;
-pub mod arena_ptr;
+pub(crate) mod arena_ptr;
 mod bit_col;
-pub mod boxed;
+pub(crate) mod boxed;
 pub mod brand;
 pub mod btree;
-pub mod buckets;
-pub mod byte_cursor;
-pub mod cache_padded;
+pub(crate) mod buckets;
+pub(crate) mod byte_cursor;
+pub(crate) mod cache_padded;
 pub mod cap;
-pub mod cow;
-pub mod deque;
-pub mod disjoint_ranges;
+pub(crate) mod cow;
+pub(crate) mod deque;
+pub(crate) mod disjoint_ranges;
 mod error;
 pub mod fixed;
 // A lookup's answer across a crate: Known, Absent or Unknown (D193 point 5).
 pub mod found;
-pub mod indexed_vec;
-pub mod ghost;
-pub mod heap4;
-pub mod lists;
-pub mod lz77;
+pub(crate) mod indexed_vec;
+pub(crate) mod ghost;
+pub(crate) mod heap4;
+pub(crate) mod lists;
+pub(crate) mod lz77;
 pub mod make;
 // Text and paths as the host spells them, below bstd: `OsStr`, `HostPath`, `RootedPath`,
 // and `EnvView`, an environment handed down as pairs.
-pub mod os_str;
-pub mod out_ref;
-pub mod packed;
-pub mod paths;
+pub(crate) mod os_str;
+pub(crate) mod out_ref;
+pub(crate) mod packed;
+pub(crate) mod paths;
 pub mod perm_token;
 // The plant seam shipped code takes a planted bug through (D165): `Planted`, `NoPlant`, `Plant`.
 pub use blaze_fixed::planted;
@@ -172,17 +172,17 @@ pub use blaze_fixed::planted;
 /// conversions — `#![no_std]`, zero dependencies, zero `transmute`.
 #[macro_use]
 pub mod pod;
-pub mod pow2_table;
-pub mod raw;
-pub mod rc;
-pub mod segs;
+pub(crate) mod pow2_table;
+pub(crate) mod raw;
+pub(crate) mod rc;
+pub(crate) mod segs;
 #[macro_use]
 pub mod soa;
-pub mod sorted;
+pub(crate) mod sorted;
 // Locks below every parking lock: `SpinMutex`, `OnceCell` (bounded, the yield handed in).
 pub mod spin;
-pub mod sorted_slice;
-pub mod spec;
+pub(crate) mod sorted_slice;
+pub(crate) mod spec;
 #[cfg(any(test, feature = "std"))]
 mod heap_arena;
 #[cfg(feature = "std")]
@@ -191,10 +191,10 @@ pub use heap_arena::{HeapArena, HeapArenaOpts};
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod text;
-pub mod thin_arc;
+pub(crate) mod thin_arc;
 pub mod raw_soa;
-pub mod vec;
-pub mod xxhash;
+pub(crate) mod vec;
+pub(crate) mod xxhash;
 
 // A test-only switch that plants a known bug, for the oracles' controls (rule 53).
 #[cfg(test)]
@@ -206,39 +206,39 @@ pub use alloc_ref::{
 };
 #[cfg(any(test, feature = "std"))]
 pub use alloc_ref::{Heap, VecIntoGlobal};
-pub use paths::{DirId, PathId, PathsView};
+pub(crate) use paths::{DirId, PathId, PathsView};
 pub use segs::{Appender, SharedSegs};
 pub use blaze_int::{self, Idx, Int};
 pub use arc::{Arc, try_arc_in};
-pub use archetypal::{ArchetypeHandle, MAX_ROWS_PER_VARIANT, MAX_VARIANTS};
-pub use arena_ptr::{ArenaBase, ArenaVec, ArenaVecIdx, Ref32};
-pub use buckets::{BucketBuilder, BucketCounts, BucketsIter};
+pub(crate) use archetypal::{ArchetypeHandle, MAX_ROWS_PER_VARIANT, MAX_VARIANTS};
+pub(crate) use arena_ptr::{ArenaBase, ArenaVec, ArenaVecIdx, Ref32};
+pub(crate) use buckets::{BucketBuilder, BucketCounts, BucketsIter};
 pub use boxed::{Box, BoxCompat, BoxSliceCompat, CallOnce, try_box_in};
 pub use brand::{
     Arena, Brand, BrandedAlloc, BrandedBump, DropWith, LinearGuard, MayDangleDropWith, replace_linear, swap_linear,
     take_option, with_brand,
 };
 pub use btree::{BTreeMap, BTreeSet};
-pub use cap::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, SharedOwned};
-pub use byte_cursor::{
+pub(crate) use cap::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, SharedOwned};
+pub(crate) use byte_cursor::{
     ByteCursor, PatchSlot, RevBitCursor, ScratchBuf, ScratchFull, SeqExecCtx, SeqLeafResult,
     SeqOp, SliceWriter, common_prefix_len,
 };
 pub use cache_padded::{CACHE_LINE_BYTES, CachePadded};
 pub use indexed_vec::LenIdx;
-pub use lz77::{
+pub(crate) use lz77::{
     FseSeqEncTables, LZ77_DEF_BUCKETS, LZ77_FAST_HASH_SIZE, count_seq_symbols_fast,
     fse_pack_sequences_fast, huff_encode_stream_checked_raw, huff_encode_stream_raw,
     lz77_preload_default, lz77_preload_fast, lz77_scan_default, lz77_scan_fast,
 };
-pub use cow::ToOwnedIn;
+pub(crate) use cow::ToOwnedIn;
 pub use deque::VecDeque;
-pub use disjoint_ranges::DisjointRanges;
+pub(crate) use disjoint_ranges::DisjointRanges;
 pub use error::AllocFailure;
 pub use fixed::{FixedString, FixedVec, Full, Inline, Overflow, TextHead};
-pub use ghost::{GhostCell, GhostToken};
+pub(crate) use ghost::{GhostCell, GhostToken};
 pub use heap4::{Heap4, Heap4Plant};
-pub use indexed_soa::{
+pub(crate) use indexed_soa::{
     BindCol, BitColView, BitColViewMut, BrandedBitCol, BrandedBitColMut, BrandedCol,
     BrandedColMut, BrandedColumns, BrandedIdx, BrandedLen, BrandedOnesIter, BrandedRange,
     BrandedSoa, BrandedSoaMut, LenMismatch, LenOverflow, SoaView, SoaViewMut,
@@ -246,17 +246,17 @@ pub use indexed_soa::{
 };
 pub use make::{CloneIn, DefaultIn, FromIn, FromStrIn, IntoIn, LocalShare, ParseIn, Share};
 pub use os_str::{EnvView, HostPath, NotRooted, NotUtf8, OsStr, RootedPath};
-pub use packed::{Pack, Packed};
-pub use pod::{
+pub(crate) use packed::{Pack, Packed};
+pub(crate) use pod::{
     AnyBitPattern, BitValid, CastError, CheckedBitPattern, NoUninit, Pod, PodCastError,
     TransparentWrapper, Zeroable,
 };
 pub use pow2_table::{FixedTable, Pow2Array, SlackSlice, low_u32, top_bits};
-pub use raw::RawBuf;
+pub(crate) use raw::RawBuf;
 pub use rc::{Rc, try_rc_in};
 pub use soa::{Soa, SoaSlab};
 pub use spin::{OnceCell, OnceCellError, OnceCellOpts, SpinGuard, SpinMutex, SpinMutexOpts, Stuck, Yield};
-pub use sorted_slice::SortedSlice;
+pub(crate) use sorted_slice::SortedSlice;
 pub use text::{FromUtf8Error, String};
 pub use thin_arc::{ThinArc, ThinArcSlice, ThinStr};
 pub use vec::{CollectIn, Refused, Vec};

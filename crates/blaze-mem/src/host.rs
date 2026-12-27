@@ -11,7 +11,7 @@
 /// Which pages a region that asks for huge pages is made of, as the process chose it
 /// (`BLAZE_HUGE_PAGES`; huge.rs's table says what each costs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum HugeChoice {
+pub(crate) enum HugeChoice {
     /// Unset, empty or `transparent`: Linux's transparent huge pages where the host offers
     /// them, else base pages.
     Transparent,
@@ -23,11 +23,11 @@ pub enum HugeChoice {
 
 impl HugeChoice {
     /// The choice when the variable is not set.
-    pub const UNSET: HugeChoice = HugeChoice::Transparent;
+    pub(crate) const UNSET: HugeChoice = HugeChoice::Transparent;
 
     /// The choice the variable's `value` names, or `None` when it names none (the caller's
     /// error names the variable and the value).
-    pub fn from_setting(value: &str) -> Option<HugeChoice> {
+    pub(crate) fn from_setting(value: &str) -> Option<HugeChoice> {
         match value {
             "" | "transparent" => Some(HugeChoice::Transparent),
             "reserved" => Some(HugeChoice::Reserved),
@@ -40,7 +40,7 @@ impl HugeChoice {
 /// Linux's `vm.overcommit_memory` (`/proc/sys/vm/overcommit_memory`): only to word the error
 /// of a refused reservation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Overcommit {
+pub(crate) enum Overcommit {
     /// `0`: the kernel's heuristic; `MAP_NORESERVE` is honored.
     Heuristic,
     /// `1`: every reservation passes.
@@ -53,7 +53,7 @@ pub enum Overcommit {
 
 impl Overcommit {
     /// The mode the file's `text` holds; `None` for any other text.
-    pub fn parse(text: &str) -> Option<Overcommit> {
+    pub(crate) fn parse(text: &str) -> Option<Overcommit> {
         match text.trim() {
             "0" => Some(Overcommit::Heuristic),
             "1" => Some(Overcommit::Always),
@@ -75,7 +75,7 @@ impl Overcommit {
 
 /// Linux's transparent huge page policy for advised mappings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ThpSetting {
+pub(crate) enum ThpSetting {
     /// `[always]` with no direct compaction on advised faults.
     Always,
     /// `[madvise]` with no direct compaction on advised faults.
@@ -105,7 +105,7 @@ fn active_mode(text: &str) -> Option<&str> {
 
 impl ThpSetting {
     /// Capture the host policy when the OS reader supplies `transparent_hugepage/enabled`.
-    pub fn parse(text: &str) -> Option<ThpSetting> {
+    pub(crate) fn parse(text: &str) -> Option<ThpSetting> {
         #[cfg(target_os = "linux")]
         {
             const PATH: &core::ffi::CStr =
@@ -120,7 +120,7 @@ impl ThpSetting {
 
     /// Decide from the two sysfs files. Even `defer+madvise` compacts synchronously
     /// for advised mappings. An unreadable or unfamiliar policy cannot rule out a stall.
-    pub fn from_settings(enabled: &str, defrag: Option<&str>) -> Option<ThpSetting> {
+    pub(crate) fn from_settings(enabled: &str, defrag: Option<&str>) -> Option<ThpSetting> {
         let setting = match active_mode(enabled)? {
             "always" => Self::Always,
             "madvise" => Self::Madvise,
@@ -135,33 +135,33 @@ impl ThpSetting {
     }
 
     /// Whether Linux offers THP without direct compaction on advised faults.
-    pub fn offers(self) -> bool {
+    pub(crate) fn offers(self) -> bool {
         matches!(self, ThpSetting::Always | ThpSetting::Madvise)
     }
 }
 
 /// The pages the 2 MiB hugetlb pool holds, from the text of
 /// `/sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages`; `None` for other text.
-pub fn parse_pool(text: &str) -> Option<u64> {
+pub(crate) fn parse_pool(text: &str) -> Option<u64> {
     text.trim().parse::<u64>().ok()
 }
 
 /// The host's memory facts, read once at boot and passed down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct HostMemory {
+pub(crate) struct HostMemory {
     /// The process's huge-page choice (`BLAZE_HUGE_PAGES`).
-    pub huge_pages: HugeChoice,
+    pub(crate) huge_pages: HugeChoice,
     /// `vm.overcommit_memory`, for the error of a refused reservation.
-    pub overcommit: Overcommit,
+    pub(crate) overcommit: Overcommit,
     /// The transparent huge page setting.
-    pub thp: ThpSetting,
+    pub(crate) thp: ThpSetting,
     /// The 2 MiB hugetlb pool's size in pages; `None` when there is none to read.
-    pub huge_pool_2m: Option<u64>,
+    pub(crate) huge_pool_2m: Option<u64>,
 }
 
 impl HostMemory {
     /// Whether this host makes transparent huge pages for an advised region: Linux only.
-    pub fn transparent_offered(&self) -> bool {
+    pub(crate) fn transparent_offered(&self) -> bool {
         cfg!(target_os = "linux") && self.thp.offers()
     }
 }

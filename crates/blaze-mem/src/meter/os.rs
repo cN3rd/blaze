@@ -58,8 +58,8 @@ mod mac {
     pub(super) struct ThreadCounts {
         pub instructions: u64,
         pub cycles: u64,
-        pub user_mach: u64,
-        pub system_mach: u64,
+        pub(crate) user_mach: u64,
+        pub(crate) system_mach: u64,
     }
 
     pub(super) fn thread_counts() -> Result<ThreadCounts, i32> {
@@ -113,7 +113,7 @@ pub(crate) fn thread() -> System {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn process() -> Process {
+pub fn process() -> Process {
     match mac::process_usage() {
         Err(errno) => Process { system: System::none(Why::RefusedOs(errno)), most_resident: Reading::Unavailable(Why::RefusedOs(errno)) },
         Ok((usage, info)) => {
@@ -294,7 +294,7 @@ pub(crate) fn thread() -> System {
 }
 
 #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-pub(crate) fn process() -> Process {
+pub fn process() -> Process {
     match usage(libc::RUSAGE_SELF) {
         Ok((system, most)) => Process { system, most_resident: Reading::Got(most) },
         Err(why) => Process { system: System::none(why), most_resident: Reading::Unavailable(why) },
@@ -307,6 +307,6 @@ pub(crate) fn thread() -> System {
 }
 
 #[cfg(not(any(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")), target_os = "macos")))]
-pub(crate) fn process() -> Process {
+pub fn process() -> Process {
     Process { system: System::none(Why::NotOnThisSystem), most_resident: Reading::Unavailable(Why::NotOnThisSystem) }
 }

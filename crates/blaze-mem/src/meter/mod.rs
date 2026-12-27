@@ -53,13 +53,13 @@ mod tests;
 
 /// The frame tags a thread counts by (blaze-mem's `Tag`, by its index; blaze-mem asserts its
 /// tags fit).
-pub const TAGS: usize = 24;
+pub(crate) const TAGS: usize = 24;
 
 /// Size classes of the global heap's allocations: class `c` holds sizes in `[2^c, 2^(c+1))`
 /// (0 and 1 in class 0); the last holds every larger one. The classes' sum is the allocation
 /// count, and the highest class the stretch touched bounds its largest allocation: a
 /// difference of two snapshots keeps both exact, where a running maximum would not.
-pub const SIZES: usize = 40;
+pub(crate) const SIZES: usize = 40;
 
 /// A kind of system call, as the meter counts it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,7 +93,7 @@ pub enum Call {
 }
 
 /// How many kinds of [`Call`].
-pub const CALLS: usize = 13;
+pub(crate) const CALLS: usize = 13;
 
 impl Call {
     const fn index(self) -> usize {
@@ -115,7 +115,7 @@ impl Call {
     }
 
     /// Every kind, in the printed order.
-    pub const ALL: [Call; CALLS] = [
+    pub(crate) const ALL: [Call; CALLS] = [
         Call::Open,
         Call::Stat,
         Call::Attributes,
@@ -181,7 +181,7 @@ pub enum Count {
 }
 
 /// How many [`Count`]s.
-pub const COUNTS: usize = 16;
+pub(crate) const COUNTS: usize = 16;
 
 impl Count {
     const fn index(self) -> usize {
@@ -208,20 +208,20 @@ impl Count {
 
 /// One thread's cells, as [`Meter::now`] copies them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Cells {
-    pub counts: [u64; COUNTS],
+pub(crate) struct Cells {
+    pub(crate) counts: [u64; COUNTS],
     /// The global heap's allocations by size class ([`SIZES`]).
-    pub sizes: [u64; SIZES],
+    pub(crate) sizes: [u64; SIZES],
     /// Each frame tag's bytes (its tasks' peaks) and resets.
-    pub frame_bytes: [u64; TAGS],
-    pub frame_resets: [u64; TAGS],
+    pub(crate) frame_bytes: [u64; TAGS],
+    pub(crate) frame_resets: [u64; TAGS],
     /// Each [`Call`]'s count and nanoseconds.
     pub calls: [u64; CALLS],
-    pub call_ns: [u64; CALLS],
+    pub(crate) call_ns: [u64; CALLS],
 }
 
 impl Cells {
-    pub const ZERO: Cells = Cells {
+    pub(crate) const ZERO: Cells = Cells {
         counts: [0; COUNTS],
         sizes: [0; SIZES],
         frame_bytes: [0; TAGS],
@@ -296,7 +296,7 @@ impl Cells {
 
 /// A group of [`Cells`], by its field's name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Group {
+pub(crate) enum Group {
     Counts,
     Sizes,
     FrameTagBytes,
@@ -308,9 +308,9 @@ pub enum Group {
 /// One cell of [`Cells`]: its group and its index there (a [`Count`], a size class, a frame
 /// tag's index, a [`Call`]). Printed by its name (print.rs).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Field {
-    pub group: Group,
-    pub index: usize,
+pub(crate) struct Field {
+    pub(crate) group: Group,
+    pub(crate) index: usize,
 }
 
 impl Field {
@@ -334,10 +334,10 @@ impl Field {
 ///   real, one stopped) is what made 2026-11-20's `attempt to add with overflow` in
 ///   [`Used::allocations`]: `0 - (a thread's real count)` wrapped in every size class.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Whose {
-    pub thread: u64,
-    pub tally: usize,
-    pub epoch: u64,
+pub(crate) struct Whose {
+    pub(crate) thread: u64,
+    pub(crate) tally: usize,
+    pub(crate) epoch: u64,
 }
 
 /// Why two [`Meter`]s are not a stretch: [`Meter::since`]'s typed refusal.
@@ -375,7 +375,7 @@ pub struct Overflow {
 /// holds: no thread pointer, no access thunk. A tally never resets; a stretch is the
 /// difference of two [`Meter`]s, each taken with [`Meter::now_with`] of the same tally.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Tally {
+pub(crate) struct Tally {
     cells: Cells,
     waited: Waited,
 }
@@ -384,16 +384,16 @@ pub struct Tally {
 /// `other` row. Eight: a task's waits are on a few things (its inputs, its children, the
 /// store); a stage's on a few more, and the ninth longest is already in the noise beside the
 /// first.
-pub const WAIT_ROWS: usize = 8;
+pub(crate) const WAIT_ROWS: usize = 8;
 
 /// One thing waited on: the wait's static name and, for a wait on a task or a record, that
 /// one's id where the waiter has one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct WaitRow {
-    pub on: &'static str,
-    pub id: Option<u64>,
+pub(crate) struct WaitRow {
+    pub(crate) on: &'static str,
+    pub(crate) id: Option<u64>,
     /// How many waits, and their nanoseconds parked.
-    pub count: u64,
+    pub(crate) count: u64,
     pub ns: u64,
 }
 
@@ -411,13 +411,13 @@ impl WaitRow {
 /// [`Waited::total`] is every wait's time, exactly, and the named rows are the longest
 /// within one eviction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Waited {
-    pub rows: [Option<WaitRow>; WAIT_ROWS],
-    pub other_count: u64,
-    pub other_ns: u64,
+pub(crate) struct Waited {
+    pub(crate) rows: [Option<WaitRow>; WAIT_ROWS],
+    pub(crate) other_count: u64,
+    pub(crate) other_ns: u64,
     /// Live rows never move. Only an eviction changes a slot's generation.
     #[doc(hidden)]
-    pub generations: [u64; WAIT_ROWS],
+    pub(crate) generations: [u64; WAIT_ROWS],
 }
 
 // Both fixed tables evict the first minimum only for a strictly longer wait.
@@ -438,10 +438,10 @@ fn evict<T, const N: usize>(rows: &mut [Option<T>; N], generations: &mut [u64; N
 }
 
 impl Waited {
-    pub const ZERO: Waited = Waited { rows: [None; WAIT_ROWS], other_count: 0, other_ns: 0, generations: [0; WAIT_ROWS] };
+    pub(crate) const ZERO: Waited = Waited { rows: [None; WAIT_ROWS], other_count: 0, other_ns: 0, generations: [0; WAIT_ROWS] };
 
     /// `count` waits of `ns` in all on `on` (`id`).
-    pub fn charge(&mut self, on: &'static str, id: Option<u64>, count: u64, ns: u64) {
+    pub(crate) fn charge(&mut self, on: &'static str, id: Option<u64>, count: u64, ns: u64) {
         self.accumulate(WaitRow { on, id, count, ns }, u64::wrapping_add);
     }
 
@@ -463,7 +463,7 @@ impl Waited {
     }
 
     /// Every wait's count and nanoseconds, saturating each total at u64::MAX.
-    pub fn total(&self) -> (u64, u64) {
+    pub(crate) fn total(&self) -> (u64, u64) {
         self.totals(u64::saturating_add)
     }
 
@@ -512,7 +512,7 @@ impl Waited {
     /// summed; the [`WAIT_ROWS`] largest by `ns` are kept, ties broken by `on` then `id`, in
     /// that rank order; the rest go to `other`. `rows` is only reordered (a second call on it
     /// gives the same table). [`Waited::plus`] is the order-dependent form, for a live tally.
-    pub fn gathered(rows: &mut [WaitRow], other_count: u64, other_ns: u64) -> Waited {
+    pub(crate) fn gathered(rows: &mut [WaitRow], other_count: u64, other_ns: u64) -> Waited {
         rows.sort_unstable_by(|a, b| a.on.cmp(b.on).then(a.id.cmp(&b.id)));
         let mut out = Waited { other_count, other_ns, ..Waited::ZERO };
         let mut sorted = rows.iter().copied().peekable();
@@ -556,7 +556,7 @@ impl Waited {
     }
 
     /// The named row that waited longest.
-    pub fn longest(&self) -> Option<WaitRow> {
+    pub(crate) fn longest(&self) -> Option<WaitRow> {
         self.rows.iter().flatten().copied().min_by_key(WaitRow::rank)
     }
 }
@@ -588,11 +588,11 @@ impl fmt::Display for Waited {
 
 /// How many named locks a [`Locks`] keeps, the rest in its `other` row: sixteen, so the
 /// report's ten longest are the true ten longest even after a few evictions, at about 2 KB.
-pub const LOCK_ROWS: usize = 16;
+pub(crate) const LOCK_ROWS: usize = 16;
 
 /// What a lock's waiter waited behind (blaze-core `lock.rs` sorts it; this crate is below it).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Behind {
+pub(crate) enum Behind {
     /// A mutex's holder, or a writer behind a writer.
     Holder,
     /// A reader of a `ReadLock` behind a writer.
@@ -604,46 +604,46 @@ pub enum Behind {
 /// The holder a lock's waiter waited behind, as it left itself at its release (blaze-core's
 /// `Held`, the part the meter keeps).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct LockHolder {
+pub(crate) struct LockHolder {
     /// The task its thread ran ([`doing`]): `""` for a thread that runs none.
-    pub doing: &'static str,
+    pub(crate) doing: &'static str,
     /// How long it held the lock, to its release.
-    pub hold_ns: u64,
+    pub(crate) hold_ns: u64,
     /// Whether `hold_ns` is the whole hold (it waited for the lock, so its acquire time is
     /// known) or only from when the first current waiter arrived (a lower bound).
-    pub whole: bool,
+    pub(crate) whole: bool,
 }
 
 /// The holder of one lock that made its waiters wait longest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct HolderRow {
-    pub doing: &'static str,
+pub(crate) struct HolderRow {
+    pub(crate) doing: &'static str,
     /// The waits it caused, in nanoseconds.
-    pub caused_ns: u64,
+    pub(crate) caused_ns: u64,
     /// Its longest hold that made someone wait, and whether that one is whole.
-    pub longest_hold_ns: u64,
-    pub whole: bool,
+    pub(crate) longest_hold_ns: u64,
+    pub(crate) whole: bool,
 }
 
 /// One lock's contention: every acquire of it that waited.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct LockRow {
+pub(crate) struct LockRow {
     /// The lock's name (`Lock::new(name, ..)`).
-    pub lock: &'static str,
+    pub(crate) lock: &'static str,
     /// Acquires that waited, and their nanoseconds.
-    pub contended: u64,
+    pub(crate) contended: u64,
     pub ns: u64,
     /// The longest one wait.
-    pub longest_ns: u64,
+    pub(crate) longest_ns: u64,
     /// Of the waits, a `ReadLock`'s readers behind a writer and writers behind readers.
-    pub reads_behind_write: u64,
-    pub writes_behind_read: u64,
+    pub(crate) reads_behind_write: u64,
+    pub(crate) writes_behind_read: u64,
     /// Waits whose holder let go without leaving itself (it saw no waiter yet, or the wait was
     /// given up).
-    pub unseen_holder: u64,
+    pub(crate) unseen_holder: u64,
     /// The holder that made it wait longest, within one replacement: a new holder takes the
     /// row when one wait behind it exceeds the previous total. Ties favor the earlier task name.
-    pub top: Option<HolderRow>,
+    pub(crate) top: Option<HolderRow>,
 }
 
 /// Where a stretch's lock waits went, lock by lock (D171's wait table for locks): charged by
@@ -656,21 +656,21 @@ pub struct LockRow {
 /// Kept apart from [`Waited`] because a lock wait can sit inside a bstd wait (a world's lock
 /// taken inside `Cx::wait`): one table of both would count that time twice.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Locks {
-    pub rows: [Option<LockRow>; LOCK_ROWS],
-    pub other_count: u64,
-    pub other_ns: u64,
+pub(crate) struct Locks {
+    pub(crate) rows: [Option<LockRow>; LOCK_ROWS],
+    pub(crate) other_count: u64,
+    pub(crate) other_ns: u64,
     /// Slot eviction and top-holder replacement are independent events.
     #[doc(hidden)]
-    pub generations: [u64; LOCK_ROWS],
+    pub(crate) generations: [u64; LOCK_ROWS],
     #[doc(hidden)]
-    pub holder_generations: [u64; LOCK_ROWS],
+    pub(crate) holder_generations: [u64; LOCK_ROWS],
     /// A lock counter saturated, possibly after a different cell overflowed first.
-    pub overflowed: bool,
+    pub(crate) overflowed: bool,
 }
 
 impl Locks {
-    pub const ZERO: Locks = Locks {
+    pub(crate) const ZERO: Locks = Locks {
         rows: [None; LOCK_ROWS],
         other_count: 0,
         other_ns: 0,
@@ -680,7 +680,7 @@ impl Locks {
     };
 
     /// One contended acquire of `lock` that waited `ns` behind `holder`.
-    pub fn charge(&mut self, lock: &'static str, behind: Behind, ns: u64, holder: Option<LockHolder>) {
+    pub(crate) fn charge(&mut self, lock: &'static str, behind: Behind, ns: u64, holder: Option<LockHolder>) {
         let mut row = LockRow {
             lock,
             contended: 1,
@@ -696,7 +696,7 @@ impl Locks {
     }
 
     /// `row` added to the table: to its lock's row, a free row, or by eviction.
-    pub fn merge(&mut self, row: LockRow) {
+    pub(crate) fn merge(&mut self, row: LockRow) {
         self.accumulate(row, u64::wrapping_add);
     }
 
@@ -725,7 +725,7 @@ impl Locks {
     }
 
     /// Every contended acquire and its nanoseconds, saturating each total at u64::MAX.
-    pub fn total(&self) -> (u64, u64) {
+    pub(crate) fn total(&self) -> (u64, u64) {
         self.totals(u64::saturating_add)
     }
 
@@ -804,14 +804,14 @@ impl Locks {
     }
 
     /// The named rows, longest total wait first, then by lock name.
-    pub fn by_wait(&self) -> [Option<LockRow>; LOCK_ROWS] {
+    pub(crate) fn by_wait(&self) -> [Option<LockRow>; LOCK_ROWS] {
         let mut rows = self.rows;
         rows.sort_unstable_by_key(|row| (row.is_none(), row.map(|it| (Reverse(it.ns), it.lock))));
         rows
     }
 
     /// How many locks it names.
-    pub fn named(&self) -> usize {
+    pub(crate) fn named(&self) -> usize {
         self.rows.iter().flatten().count()
     }
 }
@@ -835,16 +835,16 @@ fn top_of(have: Option<HolderRow>, new: Option<HolderRow>, add: fn(u64, u64) -> 
 
 impl Tally {
     /// A worker's tally before its first add.
-    pub const ZERO: Tally = Tally { cells: Cells::ZERO, waited: Waited::ZERO };
+    pub(crate) const ZERO: Tally = Tally { cells: Cells::ZERO, waited: Waited::ZERO };
 
     /// A wait of `ns` on `on` (`id`) ended on this worker.
     #[inline]
-    pub fn waited(&mut self, on: &'static str, id: Option<u64>, ns: u64) {
+    pub(crate) fn waited(&mut self, on: &'static str, id: Option<u64>, ns: u64) {
         self.waited.charge(on, id, 1, ns);
     }
 
     /// Where this worker's waiting went.
-    pub fn waits(&self) -> &Waited {
+    pub(crate) fn waits(&self) -> &Waited {
         &self.waited
     }
 
@@ -866,7 +866,7 @@ impl Tally {
 
     /// `ns` of a `call` already counted.
     #[inline(always)]
-    pub fn call_took(&mut self, call: Call, ns: u64) {
+    pub(crate) fn call_took(&mut self, call: Call, ns: u64) {
         if let Some(cell) = self.cells.call_ns.get_mut(call.index()) {
             *cell = cell.saturating_add(ns);
         }
@@ -874,7 +874,7 @@ impl Tally {
 
     /// A frame of tag index `tag` was reset after holding at most `peak` bytes.
     #[inline]
-    pub fn frame_reset(&mut self, tag: usize, peak: u64) {
+    pub(crate) fn frame_reset(&mut self, tag: usize, peak: u64) {
         let tag = if tag < TAGS { tag } else { TAGS - 1 };
         if let Some((bytes, resets)) = self.cells.frame_bytes.get_mut(tag).zip(self.cells.frame_resets.get_mut(tag)) {
             *bytes = bytes.saturating_add(peak);
@@ -883,7 +883,7 @@ impl Tally {
     }
 
     /// What it has counted so far.
-    pub fn cells(&self) -> &Cells {
+    pub(crate) fn cells(&self) -> &Cells {
         &self.cells
     }
 }
@@ -939,7 +939,7 @@ std::thread_local! {
 /// number, so the two always reconcile. Called by blaze-core's lock on its slow path only.
 #[cold]
 #[inline(never)]
-pub fn lock_waited(lock: &'static str, behind: Behind, ns: u64, holder: Option<LockHolder>) {
+pub(crate) fn lock_waited(lock: &'static str, behind: Behind, ns: u64, holder: Option<LockHolder>) {
     with((), |local| {
         bump(&local.counts, Count::LockWaits.index(), 1);
         bump(&local.counts, Count::LockWaitNs.index(), ns);
@@ -951,19 +951,19 @@ pub fn lock_waited(lock: &'static str, behind: Behind, ns: u64, holder: Option<L
 
 /// The task this thread runs now, as the last [`set_doing`] named it: `""` for none.
 #[inline]
-pub fn doing() -> &'static str {
+pub(crate) fn doing() -> &'static str {
     with("", |local| local.doing.get())
 }
 
 /// This thread runs the task `name` from now; the name it ran before, to put back at the
 /// task's end.
 #[inline]
-pub fn set_doing(name: &'static str) -> &'static str {
+pub(crate) fn set_doing(name: &'static str) -> &'static str {
     with("", |local| local.doing.replace(name))
 }
 
 /// A copy of this thread's lock-wait table.
-pub fn locks() -> Locks {
+pub(crate) fn locks() -> Locks {
     with(Locks::ZERO, |local| local.locks.get())
 }
 
@@ -1004,7 +1004,7 @@ pub fn heap_allocated(bytes: usize) {
 
 /// The global heap took back `bytes` on this thread: two adds.
 #[inline(always)]
-pub fn heap_freed(bytes: usize) {
+pub(crate) fn heap_freed(bytes: usize) {
     with((), |local| {
         bump(&local.counts, Count::HeapFrees.index(), 1);
         bump(&local.counts, Count::HeapFreedBytes.index(), u64::try_from(bytes).map_or(u64::MAX, |n| n));
@@ -1014,7 +1014,7 @@ pub fn heap_freed(bytes: usize) {
 /// This thread's heap bytes handed out and taken back since it began: what blaze-mem's
 /// allocator folds into its shared counters (`counted.rs`), so the two never differ.
 #[inline(always)]
-pub fn heap_totals() -> (u64, u64) {
+pub(crate) fn heap_totals() -> (u64, u64) {
     with((0, 0), |local| {
         let read = |count: Count| local.counts.get(count.index()).map_or(0, Cell::get);
         (read(Count::HeapBytes), read(Count::HeapFreedBytes))
@@ -1023,7 +1023,7 @@ pub fn heap_totals() -> (u64, u64) {
 
 /// A task's frame of tag index `tag` was reset after holding at most `peak` bytes.
 #[inline]
-pub fn frame_reset(tag: usize, peak: u64) {
+pub(crate) fn frame_reset(tag: usize, peak: u64) {
     let tag = if tag < TAGS { tag } else { TAGS - 1 };
     with((), |local| {
         bump(&local.frame_bytes, tag, peak);
@@ -1039,12 +1039,12 @@ pub fn call(call: Call) {
 
 /// `ns` of a `call` already counted.
 #[inline(always)]
-pub fn call_took(call: Call, ns: u64) {
+pub(crate) fn call_took(call: Call, ns: u64) {
     with((), |local| bump(&local.call_ns, call.index(), ns));
 }
 
 /// A copy of this thread's cells.
-pub fn cells() -> Cells {
+pub(crate) fn cells() -> Cells {
     let read = |cells: &[Cell<u64>], into: &mut [u64]| {
         for (cell, into) in cells.iter().zip(into) {
             *into = cell.get();
@@ -1121,7 +1121,7 @@ impl Reading {
     }
 
     /// The larger, by value; unavailable if either is.
-    pub const fn most(self, other: Reading) -> Reading {
+    pub(crate) const fn most(self, other: Reading) -> Reading {
         match (self, other) {
             (Reading::Got(a), Reading::Got(b)) => Reading::Got(if a > b { a } else { b }),
             (Reading::Unavailable(why), Reading::Got(_)) | (Reading::Unavailable(why), Reading::Unavailable(_)) => Reading::Unavailable(why),
@@ -1150,7 +1150,7 @@ pub struct System {
 }
 
 impl System {
-    pub const fn none(why: Why) -> System {
+    pub(crate) const fn none(why: Why) -> System {
         let none = Reading::Unavailable(why);
         System { instructions: none, cycles: none, user_ns: none, system_ns: none, minor_faults: none, major_faults: none }
     }
@@ -1193,7 +1193,7 @@ impl System {
         self.each(other, Reading::plus)
     }
 
-    pub fn most(self, other: System) -> System {
+    pub(crate) fn most(self, other: System) -> System {
         self.each(other, Reading::most)
     }
 
@@ -1227,12 +1227,12 @@ fn thread_serial() -> u64 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Meter {
     whose: Whose,
-    pub cells: Cells,
+    pub(crate) cells: Cells,
     pub system: System,
     /// The worker's waits ([`Meter::now_with`]); none in a snapshot of the thread alone.
-    pub waited: Waited,
+    pub(crate) waited: Waited,
     /// The thread's lock waits by lock ([`lock_waited`]).
-    pub locks: Locks,
+    pub(crate) locks: Locks,
 }
 
 impl Meter {
@@ -1246,7 +1246,7 @@ impl Meter {
     /// made through its worker and those the allocator made on its thread are one snapshot.
     /// A pool worker's cell is its thread's, so the two never mix workers; two snapshots of
     /// one stretch take the same tally on the same thread ([`Whose`] says which).
-    pub fn now_with(tally: &Tally) -> Meter {
+    pub(crate) fn now_with(tally: &Tally) -> Meter {
         Meter::read(Some(tally))
     }
 
@@ -1270,7 +1270,7 @@ impl Meter {
     }
 
     /// Whose counters this snapshot read.
-    pub const fn whose(&self) -> Whose {
+    pub(crate) const fn whose(&self) -> Whose {
         self.whose
     }
 
@@ -1308,16 +1308,16 @@ impl Meter {
 /// ([`Used::plus`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Used {
-    pub cells: Cells,
+    pub(crate) cells: Cells,
     pub system: System,
     /// Where the stretch's waiting went, by what it waited on (the worker's, D171).
-    pub waited: Waited,
+    pub(crate) waited: Waited,
     /// Its lock waits by lock: the breakdown of [`Count::LockWaits`] and
     /// [`Count::LockWaitNs`], which [`Used::locks_reconcile`] checks.
-    pub locks: Locks,
+    pub(crate) locks: Locks,
     /// The first cell a [`Used::plus`] saturated at `u64::MAX` instead of wrapping: `None` for
     /// every difference of two snapshots, and printed first where it is not (print.rs).
-    pub overflowed: Option<Field>,
+    pub(crate) overflowed: Option<Field>,
 }
 
 impl Used {
@@ -1328,7 +1328,7 @@ impl Used {
     /// Whether the lock table's total is the meter's lock-wait count and time (the
     /// UNACCOUNTED rule): both are added from one number by [`lock_waited`], so a difference is
     /// a lock wait that bypassed it.
-    pub fn locks_reconcile(&self) -> bool {
+    pub(crate) fn locks_reconcile(&self) -> bool {
         self.locks.total() == (self.count(Count::LockWaits), self.count(Count::LockWaitNs))
     }
 
@@ -1401,20 +1401,20 @@ impl Used {
         Some(if class + 1 >= SIZES { u64::MAX } else { 1u64 << (class + 1) })
     }
 
-    pub fn frame_bytes(&self) -> Result<u64, Overflow> {
+    pub(crate) fn frame_bytes(&self) -> Result<u64, Overflow> {
         Used::sum("frame bytes (the tags' sum)", Group::FrameTagBytes, &self.cells.frame_bytes)
     }
 
-    pub fn frame_resets(&self) -> Result<u64, Overflow> {
+    pub(crate) fn frame_resets(&self) -> Result<u64, Overflow> {
         Used::sum("frame resets (the tags' sum)", Group::FrameResets, &self.cells.frame_resets)
     }
 
-    pub const fn calls(&self, call: Call) -> (u64, u64) {
+    pub(crate) const fn calls(&self, call: Call) -> (u64, u64) {
         (Self::counter(&self.cells.calls, call.index()), Self::counter(&self.cells.call_ns, call.index()))
     }
 
     /// Lock waits and parks together, and their nanoseconds.
-    pub fn waits(&self) -> Result<(u64, u64), Overflow> {
+    pub(crate) fn waits(&self) -> Result<(u64, u64), Overflow> {
         let field = |count: Count| Field { group: Group::Counts, index: count.index() };
         let waits = self.count(Count::LockWaits).checked_add(self.count(Count::Parks)).ok_or(Overflow { sum: "waits (lock waits and parks)", at: field(Count::Parks) })?;
         let ns = self.count(Count::LockWaitNs).checked_add(self.count(Count::ParkNs)).ok_or(Overflow { sum: "wait time (lock waits' and parks')", at: field(Count::ParkNs) })?;
@@ -1458,7 +1458,7 @@ impl Used {
     }
 
     /// Keep the longer waits, breaking equal-time ties by count (including zero-time waits).
-    pub fn most(&self, other: &Used) -> Used {
+    pub(crate) fn most(&self, other: &Used) -> Used {
         fn rank((count, ns): (u64, u64)) -> (u64, u64) {
             (ns, count)
         }
@@ -1478,7 +1478,7 @@ impl Used {
     }
 
     /// Each counter divided by `n` (a mean, over `n` stretches summed): rounded down.
-    pub fn divided(&self, n: u64) -> Used {
+    pub(crate) fn divided(&self, n: u64) -> Used {
         if n <= 1 {
             return *self;
         }
@@ -1570,13 +1570,13 @@ impl Spread {
     }
 
     /// A stretch whose snapshots were refused.
-    pub fn refused(&mut self, why: Unpaired) {
+    pub(crate) fn refused(&mut self, why: Unpaired) {
         self.unpaired = self.unpaired.saturating_add(1);
         self.first_unpaired = self.first_unpaired.or(Some(why));
     }
 
     /// One stretch more.
-    pub fn take(&mut self, used: &Used) {
+    pub(crate) fn take(&mut self, used: &Used) {
         if self.n == 0 {
             self.sum = used.zero_like();
             self.most = used.zero_like();

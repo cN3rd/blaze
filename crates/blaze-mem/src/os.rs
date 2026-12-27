@@ -156,7 +156,7 @@ pub(crate) type PageSizeError = core::convert::Infallible;
 /// the reason (rule no-fallback: a guessed 4096 is wrong on Apple silicon's 16 KiB pages and
 /// on 16 or 64 KiB arm64 Linux kernels, and every region would commit and purge in it).
 /// [`try_page_size`] is the form that returns the error.
-pub(crate) fn page_size() -> usize {
+pub fn page_size() -> usize {
     match try_page_size() {
         Ok(page) => page,
         Err(why) => panic!("blaze-mem (os.rs page_size): the page size could not be read: {why}"),
@@ -229,7 +229,7 @@ impl Reservation {
 /// [`RESERVE_ALIGN`], none of it committed. With `huge`, the kernel is asked to back it with
 /// transparent huge pages where it can.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn reserve(bytes: usize, huge: bool) -> OsResult<Reservation> {
+pub fn reserve(bytes: usize, huge: bool) -> OsResult<Reservation> {
     reserve_with(bytes, huge, Prot::READ | Prot::WRITE)
 }
 
@@ -501,7 +501,7 @@ pub(crate) fn opt_out_unadvised(_pages: crate::huge::Pages) -> crate::huge::Thp 
 }
 
 #[cfg(windows)]
-pub(crate) fn reserve(bytes: usize, _huge: bool) -> OsResult<Reservation> {
+pub fn reserve(bytes: usize, _huge: bool) -> OsResult<Reservation> {
     use windows_sys::Win32::System::Memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc};
     if bytes == 0 || bytes > (usize::MAX >> 1) {
         return Err(OsError::Overflow { bytes });
@@ -517,7 +517,7 @@ pub(crate) fn reserve(bytes: usize, _huge: bool) -> OsResult<Reservation> {
 /// reservation is the whole range taken at once, zeroed, from the global allocator: it never
 /// moves, as on the kernels, but costs its full size from the start.
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub(crate) fn reserve(bytes: usize, _huge: bool) -> OsResult<Reservation> {
+pub fn reserve(bytes: usize, _huge: bool) -> OsResult<Reservation> {
     let layout = whole(bytes)?;
     // SAFETY: `layout` has a nonzero size (`whole` refuses zero).
     let base = unsafe { std::alloc::alloc_zeroed(layout) };

@@ -16,20 +16,20 @@ use crate::{AllocFailure, Int, Vec};
 /// A decoded LZ77 sequence `(lit_len, match_len, offset)` for batched execution via
 /// [`ByteCursor::exec_seq_batch`].
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct SeqOp {
-    pub lit_len: u32,
-    pub match_len: u32,
+pub(crate) struct SeqOp {
+    pub(crate) lit_len: u32,
+    pub(crate) match_len: u32,
     pub offset: u32,
 }
 
 impl SeqOp {
     /// Zero-initialized placeholder entry for fixed-size stack batches.
-    pub const ZERO: Self = Self { lit_len: 0, match_len: 0, offset: 0 };
+    pub(crate) const ZERO: Self = Self { lit_len: 0, match_len: 0, offset: 0 };
 }
 
 /// Outcome of [`ByteCursor::exec_seq_leaf_checked`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SeqLeafResult {
+pub(crate) enum SeqLeafResult {
     /// Sequence executed inline and `ByteCursor::len` advanced.
     Done,
     /// Valid sequence that needs general out-of-line handling (e.g., `lit_len > 32`,
@@ -45,7 +45,7 @@ pub enum SeqLeafResult {
 }
 
 /// A safe, zero-pre-zeroing append cursor over a [`Vec<u8, A>`].
-pub struct ByteCursor<'a, A: Allocator> {
+pub(crate) struct ByteCursor<'a, A: Allocator> {
     vec: &'a mut Vec<u8, A>,
 }
 
@@ -73,14 +73,14 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     /// Total allocated capacity of the underlying vector in bytes.
     #[inline(always)]
     #[must_use]
-    pub const fn cap(&self) -> usize {
+    pub(crate) const fn cap(&self) -> usize {
         self.vec.capacity()
     }
 
     /// Allocated spare bytes remaining before a reallocation is required.
     #[inline(always)]
     #[must_use]
-    pub const fn spare(&self) -> usize {
+    pub(crate) const fn spare(&self) -> usize {
         self.vec.capacity() - self.vec.len()
     }
 
@@ -99,7 +99,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
 
     /// Append a single byte if at least 1 spare byte is available. Returns `false` if out of room.
     #[inline(always)]
-    pub fn push_within_cap(&mut self, byte: u8) -> bool {
+    pub(crate) fn push_within_cap(&mut self, byte: u8) -> bool {
         if self.vec.len() >= self.vec.capacity() {
             return false;
         }
@@ -115,7 +115,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
 
     /// Append `bytes` if enough spare capacity is already reserved. Returns `false` otherwise.
     #[inline(always)]
-    pub fn write_array_within_cap<const N: usize>(&mut self, bytes: [u8; N]) -> bool {
+    pub(crate) fn write_array_within_cap<const N: usize>(&mut self, bytes: [u8; N]) -> bool {
         if N > self.spare() {
             return false;
         }
@@ -125,7 +125,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
 
     /// Append all bytes of `src`, reserving capacity if needed.
     #[inline(always)]
-    pub fn try_write_slice(&mut self, src: &[u8]) -> Result<(), AllocFailure> {
+    pub(crate) fn try_write_slice(&mut self, src: &[u8]) -> Result<(), AllocFailure> {
         if src.is_empty() {
             return Ok(());
         }
@@ -134,7 +134,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
 
     /// Append `count` copies of `byte` directly into spare capacity, reserving if needed.
     #[inline(always)]
-    pub fn try_fill_bytes(&mut self, byte: u8, count: usize) -> Result<(), AllocFailure> {
+    pub(crate) fn try_fill_bytes(&mut self, byte: u8, count: usize) -> Result<(), AllocFailure> {
         if count == 0 {
             return Ok(());
         }
@@ -154,7 +154,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     /// Copy `lit_len` bytes from `literals[lit_pos..]` into spare capacity.
     /// Returns `false` if `literals` or spare capacity is insufficient.
     #[inline(always)]
-    pub fn write_lits_wild(&mut self, literals: &[u8], lit_pos: usize, lit_len: usize) -> bool {
+    pub(crate) fn write_lits_wild(&mut self, literals: &[u8], lit_pos: usize, lit_len: usize) -> bool {
         if lit_len == 0 {
             return true;
         }
@@ -176,7 +176,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     ///
     /// Returns `false` if `offset == 0`, `offset > self.len`, or `match_len > self.spare()`.
     #[inline(always)]
-    pub fn copy_match_within_cap(&mut self, offset: usize, match_len: usize) -> bool {
+    pub(crate) fn copy_match_within_cap(&mut self, offset: usize, match_len: usize) -> bool {
         if offset == 0 || offset > self.vec.len() {
             return false;
         }
@@ -190,7 +190,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     /// Write an 8-byte little-endian word into spare capacity and advance `self.len` by `adv`
     /// (`adv <= 8`). Returns `false` if `adv > 8` or fewer than 8 spare bytes remain.
     #[inline(always)]
-    pub fn write_u64_le_adv(&mut self, word: u64, adv: usize) -> bool {
+    pub(crate) fn write_u64_le_adv(&mut self, word: u64, adv: usize) -> bool {
         if adv > 8 || self.spare() < 8 {
             return false;
         }
@@ -206,7 +206,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     ///
     /// Returns `true` on success, `false` if bounds/capacity are violated.
     #[inline(always)]
-    pub fn exec_seq_within_cap(
+    pub(crate) fn exec_seq_within_cap(
         &mut self,
         literals: &[u8],
         lit_pos: usize,
@@ -246,7 +246,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     /// Returns `false` without mutating `self.len` on rare cases so the caller can dispatch
     /// that single sequence out-of-line.
     #[inline(always)]
-    pub fn try_exec_seq_leaf(
+    pub(crate) fn try_exec_seq_leaf(
         &mut self,
         literals: &[u8],
         lit_pos: usize,
@@ -291,7 +291,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     /// bounds once up front, then executes inline. On any non-[`SeqLeafResult::Done`] outcome,
     /// `self.len` is left unchanged.
     #[inline(always)]
-    pub fn exec_seq_leaf_checked(
+    pub(crate) fn exec_seq_leaf_checked(
         &mut self,
         literals: &[u8],
         lit_pos: usize,
@@ -366,7 +366,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     ///
     /// Returns `false` if any sequence violates `literals`, `self.spare()`, or `offset` bounds.
     #[inline(never)]
-    pub fn exec_seq_batch(
+    pub(crate) fn exec_seq_batch(
         &mut self,
         literals: &[u8],
         lit_pos: &mut usize,
@@ -428,7 +428,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     /// Call [`SeqExecCtx::commit`] (or [`SeqExecCtx::finish`]) after the loop.
     #[inline(always)]
     #[must_use]
-    pub fn seq_exec_ctx<'b, const WINDOW_FULL: bool>(
+    pub(crate) fn seq_exec_ctx<'b, const WINDOW_FULL: bool>(
         &'b mut self,
         literals: &'b [u8],
         lit_pos: usize,
@@ -473,7 +473,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
 
     /// Commit the written length back into the underlying [`Vec<u8, A>`].
     #[inline(always)]
-    pub fn finish(self) {
+    pub(crate) fn finish(self) {
         let _ = self;
     }
 }
@@ -569,7 +569,7 @@ fn copy_match_safe<A: Allocator>(vec: &mut Vec<u8, A>, offset: usize, match_len:
 ///
 /// Specializes window bounds via `WINDOW_FULL` (`false`: growing window relative to `window_base`;
 /// `true`: full `max_window` history verified up front).
-pub struct SeqExecCtx<'b, 'a, A: Allocator, const WINDOW_FULL: bool> {
+pub(crate) struct SeqExecCtx<'b, 'a, A: Allocator, const WINDOW_FULL: bool> {
     cursor: &'b mut ByteCursor<'a, A>,
     literals: &'b [u8],
     lit_pos: usize,
@@ -597,17 +597,17 @@ impl<A: Allocator, const WINDOW_FULL: bool> SeqExecCtx<'_, '_, A, WINDOW_FULL> {
     /// Current byte offset within the `literals` slice passed to [`ByteCursor::seq_exec_ctx`].
     #[inline(always)]
     #[must_use]
-    pub fn lit_pos(&self) -> usize {
+    pub(crate) fn lit_pos(&self) -> usize {
         self.lit_pos
     }
 
     /// Commit the cursor state back to the parent [`ByteCursor`].
     #[inline(always)]
-    pub fn commit(&mut self) {}
+    pub(crate) fn commit(&mut self) {}
 
     /// Consume this context and commit back to the parent [`ByteCursor`].
     #[inline(always)]
-    pub fn finish(mut self) {
+    pub(crate) fn finish(mut self) {
         self.commit();
     }
 
@@ -618,7 +618,7 @@ impl<A: Allocator, const WINDOW_FULL: bool> SeqExecCtx<'_, '_, A, WINDOW_FULL> {
     /// output memory whenever `offset == 0`, literal/output slack is exhausted (including
     /// `lit_len > lit_limit - lit_pos` for `lit_len > 32`), or `offset` exceeds the active window.
     #[inline(always)]
-    pub fn exec_leaf_fast(&mut self, lit_len: u32, offset: u32, match_len: u32) -> bool {
+    pub(crate) fn exec_leaf_fast(&mut self, lit_len: u32, offset: u32, match_len: u32) -> bool {
         if self.lit_pos >= self.lit_limit {
             return false;
         }
@@ -680,7 +680,7 @@ pub(crate) fn read_u64_le_at(bytes: &[u8], pos: usize) -> Option<u64> {
 /// Maintains `self.pos <= self.bytes.len()`, and whenever `self.pos > 0` the borrowed slice has
 /// length `>= 8` with `self.pos..self.pos + 8` strictly within `self.bytes`.
 #[derive(Clone, Copy)]
-pub struct RevBitCursor<'a> {
+pub(crate) struct RevBitCursor<'a> {
     bytes: &'a [u8],
     pos: usize,
     container: u64,
@@ -721,14 +721,14 @@ impl<'a> RevBitCursor<'a> {
     /// Unread bytes strictly below `self.pos` (`0` once the tail window is reached).
     #[inline(always)]
     #[must_use]
-    pub fn avail_bytes(&self) -> usize {
+    pub(crate) fn avail_bytes(&self) -> usize {
         self.pos
     }
 
     /// Number of top bits already consumed from `container` (`0..=64`).
     #[inline(always)]
     #[must_use]
-    pub const fn bits_consumed(&self) -> u32 {
+    pub(crate) const fn bits_consumed(&self) -> u32 {
         self.bits_consumed
     }
 
@@ -738,7 +738,7 @@ impl<'a> RevBitCursor<'a> {
     /// `self.pos > 0` still holds). Returns `false` when the stream reaches the final `<= 8` bytes
     /// (tail window); `container` is still updated to the exact tail state.
     #[inline(always)]
-    pub fn reload(&mut self) -> bool {
+    pub(crate) fn reload(&mut self) -> bool {
         let avail = self.pos;
         let adv = (self.bits_consumed >> 3).widen_to::<usize>();
         if avail > adv {
@@ -767,7 +767,7 @@ impl<'a> RevBitCursor<'a> {
     /// `self.bits_consumed() < 64`.
     /// Returns `false` if `< 8` unread bytes remain or `bits_consumed >= 64`.
     #[inline(always)]
-    pub fn reload_if_slack8(&mut self) -> bool {
+    pub(crate) fn reload_if_slack8(&mut self) -> bool {
         if self.pos < 8 || self.bits_consumed >= 64 {
             return false;
         }
@@ -785,7 +785,7 @@ impl<'a> RevBitCursor<'a> {
     /// Call-free, branch-minimal reload for loops that already guard `self.avail_bytes() >= 16`.
     /// Clamps safely to `0` if called with less slack.
     #[inline(always)]
-    pub fn reload_fast(&mut self) {
+    pub(crate) fn reload_fast(&mut self) {
         let avail = self.pos;
         if avail > 0 {
             let adv = (self.bits_consumed >> 3).widen_to::<usize>();
@@ -805,21 +805,21 @@ impl<'a> RevBitCursor<'a> {
     /// verified reload (`bits_consumed <= 7`, `>= 57` live bits).
     #[inline(always)]
     #[must_use]
-    pub const fn bits_window(&self) -> u64 {
+    pub(crate) const fn bits_window(&self) -> u64 {
         self.container.wrapping_shl(self.bits_consumed)
     }
 
     /// Branchless peek of `64 - shift_r` bits (`1..=16`). Caller must ensure `bits_consumed < 64`.
     #[inline(always)]
     #[must_use]
-    pub fn peek_fast(&self, shift_r: u32) -> usize {
+    pub(crate) fn peek_fast(&self, shift_r: u32) -> usize {
         let shifted = (self.container << self.bits_consumed) >> shift_r;
         shifted.truncate_to::<u16>().widen_to::<usize>()
     }
 
     /// Advance within the current window after a verified fast peek.
     #[inline(always)]
-    pub const fn advance_fast(&mut self, n: u32) {
+    pub(crate) const fn advance_fast(&mut self, n: u32) {
         assert!(self.bits_consumed <= 64 && n <= 64 - self.bits_consumed, "reverse bit window exhausted");
         self.bits_consumed += n;
     }
@@ -827,7 +827,7 @@ impl<'a> RevBitCursor<'a> {
     /// Branchless read of `n` bits (`0..=32`). Caller must ensure `bits_consumed < 64` and
     /// `bits_consumed + n <= 64`.
     #[inline(always)]
-    pub fn read_bits_branchless(&mut self, n: u32) -> u32 {
+    pub(crate) fn read_bits_branchless(&mut self, n: u32) -> u32 {
         let shifted = ((self.container << self.bits_consumed) >> 1) >> (63 - n);
         self.bits_consumed += n;
         shifted.truncate_to::<u32>()
@@ -844,7 +844,7 @@ impl<'a> RevBitCursor<'a> {
 
     /// Read exactly `n` bits (`0..=32`), reloading if needed.
     #[inline(always)]
-    pub fn read_bits(&mut self, n: u32) -> Option<u32> {
+    pub(crate) fn read_bits(&mut self, n: u32) -> Option<u32> {
         if n == 0 {
             return Some(0);
         }
@@ -858,7 +858,7 @@ impl<'a> RevBitCursor<'a> {
 
     /// Peek `n` bits (`1..=11`) for Huffman tail lookup, right-padding with zeros near stream end.
     #[inline(always)]
-    pub fn peek_bits_padded(&mut self, n: u32) -> u32 {
+    pub(crate) fn peek_bits_padded(&mut self, n: u32) -> u32 {
         assert!((1..=11).contains(&n), "invalid Huffman peek width");
         if self.bits_consumed + n > 64 && self.avail_bytes() > 0 {
             // The tail is usable even on a false return. The left shift supplies the padding.
@@ -873,7 +873,7 @@ impl<'a> RevBitCursor<'a> {
 
     /// Consume `n` bits (`0..=32`), returning `false` if fewer than `n` bits remain.
     #[inline(always)]
-    pub fn consume_bits(&mut self, n: u32) -> bool {
+    pub(crate) fn consume_bits(&mut self, n: u32) -> bool {
         if n == 0 {
             return true;
         }
@@ -894,7 +894,7 @@ impl<'a> RevBitCursor<'a> {
     /// Returns `true` when at least 8 unread bytes remain below `self.pos` and `bits_consumed < 64`.
     #[inline(always)]
     #[must_use]
-    pub fn has_slack8(&self) -> bool {
+    pub(crate) fn has_slack8(&self) -> bool {
         self.avail_bytes() >= 8 && self.bits_consumed < 64
     }
 
@@ -902,7 +902,7 @@ impl<'a> RevBitCursor<'a> {
     /// `bits_consumed < 64`.
     #[inline(always)]
     #[must_use]
-    pub fn has_slack16(&self) -> bool {
+    pub(crate) fn has_slack16(&self) -> bool {
         self.avail_bytes() >= 16 && self.bits_consumed < 64
     }
 
@@ -913,7 +913,7 @@ impl<'a> RevBitCursor<'a> {
     /// `container` back to `self`.
     #[inline(always)]
     #[must_use]
-    pub fn open_slack8(&self) -> RevBitSlack8<'a> {
+    pub(crate) fn open_slack8(&self) -> RevBitSlack8<'a> {
         RevBitSlack8 {
             bytes: self.bytes,
             pos: self.pos,
@@ -924,7 +924,7 @@ impl<'a> RevBitCursor<'a> {
 }
 
 /// Safe reverse bitstream cursor for hot loops with `>= 8` bytes of slack.
-pub struct RevBitSlack8<'a> {
+pub(crate) struct RevBitSlack8<'a> {
     bytes: &'a [u8],
     pos: usize,
     bits_consumed: u64,
@@ -935,7 +935,7 @@ impl<'a> RevBitSlack8<'a> {
     /// Unread bytes strictly below `self.pos` (`0` when opened without 8-byte slack).
     #[inline(always)]
     #[must_use]
-    pub fn avail_bytes(&self) -> usize {
+    pub(crate) fn avail_bytes(&self) -> usize {
         if self.has_slack { self.pos } else { 0 }
     }
 
@@ -946,7 +946,7 @@ impl<'a> RevBitSlack8<'a> {
     /// Returns `None` without mutating `self` if fewer than 8 unread bytes remain or
     /// `bits_consumed >= 64`.
     #[inline(always)]
-    pub fn reload_window_slack8(&mut self) -> Option<u64> {
+    pub(crate) fn reload_window_slack8(&mut self) -> Option<u64> {
         if !self.has_slack || self.pos < 8 || self.bits_consumed >= 64 {
             return None;
         }
@@ -967,7 +967,7 @@ impl<'a> RevBitSlack8<'a> {
     /// Returns `None` without mutating `self` if fewer than 16 unread bytes remain or
     /// `bits_consumed >= 64`.
     #[inline(always)]
-    pub fn reload_window_slack16(&mut self) -> Option<u64> {
+    pub(crate) fn reload_window_slack16(&mut self) -> Option<u64> {
         if !self.has_slack || self.pos < 16 || self.bits_consumed >= 64 {
             return None;
         }
@@ -982,14 +982,14 @@ impl<'a> RevBitSlack8<'a> {
 
     /// Advance within the window returned by [`Self::reload_window_slack8`].
     #[inline(always)]
-    pub const fn advance(&mut self, n: u64) {
+    pub(crate) const fn advance(&mut self, n: u64) {
         assert!(self.bits_consumed <= 64 && n <= 64 - self.bits_consumed, "reverse bit window exhausted");
         self.bits_consumed += n;
     }
 
     /// Write the updated cursor position and reloaded 64-bit `container` back into `dst`.
     #[inline(always)]
-    pub fn commit_to(&self, dst: &mut RevBitCursor<'a>) {
+    pub(crate) fn commit_to(&self, dst: &mut RevBitCursor<'a>) {
         if self.has_slack {
             if let Some(container) = read_u64_le_at(self.bytes, self.pos) {
                 dst.bytes = self.bytes;
@@ -1005,7 +1005,7 @@ impl<'a> RevBitSlack8<'a> {
 
 /// Safe slice-based writer over a fixed `&'a mut [u8]` slice for batched 64-bit stores
 /// (e.g., 4-stream `HUF_4X2` Huffman decoding).
-pub struct SliceWriter<'a> {
+pub(crate) struct SliceWriter<'a> {
     rest: &'a mut [u8],
 }
 
@@ -1014,7 +1014,7 @@ macro_rules! endian_writers {
         $(
             #[doc = $doc]
             #[inline(always)]
-            pub fn $name(&mut self, v: $ty) -> $result {
+            pub(crate) fn $name(&mut self, v: $ty) -> $result {
                 self.$write(v.$encode())
             }
         )+
@@ -1031,14 +1031,14 @@ impl<'a> SliceWriter<'a> {
     /// Remaining unwritten bytes in the slice.
     #[inline(always)]
     #[must_use]
-    pub fn rem(&self) -> usize {
+    pub(crate) fn rem(&self) -> usize {
         self.rest.len()
     }
 
     /// Returns `true` when at least 8 bytes remain for a batched `u64` store.
     #[inline(always)]
     #[must_use]
-    pub fn has_8(&self) -> bool {
+    pub(crate) fn has_8(&self) -> bool {
         self.rest.len() >= 8
     }
 
@@ -1047,7 +1047,7 @@ impl<'a> SliceWriter<'a> {
     /// Returns `false` without writing if fewer than 8 bytes remain, or returns `false` after
     /// clamping the advance to `8` if `adv > 8`.
     #[inline(always)]
-    pub fn write_u64_le_adv(&mut self, word: u64, adv: usize) -> bool {
+    pub(crate) fn write_u64_le_adv(&mut self, word: u64, adv: usize) -> bool {
         let Some(head) = self.rest.get_mut(..8) else {
             return false;
         };
@@ -1060,13 +1060,13 @@ impl<'a> SliceWriter<'a> {
 
     /// Write a single byte, returning `false` without mutating if no room remains.
     #[inline(always)]
-    pub fn write_u8(&mut self, byte: u8) -> bool {
+    pub(crate) fn write_u8(&mut self, byte: u8) -> bool {
         self.write_array([byte])
     }
 
     /// Copy `bytes` into the remaining slice, returning `false` without mutating if room is insufficient.
     #[inline(always)]
-    pub fn write_slice(&mut self, bytes: &[u8]) -> bool {
+    pub(crate) fn write_slice(&mut self, bytes: &[u8]) -> bool {
         if bytes.len() > self.rest.len() {
             return false;
         }
@@ -1079,7 +1079,7 @@ impl<'a> SliceWriter<'a> {
 
     /// Write a fixed-size byte array, returning `false` without mutating if room is insufficient.
     #[inline(always)]
-    pub fn write_array<const N: usize>(&mut self, bytes: [u8; N]) -> bool {
+    pub(crate) fn write_array<const N: usize>(&mut self, bytes: [u8; N]) -> bool {
         self.write_slice(&bytes)
     }
 
@@ -1096,16 +1096,16 @@ impl<'a> SliceWriter<'a> {
     /// Consume the writer and return the remaining unwritten tail slice.
     #[inline(always)]
     #[must_use]
-    pub fn into_rest(self) -> &'a mut [u8] {
+    pub(crate) fn into_rest(self) -> &'a mut [u8] {
         self.rest
     }
 }
 
 /// Error returned by [`ScratchBuf`] when a write would exceed the caller-supplied scratch slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ScratchFull {
+pub(crate) struct ScratchFull {
     /// Bytes already written before the refused write.
-    pub written: usize,
+    pub(crate) written: usize,
     /// Total byte capacity of the scratch slice.
     pub capacity: usize,
     /// Bytes requested by the refused write.
@@ -1115,7 +1115,7 @@ pub struct ScratchFull {
 /// Reserved byte-offset token returned by [`ScratchBuf::reserve_patch`] for back-patching a
 /// length prefix or header once the payload has been encoded (zero heap allocation, single pass).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PatchSlot<const N: usize> {
+pub(crate) struct PatchSlot<const N: usize> {
     offset: usize,
 }
 
@@ -1123,7 +1123,7 @@ impl<const N: usize> PatchSlot<N> {
     /// Byte offset inside the [`ScratchBuf`] where the `N`-byte patch will be written.
     #[inline(always)]
     #[must_use]
-    pub const fn offset(self) -> usize {
+    pub(crate) const fn offset(self) -> usize {
         self.offset
     }
 }
@@ -1138,7 +1138,7 @@ impl<const N: usize> PatchSlot<N> {
 /// - **O(1) reuse** across packets via [`ScratchBuf::reset`] / [`ScratchBuf::clear`].
 /// - **Single-pass length prefixing** via [`ScratchBuf::reserve_patch`] + [`ScratchBuf::patch`].
 /// - **Speculative rollback** via [`ScratchBuf::checkpoint`] + [`ScratchBuf::rewind`].
-pub struct ScratchBuf<'a> {
+pub(crate) struct ScratchBuf<'a> {
     buf: &'a mut [u8],
     pos: usize,
 }
@@ -1193,13 +1193,13 @@ impl<'a> ScratchBuf<'a> {
     /// Saves the current write position for later O(1) rollback via [`Self::rewind`].
     #[inline(always)]
     #[must_use]
-    pub const fn checkpoint(&self) -> usize {
+    pub(crate) const fn checkpoint(&self) -> usize {
         self.pos
     }
 
     /// Rolls the write cursor back to `mark` (clamped to `self.len()`).
     #[inline(always)]
-    pub fn rewind(&mut self, mark: usize) {
+    pub(crate) fn rewind(&mut self, mark: usize) {
         if mark < self.pos {
             self.pos = mark;
         }
@@ -1222,14 +1222,14 @@ impl<'a> ScratchBuf<'a> {
     /// Consumes the cursor and returns the written slice `&'a [u8]`.
     #[inline(always)]
     #[must_use]
-    pub fn finish(self) -> &'a [u8] {
+    pub(crate) fn finish(self) -> &'a [u8] {
         self.finish_mut()
     }
 
     /// Consumes the cursor and returns the written mutable slice `&'a mut [u8]`.
     #[inline(always)]
     #[must_use]
-    pub fn finish_mut(self) -> &'a mut [u8] {
+    pub(crate) fn finish_mut(self) -> &'a mut [u8] {
         let Self { buf, pos } = self;
         buf.get_mut(..pos).unwrap_or(&mut [])
     }
@@ -1241,7 +1241,7 @@ impl<'a> ScratchBuf<'a> {
 
     /// Appends a single byte, or returns [`ScratchFull`] without modifying the cursor.
     #[inline(always)]
-    pub fn try_push_u8(&mut self, byte: u8) -> Result<(), ScratchFull> {
+    pub(crate) fn try_push_u8(&mut self, byte: u8) -> Result<(), ScratchFull> {
         let Some(slot) = self.buf.get_mut(self.pos) else {
             return Err(self.full(1));
         };
@@ -1266,13 +1266,13 @@ impl<'a> ScratchBuf<'a> {
 
     /// Appends a fixed-size byte array `[u8; N]`.
     #[inline(always)]
-    pub fn try_write_array<const N: usize>(&mut self, bytes: [u8; N]) -> Result<(), ScratchFull> {
+    pub(crate) fn try_write_array<const N: usize>(&mut self, bytes: [u8; N]) -> Result<(), ScratchFull> {
         self.try_extend_from_slice(&bytes)
     }
 
     /// Appends UTF-8 bytes of `text`.
     #[inline(always)]
-    pub fn try_write_str(&mut self, text: &str) -> Result<(), ScratchFull> {
+    pub(crate) fn try_write_str(&mut self, text: &str) -> Result<(), ScratchFull> {
         self.try_extend_from_slice(text.as_bytes())
     }
 
@@ -1315,20 +1315,20 @@ impl<'a> ScratchBuf<'a> {
 
     /// Appends an unsigned LEB128 / protocol VarInt `u32` (1..=5 bytes) atomically.
     #[inline]
-    pub fn try_write_varint_u32(&mut self, value: u32) -> Result<(), ScratchFull> {
+    pub(crate) fn try_write_varint_u32(&mut self, value: u32) -> Result<(), ScratchFull> {
         self.write_varint::<u32, 5>(value)
     }
 
     /// Appends an unsigned LEB128 / protocol VarInt `u64` (1..=10 bytes) atomically.
     #[inline]
-    pub fn try_write_varint_u64(&mut self, value: u64) -> Result<(), ScratchFull> {
+    pub(crate) fn try_write_varint_u64(&mut self, value: u64) -> Result<(), ScratchFull> {
         self.write_varint::<u64, 10>(value)
     }
 
     /// Appends a `u16` big-endian length prefix followed by `bytes` (NBT string/key wire format)
     /// atomically (writes nothing if `bytes.len() > u16::MAX` or buffer space is insufficient).
     #[inline]
-    pub fn try_write_len_prefixed_u16_be(&mut self, bytes: &[u8]) -> Result<(), ScratchFull> {
+    pub(crate) fn try_write_len_prefixed_u16_be(&mut self, bytes: &[u8]) -> Result<(), ScratchFull> {
         let Ok(len) = u16::try_from(bytes.len()) else {
             return Err(self.full(bytes.len().saturating_add(2)));
         };
@@ -1343,7 +1343,7 @@ impl<'a> ScratchBuf<'a> {
     /// Reserves `N` zeroed placeholder bytes for single-pass length-prefix back-patching via
     /// [`Self::patch`].
     #[inline]
-    pub fn reserve_patch<const N: usize>(&mut self) -> Result<PatchSlot<N>, ScratchFull> {
+    pub(crate) fn reserve_patch<const N: usize>(&mut self) -> Result<PatchSlot<N>, ScratchFull> {
         let offset = self.pos;
         let Some(end) = offset.checked_add(N) else {
             return Err(self.full(N));
@@ -1359,7 +1359,7 @@ impl<'a> ScratchBuf<'a> {
     /// Back-patches a slot previously reserved with [`Self::reserve_patch`]. Returns `false` if
     /// the buffer was rewound past `slot`.
     #[inline]
-    pub fn patch<const N: usize>(&mut self, slot: PatchSlot<N>, bytes: [u8; N]) -> bool {
+    pub(crate) fn patch<const N: usize>(&mut self, slot: PatchSlot<N>, bytes: [u8; N]) -> bool {
         let Some(end) = slot.offset.checked_add(N) else {
             return false;
         };
@@ -1380,7 +1380,7 @@ impl<'a> ScratchBuf<'a> {
 /// in 64-bit chunks using checked little-endian reads.
 #[inline(always)]
 #[must_use]
-pub fn common_prefix_len(input: &[u8], a: usize, b: usize, limit_end: usize) -> usize {
+pub(crate) fn common_prefix_len(input: &[u8], a: usize, b: usize, limit_end: usize) -> usize {
     let end = limit_end.min(input.len());
     let Some(sa) = input.get(a..) else {
         return 0;

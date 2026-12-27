@@ -40,8 +40,8 @@ use core::{
 mod compat;
 mod owned;
 pub use compat::{BTreeMapCompat, SharedSliceIn, SharedStrIn, BTreeSetCompat, DequeCompat, DequeInCompat, TryAlloc, VecBytesCompat, VecCompat, VecInCompat, try_from_elem, try_to_owned, try_to_vec};
-pub use owned::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, Owner, OwnerAlloc, SharedOwned};
-pub use crate::MayDangleDropWith;
+pub(crate) use owned::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, Owner, OwnerAlloc, SharedOwned};
+pub(crate) use crate::MayDangleDropWith;
 
 use crate::{
     Alloc, Arena, BrandedAlloc, Bump, DropWith, Heap4Plant, LenIdx, Pack,
@@ -295,7 +295,7 @@ impl BitCol {
         crate::bit_col::bit_count_ones_in(self.words(), self.len())
     }
 
-    pub fn count_zeros(&self) -> usize {
+    pub(crate) fn count_zeros(&self) -> usize {
         self.len() - self.count_ones()
     }
 
@@ -318,7 +318,7 @@ impl BitCol {
     }
 
     #[track_caller]
-    pub fn and_with( &mut self, other: &Self) {
+    pub(crate) fn and_with( &mut self, other: &Self) {
         assert_eq!(self.len(), other.len(), "BitCol::and_with: length mismatch");
         for (lhs, rhs) in self.tags.words.as_mut_slice().iter_mut().zip(other.words()) {
             *lhs &= *rhs;
@@ -326,7 +326,7 @@ impl BitCol {
     }
 
     #[track_caller]
-    pub fn or_with( &mut self, other: &Self) {
+    pub(crate) fn or_with( &mut self, other: &Self) {
         assert_eq!(self.len(), other.len(), "BitCol::or_with: length mismatch");
         for (lhs, rhs) in self.tags.words.as_mut_slice().iter_mut().zip(other.words()) {
             *lhs |= *rhs;
@@ -370,7 +370,7 @@ impl core::fmt::Debug for BitCol {
 }
 
 /// Zero-stored-allocator column of packed 1-, 2-, or 4-bit tags.
-pub struct SmallTagCol<const BITS: u32> {
+pub(crate) struct SmallTagCol<const BITS: u32> {
     words: CompactVec<u64>,
     len: u32,
 }
@@ -388,12 +388,12 @@ impl<const BITS: u32> SmallTagCol<BITS> {
         "SmallTagCol: BITS must be 1, 2, or 4"
     );
 
-    pub const TAGS_PER_WORD: usize = {
+    pub(crate) const TAGS_PER_WORD: usize = {
         let () = Self::VALID_BITS;
         Cast::<u32, usize>::widen(64 / BITS)
     };
 
-    pub const MAX_TAG: u8 = {
+    pub(crate) const MAX_TAG: u8 = {
         let () = Self::VALID_BITS;
         (1u8 << BITS) - 1
     };
@@ -603,7 +603,7 @@ impl<const BITS: u32> core::fmt::Debug for SmallTagCol<BITS> {
 /// - [`SmallVec<T>`] (`I = u16`, 12 B).
 // #[blaze::holds]
 // #[blaze::covariant(T)]
-pub struct VecIdx<T, I: LenIdx> {
+pub(crate) struct VecIdx<T, I: LenIdx> {
     raw: RawParts<T, I>,
 }
 
@@ -631,7 +631,7 @@ impl<T> VecIdx<T, usize> {
     /// The caller must keep the original allocation grant for teardown.
     #[inline]
     
-    pub fn into_raw_parts(self) -> (NonNull<T>, usize, usize) {
+    pub(crate) fn into_raw_parts(self) -> (NonNull<T>, usize, usize) {
         let raw = self.into_raw();
         (raw.ptr_non_null(), raw.len, raw.cap)
     }
@@ -689,7 +689,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     }
 
     /// Creates a vector containing clones of `slice` in the active `using alloc: Alloc<'_>`.
-    pub fn try_from_slice(slice: &[T], alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+    pub(crate) fn try_from_slice(slice: &[T], alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     where
         T: Clone,
     {
@@ -710,7 +710,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     /// [`Self::try_from_slice`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
-    pub fn from_slice(slice: &[T], alloc: Alloc<'_>) -> Self
+    pub(crate) fn from_slice(slice: &[T], alloc: Alloc<'_>) -> Self
     where
         T: Clone,
     {
@@ -799,13 +799,13 @@ impl<T, I: LenIdx> VecIdx<T, I> {
 
     /// Raw pointer to the backing buffer (aligned dangling when unallocated or ZST).
     #[inline(always)]
-    pub fn as_ptr(&self) -> *const T {
+    pub(crate) fn as_ptr(&self) -> *const T {
         self.raw.as_ptr()
     }
 
     /// Mutable raw pointer to the backing buffer.
     #[inline(always)]
-    pub fn as_mut_ptr( &mut self) -> *mut T {
+    pub(crate) fn as_mut_ptr( &mut self) -> *mut T {
         self.raw.as_mut_ptr()
     }
 
@@ -826,7 +826,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     /// Named `get_mut_at` rather than `get_mut` so `DerefMut<[T]>::get_mut<I: SliceIndex<[T]>>`
     /// remains unshadowed for range indexing (`v.get_mut(start..end)`).
     #[inline(always)]
-    pub fn get_mut_at( &mut self, index: usize) -> Option<&mut T> {
+    pub(crate) fn get_mut_at( &mut self, index: usize) -> Option<&mut T> {
         if index < self.len() {
             // SAFETY: `index < self.len()`, so the element is initialized and uniquely borrowed.
             Some(unsafe { &mut *self.raw.as_mut_ptr().add(index) })
@@ -856,7 +856,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
 
     /// Reserves room for at least `additional` more elements without exponential over-allocation.
     #[inline]
-    pub fn try_reserve_exact( &mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    pub(crate) fn try_reserve_exact( &mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         if !self.raw.needs_to_grow(additional) {
             return Ok(());
         }
@@ -867,7 +867,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     /// [`Self::try_reserve_exact`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
-    pub fn reserve_exact( &mut self, additional: usize, alloc: Alloc<'_>) {
+    pub(crate) fn reserve_exact( &mut self, additional: usize, alloc: Alloc<'_>) {
         if let Err(failure) = self.try_reserve_exact(additional, alloc) {
             fail_in(failure, &alloc);
         }
@@ -924,7 +924,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     }
 
     /// Extends `self` with all items yielded by `iter`.
-    pub fn try_extend_from_iter<It: IntoIterator<Item = T>>(
+    pub(crate) fn try_extend_from_iter<It: IntoIterator<Item = T>>(
         &mut self,
         iter: It,
         alloc: Alloc<'_>,
@@ -950,7 +950,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     }
 
     /// Resizes `self` to `new_len`, truncating or appending clones of `value`.
-    pub fn try_resize(&mut self, new_len: usize, value: T, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub(crate) fn try_resize(&mut self, new_len: usize, value: T, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     where
         T: Clone,
     {
@@ -979,7 +979,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     }
 
     /// Inserts `value` at `index`, shifting elements `index..len` right by one.
-    pub fn try_insert_shift( &mut self, index: usize,  value: T, alloc: Alloc<'_>) -> Result<(), Refused<T>> {
+    pub(crate) fn try_insert_shift( &mut self, index: usize,  value: T, alloc: Alloc<'_>) -> Result<(), Refused<T>> {
         let len = self.raw.len();
         assert!(index <= len, "insert_shift index (is {index}) should be <= len (is {len})");
         let Some(new_len) = len.checked_add(1).and_then(I::from_usize) else {
@@ -1048,7 +1048,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
 
     /// Keeps the first element of each consecutive run of equal, copyable values.
     #[inline]
-    pub fn dedup(&mut self)
+    pub(crate) fn dedup(&mut self)
     where
         T: Copy + PartialEq,
     {
@@ -1056,7 +1056,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     }
 
     /// Keeps the first element of each consecutive run and hands duplicates to `teardown`.
-    pub fn dedup_with( &mut self, mut teardown: impl FnMut(T))
+    pub(crate) fn dedup_with( &mut self, mut teardown: impl FnMut(T))
     where
         T: PartialEq,
     {
@@ -1090,7 +1090,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
 
     /// Keeps the elements accepted by `keep` in order. If a predicate or destructor panics,
     /// the elements it has yet to visit remain in the vector.
-    pub fn retain_mut(&mut self, mut keep: impl FnMut(&mut T) -> bool) {
+    pub(crate) fn retain_mut(&mut self, mut keep: impl FnMut(&mut T) -> bool) {
         let len = self.raw.len();
         let base = self.raw.as_mut_ptr();
         self.raw.len = I::ZERO;
@@ -1128,7 +1128,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
 
     /// Drops all elements and releases the backing allocation, leaving an empty vector.
     #[inline]
-    pub fn clear_and_free( &mut self, alloc: Alloc<'_>) {
+    pub(crate) fn clear_and_free( &mut self, alloc: Alloc<'_>) {
         let raw = core::mem::replace(&mut self.raw, RawParts::new());
         // SAFETY: the old Global backing block is uniquely owned.
         unsafe { raw.free_in(&Global) };
@@ -1169,7 +1169,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     /// buffer is freed. A second panic during unwinding can abort the process.
     #[inline(never)]
     
-    pub fn drop_with_fn<A: Allocator, F: FnMut(T)>(self, alloc: A, teardown: F) {
+    pub(crate) fn drop_with_fn<A: Allocator, F: FnMut(T)>(self, alloc: A, teardown: F) {
         // The drain and its closure must finish before this guard frees the buffer.
         // RawParts has no Drop. Transfer the initialized prefix directly to the guard.
         let raw = self.into_raw();
@@ -1190,7 +1190,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     /// `alloc` must own the outer buffer.
     #[inline]
     
-    pub fn drop_with_each<A: Allocator, C: Copy>(self, alloc: A, elem_cx: C)
+    pub(crate) fn drop_with_each<A: Allocator, C: Copy>(self, alloc: A, elem_cx: C)
     {
         self.drop_with_fn(alloc, |elem| drop(elem));
     }
@@ -1201,7 +1201,7 @@ impl<T, I: LenIdx> VecIdx<T, I> {
     /// every nested block released through the element context.
     #[inline]
     
-    pub fn drop_with_alloc_elems<'a>(self, alloc: Alloc<'a>)
+    pub(crate) fn drop_with_alloc_elems<'a>(self, alloc: Alloc<'a>)
     {
         drop(self);
     }
@@ -1224,7 +1224,7 @@ impl<T, I: LenIdx> VecIdx<MaybeUninit<T>, I> {
     /// Every element in `0..self.len()` must hold an initialized `T`.
     #[inline]
     
-    pub unsafe fn assume_init(self) -> VecIdx<T, I> {
+    pub(crate) unsafe fn assume_init(self) -> VecIdx<T, I> {
         let raw = self.into_raw();
         let ptr = raw.ptr;
         VecIdx { raw: RawParts { ptr, len: raw.len, cap: raw.cap, _owns: PhantomData } }
@@ -1297,21 +1297,21 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// Drain in reverse order. The inner guard resumes the drain on unwind
     /// before the outer guard releases the now-empty buffer.
     
-    pub fn drop_with_fn<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>, mut teardown: impl FnMut(T)) {
+    pub(crate) fn drop_with_fn<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>, mut teardown: impl FnMut(T)) {
         let mut guard = crate::LinearGuard::new(self, |v| v.free(alloc));
         guard.clear_elements_with(alloc, |elem, _| teardown(elem));
     }
 
     /// Pass `alloc` as the element context for nested owners of this brand.
     
-    pub fn drop_with_each<A: Allocator, C: Copy>(self, alloc: &BrandedAlloc<'id, A>, elem_cx: C)
+    pub(crate) fn drop_with_each<A: Allocator, C: Copy>(self, alloc: &BrandedAlloc<'id, A>, elem_cx: C)
     {
         self.drop_with_fn(alloc, |elem| drop(elem));
     }
 }
 
 /// Zero-stored-allocator capability-threaded UTF-8 string parameterized by index width `I: LenIdx`.
-pub struct StringIdx<I: LenIdx> {
+pub(crate) struct StringIdx<I: LenIdx> {
     /// Always valid UTF-8: only `&str` slices and UTF-8-encoded `char`s are appended, and
     /// truncation enforces char boundaries.
     bytes: VecIdx<u8, I>,
@@ -1324,7 +1324,7 @@ pub type String = alloc::string::String;
 pub type CompactString = alloc::string::String;
 
 /// Small 12-byte zero-stored-allocator UTF-8 string (`u16` len/cap, up to `65,535` bytes).
-pub type SmallString = alloc::string::String;
+pub(crate) type SmallString = alloc::string::String;
 
 const _: () = assert!(size_of::<String>() == 3 * size_of::<usize>());
 const _: () = assert!(size_of::<Option<String>>() == 3 * size_of::<usize>());
@@ -1358,7 +1358,7 @@ impl<I: LenIdx> StringIdx<I> {
     /// [`Self::try_from_str`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
-    pub fn from_str(text: &str, alloc: Alloc<'_>) -> Self {
+    pub(crate) fn from_str(text: &str, alloc: Alloc<'_>) -> Self {
         Self { bytes: VecIdx::from_slice(text.as_bytes(), alloc) }
     }
 
@@ -1379,14 +1379,14 @@ impl<I: LenIdx> StringIdx<I> {
 
     /// Appends `text` to the end of the string.
     #[inline]
-    pub fn try_push_str(&mut self, text: &str, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    pub(crate) fn try_push_str(&mut self, text: &str, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.bytes.try_extend_from_slice(text.as_bytes(), alloc)
     }
 
     /// [`Self::try_push_str`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
-    pub fn push_str(&mut self, text: &str, alloc: Alloc<'_>) {
+    pub(crate) fn push_str(&mut self, text: &str, alloc: Alloc<'_>) {
         self.bytes.extend_from_slice(text.as_bytes(), alloc);
     }
 
@@ -1598,7 +1598,7 @@ impl_container_drop!([T] Box<T>);
 /// ```
 #[repr(transparent)]
 // #[blaze::holds]
-pub struct BrandedBox<'id, T> {
+pub(crate) struct BrandedBox<'id, T> {
     inner: Box<T>,
     // Invariant in `'id`, like `Brand<'id>`. Stored as `PhantomData` because a foreign
     // type with private fields is not allowed beside the field of a transparent struct.
@@ -1639,7 +1639,7 @@ impl<'id, T> BrandedBox<'id, T> {
 
     /// Use the same capability for nested contextual teardown and release.
     
-    pub fn drop_with_alloc_inner<'a, A: Allocator>(self, alloc: &'a BrandedAlloc<'id, A>)
+    pub(crate) fn drop_with_alloc_inner<'a, A: Allocator>(self, alloc: &'a BrandedAlloc<'id, A>)
     {
         let inner = ManuallyDrop::new(self.inner);
         let ptr = inner.ptr;
@@ -1721,7 +1721,7 @@ fn allocated_array_layout<T>(cap: usize) -> Option<Layout> {
 ///
 /// Frees the backing block only (drops no `T` values): the owning container tracks initialized
 /// slots. Replaces [`crate::RawBuf<T, A>`].
-pub struct RawBuf<T> {
+pub(crate) struct RawBuf<T> {
     ptr: NonNull<T>,
     cap: usize,
     _owns: PhantomData<T>,
@@ -1775,7 +1775,7 @@ impl<T> RawBuf<T> {
     /// invalidated by growing or freeing the block. For zero capacity an aligned
     /// dangling pointer suffices. ZSTs never carry an allocation.
     #[inline]
-    pub const unsafe fn from_raw_parts(ptr: NonNull<T>, cap: usize) -> Self {
+    pub(crate) const unsafe fn from_raw_parts(ptr: NonNull<T>, cap: usize) -> Self {
         Self {
             ptr,
             cap: if size_of::<T>() == 0 { usize::MAX } else { cap },
@@ -1786,18 +1786,18 @@ impl<T> RawBuf<T> {
     /// Decomposes the buffer into `(ptr, cap)` without freeing.
     #[inline]
     
-    pub fn into_raw_parts(self) -> (NonNull<T>, usize) {
+    pub(crate) fn into_raw_parts(self) -> (NonNull<T>, usize) {
         let this = ManuallyDrop::new(self);
         (this.ptr, this.cap)
     }
 
     #[inline(always)]
-    pub const fn ptr(&self) -> *mut T {
+    pub(crate) const fn ptr(&self) -> *mut T {
         self.ptr.as_ptr()
     }
 
     #[inline(always)]
-    pub const fn non_null(&self) -> NonNull<T> {
+    pub(crate) const fn non_null(&self) -> NonNull<T> {
         self.ptr
     }
 
@@ -1807,7 +1807,7 @@ impl<T> RawBuf<T> {
     }
 
     #[inline(always)]
-    pub const fn needs_to_grow(&self, len: usize, additional: usize) -> bool {
+    pub(crate) const fn needs_to_grow(&self, len: usize, additional: usize) -> bool {
         len > self.cap || additional > self.cap - len
     }
 
@@ -1862,7 +1862,7 @@ impl<T> RawBuf<T> {
 
     /// Reserves room for at least `additional` more elements past `len` without doubling.
     #[inline]
-    pub fn try_reserve_exact(&mut self, len: usize, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub(crate) fn try_reserve_exact(&mut self, len: usize, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         if !self.needs_to_grow(len, additional) {
             return Ok(());
@@ -1877,14 +1877,14 @@ impl<T> RawBuf<T> {
     /// [`Self::try_reserve_exact`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
-    pub fn reserve_exact(&mut self, len: usize, additional: usize, alloc: Alloc<'_>) {
+    pub(crate) fn reserve_exact(&mut self, len: usize, additional: usize, alloc: Alloc<'_>) {
         if let Err(err) = self.try_reserve_exact(len, additional, alloc) {
             fail_in(err, &alloc);
         }
     }
 
     /// Shrinks the buffer to `cap` elements (`0` frees the backing block).
-    pub fn try_shrink_to(&mut self, cap: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    pub(crate) fn try_shrink_to(&mut self, cap: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let Some(old) = self.current_layout() else {
             return Ok(());
         };
@@ -1916,7 +1916,7 @@ impl<T> RawBuf<T> {
     /// [`Self::try_shrink_to`], panicking with [`AllocFailure`] on failure.
     #[inline]
     #[track_caller]
-    pub fn shrink_to(&mut self, cap: usize, alloc: Alloc<'_>) {
+    pub(crate) fn shrink_to(&mut self, cap: usize, alloc: Alloc<'_>) {
         if let Err(err) = self.try_shrink_to(cap, alloc) {
             fail_in(err, &alloc);
         }
@@ -1953,7 +1953,7 @@ impl_container_drop!([T] RawBuf<T>);
 // Soa<C> — zero-stored-allocator struct-of-arrays vector (16 B on 64-bit)
 // =================================================================================================
 
-pub use crate::soa::SoaSlab;
+pub(crate) use crate::soa::SoaSlab;
 
 /// Zero-stored-allocator capability-threaded struct-of-arrays vector (**16 B** on 64-bit,
 /// `Option<Soa<C>>` = **16 B**).
@@ -2069,7 +2069,7 @@ impl<C: Columns> Soa<C> {
 
     /// Reserves room for at least `additional` more rows without exponential over-allocation.
     #[inline]
-    pub fn try_reserve_exact(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub(crate) fn try_reserve_exact(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         if !self.raw.needs_to_grow(additional) {
             return Ok(());
@@ -2081,7 +2081,7 @@ impl<C: Columns> Soa<C> {
     /// [`Self::try_reserve_exact`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
-    pub fn reserve_exact(&mut self, additional: usize, alloc: Alloc<'_>) {
+    pub(crate) fn reserve_exact(&mut self, additional: usize, alloc: Alloc<'_>) {
         if let Err(err) = self.try_reserve_exact(additional, alloc) {
             fail_in(err, &alloc);
         }
@@ -2112,7 +2112,7 @@ impl<C: Columns> Soa<C> {
 
     /// Inserts `row` at `index`, shifting subsequent rows right by one.
     #[track_caller]
-    pub fn try_insert_shift(&mut self, index: usize, row: C, alloc: Alloc<'_>) -> Result<(), Refused<C>>
+    pub(crate) fn try_insert_shift(&mut self, index: usize, row: C, alloc: Alloc<'_>) -> Result<(), Refused<C>>
     {
         if index > self.raw.len() {
             out_of_bounds("cap::Soa::insert_shift", index, self.raw.len());
@@ -2139,7 +2139,7 @@ impl<C: Columns> Soa<C> {
 
     /// Shrinks the slab to at most `max(min_cap, self.len())` rows.
     #[inline]
-    pub fn try_shrink_to(&mut self, min_cap: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub(crate) fn try_shrink_to(&mut self, min_cap: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         // SAFETY: this slab was allocated by Global.
         unsafe { self.raw.try_shrink_to_in(&Global, min_cap) }
@@ -2148,7 +2148,7 @@ impl<C: Columns> Soa<C> {
     /// [`Self::try_shrink_to`], panicking on allocation failure.
     #[inline]
     #[track_caller]
-    pub fn shrink_to(&mut self, min_cap: usize, alloc: Alloc<'_>) {
+    pub(crate) fn shrink_to(&mut self, min_cap: usize, alloc: Alloc<'_>) {
         if let Err(err) = self.try_shrink_to(min_cap, alloc) {
             fail_in(err, &alloc);
         }
@@ -2157,7 +2157,7 @@ impl<C: Columns> Soa<C> {
     /// Shrinks the slab to fit `self.len()`.
     #[inline]
     #[track_caller]
-    pub fn shrink_to_fit(&mut self, alloc: Alloc<'_>) {
+    pub(crate) fn shrink_to_fit(&mut self, alloc: Alloc<'_>) {
         self.shrink_to(0, alloc);
     }
 
@@ -2522,7 +2522,7 @@ impl<T> VecDeque<T> {
 
     /// Prepends `value` to the front; returns `Err(Refused { value, why })` on failure.
     #[inline]
-    pub fn try_push_front(&mut self, value: T, alloc: Alloc<'_>) -> Result<(), Refused<T>> {
+    pub(crate) fn try_push_front(&mut self, value: T, alloc: Alloc<'_>) -> Result<(), Refused<T>> {
         if let Err(why) = self.try_room(alloc) {
             return Err(Refused { value, why });
         }
@@ -2600,12 +2600,12 @@ impl<T> VecDeque<T> {
     }
 
     #[inline]
-    pub fn back(&self) -> Option<&T> {
+    pub(crate) fn back(&self) -> Option<&T> {
         if self.len == 0 { None } else { self.get(self.len() - 1) }
     }
 
     #[inline]
-    pub fn back_mut(&mut self) -> Option<&mut T> {
+    pub(crate) fn back_mut(&mut self) -> Option<&mut T> {
         if self.len == 0 { None } else { self.get_mut(self.len() - 1) }
     }
 
@@ -2631,7 +2631,7 @@ impl<T> VecDeque<T> {
 
     /// Returns the front and wrapped back contiguous slices of the ring.
     #[inline]
-    pub fn as_slices(&self) -> (&[T], &[T]) {
+    pub(crate) fn as_slices(&self) -> (&[T], &[T]) {
         if self.len == 0 {
             return (&[], &[]);
         }
@@ -2652,7 +2652,7 @@ impl<T> VecDeque<T> {
 
     /// Returns mutable front and wrapped back contiguous slices of the ring.
     #[inline]
-    pub fn as_mut_slices(&mut self) -> (&mut [T], &mut [T]) {
+    pub(crate) fn as_mut_slices(&mut self) -> (&mut [T], &mut [T]) {
         if self.len == 0 {
             return (&mut [], &mut []);
         }
@@ -2698,7 +2698,7 @@ impl<T> VecDeque<T> {
     }
 
     #[inline]
-    pub fn iter_mut(&mut self) -> DequeIterMut<'_, T> {
+    pub(crate) fn iter_mut(&mut self) -> DequeIterMut<'_, T> {
         let (front, back) = self.as_mut_slices();
         DequeIterMut { front: front.iter_mut(), back: back.iter_mut() }
     }
@@ -2839,7 +2839,7 @@ pub type BTreeSet<T> = alloc::collections::BTreeSet<T>;
 /// An atomically counted shared value on the global heap: std's.
 pub type Arc<T> = alloc::sync::Arc<T>;
 /// A counted shared value on one thread, on the global heap: std's.
-pub type Rc<T> = alloc::rc::Rc<T>;
+pub(crate) type Rc<T> = alloc::rc::Rc<T>;
 
 // =================================================================================================
 // ThinArc<H, T>, ThinArcSlice<T>, ThinStr — zero-stored-allocator 1-word header + inline slice
@@ -2968,7 +2968,7 @@ impl<H, T> ThinArc<H, T> {
     /// [`Self::try_from_header_and_slice`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
-    pub fn from_header_and_slice(header: H, slice: &[T], alloc: Alloc<'_>) -> Self
+    pub(crate) fn from_header_and_slice(header: H, slice: &[T], alloc: Alloc<'_>) -> Self
     where
         T: Clone,
     {
@@ -2995,7 +2995,7 @@ impl<H, T> ThinArc<H, T> {
     }
 
     #[inline(always)]
-    pub fn header(&self) -> &H {
+    pub(crate) fn header(&self) -> &H {
         // SAFETY: construction initializes the header at offset zero. The only
         // sentinel has H = (), aligned and valid at the end of its prefix.
         unsafe { &(*self.ptr.as_ptr().cast::<CapThinHeader<H>>()).header }
@@ -3016,26 +3016,26 @@ impl<H, T> ThinArc<H, T> {
     }
 
     #[inline]
-    pub fn strong_count(&self) -> usize {
+    pub(crate) fn strong_count(&self) -> usize {
         let raw = self.prefix().strong.load(Acquire);
         if is_immortal_count(raw) { IMMORTAL_COUNT } else { Cast::<u32, usize>::widen(raw) }
     }
 
     #[inline]
-    pub fn is_immortal(&self) -> bool {
+    pub(crate) fn is_immortal(&self) -> bool {
         is_immortal_count(self.prefix().strong.load(Relaxed))
     }
 
     /// Marks this allocation immortal so future `share`/`free` calls skip atomic RMWs.
     #[inline]
-    pub fn make_immortal(&self) {
+    pub(crate) fn make_immortal(&self) {
         if !self.is_immortal() {
             self.prefix().strong.store(IMMORTAL_MARK, Release);
         }
     }
 
     #[inline]
-    pub fn ptr_eq(a: &Self, b: &Self) -> bool {
+    pub(crate) fn ptr_eq(a: &Self, b: &Self) -> bool {
         a.ptr == b.ptr
     }
 
@@ -3148,7 +3148,7 @@ impl ThinStr {
     /// [`Self::try_from_str`], panicking with [`AllocFailure`] on OOM.
     #[inline]
     #[track_caller]
-    pub fn from_str(text: &str, alloc: Alloc<'_>) -> Self {
+    pub(crate) fn from_str(text: &str, alloc: Alloc<'_>) -> Self {
         match Self::try_from_str(text, alloc) {
             Ok(s) => s,
             Err(err) => fail_in(err, &alloc),
@@ -3177,17 +3177,17 @@ impl ThinStr {
     }
 
     #[inline]
-    pub fn strong_count(&self) -> usize {
+    pub(crate) fn strong_count(&self) -> usize {
         self.inner.strong_count()
     }
 
     #[inline]
-    pub fn is_immortal(&self) -> bool {
+    pub(crate) fn is_immortal(&self) -> bool {
         self.inner.is_immortal()
     }
 
     #[inline]
-    pub fn make_immortal(&self) {
+    pub(crate) fn make_immortal(&self) {
         self.inner.make_immortal();
     }
 
@@ -3448,7 +3448,7 @@ impl<T: Ord> Heap4<T> {
         self.pop_planted(NoPlant)
     }
 
-    pub fn pop_planted(&mut self, plant: impl Planted<Heap4Plant>) -> Option<T> {
+    pub(crate) fn pop_planted(&mut self, plant: impl Planted<Heap4Plant>) -> Option<T> {
         let mut last = self.data.pop()?;
         if let Some(top) = self.data.as_mut_slice().first_mut() {
             mem::swap(&mut last, top);
@@ -3463,7 +3463,7 @@ impl<T: Ord> Heap4<T> {
         self.push_pop_planted(value, NoPlant)
     }
 
-    pub fn push_pop_planted(&mut self, mut value: T, plant: impl Planted<Heap4Plant>) -> T {
+    pub(crate) fn push_pop_planted(&mut self, mut value: T, plant: impl Planted<Heap4Plant>) -> T {
         match self.data.as_mut_slice().first_mut() {
             Some(top) if *top < value => {
                 mem::swap(top, &mut value);
@@ -3486,7 +3486,7 @@ impl<T: Ord> Heap4<T> {
     }
 
     #[inline]
-    pub fn drain_unordered(&mut self) -> impl Iterator<Item = T> + '_ {
+    pub(crate) fn drain_unordered(&mut self) -> impl Iterator<Item = T> + '_ {
         core::iter::from_fn(move || self.data.pop())
     }
 
@@ -3559,7 +3559,7 @@ impl<T: Ord> Heap4<T> {
 
 /// Fixed-count buckets stored consecutively in one allocation.
 // #[blaze::holds]
-pub struct Buckets<T, const K: usize> {
+pub(crate) struct Buckets<T, const K: usize> {
     items: CompactVec<T>,
     ends: [u32; K],
 }
@@ -3571,7 +3571,7 @@ impl<T, const K: usize> Buckets<T, K> {
 
     /// Counts and scatters items in two passes, preserving order within each bucket.
     #[track_caller]
-    pub fn try_from_tagged_slice(pairs: &[(usize, T)], alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+    pub(crate) fn try_from_tagged_slice(pairs: &[(usize, T)], alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     where
         T: Clone,
     {
@@ -3588,7 +3588,7 @@ impl<T, const K: usize> Buckets<T, K> {
     }
 
     #[track_caller]
-    pub fn from_tagged_slice(pairs: &[(usize, T)], alloc: Alloc<'_>) -> Self
+    pub(crate) fn from_tagged_slice(pairs: &[(usize, T)], alloc: Alloc<'_>) -> Self
     where
         T: Clone,
     {
@@ -3598,7 +3598,7 @@ impl<T, const K: usize> Buckets<T, K> {
         }
     }
 
-    pub const fn num_buckets(&self) -> usize {
+    pub(crate) const fn num_buckets(&self) -> usize {
         K
     }
 
@@ -3611,14 +3611,14 @@ impl<T, const K: usize> Buckets<T, K> {
     }
 
     #[track_caller]
-    pub fn bucket(&self, k: usize) -> &[T] {
+    pub(crate) fn bucket(&self, k: usize) -> &[T] {
         crate::buckets::bucket_range(&self.ends, k)
             .and_then(|range| self.items.as_slice().get(range))
             .unwrap_or_else(|| out_of_bounds("Buckets::bucket", k, K))
     }
 
     #[track_caller]
-    pub fn bucket_mut( &mut self, k: usize) -> &mut [T] {
+    pub(crate) fn bucket_mut( &mut self, k: usize) -> &mut [T] {
         let items = self.items.as_mut_slice();
         crate::buckets::bucket_range(&self.ends, k)
             .and_then(|range| items.get_mut(range))
@@ -3633,7 +3633,7 @@ impl<T, const K: usize> Buckets<T, K> {
         self.items.as_mut_slice()
     }
 
-    pub const fn ends(&self) -> &[u32; K] {
+    pub(crate) const fn ends(&self) -> &[u32; K] {
         &self.ends
     }
 
@@ -3656,7 +3656,7 @@ impl<T: core::fmt::Debug, const K: usize> core::fmt::Debug for Buckets<T, K> {
 
 /// Scatters items directly into the final slots of a fixed set of buckets.
 // #[blaze::holds]
-pub struct BucketWriter<T, const K: usize> {
+pub(crate) struct BucketWriter<T, const K: usize> {
     slots: CompactVec<MaybeUninit<T>>,
     // Initialized prefixes own T even though MaybeUninit suppresses drop glue.
     _owns: PhantomData<T>,
@@ -3665,7 +3665,7 @@ pub struct BucketWriter<T, const K: usize> {
 }
 
 impl<T, const K: usize> BucketWriter<T, K> {
-    pub fn try_begin(counts: crate::buckets::BucketCounts<K>, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+    pub(crate) fn try_begin(counts: crate::buckets::BucketCounts<K>, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
 {
         let mut write_at = [0; K];
         let mut ends = [0; K];
@@ -3688,7 +3688,7 @@ impl<T, const K: usize> BucketWriter<T, K> {
     }
 
     #[track_caller]
-    pub fn begin(counts: crate::buckets::BucketCounts<K>, alloc: Alloc<'_>) -> Self {
+    pub(crate) fn begin(counts: crate::buckets::BucketCounts<K>, alloc: Alloc<'_>) -> Self {
         match Self::try_begin(counts, alloc) {
             Ok(writer) => writer,
             Err(failure) => fail_in(failure, &alloc),
@@ -3709,13 +3709,13 @@ impl<T, const K: usize> BucketWriter<T, K> {
         *pos += 1;
     }
 
-    pub fn is_complete(&self) -> bool {
+    pub(crate) fn is_complete(&self) -> bool {
         self.write_at == self.ends
     }
 
     /// Returns the writer unchanged if any bucket is still underfilled.
     
-    pub fn try_finish(self) -> Result<Buckets<T, K>, Self> {
+    pub(crate) fn try_finish(self) -> Result<Buckets<T, K>, Self> {
         if !self.is_complete() {
             return Err(self);
         }
@@ -3732,7 +3732,7 @@ impl<T, const K: usize> BucketWriter<T, K> {
 
     #[track_caller]
     
-    pub fn finish(self, alloc: Alloc<'_>) -> Buckets<T, K> {
+    pub(crate) fn finish(self, alloc: Alloc<'_>) -> Buckets<T, K> {
         match self.try_finish() {
             Ok(buckets) => buckets,
             Err(writer) => {
@@ -3743,7 +3743,7 @@ impl<T, const K: usize> BucketWriter<T, K> {
     }
 
     
-    pub fn abort(self, alloc: Alloc<'_>) {
+    pub(crate) fn abort(self, alloc: Alloc<'_>) {
         drop(self);
     }
 
@@ -3788,7 +3788,7 @@ impl<T, const K: usize> Drop for BucketWriter<T, K> {
 /// A map with strictly increasing keys. Lookup takes logarithmic time, and insertion and
 /// removal may shift the entries after the affected key.
 #[must_use]
-pub struct FlatMap<K, V> {
+pub(crate) struct FlatMap<K, V> {
     entries: CompactVec<(K, V)>,
 }
 
@@ -3818,15 +3818,15 @@ impl<K, V> FlatMap<K, V> {
         sorted::Iter::over(self.as_slice())
     }
 
-    pub fn iter_mut(&mut self) -> sorted::IterMut<'_, K, V> {
+    pub(crate) fn iter_mut(&mut self) -> sorted::IterMut<'_, K, V> {
         sorted::IterMut::over(self.entries.as_mut_slice())
     }
 
-    pub fn keys(&self) -> impl DoubleEndedIterator<Item = &K> + ExactSizeIterator + '_ {
+    pub(crate) fn keys(&self) -> impl DoubleEndedIterator<Item = &K> + ExactSizeIterator + '_ {
         self.iter().map(|(key, _)| key)
     }
 
-    pub fn values(&self) -> impl DoubleEndedIterator<Item = &V> + ExactSizeIterator + '_ {
+    pub(crate) fn values(&self) -> impl DoubleEndedIterator<Item = &V> + ExactSizeIterator + '_ {
         self.iter().map(|(_, value)| value)
     }
 
@@ -3835,24 +3835,24 @@ impl<K, V> FlatMap<K, V> {
     }
 
     
-    pub fn into_vec(self) -> CompactVec<(K, V)> {
+    pub(crate) fn into_vec(self) -> CompactVec<(K, V)> {
         let Self { entries } = self;
         entries
     }
 
-    pub fn first_key_value(&self) -> Option<(&K, &V)> {
+    pub(crate) fn first_key_value(&self) -> Option<(&K, &V)> {
         self.iter().next()
     }
 
-    pub fn last_key_value(&self) -> Option<(&K, &V)> {
+    pub(crate) fn last_key_value(&self) -> Option<(&K, &V)> {
         self.iter().next_back()
     }
 
-    pub fn pop_first(&mut self) -> Option<(K, V)> {
+    pub(crate) fn pop_first(&mut self) -> Option<(K, V)> {
         if self.is_empty() { None } else { Some(self.entries.remove(0)) }
     }
 
-    pub fn pop_last(&mut self) -> Option<(K, V)> {
+    pub(crate) fn pop_last(&mut self) -> Option<(K, V)> {
         self.entries.pop()
     }
 
@@ -3875,7 +3875,7 @@ impl<K, V> FlatMap<K, V> {
 impl<K: Ord, V> FlatMap<K, V> {
     /// Takes over a strictly increasing vector. On an ordering error, frees the vector using
     /// the capability that allocated it.
-    pub fn from_sorted( entries: CompactVec<(K, V)>, alloc: Alloc<'_>) -> Result<Self, NotSorted>
+    pub(crate) fn from_sorted( entries: CompactVec<(K, V)>, alloc: Alloc<'_>) -> Result<Self, NotSorted>
 {
         let guard = crate::LinearGuard::new(entries, |entries| drop(entries));
         if let Some(error) = sorted::first_unsorted(guard.as_slice()) {
@@ -3900,7 +3900,7 @@ impl<K: Ord, V> FlatMap<K, V> {
         Some(&mut self.entries.as_mut_slice().get_mut(at)?.1)
     }
 
-    pub fn get_key_value<Q: Ord + ?Sized>(&self, key: &Q) -> Option<(&K, &V)>
+    pub(crate) fn get_key_value<Q: Ord + ?Sized>(&self, key: &Q) -> Option<(&K, &V)>
     where
         K: Borrow<Q>,
     {
@@ -3909,7 +3909,7 @@ impl<K: Ord, V> FlatMap<K, V> {
         Some((key, value))
     }
 
-    pub fn contains_key<Q: Ord + ?Sized>(&self, key: &Q) -> bool
+    pub(crate) fn contains_key<Q: Ord + ?Sized>(&self, key: &Q) -> bool
     where
         K: Borrow<Q>,
     {
@@ -3945,7 +3945,7 @@ impl<K: Ord, V> FlatMap<K, V> {
         self.remove_entry(key).map(|(_, value)| value)
     }
 
-    pub fn remove_entry<Q: Ord + ?Sized>(&mut self, key: &Q) -> Option<(K, V)>
+    pub(crate) fn remove_entry<Q: Ord + ?Sized>(&mut self, key: &Q) -> Option<(K, V)>
     where
         K: Borrow<Q>,
     {
@@ -3953,7 +3953,7 @@ impl<K: Ord, V> FlatMap<K, V> {
         Some(self.entries.remove(at))
     }
 
-    pub fn range<Q: Ord + ?Sized, R: RangeBounds<Q>>(&self, range: R) -> sorted::Iter<'_, K, V>
+    pub(crate) fn range<Q: Ord + ?Sized, R: RangeBounds<Q>>(&self, range: R) -> sorted::Iter<'_, K, V>
     where
         K: Borrow<Q>,
     {
@@ -3972,7 +3972,7 @@ impl<K: core::fmt::Debug, V: core::fmt::Debug> core::fmt::Debug for FlatMap<K, V
 /// A set with strictly increasing values. It has the same lookup and movement costs as
 /// [`FlatMap`].
 #[must_use]
-pub struct FlatSet<K> {
+pub(crate) struct FlatSet<K> {
     values: CompactVec<K>,
 }
 
@@ -4007,24 +4007,24 @@ impl<K> FlatSet<K> {
     }
 
     
-    pub fn into_vec(self) -> CompactVec<K> {
+    pub(crate) fn into_vec(self) -> CompactVec<K> {
         let Self { values } = self;
         values
     }
 
-    pub fn first(&self) -> Option<&K> {
+    pub(crate) fn first(&self) -> Option<&K> {
         self.as_slice().first()
     }
 
-    pub fn last(&self) -> Option<&K> {
+    pub(crate) fn last(&self) -> Option<&K> {
         self.as_slice().last()
     }
 
-    pub fn pop_first(&mut self) -> Option<K> {
+    pub(crate) fn pop_first(&mut self) -> Option<K> {
         if self.is_empty() { None } else { Some(self.values.remove(0)) }
     }
 
-    pub fn pop_last(&mut self) -> Option<K> {
+    pub(crate) fn pop_last(&mut self) -> Option<K> {
         self.values.pop()
     }
 
@@ -4047,7 +4047,7 @@ impl<K> FlatSet<K> {
 impl<K: Ord> FlatSet<K> {
     /// Takes over a strictly increasing vector. On an ordering error, frees the vector using
     /// the capability that allocated it.
-    pub fn from_sorted( values: CompactVec<K>, alloc: Alloc<'_>) -> Result<Self, NotSorted>
+    pub(crate) fn from_sorted( values: CompactVec<K>, alloc: Alloc<'_>) -> Result<Self, NotSorted>
 {
         let guard = crate::LinearGuard::new(values, |values| drop(values));
         let values = guard.as_slice();
@@ -4073,7 +4073,7 @@ impl<K: Ord> FlatSet<K> {
         self.as_slice().get(at)
     }
 
-    pub fn contains<Q: Ord + ?Sized>(&self, value: &Q) -> bool
+    pub(crate) fn contains<Q: Ord + ?Sized>(&self, value: &Q) -> bool
     where
         K: Borrow<Q>,
     {
@@ -4103,7 +4103,7 @@ impl<K: Ord> FlatSet<K> {
         self.take(value).is_some()
     }
 
-    pub fn take<Q: Ord + ?Sized>(&mut self, value: &Q) -> Option<K>
+    pub(crate) fn take<Q: Ord + ?Sized>(&mut self, value: &Q) -> Option<K>
     where
         K: Borrow<Q>,
     {
@@ -4111,7 +4111,7 @@ impl<K: Ord> FlatSet<K> {
         Some(self.values.remove(at))
     }
 
-    pub fn range<Q: Ord + ?Sized, R: RangeBounds<Q>>(&self, range: R) -> slice::Iter<'_, K>
+    pub(crate) fn range<Q: Ord + ?Sized, R: RangeBounds<Q>>(&self, range: R) -> slice::Iter<'_, K>
     where
         K: Borrow<Q>,
     {
@@ -4143,7 +4143,7 @@ impl<K: core::fmt::Debug> core::fmt::Debug for FlatSet<K> {
 
 /// Zero-stored-allocator variable-width packed sequence of `T: Pack` with optional seek
 /// checkpoints every `K` values (`K = 0` disables the checkpoint index). Replaces `Packed<T, A, K>`.
-pub struct Packed<T: Pack, const K: usize = 0> {
+pub(crate) struct Packed<T: Pack, const K: usize = 0> {
     bytes: RawParts<u8, usize>,
     index: RawParts<usize, usize>,
     len: usize,
@@ -4195,7 +4195,7 @@ impl<T: Pack, const K: usize> Packed<T, K> {
     }
 
     #[inline(always)]
-    pub fn byte_len(&self) -> usize {
+    pub(crate) fn byte_len(&self) -> usize {
         self.bytes.len()
     }
 
@@ -4256,7 +4256,7 @@ impl<T: Pack, const K: usize> Packed<T, K> {
         packed::Iter::new(self.bytes.as_slice(), self.len)
     }
 
-    pub fn seek(&self, at: usize) -> Option<packed::Iter<'_, T>> {
+    pub(crate) fn seek(&self, at: usize) -> Option<packed::Iter<'_, T>> {
         if at > self.len {
             return None;
         }
@@ -4565,14 +4565,14 @@ impl<T> Lists<T> {
     }
 
     #[inline]
-    pub fn items(&self) -> &[T] {
+    pub(crate) fn items(&self) -> &[T] {
         let len = self.items_len();
         self.items.as_slice().get(..len)
             .unwrap_or_else(|| out_of_bounds("Lists::items", len, self.items.len()))
     }
 
     #[inline]
-    pub fn items_mut( &mut self) -> &mut [T] {
+    pub(crate) fn items_mut( &mut self) -> &mut [T] {
         let len = self.items_len();
         let available = self.items.len();
         self.items.as_mut_slice().get_mut(..len)
@@ -4580,7 +4580,7 @@ impl<T> Lists<T> {
     }
 
     #[inline]
-    pub fn ends(&self) -> &[u32] {
+    pub(crate) fn ends(&self) -> &[u32] {
         self.ends.as_slice()
     }
 
@@ -4608,7 +4608,7 @@ impl<T> Lists<T> {
     }
 
     /// Appends a row from an iterator. The row is committed after all items have been appended.
-    pub fn try_push_row(
+    pub(crate) fn try_push_row(
         &mut self,
         items: impl IntoIterator<Item = T>
     ) -> Result<usize, AllocFailure> {
@@ -4627,7 +4627,7 @@ impl<T> Lists<T> {
     }
 
     /// Appends a row cloned from a slice.
-    pub fn try_push_slice(&mut self, items: &[T]) -> Result<usize, AllocFailure>
+    pub(crate) fn try_push_slice(&mut self, items: &[T]) -> Result<usize, AllocFailure>
     where
         T: Clone,
     {
@@ -4651,7 +4651,7 @@ impl<T> Lists<T> {
     /// Starts appending a row without allocating. Finish the row to publish it, or drop it
     /// to roll back the appended items.
     #[inline]
-    pub fn open_row( &mut self) -> OpenRow<'_, T> {
+    pub(crate) fn open_row( &mut self) -> OpenRow<'_, T> {
         self.discard_unfinished_row();
         OpenRow { lists: self }
     }
@@ -4684,7 +4684,7 @@ impl<T: core::fmt::Debug> core::fmt::Debug for Lists<T> {
 
 /// An unfinished row. Dropping it rolls back any uncommitted items.
 #[must_use]
-pub struct OpenRow<'a, T> {
+pub(crate) struct OpenRow<'a, T> {
     lists: &'a mut Lists<T>,
 }
 
@@ -4734,7 +4734,7 @@ impl<T> OpenRow<'_, T> {
     /// Commits the row and returns its index. Rolls it back if publishing the row end fails.
     #[inline]
     
-    pub fn try_finish(self) -> Result<usize, AllocFailure> {
+    pub(crate) fn try_finish(self) -> Result<usize, AllocFailure> {
         let row = self.lists.len();
         let len = self.lists.items.len();
         let end = u32::try_from(len).map_err(|_| AllocFailure::CapacityOverflow { what: "Lists items", len, additional: 0 })?;
@@ -4745,7 +4745,7 @@ impl<T> OpenRow<'_, T> {
     #[inline]
     #[track_caller]
     
-    pub fn finish(self, alloc: Alloc<'_>) -> usize {
+    pub(crate) fn finish(self, alloc: Alloc<'_>) -> usize {
         match self.try_finish() {
             Ok(row) => row,
             Err(failure) => fail_in(failure, &alloc),
@@ -4766,7 +4766,7 @@ impl<T> Drop for OpenRow<'_, T> {
 
 /// Safe, zero-pre-zeroing append cursor over a zero-stored-allocator [`Vec<u8>`].
 /// Replaces [`crate::ByteCursor<'a, A>`].
-pub struct ByteCursor<'a> {
+pub(crate) struct ByteCursor<'a> {
     vec: &'a mut Vec<u8>,
 }
 
@@ -4788,12 +4788,12 @@ impl<'a> ByteCursor<'a> {
     }
 
     #[inline(always)]
-    pub fn cap(&self) -> usize {
+    pub(crate) fn cap(&self) -> usize {
         self.vec.capacity()
     }
 
     #[inline(always)]
-    pub fn spare(&self) -> usize {
+    pub(crate) fn spare(&self) -> usize {
         self.vec.capacity() - self.vec.len()
     }
 
@@ -4818,7 +4818,7 @@ impl<'a> ByteCursor<'a> {
 
     /// Appends a single byte if at least 1 spare byte is available without allocating.
     #[inline(always)]
-    pub fn push_within_cap(&mut self, byte: u8) -> bool {
+    pub(crate) fn push_within_cap(&mut self, byte: u8) -> bool {
         if self.vec.len() >= self.vec.capacity() {
             return false;
         }
@@ -4843,7 +4843,7 @@ impl<'a> ByteCursor<'a> {
 
     /// Appends `bytes` if enough spare capacity is already reserved without allocating.
     #[inline(always)]
-    pub fn write_array_within_cap<const N: usize>(&mut self, bytes: [u8; N]) -> bool {
+    pub(crate) fn write_array_within_cap<const N: usize>(&mut self, bytes: [u8; N]) -> bool {
         if N > self.spare() {
             return false;
         }
@@ -4854,21 +4854,21 @@ impl<'a> ByteCursor<'a> {
 
     /// Appends all bytes of `src`, reserving from `using alloc: Alloc<'_>` if needed.
     #[inline(always)]
-    pub fn try_write_slice(&mut self, src: &[u8]) -> Result<(), AllocFailure>
+    pub(crate) fn try_write_slice(&mut self, src: &[u8]) -> Result<(), AllocFailure>
     {
         self.vec.try_extend_from_slice(src)
     }
 
     #[inline(always)]
     #[track_caller]
-    pub fn write_slice(&mut self, src: &[u8], alloc: Alloc<'_>) {
+    pub(crate) fn write_slice(&mut self, src: &[u8], alloc: Alloc<'_>) {
         let _ = alloc;
         self.vec.extend_from_slice(src);
     }
 
     /// Appends `count` copies of `byte`, reserving from `using alloc: Alloc<'_>` if needed.
     #[inline]
-    pub fn try_fill_bytes(&mut self, byte: u8, count: usize) -> Result<(), AllocFailure>
+    pub(crate) fn try_fill_bytes(&mut self, byte: u8, count: usize) -> Result<(), AllocFailure>
     {
         let len = self.vec.len();
         let end = len.checked_add(count).ok_or(AllocFailure::CapacityOverflow {
@@ -4880,7 +4880,7 @@ impl<'a> ByteCursor<'a> {
     /// Copies an LZ77 back-reference of `match_len` bytes from `self.len() - offset` into spare
     /// capacity without allocating.
     #[inline]
-    pub fn copy_match_within_cap(&mut self, offset: usize, match_len: usize) -> bool {
+    pub(crate) fn copy_match_within_cap(&mut self, offset: usize, match_len: usize) -> bool {
         if offset == 0 || offset > self.vec.len() || match_len > self.spare() {
             return false;
         }

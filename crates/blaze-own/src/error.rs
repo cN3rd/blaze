@@ -49,7 +49,7 @@ impl core::error::Error for AllocFailure {}
 #[inline(never)]
 #[track_caller]
 // #[blaze::pure(trusted = "formatting AllocFailure in panic! never blocks, suspends, or mutates ambient state")]
-pub(crate) fn fail(failure: AllocFailure) -> ! {
+pub fn fail(failure: AllocFailure) -> ! {
     panic!("blaze_own: {failure}")
 }
 

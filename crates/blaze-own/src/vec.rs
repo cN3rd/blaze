@@ -12,7 +12,7 @@ use crate::{error::AllocFailure, make::CloneIn};
 
 /// A growable array of `T` in `A`: std's.
 pub type Vec<T, A> = alloc::vec::Vec<T, A>;
-pub use alloc::vec::{Drain, IntoIter};
+pub(crate) use alloc::vec::{Drain, IntoIter};
 
 /// A value [`crate::cap::VecCompat::try_push`] could not push, given back with why.
 #[derive(Debug)]

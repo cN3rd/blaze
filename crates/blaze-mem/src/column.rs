@@ -32,7 +32,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 #[repr(align(128))]
 struct Padded<T>(T);
 
-pub struct Column<T> {
+pub(crate) struct Column<T> {
     values: Region,
     ready: Region,
     claimed: Padded<AtomicUsize>,
@@ -53,7 +53,7 @@ const READY: u8 = 1;
 /// Indices of one [`Column`] claimed at once by [`Column::claim`], published in order by
 /// [`Column::fill`]. Not `Clone`: each index is written by the one holder of its block.
 #[derive(Debug)]
-pub struct Block {
+pub(crate) struct Block {
     column: u64,
     next: u32,
     end: u32,
@@ -61,9 +61,9 @@ pub struct Block {
 
 impl Block {
     /// A block with no index left: what a writer holds before its first claim.
-    pub const EMPTY: Block = Block { column: 0, next: 0, end: 0 };
+    pub(crate) const EMPTY: Block = Block { column: 0, next: 0, end: 0 };
 
-    pub fn is_spent(&self) -> bool {
+    pub(crate) fn is_spent(&self) -> bool {
         self.next == self.end
     }
 
@@ -105,7 +105,7 @@ impl<T> Column<T> {
         })
     }
 
-    pub fn max_len(&self) -> usize {
+    pub(crate) fn max_len(&self) -> usize {
         self.max
     }
 
@@ -138,7 +138,7 @@ impl<T> Column<T> {
     /// Claims `count` consecutive indices atomically, for the caller to publish one at
     /// a time with [`Column::fill`]: writers that take indices in blocks share the counter once a
     /// block, not once a value. An index of a block never filled stays unreadable.
-    pub fn claim(&self, count: u32) -> Result<Block, MemError> {
+    pub(crate) fn claim(&self, count: u32) -> Result<Block, MemError> {
         self.claim_with(crate::index(count), |_| Ok(()))
     }
 
@@ -171,7 +171,7 @@ impl<T> Column<T> {
     /// Publishes `value` at `block`'s next index, readable by every thread from now on, and
     /// returns that index. Stops when `block` is spent or another column's.
     #[track_caller]
-    pub fn fill(&self, block: &mut Block, value: T) -> Result<u32, MemError> {
+    pub(crate) fn fill(&self, block: &mut Block, value: T) -> Result<u32, MemError> {
         assert!(block.column == self.id, "a block fills only the column that claimed it");
         assert!(!block.is_spent(), "a spent block fills nothing");
         let index = crate::index(block.next);

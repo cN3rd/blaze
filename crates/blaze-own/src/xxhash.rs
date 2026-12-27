@@ -95,7 +95,7 @@ impl Xxh64 {
     }
 
     /// Feed `bytes` into the hasher.
-    pub fn update(&mut self, mut bytes: &[u8]) -> &mut Self {
+    pub(crate) fn update(&mut self, mut bytes: &[u8]) -> &mut Self {
         self.total_len = self.total_len.wrapping_add(bytes.len().widen_to::<u64>());
 
         if self.buf_len > 0 {
@@ -129,7 +129,7 @@ impl Xxh64 {
 
     /// Finalize and return the 64-bit `XXH64` hash without consuming the hasher state.
     #[must_use]
-    pub fn finish(&self) -> u64 {
+    pub(crate) fn finish(&self) -> u64 {
         self.finish_with_tail(self.buf.get(..self.buf_len).unwrap_or(&[]))
     }
 

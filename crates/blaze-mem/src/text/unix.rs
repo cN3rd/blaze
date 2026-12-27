@@ -22,7 +22,7 @@ use blaze_own::Vec;
 use super::String;
 
 /// A growable `OsStr` in `A`: std's `OsString` with an allocator.
-pub struct OsString<A: Allocator> {
+pub(crate) struct OsString<A: Allocator> {
     bytes: Vec<u8, A>,
 }
 
@@ -39,7 +39,7 @@ impl<A: Allocator> OsString<A> {
     }
 
     /// A copy of `text` in `alloc`.
-    pub fn from_os_str_in(text: impl AsRef<OsStr>, alloc: A) -> OsString<A> {
+    pub(crate) fn from_os_str_in(text: impl AsRef<OsStr>, alloc: A) -> OsString<A> {
         let text = text.as_ref().as_bytes();
         let mut bytes = Vec::with_capacity_in(text.len(), alloc);
         bytes.extend_from_slice(text);
@@ -47,7 +47,7 @@ impl<A: Allocator> OsString<A> {
     }
 
     #[inline]
-    pub fn as_os_str(&self) -> &OsStr {
+    pub(crate) fn as_os_str(&self) -> &OsStr {
         OsStr::from_bytes(&self.bytes)
     }
 
@@ -95,7 +95,7 @@ impl<A: Allocator> OsString<A> {
 
     /// The same bytes as a path.
     #[inline]
-    pub fn into_path_buf(self) -> PathBuf<A> {
+    pub(crate) fn into_path_buf(self) -> PathBuf<A> {
         PathBuf { bytes: self.bytes }
     }
 
@@ -233,7 +233,7 @@ impl<A: Allocator> PartialEq<&str> for OsString<A> {
 }
 
 /// A growable `Path` in `A`: std's `PathBuf` with an allocator, joining as std's does on unix.
-pub struct PathBuf<A: Allocator> {
+pub(crate) struct PathBuf<A: Allocator> {
     bytes: Vec<u8, A>,
 }
 
@@ -250,7 +250,7 @@ impl<A: Allocator> PathBuf<A> {
     }
 
     /// A copy of `path` in `alloc`.
-    pub fn from_path_in(path: impl AsRef<Path>, alloc: A) -> PathBuf<A> {
+    pub(crate) fn from_path_in(path: impl AsRef<Path>, alloc: A) -> PathBuf<A> {
         let path = path.as_ref().as_os_str().as_bytes();
         let mut bytes = Vec::with_capacity_in(path.len(), alloc);
         bytes.extend_from_slice(path);
@@ -258,12 +258,12 @@ impl<A: Allocator> PathBuf<A> {
     }
 
     #[inline]
-    pub fn as_path(&self) -> &Path {
+    pub(crate) fn as_path(&self) -> &Path {
         Path::new(self.as_os_str())
     }
 
     #[inline]
-    pub fn as_os_str(&self) -> &OsStr {
+    pub(crate) fn as_os_str(&self) -> &OsStr {
         OsStr::from_bytes(&self.bytes)
     }
 
@@ -335,7 +335,7 @@ impl<A: Allocator> PathBuf<A> {
     }
 
     #[inline]
-    pub fn into_os_string(self) -> OsString<A> {
+    pub(crate) fn into_os_string(self) -> OsString<A> {
         OsString { bytes: self.bytes }
     }
 

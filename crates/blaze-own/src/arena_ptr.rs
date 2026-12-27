@@ -36,9 +36,9 @@ const SLOT_SHIFT: u32 = 3;
 /// Minimum slot alignment in bytes (`1 << SLOT_SHIFT`).
 const SLOT_ALIGN: usize = 1 << SLOT_SHIFT;
 /// Backing slab alignment: 64 bytes (one cache line), supporting all types with `align <= 64`.
-pub const SLAB_ALIGN: usize = 64;
+pub(crate) const SLAB_ALIGN: usize = 64;
 /// Maximum addressable slab size in bytes (32 GiB - 8 B on 64-bit; `isize::MAX` on 32-bit).
-pub const MAX_ARENA_BYTES: usize = {
+pub(crate) const MAX_ARENA_BYTES: usize = {
     let max_by_u32 = idx(u32::MAX).saturating_mul(SLOT_ALIGN);
     let max_isize = crate::error::MOST_COUNT;
     if max_by_u32 < max_isize { max_by_u32 } else { max_isize }
@@ -56,7 +56,7 @@ pub const MAX_ARENA_BYTES: usize = {
 /// drop `ArenaBase` and enter a fresh [`ArenaBase::scope`]. Marked
 /// `#[blaze::capability]` so `#![blaze::sans_io]` ADTs cannot store an arena directly.
 // #[blaze::capability]
-pub struct ArenaBase<'id, A: Allocator> {
+pub(crate) struct ArenaBase<'id, A: Allocator> {
     base: NonNull<u8>,
     /// Total allocated slab bytes (including the 8-byte reserved slot 0), or `0` if empty.
     cap: usize,
@@ -81,7 +81,7 @@ impl<A: Allocator> ArenaBase<'_, A> {
     /// });
     /// ```
     #[inline]
-    pub fn try_scope<R>(
+    pub(crate) fn try_scope<R>(
         capacity_bytes: usize,
         alloc: A,
         f: impl for<'id> FnOnce(ArenaBase<'id, A>) -> R,
@@ -184,13 +184,13 @@ impl<'id, A: Allocator> ArenaBase<'id, A> {
 
     /// Usable bytes allocated so far (excluding the 8-byte reserved slot 0).
     #[inline]
-    pub fn used_bytes(&self) -> usize {
+    pub(crate) fn used_bytes(&self) -> usize {
         self.top.get().saturating_sub(SLOT_ALIGN)
     }
 
     /// Total usable byte capacity of this slab.
     #[inline]
-    pub const fn capacity_bytes(&self) -> usize {
+    pub(crate) const fn capacity_bytes(&self) -> usize {
         self.cap.saturating_sub(SLOT_ALIGN)
     }
 
@@ -246,7 +246,7 @@ impl<'id, A: Allocator> ArenaBase<'id, A> {
     ///
     /// Note: like a bump arena, values placed behind [`Ref32`] do not run `Drop` automatically
     /// when `ArenaBase` drops.
-    pub fn alloc_ref32<T>(&self, val: T) -> Result<Ref32<'id, T>, AllocFailure> {
+    pub(crate) fn alloc_ref32<T>(&self, val: T) -> Result<Ref32<'id, T>, AllocFailure> {
         if is_zst::<T>() {
             // ZST needs no slab bytes; `NonZeroU32::MIN` is a valid non-zero sentinel.
             core::mem::forget(val);
@@ -308,7 +308,7 @@ impl<A: Allocator> Drop for ArenaBase<'_, A> {
 /// 4 bytes via `NonZeroU32`).
 ///
 /// Decodes in one shift-add (`base + (idx(off.get()) << 3)`), addressing up to 32 GiB.
-pub struct Ref32<'id, T> {
+pub(crate) struct Ref32<'id, T> {
     off: NonZeroU32,
     _brand: Brand<'id>,
     // Copies can still read the original T after get_mut writes through another
@@ -349,7 +349,7 @@ impl<T> fmt::Debug for Ref32<'_, T> {
 impl<'id, T> Ref32<'id, T> {
     /// Raw non-zero 8-byte slot offset relative to the arena base.
     #[inline(always)]
-    pub const fn raw_slot(self) -> NonZeroU32 {
+    pub(crate) const fn raw_slot(self) -> NonZeroU32 {
         self.off
     }
 }
@@ -365,7 +365,7 @@ impl<'id, T> Ref32<'id, T> {
 /// Written [`ArenaVec`] at the default `u16` width (an alias, so `ArenaVec::new()` infers the
 /// width: a defaulted parameter would not in a value path); `ArenaVecIdx<'id, T, u32>` names
 /// another.
-pub struct ArenaVecIdx<'id, T, I: LenIdx> {
+pub(crate) struct ArenaVecIdx<'id, T, I: LenIdx> {
     /// `0` when unallocated or ZST; otherwise a non-zero 8-byte slot index in `ArenaBase<'id, _>`.
     off: u32,
     len: I,
@@ -377,7 +377,7 @@ pub struct ArenaVecIdx<'id, T, I: LenIdx> {
 }
 
 /// The 8-byte `u16`-width [`ArenaVecIdx`].
-pub type ArenaVec<'id, T> = ArenaVecIdx<'id, T, u16>;
+pub(crate) type ArenaVec<'id, T> = ArenaVecIdx<'id, T, u16>;
 
 // SAFETY: `ArenaVec` uniquely owns its initialized `T` elements (`T: Send`) and stores only an
 // offset + lengths (dereferencing still requires `&ArenaBase<'id, A>`).
@@ -427,7 +427,7 @@ impl<'id, T, I: LenIdx> ArenaVecIdx<'id, T, I> {
     }
 
     #[inline]
-    pub fn len_idx(&self) -> I {
+    pub(crate) fn len_idx(&self) -> I {
         self.len
     }
 
@@ -442,13 +442,13 @@ impl<'id, T, I: LenIdx> ArenaVecIdx<'id, T, I> {
     }
 
     #[inline]
-    pub fn cap_idx(&self) -> I {
+    pub(crate) fn cap_idx(&self) -> I {
         self.cap
     }
 
     /// Raw compressed 8-byte slot offset (`0` when unallocated or ZST).
     #[inline]
-    pub const fn raw_offset(&self) -> u32 {
+    pub(crate) const fn raw_offset(&self) -> u32 {
         self.off
     }
 
@@ -516,7 +516,7 @@ impl<'id, T, I: LenIdx> ArenaVecIdx<'id, T, I> {
 
     /// Reserves room for at least `additional` more elements without exponential over-allocation.
     #[inline]
-    pub fn try_reserve_exact<A: Allocator>(
+    pub(crate) fn try_reserve_exact<A: Allocator>(
         &mut self,
         arena: &ArenaBase<'id, A>,
         additional: usize,

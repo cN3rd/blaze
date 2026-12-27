@@ -155,7 +155,7 @@ impl<'id, A> BrandedBump<'id, A> {
     /// from any bump arena live for `'id`; `old.size() > 0`, `new.align() == old.align()`,
     /// `new.size() >= old.size()`.
     #[inline]
-    pub unsafe fn try_extend_top(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Extension
+    pub(crate) unsafe fn try_extend_top(&self, ptr: NonNull<u8>, old: Layout, new: Layout) -> Extension
     where
         A: Allocator,
     {
@@ -477,7 +477,7 @@ impl<'a> BrandedBump<'a, Bump<'a>> {
 
     /// [`Arena::put`], the value given back with why when the arena refuses.
     #[inline]
-    pub fn try_put<T>(self, value: T) -> Result<&'a mut T, Refused<T>> {
+    pub(crate) fn try_put<T>(self, value: T) -> Result<&'a mut T, Refused<T>> {
         const { assert!(!core::mem::needs_drop::<T>(), "Arena::put: T must not need drop") };
         self.try_place(value)
     }
@@ -525,7 +525,7 @@ impl<'a> BrandedBump<'a, Bump<'a>> {
     /// time, as in [`Arena::put`].
     #[inline]
     #[track_caller]
-    pub fn put_slice_clone<T: Clone>(self, items: &[T]) -> &'a mut [T] {
+    pub(crate) fn put_slice_clone<T: Clone>(self, items: &[T]) -> &'a mut [T] {
         match self.try_put_slice_clone(items) {
             Ok(placed) => placed,
             Err(why) => fail_in(why, &self.alloc),
@@ -533,7 +533,7 @@ impl<'a> BrandedBump<'a, Bump<'a>> {
     }
 
     /// [`Arena::put_slice_clone`], with a refusal returned (no clone made).
-    pub fn try_put_slice_clone<T: Clone>(self, items: &[T]) -> Result<&'a mut [T], AllocFailure> {
+    pub(crate) fn try_put_slice_clone<T: Clone>(self, items: &[T]) -> Result<&'a mut [T], AllocFailure> {
         const { assert!(!core::mem::needs_drop::<T>(), "Arena::put_slice_clone: T must not need drop") };
         self.try_place_iter(items.iter().cloned())
     }

@@ -31,7 +31,7 @@ use crate::host::{HostMemory, HugeChoice};
 use crate::sync::{Once, once, once_value};
 
 /// The variable that chooses the pages of every huge region of the process.
-pub const VAR: &str = "BLAZE_HUGE_PAGES";
+pub(crate) const VAR: &str = "BLAZE_HUGE_PAGES";
 
 /// What a region's pages are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,7 +64,7 @@ static CHOSEN: Once<(Pages, Thp)> = once("huge page policy");
 /// what to do.
 // to remove: callers pass HostMemory (bstd move): blaze-core reads the variable and the
 // files at boot and calls `chosen_in`; this reads them here.
-pub fn chosen() -> Result<Pages, OsError> {
+pub(crate) fn chosen() -> Result<Pages, OsError> {
     if let Some(&(pages, _)) = CHOSEN.get() {
         return Ok(pages);
     }
@@ -77,7 +77,7 @@ pub fn chosen() -> Result<Pages, OsError> {
 /// keeps the choice; every later call, and every
 /// [`Region::reserve_huge`](crate::Region::reserve_huge), takes the choice kept. An error is
 /// not kept.
-pub fn chosen_in(host: &HostMemory) -> Result<Pages, OsError> {
+pub(crate) fn chosen_in(host: &HostMemory) -> Result<Pages, OsError> {
     let &(pages, _) = once_value(CHOSEN.get_or_try_init(|| {
         let pages = pages_for(host)?;
         Ok::<_, OsError>((pages, crate::os::opt_out_unadvised(pages)))
@@ -88,7 +88,7 @@ pub fn chosen_in(host: &HostMemory) -> Result<Pages, OsError> {
 /// The pages `host`'s huge-page choice gives on that host, nothing kept and nothing read:
 /// transparent huge pages where Linux offers them (else base pages), the reserved pool when it
 /// has pages (else an error naming the pool), base pages for `off`.
-pub fn pages_for(host: &HostMemory) -> Result<Pages, OsError> {
+pub(crate) fn pages_for(host: &HostMemory) -> Result<Pages, OsError> {
     match host.huge_pages {
         HugeChoice::Transparent => {
             Ok(if host.transparent_offered() { Pages::Transparent } else { Pages::Base })
@@ -108,7 +108,7 @@ pub fn pages_for(host: &HostMemory) -> Result<Pages, OsError> {
 /// cannot put a sparsely touched reservation on 2 MiB pages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(u8)]
-pub enum Thp {
+pub(crate) enum Thp {
     /// Not chosen yet ([`chosen`] not called).
     #[default]
     Unset = 0,
@@ -137,7 +137,7 @@ impl core::fmt::Display for Thp {
 }
 
 /// What the process told Linux about transparent huge pages outside our regions.
-pub fn thp() -> Thp {
+pub(crate) fn thp() -> Thp {
     CHOSEN.get().map_or(Thp::Unset, |&(_, policy)| policy)
 }
 
@@ -148,7 +148,7 @@ pub fn thp() -> Thp {
 /// # Safety
 ///
 /// The range is a live mapping the caller owns.
-pub unsafe fn keep_base_pages(ptr: core::ptr::NonNull<u8>, bytes: usize) {
+pub(crate) unsafe fn keep_base_pages(ptr: core::ptr::NonNull<u8>, bytes: usize) {
     // SAFETY: the caller owns the live mapping and we forward its exact base and length.
     unsafe { crate::os::keep_base_pages(ptr, bytes) };
 }
@@ -165,7 +165,7 @@ pub(crate) fn choose(value: Option<&[u8]>) -> Result<Pages, OsError> {
 /// variable's bytes as the host spells them. An error names the variable, its value and the
 /// names it takes.
 #[cold]
-pub fn choice(value: Option<&[u8]>) -> Result<HugeChoice, OsError> {
+pub(crate) fn choice(value: Option<&[u8]>) -> Result<HugeChoice, OsError> {
     let Some(value) = value else { return Ok(HugeChoice::UNSET) };
     let invalid = || OsError::HugeSetting { value: SettingText::of(value) };
     let setting = core::str::from_utf8(value).map_err(|_invalid_utf8| invalid())?;

@@ -94,7 +94,7 @@ impl Region {
     /// for the big, randomly read regions (frames, interners, memo and node tables, the
     /// store's index). Base pages while it is at most 2 MB long, whole huge pages past it.
     /// Errs when `BLAZE_HUGE_PAGES` names pages the system cannot give.
-    pub fn reserve_huge(bytes: usize, tag: Tag) -> Result<Region, MemError> {
+    pub(crate) fn reserve_huge(bytes: usize, tag: Tag) -> Result<Region, MemError> {
         Region::placed(bytes, Region::chosen(bytes, tag)?, None, tag)
     }
 
@@ -109,12 +109,12 @@ impl Region {
 
     /// As [`Region::reserve`], its pages preferred on NUMA node `node` from the first
     /// (see [`Region::bind_node`] for what each system does).
-    pub fn reserve_on(bytes: usize, node: u32, tag: Tag) -> Result<Region, MemError> {
+    pub(crate) fn reserve_on(bytes: usize, node: u32, tag: Tag) -> Result<Region, MemError> {
         Region::placed(bytes, Pages::Base, Some(node), tag)
     }
 
     /// As [`Region::reserve_huge`], its pages preferred on NUMA node `node` from the first.
-    pub fn reserve_huge_on(bytes: usize, node: u32, tag: Tag) -> Result<Region, MemError> {
+    pub(crate) fn reserve_huge_on(bytes: usize, node: u32, tag: Tag) -> Result<Region, MemError> {
         Region::placed(bytes, Region::chosen(bytes, tag)?, Some(node), tag)
     }
 
@@ -132,7 +132,7 @@ impl Region {
     /// with [`Region::evict`] (the store's buffer pool, whose
     /// windows are slots of 1 GiB in a reservation of terabytes). Mixing them panics, naming the
     /// region.
-    pub fn reserve_sparse(bytes: usize, tag: Tag) -> Result<Region, MemError> {
+    pub(crate) fn reserve_sparse(bytes: usize, tag: Tag) -> Result<Region, MemError> {
         let granule = os::page_size().max(64 << 10);
         let reserved = crate::align::checked_align_up(bytes.max(1), granule)
             .filter(|&size| size <= (usize::MAX >> 1))
@@ -217,7 +217,7 @@ impl Region {
     ///   memory is, any other an error.
     ///
     /// Pages already made stay where they are. A decommit keeps the placement.
-    pub fn bind_node(&mut self, node: u32) -> Result<(), MemError> {
+    pub(crate) fn bind_node(&mut self, node: u32) -> Result<(), MemError> {
         if self.node == Some(node) {
             return Ok(());
         }
@@ -233,7 +233,7 @@ impl Region {
     }
 
     /// The NUMA node its pages are preferred on, if placed.
-    pub fn node(&self) -> Option<u32> {
+    pub(crate) fn node(&self) -> Option<u32> {
         self.node
     }
 
@@ -265,7 +265,7 @@ impl Region {
     ///
     /// `offset <= self.reserved()`.
     #[inline(always)]
-    pub unsafe fn at_unchecked(&self, offset: usize) -> NonNull<u8> {
+    pub(crate) unsafe fn at_unchecked(&self, offset: usize) -> NonNull<u8> {
         debug_assert!(offset <= self.reserved);
         NonNull::new(self.base().as_ptr().wrapping_add(offset))
             .unwrap_or_else(|| self.past_reservation(offset))
@@ -300,7 +300,7 @@ impl Region {
     }
 
     /// What its pages are.
-    pub fn pages(&self) -> Pages {
+    pub(crate) fn pages(&self) -> Pages {
         self.pages
     }
 
@@ -324,7 +324,7 @@ impl Region {
 
     /// What [`Region::ensure`]`(len)` would leave committed, by the same geometric rule, as
     /// the region stands now: for an owner that reserves the growth from a limit first.
-    pub fn committed_after(&self, len: usize) -> Result<usize, MemError> {
+    pub(crate) fn committed_after(&self, len: usize) -> Result<usize, MemError> {
         if len > self.reserved {
             return Err(MemError::Exhausted {
                 tag: self.tag,
@@ -503,7 +503,7 @@ impl Region {
     /// On a sparse region ([`Region::reserve_sparse`]), whose bytes must stay readable: its
     /// owner reads past the committed prefix. An OS error can leave a shortened prefix;
     /// call [`Region::ensure`] before accessing the suffix again.
-    pub fn decommit_after(&mut self, keep: usize) -> Result<(), OsError> {
+    pub(crate) fn decommit_after(&mut self, keep: usize) -> Result<(), OsError> {
         if self.sparse {
             return Err(OsError::SparseDecommit { tag: self.tag, reserved: self.reserved });
         }
@@ -559,7 +559,7 @@ impl Region {
     ///
     /// On a sparse region ([`Region::reserve_sparse`]), whose bytes must stay readable.
     /// An OS error can leave a shortened prefix, as in [`Region::decommit_after`].
-    pub fn discard_after(&mut self, keep: usize) -> Result<(), OsError> {
+    pub(crate) fn discard_after(&mut self, keep: usize) -> Result<(), OsError> {
         if self.sparse {
             return Err(OsError::SparseDecommit { tag: self.tag, reserved: self.reserved });
         }
@@ -616,7 +616,7 @@ impl Region {
     ///
     /// No live references may cover the pages. Exclude access during purge and until
     /// [`Region::reuse`] succeeds, then initialize the bytes before reading them.
-    pub unsafe fn purge(&self, from: usize, len: usize) -> usize {
+    pub(crate) unsafe fn purge(&self, from: usize, len: usize) -> usize {
         // A sparse prefix cannot be recommitted by reuse (it requires range mode).
         // In particular, MEM_DECOMMIT would leave ensure reporting inaccessible pages.
         if self.sparse {
@@ -659,7 +659,7 @@ impl Region {
     ///
     /// As for [`Region::purge`] for each range. In particular, `ranges` itself must
     /// remain outside all pages being purged.
-    pub unsafe fn purge_batch(&self, ranges: &[Range<usize>]) -> usize {
+    pub(crate) unsafe fn purge_batch(&self, ranges: &[Range<usize>]) -> usize {
         if self.sparse || ranges.is_empty() {
             return 0;
         }
@@ -792,7 +792,7 @@ impl Region {
     /// passes the reservation, or the region is counted by its prefix ([`Region::ensure`]),
     /// naming the region.
     #[track_caller]
-    pub fn reuse(&self, from: usize, len: usize) -> Result<(), MemError> {
+    pub(crate) fn reuse(&self, from: usize, len: usize) -> Result<(), MemError> {
         if self.sparse {
             return self.reuse_range(from, len);
         }
@@ -919,7 +919,7 @@ impl Region {
     /// each page must be held by this caller after [`Region::reuse`] and evicted once,
     /// with no overlapping ranges in this batch or concurrent evictions.
     #[track_caller]
-    pub unsafe fn evict(&self, ranges: &[Range<usize>]) -> Result<usize, MemError> {
+    pub(crate) unsafe fn evict(&self, ranges: &[Range<usize>]) -> Result<usize, MemError> {
         if !self.sparse {
             panic!(
                 "evicting pages of a {:?} region of {} reserved bytes that is not sparse: give a \

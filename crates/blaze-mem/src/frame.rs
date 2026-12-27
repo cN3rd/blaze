@@ -62,28 +62,28 @@ use crate::{
     tag,
 };
 
-pub mod grow;
-pub mod table;
+pub(crate) mod grow;
+pub(crate) mod table;
 
 #[cfg(test)]
 mod shelf_tests;
 
-pub use grow::{Abandoned, abandoned_on_thread};
-pub use table::{FrameTable, TableRefused};
+pub(crate) use grow::{Abandoned, abandoned_on_thread};
+pub(crate) use table::{FrameTable, TableRefused};
 
 /// The most one frame holds unless made with [`Frame::with_reserve`]: unbounded on 64-bit targets
 /// so the kernel's actual memory limit is the one ceiling (never an arbitrary 4 GiB soft cap),
 /// while callers needing an explicit budget still pass it to [`Frame::with_reserve`] / [`Frame::child`].
 #[cfg(target_pointer_width = "64")]
-pub const FRAME_RESERVE: usize = usize::MAX;
+pub(crate) const FRAME_RESERVE: usize = usize::MAX;
 
 /// The most one frame holds on a 32-bit target: 16 MB. There (wasm32) a reservation is memory
 /// taken whole, and the whole address space is 4 GB.
 #[cfg(not(target_pointer_width = "64"))]
-pub const FRAME_RESERVE: usize = 16 << 20;
+pub(crate) const FRAME_RESERVE: usize = 16 << 20;
 
 /// Chunks a thread keeps warm for its next tasks: 10 MB.
-pub const SHELF: usize = 5;
+pub(crate) const SHELF: usize = 5;
 
 /// Spans a thread keeps warm, each with its first [`SPAN_WARM`] bytes committed.
 const SPANS: usize = SHELF;
@@ -99,13 +99,13 @@ const SPAN_WARM: usize = CHUNK;
 /// The most frame memory a thread keeps warm between tasks ([`spare_bytes`]): [`SHELF`] chunks
 /// and [`SPANS`] spans of [`SPAN_WARM`] bytes each. What a task's frame leaves behind is never
 /// more.
-pub const WARM: usize = SHELF * CHUNK + SPANS * SPAN_WARM;
+pub(crate) const WARM: usize = SHELF * CHUNK + SPANS * SPAN_WARM;
 
 /// The frame memory all of a machine's threads keep warm between tasks, at most: 512 MiB total
 /// (the hard ceiling across up to 64 workers at 8 MiB each; [`ShelfSize::for_threads`] targets
 /// [`SHELF_TARGET`] so 16–18 core Macs keep 8 MiB per active worker rather than 32 MiB, while
 /// parked workers cool to 0 via [`cool_before_park`]).
-pub const WARM_ALL: usize = 512 << 20;
+pub(crate) const WARM_ALL: usize = 512 << 20;
 
 /// Target total warm shelf budget divided across workers by [`ShelfSize::for_threads`]: 8 shelves
 /// at [`ShelfSize::MOST`] (160 MiB), scaling down to 2 chunks + 2 spans (8 MiB) by 16 workers.
@@ -117,26 +117,26 @@ const SHELF_TARGET: usize = 8 * WARM;
 /// on 18–32+ core hosts keep warm spans without cold-tier churn while still reusing virtual
 /// reservations cold without `munmap`/`mmap_lock` storms. Chunks have the per-worker magazines and
 /// process cache behind them already ([`chunks::WARM_KEEP`]); a span past this goes to the kernel.
-pub const SPAN_POOL: usize = 48;
+pub(crate) const SPAN_POOL: usize = 48;
 
 /// How many blocks one thread's shelf keeps warm, from the machine it is on (rule 75: the pool
 /// that starts the thread hands it in, [`size_shelf`]; one code path, sized by the machine).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ShelfSize {
+pub(crate) struct ShelfSize {
     /// Chunks, at most [`SHELF`].
-    pub chunks: usize,
+    pub(crate) chunks: usize,
     /// Spans of [`SPAN_WARM`] committed, at most [`SPANS`].
-    pub spans: usize,
+    pub(crate) spans: usize,
 }
 
 impl ShelfSize {
     /// Today's on every thread that is handed no size: [`WARM`].
-    pub const MOST: ShelfSize = ShelfSize { chunks: SHELF, spans: SPANS };
+    pub(crate) const MOST: ShelfSize = ShelfSize { chunks: SHELF, spans: SPANS };
 
     /// A thread's part of [`SHELF_TARGET`] on a machine of `threads` workers, as chunks and spans
     /// half each: [`ShelfSize::MOST`] up to 8 threads, scaling down to 2 chunks + 2 spans (8 MiB)
     /// per worker from 14+ threads onward (staying well within [`WARM_ALL`] up to 64 threads).
-    pub const fn for_threads(threads: usize) -> ShelfSize {
+    pub(crate) const fn for_threads(threads: usize) -> ShelfSize {
         let threads = if threads == 0 { 1 } else { threads };
         let blocks = SHELF_TARGET / threads / CHUNK;
         let half = blocks / 2;
@@ -151,7 +151,7 @@ impl ShelfSize {
     }
 
     /// The most a shelf of this size keeps committed, saturating at `usize::MAX`.
-    pub const fn bytes(self) -> usize {
+    pub(crate) const fn bytes(self) -> usize {
         self.chunks.saturating_mul(CHUNK).saturating_add(self.spans.saturating_mul(SPAN_WARM))
     }
 }
@@ -452,7 +452,7 @@ impl Frame {
     }
 
     /// Who it is, for a [`Full`] or a child's [`Parent`].
-    pub fn who(&self) -> Who {
+    pub(crate) fn who(&self) -> Who {
         Who { name: self.name, at: self.opened_at, parent: self.parent }
     }
 
@@ -596,7 +596,7 @@ impl Frame {
     }
 
     /// What growing blocks that were not the last copied since the last reset.
-    pub fn copied(&self) -> tag::Copied {
+    pub(crate) fn copied(&self) -> tag::Copied {
         tag::Copied { copies: self.copies.get(), bytes: self.copied.get() }
     }
 
@@ -625,7 +625,7 @@ impl Frame {
     }
 
     /// Whether `ptr` points into one of this frame's blocks.
-    pub fn contains(&self, ptr: *const u8) -> bool {
+    pub(crate) fn contains(&self, ptr: *const u8) -> bool {
         let at = ptr.addr();
         if (self.window.0..self.window.1).contains(&at) {
             return true;
@@ -644,7 +644,7 @@ impl Frame {
     /// Takes `layout`'s bytes, aligned; `MemError` when the frame's limit is reached or the
     /// kernel refuses the memory.
     #[inline]
-    pub fn try_alloc_layout(&self, layout: Layout) -> Result<NonNull<u8>, MemError> {
+    pub(crate) fn try_alloc_layout(&self, layout: Layout) -> Result<NonNull<u8>, MemError> {
         if layout.size() == 0 {
             // No storage or alignment padding is needed, even in a frame with no budget.
             return NonNull::new(ptr::without_provenance_mut(layout.align())).ok_or(MemError::TooLarge {
@@ -1097,7 +1097,7 @@ impl Frame {
     #[inline]
     #[track_caller]
     #[expect(clippy::mut_from_ref, reason = "each call hands out fresh, disjoint memory")]
-    pub fn alloc_uninit_slice<T>(&self, len: usize) -> &mut [MaybeUninit<T>] {
+    pub(crate) fn alloc_uninit_slice<T>(&self, len: usize) -> &mut [MaybeUninit<T>] {
         let layout = match Layout::array::<T>(len) {
             Ok(layout) => layout,
             Err(_) => {
@@ -2015,7 +2015,7 @@ fn take_pooled_span(need: usize) -> Option<*mut Block> {
 }
 
 /// The bytes the process's sharded pool of spans keeps committed.
-pub fn pooled_span_bytes() -> usize {
+pub(crate) fn pooled_span_bytes() -> usize {
     let mut total = 0usize;
     for i in 0..SPAN_POOL_SHARDS {
         total = total.saturating_add(span_pool_shard(i).committed_bytes());
@@ -2032,7 +2032,7 @@ pub(crate) fn pooled_span_bytes_shard(shard: usize) -> usize {
 /// Moves every warm pooled span in `shard` to the cold tier (discarded down to one granule)
 /// without unmapping its virtual reservation: sheds resident RAM for one worker's shard in a
 /// single uncontended lock (or zero locks when empty via [`SPAN_POOL_NONEMPTY`]).
-pub fn cool_span_pool_shard(shard: usize) {
+pub(crate) fn cool_span_pool_shard(shard: usize) {
     let idx = shard & (SPAN_POOL_SHARDS - 1);
     if !span_shard_has_any(idx) {
         return;
@@ -2067,7 +2067,7 @@ pub fn cool_span_pool() {
 
 /// Gives every pooled span in `shard` back to the kernel in a single uncontended lock (or zero
 /// locks when empty).
-pub fn trim_span_pool_shard(shard: usize) {
+pub(crate) fn trim_span_pool_shard(shard: usize) {
     let idx = shard & (SPAN_POOL_SHARDS - 1);
     if !span_shard_has_any(idx) {
         return;
@@ -2099,7 +2099,7 @@ pub fn trim_span_pool_shard(shard: usize) {
 }
 
 /// Gives every pooled span across all shards to the kernel: with [`trim_spare`], after a burst.
-pub fn trim_span_pool() {
+pub(crate) fn trim_span_pool() {
     for i in 0..SPAN_POOL_SHARDS {
         trim_span_pool_shard(i);
     }
@@ -2108,7 +2108,7 @@ pub fn trim_span_pool() {
 /// Sizes the calling thread's shelf for the machine: what a pool's worker does as it starts,
 /// with the size its pool was handed ([`ShelfSize::for_threads`] of the pool's workers). What
 /// the shelf keeps past the size goes to the process's pools now.
-pub fn size_shelf(size: ShelfSize) {
+pub(crate) fn size_shelf(size: ShelfSize) {
     if let Err(_destroyed) = SHELF_OF.try_with(|shelf| shelf.resize(size)) {
         // TLS teardown has already released the shelf.
     }
@@ -2648,7 +2648,7 @@ fn end_task(frame: &Frame, outer: *const Frame, outer_below: usize, held: usize)
 /// Stops, naming the caller, when it is in none: code that allocates for a task runs in one
 /// (no-fallback). What `f` returns cannot borrow the frame.
 #[track_caller]
-pub fn current<R>(f: impl FnOnce(&Frame) -> R) -> R {
+pub(crate) fn current<R>(f: impl FnOnce(&Frame) -> R) -> R {
     // SAFETY: the frame is used only within `f`, called here, inside the task's closure.
     let frame = unsafe { innermost() };
     let Some(frame) = frame else { panic!("frame::current outside any frame::task") };
@@ -2660,7 +2660,7 @@ pub fn current<R>(f: impl FnOnce(&Frame) -> R) -> R {
 /// [`put_current`] puts back what this took, on the thread the job resumes on. With
 /// [`take_below`] and [`take_peak`], the rest of the job's task state.
 #[inline(never)]
-pub fn take_current() -> Option<NonZeroUsize> {
+pub(crate) fn take_current() -> Option<NonZeroUsize> {
     let taken = STACK.try_with(|stack| stack.current.replace(ptr::null())).unwrap_or(ptr::null());
     // SAFETY: as in innermost, the current task owns the unmoved frame for this call.
     let frame = unsafe { taken.as_ref() }?;
@@ -2681,7 +2681,7 @@ pub fn take_current() -> Option<NonZeroUsize> {
 ///
 /// Where the thread is in a task: another job's frame would be lost.
 #[inline(never)]
-pub unsafe fn put_current(taken: NonZeroUsize) {
+pub(crate) unsafe fn put_current(taken: NonZeroUsize) {
     let frame = ptr::with_exposed_provenance::<Frame>(taken.get());
     // SAFETY: the caller returns the exact exposed pointer from take_current, keeping
     // its task's stack alive and exclusively scheduled throughout this installation.
@@ -2699,12 +2699,12 @@ pub unsafe fn put_current(taken: NonZeroUsize) {
 
 /// What the frames enclosing the switching job's task used ([`take_current`]).
 #[inline(never)]
-pub fn take_below() -> Option<NonZeroUsize> {
+pub(crate) fn take_below() -> Option<NonZeroUsize> {
     NonZeroUsize::new(STACK.try_with(|stack| stack.below.replace(0)).unwrap_or(0))
 }
 
 #[inline(never)]
-pub fn put_below(taken: NonZeroUsize) {
+pub(crate) fn put_below(taken: NonZeroUsize) {
     STACK.with(|stack| stack.below.set(taken.get()));
 }
 
@@ -2713,12 +2713,12 @@ pub fn put_below(taken: NonZeroUsize) {
 /// peaks), so it means the same on the thread that resumes it, where the thread's own is
 /// another job's.
 #[inline(never)]
-pub fn take_peak() -> Option<NonZeroUsize> {
+pub(crate) fn take_peak() -> Option<NonZeroUsize> {
     NonZeroUsize::new(STACK.try_with(|stack| stack.peak.replace(0)).unwrap_or(0))
 }
 
 #[inline(never)]
-pub fn put_peak(taken: NonZeroUsize) {
+pub(crate) fn put_peak(taken: NonZeroUsize) {
     STACK.with(|stack| stack.peak.set(taken.get()));
 }
 
@@ -2727,7 +2727,7 @@ pub fn put_peak(taken: NonZeroUsize) {
 /// (`blaze_graph::arena::Counting`). Allocates nothing, takes no lock and never panics, so an
 /// allocator may call it, on a thread being torn down too.
 #[inline(never)]
-pub fn running_tag() -> Option<Tag> {
+pub(crate) fn running_tag() -> Option<Tag> {
     // `innermost`'s read, inline: the allocator asks on every allocation, and a call more is a
     // tenth of its cost. This function is the call that keeps the read from moving across a
     // job's switch of threads.
@@ -2746,7 +2746,7 @@ pub fn running_tag() -> Option<Tag> {
 /// its allocations are named, not counted outside any task. It opens no frame: [`in_task`] stays
 /// false, so what decides by the running task (a kept value's tag, `blocks::Kept::here`; a
 /// tree's budget) decides as outside one, and a task `f` runs counts to its own tag.
-pub fn heap_of<R>(tag: Tag, f: impl FnOnce() -> R) -> R {
+pub(crate) fn heap_of<R>(tag: Tag, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<Tag>);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -2761,7 +2761,7 @@ pub fn heap_of<R>(tag: Tag, f: impl FnOnce() -> R) -> R {
 
 /// Whether the calling thread is in a [`task`], so [`current`] has a frame to give.
 #[inline(never)]
-pub fn in_task() -> bool {
+pub(crate) fn in_task() -> bool {
     STACK.try_with(|stack| !stack.current.get().is_null()).unwrap_or(false)
 }
 
@@ -2773,7 +2773,7 @@ pub fn in_task() -> bool {
 /// It is counted when a task ends and when a measure ends, never per allocation, and allocates
 /// nothing. An enclosing frame that grows while an inner task runs counts its growth on top of
 /// the inner task's peak, so the measure errs high, never low.
-pub fn measure<R>(f: impl FnOnce() -> R) -> (R, usize) {
+pub(crate) fn measure<R>(f: impl FnOnce() -> R) -> (R, usize) {
     struct Restore<'f> {
         frame: Option<&'f Frame>,
         below: usize,
@@ -2828,19 +2828,19 @@ fn set_thread_peak(peak: usize) {
 }
 
 /// Blocks of frame memory (chunks and spans) the calling thread keeps warm for its next tasks.
-pub fn spare_frames() -> usize {
+pub(crate) fn spare_frames() -> usize {
     SHELF_OF.try_with(Shelf::count).unwrap_or(0)
 }
 
 /// Bytes of frame memory the calling thread keeps warm for its next tasks, committed and
 /// charged to no task: at most [`WARM`].
-pub fn spare_bytes() -> usize {
+pub(crate) fn spare_bytes() -> usize {
     SHELF_OF.try_with(Shelf::bytes).unwrap_or(0)
 }
 
 /// Trims the frame memory the calling thread keeps warm to `keep` bytes, the rest given back
 /// to the kernel: what a worker does when it goes idle after a burst.
-pub fn trim_spare(keep: usize) {
+pub(crate) fn trim_spare(keep: usize) {
     if let Err(_destroyed) = SHELF_OF.try_with(|shelf| shelf.trim(keep)) {
         // TLS teardown already released the cached blocks.
     }
@@ -2860,7 +2860,7 @@ pub fn cool_spare() {
 /// arrives after the worker has already parked.
 ///
 /// Fast path when the shelf and home shard are already empty: zero syscalls and zero locks.
-pub fn cool_before_park() {
+pub(crate) fn cool_before_park() {
     let _ = settle_spare();
     cool_spare();
     chunks::drain_thread_magazine_warm();
@@ -2882,7 +2882,7 @@ thread_local! {
 /// kernel: each does as it next goes idle ([`settle_spare`]). What a daemon with nothing to do
 /// asks, since the shelves are charged to no task and an idle daemon's next task can wait for
 /// the page faults. It wakes nobody and waits for nobody.
-pub fn ask_spare_trim() {
+pub(crate) fn ask_spare_trim() {
     SPARE_TRIMS.0.fetch_add(1u64 << 32, Ordering::Release);
 }
 
@@ -2903,7 +2903,7 @@ pub fn ask_spare_cool() {
 /// was called since it last did; one load and a thread-local compare otherwise. Cools/trims ONLY
 /// this worker's own span shard (`thread_span_shard()`) instead of scanning all 128 shards
 /// (`16,384` locks -> `1` uncontended lock per worker). Whether it trimmed or cooled.
-pub fn settle_spare() -> bool {
+pub(crate) fn settle_spare() -> bool {
     let asked = SPARE_TRIMS.0.load(Ordering::Acquire);
     let prev = match SPARE_TRIMMED.try_with(|done| done.replace(asked)) {
         Ok(prev) => prev,
@@ -2928,7 +2928,7 @@ pub fn settle_spare() -> bool {
 /// The items of `items` in a vector in `frame`, its room the iterator's lower bound to start:
 /// `bumpalo`'s `Vec::from_iter_in`.
 #[inline]
-pub fn collect<'f, T: 'f>(
+pub(crate) fn collect<'f, T: 'f>(
     frame: &'f Frame,
     items: impl IntoIterator<Item = T> + 'f,
 ) -> blaze_own::cap::Vec<T> {
@@ -2938,7 +2938,7 @@ pub fn collect<'f, T: 'f>(
 /// A copy of `path` in `frame`, to push onto or pop (unix only, [`crate::text`]).
 #[cfg(unix)]
 #[inline]
-pub fn path<'f>(
+pub(crate) fn path<'f>(
     frame: &'f Frame,
     path: impl AsRef<std::path::Path>,
 ) -> crate::text::PathBuf<&'f Frame> {
@@ -2948,7 +2948,7 @@ pub fn path<'f>(
 /// A copy of `text` in `frame`, to grow (unix only, [`crate::text`]).
 #[cfg(unix)]
 #[inline]
-pub fn os_string<'f>(
+pub(crate) fn os_string<'f>(
     frame: &'f Frame,
     text: impl AsRef<std::ffi::OsStr>,
 ) -> crate::text::OsString<&'f Frame> {

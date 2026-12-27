@@ -209,7 +209,7 @@ impl<T: Ord, A: Allocator> Heap4<T, A> {
     }
 
     /// [`Heap4::pop`] with its plant taken through the seam (a control's entry).
-    pub fn pop_planted(&mut self, plant: impl Planted<Heap4Plant>) -> Option<T> {
+    pub(crate) fn pop_planted(&mut self, plant: impl Planted<Heap4Plant>) -> Option<T> {
         let mut last = self.data.pop()?;
         if let Some(root) = self.data.first_mut() {
             core::mem::swap(&mut last, root);
@@ -226,7 +226,7 @@ impl<T: Ord, A: Allocator> Heap4<T, A> {
     }
 
     /// [`Heap4::push_pop`] with its plant taken through the seam (a control's entry).
-    pub fn push_pop_planted(&mut self, mut value: T, plant: impl Planted<Heap4Plant>) -> T {
+    pub(crate) fn push_pop_planted(&mut self, mut value: T, plant: impl Planted<Heap4Plant>) -> T {
         match self.data.first_mut() {
             Some(top) if *top < value => {
                 core::mem::swap(top, &mut value);
@@ -249,7 +249,7 @@ impl<T: Ord, A: Allocator> Heap4<T, A> {
     }
 
     /// The elements, the room kept, in heap order.
-    pub fn drain_unordered(&mut self) -> impl Iterator<Item = T> + '_ {
+    pub(crate) fn drain_unordered(&mut self) -> impl Iterator<Item = T> + '_ {
         core::iter::from_fn(move || self.data.pop())
     }
 

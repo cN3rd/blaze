@@ -31,7 +31,7 @@ use core::cell::Cell;
 use std::alloc::System;
 
 /// How far a thread's count moves before it is folded into the shared counters.
-pub const BATCH: i64 = 256 << 10;
+pub(crate) const BATCH: i64 = 256 << 10;
 
 /// The system allocator, every call counted ([module docs](self)).
 pub struct Counted;

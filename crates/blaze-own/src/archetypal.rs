@@ -3,10 +3,10 @@
 use core::{fmt, mem::size_of};
 
 /// Maximum row index representable inside an [`ArchetypeHandle`] (`(1 << 24) - 1 = 16,777,215`).
-pub const MAX_ROWS_PER_VARIANT: u32 = (1 << 24) - 1;
+pub(crate) const MAX_ROWS_PER_VARIANT: u32 = (1 << 24) - 1;
 
 /// Maximum number of variants addressable by an [`ArchetypeHandle`] (all 256 byte values).
-pub const MAX_VARIANTS: usize = 256;
+pub(crate) const MAX_VARIANTS: usize = 256;
 
 /// Compact 4-byte handle addressing one element in an archetypal store.
 ///
@@ -18,7 +18,7 @@ pub const MAX_VARIANTS: usize = 256;
 /// cache-friendly archetype-by-archetype sweeps.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ArchetypeHandle(u32);
+pub(crate) struct ArchetypeHandle(u32);
 
 const _: () = assert!(size_of::<ArchetypeHandle>() == 4);
 
@@ -47,13 +47,13 @@ impl ArchetypeHandle {
 
     /// Returns the raw packed `u32` representation.
     #[inline]
-    pub const fn raw(self) -> u32 {
+    pub(crate) const fn raw(self) -> u32 {
         self.0
     }
 
     /// Reconstructs a handle from its raw packed `u32` representation.
     #[inline]
-    pub const fn from_raw(raw: u32) -> Self {
+    pub(crate) const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
 }

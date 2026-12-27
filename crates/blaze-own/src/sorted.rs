@@ -10,7 +10,7 @@ use core::{
 
 /// Entries given to `from_sorted` that were not strictly increasing by key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotSorted {
+pub(crate) struct NotSorted {
     /// The first index whose key is not greater than the one before.
     pub at: usize,
 }
@@ -89,7 +89,7 @@ impl<K, V> ExactSizeIterator for Iter<'_, K, V> {}
 
 /// A sorted map's entries, values mutable, in key order. Keys stay shared: changing one could
 /// break the order.
-pub struct IterMut<'a, K, V> {
+pub(crate) struct IterMut<'a, K, V> {
     entries: slice::IterMut<'a, (K, V)>,
 }
 

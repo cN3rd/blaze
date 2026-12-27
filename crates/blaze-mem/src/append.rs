@@ -57,7 +57,7 @@ impl<T> AppendVec<T> {
     }
 
     /// As [`AppendVec::new`], on huge pages where the kernel offers them.
-    pub fn new_huge(max: usize, tag: Tag) -> Result<AppendVec<T>, MemError> {
+    pub(crate) fn new_huge(max: usize, tag: Tag) -> Result<AppendVec<T>, MemError> {
         let max = max.min(crate::index(u32::MAX));
         AppendVec::over(Region::reserve_huge(AppendVec::<T>::bytes(max, tag)?, tag)?, max)
     }
@@ -84,7 +84,7 @@ impl<T> AppendVec<T> {
         self.region.tag()
     }
 
-    pub fn max_len(&self) -> usize {
+    pub(crate) fn max_len(&self) -> usize {
         self.max
     }
 
@@ -145,7 +145,7 @@ impl<T> AppendVec<T> {
     /// cannot be had.
     #[inline]
     #[track_caller]
-    pub fn append(&self, value: T) -> u32 {
+    pub(crate) fn append(&self, value: T) -> u32 {
         match self.try_append(value) {
             Ok(index) => index,
             Err(error) => fail(&error),
@@ -244,7 +244,7 @@ impl<T> Writer<'_, T> {
     /// cannot be had.
     #[inline]
     #[track_caller]
-    pub fn append(&mut self, value: T) -> u32 {
+    pub(crate) fn append(&mut self, value: T) -> u32 {
         match self.try_append(value) {
             Ok(index) => index,
             Err(error) => fail(&error),
@@ -304,7 +304,7 @@ impl<T> Writer<'_, T> {
     /// As [`Writer::try_extend_with`]; stops when the reservation is used up or memory cannot
     /// be had.
     #[track_caller]
-    pub fn extend_with(&mut self, count: usize, make: impl FnMut(usize) -> T) -> u32 {
+    pub(crate) fn extend_with(&mut self, count: usize, make: impl FnMut(usize) -> T) -> u32 {
         match self.try_extend_with(count, make) {
             Ok(first) => first,
             Err(error) => fail(&error),

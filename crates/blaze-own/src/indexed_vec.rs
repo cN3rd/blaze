@@ -37,7 +37,7 @@ use crate::{
 };
 
 mod private {
-    pub trait Sealed {}
+    pub(crate) trait Sealed {}
 }
 
 /// 4-byte-aligned non-null pointer used by `I = u16`.
@@ -60,7 +60,7 @@ impl<T> private::Sealed for NonNull<T> {}
 impl<T> private::Sealed for Align4NonNull<T> {}
 
 /// Sealed pointer storage paired with a [`LenIdx`].
-pub trait PtrRepr<T, Storage>: Copy + private::Sealed {
+pub(crate) trait PtrRepr<T, Storage>: Copy + private::Sealed {
     /// Erase only after choosing a dangling pointer aligned for T.
     const DANGLING: Storage;
 
@@ -193,7 +193,7 @@ pub(crate) struct RawParts<T, I: LenIdx> {
 
 impl<T, I: LenIdx> RawParts<T, I> {
     #[inline]
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             ptr: I::Ptr::<T>::DANGLING,
             len: I::ZERO,
@@ -218,12 +218,12 @@ impl<T, I: LenIdx> RawParts<T, I> {
     }
 
     #[inline(always)]
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.len.to_usize()
     }
 
     #[inline(always)]
-    pub(crate) fn capacity(&self) -> usize {
+    pub fn capacity(&self) -> usize {
         self.cap.to_usize()
     }
 
@@ -269,14 +269,14 @@ impl<T, I: LenIdx> RawParts<T, I> {
     }
 
     #[inline]
-    pub(crate) fn as_slice(&self) -> &[T] {
+    pub fn as_slice(&self) -> &[T] {
         // SAFETY: slots `0..self.len()` hold initialized `T` values (invariant), and `self.ptr` is
         // non-null and properly aligned for `T` even when empty or ZST.
         unsafe { slice::from_raw_parts(self.as_ptr(), self.len()) }
     }
 
     #[inline]
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
         // SAFETY: the pointer is aligned and non-null even when empty. The
         // initialized prefix of `len()` elements is exclusively borrowed here.
         unsafe { slice::from_raw_parts_mut(self.as_mut_ptr(), self.len()) }
@@ -299,7 +299,7 @@ impl<T, I: LenIdx> RawParts<T, I> {
     }
 
     #[inline]
-    pub(crate) fn pop(&mut self) -> Option<T> {
+    pub fn pop(&mut self) -> Option<T> {
         let len = self.len();
         if len == 0 {
             return None;
@@ -311,7 +311,7 @@ impl<T, I: LenIdx> RawParts<T, I> {
         Some(unsafe { self.as_ptr().add(new_len).read() })
     }
 
-    pub(crate) fn truncate(&mut self, len: usize) {
+    pub fn truncate(&mut self, len: usize) {
         let cur = self.len();
         if len >= cur {
             return;
@@ -330,7 +330,7 @@ impl<T, I: LenIdx> RawParts<T, I> {
     }
 
     #[inline]
-    pub(crate) fn remove_swap(&mut self, index: usize) -> T {
+    pub fn remove_swap(&mut self, index: usize) -> T {
         let len = self.len();
         assert!(index < len, "remove_swap index (is {index}) should be < len (is {len})");
         let last = len - 1;
@@ -349,7 +349,7 @@ impl<T, I: LenIdx> RawParts<T, I> {
 
     #[track_caller]
     #[inline]
-    pub(crate) fn remove_shift(&mut self, index: usize) -> T {
+    pub fn remove_shift(&mut self, index: usize) -> T {
         let len = self.len();
         assert!(index < len, "removal index (is {index}) should be < len (is {len})");
         let base = self.as_mut_ptr();
@@ -591,7 +591,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     }
 
     /// Creates a `BrandedVecIdx` containing clones of `slice` in `alloc`.
-    pub fn try_from_slice_in<A: Allocator>(
+    pub(crate) fn try_from_slice_in<A: Allocator>(
         alloc: &BrandedAlloc<'id, A>,
         slice: &[T],
     ) -> Result<Self, AllocFailure>
@@ -612,7 +612,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// Creates a `BrandedVecIdx` containing clones of `slice` in `alloc`; panics with
     /// [`AllocFailure`] on overflow or OOM.
     #[track_caller]
-    pub fn from_slice_in<A: Allocator>(alloc: &BrandedAlloc<'id, A>, slice: &[T]) -> Self
+    pub(crate) fn from_slice_in<A: Allocator>(alloc: &BrandedAlloc<'id, A>, slice: &[T]) -> Self
     where
         T: Clone,
     {
@@ -661,7 +661,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     }
 
     #[inline]
-    pub fn as_mut_ptr( &mut self) -> *mut T {
+    pub(crate) fn as_mut_ptr( &mut self) -> *mut T {
         self.raw.as_mut_ptr()
     }
 
@@ -697,7 +697,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// Truncate or append clones of `value`, moving `value` into the final slot.
     /// Allocation failure leaves the vector unchanged. If cloning panics, the
     /// successfully appended elements remain in the vector.
-    pub fn try_resize<A: Allocator>(
+    pub(crate) fn try_resize<A: Allocator>(
         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         new_len: usize,
@@ -732,7 +732,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
 
     /// Borrow one element without shadowing range access through slice `get_mut`.
     #[inline]
-    pub fn get_mut_at( &mut self, index: usize) -> Option<&mut T> {
+    pub(crate) fn get_mut_at( &mut self, index: usize) -> Option<&mut T> {
         self.as_mut_slice().get_mut(index)
     }
 
@@ -751,7 +751,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
 
     /// Mutable reference to the last element, or `None` if empty (preserves linear elements).
     #[inline]
-    pub fn last_mut( &mut self) -> Option<&mut T> {
+    pub(crate) fn last_mut( &mut self) -> Option<&mut T> {
         self.raw.as_mut_slice().last_mut()
     }
 
@@ -784,7 +784,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
 
     /// Reserves room for at least `additional` more elements without exponential over-allocation.
     #[inline]
-    pub fn try_reserve_exact<A: Allocator>(
+    pub(crate) fn try_reserve_exact<A: Allocator>(
          &mut self,
         alloc: &BrandedAlloc<'id, A>,
         additional: usize,
@@ -798,7 +798,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// Like [`Self::try_reserve_exact`], panicking on overflow or allocation failure.
     #[inline]
     #[track_caller]
-    pub fn reserve_exact<A: Allocator>(
+    pub(crate) fn reserve_exact<A: Allocator>(
          &mut self,
         alloc: &BrandedAlloc<'id, A>,
         additional: usize,
@@ -889,7 +889,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// Reset to empty before dropping elements and releasing the previous buffer.
     /// For nested linear owners, use [`Self::clear_elements_with`] or [`Self::free_elements_with`].
     #[inline]
-    pub fn clear_and_free<A: Allocator>(&mut self, alloc: &BrandedAlloc<'id, A>) {
+    pub(crate) fn clear_and_free<A: Allocator>(&mut self, alloc: &BrandedAlloc<'id, A>) {
         core::mem::replace(self, Self::new()).free(alloc);
     }
 
@@ -898,7 +898,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     ///
     /// Panic-safe: if `f` unwinds on one element, all remaining unconsumed elements are still
     /// passed to `f` and `self` ends empty (`len == 0`).
-    pub fn clear_elements_with<A: Allocator>(
+    pub(crate) fn clear_elements_with<A: Allocator>(
          &mut self,
         alloc: &BrandedAlloc<'id, A>,
         f: impl FnMut(T, &BrandedAlloc<'id, A>),
@@ -939,7 +939,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// are still dropped and the outer backing block is still deallocated in
     /// Global.
     
-    pub fn free_elements_with<'a, A: Allocator>(mut self, alloc: &'a BrandedAlloc<'id, A>)
+    pub(crate) fn free_elements_with<'a, A: Allocator>(mut self, alloc: &'a BrandedAlloc<'id, A>)
     {
         self.clear_elements_with(alloc, |item, _| drop(item));
         drop(self);

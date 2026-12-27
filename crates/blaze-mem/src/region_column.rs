@@ -32,7 +32,7 @@ impl<T> RegionColumn<T> {
     };
 
     /// Reserves room for `max_len` elements, committing none.
-    pub(crate) fn new(max_len: usize, tag: Tag) -> Result<RegionColumn<T>, MemError> {
+    pub fn new(max_len: usize, tag: Tag) -> Result<RegionColumn<T>, MemError> {
         let bytes = max_len.checked_mul(Self::SIZE).ok_or(MemError::TooLarge {
             tag,
             what: "a column's length",
@@ -48,11 +48,11 @@ impl<T> RegionColumn<T> {
     }
 
     /// Elements it holds room for without committing more.
-    pub(crate) fn capacity(&self) -> usize {
+    pub fn capacity(&self) -> usize {
         self.capacity
     }
 
-    pub(crate) fn tag(&self) -> Tag {
+    pub fn tag(&self) -> Tag {
         self.region.tag()
     }
 
@@ -61,7 +61,7 @@ impl<T> RegionColumn<T> {
     }
 
     /// Makes room for `additional` more elements.
-    pub(crate) fn reserve(&mut self, additional: usize) -> Result<(), MemError> {
+    pub fn reserve(&mut self, additional: usize) -> Result<(), MemError> {
         let want = self.len.checked_add(additional).ok_or(MemError::TooLarge {
             tag: self.tag(),
             what: "a column's length",
@@ -89,7 +89,7 @@ impl<T> RegionColumn<T> {
 
     /// Appends `value` and returns its index.
     #[inline]
-    pub(crate) fn try_push(&mut self, value: T) -> Result<usize, MemError> {
+    pub fn try_push(&mut self, value: T) -> Result<usize, MemError> {
         if self.len == self.capacity {
             self.grow(self.len + 1)?;
         }
@@ -105,7 +105,7 @@ impl<T> RegionColumn<T> {
     /// reservation is used up or memory cannot be had.
     #[inline]
     #[track_caller]
-    pub(crate) fn push(&mut self, value: T) {
+    pub fn push(&mut self, value: T) {
         match self.try_push(value) {
             Ok(_) => (),
             Err(error) => fail(&error),
@@ -113,7 +113,7 @@ impl<T> RegionColumn<T> {
     }
 
     /// Drops the elements from `len` on.
-    pub(crate) fn truncate(&mut self, len: usize) {
+    pub fn truncate(&mut self, len: usize) {
         if len >= self.len {
             return;
         }
@@ -124,18 +124,18 @@ impl<T> RegionColumn<T> {
         unsafe { ptr::drop_in_place(tail) };
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.truncate(0);
     }
 
-    pub(crate) fn as_slice(&self) -> &[T] {
+    pub fn as_slice(&self) -> &[T] {
         // SAFETY: Region reserves one non-null, page-aligned range of at most isize::MAX
         // bytes even when empty. Its first len slots are committed, initialized and
         // shared only for this borrow. SIZE limits T's alignment to a page.
         unsafe { slice::from_raw_parts(self.ptr(), self.len) }
     }
 
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
         // SAFETY: the same initialized, aligned prefix as as_slice, with exclusive
         // access to its storage for the lifetime of this mutable borrow.
         unsafe { slice::from_raw_parts_mut(self.ptr(), self.len) }
@@ -143,7 +143,7 @@ impl<T> RegionColumn<T> {
 }
 
 impl<T: Copy> RegionColumn<T> {
-    pub(crate) fn try_extend_from_slice(&mut self, values: &[T]) -> Result<(), MemError> {
+    pub fn try_extend_from_slice(&mut self, values: &[T]) -> Result<(), MemError> {
         if values.is_empty() {
             return Ok(());
         }

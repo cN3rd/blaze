@@ -64,7 +64,7 @@ pub(crate) fn collect_in<'a, T>(
 }
 
 /// The unit an [`ArenaLocal`] takes from its arena.
-pub const BLOCK: usize = 64 << 10;
+pub(crate) const BLOCK: usize = 64 << 10;
 
 const BLOCKS: u32 = blaze_own::blaze_int::Cast::<usize, u32>::narrow_or_stop(CHUNK / BLOCK);
 
@@ -152,7 +152,7 @@ impl Arena {
     }
 
     /// Bytes its locals took in blocks and large regions.
-    pub fn allocated(&self) -> usize {
+    pub(crate) fn allocated(&self) -> usize {
         self.allocated.0.load(Ordering::Relaxed)
     }
 
@@ -378,7 +378,7 @@ impl<'a> ArenaLocal<'a> {
 
     /// Takes `layout`'s bytes, aligned, for as long as the arena lives.
     #[inline]
-    pub fn try_alloc_layout(&self, layout: Layout) -> Result<NonNull<u8>, MemError> {
+    pub(crate) fn try_alloc_layout(&self, layout: Layout) -> Result<NonNull<u8>, MemError> {
         if layout.size() == 0 {
             return NonNull::new(ptr::without_provenance_mut(layout.align())).ok_or(MemError::TooLarge {
                 tag: self.arena.tag,
@@ -453,7 +453,7 @@ impl<'a> ArenaLocal<'a> {
 
     #[inline]
     #[track_caller]
-    pub fn alloc_uninit_slice<T>(&self, len: usize) -> &'a mut [MaybeUninit<T>] {
+    pub(crate) fn alloc_uninit_slice<T>(&self, len: usize) -> &'a mut [MaybeUninit<T>] {
         let layout = match Layout::array::<T>(len) {
             Ok(layout) => layout,
             Err(_) => fail(&MemError::TooLarge {
@@ -499,7 +499,7 @@ impl<'a> ArenaLocal<'a> {
     }
 
     /// Collects directly in this arena and freezes the initialized elements for its lifetime.
-    pub fn keep<T>(&self, items: impl IntoIterator<Item = T>) -> &'a mut [T] {
+    pub(crate) fn keep<T>(&self, items: impl IntoIterator<Item = T>) -> &'a mut [T] {
         let values = collect_in(self.as_arena(), items);
         let (ptr, len, _) = values.into_raw_parts();
         // SAFETY: construction here fixes the allocation to this local's arena, which lives

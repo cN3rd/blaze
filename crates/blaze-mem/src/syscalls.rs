@@ -140,7 +140,7 @@ pub(crate) fn timed<R>(kind: Kind, call: impl FnOnce() -> R) -> R {
 impl Kind {
     /// The meter's kind of this call: the maps, unmaps and protects by name, the advice as
     /// [`crate::meter::Call::Other`].
-    pub const fn metered(self) -> crate::meter::Call {
+    pub(crate) const fn metered(self) -> crate::meter::Call {
         match self {
             Kind::Reserve | Kind::MapFixed => crate::meter::Call::Mmap,
             Kind::Munmap => crate::meter::Call::Munmap,

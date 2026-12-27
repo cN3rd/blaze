@@ -41,43 +41,43 @@ use crate::{
 };
 
 /// The size of a chunk.
-pub const CHUNK: usize = crate::HUGE_PAGE;
+pub(crate) const CHUNK: usize = crate::HUGE_PAGE;
 
 /// The address space reserved for the chunks of one place: 256 GB, 131,072 chunks. Free on a
 /// 64-bit machine (x86-64 and arm64 give user space 128 TB), even for every place at once.
 #[cfg(target_pointer_width = "64")]
-pub const SPACE_BYTES: usize = 256 << 30;
+pub(crate) const SPACE_BYTES: usize = 256 << 30;
 
 /// The address space reserved for chunks on a 32-bit target: 256 MB, 128 chunks. There
 /// (wasm32) a reservation is memory taken whole, so it is a budget, not free address space;
 /// such a target has no NUMA node, so only the unplaced space is ever made.
 #[cfg(not(target_pointer_width = "64"))]
-pub const SPACE_BYTES: usize = 256 << 20;
+pub(crate) const SPACE_BYTES: usize = 256 << 20;
 
 /// The NUMA nodes chunks can be placed on: 0 to 15. Machines blaze targets have at most 8
 /// (two sockets of four sub-NUMA clusters); a node past these is an error naming it.
-pub const MAX_NODES: u32 = 16;
+pub(crate) const MAX_NODES: u32 = 16;
 
 const COUNT: u32 = Cast::<usize, u32>::narrow_or_stop(SPACE_BYTES / CHUNK);
 
 /// Minimum warm chunks a space keeps after its cache passed its high-water mark: 32 (64 MiB).
-pub const WARM_KEEP_MIN: u32 = 32;
+pub(crate) const WARM_KEEP_MIN: u32 = 32;
 
 /// Maximum warm chunks a space keeps after its cache passed its high-water mark: 256 (512 MiB).
-pub const WARM_KEEP_MAX: u32 = 256;
+pub(crate) const WARM_KEEP_MAX: u32 = 256;
 
 /// Default warm-chunk keep floor for a space (64 MiB); actual per-space bounds scale dynamically
 /// with host CPU count via [`warm_bounds_for_cpus`].
-pub const WARM_KEEP: u32 = WARM_KEEP_MIN;
+pub(crate) const WARM_KEEP: u32 = WARM_KEEP_MIN;
 
 /// Default warm-chunk high-water mark (`2 * WARM_KEEP`): twice the keep floor, so a trim purges
 /// at least [`WARM_KEEP`] chunks at once in a single coalesced batch, and a working set that
 /// swings under this purges none.
-pub const WARM_MOST: u32 = 2 * WARM_KEEP;
+pub(crate) const WARM_MOST: u32 = 2 * WARM_KEEP;
 
 /// Dynamic `(keep, most)` warm-chunk bounds for a machine with `cpus` logical CPUs:
 /// `keep = (cpus * 2).clamp(32, 256)`, `most = keep * 2`.
-pub const fn warm_bounds_for_cpus(cpus: usize) -> (u32, u32) {
+pub(crate) const fn warm_bounds_for_cpus(cpus: usize) -> (u32, u32) {
     let raw = cpus.saturating_mul(2);
     let keep = if raw < idx(WARM_KEEP_MIN) {
         WARM_KEEP_MIN
@@ -368,7 +368,7 @@ pub(crate) fn drain_thread_magazine_cold() {
 /// Places the calling thread's chunks (and so its frames) on NUMA node `node`, or nowhere in
 /// particular with `None`: what a pool worker bound to a CPU does as it starts. An error for a
 /// node past [`MAX_NODES`].
-pub fn set_thread_node(node: Option<u32>) -> Result<(), MemError> {
+pub(crate) fn set_thread_node(node: Option<u32>) -> Result<(), MemError> {
     let place = match node {
         None => 0,
         Some(node) if node < MAX_NODES => node.narrow_or_stop::<u8>() + 1,
@@ -385,7 +385,7 @@ pub fn set_thread_node(node: Option<u32>) -> Result<(), MemError> {
 }
 
 /// The NUMA node the calling thread's chunks are placed on, if any.
-pub fn thread_node() -> Option<u32> {
+pub(crate) fn thread_node() -> Option<u32> {
     match PLACE.try_with(Cell::get).unwrap_or(0) {
         0 => None,
         place => Some(u32::from(place) - 1),
@@ -449,7 +449,7 @@ const fn index(place: usize, local: u32) -> u32 {
 pub(crate) struct Chunk(u32);
 
 impl Chunk {
-    pub(crate) fn index(&self) -> u32 {
+    pub fn index(&self) -> u32 {
         self.0
     }
 
@@ -784,7 +784,7 @@ pub fn trim() -> usize {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cached {
     pub warm: u64,
-    pub cold: u64,
+    pub(crate) cold: u64,
 }
 
 /// [`Cached`] now: two loads a place made.
@@ -796,12 +796,12 @@ pub fn cached() -> Cached {
 }
 
 /// Bytes of chunks carved so far (held or cached), over every place.
-pub fn carved_bytes() -> usize {
+pub(crate) fn carved_bytes() -> usize {
     SPACES.iter().filter_map(|space| space.get()).map(Space::carved_bytes).sum()
 }
 
 /// Bytes of chunks carved so far on NUMA node `node`, or in the unplaced space with `None`.
-pub fn carved_on(node: Option<u32>) -> usize {
+pub(crate) fn carved_on(node: Option<u32>) -> usize {
     let place = match node {
         None => 0,
         Some(node) if node < MAX_NODES => idx(node) + 1,

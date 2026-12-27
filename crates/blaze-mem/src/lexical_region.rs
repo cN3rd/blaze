@@ -38,7 +38,7 @@ impl Drop for RegionResetGuard<'_> {
 /// or [`LexicalRegion::nested`]): the invariant `'r` parameter and `for<'r>` bound
 /// prove at compile time that nothing allocated through [`LexicalRegion::alloc`],
 /// [`LexicalRegion::bump`], or any container helper can escape the lexical region.
-pub struct LexicalRegion<'r> {
+pub(crate) struct LexicalRegion<'r> {
     // Frame already carries its allocator header. Reborrow it only for the handle lifetime.
     frame: &'r mut Frame,
     _invariant: PhantomData<fn(&'r ()) -> &'r ()>,
@@ -118,7 +118,7 @@ impl LexicalRegion<'_> {
     /// Boxes `value` with a region borrow on the owner itself. Dropping the
     /// box runs the destructor, and rollback reclaims its storage.
     #[inline]
-    pub fn boxed<'a, T: 'a>(&'a self, value: T) -> Box<T, Alloc<'a>> {
+    pub(crate) fn boxed<'a, T: 'a>(&'a self, value: T) -> Box<T, Alloc<'a>> {
         Box::new_in(value, self.alloc())
     }
 
@@ -151,7 +151,7 @@ impl LexicalRegion<'_> {
     /// Every allocation made inside `f` is rolled back on return or unwind while preserving all
     /// outer allocations made before this call.
     #[inline]
-    pub fn nested<R>(&mut self, f: impl for<'inner> FnOnce(LexicalRegion<'inner>) -> R) -> R {
+    pub(crate) fn nested<R>(&mut self, f: impl for<'inner> FnOnce(LexicalRegion<'inner>) -> R) -> R {
         with_nested_region(self.frame, f)
     }
 }
@@ -172,7 +172,7 @@ impl fmt::Debug for LexicalRegion<'_> {
 /// The `for<'r>` bound combined with [`LexicalRegion<'r>`]'s invariant lifetime proves at compile
 /// time that no allocation or handle from `r` can escape `f`.
 #[inline]
-pub fn with_region<R>(
+pub(crate) fn with_region<R>(
     frame: &mut Frame,
     keep_committed: usize,
     f: impl for<'r> FnOnce(LexicalRegion<'r>) -> R,
@@ -189,7 +189,7 @@ pub fn with_region<R>(
 /// On return or panic unwind, the cursor rolls back to the entry marker while preserving every
 /// outer allocation made before this call.
 #[inline]
-pub fn with_nested_region<R>(
+pub(crate) fn with_nested_region<R>(
     outer: &mut Frame,
     f: impl for<'r> FnOnce(LexicalRegion<'r>) -> R,
 ) -> R {

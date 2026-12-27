@@ -6,7 +6,7 @@ use core::{alloc::Allocator, borrow::Borrow};
 use crate::{boxed::Box, vec::Vec};
 
 /// A borrowed value that can make an owned copy of itself in an allocator.
-pub trait ToOwnedIn<A: Allocator> {
+pub(crate) trait ToOwnedIn<A: Allocator> {
     /// The owned form; it borrows back as `Self`.
     type Owned: Borrow<Self>;
 

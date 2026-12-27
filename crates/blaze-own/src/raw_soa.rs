@@ -99,7 +99,7 @@ impl SoaSlab {
     }
 
     #[inline(always)]
-    pub const fn needs_to_grow(&self, additional: usize) -> bool {
+    pub(crate) const fn needs_to_grow(&self, additional: usize) -> bool {
         additional > idx(self.cap - self.len)
     }
 
@@ -107,7 +107,7 @@ impl SoaSlab {
     /// `len <= capacity()`. Every field of rows `0..len` must be initialized.
     /// The owner is responsible for any values removed from the prefix.
     #[inline]
-    pub unsafe fn set_len(&mut self, len: usize) {
+    pub(crate) unsafe fn set_len(&mut self, len: usize) {
         match u32::try_from(len) {
             Ok(count) if count <= self.cap => self.len = count,
             Ok(_) | Err(_) => out_of_bounds("SoaSlab::set_len", len, self.capacity()),
@@ -125,7 +125,7 @@ impl SoaSlab {
     /// The column start, or an aligned sentinel for an empty allocation or ZST.
     /// Only the original field list and a valid index identify usable storage.
     #[inline]
-    pub fn col_ptr(&self, fields: &[Field], field: usize) -> *mut u8 {
+    pub(crate) fn col_ptr(&self, fields: &[Field], field: usize) -> *mut u8 {
         let info = Self::field_info(fields, field, "SoaSlab::col_ptr");
         if self.cap == 0 || info.is_zst() {
             return dangling_slab(fields).as_ptr();
@@ -139,7 +139,7 @@ impl SoaSlab {
     /// even for a ZST or empty slice. Its first `len()` values must be initialized
     /// as `T` and shared for the duration of the borrow.
     #[inline]
-    pub unsafe fn col_slice<T>(&self, fields: &[Field], field: usize) -> &[T] {
+    pub(crate) unsafe fn col_slice<T>(&self, fields: &[Field], field: usize) -> &[T] {
         let info = Self::field_info(fields, field, "SoaSlab::col_slice");
         assert!(
             !info.is_bit_packed(),
@@ -154,7 +154,7 @@ impl SoaSlab {
     /// even for a ZST or empty slice. Its first `len()` values must be initialized
     /// as `T` and exclusively borrowed for the duration of the slice.
     #[inline]
-    pub unsafe fn col_slice_mut<T>(&mut self, fields: &[Field], field: usize) -> &mut [T] {
+    pub(crate) unsafe fn col_slice_mut<T>(&mut self, fields: &[Field], field: usize) -> &mut [T] {
         let info = Self::field_info(fields, field, "SoaSlab::col_slice_mut");
         assert!(
             !info.is_bit_packed(),
@@ -169,7 +169,7 @@ impl SoaSlab {
     /// # Safety
     /// Supply the original fields and shared access to all live words.
     #[inline]
-    pub unsafe fn col_bit_words(&self, fields: &[Field], field: usize) -> &[u64] {
+    pub(crate) unsafe fn col_bit_words(&self, fields: &[Field], field: usize) -> &[u64] {
         let info = Self::field_info(fields, field, "SoaSlab::col_bit_words");
         assert!(
             info.is_bit_packed() && info.is_valid(),
@@ -188,7 +188,7 @@ impl SoaSlab {
     /// # Safety
     /// Supply the original fields and exclusive access to all live words.
     #[inline]
-    pub unsafe fn col_bit_words_mut(&mut self, fields: &[Field], field: usize) -> &mut [u64] {
+    pub(crate) unsafe fn col_bit_words_mut(&mut self, fields: &[Field], field: usize) -> &mut [u64] {
         let info = Self::field_info(fields, field, "SoaSlab::col_bit_words_mut");
         assert!(
             info.is_bit_packed() && info.is_valid(),
@@ -208,7 +208,7 @@ impl SoaSlab {
     /// Supply the original fields. Both ranges must fit in capacity, with initialized
     /// source rows and exclusive access. Retire overwritten values and treat source
     /// rows outside the destination as moved out. Restore the prefix before reading it.
-    pub unsafe fn shift_all(&mut self, fields: &[Field], src: usize, dst: usize, count: usize) {
+    pub(crate) unsafe fn shift_all(&mut self, fields: &[Field], src: usize, dst: usize, count: usize) {
         // SAFETY: caller guarantees valid ranges within each column.
         unsafe { shift_columns(fields, |i| self.col_ptr(fields, i), src, dst, count) };
     }
@@ -329,7 +329,7 @@ impl SoaSlab {
     /// # Safety
     /// Use the original field layouts and allocator. All counted rows must be initialized
     /// and movable, with no outstanding references or other live values in the allocation.
-    pub unsafe fn try_grow_in<A: Allocator>(
+    pub(crate) unsafe fn try_grow_in<A: Allocator>(
         &mut self,
         alloc: &A,
         fields: &[Field],
@@ -342,7 +342,7 @@ impl SoaSlab {
 
     /// # Safety
     /// As for `try_grow_in`, with the original allocator supplied by the capability.
-    pub unsafe fn try_grow(
+    pub(crate) unsafe fn try_grow(
         &mut self,
         fields: &[Field],
         additional: usize,
@@ -377,7 +377,7 @@ impl SoaSlab {
     /// # Safety
     /// Use the original field layouts and allocator. All counted rows must be initialized
     /// and movable, with no outstanding references or other live values in the allocation.
-    pub unsafe fn try_shrink_to_in<A: Allocator>(
+    pub(crate) unsafe fn try_shrink_to_in<A: Allocator>(
         &mut self,
         alloc: &A,
         fields: &[Field],
@@ -389,7 +389,7 @@ impl SoaSlab {
 
     /// # Safety
     /// As for `try_shrink_to_in`, with the original allocator supplied by the capability.
-    pub unsafe fn try_shrink_to(
+    pub(crate) unsafe fn try_shrink_to(
         &mut self,
         fields: &[Field],
         min_cap: usize,
@@ -404,7 +404,7 @@ impl SoaSlab {
     /// # Safety
     /// Use the original allocator and layouts. All values must already have been
     /// dropped or moved out, and no references into the slab may remain.
-    pub unsafe fn free_slab_in<A: Allocator>(self, alloc: &A, fields: &[Field]) {
+    pub(crate) unsafe fn free_slab_in<A: Allocator>(self, alloc: &A, fields: &[Field]) {
         if let Some(layout) = slab_layout(fields, self.capacity()) {
             // SAFETY: matching metadata reconstructs the exact live allocation.
             unsafe { alloc.deallocate(self.base, layout) };
@@ -413,7 +413,7 @@ impl SoaSlab {
 
     /// # Safety
     /// As for `free_slab_in`, with the original allocator supplied by the capability.
-    pub unsafe fn free_slab(self, fields: &[Field], alloc: Alloc<'_>) {
+    pub(crate) unsafe fn free_slab(self, fields: &[Field], alloc: Alloc<'_>) {
         // SAFETY: caller retired all values and guarantees allocator identity.
         unsafe { self.free_slab_in(&alloc, fields) };
     }
@@ -427,22 +427,22 @@ pub(crate) struct RawSoa<C: Columns> {
 
 impl<C: Columns> RawSoa<C> {
     #[inline]
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self { slab: SoaSlab::new(C::FIELDS), _owns: PhantomData }
     }
 
     #[inline(always)]
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.slab.len()
     }
 
     #[inline(always)]
-    pub(crate) fn capacity(&self) -> usize {
+    pub fn capacity(&self) -> usize {
         self.slab.capacity()
     }
 
     #[inline(always)]
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.slab.is_empty()
     }
 
@@ -499,7 +499,7 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[inline]
-    pub(crate) fn pop(&mut self) -> Option<C> {
+    pub fn pop(&mut self) -> Option<C> {
         if self.slab.len == 0 {
             return None;
         }
@@ -509,7 +509,7 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[inline]
-    pub(crate) fn get(&self, row: usize) -> Option<C::Ref<'_>> {
+    pub fn get(&self, row: usize) -> Option<C::Ref<'_>> {
         if row >= self.len() {
             return None;
         }
@@ -518,7 +518,7 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[inline]
-    pub(crate) fn get_mut(&mut self, row: usize) -> Option<C::Mut<'_>> {
+    pub fn get_mut(&mut self, row: usize) -> Option<C::Mut<'_>> {
         if row >= self.len() {
             return None;
         }
@@ -527,7 +527,7 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[track_caller]
-    pub(crate) fn replace(&mut self, row: usize, new: C) -> C {
+    pub fn replace(&mut self, row: usize, new: C) -> C {
         if row >= self.len() {
             out_of_bounds("Soa::replace", row, self.len());
         }
@@ -541,12 +541,12 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[track_caller]
-    pub(crate) fn set(&mut self, row: usize, new: C) {
+    pub fn set(&mut self, row: usize, new: C) {
         drop(self.replace(row, new));
     }
 
     #[track_caller]
-    pub(crate) fn remove_swap(&mut self, row: usize) -> C {
+    pub fn remove_swap(&mut self, row: usize) -> C {
         let len = self.len();
         if row >= len {
             out_of_bounds("Soa::remove_swap", row, len);
@@ -566,7 +566,7 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[track_caller]
-    pub(crate) fn remove_shift(&mut self, row: usize) -> C {
+    pub fn remove_shift(&mut self, row: usize) -> C {
         let len = self.len();
         if row >= len {
             out_of_bounds("Soa::remove_shift", row, len);
@@ -599,7 +599,7 @@ impl<C: Columns> RawSoa<C> {
         self.slab.len += 1;
     }
 
-    pub(crate) fn truncate(&mut self, new_len: usize) {
+    pub fn truncate(&mut self, new_len: usize) {
         let Ok(shorter) = u32::try_from(new_len) else { return };
         let old = self.len();
         if shorter >= self.slab.len {
@@ -612,7 +612,7 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[inline]
-    pub(crate) fn column<const I: usize>(&self) -> &[<C as ColumnAt<I>>::T]
+    pub fn column<const I: usize>(&self) -> &[<C as ColumnAt<I>>::T]
     where
         C: ColumnAt<I>,
     {
@@ -621,7 +621,7 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[inline]
-    pub(crate) fn column_mut<const I: usize>(&mut self) -> &mut [<C as ColumnAt<I>>::T]
+    pub fn column_mut<const I: usize>(&mut self) -> &mut [<C as ColumnAt<I>>::T]
     where
         C: ColumnAt<I>,
     {
@@ -631,20 +631,20 @@ impl<C: Columns> RawSoa<C> {
     }
 
     #[inline]
-    pub(crate) fn columns(&self) -> C::Slices<'_> {
+    pub fn columns(&self) -> C::Slices<'_> {
         // SAFETY: rows `0..len` hold values; `&self` forbids writes.
         unsafe { C::slices(self.cols(), self.len()) }
     }
 
     #[inline]
-    pub(crate) fn columns_mut(&mut self) -> C::SlicesMut<'_> {
+    pub fn columns_mut(&mut self) -> C::SlicesMut<'_> {
         // SAFETY: &mut self grants exclusive access to initialized rows 0..len.
         // Non-ZST column ranges are disjoint and aligned ZST slices cover no bytes.
         unsafe { C::slices_mut(self.cols(), self.len()) }
     }
 
     #[inline]
-    pub(crate) fn iter(&self) -> Iter<'_, C> {
+    pub fn iter(&self) -> Iter<'_, C> {
         Iter { cols: self.cols(), at: 0, end: self.len(), _rows: PhantomData }
     }
 
@@ -745,7 +745,7 @@ impl<C: Columns> crate::cap::Soa<C> {
     }
 
     /// Fills the new range one column at a time. A failed reservation leaves the rows intact.
-    pub fn try_resize(&mut self, new_len: usize, row: C, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub(crate) fn try_resize(&mut self, new_len: usize, row: C, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     where
         C: Copy,
     {
