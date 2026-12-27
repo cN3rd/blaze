@@ -19,6 +19,7 @@ blaze-drive.workspace = true
 blaze-engine.workspace = true
 blaze-surface.workspace = true
 edition.workspace = true
+rustc_lexer.workspace = true
 
 [dev-dependencies]
 blaze-format.workspace = true

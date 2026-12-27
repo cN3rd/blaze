@@ -882,6 +882,7 @@ dependencies = [
  "blaze-surface",
  "blaze-zir",
  "edition",
+ "rustc_lexer",
 ]
 
 [[package]]
