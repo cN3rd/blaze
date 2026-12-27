@@ -14,16 +14,14 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-# Vec and BTreeMap with the allocator always named: the crate's only collections.
 # `ContentId`: keys, outs, sources and segment ids.
 blaze-id.workspace = true
 # `Name`, `Kind`, `Key` and `Cell`: what the dictionary maps to dense ids, kept as the engine has them.
 blaze-drive.workspace = true
 
 [dev-dependencies]
-# `check` and `control`: the history simulation and its planted-bug controls.
+# `check`: the history simulation.
 blaze-sim.workspace = true
-# `blaze_own::testing::heap()`: the tests' root allocator capability (D102).
 
 [lints]
 workspace = true

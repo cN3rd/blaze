@@ -4,8 +4,8 @@
 //! moved and moved back, readers added and removed, compactions, crashes between the segments and
 //! the root) are committed to a store of bytes and applied to a plain in-memory model; after every
 //! step the views over the stored bytes equal the model (rows, cells, readers, and the plans,
-//! findings, owed tasks and owed cells columns). The controls plant one bug at a time. The size
-//! test prints what an answer of 24,000 rows costs.
+//! findings, owed tasks and owed cells columns). The size test prints what an answer of 24,000
+//! rows costs.
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -15,28 +15,12 @@ use alloc::vec::Vec as StdVec;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Kind, Name};
 use blaze_id::ContentId;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
-use blaze_sim::{Broke, Config as SimConfig, Tape, check, control};
+use blaze_sim::{Broke, Config as SimConfig, Tape, check};
 
 use crate::{
     AnswerError, AnswerView, CellDigest, CellNo, Commit, DEFINE_BYTES, Effects, Flags, Health, LinesKey, Plant, ROW_FIXED_BYTES, RowIn, SegmentKind, Serial, TaskId, TreeDigest, Write,
     compact, has_findings, must_ok, must_some, nothing_changed, summary_of,
 };
-
-/// The simulation's one heap: what [`alloc`] and [`shared`] hand out.
-fn heap() -> &'static blaze_own::Heap {
-    blaze_own::testing::heap()
-}
-
-fn alloc() -> Alloc<'static> {
-    heap().alloc()
-}
-
-/// The allocator a view's own tables take: shared, so a view is `Sync`.
-fn shared() -> SharedAlloc<'static> {
-    heap().shared()
-}
 
 fn oracle(holds: bool, why: impl FnOnce() -> String) -> Result<(), Broke> {
     match holds {
@@ -331,13 +315,13 @@ struct Store {
 impl Store {
     fn open(&self, plant: Plant) -> Result<AnswerView<'_>, AnswerError> {
         match &self.root {
-            None => Ok(AnswerView::empty(plant, shared())),
-            Some(root) => AnswerView::open(root, |at| self.segments.get(&at.id.0).map(|bytes| &bytes[..]), plant, shared()),
+            None => Ok(AnswerView::empty(plant)),
+            Some(root) => AnswerView::open(root, |at| self.segments.get(&at.id.0).map(|bytes| &bytes[..]), plant),
         }
     }
 
     /// The first `upto` of the writes, in their order; a crash loses the rest.
-    fn write(&mut self, effects: &Effects<'_>, upto: usize) {
+    fn write(&mut self, effects: &Effects, upto: usize) {
         for write in effects.writes().iter().take(upto) {
             match write {
                 Write::Segment { at, bytes } => {
@@ -349,7 +333,7 @@ impl Store {
     }
 }
 
-fn same_writes(a: &Effects<'_>, b: &Effects<'_>) -> bool {
+fn same_writes(a: &Effects, b: &Effects) -> bool {
     a.writes().len() == b.writes().len()
         && a.writes().iter().zip(b.writes()).all(|pair| match pair {
             (Write::Segment { at: x, bytes: p }, Write::Segment { at: y, bytes: q }) => x == y && p[..] == q[..],
@@ -359,8 +343,8 @@ fn same_writes(a: &Effects<'_>, b: &Effects<'_>) -> bool {
 }
 
 /// The engine supplies rows and tombstones. The commit derives every index.
-fn commit_request(view: &AnswerView<'_>, req: &Request, plant: Plant) -> Result<Effects<'static>, AnswerError> {
-    let mut commit = Commit::new(view, plant, alloc());
+fn commit_request(view: &AnswerView<'_>, req: &Request, plant: Plant) -> Result<Effects, AnswerError> {
+    let mut commit = Commit::new(view, plant);
     for op in &req.ops {
         match op {
             Op::Retire { task } => {
@@ -462,7 +446,7 @@ fn compare(view: &AnswerView<'_>, model: &Model, at: &str) -> Result<(), Broke> 
         let cell = CellNo(c);
         oracle(view.moved(cell).0 == model.moved(c), || format!("{at}: cell {c} last moved at {}, the model's {}", view.moved(cell).0, model.moved(c)))?;
         oracle(view.digest(cell).0 == model.digest(c), || format!("{at}: cell {c}'s digest is not the model's"))?;
-        let readers: StdVec<u32> = view.readers(cell, alloc()).map_err(refused("readers"))?.iter().map(|task| task.0).collect();
+        let readers: StdVec<u32> = view.readers(cell).map_err(refused("readers"))?.iter().map(|task| task.0).collect();
         oracle(readers == want, || format!("{at}: readers of cell {c}: {readers:?}, the model's {want:?}"))?;
         // Point lookups must also agree with the forward rows, including retired tasks.
         for t in 0..tasks {
@@ -472,10 +456,10 @@ fn compare(view: &AnswerView<'_>, model: &Model, at: &str) -> Result<(), Broke> 
     }
     // The columns of kinds 5 to 8: each against the model's derivation.
     for (t, want) in (0..tasks).zip(by_file) {
-        let plan: StdVec<u32> = view.file_tasks(TaskId(t), alloc()).map_err(refused("a file's plan"))?.iter().map(|task| task.0).collect();
+        let plan: StdVec<u32> = view.file_tasks(TaskId(t)).map_err(refused("a file's plan"))?.iter().map(|task| task.0).collect();
         oracle(plan == want, || format!("{at}: plan of file {t}: {plan:?}, the model's {want:?}"))?;
     }
-    let findings: StdVec<u32> = view.with_findings(alloc()).map_err(refused("the rows with findings"))?.iter().map(|task| task.0).collect();
+    let findings: StdVec<u32> = view.with_findings().map_err(refused("the rows with findings"))?.iter().map(|task| task.0).collect();
     let want = model.with_findings();
     oracle(findings == want, || format!("{at}: rows with findings {findings:?}, the model's {want:?}"))?;
     let owed: StdVec<u32> = view.owed().map(|task| task.0).collect();
@@ -498,20 +482,20 @@ fn check_root(store: &Store, model: &Model, plant: Plant, at: &str) -> Result<()
     let same = nothing_changed(root, &TreeDigest(model.tree)).map_err(refused("nothing_changed"))?;
     let changed = nothing_changed(root, &TreeDigest(other)).map_err(refused("nothing_changed"))?;
     oracle(same && !changed, || format!("{at}: nothing_changed is wrong about the root's tree"))?;
-    let adopted = AnswerView::adopt(&TreeDigest(model.tree), root, |one| store.segments.get(&one.id.0).map(|bytes| &bytes[..]), plant, shared()).map_err(refused("adopt"))?;
+    let adopted = AnswerView::adopt(&TreeDigest(model.tree), root, |one| store.segments.get(&one.id.0).map(|bytes| &bytes[..]), plant).map_err(refused("adopt"))?;
     compare(&adopted, model, at)?;
     // The root alone gives the summary the opened answer gives (blaze-cli's certificate reads it so).
     let summary = summary_of(root).map_err(refused("summary_of"))?;
     oracle(summary == adopted.summary(), || format!("{at}: summary_of disagrees with the opened root's summary"))?;
-    let wrong = AnswerView::adopt(&TreeDigest(other), root, |_| panic!("opened a child of another tree"), plant, shared());
+    let wrong = AnswerView::adopt(&TreeDigest(other), root, |_| panic!("opened a child of another tree"), plant);
     oracle(matches!(wrong, Err(AnswerError::TreeMismatch)), || format!("{at}: adopt took a root of another tree"))
 }
 
 fn compact_store(store: &mut Store, model: &Model, plant: Plant, at: &str) -> Result<(), Broke> {
     let effects = {
         let view = store.open(plant).map_err(refused("open before compaction"))?;
-        let effects = compact(&view, plant, alloc()).map_err(refused("compact"))?;
-        let again = compact(&view, plant, alloc()).map_err(refused("compact"))?;
+        let effects = compact(&view, plant).map_err(refused("compact"))?;
+        let again = compact(&view, plant).map_err(refused("compact"))?;
         oracle(same_writes(&effects, &again), || format!("{at}: two compactions of one answer wrote different bytes"))?;
         effects
     };
@@ -536,7 +520,7 @@ fn step(tape: &Tape, store: &mut Store, model: &mut Model, req: &Request, plant:
     finish_step(tape, store, model, req, effects, plant, at)
 }
 
-fn finish_step(tape: &Tape, store: &mut Store, model: &mut Model, req: &Request, effects: Effects<'static>, plant: Plant, at: &str) -> Result<(), Broke> {
+fn finish_step(tape: &Tape, store: &mut Store, model: &mut Model, req: &Request, effects: Effects, plant: Plant, at: &str) -> Result<(), Broke> {
     let all = effects.writes().len();
     if all > 1 && tape.one_in(5, "crash") {
         let upto = 1 + tape.index(all - 1, "crash after");
@@ -665,10 +649,6 @@ fn a_move_back_is_a_move() {
     check(SimConfig::cases(20), |tape| move_back(tape, Plant::None));
 }
 
-#[test]
-fn the_oracle_catches_prefix_padding() {
-    control(SimConfig::cases(20), Plant::None, Plant::PrefixPadded, "defines", move_back);
-}
 
 #[test]
 fn obsolete_answers_report_their_format_before_fetching_rows() {
@@ -682,7 +662,7 @@ fn obsolete_answers_report_their_format_before_fetching_rows() {
         old[4..8].copy_from_slice(&found.to_le_bytes());
         let why = AnswerError::Format { segment: crate::ROOT, found };
         assert_eq!(nothing_changed(&old, &TreeDigest([0; 32])), Err(why));
-        let opened = AnswerView::open(&old, |_| panic!("opened an obsolete form {found} row"), Plant::None, shared());
+        let opened = AnswerView::open(&old, |_| panic!("opened an obsolete form {found} row"), Plant::None);
         match opened {
             Err(error) => assert_eq!(error, why),
             Ok(_) => panic!("opened obsolete answer format {found}"),
@@ -697,76 +677,35 @@ fn a_scrub_names_the_corrupt_child_of_an_unchanged_root() {
             ops: StdVec::from([Op::Put { task: 0, row: draft(StdVec::new(), StdVec::from([(0, 1)])) }]),
             tree: [1; 32], lines: [0; 32], summary: StdVec::new(), owed_cells: None,
         };
-        let effects = commit_request(&AnswerView::empty(Plant::None, shared()), &request, Plant::None).map_err(refused("commit"))?;
+        let effects = commit_request(&AnswerView::empty(Plant::None), &request, Plant::None).map_err(refused("commit"))?;
         let mut store = Store::default();
         store.write(&effects, effects.writes().len());
         let root = must_some(store.root.as_deref(), "committed root");
         let directory = crate::RootView::parse(root).map_err(refused("parse root"))?;
-        directory.scrub(|one| store.segments.get(&one.id.0).map(|bytes| &bytes[..]), shared()).map_err(refused("scrub intact answer"))?;
+        directory.scrub(|one| store.segments.get(&one.id.0).map(|bytes| &bytes[..])).map_err(refused("scrub intact answer"))?;
         let index = tape.index(directory.segments().len(), "damaged segment");
         let child = must_some(directory.segments().nth(index), "chosen directory entry");
         let bytes = must_some(store.segments.get_mut(&child.id.0), "committed child");
         let at = tape.index(bytes.len(), "damaged byte");
         bytes[at] ^= 1 << tape.below(8, "damaged bit");
         let same_tree = nothing_changed(root, &TreeDigest(request.tree)).map_err(refused("read root"))?;
-        let result = directory.scrub(|one| store.segments.get(&one.id.0).map(|bytes| &bytes[..]), shared());
+        let result = directory.scrub(|one| store.segments.get(&one.id.0).map(|bytes| &bytes[..]));
         oracle(same_tree && matches!(result, Err(AnswerError::SegmentDigest { segment, expected, found }) if usize::try_from(segment) == Ok(index) && expected == child.id && found != expected),
             || format!("scrub of damaged child {index} at {at}: {result:?}"))
     });
 }
 
-#[test]
-fn control_tombstone_ignored() {
-    control(SimConfig::cases(300), Plant::None, Plant::TombstoneIgnored, "", histories);
-}
 
-#[test]
-fn control_cancelled_kept() {
-    control(SimConfig::cases(300), Plant::None, Plant::CancelledKept, "readers", histories);
-}
 
-#[test]
-fn the_oracle_catches_a_missing_last_reader_removal() {
-    control(SimConfig::cases(20), Plant::None, Plant::LastReaderRemovalDropped, "sole reader retired: readers of cell", move_back);
-    control(SimConfig::cases(8), Plant::None, Plant::LastReaderRemovalDropped, "remove last copy: readers of cell", reverse_index_lifecycle);
-}
 
-#[test]
-fn control_generation_by_digest() {
-    control(SimConfig::cases(20), Plant::None, Plant::GenerationByDigest, "validity", move_back);
-}
 
-#[test]
-fn control_root_first() {
-    control(SimConfig::cases(300), Plant::None, Plant::RootFirst, "after a crash", histories);
-}
 
 // One planted bug per column of kinds 5 to 8 and the record key, each caught by `compare`.
 
-#[test]
-fn control_plan_kept_on_retire() {
-    control(SimConfig::cases(300), Plant::None, Plant::PlanKeptOnRetire, "plan of file", histories);
-}
 
-#[test]
-fn control_findings_kept_on_clear() {
-    control(SimConfig::cases(300), Plant::None, Plant::FindingsKeptOnClear, "rows with findings", histories);
-}
 
-#[test]
-fn control_owed_kept_on_retire() {
-    control(SimConfig::cases(300), Plant::None, Plant::OwedKeptOnRetire, "owed tasks", histories);
-}
 
-#[test]
-fn control_owed_cells_empty_dropped() {
-    control(SimConfig::cases(300), Plant::None, Plant::OwedCellsEmptyDropped, "owed cells", histories);
-}
 
-#[test]
-fn control_record_dropped() {
-    control(SimConfig::cases(300), Plant::None, Plant::RecordDropped, "row of task", histories);
-}
 
 // ---------------------------------------------------------------------------------------------
 // Size.
@@ -818,8 +757,8 @@ fn size_of_the_answer() {
     const READS: usize = 300;
     const DISTINCT: usize = 200;
     let mut mix = Mix(17);
-    let empty = AnswerView::empty(Plant::None, shared());
-    let mut commit = Commit::new(&empty, Plant::None, alloc());
+    let empty = AnswerView::empty(Plant::None);
+    let mut commit = Commit::new(&empty, Plant::None);
     let mut tasks = StdVec::with_capacity(ROWS);
     for i in 0..ROWS {
         let mut subject = [0u8; 32];

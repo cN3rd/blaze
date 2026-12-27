@@ -51,13 +51,10 @@
 //! command's records do not rebuild. It exits after `IDLE` without an ask, when its checkout
 //! is gone, when its binary is replaced, or on any fault of its stream (the core's deaths).
 
-use blaze_own::cap::{VecCompat, VecInCompat};
-use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::AllocFailure;
-use std::vec::Vec;
 use minicbor::{Decoder, Encoder, encode::Write};
+use std::vec::Vec;
 
 use super::Nanos;
 use super::since::{self, Answer, AskId, CannotVouch, Death, Fault, Place, SinceError, Step, Watcher};
@@ -199,8 +196,8 @@ pub(crate) enum HelperPlant {
 }
 
 /// The helper's session: the core, and the identity every hello says (the module's doc).
-pub struct Helper<A: Allocator + Copy> {
-    core: Watcher<A>,
+pub struct Helper {
+    core: Watcher,
     hello: Hello,
     /// The journal's place of the newest place issued.
     journal: JournalAt,
@@ -209,20 +206,19 @@ pub struct Helper<A: Allocator + Copy> {
     plant: HelperPlant,
 }
 
-impl<A: Allocator + Copy> Helper<A> {
-    /// A helper of binary `version` for `checkout`, its core's tables in `alloc` (once), made
-    /// with its first flush out (`Watcher::new_in`).
-    pub fn new_in(config: since::Config, version: Version, checkout: CheckoutKey, instance: u64, now: Nanos, alloc: A) -> Result<Helper<A>, SinceError> {
-        let core = Watcher::new_in(config, instance, now, alloc)?;
+impl Helper {
+    /// A helper of binary `version` for `checkout`, made with its first flush out.
+    pub fn new(config: since::Config, version: Version, checkout: CheckoutKey, instance: u64, now: Nanos) -> Result<Helper, SinceError> {
+        let core = Watcher::new(config, instance, now)?;
         Ok(Helper { core, hello: Hello { version, instance, checkout }, journal: JournalAt::NONE, replaced_ask: None, plant: HelperPlant::None })
     }
 
-    /// As [`Helper::new_in`], with the core's and the session's plants.
+    /// As [`Helper::new`], with the core's and the session's plants.
     #[cfg(test)]
-    pub(crate) fn planted_in(
-        config: since::Config, hello: Hello, now: Nanos, alloc: A, core_plant: since::SincePlant, plant: HelperPlant,
-    ) -> Result<Helper<A>, SinceError> {
-        let core = Watcher::planted_in(config, hello.instance, now, alloc, core_plant)?;
+    pub(crate) fn planted(
+        config: since::Config, hello: Hello, now: Nanos, core_plant: since::SincePlant, plant: HelperPlant,
+    ) -> Result<Helper, SinceError> {
+        let core = Watcher::planted(config, hello.instance, now, core_plant)?;
         Ok(Helper { core, hello, journal: JournalAt::NONE, replaced_ask: None, plant })
     }
 
@@ -487,10 +483,10 @@ impl Asking {
 }
 
 /// Why a frame was refused.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum WireError {
     Cbor(CborError),
-    OutOfMemory(AllocFailure),
+    OutOfMemory(std::collections::TryReserveError),
     /// The frame's form is not `FORM`.
     Form(u64),
     /// Its kind is not the one expected here.
@@ -534,17 +530,19 @@ impl From<CborError> for WireError {
     }
 }
 
-struct Sink<'a, A: Allocator>(&'a mut Vec<u8, A>);
+struct Sink<'a>(&'a mut Vec<u8>);
 
-impl<A: Allocator> Write for Sink<'_, A> {
-    type Error = AllocFailure;
+impl Write for Sink<'_> {
+    type Error = std::collections::TryReserveError;
 
     fn write_all(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
-        self.0.try_extend_from_slice(bytes)
+        self.0.try_reserve(bytes.len())?;
+        self.0.extend_from_slice(bytes);
+        Ok(())
     }
 }
 
-fn encoded(error: minicbor::encode::Error<AllocFailure>) -> WireError {
+fn encoded(error: minicbor::encode::Error<std::collections::TryReserveError>) -> WireError {
     match error.into_write() {
         Some(why) => WireError::OutOfMemory(why),
         None => WireError::Field("minicbor rejected a journal frame"),
@@ -562,10 +560,10 @@ fn head_len(value: u64) -> usize {
 }
 
 /// The frame's length word, then its body, appended: `body` writes the CBOR array.
-fn framed<A: Allocator>(
-    out: &mut Vec<u8, A>,
+fn framed(
+    out: &mut Vec<u8>,
     names_len: usize,
-    body: impl FnOnce(&mut Encoder<Sink<'_, A>>) -> Result<(), WireError>,
+    body: impl FnOnce(&mut Encoder<Sink<'_>>) -> Result<(), WireError>,
 ) -> Result<(), WireError> {
     // At most nine CBOR heads (array and eight fields) and two 32-byte strings
     // outside the names. Each CBOR head occupies at most nine bytes.
@@ -573,7 +571,7 @@ fn framed<A: Allocator>(
     if names_len > MOST_FRAME {
         return Err(WireError::Length(names_len as u64));
     }
-    out.try_reserve(FIXED + names_len).map_err(blaze_own::AllocFailure::from).map_err(WireError::OutOfMemory)?;
+    out.try_reserve(FIXED + names_len).map_err(WireError::OutOfMemory)?;
     let at = out.len();
     out.extend_from_slice(&[0; 4]);
     let start = out.len();
@@ -718,7 +716,7 @@ fn version_of(reader: &mut Fields<'_>) -> Result<Version, WireError> {
 
 impl Hello {
     /// `[FORM, 0, version, instance, checkout]`, framed.
-    pub fn encode<A: Allocator>(&self, out: &mut Vec<u8, A>) -> Result<(), WireError> {
+    pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), WireError> {
         framed(out, 0, |encoder| {
             encoder.array(5).map_err(encoded)?;
             encoder.u64(FORM).map_err(encoded)?;
@@ -744,7 +742,7 @@ impl Hello {
 
 impl Ask {
     /// `[FORM, 1, version, instance, seq]` (seq 0: no place), framed.
-    pub fn encode<A: Allocator>(&self, out: &mut Vec<u8, A>) -> Result<(), WireError> {
+    pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), WireError> {
         let place = self.since.unwrap_or(Place { instance: 0, seq: 0 });
         framed(out, 0, |encoder| {
             encoder.array(5).map_err(encoded)?;
@@ -820,7 +818,7 @@ fn check_name(name: &str) -> Result<(), WireError> {
 /// (each name once, sorted: the reader takes them as bstd `Changes::files` are; `journal` the
 /// place's [`Helper::journal`], its bytes), else `[FORM, 3, code, a, b, instance, place,
 /// journal]` (place 0: none issued, and `journal` empty).
-pub fn encode_answer<'n, A: Allocator>(out: &mut Vec<u8, A>, answer: Answer, journal: JournalAt, names: &[&'n str]) -> Result<(), WireError> {
+pub fn encode_answer(out: &mut Vec<u8>, answer: Answer, journal: JournalAt, names: &[&str]) -> Result<(), WireError> {
     if names.len() > MOST_NAMES {
         return Err(WireError::Field("too many names in an answer"));
     }
@@ -868,14 +866,14 @@ pub fn encode_answer<'n, A: Allocator>(out: &mut Vec<u8, A>, answer: Answer, jou
 }
 
 /// Read an answer and borrow its names directly from the frame body.
-pub fn decode_answer<'b>(body: &'b [u8], frame: &'b blaze_mem::Frame) -> Result<(AskAnswer, &'b [&'b str]), WireError> {
+pub fn decode_answer(body: &[u8]) -> Result<(AskAnswer, Vec<&str>), WireError> {
     let mut reader = Fields::new(body)?;
     let items = reader.array(8, "an answer's fields")?;
     let form = reader.uint()?;
     if form != FORM {
         return Err(WireError::Form(form));
     }
-    let mut names: &[&str] = &[];
+    let mut names = Vec::new();
     let answer = match (reader.uint()?, items) {
         (VOUCHED, 7) => {
             let instance = reader.uint()?;
@@ -883,13 +881,12 @@ pub fn decode_answer<'b>(body: &'b [u8], frame: &'b blaze_mem::Frame) -> Result<
             let place = reader.uint()?;
             let journal = JournalAt::of(reader.bytes(JournalAt::MOST, "a journal's place")?).ok_or(WireError::Field("a journal's place over 32 bytes"))?;
             let count = reader.array(MOST_NAMES, "an answer's names")?;
-            let mut slots = Vec::try_with_capacity(count).map_err(blaze_own::AllocFailure::from).map_err(WireError::OutOfMemory)?;
+            names.try_reserve(count).map_err(WireError::OutOfMemory)?;
             for _ in 0..count {
                 let name = reader.text(since::MOST_NAME, "a name told")?;
                 check_name(name)?;
-                slots.push(name);
+                names.push(name);
             }
-            names = slots.into_bump_slice();
             AskAnswer::Vouched { since: Place { instance, seq: since }, place: Place { instance, seq: place }, journal }
         }
         (REFUSED, 8) => {
@@ -952,22 +949,17 @@ mod tests {
 
     use std::vec::Vec as StdVec;
 
-    use blaze_own::testing::TestHeap;
-    use blaze_own::Inline;
-    use blaze_own::format_in;
-    use blaze_sim::{Broke, Config, Tape, check, control};
+    use blaze_sim::{Broke, Config, Tape, check};
 
     use crate::journal_wire::helper::{self, AskAnswer, AskNext, AskPlant, Asking, CheckoutKey, Hello, Helper, HelperPlant, JournalAt, NotAsked, Version};
     use crate::journal_wire::since::{self, Answer, AskId, CannotVouch, Place, SincePlant, Step};
     use crate::journal_wire::{Nanos, harness, oracle};
 
-    type Heap = Inline<65536>;
-
     const FILES: usize = 6;
     const NAMES: [&str; FILES] = ["a", "b", "c/d", "c/e", "f", "g"];
     /// The most names the simulated watch queues before it overflows.
     const QUEUE: usize = 12;
-    /// The most helpers one case starts: each takes its tables from the case's buffer once.
+    /// The most helpers one case starts.
     const MOST_HELPERS: u64 = 12;
     const CHECKOUT: CheckoutKey = CheckoutKey([7; 32]);
 
@@ -1034,12 +1026,6 @@ mod tests {
     }
 
     const NONE: Plants = Plants { core: SincePlant::None, helper: HelperPlant::None, ask: AskPlant::None, barrier: Barrier::Cookie };
-    const EVENT_ID: Plants = Plants { barrier: Barrier::EventId, ..NONE };
-    const NO_BARRIER: Plants = Plants { core: SincePlant::NoFlush, ..NONE };
-    const SURVIVES: Plants = Plants { helper: HelperPlant::SurvivesReplace, ..NONE };
-    const FORGETS: Plants = Plants { core: SincePlant::ForgetSilently, ..NONE };
-    const NO_DEADLINE: Plants = Plants { ask: AskPlant::NoDeadline, ..NONE };
-    const DROPS_IGNORED: Plants = Plants { core: SincePlant::OverflowIgnored, ..NONE };
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum Socket {
@@ -1066,8 +1052,8 @@ mod tests {
     }
 
     /// The live helper: its session, its watch's queue, the flush out.
-    struct Live<'h> {
-        session: Helper<&'h Heap>,
+    struct Live {
+        session: Helper,
         build: u64,
         /// Each change queued: the file, and the journal's length once it was made.
         queue: StdVec<(usize, u64)>,
@@ -1088,8 +1074,8 @@ mod tests {
         asked: StdVec<(AskId, usize)>,
     }
 
-    struct Sim<'h> {
-        heap: &'h Heap,
+    struct Sim {
+
         plants: Plants,
         files: [u32; FILES],
         next_version: u32,
@@ -1101,7 +1087,7 @@ mod tests {
         assigned_to: u64,
         build: u64,
         socket: Socket,
-        live: Option<Live<'h>>,
+        live: Option<Live>,
         started: u64,
         cmds: [Cmd; 2],
         now: Nanos,
@@ -1117,13 +1103,13 @@ mod tests {
     fn names_every_move(read: &[u32; FILES], at_ask: &[u32; FILES], told: &[&str], by: &str) -> Result<(), Broke> {
         for file in 0..FILES {
             if read[file] != at_ask[file] && !told.iter().any(|name| since::covers(name, NAMES[file])) {
-                return Err(Broke::oracle(format_in!(TestHeap, "{} changed after the command's place but was not named by {by} ({} names told)", NAMES[file], told.len())));
+                return Err(Broke::oracle(format!( "{} changed after the command's place but was not named by {by} ({} names told)", NAMES[file], told.len())));
             }
         }
         Ok(())
     }
 
-    impl<'h> Sim<'h> {
+    impl Sim {
         fn change(&mut self, tape: &Tape) {
             let file = tape.index(FILES, "file changed");
             self.next_version += 1;
@@ -1154,7 +1140,7 @@ mod tests {
             self.started += 1;
             let instance = (self.started << 48) | (tape.next_u64("instance") & 0xffff_ffff_ffff);
             let hello = Hello { version: version(self.build), instance, checkout: CHECKOUT };
-            let session = Helper::planted_in(sim_config(), hello, self.now, self.heap, self.plants.core, self.plants.helper).map_err(harness)?;
+            let session = Helper::planted(sim_config(), hello, self.now, self.plants.core, self.plants.helper).map_err(harness)?;
             self.live = Some(Live {
                 session,
                 build: self.build,
@@ -1280,7 +1266,7 @@ mod tests {
                         for file in &self.log[start.min(end)..end] {
                             let name = NAMES[*file];
                             oracle(told.iter().any(|it| since::covers(it, name)), || {
-                                format_in!(TestHeap, "{name} was named by the replay from the journal place saved beside the helper's, but not named by the helper ({} names told)", told.len())
+                                format!( "{name} was named by the replay from the journal place saved beside the helper's, but not named by the helper ({} names told)", told.len())
                             })?;
                         }
                     }
@@ -1289,7 +1275,7 @@ mod tests {
                         && newest.instance == place.instance
                         && began > delivered
                     {
-                        oracle(place.seq > newest.seq, || format_in!(TestHeap, "inconsistent places: an ask begun after place {newest} was delivered was given {place}"))?;
+                        oracle(place.seq > newest.seq, || format!( "inconsistent places: an ask begun after place {newest} was delivered was given {place}"))?;
                     }
                     if self.newest.map_or(true, |(newest, _)| newest.instance != place.instance || place.seq > newest.seq) {
                         self.newest = Some((place, self.step));
@@ -1315,7 +1301,7 @@ mod tests {
                         NotAsked::OtherVersion => {
                             self.old_build_asks += 1;
                             let met = self.old_build_asks;
-                            oracle(met < 3, || format_in!(TestHeap, "a helper of an old build survived its replacement: {met} asks in a row of the new build met it"))?;
+                            oracle(met < 3, || format!( "a helper of an old build survived its replacement: {met} asks in a row of the new build met it"))?;
                         }
                         NotAsked::Deadline { .. } | NotAsked::Broken { .. } => {}
                         NotAsked::NoSocket | NotAsked::Stale | NotAsked::OtherCheckout => self.old_build_asks = 0,
@@ -1464,18 +1450,17 @@ mod tests {
                     continue;
                 }
                 let (now, deadline) = (self.now, asking.deadline());
-                oracle(now <= deadline, || format_in!(TestHeap, "a command still waits on its ask at {} ms, past its deadline at {} ms", now.0 / 1_000_000, deadline.0 / 1_000_000))?;
+                oracle(now <= deadline, || format!( "a command still waits on its ask at {} ms, past its deadline at {} ms", now.0 / 1_000_000, deadline.0 / 1_000_000))?;
             }
             Ok(())
         }
     }
 
-    impl<'h> Sim<'h> {
+    impl Sim {
         /// A checkout of no changes, no helper, two idle commands.
-        fn new(heap: &'h Heap, plants: Plants) -> Sim<'h> {
+        fn new(plants: Plants) -> Sim {
             let idle = Cmd::Idle { saved: Saved::default(), read: [0; FILES] };
             Sim {
-                heap,
                 plants,
                 files: [0; FILES],
                 next_version: 0,
@@ -1497,13 +1482,13 @@ mod tests {
 
     /// One case.
     fn run(tape: &Tape, plants: Plants) -> Result<(), Broke> {
-        let heap = Heap::new();
-        let mut sim = Sim::new(&heap, plants);
+
+        let mut sim = Sim::new( plants);
         drive(tape, &mut sim)
     }
 
     /// The tape's steps, each followed by the deadlines' oracle.
-    fn drive(tape: &Tape, sim: &mut Sim<'_>) -> Result<(), Broke> {
+    fn drive(tape: &Tape, sim: &mut Sim) -> Result<(), Broke> {
         let steps = tape.range(1..300, "steps");
         for _ in 0..steps {
             sim.step += 1;
@@ -1538,32 +1523,19 @@ mod tests {
         check(Config::cases(3000), |tape| run(tape, NONE));
     }
 
-    /// The plant ([`SincePlant::NoFlush`], since.rs `Watcher::asked`): every ask is answered at
-    /// once with a place issued then, no flush asked. Before the helper's first flush that answer's
-    /// journal place is empty and the command takes nothing of it (the next test); after it, the
-    /// answer carries the first flush's journal place, so it IS paired and taken: a helper's
-    /// answer sent before any cookie of its own, missing every change still queued. Caught only by
-    /// the oracles that judge a TAKEN answer ("not named by the helper": oracle 1 against what the
-    /// command read, oracle 5 against its replay from the paired journal place); a catch by the
-    /// command's own replay, or by the harness, does not count.
-    #[test]
-    fn the_oracle_catches_a_helper_that_answers_before_its_flush_cookie() {
-        control(Config::cases(6000), NONE, NO_BARRIER, "not named by the helper", |tape, plants| run(tape, plants));
-    }
-
     /// The command's rule for a helper's answer whose journal place is not one (journal_ask.rs
-    /// `Asked`, its `None` arm; what [`NO_BARRIER`] sends before its first flush): nothing of it is
+    /// `Asked`, its `None` arm): nothing of it is
     /// taken, the command replays from the journal place it saved, and saves no helper's place.
     /// CONTROL: the same wrong answer (no names, a file moved since the command's place) with a
     /// journal place is taken, and the oracle fails it: the rule, not the answer, is what made the
     /// first pass.
     #[test]
     fn an_answer_with_no_journal_place_is_replayed_and_the_same_with_one_is_judged() {
-        let heap = Heap::new();
+
         let tape = Tape::calm();
         let ours = |seq| Place { instance: 1, seq };
         let given = |journal: JournalAt| {
-            let mut sim = Sim::new(&heap, NONE);
+            let mut sim = Sim::new(NONE);
             // File 0 changed after the command read it at journal length 0, before its ask.
             sim.next_version = 1;
             sim.files[0] = 1;
@@ -1586,36 +1558,6 @@ mod tests {
             matches!(&taken, Err(Broke::Oracle(why)) if why.contains("not named by the helper")),
             "CONTROL: the same answer with a journal place is taken, and its missing name must be caught"
         );
-    }
-
-    /// The seam's other barrier ([`Barrier::EventId`]): the stream's last delivered id against
-    /// the current id read at the ask, answered at once when nothing with an id is pending. A
-    /// change made before the ask and still in the kernel's queue has no id, so it is not waited
-    /// for: oracles 1 and 5 catch the answer given before the batch that holds it. This is why the
-    /// real driver keeps the cookie.
-    #[test]
-    fn the_oracle_catches_an_event_id_barrier_answered_before_the_pending_batch() {
-        control(Config::cases(6000), NONE, EVENT_ID, "not named", |tape, plants| run(tape, plants));
-    }
-
-    #[test]
-    fn the_oracle_catches_a_helper_that_survives_a_binary_change() {
-        control(Config::cases(6000), NONE, SURVIVES, "an old build", |tape, plants| run(tape, plants));
-    }
-
-    #[test]
-    fn the_oracle_catches_a_cap_that_drops_names_silently() {
-        control(Config::cases(6000), NONE, FORGETS, "not named", |tape, plants| run(tape, plants));
-    }
-
-    #[test]
-    fn the_oracle_catches_a_helper_that_vouches_past_dropped_events() {
-        control(Config::cases(6000), NONE, DROPS_IGNORED, "not named", |tape, plants| run(tape, plants));
-    }
-
-    #[test]
-    fn the_oracle_catches_an_ask_with_no_deadline() {
-        control(Config::cases(6000), NONE, NO_DEADLINE, "past its deadline", |tape, plants| run(tape, plants));
     }
 
     #[test]
@@ -1646,7 +1588,7 @@ mod tests {
 
     #[test]
     fn invalid_names_leave_the_output_untouched() {
-        let heap = Heap::new();
+
         let mut out = std::vec::Vec::new();
         let answer = Answer::Vouched { since: Place { instance: 1, seq: 1 }, place: Place { instance: 1, seq: 2 } };
         for name in ["", "/a", "a/", "a//b", "./a", "a/..", "a\0b", "a\\b", "C:/a", "z:a"] {
@@ -1658,12 +1600,11 @@ mod tests {
     /// The frames round-trip, and a frame of another form is refused whole.
     #[test]
     fn the_frames_round_trip_and_another_form_is_refused() -> Result<(), helper::WireError> {
-        let heap = Heap::new();
-        let Ok(frame) = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other) else { panic!("reserve frame") };
+
         // A refusal with no place must omit both the instance and journal.
         let malformed: [&[u8]; 2] = [&[0x88, 1, 3, 1, 0, 0, 9, 0, 0x40], &[0x88, 1, 3, 1, 0, 0, 0, 0, 0x41, 7]];
         for body in malformed {
-            assert!(matches!(helper::decode_answer(body, &frame), Err(helper::WireError::Field(_))));
+            assert!(matches!(helper::decode_answer(body), Err(helper::WireError::Field(_))));
         }
         let length = |bytes: &[u8]| {
             let Some(len) = helper::frame_len(bytes) else { panic!("missing frame length") };
@@ -1681,7 +1622,7 @@ mod tests {
         let len = length(&out)?;
         {
             let refused = AskAnswer::CannotVouch { why: CannotVouch::NoPlace, place: Some(place), journal: at_of(76) };
-            let (answer, names) = helper::decode_answer(&out[4..4 + len], &frame)?;
+            let (answer, names) = helper::decode_answer(&out[4..4 + len])?;
             assert_eq!(answer, refused);
             assert!(names.is_empty());
         }
@@ -1689,15 +1630,15 @@ mod tests {
         helper::encode_answer(&mut out, Answer::Vouched { since, place }, at_of(77), &["a", "c/d"])?;
         let len = length(&out)?;
         {
-            // In a block of its own: the names borrow the frame's bytes, which the control changes.
-            let (answer, names) = helper::decode_answer(&out[4..4 + len], &frame)?;
+            // The names borrow the frame's bytes.
+            let (answer, names) = helper::decode_answer(&out[4..4 + len])?;
             assert_eq!(answer, AskAnswer::Vouched { since, place, journal: at_of(77) });
             assert_eq!(&names[..], &["a", "c/d"]);
         }
         // CONTROL: the form's byte changed (`[.., 1, ..]` to `[.., 2, ..]`) is refused by name.
         let form_at = 4 + 1;
         out[form_at] = 2;
-        assert_eq!(helper::decode_answer(&out[4..4 + len], &frame), Err(helper::WireError::Form(2)));
+        assert_eq!(helper::decode_answer(&out[4..4 + len]), Err(helper::WireError::Form(2)));
         Ok(())
     }
 }

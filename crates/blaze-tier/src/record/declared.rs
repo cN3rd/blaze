@@ -169,7 +169,7 @@ pub(super) fn text_range(at: usize, len: usize) -> Result<(u32, u32), FormError>
 /// Adds to `e` a row for each of its in-program targets, from `by`, before the seal (which
 /// sorts the rows, merges equal ones and checks them). Refuses a target `by` has no row for, or
 /// a row whose kind is of another space, by name.
-pub fn declare(e: &mut Emitted<'_>, by: &dyn Declares) -> Result<(), FormError> {
+pub fn declare(e: &mut Emitted, by: &dyn Declares) -> Result<(), FormError> {
     for &target in e.targets.iter() {
         if target.space.is_outside() {
             continue;
@@ -192,7 +192,7 @@ pub fn declare(e: &mut Emitted<'_>, by: &dyn Declares) -> Result<(), FormError> 
 /// The seal's part: the rows sorted by symbol, equal rows merged, two different rows of one
 /// symbol refused; each name copied from `old` (the text before the seal rebuilt it) to the end
 /// of `e.text` (which holds the C names already), in row order. Compact the rows in place.
-pub(super) fn seal_rows(e: &mut Emitted<'_>, old: &[u8]) -> Result<(), FormError> {
+pub(super) fn seal_rows(e: &mut Emitted, old: &[u8]) -> Result<(), FormError> {
     let rows = &mut e.declared;
     // Only the symbol orders the output. Compare variable-length names once per duplicate.
     rows.sort_unstable_by_key(|r| r.symbol);

@@ -21,8 +21,8 @@
 //! [`LangRecords::note`]), the negative ones included, so the caller's read list holds
 //! exactly the questions its answer depended on.
 //!
-//! Nothing here is ambient: every builder takes its allocator, every record its bytes, and
-//! the bytes a builder writes are a function of the set of its inputs, in any order.
+//! Every record takes its bytes, and the bytes a builder writes are a function of the set
+//! of its inputs, in any order.
 //!
 //! The records, their builders and their views are blaze-surface's; this crate is the lookups
 //! over them, on `core` alone: it allocates nothing.
@@ -40,9 +40,7 @@ fn checked_closure<'a>(
     graph: &CrateGraphView<'a>,
     from: CrateIndex,
 ) -> Result<&'a [u64], blaze_format::FormatError> {
-    use blaze_int::Int;
-
-    let index = from.get().widen_to::<usize>();
+    let index = from.get() as usize;
     if index >= graph.len() {
         return Err(blaze_format::FormatError::Invalid {
             at: 0,
@@ -69,15 +67,14 @@ fn checked_closure<'a>(
 #[cfg(test)]
 #[test]
 fn closure_rejects_an_index_past_the_graph() -> Result<(), GraphError> {
-    let alloc = blaze_own::testing::heap().alloc();
     let input = CrateInput {
         key: blaze_id::CrateItemKey(blaze_id::ContentId([1; 32])),
         edition: Edition::E2024,
         flags: CrateFlags::NONE,
         deps: &[],
     };
-    let bytes = build_crate_graph(&[input], alloc)?;
-    let aligned = blaze_format::AlignedIn::copy_from(&bytes, alloc);
+    let bytes = build_crate_graph(&[input])?;
+    let aligned = blaze_format::AlignedIn::copy_from(&bytes);
     let graph = CrateGraphView::read(&aligned);
     let row = |bit| graph.clone().and_then(|view| checked_closure(&view, CrateIndex::of_bit(bit)));
     assert_eq!(row(0), Ok(&[1u64][..]));

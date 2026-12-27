@@ -141,7 +141,7 @@
 //! leave the answer (a cause is the profile's, not the row's); the root and its segments are put
 //! in the shared store under the tree's digest for [`AnswerView::adopt`].
 //!
-//! The view's own tables hold [`SharedAlloc`](blaze_own::SharedAlloc): an [`AnswerView`] is
+//! The view's own tables are owned values: an [`AnswerView`] is
 //! `Sync`, so a phase's workers read one at once.
 
 #![no_std]
@@ -149,7 +149,6 @@
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
-#![feature(btreemap_alloc)]
 
 extern crate alloc;
 

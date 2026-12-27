@@ -2,8 +2,7 @@
 //! only code that touches a byte of a segment by hand. Every read here indexes a slice whose
 //! bounds the segment's open checked (segment.rs), so none of it fails on bytes that opened.
 
-use blaze_own::LenIdx;
-use blaze_own::cap;
+use alloc::vec::Vec;
 
 /// Widen a host length to the wire format's 64-bit length field.
 pub(crate) fn len64(len: usize) -> u64 {
@@ -38,15 +37,15 @@ pub(crate) fn arr<const N: usize>(b: &[u8], at: usize) -> [u8; N] {
     out
 }
 
-pub(crate) fn put_u16(out: &mut cap::Vec<u8>, v: u16) {
+pub(crate) fn put_u16(out: &mut Vec<u8>, v: u16) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-pub(crate) fn put_u32(out: &mut cap::Vec<u8>, v: u32) {
+pub(crate) fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-pub(crate) fn put_u64(out: &mut cap::Vec<u8>, v: u64) {
+pub(crate) fn put_u64(out: &mut Vec<u8>, v: u64) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
@@ -57,13 +56,13 @@ pub(crate) fn bits(x: u32) -> u32 {
 
 /// The bytes `count` values of `width` bits pack into.
 pub(crate) fn packed_bytes(count: usize, width: u32) -> usize {
-    let bits = count * width.to_usize();
+    let bits = count * (width as usize);
     bits / 8 + usize::from(bits % 8 != 0)
 }
 
 /// Appends `values`, each minus `base`, `width` bits apiece, low bits first: exactly
 /// [`packed_bytes`] bytes. Every value is at least `base` and below `base + 2^width`.
-pub(crate) fn pack(out: &mut cap::Vec<u8>, values: impl Iterator<Item = u32>, base: u32, width: u32) {
+pub(crate) fn pack(out: &mut Vec<u8>, values: impl Iterator<Item = u32>, base: u32, width: u32) {
     if width == 0 {
         return;
     }
@@ -91,7 +90,7 @@ pub(crate) fn unpack(bytes: &[u8], i: usize, base: u32, width: u32) -> u32 {
     if width == 0 {
         return base;
     }
-    let bit = i * width.to_usize();
+    let bit = i * (width as usize);
     let at = 4 + bit / 8;
     let shift = bit % 8;
     let word = arr(bytes, at);

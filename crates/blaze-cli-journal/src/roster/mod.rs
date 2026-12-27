@@ -4,10 +4,6 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::cap::VecCompat;
-use blaze_tool_rt::guarded::Scratch;
 use object::Object;
 
 use crate::journal_wire::helper::Version;
@@ -48,9 +44,9 @@ pub struct Row {
 }
 
 pub struct Live {
-    path_bytes: Scratch<u8>,
-    path_ends: Scratch<u32>,
-    rows: Scratch<Row>,
+    path_bytes: Vec<u8>,
+    path_ends: Vec<u32>,
+    rows: Vec<Row>,
 }
 
 impl Live {
@@ -88,7 +84,7 @@ pub enum RosterError {
     NotAnEntry,
     TooMany { found: usize },
     Io(io::Error),
-    OutOfMemory(AllocFailure),
+    OutOfMemory(std::collections::TryReserveError),
 }
 
 impl std::fmt::Display for RosterError {
@@ -145,8 +141,8 @@ fn write_entry(home: &Path, exe: &str, id: &Version, today: u32) -> Result<(), R
     Ok(())
 }
 
-pub fn live<'a>(home: &Path, today: u32, alloc: Alloc<'a>) -> Result<Live, RosterError> {
-    let mut out = Live { path_bytes: Scratch::new(alloc), path_ends: Scratch::new(alloc), rows: Scratch::new(alloc) };
+pub fn live(home: &Path, today: u32) -> Result<Live, RosterError> {
+    let mut out = Live { path_bytes: Vec::new(), path_ends: Vec::new(), rows: Vec::new() };
     let entries = match fs::read_dir(home.join(ROSTER)) {
         Ok(entries) => entries.collect::<io::Result<Vec<_>>>()?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(out),
@@ -157,8 +153,8 @@ pub fn live<'a>(home: &Path, today: u32, alloc: Alloc<'a>) -> Result<Live, Roste
     if entries.len() > MAX_ENTRIES {
         return Err(RosterError::TooMany { found: entries.len() });
     }
-    out.rows.try_reserve(entries.len()).map_err(AllocFailure::from).map_err(RosterError::OutOfMemory)?;
-    out.path_ends.try_reserve(entries.len()).map_err(AllocFailure::from).map_err(RosterError::OutOfMemory)?;
+    out.rows.try_reserve(entries.len()).map_err(RosterError::OutOfMemory)?;
+    out.path_ends.try_reserve(entries.len()).map_err(RosterError::OutOfMemory)?;
     for entry in entries {
         let file = entry.file_name();
         let file = file.to_str().ok_or(RosterError::NotAnEntry)?;
@@ -180,7 +176,8 @@ pub fn live<'a>(home: &Path, today: u32, alloc: Alloc<'a>) -> Result<Live, Roste
                 Ok(None) => State::NoId,
             }
         };
-        out.path_bytes.try_extend_from_slice(row.path.as_bytes()).map_err(RosterError::OutOfMemory)?;
+        out.path_bytes.try_reserve(row.path.len()).map_err(RosterError::OutOfMemory)?;
+        out.path_bytes.extend_from_slice(row.path.as_bytes());
         let len = out.path_bytes.len();
         out.path_ends.push(u32::try_from(len).map_err(|why| RosterError::Length { field: "combined paths", len, why })?);
         out.rows.push(Row { name, build_id: row.id, day: row.day, state });

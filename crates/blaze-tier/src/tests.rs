@@ -44,8 +44,8 @@ fn arm64_sets_are_disjoint() {
 /// Expected: passes. Fails if `live_of` clamps.
 #[test]
 fn live_of_refuses_a_range_past_the_list() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Emitted::new_in(alloc);
+
+    let mut out = Emitted::new();
     out.live.push(Live { value: 3, place: Place::Reg(Reg(19)) });
     assert_eq!(out.live_of(LoopHeader { at: 0, first: 0, count: 1 }).map(<[Live]>::len), Some(1));
     assert!(out.live_of(LoopHeader { at: 0, first: 0, count: 2 }).is_none());
@@ -63,8 +63,8 @@ fn target_indices_stop_before_both_local_references() {
 
 #[test]
 fn outside_names_share_text_across_bindings_and_revalidate_public_rows() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Emitted::new_in(alloc);
+
+    let mut out = Emitted::new();
     let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
     for name in names {
         out.outside(name);
@@ -86,7 +86,7 @@ fn outside_names_share_text_across_bindings_and_revalidate_public_rows() {
 #[test]
 fn outside_rejects_a_conflicting_spelling_on_both_lookup_paths() {
     for count in [1, 9] {
-        let mut out = Emitted::new_in(blaze_own::testing::heap().alloc());
+        let mut out = Emitted::new();
         for &name in &["a", "b", "c", "d", "e", "f", "g", "h", "i"][..count] {
             out.outside(name);
         }
@@ -101,7 +101,7 @@ fn outside_rejects_a_conflicting_spelling_on_both_lookup_paths() {
 #[test]
 fn errors_name_the_tier() {
     let error = TierError::Refused { tier: TierName::Fast, inst: Some(7), what: "a vector shuffle" };
-    let mut rendered = blaze_own::FixedString::<64>::new();
+    let mut rendered = alloc::string::String::new();
     assert!(core::fmt::write(&mut rendered, format_args!("{error}")).is_ok());
     assert_eq!(rendered.as_str(), "the fast tier refused instruction 7: a vector shuffle");
 }

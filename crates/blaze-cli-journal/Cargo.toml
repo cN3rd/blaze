@@ -20,10 +20,10 @@ object.workspace = true
 tempfile.workspace = true
 minicbor.workspace = true
 blaze-paths.workspace = true
-blaze-tool-rt.workspace = true
 
 [dev-dependencies]
 blaze-sim.workspace = true
+arrayvec.workspace = true
 
 [lints]
 workspace = true

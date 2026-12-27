@@ -7,7 +7,6 @@
 
 use blaze_format_core::{Part, Record, SchemaHash, Slice};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-pub(crate) use blaze_own::blaze_int::idx as at;
 use blaze_surface::{DefSite, Edition, Transparency};
 use parser::SyntaxKind;
 
@@ -117,7 +116,7 @@ impl Ctx {
         match raw.checked_sub(Ctx::ROOTS) {
             // Below `ROOTS`: each of the four values is an edition's byte.
             None => true,
-            Some(node) => at(node) < nodes,
+            Some(node) => (node as usize) < nodes,
         }
     }
 
@@ -129,7 +128,7 @@ impl Ctx {
     /// The edition used by blaze-expand's emit_words, including transparent marks.
     pub(crate) fn edition(self, nodes: &[NodeRow]) -> Option<Edition> {
         match self.node() {
-            Some(index) => Some(nodes.get(at(index))?.edition),
+            Some(index) => Some(nodes.get(index as usize)?.edition),
             None => self.root_edition(),
         }
     }
@@ -409,14 +408,14 @@ pub(crate) fn needs_lexeme(kind: SyntaxKind) -> bool {
 pub(crate) fn lexeme_span(ends: &[u32], k: usize) -> Option<core::ops::Range<usize>> {
     let start = match k {
         0 => 0,
-        k => at(*ends.get(k - 1)?),
+        k => *ends.get(k - 1)? as usize,
     };
-    Some(start..at(*ends.get(k)?))
+    Some(start..(*ends.get(k)? as usize))
 }
 
 /// `value` as a record's count.
 pub(crate) const fn wide(value: usize) -> u64 {
-    blaze_own::blaze_int::Cast::<usize, u64>::widen(value)
+    value as u64
 }
 
 /// Full records must balance. Views may start or end inside a pair. Keep the walk
@@ -429,7 +428,7 @@ const NESTING: usize = 1024;
 pub(crate) fn fits_mark_depth(mut parent: Ctx, earlier: &[NodeRow]) -> bool {
     let mut remaining = NESTING - 1;
     while let Some(index) = parent.node() {
-        let i = at(index);
+        let i = index as usize;
         if i < remaining {
             return true;
         }
@@ -467,7 +466,7 @@ pub(crate) fn check_delimiters(words: &[u32], groups: &[TokenRange]) -> Result<(
                 return Err((token, "a closing delimiter without an opener"));
             }
             depth -= 1;
-            let open = stack.get(depth).and_then(|&i| words.get(at(i)))
+            let open = stack.get(depth).and_then(|&i| words.get(i as usize))
                 .ok_or((token, "missing delimiter opener"))?;
             let open = parser::word_kind(*open);
             if !matches!((open, kind),
@@ -497,8 +496,8 @@ pub(crate) fn check_groups(words: &[u32], groups: &[TokenRange]) -> Result<(), (
     let mut next = 0;
     for pos in 0..=words.len() {
         while let Some(&(row, entry)) = stack.get(..depth).and_then(|active| active.last()) {
-            let group = groups.get(at(row)).ok_or((row, "missing invisible group"))?;
-            if at(group.end) != pos {
+            let group = groups.get(row as usize).ok_or((row, "missing invisible group"))?;
+            if (group.end as usize) != pos {
                 break;
             }
             if visible != entry {
@@ -507,12 +506,12 @@ pub(crate) fn check_groups(words: &[u32], groups: &[TokenRange]) -> Result<(), (
             depth -= 1;
         }
         while let Some(group) = groups.get(next) {
-            if at(group.start) != pos {
+            if (group.start as usize) != pos {
                 break;
             }
             let Ok(row) = u32::try_from(next) else { return Err((u32::MAX, "too many groups")) };
             if let Some(&(parent, _)) = stack.get(..depth).and_then(|active| active.last()) {
-                let outer = groups.get(at(parent)).ok_or((parent, "missing invisible group"))?;
+                let outer = groups.get(parent as usize).ok_or((parent, "missing invisible group"))?;
                 if group.end > outer.end {
                     return Err((row, "an invisible group crosses its parent"));
                 }

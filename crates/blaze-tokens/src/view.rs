@@ -13,7 +13,7 @@ use parser::SyntaxKind;
 use crate::build::in_order;
 use crate::form::{
     Ctx, CtxNode, Lexeme, MAX_TOKENS, Mark, MarkOf, NO_LEXEME, NodeRow, Origin, PAD,
-    TOKENS_SCHEMA, TokenRange, TokensRoot, at, check_word, lexeme_span, needs_lexeme, wide,
+    TOKENS_SCHEMA, TokenRange, TokensRoot, check_word, lexeme_span, needs_lexeme, wide,
 };
 
 /// The domain of [`Tokens::digest`].
@@ -173,7 +173,7 @@ impl<'a> Tokens<'a> {
 
         let mut end = 0usize;
         for (k, &next) in lexeme_ends.iter().enumerate() {
-            let next = at(next);
+            let next = next as usize;
             let what = if next < end {
                 Some("a reversed lexeme")
             } else if next > lexeme_bytes.len() {
@@ -250,7 +250,7 @@ impl<'a> Tokens<'a> {
                     });
                 }
                 (true, index) => {
-                    let span = lexeme_span(lexeme_ends, at(index))
+                    let span = lexeme_span(lexeme_ends, index as usize)
                         .ok_or(OpenError::LexemeOutOfRange { token, index, lexemes })?;
                     if kind != SyntaxKind::ERROR && span.is_empty() {
                         return Err(OpenError::Invalid {
@@ -353,7 +353,7 @@ impl<'a> Tokens<'a> {
 
     /// How many tokens the view has.
     pub fn len(self) -> usize {
-        at(self.len)
+        self.len as usize
     }
 
     pub fn is_empty(self) -> bool {
@@ -433,7 +433,7 @@ impl<'a> Tokens<'a> {
         if i >= self.len() {
             return false;
         }
-        let bit = at(self.offset) + i;
+        let bit = (self.offset as usize) + i;
         matches!(self.joined.get(bit / 64), Some(&word) if word >> (bit % 64) & 1 == 1)
     }
 
@@ -453,7 +453,7 @@ impl<'a> Tokens<'a> {
     /// The text of `lexeme`, empty if the index belongs outside this record.
     pub fn lexeme_text(self, lexeme: Lexeme) -> &'a str {
         // open checked every end for ordering, bounds and UTF-8 alignment.
-        lexeme_span(self.lexeme_ends, at(lexeme.0))
+        lexeme_span(self.lexeme_ends, lexeme.0 as usize)
             .and_then(|span| self.lexeme_bytes.get(span))
             .unwrap_or("")
     }
@@ -486,7 +486,7 @@ impl<'a> Tokens<'a> {
 
     /// The node `ctx` names; `None` for a root or a node outside this table.
     pub fn node(self, ctx: Ctx) -> Option<CtxNode> {
-        self.nodes.get(at(ctx.node()?)).map(|row| row.node())
+        self.nodes.get(ctx.node()? as usize).map(|row| row.node())
     }
 
     /// The record's context table, in order.
@@ -586,7 +586,7 @@ impl<'a> Tokens<'a> {
         if !self.all().contains(range) {
             return Err(fmt::Error);
         }
-        let (start, end) = (at(range.start), at(range.end));
+        let (start, end) = ((range.start as usize), (range.end as usize));
         for i in start..end {
             if i > start {
                 let before = i - 1;
@@ -605,7 +605,7 @@ impl<'a> Tokens<'a> {
         if !self.all().contains(range) {
             return Err(range);
         }
-        Ok((at(range.start), at(range.end)))
+        Ok(((range.start as usize), (range.end as usize)))
     }
 }
 

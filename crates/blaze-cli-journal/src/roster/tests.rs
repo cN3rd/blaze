@@ -18,7 +18,7 @@ fn roster_lists_entries_sorted_and_stale_without_binary_reads() {
     let id = Version::of(b"old build").unwrap();
     write_entry(home.path(), "/nonexistent/example-b", &id, 1).unwrap();
     write_entry(home.path(), "/nonexistent/example-a", &id, 1).unwrap();
-    let rows = live(home.path(), 40, blaze_own::Alloc::global()).unwrap();
+    let rows = live(home.path(), 40).unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows.row(0).unwrap().state, super::State::Stale);
     assert_eq!(rows.row(1).unwrap().state, super::State::Stale);

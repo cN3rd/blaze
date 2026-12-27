@@ -47,7 +47,6 @@ use core::fmt;
 
 use blaze_format::FormatError;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_int::Int;
 
 use blaze_surface::{
     BucketHash, BucketKey, BucketView, CrateFlags, CrateGraphView, CrateIndex, DirectoryView, ImplRow,
@@ -246,7 +245,7 @@ impl<'g> Reach<'g> {
                 while bits != 0 {
                     let bit = bits.trailing_zeros();
                     bits &= bits - 1;
-                    let at = CrateIndex::of_bit(w * 64 + bit.widen_to::<usize>());
+                    let at = CrateIndex::of_bit(w * 64 + bit as usize);
                     let asked = Some(at) == def
                         || Some(at) == from
                         || (lang && graph.flags(at).contains(CrateFlags::LANG));
@@ -464,7 +463,7 @@ impl<'g, 'c, C: ImplRecords> Candidates<'g, 'c, C> {
         let graph = self.graph?;
         loop {
             if self.bits != 0 {
-                let bit = self.bits.trailing_zeros().widen_to::<usize>();
+                let bit = self.bits.trailing_zeros() as usize;
                 self.bits &= self.bits - 1;
                 let at = (self.word - 1) * 64 + bit;
                 let names_shape = match self.first_in {
@@ -591,7 +590,7 @@ fn open_want<'c, C: ImplRecords>(
             found: bucket.key(),
         });
     }
-    if bucket.hash() != hash || bucket.is_empty() || bucket.len() != hit.rows.widen_to::<usize>() {
+    if bucket.hash() != hash || bucket.is_empty() || bucket.len() != hit.rows as usize {
         return Err(ImplLookupError::Format {
             krate,
             record: RecordKind::Bucket,

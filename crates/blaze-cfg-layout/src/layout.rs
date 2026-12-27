@@ -5,7 +5,7 @@
 //!
 //! Replaces both `isel.rs::compute_hot_emit_layout` and
 //! `release_opts.rs::{compute_block_order, hoist_multi_pred_br_latches}` with a single
-//! `#![no_std]`, zero-`unsafe`, explicit-allocator, bounded-time pipeline:
+//! `#![no_std]`, zero-`unsafe`, bounded-time pipeline:
 //!
 //! 1. **Stage 1 — CFG & Natural Loop Analysis (`analyze_cfg`)**:
 //!    - Iterative-DFS RPO (`rpo`, `rpo_rank`, `reachable`), entry `0` first.
@@ -38,17 +38,11 @@
 //!    - Pins entry block `0` at `order[0]`, sinks all cold blocks to the tail in deterministic RPO
 //!      order, and marks rotated multi-pred latches in `is_loop_hdr` for 16B alignment.
 
-use core::alloc::Allocator;
 use core::cmp::Reverse;
 
-use blaze_lir::{Block, BlockKind, Flags, Op, View, cfg::CfgAnalysis};
-use blaze_own::Alloc;
-use blaze_own::Brand;
-use blaze_own::BrandedAlloc;
-use blaze_own::cap::BrandedVec;
-use blaze_own::cap::Soa;
+use alloc::alloc::Global;
 use alloc::vec::Vec;
-use blaze_own::soa::Columns;
+use blaze_lir::{Block, BlockKind, Flags, Op, View, cfg::CfgAnalysis};
 
 use crate::scalar::{
     at_bool, at_u8, at_u32, at_u64, at_u128, at_usize, has_flag, set_at, set_flag, to_idx,
@@ -154,13 +148,13 @@ pub fn has_backward_edge(view: View<'_>) -> bool {
 /// Detect any cycle in verified LIR, including irreducible cycles. Avoid a full
 /// function summary: its escape fixed point may rescan a reversed chain of
 /// block arguments once per block. Kahn's algorithm visits each edge twice.
-pub fn view_has_loops<A: Allocator>(view: View<'_>, alloc: &A) -> bool {
+pub fn view_has_loops(view: View<'_>) -> bool {
     if !has_backward_edge(view) {
         return false;
     }
     let blocks = view.blocks();
-    BrandedAlloc::scope(alloc, |cx| {
-        let mut incoming = BrandedVec::from_elem_in(cx, 0usize, blocks);
+    {
+        let mut incoming = alloc::vec![0usize; blocks];
         for block in 0..blocks {
             for_each_succ(&view, block, |to| {
                 if let Some(count) = incoming.get_mut(to) {
@@ -168,10 +162,10 @@ pub fn view_has_loops<A: Allocator>(view: View<'_>, alloc: &A) -> bool {
                 }
             });
         }
-        let mut ready = BrandedVec::with_capacity_in(cx, blocks);
+        let mut ready = Vec::with_capacity(blocks);
         for (block, &count) in incoming.iter().enumerate() {
             if count == 0 {
-                ready.push(cx, block);
+                ready.push(block);
             }
         }
         let mut remaining = blocks;
@@ -181,20 +175,18 @@ pub fn view_has_loops<A: Allocator>(view: View<'_>, alloc: &A) -> bool {
                 if let Some(count) = incoming.get_mut(to) {
                     *count -= 1;
                     if *count == 0 {
-                        ready.push(cx, to);
+                        ready.push(to);
                     }
                 }
             });
         }
         remaining != 0
-    })
+    }
 }
 
 /// Unified basic-block emission order, loop/cold metadata, block frequencies, and flat CSR edge
 /// weights produced by [`compute_block_layout`] / [`compute_block_layout_with_pgo`].
-pub struct BlockLayout<'a> {
-    // Only slices escape. Growth and destruction use this one capability for every column.
-    alloc: Alloc<'a>,
+pub struct BlockLayout {
     order: Vec<usize>,
     loop_depth: Vec<u32>,
     is_loop_hdr: Vec<bool>,
@@ -203,26 +195,9 @@ pub struct BlockLayout<'a> {
     freq: FreqInfo,
 }
 
-impl Drop for BlockLayout<'_> {
-    fn drop(&mut self) {
-        { 
-            self.order.clear(); self.order.shrink_to_fit();
-            self.loop_depth.clear(); self.loop_depth.shrink_to_fit();
-            self.is_loop_hdr.clear(); self.is_loop_hdr.shrink_to_fit();
-            self.is_cold.clear(); self.is_cold.shrink_to_fit();
-            self.is_terminal_exit.clear(); self.is_terminal_exit.shrink_to_fit();
-            self.freq.block_freq.clear(); self.freq.block_freq.shrink_to_fit();
-            self.freq.edge_off.clear(); self.freq.edge_off.shrink_to_fit();
-            self.freq.edge_dst.clear(); self.freq.edge_dst.shrink_to_fit();
-            self.freq.edge_weight.clear(); self.freq.edge_weight.shrink_to_fit();
-        }
-    }
-}
-
-impl<'a> BlockLayout<'a> {
-    fn new(alloc: Alloc<'a>) -> Self {
+impl BlockLayout {
+    fn new() -> Self {
         Self {
-            alloc,
             order: Vec::new(),
             loop_depth: Vec::new(),
             is_loop_hdr: Vec::new(),
@@ -299,16 +274,16 @@ pub fn block_size_bytes(view: &View<'_>, block: usize) -> u32 {
 
 /// Computes the unified `BlockFreq` + Newell–Pupyrev `Ext-TSP` basic-block layout using static
 /// Wu–Larus + loop-nest branch probabilities (zero PGO callback overhead).
-pub fn compute_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> BlockLayout<'a> {
-    compute_block_layout_with_pgo(view, None, alloc)
+pub fn compute_block_layout(view: &View<'_>) -> BlockLayout {
+    compute_block_layout_with_pgo(view, None)
 }
 
 /// Fast `O(V + E)` RPO-only basic-block layout for `EmitProfile::Fast` cold compilation:
 /// skips instruction body scanning, backward natural-loop BFS, Wu–Larus frequency solving, and
 /// Ext-TSP chain merging while preserving entry block `0` first and exact block coverage.
-pub fn compute_fast_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> BlockLayout<'a> {
+pub fn compute_fast_block_layout(view: &View<'_>) -> BlockLayout {
     let blocks = view.blocks();
-    let mut layout = BlockLayout::new(alloc);
+    let mut layout = BlockLayout::new();
     {
         layout.freq.edge_off.resize(blocks + 1, 0);
         if blocks == 0 {
@@ -362,21 +337,20 @@ pub fn compute_fast_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> Block
 
 /// Computes the unified `BlockFreq` + Newell–Pupyrev `Ext-TSP` basic-block layout with optional
 /// PGO branch weights `branch_weights(src_block, then_target_block) -> Option<(taken, not_taken)>`.
-pub fn compute_block_layout_with_pgo<'a>(
+pub fn compute_block_layout_with_pgo(
     view: &View<'_>,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
-    alloc: Alloc<'a>,
-) -> BlockLayout<'a> {
+) -> BlockLayout {
     let blocks = view.blocks();
-    let mut layout = BlockLayout::new(alloc);
+    let mut layout = BlockLayout::new();
     if blocks == 0 {
         layout.freq.edge_off.push(0);
         return layout;
     }
 
     // Stage 1: Exact RPO, cold/exit classification, natural loop headers & depths.
-    BrandedAlloc::scope(alloc, |balloc| {
-        let mut cfg = analyze_cfg(view, balloc, alloc);
+    {
+        let mut cfg = analyze_cfg(view);
 
         // Stage 2: Principled BlockFreq & flat CSR edge-weight solver.
         let freq = &mut layout.freq;
@@ -390,7 +364,7 @@ pub fn compute_block_layout_with_pgo<'a>(
             // by the same edge budget as a full graph of binary branches.
             && freq.edge_dst.len() <= 2 * MAX_EXT_TSP_BLOCKS
         {
-            ext_tsp_order(&cfg, freq, order, alloc)
+            ext_tsp_order(&cfg, freq, order)
         } else {
             greedy_trace_order(&cfg, freq, order)
         };
@@ -409,7 +383,7 @@ pub fn compute_block_layout_with_pgo<'a>(
             layout.is_cold.push((fl & CFG_IS_COLD) != 0);
             layout.is_terminal_exit.push((fl & CFG_IS_TERMINAL_EXIT) != 0);
         }
-    });
+    }
     layout
 }
 
@@ -475,24 +449,7 @@ const CFG_HAS_FORWARD_SUCC: u8 = 1 << 6;
 /// Set if block has a call or `material_insts > MAX_ROTATABLE_LATCH_INSTS` (ineligible for latch rotation).
 const CFG_LATCH_INELIGIBLE: u8 = 1 << 7;
 
-/// A fixed-size slab that can only be released in its allocating scope.
-struct BlockColumns<'id, C: Columns> {
-    raw: Soa<C>,
-    _brand: Brand<'id>,
-}
-
-impl<'id, C: Columns + Copy> BlockColumns<'id, C> {
-    fn from_elem_in(cx: &BrandedAlloc<'id, Alloc<'_>>, row: impl Into<C>, len: usize) -> Self {
-        let raw = { let alloc = *cx.alloc(); Soa::from_elem(row.into(), len, alloc) };
-        Self { raw, _brand: cx.brand() }
-    }
-
-    fn columns_mut( &mut self) -> C::SlicesMut<'_> {
-        self.raw.columns_mut()
-    }
-}
-
-/// Per-block Stage-1 CFG, loop-nest, cold/exit, and block-size columns in a single slab.
+/// Per-block Stage-1 CFG, loop-nest, cold/exit, and block-size columns.
 #[derive(Clone, Copy)]
 struct CfgBlockRow {
     flags: u8,
@@ -517,87 +474,103 @@ struct CfgBlockRow {
     rotatable_latch_hdr: usize,
 }
 
-type CfgColumns = (u8, u8, usize, u32, u32, u32, usize, u32, u32, u32, usize, usize);
-type CfgBlocks<'id> = BlockColumns<'id, CfgColumns>;
+struct CfgBlocks {
+    flags: Vec<u8>,
+    entry_dist: Vec<u8>,
+    rpo_rank: Vec<usize>,
+    loop_depth: Vec<u32>,
+    eff_depth: Vec<u32>,
+    entry_depth: Vec<u32>,
+    guard_bypass: Vec<usize>,
+    guard_deep_depth: Vec<u32>,
+    size_bytes: Vec<u32>,
+    distinct_preds: Vec<u32>,
+    jump_target: Vec<usize>,
+    rotatable_latch_hdr: Vec<usize>,
+}
 
-impl From<CfgBlockRow> for CfgColumns {
-    fn from(row: CfgBlockRow) -> Self {
-        (
-            row.flags,
-            row.entry_dist,
-            row.rpo_rank,
-            row.loop_depth,
-            row.eff_depth,
-            row.entry_depth,
-            row.guard_bypass,
-            row.guard_deep_depth,
-            row.size_bytes,
-            row.distinct_preds,
-            row.jump_target,
-            row.rotatable_latch_hdr,
-        )
+impl CfgBlocks {
+    fn from_elem(row: CfgBlockRow, len: usize) -> Self {
+        Self {
+            flags: alloc::vec![row.flags; len],
+            entry_dist: alloc::vec![row.entry_dist; len],
+            rpo_rank: alloc::vec![row.rpo_rank; len],
+            loop_depth: alloc::vec![row.loop_depth; len],
+            eff_depth: alloc::vec![row.eff_depth; len],
+            entry_depth: alloc::vec![row.entry_depth; len],
+            guard_bypass: alloc::vec![row.guard_bypass; len],
+            guard_deep_depth: alloc::vec![row.guard_deep_depth; len],
+            size_bytes: alloc::vec![row.size_bytes; len],
+            distinct_preds: alloc::vec![row.distinct_preds; len],
+            jump_target: alloc::vec![row.jump_target; len],
+            rotatable_latch_hdr: alloc::vec![row.rotatable_latch_hdr; len],
+        }
+    }
+
+    fn columns_mut(&mut self) -> (&mut [u8], &mut [u8], &mut [usize], &mut [u32], &mut [u32], &mut [u32], &mut [usize], &mut [u32], &mut [u32], &mut [u32], &mut [usize], &mut [usize]) {
+        (&mut self.flags, &mut self.entry_dist, &mut self.rpo_rank, &mut self.loop_depth, &mut self.eff_depth, &mut self.entry_depth, &mut self.guard_bypass, &mut self.guard_deep_depth, &mut self.size_bytes, &mut self.distinct_preds, &mut self.jump_target, &mut self.rotatable_latch_hdr)
     }
 }
 
-impl CfgBlocks<'_> {
+impl CfgBlocks {
     fn flags(&self) -> &[u8] {
-        self.raw.column::<0>()
+        &self.flags
     }
 
     fn flags_mut( &mut self) -> &mut [u8] {
-        self.raw.column_mut::<0>()
+        &mut self.flags
     }
 
     fn rpo_rank(&self) -> &[usize] {
-        self.raw.column::<2>()
+        &self.rpo_rank
     }
 
     fn loop_depth(&self) -> &[u32] {
-        self.raw.column::<3>()
+        &self.loop_depth
     }
 
     fn eff_depth(&self) -> &[u32] {
-        self.raw.column::<4>()
+        &self.eff_depth
     }
 
     fn entry_depth(&self) -> &[u32] {
-        self.raw.column::<5>()
+        &self.entry_depth
     }
 
     fn guard_bypass(&self) -> &[usize] {
-        self.raw.column::<6>()
+        &self.guard_bypass
     }
 
     fn guard_deep_depth(&self) -> &[u32] {
-        self.raw.column::<7>()
+        &self.guard_deep_depth
     }
 
     fn size_bytes(&self) -> &[u32] {
-        self.raw.column::<8>()
+        &self.size_bytes
     }
 
     fn distinct_preds(&self) -> &[u32] {
-        self.raw.column::<9>()
+        &self.distinct_preds
     }
 
     fn jump_target(&self) -> &[usize] {
-        self.raw.column::<10>()
+        &self.jump_target
     }
 
     fn rotatable_latch_hdr(&self) -> &[usize] {
-        self.raw.column::<11>()
+        &self.rotatable_latch_hdr
     }
 }
 
-/// Stage-1 CFG, loop-nest, cold/exit, and block-size analysis results (single-slab SoA).
-struct CfgInfo<'id> {
+/// Stage-1 CFG, loop-nest, cold/exit, and block-size analysis results.
+struct CfgInfo {
     blocks: usize,
     hot_reachable_count: usize,
-    rpo: BrandedVec<'id, usize>,
-    data: CfgBlocks<'id>,
+    rpo: Vec<usize>,
+    data: CfgBlocks,
 }
 
-impl CfgInfo<'_> {
+impl CfgInfo {
     #[inline]
     fn flag(&self, b: usize, bit: u8) -> bool {
         has_flag(self.data.flags(), b, bit)
@@ -692,22 +665,17 @@ impl CfgInfo<'_> {
 /// Stage 1: Computes iterative-DFS RPO, cold/exit classification, exact natural loop headers &
 /// nesting depths via `blaze_lir::cfg::CfgAnalysis`, forward `eff_depth` / `entry_depth`,
 /// estimated block byte sizes, and rotatable multi-pred latch metadata.
-fn analyze_cfg<'id, 'a>(
-    view: &View<'_>,
-    balloc: &BrandedAlloc<'id, Alloc<'a>>,
-    alloc: Alloc<'a>,
-) -> CfgInfo<'id> {
+fn analyze_cfg(view: &View<'_>) -> CfgInfo {
     let blocks = view.blocks();
 
     // 1. Canonical flat CSR CFG, iterative-DFS RPO, and reachability (entry `0` first; unreachable appended).
-    let cfg = CfgAnalysis::build(view, alloc);
-    let mut rpo = BrandedVec::with_capacity_in(balloc, blocks);
+    let cfg = CfgAnalysis::build(view, Global);
+    let mut rpo = Vec::with_capacity(blocks);
     for &b in cfg.rpo.iter() {
-        rpo.push(balloc, to_idx(b));
+        rpo.push(to_idx(b));
     }
 
-    let mut data = CfgBlocks::from_elem_in(
-        balloc,
+    let mut data = CfgBlocks::from_elem(
         CfgBlockRow {
             flags: 0,
             entry_dist: 0,
@@ -746,7 +714,7 @@ fn analyze_cfg<'id, 'a>(
             if is_reach {
                 set_flag(flags, b, CFG_REACHABLE, true);
             } else {
-                rpo.push(balloc, b);
+                rpo.push(b);
             }
         }
         for (rank, &b) in rpo.iter().enumerate() {
@@ -808,7 +776,7 @@ fn analyze_cfg<'id, 'a>(
         }
 
         // 3. Exact natural loop headers & depths via `CfgAnalysis::loops` (coarse fallback above 4096).
-        let loops = cfg.loops(alloc);
+        let loops = cfg.loops(Global);
         for b in 0..blocks {
             let b_u32 = u32_or_max(b);
             let direct_exit = has_flag(flags, b, CFG_IS_DIRECT_EXIT);
@@ -1041,7 +1009,7 @@ struct FreqInfo {
 
 /// Computes scaled `(then_prob, else_prob)` summing to [`PROB_SCALE`] for an `Op::Br` at block `b`.
 fn branch_probs(
-    cfg: &CfgInfo<'_>,
+    cfg: &CfgInfo,
     b: usize,
     fl: Flags,
     t: usize,
@@ -1249,7 +1217,7 @@ fn branch_probs(
 /// first-seen order), using `edge_slot` as an O(out_degree) deduplication scratch table.
 fn collect_block_edge_probs(
     view: &View<'_>,
-    cfg: &CfgInfo<'_>,
+    cfg: &CfgInfo,
     block: usize,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     edge_slot: &mut [usize],
@@ -1318,7 +1286,7 @@ fn collect_block_edge_probs(
 /// the flat CSR of outgoing edge weights `(edge_off, edge_dst, edge_weight)`.
 fn solve_frequencies_and_edges(
     view: &View<'_>,
-    cfg: &CfgInfo<'_>,
+    cfg: &CfgInfo,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     freq: &mut FreqInfo
 ) {
@@ -1564,7 +1532,7 @@ fn build_merge_cand(
 /// using reusable scratch arrays `block_pos` (restored to `usize::MAX` on exit) and `block_off`.
 fn score_sequence(
     seq: &[usize],
-    cfg: &CfgInfo<'_>,
+    cfg: &CfgInfo,
     freq: &FreqInfo,
     block_pos: &mut [usize],
     block_off: &mut [u64],
@@ -1642,7 +1610,7 @@ fn evaluate_edge_merge(
     split_x: usize,
     split_y: usize,
     base_score: u128,
-    cfg: &CfgInfo<'_>,
+    cfg: &CfgInfo,
     freq: &FreqInfo,
     cand: &mut Vec<usize>,
     block_pos: &mut [usize],
@@ -1692,41 +1660,54 @@ struct ExtTspRow {
     flags: u8,
 }
 
-type ExtTspColumns = (usize, usize, usize, usize, u32, u128, usize, u64, usize, u64, u8);
-type ExtTspBlocks<'id> = BlockColumns<'id, ExtTspColumns>;
+struct ExtTspBlocks {
+    chain_head: Vec<usize>,
+    next_blk: Vec<usize>,
+    chain_of: Vec<usize>,
+    pos_in_chain: Vec<usize>,
+    chain_ver: Vec<u32>,
+    chain_score: Vec<u128>,
+    chain_min_rpo: Vec<usize>,
+    chain_max_freq: Vec<u64>,
+    block_pos: Vec<usize>,
+    block_off: Vec<u64>,
+    flags: Vec<u8>,
+}
 
-impl From<ExtTspRow> for ExtTspColumns {
-    fn from(row: ExtTspRow) -> Self {
-        (
-            row.chain_head,
-            row.next_blk,
-            row.chain_of,
-            row.pos_in_chain,
-            row.chain_ver,
-            row.chain_score,
-            row.chain_min_rpo,
-            row.chain_max_freq,
-            row.block_pos,
-            row.block_off,
-            row.flags,
-        )
+impl ExtTspBlocks {
+    fn from_elem(row: ExtTspRow, len: usize) -> Self {
+        Self {
+            chain_head: alloc::vec![row.chain_head; len],
+            next_blk: alloc::vec![row.next_blk; len],
+            chain_of: alloc::vec![row.chain_of; len],
+            pos_in_chain: alloc::vec![row.pos_in_chain; len],
+            chain_ver: alloc::vec![row.chain_ver; len],
+            chain_score: alloc::vec![row.chain_score; len],
+            chain_min_rpo: alloc::vec![row.chain_min_rpo; len],
+            chain_max_freq: alloc::vec![row.chain_max_freq; len],
+            block_pos: alloc::vec![row.block_pos; len],
+            block_off: alloc::vec![row.block_off; len],
+            flags: alloc::vec![row.flags; len],
+        }
+    }
+
+    fn columns_mut(&mut self) -> (&mut [usize], &mut [usize], &mut [usize], &mut [usize], &mut [u32], &mut [u128], &mut [usize], &mut [u64], &mut [usize], &mut [u64], &mut [u8]) {
+        (&mut self.chain_head, &mut self.next_blk, &mut self.chain_of, &mut self.pos_in_chain, &mut self.chain_ver, &mut self.chain_score, &mut self.chain_min_rpo, &mut self.chain_max_freq, &mut self.block_pos, &mut self.block_off, &mut self.flags)
     }
 }
 
 /// Stage 3 (primary): Newell–Pupyrev Ext-TSP basic-block chain merging for functions with at most
 /// [`MAX_EXT_TSP_BLOCKS`] hot reachable blocks.
 fn ext_tsp_order(
-    cfg: &CfgInfo<'_>,
+    cfg: &CfgInfo,
     freq: &FreqInfo,
     order: &mut Vec<usize>,
-    alloc: Alloc<'_>,
 ) {
     let blocks = cfg.blocks;
 
-    // Initialize flat single-slab SoA intrusive singleton chains + scoring scratch for every block.
-    BrandedAlloc::scope(alloc, |balloc| {
-    let mut tsp = ExtTspBlocks::from_elem_in(
-        balloc,
+    // Initialize chain columns and scoring scratch for every block.
+    {
+    let mut tsp = ExtTspBlocks::from_elem(
         ExtTspRow {
             chain_head: usize::MAX,
             next_blk: usize::MAX,
@@ -1980,13 +1961,13 @@ fn ext_tsp_order(
             order.push(b);
         }
     }
-    })
+    }
 }
 
 /// Stage 3 (large or dense CFG fallback): deterministic
 /// `O(V log V + E)` frequency-weighted greedy trace layout.
 fn greedy_trace_order(
-    cfg: &CfgInfo<'_>,
+    cfg: &CfgInfo,
     freq: &FreqInfo,
     order: &mut Vec<usize>
 ) {
@@ -2077,7 +2058,7 @@ fn greedy_trace_order(
 /// Post-condition: if Ext-TSP rotated a multi-pred (`>= 3` preds) bottom-tested `Op::Br` loop
 /// latch `l` immediately before its loop header `h` (`pos(l) + 1 == pos(h)` and `prev(l)` has
 /// strictly shallower loop depth), mark `is_loop_hdr[l] = true` so `isel` 16B-aligns `l`.
-fn mark_rotated_multi_pred_latches(order: &[usize], cfg: &mut CfgInfo<'_>) {
+fn mark_rotated_multi_pred_latches(order: &[usize], cfg: &mut CfgInfo) {
     if order.len() < 3 {
         return;
     }
@@ -2101,13 +2082,9 @@ mod tests {
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         func::{BlockKind, Conv},
     };
-    use blaze_own::Alloc;
+    use alloc::alloc::Global;
 
     use super::{block_size_bytes, compute_block_layout, compute_block_layout_with_pgo};
-
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
 
     #[track_caller]
     fn must_ok<T, E: core::fmt::Debug>(result: Result<T, E>) -> T {
@@ -2144,12 +2121,8 @@ mod tests {
     }
 
     #[test]
-    fn nested_cfg_and_ext_tsp_scopes_release_scratch() {
-        use blaze_own::Erased;
-        use blaze_own::testing::Counting;
-        use blaze_own::testing::TestHeap;
-
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
+    fn fast_and_full_layout_agree_on_simple_cfg() {
+        let mut b = Builder::<Global, Full>::new_in(64, Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2160,25 +2133,20 @@ mod tests {
         b.ret(&[]);
         let func = must_ok(b.finish_checked());
 
-        let counting = Counting::new(TestHeap);
-        let erased = Erased::new(&counting);
         {
-            let layout = compute_block_layout(&func.view(), erased.handle());
+            let layout = compute_block_layout(&func.view());
             assert_eq!(layout.order(), &[idx_of(entry), idx_of(exit)]);
-            assert!(counting.frees() > 0);
         }
-        counting.assert_empty();
         {
-            let layout = super::compute_fast_block_layout(&func.view(), erased.handle());
+            let layout = super::compute_fast_block_layout(&func.view());
             assert_eq!(layout.order(), &[idx_of(entry), idx_of(exit)]);
             assert!(layout.block_freq().is_empty());
         }
-        counting.assert_empty();
     }
 
     #[test]
     fn ext_tsp_keeps_outer_spine_over_conditional_inner_loop() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Mirrors `hot_loop_layout_prefers_outer_spine_over_conditional_inner_loop`:
         //   entry -> br(is_empty, exit, outer_hdr)
         //   outer_hdr -> br(is_long, inner_pre, outer_latch)
@@ -2186,7 +2154,7 @@ mod tests {
         //   inner_hdr -> br(k_done, outer_latch, inner_hdr)
         //   outer_latch -> br(seq_done, exit, outer_hdr)
         //   exit -> ret
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2243,7 +2211,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         let view = func.view();
-        let layout = compute_block_layout(&view, alloc);
+        let layout = compute_block_layout(&view);
 
         assert_valid_permutation(&layout.order, view.blocks());
         assert_eq!(
@@ -2274,7 +2242,7 @@ mod tests {
 
     #[test]
     fn ext_tsp_colocates_inner_scan_hit_checks_before_sibling_inner_loops() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `lz77_scan_default_leaf`:
         //   entry -> outer_hdr (d=1)
         //   outer_hdr -> br(done, exit, inner_scan_hdr)
@@ -2285,7 +2253,7 @@ mod tests {
         //   match_ext (d=2, sibling inner loop) -> br(more, match_ext, outer_latch)
         //   outer_latch (d=1) -> jump(outer_hdr)
         //   exit (d=0) -> ret
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2357,7 +2325,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         let view = func.view();
-        let layout = compute_block_layout(&view, alloc);
+        let layout = compute_block_layout(&view);
 
         assert_valid_permutation(&layout.order, view.blocks());
         assert_eq!(layout.loop_depth[idx_of(inner_scan_hdr)], 2);
@@ -2402,10 +2370,10 @@ mod tests {
 
     #[test]
     fn ext_tsp_rotates_multi_arm_latch_before_loop_header() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `decode_exec_leaf_single`:
         //   preheader -> header -> switch across 4 arms -> tiny countdown `Op::Br` latch -> header / exit
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2467,7 +2435,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         let view = func.view();
-        let layout = compute_block_layout(&view, alloc);
+        let layout = compute_block_layout(&view);
 
         assert_valid_permutation(&layout.order, view.blocks());
         let p_pre = pos_of(&layout.order, preheader);
@@ -2505,14 +2473,14 @@ mod tests {
 
     #[test]
     fn ext_tsp_sinks_cold_blocks_and_honors_pgo_weights() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Diamond with a cold trap off `branch_a`:
         //   entry -> br(cond, branch_a, branch_b)
         //   branch_a -> br(err, cold_trap, merge)
         //   branch_b -> jump(merge)
         //   cold_trap (BlockKind::Cold) -> trap
         //   merge -> ret
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2556,7 +2524,7 @@ mod tests {
 
         // 1. Static layout (`branch_weights = None`): cold_trap sunk to tail, tie broken by RPO
         //    so `branch_a` is fallthrough after `entry`.
-        let static_layout = compute_block_layout(&view, alloc);
+        let static_layout = compute_block_layout(&view);
         assert_valid_permutation(&static_layout.order, view.blocks());
         assert!(static_layout.is_cold[idx_of(cold_trap)]);
         assert!(
@@ -2585,7 +2553,7 @@ mod tests {
                 None
             }
         };
-        let layout_b = compute_block_layout_with_pgo(&view, Some(&pgo_favor_b), alloc);
+        let layout_b = compute_block_layout_with_pgo(&view, Some(&pgo_favor_b));
         assert_valid_permutation(&layout_b.order, view.blocks());
         assert_eq!(
             layout_b.order.last().copied(),
@@ -2613,7 +2581,7 @@ mod tests {
                 None
             }
         };
-        let layout_a = compute_block_layout_with_pgo(&view, Some(&pgo_favor_a), alloc);
+        let layout_a = compute_block_layout_with_pgo(&view, Some(&pgo_favor_a));
         assert_valid_permutation(&layout_a.order, view.blocks());
         assert_eq!(
             layout_a.order.last().copied(),
@@ -2636,12 +2604,12 @@ mod tests {
 
     #[test]
     fn ext_tsp_never_inverts_large_non_rotatable_loop() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // 1. Straight-line large non-rotatable loop (body > EXT_TSP_BWD_LIMIT = 640 B):
         //    entry -> hdr -> b1 -> b2 -> b3 -> b4 -> b5 -> latch -> (hdr | exit)
         //    `latch` has 1 predecessor (`non-rotatable`); entry must fall straight into `hdr`.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2734,7 +2702,7 @@ mod tests {
                 "loop body must exceed EXT_TSP_BWD_LIMIT (640 B), got {body_bytes}"
             );
 
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
             assert_valid_permutation(&layout.order, view.blocks());
             assert_eq!(layout.order[0], idx_of(entry), "entry must stay first, order={:?}", layout.order);
             assert_eq!(
@@ -2770,7 +2738,7 @@ mod tests {
         //    `[entry, arm_b, tail1, tail2, outer_latch, outer_hdr, ...]`. Scoring them at `0`
         //    preserves `entry -> outer_hdr` fallthrough.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2885,7 +2853,7 @@ mod tests {
                 "loop tail must exceed EXT_TSP_BWD_LIMIT (640 B), got {tail_bytes}"
             );
 
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
             assert_valid_permutation(&layout.order, view.blocks());
             assert_eq!(layout.order[0], idx_of(entry), "entry must stay first, order={:?}", layout.order);
             assert_eq!(
@@ -2908,7 +2876,7 @@ mod tests {
         //    Non-rotatable back-edges must earn `0` for ALL `pos_v > pos_u` (not only
         //    `pos_v == pos_u + 1`) so forward short-jump credit never inverts the loop.
         {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3064,7 +3032,7 @@ mod tests {
                 "sibling stubs after repeat_check must be within EXT_TSP_FWD_LIMIT (1024 B), got {stub_bytes}"
             );
 
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
             assert_valid_permutation(&layout.order, view.blocks());
             assert_eq!(layout.order[0], idx_of(entry), "entry must stay first, order={:?}", layout.order);
             assert_eq!(
@@ -3085,7 +3053,7 @@ mod tests {
 
     #[test]
     fn ext_tsp_falls_through_in_loop_guard_over_early_continue() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `lz77_scan_default_leaf`'s `long_hit` / `check_match` early-`continue` guards:
         //   entry -> outer_hdr (d=1)
         //   outer_hdr -> br(done, exit_blk, inner_scan)
@@ -3096,7 +3064,7 @@ mod tests {
         //   exit_blk (d=0) -> ret
         // Both polarities (`check_match` as `then` and `emit_blk` as `else`) must favor the
         // forward in-loop continuation over the early-`continue` back-edge to `outer_hdr`.
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3160,7 +3128,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         let view = func.view();
-        let layout = compute_block_layout(&view, alloc);
+        let layout = compute_block_layout(&view);
 
         assert_valid_permutation(&layout.order, view.blocks());
         assert!(
@@ -3189,13 +3157,13 @@ mod tests {
 
     #[test]
     fn ext_tsp_falls_through_compact_fast_path_diamond() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `fse_pack_sequences_leaf`'s `if ml < 128 { 2-inst fast path } else { 7-inst
         // slow path }` in both branch polarities (`fast_arm` as `then` AND `fast_arm` as `else`),
         // verifying the compact fast-path arm (`8 B <= 24 B` vs `28 B >= 8 + 8 B`) always
         // outweighs the slow arm and immediately follows `hdr` in `layout.order`.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3260,7 +3228,7 @@ mod tests {
             assert_eq!(block_size_bytes(&view, idx_of(fast_arm)), 8);
             assert_eq!(block_size_bytes(&view, idx_of(slow_arm)), 28);
 
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
             assert_valid_permutation(&layout.order, view.blocks());
             assert!(
                 layout.edge_weight_between(idx_of(hdr), idx_of(fast_arm))
@@ -3284,14 +3252,14 @@ mod tests {
 
     #[test]
     fn ext_tsp_entry_depth_ignores_terminal_exit_inside_loop() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `if lit_len <= 32 { fast } else { if lit_len > rem { return Err; } while_loop }`:
         // `err_exit` is a normal (non-cold) terminal return block (`is_terminal_exit == true`,
         // `is_cold == false`). Inside the loop, `entry_depth` ignores `is_terminal_exit`
         // successors so `bounds_check` inherits `entry_depth = 2` from `while_hdr`, keeping
         // `fast_copy -> outer_latch` as the outer-loop spine fallthrough.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3363,7 +3331,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let view = func.view();
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
 
             assert_valid_permutation(&layout.order, view.blocks());
             assert!(!layout.is_cold[idx_of(err_exit)]);
@@ -3400,13 +3368,13 @@ mod tests {
 
     #[test]
     fn ext_tsp_one_hop_inner_loop_guard_keeps_fast_bypass() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `if lit_len <= 16 { goto join } else { if 16 < lit_len { while_loop } goto join }`:
         // `guard` itself has `entry_depth == 1` because it can bypass straight to `join`, so
         // 1-hop `guard_bypass`/`guard_deep_depth` metadata tells Step 7 that `guard` guards a
         // depth-2 inner loop and keeps `outer_hdr -> join` as the outer-loop spine fallthrough.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3473,7 +3441,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let view = func.view();
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
 
             assert_valid_permutation(&layout.order, view.blocks());
             assert!(
@@ -3502,13 +3470,13 @@ mod tests {
 
     #[test]
     fn ext_tsp_one_hop_continue_stub_and_step7_precedence() {
-        let alloc = test_alloc();
+        let alloc = Global;
 
         // 1. 1-hop `continue;` stub: `valid_dist -> (match_check, cont_stub -> jump outer_hdr)`.
         //    In both branch polarities, `match_check` must be placed as fallthrough over the
         //    1-hop `continue;` stub.
         for check_is_then in [true, false] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3581,7 +3549,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let view = func.view();
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
 
             assert_valid_permutation(&layout.order, view.blocks());
             assert!(
@@ -3601,7 +3569,7 @@ mod tests {
         //    Even though `fast` ends with `jump outer_hdr` (`is_continue_stub == true`), Step 7
         //    fires BEFORE Step 5b and keeps `fast` as fallthrough over the conditional inner loop.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3666,7 +3634,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let view = func.view();
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
 
             assert_valid_permutation(&layout.order, view.blocks());
             assert!(
@@ -3690,7 +3658,7 @@ mod tests {
 
     #[test]
     fn ext_tsp_fast_lut_diamond_vs_slow_clz_post_isel_size() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `if ml < 128 { fast_lut } else { slow_clz }` in both polarities:
         // - `fast_lut` has 9 LIR ops (`Zext + Shl(const 2) + PtrAdd + Load + Lshr(const 16) +
         //   Sub + Lshr(const 8) + And + Jump`) which fold to 3 post-isel insts (`12 B`).
@@ -3699,7 +3667,7 @@ mod tests {
         // Step 8b (`740` vs `284`) must lay out `hdr -> fast_lut -> merge` contiguously with
         // `slow_clz` moved out-of-line.
         for fast_is_then in [true, false] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3788,7 +3756,7 @@ mod tests {
             assert_eq!(block_size_bytes(&view, idx_of(fast_lut)), 12);
             assert_eq!(block_size_bytes(&view, idx_of(slow_clz)), 24);
 
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
             assert_valid_permutation(&layout.order, view.blocks());
             assert!(
                 layout.edge_weight_between(idx_of(hdr), idx_of(fast_lut))
@@ -3817,14 +3785,14 @@ mod tests {
 
     #[test]
     fn ext_tsp_compact_fast_path_does_not_misfire_on_else_if_cascade() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `decode_exec_leaf_single`'s `if/else if` cascade:
         //   if offset >= 32 { fast_32b (5 insts = 20 B); jump latch }
         //   else { if offset >= 16 { mid_16b; jump latch } else { small_lt16; jump latch } }
         // `else_if` is only 2 insts (`8 B`: `icmp + br`) vs `fast_32b`'s 5 insts (`20 B`).
         // Because `else_if` terminates in `Op::Br` rather than `Op::Jump` to `latch`, they do
         // NOT form a true diamond, so Step 8b must NOT fire and starve `fast_32b` below `else_if`.
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let mut b = Builder::<Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3900,7 +3868,7 @@ mod tests {
         assert_eq!(block_size_bytes(&view, idx_of(fast_32b)), 20);
         assert_eq!(block_size_bytes(&view, idx_of(else_if)), 8);
 
-        let layout = compute_block_layout(&view, alloc);
+        let layout = compute_block_layout(&view);
         assert_valid_permutation(&layout.order, view.blocks());
         assert!(
             layout.edge_weight_between(idx_of(hdr), idx_of(fast_32b))
@@ -3917,7 +3885,7 @@ mod tests {
 
     #[test]
     fn ext_tsp_entry_depth_dist_cap_prevents_far_inner_loop_starving_match_body() {
-        let alloc = test_alloc();
+        let alloc = Global;
         // Models `lz77_scan_default_leaf`:
         //   outer_hdr -> match_verify -> (
         //     match_check -> rbit -> lazy -> emit_seq -> while_back_ext -> post_ext -> jump outer_hdr,
@@ -3929,7 +3897,7 @@ mod tests {
         // does not mistake the hot match-emission body for a rare inner-loop guard and Step 5b
         // keeps `match_check` as the fallthrough over `cont_stub` in both branch polarities.
         for check_is_then in [true, false] {
-            let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+            let mut b = Builder::<Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4026,7 +3994,7 @@ mod tests {
 
             let func = must_ok(b.finish_checked());
             let view = func.view();
-            let layout = compute_block_layout(&view, alloc);
+            let layout = compute_block_layout(&view);
 
             assert_valid_permutation(&layout.order, view.blocks());
             assert!(

@@ -36,8 +36,7 @@ use blaze_impls::{
     Mutability, NoImplsOfView, RecordKind, SelfShape, Shape, build_crate_graph, build_impl_index,
     build_lang_items, candidates, inherent_candidates, lang_item,
 };
-use blaze_int::Int;
-use blaze_sim::{Broke, Config, Tape};
+use blaze_sim::{Broke, Config, Tape, Verdict};
 
 const TRAITS: usize = 3;
 const ADTS: usize = 3;
@@ -54,7 +53,7 @@ fn harness(what: impl fmt::Display) -> Broke {
 /// The key of the `n`th crate: its prefix `n + 1`, never zero.
 fn crate_key(n: usize) -> CrateItemKey {
     let mut bytes = ContentId::of("blaze-impls test crate", &n.to_le_bytes()).0;
-    bytes[..8].copy_from_slice(&(n.widen_to::<u64>() + 1).to_le_bytes());
+    bytes[..8].copy_from_slice(&(n as u64 + 1).to_le_bytes());
     CrateItemKey(ContentId(bytes))
 }
 
@@ -63,7 +62,7 @@ fn item(krate: CrateItemKey, kind: u8, n: usize) -> ItemKey {
     let mut seed = [0u8; 41];
     seed[..32].copy_from_slice(&krate.0.0);
     seed[32] = kind;
-    seed[33..].copy_from_slice(&n.widen_to::<u64>().to_le_bytes());
+    seed[33..].copy_from_slice(&(n as u64).to_le_bytes());
     let mut bytes = ContentId::of("blaze-impls test item", &seed).0;
     bytes[..8].copy_from_slice(&krate.prefix());
     bytes[8] &= !ItemKey::INNER;
@@ -254,7 +253,7 @@ fn graph_bytes(world: &World, order: &[usize], dep_order: &[Vec<usize>]) -> Resu
             deps: &deps[krate],
         })
         .collect();
-    let bytes = build_crate_graph(&inputs, blaze_own::testing::heap().alloc()).map_err(harness)?;
+    let bytes = build_crate_graph(&inputs).map_err(harness)?;
     Ok(Aligned::copy_from(&bytes))
 }
 
@@ -275,9 +274,8 @@ fn index_of(graph: &CrateGraphView<'_>, key: CrateItemKey) -> Result<CrateIndex,
 fn test_index(
     krate: CrateItemKey,
     rows: &[ImplRow],
-) -> Result<CrateImpls<'static>, ImplIndexError> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let index = build_impl_index(krate, rows, alloc)?;
+) -> Result<CrateImpls, ImplIndexError> {
+    let index = build_impl_index(krate, rows)?;
     Ok(index)
 }
 
@@ -290,7 +288,7 @@ struct Records {
 }
 
 impl Records {
-    fn of(built: &CrateImpls<'_>) -> Records {
+    fn of(built: &CrateImpls) -> Records {
         Records {
             no_impls_of: Aligned::copy_from(&built.no_impls_of),
             directory: Aligned::copy_from(&built.directory),
@@ -395,7 +393,7 @@ fn naive_candidates(
     let exact = |row: &ImplRow| !goal.files_no_impl() && row.shape == goal;
     for krate in world.members(from) {
         let at = index_of(graph, world.keys[krate])?.get();
-        let bit = at.widen_to::<usize>();
+        let bit = at as usize;
         let can_name = names_trait[bit / 64] & (1 << (bit % 64)) != 0;
         for row in &world.impls[krate] {
             // The documented order within a crate: shape, blanket, unread at the shape,
@@ -692,7 +690,7 @@ fn unread_rows_are_filed_and_read_flags_that_clash_are_refused() -> Result<(), B
 }
 
 /// Each bucket's key and content id, by key.
-fn bucket_ids(built: &CrateImpls<'_>) -> BTreeMap<BucketKey, ContentId> {
+fn bucket_ids(built: &CrateImpls) -> BTreeMap<BucketKey, ContentId> {
     built.buckets.iter().map(|it| (it.key, it.id)).collect()
 }
 
@@ -816,13 +814,11 @@ fn no_impls_of_never_says_none(tape: &Tape, filter: Filter) -> Result<(), Broke>
 
 #[test]
 fn no_impls_of_never_says_none_when_there_is_one() {
-    blaze_sim::control(
-        Config::cases(256),
-        Filter::AsBuilt,
-        Filter::DropsABucket,
-        "said none",
-        no_impls_of_never_says_none,
-    );
+    blaze_sim::check(Config::cases(256), |tape| no_impls_of_never_says_none(tape, Filter::AsBuilt));
+    let verdict = blaze_sim::search(Config::cases(256), |tape| {
+        no_impls_of_never_says_none(tape, Filter::DropsABucket)
+    });
+    assert!(matches!(verdict, Verdict::Failed(_)), "the dropped-bucket control passed: {verdict:?}");
 }
 
 /// core, alloc and std, each defining lang items, and a user crate depending on std.
@@ -844,12 +840,12 @@ fn sysroot(extra_in_alloc: &[&str]) -> Sysroot {
     let defined: [&[&str]; 3] = [&["sized", "copy"], &["owned_box"], &["termination"]];
     let mut store = Store::default();
     for (at, names) in defined.iter().enumerate() {
-        let mut items: Vec<(LangName, ItemKey)> =
+        let mut items: Vec<(LangName<'_>, ItemKey)> =
             names.iter().enumerate().map(|(n, name)| (lang(name), item(keys[at], KIND_LANG, n))).collect();
         if at == 1 {
             items.extend(extra_in_alloc.iter().enumerate().map(|(n, name)| (lang(name), item(keys[at], KIND_LANG, 100 + n))));
         }
-        let bytes = match build_lang_items(keys[at], &items, blaze_own::testing::heap().alloc()) {
+        let bytes = match build_lang_items(keys[at], &items) {
             Ok(bytes) => bytes,
             Err(error) => panic!("the sysroot's lang items are refused: {error}"),
         };
@@ -874,7 +870,7 @@ fn sysroot(extra_in_alloc: &[&str]) -> Sysroot {
         CrateInput { key: keys[2], edition: Edition::E2024, flags: lang_items, deps: &std_deps },
         CrateInput { key: keys[1], edition: Edition::E2024, flags: lang_items, deps: &alloc_deps },
     ];
-    let graph = match build_crate_graph(&inputs, blaze_own::testing::heap().alloc()) {
+    let graph = match build_crate_graph(&inputs) {
         Ok(bytes) => Aligned::copy_from(&bytes),
         Err(error) => panic!("the sysroot's graph is refused: {error}"),
     };
@@ -925,7 +921,7 @@ fn a_long_lang_item_name_round_trips() {
     let names = ["panic_misaligned_pointer_dereference", "sized", "a", long.as_str()];
     let items: Vec<(LangName<'_>, ItemKey)> =
         names.iter().enumerate().map(|(n, name)| (lang(name), item(krate, KIND_LANG, n))).collect();
-    let bytes = match build_lang_items(krate, &items, blaze_own::testing::heap().alloc()) {
+    let bytes = match build_lang_items(krate, &items) {
         Ok(bytes) => Aligned::copy_from(&bytes),
         Err(error) => panic!("the long names are refused: {error}"),
     };
@@ -964,7 +960,7 @@ fn a_duplicate_lang_item_is_the_typed_error() {
     // Within one crate, the builder refuses it.
     let krate = crate_key(9);
     let (a, b) = (item(krate, KIND_LANG, 0), item(krate, KIND_LANG, 1));
-    let refused = build_lang_items(krate, &[(lang("copy"), b), (lang("copy"), a)], blaze_own::testing::heap().alloc());
+    let refused = build_lang_items(krate, &[(lang("copy"), b), (lang("copy"), a)]);
     let (first, second) = if a < b { (a, b) } else { (b, a) };
     assert_eq!(refused, Err(LangItemsError::Duplicate { krate, name: lang("copy"), first, second }));
 }

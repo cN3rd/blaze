@@ -2,11 +2,9 @@
 //! [`TokensBuilder::finish`] writes the record's bytes once. Everything [`crate::Tokens::open`]
 //! checks is checked here first, by the same functions, so a finished record always opens.
 //!
-//! The builder's columns live in its caller's arena; the two transient lookup maps use
-//! hashbrown on the global heap and free on drop. The record's bytes are written once by
-//! [`Writer`] over the arena's [`Bump`](blaze_own::Bump) handle and returned as its slice.
+//! The builder's columns and two transient lookup maps use the global heap. The record's
+//! bytes are written once by [`Writer`] and returned as an owned buffer.
 
-use blaze_own::cap::VecInCompat;
 use core::fmt;
 use core::hash::BuildHasher;
 use core::mem::size_of_val;
@@ -14,9 +12,7 @@ use core::mem::size_of_val;
 use blaze_format_core::{Own, Placed, Slice, Unfit, Writer, WriterOpts};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use core::marker::PhantomData;
 use alloc::vec::Vec;
-use blaze_own::Arena;
 
 use crate::form::{
     Ctx, CtxNode, MAX_TOKENS, NO_LEXEME, NodeRow, Origin, PAD, TOKENS_SCHEMA, TokenRange,
@@ -81,9 +77,8 @@ impl fmt::Display for BuildError {
 
 impl core::error::Error for BuildError {}
 
-/// The writer of one token record, every column in the arena borrowed for `'b` (passed to each
-/// method that may grow one): 11 columns and two hashbrown-backed indexes.
-pub struct TokensBuilder<'b> {
+/// The writer of one token record: 11 columns and two hashbrown-backed indexes.
+pub struct TokensBuilder {
     words: Vec<u32>,
     lexeme_of: Vec<u32>,
     ctxs: Vec<u32>,
@@ -99,50 +94,22 @@ pub struct TokensBuilder<'b> {
     nodes: Vec<NodeRow>,
     node_indexes: Map<CtxNode, u32, foldhash::fast::FixedState>,
     groups: Vec<TokenRange>,
-    _brand: PhantomData<&'b ()>,
 }
 
-// The public builder can be abandoned before finish, including on a failed expansion.
-// All columns are arena-backed and Copy. Consume them just as DropWith<Arena> does.
-impl Drop for TokensBuilder<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.words, Vec::new()));
-        drop(core::mem::replace(&mut self.lexeme_of, Vec::new()));
-        drop(core::mem::replace(&mut self.ctxs, Vec::new()));
-        drop(core::mem::replace(&mut self.origin_values, Vec::new()));
-        drop(core::mem::replace(&mut self.origin_tags, Vec::new()));
-        drop(core::mem::replace(&mut self.joined, Vec::new()));
-        drop(core::mem::replace(&mut self.lexeme_ends, Vec::new()));
-        drop(core::mem::replace(&mut self.lexeme_bytes, Vec::new()));
-        drop(core::mem::replace(&mut self.chain, Vec::new()));
-        drop(core::mem::replace(&mut self.nodes, Vec::new()));
-        drop(core::mem::replace(&mut self.groups, Vec::new()));
-    }
-}
-
-// Each call may supply a different live arena. Never pass an old block to the new
-// allocator's grow hook. Copy into a fresh, geometrically sized block on overflow.
 #[inline]
 fn append_column<T: Copy>(
     column: &mut Vec<T>,
     values: &[T]
 ) -> Result<(), BuildError> {
-    let capacity = column.capacity();
-    if capacity != 0 && values.len() > capacity - column.len() {
-        let required = column.len().checked_add(values.len())
-            .ok_or(BuildError::TooLarge { what: "token column length" })?;
-        let doubled = capacity.saturating_mul(2).min(crate::form::at(u32::MAX));
-        let mut next = Vec::with_capacity(required.max(doubled));
-        next.extend_from_slice(column.as_slice());
-        drop(core::mem::replace(column, next));
-    }
+    column.len().checked_add(values.len())
+        .ok_or(BuildError::TooLarge { what: "token column length" })?;
     column.extend_from_slice(values);
     Ok(())
 }
 
-impl<'b> TokensBuilder<'b> {
+impl TokensBuilder {
     /// An empty builder: nothing allocated until the first token, context or group.
-    pub const fn new() -> TokensBuilder<'b> {
+    pub const fn new() -> TokensBuilder {
         TokensBuilder {
             words: Vec::new(),
             lexeme_of: Vec::new(),
@@ -157,7 +124,6 @@ impl<'b> TokensBuilder<'b> {
             nodes: Vec::new(),
             node_indexes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             groups: Vec::new(),
-            _brand: PhantomData,
         }
     }
 
@@ -169,7 +135,7 @@ impl<'b> TokensBuilder<'b> {
     /// The context of `node`: the one made before for an equal node, else a new one after
     /// every earlier one, so the table is a function of the order contexts are first asked
     /// for. A chain may contain at most 1024 marks above its root.
-    pub fn context(&mut self, arena: Arena<'b>, node: CtxNode) -> Result<Ctx, BuildError> {
+    pub fn context(&mut self, node: CtxNode) -> Result<Ctx, BuildError> {
         if !Ctx::is_in(node.parent.raw(), self.nodes.len()) {
             return Err(BuildError::Parent);
         }
@@ -190,7 +156,7 @@ impl<'b> TokensBuilder<'b> {
     }
 
     /// Appends `token`, giving its index.
-    pub fn push(&mut self, arena: Arena<'b>, token: NewToken<'_>) -> Result<u32, BuildError> {
+    pub fn push(&mut self, token: NewToken<'_>) -> Result<u32, BuildError> {
         let index = u32::try_from(self.len())
             .ok()
             // Tokens::open checks the count after this push against the exclusive limit.
@@ -202,7 +168,7 @@ impl<'b> TokensBuilder<'b> {
             .map_err(|what| BuildError::Word { token: index, what })?;
         let lexeme = match (needs_lexeme(kind), token.lexeme) {
             (true, Some(text)) if !text.is_empty() || kind == parser::SyntaxKind::ERROR => {
-                self.lexeme(arena, text)?
+                self.lexeme(text)?
             }
             (true, None | Some(_)) => {
                 return Err(BuildError::Lexeme {
@@ -260,14 +226,14 @@ impl<'b> TokensBuilder<'b> {
         Ok(())
     }
 
-    /// The record's bytes, in the arena for `'b`: equal tokens, contexts and groups pushed in
+    /// The record's bytes: equal tokens, contexts and groups pushed in
     /// the same order give equal bytes (rule 25). Mutable, so a test can break one field.
     /// Visible delimiters and invisible groups must nest together.
     /// Each may nest up to 1024 levels independently.
-    pub fn finish(mut self, arena: Arena<'b>) -> Result<&'b mut [u8], BuildError> {
+    pub fn finish(mut self) -> Result<Vec<u8>, BuildError> {
         let tokens = self.len();
         for (row, group) in self.groups.iter().enumerate() {
-            if crate::form::at(group.end) > tokens {
+            if (group.end as usize) > tokens {
                 let Ok(row) = u32::try_from(row) else {
                     return Err(BuildError::TooLarge { what: "groups" });
                 };
@@ -282,7 +248,7 @@ impl<'b> TokensBuilder<'b> {
             append_column(&mut self.words, &[parser::Tokens::EOF_WORD; PAD])?;
         };
         // The first root field must reach back over every column with an i32.
-        // Reject impossible records before allocating a second copy in the arena.
+        // Reject impossible records before allocating the record buffer.
         // slice_as below checks the exact distances, including alignment padding.
         let columns = [
             size_of_val(self.words.as_slice()),
@@ -299,14 +265,12 @@ impl<'b> TokensBuilder<'b> {
         let payload = columns.iter().copied().fold(0usize, usize::saturating_add);
         let overhead = blaze_format_core::HEADER_LEN + size_of::<TokensRoot>()
             + (columns.len() + 1) * (blaze_format_core::ALIGN - 1);
-        if payload > crate::form::at(i32::MIN.unsigned_abs())
+        if payload > (i32::MIN.unsigned_abs() as usize)
             || isize::try_from(payload.saturating_add(overhead)).is_err()
         {
             return Err(BuildError::TooLarge { what: "bytes in a relative column offset" });
         }
-        // `Writer` grows its buffer across calls, so it holds an allocator (unmanaged-conversion
-        // step 9): the arena's `Bump` handle, whose buffer `into_bump_slice` hands back for `'b`.
-        let mut out = Writer::new(WriterOpts { schema: TOKENS_SCHEMA, alloc: Own(arena.bump()), capacity: None });
+        let mut out = Writer::new(WriterOpts { schema: TOKENS_SCHEMA, alloc: Own, capacity: None });
         let words = Placed::push(&mut out, &self.words);
         let lexeme_of = Placed::push(&mut out, &self.lexeme_of);
         let ctxs = Placed::push(&mut out, &self.ctxs);
@@ -348,15 +312,15 @@ impl<'b> TokensBuilder<'b> {
         debug_assert_eq!(next, at + wide(size_of::<TokensRoot>()));
         let written = out.push(&root);
         debug_assert_eq!(written, at);
-        Ok(out.finish(at).into_bump_slice())
+        Ok(out.finish(at))
     }
 
     /// The number of lexeme `text`: the one it was given when first seen, else the next.
-    fn lexeme(&mut self, arena: Arena<'b>, text: &str) -> Result<u32, BuildError> {
+    fn lexeme(&mut self, text: &str) -> Result<u32, BuildError> {
         let hash = FixedState::default().hash_one(text.as_bytes());
         let mut seen = self.lexeme_heads.get(&hash).copied();
         while let Some(index) = seen {
-            let k = crate::form::at(index);
+            let k = index as usize;
             let Some(bytes) = lexeme_span(&self.lexeme_ends, k)
                 .and_then(|span| self.lexeme_bytes.as_slice().get(span)) else {
                 unreachable!("the lexeme table contains only complete byte ranges");
@@ -394,7 +358,7 @@ impl<'b> TokensBuilder<'b> {
     }
 }
 
-impl Default for TokensBuilder<'_> {
+impl Default for TokensBuilder {
     fn default() -> Self {
         TokensBuilder::new()
     }

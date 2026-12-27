@@ -3,7 +3,6 @@
 //! and hold no address and no time (point 6).
 
 use blaze_code::record::Symbol;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 /// One sample, as the sampler writes it into its ring: on macOS the control thread with the
@@ -41,46 +40,25 @@ pub struct EdgeRow {
 }
 
 /// The profile record of a run: rows sorted by symbol, edges by (caller, callee); unique.
-/// Grow the public buffers with the allocator passed to [`Self::new_in`], which also frees them.
-pub struct Profile<'a> {
-    alloc: Alloc<'a>,
+pub struct Profile {
     pub rows: Vec<ProfileRow>,
     pub edges: Vec<EdgeRow>,
 }
 
-impl Drop for Profile<'_> {
-    fn drop(&mut self) {
-        { 
-            self.rows.clear(); self.rows.shrink_to_fit();
-            self.edges.clear(); self.edges.shrink_to_fit();
-        }
-    }
-}
-
-impl<'a> Profile<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Profile<'a> {
-        Profile { alloc, rows: Vec::new(), edges: Vec::new() }
+impl Profile {
+    pub fn new() -> Profile {
+        Profile { rows: Vec::new(), edges: Vec::new() }
     }
 }
 
 /// The startup record: the functions in the order the run first called them before `main`
 /// returned control to the program (the order IS the content: not sorted; unique).
-/// Grow the public buffers with the allocator passed to [`Self::new_in`], which also frees them.
-pub struct Startup<'a> {
-    alloc: Alloc<'a>,
+pub struct Startup {
     pub order: Vec<Symbol>,
 }
 
-impl Drop for Startup<'_> {
-    fn drop(&mut self) {
-        { 
-            self.order.clear(); self.order.shrink_to_fit();
-        }
-    }
-}
-
-impl<'a> Startup<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Startup<'a> {
-        Startup { alloc, order: Vec::new() }
+impl Startup {
+    pub fn new() -> Startup {
+        Startup { order: Vec::new() }
     }
 }

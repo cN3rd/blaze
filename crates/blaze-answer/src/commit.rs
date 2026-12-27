@@ -4,10 +4,7 @@
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
 use blaze_id::ContentId;
-use blaze_own::ABTreeMap;
-use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
-use blaze_own::LenIdx;
 use alloc::vec::Vec;
 
 use crate::answer::{AnswerView, SegmentRef, encode_root};
@@ -61,31 +58,22 @@ pub enum Write {
 
 /// What a commit asks of the store: the writes, in order. The root's write is the commit; a
 /// crash before it leaves the last root whole.
-pub struct Effects<'m> {
+pub struct Effects {
     pub serial: Serial,
     lines: LinesKey,
-    buffers: EffectBuffers<'m>,
+    buffers: EffectBuffers,
 }
 
-// Keep the public owner ordinary. A guard consumes the entire linear bundle
-// even when a commit fails before writing its root.
-struct EffectBuffers<'m> {
+struct EffectBuffers {
     writes: Vec<Write>,
     segments: Vec<SegmentRef>,
     records: Vec<(Name, Key)>,
-    alloc: Alloc<'m>,
 }
 
-impl<'m> Effects<'m> {
-    fn new(serial: Serial, lines: LinesKey, alloc: Alloc<'m>) -> Self {
-        fn release( buffers: EffectBuffers<'_>) {
-            let EffectBuffers { writes, segments, records, alloc } = buffers;
-            drop(writes);
-            drop((segments, records));
-        }
-        let buffers = EffectBuffers { writes: Vec::new(), segments: Vec::new(), records: Vec::new(), alloc };
-        let release: for<'a> fn(EffectBuffers<'a>) = release;
-        Self { serial, lines, buffers: buffers }
+impl Effects {
+    fn new(serial: Serial, lines: LinesKey) -> Self {
+        let buffers = EffectBuffers { writes: Vec::new(), segments: Vec::new(), records: Vec::new() };
+        Self { serial, lines, buffers }
     }
 
     fn push_segment(&mut self, kind: SegmentKind,  bytes: Vec<u8>) {
@@ -159,22 +147,21 @@ impl<'m> Effects<'m> {
 /// One request's change to the answer `last`, on the coordinator: it gives ids to new names and
 /// cells, computes moves and index changes from each task's new row or tombstone, and writes
 /// the next answer's segments and root ([`Commit::finish`]).
-pub struct Commit<'v, 'a, 'm> {
+pub struct Commit<'v, 'a> {
     last: &'v AnswerView<'a>,
     serial: Serial,
     plant: Plant,
-    buffers: CommitBuffers<'m>,
-    new_tasks: ABTreeMap<'m, Name, TaskId>,
-    new_cells: ABTreeMap<'m, (TaskId, [u8; 16]), CellNo>,
-    moved: ABTreeMap<'m, u32, u64>,
+    buffers: CommitBuffers,
+    new_tasks: BTreeMap<Name, TaskId>,
+    new_cells: BTreeMap<(TaskId, [u8; 16]), CellNo>,
+    moved: BTreeMap<u32, u64>,
     /// Whether each task this request put or retired is owed from now on.
     /// Every successful row or tombstone inserts a key, even when its value
     /// is false. Key presence therefore rules out a second value for the task.
-    owed: ABTreeMap<'m, u32, bool>,
+    owed: BTreeMap<u32, bool>,
 }
 
-struct CommitBuffers<'m> {
-    alloc: Alloc<'m>,
+struct CommitBuffers {
     dict: DictBuilder,
     rows: RowsBuilder,
     records: Vec<(Name, Key)>,
@@ -186,18 +173,10 @@ struct CommitBuffers<'m> {
     owed_cells: Option<Vec<(u32, u64)>>,
 }
 
-impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
+impl<'v, 'a> Commit<'v, 'a> {
     /// The request after `last`: its serial is the next.
-    pub fn new(last: &'v AnswerView<'a>, plant: Plant, alloc: Alloc<'m>) -> Commit<'v, 'a, 'm> {
-        fn release( buffers: CommitBuffers<'_>) {
-            let CommitBuffers { alloc, dict, rows, records, entries, plans, findings, owed_cells } = buffers;
-            drop((dict, rows));
-            drop((records, owed_cells));
-            drop((entries, (plans, findings)));
-        }
-        let release: for<'b> fn(CommitBuffers<'b>) = release;
+    pub fn new(last: &'v AnswerView<'a>, plant: Plant) -> Commit<'v, 'a> {
         let buffers = CommitBuffers {
-            alloc,
             dict: DictBuilder::new(last.tasks(), last.cells()),
             rows: RowsBuilder::new(),
             records: Vec::new(),
@@ -210,7 +189,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             last,
             serial: Serial(last.serial().0 + 1),
             plant,
-            buffers: buffers,
+            buffers,
             new_tasks: BTreeMap::new(),
             new_cells: BTreeMap::new(),
             moved: BTreeMap::new(),
@@ -248,7 +227,6 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
     /// The owed cells from this request on, whole, each with the request it moved in. Not given:
     /// the last answer's stand.
     pub fn owe_cells(&mut self, cells: &[(CellNo, Serial)]) -> Result<(), AnswerError> {
-        let alloc = self.buffers.alloc;
         {
             let mut sorted = Vec::with_capacity(cells.len().min(4096));
             for (i, (cell, at)) in cells.iter().enumerate() {
@@ -333,7 +311,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             return self.last.definer(cell).ok_or(AnswerError::UnknownCell { cell });
         }
         match cell.0 < self.cells() {
-            true => self.buffers.dict.definer((cell.0 - self.last.cells()).to_usize()).ok_or(AnswerError::UnknownCell { cell }),
+            true => self.buffers.dict.definer((cell.0 - self.last.cells()) as usize).ok_or(AnswerError::UnknownCell { cell }),
             false => Err(AnswerError::UnknownCell { cell }),
         }
     }
@@ -373,12 +351,12 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             return Err(AnswerError::RowSerial { task, serial: from });
         }
         if !crate::segment::valid_flags(row.flags, reads.len(), defines.len()) {
-            return Err(AnswerError::Bounds { segment: crate::ROOT, section: "row flags", at: task.0.to_usize() });
+            return Err(AnswerError::Bounds { segment: crate::ROOT, section: "row flags", at: (task.0 as usize) });
         }
         self.check_value(task)?;
         self.known_task(row.file)?;
-        let read_count = u32::from_usize(reads.len())
-            .filter(|count| count.to_usize() <= MAX_READS_PER_ROW)
+        let read_count = u32::try_from(reads.len()).ok()
+            .filter(|count| (*count as usize) <= MAX_READS_PER_ROW)
             .ok_or(AnswerError::Cap { what: "reads a row", cap: len64(MAX_READS_PER_ROW) })?;
         for cell in reads.iter() {
             if cell.0 >= self.cells() {
@@ -481,7 +459,6 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         if old.is_some_and(|row| row.reads().eq(new.iter().copied())) {
             return Ok(());
         }
-        let alloc = self.buffers.alloc;
         {
             let was = Self::distinct(old.into_iter().flat_map(|row| {
                 // A zero-width list stores one base even for 2^24 - 1 reads.
@@ -499,7 +476,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 if added.next_if_eq(&cell).is_some() {
                     continue;
                 }
-                if self.plant == Plant::LastReaderRemovalDropped && self.last.readers(cell, alloc)?.as_slice() == [task] {
+                if self.plant == Plant::LastReaderRemovalDropped && self.last.readers(cell)?.as_slice() == [task] {
                     continue;
                 }
                 self.buffers.entries.push((cell.0, task.0, -1));
@@ -527,16 +504,15 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
     /// The next answer: its new segments and its root over them and every live segment of the
     /// last. Past [`MAX_SEGMENTS`] segments or [`MAX_RUNS`] runs it is
     /// [`AnswerError::CompactionOwed`], and nothing is written.
-    pub fn finish(mut self, tree: &TreeDigest, summary: &[u8], lines: &LinesKey) -> Result<Effects<'m>, AnswerError> {
+    pub fn finish(mut self, tree: &TreeDigest, summary: &[u8], lines: &LinesKey) -> Result<Effects, AnswerError> {
         if self.serial.0 == u64::MAX {
             return Err(AnswerError::Cap { what: "request serial", cap: u64::MAX - 1 });
         }
         if summary.len() > MAX_SUMMARY {
             return Err(AnswerError::Cap { what: "summary bytes", cap: len64(MAX_SUMMARY) });
         }
-        let alloc = self.buffers.alloc;
         let serial = self.serial;
-        let mut effects = Effects::new(serial, *lines, alloc);
+        let mut effects = Effects::new(serial, *lines);
         core::mem::swap(&mut effects.buffers.records, &mut self.buffers.records);
         {
             let buffers = &mut self.buffers;
@@ -597,10 +573,10 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
 /// stored), every cell that ever moved, every run merged with cancelled pairs dropped. The same
 /// serial, tree, summary and lines; the old segments stay readable until the caller deletes them
 /// after the new root is written.
-pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Result<Effects<'m>, AnswerError> {
+pub fn compact(last: &AnswerView<'_>, plant: Plant) -> Result<Effects, AnswerError> {
     DictBuilder::check_size(last.tasks(), last.cells())?;
     let serial = last.serial();
-    let mut effects = Effects::new(serial, last.lines(), alloc);
+    let mut effects = Effects::new(serial, last.lines());
     {
         let mut dict = DictBuilder::new(0, 0);
         let mut rows = RowsBuilder::new();
@@ -675,7 +651,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
 
 #[cfg(test)]
 mod tests {
-    
+
 use blaze_drive::cells::Cell;
     use blaze_drive::key::{Key, Kind, Name};
     use blaze_id::ContentId;
@@ -688,7 +664,7 @@ use blaze_drive::cells::Cell;
         Serial, TaskId, TreeDigest, must_ok, must_some,
     };
 
-    fn segment<'a>(effects: &'a Effects<'_>, id: ContentId) -> Option<&'a [u8]> {
+    fn segment<'a>(effects: &'a Effects, id: ContentId) -> Option<&'a [u8]> {
         effects.writes().iter().find_map(|write| match write {
             Write::Segment { at, bytes } if at.id == id => Some(bytes.as_slice()),
             Write::Segment { .. } | Write::Root { .. } => None,
@@ -711,9 +687,9 @@ use blaze_drive::cells::Cell;
 
     #[test]
     fn rejected_values_leave_the_task_available_for_retry() {
-        let heap = blaze_own::testing::heap();
-        let empty = AnswerView::empty(Plant::None, heap.shared());
-        let mut commit = Commit::new(&empty, Plant::None, heap.alloc());
+
+        let empty = AnswerView::empty(Plant::None);
+        let mut commit = Commit::new(&empty, Plant::None);
         let task = must_ok(commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
         let cell = must_ok(commit.cell(task, Cell([2; 16])), "register cell");
         let row = input(task);
@@ -725,16 +701,16 @@ use blaze_drive::cells::Cell;
         must_ok(commit.put_row(task, &row, &[cell], &[define]), "write row");
         assert_eq!(commit.retire(task), Err(AnswerError::TwoValues { task }));
         let effects = must_ok(commit.finish(&TreeDigest::default(), &[], &LinesKey::default()), "finish commit");
-        let view = must_ok(AnswerView::open(effects.root(), |at| segment(&effects, at.id), Plant::None, heap.shared()), "open answer");
+        let view = must_ok(AnswerView::open(effects.root(), |at| segment(&effects, at.id), Plant::None), "open answer");
         assert_eq!(view.digest(cell), define.1);
-        assert_eq!(must_ok(view.readers(cell, heap.alloc()), "read postings").as_slice(), &[task]);
+        assert_eq!(must_ok(view.readers(cell), "read postings").as_slice(), &[task]);
     }
 
     #[test]
     fn failed_rows_cannot_define_and_unmade_rows_cannot_read_or_define() {
-        let heap = blaze_own::testing::heap();
-        let empty = AnswerView::empty(Plant::None, heap.shared());
-        let mut commit = Commit::new(&empty, Plant::None, heap.alloc());
+
+        let empty = AnswerView::empty(Plant::None);
+        let mut commit = Commit::new(&empty, Plant::None);
         let task = must_ok(commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
         let cell = must_ok(commit.cell(task, Cell([2; 16])), "register cell");
         let failed = RowIn { flags: Flags(Flags::FAILED), ..input(task) };
@@ -749,9 +725,9 @@ use blaze_drive::cells::Cell;
 
     #[test]
     fn invalid_debt_cannot_replace_the_pending_set_or_hide_a_row() {
-        let heap = blaze_own::testing::heap();
-        let empty = AnswerView::empty(Plant::None, heap.shared());
-        let mut commit = Commit::new(&empty, Plant::None, heap.alloc());
+
+        let empty = AnswerView::empty(Plant::None);
+        let mut commit = Commit::new(&empty, Plant::None);
         let task = must_ok(commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
         let cell = must_ok(commit.cell(task, Cell([2; 16])), "register cell");
         let owed = (cell, commit.serial());
@@ -765,36 +741,11 @@ use blaze_drive::cells::Cell;
         }
         must_ok(commit.put_row(task, &input(task), &[], &[]), "write row");
         let effects = must_ok(commit.finish(&TreeDigest([3; 32]), &[], &LinesKey([0; 32])), "finish commit");
-        let view = must_ok(AnswerView::open(effects.root(), |at| segment(&effects, at.id), Plant::None, heap.shared()), "open answer");
+        let view = must_ok(AnswerView::open(effects.root(), |at| segment(&effects, at.id), Plant::None), "open answer");
         assert!(view.owed_cells().eq([owed]));
         assert_eq!(must_some(view.row(task), "committed row").flags(), Flags(0));
     }
 
-    #[test]
-    fn abandoned_and_finished_commits_release_their_buffers() {
-        let heap = blaze_own::testing::heap();
-        let counting = blaze_own::testing::Counting::new(heap.alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        let alloc = erased.handle();
-        let empty = AnswerView::empty(Plant::None, heap.shared());
-        for finish in [false, true] {
-            {
-                let mut commit = Commit::new(&empty, Plant::None, alloc);
-                let task = must_ok(commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
-                let cell = must_ok(commit.cell(task, Cell([2; 16])), "register cell");
-                let owed = (cell, commit.serial());
-                must_ok(commit.owe_cells(&[owed]), "record owed cells");
-                assert!(matches!(commit.owe_cells(&[owed, owed]), Err(AnswerError::OwedTwice { .. })));
-                must_ok(commit.owe_cells(&[owed]), "record owed cells");
-                must_ok(commit.put_row(task, &input(task), &[cell], &[]), "write row");
-                if finish {
-                    let effects = must_ok(commit.finish(&TreeDigest([3; 32]), &[], &LinesKey([0; 32])), "finish commit");
-                    assert!(!effects.root().is_empty());
-                }
-            }
-            counting.assert_empty();
-        }
-    }
 
     /// An edit replaces one of the reader's producers and reorders its remaining observations.
     /// The run has exactly the two membership changes. After restart the removed producer has
@@ -802,10 +753,10 @@ use blaze_drive::cells::Cell;
     #[test]
     fn reader_postings_equal_the_membership_difference() {
         const UNCHANGED: u32 = 100_000;
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let empty = AnswerView::empty(Plant::None, heap.shared());
-        let mut first = Commit::new(&empty, Plant::None, alloc);
+
+
+        let empty = AnswerView::empty(Plant::None);
+        let mut first = Commit::new(&empty, Plant::None);
         let producer = must_ok(first.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
         let reader = must_ok(first.task(Name { kind: Kind::BodyCheck, subject: ContentId([2; 32]) }), "register task");
         let row = input(reader);
@@ -818,35 +769,30 @@ use blaze_drive::cells::Cell;
             let added = must_some(reads.pop(), "spare cell");
             must_ok(first.put_row(reader, &row, &reads, &[]), "write row");
             let base = must_ok(first.finish(&TreeDigest([1; 32]), &[], &LinesKey([0; 32])), "finish commit");
-            let last = must_ok(AnswerView::open(base.root(), |at| segment(&base, at.id), Plant::None, heap.shared()), "open answer");
+            let last = must_ok(AnswerView::open(base.root(), |at| segment(&base, at.id), Plant::None), "open answer");
             reads.reverse();
-            let mut reorder = Commit::new(&last, Plant::None, alloc);
+            let mut reorder = Commit::new(&last, Plant::None);
             must_ok(reorder.put_row(reader, &row, &reads, &[]), "write row");
             let reordered = must_ok(reorder.finish(&TreeDigest([2; 32]), &[], &LinesKey([0; 32])), "finish commit");
             assert!(reordered.written_run().is_none(), "observation order leaves posting membership unchanged");
 
             *must_some(reads.last_mut(), "last read") = added;
-            let mut next = Commit::new(&last, Plant::None, alloc);
+            let mut next = Commit::new(&last, Plant::None);
             must_ok(next.put_row(reader, &row, &reads, &[]), "write row");
             let edited = must_ok(next.finish(&TreeDigest([2; 32]), &[], &LinesKey([0; 32])), "finish commit");
             let run = must_some(edited.written_run(), "postings for changed membership");
             let changes = must_ok(RunView::open(run, SegmentKind::Run, 0), "open postings");
             assert!(changes.all().eq([(removed.0, reader.0, -1), (added.0, reader.0, 1)]));
             let reopened = must_ok(
-                AnswerView::open(
-                    edited.root(),
-                    |at| segment(&edited, at.id).or_else(|| segment(&base, at.id)),
-                    Plant::None,
-                    heap.shared(),
-                ),
+                AnswerView::open(edited.root(), |at| segment(&edited, at.id).or_else(|| segment(&base, at.id)), Plant::None),
                 "reopen edited answer",
             );
             assert!(must_some(reopened.row(reader), "committed row").reads().eq(reads.iter().copied()));
-            assert_eq!(must_ok(reopened.readers(added, alloc), "read postings").as_slice(), &[reader]);
-            let mut moved = Commit::new(&reopened, Plant::None, alloc);
+            assert_eq!(must_ok(reopened.readers(added), "read postings").as_slice(), &[reader]);
+            let mut moved = Commit::new(&reopened, Plant::None);
             must_ok(moved.put_row(producer, &row, &[], &[(removed, CellDigest::of(&ContentId([7; 32])))]), "write row");
             assert!(moved.moved().eq([removed]));
-            assert!(must_ok(reopened.readers(removed, alloc), "read postings").is_empty(), "moving the removed producer schedules no reader");
+            assert!(must_ok(reopened.readers(removed), "read postings").is_empty(), "moving the removed producer schedules no reader");
         }
     }
 }

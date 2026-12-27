@@ -278,10 +278,10 @@ dependencies = [
 name = "blaze-cli-journal"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blake3",
  "blaze-paths",
  "blaze-sim",
- "blaze-tool-rt",
  "const-hex",
  "minicbor",
  "object",

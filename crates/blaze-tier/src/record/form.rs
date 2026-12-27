@@ -68,6 +68,7 @@
 //! Relocation kinds by byte: Page21 0, PageOff12 1, Branch26 2, GotPage21 3, GotPageOff12 4, Abs64
 //! 5, Pc32 6, GotPc32 7 (piece 0's discriminants).
 
+use alloc::vec::Vec;
 use core::fmt;
 
 use blaze_code::record::{
@@ -76,9 +77,6 @@ use blaze_code::record::{
 };
 use blaze_code::unwind::{Action, Frame, INST, Row, Unwind, UnwindError, from_raw_rows};
 use blaze_ids::Hasher;
-use blaze_own::blaze_int::{Cast, idx};
-use blaze_own::Alloc;
-use blaze_own::cap;
 
 use super::declared::{self, Declared, DeclaredKind, DeclaredRow};
 use super::{Emitted, InlineFrame, Live, LoopHeader, OUTERMOST, Place, Poll, Position, Reloc, RelocKind};
@@ -425,19 +423,19 @@ impl fmt::Display for FormError {
 impl core::error::Error for FormError {}
 
 /// A record in its one canonical form ([`seal`]): the only form that encodes.
-pub struct Sealed<'a> {
-    record: Emitted<'a>,
+pub struct Sealed {
+    record: Emitted,
     /// The unwind frame's word (`Frame::word`), 0 for none: computed once by the seal.
     unwind_word: u32,
     counts: [u32; SECTIONS],
 }
 
-impl<'a> Sealed<'a> {
-    pub fn record(&self) -> &Emitted<'a> {
+impl Sealed {
+    pub fn record(&self) -> &Emitted {
         &self.record
     }
 
-    pub fn into_record(self) -> Emitted<'a> {
+    pub fn into_record(self) -> Emitted {
         self.record
     }
 
@@ -449,20 +447,20 @@ impl<'a> Sealed<'a> {
 
 /// `e` in its one canonical form: the module's documentation lists what is sorted and what is
 /// refused. Every rule of the form is checked here once, so a [`Sealed`] needs no check again
-/// (rule 74). The scratch lists are in the record's own allocator (the one its lists are in).
+/// (rule 74).
 ///
 /// Records containing `x86_64` relocations (`Pc32` / `GotPc32`) are automatically tagged with
 /// [`FLAG_X86_64`] so variable-length instruction offsets are accepted for loops, polls, unwind
 /// rows, and traps; ARM64 records keep strict 4-byte alignment verification.
-pub fn seal<'a>(e: Emitted<'a>) -> Result<Sealed<'a>, FormError> {
+pub fn seal(e: Emitted) -> Result<Sealed, FormError> {
     let is_x64 = e.is_x86_64 || e.relocs.iter().any(|r| matches!(r.kind, RelocKind::Pc32 | RelocKind::GotPc32));
-    { let alloc = e.alloc; seal_for_arch(e, is_x64, alloc) }
+    seal_for_arch(e, is_x64)
 }
 
 /// Like [`seal`], explicitly marking a record as variable-length x86-64 ([`FLAG_X86_64`]) even
 /// when it contains zero relocations (e.g. a leaf function with `ud2` traps or loop headers).
-pub fn seal_x86_64<'a>(e: Emitted<'a>) -> Result<Sealed<'a>, FormError> {
-    { let alloc = e.alloc; seal_for_arch(e, true, alloc) }
+pub fn seal_x86_64(e: Emitted) -> Result<Sealed, FormError> {
+    seal_for_arch(e, true)
 }
 
 fn section_name(section: usize) -> &'static str {
@@ -473,7 +471,7 @@ fn section_count(section: usize, len: usize) -> Result<u32, FormError> {
     u32::try_from(len).map_err(|_| FormError::TooLarge { what: section_name(section) })
 }
 
-fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Result<Sealed<'a>, FormError> {
+fn seal_for_arch(mut e: Emitted, is_x64: bool) -> Result<Sealed, FormError> {
     e.is_x86_64 = is_x64;
     e.finish_emission()?;
     let lengths: [usize; SECTIONS] = [
@@ -515,14 +513,14 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
         // The targets by value through an index list; equal targets become one; every index renumbered.
         // finish_emission bounded the target count before these scratch allocations.
         let too_many = FormError::TooLarge { what: section_name(TARGETS) };
-        let mut order = cap::Vec::<u32>::with_capacity(e.targets.len());
+        let mut order = Vec::<u32>::with_capacity(e.targets.len());
         for i in 0..e.targets.len() {
             order.push(u32::try_from(i).map_err(|_| too_many)?);
         }
         let target = |index: u32| e.targets.get((index as usize));
         order.sort_unstable_by(|&a, &b| target(a).cmp(&target(b)));
-        let mut renumber = cap::Vec::from_iter(core::iter::repeat_n(0u32, e.targets.len()));
-        let mut sorted = cap::Vec::with_capacity(e.targets.len());
+        let mut renumber = Vec::from_iter(core::iter::repeat_n(0u32, e.targets.len()));
+        let mut sorted = Vec::with_capacity(e.targets.len());
         for &old in order.iter() {
             let old = (old as usize);
             let &t = e.targets.get(old).ok_or(too_many)?;
@@ -570,8 +568,8 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
     e.position_slots.sort_unstable_by_key(|s| (s.part, s.at));
     // Names by symbol, each once, the text rebuilt in that order; a name no outside target uses
     // is dropped (the check below refuses an outside target with none).
-    let mut names = core::mem::replace(&mut e.names, cap::Vec::new());
-    let text = core::mem::replace(&mut e.text, cap::Vec::new());
+    let mut names = core::mem::replace(&mut e.names, Vec::new());
+    let text = core::mem::replace(&mut e.text, Vec::new());
     names.sort_unstable_by_key(|n| n.0);
     for group in names.chunk_by(|a, b| a.0 == b.0) {
         let Some((&(symbol, start, len), others)) = group.split_first() else { continue };
@@ -608,13 +606,13 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
     Ok(Sealed { record: e, unwind_word, counts })
 }
 
-/// Owned encoding. Only the allocator, independent of the input record, must stay live.
-pub struct RecordBytes<'a>(cap::Vec<u8>, Alloc<'a>);
+/// Owned encoding.
+pub struct RecordBytes(Vec<u8>);
 
-impl RecordBytes<'_> {
-    /// Transfer the buffer to an owner that will release it with the original allocator.
-    pub fn into_vec(mut self) -> cap::Vec<u8> {
-        core::mem::replace(&mut self.0, cap::Vec::new())
+impl RecordBytes {
+    /// Transfer the buffer.
+    pub fn into_vec(self) -> Vec<u8> {
+        self.0
     }
 
     /// Borrow the complete encoded record, including its digest.
@@ -627,15 +625,9 @@ impl RecordBytes<'_> {
     }
 }
 
-impl Drop for RecordBytes<'_> {
-    fn drop(&mut self) {
-        {  self.0.clear(); self.0.shrink_to_fit(); }
-    }
-}
-
-/// Encode directly into a fresh buffer whose guard releases it through the same allocator.
-pub fn encoded<'a>(s: &Sealed<'_>, alloc: Alloc<'a>) -> RecordBytes<'a> {
-    let mut out = RecordBytes(cap::Vec::new(), alloc);
+/// Encode directly into a fresh buffer.
+pub fn encoded(s: &Sealed) -> RecordBytes {
+    let mut out = RecordBytes(Vec::new());
     encode(s, &mut out);
     out
 }
@@ -663,21 +655,21 @@ where
     }
 }
 
-impl RecordSink for RecordBytes<'_> {
+impl RecordSink for RecordBytes {
     fn as_slice(&self) -> &[u8] {
         RecordBytes::as_slice(self)
     }
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        {  self.0.extend_from_slice(bytes) }
+        self.0.extend_from_slice(bytes)
     }
     fn push(&mut self, byte: u8) {
-        {  self.0.push(byte) }
+        self.0.push(byte)
     }
 }
 
 /// `s`'s bytes, appended to `out` (the module's documentation says the layout). Equal sealed
 /// records write equal bytes.
-pub fn encode(s: &Sealed<'_>, out: &mut impl RecordSink) {
+pub fn encode(s: &Sealed, out: &mut impl RecordSink) {
     let r = &s.record;
     let start = out.as_slice().len();
     out.extend_from_slice(&MAGIC);
@@ -1077,16 +1069,16 @@ mod verified_tests {
         fn into_bytes(self) -> &'a [u8] { self.0 }
     }
 
-    fn fixture() -> RecordBytes<'static> {
-        let alloc = blaze_own::testing::heap().alloc();
-        encoded(&must_ok(seal(every(alloc))), alloc)
+    fn fixture() -> RecordBytes {
+
+        encoded(&must_ok(seal(every())))
     }
 
     #[test]
     fn target_and_trap_rows_use_canonical_wire_tags() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let sealed = must_ok(seal(every(alloc)));
-        let bytes = encoded(&sealed, alloc);
+
+        let sealed = must_ok(seal(every()));
+        let bytes = encoded(&sealed);
         let view = must_ok(read(bytes.as_slice()));
         for (i, target) in sealed.record().targets.iter().enumerate() {
             assert_eq!(view.row_of(TARGETS, i)[0], target.space.wire_byte());
@@ -1679,11 +1671,11 @@ impl<'b> RecordView<'b> {
         from_raw_rows(self.unwind_frame, self.parts[ROWS], code_len, self.is_x86_64())
     }
 
-    /// The record back in memory, in `alloc`: what was sealed, so sealing it again encodes to
+    /// The record back in memory: what was sealed, so sealing it again encodes to
     /// these bytes.
-    pub fn to_emitted<'a>(&self, alloc: Alloc<'a>) -> Emitted<'a> {
+    pub fn to_emitted(&self) -> Emitted {
         {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.is_x86_64 = self.is_x86_64();
             e.code.extend_from_slice(self.code());
             e.relro.extend_from_slice(self.relro());
@@ -1799,9 +1791,9 @@ trait Rows {
 }
 
 /// A record in memory after the seal's sorting; every length fits a `u32` (checked first).
-struct Mem<'r, 'a>(&'r Emitted<'a>);
+struct Mem<'r>(&'r Emitted);
 
-impl Rows for Mem<'_, '_> {
+impl Rows for Mem<'_> {
     fn is_x86_64(&self) -> bool {
         self.0.is_x86_64
     }
@@ -2085,16 +2077,16 @@ mod arch_reloc_tests {
     }
 
     fn reject_retagged(kind: RelocKind, addend: i64, flags: u32) {
-        let alloc = blaze_own::testing::heap().alloc();
+
         {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.code.extend_from_slice(&[0; 4]);
             let symbol = Symbol::of_name("puts");
             e.targets.push(Target { space: Space::Outside, symbol });
             e.text.extend_from_slice(b"puts");
             e.names.push((symbol, 0, 4));
             e.relocs.push(Reloc { at: 0, in_relro: false, kind, target: 0, addend });
-            let mut bytes = encoded(&must_ok(seal(e)), alloc);
+            let mut bytes = encoded(&must_ok(seal(e)));
             let raw = bytes.as_mut_slice();
             must_ok(read(raw));
             raw[FLAGS_AT..FLAGS_AT + 4].copy_from_slice(&flags.to_le_bytes());
@@ -2122,10 +2114,10 @@ mod arch_reloc_tests {
     #[test]
     fn live_ranges_share_sorted_prefixes_without_rescanning_or_skipping_the_boundary() {
         use super::{Live, LoopHeader, Place, Reg};
-        let alloc = blaze_own::testing::heap().alloc();
+
         {
             let make = |first, last| {
-                let mut e = Emitted::new_in(alloc);
+                let mut e = Emitted::new();
                 e.code.extend_from_slice(&[0; 12]);
                 for value in [0, 1, 2, last] {
                     e.live.push(Live { value, place: Place::Reg(Reg(9)) });
@@ -2139,7 +2131,7 @@ mod arch_reloc_tests {
             assert_eq!(make(2, 2).err(), Some(FormError::LiveUnsorted { header: 2 }));
             assert_eq!(make(0, 3).err(), Some(FormError::LiveRange { header: 2 }));
 
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.code.extend_from_slice(&[0; 5]);
             e.loops.push(LoopHeader { at: 4, first: 0, count: 0 });
             assert_eq!(seal(e).err(), Some(FormError::LoopOutside { at: 4 }));
@@ -2149,15 +2141,15 @@ mod arch_reloc_tests {
     #[test]
     fn register_numbers_must_exist_on_the_record_architecture() {
         use super::{Held, Live, Place, Reg, TrapKind, TrapRow};
-        let alloc = blaze_own::testing::heap().alloc();
+
         {
             for (x64, reg) in [(false, 31), (false, 64), (true, 16), (true, 48)] {
-                let mut e = Emitted::new_in(alloc);
+                let mut e = Emitted::new();
                 e.is_x86_64 = x64;
                 e.live.push(Live { value: 0, place: Place::Reg(Reg(reg)) });
                 assert_eq!(seal(e).err(), Some(FormError::Tag { section: "live values", row: 0, byte: reg }));
             }
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.is_x86_64 = true;
             e.code.extend_from_slice(&[0x0f, 0x0b]);
             e.traps.push(TrapRow { at: 0, kind: TrapKind::Intrinsic, site: None, held: Held::Reg(16), subject: None });
@@ -2168,20 +2160,20 @@ mod arch_reloc_tests {
     #[test]
     fn padless_frames_require_a_prologue_at_seal_and_whole_instructions_at_launch() {
         use super::{Frame, UnwindError};
-        let alloc = blaze_own::testing::heap().alloc();
+
         {
             for (x64, len) in [(false, 4), (true, 3)] {
-                let mut e = Emitted::new_in(alloc);
+                let mut e = Emitted::new();
                 e.is_x86_64 = x64;
                 e.code.resize(len, 0);
                 e.unwind_frame = Some(Frame::PLAIN);
                 assert!(matches!(seal(e).err(), Some(FormError::Unwind(UnwindError::CodeShape { .. }))));
             }
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.is_x86_64 = false;
             e.code.resize(9, 0);
             e.unwind_frame = Some(Frame::PLAIN);
-            let bytes = encoded(&must_ok(seal(e)), alloc);
+            let bytes = encoded(&must_ok(seal(e)));
             assert!(matches!(
                 must_ok(read(bytes.as_slice())).unwind(),
                 Err(UnwindError::CodeShape { code: 9, prologue: 8 })
@@ -2192,15 +2184,15 @@ mod arch_reloc_tests {
     #[test]
     fn win64_saves_round_trip_but_cannot_be_unwound_as_sysv() {
         use super::{Frame, UnwindError};
-        let alloc = blaze_own::testing::heap().alloc();
+
         {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.is_x86_64 = true;
             e.frame = 16;
             e.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0x57, 0x56, 0x5e, 0x5f, 0x5d, 0xc3]);
             let frame = Frame { x_pairs: 0, d_pairs: 3 };
             e.unwind_frame = Some(frame);
-            let bytes = encoded(&must_ok(seal(e)), alloc);
+            let bytes = encoded(&must_ok(seal(e)));
             let view = must_ok(read(bytes.as_slice()));
             assert_eq!(view.unwind_frame(), Some(frame));
             assert!(matches!(view.unwind(), Err(UnwindError::FrameBits { .. })));
@@ -2210,10 +2202,10 @@ mod arch_reloc_tests {
     #[test]
     fn both_landing_tables_require_whole_instructions_and_disjoint_ranges() {
         use super::{Action, Frame, Row, UnwindError};
-        let alloc = blaze_own::testing::heap().alloc();
+
         {
             let make = || {
-                let mut e = Emitted::new_in(alloc);
+                let mut e = Emitted::new();
                 e.code.extend_from_slice(&[0; 17]);
                 e.unwind_frame = Some(Frame::PLAIN);
                 e
@@ -2238,16 +2230,16 @@ mod arch_reloc_tests {
     #[test]
     fn c_names_reject_nul_and_prove_text_tiling_before_decoding() {
         use super::{HEAD, NAMES, ROW, TARGETS};
-        let alloc = blaze_own::testing::heap().alloc();
+
         {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.outside("puts\0alias");
             assert_eq!(seal(e).err(), Some(FormError::NameText { symbol: Symbol::of_name("puts\0alias") }));
 
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             e.outside("puts");
             e.outside("exit");
-            let mut bytes = encoded(&must_ok(seal(e)), alloc);
+            let mut bytes = encoded(&must_ok(seal(e)));
             let raw = bytes.as_mut_slice();
             let names = HEAD + 2 * ROW[TARGETS];
             let offset = names + ROW[NAMES] + 32;

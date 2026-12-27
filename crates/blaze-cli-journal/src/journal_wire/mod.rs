@@ -27,8 +27,7 @@ impl Nanos {
 /// Shared simulation helpers for [`since`] and [`helper`] tests.
 #[cfg(test)]
 pub(crate) fn harness(error: impl core::fmt::Display) -> blaze_sim::Broke {
-    let text: blaze_own::String<blaze_own::testing::TestHeap> = blaze_own::format_in!(blaze_own::testing::TestHeap, "{error}");
-    blaze_sim::Broke::Harness(std::string::String::from(text.as_str()))
+    blaze_sim::Broke::Harness(format!("{error}"))
 }
 
 /// An oracle's finding when `holds` is false.

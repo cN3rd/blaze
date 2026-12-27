@@ -9,7 +9,6 @@
 use core::fmt;
 
 use blaze_lir::{Verified, VerifyError, simplify::SimplifyError};
-use blaze_own::Alloc;
 
 use crate::{Machine, Names, Outside, record::Emitted, record::FormError};
 
@@ -40,17 +39,16 @@ impl TierName {
 pub trait Tier {
     const NAME: TierName;
 
-    fn emit<'a>(
+    fn emit(
         &self,
         func: Verified<'_>,
         names: &dyn Names,
         machine: Machine,
-        alloc: Alloc<'a>,
-    ) -> Result<Emitted<'a>, TierError>;
+    ) -> Result<Emitted, TierError>;
 }
 
 /// Why a tier made no record. Every variant names the tier.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum TierError {
     /// The tier does not handle this function's form: instruction `inst` (or the whole function
     /// where `None`) and what it is.
@@ -74,7 +72,7 @@ pub enum TierError {
 
 impl fmt::Display for TierError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             TierError::Refused { tier, inst: Some(inst), what } => {
                 write!(f, "the {} tier refused instruction {inst}: {what}", tier.as_str())
             }

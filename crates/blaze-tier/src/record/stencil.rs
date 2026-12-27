@@ -11,12 +11,10 @@
 //! [`StencilDigest`] while keeping distinct [`RelocParams`], enabling one shared machine-code
 //! stencil in the code cache and zero-COW `.text` hygiene verification ([`is_clean_zero_cow_text`]).
 
+use alloc::{string::String, vec::Vec};
 use core::fmt;
-
 use blaze_code::record::{OWN_CODE, OWN_RELRO, PositionPart, Target};
 use blaze_ids::Hasher;
-use blaze_own::Alloc;
-use blaze_own::cap;
 
 use super::form::{FormError, RecordView, kind_byte};
 use super::{Reloc, RelocKind};
@@ -59,10 +57,10 @@ pub struct RelocSlot {
 /// Position- and symbol-independent machine-code template extracted from a `bzcode10` record.
 #[derive(PartialEq, Eq, Debug)]
 pub struct FunctionStencil {
-    pub code: cap::Vec<u8>,
-    pub relro: cap::Vec<u8>,
-    pub relocs: cap::Vec<RelocSlot>,
-    pub relro_words: cap::Vec<RelocSlot>,
+    pub code: Vec<u8>,
+    pub relro: Vec<u8>,
+    pub relocs: Vec<RelocSlot>,
+    pub relro_words: Vec<RelocSlot>,
     pub is_x86_64: bool,
 }
 
@@ -102,13 +100,13 @@ impl FunctionStencil {
 pub struct RelocParam {
     pub target: Target,
     /// C symbol name when `target.space` is `Space::Outside` or `Space::WeakOutside`.
-    pub name: Option<cap::String>,
+    pub name: Option<String>,
 }
 
 /// Dense table of concrete external target bindings indexed by [`RelocSlot::local_target_idx`].
 #[derive(PartialEq, Eq, Debug)]
 pub struct RelocParams {
-    pub targets: cap::Vec<RelocParam>,
+    pub targets: Vec<RelocParam>,
 }
 
 #[inline]
@@ -136,44 +134,19 @@ fn hash_word_slot(h: &mut Hasher, offset: u32, local: &[u8], addend: i64) {
     h.update(&addend.to_le_bytes());
 }
 
-/// A stencil or binding table with its own teardown capability. Only teardown takes the value.
-pub struct StencilGuard<'a, T> {
-    inner: (T, Alloc<'a>),
-}
-
-impl<'a, T> StencilGuard<'a, T> {
-    fn new( value: T, alloc: Alloc<'a>) -> Self {
-        fn release<T>( (value, alloc): (T, Alloc<'_>)) {
-            drop(value);
-        }
-        Self { inner: (value, alloc) }
-    }
-}
-
-impl<'a, T> StencilGuard<'a, T> {
-    /// Borrow the extracted table while keeping its cleanup grant in the guard.
-    pub fn get(&self) -> &T {
-        &self.inner.0
-    }
-}
-
-/// Extracts the canonical [`FunctionStencil`] and concrete [`RelocParams`] from `view` into `alloc`.
+/// Extracts the canonical [`FunctionStencil`] and concrete [`RelocParams`] from `view`.
 ///
 /// External target indices are renumbered densely (`0, 1, 2, ...`) in canonical first-appearance
 /// order across `view.relocs()` followed by `view.words()`, stripping concrete symbol IDs, C names,
-/// and source positions from the stencil. The two guards own their buffers independently.
-pub fn extract_stencil<'a>(
-    view: RecordView<'_>,
-    alloc: Alloc<'a>,
-) -> Result<(StencilGuard<'a, FunctionStencil>, StencilGuard<'a, RelocParams>), FormError> {
-    let mut stencil_guard = StencilGuard::new(FunctionStencil {
-        code: cap::Vec::new(),
-        relro: cap::Vec::new(),
-        relocs: cap::Vec::new(),
-        relro_words: cap::Vec::new(),
+/// and source positions from the stencil.
+pub fn extract_stencil(view: RecordView<'_>) -> Result<(FunctionStencil, RelocParams), FormError> {
+    let mut stencil = FunctionStencil {
+        code: Vec::new(),
+        relro: Vec::new(),
+        relocs: Vec::new(),
+        relro_words: Vec::new(),
         is_x86_64: view.is_x86_64(),
-    }, alloc);
-    let stencil = &mut stencil_guard.inner.0;
+    };
     stencil.code.reserve_exact(view.code().len());
     stencil.code.extend_from_slice(view.code());
     stencil.relro.reserve_exact(view.relro().len());
@@ -182,9 +155,8 @@ pub fn extract_stencil<'a>(
     let n_words = view.words();
     stencil.relocs.reserve_exact(n_relocs);
     stencil.relro_words.reserve_exact(n_words);
-    let mut remap = cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, view.targets()));
-    let mut params_guard = StencilGuard::new(RelocParams { targets: cap::Vec::new() }, alloc);
-    let params = &mut params_guard.inner.0;
+    let mut remap = Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, view.targets()));
+    let mut params = RelocParams { targets: Vec::new() };
 
     let mut intern_target = |at: u32, raw_target: u32| -> Result<u16, FormError> {
         match raw_target {
@@ -206,11 +178,9 @@ pub fn extract_stencil<'a>(
                     .map_err(|_| FormError::TooLarge { what: "stencil local target table" })?;
                 *slot = local_idx;
                 let target = view.target(idx);
-                // Grow before taking ownership of the name so a failed reserve cannot strand it.
-                params.targets.reserve(1);
                 let name = if target.space.is_outside() {
                     let text = view.name(target.symbol).ok_or(FormError::NameMissing { symbol: target.symbol })?;
-                    Some(cap::String::from(text))
+                    Some(String::from(text))
                 } else {
                     None
                 };
@@ -236,7 +206,7 @@ pub fn extract_stencil<'a>(
         });
     }
 
-    Ok((stencil_guard, params_guard))
+    Ok((stencil, params))
 }
 
 #[inline]
@@ -266,7 +236,7 @@ fn normalize_stream_target<I: Copy + Eq + TryFrom<u32>>(
 
 /// The 2 KiB stack budget covers 1024 targets. Only records exceeding the number of
 /// *referenced* targets expressible by RelocSlot need a second pass with 32-bit IDs.
-pub fn stencil_digest(view: RecordView<'_>, alloc: Alloc<'_>) -> StencilDigest {
+pub fn stencil_digest(view: RecordView<'_>) -> StencilDigest {
     let targets = view.targets();
     let narrow = |remap: &mut [u16]| {
         let mut next = 0u32;
@@ -281,14 +251,14 @@ pub fn stencil_digest(view: RecordView<'_>, alloc: Alloc<'_>) -> StencilDigest {
             return digest;
         }
     } else {
-        let mut remap = cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, targets));
+        let mut remap = Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, targets));
         if let Ok(digest) = narrow(remap.as_mut_slice()) {
             return digest;
         }
     }
     // Extraction rejects this record as TooLarge. The infallible digest must still
     // distinguish sharing patterns, so use the full wire ID space in a separate domain.
-    let mut remap = cap::Vec::from_iter(core::iter::repeat_n(OWN_CODE, targets));
+    let mut remap = Vec::from_iter(core::iter::repeat_n(OWN_CODE, targets));
     let mut next = 0u32;
     if let Ok(digest) = digest_with_remap(view, "blaze-tier function stencil digest wide 1", |raw| {
         normalize_stream_target(remap.as_mut_slice(), &mut next, raw, OWN_CODE, OWN_RELRO)
@@ -374,7 +344,6 @@ mod tests {
         PositionField, PositionPart, PositionRow, Space, Symbol, Target,
     };
 
-    use blaze_own::Alloc;
 
     use super::{
         FormError, LOCAL_OWN_RELRO, Reloc, RelocKind, extract_stencil, is_clean_zero_cow_reloc,
@@ -391,15 +360,14 @@ mod tests {
     const MOV_W0_2: u32 = 0x5280_0040;
     const RET: u32 = 0xD65F_03C0;
 
-    fn build_record_calling<'a>(
+    fn build_record_calling(
         insts: &[u32],
         first_outside: &str,
         second_func: &str,
         span_hi: u32,
-        alloc: Alloc<'a>,
-    ) -> crate::record::RecordBytes<'a> {
+    ) -> crate::record::RecordBytes {
         {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             for &w in insts {
                 e.code.extend_from_slice(&w.to_le_bytes());
             }
@@ -412,42 +380,26 @@ mod tests {
             e.positions.push(Position { at: 0, frame: OUTERMOST, span_lo: 0, span_hi });
             must_ok(declare(&mut e, &BasicDeclares));
             let sealed = must_ok(seal(e));
-            encoded(&sealed, alloc)
+            encoded(&sealed)
         }
     }
 
     #[test]
-    fn stencil_buffers_and_owned_names_are_released() {
-        let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        let alloc = erased.handle();
-        let code = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_1, RET];
-        let record = build_record_calling(&code, "outside", "helper", 10, alloc);
-        let view = must_ok(read(record.as_slice()));
-        let (stencil, params) = { must_ok(extract_stencil(view, alloc)) };
-        drop(record);
-        assert_eq!(params.get().targets[0].name.as_deref(), Some("outside"));
-        drop(params);
-        drop(stencil);
-        counting.assert_empty();
-    }
-
-    #[test]
     fn internal_target_does_not_inherit_an_outside_name_for_the_same_symbol() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let code = [ADRP_X16, LDR_X16, BLR_X16, BL, RET];
-        let bytes = build_record_calling(&code, "same", "same", 1, alloc);
+        let bytes = build_record_calling(&code, "same", "same", 1);
         let view = must_ok(read(bytes.as_slice()));
-        let (_stencil, params) = { must_ok(extract_stencil(view, alloc)) };
-        assert_eq!(params.get().targets[0].name.as_deref(), Some("same"));
-        assert!(params.get().targets[1].name.is_none());
+        let (_stencil, params) = { must_ok(extract_stencil(view)) };
+        assert_eq!(params.targets[0].name.as_deref(), Some("same"));
+        assert!(params.targets[1].name.is_none());
     }
 
     #[test]
     fn first_unrepresentable_target_does_not_alias_last_local_slot() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let digest = |reuse_last: bool| {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             let limit = u32::from(LOCAL_OWN_RELRO);
             for i in 0..=limit {
                 let mut symbol = [0u8; 32];
@@ -464,14 +416,14 @@ mod tests {
                 }
             }
             must_ok(declare(&mut e, &BasicDeclares));
-            let bytes = encoded(&must_ok(seal(e)), alloc);
+            let bytes = encoded(&must_ok(seal(e)));
             let view = must_ok(read(bytes.as_slice()));
-            let digest = stencil_digest(view, alloc);
+            let digest = stencil_digest(view);
             if reuse_last {
-                let (stencil, _params) = must_ok(extract_stencil(view, alloc));
-                assert_eq!(digest, stencil.get().digest());
+                let (stencil, _params) = must_ok(extract_stencil(view));
+                assert_eq!(digest, stencil.digest());
             } else {
-                assert!(matches!(extract_stencil(view, alloc), Err(FormError::TooLarge { .. })));
+                assert!(matches!(extract_stencil(view), Err(FormError::TooLarge { .. })));
             }
             digest
         };
@@ -479,12 +431,9 @@ mod tests {
     }
 
     #[test]
-    fn large_stencil_digest_reuses_first_indices_and_releases_scratch() {
-        let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        let alloc = erased.handle();
+    fn large_stencil_digest_reuses_first_indices() {
         {
-            let mut e = Emitted::new_in(alloc);
+            let mut e = Emitted::new();
             for i in 0..1026u32 {
                 let mut symbol = [0u8; 32];
                 symbol[..4].copy_from_slice(&i.min(1024).to_le_bytes());
@@ -493,64 +442,63 @@ mod tests {
                 e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 });
             }
             must_ok(declare(&mut e, &BasicDeclares));
-            let bytes = encoded(&must_ok(seal(e)), alloc);
+            let bytes = encoded(&must_ok(seal(e)));
             let view = must_ok(read(bytes.as_slice()));
             assert_eq!(view.targets(), 1025);
-            let (stencil, params) = must_ok(extract_stencil(view, alloc));
-            assert_eq!(params.get().targets.len(), 1025);
-            assert_eq!(stencil.get().relocs[1025].local_target_idx, 1024);
-            assert_eq!(stencil_digest(view, alloc), stencil.get().digest());
+            let (stencil, params) = must_ok(extract_stencil(view));
+            assert_eq!(params.targets.len(), 1025);
+            assert_eq!(stencil.relocs[1025].local_target_idx, 1024);
+            assert_eq!(stencil_digest(view), stencil.digest());
         };
-        counting.assert_empty();
     }
 
     #[test]
     fn identical_text_calling_different_external_symbols_shares_stencil_digest() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let code_a = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_1, RET];
         let code_b = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_2, RET];
 
-        let rec_a = build_record_calling(&code_a, "foo_a", "helper_a", 10, alloc);
-        let rec_b = build_record_calling(&code_a, "foo_b", "helper_b", 99, alloc);
-        let rec_diff = build_record_calling(&code_b, "foo_a", "helper_a", 10, alloc);
+        let rec_a = build_record_calling(&code_a, "foo_a", "helper_a", 10);
+        let rec_b = build_record_calling(&code_a, "foo_b", "helper_b", 99);
+        let rec_diff = build_record_calling(&code_b, "foo_a", "helper_a", 10);
 
         let view_a = must_ok(read(rec_a.as_slice()));
         let view_b = must_ok(read(rec_b.as_slice()));
         let view_diff = must_ok(read(rec_diff.as_slice()));
 
-        let digest_a = { stencil_digest(view_a, alloc) };
-        let digest_b = { stencil_digest(view_b, alloc) };
-        let digest_diff = { stencil_digest(view_diff, alloc) };
+        let digest_a = { stencil_digest(view_a) };
+        let digest_b = { stencil_digest(view_b) };
+        let digest_diff = { stencil_digest(view_diff) };
 
         assert_eq!(digest_a, digest_b, "identical code with distinct callees must share StencilDigest");
         assert_ne!(digest_a, digest_diff, "different machine code must produce distinct StencilDigest");
 
-        let (stencil_a, params_a) = { must_ok(extract_stencil(view_a, alloc)) };
-        let (stencil_b, params_b) = { must_ok(extract_stencil(view_b, alloc)) };
+        let (stencil_a, params_a) = { must_ok(extract_stencil(view_a)) };
+        let (stencil_b, params_b) = { must_ok(extract_stencil(view_b)) };
 
-        assert_eq!(stencil_a.get(), stencil_b.get(), "extracted FunctionStencils must be byte-for-byte identical");
-        assert_eq!(stencil_a.get().digest(), digest_a, "FunctionStencil::digest must match stencil_digest");
-        assert_eq!(stencil_b.get().digest(), digest_b);
-        assert_ne!(params_a.get(), params_b.get(), "RelocParams must keep distinct concrete bindings");
+        assert_eq!(stencil_a, stencil_b, "extracted FunctionStencils must be byte-for-byte identical");
+        assert_eq!(stencil_a.digest(), digest_a, "FunctionStencil::digest must match stencil_digest");
+        assert_eq!(stencil_b.digest(), digest_b);
+        assert_ne!(params_a, params_b, "RelocParams must keep distinct concrete bindings");
 
-        assert_eq!(params_a.get().targets.len(), 2);
-        assert_eq!(params_b.get().targets.len(), 2);
-        assert_eq!(params_a.get().targets[0].name.as_deref(), Some("foo_a"));
-        assert_eq!(params_b.get().targets[0].name.as_deref(), Some("foo_b"));
-        assert_eq!(params_a.get().targets[1].target, Target { space: Space::Func, symbol: Symbol::of_name("helper_a") });
-        assert_eq!(params_b.get().targets[1].target, Target { space: Space::Func, symbol: Symbol::of_name("helper_b") });
+        assert_eq!(params_a.targets.len(), 2);
+        assert_eq!(params_b.targets.len(), 2);
+        assert_eq!(params_a.targets[0].name.as_deref(), Some("foo_a"));
+        assert_eq!(params_b.targets[0].name.as_deref(), Some("foo_b"));
+        assert_eq!(params_a.targets[1].target, Target { space: Space::Func, symbol: Symbol::of_name("helper_a") });
+        assert_eq!(params_b.targets[1].target, Target { space: Space::Func, symbol: Symbol::of_name("helper_b") });
         // Normalized first-appearance local target indices: GOT pair -> 0, Branch26 -> 1.
-        assert_eq!(stencil_a.get().relocs.len(), 3);
-        assert_eq!(stencil_a.get().relocs[0].local_target_idx, 0);
-        assert_eq!(stencil_a.get().relocs[1].local_target_idx, 0);
-        assert_eq!(stencil_a.get().relocs[2].local_target_idx, 1);
+        assert_eq!(stencil_a.relocs.len(), 3);
+        assert_eq!(stencil_a.relocs[0].local_target_idx, 0);
+        assert_eq!(stencil_a.relocs[1].local_target_idx, 0);
+        assert_eq!(stencil_a.relocs[2].local_target_idx, 1);
     }
 
     #[test]
     fn zero_cow_text_hygiene_accepts_pc_rel_and_got_and_rejects_in_text_mutations() {
-        let alloc = blaze_own::testing::heap().alloc();
+
         let code = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_1, RET];
-        let clean_bytes = build_record_calling(&code, "foo_a", "helper_a", 10, alloc);
+        let clean_bytes = build_record_calling(&code, "foo_a", "helper_a", 10);
         let clean_view = must_ok(read(clean_bytes.as_slice()));
         assert!(is_clean_zero_cow_text(clean_view));
 
@@ -572,7 +520,7 @@ mod tests {
         }));
 
         // Unresolved `PositionPart::Code` slot mutates `.text` bytes per instantiation -> rejected.
-        let mut e = Emitted::new_in(alloc);
+        let mut e = Emitted::new();
         e.code.extend_from_slice(&RET.to_le_bytes());
         e.code.extend_from_slice(&[0u8; 4]);
         e.position_slots.push(PositionRow {
@@ -583,7 +531,7 @@ mod tests {
             field: PositionField::Line,
         });
         let sealed = must_ok(seal(e));
-        let pos_bytes = encoded(&sealed, alloc);
+        let pos_bytes = encoded(&sealed);
         let pos_view = must_ok(read(pos_bytes.as_slice()));
         assert!(!is_clean_zero_cow_text(pos_view));
     }
