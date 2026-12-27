@@ -9,8 +9,7 @@ use crate::par::usize_to_u64;
 use crate::macho::{LC_CODE_SIGNATURE, LC_DYLD_CHAINED_FIXUPS, LC_LOAD_DYLIB, LC_MAIN, LC_SEGMENT_64, LC_SYMTAB, LC_UUID};
 use crate::macho_format::LC_DYLD_EXPORTS_TRIE;
 use crate::sign;
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
+use alloc::{string::String, vec::Vec};
 
 const LC_LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
 const LC_REEXPORT_DYLIB: u32 = 0x8000_001F;
@@ -27,7 +26,7 @@ struct Segment {
     linkedit: bool,
 }
 
-pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<(), DiffError> {
+pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> {
     let header = range(file, 0, 32, "Mach-O header")?;
     image.machine = rd_u32(header, 4).ok_or(DiffError::Malformed("Mach-O machine"))?;
     let command_len = u64::from(rd_u32(header, 20).ok_or(DiffError::Malformed("Mach-O load command bytes"))?);
@@ -116,10 +115,10 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     let symtab_len = image.symbols.len();
     let base = text.map_or(0, |seg| seg.vaddr);
     if let Some(trie) = exports.filter(|trie| !trie.is_empty()) {
-        export_trie(trie, base, symtab_len, image, &mut budget, alloc)?;
+        export_trie(trie, base, symtab_len, image, &mut budget)?;
     }
     if let Some(blob) = fixups.filter(|blob| !blob.is_empty()) {
-        chained_fixups(file, blob, &segments, symtab_len, image, &mut budget, alloc)?;
+        chained_fixups(file, blob, &segments, symtab_len, image, &mut budget)?;
     }
     size_symbols(image)?;
     if let Some(command) = signature {
@@ -242,7 +241,7 @@ fn sort_symbols_by(
     }
     // Pop in reverse order and sort descending so the final pops recover
     // ascending order, including original positions for equal symbols.
-    let mut rows = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
+    let mut rows = crate::error::reserved(n)
         .map_err(|cause| DiffError::Allocation { field: "Mach-O symbol sort", cause: cause.into() })?;
     while let Some(symbol) = symbols.pop() {
         rows.push((symbols.len(), symbol));
@@ -315,7 +314,6 @@ struct TrieNode<'a> {
 fn export_node<'a>(
     trie: &'a [u8], offset: usize, base: u64, name: &[u8], symtab_len: usize, image: &mut BinaryImage,
     sections: &[(u64, u64, u32)], names: &mut NameBudget,
-    alloc: Alloc<'_>,
 ) -> Result<TrieNode<'a>, DiffError> {
     let mut bytes = trie.get(offset..).ok_or(DiffError::Malformed("Mach-O export trie node"))?;
     let terminal_size = uleb(&mut bytes)?;
@@ -373,7 +371,7 @@ fn export_node<'a>(
     Ok(TrieNode { offset, name_len: name.len(), remaining, children })
 }
 
-fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImage, names: &mut NameBudget, alloc: Alloc<'_>) -> Result<(), DiffError> {
+fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImage, names: &mut NameBudget) -> Result<(), DiffError> {
     let mut stack = Vec::new();
     let mut name = Vec::new();
     let mut sections = Vec::new();
@@ -386,7 +384,7 @@ fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImag
     }
     sections.as_mut_slice().sort_unstable();
     let mut active = Vec::from_iter(core::iter::repeat_n(false, trie.len()));
-    stack.push(export_node(trie, 0, base, &[], symtab_len, image, &sections, names, alloc)?);
+    stack.push(export_node(trie, 0, base, &[], symtab_len, image, &sections, names)?);
     *active.first_mut().ok_or(DiffError::Malformed("Mach-O export trie root"))? = true;
     // An export is a path. Limit node visits even if malformed data branches back into shared nodes.
     let mut budget = trie.len();
@@ -419,7 +417,7 @@ fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImag
             return Err(DiffError::Malformed("Mach-O export trie cycle"));
         }
         *visiting = true;
-        stack.push(export_node(trie, index, base, &name, symtab_len, image, &sections, names, alloc)?);
+        stack.push(export_node(trie, index, base, &name, symtab_len, image, &sections, names)?);
     }
     Ok(())
 }
@@ -434,7 +432,6 @@ struct Import<'a> {
 
 fn chained_fixups(
     file: &[u8], blob: &[u8], segments: &[Segment], symtab_len: usize, image: &mut BinaryImage, budget: &mut NameBudget,
-    alloc: Alloc<'_>,
 ) -> Result<(), DiffError> {
     let header = range(blob, 0, 28, "Mach-O chained fixups header")?;
     let version = rd_u32(header, 0).ok_or(DiffError::Malformed("Mach-O fixups version"))?;
@@ -515,7 +512,7 @@ fn chained_fixups(
             }
             let page_start = usize_to_u64(page) * page_size;
             if start & 0x8000 == 0 {
-                walk_chain(file, segment, &imports, page_start, page_size, start, kind, &mut occupied, image, budget, alloc)?;
+                walk_chain(file, segment, &imports, page_start, page_size, start, kind, &mut occupied, image, budget)?;
             } else {
                 let mut index = u64::from(start & 0x7fff);
                 if index < pages {
@@ -524,7 +521,7 @@ fn chained_fixups(
                 loop {
                     let row = range(starts_table, index * 2, 2, "Mach-O chained overflow starts")?;
                     let entry = rd_u16(row, 0).ok_or(DiffError::Malformed("Mach-O overflow start"))?;
-                    walk_chain(file, segment, &imports, page_start, page_size, entry & 0x7fff, kind, &mut occupied, image, budget, alloc)?;
+                    walk_chain(file, segment, &imports, page_start, page_size, entry & 0x7fff, kind, &mut occupied, image, budget)?;
                     if entry & 0x8000 != 0 {
                         break;
                     }
@@ -539,7 +536,6 @@ fn chained_fixups(
 fn walk_chain(
     file: &[u8], segment: &Segment, imports: &[Import<'_>], page_start: u64,
     page_size: u64, start: u16, kind: u16, occupied: &mut hashbrown::HashSet<u64, foldhash::fast::FixedState>, image: &mut BinaryImage, budget: &mut NameBudget,
-    alloc: Alloc<'_>,
 ) -> Result<(), DiffError> {
     let mut slot = u64::from(start);
     loop {

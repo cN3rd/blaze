@@ -1,6 +1,8 @@
 //! Why an export was refused: each error names the function or datum it is about, where in it,
 //! and the rule that refused it. Nothing is guessed and nothing is skipped (rule 3).
 
+use alloc::collections::TryReserveError;
+use alloc::vec::Vec;
 use core::fmt;
 
 use blaze_code::eh::EhError;
@@ -14,6 +16,34 @@ use blaze_unwind::UnwindInfoError;
 use crate::input::Platform;
 #[cfg(feature = "native")]
 use crate::native_merge::MergeError;
+
+pub(crate) fn reserved<T>(capacity: usize) -> Result<Vec<T>, TryReserveError> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(capacity)?;
+    Ok(values)
+}
+
+pub(crate) fn filled<T: Clone>(value: T, len: usize) -> Result<Vec<T>, TryReserveError> {
+    let mut values = reserved(len)?;
+    values.resize(len, value);
+    Ok(values)
+}
+
+pub(crate) fn copied<T: Clone>(slice: &[T]) -> Result<Vec<T>, TryReserveError> {
+    let mut values = reserved(slice.len())?;
+    values.extend_from_slice(slice);
+    Ok(values)
+}
+
+pub(crate) fn resize<T: Clone>(
+    values: &mut Vec<T>,
+    len: usize,
+    value: T,
+) -> Result<(), TryReserveError> {
+    values.try_reserve(len.saturating_sub(values.len()))?;
+    values.resize(len, value);
+    Ok(())
+}
 
 /// Task failure independent of the host's threading runtime.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,10 +82,10 @@ impl fmt::Display for RunnerError {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ExportError {
     Integer { what: &'static str, len: u64, cause: core::num::TryFromIntError },
-    Allocation { what: &'static str, cause: blaze_own::AllocFailure },
+    Allocation { what: &'static str, cause: TryReserveError },
     Displacement { symbol: Symbol, at: u64, what: &'static str, cause: core::num::TryFromIntError },
     FunctionOffset { symbol: Symbol, at: u64, what: &'static str, cause: core::num::TryFromIntError },
     /// A placed function has no entry in the sorted slot offsets.
@@ -267,7 +297,7 @@ const HOLE: &str = "rule: export never leaves a hole (run.md, \"Export\")";
 
 impl fmt::Display for ExportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             Self::Integer { what, len, cause } => write!(f, "export: {what} ({len}): {cause}"),
             Self::Allocation { what, cause } => write!(f, "export: {what}: {cause}"),
             Self::Displacement { symbol, at, what, cause } => {
@@ -410,11 +440,11 @@ impl fmt::Display for ExportError {
             }
             ExportError::StaticPieUnsupportedPlatform { platform } => {
                 f.write_str("export: ElfLinkMode::StaticPie is only supported on Linux ELF targets, not ")?;
-                f.write_str(platform_label(platform))
+                f.write_str(platform_label(*platform))
             }
             ExportError::StaticPieUnresolvedImport { symbol, name, name_len } => {
                 f.write_str("export: static-PIE ELF refuses unresolved external symbol `")?;
-                f.write_str(inline_name_str(&name, name_len))?;
+                f.write_str(inline_name_str(name, *name_len))?;
                 f.write_str("` (")?;
                 fmt::Display::fmt(&symbol, f)?;
                 f.write_str("): zero PT_INTERP and zero DT_NEEDED allow no dynamic imports (")?;
@@ -423,7 +453,7 @@ impl fmt::Display for ExportError {
             }
             ExportError::StaticPieDynamicLibrary { name, name_len } => {
                 f.write_str("export: static-PIE ELF refuses dynamic library dependency `")?;
-                f.write_str(inline_name_str(&name, name_len))?;
+                f.write_str(inline_name_str(name, *name_len))?;
                 f.write_str("`: zero PT_INTERP and zero DT_NEEDED allow no shared libraries")
             }
             ExportError::StaticPieUnsupportedReloc { at } => {
@@ -436,7 +466,7 @@ impl fmt::Display for ExportError {
             }
             ExportError::WindowsTlsUnsupported { platform } => {
                 f.write_str("export: Rust TlsRuntime startup initialization is not supported yet on ")?;
-                f.write_str(platform_label(platform))
+                f.write_str(platform_label(*platform))
             }
         }
     }

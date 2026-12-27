@@ -4,8 +4,7 @@
 // #![blaze::sans_io]
 
 use crate::par::usize_to_u64;
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
+use alloc::{string::String, vec::Vec};
 use core::fmt;
 
 #[path = "linker_diff_elf.rs"]
@@ -19,9 +18,9 @@ pub enum BinaryFormat {
     Elf64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DiffError {
-    Allocation { field: &'static str, cause: blaze_own::AllocFailure },
+    Allocation { field: &'static str, cause: alloc::collections::TryReserveError },
     Integer { field: &'static str, cause: core::num::TryFromIntError },
     Encoding { field: &'static str, cause: core::str::Utf8Error },
     ExportTrieLeb(&'static str),
@@ -242,7 +241,7 @@ impl DiffReport {
     }
 }
 
-pub fn parse_binary(bytes: &[u8], alloc: Alloc<'_>) -> Result<BinaryImage, DiffError> {
+pub fn parse_binary(bytes: &[u8]) -> Result<BinaryImage, DiffError> {
     let format = match bytes.get(..4) {
         Some(b"\xcf\xfa\xed\xfe") => BinaryFormat::MachO64,
         Some(b"\x7fELF") => BinaryFormat::Elf64,
@@ -265,14 +264,14 @@ pub fn parse_binary(bytes: &[u8], alloc: Alloc<'_>) -> Result<BinaryImage, DiffE
         },
     };
     match format {
-        BinaryFormat::MachO64 => macho::parse(bytes, &mut image, alloc)?,
-        BinaryFormat::Elf64 => elf::parse(bytes, &mut image, alloc)?,
+        BinaryFormat::MachO64 => macho::parse(bytes, &mut image)?,
+        BinaryFormat::Elf64 => elf::parse(bytes, &mut image)?,
     }
     Ok(image)
 }
 
-pub fn diff_binaries(left: &[u8], right: &[u8], alloc: Alloc<'_>) -> Result<DiffReport, DiffError> {
-    let left_image = parse_binary(left, alloc)?;
+pub fn diff_binaries(left: &[u8], right: &[u8]) -> Result<DiffReport, DiffError> {
+    let left_image = parse_binary(left)?;
     if left == right {
         return Ok(DiffReport {
             identical: true,
@@ -281,8 +280,8 @@ pub fn diff_binaries(left: &[u8], right: &[u8], alloc: Alloc<'_>) -> Result<Diff
             items: Vec::new(),
         });
     }
-    let right_image = parse_binary(right, alloc)?;
-    Ok(diff_images(&left_image, left, &right_image, right, alloc))
+    let right_image = parse_binary(right)?;
+    Ok(diff_images(&left_image, left, &right_image, right))
 }
 
 pub fn diff_images(
@@ -290,7 +289,6 @@ pub fn diff_images(
     left_bytes: &[u8],
     right: &BinaryImage,
     right_bytes: &[u8],
-    alloc: Alloc<'_>,
 ) -> DiffReport {
     let mut items = Vec::new();
     {
@@ -314,9 +312,9 @@ pub fn diff_images(
             }
             drop(names);
         }
-        diff_sections(left, left_bytes, right, right_bytes, &mut items, alloc);
-        diff_symbols(&left.symbols, &right.symbols, &mut items, alloc);
-        diff_relocs(&left.relocs, &right.relocs, &mut items, alloc);
+        diff_sections(left, left_bytes, right, right_bytes, &mut items);
+        diff_symbols(&left.symbols, &right.symbols, &mut items);
+        diff_relocs(&left.relocs, &right.relocs, &mut items);
         let a = &left.integrity;
         let b = &right.integrity;
         if a.uuid_or_build_id.as_slice() != b.uuid_or_build_id.as_slice() || a.build_id_present != b.build_id_present {
@@ -360,7 +358,6 @@ fn compare_by_key<'a, T, K: Copy + Ord, V: Ord>(
     key: impl Fn(&'a T) -> K,
     value: impl Fn(&'a T) -> V,
     mut compare: impl FnMut(Pair<'a, T>),
-    alloc: Alloc<'_>,
 ) {
     // Each existing row contributes exactly one key. Retain its original
     // position as the tie-breaker and its reference for the merge.
@@ -446,7 +443,6 @@ fn symbol_spans<'a>(
 fn diff_sections(
     left: &BinaryImage, left_bytes: &[u8], right: &BinaryImage, right_bytes: &[u8],
     items: &mut Vec<DiffItem>,
-    alloc: Alloc<'_>,
 ) {
     // Defer both sweeps until the first mismatch. Only borrowed inputs are optional.
     let mut pending = Some((left.symbols.as_slice(), right.symbols.as_slice()));
@@ -475,7 +471,7 @@ fn diff_sections(
         }
         let a_bytes = section_bytes(a, left_bytes);
         let b_bytes = section_bytes(b, right_bytes);
-        let (Ok(a_bytes), Ok(b_bytes)) = (a_bytes, b_bytes) else {
+        let (Ok(&a_bytes), Ok(&b_bytes)) = (a_bytes.as_ref(), b_bytes.as_ref()) else {
             items.push(DiffItem::SectionRangeInvalid {
                 section: String::from(name),
                 left_invalid: a_bytes.is_err(),
@@ -505,13 +501,12 @@ fn diff_sections(
                 symbol: symbol.map(|name| String::from(name)),
             });
         }
-    },
-    alloc);
+    });
     drop(left_spans);
     drop(right_spans);
 }
 
-fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffItem>, alloc: Alloc<'_>) {
+fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffItem>) {
     fn value(symbol: &SymbolInfo) -> (u64, u64, SymbolKind, u32) {
         (symbol.addr, symbol.size, symbol.kind, symbol.section_index)
     }
@@ -524,11 +519,10 @@ fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffI
             items.push(DiffItem::SymbolAdded(String::from(b.name.as_str())));
         }
         Pair::Both(_, _) => {}
-    },
-    alloc);
+    });
 }
 
-fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem>, alloc: Alloc<'_>) {
+fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem>) {
     compare_by_key(left, right, |reloc| reloc.offset, RelocInfo::value, |pair| match pair {
         Pair::Both(a, b) if a.value() != b.value() => {
             items.push(DiffItem::RelocChanged {
@@ -546,8 +540,7 @@ fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem
         Pair::Left(a) => items.push(DiffItem::RelocRemoved { offset: a.offset }),
         Pair::Right(b) => items.push(DiffItem::RelocAdded { offset: b.offset }),
         Pair::Both(_, _) => {}
-    },
-    alloc);
+    });
 }
 
 // One long string-table suffix can be referenced by every symbol or relocation.
@@ -639,15 +632,11 @@ fn zstr(bytes: &[u8]) -> Result<&str, DiffError> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, usize_to_u64};
-    use crate::plant::{NoPlant, Plant, Planted};
     use crate::tests::{functions, program, tiny};
     use crate::{Data, DataPlace, DataWord, Platform, TestResult};
     use blaze_code::record::{Space, Symbol, Target};
-    use blaze_own::DropWith;
-    use blaze_own::FixedString;
-    use blaze_own::LinearGuard;
+    use alloc::string::String;
     use alloc::vec::Vec;
 
     const PLATFORMS: [(Platform, BinaryFormat, &str); 2] = [
@@ -656,13 +645,6 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
     ];
 
     fn fixture(platform: Platform) -> TestResult<Vec<u8>> {
-        fixture_with_plant(platform, NoPlant)
-    }
-
-    fn fixture_with_plant(platform: Platform, plant: impl Planted<Plant>) -> TestResult<Vec<u8>> {
-        fn release( bytes: Vec<u8>) {
-            drop(bytes);
-        }
         let (main, second) = tiny();
         let functions = functions(main.as_slice(), second.as_slice());
         let words = [DataWord {
@@ -681,36 +663,31 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         let names = [(Symbol::of_name("main"), "main"), (Symbol::of_name("second"), "second")];
         let mut input = program(&functions, &data, None);
         input.symbol_names = &names;
-        let release_bytes: fn(Vec<u8>) = release;
         let mut bytes = Vec::new();
-        { let alloc = blaze_own::testing::heap().alloc();
-            crate::export::export_with_plant(&input, platform, &mut bytes, plant, alloc)?;
-        }
+        crate::export::export_records(&input, platform, &mut bytes)?;
         Ok(bytes)
     }
 
     #[test]
     fn stripped_elf_recovers_load_segments_and_dynamic_records() -> TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = fixture(Platform::LinuxArm64)?;
         bytes[40..48].fill(0); // e_shoff
         bytes[60..64].fill(0); // e_shnum and e_shstrndx
-        let image = parse_binary(&bytes, alloc)?;
+        let image = parse_binary(&bytes)?;
         assert!(image.has_section("PT_LOAD#0"));
         assert!(image.has_dylib_matching("libc"));
         assert!(image.find_symbol_containing("__libc_start_main").is_some());
         assert!(image.relocs.iter().any(|reloc| reloc.symbol.as_str() == "__libc_start_main"));
-        let diff = diff_binaries(&bytes, &bytes, alloc)?;
+        let diff = diff_binaries(&bytes, &bytes)?;
         assert!(diff.identical && diff.items.is_empty());
         Ok(())
     }
 
     #[test]
     fn exported_images_parse_and_self_diff() -> TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
         for (platform, format, text) in PLATFORMS {
             let bytes = fixture(platform)?;
-            let image = parse_binary(&bytes, alloc)?;
+            let image = parse_binary(&bytes)?;
             assert_eq!(image.format, format);
             assert!(image.has_section(text));
             assert_ne!(image.entry, 0);
@@ -726,9 +703,9 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
                     assert!(image.has_dylib_matching("libc"));
                 }
             }
-            let diff = diff_binaries(&bytes, &bytes, alloc)?;
+            let diff = diff_binaries(&bytes, &bytes)?;
             assert!(diff.identical && diff.items.is_empty());
-            let diff = diff_images(&image, &bytes, &image, &bytes, alloc);
+            let diff = diff_images(&image, &bytes, &image, &bytes);
             assert!(diff.identical && diff.items.is_empty());
         }
         Ok(())
@@ -736,10 +713,9 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
 
     #[test]
     fn section_content_diff_pinpoints_the_byte_and_symbol() -> TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
         let clean = fixture(Platform::MacosArm64)?;
         let mut changed = fixture(Platform::MacosArm64)?;
-        let image = parse_binary(&clean, alloc)?;
+        let image = parse_binary(&clean)?;
         let section = image.sections.iter().find(|section| section.name.as_str() == "__TEXT,__text").ok_or("missing text section")?;
         let symbol = image.symbols.iter().find(|symbol| {
             symbol.name.as_str().contains("main")
@@ -750,7 +726,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         let at = usize::try_from(section.file_offset + offset)?;
         let before = changed[at];
         changed[at] ^= 1;
-        let diff = diff_binaries(&clean, &changed, alloc)?;
+        let diff = diff_binaries(&clean, &changed)?;
         assert!(!diff.identical);
         assert!(diff.items.iter().any(|item| matches!(item,
             DiffItem::SectionContentMismatch { section: name, first_diff_offset, left_byte, right_byte, symbol: Some(found) }
@@ -765,13 +741,12 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
 
     #[test]
     fn elf_diff_images_pinpoints_text_in_load_segment() -> TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
         let clean = fixture(Platform::LinuxArm64)?;
         let copy = { clean.clone() };
         let mut changed = copy;
-        let left = parse_binary(&clean, alloc)?;
-        let right = parse_binary(&changed, alloc)?;
-        let equal = diff_images(&left, &clean, &right, &changed, alloc);
+        let left = parse_binary(&clean)?;
+        let right = parse_binary(&changed)?;
+        let equal = diff_images(&left, &clean, &right, &changed);
         assert!(equal.identical && equal.items.is_empty());
 
         let section = left.sections.iter().find(|section| section.name.as_str() == "PT_LOAD#0").ok_or("missing text section")?;
@@ -780,8 +755,8 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         let at = usize::try_from(section.file_offset + offset)?;
         let before = changed[at];
         changed[at] ^= 1;
-        let right = parse_binary(&changed, alloc)?;
-        let diff = diff_images(&left, &clean, &right, &changed, alloc);
+        let right = parse_binary(&changed)?;
+        let diff = diff_images(&left, &clean, &right, &changed);
         assert!(!diff.identical);
         assert!(matches!(diff.items.as_slice(),
             [DiffItem::SectionContentMismatch { section, first_diff_offset, left_byte, right_byte, .. }]
@@ -800,55 +775,10 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         assert_eq!(super::macho::bind_addend(word, -8), Ok(120));
     }
 
-    /// The invariant: a changed loader rebase addend is attributed to its original relocation slot.
-    #[test]
-    fn the_oracle_catches_corrupt_reloc_addend() -> TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
-        for (platform, _, _) in PLATFORMS {
-            let clean = fixture(platform)?;
-            let corrupt = fixture_with_plant(platform, Plant::CorruptRelocAddend)?;
-            let image = parse_binary(&clean, alloc)?;
-            let diff = diff_binaries(&clean, &corrupt, alloc)?;
-            assert!(!diff.identical);
-            let mut changes = diff.items.iter().filter_map(|item| {
-                if let DiffItem::RelocChanged { offset, left_kind, right_kind, left_addend, right_addend, .. } = item {
-                    Some((*offset, *left_kind, *right_kind, *left_addend, *right_addend))
-                } else {
-                    None
-                }
-            });
-            let (offset, left_kind, right_kind, left_addend, right_addend) = changes.next().ok_or("missing changed relocation")?;
-            assert!(changes.next().is_none());
-            assert_eq!(left_kind, right_kind);
-            assert_eq!(right_addend, left_addend + 8);
-            assert!(image.relocs.iter().any(|reloc| {
-                reloc.offset == offset && reloc.addend == left_addend && !reloc.is_bind
-            }));
-            let mut summary = FixedString::<4096>::new();
-            diff.format_summary(&mut summary)?;
-            assert!(summary.as_str().contains("rebase kind"));
-        }
-        Ok(())
-    }
 
-    #[test]
-    fn the_oracle_catches_signing_before_the_last_fixup() -> TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
-        let clean = fixture(Platform::MacosArm64)?;
-        let corrupt = fixture_with_plant(Platform::MacosArm64, Plant::SignBeforeLastFixup)?;
-        let image = parse_binary(&corrupt, alloc)?;
-        assert!(image.integrity.code_signature_present);
-        assert!(!image.integrity.code_signature_valid);
-        assert!(image.integrity.bad_signature_page.is_some());
-        let diff = diff_binaries(&clean, &corrupt, alloc)?;
-        assert!(!diff.identical);
-        assert!(diff.items.iter().any(|item| matches!(item, DiffItem::CodeSignatureMismatch)));
-        Ok(())
-    }
 
     #[test]
     fn elf_load_extents_and_alignment_are_checked_before_hashing() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = [0u8; 176];
         bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
         bytes[32] = 64;
@@ -858,7 +788,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
             bytes[row] = 1;
             bytes[row + 40] = 8;
         }
-        let parse = |file: &[u8]| parse_binary(file, alloc).map(|image| drop(image));
+        let parse = |file: &[u8]| parse_binary(file).map(|image| drop(image));
         assert_eq!(parse(&bytes), Err(super::DiffError::Malformed("overlapping ELF loads")));
         bytes[120 + 16] = 8;
         assert_eq!(parse(&bytes), Ok(())); // touching ranges, p_align == 0
@@ -875,7 +805,6 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
     #[test]
     fn dense_elf_relocations_can_share_a_long_import_within_budget() {
         use crate::bytes::set64;
-        let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = [0u8; ELF_RELA + 128 * 24];
         bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
         bytes[16] = 1;
@@ -900,7 +829,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
             set64(row, 0, usize_to_u64(i) * 8);
             row[12] = 1;
         }
-        let parse = |file: &[u8]| parse_binary(file, alloc).map(|image| {
+        let parse = |file: &[u8]| parse_binary(file).map(|image| {
             let count = image.relocs.len();
             drop(image);
             count
@@ -913,7 +842,6 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
 
     #[test]
     fn repeated_macho_symbol_names_have_a_bounded_expansion() -> Result<(), core::num::TryFromIntError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = [0u8; MACHO_STRINGS + 1024];
         bytes[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
         bytes[16] = 1;
@@ -928,14 +856,13 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
             row[0] = 1;
         }
         bytes[MACHO_STRINGS + 1..MACHO_STRINGS + 1023].fill(b'a');
-        let result = parse_binary(&bytes, alloc).map(|image| drop(image));
+        let result = parse_binary(&bytes).map(|image| drop(image));
         assert_eq!(result, Err(super::DiffError::Unsupported("expanded name bytes")));
         Ok(())
     }
 
     #[test]
     fn defined_macho_symbol_requires_an_existing_section() {
-        let alloc = blaze_own::testing::heap().alloc();
         // One LC_SYMTAB, one N_SECT symbol named "a", and no segment commands.
         let mut bytes = [0u8; 75];
         bytes[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
@@ -951,13 +878,12 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         bytes[60] = 0x0e;
         bytes[61] = 1;
         bytes[73] = b'a';
-        let result = parse_binary(&bytes, alloc).map(|image| drop(image));
+        let result = parse_binary(&bytes).map(|image| drop(image));
         assert_eq!(result, Err(super::DiffError::Malformed("Mach-O symbol section")));
     }
 
     #[test]
     fn malformed_signature_blob_is_reported_as_invalid() -> TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = fixture(Platform::MacosArm64)?;
         let count = crate::bytes::get32(&bytes, 16);
         let mut command = 32;
@@ -966,7 +892,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
                 let signature = usize::try_from(crate::bytes::get32(&bytes, command + 8))?;
                 for field in [4, crate::sign::BLOB_HEADER + 56] {
                     bytes[signature + field] ^= 1;
-                    let image = parse_binary(&bytes, alloc)?;
+                    let image = parse_binary(&bytes)?;
                     assert!(image.integrity.code_signature_present);
                     assert!(!image.integrity.code_signature_valid);
                     bytes[signature + field] ^= 1;

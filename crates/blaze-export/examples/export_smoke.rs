@@ -20,13 +20,11 @@
 #![forbid(unsafe_code)]
 // #![blaze::host_glue]
 
-use core::fmt::{self, Write as _};
+use core::fmt;
 use std::process::ExitCode;
 
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_export::{Entry, Exported, FormError, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, export_records};
-use blaze_own::Alloc;
-use blaze_own::FixedString;
 use std::vec::Vec;
 use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read as read_rec, seal};
 
@@ -38,8 +36,8 @@ impl fmt::Display for Report<'_> {
     }
 }
 
-fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], alloc: Alloc<'a>) -> Result<RecordBytes<'a>, FormError> {
-    let mut r = Emitted::new_in(alloc);
+fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)]) -> Result<RecordBytes, FormError> {
+    let mut r = Emitted::new();
     for &inst in code {
         r.code.extend_from_slice(&inst.to_le_bytes());
     }
@@ -54,7 +52,7 @@ fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], alloc
         r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
     }
     declare(&mut r, &BasicDeclares)?;
-    Ok(encoded(&seal(r)?, alloc))
+    Ok(encoded(&seal(r)?))
 }
 
 /// The platform this example was built for (it runs where it was built).
@@ -73,17 +71,7 @@ fn main() -> ExitCode {
         eprintln!("export_smoke: this host is not arm64 macOS or arm64 Linux; nothing to run");
         return ExitCode::FAILURE;
     };
-    // An entry that takes no grant yet (a plain `fn main`): the run's memory is one frame
-    // taken from the OS here and handed down.
-    let frame = match blaze_mem::Frame::with_reserve(1 << 30, blaze_mem::Tag::Other) {
-        Ok(frame) => frame,
-        Err(error) => {
-            eprintln!("export_smoke: reserving entry frame: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let alloc = Alloc::of(&frame);
-    let result = export_smoke(platform, alloc);
+    let result = export_smoke(platform);
     match result {
         Ok(code) => code,
         Err(error) => {
@@ -93,7 +81,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn export_smoke(platform: Platform, alloc: Alloc<'_>) -> Result<ExitCode, FormError> {
+fn export_smoke(platform: Platform) -> Result<ExitCode, FormError> {
     let func = |name: &str| Target { space: Space::Func, symbol: Symbol::of_name(name) };
     // stp x29, x30, [sp, #-16]!; mov x29, sp; call second; call exit; ldp; ret.
     let main = rec(
@@ -103,10 +91,9 @@ fn export_smoke(platform: Platform, alloc: Alloc<'_>) -> Result<ExitCode, FormEr
         ],
         &[(8, func("second"))],
         &[(20, "exit")],
-        alloc,
     )?;
     // mov w0, #42; ret.
-    let second = rec(&[0x5280_0540, 0xD65F_03C0], &[], &[], alloc)?;
+    let second = rec(&[0x5280_0540, 0xD65F_03C0], &[], &[])?;
     let functions = [
         RecordFunction { symbol: Symbol::of_name("main"), record: read_rec(main.as_slice())?, tier: Tier::Fast },
         RecordFunction { symbol: Symbol::of_name("second"), record: read_rec(second.as_slice())?, tier: Tier::Fast },
@@ -128,7 +115,7 @@ fn export_smoke(platform: Platform, alloc: Alloc<'_>) -> Result<ExitCode, FormEr
         producer: None,
     };
     let mut file = Vec::new();
-    let exported = match { export_records(&program, platform, &mut file, alloc) } {
+    let exported = match export_records(&program, platform, &mut file) {
         Ok(exported) => exported,
         Err(error) => {
             eprintln!("export_smoke: {error}");
@@ -136,12 +123,7 @@ fn export_smoke(platform: Platform, alloc: Alloc<'_>) -> Result<ExitCode, FormEr
         }
     };
     print!("{}", Report(&exported));
-    let mut folder = FixedString::<64>::new();
-    if write!(&mut folder, "blaze-export-smoke-{}", std::process::id()).is_err() {
-        eprintln!("export_smoke: temporary folder name too long");
-        return Ok(ExitCode::FAILURE);
-    }
-    let dir = std::env::temp_dir().join(folder.as_str());
+    let dir = std::env::temp_dir().join(format!("blaze-export-smoke-{}", std::process::id()));
     #[cfg(not(unix))]
     {
         eprintln!("export_smoke: cannot launch {} on this platform", dir.display());

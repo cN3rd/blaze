@@ -5,7 +5,6 @@ pub use crate::dwarf_core::{
     DebugLineSequence, DecodedLineTable, DwarfError, ResolvedLine, decode_debug_line, encode_debug_line,
 };
 use crate::dwarf_core::{FunctionRange, encode_placed};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use crate::{input::Platform, layout::Placed};
 
@@ -16,11 +15,10 @@ pub fn encode_debug_line_for_layout(
     placed: &[Placed],
     platform: Platform,
     image_base: u64,
-    alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, DwarfError> {
     let min_inst_len = if platform.is_x86_64() { 1 } else { 4 };
     let ranges = placed.iter().map(|item| FunctionRange {
         symbol: item.symbol, at: item.at, len: item.len, folded: item.folded,
     });
-    encode_placed(info, ranges, min_inst_len, image_base, alloc)
+    encode_placed(info, ranges, min_inst_len, image_base)
 }

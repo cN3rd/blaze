@@ -22,17 +22,12 @@ use blaze_export::native_so::write;
 use blaze_native::Platform;
 use blaze_native::descriptor::{self, Descriptor, DescriptorError, MAGIC};
 use blaze_native::image::{Image, Placed, Region};
-use blaze_own::Alloc;
-use blaze_own::cap;
 
 const SONAME: &str = "libdescriptor-round-trip.so";
 const START: u64 = 0x1_0000;
 const DATA: u64 = 0x2_0000;
 const RET: u32 = 0xd65f_03c0;
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 fn put32(bytes: &mut [u8], at: u64, value: u32) {
     let i = offset(at - START);
@@ -44,7 +39,7 @@ fn put32(bytes: &mut [u8], at: u64, value: u32) {
 /// "abcde"); the two word cells at 0x20048. No Got, so Data starts the page after the text.
 fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
     { 
-        let mut regions = cap::Vec::new();
+        let mut regions = Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x1_0000, 4, 2),
             (Region::Const, 0x1_0004, 0, 0),
@@ -62,7 +57,7 @@ fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
         for (region, at, len, align_log2) in rows {
             regions.push(Placed { region, at, len, align_log2 });
         }
-        let mut bytes = cap::Vec::new();
+        let mut bytes = Vec::new();
         bytes.resize(offset(0x2_0058 - START), 0);
         put32(&mut bytes, 0x1_0000, RET);
         let d = offset(DATA - START);
@@ -73,9 +68,9 @@ fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
         put32(&mut bytes, 0x2_003C, 3);
         let n = offset(0x2_0040 - START);
         bytes[n..n + 5].copy_from_slice(b"abcde");
-        let mut exports = cap::Vec::new();
+        let mut exports = Vec::new();
         exports.push((b"__blaze_native_v1".as_slice(), DATA));
-        let mut words = cap::Vec::new();
+        let mut words = Vec::new();
         words.push(b"ab".as_slice());
         words.push(b"cde".as_slice());
         guard(Image {
@@ -84,17 +79,17 @@ fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
             bytes,
             file_start: START,
             end: 0x2_0058,
-            fixups: cap::Vec::new(),
-            tls: cap::Vec::new(),
-            imports: cap::Vec::new(),
+            fixups: Vec::new(),
+            tls: Vec::new(),
+            imports: Vec::new(),
             exports,
             words,
             inits: 0,
             descriptor_at: DATA,
-            libraries: cap::Vec::new(),
-            unwind: cap::Vec::new(),
-            frames: cap::Vec::new(),
-            eh_pointers: cap::Vec::new(),
+            libraries: Vec::new(),
+            unwind: Vec::new(),
+            frames: Vec::new(),
+            eh_pointers: Vec::new(),
         })
     }
 }
@@ -120,8 +115,8 @@ fn descriptor_round_trips_through_w5() -> TestResult<()> {
         name_at: 0x2_0030,
     };
     let img = image(&want);
-    let mut so = guard_bytes(cap::Vec::new());
-    ({ let alloc = alloc(); write(&img, SONAME, &mut so, alloc) }).map_err(|error| format!("{error:?}"))?;
+    let mut so = guard_bytes(Vec::new());
+    ({  write(&img, SONAME, &mut so) }).map_err(|error| format!("{error:?}"))?;
 
     let (got, names) = descriptor::read(&so, Platform::LinuxArm64).map_err(|error| format!("{error:?}"))?;
     assert_eq!(got, want);

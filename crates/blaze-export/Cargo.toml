@@ -25,8 +25,6 @@ blaze-code.workspace = true
 blaze-codesign.workspace = true
 blaze-dwarf.workspace = true
 blaze-icf.workspace = true
-# `Vec` and `Alloc`: every table in the allocator the caller names.
-# O(1) symbol, data, and import index tables (`FixedState` SwissTable, `#![no_std]`).
 # The report's profile and identity digits; a pinned dylib's digest checked as lowercase hex.
 const-hex.workspace = true
 # The domain-separated BLAKE3 `Hasher`: fold digests, the file's identity (`LC_UUID`, build id).
@@ -34,7 +32,6 @@ const-hex.workspace = true
 blaze-ids = { path = "../blaze-ids", default-features = false }
 # Independently verify the page hashes of a signed Mach-O image.
 sha2.workspace = true
-# Bundle diagnostics use the native Show interface.
 # LEB128 of `.eh_frame`, Mach-O's dyld opcodes and export trie, and wasm: the one home.
 leb128.workspace = true
 # The `bzcode02` code record (`RecordView`, `read`, `from_v1`) and its placer's two shared rules
@@ -50,16 +47,16 @@ blaze-native = { workspace = true, optional = true }
 blaze-export.workspace = true
 blaze-icf = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true
-# `blaze_own::testing::heap()` and `TestHeap`: the tests' root allocator (D102).
-# The example's entry frame and each test's top frame: memory from the OS, handed down.
+# tests/x86_64_opt_elf.rs: end-to-end LIR -> Optimizer (Arch::X86_64) -> bzcode10 -> Linux x86-64 ELF64.
+blaze-emit.workspace = true
+blaze-lir.workspace = true
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dev-dependencies]
 # tests/native_run.rs: `toolchain::clang_pin` over `blaze_pins::CLANG_JSON`, the one home of the
 # pinned clang's digest (the shelf folder's name).
 blaze-build-script.workspace = true
 blaze-pins.workspace = true
 blaze-paths.workspace = true
-# tests/x86_64_opt_elf.rs: end-to-end LIR -> Optimizer (Arch::X86_64) -> bzcode10 -> Linux x86-64 ELF64.
-blaze-emit.workspace = true
-blaze-lir.workspace = true
 
 [lints]
 workspace = true

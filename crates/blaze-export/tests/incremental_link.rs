@@ -14,7 +14,6 @@ use blaze_export::{
     Tier, apply_patch_batch_to_slice, export_records_par_into_sink_with_slots,
     plan_records_par_incremental_patch,
 };
-use blaze_own::Alloc;
 use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal, seal_x86_64};
 
 const ARM_NOP: u32 = 0xD503_201F;
@@ -44,14 +43,11 @@ impl ImageSink for TestSink {
     }
 }
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 /// Tail calls keep the fixture independent of unwind metadata. The leaf adds one to the
 /// value placed in the return register by its caller.
-fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> TestResult<RecordBytes<'static>> {
-    let mut record = Emitted::new_in(alloc());
+fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> TestResult<RecordBytes> {
+    let mut record = Emitted::new();
     { 
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
@@ -83,8 +79,8 @@ fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> T
     }
 }
 
-fn leaf(platform: Platform) -> TestResult<RecordBytes<'static>> {
-    let mut record = Emitted::new_in(alloc());
+fn leaf(platform: Platform) -> TestResult<RecordBytes> {
+    let mut record = Emitted::new();
     {
         if platform.is_x86_64() {
             record.code.extend_from_slice(&[0x83, 0xC0, 0x01, 0xC3]); // add eax, 1; ret
@@ -96,17 +92,17 @@ fn leaf(platform: Platform) -> TestResult<RecordBytes<'static>> {
     }
 }
 
-fn encode_record(platform: Platform, mut record: Emitted<'static>) -> TestResult<RecordBytes<'static>> {
+fn encode_record(platform: Platform, mut record: Emitted) -> TestResult<RecordBytes> {
     declare(&mut record, &BasicDeclares)?;
     let sealed = if platform.is_x86_64() { seal_x86_64(record) } else { seal(record) }?;
-    Ok(encoded(&sealed, alloc()))
+    Ok(encoded(&sealed))
 }
 
 fn link(
     platform: Platform,
     symbols: [Symbol; 3],
     incremental: IncrementalLayoutConfig,
-) -> TestResult<(Vec<u8>, ExportLinkTimes, SlotTable<'static>)> {
+) -> TestResult<(Vec<u8>, ExportLinkTimes, SlotTable)> {
     let [main, helper, leaf_symbol] = symbols;
     let records = [
         call(platform, helper, None, 0)?,
@@ -140,7 +136,7 @@ fn link(
     };
     let mut sink = TestSink::default();
     let (exported, times, slots) = export_records_par_into_sink_with_slots(
-        &program, &[], platform, incremental, &mut sink, alloc(), &SequentialExportRunner,
+        &program, &[], platform, incremental, &mut sink, &SequentialExportRunner,
     )??;
     assert_eq!(sink.writes, 1);
     let slots = slots.ok_or("missing slot table")?;
@@ -150,7 +146,7 @@ fn link(
     Ok((sink.image, times, slots))
 }
 
-fn slot_of(slots: &SlotTable<'_>, symbol: Symbol) -> TestResult<SlotEntry> {
+fn slot_of(slots: &SlotTable, symbol: Symbol) -> TestResult<SlotEntry> {
     Ok(*slots.slot_of(symbol).ok_or("missing slot")?)
 }
 
@@ -242,9 +238,9 @@ fn verify_image(platform: Platform, image: &[u8]) -> TestResult<()> {
     Ok(())
 }
 
-fn patch(image: &[u8], slots: &SlotTable<'_>, symbol: Symbol, record: &[u8]) -> TestResult<PatchBatch<'static>> {
+fn patch(image: &[u8], slots: &SlotTable, symbol: Symbol, record: &[u8]) -> TestResult<PatchBatch> {
     Ok(match plan_records_par_incremental_patch(
-        image, slots, &[(symbol, read(record)?)], alloc(), &SequentialExportRunner,
+        image, slots, &[(symbol, read(record)?)], &SequentialExportRunner,
     )? {
         IncrementalPatchResult::Patched(batch) => batch,
         IncrementalPatchResult::RequiresFullLink(reason) => return Err(reason.into()),
@@ -355,7 +351,7 @@ fn incremental_refuses_invalid_baselines_and_exhausted_arena() -> TestResult<()>
         };
         let (mut image, _, mut slots) = link(platform, symbols, config)?;
         let IncrementalPatchResult::Patched(empty) = plan_records_par_incremental_patch(
-            &image, &slots, &[], alloc(), &SequentialExportRunner,
+            &image, &slots, &[], &SequentialExportRunner,
         )? else { panic!("no-op patch refused a valid baseline") };
         assert!(empty.spans().is_empty());
         assert_eq!((empty.patched_atoms, empty.relocated_atoms, empty.rehashed_pages), (0, 0, 0));
@@ -367,12 +363,12 @@ fn incremental_refuses_invalid_baselines_and_exhausted_arena() -> TestResult<()>
         let changed = [(helper, read(edit.as_slice())?)];
         assert!(matches!(
             plan_records_par_incremental_patch(
-                &image, &slots, &[changed[0], changed[0]], alloc(), &SequentialExportRunner,
+                &image, &slots, &[changed[0], changed[0]], &SequentialExportRunner,
             )?,
             IncrementalPatchResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged { symbol }) if symbol == helper
         ));
-        let plan = |image: &[u8], slots: &SlotTable<'_>| {
-            plan_records_par_incremental_patch(image, slots, &changed, alloc(), &SequentialExportRunner)
+        let plan = |image: &[u8], slots: &SlotTable| {
+            plan_records_par_incremental_patch(image, slots, &changed, &SequentialExportRunner)
         };
         assert!(matches!(plan(&image, &slots)?, IncrementalPatchResult::RequiresFullLink(DeltaRefusal::SlotOverflow { symbol, .. }) if symbol == helper));
         assert!(matches!(plan(&image[..image.len() - 1], &slots)?, IncrementalPatchResult::RequiresFullLink(_)));
@@ -385,12 +381,12 @@ fn incremental_refuses_invalid_baselines_and_exhausted_arena() -> TestResult<()>
         slots.set_file_stamp(FileStamp {
             dev: 1, ino: 2, len: slots.image_len(), mtime: -3, mtime_nsec: 4, ctime: 5, ctime_nsec: 6,
         });
-        let mut encoded = guard_bytes({ let alloc = alloc(); slots.encode(alloc)? });
-        let restored = SlotTable::decode(&encoded, alloc())?;
+        let mut encoded = guard_bytes({  slots.encode()? });
+        let restored = SlotTable::decode(&encoded)?;
         assert_eq!(restored, slots);
         assert!(matches!(plan(&image, &restored)?, IncrementalPatchResult::RequiresFullLink(_)));
         encoded[20] ^= 1;
-        assert!(SlotTable::decode(&encoded, alloc()).is_err());
+        assert!(SlotTable::decode(&encoded).is_err());
     }
     Ok(())
 }

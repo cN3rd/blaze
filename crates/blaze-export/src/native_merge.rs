@@ -44,15 +44,13 @@
 //!   eh_out.rs, which builds the file's ONE `__eh_frame` and ONE `__unwind_info` / `.eh_frame_hdr`
 //!   from the Rust rows and these ([`crate::eh_out::Outside`]).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::Symbol;
 use hashbrown::HashMap as Map;
 use blaze_native::Platform as NativePlatform;
 use blaze_native::image::{Addr56, FixTo as NativeFix, Image, Placed, Region, TlsReloc};
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
+use alloc::{string::String, vec::Vec};
 
 use crate::elf;
 use crate::input::CExport;
@@ -96,7 +94,7 @@ pub(crate) const DATA_SECTIONS: usize = DATA_PARTS.len();
 
 /// Why a native image could not be merged into an executable. Indices name the image's own
 /// tables (`Image::words`, `Image::libraries`), which the caller holds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum MergeError {
     /// Word `word` (`Image::words[word]`, a C name C code calls) names no function of
     /// `ProgramIn::exports`, or one the program does not place (NATIVE.md 3.4).
@@ -124,7 +122,7 @@ pub enum MergeError {
     /// A native count or index cannot be represented in the target integer.
     Integer { what: &'static str, len: u64, cause: core::num::TryFromIntError },
     /// Allocation failed while preparing the native image.
-    Alloc(blaze_own::AllocFailure),
+    Alloc(alloc::collections::TryReserveError),
 }
 
 impl core::error::Error for MergeError {
@@ -141,7 +139,7 @@ impl core::error::Error for MergeError {
 
 impl fmt::Display for MergeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             MergeError::RustWordMissing { word } => write!(
                 f,
                 "the native image's word {word} names a Rust function no `#[no_mangle]` or `#[export_name]` item of the program exports (NATIVE.md 3.4)"
@@ -206,17 +204,6 @@ pub struct Merged<'i> {
 }
 
 impl Merged<'_> {
-    /// Releases the merge tables and every library name in the active allocator.
-    
-    pub fn free(self, alloc: Alloc<'_>) {
-        drop(self.fixups);
-        drop(self.direct);
-        drop(self.imports);
-        drop(self.libraries);
-        drop(self.code);
-        drop(self.data);
-    }
-
     /// The image's import rows the executable binds.
     pub fn imports(&self) -> usize {
         self.imports.len()
@@ -317,16 +304,6 @@ pub struct MergedElf<'i> {
 }
 
 impl MergedElf<'_> {
-    /// Releases the merge tables and every library name in the active allocator.
-    
-    pub fn free(self, alloc: Alloc<'_>) {
-        drop(self.direct);
-        drop(self.imports);
-        drop(self.relative);
-        drop(self.other);
-        drop(self.libraries);
-    }
-
     /// The image's external import symbols.
     pub fn imports(&self) -> usize {
         self.imports.len()
@@ -360,7 +337,7 @@ fn usize_of_u32(n: u32, what: &'static str) -> Result<usize, MergeError> {
 /// order, with the platform's base libraries (`libSystem.B.dylib` on macOS; `libc.so.6`,
 /// `libm.so.6`, and `libgcc_s.so.1` on Linux, always first) left out. Computed once, before layout,
 /// since header / dynamic room depends on them.
-pub fn libraries(image: &Image<'_>, alloc: Alloc<'_>) -> Result<Vec<String>, MergeError> {
+pub fn libraries(image: &Image<'_>) -> Result<Vec<String>, MergeError> {
     let bases: &[&str] = match image.platform {
         NativePlatform::MacosArm64 => &[macho::LIB_SYSTEM],
         NativePlatform::LinuxArm64 | NativePlatform::LinuxX86_64 => &[elf::LIBC, elf::LIBM, elf::LIBGCC_S],
@@ -375,8 +352,10 @@ pub fn libraries(image: &Image<'_>, alloc: Alloc<'_>) -> Result<Vec<String>, Mer
         if bases.contains(&install) || seen.insert(install, ()).is_some() {
             continue;
         }
-        paths.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
-        let path = blaze_own::cap::try_to_owned(install).map_err(MergeError::Alloc)?;
+        paths.try_reserve(1).map_err(MergeError::Alloc)?;
+        let mut path = String::new();
+        path.try_reserve_exact(install.len()).map_err(MergeError::Alloc)?;
+        path.push_str(install);
         paths.push(path);
     }
     Ok(paths)
@@ -453,7 +432,7 @@ pub(crate) fn check_native_tables<E>(
     Ok(())
 }
 
-fn place_blocks(laid: &Laid<'_, '_>, image: &Image<'_>, page: u64) -> Result<Blocks, MergeError> {
+fn place_blocks(laid: &Laid<'_>, image: &Image<'_>, page: u64) -> Result<Blocks, MergeError> {
     if !page.is_power_of_two() {
         return Err(MergeError::Shape { what: "native page size is not a power of two", at: page });
     }
@@ -512,13 +491,12 @@ fn place_blocks(laid: &Laid<'_, '_>, image: &Image<'_>, page: u64) -> Result<Blo
 }
 
 fn resolve_words(
-    laid: &Laid<'_, '_>,
+    laid: &Laid<'_>,
     image: &Image<'_>,
     exports: &[CExport<'_>],
     strip_underscore: bool,
-    alloc: Alloc<'_>,
 ) -> Result<Vec<u64>, MergeError> {
-    let mut word_at = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.words.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
+    let mut word_at = crate::error::reserved(image.words.len()).map_err(MergeError::Alloc)?;
     // Placement order is unrelated to export order. Index only exported symbols and
     // keep their first placement, as in the single-word lookup.
     let multiple = image.words.len() > 1;
@@ -537,25 +515,26 @@ fn resolve_words(
         }
     }
     for (k, &word) in image.words.iter().enumerate() {
-        let missing = MergeError::RustWordMissing { word: u32_of_usize(k, "a word index")? };
-        let name = if strip_underscore { word.strip_prefix(b"_").ok_or(missing)? } else { word };
+        let index = u32_of_usize(k, "a word index")?;
+        let missing = || MergeError::RustWordMissing { word: index };
+        let name = if strip_underscore { word.strip_prefix(b"_").ok_or_else(missing)? } else { word };
         let i = match exports.binary_search_by(|e| e.name.cmp(name)) {
             Ok(i) => i,
-            Err(_insertion_point) => return Err(missing),
+            Err(_insertion_point) => return Err(missing()),
         };
-        let symbol = exports.get(i).ok_or(missing)?.symbol;
+        let symbol = exports.get(i).ok_or_else(missing)?.symbol;
         let at = if multiple {
             homes.get(&symbol).copied().flatten()
         } else {
             laid.placed.iter().find(|p| p.symbol == symbol).map(|p| p.at)
         };
-        word_at.push(at.ok_or(missing)?);
+        word_at.push(at.ok_or_else(missing)?);
     }
     Ok(word_at)
 }
 
 fn resolve_direct(
-    laid: &Laid<'_, '_>,
+    laid: &Laid<'_>,
     image: &Image<'_>,
     shift: u64,
     add_underscore: bool
@@ -589,11 +568,10 @@ fn resolve_direct(
 /// Mach-O executable's terms (the module's doc says how). `exports` is `ProgramIn::exports`;
 /// `libraries` is [`libraries`]'s answer for `image`.
 pub fn merge<'i>(
-    laid: &Laid<'_, '_>,
+    laid: &Laid<'_>,
     image: &'i Image<'_>,
     exports: &[CExport<'_>],
     libraries: Vec<String>,
-    alloc: Alloc<'_>,
 ) -> Result<Merged<'i>, MergeError> {
     let libraries = libraries;
     if image.platform != NativePlatform::MacosArm64 {
@@ -608,7 +586,7 @@ pub fn merge<'i>(
     let shift = blocks.shift;
 
     // Each word's Rust function, by name (Mach-O names carry the platform's `_`).
-    let word_at = resolve_words(laid, image, exports, true, alloc)?;
+    let word_at = resolve_words(laid, image, exports, true)?;
 
     // Import rows: one per distinct (import, addend), in that order.
     let mut rows = Vec::new();
@@ -625,7 +603,7 @@ pub fn merge<'i>(
     let unbound = laid.imports.len().checked_sub(direct.len())
         .ok_or(MergeError::Shape { what: "more direct bindings than program imports", at: shift })?;
     let first_row = u32_of_usize(unbound, "a chained import base")?;
-    let mut imports = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
+    let mut imports = crate::error::reserved(rows.len()).map_err(MergeError::Alloc)?;
     for &(index, addend) in rows.iter() {
         let idx = usize_of_u32(index, "an import index of the native image")?;
         let row = image.imports.get(idx).ok_or(MergeError::TooLarge { what: "an import index of the native image", len: u64::from(index) })?;
@@ -636,7 +614,7 @@ pub fn merge<'i>(
     let (words_at, _, _) = region(Region::Words)?;
     let count = image.fixups.len().checked_add(image.words.len())
         .ok_or(MergeError::TooLarge { what: "native fixup count", len: u64::MAX })?;
-    let mut fixups = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
+    let mut fixups = crate::error::reserved(count).map_err(MergeError::Alloc)?;
     // An executable image offset as a chained rebase's 36-bit target, refused where it is made.
     let target36 = |offset: u64| macho::Target36::new(offset).ok_or(MergeError::TooLarge { what: macho::REBASE_TOO_FAR, len: offset });
     for f in image.fixups.iter() {
@@ -725,11 +703,10 @@ pub fn merge<'i>(
 /// and TLS relocations into the ELF executable's terms (the module's doc says how). `exports` is
 /// `ProgramIn::exports`; `libraries` is [`libraries`]'s answer for `image`.
 pub fn merge_elf<'i>(
-    laid: &Laid<'_, '_>,
+    laid: &Laid<'_>,
     image: &'i Image<'_>,
     exports: &[CExport<'_>],
     libraries: Vec<String>,
-    alloc: Alloc<'_>,
 ) -> Result<MergedElf<'i>, MergeError> {
     let libraries = libraries;
     if !image.platform.is_linux() {
@@ -812,9 +789,9 @@ pub fn merge_elf<'i>(
     };
 
     // ELF C names carry no leading underscore.
-    let word_at = resolve_words(laid, image, exports, false, alloc)?;
+    let word_at = resolve_words(laid, image, exports, false)?;
     let direct = resolve_direct(laid, image, shift, false)?;
-    let mut imports = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.imports.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
+    let mut imports = crate::error::reserved(image.imports.len()).map_err(MergeError::Alloc)?;
     for imp in image.imports.iter() {
         imports.push(ElfImport { name: imp.name, weak: imp.weak });
     }
@@ -822,7 +799,7 @@ pub fn merge_elf<'i>(
     let words_reg = region(Region::Words)?;
     let count = image.fixups.len().checked_add(image.words.len())
         .ok_or(MergeError::TooLarge { what: "native fixup count", len: u64::MAX })?;
-    let mut relative = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
+    let mut relative = crate::error::reserved(count).map_err(MergeError::Alloc)?;
     let mut other = Vec::new();
     for f in image.fixups.iter() {
         if f.at % 8 != 0 || f.at < got_at || checked_offset(f.at, 8, "a native fixup end")? > init_end {
@@ -929,15 +906,11 @@ pub fn merge_elf<'i>(
 /// (`<mach-o/compact_unwind_encoding.h>`: "UNWIND_ARM64_DWARF_SECTION_OFFSET").
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
     use blaze_native::Platform as NativePlatform;
     use blaze_native::image::{EhPointer, FixTo, Fixup, Frame, Image, Import, Placed, Region};
     use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
     use blaze_native::unwind::Row;
-    use blaze_own::Alloc;
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
     use alloc::vec::Vec;
 
     use super::{MergeError, merge};
@@ -955,9 +928,6 @@ use blaze_code::record::Symbol;
     const PROGRAM_END: u64 = 0x10000;
     const SHIFT: u64 = PROGRAM_END - START;
 
-    fn alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
 
     /// `-l<name>` linked as the SDK's stub states (blaze-native libraries.rs: a macOS
     /// library's install name is its stub's, read).
@@ -1051,7 +1021,7 @@ use blaze_code::record::Symbol;
 
     /// A program of one placed function per `placed` (symbol, offset), ending at
     /// [`PROGRAM_END`], with one C import of its own (`_exit`).
-    fn laid(placed: &[(Symbol, u64)]) -> Laid<'static, 'static> {
+    fn laid(placed: &[(Symbol, u64)]) -> Laid<'static> {
         let mut homes = Vec::with_capacity(placed.len());
         for &(symbol, at) in placed {
             homes.push(Home { symbol, at, len: 4, tier: None, folded: false });
@@ -1059,7 +1029,6 @@ use blaze_code::record::Symbol;
         let mut imports = Vec::new();
         imports.push(crate::layout::Import { symbol: Symbol::of_name("exit"), name: "exit", weak: false });
         Laid {
-            _alloc: core::marker::PhantomData,
             page: PAGE,
             text_at: START,
             text: Vec::new(),
@@ -1097,21 +1066,20 @@ use blaze_code::record::Symbol;
     #[test]
     fn native_dylib_rejects_inconsistent_tables_and_word_fixups() -> crate::TestResult {
         use crate::native_dylib::{DylibError, write};
-        let alloc = alloc();
         {
             let mut img = image(false);
             let mut out = Vec::new();
             let id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
             img.inits = u32::MAX;
-            assert!(matches!(write(&img, id, &mut out, alloc),
+            assert!(matches!(write(&img, id, &mut out),
                 Err(DylibError::Shape { what: "native initializer table size or alignment", at: 0xC038 })));
             img.inits = 1;
             img.regions[7].at = 0xC040;
-            assert!(matches!(write(&img, id, &mut out, alloc),
+            assert!(matches!(write(&img, id, &mut out),
                 Err(DylibError::Shape { what: "native table overlaps data or exceeds file bytes", at: 0xC040 })));
             img.regions[7].at = 0xC038;
             img.fixups.as_mut_slice().last_mut().ok_or("missing initializer")?.at = 0xC030;
-            assert!(matches!(write(&img, id, &mut out, alloc),
+            assert!(matches!(write(&img, id, &mut out),
                 Err(DylibError::Shape { what: "a fixup overlaps the launcher's word table", at: 0xC030 })));
         }
         Ok(())
@@ -1119,7 +1087,6 @@ use blaze_code::record::Symbol;
 
     #[test]
     fn native_regions_must_be_unique_and_stay_aligned() {
-        let alloc = alloc();
         {
             let mut img = image(false);
             let program = laid(&[]);
@@ -1142,7 +1109,6 @@ use blaze_code::record::Symbol;
     #[test]
     fn elf_tls_accepts_zero_size_endpoint_only_up_to_template_end() -> Result<(), MergeError> {
         use blaze_native::image::TlsReloc;
-        let alloc = alloc();
         {
             let mut img = image(false);
             img.platform = NativePlatform::LinuxX86_64;
@@ -1153,9 +1119,9 @@ use blaze_code::record::Symbol;
             img.regions[11].len = 8;
             img.tls.push(TlsReloc::TpRel { got_at: 0x8008, offset: 8 });
             let program = laid(&[(Symbol::of_name("rust_six"), 0x5000)]);
-            super::merge_elf(&program, &img, &exports(), Vec::new(), alloc)?.free(alloc);
+            drop(super::merge_elf(&program, &img, &exports(), Vec::new())?);
             img.tls[0] = TlsReloc::TpRel { got_at: 0x8008, offset: 9 };
-            assert_eq!(super::merge_elf(&program, &img, &exports(), Vec::new(), alloc).map(|m| m.free(alloc)).err(),
+            assert_eq!(super::merge_elf(&program, &img, &exports(), Vec::new()).err(),
                 Some(MergeError::Shape { what: "a TLS relocation's offset past the TLS template", at: 0x8008 }));
         }
         Ok(())
@@ -1163,7 +1129,6 @@ use blaze_code::record::Symbol;
 
     #[test]
     fn native_words_follow_word_order_and_first_placement() -> Result<(), MergeError> {
-        let alloc = alloc();
         {
             let mut img = image(false);
             img.words.push(b"_rust_two");
@@ -1171,10 +1136,10 @@ use blaze_code::record::Symbol;
             let two = Symbol::of_name("rust_two");
             let names = [CExport { name: b"rust_six", symbol: six }, CExport { name: b"rust_two", symbol: two }];
             let program = laid(&[(two, 0x4100), (six, 0x5000), (two, 0x5100)]);
-            let words = super::resolve_words(&program, &img, &names, true, alloc)?;
+            let words = super::resolve_words(&program, &img, &names, true)?;
             assert_eq!(&words[..], &[0x5000, 0x4100]);
             let partial = laid(&[(six, 0x5000)]);
-            assert_eq!(super::resolve_words(&partial, &img, &names, true, alloc).map(drop).err(),
+            assert_eq!(super::resolve_words(&partial, &img, &names, true).map(drop).err(),
                 Some(MergeError::RustWordMissing { word: 1 }));
         }
         Ok(())
@@ -1182,32 +1147,30 @@ use blaze_code::record::Symbol;
 
     #[test]
     fn word_becomes_direct_address() -> Result<(), MergeError> {
-        let alloc = alloc();
         {
             let img = image(true);
             let program = laid(&[(Symbol::of_name("rust_six"), 0x5000)]);
-            let libs = super::libraries(&img, alloc)?;
-            let m = merge(&program, &img, &exports(), libs, alloc)?;
+            let libs = super::libraries(&img)?;
+            let m = merge(&program, &img, &exports(), libs)?;
             assert_eq!(m.shift, SHIFT);
             let find = |at: u64| m.fixups.iter().find(|f| f.0 == at).map(|f| f.1);
             assert_eq!(find(0xC030 + SHIFT), Chain::untagged(0x5000), "word 0's cell is the Rust function's address");
             assert_eq!(find(0xC020 + SHIFT), Chain::untagged(0x5000), "a C pointer to a Rust function is its address");
             assert!(m.fixups.windows(2).all(|w| w[0].0 < w[1].0), "fixups sorted by address");
             // Control: no export of that name, the word is refused by its index.
-            let libs = super::libraries(&img, alloc)?;
-            assert_eq!(merge(&program, &img, &[], libs, alloc).map(|m| m.free(alloc)).err(), Some(MergeError::RustWordMissing { word: 0 }));
+            let libs = super::libraries(&img)?;
+            assert_eq!(merge(&program, &img, &[], libs).err(), Some(MergeError::RustWordMissing { word: 0 }));
         }
         Ok(())
     }
 
     #[test]
     fn merged_program_has_init_and_import() -> Result<(), MergeError> {
-        let alloc = alloc();
         {
             let img = image(false);
             let program = laid(&[(Symbol::of_name("rust_six"), 0x5000)]);
-            let libs = super::libraries(&img, alloc)?;
-            let m = merge(&program, &img, &exports(), libs, alloc)?;
+            let libs = super::libraries(&img)?;
+            let m = merge(&program, &img, &exports(), libs)?;
             let init = m.data.iter().find(|s| s.name == "__mod_init_func").ok_or(MergeError::NoRegion { region: Region::Inits })?;
             assert_eq!((init.at, init.len, init.flags), (0xC038 + SHIFT, 8, 0x9));
             assert_eq!(m.imports.len(), 2);
@@ -1225,7 +1188,6 @@ use blaze_code::record::Symbol;
 
     #[test]
     fn two_exports_of_one_name_refused() -> Result<(), MergeError> {
-        let alloc = alloc();
         {
             let img = image(false);
             let program = laid(&[]);
@@ -1233,8 +1195,8 @@ use blaze_code::record::Symbol;
                 CExport { name: b"rust_six", symbol: Symbol::of_name("a::rust_six") },
                 CExport { name: b"rust_six", symbol: Symbol::of_name("b::rust_six") },
             ];
-            let libs = super::libraries(&img, alloc)?;
-            let e = merge(&program, &img, &two, libs, alloc).map(|m| m.free(alloc)).err();
+            let libs = super::libraries(&img)?;
+            let e = merge(&program, &img, &two, libs).map(|m| drop(m)).err();
             assert_eq!(e, Some(MergeError::TwoExports { first: Symbol::of_name("a::rust_six"), second: Symbol::of_name("b::rust_six") }));
         }
         Ok(())
@@ -1245,14 +1207,13 @@ use blaze_code::record::Symbol;
     /// stays a row and the image's binds start after both.
     #[test]
     fn program_import_the_image_defines_is_direct() -> Result<(), MergeError> {
-        let alloc = alloc();
         {
             let img = image(false);
             let with = |name: &'static str| {
                 let mut program = laid(&[(Symbol::of_name("rust_six"), 0x5000)]);
                 program.imports.push(crate::layout::Import { symbol: Symbol::of_name(name), name, weak: false });
-                let libs = super::libraries(&img, alloc)?;
-                let m = merge(&program, &img, &exports(), libs, alloc)?;
+                let libs = super::libraries(&img)?;
+                let m = merge(&program, &img, &exports(), libs)?;
                 let first = m.fixups.iter().find(|f| f.0 == 0x8000 + SHIFT).map(|f| f.1);
                 Ok::<_, MergeError>((m.direct.len(), m.direct.first().copied(), first, m.bound(program.imports.len())))
             };
@@ -1270,7 +1231,6 @@ use blaze_code::record::Symbol;
 
     #[test]
     fn native_eh_pointer_must_fit_the_copied_region() {
-        let alloc = alloc();
         {
             let mut img = image(false);
             let program = laid(&[]);
@@ -1283,7 +1243,7 @@ use blaze_code::record::Symbol;
                     Err(ExportError::Native(MergeError::Shape { at: bad, .. })) => assert_eq!(bad, at),
                     Err(e) => panic!("unexpected native unwind error {e:?}"),
                     Ok(sections) => {
-                        sections.free();
+                        drop(sections);
                         panic!("accepted invalid native unwind field at {at:#x} of width {width}");
                     }
                 }
@@ -1297,7 +1257,6 @@ use blaze_code::record::Symbol;
     /// no handler.
     #[test]
     fn native_rows_join_the_one_unwind_info() -> crate::TestResult {
-        let alloc = alloc();
         {
             let img = image(false);
             let program = laid(&[]);

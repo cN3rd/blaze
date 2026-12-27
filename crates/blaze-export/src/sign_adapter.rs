@@ -1,12 +1,10 @@
 //! Mach-O signing with exporter storage, parallel execution and patch spans.
 
-use blaze_own::cap::VecCompat;
 pub use crate::sign_core::{
     BLOB_HEADER, CODE_DIRECTORY, DIRECTORY_HEADER, HASH, PAGE, SUPER_BLOB, VERSION, len, page_digest,
 };
 pub(crate) use crate::sign_core::{ALIGNMENT, PAGE_SHIFT, hash_offset, refresh_page};
 use crate::sign_core::{hash_page_with_overlay, page_count, signature_header};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::error::ExportError;
@@ -39,7 +37,7 @@ pub fn sign_par<R: ExportRunner>(
     if isize::try_from(end).is_err() {
         return Ok(false);
     }
-    file.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "Mach-O code signature", cause })?;
+    crate::error::resize(file, end, 0).map_err(|cause| ExportError::Allocation { what: "Mach-O code signature", cause })?;
     if let Err(error) = write_signature_into(file, limit, identifier, text_len, main, runner) {
         file.truncate(limit);
         return Err(error);
@@ -86,7 +84,6 @@ fn signature_error(limit: usize) -> ExportError {
 
 pub(crate) fn write_signature_via_writer<R: ExportRunner, W: BulkSliceWriter + ?Sized>(
     writer: &W, limit: usize, identifier: &str, text_len: u64, main: bool, runner: &R,
-    alloc: Alloc<'_>,
 ) -> Result<(), EmitError<W::Error>> {
     if identifier.as_bytes().contains(&0) {
         return Err(ExportError::InvalidExportName { what: "code signature identifier" }.into());
@@ -116,8 +113,7 @@ pub(crate) fn write_signature_via_writer<R: ExportRunner, W: BulkSliceWriter + ?
             usize_to_u64(hash_table + (start / PAGE) * HASH),
             hashes.get(..count * HASH).ok_or_else(invalid)?,
         ).map_err(EmitError::Storage)
-    },
-    alloc)
+    })
 }
 
 pub(crate) fn write_signature_into<R: ExportRunner>(
@@ -154,19 +150,17 @@ pub(crate) fn write_signature_into<R: ExportRunner>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use super::{BLOB_HEADER, DIRECTORY_HEADER, HASH, PAGE, refresh_page, signature_header, write_signature_into};
     use crate::par::SequentialExportRunner;
 
     #[test]
     fn writer_rejects_embedded_nul_before_storage_access() {
         use crate::par::{EmitError, MemSliceSink, SliceOutputSink};
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut bytes = alloc::vec::Vec::new();
-            let mut sink = MemSliceSink::new(&mut bytes, alloc);
+            let mut sink = MemSliceSink::new(&mut bytes);
             let result = sink.write_slices(0, |writer| {
-                let result = super::write_signature_via_writer(writer, 0, "x\0y", 0, true, &SequentialExportRunner, alloc);
+                let result = super::write_signature_via_writer(writer, 0, "x\0y", 0, true, &SequentialExportRunner);
                 assert!(matches!(result, Err(EmitError::Export(crate::error::ExportError::InvalidExportName { .. }))));
                 Ok(())
             });

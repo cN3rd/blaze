@@ -29,8 +29,6 @@ use blaze_export::native_so::{SoError, write};
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region, TlsReloc};
 use blaze_native::libraries::{Library, LibraryKind, Source, source};
-use blaze_own::Alloc;
-use blaze_own::cap;
 
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 const RTLD_NOW: core::ffi::c_int = 0x2;
@@ -55,9 +53,6 @@ const DT_RELACOUNT: u64 = 0x6FFF_FFF9;
 const DT_GNU_HASH: u64 = 0x6FFF_FEF5;
 const DF_STATIC_TLS: u64 = 0x10;
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 fn put32(bytes: &mut [u8], at: u64, value: u32) {
     let i = offset(at - START);
@@ -79,7 +74,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// pthread.
 fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
     { 
-        let mut regions = cap::Vec::new();
+        let mut regions = Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x1_0000, 8, 2),
             (Region::Const, 0x1_0008, 0, 0),
@@ -97,7 +92,7 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
         for (region, at, len, align_log2) in rows {
             regions.push(Placed { region, at, len, align_log2 });
         }
-        let mut bytes = cap::Vec::new();
+        let mut bytes = Vec::new();
         bytes.resize(offset(0x3_0088 - START), 0);
         put32(&mut bytes, 0x1_0000, RET);
         put32(&mut bytes, 0x1_0004, RET);
@@ -120,28 +115,28 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
         // Planted values in the relocated cells: the writer must leave every one 0 (RELA).
         put64(&mut bytes, 0x3_0050, 0xDEAD);
         put64(&mut bytes, 0x3_0060, 0xBEEF);
-        let mut fixups = cap::Vec::new();
+        let mut fixups = Vec::new();
         fixups.push(Fixup { at: 0x2_0000, to: FixTo::Import { index: 0, addend: 0 } });
         fixups.push(Fixup { at: 0x3_0050, to: FixTo::rebase(0x1_0000) });
         fixups.push(Fixup { at: 0x3_0058, to: FixTo::Import { index: 1, addend: 8 } });
         fixups.push(Fixup { at: 0x3_0060, to: FixTo::Word { index: 0 } });
         fixups.push(Fixup { at: 0x3_0070, to: FixTo::rebase(0x1_0004) });
-        let mut tls = cap::Vec::new();
+        let mut tls = Vec::new();
         if tp_rel {
             tls.push(TlsReloc::TpRel { got_at: 0x2_0008, offset: 0 });
         }
         tls.push(TlsReloc::Desc { got_at: 0x2_0010, offset: 8 });
-        let mut imports = cap::Vec::new();
+        let mut imports = Vec::new();
         imports.push(Import { name: b"puts", weak: false });
         imports.push(Import { name: b"weak_hook", weak: true });
-        let mut exports = cap::Vec::new();
+        let mut exports = Vec::new();
         exports.push((b"__blaze_native_v1".as_slice(), 0x3_0000));
         exports.push((b"c_entry".as_slice(), 0x1_0000));
         exports.push((b"c_entry2".as_slice(), 0x1_0004));
         exports.push((b"c_tls".as_slice(), 0x3_0080));
-        let mut words = cap::Vec::new();
+        let mut words = Vec::new();
         words.push(b"rust_six".as_slice());
-        let mut libraries = cap::Vec::new();
+        let mut libraries = Vec::new();
         for name in ["c", "m", "pthread"] {
             match source(Platform::LinuxArm64, Library { kind: LibraryKind::Dylib, name }) {
                 Ok(Source::Linked(linked)) => libraries.push(linked),
@@ -163,9 +158,9 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
             inits: 1,
             descriptor_at: 0x3_0000,
             libraries,
-            unwind: cap::Vec::new(),
-            frames: cap::Vec::new(),
-            eh_pointers: cap::Vec::new(),
+            unwind: Vec::new(),
+            frames: Vec::new(),
+            eh_pointers: Vec::new(),
         })
     }
 }
@@ -177,10 +172,10 @@ fn u16_at(b: &[u8], at: usize) -> u16 {
 /// One program header: (type, flags, offset, vaddr, filesz, memsz).
 type Phdr = (u32, u32, u64, u64, u64, u64);
 
-fn phdrs(file: &[u8]) -> cap::Vec<Phdr> {
+fn phdrs(file: &[u8]) -> Vec<Phdr> {
     let phoff = offset(u64_at(file, 32));
     let phnum = usize::from(u16_at(file, 56));
-    let mut out = cap::Vec::with_capacity(phnum);
+    let mut out = Vec::with_capacity(phnum);
     for k in 0..phnum {
         let p = phoff + 56 * k;
         out.push((u32_at(file, p), u32_at(file, p + 4), u64_at(file, p + 8), u64_at(file, p + 16), u64_at(file, p + 32), u64_at(file, p + 40)));
@@ -197,10 +192,10 @@ fn offset_of(ph: &[Phdr], v: u64) -> usize {
 }
 
 /// The dynamic section's entries.
-fn dynamic(file: &[u8], ph: &[Phdr]) -> cap::Vec<(u64, u64)> {
+fn dynamic(file: &[u8], ph: &[Phdr]) -> Vec<(u64, u64)> {
     let Some(d) = ph.iter().find(|p| p.0 == PT_DYNAMIC) else { panic!("missing PT_DYNAMIC") };
     let mut at = offset(d.2);
-    let mut out = cap::Vec::new();
+    let mut out = Vec::new();
     loop {
         let (tag, val) = (u64_at(file, at), u64_at(file, at + 8));
         if tag == 0 {
@@ -217,8 +212,8 @@ fn tag(dynamic: &[(u64, u64)], t: u64) -> u64 {
 }
 
 fn written(image: &Image<'static>) -> common::TestBytes {
-    let mut out = guard_bytes(cap::Vec::new());
-    assert_eq!({ let alloc = alloc(); write(image, SONAME, &mut out, alloc) }, Ok(()));
+    let mut out = guard_bytes(Vec::new());
+    assert_eq!(write(image, SONAME, &mut out), Ok(()));
     out
 }
 
@@ -361,9 +356,9 @@ fn same_bytes_twice() {
 fn mac_image_and_empty_soname_refused() {
     let mut mac = image(false);
     mac.platform = Platform::MacosArm64;
-    let mut out = guard_bytes(cap::Vec::new());
-    assert_eq!({ let alloc = alloc(); write(&mac, SONAME, &mut out, alloc) }, Err(SoError::NotLinux));
-    assert_eq!({ let alloc = alloc(); write(&image(false), "", &mut out, alloc) }, Err(SoError::Soname { len: 0 }));
+    let mut out = guard_bytes(Vec::new());
+    assert_eq!(write(&mac, SONAME, &mut out), Err(SoError::NotLinux));
+    assert_eq!(write(&image(false), "", &mut out), Err(SoError::Soname { len: 0 }));
     println!("native_so: NotLinux, Soname {{ len: 0 }}");
 }
 
@@ -399,9 +394,7 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
             fn dlerror() -> *const c_char;
         }
 
-        let mut filename = blaze_own::FixedString::<64>::new();
-        write!(&mut filename, "blaze-native-so-libm-{}.so", std::process::id())?;
-        let path = std::env::temp_dir().join(filename.as_str());
+        let path = std::env::temp_dir().join(format!("blaze-native-so-libm-{}.so", std::process::id()));
         std::fs::write(&path, &file[..])?;
         let cpath = std::ffi::CString::new(path.to_str().ok_or("non-UTF-8 library path")?)?;
         // SAFETY: `cpath` is a live NUL-terminated path to a valid ELF64 AArch64 shared object.

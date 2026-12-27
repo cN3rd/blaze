@@ -11,7 +11,7 @@
 //! pub enum SoError<'a> {
 //!     NotLinux,                                           // image.platform is not LinuxArm64
 //!     Library { name: &'a str },                          // a library resolved for another platform
-//!     Alloc(blaze_own::AllocFailure),                       // the output could not be reserved
+//!     Alloc(alloc::collections::TryReserveError),           // the output could not be reserved
 //!     Integer { what: &'static str, len: u64, at: Option<u64>, cause: core::num::TryFromIntError },
 //!     Soname { len: usize },                              // empty, or holds a NUL byte
 //!     TooLarge { what: &'static str, len: u64 },          // a field of the format too narrow
@@ -19,7 +19,7 @@
 //!     Remeasured { what: &'static str, measured: u64, written: u64 }, // a size the writer named came out other
 //! }
 //! pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>)
-//!     -> Result<(), SoError<'a>> using alloc: Alloc<'_>;
+//!     -> Result<(), SoError<'a>>;
 //! ```
 //!
 //! Structures: the System V gABI (`Elf64_Ehdr`, `Elf64_Phdr`, `Elf64_Shdr`, `Elf64_Sym`,
@@ -70,14 +70,11 @@
 //! Determinism (NATIVE.md 3.10): the bytes are a function of the image and the soname: no path
 //! but the sonames, every table in a fixed order, no time, no build id of the machine.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Image, Region, TlsReloc};
 use blaze_native::layout::Layout;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 
 use crate::bytes;
 use crate::par::usize_to_u64;
@@ -90,7 +87,7 @@ use crate::elf::{
 };
 
 /// Why the image could not be written as a shared object; each names the thing and the rule.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SoError<'a> {
     /// The image is not for arm64 Linux (NATIVE.md 3.1: ELF on Linux; macOS is W4's).
     NotLinux,
@@ -98,7 +95,7 @@ pub enum SoError<'a> {
     /// `DT_NEEDED` soname (NATIVE.md 3.5).
     Library { name: &'a str },
     /// The output's room could not be reserved.
-    Alloc(blaze_own::AllocFailure),
+    Alloc(alloc::collections::TryReserveError),
     /// Integer conversion for an ELF field, with its image address when known.
     Integer { what: &'static str, len: u64, at: Option<u64>, cause: core::num::TryFromIntError },
     /// The soname is empty or holds a NUL byte: `DT_SONAME` is a C string (gABI).
@@ -191,7 +188,7 @@ fn dynamic(out: &mut Vec<u8>, tag: u64, value: u64) {
 /// Writes `image` as an ELF shared object for arm64 Linux whose `DT_SONAME` is `soname` (the
 /// record's hex id), into `out` (its contents replaced). The libraries are `image.libraries`,
 /// after `libc.so.6`.
-pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), SoError<'a>> {
+pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>) -> Result<(), SoError<'a>> {
     if !image.platform.is_linux() {
         return Err(SoError::NotLinux);
     }
@@ -422,23 +419,23 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         }));
     }
     // The tables' indices: `.rela.dyn`, `.gnu.hash`, `.dynsym`, `.dynstr`, `.dynamic` follow.
-    let section_limit = SoError::TooLarge { what: "the dynamic section indices", len: usize_to_u64(sections.len()) };
+    let section_limit = || SoError::TooLarge { what: "the dynamic section indices", len: usize_to_u64(sections.len()) };
     let dynsym_index = u32::try_from(sections.len()).map_err(|cause| SoError::Integer {
         what: "the dynamic section indices", len: usize_to_u64(sections.len()), at: None, cause,
-    })?.checked_add(2).ok_or(section_limit)?;
-    let dynstr_index = dynsym_index.checked_add(1).ok_or(section_limit)?;
+    })?.checked_add(2).ok_or_else(section_limit)?;
+    let dynstr_index = dynsym_index.checked_add(1).ok_or_else(section_limit)?;
 
     // `.dynstr` and `.dynsym`: imports, then exports in bucket order.
     let mut dynstr = Vec::<u8>::new();
     dynstr.push(0);
     let soname_at = intern(&mut dynstr, soname.as_bytes())?;
-    let mut needed_at = <Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(needed.len()).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?;
+    let mut needed_at = crate::error::reserved::<u32>(needed.len()).map_err(SoError::Alloc)?;
     for n in needed.iter() {
         needed_at.push(intern(&mut dynstr, n.as_bytes())?);
     }
-    let mut dynsym = <Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(symbol_capacity).map_err(blaze_own::AllocFailure::from)
+    let mut dynsym = crate::error::reserved::<u8>(symbol_capacity)
         .map_err(SoError::Alloc)?;
-    dynsym.try_resize(index_of(SYM)?, 0).map_err(SoError::Alloc)?;
+    crate::error::resize(&mut dynsym, index_of(SYM)?, 0).map_err(SoError::Alloc)?;
     for import in image.imports.iter() {
         let name = intern(&mut dynstr, import.name)?;
         let bind = if import.weak { STB_WEAK } else { STB_GLOBAL };
@@ -448,9 +445,9 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     let mask_words = (n_exports32 / 8 + u32::from(n_exports32 % 8 != 0)).next_power_of_two();
     // Stable counting sort by bucket. Forward insertion preserves the original
     // export index as the tie-breaker, even when two full hashes collide.
-    let mut buckets = blaze_own::cap::try_from_elem(0, index_of(u64::from(nbuckets))?)
+    let mut buckets = crate::error::filled(0, index_of(u64::from(nbuckets))?)
         .map_err(SoError::Alloc)?;
-    let mut chains = <Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(n_exports).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?;
+    let mut chains = crate::error::reserved::<u32>(n_exports).map_err(SoError::Alloc)?;
     for &(name, _) in image.exports.iter() {
         let h = gnu_hash(name);
         chains.push(h);
@@ -464,7 +461,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         *count = start;
         start += len;
     }
-    let mut order = blaze_own::cap::try_from_elem((0, 0, 0), n_exports)
+    let mut order = crate::error::filled((0, 0, 0), n_exports)
         .map_err(SoError::Alloc)?;
     for (k, &h) in (0..n_exports32).zip(chains.iter()) {
         let b = h % nbuckets;
@@ -499,7 +496,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
 
     // `.gnu.hash`: header, bloom words, buckets, chains (glibc's `_dl_setup_hash` reads it so).
     let mut bloom = Vec::<u64>::new();
-    bloom.try_resize(index_of(u64::from(mask_words))?, 0).map_err(SoError::Alloc)?;
+    crate::error::resize(&mut bloom, index_of(u64::from(mask_words))?, 0).map_err(SoError::Alloc)?;
     let mut symbols = order.iter().zip(symoffset..=last_symbol).peekable();
     while let Some((&(b, _, h), index)) = symbols.next() {
         let word = u64::from((h / 64) % mask_words);
@@ -522,7 +519,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     let hash_len = 16 + 8 * u64::from(mask_words) + 4 * (u64::from(nbuckets) + u64::from(n_exports32));
     let tables_len = add(up(rela_size, 8)?, up(hash_len, 8)?)?;
     let capacity = add(tables_len, add(symbol_bytes, usize_to_u64(dynstr.len()))?)?;
-    let mut meta = <Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(index_of(capacity)?).map_err(blaze_own::AllocFailure::from)
+    let mut meta = crate::error::reserved::<u8>(index_of(capacity)?)
         .map_err(SoError::Alloc)?;
     for r in relative.iter().chain(other.iter()) {
         meta.extend_from_slice(&elf::rela(r.at, r.info, u64::from_le_bytes(r.addend.to_le_bytes())));
@@ -668,7 +665,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         what: "the shared object's file size", len: total, at: None, cause,
     })?;
     out.clear();
-    out.try_reserve(capacity).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?;
+    out.try_reserve(capacity).map_err(SoError::Alloc)?;
     let mut header = Vec::<u8>::with_capacity(index_of(SHDR.max(EHDR))?);
     header.extend_from_slice(&ELF_IDENT);
     bytes::u16(&mut header, ET_DYN);

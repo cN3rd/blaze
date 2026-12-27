@@ -1,6 +1,4 @@
 use blaze_code::record::Symbol;
-use blaze_mem::{Frame, Tag};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use crate::tests::guard_bytes;
 use blaze_tier::record::{Emitted, RecordBytes, encoded, read, seal, seal_x86_64};
@@ -11,11 +9,11 @@ use crate::check;
 use crate::{Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, export_records,
     export_records_par_with_debug_lines, export_records_with_debug_lines, SequentialExportRunner};
 
-fn record<'a>(code: &[u8], platform: Platform, alloc: Alloc<'a>) -> crate::TestResult<RecordBytes<'a>> {
-    let mut emitted = Emitted::new_in(alloc);
+fn record<'a>(code: &[u8], platform: Platform) -> crate::TestResult<RecordBytes> {
+    let mut emitted = Emitted::new();
     emitted.code.extend_from_slice(code);
     let sealed = if platform.is_x86_64() { seal_x86_64(emitted) } else { seal(emitted) }?;
-    Ok(encoded(&sealed, alloc))
+    Ok(encoded(&sealed))
 }
 
 fn code_address(image: &[u8], code: &[u8], platform: Platform) -> crate::TestResult<u64> {
@@ -47,8 +45,6 @@ fn code_address(image: &[u8], code: &[u8], platform: Platform) -> crate::TestRes
 
 #[test]
 fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::TestResult {
-    let frame = Frame::new(Tag::Other)?;
-    let alloc = blaze_own::testing::heap().alloc();
     for platform in [Platform::LinuxArm64, Platform::LinuxX86_64, Platform::MacosArm64] {
         let (main_code, helper_code): (&[u8], &[u8]) = if platform.is_x86_64() {
             (&[0xb8, 0x31, 0x42, 0, 0, 0xc3], &[0xb8, 0x59, 0x26, 0, 0, 0xc3])
@@ -56,8 +52,8 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
             (&[0x20, 0x46, 0x88, 0x52, 0xc0, 0x03, 0x5f, 0xd6],
              &[0x20, 0xcb, 0x84, 0x52, 0xc0, 0x03, 0x5f, 0xd6])
         };
-        let main_record = record(main_code, platform, alloc)?;
-        let helper_record = record(helper_code, platform, alloc)?;
+        let main_record = record(main_code, platform)?;
+        let helper_record = record(helper_code, platform)?;
         let main = Symbol::of_name("main");
         let helper = Symbol::of_name("helper");
         let helper_alias = Symbol::of_name("helper_alias");
@@ -89,7 +85,7 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
             Platform::LinuxArm64 | Platform::LinuxX86_64 | Platform::WindowsX86_64 | Platform::WindowsArm64 => check::elf_debug_line,
         };
         let mut image = guard_bytes(Vec::new());
-        let exported = { export_records_with_debug_lines(&program, Some(&debug), platform, &mut image, alloc) }?;
+        let exported = { export_records_with_debug_lines(&program, Some(&debug), platform, &mut image) }?;
         assert_eq!(exported.icf_merged_fns, 1);
         match platform {
             Platform::MacosArm64 => { check::macho(&image)?; }
@@ -103,7 +99,7 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
         let body = 10 + usize::try_from(get32(line_bytes, 6))?;
         assert_eq!(line_bytes[body - 1], 0);
         assert_eq!(&line_bytes[body..body + 3], &[0, 9, 2]);
-        let table = decode_debug_line(line_bytes, frame.arena().bump())?;
+        let table = decode_debug_line(line_bytes)?;
         let mut final_end = 0;
         for (code, file, line) in [(main_code, "main.rs", 42), (helper_code, "helper.rs", 17)] {
             let address = code_address(&image, code, platform)?;
@@ -116,7 +112,7 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
         }
         assert!(table.lookup_address(final_end).is_none());
         let mut parallel = guard_bytes(Vec::new());
-        ({ export_records_par_with_debug_lines(&program, Some(&debug), platform, &mut parallel, &SequentialExportRunner, alloc) })?;
+        ({ export_records_par_with_debug_lines(&program, Some(&debug), platform, &mut parallel, &SequentialExportRunner) })?;
         assert_eq!(image.as_slice(), parallel.as_slice());
 
         if platform == Platform::MacosArm64 {
@@ -133,9 +129,9 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
 
         let mut plain = guard_bytes(Vec::new());
         let mut empty = guard_bytes(Vec::new());
-        ({ export_records(&program, platform, &mut plain, alloc) })?;
+        ({ export_records(&program, platform, &mut plain) })?;
         let empty_info = DebugLineInfo { functions: &[], ..debug };
-        ({ export_records_with_debug_lines(&program, Some(&empty_info), platform, &mut empty, alloc) })?;
+        ({ export_records_with_debug_lines(&program, Some(&empty_info), platform, &mut empty) })?;
         assert!(extract(&plain)?.is_none());
         assert_eq!(plain.as_slice(), empty.as_slice());
     }

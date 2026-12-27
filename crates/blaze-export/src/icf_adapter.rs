@@ -6,14 +6,12 @@ use crate::icf_core::{
 };
 pub(crate) use crate::icf_core::dedup_readonly_data;
 use blaze_code::record::{Space, Symbol, Target};
-use blaze_own::Alloc;
 use blaze_tier::record::RelocKind;
 
 use crate::error::ExportError;
 use crate::input::{Data, DataPlace};
 use crate::layout::{Member, reloc_kind_tag};
 use crate::par::ExportRunner;
-use crate::plant::{Plant, Planted};
 
 struct Inputs<'a, 'r> {
     members: &'a [Member<'r>],
@@ -65,13 +63,10 @@ pub(crate) fn fold_records_fixed_point_par<R: ExportRunner>(
     pinned_symbols: &[Symbol],
     is_x86_64: bool,
     runner: &R,
-    plant: impl Planted<Plant>,
-    alloc: Alloc<'_>,
+
 ) -> Result<IcfPlan, ExportError> {
     let records = Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
-    fold_records(&records, pinned_symbols, is_x86_64, &Jobs(runner),
-        !plant.has(Plant::MergeNonIdenticalIcf), &mut RefinementWork::default(),
-        alloc)
+    fold_records(&records, pinned_symbols, is_x86_64, &Jobs(runner), true, &mut RefinementWork::default())
 }
 
 impl Datum for Data<'_> {
@@ -130,8 +125,8 @@ pub(crate) fn verify_icf_soundness(
     rep: &[u32],
 ) -> Result<(), VerifyError> {
     let records = Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
-    { let alloc = blaze_own::testing::heap().alloc();
-        crate::icf_core::verify(&records, rep, alloc)
+    {
+        crate::icf_core::verify(&records, rep)
     }
 }
 
@@ -141,8 +136,6 @@ mod tests {
         FoldError, Inputs, Jobs, Member, Records, RefinementWork, Space, Symbol, Target,
         VerifyError, fold_records, verify_icf_soundness,
     };
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
     use alloc::vec::Vec as CapVec;
     use crate::TestResult;
     use crate::par::SequentialExportRunner;
@@ -178,11 +171,10 @@ mod tests {
         order: Option<&[u32]>,
         check: impl FnOnce(&[u32], u32) -> TestResult,
     ) -> TestResult<usize> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut bytes = CapVec::with_capacity(count);
             for p in 0..count {
-                let mut emitted = Emitted::new_in(alloc);
+                let mut emitted = Emitted::new();
                 for q in calls(p).into_iter().flatten() {
                     let at = u32::try_from(emitted.code.len())?;
                     emitted.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
@@ -193,7 +185,7 @@ mod tests {
                 }
                 emitted.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
                 declare(&mut emitted, &Functions)?;
-                bytes.push(encoded(&seal(emitted)?, alloc));
+                bytes.push(encoded(&seal(emitted)?));
             }
             let mut members = CapVec::with_capacity(count);
             let mut by_symbol = CapVec::with_capacity(count);
@@ -210,7 +202,7 @@ mod tests {
                 order: order.unwrap_or(by_symbol), by_symbol, by_target: &[], data_dedup: None,
             };
             let mut work = RefinementWork::default();
-            let plan = fold_records(&records, &[], false, &Jobs(&SequentialExportRunner), true, &mut work, alloc)?;
+            let plan = fold_records(&records, &[], false, &Jobs(&SequentialExportRunner), true, &mut work)?;
             assert_eq!(verify_icf_soundness(
                 records.source.members, records.order, records.by_symbol, &[], &[], None, plan.rep.as_slice(),
             ), Ok(()));

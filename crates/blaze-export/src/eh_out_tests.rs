@@ -23,12 +23,9 @@
 //!   FDE's offset in `__eh_frame` in the low 24 bits; regular second-level pages
 //!   (`UNWIND_SECOND_LEVEL_REGULAR`, 2) of (function offset, encoding).
 
-use blaze_own::cap::VecCompat;
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_code::unwind::{Action, Frame, Row};
-use blaze_own::Alloc;
-use blaze_own::FixedString;
-use blaze_own::LinearGuard;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 use crate::tests::guard_bytes;
@@ -58,7 +55,7 @@ fn read_i64(bytes: &[u8], at: &mut usize) -> Result<i64, leb128::read::Error> {
     Ok(value)
 }
 
-fn members_of<'a>(records: &'a [RecordBytes<'_>; 3]) -> Result<[Member<'a>; 3], FormError> {
+fn members_of<'a>(records: &'a [RecordBytes; 3]) -> Result<[Member<'a>; 3], FormError> {
     Ok(functions_of(records)?.map(|f| Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) }))
 }
 
@@ -87,8 +84,8 @@ fn sym(name: &str) -> Symbol {
 
 /// A sealed, encoded `bzcode10` record of `code` with GOT call/load sites `(at, target)`, calls
 /// of C names, and (when `frame` is given) its unwind rows.
-fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row], alloc: Alloc<'a>) -> Result<RecordBytes<'a>, FormError> {
-    let mut r = Emitted::new_in(alloc);
+fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> Result<RecordBytes, FormError> {
+    let mut r = Emitted::new();
     for &inst in code {
         r.code.extend_from_slice(&inst.to_le_bytes());
     }
@@ -107,19 +104,18 @@ fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame
         r.unwind.extend_from_slice(rows);
     }
     declare(&mut r, &BasicDeclares)?;
-    Ok(encoded(&seal(r)?, alloc))
+    Ok(encoded(&seal(r)?))
 }
 
 /// `main` (plain frame, one cleanup row), `thrower` (plain frame, no rows: raises a zeroed
 /// exception through `_Unwind_RaiseException`), `personality` (no frame description).
-fn records<'a>(alloc: Alloc<'a>) -> Result<[RecordBytes<'a>; 3], FormError> {
+fn records<'a>() -> Result<[RecordBytes; 3], FormError> {
     let main = rec(
         &[STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, MOV_W0_1, B_PLUS_8, MOV_W0_42, ADRP_X16, LDR_X16, BLR_X16],
         &[(8, Target { space: Space::Func, symbol: sym("thrower") })],
         &[(32, "exit")],
         Some(Frame::PLAIN),
         &[MAIN_ROW],
-        alloc,
     )?;
     let thrower = rec(
         &[STP, MOV_FP, SUB_SP_32, STP_ZR_0, STP_ZR_16, MOV_X0_SP, ADRP_X16, LDR_X16, BLR_X16, BRK],
@@ -127,13 +123,12 @@ fn records<'a>(alloc: Alloc<'a>) -> Result<[RecordBytes<'a>; 3], FormError> {
         &[(24, "_Unwind_RaiseException")],
         Some(Frame::PLAIN),
         &[],
-        alloc,
     )?;
-    let personality = rec(&[0x5280_00C0, RET], &[], &[], None, &[], alloc)?;
+    let personality = rec(&[0x5280_00C0, RET], &[], &[], None, &[])?;
     Ok([main, thrower, personality])
 }
 
-fn functions_of<'a>(records: &'a [RecordBytes<'_>; 3]) -> Result<[RecordFunction<'a>; 3], FormError> {
+fn functions_of<'a>(records: &'a [RecordBytes; 3]) -> Result<[RecordFunction<'a>; 3], FormError> {
     let [main, thrower, personality] = records;
     Ok([
         RecordFunction { symbol: sym("main"), record: read_v2(main.as_slice())?, tier: Tier::Fast },
@@ -273,13 +268,13 @@ fn read_lsda(b: &[u8], at: usize) -> crate::TestResult<Vec<(u32, u32, u32, u64)>
     Ok(rows)
 }
 
-fn home(laid: &Laid<'_, '_>, name: &str) -> crate::TestResult<(u64, u64)> {
+fn home(laid: &Laid<'_>, name: &str) -> crate::TestResult<(u64, u64)> {
     let p = laid.placed.iter().find(|p| p.symbol == sym(name)).ok_or("missing placed function")?;
     Ok((p.at, p.len))
 }
 
 /// The checks shared by both platforms; returns the FDEs read back.
-fn read_back(laid: &Laid<'_, '_>, eh: &EhSections) -> crate::TestResult<Vec<FdeRead>> {
+fn read_back(laid: &Laid<'_>, eh: &EhSections) -> crate::TestResult<Vec<FdeRead>> {
     assert!(eh.eh_frame_at >= laid.text_end() && eh.end() <= laid.const_at, "the tables sit between the code and the const region");
     let fdes = read_eh_frame(&eh.eh_frame, eh.eh_frame_at)?;
     let (main_at, main_len) = home(laid, "main")?;
@@ -310,10 +305,9 @@ fn read_back(laid: &Laid<'_, '_>, eh: &EhSections) -> crate::TestResult<Vec<FdeR
     Ok(fdes)
 }
 
-fn laid_tables(platform: Platform, check_index: impl Fn(&Laid<'_, '_>, &EhSections, &[FdeRead]) -> crate::TestResult) -> crate::TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
+fn laid_tables(platform: Platform, check_index: impl Fn(&Laid<'_>, &EhSections, &[FdeRead]) -> crate::TestResult) -> crate::TestResult {
     {
-        let records = records(alloc)?;
+        let records = records()?;
         let members = members_of(&records)?;
         let plan = match platform {
             Platform::MacosArm64 => macho::plan(),
@@ -323,7 +317,7 @@ fn laid_tables(platform: Platform, check_index: impl Fn(&Laid<'_, '_>, &EhSectio
         };
         let personality = Some(sym("personality"));
         let room = eh_room(&members, personality, platform)?;
-        let laid = lay_out(&members, &[], sym("main"), None, plan, room, blaze_own::testing::heap().alloc())?;
+        let laid = lay_out(&members, &[], sym("main"), None, plan, room)?;
         let eh = eh_sections(&laid, &members, personality, platform)?;
         let fdes = read_back(&laid, &eh)?;
         check_index(&laid, &eh, &fdes[..])?;
@@ -403,9 +397,8 @@ fn eh_out_elf_tables_describe_every_row() -> crate::TestResult {
 /// take is accepted.
 #[test]
 fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate::TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let records = records(alloc)?;
+        let records = records()?;
         let members = members_of(&records)?;
         let personality = Some(sym("personality"));
         for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
@@ -416,7 +409,7 @@ fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate
                 Platform::WindowsX86_64 | Platform::WindowsArm64 => crate::pe::plan_for(),
             };
             let room = eh_room(&members, personality, platform)?;
-            let mut laid = lay_out(&members, &[], sym("main"), None, plan, room, blaze_own::testing::heap().alloc())?;
+            let mut laid = lay_out(&members, &[], sym("main"), None, plan, room)?;
             assert_eq!(laid.tables_room, room, "the layout keeps what the measure said");
             let eh = eh_sections(&laid, &members, personality, platform)?;
             let start = crate::error::up(laid.text_end(), TABLES_ALIGN)?;
@@ -428,7 +421,7 @@ fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate
             laid.tables_room = need - 1;
             let refused = match eh_sections(&laid, &members, personality, platform) {
                 Ok(unexpected) => {
-                    unexpected.free();
+                    drop(unexpected);
                     panic!("a room one byte short was accepted");
                 }
                 Err(error) => error,
@@ -440,7 +433,7 @@ fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate
 
             laid.tables_room = need;
             let exact = eh_sections(&laid, &members, personality, platform)?;
-            exact.free();
+            drop(exact);
         }
     }
     Ok(())
@@ -449,16 +442,15 @@ fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate
 /// A landing row without a personality routine must name the offending function.
 #[test]
 fn eh_out_a_landing_row_without_personality_is_refused() -> crate::TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let records = records(alloc)?;
+        let records = records()?;
         let functions = functions_of(&records)?;
         let mut out = guard_bytes(Vec::new());
-        let Err(error) = export_records(&program(&functions, None), Platform::MacosArm64, &mut out, alloc) else {
+        let Err(error) = export_records(&program(&functions, None), Platform::MacosArm64, &mut out) else {
             panic!("a landing row was exported with no personality routine");
         };
         assert_eq!(error, ExportError::NoPersonality { symbol: sym("main") });
-        let mut message = FixedString::<512>::new();
+        let mut message = String::new();
         assert!(write!(&mut message, "{error}").is_ok());
         assert!(message.as_str().contains("no personality routine"));
     }
@@ -468,13 +460,12 @@ fn eh_out_a_landing_row_without_personality_is_refused() -> crate::TestResult {
 /// Both platforms report unwind tables for two functions.
 #[test]
 fn eh_out_export_reports_and_checks() -> crate::TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let records = records(alloc)?;
+        let records = records()?;
         let functions = functions_of(&records)?;
         for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
             let mut out = guard_bytes(Vec::new());
-            let exported = export_records(&program(&functions, Some(sym("personality"))), platform, &mut out, alloc)?;
+            let exported = export_records(&program(&functions, Some(sym("personality"))), platform, &mut out)?;
             assert_eq!(exported.panics, Panics::Unwind { functions: 2 });
             let checked = match platform {
                 Platform::MacosArm64 => check::macho(&out).map(|_| ()),

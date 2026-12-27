@@ -1,13 +1,8 @@
 //! A launcher followed by a boot image and its BZBUNDL1 trailer. On signed
 //! Mach-O the trailer ends at the code signature, which covers the boot image.
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use alloc::vec::Vec;
 use core::ops::Range;
-
-use blaze_text::{Put, PutDisplay, Show, Writes};
 
 use crate::{bytes, commands, macho, sign};
 
@@ -33,7 +28,7 @@ fn launcher_marker(launcher: &[u8]) -> Result<usize, BundleError> {
     }
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Trailer {
     pub payload_offset: u64,
     pub payload_len: u64,
@@ -88,9 +83,9 @@ fn digest_prefix(payload: &[u8]) -> [u8; 8] {
     [a, b, c, d, e, f, g, h]
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BundleError {
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::collections::TryReserveError),
     Alignment { offset: u64, alignment: u64 },
     Integer { what: &'static str, cause: core::num::TryFromIntError },
     LauncherMarker,
@@ -102,20 +97,17 @@ pub enum BundleError {
     TooLarge,
 }
 
-impl Show for BundleError {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl core::fmt::Display for BundleError {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let message = match self {
             Self::Allocation(cause) => {
-                out.str("allocating BZBUNDL1 executable: ").put_display(cause);
-                return;
+                return write!(out, "allocating BZBUNDL1 executable: {cause}");
             }
             Self::Alignment { offset, alignment } => {
-                out.str("cannot align BZBUNDL1 offset ").put_display(offset).str(" to ").put_display(alignment);
-                return;
+                return write!(out, "cannot align BZBUNDL1 offset {offset} to {alignment}");
             }
             Self::Integer { what, cause } => {
-                out.str("BZBUNDL1 ").str(what).str(": ").put_display(cause);
-                return;
+                return write!(out, "BZBUNDL1 {what}: {cause}");
             }
             Self::LauncherMarker => "expected one BZBUNDL1 launcher capability marker in the executable",
             Self::MissingTrailer => "required BZBUNDL1 trailer is missing or corrupt",
@@ -125,21 +117,22 @@ impl Show for BundleError {
             Self::MachoSignature => "invalid Mach-O __LINKEDIT or LC_CODE_SIGNATURE in bundle launcher",
             Self::TooLarge => "BZBUNDL1 executable exceeds the format size limit",
         };
-        out.str(message);
+        out.write_str(message)
     }
 }
 
+#[derive(Debug)]
 pub enum LocateError<E> {
     Read(E),
     Format(BundleError),
 }
 
-impl<E: Show> Show for LocateError<E> {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl<E: core::fmt::Display> core::fmt::Display for LocateError<E> {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Read(error) => out.str("cannot read BZBUNDL1 trailer: ").show(error),
-            Self::Format(error) => out.show(error),
-        };
+            Self::Read(error) => write!(out, "cannot read BZBUNDL1 trailer: {error}"),
+            Self::Format(error) => core::fmt::Display::fmt(error, out),
+        }
     }
 }
 
@@ -345,7 +338,6 @@ pub fn locate<E>(
 pub fn assemble(
     launcher: &[u8],
     payload: &[u8],
-    alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, BundleError> {
     let file_len = bundle_size("launcher length", launcher.len())?;
     let layout = macho_layout(file_len, |offset, bytes| {
@@ -400,7 +392,7 @@ pub fn assemble(
         .map_err(|cause| BundleError::Integer { what: "payload offset", cause })?;
     let launcher = launcher.get(..payload_offset).ok_or(BundleError::Bounds)?;
     let marker = launcher_marker(launcher)?;
-    let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(final_len).map_err(blaze_own::AllocFailure::from).map_err(BundleError::Allocation)?;
+    let mut out = crate::error::reserved(final_len).map_err(BundleError::Allocation)?;
     out.extend_from_slice(launcher);
     *out.get_mut(marker + BUNDLE_LAUNCHER_MARKER.len() - 1).ok_or(BundleError::LauncherMarker)? = BUNDLE_REQUIRED_BYTE;
     out.extend_from_slice(payload);
@@ -435,24 +427,10 @@ mod tests {
     use crate::par::usize_to_u64;
 
     use super::{
-        BUNDLE_LAUNCHER_MARKER, BUNDLE_REQUIRED_BYTE, BundleError, DropWith, LinearGuard,
+        BUNDLE_LAUNCHER_MARKER, BUNDLE_REQUIRED_BYTE, BundleError,
         LocateError, MAGIC, TRAILER_LEN, Trailer, Vec, assemble, bytes, commands, locate,
         macho, sign, signature_end,
     };
-
-    // The existing core assertions and Result checks are foreign Debug consumers.
-    // Keep their bridges in test code; production diagnostics use Show directly.
-    impl fmt::Debug for Trailer {
-        fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-            fmt::Debug::fmt(&blaze_text::Shown(blaze_text::Dbg(self)), out)
-        }
-    }
-
-    impl fmt::Debug for LocateError<BundleError> {
-        fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-            fmt::Debug::fmt(&blaze_text::Shown(blaze_text::Dbg(self)), out)
-        }
-    }
 
     #[track_caller]
     fn must_ok<T, E: fmt::Debug>(result: Result<T, E>, context: &str) -> T {
@@ -501,13 +479,12 @@ mod tests {
 
     #[test]
     fn eof_discovery_rejects_bad_bounds_and_digest() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut launcher = Vec::new();
         launcher.reserve_exact(64);
         launcher.extend_from_slice(b"\x7fELF native launcher");
         launcher.extend_from_slice(&BUNDLE_LAUNCHER_MARKER);
         let payload = b"BZEX01 payload";
-        let bytes = { must_ok(assemble(&launcher, payload, alloc), "assemble EOF trailer") };
+        let bytes = { must_ok(assemble(&launcher, payload), "assemble EOF trailer") };
         let mut file = bytes;
         assert_eq!(must_ok(locate_bytes(&launcher, false), "inspect launcher"), None);
         assert_eq!(file[launcher.len() - 1], BUNDLE_REQUIRED_BYTE);
@@ -534,7 +511,6 @@ mod tests {
     #[test]
     fn macho_bundle_resigns_all_pages_and_discovers_the_pre_signature_trailer() -> Result<(), core::num::TryFromIntError> {
         assert_eq!(signature_end(0xffff_fff0, 0x20), 0x1_0000_0010);
-        let alloc = blaze_own::testing::heap().alloc();
         let text_cmd = usize::try_from(commands::HEADER)?;
         let segment_len = usize::try_from(commands::SEGMENT)?;
         let link_cmd = text_cmd + segment_len;
@@ -577,7 +553,7 @@ mod tests {
         bytes::set64(&mut launcher, link_cmd + 24, 0);
         assert!(matches!(locate_bytes(&launcher, true), Err(LocateError::Format(BundleError::MachoCommands))));
         bytes::set64(&mut launcher, link_cmd + 24, macho::PAGE);
-        let bytes = { must_ok(assemble(&launcher, &payload, alloc), "replace signature") };
+        let bytes = { must_ok(assemble(&launcher, &payload), "replace signature") };
         let mut file = bytes;
         let code_limit = usize::try_from(bytes::get32(&file, sig_cmd + 8))?;
         let sig_len = usize::try_from(bytes::get32(&file, sig_cmd + 12))?;

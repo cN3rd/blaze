@@ -13,7 +13,7 @@
 //!     Library { name: &'a str },                      // a library resolved for another platform
 //!     TooLarge { what: &'static str, len: u64 },      // a field of the format too narrow
 //!     Slot { what: &'static str, value: u64, at: u64 }, // a chained slot's value its field cannot hold
-//!     Alloc(blaze_own::AllocFailure),                   // the output could not be reserved
+//!     Alloc(alloc::collections::TryReserveError),       // the output could not be reserved
 //!     Runner { what: &'static str, error: crate::RunnerError },
 //!     IncompleteWorker { what: &'static str },
 //!     Integer { what: &'static str, len: u64, at: Option<u64>, cause: core::num::TryFromIntError },
@@ -25,7 +25,7 @@
 //! pub const FLAT_LOOKUP: u16;   // 0xFFFE: every import's ordinal (BIND_SPECIAL_DYLIB_FLAT_LOOKUP)
 //! pub const MIN_MACOS: u32;     // 0x000E_0000: macOS 14.0 in LC_BUILD_VERSION
 //! pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>)
-//!     -> Result<(), DylibError<'a>> using alloc: Alloc<'_>;
+//!     -> Result<(), DylibError<'a>>;
 //! ```
 //!
 //! The file, in order (`<mach-o/loader.h>`, `<mach-o/fixup-chains.h>`, `<mach-o/nlist.h>`):
@@ -62,14 +62,11 @@
 //! path but the install names, exports in the image's name order, imports in its order, the
 //! UUID a digest of the content, the signature's identifier the record's hex id.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Image, Placed, Region};
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 
 use crate::bytes;
 use crate::par::usize_to_u64;
@@ -78,7 +75,7 @@ use crate::macho::{self, Chain, ChainError, ChainImport, ChainSeg, ImportRows, P
 use crate::sign;
 
 /// Why the image could not be written as a dylib; each names the thing and the rule.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DylibError<'a> {
     /// The image is not for arm64 macOS (NATIVE.md 3.1: Mach-O on macOS; Linux is W5's).
     NotMac,
@@ -92,7 +89,7 @@ pub enum DylibError<'a> {
     /// cannot (rule 19: the place, which the layout's fixup list names).
     Slot { what: &'static str, value: u64, at: u64 },
     /// The output's room could not be reserved.
-    Alloc(blaze_own::AllocFailure),
+    Alloc(alloc::collections::TryReserveError),
     /// Chained fixup computation failed or did not produce all requested rows.
     Runner { what: &'static str, error: crate::RunnerError },
     IncompleteWorker { what: &'static str },
@@ -170,7 +167,7 @@ fn add(sects: &mut Vec<Sect>, name: &'static str, seg: &'static str, p: &Placed,
 /// Writes `image` as an MH_DYLIB for arm64 macOS whose install name and code-signing identifier
 /// are `identifier` (the record's 64-hex id), into `out` (its contents replaced). The libraries
 /// are `image.libraries`, loaded by flat lookup.
-pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), DylibError<'a>> {
+pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>) -> Result<(), DylibError<'a>> {
     if image.platform != Platform::MacosArm64 {
         return Err(DylibError::NotMac);
     }
@@ -303,7 +300,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     }
     extra.sort_unstable();
     crate::layout::dedup_by(&mut extra, |a, b| a == b);
-    let mut chains = <Vec::<(u64, Chain)> as blaze_own::cap::TryAlloc>::try_reserved(image.fixups.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    let mut chains = crate::error::reserved::<(u64, Chain)>(image.fixups.len()).map_err(DylibError::Alloc)?;
     for f in image.fixups.iter() {
         let to = match f.to {
             FixTo::Rebase { address, high8 } => {
@@ -330,13 +327,13 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         chains.push((f.at, to));
     }
     let chain_count = segs.len().checked_add(1).ok_or(shape("chain segment count overflows", vm_end))?;
-    let mut chain_segs = <Vec::<ChainSeg> as blaze_own::cap::TryAlloc>::try_reserved(chain_count).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    let mut chain_segs = crate::error::reserved::<ChainSeg>(chain_count).map_err(DylibError::Alloc)?;
     for s in segs.iter() {
         chain_segs.push(ChainSeg { vm: s.vm, vm_size: s.vm_size, fixups: s.fixups });
     }
     chain_segs.push(ChainSeg { vm: vm_end, vm_size: 0, fixups: false }); // __LINKEDIT
     let import_count = n_imports.checked_add(extra.len()).ok_or(DylibError::TooLarge { what: "chained import count", len: usize_to_u64(n_imports) })?;
-    let mut all_imports = <Vec::<ChainImport<'a>> as blaze_own::cap::TryAlloc>::try_reserved(import_count).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    let mut all_imports = crate::error::reserved::<ChainImport<'a>>(import_count).map_err(DylibError::Alloc)?;
     for row in image.imports.iter() {
         all_imports.push(ChainImport { lead: b"", name: row.name, ordinal: FLAT_LOOKUP, weak: row.weak, addend: 0 });
     }
@@ -349,7 +346,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         };
         all_imports.push(ChainImport { lead: b"", name: row.name, ordinal: FLAT_LOOKUP, weak: row.weak, addend });
     }
-    let (blob, slots) = macho::chained_fixups(&chains, |c: &(u64, Chain)| *c, &chain_segs, ImportRows::Addend64, &all_imports, alloc)
+    let (blob, slots) = macho::chained_fixups(&chains, |c: &(u64, Chain)| *c, &chain_segs, ImportRows::Addend64, &all_imports)
         .map_err(|error| match error {
             ChainError::Allocation { cause, .. } => DylibError::Alloc(cause),
             ChainError::Runner { what, error } => DylibError::Runner { what, error },
@@ -364,8 +361,8 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     // The exports: the trie dyld and dlsym search, and the symbol table tools read.
     let blob = blob;
     let slots = slots;
-    let trie = export_trie(image, thread_vars, alloc)?;
-    let mut nsect = <Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(image.exports.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    let trie = export_trie(image, thread_vars)?;
+    let mut nsect = crate::error::reserved::<u8>(image.exports.len()).map_err(DylibError::Alloc)?;
     for &(_, at) in image.exports.iter() {
         let inside = sects.iter().position(|s| at.checked_sub(s.at).map_or(false, |off| off < s.len));
         let k = inside.or_else(|| sects.iter().position(|s| at.checked_sub(s.at) == Some(s.len))).ok_or(shape("an export outside every section", at))?;
@@ -391,11 +388,13 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     // Record absolute file offsets as each __LINKEDIT table starts.
     let mut link = Vec::<u8>::new();
     let link_at = |len: usize| file_end.checked_add(usize_to_u64(len)).ok_or(shape("__LINKEDIT file offset overflows", file_end));
-    link.try_extend_from_slice(&blob).map_err(DylibError::Alloc)?;
+    link.try_reserve(blob.len()).map_err(DylibError::Alloc)?;
+    link.extend_from_slice(&blob);
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
         DylibError::Alloc)?;
     let trie_at = link_at(link.len())?;
-    link.try_extend_from_slice(&trie).map_err(DylibError::Alloc)?;
+    link.try_reserve(trie.len()).map_err(DylibError::Alloc)?;
+    link.extend_from_slice(&trie);
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
         DylibError::Alloc)?;
     let starts_at = link_at(link.len())?;
@@ -406,7 +405,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     let starts_len = symtab_at.checked_sub(starts_at).ok_or(shape("function starts length underflows", starts_at))?;
     let sym_bytes = image.exports.len().checked_mul(16)
         .ok_or(shape("symbol table length overflows", symtab_at))?;
-    link.try_reserve(sym_bytes).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    link.try_reserve(sym_bytes).map_err(DylibError::Alloc)?;
     let mut strx = 2u64;
     for (&(name, at), &section) in image.exports.iter().zip(nsect.iter()) {
         let offset = u32::try_from(strx).map_err(|cause| DylibError::Integer {
@@ -428,7 +427,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     if strtab_at.checked_add(strx).map_or(true, |end| end > u64::from(u32::MAX)) {
         return Err(DylibError::TooLarge { what: "string table end", len: strx });
     }
-    link.try_reserve(string_bytes).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    link.try_reserve(string_bytes).map_err(DylibError::Alloc)?;
     link.extend_from_slice(b" \0");
     for &(name, _) in image.exports.iter() {
         link.extend_from_slice(name);
@@ -493,10 +492,10 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     }
     let mut header = Vec::<u8>::new();
     let written = cmds.write(&mut header, Header { filetype: MH_DYLIB, flags }, image.file_start);
-    cmds.free();
+    drop(cmds);
     let uuid_at = written.map_err(commands_error)?.uuid_at;
     out.clear();
-    out.try_reserve(file_index(file_size)?).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    out.try_reserve(file_index(file_size)?).map_err(DylibError::Alloc)?;
     out.extend_from_slice(&header);
 
     // The image's bytes at their addresses, the chained slots in them, then `__LINKEDIT`.
@@ -522,15 +521,15 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     Ok(())
 }
 
-fn export_trie<'a>(image: &Image<'a>, thread_vars: &Placed, alloc: Alloc<'_>) -> Result<Vec<u8>, DylibError<'a>> {
+fn export_trie<'a>(image: &Image<'a>, thread_vars: &Placed) -> Result<Vec<u8>, DylibError<'a>> {
     let tlv_end = thread_vars.at.checked_add(thread_vars.len).ok_or(shape("ThreadVars end overflows", thread_vars.at))?;
-    let mut entries = <Vec::<(&'a [u8], u64, u64)> as blaze_own::cap::TryAlloc>::try_reserved(image.exports.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    let mut entries = crate::error::reserved::<(&'a [u8], u64, u64)>(image.exports.len()).map_err(DylibError::Alloc)?;
     for &(name, at) in image.exports.iter() {
         let in_tlv = at >= thread_vars.at && at < tlv_end;
         let flags = if in_tlv { EXPORT_KIND_THREAD_LOCAL } else { EXPORT_KIND_REGULAR };
         entries.push((name, flags, at));
     }
-    let result = encode_export_trie(&entries, alloc);
+    let result = encode_export_trie(&entries);
     drop(entries);
     result.map_err(|e| match e {
         TrieError::Shape { what, at } => shape(what, at),

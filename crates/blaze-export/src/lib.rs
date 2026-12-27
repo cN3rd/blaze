@@ -27,7 +27,6 @@
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
-#![feature(str_as_str)]
 
 extern crate alloc;
 #[cfg(test)]
@@ -67,7 +66,6 @@ pub mod native_merge;
 pub mod par;
 mod inplace_patch;
 pub mod pe;
-mod plant;
 use blaze_codesign as sign_core;
 #[path = "sign_adapter.rs"]
 pub mod sign;

@@ -1,6 +1,5 @@
 //! Mach-O constants and export trie encoding, independent of native C images.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use crate::bytes;
 
@@ -38,12 +37,12 @@ struct Node<'n> {
 }
 
 /// Failure encoding a Mach-O `LC_DYLD_EXPORTS_TRIE` blob.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum TrieError {
     Shape { what: &'static str, at: u64 },
     TooLarge { what: &'static str, len: u64 },
     Integer { what: &'static str, len: u64, cause: core::num::TryFromIntError },
-    Alloc(blaze_own::AllocFailure),
+    Alloc(alloc::collections::TryReserveError),
 }
 
 /// Encodes a Mach-O export trie (`<mach-o/loader.h>`, `LC_DYLD_EXPORTS_TRIE`) over sorted, unique
@@ -53,7 +52,6 @@ pub(crate) enum TrieError {
 /// until no ULEB grows.
 pub(crate) fn encode_export_trie<'n>(
     entries: &[(&'n [u8], u64, u64)],
-    alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, TrieError> {
     let node_index = |n: u32, what: &'static str| {
         usize::try_from(n).map_err(|cause| TrieError::Integer { what, len: u64::from(n), cause })
@@ -75,7 +73,7 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Each unique name adds one leaf, plus a branch only when splitting an edge.
-    let mut nodes = <Vec::<Node<'n>> as blaze_own::cap::TryAlloc>::try_reserved(entries.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)
+    let mut nodes = crate::error::reserved::<Node<'n>>(entries.len().saturating_add(1))
         .map_err(TrieError::Alloc)?;
     nodes.push(Node { terminal: None, edges: Vec::new() });
     for &(name, flags, at) in entries.iter() {
@@ -87,7 +85,7 @@ pub(crate) fn encode_export_trie<'n>(
             let found = nodes.get(node).and_then(|n| n.edges.last()).copied();
             let Some(edge) = found.filter(|e| e.label.first() == rest.first()) else {
                 let leaf = node_count(nodes.len())?;
-                nodes.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+                nodes.try_reserve(1).map_err(TrieError::Alloc)?;
                 nodes.push(Node { terminal, edges: Vec::new() });
                 let parent = nodes.get_mut(node)
                     .ok_or(TrieError::Shape { what: "export trie parent missing", at })?;
@@ -98,11 +96,11 @@ pub(crate) fn encode_export_trie<'n>(
             let next_child = if common < edge.label.len() {
                 // Split the edge at the common prefix: a new node takes the edge's tail.
                 let mid = node_count(nodes.len())?;
-                let bad_prefix = TrieError::Shape { what: "export trie prefix exceeds edge", at };
-                let head = edge.label.get(..common).ok_or(bad_prefix)?;
-                let tail = edge.label.get(common..).ok_or(bad_prefix)?;
-                nodes.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
-                let mut edges = <Vec::<Edge<'n>> as blaze_own::cap::TryAlloc>::try_reserved(2).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+                let bad_prefix = || TrieError::Shape { what: "export trie prefix exceeds edge", at };
+                let head = edge.label.get(..common).ok_or_else(bad_prefix)?;
+                let tail = edge.label.get(common..).ok_or_else(bad_prefix)?;
+                nodes.try_reserve(1).map_err(TrieError::Alloc)?;
+                let mut edges = crate::error::reserved::<Edge<'n>>(2).map_err(TrieError::Alloc)?;
                 edges.push(Edge { label: tail, child: edge.child });
                 nodes.push(Node { terminal: None, edges });
                 let branch = nodes.get_mut(node)
@@ -128,8 +126,8 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Preorder, children in name order.
-    let mut order = <Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
-    let mut stack = <Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+    let mut order = crate::error::reserved::<u32>(nodes.len()).map_err(TrieError::Alloc)?;
+    let mut stack = crate::error::reserved::<u32>(1).map_err(TrieError::Alloc)?;
     stack.push(0);
     while let Some(n) = stack.pop() {
         order.push(n);
@@ -141,7 +139,7 @@ pub(crate) fn encode_export_trie<'n>(
                 len: u64::try_from(cur.edges.len()).unwrap_or(u64::MAX),
             });
         }
-        stack.try_reserve(cur.edges.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+        stack.try_reserve(cur.edges.len()).map_err(TrieError::Alloc)?;
         for e in cur.edges.iter().rev() {
             stack.push(e.child);
         }
@@ -157,7 +155,7 @@ pub(crate) fn encode_export_trie<'n>(
             None => Ok(0),
         }
     };
-    let mut offset = <Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+    let mut offset = crate::error::reserved::<u64>(nodes.len()).map_err(TrieError::Alloc)?;
     offset.resize(nodes.len(), 0);
     let mut passes = 0u32;
     let total = loop {
@@ -200,7 +198,7 @@ pub(crate) fn encode_export_trie<'n>(
 
     let total_usize = usize::try_from(total).map_err(|cause| TrieError::Integer { what: "export trie size", len: total, cause })?;
     let mut trie = Vec::<u8>::new();
-    trie.try_reserve(total_usize).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+    trie.try_reserve(total_usize).map_err(TrieError::Alloc)?;
     for &n in order.iter() {
         let n_idx = node_index(n, "export trie node index")?;
         let Some(node) = nodes.get(n_idx) else {

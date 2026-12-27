@@ -6,8 +6,7 @@ use super::{
 };
 use crate::bytes::{rd_u16, rd_u32, rd_u64};
 use crate::par::usize_to_u64;
-use blaze_own::Alloc;
-use blaze_own::cap::{String, Vec};
+use alloc::{string::String, vec::Vec};
 
 const ROW_FIELD: DiffError = DiffError::Malformed("ELF table row");
 const HEADER_FIELD: DiffError = DiffError::Malformed("ELF header");
@@ -71,7 +70,7 @@ impl<'a> Table<'a> {
     }
 }
 
-pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<(), DiffError> {
+pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> {
     let header = range(file, 0, 64, "ELF header")?;
     if header.get(4) != Some(&2) || header.get(5) != Some(&1) {
         return Err(DiffError::Unsupported("ELF class or byte order"));
@@ -231,7 +230,7 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
         let dyn_bytes = range(file, rd_u64(row, 8).ok_or(ROW_FIELD)?, rd_u64(row, 32).ok_or(ROW_FIELD)?, "ELF dynamic table")?;
         dynamic(file, programs, sections, dyn_bytes, &mut rela_ranges, image, &mut budget)?;
     }
-    dedup_relocs(&mut image.relocs, alloc)?;
+    dedup_relocs(&mut image.relocs)?;
     Ok(())
 }
 
@@ -345,20 +344,20 @@ fn relocs(
     Ok(())
 }
 
-fn dedup_relocs(relocs: &mut Vec<RelocInfo>, alloc: Alloc<'_>) -> Result<(), DiffError> {
+fn dedup_relocs(relocs: &mut Vec<RelocInfo>) -> Result<(), DiffError> {
     if relocs.len() <= 1 {
         return Ok(());
     }
     sort_linear_by(relocs, |a, b| (a.offset, a.value()).cmp(&(b.offset, b.value())));
     // Compact in place. Swapping leaves every owned symbol initialized until
     // its duplicate reaches the tail, where we can release it exactly once.
-    let invalid = DiffError::Malformed("ELF relocation order");
+    const INVALID: DiffError = DiffError::Malformed("ELF relocation order");
     let mut kept = 1usize;
     for read in 1..relocs.len() {
-        let (prefix, rest) = crate::bytes::split_mut(relocs.as_mut_slice(), read).ok_or(invalid)?;
-        let (unique, duplicates) = crate::bytes::split_mut(prefix, kept).ok_or(invalid)?;
-        let prev = unique.last().ok_or(invalid)?;
-        let [item, ..] = rest else { return Err(invalid) };
+        let (prefix, rest) = crate::bytes::split_mut(relocs.as_mut_slice(), read).ok_or(INVALID)?;
+        let (unique, duplicates) = crate::bytes::split_mut(prefix, kept).ok_or(INVALID)?;
+        let prev = unique.last().ok_or(INVALID)?;
+        let [item, ..] = rest else { return Err(INVALID) };
         if prev.offset != item.offset || prev.value() != item.value() {
             if let [first, ..] = duplicates {
                 core::mem::swap(first, item);
@@ -367,7 +366,7 @@ fn dedup_relocs(relocs: &mut Vec<RelocInfo>, alloc: Alloc<'_>) -> Result<(), Dif
         }
     }
     while relocs.len() > kept {
-        drop(relocs.pop().ok_or(invalid)?);
+        drop(relocs.pop().ok_or(INVALID)?);
     }
     Ok(())
 }

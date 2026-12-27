@@ -15,14 +15,10 @@
 //!   `Space::WeakOutside`), writable/zeroed statics, runtime fixup words, TLS, or an ELF magic
 //!   prefix (`\x7fELF`) with a typed [`FlatPicError`].
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use alloc::vec::Vec;
 use blaze_code::a64;
 use blaze_code::record::{Space, Symbol};
-use blaze_text::adapt::PutDisplay;
-use blaze_text::{Put, Show, Writes};
+use core::fmt;
 
 use crate::error::{ExportError, usize_of};
 use crate::input::{Data, DataPlace, Platform, Profile, RecordFunction};
@@ -47,23 +43,13 @@ pub struct FlatPicExported {
     pub total_len: u64,
 }
 
-impl Show for FlatPicExported {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
-        out.str("flat_pic(")
-            .show(&self.arch)
-            .str(", functions=")
-            .int(self.functions)
-            .str(", entry=0x")
-            .hex(self.entry_off)
-            .str(", code=")
-            .int(self.code_len)
-            .str(", rodata=0x")
-            .hex(self.rodata_at)
-            .str("+")
-            .int(self.rodata_len)
-            .str(", total=")
-            .int(self.total_len)
-            .byte(b')');
+impl fmt::Display for FlatPicExported {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            out, "flat_pic({}, functions={}, entry=0x{:x}, code={}, rodata=0x{:x}+{}, total={})",
+            self.arch, self.functions, self.entry_off, self.code_len,
+            self.rodata_at, self.rodata_len, self.total_len,
+        )
     }
 }
 
@@ -87,17 +73,17 @@ impl FlatPicArch {
     }
 }
 
-impl Show for FlatPicArch {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
-        out.str(match self {
+impl fmt::Display for FlatPicArch {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(match self {
             Self::LinuxAarch64 => "linux-aarch64",
             Self::LinuxX86_64 => "linux-x86_64",
-        });
+        })
     }
 }
 
 /// Typed refusal from [`export_flat_pic`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum FlatPicError {
     Export(ExportError),
     MissingEntry { symbol: Symbol },
@@ -114,82 +100,45 @@ pub enum FlatPicError {
     SizeOverflow,
 }
 
-impl core::fmt::Display for FlatPicError {
-    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Display::fmt(&blaze_text::adapt::Shown(self), out)
-    }
-}
-
 impl core::error::Error for FlatPicError {}
 
-impl Show for FlatPicError {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
+impl fmt::Display for FlatPicError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Export(e) => {
-                out.str("flat_pic layout error: ").put_display(e);
-            }
+            Self::Export(e) => write!(out, "flat_pic layout error: {e}"),
             Self::MissingEntry { symbol } => {
-                out.str("flat_pic entry symbol ")
-                    .put_display(symbol)
-                    .str(" not present in functions");
+                write!(out, "flat_pic entry symbol {symbol} not present in functions")
             }
             Self::ArchMismatch { symbol } => {
-                out.str("flat_pic function ")
-                    .put_display(symbol)
-                    .str(" record architecture does not match target");
+                write!(out, "flat_pic function {symbol} record architecture does not match target")
             }
             Self::EntryBeforeStub { actual } => {
-                out.str("flat_pic entry placed at 0x")
-                    .hex(*actual)
-                    .str(", expected >= 0x")
-                    .hex(ENTRY_STUB_LEN);
+                write!(out, "flat_pic entry placed at 0x{actual:x}, expected >= 0x{ENTRY_STUB_LEN:x}")
             }
             Self::StubOutOfReach(err) => {
-                out.str("flat_pic entry stub out of reach: ").put_display(err);
+                write!(out, "flat_pic entry stub out of reach: {err}")
             }
             Self::ExternalImports { count } => {
-                out.str("flat_pic forbids external imports (found ")
-                    .int(*count)
-                    .byte(b')');
+                write!(out, "flat_pic forbids external imports (found {count})")
             }
             Self::RuntimeFixups { count } => {
-                out.str("flat_pic forbids runtime address fixups (found ")
-                    .int(*count)
-                    .byte(b')');
+                write!(out, "flat_pic forbids runtime address fixups (found {count})")
             }
             Self::WritableOrZeroData { data_len, zero_len } => {
-                out.str("flat_pic forbids writable/bss data (data=")
-                    .int(*data_len)
-                    .str(", zero=")
-                    .int(*zero_len)
-                    .byte(b')');
+                write!(out, "flat_pic forbids writable/bss data (data={data_len}, zero={zero_len})")
             }
             Self::UnsupportedDataPlace { place } => {
-                out.str("flat_pic allows only ReadOnly data, got ");
+                out.write_str("flat_pic allows only ReadOnly data, got ")?;
                 match place {
-                    DataPlace::ReadOnly => {
-                        out.str("ReadOnly");
-                    }
-                    DataPlace::Writable => {
-                        out.str("Writable");
-                    }
-                    DataPlace::Zeroed { len } => {
-                        out.str("Zeroed(").int(*len).byte(b')');
-                    }
+                    DataPlace::ReadOnly => out.write_str("ReadOnly"),
+                    DataPlace::Writable => out.write_str("Writable"),
+                    DataPlace::Zeroed { len } => write!(out, "Zeroed({len})"),
                 }
             }
-            Self::TlsNotAllowed => {
-                out.str("flat_pic forbids thread-local statics");
-            }
-            Self::EmptyImage => {
-                out.str("flat_pic image has zero code bytes");
-            }
-            Self::ElfHeaderPrefix => {
-                out.str("flat_pic image begins with ELF magic");
-            }
-            Self::SizeOverflow => {
-                out.str("flat_pic image size overflow");
-            }
+            Self::TlsNotAllowed => out.write_str("flat_pic forbids thread-local statics"),
+            Self::EmptyImage => out.write_str("flat_pic image has zero code bytes"),
+            Self::ElfHeaderPrefix => out.write_str("flat_pic image begins with ELF magic"),
+            Self::SizeOverflow => out.write_str("flat_pic image size overflow"),
         }
     }
 }
@@ -209,7 +158,6 @@ pub fn export_flat_pic(
     arch: FlatPicArch,
     function_order: Option<&[Symbol]>,
     out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
 ) -> Result<FlatPicExported, FlatPicError> {
     let mut found_entry = false;
     for f in functions {
@@ -232,9 +180,9 @@ pub fn export_flat_pic(
         }
     }
 
-    let mut members = <Vec::<Member<'_>> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
+    let mut members = crate::error::reserved::<Member<'_>>(functions.len())
         .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC members", cause: cause.into() }))?;
-    let mut canonical = <Vec::<Symbol> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
+    let mut canonical = crate::error::reserved::<Symbol>(functions.len())
         .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC symbols", cause: cause.into() }))?;
     for f in functions {
         members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
@@ -242,10 +190,10 @@ pub fn export_flat_pic(
     }
     canonical.sort_unstable();
 
-    let mut hot_order = <Vec::<Symbol> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
+    let mut hot_order = crate::error::reserved::<Symbol>(functions.len())
         .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC order", cause: cause.into() }))?;
     if let Some(order) = function_order {
-        let mut seen = blaze_own::cap::try_from_elem(false, canonical.len())
+        let mut seen = crate::error::filled(false, canonical.len())
             .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC visited flags", cause }))?;
         for &sym in order {
             if let Ok(idx) = canonical.as_slice().binary_search(&sym) {
@@ -284,7 +232,6 @@ pub fn export_flat_pic(
         arch.is_x86_64(),
         &SequentialExportRunner,
         &mut times,
-        alloc,
     )
     .map_err(|e| {
         if matches!(
@@ -410,12 +357,11 @@ fn encode_entry_stub(arch: FlatPicArch, entry_off: u64) -> Result<[u8; 16], Flat
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, Data, DataPlace, DropWith, ENTRY_STUB_LEN, FLAT_PIC_PAGE, FlatPicArch, FlatPicError,
-        LinearGuard, RecordFunction, Space, Symbol, Vec, a64, encode_entry_stub, export_flat_pic,
+        Data, DataPlace, ENTRY_STUB_LEN, FLAT_PIC_PAGE, FlatPicArch, FlatPicError,
+        RecordFunction, Space, Symbol, Vec, a64, encode_entry_stub, export_flat_pic,
     };
     use crate::TestResult;
     use blaze_code::record::Target;
-    use blaze_own::testing::heap;
     use blaze_tier::record::{
         Declare, DeclaredKind, Declares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded,
         read as read_record, seal, seal_x86_64,
@@ -453,9 +399,8 @@ mod tests {
         callee: Option<Symbol>,
         outside: Option<&str>,
         rodata: Option<Symbol>,
-        alloc: Alloc<'a>,
-    ) -> TestResult<RecordBytes<'a>> {
-        let mut r = Emitted::new_in(alloc);
+    ) -> TestResult<RecordBytes> {
+        let mut r = Emitted::new();
         r.code.extend_from_slice(&STP.to_le_bytes());
         r.code.extend_from_slice(&MOV_FP.to_le_bytes());
         if let Some(target_sym) = callee {
@@ -489,16 +434,15 @@ mod tests {
         r.code.extend_from_slice(&RET.to_le_bytes());
         declare(&mut r, &FlatTestDeclares)?;
         let sealed = seal(r)?;
-        Ok(encoded(&sealed, alloc))
+        Ok(encoded(&sealed))
     }
 
     fn seal_x64_fn<'a>(
         imm: u32,
         callee: Option<Symbol>,
         rodata: Option<Symbol>,
-        alloc: Alloc<'a>,
-    ) -> TestResult<RecordBytes<'a>> {
-        let mut r = Emitted::new_in(alloc);
+    ) -> TestResult<RecordBytes> {
+        let mut r = Emitted::new();
         r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5]); // push rbp; mov rbp, rsp
         if let Some(target_sym) = callee {
             let call_at = u32::try_from(r.code.len())?;
@@ -518,21 +462,20 @@ mod tests {
         r.code.extend_from_slice(&[0x5D, 0xC3]); // pop rbp; ret
         declare(&mut r, &FlatTestDeclares)?;
         let sealed = seal_x86_64(r)?;
-        Ok(encoded(&sealed, alloc))
+        Ok(encoded(&sealed))
     }
 
     #[test]
     fn flat_pic_is_deterministic_and_honors_caller_function_order() -> TestResult {
-        let alloc = heap().alloc();
         {
             let s_entry = test_sym(1);
             let s_h1 = test_sym(2);
             let s_h2 = test_sym(3);
             let s_h3 = test_sym(4);
-            let b_entry = seal_a64_fn(0, Some(s_h1), None, None, alloc)?;
-            let b_h1 = seal_a64_fn(11, None, None, None, alloc)?;
-            let b_h2 = seal_a64_fn(22, None, None, None, alloc)?;
-            let b_h3 = seal_a64_fn(33, None, None, None, alloc)?;
+            let b_entry = seal_a64_fn(0, Some(s_h1), None, None)?;
+            let b_h1 = seal_a64_fn(11, None, None, None)?;
+            let b_h2 = seal_a64_fn(22, None, None, None)?;
+            let b_h3 = seal_a64_fn(33, None, None, None)?;
 
             let fns = [
                 RecordFunction { symbol: s_h2, record: read_record(b_h2.as_slice())?, tier: crate::input::Tier::Optimized },
@@ -547,9 +490,9 @@ mod tests {
             let mut out_a2 = Vec::new();
             let mut out_b = Vec::new();
 
-            let meta_a1 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a1, alloc)?;
-            let meta_a2 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a2, alloc)?;
-            let meta_b = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_b), &mut out_b, alloc)?;
+            let meta_a1 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a1)?;
+            let meta_a2 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a2)?;
+            let meta_b = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_b), &mut out_b)?;
 
             assert_eq!(out_a1.as_slice(), out_a2.as_slice(), "same order must yield identical bytes");
             assert!(meta_a1 == meta_a2);
@@ -578,12 +521,11 @@ mod tests {
 
     #[test]
     fn flat_pic_aarch64_rodata_is_page_aligned_and_adrp_add_exact() -> TestResult {
-        let alloc = heap().alloc();
         {
             let s_entry = test_sym(21);
             let s_ro = test_sym(22);
             let payload = b"flat-pic-aarch64-rodata-payload!";
-            let b_entry = seal_a64_fn(0, None, None, Some(s_ro), alloc)?;
+            let b_entry = seal_a64_fn(0, None, None, Some(s_ro))?;
             let fns = [RecordFunction {
                 symbol: s_entry,
                 record: read_record(b_entry.as_slice())?,
@@ -599,7 +541,7 @@ mod tests {
             }];
 
             let mut out = Vec::new();
-            let meta = export_flat_pic(&fns, &rodata, s_entry, FlatPicArch::LinuxAarch64, None, &mut out, alloc)?;
+            let meta = export_flat_pic(&fns, &rodata, s_entry, FlatPicArch::LinuxAarch64, None, &mut out)?;
 
             assert_eq!(meta.rodata_at % FLAT_PIC_PAGE, 0);
             assert!(meta.rodata_at >= meta.code_len);
@@ -622,16 +564,15 @@ mod tests {
 
     #[test]
     fn flat_pic_x86_64_entry_stub_internal_call_and_rodata() -> TestResult {
-        let alloc = heap().alloc();
         {
             let s_entry = test_sym(31);
             let s_callee = test_sym(32);
             let s_other = test_sym(33);
             let s_ro = test_sym(34);
             let payload = b"flat-pic-x86_64-rodata-bytes";
-            let b_entry = seal_x64_fn(0, Some(s_callee), Some(s_ro), alloc)?;
-            let b_callee = seal_x64_fn(42, None, None, alloc)?;
-            let b_other = seal_x64_fn(99, None, None, alloc)?;
+            let b_entry = seal_x64_fn(0, Some(s_callee), Some(s_ro))?;
+            let b_callee = seal_x64_fn(42, None, None)?;
+            let b_other = seal_x64_fn(99, None, None)?;
 
             let fns_a = [
                 RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice())?, tier: crate::input::Tier::Optimized },
@@ -652,10 +593,10 @@ mod tests {
             let mut out2 = Vec::new();
             let mut out_reordered = Vec::new();
 
-            let meta1 = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out1, alloc)?;
-            let meta2 = export_flat_pic(&fns_rev, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out2, alloc)?;
+            let meta1 = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out1)?;
+            let meta2 = export_flat_pic(&fns_rev, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out2)?;
             let order = [s_other, s_entry, s_callee];
-            let meta_reordered = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, Some(&order), &mut out_reordered, alloc)?;
+            let meta_reordered = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, Some(&order), &mut out_reordered)?;
 
             assert_eq!(out1.as_slice(), out2.as_slice(), "input slice order must not affect bytes");
             assert!(meta1 == meta2);
@@ -696,7 +637,6 @@ mod tests {
 
     #[test]
     fn flat_pic_function_order_deduplicates_and_ignores_unknown_symbols() -> TestResult {
-        let alloc = heap().alloc();
         {
             let s_entry = test_sym(41);
             let s_h1 = test_sym(42);
@@ -704,9 +644,9 @@ mod tests {
             let s_unknown_a = test_sym(0xAA);
             let s_unknown_b = test_sym(0xBB);
 
-            let b_entry = seal_a64_fn(1, None, None, None, alloc)?;
-            let b_h1 = seal_a64_fn(2, None, None, None, alloc)?;
-            let b_h2 = seal_a64_fn(3, None, None, None, alloc)?;
+            let b_entry = seal_a64_fn(1, None, None, None)?;
+            let b_h1 = seal_a64_fn(2, None, None, None)?;
+            let b_h2 = seal_a64_fn(3, None, None, None)?;
             let fns = [
                 RecordFunction { symbol: s_entry, record: read_record(b_entry.as_slice())?, tier: crate::input::Tier::Optimized },
                 RecordFunction { symbol: s_h1, record: read_record(b_h1.as_slice())?, tier: crate::input::Tier::Optimized },
@@ -718,8 +658,8 @@ mod tests {
             let mut out_noisy = Vec::new();
             let mut out_clean = Vec::new();
 
-            let meta_noisy = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&noisy_order), &mut out_noisy, alloc)?;
-            let meta_clean = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&clean_order), &mut out_clean, alloc)?;
+            let meta_noisy = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&noisy_order), &mut out_noisy)?;
+            let meta_clean = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&clean_order), &mut out_clean)?;
 
             assert!(meta_noisy == meta_clean);
             assert_eq!(out_noisy.as_slice(), out_clean.as_slice());
@@ -729,35 +669,34 @@ mod tests {
 
     #[test]
     fn flat_pic_refuses_invalid_inputs_without_corrupting_output() -> TestResult {
-        let alloc = heap().alloc();
         {
             let s_ext = test_sym(10);
-            let b_ext = seal_a64_fn(0, None, Some("puts"), None, alloc)?;
+            let b_ext = seal_a64_fn(0, None, Some("puts"), None)?;
             let fns_ext = [RecordFunction { symbol: s_ext, record: read_record(b_ext.as_slice())?, tier: crate::input::Tier::Optimized }];
             let mut out = Vec::new();
             out.extend_from_slice(b"sentinel");
 
             assert!(matches!(
-                export_flat_pic(&fns_ext, &[], test_sym(0x99), FlatPicArch::LinuxAarch64, None, &mut out, alloc),
+                export_flat_pic(&fns_ext, &[], test_sym(0x99), FlatPicArch::LinuxAarch64, None, &mut out),
                 Err(FlatPicError::MissingEntry { .. }),
             ));
             assert_eq!(out.as_slice(), b"sentinel");
 
             assert!(matches!(
-                export_flat_pic(&fns_ext, &[], s_ext, FlatPicArch::LinuxX86_64, None, &mut out, alloc),
+                export_flat_pic(&fns_ext, &[], s_ext, FlatPicArch::LinuxX86_64, None, &mut out),
                 Err(FlatPicError::ArchMismatch { symbol }) if symbol == s_ext,
             ));
             assert_eq!(out.as_slice(), b"sentinel");
 
             assert!(matches!(
-                export_flat_pic(&fns_ext, &[], s_ext, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
+                export_flat_pic(&fns_ext, &[], s_ext, FlatPicArch::LinuxAarch64, None, &mut out),
                 Err(FlatPicError::ExternalImports { count: 1 }),
             ));
             assert_eq!(out.as_slice(), b"sentinel");
 
 
             let s_ok = test_sym(11);
-            let b_ok = seal_a64_fn(7, None, None, None, alloc)?;
+            let b_ok = seal_a64_fn(7, None, None, None)?;
             let fns_ok = [RecordFunction { symbol: s_ok, record: read_record(b_ok.as_slice())?, tier: crate::input::Tier::Optimized }];
 
             let wr_data = [Data {
@@ -769,7 +708,7 @@ mod tests {
                 place: DataPlace::Writable,
             }];
             assert!(matches!(
-                export_flat_pic(&fns_ok, &wr_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
+                export_flat_pic(&fns_ok, &wr_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
                 Err(FlatPicError::UnsupportedDataPlace { place: DataPlace::Writable }),
             ));
 
@@ -782,7 +721,7 @@ mod tests {
                 place: DataPlace::Zeroed { len: 64 },
             }];
             assert!(matches!(
-                export_flat_pic(&fns_ok, &zero_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
+                export_flat_pic(&fns_ok, &zero_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
                 Err(FlatPicError::UnsupportedDataPlace { place: DataPlace::Zeroed { len: 64 } }),
             ));
 
@@ -800,7 +739,7 @@ mod tests {
                 place: DataPlace::ReadOnly,
             }];
             assert!(matches!(
-                export_flat_pic(&fns_ok, &fixup_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
+                export_flat_pic(&fns_ok, &fixup_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
                 Err(FlatPicError::RuntimeFixups { count: 1 }),
             ));
 
@@ -813,14 +752,14 @@ mod tests {
                 place: DataPlace::ReadOnly,
             }];
             assert!(matches!(
-                export_flat_pic(&fns_ok, &tls_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
+                export_flat_pic(&fns_ok, &tls_data, s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
                 Err(FlatPicError::TlsNotAllowed),
             ));
 
-            let b_x64 = seal_x64_fn(5, None, None, alloc)?;
+            let b_x64 = seal_x64_fn(5, None, None)?;
             let fns_x64 = [RecordFunction { symbol: s_ok, record: read_record(b_x64.as_slice())?, tier: crate::input::Tier::Optimized }];
             assert!(matches!(
-                export_flat_pic(&fns_x64, &[], s_ok, FlatPicArch::LinuxAarch64, None, &mut out, alloc),
+                export_flat_pic(&fns_x64, &[], s_ok, FlatPicArch::LinuxAarch64, None, &mut out),
                 Err(FlatPicError::ArchMismatch { symbol }) if symbol == s_ok,
             ));
 

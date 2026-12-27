@@ -2,10 +2,8 @@
 //! borrow the table and own only the writes and changed rows. Overflow plans
 //! additionally own a working copy for hole allocation and GOT redirection.
 
-use blaze_own::cap::VecCompat;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol};
 use blaze_ids::Hasher;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_tier::record::RelocKind;
 
@@ -72,11 +70,11 @@ pub struct CodeSignatureLayout {
 /// Borrow the validated rows directly. No second index or serialization format.
 #[derive(Clone, Copy, Debug)]
 pub struct SlotDirectory<'a> {
-    table: &'a SlotTable<'a>,
+    table: &'a SlotTable,
 }
 
 impl<'a> SlotDirectory<'a> {
-    pub fn new(table: &'a SlotTable<'a>) -> Result<Self, RelinkRequired> {
+    pub fn new(table: &'a SlotTable) -> Result<Self, RelinkRequired> {
         if table.platform().is_windows() {
             return Err(RelinkRequired::UnsupportedPlatform);
         }
@@ -131,7 +129,7 @@ impl<'a> SlotDirectory<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelinkRequired {
     SlotOverflow { symbol: Symbol, need: u64, have: u64 },
     UnknownSymbol { symbol: Symbol },
@@ -172,13 +170,8 @@ impl From<Refusal> for RelinkRequired {
             Refusal::UnresolvedPosition { .. } | Refusal::RelocLayoutChanged { .. } => Self::UnsupportedReloc,
             Refusal::MachoPatchRefused(PatchSkipReason::SignatureMissing) => Self::InvalidCodeSignature,
             Refusal::ImageMismatch => Self::ImageMismatch,
-            Refusal::Relocation { error, .. } => {
-                if error.relocation_range().is_some() {
-                    Self::RelocationOutOfRange { error }
-                } else {
-                    Self::PatchRefused(reason)
-                }
-            }
+            Refusal::Relocation { error, .. } if error.relocation_range().is_some() => Self::RelocationOutOfRange { error },
+            Refusal::Relocation { .. } => Self::PatchRefused(reason),
             Refusal::MachoPatchRefused(_) | Refusal::Integer { .. } | Refusal::GotStub { .. } => Self::PatchRefused(reason),
             Refusal::PatchInProgress => Self::PatchInProgress,
             Refusal::DataLayoutChanged { .. } => Self::DataLayoutChanged,
@@ -189,7 +182,7 @@ impl From<Refusal> for RelinkRequired {
 
 impl core::fmt::Display for RelinkRequired {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match *self {
+        match self {
             Self::SlotOverflow { symbol, need, have } => write!(f, "{symbol} needs {need} bytes in a {have}-byte slot"),
             Self::UnknownSymbol { symbol } => write!(f, "no function slot for {symbol}"),
             Self::NewExternalSymbol { symbol } => write!(f, "new or stronger import of {symbol}"),
@@ -230,12 +223,6 @@ impl core::error::Error for RelinkRequired {
     }
 }
 
-impl blaze_text::Show for RelinkRequired {
-    fn show<P: blaze_text::Put + ?Sized>(&self, out: &mut P) {
-        blaze_text::PutDisplay::put_display(out, self);
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlotUpdate {
     pub symbol_hash: [u8; 32],
@@ -250,19 +237,10 @@ pub struct SlotUpdate {
     abi_hash: [u8; 32],
 }
 
-// The legacy batch takes ownership of just the writes. Keep the independently
-// released fixed-slot sidecar guarded even when the plan is partially moved.
-type SlotUpdates<'a> = (Vec<SlotUpdate>, Alloc<'a>);
-
-fn release_updates( owned: (Vec<SlotUpdate>, Alloc<'_>)) {
-    let (rows, alloc) = owned;
-    drop(rows);
-}
-
 /// Exact file writes and the corresponding sparse sidecar transaction.
-pub struct InPlacePatchOps<'a> {
-    writes: PatchWrites<'a>,
-    updates: SlotUpdates<'a>,
+pub struct InPlacePatchOps {
+    writes: PatchWrites,
+    updates: Vec<SlotUpdate>,
     identity: [u8; 16],
     platform: Platform,
     text_at: u64,
@@ -275,7 +253,7 @@ pub struct InPlacePatchOps<'a> {
     next_generation: u64,
 }
 
-impl core::fmt::Debug for InPlacePatchOps<'_> {
+impl core::fmt::Debug for InPlacePatchOps {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("InPlacePatchOps")
             .field("writes", &self.write_count())
@@ -287,7 +265,7 @@ impl core::fmt::Debug for InPlacePatchOps<'_> {
     }
 }
 
-impl InPlacePatchOps<'_> {
+impl InPlacePatchOps {
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (u64, &[u8])> + '_ {
         self.writes.iter()
     }
@@ -297,7 +275,7 @@ impl InPlacePatchOps<'_> {
     pub fn rehashed_pages(&self) -> usize { self.rehashed_pages }
     pub fn patched_functions(&self) -> usize { self.slot_updates().len() }
     pub fn next_generation(&self) -> u64 { self.next_generation }
-    pub fn slot_updates(&self) -> &[SlotUpdate] { self.updates.0.as_slice() }
+    pub fn slot_updates(&self) -> &[SlotUpdate] { self.updates.as_slice() }
 
     /// Recheck the inputs used to compute the writes before mutating any byte.
     pub fn apply_to_slice(&self, image: &mut [u8]) -> Result<(), RelinkRequired> {
@@ -340,7 +318,7 @@ impl InPlacePatchOps<'_> {
 
     /// Check the entire transaction before changing any slot. Generation and old
     /// digests reject stale plans, including competing edits of the same baseline.
-    pub fn apply_slot_updates(&self, table: &mut SlotTable<'_>) -> Result<(), RelinkRequired> {
+    pub fn apply_slot_updates(&self, table: &mut SlotTable) -> Result<(), RelinkRequired> {
         if table.commit_state() != PatchCommitState::Clean {
             return Err(RelinkRequired::PatchInProgress);
         }
@@ -376,17 +354,17 @@ impl InPlacePatchOps<'_> {
 
 /// Plan full-slot writes and, on Mach-O, one SHA-256 write per affected page.
 /// Apply the writes to the same baseline before committing the sidecar updates.
-pub fn plan_inplace_patch<'a>(
-    image: &[u8], dir: &SlotDirectory<'_>, edits: &[PatchEdit<'_>], alloc: Alloc<'a>,
-) -> Result<InPlacePatchOps<'a>, RelinkRequired> {
-    plan_inplace_patch_par(image, dir, edits, alloc, &crate::SequentialExportRunner)
+pub fn plan_inplace_patch(
+    image: &[u8], dir: &SlotDirectory<'_>, edits: &[PatchEdit<'_>],
+) -> Result<InPlacePatchOps, RelinkRequired> {
+    plan_inplace_patch_par(image, dir, edits, &crate::SequentialExportRunner)
 }
 
 /// Parallel version of [`plan_inplace_patch`]. Output order is independent of the runner.
-pub fn plan_inplace_patch_par<'a, R: ExportRunner>(
-    image: &[u8], dir: &SlotDirectory<'_>, edits: &[PatchEdit<'_>], alloc: Alloc<'a>, runner: &R,
-) -> Result<InPlacePatchOps<'a>, RelinkRequired> {
-    let result = { plan(image, dir.table, edits, PlacementPolicy::FixedSlots, runner, alloc) };
+pub fn plan_inplace_patch_par<R: ExportRunner>(
+    image: &[u8], dir: &SlotDirectory<'_>, edits: &[PatchEdit<'_>], runner: &R,
+) -> Result<InPlacePatchOps, RelinkRequired> {
+    let result = { plan(image, dir.table, edits, PlacementPolicy::FixedSlots, runner) };
     result.map(|plan| plan.ops).map_err(|failure| match failure {
         PlanError::Refused(reason) => reason.fixed,
         PlanError::Export(error) => RelinkRequired::PatchWrite(error),
@@ -401,7 +379,6 @@ enum PlacementPolicy {
 
 // Keep the legacy refusal (including ABI digests and data targets) intact while
 // distinguishing the finer fixed-slot errors at their point of detection.
-#[derive(Clone, Copy)]
 struct Failure {
     legacy: Refusal,
     fixed: RelinkRequired,
@@ -409,7 +386,7 @@ struct Failure {
 
 impl From<Refusal> for Failure {
     fn from(legacy: Refusal) -> Self {
-        Self { legacy, fixed: legacy.into() }
+        Self { fixed: legacy.clone().into(), legacy }
     }
 }
 
@@ -443,9 +420,9 @@ impl From<ExportError> for PlanError {
     }
 }
 
-struct Planned<'a> {
-    ops: InPlacePatchOps<'a>,
-    updated: Option<SlotTable<'a>>,
+struct Planned {
+    ops: InPlacePatchOps,
+    updated: Option<SlotTable>,
     link_times: crate::ExportLinkTimes,
     relocated: usize,
 }
@@ -457,7 +434,7 @@ pub(crate) fn image_range(image: &[u8], at: u64, len: u64) -> Option<&[u8]> {
 }
 
 fn append_span<'b>(
-    batch: &'b mut PatchWrites<'_>,
+    batch: &'b mut PatchWrites,
     at: u64,
     len: u64,
     limit: usize
@@ -478,12 +455,12 @@ fn append_span<'b>(
     }
     let end = usize::try_from(end)
         .map_err(|error| Refusal::Integer { what: "patch data end", error })?;
-    bytes.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
+    crate::error::resize(bytes, end, 0).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
     spans.push(PatchSpan { file_offset: at, data_offset, data_len });
     bytes.as_mut_slice().get_mut(start..end).ok_or(PlanError::from(Refusal::ImageMismatch))
 }
 
-fn sort_spans(batch: &mut PatchWrites<'_>) -> Result<(), Refusal> {
+fn sort_spans(batch: &mut PatchWrites) -> Result<(), Refusal> {
     let (spans, _) = batch.buffers_mut();
     spans.sort_unstable_by_key(|span| span.file_offset);
     if spans.iter().zip(spans.iter().skip(1)).any(|(a, b)| {
@@ -495,43 +472,40 @@ fn sort_spans(batch: &mut PatchWrites<'_>) -> Result<(), Refusal> {
 }
 
 /// Plans disjoint patches while retaining each function's canonical entry and the image identity.
-pub fn plan_records_par_incremental_patch<'a, R: ExportRunner>(
+pub fn plan_records_par_incremental_patch<R: ExportRunner>(
     prev_binary: &[u8],
-    prev_slots: &SlotTable<'_>,
+    prev_slots: &SlotTable,
     changed: &[(Symbol, RecordView<'_>)],
-    alloc: Alloc<'a>,
     runner: &R,
-) -> Result<IncrementalPatchResult<'a>, ExportError> {
+) -> Result<IncrementalPatchResult, ExportError> {
     {
-        let mut edits = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
+        let mut edits = crate::error::reserved(changed.len())
             .map_err(|cause| ExportError::Allocation { what: "patch rows", cause: cause.into() })?;
         for &(symbol, record) in changed {
             edits.push(PatchEdit::from_record(symbol, record));
         }
-        plan_records_par_incremental_patch_checked(prev_binary, prev_slots, edits.as_slice(), alloc, runner)
+        plan_records_par_incremental_patch_checked(prev_binary, prev_slots, edits.as_slice(), runner)
     }
 }
 
 /// Plans disjoint patches with explicit per-symbol `abi_hash` verification against `prev_slots`.
-pub fn plan_records_par_incremental_patch_checked<'a, R: ExportRunner>(
+pub fn plan_records_par_incremental_patch_checked<R: ExportRunner>(
     prev_binary: &[u8],
-    prev_slots: &SlotTable<'_>,
+    prev_slots: &SlotTable,
     changed: &[PatchEdit<'_>],
-    alloc: Alloc<'a>,
     runner: &R,
-) -> Result<IncrementalPatchResult<'a>, ExportError> {
-    legacy_plan(prev_binary, prev_slots, changed, PlacementPolicy::AllowOverflow, alloc, runner)
+) -> Result<IncrementalPatchResult, ExportError> {
+    legacy_plan(prev_binary, prev_slots, changed, PlacementPolicy::AllowOverflow, runner)
 }
 
-fn legacy_plan<'a, R: ExportRunner>(
+fn legacy_plan<R: ExportRunner>(
     image: &[u8],
-    previous: &SlotTable<'_>,
+    previous: &SlotTable,
     changed: &[PatchEdit<'_>],
     policy: PlacementPolicy,
-    alloc: Alloc<'a>,
     runner: &R,
-) -> Result<IncrementalPatchResult<'a>, ExportError> {
-    let result = { plan(image, previous, changed, policy, runner, alloc) };
+) -> Result<IncrementalPatchResult, ExportError> {
+    let result = { plan(image, previous, changed, policy, runner) };
     Ok(match result {
         Ok(plan) => Patched(PatchBatch {
             updated_slots: plan.updated.ok_or(ExportError::IncompleteWorker { what: "incremental slots" })?,
@@ -547,7 +521,7 @@ fn legacy_plan<'a, R: ExportRunner>(
 }
 
 fn inspect_image(
-    image: &[u8], previous: &SlotTable<'_>, fixed: bool,
+    image: &[u8], previous: &SlotTable, fixed: bool,
 ) -> Result<Option<CodeSignatureLayout>, Refusal> {
     if previous.commit_state() == PatchCommitState::InProgress {
         return Err(Refusal::PatchInProgress);
@@ -689,14 +663,13 @@ impl BatchHoles<'_> {
     }
 }
 
-fn plan<'a, R: ExportRunner>(
+fn plan<R: ExportRunner>(
     image: &[u8],
-    previous: &SlotTable<'_>,
+    previous: &SlotTable,
     changed: &[PatchEdit<'_>],
     policy: PlacementPolicy,
     runner: &R,
-    alloc: Alloc<'a>,
-) -> Result<Planned<'a>, PlanError> {
+) -> Result<Planned, PlanError> {
     let fixed = policy == PlacementPolicy::FixedSlots;
     let platform = previous.platform();
     let x86 = platform.is_x86_64();
@@ -708,10 +681,9 @@ fn plan<'a, R: ExportRunner>(
     };
     let mut updated = (!fixed).then(|| previous.clone());
     let mut link_times = crate::ExportLinkTimes::default();
-    let release: fn((Vec<SlotUpdate>, Alloc<'a>)) = release_updates;
     let mut ops = InPlacePatchOps {
-        writes: PatchWrites::new(alloc),
-        updates: (Vec::new(), alloc),
+        writes: PatchWrites::new(),
+        updates: Vec::new(),
         identity: previous.binary_uuid(),
         platform,
         text_at: previous.text_at,
@@ -727,12 +699,12 @@ fn plan<'a, R: ExportRunner>(
         return Ok(Planned { ops, updated, link_times, relocated: 0 });
     }
     if fixed {
-        ops.updates.0.try_reserve_exact(changed.len())
+        ops.updates.try_reserve_exact(changed.len())
             .map_err(|cause| ExportError::Allocation { what: "slot updates", cause: cause.into() })?;
     }
     ops.next_generation = previous.generation().checked_add(1).ok_or(Refusal::ImageMismatch)?;
     let batch = &mut ops.writes;
-    let mut edits = blaze_own::cap::try_to_vec(changed)
+    let mut edits = crate::error::copied(changed)
             .map_err(|cause| ExportError::Allocation { what: "patch edits", cause })?;
     edits.sort_unstable_by_key(|edit| edit.symbol);
     if let Some((left, _)) = edits.iter().zip(edits.iter().skip(1)).find(|(a, b)| a.symbol == b.symbol) {
@@ -775,7 +747,7 @@ fn plan<'a, R: ExportRunner>(
     }
     let leaves = holes.len().checked_next_power_of_two().ok_or(Refusal::ImageMismatch)?;
     let nodes = leaves.checked_mul(2).ok_or(Refusal::ImageMismatch)?;
-    let mut maxima = blaze_own::cap::try_from_elem(0, nodes)
+    let mut maxima = crate::error::filled(0, nodes)
             .map_err(|cause| ExportError::Allocation { what: "free slot index", cause })?;
     for (i, row) in holes.iter().enumerate() {
         *maxima.as_mut_slice().get_mut(leaves + i).ok_or(Refusal::ImageMismatch)? = row.1.cap;
@@ -790,12 +762,12 @@ fn plan<'a, R: ExportRunner>(
         0
     };
     let split_count = changed.len().checked_add(1).ok_or(Refusal::ImageMismatch)?;
-    let mut splits = <Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(split_count)
+    let mut splits = crate::error::reserved::<usize>(split_count)
             .map_err(|cause| ExportError::Allocation { what: "patch splits", cause: cause.into() })?;
     splits.push(0);
-    let mut placements = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
+    let mut placements = crate::error::reserved(changed.len())
             .map_err(|cause| ExportError::Allocation { what: "patch rows", cause: cause.into() })?;
-    let mut moves = <Vec::<(crate::layout::SlotEntry, u64)> as blaze_own::cap::TryAlloc>::try_reserved(move_count)
+    let mut moves = crate::error::reserved::<(crate::layout::SlotEntry, u64)>(move_count)
         .map_err(|cause| ExportError::Allocation { what: "patch moves", cause: cause.into() })?;
     let text_end = previous.text_at.checked_add(previous.text_len).ok_or(Refusal::ImageMismatch)?;
     let in_text = |at: u64, cap: u64| {
@@ -876,22 +848,22 @@ fn plan<'a, R: ExportRunner>(
         let (at, cap) = if !needs_move {
             (old.at, old.slot_cap)
         } else {
-            let overflow = Refusal::SlotOverflow { symbol, need: len, have: old.slot_cap };
-            let table = updated.as_mut().ok_or(overflow)?;
+            let overflow = || Refusal::SlotOverflow { symbol, need: len, have: old.slot_cap };
+            let table = updated.as_mut().ok_or_else(overflow)?;
             if !previous.is_incremental_padded() || old.got_at == 0
                 || record.unwind_frame().is_some() || record.unwind_rows() != 0
                 || table.slot_meta(idx)
                     .map_or(true, |m| m.has_unwind || m.has_lsda)
             {
-                return Err(overflow.into());
+                return Err(overflow().into());
             }
             if old.at != old.home_at {
                 free.retire(old.at, old.slot_cap).ok_or(Refusal::ImageMismatch)?;
             }
             let need = crate::layout::pow2_capacity(len, old.home_cap)
-                .filter(|&n| n <= u64::from(u32::MAX)).ok_or(overflow)?;
+                .filter(|&n| n <= u64::from(u32::MAX)).ok_or_else(overflow)?;
             let (at, cap) = free.take(need)?
-                .or_else(|| table.alloc_overflow_or_hole(len, old.home_cap)).ok_or(overflow)?;
+                .or_else(|| table.alloc_overflow_or_hole(len, old.home_cap)).ok_or_else(overflow)?;
             if !in_text(at, cap) || !in_text(old.home_at, old.home_cap) {
                 return Err(Refusal::ImageMismatch.into());
             }
@@ -917,8 +889,9 @@ fn plan<'a, R: ExportRunner>(
     // PC-relative relocations use the same address space for the site and every target.
     let base = if fixed { previous.image_base_vaddr() } else { 0 };
     let view = previous.view();
-    let mut results = blaze_own::cap::try_from_elem(None, edits.len())
+    let mut results = crate::error::reserved(edits.len())
         .map_err(|cause| ExportError::Allocation { what: "patch results", cause })?;
+    results.resize_with(edits.len(), || None);
     let reloc_started = runner.now_ns();
     let edits = edits.as_slice();
     let placements = placements.as_slice();
@@ -947,7 +920,7 @@ fn plan<'a, R: ExportRunner>(
         Ok::<_, Failure>(digest)
     }).map_err(|error| ExportError::Runner { what: "relocate patch functions", error })?;
     link_times.reloc_ns = runner.now_ns().saturating_sub(reloc_started);
-    for ((&(idx, at, cap), edit), result) in placements.iter().zip(edits.iter()).zip(results.iter()) {
+    for ((&(idx, at, cap), edit), result) in placements.iter().zip(edits.iter()).zip(results) {
         let digest = result.ok_or(ExportError::IncompleteWorker { what: "relocate patch functions" })??;
         let record_digest = hash_raw_record(edit.record.bytes());
         let count = u32::try_from(edit.record.relocs())
@@ -960,7 +933,7 @@ fn plan<'a, R: ExportRunner>(
             slot.slot_cap = cap;
             table.update_slot(idx, u64::from(len), digest, record_digest, count);
         } else {
-            ops.updates.0.push(SlotUpdate {
+            ops.updates.push(SlotUpdate {
                 symbol_hash: edit.symbol.0,
                 new_code_len: len,
                 new_code_digest: digest,
@@ -1029,7 +1002,7 @@ fn plan<'a, R: ExportRunner>(
                 }
             }
         }
-        let mut digests = blaze_own::cap::try_from_elem(None, pages.len())
+        let mut digests = crate::error::filled(None, pages.len())
             .map_err(|cause| ExportError::Allocation { what: "page digests", cause })?;
         let payload = image.get(..limit).ok_or(Refusal::ImageMismatch)?;
         sign::hash_pages_with_overlay_par(payload, batch.spans(), batch.bytes(), &pages, &mut digests, runner)?;
@@ -1063,7 +1036,7 @@ fn plan<'a, R: ExportRunner>(
 }
 
 pub(crate) fn validate_fixed_relocations(
-    previous: &SlotTable<'_>, symbol: Symbol, record: RecordView<'_>,
+    previous: &SlotTable, symbol: Symbol, record: RecordView<'_>,
 ) -> Result<(), Refusal> {
     validate_relocations(previous.view(), None, symbol, record).map_err(|failure| {
         if let RelinkRequired::GotEntryRequired { symbol } = failure.fixed {
@@ -1075,7 +1048,7 @@ pub(crate) fn validate_fixed_relocations(
 }
 
 fn validate_relocations(
-    view: SlotTableView<'_>, mut updated: Option<&mut SlotTable<'_>>, symbol: Symbol, record: RecordView<'_>,
+    view: SlotTableView<'_>, mut updated: Option<&mut SlotTable>, symbol: Symbol, record: RecordView<'_>,
 ) -> Result<(), Failure> {
     // Fixed replacements must preserve the entire import contract, even for
     // declared targets with no live relocation. Check each distinct target once.

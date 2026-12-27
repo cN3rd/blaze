@@ -27,9 +27,6 @@ use blaze_export::native_dylib::{DylibError, FLAT_LOOKUP, write};
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
-use blaze_own::Alloc;
-use blaze_own::FixedString;
-use blaze_own::cap;
 use core::fmt::Write as _;
 
 fn read_u64(bytes: &[u8], at: &mut usize) -> Result<u64, leb128::read::Error> {
@@ -45,9 +42,6 @@ const RET: u32 = 0xd65f_03c0;
 const FITS: usize = 40;
 const TOO_MANY: usize = FITS + 10;
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 /// `-l<name>` linked as the SDK's stub states `install` (blaze-native libraries.rs: a macOS
 /// library's install name is its stub's, read).
@@ -74,7 +68,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// one Rust word, one initializer (`_c_entry2`), 16 bytes of zero fill; libraries c, z, m.
 fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
     { 
-        let mut regions = cap::Vec::new();
+        let mut regions = Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x4000, 8, 2),
             (Region::Const, 0x4008, 0, 0),
@@ -92,7 +86,7 @@ fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
         for (region, at, len, align_log2) in rows {
             regions.push(Placed { region, at, len, align_log2 });
         }
-        let mut bytes = cap::Vec::new();
+        let mut bytes = Vec::new();
         bytes.resize(offset(0xC040 - START), 0);
         put32(&mut bytes, 0x4000, RET);
         put32(&mut bytes, 0x4004, RET);
@@ -102,22 +96,22 @@ fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
         put32(&mut bytes, 0xC008, 1);
         put64(&mut bytes, 0xC010, 0xC030);
         put64(&mut bytes, 0xC018, 0xC038);
-        let mut fixups = cap::Vec::new();
+        let mut fixups = Vec::new();
         fixups.push(Fixup { at: 0x8000, to: FixTo::Import { index: 0, addend: 0 } });
         let first = if word_pointer { FixTo::Word { index: 0 } } else { FixTo::rebase(0x4000) };
         fixups.push(Fixup { at: 0xC020, to: first });
         fixups.push(Fixup { at: 0xC028, to: FixTo::Import { index: 1, addend: 8 } });
         fixups.push(Fixup { at: 0xC038, to: FixTo::rebase(0x4004) });
-        let mut imports = cap::Vec::new();
+        let mut imports = Vec::new();
         imports.push(Import { name: b"_puts", weak: false });
         imports.push(Import { name: b"_weak_hook", weak: true });
-        let mut exports = cap::Vec::new();
+        let mut exports = Vec::new();
         exports.push((b"___blaze_native_v1".as_slice(), 0xC000));
         exports.push((b"_c_entry".as_slice(), 0x4000));
         exports.push((b"_c_entry2".as_slice(), 0x4004));
-        let mut words = cap::Vec::new();
+        let mut words = Vec::new();
         words.push(b"_rust_six".as_slice());
-        let mut libraries = cap::Vec::new();
+        let mut libraries = Vec::new();
         libraries.push(mac_dylib("c", SYSTEM_STUB));
         libraries.push(mac_dylib("z", Z_STUB));
         libraries.push(mac_dylib("m", SYSTEM_STUB));
@@ -128,16 +122,16 @@ fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
             file_start: START,
             end: 0xC050,
             fixups,
-            tls: cap::Vec::new(),
+            tls: Vec::new(),
             imports,
             exports,
             words,
             inits: 1,
             descriptor_at: 0xC000,
             libraries,
-            unwind: cap::Vec::new(),
-            frames: cap::Vec::new(),
-            eh_pointers: cap::Vec::new(),
+            unwind: Vec::new(),
+            frames: Vec::new(),
+            eh_pointers: Vec::new(),
         })
     }
 }
@@ -174,8 +168,8 @@ fn trie_lookup(trie: &[u8], name: &[u8]) -> TestResult<Option<u64>> {
 }
 
 fn written(image: &Image<'_>) -> common::TestBytes {
-    let mut out = guard_bytes(cap::Vec::new());
-    let result = { let alloc = alloc(); write(image, IDENT, &mut out, alloc) };
+    let mut out = guard_bytes(Vec::new());
+    let result = {  write(image, IDENT, &mut out) };
     match result {
         Ok(()) => out,
         Err(e) => panic!("write refused: {e:?}"),
@@ -192,7 +186,7 @@ fn writes_loadable_shape() -> TestResult<()> {
     assert_eq!(u32_at(&file, 0), 0xfeed_facf, "mach_header_64 magic");
     assert_eq!(u32_at(&file, 12), 6, "filetype MH_DYLIB");
     let ncmds = u32_at(&file, 16);
-    let (mut id, mut loads) = (None, cap::Vec::new());
+    let (mut id, mut loads) = (None, Vec::new());
     let (mut fixups, mut trie) = (None, None);
     let mut at = 32usize;
     for _ in 0..ncmds {
@@ -287,13 +281,13 @@ fn every_command_is_counted_and_the_signature_is_read() -> TestResult<()> {
 /// list's own size (each added `dylib_command` 24 + 304 bytes).
 #[test]
 fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type() -> TestResult<()> {
-    let mut names = [FixedString::<300>::new(); TOO_MANY];
+    let mut names = [const { String::new() }; TOO_MANY];
     for (k, name) in names.iter_mut().enumerate() {
         write!(name, "/opt/blaze-room/{k:03}/")?;
         let tail = [b'n'; 280];
         name.write_str(core::str::from_utf8(&tail)?)?;
     }
-    let mut stubs = [FixedString::<400>::new(); TOO_MANY];
+    let mut stubs = [const { String::new() }; TOO_MANY];
     for (k, stub) in stubs.iter_mut().enumerate() {
         write!(stub, "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '{}'\n...\n", names[k].as_str())?;
     }
@@ -308,8 +302,7 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
     let fits = FITS;
     let file = written(&with(fits));
     let (ncmds, sizeofcmds) = (u32_at(&file, 16), offset(u32_at(&file, 20)));
-    let alloc = alloc();
-    let (mut at, mut loads, mut signature) = (32usize, cap::Vec::new(), None);
+    let (mut at, mut loads, mut signature) = (32usize, Vec::new(), None);
     for _ in 0..ncmds {
         let (cmd, size) = (u32_at(&file, at), offset(u32_at(&file, at + 4)));
         assert!(size > 0 && size % 8 == 0, "cmdsize {size} at {at:#x}");
@@ -332,8 +325,8 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
     assert!(signature.is_some(), "LC_CODE_SIGNATURE is among the counted commands");
     // Twin: ten more do not fit the room; refused by type, the need the list's own size.
     let too_many = TOO_MANY;
-    let mut out = guard_bytes(cap::Vec::new());
-    let result = { write(&with(too_many), IDENT, &mut out, alloc) };
+    let mut out = guard_bytes(Vec::new());
+    let result = { write(&with(too_many), IDENT, &mut out) };
     match result {
         Err(DylibError::HeaderRoom { need, room }) => {
             assert_eq!(room, 0x4000, "the room is where Text starts");
@@ -361,8 +354,8 @@ fn a_rebase_keeps_its_top_byte_and_refuses_bits_36_to_55_by_slot() {
     for target in [(1u64 << 55) | 0x4000, 1 << 40] {
         let mut far = image(false);
         far.fixups[1] = Fixup { at: 0xC020, to: FixTo::rebase(target) };
-        let mut out = guard_bytes(cap::Vec::new());
-        let result = { let alloc = alloc(); write(&far, IDENT, &mut out, alloc) };
+        let mut out = guard_bytes(Vec::new());
+        let result = {  write(&far, IDENT, &mut out) };
         match result {
             Err(DylibError::Slot { at, value, .. }) => assert_eq!((at, value), (0xC020, target)),
             other => panic!("the rebase target {target:#x} was not refused by its slot: {other:?}"),
@@ -386,12 +379,12 @@ fn same_bytes_twice() {
 /// Prints: `native_dylib: word pointer at 0xc020 left to the launcher (cell 0; the same cell as a rebase holds 0x...)`
 #[test]
 fn word_pointer_left_to_launcher() -> TestResult<()> {
-    let mut out = guard_bytes(cap::Vec::new());
-    ({ let alloc = alloc(); write(&image(true), IDENT, &mut out, alloc) }).map_err(|error| format!("{error:?}"))?;
+    let mut out = guard_bytes(Vec::new());
+    ({  write(&image(true), IDENT, &mut out) }).map_err(|error| format!("{error:?}"))?;
     let cell = u64_at(&out, 0xC020);
     assert_eq!(cell, 0, "the launcher's cell is in no chain");
-    let mut rebased = guard_bytes(cap::Vec::new());
-    ({ let alloc = alloc(); write(&image(false), IDENT, &mut rebased, alloc) }).map_err(|error| format!("{error:?}"))?;
+    let mut rebased = guard_bytes(Vec::new());
+    ({  write(&image(false), IDENT, &mut rebased) }).map_err(|error| format!("{error:?}"))?;
     let chained = u64_at(&rebased, 0xC020);
     assert_ne!(chained, 0, "control: a rebase slot holds its chain entry");
     println!("native_dylib: word pointer at 0xc020 left to the launcher (cell 0; the same cell as a rebase holds {chained:#x})");

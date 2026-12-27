@@ -54,9 +54,6 @@ use blaze_native::image::{Image, Region};
 use blaze_native::layout::{Layout, lay};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
 use blaze_native::resolve::{Input, InputKind, Origin, Wanted, plan};
-use blaze_own::Alloc;
-use blaze_own::FixedString;
-use blaze_own::cap;
 use core::fmt::{Display, Write as _};
 use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal};
 
@@ -110,17 +107,14 @@ extern "C" __attribute__((noinline)) int c_calls_back(void) {
 const CALLS_BACK_ROOTS: &[&[u8]] = &[b"_c_calls_back"];
 const CALLS_BACK_RUST: &[&[u8]] = &[b"_rust_panics"];
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 fn sym(name: &str) -> Symbol {
     Symbol::of_name(name)
 }
 
-fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> TestResult<RecordBytes<'static>> {
+fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> TestResult<RecordBytes> {
     let a = alloc();
-    let mut r = Emitted::new_in(a);
+    let mut r = Emitted::new();
     { let alloc = a;
         for &inst in code {
             r.code.extend_from_slice(&inst.to_le_bytes());
@@ -148,7 +142,7 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Op
 
 /// A fresh folder of this process for one test's files.
 fn scratch(name: &str) -> TestResult<PathBuf> {
-    let mut folder = FixedString::<128>::new();
+    let mut folder = String::new();
     write!(&mut folder, "blaze-export-native-run-{}-{name}", std::process::id())?;
     let dir = std::env::temp_dir().join(folder.as_str());
     std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
@@ -203,7 +197,7 @@ fn compile(source: &str, name: &str, dir: &Path) -> TestResult<common::TestBytes
     assert!(status.success(), "the pinned clang++ refused {}: {status}", cpp.display());
     let mut file = std::fs::File::open(&object).map_err(|error| format!("{}: {error}", object.display()))?;
     let len = usize::try_from(file.metadata()?.len())?;
-    let mut bytes = guard_bytes({ let alloc = alloc(); cap::Vec::from_iter(core::iter::repeat_n(0, len)) });
+    let mut bytes = guard_bytes({  Vec::from_iter(core::iter::repeat_n(0, len)) });
     file.read_exact(&mut bytes)?;
     Ok(bytes)
 }
@@ -220,7 +214,7 @@ fn native<'a>(object: &'a [u8], file: &'a str, wanted: Wanted<'a>) -> Image<'a> 
 /// `program` exported for this Mac, written to `dir`, marked executable and run: its status.
 fn export_and_run(program: &RecordsProgramIn<'_>, dir: &Path) -> TestResult<ExitStatus> {
     let a = alloc();
-    let mut file = guard_bytes(cap::Vec::new());
+    let mut file = guard_bytes(Vec::new());
     ({ export_records(program, Platform::MacosArm64, &mut file, a) })?;
     let path = dir.join(program.name);
     std::fs::write(&path, &file[..]).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -279,7 +273,7 @@ fn cxx_throw_is_caught_inside_the_native_code() -> TestResult<()> {
 /// 1), `rust_panics` (raises a zeroed `_Unwind_Exception`, `brk` if the raise returns) and the
 /// personality routine (tests/eh_out_run.rs's: search phase answers "handler found", cleanup
 /// phase installs the first call site's landing).
-fn records() -> TestResult<[RecordBytes<'static>; 3]> {
+fn records() -> TestResult<[RecordBytes; 3]> {
     let main = rec(
         &[
             STP, MOV_FP, // 0, 4

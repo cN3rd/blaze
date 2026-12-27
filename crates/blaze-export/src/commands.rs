@@ -283,14 +283,6 @@ impl<'n> Commands<'n> {
     pub(crate) fn new() -> Self {
         Commands { items: Vec::new(), sections: Vec::new() }
     }
-
-    
-    pub(crate) fn free(self) {
-        let Self { items, sections } = self;
-        drop(items);
-        drop(sections);
-    }
-
     /// `segment` with `sections`, its `nsects` their count.
     pub(crate) fn segment(&mut self, segment: Segment<'n>, sections: impl IntoIterator<Item = Section<'n>>) {
         let first = self.sections.len();
@@ -462,8 +454,6 @@ impl<'n> Commands<'n> {
 /// one byte short of the need, in every build.
 #[cfg(test)]
 mod tests {
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
     use super::{Command, Commands, CommandsError, HEADER, Header, Section, Segment, segment_size, usize_to_u64};
@@ -503,7 +493,7 @@ use alloc::vec::Vec;
             assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000),
                 Err(CommandsError::Field { .. })));
             drop(out);
-            cmds.free();
+            drop(cmds);
         }
     }
 
@@ -519,7 +509,7 @@ use alloc::vec::Vec;
             assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000),
                 Err(CommandsError::Field { .. })));
             drop(out);
-            cmds.free();
+            drop(cmds);
         }
     }
 
@@ -563,10 +553,10 @@ use alloc::vec::Vec;
             let mut bad = Vec::new();
             assert_eq!(long.write(&mut bad, Header { filetype: 6, flags: 0 }, 0x4000), Err(CommandsError::Field { what: "segment_command_64.segname", value: 17 }));
             drop(bad);
-            long.free();
+            drop(long);
             drop(short);
             drop(out);
-            cmds.free();
+            drop(cmds);
         }
         Ok(())
     }

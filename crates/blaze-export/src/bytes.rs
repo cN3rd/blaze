@@ -2,7 +2,6 @@
 //! their value is known. The file formats' fields are little-endian except the code signature's,
 //! which `<kern/cs_blobs.h>` defines big-endian.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 
 pub(crate) fn u8(out: &mut Vec<u8>, value: u8) {
@@ -51,14 +50,14 @@ pub(crate) fn pad<E>(
     out: &mut Vec<u8>,
     align: usize,
     invalid: E,
-    allocation: impl FnOnce(blaze_own::AllocFailure) -> E
+    allocation: impl FnOnce(alloc::collections::TryReserveError) -> E
 ) -> Result<(), E> {
     if !align.is_power_of_two() {
         return Err(invalid);
     }
     let mask = align - 1;
     let len = out.len().checked_add(mask).ok_or(invalid)? & !mask;
-    out.try_resize(len, 0).map_err(allocation)
+    crate::error::resize(out, len, 0).map_err(allocation)
 }
 
 /// Stage-0 needs an explicit guard for disjoint mutable ranges.
@@ -162,7 +161,6 @@ pub fn get_be64(bytes: &[u8], at: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
 
     #[test]
@@ -187,7 +185,7 @@ use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
             }
             assert!(matches!(
                 pad(&mut bytes, 1usize << (usize::BITS - 1), None, Some),
-                Err(Some(blaze_own::AllocFailure::CapacityOverflow { .. }))
+                Err(Some(_))
             ));
             assert_eq!(bytes.as_slice(), &[1]);
             assert_eq!(pad(&mut bytes, 4, None, Some), Ok(()));

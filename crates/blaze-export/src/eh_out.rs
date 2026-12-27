@@ -52,10 +52,6 @@
 //! (`Laid::tables_room`); [`eh_sections`] refuses, in every build, tables that end past it
 //! (`ROOM_SLACK` says why the measure is an upper bound).
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
-use blaze_own::LinearGuard;
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
 use blaze_code::eh::{
     CFA_ADVANCE_LOC, CFA_DEF_CFA, CFA_DEF_CFA_OFFSET, CFA_DEF_CFA_REGISTER, CFA_NOP,
@@ -142,15 +138,6 @@ pub struct EhSections {
 }
 
 impl EhSections {
-    /// Releases the section buffers in the active allocator.
-    
-    pub fn free(self) {
-        drop(self.eh_frame);
-        drop(self.except_tab);
-        drop(self.unwind_info);
-        drop(self.eh_frame_hdr);
-    }
-
     /// The image offset past the last table. Constructors reject overflow; a manually
     /// assembled out-of-range table reports the largest possible extent.
     pub fn end(&self) -> u64 {
@@ -183,26 +170,26 @@ pub struct Outside<'o, 'n> {
 #[cfg(feature = "native")]
 impl Outside<'_, '_> {
     fn fde_offset(base: u64, bytes: &[u8], frame: &blaze_native::image::Frame) -> Result<u64, ExportError> {
-        let invalid = ExportError::Native(MergeError::Shape { what: "invalid native FDE extent", at: frame.at });
-        let offset = frame.at.checked_sub(base).ok_or(invalid)?;
+        let invalid = || ExportError::Native(MergeError::Shape { what: "invalid native FDE extent", at: frame.at });
+        let offset = frame.at.checked_sub(base).ok_or(invalid())?;
         let start = usize_of(offset, "native FDE offset")?;
         let len = usize_of(u64::from(frame.len), "native FDE length")?;
         // At least the length, CIE pointer, initial location and range. The
         // metadata includes the length word, while the encoded value does not.
-        let fde = bytes.get(start..).and_then(|tail| tail.get(..len)).ok_or(invalid)?;
+        let fde = bytes.get(start..).and_then(|tail| tail.get(..len)).ok_or(invalid())?;
         if len < 16 || crate::bytes::rd_u32(fde, 0) != Some(frame.len - 4) {
-            return Err(invalid);
+            return Err(invalid());
         }
         // The backward distance is measured from the pointer, four bytes
         // after the FDE starts. The whole referenced CIE must precede it.
-        let back = crate::bytes::rd_u32(fde, 4).ok_or(invalid)?;
-        let cie_at = offset.checked_add(4).and_then(|at| at.checked_sub(u64::from(back))).ok_or(invalid)?;
-        let prefix = bytes.get(usize_of(cie_at, "native CIE offset")?..start).ok_or(invalid)?;
-        let body_len = crate::bytes::rd_u32(prefix, 0).ok_or(invalid)?;
-        let end = usize_of(u64::from(body_len.checked_add(4).ok_or(invalid)?), "native CIE length")?;
-        let cie = prefix.get(..end).ok_or(invalid)?;
+        let back = crate::bytes::rd_u32(fde, 4).ok_or(invalid())?;
+        let cie_at = offset.checked_add(4).and_then(|at| at.checked_sub(u64::from(back))).ok_or(invalid())?;
+        let prefix = bytes.get(usize_of(cie_at, "native CIE offset")?..start).ok_or(invalid())?;
+        let body_len = crate::bytes::rd_u32(prefix, 0).ok_or(invalid())?;
+        let end = usize_of(u64::from(body_len.checked_add(4).ok_or(invalid())?), "native CIE length")?;
+        let cie = prefix.get(..end).ok_or(invalid())?;
         if crate::bytes::rd_u32(cie, 4) != Some(0) {
-            return Err(invalid);
+            return Err(invalid());
         }
         Ok(offset)
     }
@@ -217,13 +204,13 @@ impl Outside<'_, '_> {
             if encoding & MODE_MASK == COMPACT_DWARF {
                 let offset = u64::from(encoding & DWARF_OFFSET);
                 let at = table_end(base, offset, 1)?;
-                let invalid = ExportError::Native(MergeError::Shape { what: "compact unwind offset names no native FDE", at });
+                let invalid = || ExportError::Native(MergeError::Shape { what: "compact unwind offset names no native FDE", at });
                 let Ok(index) = self.image.frames.binary_search_by_key(&at, |frame| frame.at) else {
-                    return Err(invalid);
+                    return Err(invalid());
                 };
-                let frame = self.image.frames.get(index).ok_or(invalid)?;
+                let frame = self.image.frames.get(index).ok_or(invalid())?;
                 if frame.start != r.start {
-                    return Err(invalid);
+                    return Err(invalid());
                 }
                 let fde = table_end(moved, Self::fde_offset(base, bytes, frame)?, 1)?;
                 if fde > u64::from(DWARF_OFFSET) {
@@ -244,11 +231,11 @@ impl Outside<'_, '_> {
 
     /// The image's merged eh_frame: its image address and bytes.
     fn eh_frame(&self) -> Result<(u64, &[u8]), ExportError> {
-        let missing = ExportError::Native(MergeError::NoRegion { region: NativeRegion::EhFrame });
-        let region = self.image.region(NativeRegion::EhFrame).ok_or(missing)?;
-        let from = usize_of(region.at.checked_sub(self.image.file_start).ok_or(missing)?, "native eh_frame start")?;
+        let missing = || ExportError::Native(MergeError::NoRegion { region: NativeRegion::EhFrame });
+        let region = self.image.region(NativeRegion::EhFrame).ok_or(missing())?;
+        let from = usize_of(region.at.checked_sub(self.image.file_start).ok_or(missing())?, "native eh_frame start")?;
         let len = usize_of(region.len, "native eh_frame length")?;
-        let bytes = self.image.bytes.get(from..).and_then(|tail| tail.get(..len)).ok_or(missing)?;
+        let bytes = self.image.bytes.get(from..).and_then(|tail| tail.get(..len)).ok_or(missing())?;
         Ok((region.at, bytes))
     }
 
@@ -266,12 +253,12 @@ impl Outside<'_, '_> {
         };
         let mut previous_end = 0;
         for p in self.image.eh_pointers.iter() {
-            let invalid = ExportError::Native(MergeError::Shape { what: "invalid native eh_frame pointer field", at: p.at });
-            let offset = usize_of(p.at.checked_sub(was).ok_or(invalid)?, "native eh_frame pointer offset")?;
+            let invalid = || ExportError::Native(MergeError::Shape { what: "invalid native eh_frame pointer field", at: p.at });
+            let offset = usize_of(p.at.checked_sub(was).ok_or(invalid())?, "native eh_frame pointer offset")?;
             if offset < previous_end {
-                return Err(invalid);
+                return Err(invalid());
             }
-            let field = dst.get_mut(offset..).and_then(|tail| tail.get_mut(..usize::from(p.width))).ok_or(invalid)?;
+            let field = dst.get_mut(offset..).and_then(|tail| tail.get_mut(..usize::from(p.width))).ok_or(invalid())?;
             previous_end = offset + field.len();
             let to = map(p.to)?;
             let minus = map(p.minus)?;
@@ -284,7 +271,7 @@ impl Outside<'_, '_> {
                         .map_err(|cause| ExportError::Integer { cause, what: "native eh_frame pointer", len: to.abs_diff(minus) })?;
                     field.copy_from_slice(&value.to_le_bytes());
                 }
-                _ => return Err(invalid),
+                _ => return Err(invalid()),
             }
         }
         Ok(())
@@ -381,13 +368,13 @@ fn u32_of(value: u64, what: &'static str) -> Result<u32, ExportError> {
 /// Ends the CIE or FDE that began at `start`: `DW_CFA_nop` to a multiple of 8 bytes, then its
 /// length, which counts what follows the length field (as blaze-code eh.rs `finish`).
 fn finish(f: &mut Vec<u8>, start: usize) -> Result<(), ExportError> {
-    let invalid = ExportError::IncompleteWorker { what: "eh_frame entry header" };
-    let body_start = start.checked_add(4).filter(|&end| end <= f.len()).ok_or(invalid)?;
+    let invalid = || ExportError::IncompleteWorker { what: "eh_frame entry header" };
+    let body_start = start.checked_add(4).filter(|&end| end <= f.len()).ok_or(invalid())?;
     while (f.len() - start) % 8 != 0 {
         f.push(CFA_NOP);
     }
     let len = u32_of(u64_of(f.len() - body_start, "eh_frame length")?, "an eh_frame entry's length")?;
-    crate::bytes::put32(f, start, len).ok_or(invalid)?;
+    crate::bytes::put32(f, start, len).ok_or(invalid())?;
     Ok(())
 }
 
@@ -808,7 +795,7 @@ fn tables_par<R: ExportRunner>(
     for c in covered {
         table_end(c.at, u64::from(c.unwind.code_len()), 1)?;
     }
-    let mut meta = blaze_own::cap::try_from_elem(FnEhMeta::default(), n)
+    let mut meta = crate::error::filled(FnEhMeta::default(), n)
         .map_err(|cause| ExportError::Allocation { what: "EH metadata", cause })?;
     runner.try_for_each_chunk_mut(meta.as_mut_slice(), 256, |start, chunk| {
         for (i, slot) in chunk.iter_mut().enumerate() {
@@ -830,7 +817,7 @@ fn tables_par<R: ExportRunner>(
     }).map_err(|error| ExportError::Runner { what: "EH frame metadata", error })?;
 
     // Pass 1 (sequential prefix sum): check personality, compute `given[k].lsda` & `except_tab` splits.
-    let mut given = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
+    let mut given = crate::error::reserved(n)
         .map_err(|cause| ExportError::Allocation { what: "EH offsets", cause: cause.into() })?;
     let mut lsda_indices = Vec::new();
     let mut lsda_splits = Vec::new();
@@ -872,7 +859,7 @@ fn tables_par<R: ExportRunner>(
     except.try_reserve_exact(except_len).map_err(|cause| ExportError::Allocation { what: "except_tab", cause: cause.into() })?;
     resize_zero(&mut except, except_len)?;
     if !lsda_indices.is_empty() {
-        let mut lsda_done = blaze_own::cap::try_from_elem(None, lsda_indices.len())
+        let mut lsda_done = crate::error::filled(None, lsda_indices.len())
             .map_err(|cause| ExportError::Allocation { what: "LSDA results", cause })?;
         let lsda_idx_slice = lsda_indices.as_slice();
         let lsda_splits_slice = lsda_splits.as_slice();
@@ -921,9 +908,9 @@ fn tables_par<R: ExportRunner>(
     let cie_len = cie_bytes.len();
     let mut fde_cursor = cie_len;
     // (k, CIE back reference, fde_start) and one boundary per entry plus the origin.
-    let mut fde_entries = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(fde_count)
+    let mut fde_entries = crate::error::reserved(fde_count)
         .map_err(|cause| ExportError::Allocation { what: "FDE entries", cause: cause.into() })?;
-    let mut fde_splits = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(fde_count.saturating_add(1))
+    let mut fde_splits = crate::error::reserved(fde_count.saturating_add(1))
         .map_err(|cause| ExportError::Allocation { what: "FDE splits", cause: cause.into() })?;
     fde_splits.push(0);
     let mut functions = 0u32;
@@ -995,7 +982,7 @@ fn tables_par<R: ExportRunner>(
         .copy_from_slice(cie_bytes.as_slice());
 
     if !fde_entries.is_empty() {
-        let mut fde_results = blaze_own::cap::try_from_elem(None, fde_entries.len())
+        let mut fde_results = crate::error::filled(None, fde_entries.len())
             .map_err(|cause| ExportError::Allocation { what: "FDE results", cause })?;
         let fde_entries_slice = fde_entries.as_slice();
         let fde_splits_slice = fde_splits.as_slice();
@@ -1050,7 +1037,7 @@ fn tables_par<R: ExportRunner>(
                 },
             ).map_err(|error| ExportError::Runner { what: "FDE encoding", error })?;
         }
-        for res in fde_results.iter().copied() {
+        for res in fde_results {
             res.ok_or(ExportError::IncompleteWorker { what: "FDE encoding" })??;
         }
     }
@@ -1090,10 +1077,7 @@ fn tables_par<R: ExportRunner>(
 
 /// Reserve the measured index once and emit directly into the export buffer.
 fn append_unwind_info(rows: &[Row], out: &mut Vec<u8>) -> Result<(), ExportError> {
-    native_unwind::unwind_info(rows, out).map_err(|error| match error {
-        native_unwind::AppendError::Index(error) => unwind_index_error(error),
-        native_unwind::AppendError::Allocation(cause) => ExportError::Allocation { what: "__unwind_info", cause },
-    })
+    native_unwind::unwind_info(rows, out).map_err(unwind_index_error)
 }
 
 /// Parallel row-building variant of [`write_unwind_info`].
@@ -1111,7 +1095,7 @@ fn write_unwind_info_par<R: ExportRunner>(
     let native_rows = outside.map_or(0, |o| o.image.unwind.len());
     #[cfg(not(feature = "native"))]
     let native_rows = 0;
-    let mut rust_rows = blaze_own::cap::try_from_elem(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), covered.len())
+    let mut rust_rows = crate::error::filled(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), covered.len())
         .map_err(|cause| ExportError::Allocation { what: "compact unwind results", cause })?;
     runner.try_for_each_chunk_mut(rust_rows.as_mut_slice(), 512, |start, chunk| {
         for (i, slot) in chunk.iter_mut().enumerate() {
@@ -1135,9 +1119,9 @@ fn write_unwind_info_par<R: ExportRunner>(
     }).map_err(|error| ExportError::Runner { what: "compact unwind row", error })?;
     let row_count = covered.len().checked_add(native_rows)
         .ok_or(ExportError::TooLarge { what: "compact unwind row count", len: u64::MAX })?;
-    let mut rows = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(row_count)
+    let mut rows = crate::error::reserved(row_count)
         .map_err(|cause| ExportError::Allocation { what: "compact unwind rows", cause: cause.into() })?;
-    for r in rust_rows.iter().copied() {
+    for r in rust_rows {
         rows.push(r?);
     }
     #[cfg(feature = "native")]
@@ -1453,7 +1437,7 @@ fn collect_unwind_rows(members: &[Member<'_>]) -> Result<(Vec<UnwindRow>, Vec<us
     }
     let mut rows = Vec::new();
     rows.try_reserve_exact(total).map_err(|cause| ExportError::Allocation { what: "unwind rows", cause: cause.into() })?;
-    let mut offsets = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(members.len().saturating_add(1))
+    let mut offsets = crate::error::reserved(members.len().saturating_add(1))
         .map_err(|cause| ExportError::Allocation { what: "unwind member offsets", cause: cause.into() })?;
     offsets.push(0);
     for m in members {
@@ -1468,11 +1452,11 @@ fn collect_unwind_rows(members: &[Member<'_>]) -> Result<(Vec<UnwindRow>, Vec<us
 
 /// The two offsets are consecutive entries in the prefix sum from collect_unwind_rows.
 fn member_rows<'a>(rows: &'a [UnwindRow], offsets: &[usize], index: usize) -> Result<&'a [UnwindRow], ExportError> {
-    let invalid = ExportError::IncompleteWorker { what: "unwind member row range" };
-    let mut bounds = offsets.get(index..).ok_or(invalid)?.iter();
-    let start = *bounds.next().ok_or(invalid)?;
-    let end = *bounds.next().ok_or(invalid)?;
-    rows.get(start..end).ok_or(invalid)
+    let invalid = || ExportError::IncompleteWorker { what: "unwind member row range" };
+    let mut bounds = offsets.get(index..).ok_or(invalid())?.iter();
+    let start = *bounds.next().ok_or(invalid())?;
+    let end = *bounds.next().ok_or(invalid())?;
+    rows.get(start..end).ok_or(invalid())
 }
 
 /// Validates and builds one member's [`MemberUnwind`] from its `bzcode10` frame and materialized rows.
@@ -1554,7 +1538,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
     let row_offsets = row_offsets;
     let rows_slice = rows_buf.as_slice();
     let offsets_slice = row_offsets.as_slice();
-    let mut raw_meta = blaze_own::cap::try_from_elem(None, n)
+    let mut raw_meta = crate::error::filled(None, n)
         .map_err(|cause| ExportError::Allocation { what: "EH room results", cause })?;
     runner.try_for_each_chunk_mut(raw_meta.as_mut_slice(), 256, |start, chunk| {
         for (i, slot) in chunk.iter_mut().enumerate() {
@@ -1580,12 +1564,12 @@ pub fn eh_room_with_par<R: ExportRunner>(
 
     // Deterministic fold pass 1: unwrap `unwind::read` errors in exact member order and compute
     // each member's stand-in address `at`.
-    let mut meta = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
+    let mut meta = crate::error::reserved(n)
         .map_err(|cause| ExportError::Allocation { what: "EH metadata", cause: cause.into() })?;
-    let mut member_at = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
+    let mut member_at = crate::error::reserved(n)
         .map_err(|cause| ExportError::Allocation { what: "EH member addresses", cause: cause.into() })?;
     let mut at = 0u64;
-    for slot in raw_meta.iter().copied() {
+    for slot in raw_meta {
         let m = slot.ok_or(ExportError::IncompleteWorker { what: "EH room metadata" })??;
         at = table_end(at, 0, 16)?;
         member_at.push(at);
@@ -1654,7 +1638,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
         }
     };
 
-    let mut fde_offs = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
+    let mut fde_offs = crate::error::reserved(n)
         .map_err(|cause| ExportError::Allocation { what: "FDE offsets", cause: cause.into() })?;
     let mut fn_count = 0u32;
     for m in meta.iter() {
@@ -1699,7 +1683,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
             let native_rows = outside.map_or(0, |o| o.image.unwind.len());
             #[cfg(not(feature = "native"))]
             let native_rows = 0;
-            let mut rust_rows = blaze_own::cap::try_from_elem(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), n)
+            let mut rust_rows = crate::error::filled(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), n)
                 .map_err(|cause| ExportError::Allocation { what: "compact unwind results", cause })?;
             let meta_slice = meta.as_slice();
             let member_at_slice = member_at.as_slice();
@@ -1738,9 +1722,9 @@ pub fn eh_room_with_par<R: ExportRunner>(
             }).map_err(|error| ExportError::Runner { what: "compact unwind measurement", error })?;
             let row_count = n.checked_add(native_rows)
                 .ok_or(ExportError::TooLarge { what: "compact unwind row count", len: u64::MAX })?;
-            let mut rows = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(row_count)
+            let mut rows = crate::error::reserved(row_count)
                 .map_err(|cause| ExportError::Allocation { what: "compact unwind rows", cause: cause.into() })?;
-            for r in rust_rows.iter().copied() {
+            for r in rust_rows {
                 rows.push(r?);
             }
             #[cfg(feature = "native")]
@@ -1761,7 +1745,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
 /// the room [`eh_room`] measured (`laid.tables_room`): the second pass's check, in every build,
 /// against the measure itself rather than the page `lay_out` rounded it up to (which would hide
 /// a measure that came out short by less than the rounding).
-fn within_room(laid: &Laid<'_, '_>, tables: EhSections) -> Result<EhSections, ExportError> {
+fn within_room(laid: &Laid<'_>, tables: EhSections) -> Result<EhSections, ExportError> {
     let tables = tables;
     let need = tables.end() - laid.text_end();
     if need > laid.tables_room || tables.end() > laid.const_at {
@@ -1774,14 +1758,14 @@ fn within_room(laid: &Laid<'_, '_>, tables: EhSections) -> Result<EhSections, Ex
 /// folded function's code, and so its rows, are its representative's), placed after the code
 /// at the next 8-aligned offset, in the room [`eh_room`] measured. `functions` are the members
 /// `laid` was made of; `personality` is the program's `eh_personality` routine, one of them.
-pub fn eh_sections(laid: &Laid<'_, '_>, functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform) -> Result<EhSections, ExportError> {
+pub fn eh_sections(laid: &Laid<'_>, functions: &[Member<'_>], personality: Option<Symbol>, platform: Platform) -> Result<EhSections, ExportError> {
     eh_sections_with(laid, functions, personality, platform, None)
 }
 
 /// [`eh_sections`] with the program's native image placed by native_merge.rs (`outside`): one
 /// `__eh_frame` and one `__unwind_info` over the Rust functions and the image (main's ruling (a)).
 pub fn eh_sections_with(
-    laid: &Laid<'_, '_>,
+    laid: &Laid<'_>,
     functions: &[Member<'_>],
     personality: Option<Symbol>,
     platform: Platform,
@@ -1794,7 +1778,7 @@ pub fn eh_sections_with(
 /// encoding, and compact-unwind row building across `runner`, producing byte-for-byte identical
 /// sections regardless of worker count (Rule 25).
 pub fn eh_sections_with_par<R: ExportRunner>(
-    laid: &Laid<'_, '_>,
+    laid: &Laid<'_>,
     functions: &[Member<'_>],
     personality: Option<Symbol>,
     platform: Platform,
@@ -1822,14 +1806,14 @@ pub fn eh_sections_with_par<R: ExportRunner>(
     let row_offsets = row_offsets;
     let rows_slice = rows_buf.as_slice();
     let offsets_slice = row_offsets.as_slice();
-    let mut active_placed = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(laid.placed.len())
+    let mut active_placed = crate::error::reserved(laid.placed.len())
         .map_err(|cause| ExportError::Allocation { what: "active placements", cause: cause.into() })?;
     for (idx, p) in laid.placed.iter().enumerate() {
         if !p.folded {
             active_placed.push(idx);
         }
     }
-    let mut covered_slots = blaze_own::cap::try_from_elem(None, active_placed.len())
+    let mut covered_slots = crate::error::filled(None, active_placed.len())
         .map_err(|cause| ExportError::Allocation { what: "covered function results", cause })?;
     let placed_members = laid.placed_member.as_slice();
     let mut by_symbol = Vec::new();
@@ -1843,7 +1827,7 @@ pub fn eh_sections_with_par<R: ExportRunner>(
             })?;
             by_symbol.push(member);
         }
-        by_symbol.sort_unstable_by_key(|&i| functions.get((i as usize)).map(|m| m.symbol));
+        by_symbol.sort_unstable_by_key(|&i| functions.get(i as usize).map(|m| m.symbol));
     }
     let active = active_placed.as_slice();
     let placed = laid.placed.as_slice();
@@ -1853,13 +1837,13 @@ pub fn eh_sections_with_par<R: ExportRunner>(
             let Some(&p_idx) = active.get(start.saturating_add(i)) else { continue };
             let Some(p) = placed.get(p_idx) else { continue };
             let member = if direct {
-                placed_members.get(p_idx).copied().map(idx)
+                placed_members.get(p_idx).map(|&index| index as usize)
             } else {
                 find_member(functions, sorted, p.symbol)
             };
-            let missing = ExportError::EhNoRecord { symbol: p.symbol };
-            *slot = Some(member.ok_or(missing).and_then(|m_idx| {
-                let func = functions.get(m_idx).filter(|m| m.symbol == p.symbol).ok_or(missing)?;
+            let missing = || ExportError::EhNoRecord { symbol: p.symbol };
+            *slot = Some(member.ok_or(missing()).and_then(|m_idx| {
+                let func = functions.get(m_idx).filter(|m| m.symbol == p.symbol).ok_or(missing())?;
                 let rows = member_rows(rows_slice, offsets_slice, m_idx)?;
                 let unwind = member_unwind(func, rows, platform)?;
                 Ok(Covered { symbol: p.symbol, at: p.at, unwind })
@@ -1867,9 +1851,9 @@ pub fn eh_sections_with_par<R: ExportRunner>(
         }
     }).map_err(|error| ExportError::Runner { what: "covered function", error })?;
     drop(by_symbol);
-    let mut covered = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(active_placed.len())
+    let mut covered = crate::error::reserved(active_placed.len())
         .map_err(|cause| ExportError::Allocation { what: "covered functions", cause: cause.into() })?;
-    for slot in covered_slots.iter().copied() {
+    for slot in covered_slots {
         covered.push(slot.ok_or(ExportError::IncompleteWorker { what: "covered function" })??);
     }
     let key = |c: &Covered<'_>| (c.at, c.symbol);
@@ -1886,12 +1870,11 @@ mod tests;
 
 #[cfg(test)]
 mod par_tests {
-    use blaze_own::cap::VecCompat;
 #[cfg(feature = "native")]
     use super::Outside;
     use super::{
         CFA_ADVANCE_LOC, CFA_DEF_CFA_OFFSET, CFA_DEF_CFA_REGISTER, CFA_OFFSET, Covered,
-        ExportError, ExportRunner, LinearGuard, Member, Platform, ROOM_SLACK, SequentialExportRunner,
+        ExportError, ExportRunner, Member, Platform, ROOM_SLACK, SequentialExportRunner,
         SliceWriter, Symbol, TABLES_ALIGN, Vec, collect_unwind_rows, eh_room, eh_room_with,
         eh_room_with_par, eh_sections_with_par, frame_program_len, measure_tables, member_unwind,
         native_unwind, tables, unwind, up, write_eh_frame_hdr, write_frame_program,
@@ -1906,15 +1889,14 @@ mod par_tests {
     use crate::layout::lay_out;
     use core::fmt::Write as _;
 
-    use blaze_own::FixedString;
+    use alloc::string::String;
 
     use crate::tests::ThreadExportRunner;
     use crate::{elf, macho};
 
-    fn encode_v2<'a>(mut r: Emitted<'a>) -> Result<RecordBytes<'a>, FormError> {
-        let alloc = r.allocator();
+    fn encode_v2(mut r: Emitted) -> Result<RecordBytes, FormError> {
         declare(&mut r, &BasicDeclares)?;
-        Ok(encoded(&seal(r)?, alloc))
+        Ok(encoded(&seal(r)?))
     }
 
     #[cfg(feature = "native")]
@@ -1938,9 +1920,8 @@ mod par_tests {
 
     #[test]
     fn sysv_rejects_win64_only_saved_registers() -> crate::TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut r = Emitted::new_in(alloc);
+            let mut r = Emitted::new();
             r.is_x86_64 = true;
             r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0xc3]);
             r.unwind_frame = Some(Frame { x_pairs: 0, d_pairs: 1 });
@@ -1955,19 +1936,18 @@ mod par_tests {
 
     #[test]
     fn eh_sections_with_par_is_byte_identical_to_serial_tables_across_platforms_and_workers() -> crate::TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let personality_sym = Symbol::of_name("rust_eh_personality");
             let main_sym = Symbol::of_name("main");
 
             let num_fns = 128usize;
-            let mut name_buf = FixedString::<64>::new();
+            let mut name_buf = String::new();
 
             for platform in [Platform::MacosArm64, Platform::LinuxArm64, Platform::LinuxX86_64] {
                 let mut records = Vec::new();
                 // Personality (no frame)
                 {
-                    let mut r = Emitted::new_in(alloc);
+                    let mut r = Emitted::new();
                     if platform == Platform::LinuxX86_64 {
                         r.is_x86_64 = true;
                         r.code.push(0xC3); // ret
@@ -1985,7 +1965,7 @@ mod par_tests {
                         assert_eq!(write!(name_buf, "fn_{idx}"), Ok(()));
                         Symbol::of_name(name_buf.as_str())
                     };
-                    let mut r = Emitted::new_in(alloc);
+                    let mut r = Emitted::new();
                     // Unique instruction sequence so records do not fold identically.
                     r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes()); // stp x29, x30, [sp, #-16]!
                     r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes()); // mov x29, sp
@@ -2046,7 +2026,7 @@ mod par_tests {
                     Platform::WindowsX86_64 | Platform::WindowsArm64 => crate::pe::plan_for(),
                 };
                 let room = eh_room(&members, Some(personality_sym), platform)?;
-                let laid = lay_out(&members, &[], main_sym, None, plan, room, alloc)?;
+                let laid = lay_out(&members, &[], main_sym, None, plan, room)?;
 
                 // Reference output directly from serial `tables(...)`.
                 let personality_at = laid.placed.iter().find(|p| p.symbol == personality_sym).map(|p| p.at);
@@ -2156,19 +2136,18 @@ mod par_tests {
 
     #[test]
     fn eh_room_with_par_matches_serial_measure_tables_across_platforms_workers_and_shuffles() -> crate::TestResult {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let personality_sym = Symbol::of_name("rust_eh_personality");
             let main_sym = Symbol::of_name("main");
 
             let mut records = Vec::new();
             {
-                let mut r = Emitted::new_in(alloc);
+                let mut r = Emitted::new();
                 r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
                 records.push((personality_sym, encode_v2(r)?));
             }
             let num_fns = 160usize;
-            let mut name_buf = FixedString::<64>::new();
+            let mut name_buf = String::new();
             for idx in 0..num_fns {
                 let sym = if idx == 0 {
                     main_sym
@@ -2177,7 +2156,7 @@ mod par_tests {
                     assert_eq!(write!(name_buf, "room_fn_{idx}"), Ok(()));
                     Symbol::of_name(name_buf.as_str())
                 };
-                let mut r = Emitted::new_in(alloc);
+                let mut r = Emitted::new();
                 r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes());
                 r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes());
                 let imm = u32::try_from(idx & 0xFFFF)?;
