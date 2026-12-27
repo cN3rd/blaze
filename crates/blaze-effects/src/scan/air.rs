@@ -6,7 +6,6 @@ use blaze_air::{
     Value,
 };
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::{EffectFacts, Exit, Step};
@@ -97,12 +96,12 @@ pub(super) struct LocalSummary {
 
 pub(super) fn summarize<F: EffectFacts>(
     body: AirBodyView<'_>,
-    alloc: Alloc<'_>,
+
 ) -> Step<Vec<LocalSummary>, F> {
     let initial = LocalSummary {
         addresses: 0, only_shrinks: true, written: false, escaped: false, borrow: None,
     };
-    let Ok(table) = blaze_own::cap::try_from_elem(initial, body.locals.len()) else {
+    let Ok(table) = crate::try_fill(initial, body.locals.len()) else {
         return Err(Exit::LIMIT);
     };
     let mut table = table;

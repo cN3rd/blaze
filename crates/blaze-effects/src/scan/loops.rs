@@ -4,11 +4,9 @@
 
 use blaze_air::{AirBodyView, Span, StmtKind, air_stmt_succs};
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 
 use super::air::LocalSummary;
 use super::{EffectFacts, Exit, Reachable, Step, append, idx, termination};
-use crate::guard;
 
 pub(super) struct Graph {
     pub(super) succs: Vec<Vec<usize>>,
@@ -94,17 +92,17 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
     cfg: &Reachable,
     safe: &mut [bool],
     summary: &[LocalSummary],
-    alloc: Alloc<'_>,
+
 ) -> Step<Option<Span>, F> {
     let n = body.blocks.len();
     if n == 0 || facts.has_termination_measure() {
         return Ok(None);
     }
-    let mut graph = guard(Graph { succs: Vec::new(), preds: Vec::new() }, alloc);
+    let mut graph = Graph { succs: Vec::new(), preds: Vec::new() };
     graph.populate::<F>(body, cfg)?;
-    let Ok(visits) = blaze_own::cap::try_from_elem(Visit::Fresh, n) else { return Err(Exit::LIMIT) };
+    let Ok(visits) = crate::try_fill(Visit::Fresh, n) else { return Err(Exit::LIMIT) };
     let mut visits = visits;
-    let Ok(inside) = blaze_own::cap::try_from_elem(false, n) else { return Err(Exit::LIMIT) };
+    let Ok(inside) = crate::try_fill(false, n) else { return Err(Exit::LIMIT) };
     let mut inside = inside;
     let mut incoming = Vec::new();
     let mut active = Vec::<usize>::new();
@@ -178,7 +176,6 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
                     if depth == MAX_LOOP_DEPTH || header.is_none()
                         || !termination::bounded(
                             body, facts, h, members, &inside, &graph, &mut incoming, safe, summary,
-                            alloc,
                         )?
                     {
                         let block = body.blocks.get(h).ok_or(Exit::LIMIT)?;

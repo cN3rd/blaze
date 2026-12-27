@@ -13,14 +13,11 @@ use blaze_air::{
     RefEntry, Span, Statement, StmtKind, SuspendKind, SwitchCase, UnOp, Unwind, Value, ref_kind,
 };
 use blaze_ids::Fingerprint;
-use blaze_own::Alloc;
-use blaze_own::LinearGuard;
 
 use blaze_ty::effect_ty::{EffectError, EffectSet};
 
 use crate::check::{Declared, Judged, chain, check_bound_args, check_declared, judge};
 use crate::facts::{Answer, DropStyle, EffectFacts, RowFrom, Shape, StaticKind, Target, Unseen};
-use crate::guard;
 use crate::scan::{Cause, Op, ScanError, scan};
 use crate::solve::{Known, Solver, Source};
 
@@ -154,7 +151,7 @@ fn item(key: u128) -> ItemId {
     ItemId(fixture_index(index))
 }
 
-fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
+fn fixture(inst: u128) -> AirBody {
     let mut tys = PortableTys::new();
     for ty in [
         PortableTy::Unit,
@@ -1277,12 +1274,12 @@ impl<'w> Source for Src<'w> {
     fn ask(
         &mut self,
         inst: u128,
-        alloc: Alloc<'_>,
+
     ) -> Result<Answer<Known<u128>, u128>, ScanError<Infallible>> {
         if self.world.pending.contains(&inst) {
             return Ok(Answer::Need(inst));
         }
-        let body = guard(fixture(inst, alloc), alloc);
+        let body = fixture(inst);
         let verified =
             body.verify().unwrap_or_else(|e| panic!("k{inst:x} AIR verification failed: {e:?}"));
         let facts = Facts {
@@ -1295,7 +1292,7 @@ impl<'w> Source for Src<'w> {
             },
             inst,
         };
-        Ok(match scan(verified, &facts, alloc)? {
+        Ok(match scan(verified, &facts)? {
             Answer::Have(mut s) => {
                 if matches!(inst, 0x64..=0x67 | 0x69 | 0x6a) {
                     s.trusted = EffectSet::BLOCK;
@@ -1307,11 +1304,11 @@ impl<'w> Source for Src<'w> {
     }
 }
 
-fn solved(world: &World, roots: &[u128], alloc: Alloc<'_>) -> Solver<u128> {
-    let mut solver = guard(Solver::new(), alloc);
+fn solved(world: &World, roots: &[u128]) -> Solver<u128> {
+    let mut solver = Solver::new();
     let mut src = Src { world };
     for &root in roots {
-        match solver.solve(root, &mut src, alloc) {
+        match solver.solve(root, &mut src) {
             Ok(Answer::Have(())) => {}
             Ok(Answer::Need(n)) => panic!("needs k{n:x}"),
             Err(e) => panic!("{e:?}"),
@@ -1321,9 +1318,8 @@ fn solved(world: &World, roots: &[u128], alloc: Alloc<'_>) -> Solver<u128> {
 }
 
 fn judged(root: u128) -> Judged<u128> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[root], alloc), alloc);
+        let solver = solved(&WORLD, &[root]);
         match solver.summary(root) {
             Some(s) => judge(s),
             None => panic!("k{root:x} not settled"),
@@ -1339,15 +1335,14 @@ fn pure(root: u128) -> Result<(), crate::check::Violation<u128>> {
 fn substitutions_join_in_argument_and_root_order() {
     use crate::{Mode, Root, Sub};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let body = guard(fixture(0x7a, alloc), alloc);
+        let body = fixture(0x7a);
         let Ok(verified) = body.verify() else { panic!("expected substitution fixture") };
         let facts = Facts { body: verified.view(), width: None, inst: 0x7a };
-        let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
+        let Ok(Answer::Have(result)) = scan(verified, &facts) else {
             panic!("expected a completed substitution scan");
         };
-        let result = guard(result, alloc);
+        let result = result;
         let [direct, indirect] = result.calls.as_slice() else { panic!("expected two calls") };
         let Some(direct) = result.subs_of(direct) else { panic!("invalid direct range") };
         let Some(indirect) = result.subs_of(indirect) else { panic!("invalid indirect range") };
@@ -1465,12 +1460,11 @@ fn recursion_requires_owned_descent_or_a_strict_subslice() {
 fn self_calls_need_a_common_decreasing_parameter() {
     use crate::RecursionMeasure::StrictlySmallerParams;
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut src = Src { world: &WORLD };
         for (inst, mask) in [(ALTERNATING, 0b01), (COMMON_SECOND, 0b11)] {
-            let Ok(Answer::Have(known)) = src.ask(inst, alloc) else { panic!("expected a body") };
-            let known = guard(known, alloc);
+            let Ok(Answer::Have(known)) = src.ask(inst) else { panic!("expected a body") };
+            let known = known;
             let Known::Scan(scan) = &known else { panic!("expected a scan") };
             let [first, second] = scan.calls.as_slice() else { panic!("expected two branches") };
             assert_eq!(first.measure, StrictlySmallerParams(mask));
@@ -1507,13 +1501,12 @@ fn float_comparisons_keep_reachable_allocation_effects() {
 
 /// The bodies a refusal's chain walks for `word` (index into `EffectSet::WORDS`).
 fn assert_chain(root: u128, word: usize, expected: &[u128]) {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[root], alloc), alloc);
+        let solver = solved(&WORLD, &[root]);
         let Some(s) = solver.summary(root) else { panic!("not settled") };
         let j = judge(s);
         let Some(first) = j.witness[word] else { panic!("k{root:x} has no word {word}") };
-        let steps = chain(root, first, word, |i| solver.summary(i), alloc);
+        let steps = chain(root, first, word, |i| solver.summary(i));
         assert!(steps.iter().map(|s| s.body).eq(expected.iter().copied()));
     }
 }
@@ -1556,12 +1549,11 @@ fn a_frozen_static_is_not_state() {
 
 #[test]
 fn a_no_capture_closure_passes_a_pure_bound() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[0x31, 0x33], alloc), alloc);
+        let solver = solved(&WORLD, &[0x31, 0x33]);
         let Some(caller) = solver.summary(0x33) else { panic!("not settled") };
         assert_eq!(caller.row, EffectSet::ALLOC);
-        let bad = check_bound_args(solver.bound_args(0x33), |i| solver.summary(i), alloc)
+        let bad = check_bound_args(solver.bound_args(0x33), |i| solver.summary(i))
             .unwrap_or_else(|i| panic!("k{i:x} unsolved"));
         let bad = bad;
         assert!(bad.is_empty());
@@ -1580,11 +1572,10 @@ fn a_pure_fn_writing_a_cell() {
 
 #[test]
 fn a_pure_fn_writing_a_cell_two_levels_down() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         assert!(pure(0x12).is_err());
         assert_chain(0x12, STATE, &[0x12, 0x11, 0x10]);
-        let solver = guard(solved(&WORLD, &[0x12], alloc), alloc);
+        let solver = solved(&WORLD, &[0x12]);
         let Some(leaf) = solver.summary(0x10) else { panic!("not settled") };
         let Some(via) = leaf.via.first() else { panic!("k10 has no via") };
         assert_eq!(via.witness.cause, Cause::Op(Op::SharedToMut));
@@ -1599,10 +1590,9 @@ fn a_pure_fn_reading_a_static_atomic() {
 
 #[test]
 fn function_item_local_keeps_the_pure_callback_bound() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[0x30, 0x90], alloc), alloc);
-        let Ok(bad) = check_bound_args(solver.bound_args(0x90), |i| solver.summary(i), alloc) else {
+        let solver = solved(&WORLD, &[0x30, 0x90]);
+        let Ok(bad) = check_bound_args(solver.bound_args(0x90), |i| solver.summary(i)) else {
             panic!("callback was not settled");
         };
         let bad = bad;
@@ -1613,10 +1603,9 @@ fn function_item_local_keeps_the_pure_callback_bound() {
 
 #[test]
 fn a_closure_capturing_a_cell_fails_a_pure_bound() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[0x30, 0x32], alloc), alloc);
-        let bad = check_bound_args(solver.bound_args(0x32), |i| solver.summary(i), alloc)
+        let solver = solved(&WORLD, &[0x30, 0x32]);
+        let bad = check_bound_args(solver.bound_args(0x32), |i| solver.summary(i))
             .unwrap_or_else(|i| panic!("k{i:x} unsolved"));
         let bad = bad;
         assert_eq!(bad.len(), 1);
@@ -1654,16 +1643,15 @@ fn mutual_recursion_one_impure_rejects_both() {
 
 #[test]
 fn a_missing_callee_is_a_need_then_resumes() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         // The dependency can arrive after the initial solve.
         let waiting = World { pending: &[0x11] };
-        let mut solver = guard(Solver::new(), alloc);
-        let got = solver.solve(0x12, &mut Src { world: &waiting }, alloc);
+        let mut solver = Solver::new();
+        let got = solver.solve(0x12, &mut Src { world: &waiting });
         assert!(matches!(got, Ok(Answer::Need(0x11))));
         assert!(solver.summary(0x12).is_none());
         // Made: the same solver resumes on top of what it kept.
-        let got = solver.solve(0x12, &mut Src { world: &WORLD }, alloc);
+        let got = solver.solve(0x12, &mut Src { world: &WORLD });
         assert!(matches!(got, Ok(Answer::Have(()))));
         let Some(s) = solver.summary(0x12) else { panic!("not settled") };
         assert!(judge(s).row.contains(EffectSet::STATE));
@@ -1681,9 +1669,8 @@ fn destructor_alias_writes_reach_later_shared_mutations() {
 
 #[test]
 fn repeated_shared_casts_emit_one_via_per_parameter_in_parameter_order() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[0x81], alloc), alloc);
+        let solver = solved(&WORLD, &[0x81]);
         let Some(summary) = solver.summary(0x81) else { panic!("expected settled shared casts") };
         assert!(summary.via.iter().map(|v| v.param).eq(0..SUB_ROOTS));
     }
@@ -1755,9 +1742,8 @@ fn convergent_propagates_up_call_graph_and_device_forbids_host_alloc() {
 fn device_keeps_trusted_block_and_its_original_witness() {
     use crate::Witness;
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[0x64, 0x65, 0x66, 0x67, 0x69, 0x6a], alloc), alloc);
+        let solver = solved(&WORLD, &[0x64, 0x65, 0x66, 0x67, 0x69, 0x6a]);
         let Some(index) = EffectSet::BLOCK.first() else { panic!("empty block effect") };
         let Some(host) = solver.summary(0x69) else { panic!("missing host summary") };
         assert_eq!(host.row, EffectSet::PURE);
@@ -1782,7 +1768,6 @@ fn device_keeps_trusted_block_and_its_original_witness() {
 
 #[test]
 fn host_unseen_and_bound_marks_do_not_inject_device_effect() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         // Host bound marks (`noalloc`, `nopanic`, `nonblocking`) start from `HOST_ALL`, never `DEVICE`.
         let Some(noalloc_nopanic) = Declared::from_marks(false, true, true, false) else {
@@ -1800,8 +1785,8 @@ fn host_unseen_and_bound_marks_do_not_inject_device_effect() {
 
         // A body calling an unseen foreign function acquires `HOST_ALL` (NOT `DEVICE`), so a host
         // function declaring `nonblocking` fails ONLY on `block`, never on spurious `device_violations`.
-        let mut solver = guard(Solver::new(), alloc);
-        assert!(matches!(solver.solve(0x70, &mut Src { world: &WORLD }, alloc), Ok(Answer::Have(()))));
+        let mut solver = Solver::new();
+        assert!(matches!(solver.solve(0x70, &mut Src { world: &WORLD }), Ok(Answer::Have(()))));
         let Some(summary) = solver.summary(0x70) else { panic!("missing host summary") };
         let j = judge(summary);
         assert_eq!(j.row, EffectSet::HOST_ALL);
@@ -1956,9 +1941,8 @@ fn foreign_rows_include_blocking_and_each_reachable_host_domain() {
 
 #[test]
 fn unseen_summary_keeps_sparse_witness_indices() {
-    let alloc = blaze_own::testing::heap().alloc();
     for row in [EffectSet::PURE, EffectSet::INTRINSIC_MASK, EffectSet::CAPABILITY_MASK, EffectSet::HOST_ALL] {
-        let summary = guard(crate::Summary::<u128>::unseen(row, Unseen::NoBody), alloc);
+        let summary = crate::Summary::<u128>::unseen(row, Unseen::NoBody);
         assert_eq!(summary.row, row);
         for (_, bit) in EffectSet::WORDS {
             let site = bit.first().and_then(|i| summary.witness.get(i)).copied().flatten();
@@ -1993,7 +1977,6 @@ fn pure_signature_rejects_open_or_intersected_effects_in_either_order() {
 
 #[test]
 fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
-    use alloc::vec::Vec;
     use crate::{Mode, Summary, Via, Witness};
 
     struct Recorded;
@@ -2002,7 +1985,7 @@ fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
         type Need = u32;
         type Error = Infallible;
 
-        fn ask(&mut self, _: u32, alloc: Alloc<'_>) -> Result<Answer<Known<u32>, u32>, Infallible>
+        fn ask(&mut self, _: u32) -> Result<Answer<Known<u32>, u32>, Infallible>
 {
             let via = |param, mode, lo| Via {
                 param,
@@ -2023,10 +2006,9 @@ fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut solver = guard(Solver::new(), alloc);
-        assert!(matches!(solver.solve(0, &mut Recorded, alloc), Ok(Answer::Have(()))));
+        let mut solver = Solver::new();
+        assert!(matches!(solver.solve(0, &mut Recorded), Ok(Answer::Have(()))));
         let Some(summary) = solver.summary(0) else { panic!("expected recorded summary") };
         assert!(summary.via.iter().map(|v| (v.param, v.witness.at.lo)).eq([(0, 4), (1, 2)]));
         assert!(judge(summary).row.contains(EffectSet::STATE));
@@ -2051,7 +2033,7 @@ impl Source for Ring {
     fn ask(
         &mut self,
         inst: u32,
-        alloc: Alloc<'_>,
+
     ) -> Result<Answer<Known<u32>, u32>, Infallible> {
         use alloc::vec::Vec;
         use crate::{Call, Mode, Root, Scan, Sub, Via, Witness};
@@ -2095,11 +2077,10 @@ impl Source for Ring {
 
 #[test]
 fn recursive_summaries_propagate_across_long_cycles_and_wide_substitutions() {
-    let alloc = blaze_own::testing::heap().alloc();
     for (bodies, width) in [(2048, 1), (1, 2048)] {
         let mut source = Ring { bodies, width, subs_end: width, asks: 0 };
-        let mut solver = guard(Solver::new(), alloc);
-        assert!(matches!(solver.solve(0, &mut source, alloc), Ok(Answer::Have(()))));
+        let mut solver = Solver::new();
+        assert!(matches!(solver.solve(0, &mut source), Ok(Answer::Have(()))));
         assert_eq!(source.asks, bodies);
         for i in 0..bodies {
             let Some(summary) = solver.summary(i) else { panic!("expected settled ring member") };
@@ -2110,7 +2091,7 @@ fn recursive_summaries_propagate_across_long_cycles_and_wide_substitutions() {
             let start = bodies - 1;
             let Some(summary) = solver.summary(start) else { panic!("missing ring start") };
             let Some(first) = judge(summary).witness[STATE] else { panic!("missing state witness") };
-            let steps = chain(start, first, STATE, |i| solver.summary(i), alloc);
+            let steps = chain(start, first, STATE, |i| solver.summary(i));
             assert!(steps.iter().map(|s| s.body).eq((0..bodies).rev()));
         }
     }
@@ -2118,11 +2099,10 @@ fn recursive_summaries_propagate_across_long_cycles_and_wide_substitutions() {
 
 #[test]
 fn overlapping_substitutions_cannot_hide_a_missing_root() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut source = Ring { bodies: 1, width: 2, subs_end: 1, asks: 0 };
-        let Ok(Answer::Have(known)) = source.ask(0, alloc) else { panic!("expected a completed ring scan") };
-        let mut known = guard(known, alloc);
+        let Ok(Answer::Have(known)) = source.ask(0) else { panic!("expected a completed ring scan") };
+        let mut known = known;
         let scan = match &mut known {
             Known::Scan(scan) => scan,
             Known::Summary(_) => panic!("expected scan"),
@@ -2147,11 +2127,10 @@ fn overlapping_substitutions_cannot_hide_a_missing_root() {
 
 #[test]
 fn malformed_substitution_range_charges_unconditional_state() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut source = Ring { bodies: 1, width: 1, subs_end: 2, asks: 0 };
-        let mut solver = guard(Solver::new(), alloc);
-        assert!(matches!(solver.solve(0, &mut source, alloc), Ok(Answer::Have(()))));
+        let mut solver = Solver::new();
+        assert!(matches!(solver.solve(0, &mut source), Ok(Answer::Have(()))));
         // Judging the shared parameter alone would hide a missing global charge.
         let Some(summary) = solver.summary(0) else { panic!("missing settled ring") };
         assert!(summary.row.contains(EffectSet::STATE));
@@ -2160,17 +2139,16 @@ fn malformed_substitution_range_charges_unconditional_state() {
 
 #[test]
 fn dense_call_substitutions_exhaust_the_scan_budget() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         // 1024 roots at each of 1024 calls exceed 128 visits per AIR row.
-        let body = guard(fixture(0x86, alloc), alloc);
+        let body = fixture(0x86);
         let Ok(verified) = body.verify() else { panic!("expected dense call fixture") };
         let facts = Facts { body: verified.view(), width: None, inst: 0x86 };
-        match scan(verified, &facts, alloc) {
+        match scan(verified, &facts) {
             Err(error) => assert_eq!(error, ScanError::TooManySubs),
             Ok(Answer::Need(_)) => panic!("unexpected pending fixture"),
             Ok(Answer::Have(result)) => {
-                let _result = guard(result, alloc);
+                let _result = result;
                 panic!("dense scan returned a partial summary");
             }
         }
@@ -2182,9 +2160,8 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
     use core::cell::Cell;
     use crate::BoundArg;
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[0x11], alloc), alloc);
+        let solver = solved(&WORLD, &[0x11]);
         let lookups = Cell::new(0usize);
         let mut args = alloc::vec::Vec::new();
         for arg in (0..SUB_ROOTS).rev() {
@@ -2198,8 +2175,7 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
         let Ok(failures) = check_bound_args(&args, |inst| {
             lookups.set(lookups.get() + 1);
             solver.summary(inst)
-        },
-        alloc) else {
+        }) else {
             panic!("callable was not settled");
         };
         let failures = failures;
@@ -2215,31 +2191,29 @@ fn indirect_closure_calls_substitute_the_captured_shared_cell() {
 
 #[test]
 fn signed_division_and_remainder_overflow_cannot_prune_effects() {
-    let alloc = blaze_own::testing::heap().alloc();
     for inst in [0x8e, 0x8f] {
-        let body = guard(fixture(inst, alloc), alloc);
+        let body = fixture(inst);
         let Ok(verified) = body.verify() else { panic!("expected signed overflow") };
         let facts = Facts { body: verified.view(), width: Some(32), inst };
-        let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
+        let Ok(Answer::Have(result)) = scan(verified, &facts) else {
             panic!("expected a completed overflow scan");
         };
-        let result = guard(result, alloc);
+        let result = result;
         assert!(result.row.contains(EffectSet::ALLOC));
     }
 }
 
 #[test]
 fn unsupported_integer_widths_keep_both_switch_arms() {
-    let alloc = blaze_own::testing::heap().alloc();
     for inst in [0x83, 0x87] {
-        let body = guard(fixture(inst, alloc), alloc);
+        let body = fixture(inst);
         for width in [0, 32, 128, 129] {
             let Ok(verified) = body.verify() else { panic!("expected integer comparison") };
             let facts = Facts { body: verified.view(), width: Some(width), inst };
-            let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
+            let Ok(Answer::Have(result)) = scan(verified, &facts) else {
                 panic!("expected a completed comparison scan");
             };
-            let result = guard(result, alloc);
+            let result = result;
             assert_eq!(result.row.contains(EffectSet::ALLOC), width == 0 || width > 128);
         }
     }
@@ -2247,7 +2221,6 @@ fn unsupported_integer_widths_keep_both_switch_arms() {
 
 #[test]
 fn a_broad_callable_bound_cannot_authorize_device_io() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let arg = crate::BoundArg::<u32> {
             at: Span { lo: 0, hi: 1 },
@@ -2258,7 +2231,7 @@ fn a_broad_callable_bound_cannot_authorize_device_io() {
                 from: RowFrom::FnPtrType,
             },
         };
-        let Ok(bad) = check_bound_args(&[arg], |_| None, alloc) else { panic!("expected explicit row") };
+        let Ok(bad) = check_bound_args(&[arg], |_| None) else { panic!("expected explicit row") };
         let bad = bad;
         assert_eq!(bad.len(), 1);
         assert_eq!(bad[0].extra, EffectSet::NET);
@@ -2363,7 +2336,6 @@ fn block_bound_reports_the_undeclared_device_site() {
     *slot = Some(site);
     let error = EffectError::UndeclaredEffects { missing: word };
     let violation = Violation { error, word, witness: Some(site) };
-    let alloc = blaze_own::testing::heap().alloc();
     for declared in [Declared::Bound(EffectSet::BLOCK), Declared::Exact(EffectSet::BLOCK)] {
         assert_eq!(check_declared(&body, declared), Err(violation));
         for edition in [EffectEdition::LegacyRust, EffectEdition::Blaze2026_11] {
@@ -2377,17 +2349,17 @@ fn block_bound_reports_the_undeclared_device_site() {
             assert_eq!(err.suggested_fix(), Some(fix));
             assert_eq!(err.primary_witness(), Some((index, site)));
             {
-                let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None, alloc)
+                let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None)
                 else { panic!("missing edition diagnostic") };
-                let diag = guard(diag, alloc);
+                let diag = diag;
                 assert_eq!(diag.fix, fix);
                 assert_eq!(diag.word, word);
                 let [step] = diag.steps() else { panic!("unexpected device path") };
                 assert_eq!((step.body, step.span), (0, site.at));
                 assert_eq!(step.kind, WitnessStepKind::DeclaredRow(RowFrom::Foreign));
-                let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, body.row, edition, |_| None, alloc)
+                let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, body.row, edition, |_| None)
                 else { panic!("missing device diagnostic") };
-                let diag = guard(diag, alloc);
+                let diag = diag;
                 assert_eq!(diag.fix, fix);
                 assert_eq!(diag.word, word);
                 let [step] = diag.steps() else { panic!("unexpected device path") };
@@ -2418,8 +2390,7 @@ fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
     let item = ItemRow::Declared(declared);
     let Err(violation) = check_declared(&body, declared) else { panic!("undeclared effects accepted") };
     assert_eq!((violation.word, violation.witness), (EffectSet::PANIC, Some(panic_site)));
-    let alloc = blaze_own::testing::heap().alloc();
-    let summary = guard(Summary { row, witness: body.witness, via: Vec::new(), hops: Vec::new() }, alloc);
+    let summary = Summary { row, witness: body.witness, via: Vec::new(), hops: Vec::new() };
     for edition in [EffectEdition::LegacyRust, EffectEdition::Blaze2026_11] {
         let Err(err) = check_item_for_edition(&body, item, edition)
         else { panic!("device accepted under blocking bound") };
@@ -2433,25 +2404,24 @@ fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
         });
         assert_eq!(err.primary_witness(), Some((index, device_site)));
         {
-            let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, row, edition, |_| None, alloc)
+            let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, row, edition, |_| None)
             else { panic!("missing device diagnostic") };
-            let diag = guard(diag, alloc);
+            let diag = diag;
             assert_eq!(diag.word, EffectSet::DEVICE);
             assert!(diag.steps().is_empty());
 
             let Ok(diag) = diagnose_violation_for_declared(
                 0, violation, declared, row, edition, |_| Some(&summary),
-                alloc,
             )
             else { panic!("missing device diagnostic with summary") };
-            let diag = guard(diag, alloc);
+            let diag = diag;
             assert_eq!(diag.word, EffectSet::DEVICE);
             let [step] = diag.steps() else { panic!("unexpected device path") };
             assert_eq!(step.span, device_site.at);
 
-            let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None, alloc)
+            let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None)
             else { panic!("missing edition diagnostic") };
-            let diag = guard(diag, alloc);
+            let diag = diag;
             assert_eq!(diag.word, EffectSet::DEVICE);
             let [step] = diag.steps() else { panic!("unexpected device path") };
             assert_eq!(step.span, device_site.at);
@@ -2489,17 +2459,16 @@ fn device_diagnostics_keep_host_sites_before_capability_projection() {
 fn device_block_repair_removes_the_host_effect() {
     use crate::{EffectEdition, ItemRow, check_item_for_edition, diagnose_edition_error};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let edition = EffectEdition::Blaze2026_11;
         let item = ItemRow::Declared(Declared::Exact(EffectSet::DEVICE));
         let body = Judged::<u32> { row: EffectSet::BLOCK, witness: [None; crate::EFFECT_BITS] };
         let Err(err) = check_item_for_edition(&body, item, edition) else { panic!("block accepted") };
-        let Ok(Some(diag)) = diagnose_edition_error(1, err, edition, |_| None, alloc) else {
+        let Ok(Some(diag)) = diagnose_edition_error(1, err, edition, |_| None) else {
             panic!("missing device diagnostic");
         };
-        let diag = guard(diag, alloc);
-        let mut out = blaze_own::FixedString::<128>::new();
+        let diag = diag;
+        let mut out = alloc::string::String::new();
         assert_eq!(diag.format_one_shot_fix(|_, _| Err(core::fmt::Error), &mut out), Ok(()));
         assert_eq!(out.as_str(), "remove host effect / {block} from / {device}");
     }
@@ -2510,7 +2479,6 @@ fn legacy_device_repair_preserves_the_allocator_site() {
     use core::fmt::Write;
     use crate::{EffectEdition, RowFixAction, WitnessStepKind, diagnose_violation_for_declared};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let declared = Declared::Exact(EffectSet::DEVICE);
         let body = judged(0x17);
@@ -2518,17 +2486,16 @@ fn legacy_device_repair_preserves_the_allocator_site() {
         let Some(site) = v.witness else { panic!("missing allocator witness") };
         let Ok(diag) = diagnose_violation_for_declared(
             0x17, v, declared, body.row, EffectEdition::LegacyRust, |_| None,
-            alloc,
         )
         else { panic!("missing device diagnostic") };
-        let diag = guard(diag, alloc);
+        let diag = diag;
         assert_eq!(diag.fix, RowFixAction::ForbidHostInDevice(EffectSet::ALLOC));
         assert_eq!(diag.word, EffectSet::ALLOC);
         let [step] = diag.steps() else { panic!("unexpected allocator path") };
         assert_eq!(step.body, 0x17);
         assert_eq!(step.span, site.at);
         assert_eq!(step.kind, WitnessStepKind::DeclaredRow(RowFrom::Foreign));
-        let mut out = blaze_own::FixedString::<128>::new();
+        let mut out = alloc::string::String::new();
         assert_eq!(write!(&mut out, "{}", diag.fix), Ok(()));
         assert_eq!(out.as_str(), "remove host effect / {alloc} from / {device}");
     }
@@ -2538,7 +2505,6 @@ fn legacy_device_repair_preserves_the_allocator_site() {
 fn legacy_device_repair_recognizes_device_in_the_body_alone() {
     use crate::{EffectEdition, RowFixAction, diagnose_violation_for_declared};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let declared = Declared::Bound(EffectSet::PURE);
         let body = Judged::<u32> {
@@ -2548,10 +2514,9 @@ fn legacy_device_repair_recognizes_device_in_the_body_alone() {
         let Err(v) = check_declared(&body, declared) else { panic!("device blocking accepted") };
         let Ok(diag) = diagnose_violation_for_declared(
             0, v, declared, body.row, EffectEdition::LegacyRust, |_| None,
-            alloc,
         )
         else { panic!("missing device diagnostic") };
-        let diag = guard(diag, alloc);
+        let diag = diag;
         assert_eq!(diag.fix, RowFixAction::ForbidHostInDevice(EffectSet::BLOCK));
     }
 }
@@ -2560,7 +2525,6 @@ fn legacy_device_repair_recognizes_device_in_the_body_alone() {
 fn legacy_diagnostic_preserves_the_full_row_and_allocator_site() {
     use crate::{EffectEdition, ItemRow, RowFixAction, WitnessStepKind, check_item_for_edition, diagnose_edition_error};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let edition = EffectEdition::LegacyRust;
         let item = ItemRow::Declared(Declared::Bound(EffectSet::PURE));
@@ -2569,10 +2533,10 @@ fn legacy_diagnostic_preserves_the_full_row_and_allocator_site() {
         let Err(err) = check_item_for_edition(&body, item, edition) else { panic!("mixed row accepted") };
         let Some((index, site)) = err.primary_witness() else { panic!("missing allocator witness") };
         assert_eq!(Some(index), EffectSet::ALLOC.first());
-        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, edition, |_| None, alloc) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, edition, |_| None) else {
             panic!("missing legacy diagnostic");
         };
-        let diag = guard(diag, alloc);
+        let diag = diag;
         assert_eq!(diag.fix, RowFixAction::AddIntrinsicRow(EffectSet::ALLOC.union(EffectSet::STATE)));
         assert_eq!(diag.word, EffectSet::ALLOC);
         let [step] = diag.steps() else { panic!("unexpected allocator path") };
@@ -2616,9 +2580,8 @@ fn intrinsic_checks_precede_using_obligations_and_respect_trust() {
 fn one_shot_state_fix_follows_parameter_witnesses() {
     use crate::{EffectEdition, WitnessStepKind, diagnose_violation};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[0x12], alloc), alloc);
+        let solver = solved(&WORLD, &[0x12]);
         for (root, expected) in [
             (0x11, "add / {state} — reached via Foo::bar -> Baz::cell_mut"),
             (0x12, "add / {state} — reached via outer -> Foo::bar -> Baz::cell_mut"),
@@ -2637,15 +2600,15 @@ fn one_shot_state_fix_follows_parameter_witnesses() {
                 panic!("expected a row violation");
             };
             assert_eq!(v.word, first);
-            let Ok(diag) = diagnose_violation(root, v, EffectEdition::Blaze2026_11, |i| solver.summary(i), alloc)
+            let Ok(diag) = diagnose_violation(root, v, EffectEdition::Blaze2026_11, |i| solver.summary(i))
             else { panic!("diagnostic allocation failed") };
-            let diag = guard(diag, alloc);
+            let diag = diag;
             assert_eq!(diag.word, EffectSet::STATE);
             let [.., call, leaf] = diag.steps() else { panic!("incomplete state path") };
             assert_eq!(call.kind, WitnessStepKind::Call { callee: 0x10, via_param: Some(0) });
             assert_eq!(call.span, Span { lo: 4, hi: 16 });
             assert_eq!(leaf.kind, WitnessStepKind::Primitive(Op::SharedToMut));
-            let mut out = blaze_own::FixedString::<128>::new();
+            let mut out = alloc::string::String::new();
             let result = diag.format_one_shot_fix(
                 |i, w| match i {
                     0x12 => w.write_str("outer"),
@@ -2665,7 +2628,6 @@ fn one_shot_state_fix_follows_parameter_witnesses() {
 fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
     use crate::{EffectEdition, ItemRow, WitnessStepKind, check_item_for_edition, diagnose_edition_error};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let blaze = EffectEdition::Blaze2026_11;
         let mut body = judged(0x17);
@@ -2676,13 +2638,13 @@ fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
         let Some((index, site)) = err.primary_witness() else { panic!("missing allocator site") };
         assert_eq!(Some(index), EffectSet::ALLOC.first());
         assert_eq!(site.cause, Cause::Row(RowFrom::Foreign));
-        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, blaze, |_| None, alloc) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, blaze, |_| None) else {
             panic!("expected using diagnostic");
         };
-        let diag = guard(diag, alloc);
+        let diag = diag;
         let [step] = diag.steps() else { panic!("unexpected allocator path") };
         assert_eq!(step.kind, WitnessStepKind::DeclaredRow(RowFrom::Foreign));
-        let mut out = blaze_own::FixedString::<128>::new();
+        let mut out = alloc::string::String::new();
         assert_eq!(diag.format_one_shot_fix(|_, w| w.write_str("new"), &mut out), Ok(()));
         assert_eq!(out.as_str(), "add using alloc, fs — reached via new");
 
@@ -2691,10 +2653,10 @@ fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
             panic!("expected stale row");
         };
         assert_eq!(err.primary_witness(), None);
-        let Ok(Some(stale)) = diagnose_edition_error(0x14, err, blaze, |_| None, alloc) else {
+        let Ok(Some(stale)) = diagnose_edition_error(0x14, err, blaze, |_| None) else {
             panic!("expected stale diagnostic");
         };
-        let stale = guard(stale, alloc);
+        let stale = stale;
         assert!(stale.steps().is_empty());
         out.clear();
         assert_eq!(stale.format_one_shot_fix(|_, _| Err(core::fmt::Error), &mut out), Ok(()));
@@ -2706,17 +2668,16 @@ fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
 fn recursive_witness_ends_at_the_cycle_edge() {
     use crate::{EffectEdition, ItemRow, WitnessStepKind, check_item_for_edition, diagnose_edition_error};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let solver = guard(solved(&WORLD, &[0x18], alloc), alloc);
+        let solver = solved(&WORLD, &[0x18]);
         let Some(s) = solver.summary(0x18) else { panic!("missing recursive root") };
         let blaze = EffectEdition::Blaze2026_11;
         let Err(err) = check_item_for_edition(&judge(s), ItemRow::Unmarked, blaze)
         else { panic!("expected divergence") };
-        let Ok(Some(diag)) = diagnose_edition_error(0x18, err, blaze, |i| solver.summary(i), alloc) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x18, err, blaze, |i| solver.summary(i)) else {
             panic!("missing cycle diagnostic");
         };
-        let diag = guard(diag, alloc);
+        let diag = diag;
         assert_eq!(diag.word, EffectSet::DIVERGE);
         let [step] = diag.steps() else { panic!("cycle edge must terminate the path") };
         assert_eq!(step.kind, WitnessStepKind::Cycle { callee: 0x19 });

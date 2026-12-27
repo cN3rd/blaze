@@ -9,14 +9,8 @@
 //! `FnOnce`): what it captures by shared reference and mutates is `state` the same way.
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
-use blaze_own::cap::{BTreeMap, BTreeSet, Vec};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::DropWith;
-use blaze_own::Refused;
+use alloc::{collections::{BTreeMap, BTreeSet}, vec::Vec};
+use alloc::collections::TryReserveError;
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectError, EffectSet, check_exact_effects};
 
 use crate::facts::{Mode, Target};
@@ -392,11 +386,11 @@ pub fn chain<'s, I: Copy + Ord + 's>(
     first: Witness<I>,
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Vec<Step<I>> {
-    match try_chain(root, first, word, summary, alloc) {
+    match try_chain(root, first, word, summary) {
         Ok(steps) => steps,
-        Err(error) => allocation_failed(error.why, alloc),
+        Err(error) => allocation_failed(error.why),
     }
 }
 
@@ -406,9 +400,9 @@ pub fn try_chain<'s, I: Copy + Ord + 's>(
     first: Witness<I>,
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Result<Vec<Step<I>>, WitnessAllocError> {
-    collect_chain(Step { body: root, witness: first }, word, summary, core::convert::identity, alloc)
+    collect_chain(Step { body: root, witness: first }, word, summary, core::convert::identity)
 }
 
 fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
@@ -416,11 +410,12 @@ fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
     project: impl Fn(Step<I>) -> T,
-    alloc: Alloc<'_>,
+
 ) -> Result<Vec<T>, WitnessAllocError> {
     let mut steps = Vec::<T>::new();
     let mut seen = BTreeSet::new();
     while seen.insert(step.body) {
+        steps.try_reserve(1).map_err(|why| WitnessAllocError { why })?;
         steps.push(project(step));
         let Some(next) = step.next(word, &summary) else { break };
         step = next;
@@ -428,15 +423,10 @@ fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
     Ok(steps)
 }
 
-// The ladder's original signatures have no allocation error channel. Keep their
-// fail-fast policy at that boundary, including the allocator's refusal details.
 #[cold]
 #[track_caller]
-fn allocation_failed(why: AllocFailure, alloc: Alloc<'_>) -> ! {
-    match blaze_own::alloc_ref::Describe::refusal(&alloc) {
-        Some(full) => panic!("blaze-effects: {why}: {full}"),
-        None => panic!("blaze-effects: {why}"),
-    }
+fn allocation_failed(why: TryReserveError) -> ! {
+    panic!("blaze-effects: {why}")
 }
 
 /// The evidence at one body-relative site, independent of how names are printed.
@@ -479,15 +469,9 @@ impl<I: Copy> StructuredStep<I> {
 }
 
 /// Allocation failed while recording a witness or tracking visited bodies.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WitnessAllocError {
-    pub why: AllocFailure,
-}
-
-impl<T> From<Refused<T>> for WitnessAllocError {
-    fn from(refused: Refused<T>) -> Self {
-        Self { why: refused.why }
-    }
+    pub why: TryReserveError,
 }
 
 pub struct WitnessDiagnostic<I> {
@@ -524,10 +508,10 @@ pub fn build_witness_diagnostic<'s, I: Copy + Ord + 's>(
     word: EffectSet,
     first: Option<Witness<I>>,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let steps = if let (Some(witness), Some(index)) = (first, word.first()) {
-        collect_chain(Step { body: root, witness }, index, summary, StructuredStep::from_step, alloc)?
+        collect_chain(Step { body: root, witness }, index, summary, StructuredStep::from_step)?
     } else {
         Vec::new()
     };
@@ -542,10 +526,10 @@ pub fn diagnose_violation<'s, I: Copy + Ord + 's>(
     violation: Violation<I>,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let fix = violation.suggested_fix_for_edition(edition);
-    diagnose_with_fix(root, violation, fix, summary, alloc)
+    diagnose_with_fix(root, violation, fix, summary)
 }
 
 /// Select a repair using the declaration and judged body row, then trace its witness.
@@ -556,10 +540,10 @@ pub fn diagnose_violation_for_declared<'s, I: Copy + Ord + 's>(
     observed: EffectSet,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let fix = violation.suggested_fix_for_declared(declared, observed, edition);
-    diagnose_with_fix(root, violation, fix, summary, alloc)
+    diagnose_with_fix(root, violation, fix, summary)
 }
 
 fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
@@ -567,7 +551,7 @@ fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
     violation: Violation<I>,
     fix: RowFixAction,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     // A legacy violation may lead with a capability that the intrinsic repair omits.
     // Its site cannot witness a different word.
@@ -583,7 +567,7 @@ fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
             let witness = word.first().and_then(|i| {
                 summary(root).and_then(|s| s.witness.get(i).copied().flatten())
             });
-            return build_witness_diagnostic(root, fix, word, witness, summary, alloc);
+            return build_witness_diagnostic(root, fix, word, witness, summary);
         }
         RowFixAction::ForbidHostInDevice(_)
         | RowFixAction::CoerceFnPtr { .. }
@@ -591,9 +575,9 @@ fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
     };
     if !words.contains(violation.word) && let Some(word) = words.first().and_then(EffectSet::bit) {
         let witness = summary(root).and_then(|s| first_site(&judge(s), word).1);
-        return build_witness_diagnostic(root, fix, word, witness, summary, alloc);
+        return build_witness_diagnostic(root, fix, word, witness, summary);
     }
-    build_witness_diagnostic(root, fix, violation.word, violation.witness, summary, alloc)
+    build_witness_diagnostic(root, fix, violation.word, violation.witness, summary)
 }
 
 /// A malformed mark has no body-level repair. Stale rows have a fix but no sites.
@@ -602,26 +586,25 @@ pub fn diagnose_edition_error<'s, I: Copy + Ord + 's>(
     err: EditionCheckError<I>,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Result<Option<WitnessDiagnostic<I>>, WitnessAllocError> {
     match err {
         EditionCheckError::MalformedMark(_) => Ok(None),
-        EditionCheckError::Intrinsic(v) => diagnose_violation(root, v, edition, summary, alloc).map(Some),
+        EditionCheckError::Intrinsic(v) => diagnose_violation(root, v, edition, summary).map(Some),
         EditionCheckError::DeviceBoundConflict { forbidden_in_bound, violation } => build_witness_diagnostic(
             root,
             RowFixAction::ForbidHostInDevice(forbidden_in_bound),
             violation.word,
             violation.witness,
             summary,
-            alloc,
         )
         .map(Some),
         EditionCheckError::HostInDevice { forbidden, word, witness } => {
-            build_witness_diagnostic(root, RowFixAction::ForbidHostInDevice(forbidden), word, witness, summary, alloc)
+            build_witness_diagnostic(root, RowFixAction::ForbidHostInDevice(forbidden), word, witness, summary)
                 .map(Some)
         }
         EditionCheckError::MissingUsingCaps { caps, word, witness } => {
-            build_witness_diagnostic(root, RowFixAction::AddUsingCapabilities(caps), word, witness, summary, alloc)
+            build_witness_diagnostic(root, RowFixAction::AddUsingCapabilities(caps), word, witness, summary)
                 .map(Some)
         }
     }
@@ -644,32 +627,32 @@ pub struct ArgViolation<I> {
 pub fn check_bound_args<'s, I: Copy + Ord + 's>(
     args: &[BoundArg<I>],
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Result<Vec<ArgViolation<I>>, I> {
-    match try_check_bound_args(args, summary, alloc) {
+    match try_check_bound_args(args, summary) {
         Ok(out) => Ok(out),
         Err(BoundArgError::Unsolved(i)) => Err(i),
-        Err(BoundArgError::Allocation(why)) => allocation_failed(why, alloc),
+        Err(BoundArgError::Allocation(why)) => allocation_failed(why),
     }
 }
 
 /// An unsettled summary and a refused allocation require different recovery.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum BoundArgError<I> {
     Unsolved(I),
-    Allocation(AllocFailure),
+    Allocation(TryReserveError),
 }
 
 /// Like [`check_bound_args`], reporting a refusal without returning partial results.
 pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
     args: &[BoundArg<I>],
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-    alloc: Alloc<'_>,
+
 ) -> Result<Vec<ArgViolation<I>>, BoundArgError<I>> {
     let mut out = Vec::new();
     let mut judged = BTreeMap::<I, Judged<I>>::new();
     // Canonicalize before lookup so even the first missing summary is deterministic.
-    let mut ordered = blaze_own::cap::try_to_vec(args).map_err(BoundArgError::Allocation)?;
+    let mut ordered = crate::try_copy_slice(args).map_err(BoundArgError::Allocation)?;
     ordered.sort_unstable_by_key(|a| (a.at.lo, a.at.hi, a.arg, a.bound, a.value));
     for a in ordered.iter() {
         let (row, witness) = match a.value {

@@ -7,7 +7,6 @@ use blaze_air::{
     AirBodyView, BinOp, Block, Local, LocalKind, Operand, PortableTy, Proj,
     StmtKind, UnOp, Unwind, Value, air_stmt_succs,
 };
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::air::{LocalSummary, length_root, local, rows, scalar, shrink_amount, unsigned_width};
@@ -39,9 +38,9 @@ impl<'a> RecursionCtx<'a> {
     pub(super) fn new<F: EffectFacts>(
         body: AirBodyView<'a>, ssa: &'a [Option<Option<Value>>], cfg: &Reachable,
         summary: &'a [LocalSummary],
-        alloc: Alloc<'_>,
+
     ) -> Step<Self, F> {
-        let Ok(incoming) = blaze_own::cap::try_from_elem(Incoming::Unseen, body.blocks.len()) else {
+        let Ok(incoming) = crate::try_fill(Incoming::Unseen, body.blocks.len()) else {
             return Err(Exit::LIMIT);
         };
         let mut incoming = incoming;

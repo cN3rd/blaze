@@ -8,12 +8,10 @@
 //! each word and each parameter mode propagates only to calls that depend on it.
 // #![blaze::sans_io]
 
-use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::Alloc;
+use alloc::{collections::BTreeMap, vec::Vec};
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectSet};
 
 use crate::facts::{Answer, Unseen};
-use crate::guard;
 use crate::scan::{Cause, RecursionMeasure, Root, Scan, Sub, Via, Witness};
 
 /// What a body instance's summary says: its words with the first site of each, and `state`
@@ -62,7 +60,7 @@ pub trait Source {
     fn ask(
         &mut self,
         inst: Self::Inst,
-        alloc: Alloc<'_>,
+
     ) -> Result<Answer<Known<Self::Inst>, Self::Need>, Self::Error>;
 }
 
@@ -136,9 +134,9 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         &mut self,
         inst: I,
         source: &mut S,
-        alloc: Alloc<'_>,
+
     ) -> Result<Answer<(), S::Need>, SolveError<S::Error>> {
-        match self.node(inst, source, alloc)? {
+        match self.node(inst, source)? {
             Answer::Have(_) => Ok(Answer::Have(())),
             Answer::Need(n) => Ok(Answer::Need(n)),
         }
@@ -153,21 +151,21 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         &mut self,
         inst: I,
         source: &mut S,
-        alloc: Alloc<'_>,
+
     ) -> Result<Answer<u32, S::Need>, SolveError<S::Error>> {
         if let Some(n) = self.find(inst) {
             return Ok(Answer::Have(n));
         }
-        let Ok(n) = blaze_int::Cast::<usize, u32>::narrow(self.nodes.len()) else {
+        let Ok(n) = u32::try_from(self.nodes.len()) else {
             return Err(SolveError::TooManyInstances);
         };
         if n == u32::MAX {
             return Err(SolveError::TooManyInstances);
         }
-        let mut known = guard(match source.ask(inst, alloc).map_err(SolveError::Source)? {
+        let mut known = match source.ask(inst).map_err(SolveError::Source)? {
             Answer::Have(k) => k,
             Answer::Need(n) => return Ok(Answer::Need(n)),
-        }, alloc);
+        };
         // Reserve both columns before publishing the instance ID. No growth
         // can fail between transferring ownership and committing the node.
         if self.nodes.try_reserve(1).is_err() || self.settled.try_reserve(1).is_err() {
@@ -206,9 +204,9 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         &mut self,
         root: I,
         source: &mut S,
-        alloc: Alloc<'_>,
+
     ) -> Result<Answer<(), S::Need>, SolveError<S::Error>> {
-        let r = match self.node(root, source, alloc)? {
+        let r = match self.node(root, source)? {
             Answer::Have(r) => r,
             Answer::Need(n) => return Ok(Answer::Need(n)),
         };
@@ -230,7 +228,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                 return Err(SolveError::TooManyInstances);
             };
             if let Some(callee) = scan.calls.get(k).map(|call| call.target) {
-                let c = match self.node(callee, source, alloc)? {
+                let c = match self.node(callee, source)? {
                     Answer::Have(c) => c,
                     Answer::Need(need) => return Ok(Answer::Need(need)),
                 };
@@ -252,13 +250,13 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     let start = self.stack.iter().rposition(|&id| id == n)
                         .ok_or(SolveError::TooManyInstances)?;
                     let component = self.stack.get(start..).ok_or(SolveError::TooManyInstances)?;
-                    let Ok(members) = blaze_own::cap::try_to_vec(component) else {
+                    let Ok(members) = crate::try_copy_slice(component) else {
                         return Err(SolveError::TooManyInstances);
                     };
                     let mut members = members;
                     members.reverse();
                     self.stack.truncate(start);
-                    if self.settle(&members, alloc).is_none() {
+                    if self.settle(&members).is_none() {
                         // Discard the whole component on allocation or index failure.
                         self.walk.clear();
                         for &member in members.iter() {
@@ -347,7 +345,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
     /// still present exactly for the latter among those targets (Tarjan's root condition).
     /// A host callee's own `ItemRow::Trusted` settles its summary because it promises `bound` to callers (see `marks.rs`).
     /// A `DEVICE` body cannot mask `DEVICE_FORBIDDEN` effects from its scan or its callees' settled summaries.
-    fn settle(&mut self, members: &[u32], alloc: Alloc<'_>) -> Option<()> {
+    fn settle(&mut self, members: &[u32]) -> Option<()> {
         let decreasing = self.uniform_decrease(members)?;
         let mut edges = Vec::<Dependency>::new();
         for &n in members {
@@ -363,16 +361,16 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     *slot = None;
                 }
             }
-            let Ok(hops) = blaze_own::cap::try_to_vec(&scan.hops) else { return None };
-            let mut summary = guard(Summary {
+            let Ok(hops) = crate::try_copy_slice(&scan.hops) else { return None };
+            let mut summary = Summary {
                 row: scan.row.difference(mask),
                 witness,
                 via: Vec::new(),
                 hops,
-            }, alloc);
+            };
             if !mask.contains(EffectSet::STATE) {
                 for &v in scan.via.iter() {
-                    let _grew = add_via(&mut self.via_slot, n, &mut summary, v, alloc)?;
+                    let _grew = add_via(&mut self.via_slot, n, &mut summary, v)?;
                 }
             }
             for (site, call) in scan.calls.iter().enumerate() {
@@ -405,7 +403,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         edges.sort_unstable_by_key(|e| e.order(&self.nodes));
         let mut pending = Vec::<Change>::new();
         for &edge in edges.iter() {
-            self.propagate(edge, &mut pending, alloc)?;
+            self.propagate(edge, &mut pending)?;
         }
         edges.retain_mut(|e| {
             self.nodes.get(usize_of(e.callee)).is_some_and(|node| node.mark.is_some())
@@ -419,7 +417,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                 if edge.input() != change {
                     break;
                 }
-                self.propagate(edge, &mut pending, alloc)?;
+                self.propagate(edge, &mut pending)?;
             }
         }
         for &n in members {
@@ -435,7 +433,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
 
     /// One edge reads either the row or one parameter. Each row grows at most EFFECT_BITS
     /// times and each parameter twice, even on a self-call that permutes the parameters.
-    fn propagate(&mut self, edge: Dependency, pending: &mut Vec<Change>, alloc: Alloc<'_>) -> Option<()>
+    fn propagate(&mut self, edge: Dependency, pending: &mut Vec<Change>) -> Option<()>
 {
         let Dependency { caller, callee, site, sub } = edge;
         let scan = self.nodes.get(usize_of(caller))?.scan.as_ref()?;
@@ -498,7 +496,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     Root::Param(param) => {
                         let target = self.settled.get_mut(usize_of(caller))?.as_mut()?;
                         let via = Via { param, mode, witness: w };
-                        if add_via(&mut self.via_slot, caller, target, via, alloc)?
+                        if add_via(&mut self.via_slot, caller, target, via)?
                             && ({ pending.push((caller, Some(param))); false })
                         {
                             return None;
@@ -548,7 +546,7 @@ fn add_via<I: Copy>(
     node: u32,
     summary: &mut Summary<I>,
     v: Via<I>,
-    alloc: Alloc<'_>,
+
 ) -> Option<bool> {
     let key = (node, v.param);
     match slots.get(&key) {

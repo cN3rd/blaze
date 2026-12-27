@@ -5,7 +5,6 @@
 use blaze_air::{
     AirBodyView, BinOp, Local, Operand, PlaceId, Proj, Statement, StmtKind, UnOp, Unwind, Value,
 };
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::air::{LocalSummary, length_root, local, rows, scalar, shrink_amount, unsigned_width, writes};
@@ -271,7 +270,7 @@ pub(super) fn bounded<F: EffectFacts>(
     body: AirBodyView<'_>, facts: &F, header: usize, members: &[usize],
     inside: &[bool], graph: &Graph, incoming: &mut [[bool; 2]], safe: &mut [bool],
     summary: &[LocalSummary],
-    alloc: Alloc<'_>,
+
 ) -> Step<bool, F> {
     if iterator::bounded(body, facts, header, members, inside, summary) {
         return Ok(true);

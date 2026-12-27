@@ -23,22 +23,31 @@
 //! signature already says so. An `Allocator` method's own bookkeeping (a frame's bump pointer in
 //! a `Cell`) is the allocator's, not its caller's `state`.
 //!
-//! Every function is sans-IO and takes the allocator it allocates in.
+//! The analysis is sans-IO.
 
 #![no_std]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 extern crate alloc;
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
+use alloc::{collections::TryReserveError, vec::Vec};
 
-/// Release temporary columns on every exit, including a suspended scan or solve.
-fn guard<T>(
-     value: T,
-    _alloc: Alloc<'_>,
-) -> T {
-    value
+fn try_vec<T>(len: usize) -> Result<Vec<T>, TryReserveError> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(len)?;
+    Ok(values)
+}
+
+fn try_fill<T: Clone>(value: T, len: usize) -> Result<Vec<T>, TryReserveError> {
+    let mut values = try_vec(len)?;
+    values.resize(len, value);
+    Ok(values)
+}
+
+fn try_copy_slice<T: Copy>(slice: &[T]) -> Result<Vec<T>, TryReserveError> {
+    let mut values = try_vec(slice.len())?;
+    values.extend_from_slice(slice);
+    Ok(values)
 }
 
 pub mod check;

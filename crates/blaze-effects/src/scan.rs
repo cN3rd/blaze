@@ -32,8 +32,6 @@
 //! (effect-check.md, "Not seen").
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
 mod air;
 mod iterator;
 mod loops;
@@ -46,13 +44,9 @@ use blaze_air::{
     Value, VerifiedAirBody, air_stmt_succs,
 };
 use blaze_ids::Fingerprint;
-use blaze_int::Cast;
-use blaze_own::cap::{BTreeSet, Vec};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
+use alloc::{collections::BTreeSet, vec::Vec};
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectSet};
 
-use crate::guard;
 use crate::facts::{
     Answer, DropStyle, EffectFacts, Mode, RowFrom, Shape, StaticKind, Target, Unseen,
 };
@@ -425,7 +419,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn insert(&mut self, id: usize, fact: Fact, alloc: Alloc<'_>) -> Step<(), F> {
+    fn insert(&mut self, id: usize, fact: Fact) -> Step<(), F> {
         let id = self.root(id)?;
         let fresh = self.known.insert((id, fact));
         if fresh {
@@ -451,7 +445,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn link(&mut self, id: usize, edge: Flow, alloc: Alloc<'_>) -> Step<(), F> {
+    fn link(&mut self, id: usize, edge: Flow) -> Step<(), F> {
         let id = self.root(id)?;
         let fresh = self.edges.insert((id, edge));
         if fresh {
@@ -469,7 +463,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
     /// A call can copy any reachable pointer into every reachable local.
     /// Their contents therefore have the same closure. Union by size shares
     /// that closure instead of materializing a local-by-pointer product.
-    fn expose(&mut self, pool: usize, local: u32, alloc: Alloc<'_>) -> Step<(), F> {
+    fn expose(&mut self, pool: usize, local: u32) -> Step<(), F> {
         let mut a = self.root(pool)?;
         let mut b = self.root(idx(local))?;
         if a == b {
@@ -507,11 +501,11 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         }
         for i in 0..values {
             let fact = *self.slots.get(b).and_then(|s| s.values.get(i)).ok_or(Exit::LIMIT)?;
-            self.insert(a, fact, alloc)?;
+            self.insert(a, fact)?;
         }
         for i in 0..readers {
             let edge = *self.slots.get(b).and_then(|s| s.readers.get(i)).ok_or(Exit::LIMIT)?;
-            self.link(a, edge, alloc)?;
+            self.link(a, edge)?;
         }
         let child = self.slots.get_mut(b).ok_or(Exit::LIMIT)?;
         child.values.clear();
@@ -519,12 +513,12 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn drain(&mut self, alloc: Alloc<'_>) -> Step<(), F> {
+    fn drain(&mut self) -> Step<(), F> {
         let mut next = 0;
         while let Some(&(edge, fact)) = self.pending.get(next) {
             next += 1;
             match edge {
-                Flow::Copy(to) => self.insert(to, fact, alloc)?,
+                Flow::Copy(to) => self.insert(to, fact)?,
                 Flow::Deref(to, hop) => {
                     let address = match fact {
                         Fact::Local(_) => fact,
@@ -533,31 +527,31 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                             Fact::Region { root, mode, how: How::Exact }
                         }
                     };
-                    self.insert(to, address, alloc)?;
+                    self.insert(to, address)?;
                 }
                 Flow::Load(to) => match fact {
-                    Fact::Local(m) => self.link(idx(m), Flow::Copy(to), alloc)?,
+                    Fact::Local(m) => self.link(idx(m), Flow::Copy(to))?,
                     Fact::Region { .. } => {
-                        self.insert(to, opaque(fact), alloc)?;
-                        self.link(self.external, Flow::Copy(to), alloc)?;
+                        self.insert(to, opaque(fact))?;
+                        self.link(self.external, Flow::Copy(to))?;
                     }
                 },
                 Flow::Store(from) => match fact {
-                    Fact::Local(m) => self.link(from, Flow::Copy(self.root(idx(m))?), alloc)?,
-                    Fact::Region { .. } => self.link(from, Flow::Copy(self.external), alloc)?,
+                    Fact::Local(m) => self.link(from, Flow::Copy(self.root(idx(m))?))?,
+                    Fact::Region { .. } => self.link(from, Flow::Copy(self.external))?,
                 },
                 Flow::Argument(pool) => {
                     match fact {
-                        Fact::Local(m) => self.expose(pool, m, alloc)?,
-                        Fact::Region { .. } => self.link(self.external, Flow::Argument(pool), alloc)?,
+                        Fact::Local(m) => self.expose(pool, m)?,
+                        Fact::Region { .. } => self.link(self.external, Flow::Argument(pool))?,
                     }
-                    self.insert(pool, opaque(fact), alloc)?;
+                    self.insert(pool, opaque(fact))?;
                 }
                 Flow::DropWriteBack(pool) => {
                     // The destination of a destructor write may itself
                     // be external, observed later via a different alias.
                     if let Fact::Region { .. } = fact {
-                        self.link(pool, Flow::Copy(self.external), alloc)?;
+                        self.link(pool, Flow::Copy(self.external))?;
                     }
                 }
             }
@@ -566,7 +560,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn location(&mut self, place: PlaceId, alloc: Alloc<'_>) -> Step<Location, F> {
+    fn location(&mut self, place: PlaceId) -> Step<Location, F> {
         let mut path = Vec::new();
         let mut at = place;
         let mut loc = loop {
@@ -582,7 +576,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                 }
                 (None, None) => {
                     let address = self.slot()?;
-                    self.insert(address, Fact::Local(row.local.0), alloc)?;
+                    self.insert(address, Fact::Local(row.local.0))?;
                     let loc = Location { address, value: row.local.index() };
                     *self.places.get_mut(at.index()).ok_or(Exit::LIMIT)? = Some(loc);
                     break loc;
@@ -605,8 +599,8 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                     let hop = if matches!(proj, Proj::DerefBox) { Mode::Excl } else { hop };
                     let address = self.slot()?;
                     let value = self.slot()?;
-                    self.link(loc.value, Flow::Deref(address, hop), alloc)?;
-                    self.link(address, Flow::Load(value), alloc)?;
+                    self.link(loc.value, Flow::Deref(address, hop))?;
+                    self.link(address, Flow::Load(value))?;
                     loc = Location { address, value };
                 }
             }
@@ -615,17 +609,17 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(loc)
     }
 
-    fn operand(&mut self, op: Operand, into: usize, alloc: Alloc<'_>) -> Step<(), F> {
+    fn operand(&mut self, op: Operand, into: usize) -> Step<(), F> {
         // Reused ranges still cost work when the operand has no facts.
         self.charge(1)?;
         match op {
             Operand::Copy(p) | Operand::Move(p) => {
-                let value = self.location(p, alloc)?.value;
-                self.link(value, Flow::Copy(into), alloc)?;
+                let value = self.location(p)?.value;
+                self.link(value, Flow::Copy(into))?;
             }
             Operand::Const(c) => {
                 if let ConstKind::StaticAddr(_) = self.body.consts.get(c.index()).ok_or(Exit::LIMIT)?.kind {
-                    self.insert(into, STATIC_ADDRESS, alloc)?;
+                    self.insert(into, STATIC_ADDRESS)?;
                 }
             }
         }
@@ -665,17 +659,17 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         holds_pointers(dst)
     }
 
-    fn value_flows(&mut self, value: Value, into: usize, alloc: Alloc<'_>) -> Step<(), F> {
+    fn value_flows(&mut self, value: Value, into: usize) -> Step<(), F> {
         match value {
             Value::Use(op) | Value::Repeat { operand: op, .. } => {
-                self.operand(op, into, alloc)?
+                self.operand(op, into)?
             }
             Value::RawAddress { place, .. } => {
-                let address = self.location(place, alloc)?.address;
-                self.link(address, Flow::Copy(into), alloc)?;
+                let address = self.location(place)?.address;
+                self.link(address, Flow::Copy(into))?;
             }
             Value::Cast { kind, operand, ty } => {
-                self.operand(operand, into, alloc)?;
+                self.operand(operand, into)?;
                 let made_up = match kind {
                     CastKind::FromExposedAddr => true,
                     CastKind::Transmute => {
@@ -693,22 +687,20 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                     self.insert(
                         into,
                         Fact::Region { root: Root::Global, mode: Mode::Shared, how: How::Exact },
-                        alloc,
                     )?;
                 }
             }
             Value::Aggregate { operands, .. } | Value::FormatArgs { args: operands, .. } => {
                 let body = self.body;
                 for op in self::operands(body, operands)? {
-                    self.operand(op, into, alloc)?;
+                    self.operand(op, into)?;
                 }
             }
-            Value::Binary { op: BinOp::Offset, lhs, .. } => self.operand(lhs, into, alloc)?,
+            Value::Binary { op: BinOp::Offset, lhs, .. } => self.operand(lhs, into)?,
             Value::ThreadLocalAddr(_) => {
                 self.insert(
                     into,
                     Fact::Region { root: Root::Global, mode: Mode::Shared, how: How::Exact },
-                    alloc,
                 )?;
             }
             Value::Binary { .. }
@@ -723,9 +715,9 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         Ok(())
     }
 
-    fn store(&mut self, dest: PlaceId, from: usize, alloc: Alloc<'_>) -> Step<(), F> {
-        let address = self.location(dest, alloc)?.address;
-        self.link(address, Flow::Store(from), alloc)?;
+    fn store(&mut self, dest: PlaceId, from: usize) -> Step<(), F> {
+        let address = self.location(dest)?.address;
+        self.link(address, Flow::Store(from))?;
         Ok(())
     }
 
@@ -734,22 +726,22 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         callee: Option<CalleeId>,
         args: impl Iterator<Item = Operand>,
         dest: Option<PlaceId>,
-        alloc: Alloc<'_>,
+
     ) -> Step<(), F> {
         let inputs = self.slot()?;
         if let Some(id) = callee {
             if let Callee::Value(op) = *self.body.callees.get(id.index()).ok_or(Exit::LIMIT)? {
-                self.operand(op, inputs, alloc)?;
+                self.operand(op, inputs)?;
             }
         }
         for op in args {
-            self.operand(op, inputs, alloc)?;
+            self.operand(op, inputs)?;
         }
         let pool = self.slot()?;
         self.slots.get_mut(pool).ok_or(Exit::LIMIT)?.exposure = Exposure::NoLocal;
-        self.link(inputs, Flow::Argument(pool), alloc)?;
+        self.link(inputs, Flow::Argument(pool))?;
         if let Some(d) = dest {
-            self.store(d, pool, alloc)?;
+            self.store(d, pool)?;
         }
         Ok(())
     }
@@ -761,7 +753,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         place: PlaceId,
         context: Option<Local>,
         style: DropStyle,
-        alloc: Alloc<'_>,
+
     ) -> Step<(), F> {
         let ty = self.body.places.get(place.index()).ok_or(Exit::LIMIT)?.ty;
         let target = need_or(self.facts.drop_glue(ty, style))?;
@@ -769,17 +761,17 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         if target.is_some() {
             let pool = self.slot()?;
             self.slots.get_mut(pool).ok_or(Exit::LIMIT)?.exposure = Exposure::NoLocal;
-            self.link(pool, Flow::DropWriteBack(pool), alloc)?;
-            let address = self.location(place, alloc)?.address;
-            self.link(address, Flow::Argument(pool), alloc)?;
+            self.link(pool, Flow::DropWriteBack(pool))?;
+            let address = self.location(place)?.address;
+            self.link(address, Flow::Argument(pool))?;
             if let Some(ctx) = context {
-                self.link(ctx.index(), Flow::Argument(pool), alloc)?;
+                self.link(ctx.index(), Flow::Argument(pool))?;
             }
         }
         Ok(())
     }
 
-    fn settle(&mut self, reachable: &[bool], alloc: Alloc<'_>) -> Step<(), F> {
+    fn settle(&mut self, reachable: &[bool]) -> Step<(), F> {
         let body = self.body;
         for (block, &live) in body.blocks.iter().zip(reachable) {
             if !live {
@@ -788,31 +780,31 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             for row in body.statements.get(block.stmts.range()).ok_or(Exit::LIMIT)? {
                 if let Some((dest, value)) = assignment(body, row.kind)? {
                     let from = self.slot()?;
-                    self.value_flows(value, from, alloc)?;
-                    self.store(dest, from, alloc)?;
+                    self.value_flows(value, from)?;
+                    self.store(dest, from)?;
                 } else {
                     match row.kind {
                         StmtKind::BorrowPlace { dest, place, .. } => {
-                            let address = self.location(place, alloc)?.address;
-                            self.store(dest, address, alloc)?;
+                            let address = self.location(place)?.address;
+                            self.store(dest, address)?;
                         }
                         StmtKind::CallPoly { callee, witness_args, using_args, args, dest, .. } => {
                             let args = operands(body, witness_args)?
                                 .chain(operands(body, using_args)?)
                                 .chain(operands(body, args)?);
-                            self.call_flows(Some(callee), args, dest, alloc)?;
+                            self.call_flows(Some(callee), args, dest)?;
                         }
                         StmtKind::Intrinsic { callee, args, dest, .. } => {
-                            self.call_flows(Some(callee), operands(body, args)?, dest, alloc)?
+                            self.call_flows(Some(callee), operands(body, args)?, dest)?
                         }
                         StmtKind::TailCall { callee, args } => {
-                            self.call_flows(Some(callee), operands(body, args)?, None, alloc)?
+                            self.call_flows(Some(callee), operands(body, args)?, None)?
                         }
                         StmtKind::Suspend { kind: SuspendKind::Do { operand, dest }, .. } => {
-                            self.call_flows(None, core::iter::once(operand), Some(dest), alloc)?;
+                            self.call_flows(None, core::iter::once(operand), Some(dest))?;
                         }
                         StmtKind::DropPlace { place, .. } => {
-                            self.drop_flows(place, None, DropStyle::Ordinary, alloc)?;
+                            self.drop_flows(place, None, DropStyle::Ordinary)?;
                         }
                         StmtKind::DropWith { place, ctx, is_bump_alloc, needs_drop, .. } => {
                             let style = DropStyle::Contextual {
@@ -820,7 +812,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                                 is_bump_alloc,
                                 needs_drop,
                             };
-                            self.drop_flows(place, Some(ctx), style, alloc)?;
+                            self.drop_flows(place, Some(ctx), style)?;
                         }
                         StmtKind::Nop | StmtKind::Assign { .. } | StmtKind::TwoPhaseActivate(_)
                         | StmtKind::LoadPlace { .. } | StmtKind::StorePlace { .. }
@@ -835,7 +827,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                     }
                 }
                 // Drain in statement order for deterministic first-seen witnesses.
-                self.drain(alloc)?;
+                self.drain()?;
             }
         }
         Ok(())
@@ -923,15 +915,15 @@ impl<I: Copy> Scan<I> {
 pub fn scan<F: EffectFacts>(
     body: VerifiedAirBody<'_>,
     facts: &F,
-    alloc: Alloc<'_>,
+
 ) -> Result<Answer<Scan<F::Inst>, F::Need>, ScanError<F::Error>> {
-    finish_got(scan_inner(body, facts, alloc))
+    finish_got(scan_inner(body, facts))
 }
 
 fn scan_inner<F: EffectFacts>(
     body: VerifiedAirBody<'_>,
     facts: &F,
-    alloc: Alloc<'_>,
+
 ) -> Step<Scan<F::Inst>, F> {
     let body = body.view();
     let locals = body.locals.len();
@@ -944,11 +936,11 @@ fn scan_inner<F: EffectFacts>(
         .saturating_add(body.asm_outputs.len())
         .saturating_mul(128);
     let slot_count = locals.checked_add(1).ok_or(Exit::LIMIT)?;
-    let Ok(places) = blaze_own::cap::try_from_elem(None, body.places.len()) else {
+    let Ok(places) = crate::try_fill(None, body.places.len()) else {
         return Err(Exit::LIMIT);
     };
     let places = places;
-    let Ok(slots) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(slot_count) else {
+    let Ok(slots) = crate::try_vec(slot_count) else {
         return Err(Exit::LIMIT);
     };
     let mut w = Walker {
@@ -986,7 +978,7 @@ fn scan_inner<F: EffectFacts>(
             }
         };
         if let Some(f) = fact {
-            w.insert(local, f, alloc)?;
+            w.insert(local, f)?;
         }
     }
     // Verified ranges need not be disjoint. Charge ranges walked outside
@@ -1003,31 +995,31 @@ fn scan_inner<F: EffectFacts>(
             w.charge(idx(outputs.len()))?;
         }
     }
-    let ssa = build_ssa_consts::<F>(body, alloc)?;
-    let cfg = guard(compute_reachable(body, facts, &ssa, alloc)?, alloc);
-    w.settle(&cfg.reachable, alloc)?;
-    let summary = air::summarize::<F>(body, alloc)?;
-    let recursion = guard(recursion::RecursionCtx::new::<F>(body, &ssa, &cfg, &summary, alloc)?, alloc);
-    let Ok(safe) = blaze_own::cap::try_from_elem(false, body.blocks.len()) else {
+    let ssa = build_ssa_consts::<F>(body)?;
+    let cfg = compute_reachable(body, facts, &ssa)?;
+    w.settle(&cfg.reachable)?;
+    let summary = air::summarize::<F>(body)?;
+    let recursion = recursion::RecursionCtx::new::<F>(body, &ssa, &cfg, &summary)?;
+    let Ok(safe) = crate::try_fill(false, body.blocks.len()) else {
         return Err(Exit::LIMIT);
     };
     let mut safe = safe;
-    let cycle = loops::unproved_cycle(body, facts, &cfg, &mut safe, &summary, alloc)?;
+    let cycle = loops::unproved_cycle(body, facts, &cfg, &mut safe, &summary)?;
 
     let mut drops = w.drops.iter().copied();
-    let Ok(via_slots) = blaze_own::cap::try_from_elem(None, hops.len()) else {
+    let Ok(via_slots) = crate::try_fill(None, hops.len()) else {
         return Err(Exit::LIMIT);
     };
     let mut via_slots = via_slots;
     let roots = hops.len().checked_add(1).ok_or(Exit::LIMIT)?;
-    let Ok(latest) = blaze_own::cap::try_from_elem(0usize, roots) else {
+    let Ok(latest) = crate::try_fill(0usize, roots) else {
         return Err(Exit::LIMIT);
     };
-    let mut subs = guard(SubBuf {
+    let mut subs = SubBuf {
         remaining: budget,
         rows: Vec::new(),
         latest,
-    }, alloc);
+    };
     let mut out = Scan {
         hops: hops,
         trusted: EffectSet::PURE,
@@ -1218,7 +1210,7 @@ fn call_events<F: EffectFacts>(
     let explicit = operands(w.body, args.explicit)?.zip(0u32..).map(|(op, i)| (op, Some(i)));
     for (index, (op, explicit_arg)) in contextual.chain(explicit).enumerate() {
         operand_events(w, op, at, out)?;
-        let Ok(param) = Cast::<usize, u32>::narrow(index) else {
+        let Ok(param) = u32::try_from(index) else {
             return Err(Exit::LIMIT);
         };
         if needs_subs {
@@ -1278,16 +1270,17 @@ fn record_target<I: Copy, E>(
 ) -> Result<(), ScanError<E>> {
     match target {
         Target::Body(i) | Target::Allocator(i) => {
-            let Ok(subs_start) = Cast::<usize, u32>::narrow(out.subs.len()) else {
+            let Ok(subs_start) = u32::try_from(out.subs.len()) else {
                 return Err(ScanError::TooManySubs);
             };
-            let Ok(count) = Cast::<usize, u32>::narrow(arg_subs.len()) else {
+            let Ok(count) = u32::try_from(arg_subs.len()) else {
                 return Err(ScanError::TooManySubs);
             };
             let subs_end = subs_start.checked_add(count).ok_or(ScanError::TooManySubs)?;
-            if out.calls.try_reserve(1).is_err() || out.subs.try_extend_from_slice(arg_subs).is_err() {
+            if out.calls.try_reserve(1).is_err() || out.subs.try_reserve(arg_subs.len()).is_err() {
                 return Err(ScanError::TooManySubs);
             }
+            out.subs.extend_from_slice(arg_subs);
             let allocator = matches!(target, Target::Allocator(_));
             out.calls.push(Call { at, target: i, allocator, measure, subs_start, subs_end });
         }
@@ -1528,14 +1521,14 @@ fn compute_reachable<F: EffectFacts>(
     body: AirBodyView<'_>,
     facts: &F,
     ssa: &[Option<Option<Value>>],
-    alloc: Alloc<'_>,
+
 ) -> Step<Reachable, F> {
     let blocks = body.blocks.len();
-    let Ok(reachable) = blaze_own::cap::try_from_elem(false, blocks) else {
+    let Ok(reachable) = crate::try_fill(false, blocks) else {
         return Err(Exit::LIMIT);
     };
     let reachable = reachable;
-    let Ok(selected) = blaze_own::cap::try_from_elem(None, blocks) else {
+    let Ok(selected) = crate::try_fill(None, blocks) else {
         return Err(Exit::LIMIT);
     };
     let mut cfg = Reachable {
@@ -1641,10 +1634,10 @@ const MAX_CONST_ASSERT_DEPTH: usize = 8;
 /// means it was assigned more than once or had its address taken (never folded).
 fn build_ssa_consts<F: EffectFacts>(
     body: AirBodyView<'_>,
-    alloc: Alloc<'_>,
+
 ) -> Step<Vec<Option<Option<Value>>>, F> {
     let locals = body.locals.len();
-    let Ok(defs) = blaze_own::cap::try_from_elem(None, locals) else {
+    let Ok(defs) = crate::try_fill(None, locals) else {
         return Err(Exit::LIMIT);
     };
     let mut defs = defs;
