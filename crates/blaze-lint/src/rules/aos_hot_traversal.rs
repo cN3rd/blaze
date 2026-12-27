@@ -13,7 +13,8 @@
 //! - test code (`TestBits::ANY`) and `#[allow(blaze::aos_hot_traversal)]` /
 //!   `#[expect(blaze::aos_hot_traversal)]` / `#![allow(blaze::aos_hot_traversal)]`.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::rules::scope_track::is_locally_allowed;
 use crate::rules::{Kind, Module, Sink, View, find_loop_body_open, nested_item_end};

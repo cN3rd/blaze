@@ -13,7 +13,7 @@
 //! fn f() { let o = offset_of!(<case>); }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::{DiagCode, Node};
@@ -43,7 +43,7 @@ type Finding = (DiagCode, Option<Node>, Option<Name>);
 
 /// `fn f() { let o = offset_of!(<ty>, <fields>); }`: the findings, the `offset_of!` and its
 /// type as shown.
-fn case(ty: &str, fields: &[&str]) -> (Vec<Finding>, ExprId, std::string::String) {
+fn case(ty: &str, fields: &[&str]) -> (Vec<Finding>, ExprId, alloc::string::String) {
     let (fx, f) = world();
     let mut b = Bb::new();
     let t = b.ty(PNode::Adt(fx.key_of(ty), List::EMPTY));

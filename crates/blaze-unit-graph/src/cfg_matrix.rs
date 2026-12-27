@@ -21,7 +21,12 @@ use core::num::TryFromIntError;
 use blaze_cond::Atom;
 use blaze_cond::cfg::{self, Op};
 use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, AllocFailure, Arena, Erased, Inline, Refused};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Arena;
+use blaze_own::Erased;
+use blaze_own::Inline;
+use blaze_own::Refused;
 use crate::{Scoped, Scratch, scratch};
 
 /// Hard cap on distinct boolean variables (base atoms + Tseitin auxiliaries) per planning call.

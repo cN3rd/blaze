@@ -11,7 +11,12 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_machine::{Batch, BatchReady, Chain, Handler, Perform, Request};
-use blaze_own::{Alloc, Brand, DropWith, FixedVec, Share, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Brand;
+use blaze_own::DropWith;
+use blaze_own::FixedVec;
+use blaze_own::Share;
+use std::vec::Vec;
 
 use super::{DriverVec, FileOps, OpenFileEntry, fmt_into, resolve_path};
 use crate::handle::{
@@ -2129,7 +2134,8 @@ mod tests {
     use crate::{ok, some};
     use crate::request::{ListenOpts, OpenOpts, ReadOpts, SleepOpts, TruncateOpts, WriteFromOpts};
     use crate::sim::Faults;
-    use blaze_own::{testing::heap, with_brand};
+    use blaze_own::testing::heap;
+    use blaze_own::with_brand;
     use core::time::Duration;
 
     #[test]

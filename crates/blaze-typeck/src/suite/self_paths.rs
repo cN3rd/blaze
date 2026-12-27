@@ -15,8 +15,8 @@
 //! rustc_resolve counts the trait of the impl a body is in among the traits in scope
 //! (`traits_in_scope` adds `current_trait_ref`), so `Self::g()` needs no `use`.
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, differences};
 use crate::body::IntSuffix;

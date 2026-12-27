@@ -28,7 +28,8 @@ use blaze_id::{CrateItemKey, ItemKey};
 use blaze_ids::ContentId;
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::tables::head::{Known, KnownHeads, WANT_BYTES, want_bytes};
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
 

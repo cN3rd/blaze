@@ -38,8 +38,10 @@
 
 use core::fmt;
 
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Arena, DropWith};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::DropWith;
 use crate::atoms::wide;
 use crate::GuardedVec;
 use crate::guarded::{Guarded, guard};

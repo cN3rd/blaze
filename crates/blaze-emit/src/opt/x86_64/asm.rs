@@ -43,7 +43,8 @@ use blaze_lir::{
     Op, Ty, View,
     func::{AsmOperandKind, AsmPieceRec, AsmRec, RefId, RefKind},
 };
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use core::num::NonZeroU8;
 use crate::pass::scratch_vec;
 use blaze_tier::{Emitted, Names, Outside, Reloc, RelocKind, TierError};

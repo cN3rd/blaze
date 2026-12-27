@@ -23,7 +23,8 @@
 //!    convergent call expression and the divergent branch condition range.
 // #![blaze::sans_io]
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_ty::effect_ty::EffectSet;
 
 use crate::body::{Expr, Pat};
@@ -678,11 +679,11 @@ mod tests {
         let sub_f32 = fx.ty(PNode::Adt(sub_adt, f32_arg));
         let var_f32 = fx.ty(PNode::Adt(var_adt, f32_arg));
 
-        let is_pos = fx.func("is_pos", 0, &[var_f32], bool_, std::vec::Vec::new());
-        let barrier = fx.func("workgroup_barrier", 0, &[], unit, std::vec::Vec::new());
+        let is_pos = fx.func("is_pos", 0, &[var_f32], bool_, alloc::vec::Vec::new());
+        let barrier = fx.func("workgroup_barrier", 0, &[], unit, alloc::vec::Vec::new());
         fx.set_attrs(barrier, TypeAttrs(TypeAttrs::DEVICE | TypeAttrs::CONVERGENT));
 
-        let kernel = fx.func("kernel", 0, &[uni_f32, sub_f32, var_f32, bool_], unit, std::vec::Vec::new());
+        let kernel = fx.func("kernel", 0, &[uni_f32, sub_f32, var_f32, bool_], unit, alloc::vec::Vec::new());
         fx.set_attrs(kernel, TypeAttrs(TypeAttrs::DEVICE));
         fx.finish();
 
@@ -805,7 +806,7 @@ mod tests {
         let mut tr = UniformityTracker::with_plant_in(plant, h.alloc());
 
         // Reference oracle mirroring the exact control-flow uniformity stack.
-        let mut oracle_stack: std::vec::Vec<(Uniformity, bool)> = std::vec::Vec::new();
+        let mut oracle_stack: alloc::vec::Vec<(Uniformity, bool)> = alloc::vec::Vec::new();
         let mut oracle_cur = Uniformity::Uniform;
 
         let steps = tape.range(1..25, "steps");

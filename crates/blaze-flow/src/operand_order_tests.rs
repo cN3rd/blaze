@@ -11,7 +11,7 @@
 //! copy _1)` and `(copy _1, move _1)` (a read, then the move). CONTROL (rule 23):
 //! `Plant::OperandsAtEntry` (the form before) finds nothing in the positive.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use blaze_own::Inline;
 

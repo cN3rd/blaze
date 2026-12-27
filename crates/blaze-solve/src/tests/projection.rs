@@ -1,7 +1,7 @@
 //! Object requirements may use the same projection at several binder depths.
 
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::Vec;
+use std::vec::Vec as CapVec;
+use std::vec::Vec;
 use crate::guarded::guard;
 use crate::assembly::{Cx, EnvId, Goal, Langs, Via};
 use crate::builtin::{Callable, ClosureKind, callable, projection_index, replace_projections};
@@ -197,7 +197,7 @@ fn gat_arity_is_checked_even_for_a_constant_impl_value() -> Result<(), Stop> {
         Ok(file) => file,
         Err(e) => panic!("GAT declarations: {e}"),
     };
-    let decls: alloc::vec::Vec<_> = file.decls.iter().map(|(line, decl)| (*line, decl)).collect();
+    let decls: std::vec::Vec<_> = file.decls.iter().map(|(line, decl)| (*line, decl)).collect();
     let world = match World::build(&decls) {
         Ok(world) => world,
         Err(e) => panic!("GAT world: {e}"),

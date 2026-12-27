@@ -6,7 +6,9 @@
 use crate::tests::{must_err_msg, must_ok_msg, must_some_msg};
 use core::fmt::Write as _;
 
-use blaze_own::{Alloc, FixedString, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use alloc::vec::Vec;
 
 use crate::{
     Block, BlockKind, Builder, Flags, Full, Func, IntCond, Op, Ty, View,

@@ -4,7 +4,10 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, SharedAlloc, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 use crate::guard_vec;
 use crate::static_profile::table::{ParallelStaticProfile, StaticProfile};
 pub use crate::static_profile::table::{

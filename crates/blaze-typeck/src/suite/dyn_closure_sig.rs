@@ -41,7 +41,7 @@
 //!
 //! Prints: `test suite::dyn_closure_sig::<name> ... ok` for each test.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::columns::Checked;

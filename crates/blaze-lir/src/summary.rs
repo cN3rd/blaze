@@ -5,7 +5,8 @@
 use core::alloc::Allocator;
 use core::convert::Infallible;
 
-use blaze_own::{Erased, cap::Vec};
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::{
     Block, Flags, Op, Ty, View, guard_vec, index,

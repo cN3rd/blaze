@@ -27,7 +27,8 @@ use blaze_launch::bundle_archive::{BundleArchiveError, BundleArchiveView};
 use blaze_launch::wire::{self, List, RecordId};
 use blaze_launch::{CodeId, Slot, Tier, Txn};
 use blaze_own::blaze_int::idx;
-use blaze_own::{SharedAlloc, cap};
+use blaze_own::SharedAlloc;
+use blaze_own::cap;
 use crate::wide;
 
 use crate::bzex::{
@@ -388,7 +389,7 @@ impl core::error::Error for StoreReadError {}
 pub trait RecordStore {
     /// Appends the raw bytes for `id` into `out` and returns `Ok(true)`, or returns `Ok(false)`
     /// if `id` is absent.
-    fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreReadError>;
+    fn read_record(&self, id: RecordId, out: &mut std::vec::Vec<u8>) -> Result<bool, StoreReadError>;
 }
 
 /// Stable handle to an exported function slot inside an [`EmbeddedRuntime`].
@@ -1087,7 +1088,7 @@ impl EmbeddedRuntime {
         mut opts: EmbedOpts,
     ) -> Result<Self, EmbedError> {
         let alloc = opts.alloc.local();
-        let mut storage = blaze_own::cap::Vec::new();
+        let mut storage = std::vec::Vec::new();
         let bytes = &mut storage;
         let found = { store.read_record(root_id, bytes) }.map_err(EmbedError::Store)?;
         if !found {
@@ -1930,7 +1931,7 @@ mod tests {
     }
 
     impl RecordStore for MemStore<'_> {
-        fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreReadError> {
+        fn read_record(&self, id: RecordId, out: &mut std::vec::Vec<u8>) -> Result<bool, StoreReadError> {
             match self.entries.get(&id.0) {
                 Some(bytes) => {
                     out.extend_from_slice(bytes);
@@ -2012,7 +2013,7 @@ mod tests {
                 fixups: List::of(&[]),
                 unwind: None,
             };
-            let mut bytes = blaze_own::cap::Vec::new();
+            let mut bytes = std::vec::Vec::new();
             record.encode(&mut (&mut bytes, alloc));
             let id = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
             let caller = ReloadItem::launch_record("caller", id, bytes.as_slice(), &[1], Tier::Zero);
@@ -2153,7 +2154,7 @@ mod tests {
             fixups: List::of(&[]),
             unwind: None,
         };
-        let mut encoded_rec = blaze_own::cap::Vec::new();
+        let mut encoded_rec = std::vec::Vec::new();
         rec.encode(&mut (&mut encoded_rec, alloc));
         let rec_id = RecordId(*blake3::hash(encoded_rec.as_slice()).as_bytes());
 

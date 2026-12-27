@@ -28,7 +28,9 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 use blaze_ty::effect_ty::{EffectSet, LoweringMode};
 use blaze_ty::inline_closure::{
     EnclosingControlCtx, InlineCheckError, InlineClosureError, InlineClosureParam, InlineParamUse,
@@ -520,7 +522,8 @@ impl fmt::Display for PureInlineError {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, testing::heap};
+    use blaze_own::DropWith;
+    use blaze_own::testing::heap;
     use blaze_ty::effect_ty::{EffectSet, LoweringMode};
     use blaze_ty::inline_closure::{
         EnclosingControlCtx, InlineCheckError, InlineClosureError, InlineClosureParam,

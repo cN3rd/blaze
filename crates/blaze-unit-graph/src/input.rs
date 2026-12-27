@@ -4,7 +4,8 @@
 use core::cmp::Ordering;
 
 use blaze_manifest::layout::{ArtifactSpec, DepKind, GitRef, Member, PackageMeta, Source};
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 use edition::PackageEdition;
 
 use crate::{Scratch, Text, scratch_capacity};

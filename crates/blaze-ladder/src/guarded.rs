@@ -9,7 +9,8 @@ use core::mem::ManuallyDrop;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 
 // Accept any allocator borrow in the teardown callback so the guard stays covariant in `'a`.
 pub(crate) type Guarded<'a, T> = (T, Alloc<'a>);

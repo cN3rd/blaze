@@ -24,7 +24,10 @@ use blaze_format::zero_copy::align_up;
 use blaze_format::{ALIGN, FormatError, HEADER_LEN, Record, Slice, Writer};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_own::cap::{BrandedVecIdx, Vec};
-use blaze_own::{Alloc, BrandedAlloc, DropWith, Int};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
+use blaze_own::Int;
 
 use crate::scratch::{scoped_vec, scratch_map};
 
@@ -1426,7 +1429,8 @@ fn textual_of<'a>(strings: &'a str, rows: &'a [TextualRow]) -> impl ExactSizeIte
 #[cfg(test)]
 mod prefix_probe {
     use blaze_format::AlignedIn;
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
     use blaze_id::{ContentId, ItemKey};
     use blaze_sim::{Broke, Config, Tape};
 

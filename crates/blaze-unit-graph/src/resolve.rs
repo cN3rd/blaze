@@ -2,13 +2,16 @@
 //! roots. Both are explicit worklists (no recursion); every set grows only, so the fixpoint is
 //! reached whatever order the work is taken in (the property tests take it in drawn orders).
 
+use alloc::vec::Vec;
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_manifest::layout::{DepKind, ExtraKind};
 use blaze_manifest::lock::{GitReference, Lock, LockId, LockSource, git_url, is_git_oid};
-use blaze_own::cap::{BTreeMap, CompactVec, Vec as CapVec};
-use blaze_own::{Alloc, BTreeSet, String};
+use blaze_own::cap::{BTreeMap, Vec as CapVec};
+use blaze_own::Alloc;
+use alloc::collections::BTreeSet;
+use blaze_own::String;
 
 use crate::input::{Ask, Bin, CfgAtom, DepSource, FeatureValue, HostFeatureSide, HostUnitAsk, HostUnitKind, Lib, OutsidePatch, Package, Resolver, TargetDesc};
 use crate::extra::{Extra, has_test_cfg};
@@ -73,7 +76,7 @@ enum Work<'s> {
 }
 
 // One cleanup grant for the entire column. Each package/node keeps just a compact row.
-struct Rows<'a, T>(CapVec<CompactVec<T>>, Alloc<'a>);
+struct Rows<'a, T>(CapVec<Vec<T>>, Alloc<'a>);
 
 impl<T> Drop for Rows<'_, T> {
     fn drop(&mut self) {
@@ -84,7 +87,7 @@ impl<T> Drop for Rows<'_, T> {
 fn rows<'a, T>(len: usize, alloc: Alloc<'a>) -> Rows<'a, T> {
     let mut rows = Rows(CapVec::with_capacity(len.min(crate::MAX_INITIAL_CAPACITY)), alloc);
     for _ in 0..len {
-        rows.0.push(CompactVec::new());
+        rows.0.push(Vec::new());
     }
     rows
 }
@@ -117,7 +120,7 @@ struct State<'s, 'a> {
     work: Scratch<'a, Work<'s>>,
 }
 
-fn set<'a>(bits: &mut CompactVec<u64>, at: usize, root: LockId) -> Result<bool, UnitError<'a>> {
+fn set<'a>(bits: &mut Vec<u64>, at: usize, root: LockId) -> Result<bool, UnitError<'a>> {
     let (word, bit) = (at / 64, 1u64 << (at % 64));
     if bits.len() <= word {
         bits.try_resize(word + 1, 0).map_err(UnitError::Allocation)?;
@@ -171,11 +174,11 @@ enum CachedLock {
 // Stage all four replacement rows together. After the swaps this owns the
 // previous answer's rows instead, including when a package is answered twice.
 struct PackageRows {
-    holds: CompactVec<(bool, bool)>,
-    cached: CompactVec<CachedLock>,
+    holds: Vec<(bool, bool)>,
+    cached: Vec<CachedLock>,
     sorted: CapVec<LockId>,
-    paths: CompactVec<LockId>,
-    aliases: CompactVec<usize>,
+    paths: Vec<LockId>,
+    aliases: Vec<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -413,7 +416,7 @@ pub struct Resolution<'l, 'a> {
     /// Root `[patch.*]` entries whose `path` left the layout's anchor: named via
     /// [`UnitError::PathOutsideAnchor`] if a `LockSource::Path` entry of that package is reached
     /// while still unanswered.
-    first_outside: blaze_own::BTreeMap<Text<'a>, usize, Alloc<'a>>,
+    first_outside: alloc::collections::BTreeMap<Text<'a>, usize, Alloc<'a>>,
     outside_patches: Scratch<'a, OutsidePatch<'a>>,
     plant: Plant,
 }
@@ -481,7 +484,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             cached_locked: rows(n, alloc),
             aliases: rows(n, alloc),
             patch_paths: rows(n, alloc),
-            first_outside: blaze_own::BTreeMap::new_in(alloc),
+            first_outside: alloc::collections::BTreeMap::new_in(alloc),
             outside_patches: scratch(alloc),
             plant: Plant::None,
         }
@@ -585,11 +588,11 @@ impl<'l, 'a> Resolution<'l, 'a> {
         package.extras.sort_unstable_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
         let capacity = package.deps.len().min(crate::MAX_INITIAL_CAPACITY);
         let mut staged = PackageRows {
-            holds: <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?,
-            cached: CompactVec::new(),
+            holds: <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?,
+            cached: Vec::new(),
             sorted: CapVec::new(),
-            paths: CompactVec::new(),
-            aliases: CompactVec::new(),
+            paths: Vec::new(),
+            aliases: Vec::new(),
         };
         let PackageRows { holds, cached, sorted, paths, aliases, .. } = &mut staged;
         for dep in package.deps.iter_mut() {

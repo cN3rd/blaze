@@ -13,7 +13,9 @@ mod solver;
 #[cfg(test)]
 mod solver_tests;
 
-use blaze_own::{Erased, Vec, cap::Soa};
+use blaze_own::Erased;
+use alloc::vec::Vec;
+use blaze_own::cap::Soa;
 use core::alloc::Allocator;
 
 use crate::ScratchVec;

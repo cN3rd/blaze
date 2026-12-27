@@ -22,7 +22,8 @@
 //!    corresponding point". A local moved before every suspension contributes no storage.
 //!    The flow layer computes this from the same saved locals it uses for the state layout.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::body::{Capture, Expr};
 use crate::diag::At;

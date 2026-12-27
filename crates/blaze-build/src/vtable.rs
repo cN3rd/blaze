@@ -31,7 +31,9 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::Conv;
 use blaze_lir::{BlockKind, Builder, Flags, Full, IntCond, Op, Ty, Value};
-use blaze_own::{Alloc, AllocFailure, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec as CapVec;
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_typeck::{CheckError, ItemKey, List, PNode, PTy, PTys, PortableTys, UintTy};
 pub use crate::synthetic_item::{
@@ -216,7 +218,7 @@ impl<'a> Shape<'a> {
         }
         let Shape { words, prefix, tys, .. } = &mut shape;
         // The traversal stack determines order. Keep lookup and fallible growth together.
-        let mut seen = blaze_own::cap::BTreeMap::new();
+        let mut seen = alloc::collections::BTreeMap::new();
         let mut stack = CapVec::new();
         let mut copied = CapVec::new();
         let mut parent_with_self = CapVec::new();

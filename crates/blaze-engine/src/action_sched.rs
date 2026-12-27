@@ -38,9 +38,12 @@ use core::hint;
 use core::sync::atomic::{self, AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 
 use blaze_id::ContentId;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::{Alloc, AllocFailure, DropWith, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::SharedAlloc;
 
 /// Default deterministic PRNG seed for victim selection when none is overridden.
 pub const DEFAULT_SCHED_SEED: u64 = 0x517C_C1B7_2722_0A95;

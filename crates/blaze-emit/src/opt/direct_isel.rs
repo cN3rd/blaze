@@ -26,7 +26,12 @@ use blaze_lir::{
     func::{Conv, FnAttrs, Head, ParamKind, ParamRec, RefId, RefKind, Sig, SigId, SigRec, SlotId, SlotKind, SlotRec},
     op::{Layout, WalkError, Word, walk},
 };
-use blaze_own::{Alloc, BrandedAlloc, DropWith, Int, cap::{self, BrandedVec}};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
+use blaze_own::Int;
+use blaze_own::cap;
+use blaze_own::cap::BrandedVec;
 use blaze_tier::{CallClobbers, Emitted, Machine, Names, Os, Outside, TierError, TierName};
 
 use crate::lower_shared::{A64Shuffle, vector_alu};
@@ -4617,7 +4622,12 @@ mod tests {
         builder::{MemAttrs, Param, Variadic},
         func::{Conv, FnAttrs, Head, LirTables, ParamFactsRec, ParamKind, ParamRec, RefKind, Sig, SlotId, SlotKind, SlotRec},
     };
-    use blaze_own::{Alloc, DropWith, Int, LinearGuard, cap, testing::heap};
+    use blaze_own::Alloc;
+    use blaze_own::DropWith;
+    use blaze_own::Int;
+    use blaze_own::LinearGuard;
+    use blaze_own::cap;
+    use blaze_own::testing::heap;
     use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces};
 
     use super::{

@@ -28,7 +28,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use core::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
 
 use crate::comptime::{GuestEffect, GuestEvent, Nanos};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::errno::{Errno, Os};
 use crate::sys::{DirEnt, Fault, Fd, Kind, Limits, Ret, StatOut, Sys, SysOpts, SysState, consts, mmap_allowed, mprotect_allowed};

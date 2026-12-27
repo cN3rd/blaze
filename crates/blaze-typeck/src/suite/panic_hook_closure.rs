@@ -55,7 +55,7 @@
 //!
 //! Prints: `test suite::panic_hook_closure::<name> ... ok` for each of the two tests.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::columns::Checked;

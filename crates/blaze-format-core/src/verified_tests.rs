@@ -10,10 +10,11 @@
 use blaze_own::cap::VecCompat;
 use std::borrow::ToOwned;
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use alloc::vec::Vec as CapVec;
 use blaze_sim::{Broke, Config, Tape};
 use core::mem::{align_of, size_of};
 
@@ -799,8 +800,8 @@ fn root_checked(root: &Root, buffer: &[u8]) -> Result<RootModel, FormatError> {
 /// The format's rules, byte by byte, from scratch: the fuzz's oracle.
 mod reference {
     use std::format;
-    use std::string::String;
-    use std::vec::Vec;
+    use alloc::string::String;
+    use alloc::vec::Vec;
 
     use super::{Kind, LeafModel, NodeModel, RootModel};
     use crate::HEADER_LEN;

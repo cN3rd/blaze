@@ -38,8 +38,8 @@
 //! Planted bug: `Plant::LubReborrowOff` (a noop reborrow counts as an adjustment): caught by
 //! `control_without_the_reborrow_rule_the_last_arm_is_e0308`.
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::body::Expr;

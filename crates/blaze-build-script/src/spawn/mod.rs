@@ -36,8 +36,9 @@ pub use request::{
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure};
+use std::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 
 use guarded::GuardedVec;
 

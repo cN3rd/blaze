@@ -6,8 +6,8 @@
 //! (`BodyPath::lang`), resolved by `World::lang_path`.
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{Want, callee, check_body, expect};
 use crate::columns::{AdjustKind, UnionPat};

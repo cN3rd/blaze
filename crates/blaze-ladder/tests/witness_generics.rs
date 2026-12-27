@@ -272,7 +272,7 @@ mod native_harness {
     use blaze_launch_rt::run_mode::bind::{Bind, BindError};
     use blaze_launch_rt::run_mode::{Act, Event, Memory, NativeMemory, Plant, RecordSource, RunMode, RunModeError, TierState};
     use blaze_ladder::Covariant;
-    use blaze_own::cap::Vec as CapVec;
+    use std::vec::Vec as CapVec;
     use blaze_run::SlotId;
 
     unsafe extern "C" fn test_memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8 {
@@ -349,7 +349,7 @@ mod native_harness {
     ) -> PlacedProgram {
         let a = alloc();
         let shared = blaze_own::SharedAlloc::global();
-        let reg = blaze_own::Box::leak_static(blaze_own::Box::new_in(
+        let reg = std::boxed::Box::leak_static(std::boxed::Box::new_in(
             must_ok(blaze_launch_rt::unwind_reg::Registry::new_in(512, shared), "unwind reg"),
             shared,
         ));
@@ -357,7 +357,7 @@ mod native_harness {
         let mut mem = must_ok(NativeMemory::new(EmptyBind, a, shared, unwind), "NativeMemory::new");
         let mut mode = RunMode::new(a);
         // RunMode writes actions through its capability sink.
-        let mut acts = blaze_own::cap::Vec::new();
+        let mut acts = std::vec::Vec::new();
 
         let entry_sym = walk.symbol(0);
         let _entry_slot = must_ok(mode.start(entry_sym, &mut (&mut *acts, a)), "mode.start");
@@ -378,7 +378,7 @@ mod native_harness {
             sym_to_slot.insert(sym.0, SlotId(index));
         }
 
-        let mut wire = blaze_own::cap::Vec::new();
+        let mut wire = std::vec::Vec::new();
         let mut seq = 1u64;
         if enable_tier_up {
             must_ok(TierUpDown::Enable { threshold: TIER_UP_CALL_THRESHOLD, max_inflight: 4 }
@@ -479,7 +479,7 @@ mod native_harness {
     ) {
         let a = alloc();
         let opt_id = RecordId(blaze_ids::b3::hash(&opt_code_bytes));
-        let mut ready_wire = blaze_own::cap::Vec::new();
+        let mut ready_wire = std::vec::Vec::new();
         must_ok(TierUpDown::Ready(TierUpReady {
             slot,
             symbol: WireSymbol(symbol),
@@ -491,7 +491,7 @@ mod native_harness {
         .encode_into(seq, &mut (&mut *ready_wire, a)),
         "encode TierUpDown::Ready");
         // RunMode writes actions through its capability sink.
-        let mut acts = blaze_own::cap::Vec::new();
+        let mut acts = std::vec::Vec::new();
         must_ok(placed.mode.on(Event::Frame(ready_wire.as_slice()), &mut (&mut *acts, a)), "mode.on Ready");
         assert_eq!(
             acts.as_slice(),

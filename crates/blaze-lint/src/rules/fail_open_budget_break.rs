@@ -2,7 +2,8 @@
 
 use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::func_scan::is_for_loop_start;
 use super::scope_track::is_locally_allowed;

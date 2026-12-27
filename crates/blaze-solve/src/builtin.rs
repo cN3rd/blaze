@@ -36,8 +36,9 @@
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, Vec};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::assembly::{BuiltinSource, Cand, Cx, Rule as CandRule, Source, Step};
 use crate::error::{Limit, Malformed, ParamHead, SolveError, Stop, Unsupported};
@@ -2163,7 +2164,7 @@ pub(crate) fn usize_ty<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>) -> Result<Ty
 #[cfg(test)]
 mod tests {
     use super::{portable_params, union_heads};
-    use blaze_own::Vec;
+    use alloc::vec::Vec;
     use crate::error::{Malformed, SolveError, Stop};
     use crate::facts::Portable;
     use crate::fold::Scratch;
@@ -2219,7 +2220,7 @@ goal <?f0 as Pointee>::Metadata == () => yes
             Err(error) => panic!("{error}"),
         };
         let alloc = blaze_own::testing::heap().alloc();
-        let mut decls = blaze_own::cap::Vec::new();
+        let mut decls = alloc::vec::Vec::new();
         decls.reserve(file.decls.len());
         for (line, decl) in &file.decls {
             decls.push((*line, decl));

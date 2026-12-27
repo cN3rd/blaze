@@ -14,8 +14,8 @@
 //! `u8`'s), but needs more depth than a limit of 3 gives.
 
 use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
+use std::string::String;
+use std::vec::Vec;
 
 use blaze_own::Alloc;
 
@@ -60,7 +60,7 @@ fn ask_in_order(asks: &[(&str, u32)]) -> Vec<Answer> {
         let mut tys = TestTys::new();
         let mut vars = std::collections::HashMap::new();
         let mut solver = Solver::new_in(alloc);
-        let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
         let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|s| format!("the env: {s:?}"))?;
         let mut out = Vec::new();
         for &(name, limit) in asks {

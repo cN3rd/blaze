@@ -11,7 +11,11 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard, TextHead};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::TextHead;
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
@@ -57,7 +61,7 @@ pub fn instantiate_array_ty(
     argument: impl Fn(u32) -> Option<ComptimeArg>,
 ) -> Result<Option<Ty>, LinearConstError> {
     let mut offset = length.offset();
-    let mut operands = blaze_own::Vec::new_in(cx.tys.allocator());
+    let mut operands = alloc::vec::Vec::new_in(cx.tys.allocator());
     if offset < 0 {
         return Ok(None);
     }

@@ -1,6 +1,7 @@
 //! Cutoff observations over checked, persisted declaration rows.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::FileItemsView;
 
 use super::{CutoffRow, EarlyCutoffStats, ItemIdentityKey, join_cutoff};

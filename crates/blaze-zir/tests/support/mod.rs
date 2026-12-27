@@ -1,6 +1,8 @@
 //! Keep test allocations tied to their original grant through assertions and unwinding.
 
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 
 #[allow(dead_code)]
 pub(crate) fn pinned_library(workspace: &std::path::Path) -> Result<std::path::PathBuf, String> {

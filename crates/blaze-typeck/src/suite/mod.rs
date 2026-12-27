@@ -18,8 +18,8 @@
 //!   first impl whose header unifies): `control_ambiguity_by_order`.
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::columns::{AdjustKind, Checked};
 use crate::diag::DiagCode;
@@ -1046,7 +1046,7 @@ fn solver_cases_over_terms() {
     let all = |_: &str| true;
     // The runner catches a case's panic and reports it; the default hook would print each.
     let hook = std::panic::take_hook();
-    std::panic::set_hook(std::boxed::Box::new(|_| {}));
+    std::panic::set_hook(alloc::boxed::Box::new(|_| {}));
     let base = run_all_with(&all, &TestTys::new);
     let real = run_all_with(&all, &|| crate::infer::Terms::new_in(blaze_own::testing::heap().alloc()));
     std::panic::set_hook(hook);
@@ -1054,7 +1054,7 @@ fn solver_cases_over_terms() {
     let real = real.unwrap_or_else(|e| panic!("the case files: {e:?}"));
     let only_real: Vec<&String> = real.failures.iter().filter(|f| !base.failures.contains(f)).collect();
     // One line per kind of failure (the text after the case's name), with its count.
-    let mut kinds: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    let mut kinds: alloc::collections::BTreeMap<String, u32> = alloc::collections::BTreeMap::new();
     for f in &only_real {
         let why = f.split("): ").nth(1).unwrap_or(f);
         *kinds.entry(why.chars().take(140).collect()).or_default() += 1;

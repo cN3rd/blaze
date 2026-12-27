@@ -3,7 +3,8 @@
 // #![deny(blaze::sans_io_core)]
 
 use blaze_int::{Int, Narrowed};
-use blaze_own::{AllocFailure, cap::Vec};
+use blaze_own::AllocFailure;
+use std::vec::Vec;
 use core::alloc::Allocator;
 
 const HEADER: usize = 5;

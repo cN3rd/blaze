@@ -26,7 +26,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use blaze_own::{Alloc, Int, blaze_int::idx};
+use blaze_own::Alloc;
+use blaze_own::Int;
+use blaze_own::blaze_int::idx;
 use blaze_surface::{Edition, ItemDetail};
 use blaze_zir::body::{Cfg, CfgAnswer, ZirBody};
 

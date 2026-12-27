@@ -17,7 +17,8 @@ use blaze_ids::Hasher;
 use blaze_scope::body_macros::Prepares;
 use blaze_typeck::zir::{InlineForKind, InlineForSite};
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, Rc};
+use blaze_own::Alloc;
+use std::rc::Rc;
 use crate::guarded::OwnedVec;
 use blaze_typeck::{
     self as tc, Checked, ItemKey, List, Mutbl, PNode, PTy, PTys, PortableTys,

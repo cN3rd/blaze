@@ -31,7 +31,8 @@ use std::time::Instant;
 
 use blaze_build_script::shelf_pins;
 use blaze_build_script::toolchain::{self, ClangPin, Sysroot};
-use blaze_own::{Alloc, Heap};
+use blaze_own::Alloc;
+use blaze_own::Heap;
 use blaze_pins::{CLANG_JSON, CLANG_PATH};
 
 use crate::guarded::Scratch;

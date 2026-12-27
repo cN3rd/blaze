@@ -26,7 +26,8 @@
 //! itself is rules/coroutine.rs's).
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::body::{BinOp, Capture, Expr, Pat, Stmt, UnOp};
 use crate::columns::{CaptureKind, SigFrom, SupertraitOrigin, UsingPassMode};

@@ -20,8 +20,9 @@ use core::cmp::Ordering;
 use core::fmt;
 
 use blaze_int::Cast;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Erased};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Erased;
 
 use crate::cx::TyCx;
 use crate::guarded::GuardedVec;

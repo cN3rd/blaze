@@ -40,8 +40,10 @@ use blaze_format::FormatError;
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx as wide;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Arena, Bump};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::Bump;
 use blaze_surface::{BuildError, CrateRootView, RecordBytes, ScopeView};
 #[cfg(test)]
 use blaze_surface::ScopeBuilder;
@@ -1741,7 +1743,7 @@ mod sizing_tests {
     #[test]
     fn deep_module_chains_size_by_deduplicated_output() {
         const DEPTH: usize = 48;
-        let mut src = std::string::String::with_capacity(4096);
+        let mut src = alloc::string::String::with_capacity(4096);
         src.push_str("#![no_core]\n");
         for i in 0..DEPTH {
             if i == DEPTH / 2 {
@@ -1826,7 +1828,7 @@ mod sizing_tests {
     fn macro_exports_and_long_names_do_not_reallocate_blob() {
         let long_prefix = "very_long_module_scope_identifier_prefix_".repeat(6);
         assert!(long_prefix.len() > 240);
-        let mut src = std::string::String::with_capacity(64 << 10);
+        let mut src = alloc::string::String::with_capacity(64 << 10);
         src.push_str("#![no_core]\n#[macro_export]\nmacro_rules! emit_exported { ($name:ident) => { #[macro_export] macro_rules! $name { () => {} } }; }\n");
         for m in 0..8usize {
             let _ = writeln!(src, "pub mod sub_{m} {{");
@@ -1887,7 +1889,7 @@ mod sizing_tests {
     fn broom_tree_trunk_and_many_leaves_do_not_rehash_chain_places() {
         const TRUNK: usize = 48;
         const LEAVES: usize = 200;
-        let mut src = std::string::String::with_capacity(16 << 10);
+        let mut src = alloc::string::String::with_capacity(16 << 10);
         src.push_str("#![no_core]\n");
         for i in 0..TRUNK {
             let _ = writeln!(src, "pub mod t{i} {{");

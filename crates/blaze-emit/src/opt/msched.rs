@@ -31,7 +31,10 @@
 //!    `note_idx`) in lockstep with zero note remapping.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, BrandedAlloc, cap::{BrandedVec, Vec}};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::cap::BrandedVec;
+use alloc::vec::Vec;
 use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
 use crate::scalar::{
     at, ceil_usize, set_at as set, to_idx, u8_or_max as u8_of, u32_or_max as u32_of,
@@ -3142,8 +3145,8 @@ mod tests {
             use crate::test_support::must_ok_msg;
 
             let enc_out = must_ok_msg(mencode(&func, alloc), "mencode must succeed after scheduling");
-            let mut bytes: blaze_own::Vec<u8, Alloc<'static>> =
-                blaze_own::Vec::with_capacity_in(enc_out.words.len() * 4, alloc);
+            let mut bytes: alloc::vec::Vec<u8, Alloc<'static>> =
+                alloc::vec::Vec::with_capacity_in(enc_out.words.len() * 4, alloc);
             for &w in enc_out.words.iter() {
                 for b in w.to_le_bytes() {
                     bytes.push(b);

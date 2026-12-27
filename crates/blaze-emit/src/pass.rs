@@ -3,7 +3,10 @@
 //! of patches the pass kept (no second walk of the input).
 
 use core::alloc::Allocator;
-use blaze_own::{Int, blaze_int::{Cast, idx}, cap};
+use blaze_own::Int;
+use blaze_own::blaze_int::Cast;
+use blaze_own::blaze_int::idx;
+use blaze_own::cap;
 
 use blaze_lir::{
     Block, Flags, IntCond, Op, Scalar, Ty, Value, View,

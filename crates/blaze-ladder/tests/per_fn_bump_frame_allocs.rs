@@ -26,8 +26,9 @@ use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Reco
 use blaze_ladder::run::make_one::{Maker, NamesRecords, walk_records};
 use blaze_ladder::run::{OverflowChecks, RunError};
 use blaze_ladder::symbols::encode_instance_into;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, Arena};
+use std::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;

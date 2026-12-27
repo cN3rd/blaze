@@ -28,7 +28,9 @@ mod table;
 
 use core::{alloc::Allocator, ops::Range};
 
-use blaze_own::{Alloc, Int, cap};
+use blaze_own::Alloc;
+use blaze_own::Int;
+use blaze_own::cap;
 
 use crate::{Code, ScratchVecGuard, guard_scratch};
 

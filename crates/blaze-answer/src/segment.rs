@@ -6,7 +6,8 @@
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Kind, Name};
 use blaze_id::ContentId;
-use blaze_own::{LenIdx, cap::Vec};
+use blaze_own::LenIdx;
+use alloc::vec::Vec;
 
 use crate::bytes::{arr, filter_has, filter_set, filter_words, hash, len64, packed_bytes, put_u16, put_u32, put_u64, search_u32, u16_at, u32_at, u64_at, unpack};
 use crate::{AnswerError, CellDigest, CellNo, DIGEST_BYTES, FORMAT, Flags, MAX_ROWS_PER_SEGMENT, MAX_TASKS, Plant, SEGMENT_MAGIC, Serial, TaskId};

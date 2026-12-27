@@ -2,7 +2,8 @@
 //! tests' arena (`testing::TestTys`) is its model. Every operation is iterative in the arena
 //! (no recursion on a term's depth) and allocates only in the arena's own pools.
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::error::SolveError;
 use crate::term::{Def, FnPtrHeader, Flags, List, Markers, Ty, TyKind, VarKind};

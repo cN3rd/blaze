@@ -10,7 +10,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 /// The domain of a file's digest (`Input::File`, `present`, `Seen::Read`).
 pub const FILE_DOMAIN: &str = "blaze v2 spawn file 1";
@@ -81,7 +81,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
 
     use super::*;
 

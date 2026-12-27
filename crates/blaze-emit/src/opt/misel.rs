@@ -32,7 +32,8 @@ use blaze_lir::{
     ty::Form,
 };
 use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_tier::{
     Arch, CallClobbers, Emitted, Live, LoopHeader, Machine, Named, Names, Os, Outside, Place,
     Poll, Reg, RegSet, Reloc, RelocKind, TierError, TierName,
@@ -3019,9 +3020,9 @@ pub(super) struct TargetTable<'a> {
 impl<'a> TargetTable<'a> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            targets: guard_scratch(blaze_own::cap::Vec::new(), alloc),
-            names: guard_scratch(blaze_own::cap::Vec::new(), alloc),
-            text: guard_scratch(blaze_own::cap::Vec::new(), alloc),
+            targets: guard_scratch(alloc::vec::Vec::new(), alloc),
+            names: guard_scratch(alloc::vec::Vec::new(), alloc),
+            text: guard_scratch(alloc::vec::Vec::new(), alloc),
         }
     }
 
@@ -3118,10 +3119,10 @@ pub(super) struct RelroData<'a> {
 impl<'a> RelroData<'a> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            relro: guard_scratch(blaze_own::cap::Vec::new(), alloc),
+            relro: guard_scratch(alloc::vec::Vec::new(), alloc),
             relro_align: 0,
-            words: guard_scratch(blaze_own::cap::Vec::new(), alloc),
-            position_slots: guard_scratch(blaze_own::cap::Vec::new(), alloc),
+            words: guard_scratch(alloc::vec::Vec::new(), alloc),
+            position_slots: guard_scratch(alloc::vec::Vec::new(), alloc),
         }
     }
 }
@@ -14633,7 +14634,8 @@ mod tests {
     };
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     use blaze_lir::eval::{self, Outcome, Val};
-    use blaze_own::{Alloc, Vec};
+    use blaze_own::Alloc;
+    use alloc::vec::Vec;
     use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RelocKind, RoutinePlaces, TierError};
 
     use super::{CallMode, MIseOpts, emit_mfunc_ssa_a64};

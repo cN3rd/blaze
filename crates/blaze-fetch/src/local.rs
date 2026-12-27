@@ -22,7 +22,8 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_text::{Put, Show, Writes as _};
 
 use crate::pack::Sink;

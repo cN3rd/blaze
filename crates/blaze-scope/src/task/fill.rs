@@ -3,7 +3,8 @@
 // #![blaze::sans_io]
 
 use blaze_id::ItemKey;
-use blaze_own::{Alloc, Arena};
+use blaze_own::Alloc;
+use blaze_own::Arena;
 use crate::guarded::GuardedVec;
 use blaze_zir::{Extensions, file_items::{Bodies, Outline, outline_with_defaults}};
 

@@ -2,6 +2,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
@@ -9,7 +10,8 @@
 // #![deny(blaze::process_static)]
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 use core::mem::size_of;
 #[cfg(test)]
 use core::mem::offset_of;
@@ -22,7 +24,7 @@ use blaze_lir::func::{
 };
 use blaze_lir::{Head, LirTablesView};
 use blaze_own::blaze_int::{Cast, Int, idx};
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_zir::{ItemMetadata, blaze_flags, repr_flags};
 
 pub mod checked_arith;
@@ -3972,7 +3974,8 @@ use super::{
         encode_ty, offset_of, open_air_record, ref_flags, ref_kind, verify_local_items,
         verify_lowering, verify_lowering_in, verify_order, walk_local_items, write_words,
     };
-    use blaze_own::{LinearGuard, testing::heap};
+    use blaze_own::LinearGuard;
+    use blaze_own::testing::heap;
 
     #[test]
     fn lowering_order_checks_duplicates_beyond_first_bitmap_window() {

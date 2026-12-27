@@ -25,7 +25,9 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use hashbrown::hash_map::Entry;
-use blaze_own::{Alloc, cap::{BTreeSet, Heap4}};
+use blaze_own::Alloc;
+use alloc::collections::BTreeSet;
+use blaze_own::cap::Heap4;
 
 use crate::guarded::GuardedVec;
 use crate::postings::{Ask, Postings};

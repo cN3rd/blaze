@@ -11,7 +11,7 @@
 
 use crate::frame::{Tag, task};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::guard;
 
 use crate::def::{BuiltinDerive, BuiltinFn, DefAt, Export, LocalInner, MacroDefinition};

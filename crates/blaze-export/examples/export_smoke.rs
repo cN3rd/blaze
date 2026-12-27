@@ -25,7 +25,9 @@ use std::process::ExitCode;
 
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_export::{Entry, Exported, FormError, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, export_records};
-use blaze_own::{Alloc, FixedString, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use std::vec::Vec;
 use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read as read_rec, seal};
 
 struct Report<'a>(&'a Exported);

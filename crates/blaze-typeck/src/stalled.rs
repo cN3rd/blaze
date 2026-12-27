@@ -26,9 +26,11 @@
 use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::error::table_alloc;
-use blaze_own::{Alloc, DropWith, Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 use core::mem::DropGuard;
 
 use crate::body::{BodyView, Expr};

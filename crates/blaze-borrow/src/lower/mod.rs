@@ -18,7 +18,8 @@
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_flow::ScratchVec;
-use blaze_own::{BTreeMap, Vec};
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use blaze_flow::flow::{Block, BorrowKind, Flow, FlowBuilder, Loan, Local, Operand, Origin, Place, Proj, Span, StmtKind};
@@ -689,10 +690,10 @@ fn fn_ptr_slots_alpha_eq<A: Allocator + Copy + core::alloc::AllocatorClone>(a: &
     if a == b {
         return true;
     }
-    let mut forward = blaze_own::BTreeMap::new_in(alloc);
-    let mut reverse = blaze_own::BTreeMap::new_in(alloc);
-    let mut binders = blaze_own::BTreeMap::new_in(alloc);
-    let mut inverse_binders = blaze_own::BTreeMap::new_in(alloc);
+    let mut forward = alloc::collections::BTreeMap::new_in(alloc);
+    let mut reverse = alloc::collections::BTreeMap::new_in(alloc);
+    let mut binders = alloc::collections::BTreeMap::new_in(alloc);
+    let mut inverse_binders = alloc::collections::BTreeMap::new_in(alloc);
     for (&left, &right) in a.iter().zip(b.iter()) {
         if let (Region::Late { binder: l, .. }, Region::Late { binder: r, .. }) = (left, right) {
             // Renaming variables must neither split a binder nor merge nested scopes.
@@ -966,7 +967,7 @@ fn lower_body<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     if body.coroutine.is_some() {
         return Err(Refusal { form: Form::Coroutine, range: range_of(body, body.root) });
     }
-    let mut l: blaze_own::Box<Lower<'_, '_, F, A, one_call::Production>, A> = Lower::new(body, ck, facts, alloc);
+    let mut l: alloc::boxed::Box<Lower<'_, '_, F, A, one_call::Production>, A> = Lower::new(body, ck, facts, alloc);
     l.set_call_bindings(bindings, specs)?;
     let (shared, shared_specs) = facts.call_arguments();
     l.check_nested_plans(core::ptr::eq(shared, bindings) && shared_specs == specs)?;
@@ -1394,7 +1395,7 @@ fn first_row<K: Ord>(col: &[K], key: K) -> Option<usize> {
 /// function never allocates `O(K * body.pats.len())` bytes in the bump frame.
 enum PatLocals<A: core::alloc::AllocatorClone> {
     Dense(ScratchVec<u32, A>),
-    Sparse(blaze_own::BTreeMap<PatId, u32, A>),
+    Sparse(alloc::collections::BTreeMap<PatId, u32, A>),
 }
 
 impl<A: core::alloc::AllocatorClone> PatLocals<A> {
@@ -1405,7 +1406,7 @@ impl<A: core::alloc::AllocatorClone> PatLocals<A> {
     }
 
     fn sparse(alloc: A) -> Self {
-        Self::Sparse(blaze_own::BTreeMap::new_in(alloc))
+        Self::Sparse(alloc::collections::BTreeMap::new_in(alloc))
     }
 
     #[inline]
@@ -1763,7 +1764,7 @@ struct Lower<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone
     /// `O(depth)` instead of `O(exprs * depth)`.
     expr_parents: core::cell::OnceCell<closure::ExprParents<A>>,
     local_writes: core::cell::OnceCell<BTreeMap<PatId, LocalWrites<A>, A>>,
-    owner_params: core::cell::OnceCell<blaze_own::BTreeMap<PatId, usize, A>>,
+    owner_params: core::cell::OnceCell<alloc::collections::BTreeMap<PatId, usize, A>>,
     pat_fields: core::cell::OnceCell<ScratchVec<FieldSource, A>>,
     callable: core::cell::OnceCell<CallableIndex<A>>,
     written: core::cell::OnceCell<BTreeMap<(ExprId, u32), ScratchVec<&'b blaze_typeck::ClosureParamRegion, A>, A>>,
@@ -1814,11 +1815,11 @@ struct Lower<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone
     /// count of drop scopes open when that `let` was reached (its block is the innermost of them):
     /// where the operand's temporary goes ([`Lower::extend_temp`]). Stored sparsely so nested
     /// closures pay zero bytes when no temporary is extended.
-    extended: blaze_own::BTreeMap<ExprId, u32, A>,
+    extended: alloc::collections::BTreeMap<ExprId, u32, A>,
     /// Per block met as an extending expression of a `let` (`mark_extended`): the block and the
     /// drop scopes open then; where its `super let` bindings go (super_let.rs).
-    super_ext: blaze_own::BTreeMap<ExprId, usize, A>,
-    super_blocks: blaze_own::BTreeMap<u32, ExprId, A>,
+    super_ext: alloc::collections::BTreeMap<ExprId, usize, A>,
+    super_blocks: alloc::collections::BTreeMap<u32, ExprId, A>,
     /// Sorted, deduplicated `ExprId`s targeted by `Expr::Break` in this body.
     break_targets: ScratchVec<ExprId, A>,
     /// Reusable scratch buffers across locals, relations, and calls (avoids per-call / per-local
@@ -1829,7 +1830,7 @@ struct Lower<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone
     call_scratch: Option<one_call::CallOneScratch<'b, A>>,
     /// The signature's regions and their placeholder origins (`'static` among them once met).
     uni: ScratchVec<(Region, Origin), A>,
-    uni_index: blaze_own::BTreeMap<Region, Origin, A>,
+    uni_index: alloc::collections::BTreeMap<Region, Origin, A>,
     copy_graph: OriginGraph<A>,
     /// Closure parameter/return origins allocated for inner higher-ranked binder slots
     /// (`SigSlot::InnerBound` in `new_closure_sig_local`), recognized as bound fn-pointer origins.
@@ -1840,11 +1841,11 @@ struct Lower<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone
     field_binders: ScratchVec<Origin, A>,
     /// The placeholders of the body's type parameters met so far (param_outlives.rs).
     param_origs: Vec<ParamOrigin, A>,
-    param_index: blaze_own::BTreeMap<u32, Origin, A>,
+    param_index: alloc::collections::BTreeMap<u32, Origin, A>,
     /// `(param, reference placeholder)`: the signature's `&'x U` implies `U: 'x`.
     param_implied: param_outlives::ParamBounds<A>,
     /// Parameters met in the signature where its implied bounds are not read.
-    param_unsure: blaze_own::BTreeSet<u32, A>,
+    param_unsure: alloc::collections::BTreeSet<u32, A>,
     /// No parameter's bounds are fully read: true until `signature` lays them, and set again
     /// when it meets a type whose implied bounds are not read.
     param_all_unsure: bool,
@@ -1873,7 +1874,7 @@ struct Lower<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone
     async_body: bool,
     /// The place and type read by `Expr::Local` for each by-reference capture
     /// or temporary guard binding, keyed by its first binding pattern.
-    upvar_places: blaze_own::BTreeMap<PatId, (Place, TyD), A>,
+    upvar_places: alloc::collections::BTreeMap<PatId, (Place, TyD), A>,
     /// Environment fields of the closure currently being lowered (capture_places.rs).
     env_now: ScratchVec<blaze_typeck::EnvField, A>,
     captures_index: capture_places::CaptureIndex<A>,
@@ -1908,11 +1909,11 @@ struct Lower<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone
     /// Places projected from an ADT field (`(place, adt, variant, field)`), so pattern bindings
     /// extracting a fn pointer (e.g. `let Some(dup) = self.duplicator`) can trace back to the
     /// field's declared region column.
-    place_field_source: blaze_own::BTreeMap<u32, (ItemKey, u32, u32), A>,
+    place_field_source: alloc::collections::BTreeMap<u32, (ItemKey, u32, u32), A>,
     /// Pattern-bound `FnPtr` locals traced back to their source ADT field (`(pat, adt, variant, field)`).
-    local_fn_field: blaze_own::BTreeMap<PatId, (ItemKey, u32, u32), A>,
+    local_fn_field: alloc::collections::BTreeMap<PatId, (ItemKey, u32, u32), A>,
     /// Multi-spread projections in operand order, shared by evaluation and aggregate layout.
-    spread_fields: blaze_own::BTreeMap<ExprId, ScratchVec<(u32, u32, u32, PTy), A>, A>,
+    spread_fields: alloc::collections::BTreeMap<ExprId, ScratchVec<(u32, u32, u32, PTy), A>, A>,
     /// Whether this body is a `const` or `static` item initializer (`Facts::constant_initializer`,
     /// or a parameterless body with no fn head): shared borrows of local-free `Freeze` non-drop
     /// temporaries in a constant initializer are implicitly promoted to `'static` (RFC 3027).
@@ -2230,7 +2231,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
     }
 
     #[inline(never)]
-    fn new(body: &'b BodyView<'b>, ck: &'c Checked<'c>, facts: &'b F, alloc: A) -> blaze_own::Box<Self, A> {
+    fn new(body: &'b BodyView<'b>, ck: &'c Checked<'c>, facts: &'b F, alloc: A) -> alloc::boxed::Box<Self, A> {
         Self::new_inner(body, ck, facts, None, alloc)
     }
 
@@ -2244,7 +2245,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         facts: &'b F,
         inner: ExprId,
         alloc: A,
-    ) -> blaze_own::Box<Self, A> {
+    ) -> alloc::boxed::Box<Self, A> {
         Self::new_inner(body, ck, facts, Some(inner), alloc)
     }
 
@@ -2255,7 +2256,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         facts: &'b F,
         nested_root: Option<ExprId>,
         alloc: A,
-    ) -> blaze_own::Box<Self, A> {
+    ) -> alloc::boxed::Box<Self, A> {
         let in_nested = nested_root.is_some();
         // run rejects oversized parameter tables before using the builder.
         let n = if in_nested { 0 } else {
@@ -2332,23 +2333,23 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             two_phase: ScratchVec::new_in(alloc),
             call_bindings: &[],
             arg_views: BTreeMap::new_in(alloc),
-            extended: blaze_own::BTreeMap::new_in(alloc),
-            super_ext: blaze_own::BTreeMap::new_in(alloc),
-            super_blocks: blaze_own::BTreeMap::new_in(alloc),
+            extended: alloc::collections::BTreeMap::new_in(alloc),
+            super_ext: alloc::collections::BTreeMap::new_in(alloc),
+            super_blocks: alloc::collections::BTreeMap::new_in(alloc),
             break_targets,
             live_mask_scratch: ScratchVec::new_in(alloc),
             variances_scratch: ScratchVec::new_in(alloc),
             call_done_scratch: None,
             call_scratch: None,
             uni: ScratchVec::new_in(alloc),
-            uni_index: blaze_own::BTreeMap::new_in(alloc),
+            uni_index: alloc::collections::BTreeMap::new_in(alloc),
             copy_graph: OriginGraph::new_in(alloc),
             inner_bound_origs: ScratchVec::new_in(alloc),
             field_binders: ScratchVec::new_in(alloc),
             param_origs: Vec::new_in(alloc),
-            param_index: blaze_own::BTreeMap::new_in(alloc),
+            param_index: alloc::collections::BTreeMap::new_in(alloc),
             param_implied: param_outlives::ParamBounds::new_in(alloc),
-            param_unsure: blaze_own::BTreeSet::new_in(alloc),
+            param_unsure: alloc::collections::BTreeSet::new_in(alloc),
             param_all_unsure: true,
             implied_given: false,
             ret_block: Block(0),
@@ -2360,7 +2361,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             rpit_outs: ScratchVec::new_in(alloc),
             dyn_bound_placeholders: BTreeMap::new_in(alloc),
             async_body: false,
-            upvar_places: blaze_own::BTreeMap::new_in(alloc),
+            upvar_places: alloc::collections::BTreeMap::new_in(alloc),
             env_now: ScratchVec::new_in(alloc),
             captures_index: capture_places::CaptureIndex::new_in(alloc),
             field_places: ScratchVec::new_in(alloc),
@@ -2373,14 +2374,14 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             coarse: core::cell::Cell::new(None),
             copy_unknown: core::cell::Cell::new(None),
             unproven_call: None,
-            place_field_source: blaze_own::BTreeMap::new_in(alloc),
-            local_fn_field: blaze_own::BTreeMap::new_in(alloc),
-            spread_fields: blaze_own::BTreeMap::new_in(alloc),
+            place_field_source: alloc::collections::BTreeMap::new_in(alloc),
+            local_fn_field: alloc::collections::BTreeMap::new_in(alloc),
+            spread_fields: alloc::collections::BTreeMap::new_in(alloc),
             const_init: false,
             sig_alias_outlives: None,
             from_trait: None,
         };
-        blaze_own::Box::new_in(l, alloc)
+        alloc::boxed::Box::new_in(l, alloc)
     }
 
     #[inline]
@@ -3701,7 +3702,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         }
         let want = self.npos_d(field_ty, e)?;
         let start = self.origin_start(want, e)?;
-        let mut bound = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut bound = alloc::collections::BTreeMap::new_in(self.alloc);
         for &r in regions {
             if self.origs.len() - crate::index32(start) > crate::index32(MOST_POSITIONS) {
                 return self.refuse(Form::Bound, e);
@@ -4596,7 +4597,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         self.call_bindings = bindings;
         // Validate before any closure tracing or positional fast path can
         // inspect a call. Labels live in the checker's companion specs.
-        let mut labeled = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut labeled = alloc::collections::BTreeSet::new_in(self.alloc);
         for spec in specs {
             if spec.label.is_some() {
                 labeled.insert(spec.expr);
@@ -5270,7 +5271,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         // drop glue available through the last argument drop. Preserve the
         // relative order of destructors and the ABI slots.
         if self.lin.is_some() && self.nargs > 1 {
-            let mut converted = blaze_own::BTreeSet::new_in(self.alloc);
+            let mut converted = alloc::collections::BTreeSet::new_in(self.alloc);
             for arg in self.ck.call_using_args.iter() {
                 if matches!(arg.pass, UsingPassMode::Convert { .. }) {
                     if let Some(local) = self.get_pat_local(arg.binding) {
@@ -5685,7 +5686,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         if n > 0 && !async_body {
             self.origin_live_mask(t, &mut live_mask, root)?;
         }
-        let mut out_late_phs = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut out_late_phs = alloc::collections::BTreeMap::new_in(self.alloc);
         // lay_slots appends in output order and drops any suffix it rolls back.
         let mut nested = rpit_laid.slots.iter().copied().peekable();
         for k in 0..crate::index32(n) {
@@ -6364,7 +6365,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             return Ok(self.unbound(trait_, differ, e));
         }
         // Allocate only bindings present in the header, even for a sparse parameter numbering.
-        let mut bind = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut bind = alloc::collections::BTreeMap::new_in(self.alloc);
         let count = params.count();
         for (&ir, &dr) in trait_own.iter().zip(decl_trait_lts.iter()).chain(self_col.as_slice().iter().zip(decl_self.iter())) {
             match ir {
@@ -6426,7 +6427,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         let Ok(own) = heads.own(d) else {
             return Ok(false);
         };
-        let mut matched: Option<(PTy, &[Region], u32, blaze_own::BTreeMap<u32, Region, A>, ScratchVec<Option<Region>, A>)> = None;
+        let mut matched: Option<(PTy, &[Region], u32, alloc::collections::BTreeMap<u32, Region, A>, ScratchVec<Option<Region>, A>)> = None;
         'clauses: for cv in owner_clauses {
             let Ok(PNode::ExProj { trait_: ct, name: cn, .. }) = heads.node(cv.col.ty()) else {
                 continue;
@@ -6454,7 +6455,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             if all.len().checked_sub(c_term_slots.len()) != Some(mine.len()) {
                 continue;
             }
-            let mut late_map = blaze_own::BTreeMap::new_in(self.alloc);
+            let mut late_map = alloc::collections::BTreeMap::new_in(self.alloc);
             for (&clause_r, &arg_r) in all.iter().zip(mine.iter()) {
                 match clause_r {
                     Region::Late { binder: 0, var } if var < cv.binders => {
@@ -6564,7 +6565,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             Ok(os) => os,
             Err(unread) => return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, root),
         };
-        let mut seen = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut seen = alloc::collections::BTreeSet::new_in(self.alloc);
         for o in os.iter() {
             let Outlives::Type { region, .. } = *o else { continue };
             if !matches!(region, Region::Late { .. }) && seen.insert(region) {
@@ -6576,7 +6577,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
 
     /// The origin a callee's region takes at one call: `'static` is the body's; every other is
     /// fresh for the call.
-    fn instance(&mut self, inst: &mut blaze_own::BTreeMap<Region, Option<Origin>, A>, r: Region) -> Origin {
+    fn instance(&mut self, inst: &mut alloc::collections::BTreeMap<Region, Option<Origin>, A>, r: Region) -> Origin {
         if r == Region::Static && self.plant != Plant::StaticIgnored {
             return self.universal(r);
         }
@@ -6596,7 +6597,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         }
         // A present but uninstantiated parameter is held by an input place.
         // Preserve the first seed when a callable mentions a region twice.
-        let mut inst = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut inst = alloc::collections::BTreeMap::new_in(self.alloc);
         for &(r, o) in seed {
             inst.entry(r).or_insert(Some(o));
         }
@@ -9045,7 +9046,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             .and_then(|n| n.checked_add(1)) else { return self.refuse(Form::Bound, e) };
         let mut exprs: ScratchVec<ExprId, A> = ScratchVec::new_in(self.alloc);
         let mut pats: ScratchVec<PatId, A> = ScratchVec::new_in(self.alloc);
-        let mut bound_pats = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut bound_pats = alloc::collections::BTreeSet::new_in(self.alloc);
         let mut used_locals: ScratchVec<PatId, A> = ScratchVec::new_in(self.alloc);
         exprs.push(root);
         let mut steps = 0usize;
@@ -9332,7 +9333,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         if blaze_typeck::RecordSchema::is_open_arity(target_names.len(), target_list.len) {
             return self.refuse(Form::Malformed, e);
         }
-        let mut sources = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut sources = alloc::collections::BTreeMap::new_in(self.alloc);
         for (k, &s) in spreads.iter().enumerate() {
             let s_pty = self.adjusted_ty(s)?;
             let PNode::Record(s_schema, s_list) = self.node(s_pty, e)? else {
@@ -9351,7 +9352,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                 sources.insert(name, (k, pos, s_tys.get(pos).copied()));
             }
         }
-        let mut explicit = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut explicit = alloc::collections::BTreeSet::new_in(self.alloc);
         for f in fs {
             explicit.insert(f.name);
         }
@@ -9391,7 +9392,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             return self.refuse(Form::Malformed, e);
         };
         let mut out: ScratchVec<u32, A> = ScratchVec::with_capacity_in(n, self.alloc);
-        let mut positions = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut positions = alloc::collections::BTreeMap::new_in(self.alloc);
         for (pos, &name) in target_names.iter().enumerate() {
             positions.entry(name).or_insert(pos);
         }
@@ -10561,7 +10562,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
     ) -> Option<ScratchVec<(Region, Origin), A>> {
         let binders = self.facts.fn_binders();
         let mut seed = ScratchVec::new_in(self.alloc);
-        let mut seen = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut seen = alloc::collections::BTreeSet::new_in(self.alloc);
         for (j, &r) in slots.iter().enumerate() {
             let free = matches!(r, Region::Param(_)) || (!binders && matches!(r, Region::Late { .. }));
             if !free || !seen.insert(r) {
@@ -10973,7 +10974,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         }
         let mut eff_seed: ScratchVec<(Region, Origin), A> = ScratchVec::new_in(self.alloc);
         eff_seed.extend_from_slice(seed);
-        let mut known = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut known = alloc::collections::BTreeSet::new_in(self.alloc);
         for &(r, _) in seed {
             known.insert(r);
         }
@@ -11090,7 +11091,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         if end_off > pi.len {
             return Ok(false);
         }
-        let mut first = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut first = alloc::collections::BTreeMap::new_in(self.alloc);
         for (j, &r) in (0..dyn_npos).zip(slots.iter()).skip(1) {
             if !matches!(r, Region::Param(_)) {
                 continue;
@@ -11150,7 +11151,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         };
         let mut frames: ScratchVec<TraceCallableFrame<'b>, A> = ScratchVec::new_in(self.alloc);
         let alloc = self.alloc;
-        let mut adt_members = blaze_own::BTreeMap::new_in(alloc);
+        let mut adt_members = alloc::collections::BTreeMap::new_in(alloc);
         let mut active: Option<(ExprId, HeadProj, u8)> = Some((start, HeadProj::None, 0));
         let mut last_result: Option<(PTy, &'b [Region], bool)> = None;
         let mut steps = 0usize;
@@ -11354,7 +11355,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                                     if let PNode::Adt(_, adt_args) = self.node(only_ty, e)? {
                                         let args = self.list(adt_args, e)?;
                                         let members = adt_members.entry(only_ty).or_insert_with(|| {
-                                            let mut set = blaze_own::BTreeSet::new_in(alloc);
+                                            let mut set = alloc::collections::BTreeSet::new_in(alloc);
                                             for &ty in args {
                                                 set.insert(ty);
                                             }
@@ -11651,7 +11652,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
     /// Index parameters by their first occurrence in the owner's signature.
     fn owner_param(&self, p: PatId) -> Option<usize> {
         self.owner_params.get_or_init(|| {
-            let mut map = blaze_own::BTreeMap::new_in(self.alloc);
+            let mut map = alloc::collections::BTreeMap::new_in(self.alloc);
             for (i, &pat) in self.body.params.iter().enumerate() {
                 map.entry(pat).or_insert(i);
             }
@@ -11682,7 +11683,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
     /// supplies a replacement leaf. Projected writes invalidate that proof.
     fn local_writes(&self, p: PatId) -> Option<&LocalWrites<A>> {
         let writes = self.local_writes.get_or_init(|| {
-            let mut map = blaze_own::BTreeMap::new_in(self.alloc);
+            let mut map = alloc::collections::BTreeMap::new_in(self.alloc);
             for &expr in self.body.exprs {
                 let (Expr::Assign { lhs, .. } | Expr::AssignOp { lhs, .. }
                     | Expr::Ref { mutbl: Mutbl::Mut, operand: lhs }
@@ -12103,7 +12104,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         }
         // Only parameters observed in the column need storage. The declared
         // count can be far larger than the number of occurrences.
-        let mut map = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut map = alloc::collections::BTreeMap::new_in(self.alloc);
         for (&r, &decl) in trait_own.iter().zip(decl_trait_lts.iter()).chain(self_col.as_slice().iter().zip(decl_self.iter())) {
             match r {
                 Region::Static => {
@@ -12387,7 +12388,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         let has_record = |expr| !self.written_regions((expr, param_slot)).is_empty();
         let mut cur = c;
         let mut found_expr: Option<ExprId> = None;
-        let mut visited_locals = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut visited_locals = alloc::collections::BTreeSet::new_in(self.alloc);
         for _ in 0..24 {
             if has_record(cur) {
                 found_expr = Some(cur);
@@ -12517,7 +12518,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
     ) -> Result<bool, Refusal> {
         use blaze_typeck::{ClosureParamRegion, WrittenRegion};
 
-        let mut entries = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut entries = alloc::collections::BTreeMap::new_in(self.alloc);
         let rows = self.written_regions(record);
         let total_entries = rows.len();
         for r in rows {
@@ -12532,7 +12533,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                 entries.insert(key, None);
             }
         }
-        let mut late_map = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut late_map = alloc::collections::BTreeMap::new_in(self.alloc);
         let mut next_var = 0u32;
         let mut matched_entries = 0usize;
         let mut stack: ScratchVec<(PTy, u64), A> = ScratchVec::new_in(self.alloc);
@@ -12662,7 +12663,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             Closure(u32),
         }
         let mut stack: ScratchVec<(ExprId, Option<u32>), A> = ScratchVec::new_in(self.alloc);
-        let mut visited_locals = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut visited_locals = alloc::collections::BTreeSet::new_in(self.alloc);
         let mut leaves: ScratchVec<CallableLeaf, A> = ScratchVec::new_in(self.alloc);
         stack.push((c, None));
         let mut steps = 0u32;
@@ -12861,7 +12862,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         }
         let out = self.info(dest);
         let mut regions: ScratchVec<Region, A> = ScratchVec::new_in(self.alloc);
-        let mut late_map = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut late_map = alloc::collections::BTreeMap::new_in(self.alloc);
         for &leaf in leaves.iter() {
             match leaf {
                 CallableLeaf::FnDef(item, ty_args) => {
@@ -13122,7 +13123,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         };
         let mut regions: ScratchVec<Region, A> = ScratchVec::new_in(self.alloc);
         let mut seed: ScratchVec<(Region, Origin), A> = ScratchVec::new_in(self.alloc);
-        let mut seen = blaze_own::BTreeSet::new_in(self.alloc);
+        let mut seen = alloc::collections::BTreeSet::new_in(self.alloc);
         for &fr in fregs.iter() {
             match fr {
                 FieldRegion::Static => {
@@ -13413,7 +13414,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                 source = inner;
             }
             let PNode::Union(original) = self.node(source.ty, e)? else { return self.refuse(Form::Malformed, e) };
-            use blaze_own::{Erased, cap};
+            use blaze_own::Erased;
+            use blaze_own::cap;
             #[derive(Clone, Copy)]
             enum Coverage {
                 Union(PTy),
@@ -13779,7 +13781,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                         if end.checked_sub(start) != Some(crate::index32(total)) || end > origins.len() {
                             return Ok(None);
                         }
-                        let mut bound: blaze_own::BTreeMap<u32, Origin, A> = blaze_own::BTreeMap::new_in(s.alloc);
+                        let mut bound: alloc::collections::BTreeMap<u32, Origin, A> = alloc::collections::BTreeMap::new_in(s.alloc);
                         let begin = origins.len();
                         let unaligned = Form::FieldRegionsUnaligned { adt };
                         for &r in regions {
@@ -13985,7 +13987,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         let place = self.as_place(v, root)?;
         // Each secondary binding inside a `Pat::Or` mapped to its name's first binding in that
         // or-pattern (bindings outside `Pat::Or`, e.g. destructuring assignments, are never aliased).
-        use blaze_own::{Erased, cap};
+        use blaze_own::Erased;
+        use blaze_own::cap;
         let erased = Erased::new(self.alloc);
         let cap = erased.handle();
         let mut alias = cap::Vec::new();
@@ -14275,8 +14278,8 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         variant: u32,
         subs: &[(u32, PatId)],
         stack: &mut ScratchVec<BindItem, A>,
-        binds: &blaze_own::BTreeSet<PatId, A>,
-        no_peel: &blaze_own::BTreeSet<PatId, A>,
+        binds: &alloc::collections::BTreeSet<PatId, A>,
+        no_peel: &alloc::collections::BTreeSet<PatId, A>,
     ) -> Result<(), Refusal> {
         let root = self.body.root;
         let f = match self.facts.adt(adt) {

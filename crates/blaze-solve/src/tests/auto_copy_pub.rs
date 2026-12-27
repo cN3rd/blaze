@@ -255,7 +255,7 @@ fn structural_defaults_require_their_lang_items() -> Result<(), crate::Stop> {
             Ok(file) => file,
             Err(e) => panic!("structural declarations: {e}"),
         };
-        let decls: alloc::vec::Vec<_> = file.decls.iter().map(|(line, decl)| (*line, decl)).collect();
+        let decls: std::vec::Vec<_> = file.decls.iter().map(|(line, decl)| (*line, decl)).collect();
         let world = match World::build(&decls) {
             Ok(world) => world,
             Err(e) => panic!("structural world: {e}"),
@@ -263,7 +263,7 @@ fn structural_defaults_require_their_lang_items() -> Result<(), crate::Stop> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut solver = Solver::new_in(alloc);
         let mut tys = TestTys::new();
-        let mut reads = blaze_own::Vec::new_in(alloc);
+        let mut reads = std::vec::Vec::new_in(alloc);
         let env = solver.env(&mut tys, &world, &[], &mut reads)?;
         let unit = tys.mk(TyKind::Adt(def_of("adt", "Unit"), List::EMPTY))?;
         let args = tys.mk_list(&[unit])?;

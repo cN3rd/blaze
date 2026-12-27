@@ -39,7 +39,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
 

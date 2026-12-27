@@ -4,10 +4,11 @@
 //! It is owned by the FactCache row whose ordered columns it indexes. It
 //! never reads a header, changes a read witness or outlives those columns.
 
+use blaze_own::cap::CompactVec;
 use crate::error::{CheckError, table_alloc};
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, Vec};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
 use blaze_solve::prefilter::{self, Columns, Fingerprint};
 
 use crate::{
@@ -112,10 +113,10 @@ const POSTING: Entry = 1 << 31;
 /// Four flat u32 buffers share one allocator. The tagged entry is either
 /// the ordinal itself or the word offset of [count, ordinal, ...].
 pub(crate) struct ImplTree<'a> {
-    keys: CompactVec<u32>,
-    entries: CompactVec<Entry>,
-    postings: CompactVec<u32>,
-    wildcards: CompactVec<u32>,
+    keys: Vec<u32>,
+    entries: Vec<Entry>,
+    postings: Vec<u32>,
+    wildcards: Vec<u32>,
     // The second branch has no headers or trait identities. A folded
     // presence bit can exclude an exact run, never prove an impl.
     present_mask: [u64; 2],
@@ -126,7 +127,7 @@ pub(crate) struct ImplTree<'a> {
 const _: () = assert!(core::mem::size_of::<Entry>() == 4);
 const _: () = assert!(
     core::mem::size_of::<ImplTree<'static>>()
-        == 4 * core::mem::size_of::<CompactVec<u32>>() + 2 * core::mem::size_of::<usize>() + 16
+        == 4 * core::mem::size_of::<Vec<u32>>() + 2 * core::mem::size_of::<usize>() + 16
 );
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 128);
@@ -212,13 +213,13 @@ impl<'a> ImplTree<'a> {
                 words = words.saturating_add(1 + run.len());
             }
         }
-        // Install the owner before any reservation can unwind. CompactVec
+        // Install the owner before any reservation can unwind. Vec
         // relies on the tree's Drop to free previously allocated buffers.
         let empty = || Self {
-            keys: CompactVec::new(),
-            entries: CompactVec::new(),
-            postings: CompactVec::new(),
-            wildcards: CompactVec::new(),
+            keys: Vec::new(),
+            entries: Vec::new(),
+            postings: Vec::new(),
+            wildcards: Vec::new(),
             present_mask: [0; 2],
             lane,
             alloc,

@@ -22,7 +22,9 @@ use core::num::NonZeroUsize;
 use std::time::Instant;
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, Heap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Heap;
 use blaze_scope::GuardedVec;
 use blaze_scope::lib_features::{Jump, LibFeatures, LibFeaturesOpts, Scalar, Vector};
 use blaze_scope::resolve::SourceTexts;

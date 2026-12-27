@@ -22,7 +22,9 @@ use core::fmt;
 
 use blaze_build::type_name::MAX_TEXT;
 use blaze_zir::body::{form as lf, head};
-use blaze_own::{Alloc, cap::{String, Vec}};
+use blaze_own::Alloc;
+use std::string::String;
+use std::vec::Vec;
 use blaze_surface::ItemKind;
 use blaze_typeck::{FloatTy, IntTy, ItemKey, Mutbl, Name, PNode, PTy, PTys, UintTy};
 

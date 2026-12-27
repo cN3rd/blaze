@@ -28,7 +28,8 @@ use blaze_launch::wire::run::{
 };
 use blaze_launch::wire::{List, RecordId, split};
 use blaze_launch::{Slot, Tier, Txn};
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::guarded::{Guarded, guard};
 use super::tests::encoded_record;
 

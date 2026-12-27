@@ -27,7 +27,8 @@ use core::fmt;
 use core::marker::PhantomData;
 
 pub use blaze_ids::ContentId;
-pub use blaze_own::{Alloc, cap::Vec as ByteVec};
+pub use blaze_own::Alloc;
+pub use alloc::vec::Vec as ByteVec;
 
 use crate::{Part, SchemaHash, schema, schema_of};
 
@@ -1764,7 +1765,9 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, Erased, Inline};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::Inline;
 
     use crate::{Part, SCHEMA_DOMAIN, SchemaHash, schema_of};
 

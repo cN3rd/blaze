@@ -27,7 +27,10 @@ use blaze_columns::enc::{
     DictUse, GetCost, IdView, IntPolicy, IntView, Scheme, StrPolicy, StrScheme, StrView, encode_ids, encode_ints,
     encode_strs,
 };
-use blaze_own::{DropWith, LinearGuard, Vec, cap};
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use std::vec::Vec;
+use blaze_own::cap;
 use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
 /// Random gets a row times.

@@ -279,7 +279,7 @@ fn registry(io: &TestWorld, source: &str) -> blaze_drive::Name {
 
 /// `dep`'s archive of `source` and its lock entry written (its SHA-256 the pin), the archive NOT
 /// in cargo's cache: the `Fetch` name and the archive's bytes.
-fn locked(io: &TestWorld, source: &str) -> (blaze_drive::Name, blaze_own::Vec<u8, blaze_own::Alloc<'static>>) {
+fn locked(io: &TestWorld, source: &str) -> (blaze_drive::Name, std::vec::Vec<u8, blaze_own::Alloc<'static>>) {
     let (sha256, archive) = crate_archive("dep", source);
     let checksum = crate::fetch::key_hex(&blaze_ids::ContentId(sha256));
     let checksum = core::str::from_utf8(&checksum).expect("hex digits");
@@ -381,7 +381,7 @@ fn a_changed_archive_checksum_enters_the_body_through_the_graph() {
 }
 
 /// `name` 1.0.0's `.crate` archive with `source` as its lib.rs, and its SHA-256.
-fn crate_archive(name: &str, source: &str) -> ([u8; 32], blaze_own::Vec<u8, blaze_own::Alloc<'static>>) {
+fn crate_archive(name: &str, source: &str) -> ([u8; 32], std::vec::Vec<u8, blaze_own::Alloc<'static>>) {
     let alloc = blaze_own::testing::heap().alloc();
     let mut writer = tar::Builder::new(std::vec::Vec::new());
     let mut append = |path: &str, bytes: &[u8]| {
@@ -399,7 +399,7 @@ fn crate_archive(name: &str, source: &str) -> ([u8; 32], blaze_own::Vec<u8, blaz
     append(&format!("{name}-1.0.0/Cargo.toml"), manifest.as_bytes());
     append(&format!("{name}-1.0.0/src/lib.rs"), source.as_bytes());
     let tar = writer.into_inner().expect("tar trailer");
-    let mut archive = blaze_own::Vec::new_in(alloc);
+    let mut archive = std::vec::Vec::new_in(alloc);
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(&tar)?; archive.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("a .crate archive");
     (<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive)), archive)
 }

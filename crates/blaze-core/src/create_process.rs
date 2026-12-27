@@ -6,7 +6,10 @@
 //!
 //! The work is on UTF-16 code units, so the rules are tested on every platform.
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::cap;
 use blaze_own::cap::VecCompat;
 use std::io;
 

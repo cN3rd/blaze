@@ -871,16 +871,16 @@ fn emit_macro_files<'a>(
     let member_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.members.get(idx).copied().unwrap_or(false));
     let path_in_scope = |idx: usize| scoped_reach.as_ref().map_or(true, |r| r.paths.get(idx).copied().unwrap_or(false));
 
-    let mut whole_dirs: blaze_own::BTreeSet<&'a str, &Frame> = blaze_own::BTreeSet::new_in(frame);
+    let mut whole_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new_in(frame);
     let alloc = frame.arena().alloc();
     let mut dep_stack: Scratch<(bool, usize)> = { Scratch::new(alloc) };
-    let mut seen_pkgs: blaze_own::BTreeSet<(bool, usize), &Frame> = blaze_own::BTreeSet::new_in(frame);
-    let push_pkg = |is_path: bool, idx: usize, seen: &mut blaze_own::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<(bool, usize)>| {
+    let mut seen_pkgs: std::collections::BTreeSet<(bool, usize), &Frame> = std::collections::BTreeSet::new_in(frame);
+    let push_pkg = |is_path: bool, idx: usize, seen: &mut std::collections::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<(bool, usize)>| {
         if seen.insert((is_path, idx)) {
             stack.push((is_path, idx));
         }
     };
-    let push_dep_target = |dep: &blaze_manifest::layout::Dependency<'_>, units: &layout::Units<'_>, seen: &mut blaze_own::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<(bool, usize)>| {
+    let push_dep_target = |dep: &blaze_manifest::layout::Dependency<'_>, units: &layout::Units<'_>, seen: &mut std::collections::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<(bool, usize)>| {
         match &dep.source {
             blaze_manifest::layout::Source::Member(idx) => push_pkg(false, *idx, seen, stack),
             blaze_manifest::layout::Source::Path(dir) => {
@@ -963,7 +963,7 @@ fn emit_macro_files<'a>(
         // Registry/git proc-macro roots are NOT known until `UnitGraph` resolves and are handled
         // surgically by [`emit_proc_macro_lock_files`] so used runtime `[patch.*]` dependencies
         // never pollute `units_source` (rule 60).
-        let mut proc_macro_dirs: blaze_own::BTreeSet<&'a str, &Frame> = blaze_own::BTreeSet::new_in(frame);
+        let mut proc_macro_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new_in(frame);
         for (idx, pkg) in units.members.iter().enumerate() {
             if member_in_scope(idx) && pkg.lib.iter().any(|lib| lib.proc_macro) {
                 proc_macro_dirs.insert(pkg.dir.as_str());
@@ -1064,7 +1064,7 @@ fn emit_macro_files<'a>(
             }
         }
     }
-    let mut emitted_dirs: blaze_own::BTreeSet<&'a str, &Frame> = blaze_own::BTreeSet::new_in(frame);
+    let mut emitted_dirs: std::collections::BTreeSet<&'a str, &Frame> = std::collections::BTreeSet::new_in(frame);
     for (idx, pkg) in units.members.iter().enumerate() {
         let dir = pkg.dir.as_str();
         if !emitted_dirs.insert(dir) {
@@ -1254,9 +1254,9 @@ fn build_dep_package_names<'f>(
     dir: &str,
     kind: blaze_world::PathKind,
     frame: &'f Frame,
-) -> Result<blaze_own::BTreeSet<&'f str, &'f Frame>, CliError> {
+) -> Result<std::collections::BTreeSet<&'f str, &'f Frame>, CliError> {
     let manifest = script_manifest_path(dir, frame);
-    let mut names: blaze_own::BTreeSet<&'f str, &'f Frame> = blaze_own::BTreeSet::new_in(frame);
+    let mut names: std::collections::BTreeSet<&'f str, &'f Frame> = std::collections::BTreeSet::new_in(frame);
     let alloc = frame.arena().alloc();
     let mut workspace_keys: Scratch<&'f str> = { Scratch::new(alloc) };
     let (own_workspace, explicit) = with_script_manifest(root, manifest, frame, |doc| {
@@ -1350,8 +1350,8 @@ fn closure_digests<'a, 'f>(
     let mut lock_stack = { Scratch::with_capacity(pkg_count, alloc) };
     let mut closure_dirs: Scratch<&str> = { Scratch::with_capacity(checkout_dirs.len(), alloc) };
     let mut ver_buf = blaze_own::String::new_in(frame);
-    let mut seen_subjects: blaze_own::BTreeSet<ContentId, &Frame> = blaze_own::BTreeSet::new_in(frame);
-    let mut needed_dirs: blaze_own::BTreeSet<&str, &Frame> = blaze_own::BTreeSet::new_in(frame);
+    let mut seen_subjects: std::collections::BTreeSet<ContentId, &Frame> = std::collections::BTreeSet::new_in(frame);
+    let mut needed_dirs: std::collections::BTreeSet<&str, &Frame> = std::collections::BTreeSet::new_in(frame);
     let mut per_macro: Scratch<(ClosureRoot<'a>, bool, &[&str])> =
         { Scratch::with_capacity(roots.size_hint().0.min(pkg_count), alloc) };
     for one in roots {

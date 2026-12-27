@@ -17,8 +17,10 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, b3};
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, LinearGuard};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::LinearGuard;
 use blaze_typeck::ItemKey;
 
 use super::{CrateIdx, LocalItemIdx, ShardItem, WorldFnId, WorldItemId, word};

@@ -642,7 +642,7 @@ fn wf_opens_signature_and_existential_binders() -> Result<(), Stop> {
     let mut solver = Solver::new_in(alloc);
     let mut tys = TestTys::new();
     let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
-    let mut reads = blaze_own::Vec::new_in(alloc);
+    let mut reads = alloc::vec::Vec::new_in(alloc);
     let env = solver.env(&mut tys, &world, &[], &mut reads)?;
     let slot = tys.mk(TyKind::Bound(0, 0))?;
     let io = tys.mk_list(&[slot])?;

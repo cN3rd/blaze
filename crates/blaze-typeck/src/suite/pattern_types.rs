@@ -13,7 +13,7 @@
 //! Planted bug: `InferPlant::PatIsBase` (a pattern type unifies as its base), caught by
 //! `control_a_pattern_type_is_its_base`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use blaze_ty::pat_ty::ConstPatMember;
 

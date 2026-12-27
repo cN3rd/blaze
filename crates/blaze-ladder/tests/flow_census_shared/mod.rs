@@ -46,7 +46,10 @@ use blaze_ladder::front2::project::{BodyRef, BodyVerdict, ProjectWorld, Refused}
 use blaze_ladder::front2::tables::cost::{Cost, Gauge, PARTS, Spent};
 use blaze_mem::Frame;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{ABTreeMap, Alloc, Erased, format_into};
+use blaze_own::ABTreeMap;
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::format_into;
 use blaze_scope::resolve::Names;
 use blaze_surface::ItemDetail;
 

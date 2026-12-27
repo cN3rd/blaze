@@ -1,7 +1,8 @@
 //! One body's record (flow.md section 6): its findings, and the proof the code builder takes.
 // #![blaze::sans_io]
 
-use blaze_own::{Erased, Vec};
+use blaze_own::Erased;
+use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use crate::cert::{FlowCertError, FlowSafetyProof, certify_flow};

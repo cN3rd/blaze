@@ -18,7 +18,7 @@ use blaze_expand::{
 use blaze_format::Aligned;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_own::Alloc;
-use blaze_own::cap::String as CapString;
+use std::string::String as CapString;
 use blaze_tokens::{MarkOf, Origin, Tokens};
 use parser::SyntaxKind;
 
@@ -72,7 +72,9 @@ fn site() -> CallSite {
 
 #[test]
 fn source_indexes_distinguish_empty_and_absent_sources_and_release_storage() {
-    use blaze_own::{Erased, testing::{Counting, heap}};
+    use blaze_own::Erased;
+    use blaze_own::testing::Counting;
+    use blaze_own::testing::heap;
 
     let counting = Counting::new(heap().alloc());
     let storage = Erased::new(&counting);

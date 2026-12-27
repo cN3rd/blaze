@@ -39,7 +39,8 @@ use blaze_build_script::env::DepMetadata;
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::{ContentId, Hasher};
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
-use blaze_own::{Alloc, cap::String as CapString};
+use blaze_own::Alloc;
+use std::string::String as CapString;
 use crate::guarded::Scratch;
 use crate::vfs::{Answer, Errno, Filestat, Filetype, Open, Stop};
 

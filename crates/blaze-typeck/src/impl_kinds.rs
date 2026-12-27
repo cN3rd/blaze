@@ -19,7 +19,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::error::{CheckError, Limit, Malformed};
 use crate::portable::{PNode, PTy};
@@ -49,7 +49,7 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
     kinds.try_resize(idx(h.generics), VarKind::Ty).map_err(crate::error::table_alloc)?;
     type_params.try_resize(idx(h.generics), false).map_err(crate::error::table_alloc)?;
     let mut work = crate::scratch_vec(alloc);
-    let push = |work: &mut blaze_own::cap::Vec<PTy>, t| work.push(t);
+    let push = |work: &mut alloc::vec::Vec<PTy>, t| work.push(t);
     push(&mut work, h.self_ty);
     let args = h.types.list(h.trait_args.list())?;
     check(h.self_ty, 1, args.len())?;
@@ -76,7 +76,7 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
         if steps > MAX_STEPS {
             return Err(CheckError::Limit(Limit::ImplVarKindSteps { node: t, steps, limit: MAX_STEPS }));
         }
-        let extend = |work: &mut blaze_own::cap::Vec<PTy>, args: &[PTy]| -> Result<(), CheckError> {
+        let extend = |work: &mut alloc::vec::Vec<PTy>, args: &[PTy]| -> Result<(), CheckError> {
             check(t, steps, work.len().saturating_add(args.len()))?;
             work.try_extend_from_slice(args).map_err(crate::error::table_alloc)?;
             Ok(())

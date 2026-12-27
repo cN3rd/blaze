@@ -25,8 +25,10 @@
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::SmallVec;
-use blaze_own::{Alloc, DropWith, LenIdx, Vec};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LenIdx;
 
 use crate::guarded::{Guarded, guard};
 
@@ -180,12 +182,12 @@ pub(crate) struct MaybeLog<'a> {
 }
 
 struct MaybeColumns {
-    rows: SmallVec<Row>,
+    rows: Vec<Row>,
     /// The cause of each candidate response of the frames on the stack, by the response's
     /// index in the solver's `dones`; popped at its frame's merge.
-    cands: SmallVec<(u32, Choice, Cause)>,
+    cands: Vec<(u32, Choice, Cause)>,
     /// Per stack index, the candidate's note ([`Note`]).
-    notes: SmallVec<Note>,
+    notes: Vec<Note>,
 }
 
 const _: () = assert!(MAX_WHY_ROWS <= u16::MAX_USIZE);
@@ -197,7 +199,7 @@ impl<'a> MaybeLog<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> MaybeLog<'a> {
         MaybeLog {
             index: Map::with_hasher_in(FixedState::default(), alloc),
-            columns: guard(MaybeColumns { rows: SmallVec::new(), cands: SmallVec::new(), notes: SmallVec::new() }, alloc),
+            columns: guard(MaybeColumns { rows: Vec::new(), cands: Vec::new(), notes: Vec::new() }, alloc),
         }
     }
 

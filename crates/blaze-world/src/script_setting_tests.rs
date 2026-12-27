@@ -3,10 +3,10 @@
 //! `#![feature]` probe from the toolchain's own declarations, over a world made from the
 //! fixture's shelf.
 
-use std::boxed::Box as StdBox;
-use std::collections::BTreeMap as StdMap;
-use std::string::String as StdString;
-use std::vec::Vec as StdVec;
+use alloc::boxed::Box as StdBox;
+use alloc::collections::BTreeMap as StdMap;
+use alloc::string::String as StdString;
+use alloc::vec::Vec as StdVec;
 
 use blaze_build_script::probe::{Row, Table};
 use blaze_build_script::probe_ask::{Answered, Ask, By, Needs, Open, Rejection, Verdict, answer, classify};

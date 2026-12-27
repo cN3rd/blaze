@@ -3,7 +3,8 @@
 //! The layouts follow the same headers the readers cite: `<mach-o/loader.h>`, `<mach-o/nlist.h>`,
 //! `<mach-o/reloc.h>`; the gABI's `Elf64_Ehdr`/`Elf64_Shdr`/`Elf64_Sym`/`Elf64_Rela`; ar(5).
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 pub(crate) type Bytes = Vec<u8, Alloc<'static>>;
 

@@ -73,7 +73,7 @@ use hashbrown::HashMap as Map;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 pub use blaze_code::Read;
 use blaze_typeck::ItemKey;
 pub use blaze_build::synthetic_item::{FIXED_KEYS as SYNTHETIC_FIXED_KEYS, is_synthetic_item_key, witness_byval_foreign_key};
@@ -3564,7 +3564,7 @@ use super::{
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None, alloc);
-        let mut printed = blaze_own::cap::String::new();
+        let mut printed = std::string::String::new();
         for recorded in [true, false] {
             let mut ids = Ids::new([0, 0]);
             ids.recorded = recorded;

@@ -22,7 +22,7 @@
 //!   (`specializes` false, two impls neither more specific: E0119 at the impls): both stay, as
 //!   before the fix.
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use crate::assembly::{Cand, Done, InferenceConstraints, Merger, Rule, Source, Via, filter_specialized_impls};
 use crate::canon::{RespId, Responses};
@@ -42,7 +42,7 @@ fn binding(resps: &mut Responses<'_>, to: u32) -> Result<RespId, crate::SolveErr
 
 /// The impls left of `[TRUSTED_LEN_IMPL with resp_a, ITERATOR_IMPL with resp_b]` after the
 /// filter, with `spec` answering whether TRUSTED_LEN_IMPL specializes ITERATOR_IMPL.
-fn left(a_to: u32, b_to: u32, spec: bool) -> Result<alloc::vec::Vec<Def>, Stop> {
+fn left(a_to: u32, b_to: u32, spec: bool) -> Result<std::vec::Vec<Def>, Stop> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut resps = Responses::new_in(alloc);
     let ra = binding(&mut resps, a_to)?;

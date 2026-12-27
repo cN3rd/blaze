@@ -5,7 +5,8 @@
 //! expansion's parse fed next, its words' ranges those [`Machine::append_expansion`] gave.
 
 use blaze_expand::origin_column::OriginsRef;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::Range;
 use parser::{LexedStr, OutlineStep, Output, Reparser, Step, SyntaxKind, Tokens};
 
@@ -977,7 +978,7 @@ pub(super) mod macro_tests {
             let body = lower(text)?;
             let view = body.view();
             let count = u32::try_from(view.pats.len()).map_err(|_| "too many patterns")?;
-            let mut bindings = std::vec::Vec::new();
+            let mut bindings = alloc::vec::Vec::new();
             for id in (0..count).map(PatId) {
                 if let Pat::Bind { name, .. } = view.pat(id).map_err(|_| "invalid pattern")? {
                     if view.name_text(name).map_err(|_| "invalid binding name")? == "x" {

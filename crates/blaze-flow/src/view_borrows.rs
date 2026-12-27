@@ -665,14 +665,14 @@ mod tests {
 
     #[derive(Clone)]
     struct Oracle<'c> {
-        loans: std::vec::Vec<OracleLoan>,
-        lineage: std::vec::Vec<(u32, u32)>,
+        loans: alloc::vec::Vec<OracleLoan>,
+        lineage: alloc::vec::Vec<(u32, u32)>,
         counter: &'c ViewLoanCounter,
     }
 
     impl<'c> Oracle<'c> {
         fn new(counter: &'c ViewLoanCounter) -> Self {
-            Self { loans: std::vec::Vec::new(), lineage: std::vec::Vec::new(), counter }
+            Self { loans: alloc::vec::Vec::new(), lineage: alloc::vec::Vec::new(), counter }
         }
 
         fn is_ancestor_or_self(&self, candidate: u32, mut node: u32) -> bool {

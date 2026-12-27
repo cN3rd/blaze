@@ -13,7 +13,7 @@
 //! types who's values (n_value) are non-zero ... the n_value field is the size", the alignment's
 //! log2 in bits 8..12 of `n_desc` (`SET_COMM_ALIGN`).
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_own::Alloc;
 
 /// One global symbol of a built object.

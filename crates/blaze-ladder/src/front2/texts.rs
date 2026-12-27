@@ -9,7 +9,8 @@
 //! The table is made once and never grows: its rows and its index are slices in the command's
 //! frame (the `Front2`'s), so it names no allocator of its own.
 
-use blaze_own::{Alloc, Erased};
+use blaze_own::Alloc;
+use blaze_own::Erased;
 #[cfg(test)]
 use crate::guarded::OwnedVec;
 

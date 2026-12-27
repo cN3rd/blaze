@@ -389,8 +389,8 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     }
 
     // Build flat CSR `back_jump_off`/`back_jump_data` (arms per header, ascending order).
-    let mut back_jump_off = {  blaze_own::cap::Vec::with_capacity(blocks.saturating_add(1)) };
-    let mut back_jump_cur = {  blaze_own::cap::Vec::with_capacity(blocks) };
+    let mut back_jump_off = {  alloc::vec::Vec::with_capacity(blocks.saturating_add(1)) };
+    let mut back_jump_cur = {  alloc::vec::Vec::with_capacity(blocks) };
     let mut bj_acc = 0u32;
     {  back_jump_off.push(0) };
     for b in 0..blocks {
@@ -449,8 +449,8 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
         }
     }
 
-    let mut ext_use_off = {  blaze_own::cap::Vec::with_capacity(blocks.saturating_add(1)) };
-    let mut ext_use_cur = {  blaze_own::cap::Vec::with_capacity(blocks) };
+    let mut ext_use_off = {  alloc::vec::Vec::with_capacity(blocks.saturating_add(1)) };
+    let mut ext_use_cur = {  alloc::vec::Vec::with_capacity(blocks) };
     let mut eu_acc = 0u32;
     {  ext_use_off.push(0) };
     for b in 0..blocks {
@@ -483,7 +483,7 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     // or bounded 2-block `guard(Br) -> decode(Switch)` dispatch using O(1) stamp + CSR lookups.
     let mut sw_target_stamp = super::scratch_filled(blocks, 0u32, wave_alloc);
     let mut sw_stamp: u32 = 0;
-    let mut prom_pairs = { blaze_own::cap::Vec::new() };
+    let mut prom_pairs = { alloc::vec::Vec::new() };
     let mut plan: Option<DispatchPlan<'_>> = None;
 
     for b in 1..blocks {
@@ -816,9 +816,9 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
 
     // Single `val_map` with O(1) rollback undo log (eliminates O(B * N) full-array clones!).
     let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
-    let mut undo = { blaze_own::cap::Vec::new() };
-    let mut arg_buf = { blaze_own::cap::Vec::new() };
-    let mut pending_aliases = { blaze_own::cap::Vec::new() };
+    let mut undo = { alloc::vec::Vec::new() };
+    let mut arg_buf = { alloc::vec::Vec::new() };
+    let mut pending_aliases = { alloc::vec::Vec::new() };
     let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
     let mut local_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
 
@@ -1254,7 +1254,7 @@ use blaze_own::testing::TestHeap;
         let entry = b.create_block(BlockKind::Normal);
         let wave_allocator_decoys = blaze_own::Erased::new(alloc);
         let wave_alloc_decoys = wave_allocator_decoys.handle();
-        let mut decoys = {  blaze_own::cap::Vec::with_capacity(32) };
+        let mut decoys = {  alloc::vec::Vec::with_capacity(32) };
         for _ in 0..32 {
             {  decoys.push(b.create_block(BlockKind::Normal)) };
         }

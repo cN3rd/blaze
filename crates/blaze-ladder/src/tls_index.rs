@@ -35,7 +35,7 @@ use blaze_build::tls::{SelfPointer, TlsError};
 use blaze_code::record::Symbol;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_typeck::ItemKey;
 
 use crate::code_records::{Callee, CodeRecordError, EncodedRecord, InstanceNames, KeyParts, RecordRun, make_entry};

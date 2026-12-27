@@ -4,7 +4,9 @@
 
 use crate::splitmix64 as mix;
 use blaze_int::{Int, Narrowed};
-use blaze_own::{AllocFailure, Erased, cap::Vec};
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use std::vec::Vec;
 use core::alloc::Allocator;
 
 const HEADER: usize = 8;

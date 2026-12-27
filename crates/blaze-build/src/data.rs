@@ -33,7 +33,9 @@ use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{AllocFailure, Erased, cap::Vec as CapVec};
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use alloc::vec::Vec as CapVec;
 use blaze_typeck::ItemKey;
 
 use crate::InstanceKey;

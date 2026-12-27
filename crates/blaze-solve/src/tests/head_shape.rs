@@ -25,9 +25,10 @@ use blaze_own::Int as _;
 use std::collections::HashMap;
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::vec::Vec;
+use std::vec::Vec;
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::assembly::{Clause, Goal};
@@ -329,7 +330,7 @@ fn unifies(
     tys: &mut TestTys,
     header: &[Vec<Op>],
     gargs: &[Ty],
-    deferred: &mut blaze_own::Vec<(Ty, Ty), Alloc<'_>>,
+    deferred: &mut std::vec::Vec<(Ty, Ty), Alloc<'_>>,
 ) -> Result<bool, Broke> {
     let mut args: Vec<Ty> = Vec::new();
     {
@@ -420,7 +421,7 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
             Ok(keep.push(i))
         })?;
     }
-    let mut deferred: blaze_own::Vec<(Ty, Ty), Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+    let mut deferred: std::vec::Vec<(Ty, Ty), Alloc<'static>> = std::vec::Vec::new_in(alloc);
     for (i, header) in impl_ops.iter().enumerate() {
         if keep.iter().any(|&k| crate::index(k) == i) {
             continue;
@@ -485,7 +486,7 @@ fn impl_candidates(world: &World, case: &CaseA, goal: usize) -> Result<(Answer, 
     let mut tys = TestTys::new();
     let mut vars: HashMap<String, Ty> = HashMap::new();
     let mut solver = Solver::new_in(alloc);
-    let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+    let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
     let none: Vec<Clause> = Vec::new();
     let env = solver.env(&mut tys, world, &none, &mut reads).map_err(|s| format!("the env stopped: {s:?}"))?;
     let g = case.goals.get(goal).ok_or_else(|| format!("no goal {goal}"))?;

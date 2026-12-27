@@ -32,7 +32,8 @@ use core::fmt;
 
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::{Alloc, AllocFailure};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 
 use crate::guarded::GuardedVec;
 use crate::heat::{self, Heat};

@@ -24,7 +24,10 @@
 
 use alloc::string::ToString;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, FixedString, Full, String};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use blaze_own::Full;
+use blaze_own::String;
 use blaze_text::{DebugForm, Put, Show, Writes as _};
 
 /// HTTP header name carrying registry credentials (`Authorization`).

@@ -122,12 +122,12 @@ pub(crate) fn sig_scratch<'a>(
     ret: Pass,
     _alloc: blaze_own::Alloc<'a>,
 ) -> (
-    blaze_own::cap::Vec<Param>,
-    blaze_own::cap::Vec<Param>,
+    alloc::vec::Vec<Param>,
+    alloc::vec::Vec<Param>,
 ) {
     {
-        let mut params = blaze_own::cap::Vec::with_capacity(inputs.len() + 1);
-        let mut rets = blaze_own::cap::Vec::with_capacity(4);
+        let mut params = alloc::vec::Vec::with_capacity(inputs.len() + 1);
+        let mut rets = alloc::vec::Vec::with_capacity(4);
         let memory = |kind, size, align| Param { kind, facts: Facts { size, align, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         let ptr_with_facts = |ext, bits| Param { ext, facts: Facts { bits, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         match ret {

@@ -5,7 +5,8 @@ use crate::flow::{
     BorrowKind, Flow, FlowBuilder, Local, Operand, Origin, Place, Point, Proj, Span,
     Stmt, StmtKind, Value,
 };
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_sim::{Broke, Config, Tape, Verdict, broke, check, search};
 
 use crate::cert::{certify_flow, try_certify_linear_flow};

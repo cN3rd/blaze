@@ -44,7 +44,7 @@
 //! both back at `Cause::Body`; the control sees `DiagWithoutPlace` come back.
 
 use std::format;
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use crate::body::IntSuffix;
 use crate::diag::DiagCode;

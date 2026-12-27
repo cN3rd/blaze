@@ -16,8 +16,8 @@
 //! with the world's `Missing`.
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, differences};
 use crate::diag::DiagCode;

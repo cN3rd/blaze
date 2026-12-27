@@ -92,8 +92,8 @@ pub(crate) fn is_linear_seq_type_name(name: &str) -> bool {
         name,
         "Vec"
             | "StdVec"
-            | "CompactVec"
-            | "SmallVec"
+            | "Vec"
+            | "Vec"
             | "FixedVec"
             | "VecDeque"
             | "ADeque"

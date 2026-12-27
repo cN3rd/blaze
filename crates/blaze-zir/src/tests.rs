@@ -10,8 +10,8 @@ use crate::scratch::guard;
 
 fn check_replayed_signature(
     src: &str,
-    check: impl Fn(body::ZirBodyView<'_>) -> Result<(), std::string::String>,
-) -> Result<(), std::string::String> {
+    check: impl Fn(body::ZirBodyView<'_>) -> Result<(), alloc::string::String>,
+) -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let ext = Extensions::BLAZE_2027;
     let direct = body::lower_signature_with_extensions(
@@ -30,7 +30,7 @@ fn check_replayed_signature(
 }
 
 #[test]
-fn typed_receiver_survives_skipped_body_parameter_type() -> Result<(), std::string::String> {
+fn typed_receiver_survives_skipped_body_parameter_type() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let lowered = body::lower_body(
         "fn f(self: &Self) {}", body::Edition::E2024, &mut TestCfg, &mut body::NoModule, alloc,
@@ -46,7 +46,7 @@ fn typed_receiver_survives_skipped_body_parameter_type() -> Result<(), std::stri
 }
 
 #[test]
-fn receiver_views_replay_independent_field_permissions() -> Result<(), std::string::String> {
+fn receiver_views_replay_independent_field_permissions() -> Result<(), alloc::string::String> {
     use body::{Mutbl, SelfKind, ViewFieldKind};
 
     let bare = ViewFieldKind::Default;
@@ -86,7 +86,7 @@ fn receiver_views_replay_independent_field_permissions() -> Result<(), std::stri
 }
 
 #[test]
-fn receiver_tuple_paths_replay_as_one_field_and_reject_duplicate_views() -> Result<(), std::string::String> {
+fn receiver_tuple_paths_replay_as_one_field_and_reject_duplicate_views() -> Result<(), alloc::string::String> {
     for src in ["fn f(&self.{pair.0.1}) {}", "fn f(&{pair.0. 1} self) {}"] {
         check_replayed_signature(src, |view| {
             let &[row] = view.rows(view.list(body::head::PARAMS)).map_err(test_error)?
@@ -119,7 +119,7 @@ fn receiver_tuple_paths_replay_as_one_field_and_reject_duplicate_views() -> Resu
 }
 
 #[test]
-fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), std::string::String> {
+fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), alloc::string::String> {
     use body::{GenericParam, TypeParamVariance};
 
     for keyword in ["const", "comptime"] {
@@ -185,7 +185,7 @@ fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), std::
 }
 
 #[test]
-fn package_visibility_replays_on_items_and_fields() -> Result<(), std::string::String> {
+fn package_visibility_replays_on_items_and_fields() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     for (scope, pkg) in [
         ("pub(pkg)", true), ("pub(crate)", false), ("pub(in pkg)", false), ("pub(r#pkg)", false), ("pub", false),
@@ -219,7 +219,7 @@ fn check_union_members(
     view: body::ZirBodyView<'_>,
     ty: body::TypeId,
     expected: &[&str],
-) -> Result<(), std::string::String> {
+) -> Result<(), alloc::string::String> {
     let body::TypeRef::Union(list) = view.ty(ty).map_err(test_error)?
         else { return Err("expected a union type".into()) };
     let ids = view.ids(list).map_err(test_error)?;
@@ -256,7 +256,7 @@ fn check_union_members(
 }
 
 #[test]
-fn union_members_survive_signature_and_body_replay() -> Result<(), std::string::String> {
+fn union_members_survive_signature_and_body_replay() -> Result<(), alloc::string::String> {
     use body::{GenericArg, TypeId, TypeRef, head};
 
     for (src, members) in [
@@ -346,7 +346,7 @@ fn union_members_survive_signature_and_body_replay() -> Result<(), std::string::
 }
 
 #[test]
-fn callable_returns_own_the_union_and_keep_the_effect_row() -> Result<(), std::string::String> {
+fn callable_returns_own_the_union_and_keep_the_effect_row() -> Result<(), alloc::string::String> {
     use body::{Segment, TypeId, TypeRef, head};
 
     for (src, members, effect) in [
@@ -382,7 +382,7 @@ fn callable_returns_own_the_union_and_keep_the_effect_row() -> Result<(), std::s
 }
 
 #[test]
-fn alias_refinements_keep_predicates_separate_from_generic_bounds() -> Result<(), std::string::String> {
+fn alias_refinements_keep_predicates_separate_from_generic_bounds() -> Result<(), alloc::string::String> {
     use body::{TypeId, TypeRef, head};
 
     for (src, base_name, expected) in [
@@ -459,7 +459,9 @@ fn alias_predicates_and_bounds_affect_signature_fingerprints() -> Result<(), Par
 #[cfg(panic = "unwind")]
 #[test]
 fn unwinding_fill_releases_partial_file() {
-    use blaze_own::{Erased, testing::{Counting, heap}};
+    use blaze_own::Erased;
+    use blaze_own::testing::Counting;
+    use blaze_own::testing::heap;
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
     let counting = Counting::new(heap().alloc());
@@ -471,7 +473,7 @@ fn unwinding_fill_releases_partial_file() {
             let result = lower::fill_file(file, |file| {
                 file.strings.push(b'x');
                 file.line_starts.push(0);
-                resume_unwind(std::boxed::Box::new("fill interrupted"))
+                resume_unwind(alloc::boxed::Box::new("fill interrupted"))
             },
             alloc);
             drop(guard(result, alloc));
@@ -507,7 +509,7 @@ fn verification_gate_reads_tokens_in_leading_attributes() {
 }
 
 #[test]
-fn verification_is_inherited_by_deferred_bodies_and_record_replay() -> Result<(), std::string::String> {
+fn verification_is_inherited_by_deferred_bodies_and_record_replay() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     for src in [
         "#![feature(blaze_verify)]\nfn f() { ghost { 1 } proof {} }",
@@ -541,7 +543,7 @@ fn verification_is_inherited_by_deferred_bodies_and_record_replay() -> Result<()
 }
 
 #[test]
-fn item_hashes_include_inherited_verification_with_identical_item_bytes() -> Result<(), std::string::String> {
+fn item_hashes_include_inherited_verification_with_identical_item_bytes() -> Result<(), alloc::string::String> {
     let text = "fn f() { 42; }";
     let alloc = blaze_own::testing::heap().alloc();
     let parse = |gate: VerificationEnabled| {
@@ -554,7 +556,7 @@ fn item_hashes_include_inherited_verification_with_identical_item_bytes() -> Res
                 .map_err(test_error)?, alloc)
         };
         let fingerprint = file.view().item_fingerprint(0);
-        Ok::<_, std::string::String>((
+        Ok::<_, alloc::string::String>((
             outline.surface(), item.hash, item.signature_hash, fingerprint.sig_hash, fingerprint.body_hash,
         ))
     };
@@ -569,7 +571,7 @@ fn item_hashes_include_inherited_verification_with_identical_item_bytes() -> Res
 }
 
 #[test]
-fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), std::string::String> {
+fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), alloc::string::String> {
     struct Begins(u32);
     impl body::Expand for Begins {
         fn begin_body(&mut self) {
@@ -610,7 +612,7 @@ fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), std::string:
 }
 
 #[test]
-fn associated_items_keep_source_ranges_out_of_rows() -> Result<(), std::string::String> {
+fn associated_items_keep_source_ranges_out_of_rows() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let signature = body::lower_signature(
         "trait T { type X; const K: u8; fn f(); }",
@@ -630,7 +632,7 @@ fn associated_items_keep_source_ranges_out_of_rows() -> Result<(), std::string::
 }
 
 #[test]
-fn pattern_reads_distinguish_module_and_block_constants() -> Result<(), std::string::String> {
+fn pattern_reads_distinguish_module_and_block_constants() -> Result<(), alloc::string::String> {
     use body::{Pat, PatId, ValueName, ValueNames, block_uses};
 
     struct Answers(usize);
@@ -686,7 +688,7 @@ fn pattern_reads_distinguish_module_and_block_constants() -> Result<(), std::str
 }
 
 #[test]
-fn or_pattern_activates_first_binding_over_outer_local() -> Result<(), std::string::String> {
+fn or_pattern_activates_first_binding_over_outer_local() -> Result<(), alloc::string::String> {
     use body::{Expr, Pat, PatId};
 
     let alloc = blaze_own::testing::heap().alloc();
@@ -717,7 +719,7 @@ fn or_pattern_activates_first_binding_over_outer_local() -> Result<(), std::stri
 }
 
 #[test]
-fn qualified_path_keeps_absolute_prefix_arguments_and_ranges() -> Result<(), std::string::String> {
+fn qualified_path_keeps_absolute_prefix_arguments_and_ranges() -> Result<(), alloc::string::String> {
     use body::{Expr, Segment};
 
     let alloc = blaze_own::testing::heap().alloc();
@@ -752,7 +754,7 @@ fn qualified_path_keeps_absolute_prefix_arguments_and_ranges() -> Result<(), std
 }
 
 #[test]
-fn pointer_qualifiers_do_not_enable_metatype_values_in_the_enclosing_body() -> Result<(), std::string::String> {
+fn pointer_qualifiers_do_not_enable_metatype_values_in_the_enclosing_body() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     for ext in [Extensions::NONE, Extensions::UNIQ] {
         {
@@ -775,7 +777,7 @@ fn pointer_qualifiers_do_not_enable_metatype_values_in_the_enclosing_body() -> R
 }
 
 #[test]
-fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), std::string::String> {
+fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let src = "comptime fn Meta() -> type { type }";
     let file = guard({
@@ -810,7 +812,7 @@ fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), std::
 }
 
 #[test]
-fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), std::string::String> {
+fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), alloc::string::String> {
     #[derive(Default)]
     struct Calls(u32);
     impl body::Expand for Calls {
@@ -872,7 +874,7 @@ fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), std::st
 }
 
 #[test]
-fn deferred_trait_item_replays_using_generics_closures_and_nested_items() -> Result<(), std::string::String> {
+fn deferred_trait_item_replays_using_generics_closures_and_nested_items() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let item = "fn f<T>(x: T) -> T using cap: u8 { fn local() {} let pass = |v| v; local(); pass(x) }";
     let source = std::format!("fn before() {{}}\ntrait Tr {{\n    {item}\n}}\n");
@@ -905,7 +907,7 @@ fn deferred_trait_item_replays_using_generics_closures_and_nested_items() -> Res
 }
 
 #[test]
-fn records_refuse_invalid_item_replay_roots() -> Result<(), std::string::String> {
+fn records_refuse_invalid_item_replay_roots() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut file = guard(
@@ -931,7 +933,7 @@ fn records_refuse_invalid_item_replay_roots() -> Result<(), std::string::String>
 }
 
 #[test]
-fn item_body_feed_preserves_recovered_parser_errors() -> Result<(), std::string::String> {
+fn item_body_feed_preserves_recovered_parser_errors() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let source = b"fn before() {}\nfn broken(x: ) { let value = ; }";
     let file = guard({ lower_file(source, Edition::CURRENT, Extensions::NONE, alloc) }
@@ -948,7 +950,7 @@ fn item_body_feed_preserves_recovered_parser_errors() -> Result<(), std::string:
 }
 
 #[test]
-fn machine_item_can_be_selected_for_direct_signature_lowering() -> Result<(), std::string::String> {
+fn machine_item_can_be_selected_for_direct_signature_lowering() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let file = guard({ ZirFile::parse("fn before() {}\nmachine State { state End; }", alloc) }
         .map_err(test_error)?, alloc);
@@ -962,7 +964,7 @@ fn machine_item_can_be_selected_for_direct_signature_lowering() -> Result<(), st
 }
 
 #[test]
-fn item_topology_round_trips_as_a_preorder_forest() -> Result<(), std::string::String> {
+fn item_topology_round_trips_as_a_preorder_forest() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(ZirFile::parse("mod nest { fn left() {} mod inner { fn leaf() {} } } fn right() {}", alloc)
@@ -1002,7 +1004,7 @@ fn item_topology_round_trips_as_a_preorder_forest() -> Result<(), std::string::S
 }
 
 #[test]
-fn empty_files_and_deferred_bodies_have_independent_forests() -> Result<(), std::string::String> {
+fn empty_files_and_deferred_bodies_have_independent_forests() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let empty = guard(ZirFile::parse("", alloc).map_err(test_error)?, alloc);
@@ -1033,7 +1035,7 @@ fn empty_files_and_deferred_bodies_have_independent_forests() -> Result<(), std:
 }
 
 #[test]
-fn lazy_flags_are_local_to_each_deferred_body() -> Result<(), std::string::String> {
+fn lazy_flags_are_local_to_each_deferred_body() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(lower_file(
@@ -1050,7 +1052,7 @@ fn lazy_flags_are_local_to_each_deferred_body() -> Result<(), std::string::Strin
 }
 
 #[test]
-fn topology_validation_checks_parents_between_metadata_and_ranges() -> Result<(), std::string::String> {
+fn topology_validation_checks_parents_between_metadata_and_ranges() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut file = guard(ZirFile::parse("mod a { mod b { fn c() {} } fn d() {} } fn e() {}", alloc)
@@ -1071,7 +1073,7 @@ fn topology_validation_checks_parents_between_metadata_and_ranges() -> Result<()
 }
 
 #[test]
-fn record_rejects_bad_bpt1_encoding_and_parent_disagreement() -> Result<(), std::string::String> {
+fn record_rejects_bad_bpt1_encoding_and_parent_disagreement() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut file = guard(ZirFile::parse("mod outer { fn nested() {} }", alloc).map_err(test_error)?, alloc);
@@ -1088,7 +1090,7 @@ fn record_rejects_bad_bpt1_encoding_and_parent_disagreement() -> Result<(), std:
 }
 
 #[test]
-fn dispatch_syntax_survives_the_record() -> Result<(), std::string::String> {
+fn dispatch_syntax_survives_the_record() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(ZirFile::parse("
@@ -1124,7 +1126,7 @@ fn dispatch_syntax_survives_the_record() -> Result<(), std::string::String> {
 }
 
 #[test]
-fn record_view_borrows_the_encoded_columns() -> Result<(), std::string::String> {
+fn record_view_borrows_the_encoded_columns() -> Result<(), alloc::string::String> {
     use blaze_format::{FormatError, Verified};
     use core::ptr::addr_of;
 
@@ -1237,7 +1239,7 @@ fn parse_errors_own_their_messages() {
 }
 
 #[test]
-fn native_entry_headers_preserve_bindings_and_outer_test_markers() -> Result<(), std::string::String> {
+fn native_entry_headers_preserve_bindings_and_outer_test_markers() -> Result<(), alloc::string::String> {
     let text = concat!(
         "fn main() using (alloc, out, cx, fs, net, clock) {}",
         "#[blaze::test] fn foo() using (alloc, clock) {}",
@@ -1271,7 +1273,7 @@ fn native_entry_headers_preserve_bindings_and_outer_test_markers() -> Result<(),
 }
 
 #[test]
-fn absolute_native_tests_are_inert_in_eager_and_lazy_lowering() -> Result<(), std::string::String> {
+fn absolute_native_tests_are_inert_in_eager_and_lazy_lowering() -> Result<(), alloc::string::String> {
     let text = concat!(
         "#[::blaze::test] fn rooted() {}",
         "#[ /* a */ :: /* b */ blaze /* c */ :: // d\n test ] fn spaced() {}",
@@ -1307,7 +1309,7 @@ fn absolute_native_tests_are_inert_in_eager_and_lazy_lowering() -> Result<(), st
 }
 
 #[test]
-fn native_main_shorthand_exposes_canonical_type_spellings() -> Result<(), std::string::String> {
+fn native_main_shorthand_exposes_canonical_type_spellings() -> Result<(), alloc::string::String> {
     check_native_signature(
         "fn main() using (alloc, out, cx, fs, net, clock) {}",
         &[
@@ -1318,14 +1320,14 @@ fn native_main_shorthand_exposes_canonical_type_spellings() -> Result<(), std::s
 }
 
 #[test]
-fn native_using_replays_the_same_signature_and_body_from_text_and_zir() -> Result<(), std::string::String> {
+fn native_using_replays_the_same_signature_and_body_from_text_and_zir() -> Result<(), alloc::string::String> {
     check_native_signature(
         "#[blaze::test] fn reading() using (alloc, in, clock) { let _ = clock; }",
         &[("alloc", "Alloc"), ("in", "In"), ("clock", "Clock")],
     )
 }
 
-fn check_native_signature(text: &str, bindings: &[(&str, &str)]) -> Result<(), std::string::String> {
+fn check_native_signature(text: &str, bindings: &[(&str, &str)]) -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let file = guard({
         lower_file(text.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc)
@@ -1364,7 +1366,7 @@ fn check_native_signature(text: &str, bindings: &[(&str, &str)]) -> Result<(), s
 }
 
 #[test]
-fn capability_clauses_lower_in_source_order() -> Result<(), std::string::String> {
+fn capability_clauses_lower_in_source_order() -> Result<(), alloc::string::String> {
     let text = concat!(
         "struct Cap(i64);",
         "fn start(x: i64) using cap: Cap -> i64 { x }",
@@ -1387,7 +1389,7 @@ fn capability_clauses_lower_in_source_order() -> Result<(), std::string::String>
 }
 
 #[test]
-fn mapped_outline_keeps_exact_rows_and_deferred_diagnostics() -> Result<(), std::string::String> {
+fn mapped_outline_keeps_exact_rows_and_deferred_diagnostics() -> Result<(), alloc::string::String> {
     let text = "fn first() {} fn deferred() { let x = ; } fn last() {}";
     let alloc = blaze_own::testing::heap().alloc();
     {
@@ -1410,7 +1412,7 @@ fn mapped_outline_keeps_exact_rows_and_deferred_diagnostics() -> Result<(), std:
 }
 
 #[test]
-fn outlines_lower_bodies_without_changing_parent_columns() -> Result<(), std::string::String> {
+fn outlines_lower_bodies_without_changing_parent_columns() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(lower_file(b"fn value(x: i64) -> i64 { x + 1 }", Edition::CURRENT, Extensions::NONE, alloc)
@@ -1429,7 +1431,7 @@ fn outlines_lower_bodies_without_changing_parent_columns() -> Result<(), std::st
 }
 
 #[test]
-fn deferred_expansion_body_preserves_token_provenance_and_holes() -> Result<(), std::string::String> {
+fn deferred_expansion_body_preserves_token_provenance_and_holes() -> Result<(), alloc::string::String> {
     use blaze_expand::{HoleOf, TokenOrigin};
     use crate::Hole;
 
@@ -1467,7 +1469,7 @@ fn deferred_expansion_body_preserves_token_provenance_and_holes() -> Result<(), 
 }
 
 #[test]
-fn records_refuse_empty_lazy_body_token_ranges() -> Result<(), std::string::String> {
+fn records_refuse_empty_lazy_body_token_ranges() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut file = guard(lower_file(b"fn f() {}", Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
@@ -1480,7 +1482,7 @@ fn records_refuse_empty_lazy_body_token_ranges() -> Result<(), std::string::Stri
 }
 
 #[test]
-fn macro_doc_comments_affect_bodies_and_exported_signatures() -> Result<(), std::string::String> {
+fn macro_doc_comments_affect_bodies_and_exported_signatures() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         for (old, new, exported) in [
@@ -1520,7 +1522,7 @@ fn fragment_hash_tracks_doc_comments_only_inside_macro_delimiters() {
 }
 
 #[test]
-fn sibling_hashes_ignore_trivia_and_unrelated_items() -> Result<(), std::string::String> {
+fn sibling_hashes_ignore_trivia_and_unrelated_items() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let a = guard(ZirFile::parse("fn value(x: i64) -> i64 { x + 1 }", alloc).map_err(test_error)?, alloc);
@@ -1534,7 +1536,7 @@ fn sibling_hashes_ignore_trivia_and_unrelated_items() -> Result<(), std::string:
 }
 
 #[test]
-fn item_attributes_are_structured_and_borrowed_after_round_trip() -> Result<(), std::string::String> {
+fn item_attributes_are_structured_and_borrowed_after_round_trip() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(ZirFile::parse(r#"
@@ -1578,7 +1580,7 @@ fn item_attributes_are_structured_and_borrowed_after_round_trip() -> Result<(), 
 }
 
 #[test]
-fn inner_attributes_belong_to_the_list_owner() -> Result<(), std::string::String> {
+fn inner_attributes_belong_to_the_list_owner() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(ZirFile::parse(r#"
@@ -1601,7 +1603,7 @@ fn inner_attributes_belong_to_the_list_owner() -> Result<(), std::string::String
 }
 
 #[test]
-fn metadata_does_not_read_nested_or_conditional_attributes() -> Result<(), std::string::String> {
+fn metadata_does_not_read_nested_or_conditional_attributes() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(ZirFile::parse(r#"
@@ -1640,7 +1642,7 @@ fn metadata_does_not_read_nested_or_conditional_attributes() -> Result<(), std::
 }
 
 #[test]
-fn repr_hints_retain_unknown_and_conflicting_syntax() -> Result<(), std::string::String> {
+fn repr_hints_retain_unknown_and_conflicting_syntax() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(ZirFile::parse(r#"
@@ -1667,7 +1669,7 @@ fn repr_hints_retain_unknown_and_conflicting_syntax() -> Result<(), std::string:
 }
 
 #[test]
-fn repr_syntax_hints_round_trip_before_layout_validation() -> Result<(), std::string::String> {
+fn repr_syntax_hints_round_trip_before_layout_validation() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let file = guard(ZirFile::parse(r#"
@@ -1697,7 +1699,7 @@ fn repr_syntax_hints_round_trip_before_layout_validation() -> Result<(), std::st
 }
 
 #[test]
-fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> Result<(), std::string::String> {
+fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let source = "#[repr(C, align(16))] struct S(u64); #[blaze::pure] fn value() -> i64 { 7 }";
@@ -1723,7 +1725,7 @@ fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> R
 }
 
 #[test]
-fn records_refuse_invalid_metadata_columns_and_values() -> Result<(), std::string::String> {
+fn records_refuse_invalid_metadata_columns_and_values() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut file = guard(ZirFile::parse("struct S;", alloc).map_err(test_error)?, alloc);
@@ -1748,7 +1750,7 @@ fn records_refuse_invalid_metadata_columns_and_values() -> Result<(), std::strin
 /// Keep the ZIR corpus gate independent of AIR admission and its dependencies.
 /// Every real source must retain its metadata and normalized hashes after both
 /// publication and an unrelated source edit.
-fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), std::string::String> {
+fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let cwd = std::env::current_dir().map_err(test_error)?;
@@ -1800,25 +1802,25 @@ fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), std::s
 }
 
 #[test]
-fn cas_corpus_records_and_digests() -> Result<(), std::string::String> {
+fn cas_corpus_records_and_digests() -> Result<(), alloc::string::String> {
     corpus_records_and_digests("blaze-cas", 47)?;
     Ok(())
 }
 
 #[test]
-fn std_corpus_records_and_digests() -> Result<(), std::string::String> {
+fn std_corpus_records_and_digests() -> Result<(), alloc::string::String> {
     corpus_records_and_digests("blaze-std", 426)?;
     Ok(())
 }
 
 #[test]
-fn core_corpus_records_and_digests() -> Result<(), std::string::String> {
+fn core_corpus_records_and_digests() -> Result<(), alloc::string::String> {
     corpus_records_and_digests("blaze-core", 150)?;
     Ok(())
 }
 
 #[test]
-fn lir_corpus_records_and_digests() -> Result<(), std::string::String> {
+fn lir_corpus_records_and_digests() -> Result<(), alloc::string::String> {
     corpus_records_and_digests("blaze-lir", 1)?;
     Ok(())
 }
@@ -1829,7 +1831,7 @@ mod effects {
         Closure, DiagKind, Edition, EffectEntryKind, EffectRowRef, Expr, NoModule, Param, TypeRef,
         ZirBodyView, head, lower_body_with_extensions, lower_signature_with_extensions,
     };
-    use std::string::String;
+    use alloc::string::String;
 
     fn check_row(view: ZirBodyView<'_>, row: EffectRowRef, syntax: &str, names: &[&str]) -> Result<(), String> {
         assert_eq!(row.is_slash, syntax.starts_with('/'));
@@ -2081,7 +2083,7 @@ mod effects {
 
 mod pipe {
     use super::{Extensions, TestCfg, test_error};
-    use std::string::String;
+    use alloc::string::String;
     use crate::body::{
         DiagKind, Edition, Expr, ExprId, List, MatchSource, MethodCall, NoModule, PatId, Stmt, StmtId,
         ZirBodyView, lower_body, lower_body_with_extensions,
@@ -2416,7 +2418,7 @@ mod pipe {
 }
 
 #[test]
-fn pipe_errdefer_and_delegation_lower_cleanly_in_zir() -> Result<(), std::string::String> {
+fn pipe_errdefer_and_delegation_lower_cleanly_in_zir() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
 
     // Pipe `x |> double |> add(3)` binds double(x) before calling add with the result and 3.
@@ -2476,7 +2478,7 @@ fn pipe_errdefer_and_delegation_lower_cleanly_in_zir() -> Result<(), std::string
 }
 
 #[test]
-fn impl_header_stops_at_the_outer_angle_only() -> Result<(), std::string::String> {
+fn impl_header_stops_at_the_outer_angle_only() -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let edition = blaze_surface::Edition::E2024;
     let text = "impl<'a, #[attr(x => y)] F: Fn(&'a T) -> A<B<T>>, T, const N: usize = { 4 >> 1 },> const Trait<F> for S<T, N> where T: Copy";
@@ -2497,7 +2499,7 @@ fn impl_header_stops_at_the_outer_angle_only() -> Result<(), std::string::String
 }
 
 #[test]
-fn input_mark_preserves_nested_call_order_and_ends() -> Result<(), std::string::String> {
+fn input_mark_preserves_nested_call_order_and_ends() -> Result<(), alloc::string::String> {
     use blaze_surface::{PathKind, Range};
     use body_paths::{InputMark, input_mark};
 
@@ -2546,7 +2548,7 @@ fn input_mark_preserves_nested_call_order_and_ends() -> Result<(), std::string::
 }
 
 #[test]
-fn cfg_unescapes_string_values_and_refuses_malformed_raw_literals_without_panicking() -> Result<(), std::string::String> {
+fn cfg_unescapes_string_values_and_refuses_malformed_raw_literals_without_panicking() -> Result<(), alloc::string::String> {
     struct MatchMacos {
         saw_macos: bool,
         calls: u32,
@@ -2600,14 +2602,14 @@ fn cfg_unescapes_string_values_and_refuses_malformed_raw_literals_without_panick
     Ok(())
 }
 
-fn test_error(e: impl core::fmt::Debug) -> std::string::String {
+fn test_error(e: impl core::fmt::Debug) -> alloc::string::String {
     std::format!("{e:?}")
 }
 
 fn check_replayed_body(
     src: &str,
-    check: impl Fn(body::ZirBodyView<'_>) -> Result<(), std::string::String>,
-) -> Result<(), std::string::String> {
+    check: impl Fn(body::ZirBodyView<'_>) -> Result<(), alloc::string::String>,
+) -> Result<(), alloc::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     let ext = Extensions::BLAZE_2027;
     let direct = body::lower_body_with_extensions(
@@ -2628,7 +2630,7 @@ fn check_replayed_body(
 }
 
 #[test]
-fn bare_pattern_paths_decode_every_segment() -> Result<(), std::string::String> {
+fn bare_pattern_paths_decode_every_segment() -> Result<(), alloc::string::String> {
     use body::{Pat, Segment, ValueName, ValueNames};
 
     struct Answer(ValueName);
@@ -2658,7 +2660,7 @@ fn bare_pattern_paths_decode_every_segment() -> Result<(), std::string::String> 
 }
 
 #[test]
-fn is_ranges_distinguish_operators_from_qualified_bounds() -> Result<(), std::string::String> {
+fn is_ranges_distinguish_operators_from_qualified_bounds() -> Result<(), alloc::string::String> {
     use body::{BinOp, Expr, ExprId, Lit, Pat};
 
     let int = Pat::Lit(Lit::Int(None));
@@ -2709,7 +2711,7 @@ fn is_ranges_distinguish_operators_from_qualified_bounds() -> Result<(), std::st
 }
 
 #[test]
-fn boolean_is_matches_are_reachable_and_postordered() -> Result<(), std::string::String> {
+fn boolean_is_matches_are_reachable_and_postordered() -> Result<(), alloc::string::String> {
     use body::{Arm, BinOp, Expr, Stmt, StmtId, UnOp};
 
     for src in [
@@ -2722,7 +2724,7 @@ fn boolean_is_matches_are_reachable_and_postordered() -> Result<(), std::string:
         check_replayed_body(src, |view| {
             let (root, _) = view.body().ok_or("missing body")?;
             let Expr::Block { stmts, tail, .. } = view.expr(root).map_err(test_error)? else { return Err(src.into()) };
-            let mut seen = std::vec::Vec::new();
+            let mut seen = alloc::vec::Vec::new();
             seen.push(root);
             let operand = if let Some(id) = tail {
                 let Expr::If { cond, then, else_: None } = view.expr(id).map_err(test_error)? else { return Err(src.into()) };
@@ -2770,7 +2772,7 @@ fn boolean_is_matches_are_reachable_and_postordered() -> Result<(), std::string:
 }
 
 #[test]
-fn nested_pattern_guards_emit_no_expressions_or_bindings() -> Result<(), std::string::String> {
+fn nested_pattern_guards_emit_no_expressions_or_bindings() -> Result<(), alloc::string::String> {
     use body::{DiagKind, Expr, ExprId, Lit, Stmt, StmtId};
 
     let src = "fn f() { let (a if x is Some(v), b) = (v, 2); }";
@@ -2798,7 +2800,7 @@ fn nested_pattern_guards_emit_no_expressions_or_bindings() -> Result<(), std::st
 }
 
 #[test]
-fn guard_is_binds_only_through_its_own_arm() -> Result<(), std::string::String> {
+fn guard_is_binds_only_through_its_own_arm() -> Result<(), alloc::string::String> {
     use body::{Arm, BinOp, Expr, Pat, PatId};
 
     let src = "fn f() { match t { _ if x is Some(v) && v > 0 => v, _other => v } }";
@@ -2826,7 +2828,7 @@ fn guard_is_binds_only_through_its_own_arm() -> Result<(), std::string::String> 
 }
 
 #[test]
-fn is_pattern_bindings_follow_positive_condition_chains() -> Result<(), std::string::String> {
+fn is_pattern_bindings_follow_positive_condition_chains() -> Result<(), alloc::string::String> {
     use body::{Arm, Expr, ExprId, Lit, Pat};
 
     for (src, lets, matches, local_reads) in [
@@ -2889,11 +2891,11 @@ fn is_pattern_bindings_follow_positive_condition_chains() -> Result<(), std::str
 }
 
 #[test]
-fn direct_parameter_defaults_survive_signature_and_body_replay() -> Result<(), std::string::String> {
+fn direct_parameter_defaults_survive_signature_and_body_replay() -> Result<(), alloc::string::String> {
     use body::{Param, ParamFlags, RowIdx};
 
     let src = "fn connect(host: Url, timeout: u64 = 5000) { timeout }";
-    let check = |view: body::ZirBodyView<'_>| -> Result<(), std::string::String> {
+    let check = |view: body::ZirBodyView<'_>| -> Result<(), alloc::string::String> {
         let list = view.fn_param_rows().ok_or("missing parameter rows")?;
         let &[host, timeout] = view.rows(list).map_err(test_error)? else { return Err(src.into()) };
         let host = Param::decode(host).map_err(test_error)?;
@@ -2912,7 +2914,7 @@ fn direct_parameter_defaults_survive_signature_and_body_replay() -> Result<(), s
 }
 
 #[test]
-fn malformed_parameter_defaults_report_syntax_without_capturing_a_value() -> Result<(), std::string::String> {
+fn malformed_parameter_defaults_report_syntax_without_capturing_a_value() -> Result<(), alloc::string::String> {
     use body::{DiagKind, Expr, ExprId, Param, ParamFlags, RowIdx};
 
     let src = "fn f(x: u8 = 1 + ) {}";
@@ -2942,12 +2944,12 @@ fn malformed_parameter_defaults_report_syntax_without_capturing_a_value() -> Res
 }
 
 #[test]
-fn parameter_defaults_stay_out_of_the_executable_body() -> Result<(), std::string::String> {
+fn parameter_defaults_stay_out_of_the_executable_body() -> Result<(), alloc::string::String> {
     use body::{Expr, ExprId, RowIdx};
 
     for default in ["5000", "{ let n = 50; n * 100 }"] {
         let src = std::format!("fn f(x: u64 = {default}) {{}}");
-        let check = |view: body::ZirBodyView<'_>| -> Result<(), std::string::String> {
+        let check = |view: body::ZirBodyView<'_>| -> Result<(), alloc::string::String> {
             let params = view.fn_param_rows().ok_or("missing parameters")?;
             let range = view.param_default(RowIdx(params.start)).ok_or("missing default")?;
             assert_eq!(view.text_at(range).map_err(test_error)?, default);
@@ -2969,7 +2971,7 @@ fn parameter_defaults_stay_out_of_the_executable_body() -> Result<(), std::strin
 }
 
 #[test]
-fn scoped_unsafe_preserves_hazards_on_functions_and_blocks() -> Result<(), std::string::String> {
+fn scoped_unsafe_preserves_hazards_on_functions_and_blocks() -> Result<(), alloc::string::String> {
     use body::{BlockKind, Expr, FnMode, UnsafeHazard, UnsafeHazardSet, UnsafeHazards};
 
     let set = UnsafeHazardSet::singleton(UnsafeHazard::Bounds).insert(UnsafeHazard::Ptr);
@@ -3020,7 +3022,7 @@ fn scoped_unsafe_preserves_hazards_on_functions_and_blocks() -> Result<(), std::
 }
 
 #[test]
-fn callable_capture_is_distinct_from_a_reference_to_a_pointer() -> Result<(), std::string::String> {
+fn callable_capture_is_distinct_from_a_reference_to_a_pointer() -> Result<(), alloc::string::String> {
     use body::{CallableCapture, Param, TypeRef, head};
 
     for (prefix, capture, reference) in [

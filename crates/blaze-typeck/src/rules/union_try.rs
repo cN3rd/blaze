@@ -20,7 +20,9 @@
 use blaze_own::Alloc;
 use blaze_ty::union_ty::{TryWidenPlan, UnionError, UnionTy, plan_try_widen};
 #[cfg(test)]
-use blaze_own::{DropWith, LinearGuard, cap::Vec};
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 #[cfg(test)]
 use blaze_ty::type_set::erase_regions;
 #[cfg(test)]
@@ -172,7 +174,7 @@ pub(crate) fn check_union_try_sites<'a>(
 /// Index by original tag. XOR cancels each removed tag, leaving the sole
 /// survivor's original tag when the count reaches one.
 pub(crate) struct UnionRemaining<'a> {
-    alive: blaze_own::Vec<bool, Alloc<'a>>,
+    alive: alloc::vec::Vec<bool, Alloc<'a>>,
     count: usize,
     tag_xor: u32,
 }
@@ -180,7 +182,7 @@ pub(crate) struct UnionRemaining<'a> {
 impl<'a> UnionRemaining<'a> {
     pub(super) fn new(n: u32, alloc: Alloc<'a>) -> Result<Self, blaze_own::AllocFailure> {
         let count = crate::u32_to_usize(n);
-        let mut alive = blaze_own::Vec::try_with_capacity_in(count.min(super::MAX_INITIAL_CAPACITY), alloc)?;
+        let mut alive = alloc::vec::Vec::try_with_capacity_in(count.min(super::MAX_INITIAL_CAPACITY), alloc)?;
         let mut tag_xor = 0;
         for tag in 0..n {
             alive.push(true);
@@ -472,7 +474,7 @@ use super::{
             (ExprId(4), u32_ty, app_err_ty),
         ];
 
-        let decisions = blaze_own::Vec::from_iter_in(
+        let decisions = alloc::vec::Vec::from_iter_in(
             check_union_try_sites(&mut cx, sites, &app_err, alloc).map(crate::tests::success),
             alloc,
         );

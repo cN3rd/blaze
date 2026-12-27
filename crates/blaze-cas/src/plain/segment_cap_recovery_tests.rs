@@ -35,7 +35,9 @@ use blaze_keyed::{
     store::{HEADER, RowRefused, StoreError},
 };
 use blaze_mem::Frame;
-use blaze_own::{Alloc, Share, cap};
+use blaze_own::Alloc;
+use blaze_own::Share;
+use blaze_own::cap;
 use blaze_sim::{
     Broken, Config as SimConfig, PointId, SimLimits, StorageFault,
     StorageFaultPoint, StorageFaultState, StorageFaultSwarm, StorageFaultTarget, Tape, TearGranularity,

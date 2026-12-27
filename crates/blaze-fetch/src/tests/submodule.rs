@@ -12,7 +12,7 @@ const FLECS: [u8; 20] = [0xf1; 20];
 const PARENT: &str = "https://github.com/indexable-inc/flecs-opinionated";
 
 /// A git commit's record with `files`; a `Mode::Submodule` row's bytes are its commit.
-fn record(files: &[(&str, Mode, &[u8])]) -> blaze_own::Vec<u8, blaze_own::Alloc<'static>> {
+fn record(files: &[(&str, Mode, &[u8])]) -> std::vec::Vec<u8, blaze_own::Alloc<'static>> {
     let alloc = blaze_own::testing::heap().alloc();
     let total: u64 = files.iter().map(|(_, _, bytes)| u64::try_from(bytes.len()).expect("fixture length")).sum();
     let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };

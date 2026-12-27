@@ -309,12 +309,12 @@ enum ScopedParamKind {
     Generic {
         req_ref_mutbl: Option<Mutbl>,
         req_inner: Ty,
-        bounds: blaze_own::cap::Vec<(ItemKey, TyList)>,
+        bounds: alloc::vec::Vec<(ItemKey, TyList)>,
     },
     /// Dynamic trait-object scoped behavioral trait parameter (`using ord: &dyn OrdStrategy<T>`).
     Dynamic {
         req_ref_mutbl: Option<Mutbl>,
-        bounds: blaze_own::cap::Vec<(ItemKey, TyList)>,
+        bounds: alloc::vec::Vec<(ItemKey, TyList)>,
     },
 }
 
@@ -329,7 +329,7 @@ struct ActiveRegion {
 /// Each scope records the heads it displaced, so leaving a block restores shadowed
 /// names and patterns in time proportional to the bindings introduced there.
 struct ActiveRegions {
-    stack: blaze_own::cap::Vec<ActiveRegionEntry>,
+    stack: alloc::vec::Vec<ActiveRegionEntry>,
     names: HashMap<Name, usize, foldhash::fast::FixedState>,
     patterns: HashMap<PatId, usize, foldhash::fast::FixedState>,
 }
@@ -344,7 +344,7 @@ struct ActiveRegionEntry {
 impl ActiveRegions {
     fn new(capacity: usize, alloc: Alloc<'_>) -> Result<Self, CheckError> {
         let mut regions = Self {
-            stack: blaze_own::cap::Vec::new(),
+            stack: alloc::vec::Vec::new(),
             names: HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             patterns: HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         };
@@ -843,7 +843,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ({ pat_closure_depth.try_resize(n_pats, 0) }).map_err(table_alloc)?;
         // Per enclosing closure/async block frame (index `k` = closure depth `k + 1`):
         // outer-declared region types and owner pats captured by that closure/async block.
-        let mut closure_captures = blaze_own::cap::Vec::<blaze_own::cap::Vec<(RegionTyId, Option<PatId>)>>::new();
+        let mut closure_captures = alloc::vec::Vec::<alloc::vec::Vec<(RegionTyId, Option<PatId>)>>::new();
         // Per enclosing closure/async block frame: Capless reach capabilities (`RcapSet`)
         // witnessing outer `using` / local-region capabilities captured by that closure.
         let mut closure_rcaps = crate::scratch_vec::<RcapSet>(alloc);
@@ -982,7 +982,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             let reg_mark = active_regions.stack.len();
                             let local_regions_start = local_region_stack.len();
                             return_region_base.push(local_regions_start);
-                            crate::push_linear(&mut closure_captures, blaze_own::cap::Vec::new())?;
+                            crate::push_linear(&mut closure_captures, alloc::vec::Vec::new())?;
                             closure_rcaps.push(RcapSet::EMPTY);
                             closure_tiers.push(TierProvenance::Unconstrained);
                             let cur_closure_depth =
@@ -1011,7 +1011,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             let reg_mark = active_regions.stack.len();
                             let local_regions_start = local_region_stack.len();
                             return_region_base.push(local_regions_start);
-                            crate::push_linear(&mut closure_captures, blaze_own::cap::Vec::new())?;
+                            crate::push_linear(&mut closure_captures, alloc::vec::Vec::new())?;
                             closure_rcaps.push(RcapSet::EMPTY);
                             closure_tiers.push(TierProvenance::Unconstrained);
                             work.push(Action::ExitBlock {
@@ -2194,7 +2194,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &self,
         _e: ExprId,
         expr: Expr,
-        work: &mut blaze_own::cap::Vec<Action>,
+        work: &mut alloc::vec::Vec<Action>,
     ) -> Result<(), Stop> {
         match expr {
             Expr::Paren(x)
@@ -2545,7 +2545,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Form B: Trait-object scoped trait parameter (`using ord: &dyn OrdStrategy<T>`).
         if let TyView::Dynamic(ex_preds) = self.ty.view(req_inner) {
-            let mut bounds = blaze_own::cap::Vec::new();
+            let mut bounds = alloc::vec::Vec::new();
             let n = self.ty.list_len(ex_preds);
             for i in 0..n {
                 let pred = self.ty.view(self.ty.list_get(ex_preds, i));
@@ -2586,7 +2586,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let preds = self.reads.predicates(callee)?;
         let sized_lang = self.lang(LangItem::Sized)?;
-        let mut bounds = blaze_own::cap::Vec::new();
+        let mut bounds = alloc::vec::Vec::new();
         let mut saw_sized = false;
         for &clause in preds.clauses {
             let PClause::Trait { trait_, args } = clause else { continue };
@@ -3086,7 +3086,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         active_regions: &ActiveRegions,
         local_region_stack: &[LexicalRegionId],
         pat_closure_depth: &[u16],
-        closure_captures: &mut [blaze_own::cap::Vec<(RegionTyId, Option<PatId>)>],
+        closure_captures: &mut [alloc::vec::Vec<(RegionTyId, Option<PatId>)>],
         closure_rcaps: &mut [RcapSet],
         region_env: &mut RegionEnv<'a>,
         scalar_rty: RegionTyId,
@@ -3582,7 +3582,7 @@ mod tests {
         }
         fx.finish();
         let mut b = Bb::new();
-        let mut fields = blaze_own::Vec::new_in(alloc);
+        let mut fields = alloc::vec::Vec::new_in(alloc);
         for _ in 0..130 {
             fields.push(b.bind("binding"));
         }

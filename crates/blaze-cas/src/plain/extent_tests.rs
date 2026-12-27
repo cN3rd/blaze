@@ -14,7 +14,9 @@ use blaze_ids::{
 };
 use blaze_keyed::exec::RecordRef;
 use blaze_mem::Frame;
-use blaze_own::{Alloc, Share, cap};
+use blaze_own::Alloc;
+use blaze_own::Share;
+use blaze_own::cap;
 
 use super::{
     Driven, Entry, HEADER, Lent, Namespace, Segment, Tag, check_segment, check_segment_par,

@@ -23,7 +23,10 @@ use blaze_ids::{ContentId, crc32c};
 use blaze_int::Int;
 use blaze_keyed::store::ENTRY;
 use blaze_mem::{Kept, Tag as MemTag};
-use blaze_own::{Arc, Erased, Share, cap::Vec as CapVec};
+use std::sync::Arc;
+use blaze_own::Erased;
+use blaze_own::Share;
+use std::vec::Vec as CapVec;
 use crossbeam_queue::SegQueue;
 
 use crate::Key;
@@ -788,7 +791,7 @@ impl Coverage {
 enum Witnesses {
     One(ContentId),
     Shared {
-        roots: blaze_own::Vec<ContentId, Kept>,
+        roots: std::vec::Vec<ContentId, Kept>,
         positions: DigestMap<usize>,
     },
 }
@@ -802,7 +805,7 @@ impl Witnesses {
                     positions.insert(first.0, 0);
                     positions.insert(filter.0, 1);
                     *self = Self::Shared {
-                        roots: blaze_own::Vec::from_array_in([*first, filter], SIDECAR_ALLOC),
+                        roots: std::vec::Vec::from_array_in([*first, filter], SIDECAR_ALLOC),
                         positions,
                     };
                 }
@@ -1153,7 +1156,7 @@ impl SidecarIndex {
     pub(super) fn missing(&self) -> impl Iterator<Item = (ContentId, bool)> + '_ {
         // Backfill order determines the order of appended records.
         // The iterator owns its buffer beyond this scope, including when abandoned early.
-        let mut missing = blaze_own::Vec::with_capacity_in(self.missing_sidecar_segs.len(), SIDECAR_ALLOC);
+        let mut missing = std::vec::Vec::with_capacity_in(self.missing_sidecar_segs.len(), SIDECAR_ALLOC);
         missing.extend(self.missing_sidecar_segs.iter().map(|(digest, sealed)| (ContentId(*digest), *sealed)));
         missing.sort_unstable_by_key(|&(digest, _)| digest);
         missing.into_iter()

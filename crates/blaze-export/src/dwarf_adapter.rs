@@ -5,7 +5,8 @@ pub use crate::dwarf_core::{
     DebugLineSequence, DecodedLineTable, DwarfError, ResolvedLine, decode_debug_line, encode_debug_line,
 };
 use crate::dwarf_core::{FunctionRange, encode_placed};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::{input::Platform, layout::Placed};
 
 /// Resolve functions after final placement. Folded functions share bytes, so their address uses

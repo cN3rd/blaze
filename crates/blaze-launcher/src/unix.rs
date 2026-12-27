@@ -58,12 +58,13 @@ unsafe fn take_launch_var(name: &CStr) -> Option<OsString> {
 }
 
 fn report_error(why: &str) {
-    use blaze_own::{SharedAlloc, cap::String};
+    use blaze_own::SharedAlloc;
+    use std::string::String;
     use blaze_report::frame::{self, Caps, Choice};
 
     let alloc = SharedAlloc::global().local();
     let caps = if std::io::stderr().is_terminal() {
-        let mut vars = blaze_own::cap::Vec::new();
+        let mut vars = std::vec::Vec::new();
         vars.extend(std::env::vars_os());
         let var = |key: &str| vars.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str());
         let mut size = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
@@ -521,7 +522,7 @@ fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
     let arg0_c = to_cstr("argv[0]", arg0_bytes);
     let manifest_c = to_cstr("manifest", manifest_hex);
 
-    use blaze_own::cap::Vec as CapVec;
+    use std::vec::Vec as CapVec;
     let mut args = CapVec::new();
     let mut argv = CapVec::new();
     args.push(blaze_c.clone());

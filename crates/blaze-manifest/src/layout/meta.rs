@@ -21,7 +21,8 @@
 //! - `license-file`: the normalized relative path;
 //! - every other key: the string as written (`rust-version` too: `1.70` stays `1.70`).
 
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 
 use super::Text;
 

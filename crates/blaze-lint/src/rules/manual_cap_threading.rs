@@ -5,7 +5,8 @@
 //!
 //! Strictly item-local (`whole == split`), `#![no_std]`, `#![forbid(unsafe_code)]`, zero `as` casts.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::engine::K;
 use crate::rules::scope_track::{is_locally_allowed, matching_angle_close};

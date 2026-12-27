@@ -25,7 +25,8 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_ty::pat_ty::{LenRefinedIdx, proves_in_bounds};
 use blaze_ty::unsafe_cap::{
     ContractVerdict, DischargeTier, SafetyContract, SafetyPlace, SafetyPredicate, UnsafeCapError,
@@ -638,7 +639,8 @@ fn runtime_assert_tag(expr: ExprId, predicate: SafetyPredicate) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, testing::heap};
+    use blaze_own::DropWith;
+    use blaze_own::testing::heap;
     use blaze_ty::effect_ty::EffectSet;
     use blaze_ty::pat_ty::{LenRefinedIdx, SymLen};
     use blaze_ty::unsafe_cap::{

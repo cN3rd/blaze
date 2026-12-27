@@ -33,7 +33,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::ids::Ty;
 

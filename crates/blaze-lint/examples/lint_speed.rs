@@ -15,7 +15,7 @@ use core::hint::black_box;
 use std::{env, error::Error, fs, time::Instant};
 
 use blaze_lint::{Findings, Rule, RuleSet, Scope, TestBits, Units, lex_floor, lint_file_imports};
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_zir::{Edition, Extensions, lower_file};
 
 /// Seconds from `from` to now on the monotonic clock.

@@ -3,7 +3,8 @@
 //! marked code, each a template whose `{0}`, `{1}` .. are the finding's arguments. A finding
 //! carries its rule and arguments as data; the words are chosen here and nowhere else.
 
-use blaze_own::{Alloc, cap::String};
+use blaze_own::Alloc;
+use std::string::String;
 use blaze_text::{Put, Writes};
 
 use super::text::Sink;

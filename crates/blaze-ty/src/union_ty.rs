@@ -29,7 +29,9 @@ use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Vec, cap};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
+use blaze_own::cap;
 
 
 use crate::cx::TyCx;

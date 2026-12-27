@@ -4,7 +4,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 
 use blaze_id::{ContentId, Portable};
 

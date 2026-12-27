@@ -43,12 +43,12 @@ fn awaits_body(t: &Tape) -> Result<(Func<TestHeap>, Shape), BuildError> {
     b.begin(entry);
     let (_state, cx) = (b.param(Ty::PTR), b.param(Ty::I64));
     let count = 2 + must_ok_msg(usize::try_from(t.below(3, "futures")), "future count");
-    let mut futures = blaze_own::cap::Vec::new();
+    let mut futures = alloc::vec::Vec::new();
     for _ in 0..count {
         let cells = 1 + must_ok_msg(u32::try_from(t.below(FUTURE_CELLS_MOST, "a future's cells")), "test cell count");
         {  futures.push((b.slot(8 * cells, 3, SlotKind::Temp), cells)) };
     }
-    let mut live = blaze_own::cap::Vec::new();
+    let mut live = alloc::vec::Vec::new();
     for _ in 0..count {
         {  live.push(false) };
     }

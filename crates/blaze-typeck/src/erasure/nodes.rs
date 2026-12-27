@@ -4,7 +4,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as Column;
+use alloc::vec::Vec as Column;
 
 use super::Remap;
 use crate::error::table_alloc;

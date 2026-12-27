@@ -17,7 +17,7 @@
 //! - Mutating `pk` itself inside the closure merges `*pk` into ancestor `pk` (`len == 0`,
 //!   `ByMutRef`, stored `&mut &N`).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::Expr;

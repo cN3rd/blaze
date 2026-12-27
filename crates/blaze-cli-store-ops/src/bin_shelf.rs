@@ -12,7 +12,7 @@ use std::vec::Vec;
 use serde_json::{Map, Value};
 use blaze_own::Alloc;
 #[cfg(all(test, unix))]
-use blaze_own::cap::String as CapString;
+use std::string::String as CapString;
 use blaze_paths::home::names::{BINS, BIN, BINS_CURRENT, BINS_PREVIOUS, BINS_GENERATIONS, BINS_META};
 use blaze_paths::{BLAZE_BIN, LAUNCHER_BIN, FACT_SHIM_BIN};
 

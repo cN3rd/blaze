@@ -5,7 +5,7 @@
 //! span into decision D111's findings through blaze-scope's one filing
 //! (`blaze_scope::left_reads::file_left_reads`), the one the item host files through.
 
-use blaze_own::cap::String;
+use alloc::string::String;
 use blaze_surface::{CallShape, Range};
 
 /// One body call whose expansion joined reads to the body's list.

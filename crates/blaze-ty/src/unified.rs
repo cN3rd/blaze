@@ -6,7 +6,10 @@ use blaze_own::cap::VecCompat;
 use crate::{Ty, TyListId, Tys, hash, ids::ix};
 use blaze_id::{ContentId, ItemKey};
 use blaze_int::{Int, len32};
-use blaze_own::{Alloc, AllocFailure, Erased, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 
@@ -1140,16 +1143,16 @@ impl Drop for SnapshotOrder<'_> {
 }
 
 impl<A: Allocator + Copy> InternPool<A> {
-    pub fn encode_snapshot(&self, alloc: A) -> blaze_own::Vec<u8, A> {
+    pub fn encode_snapshot(&self, alloc: A) -> alloc::vec::Vec<u8, A> {
         self.encode_snapshot_with_remap(alloc).0
     }
 
     /// Returns the canonical image and the image handle for each local id.
     /// Local Ty and TyListId leaves are external keys and retain their numbers.
-    pub fn encode_snapshot_with_remap(&self, alloc: A) -> (blaze_own::Vec<u8, A>, blaze_own::Vec<InternId, A>) {
+    pub fn encode_snapshot_with_remap(&self, alloc: A) -> (alloc::vec::Vec<u8, A>, alloc::vec::Vec<InternId, A>) {
         let counts = [self.items.len(), self.len(), self.len(), self.extra.len()];
         let mut starts = [0_usize; 4];
-        let mut out = blaze_own::Vec::new_in(alloc);
+        let mut out = alloc::vec::Vec::new_in(alloc);
         out.resize(HEADER, 0);
         out[..8].copy_from_slice(MAGIC);
         put_word(&mut out, 8, 1);
@@ -1214,7 +1217,7 @@ impl<A: Allocator + Copy> InternPool<A> {
         }
         SortKey::Depth(ranks.as_slice()).sort(order.as_mut_slice());
         let mut translated = Self::copy_columns(self.view(), alloc);
-        let mut remap = blaze_own::Vec::new_in(alloc);
+        let mut remap = alloc::vec::Vec::new_in(alloc);
         remap.resize(self.len(), InternId(0));
         let mut first = 0;
         let mut cursor = 0;

@@ -161,12 +161,12 @@ mod tests {
 
     use super::{DATA_FILE, absent_out, data_includes, data_out, is_data};
 
-    fn listed(text: &str) -> std::vec::Vec<(std::string::String, u32)> {
+    fn listed(text: &str) -> alloc::vec::Vec<(alloc::string::String, u32)> {
         let frame = Frame::with_reserve(1 << 16, Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
         data_includes(text, &frame)
             .unwrap_or_else(|e| panic!("scan data includes: {e}"))
             .iter()
-            .map(|found| (std::string::String::from(found.literal), found.place))
+            .map(|found| (alloc::string::String::from(found.literal), found.place))
             .collect()
     }
 

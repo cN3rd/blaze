@@ -18,7 +18,8 @@ use core::cmp::Ordering;
 use core::fmt;
 use core::ops::{BitAnd, BitOr};
 
-use blaze_own::{String, Vec};
+use blaze_own::String;
+use alloc::vec::Vec;
 
 use crate::ids::Ty;
 use crate::pat_ty::SymLen;

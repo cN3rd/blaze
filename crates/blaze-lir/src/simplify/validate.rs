@@ -23,7 +23,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{AllocFailure, cap::Vec};
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 
 use super::{semproof::compatible_signatures, set_at, trunc_u32, trunc_u64};
 use crate::{
@@ -788,7 +789,8 @@ pub(super) fn test_report(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Erased, testing::TestHeap};
+    use blaze_own::Erased;
+    use blaze_own::testing::TestHeap;
 
     use super::{
         OutcomeSummary, ValidationOpts, prove_i8_rewrite_exact, test_report, validate_equivalence,

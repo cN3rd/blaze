@@ -72,7 +72,9 @@ mod wave1_tests;
 #[cfg(test)]
 mod wave2_tests;
 
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use std::vec::Vec;
 
 pub use allowed::{
     ALLOWED_STATICS, Allowed, AllowedStatic, is_fmt_impl_path, is_format_core_path,
@@ -1981,9 +1983,9 @@ pub enum Input {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Owner {
-    /// `blaze_own::cap::Vec`.
+    /// `std::vec::Vec`.
     Vec = 0,
-    /// `blaze_own::VecDeque`.
+    /// `std::collections::VecDeque`.
     Deque = 1,
     /// `blaze_own::FixedVec`.
     Fixed = 2,

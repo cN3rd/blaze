@@ -66,7 +66,7 @@ use hashbrown::HashMap as Map;
 use indexmap::IndexMap as OrderMap;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
-use blaze_own::cap::String;
+use std::string::String;
 use blaze_proc_macro::clang_shelf::{EnsureClangShelfOpts, ShelfMode, ensure_clang_shelf};
 use blaze_proc_macro::native_c::Laid;
 use blaze_proc_macro::native_c_tasks::{self, COMPILE_DEADLINE, CTasksSetting};
@@ -591,7 +591,7 @@ impl<'x, 'm, 'a> OnCStore<'x, 'm, 'a> {
 
 impl CStore for OnCStore<'_, '_, '_> {
     // The build-script trait supplies its own growable output buffer.
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> {
+    fn get(&mut self, key: ContentId, into: &mut std::vec::Vec<u8>) -> Result<bool, StoreFailed> {
         into.clear();
         if let Some(bytes) = self.pending.as_ref().and_then(|entries| entries.0.get(&key)) {
             into.extend_from_slice(bytes.as_slice());

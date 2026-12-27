@@ -27,8 +27,8 @@
 //! "by_method: want [], got [(NoMethod, 1)]" and "by_bound: want [], got [(Unsatisfied, 1)]".
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

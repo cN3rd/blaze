@@ -38,7 +38,10 @@ use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Kind, Name};
 use blaze_engine::{CellId, Done, Made, SVec, Task};
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::{Alloc, SharedAlloc, cap::{String as CapString, Vec as CapVec}};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
 use crate::guarded::{Covariant, SharedVec};
@@ -598,7 +601,7 @@ impl StretchFront {
     /// Encodes `self` into the deterministic `BSF1` binary layout (rule 25):
     /// `BSF1 | scope_len u32 | scope [u32] | langs_len u32 | langs [(len u32, utf8, key 32)] |
     ///  pointers (boxed, rc, arc, pin) | reads_len u32 | reads [TableRead]`.
-    pub fn encode<A: core::alloc::Allocator>(&self, out: &mut blaze_own::Vec<u8, A>) -> Result<(), StretchFrontError> {
+    pub fn encode<A: core::alloc::Allocator>(&self, out: &mut std::vec::Vec<u8, A>) -> Result<(), StretchFrontError> {
         self.encode_into(out)
     }
 
@@ -774,8 +777,8 @@ struct StretchStoreSlot<'n> {
 /// drops SECOND (unmapping the virtual memory). `heads_frame` is boxed so moving [`StretchStore`]
 /// never invalidates the `Erased<&Frame>` handle placed inside `heads_frame`.
 pub struct StretchStore<'n> {
-    slot: blaze_own::Box<StretchStoreSlot<'n>, Alloc<'static>>,
-    heads_frame: blaze_own::Box<blaze_mem::Frame, Alloc<'static>>,
+    slot: std::boxed::Box<StretchStoreSlot<'n>, Alloc<'static>>,
+    heads_frame: std::boxed::Box<blaze_mem::Frame, Alloc<'static>>,
     cap: usize,
     keep: usize,
     rollovers: u64,
@@ -787,8 +790,8 @@ impl<'n> StretchStore<'n> {
     pub fn new(opts: StretchStoreOpts) -> Result<StretchStore<'n>, blaze_mem::MemError> {
         let frame = blaze_mem::Frame::with_reserve(opts.reserve, blaze_mem::Tag::Infer)?;
         Ok(StretchStore {
-            slot: blaze_own::Box::new_in(StretchStoreSlot { inner: None }, opts.alloc),
-            heads_frame: blaze_own::Box::new_in(frame, opts.alloc),
+            slot: std::boxed::Box::new_in(StretchStoreSlot { inner: None }, opts.alloc),
+            heads_frame: std::boxed::Box::new_in(frame, opts.alloc),
             cap: opts.cap,
             keep: opts.keep,
             rollovers: 0,
@@ -1828,7 +1831,7 @@ struct ReuseHold<'n, 's> {
 }
 
 struct BodyWorldGuard<'v, 'n, 'w, 's> {
-    world: Option<blaze_own::Box<ProjectWorld<'n, Tables<'v, 'n>>, Alloc<'w>>>,
+    world: Option<std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>, Alloc<'w>>>,
     reuse: Option<ReuseHold<'n, 's>>,
 }
 
@@ -1837,7 +1840,7 @@ impl<'v, 'n, 'w, 's> BodyWorldGuard<'v, 'n, 'w, 's> {
     fn finish(mut self, tables: Tables<'_, 'n>, recorder: &Recorder<'_>, keyer: Option<&dyn ReadKeyer>) -> Result<(), TaskError> {
         let Some(world) = self.world.take() else { return Ok(()) };
         if let Some(hold) = self.reuse.take() {
-            let (mut store, mut keys, bucket_index) = blaze_own::Box::into_inner(world).into_store_and_keys();
+            let (mut store, mut keys, bucket_index) = std::boxed::Box::into_inner(world).into_store_and_keys();
             let mut flush_err = None;
             let bucket_index = if hold.reuse_buckets {
                 bucket_index.map(|mut ix| {
@@ -1877,11 +1880,11 @@ impl<'v, 'n, 'w, 's> BodyWorldGuard<'v, 'n, 'w, 's> {
 
 #[inline(never)]
 fn detach_and_reset_reuse<'v, 'n, 'w>(
-    world: blaze_own::Box<ProjectWorld<'n, Tables<'v, 'n>>, Alloc<'w>>,
+    world: std::boxed::Box<ProjectWorld<'n, Tables<'v, 'n>>, Alloc<'w>>,
     hold: ReuseHold<'n, '_>,
 ) {
     let ReuseHold { ss, heads_alloc, snapshot, facts_crate: _, reuse_buckets } = hold;
-    let (mut store, mut keys, mut bucket_index) = blaze_own::Box::into_inner(world).into_store_and_keys();
+    let (mut store, mut keys, mut bucket_index) = std::boxed::Box::into_inner(world).into_store_and_keys();
     if reuse_buckets {
         if let Some(ix) = bucket_index.as_mut() {
             ix.end_body_reuse(heads_alloc);
@@ -1990,7 +1993,7 @@ fn body_world<'v, 'n, 'w, 's>(
             store.stretch_facts_crate = facts_crate;
             let snapshot = store.begin_body_reuse(world_alloc, &mut keys);
             let front = Front2 { names: view, resolver: crate::resolve::Paths { names: view }, texts: Texts::empty(), keys, index, frame: frame.frame };
-            let world = blaze_own::Box::new_in(ProjectWorld::over_with_store(front, store, buckets, frame.prepared, world_alloc), alloc);
+            let world = std::boxed::Box::new_in(ProjectWorld::over_with_store(front, store, buckets, frame.prepared, world_alloc), alloc);
             BodyWorldGuard {
                 world: Some(world),
                 reuse: Some(ReuseHold { ss, heads_alloc, snapshot, facts_crate, reuse_buckets }),
@@ -1998,7 +2001,7 @@ fn body_world<'v, 'n, 'w, 's>(
         }
         (None, _) | (Some(_), false) => {
             let front = Front2 { names: view, resolver: crate::resolve::Paths { names: view }, texts: Texts::empty(), keys: Keys::new_in(world_alloc), index, frame: frame.frame };
-            let world = blaze_own::Box::new_in(ProjectWorld::over_with_pointers(front, frame.prepared, pointers, world_alloc), alloc);
+            let world = std::boxed::Box::new_in(ProjectWorld::over_with_pointers(front, frame.prepared, pointers, world_alloc), alloc);
             BodyWorldGuard { world: Some(world), reuse: None }
         }
     };
@@ -2021,7 +2024,7 @@ fn body_world<'v, 'n, 'w, 's>(
     Ok(guard)
 }
 
-const _: () = assert!(core::mem::size_of::<blaze_own::Box<ProjectWorld<'static, Tables<'static, 'static>>, Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<std::boxed::Box<ProjectWorld<'static, Tables<'static, 'static>>, Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
 
 /// [`record_body_observed`] on one side of D161 step 3's seam (`asks`).
 fn record_body_as<'n, 'w>(

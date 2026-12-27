@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! let mem = request.phase(Stage::Names)?;
-//! let mut kept = blaze_own::Vec::new_in(mem.alloc());
+//! let mut kept = std::vec::Vec::new_in(mem.alloc());
 //! kept.push(1u8);
 //! let row = mem.end();   // E0505: cannot move out of `mem` because it is borrowed
 //! kept.len();            //        ...borrow later used here
@@ -44,7 +44,7 @@ fn number_after(line: &str, label: &str) -> i64 {
 fn a_phase_arena_is_made_and_dropped() {
     let request = RequestMem::new().expect("the request's arena");
     let mem = request.phase(Stage::Names).expect("a phase's arena");
-    let mut scratch = blaze_own::Vec::new_in(mem.alloc());
+    let mut scratch = std::vec::Vec::new_in(mem.alloc());
     scratch.try_reserve(1 << 20).expect("a megabyte of the arena");
     scratch.resize(1 << 20, 7u8);
     drop(scratch);
@@ -65,7 +65,7 @@ fn a_phase_arena_is_made_and_dropped() {
     // A panic in the phase: the unwind drops it (rule 20).
     let unwound = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
         let mem = request.phase(Stage::Heads).expect("a phase's arena");
-        let mut held = blaze_own::Vec::new_in(mem.alloc());
+        let mut held = std::vec::Vec::new_in(mem.alloc());
         held.push(1u8);
         panic!("a planted panic in a phase");
     }));

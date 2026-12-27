@@ -8,7 +8,9 @@ use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_ids::ContentId;
-use blaze_own::{AllocFailure, Erased, cap::Vec};
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::{
     keys::{AnswerKey, Digest, Slot, list_key},

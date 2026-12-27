@@ -2,7 +2,8 @@
 
 use blaze_ids::Hasher;
 use blaze_ladder::body_ids::{LocalEnclosers, Order};
-use blaze_own::{SharedAlloc, Vec};
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 
 use crate::code_pool::{CompileRequest, WorkerVerify};
 

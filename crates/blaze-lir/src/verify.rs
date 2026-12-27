@@ -23,7 +23,9 @@
 
 use core::{alloc::Allocator, fmt};
 
-use blaze_own::{Alloc, Erased, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::{
     GuardedVec, guard_vec,

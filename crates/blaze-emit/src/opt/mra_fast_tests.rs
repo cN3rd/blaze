@@ -6,7 +6,8 @@ use blaze_lir::{
     builder::{Builder, Full, Param, Variadic},
     func::{BlockKind, Conv},
 };
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_tier::{Arch, CallClobbers, Machine, Named, Names, Os, Outside, RoutinePlaces};
 
 use super::mra::fixtures::{new_ssa, test_alloc};

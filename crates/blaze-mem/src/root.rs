@@ -61,10 +61,12 @@ use core::{
 };
 use blaze_own::alloc_ref::{Describe, Full, Who};
 use blaze_own::spin::{SpinMutex, SpinMutexOpts};
-use blaze_own::{
-    Alloc, Headed, Header, SharedAlloc,
-    blaze_int::{Int, idx},
-};
+use blaze_own::Alloc;
+use blaze_own::Headed;
+use blaze_own::Header;
+use blaze_own::SharedAlloc;
+use blaze_own::blaze_int::Int;
+use blaze_own::blaze_int::idx;
 
 use crate::{MemError, OsError, Region, Tag};
 
@@ -2771,7 +2773,7 @@ impl fmt::Debug for Root {
 }
 
 /// Thread-safe bump-style arena backed by a [`Root`] with [`LiveAtDrop::Freed`].
-/// Heap-allocate in a [`blaze_own::Box`] before calling [`blaze_own::Bump::of`] so its
+/// Heap-allocate in a [`std::boxed::Box`] before calling [`blaze_own::Bump::of`] so its
 /// [`Header`] stays at a fixed address and never occupies a worker stack.
 // #[blaze::bump_alloc]
 #[repr(C)]
@@ -3017,7 +3019,10 @@ mod magazine_tests {
     use core::ptr::NonNull;
     use std::{sync::mpsc, thread};
 
-    use blaze_own::{DropWith, LinearGuard, SharedAlloc, cap};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
+    use blaze_own::SharedAlloc;
+    use blaze_own::cap;
 
     use super::{LiveAtDrop, Root, RootOpts, SHARDS, Shard, Tag};
     use crate::{ok, some};

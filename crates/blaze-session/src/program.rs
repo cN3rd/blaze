@@ -31,7 +31,7 @@ pub(crate) fn encode_launch_grants_wire_parts(
     grants_specs: &[&str],
     raw_grants: &[&str],
     alloc: blaze_own::Alloc<'_>,
-) -> Result<Option<blaze_own::cap::String>, crate::grant_spec::GrantSpecError> {
+) -> Result<Option<std::string::String>, crate::grant_spec::GrantSpecError> {
     if grants_specs.is_empty() && raw_grants.is_empty() {
         return Ok(None);
     }
@@ -97,7 +97,7 @@ pub(crate) fn run_builder(
 ) -> Result<blaze_ladder::code_records::Builder, CliError> {
     let overflow = dev_overflow(root, frame)?;
     let panic = dev_panic(root, frame)?;
-    let parent = move |why| CliError::OwnProcess(blaze_own::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
+    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
     let isa = crate::run_parent::isa().map_err(parent)?;
     crate::run_parent::builder_for(edition, overflow, panic, producer, isa).map_err(parent)
 }
@@ -150,7 +150,7 @@ pub(crate) fn run<'h>(
     let run_verified_id = blaze_ids::ContentId::of(RUN_VERIFIED_DOMAIN, &pgo_keys.start_list().id().0);
     let mut verified = crate::test_cache::VerifiedCache::new(heap.alloc());
     if let Err(why) = verified.load_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest) {
-        return Err(CliError::OwnProcess(blaze_own::Box::new_in(
+        return Err(CliError::OwnProcess(std::boxed::Box::new_in(
             crate::own_process::OwnError::Parent(crate::run_parent::ParentError::VerifiedCache(why)),
             heap.alloc(),
         )));
@@ -191,7 +191,7 @@ pub(crate) fn run<'h>(
         heap,
         frame,
     )
-    .map_err(move |error| CliError::OwnProcess(blaze_own::Box::new_in(error, heap.alloc())))
+    .map_err(move |error| CliError::OwnProcess(std::boxed::Box::new_in(error, heap.alloc())))
 }
 
 /// The `dev` profile's `overflow-checks` (decision D101), which `blaze run` builds the program

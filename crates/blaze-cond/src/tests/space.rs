@@ -4,7 +4,8 @@
 use core::fmt::Write;
 
 use alloc::vec::Vec;
-use blaze_own::{Arena, FixedString};
+use blaze_own::Arena;
+use blaze_own::FixedString;
 
 use crate::cfg;
 use crate::isop::Cover;

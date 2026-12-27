@@ -23,7 +23,8 @@
 use blaze_id::CrateItemKey;
 use blaze_ids::ContentId;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, Erased};
+use blaze_own::Alloc;
+use blaze_own::Erased;
 use crate::guarded::{Scratch, format_into, format_scratch};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};

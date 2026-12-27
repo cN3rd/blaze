@@ -3,13 +3,14 @@
 //! Kept in a separate file gated behind `#[cfg(not(blaze_stage0_rustc))]` so the one-time
 //! Stage-0 `rustc` bootstrap never parses Blaze's `using` clause syntax.
 
-use blaze_own::cap::String as CapString;
-use blaze_own::{DropWith, ParseIn};
+use alloc::string::String as CapString;
+use blaze_own::DropWith;
+use blaze_own::ParseIn;
 
 use super::{FromHexAscii, ParseError, digit_value, quoted_span};
 
 /// A quoted string's text: borrowed from the input when it had no escape, else owned with zero
-/// stored allocator (`blaze_own::cap::String`).
+/// stored allocator (`alloc::string::String`).
 pub enum Unquoted<'a> {
     Borrowed(&'a str),
     Owned(CapString),

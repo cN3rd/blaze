@@ -30,7 +30,9 @@ use core::ops::Deref;
 
 use blaze_format::{FormatError, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, Portable};
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 
 use crate::scratch::ScratchVec;
 

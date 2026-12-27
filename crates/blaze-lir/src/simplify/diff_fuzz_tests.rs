@@ -13,7 +13,9 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt;
 
-use blaze_own::{Erased, cap::Vec, testing::TestHeap};
+use blaze_own::Erased;
+use alloc::vec::Vec;
+use blaze_own::testing::TestHeap;
 use blaze_sim::{Broken, Config, Tape, check};
 
 use super::{

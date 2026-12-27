@@ -27,7 +27,9 @@ use core::simd::Simd;
 
 use blaze_fnv::Fnv1a64;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, Vec, cap};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
+use blaze_own::cap;
 
 use crate::error::{Limit, Malformed, SolveError};
 use crate::facts::Portable;
@@ -640,7 +642,7 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let goal = arena.mk_list(&[g])?;
         let args = List { start: 64, len: 1 };
         let alloc = blaze_own::testing::heap().alloc();
-        let mut work = blaze_own::cap::Vec::new();
+        let mut work = alloc::vec::Vec::new();
         let mut check = |goal, args| {
             super::header_may_match(&arena, goal, p, args, &mut work, alloc)
         };

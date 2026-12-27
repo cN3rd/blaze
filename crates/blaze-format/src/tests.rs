@@ -3,7 +3,8 @@ use core::mem::{offset_of, size_of};
 use blaze_format_core::declared::{self, Fields, Reflected, assert_declared};
 use blaze_format_core::derive_record::usize_to_u64;
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 
 use crate::test_writer::{TestBytes, TestHeap};
 use crate::{

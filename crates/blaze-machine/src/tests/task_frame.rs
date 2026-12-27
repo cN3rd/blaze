@@ -1,6 +1,7 @@
 //! Cross-thread frame moves and DMA cancellation drain simulation.
 
-use blaze_own::{BrandedAlloc, Inline};
+use blaze_own::BrandedAlloc;
+use blaze_own::Inline;
 use blaze_sim::{Broke, Config};
 
 use crate::{FixedVec, TaskFrame, TaskFramePlant, must_err, must_ok};

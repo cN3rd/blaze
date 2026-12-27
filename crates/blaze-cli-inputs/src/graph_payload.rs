@@ -7,7 +7,7 @@
 
 #[cfg(any(test, feature = "test-support"))]
 use blaze_own::Alloc;
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use blaze_world::crate_list::{CrateList, ListError};
 
 /// The trailer's mark: a payload without it is of another form (an older binary's, which its

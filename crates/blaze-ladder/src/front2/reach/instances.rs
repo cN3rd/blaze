@@ -46,7 +46,9 @@ use std::vec::Vec;
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
+use blaze_own::Alloc;
+use std::string::String;
+use std::vec::Vec as CapVec;
 use blaze_typeck::{self as tc, Checked, ItemKey, PNode, PTy, Shape};
 
 mod slots;

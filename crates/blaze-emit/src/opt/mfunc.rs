@@ -9,7 +9,9 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::cap;
 pub use blaze_ra::mfunc::{
     AddrMode, DEFAULT_RET_LIVE_GPRS, EncodingSize, FpAluOp, FrameOffForm, LocalStubKind,
     LogicalKind, MBlock, MCond, MExt, MFunc, MFuncOpts, MInst, MInstFlags, MLseOp, MNote,
@@ -2207,8 +2209,8 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let mut bytes: blaze_own::Vec<u8, Alloc<'static>> =
-                blaze_own::Vec::with_capacity_in(enc_out.words.len() * 4, alloc);
+            let mut bytes: alloc::vec::Vec<u8, Alloc<'static>> =
+                alloc::vec::Vec::with_capacity_in(enc_out.words.len() * 4, alloc);
             for &w in enc_out.words.iter() {
                 for b in w.to_le_bytes() {
                     bytes.push(b);
@@ -2227,7 +2229,7 @@ mod tests {
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     #[test]
     fn mfunc_loop_verifies_encodes_and_executes_on_apple_silicon() {
-        use blaze_own::Vec;
+        use alloc::vec::Vec;
 
         use super::{LogicalKind, MShift};
         use crate::enc::X1;

@@ -1,7 +1,8 @@
 //! Register allocation integration tests and the shared AAPCS64 execution harness.
 
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_tier::{CallClobbers, Os};
 
 use super::mra::{self, MRaOpts, allocate_mfunc};

@@ -21,7 +21,7 @@ use blaze_launch_rt::native_lib::{
     PointerRow,
 };
 use blaze_launch_rt::run_mode::{Act, Event, Memory, Outside, Placing, Room, RunMode, RunModeError, ThreadKey};
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_own::Alloc;
 use blaze_run::SlotId;
 

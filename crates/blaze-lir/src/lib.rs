@@ -53,7 +53,8 @@
 
 extern crate alloc;
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 /// Zero-extend a LIR word to a host index.
 #[inline]

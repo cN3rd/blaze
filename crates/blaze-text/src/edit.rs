@@ -15,7 +15,9 @@
 use core::alloc::Allocator;
 use core::cmp;
 
-use blaze_own::{AllocFailure, BrandedAlloc, cap::BrandedVec};
+use blaze_own::AllocFailure;
+use blaze_own::BrandedAlloc;
+use blaze_own::cap::BrandedVec;
 
 /// rustc's distance between `a` and `b` in code points, `None` when it is over `limit` (which
 /// also ends the work early when the lengths alone differ by more). See the module for the cost.

@@ -11,7 +11,7 @@
 //! `test blaze-proc-macro: exit 0; 3 passed, 0 failed`.
 
 use blaze_build_script::key::CMode;
-use blaze_own::cap::String as CapString;
+use std::string::String as CapString;
 use blaze_record::Digest;
 
 use crate::TestValue;

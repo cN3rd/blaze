@@ -29,7 +29,9 @@ use core::alloc::Allocator;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_int::Int;
-use blaze_own::{BTreeMap, BrandedAlloc, cap::BrandedVec};
+use std::collections::BTreeMap;
+use blaze_own::BrandedAlloc;
+use blaze_own::cap::BrandedVec;
 
 use crate::Hasher;
 

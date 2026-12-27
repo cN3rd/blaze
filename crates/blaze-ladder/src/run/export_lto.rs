@@ -28,8 +28,13 @@ use blaze_lir::{
     simplify::SimplifyError,
     verify_in,
 };
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, SharedAlloc, SpinMutex, SpinMutexOpts, Vec, Yield};
+use std::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use blaze_own::SpinMutex;
+use blaze_own::SpinMutexOpts;
+use std::vec::Vec;
+use blaze_own::Yield;
 use blaze_tier::{Arch, Machine};
 use blaze_typeck::ItemKey;
 

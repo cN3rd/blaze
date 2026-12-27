@@ -24,7 +24,10 @@
 //! The model owns the machine-IR dependency and fusion facts consumed by the
 //! scheduler. It depends on mfunc, blaze_tier target descriptors and blaze_own.
 
-use blaze_own::{Alloc, BrandedAlloc, blaze_int::idx as to_idx_u32, cap::BrandedVec};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::blaze_int::idx as to_idx_u32;
+use blaze_own::cap::BrandedVec;
 use blaze_tier::{Machine, Os};
 
 use super::mfunc::{

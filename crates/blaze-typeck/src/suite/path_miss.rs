@@ -18,7 +18,7 @@
 //! fn g() { <path> }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::{Because, DiagCode};

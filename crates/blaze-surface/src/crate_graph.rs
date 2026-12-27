@@ -35,7 +35,8 @@ use core::mem::offset_of;
 
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::{Alloc, Int};
+use blaze_own::Alloc;
+use blaze_own::Int;
 
 use crate::scratch::ScratchVec;
 

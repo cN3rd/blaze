@@ -27,7 +27,8 @@
 use blaze_zir::file_items::Outline;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use crate::guarded::guard;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::{FileItemsView, Item, ItemIndex, ItemKind};

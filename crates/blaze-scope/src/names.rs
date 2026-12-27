@@ -18,7 +18,8 @@ use core::fmt;
 
 use hashbrown::HashMap as Map;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::{Alloc, Heap4};
+use blaze_own::Alloc;
+use blaze_own::Heap4;
 use blaze_surface::{
     BindingState, Def, DefKind, Edition, Namespace, Node, Passed, PathKind, RefusedWhy, Sources, Through, ThroughScratch,
     Visibility, through_in,

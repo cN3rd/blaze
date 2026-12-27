@@ -792,8 +792,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return Ok(());
                 }
                 let segs = self.body.segment_list(bp.segments)?;
-                let mut names: blaze_own::Vec<Name, Alloc<'a>> =
-                    blaze_own::Vec::with_capacity_in(segs.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
+                let mut names: alloc::vec::Vec<Name, Alloc<'a>> =
+                    alloc::vec::Vec::with_capacity_in(segs.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
                 for s in segs {
                     names.push(s.name);
                 }

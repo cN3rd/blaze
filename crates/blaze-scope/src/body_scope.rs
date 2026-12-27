@@ -35,8 +35,10 @@ use core::fmt;
 
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Arena, Bump};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::Bump;
 use blaze_surface::{BuildError, ExternTarget, Namespace, Rename, ScopeBuilder};
 
 use crate::guarded::{Guarded, GuardedVec, guard};

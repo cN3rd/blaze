@@ -203,8 +203,8 @@ fn word(head: &[u8; HEAD], at: usize) -> u64 {
 /// The payload of a crate's `CrateScope` record: the head, then `parts` (exports, inner, names,
 /// items, tests, expansions, links) each at a 16-aligned place. A function of its arguments only: the same crate
 /// gives the same bytes on any machine.
-pub fn write<A: Allocator + Copy>(unresolved: u32, parts: [&[u8]; SECTIONS], alloc: A) -> blaze_own::Box<[u8], A> {
-    let mut payload = blaze_own::Vec::new_in(alloc);
+pub fn write<A: Allocator + Copy>(unresolved: u32, parts: [&[u8]; SECTIONS], alloc: A) -> alloc::boxed::Box<[u8], A> {
+    let mut payload = alloc::vec::Vec::new_in(alloc);
     if let Some(places) = layout(parts.map(|part| part.len())) {
         let (at, len) = places[SECTIONS - 1];
         payload.reserve_exact(at + len);
@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn planned_prefix_matches_streamed_sections() {
         let lens = [1, 0, 16, 17, 0, 31, 15, 0];
-        let mut payload = blaze_own::Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut payload = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc());
         payload.resize(HEAD, 0);
         let streamed = lens.map(|len| {
             let at = next_section(&payload);

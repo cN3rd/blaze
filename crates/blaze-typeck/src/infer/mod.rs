@@ -39,7 +39,8 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_solve::eval::Answer;
 use blaze_solve::fulfill::{Fulfill, State, Wake};
 use blaze_solve::term::{Certainty, Def as SDef, List as SList, Polarity, Pred, Ty as STy, TypingMode};
@@ -592,7 +593,7 @@ fn fill_const_holds<'a, 'f, W: World>(
 /// converts each appended node before converting its parent and retains its read digest.
 pub(super) fn hidden_body_nodes<'w, W: World>(
     question: crate::world::Question, hidden: crate::world::Hidden<'w>, reads: &mut Reads<'w, '_, W>,
-    ordered: &mut blaze_own::cap::Vec<(crate::world::Question, crate::world::Hidden<'w>)>,
+    ordered: &mut alloc::vec::Vec<(crate::world::Question, crate::world::Hidden<'w>)>,
     alloc: Alloc<'_>,
 ) -> Result<(), Stop> {
     use crate::error::{Limit, Malformed, table_alloc};
@@ -603,7 +604,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
     // Retain at most one child past the limit to prove exhaustion without
     // reserving a buffer the size of an untrusted portable list.
     struct Children<'v, 'a> {
-        values: &'v mut blaze_own::cap::Vec<PTy>,
+        values: &'v mut alloc::vec::Vec<PTy>,
         alloc: Alloc<'a>,
         result: Result<(), CheckError>,
     }
@@ -1829,7 +1830,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     fn why_walk<W: World>(
         &mut self,
         goal: Goal,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
         reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         let env = self.env(reads)?;
@@ -1847,7 +1848,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         env: EnvId,
         pred: Pred,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
         reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         use blaze_solve::why_no::Leaf;
@@ -1916,7 +1917,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         rows: &[(blaze_solve::why_no::Reached, Option<(SDef, SList)>)],
         since: Option<crate::ty::VarMark>,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>
     ) -> Result<bool, Stop> {
         for &(reached, goal) in rows {
             let reached = match self.why_reached(reached) {
@@ -2034,7 +2035,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     fn why_maybe_walk<W: World>(
         &mut self,
         goal: Goal,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
         reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         let env = self.env(reads)?;
@@ -2049,7 +2050,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         env: EnvId,
         pred: Pred,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
         reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         use blaze_solve::why_maybe::{Leaf, LimitHit, Unopened};
@@ -2230,7 +2231,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         if !cold {
             return self.fulfill_pending(reads);
         }
-        reads.structural_reads = Some(blaze_own::Box::new_in(crate::obligation_cache::Witness::new(), reads.alloc()));
+        reads.structural_reads = Some(alloc::boxed::Box::new_in(crate::obligation_cache::Witness::new(), reads.alloc()));
         let result = self.fulfill_pending(reads);
         let Some(&state) = self.buffers.state.get(i) else {
             root.finish(reads, State::Pending, false, shared);
@@ -2350,7 +2351,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         bucket: &[ItemKey],
         goal_args: TyList,
         reads: &mut Reads<'_, '_, W>,
-        out: &mut blaze_own::cap::Vec<ItemKey>,
+        out: &mut alloc::vec::Vec<ItemKey>,
     ) -> Result<(), crate::instance::ResolveError> {
         let s_args = self.slist(goal_args);
         self.facts.prefilter_impls(trait_, shape, bucket, &self.terms, s_args, reads, out)
@@ -3050,7 +3051,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         Some(e)
     }
 
-    fn pending_goals(&self, out: &mut blaze_own::cap::Vec<Goal>) -> Result<(), CheckError> {
+    fn pending_goals(&self, out: &mut alloc::vec::Vec<Goal>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
                 out.push(ob.goal);
@@ -3059,7 +3060,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         Ok(())
     }
 
-    fn pending_obligations(&self, out: &mut blaze_own::cap::Vec<Obligation>) -> Result<(), CheckError> {
+    fn pending_obligations(&self, out: &mut alloc::vec::Vec<Obligation>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
                 out.push(*ob);
@@ -3079,7 +3080,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     fn why_chain<W: World>(
         &mut self,
         goal: Goal,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
         reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         self.why_walk(goal, steps, reads)
@@ -3088,7 +3089,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     fn why_maybe_chain<W: World>(
         &mut self,
         goal: Goal,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
         reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         self.why_maybe_walk(goal, steps, reads)
@@ -3447,7 +3448,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         shape: crate::world::Shape,
         name: Name,
         reads: &mut Reads<'_, '_, W>,
-        out: &mut blaze_own::cap::Vec<crate::world::AssocItem>
+        out: &mut alloc::vec::Vec<crate::world::AssocItem>
     ) -> Result<(), Stop> {
         out.try_extend_from_slice(self.facts.inherent(shape, name, reads)?).map_err(crate::error::table_alloc)?;
         Ok(())

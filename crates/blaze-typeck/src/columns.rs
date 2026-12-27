@@ -4,7 +4,9 @@
 //! captures) are `Soa` tables sorted by expression, so a lookup scans only the expression column.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::{Alloc, Soa, Vec};
+use blaze_own::Alloc;
+use blaze_own::Soa;
+use alloc::vec::Vec;
 
 use crate::diag::Diag;
 use crate::ids::{ExprId, ItemKey, List, Mutbl, PatId};

@@ -25,7 +25,9 @@ use blaze_build_script::key::CMode;
 use blaze_build_script::probe;
 use blaze_format::cursor::{self, Put as _};
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap::{self, BTreeMap}};
+use blaze_own::Alloc;
+use blaze_own::cap;
+use std::collections::BTreeMap;
 use blaze_build_script::spawn::{Files, Input, MACHINE_V1, NoSandbox, Personality, SpawnRefused, SpawnRequest, Status, Tool, Written};
 use crate::vfs::Stop;
 
@@ -504,7 +506,7 @@ pub(crate) fn guest_dir_under_rel<'a>(
     cwd_override: &str,
     base: &str,
     alloc: Alloc<'a>,
-) -> Option<blaze_own::cap::String> {
+) -> Option<std::string::String> {
     if !cwd_override.starts_with('/')
         || !base.starts_with('/')
         || cwd_override.contains('\0')
@@ -528,7 +530,7 @@ pub(crate) fn guest_dir_under_rel<'a>(
     if !saw_base {
         return None;
     }
-    let mut rel = blaze_own::cap::String::new();
+    let mut rel = std::string::String::new();
     for cwd_seg in cwd_parts {
         if cwd_seg == ".." {
             return None;
@@ -551,7 +553,7 @@ pub(crate) enum ProbeCwd {
     /// Clean, traversal-free subdirectory strictly under `out_dir`, normalized to its
     /// `OUT_DIR`-relative key (e.g. `"out-c11"` or `"a/b"`), which the caller must verify
     /// exists as a directory (`Some(None)`) in the in-memory `OUT_DIR`.
-    OutSubdir(blaze_own::cap::String),
+    OutSubdir(std::string::String),
     /// Disallowed path (outside `mount`/`out_dir`, relative, NUL-containing, or traversing `..`).
     Disallowed,
 }

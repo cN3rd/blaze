@@ -5,7 +5,11 @@ use blaze_own::cap::VecCompat;
 use core::fmt::{Arguments, Write};
 
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_own::{Alloc, DropWith, FixedString, FixedVec, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::FixedString;
+use blaze_own::FixedVec;
+use blaze_own::LinearGuard;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_sim::{Broke, Config, Tape};
 use blaze_zir::{Edition, Extensions, ZirFile, lower_file};
@@ -170,8 +174,8 @@ fn allocs() {
     none(rule, &[
         "fn f(v: Vec<u8, A>) {}",
         "fn main() -> String { g() }",
-        "fn f(s: blaze_own::cap::String) {}",
-        "fn f(s: blaze_own::cap::Vec<u8>) {}",
+        "fn f(s: std::string::String) {}",
+        "fn f(s: std::vec::Vec<u8>) {}",
         "use blaze_own::cap::{Vec, String, BTreeMap}; fn f(s: Vec<String>) -> BTreeMap<u8, u8> using alloc: Alloc<'_> { g() }",
         "fn f(s: bstd::cap::VecDeque<bstd::cap::Box<u8>>) {}",
         "use std::alloc::Global;",
@@ -348,34 +352,34 @@ fn ambient_heap() {
 fn ambient_heap_resolves_collection_bindings() {
     let rule = Rule::AmbientHeap;
     none(rule, &[
-        "fn f() { blaze_own::cap::Vec::new(); bstd::cap::String::new(); blaze_own::cap::Box::new(1); }",
+        "fn f() { std::vec::Vec::new(); bstd::cap::String::new(); blaze_own::cap::Box::new(1); }",
         "use blaze_own::cap::{Vec, String}; fn f() { Vec::new(); Vec::with_capacity(1); String::new(); }",
         "use blaze_own::{cap::{Vec, Box}, Alloc}; fn f() { Vec::new(); Box::new(1); }",
-        "fn f() { Vec::new(); } use blaze_own::cap::Vec;",
+        "fn f() { Vec::new(); } use std::vec::Vec;",
         "use blaze_own::cap; fn f() { cap::Vec::new(); }",
         "use bstd::cap::{self, String}; fn f() { cap::Vec::new(); String::new(); }",
-        "use blaze_own::cap::Vec; use std::vec::*; fn f() { Vec::new(); }",
-        "use blaze_own::cap::Vec; use std::vec::Vec as StdVec; fn f() { Vec::new(); }",
+        "use std::vec::Vec; use std::vec::*; fn f() { Vec::new(); }",
+        "use std::vec::Vec; use std::vec::Vec as StdVec; fn f() { Vec::new(); }",
         "use blaze_own::cap::*; mod child { use super::*; fn f() { Vec::new(); } }",
         "fn f() { use bstd::cap::String; String::with_capacity(2); }",
     ]);
     for text in [
-        "use blaze_own::cap::Vec; fn f() { std::vec::Vec::new(); }",
-        "use blaze_own::cap::Vec; fn f() { alloc::vec::Vec::new(); }",
+        "use std::vec::Vec; fn f() { std::vec::Vec::new(); }",
+        "use std::vec::Vec; fn f() { alloc::vec::Vec::new(); }",
         "use blaze_own::cap::*; fn f() { std::string::String::new(); }",
         "use blaze_own::cap::*; fn f() { alloc::boxed::Box::new(1); }",
-        "use blaze_own::cap::Vec; fn f() { std::collections::HashMap::new(); }",
-        "use blaze_own::cap::Vec; fn f() { alloc::collections::BTreeSet::new(); }",
+        "use std::vec::Vec; fn f() { std::collections::HashMap::new(); }",
+        "use std::vec::Vec; fn f() { alloc::collections::BTreeSet::new(); }",
         "use std::vec::Vec; fn f() { Vec::new(); }",
         "use alloc::collections::*; fn f() { HashMap::new(); }",
         "use blaze_own::cap::{Vec as Local}; fn f() { Vec::new(); }",
         "use bstd::unrelated::*; fn f() { Vec::new(); }",
         "use blaze_own::cap::*; use std::vec::Vec; fn f() { Vec::new(); }",
-        "use blaze_own::cap::Vec; fn f() { Vec::new(); String::new(); }",
-        "use blaze_own::cap::Vec; fn f() { use std::vec::Vec; Vec::new(); }",
-        "use blaze_own::cap::Vec; mod child { fn f() { Vec::new(); } }",
-        "fn f() { { use blaze_own::cap::Vec; Vec::new(); } Vec::new(); }",
-        "#[cfg(test)] use blaze_own::cap::Vec; fn f() { Vec::new(); }",
+        "use std::vec::Vec; fn f() { Vec::new(); String::new(); }",
+        "use std::vec::Vec; fn f() { use std::vec::Vec; Vec::new(); }",
+        "use std::vec::Vec; mod child { fn f() { Vec::new(); } }",
+        "fn f() { { use std::vec::Vec; Vec::new(); } Vec::new(); }",
+        "#[cfg(test)] use std::vec::Vec; fn f() { Vec::new(); }",
     ] {
         assert_eq!(kinds(rule, text), ["constructor"], "{text}");
     }
@@ -405,7 +409,7 @@ fn ambient_heap_keys_separate_import_and_function_items() {
         let Some(key) = key else { panic!("missing function unit") };
         key
     };
-    let owned = check("use blaze_own::cap::Vec;\nfn f() { Vec::new(); }", 0);
+    let owned = check("use std::vec::Vec;\nfn f() { Vec::new(); }", 0);
     let global = check("use std::vec::Vec;\nfn f() { Vec::new(); }", 1);
     assert_ne!(owned, global);
 }
@@ -2741,27 +2745,27 @@ fn copy_fixed_text(text: String, alloc: Alloc<'_>) -> FixedString<4096> {
 fn renamed() {
     let rule = Rule::Renamed;
     let only = RuleSet::only(&[rule]);
-    let typed = "fn f() using alloc: Alloc<'_> {\n    let mut v: blaze_own::cap::Vec<u8> = blaze_own::cap::Vec::new();\n    v.insert(0, 1);\n}";
+    let typed = "fn f() using alloc: Alloc<'_> {\n    let mut v: std::vec::Vec<u8> = std::vec::Vec::new();\n    v.insert(0, 1);\n}";
     assert_eq!(kinds(rule, typed), ["fixed"]);
-    assert_eq!(fixed(typed).as_str(), "fn f() using alloc: Alloc<'_> {\n    let mut v: blaze_own::cap::Vec<u8> = blaze_own::cap::Vec::new();\n    v.insert_shift(0, 1);\n}");
-    let param = "fn f(v: &mut blaze_own::cap::Vec<u8>) -> u8 {\n    v.remove(0)\n}";
-    assert_eq!(fixed_rules(&only, param).as_str(), "fn f(v: &mut blaze_own::cap::Vec<u8>) -> u8 {\n    v.remove_shift(0)\n}");
-    assert_eq!(fixed(param).as_str(), "fn f(v: &uniq blaze_own::cap::Vec<u8>) -> u8 {\n    v.remove_shift(0)\n}");
+    assert_eq!(fixed(typed).as_str(), "fn f() using alloc: Alloc<'_> {\n    let mut v: std::vec::Vec<u8> = std::vec::Vec::new();\n    v.insert_shift(0, 1);\n}");
+    let param = "fn f(v: &mut std::vec::Vec<u8>) -> u8 {\n    v.remove(0)\n}";
+    assert_eq!(fixed_rules(&only, param).as_str(), "fn f(v: &mut std::vec::Vec<u8>) -> u8 {\n    v.remove_shift(0)\n}");
+    assert_eq!(fixed(param).as_str(), "fn f(v: &uniq std::vec::Vec<u8>) -> u8 {\n    v.remove_shift(0)\n}");
     let init = "fn f(al: A) {\n    let mut d = bstd::cap::Vec::new();\n    d.remove(0);\n}";
     assert_eq!(fixed(init).as_str(), "fn f(al: A) {\n    let mut d = bstd::cap::Vec::new();\n    d.remove_shift(0);\n}");
-    assert_eq!(fixed_rules(&only, "fn f() { blaze_own::cap::Vec::swap_remove(&mut v, 0); }").as_str(), "fn f() { blaze_own::cap::Vec::remove_swap(&mut v, 0); }");
-    assert_eq!(fixed("fn f() { blaze_own::cap::Vec::swap_remove(&mut v, 0); }").as_str(), "fn f() { blaze_own::cap::Vec::remove_swap(&uniq v, 0); }");
+    assert_eq!(fixed_rules(&only, "fn f() { std::vec::Vec::swap_remove(&mut v, 0); }").as_str(), "fn f() { std::vec::Vec::remove_swap(&mut v, 0); }");
+    assert_eq!(fixed("fn f() { std::vec::Vec::swap_remove(&mut v, 0); }").as_str(), "fn f() { std::vec::Vec::remove_swap(&uniq v, 0); }");
     assert_eq!(kinds(rule, "fn f(x: &mut X) {\n    x.insert_many(0, &[1]);\n}"), ["for-a-person"]);
     let scan = "fn f(al: A) { let v = vec_in![al; 1]; v.contains(&1); }";
     assert_eq!(fixed_rules(&only, scan).as_str(), "fn f(al: A) { let v = vec_in![al; 1]; v.scan_for(&1).is_some(); }");
     none(rule, &[
         "fn f(v: &mut Vec<u8>) { v.remove(0); }",
-        "fn f(v: &blaze_own::cap::Vec<u8>) { v.contains(&1); }",
+        "fn f(v: &std::vec::Vec<u8>) { v.contains(&1); }",
         "fn f(m: &mut HashMap<u8, u8>) {\n    m.insert(1, 2);\n}",
-        "fn f() using alloc: Alloc<'_> {\n    let v = blaze_own::cap::Vec::new();\n    let v = HashMap::new();\n    v.insert(1, 2);\n}",
-        "fn f(v: &mut blaze_own::cap::Vec<u8>) {\n    v.items.insert(1);\n}",
-        "fn f(v: &mut blaze_own::cap::Vec<u8>) {\n    let s = \"v.insert(0)\";\n}",
-        "fn f(v: &mut blaze_own::cap::Vec<u8>) {\n    v.insert_shift(0, 1);\n}",
+        "fn f() using alloc: Alloc<'_> {\n    let v = std::vec::Vec::new();\n    let v = HashMap::new();\n    v.insert(1, 2);\n}",
+        "fn f(v: &mut std::vec::Vec<u8>) {\n    v.items.insert(1);\n}",
+        "fn f(v: &mut std::vec::Vec<u8>) {\n    let s = \"v.insert(0)\";\n}",
+        "fn f(v: &mut std::vec::Vec<u8>) {\n    v.insert_shift(0, 1);\n}",
     ]);
 }
 
@@ -2994,9 +2998,9 @@ const STATEMENTS: [&str; 40] = [
     "let x = 1; // alloc: the root's",
     "let z = std::mem::take(&mut a);",
     "let b: std::vec::Vec<u8> = make();",
-    "let mut v: blaze_own::cap::Vec<u8> = blaze_own::cap::Vec::new();\nv.insert(0, 1);",
+    "let mut v: std::vec::Vec<u8> = std::vec::Vec::new();\nv.insert(0, 1);",
     "let mut d = bstd::cap::Vec::new();\nd.remove(0);",
-    "let mut e: blaze_own::cap::Vec<u8> = blaze_own::cap::Vec::from_slice(&[1]);\nlet has = e.contains(&1);",
+    "let mut e: std::vec::Vec<u8> = std::vec::Vec::from_slice(&[1]);\nlet has = e.contains(&1);",
     "items.insert_many(0, &[1]);",
     "map.insert(1, 2);",
     "NAME(1);",
@@ -4461,7 +4465,7 @@ fn clone_handle_autofixes_only_capability_handles() {
     );
     for source in [
         "fn f(a: &std::sync::Arc<u8>) { a.clone(); }",
-        "fn f(r: &blaze_own::Rc<u8, A>) { r.clone(); }",
+        "fn f(r: &std::rc::Rc<u8, A>) { r.clone(); }",
         "use bstd::boxed::Rc; fn f(r: &Rc<u8, A>) { r.clone(); }",
     ] {
         assert_eq!(fixed_rules(&only, source).as_str(), source);
@@ -4885,7 +4889,7 @@ fn build() using alloc: Alloc<'_> {
 struct Columns {
     pub code: Vec<u64>,
     pub outline: Vec<u64>,
-    pub name_at: blaze_own::cap::Vec<u64>,
+    pub name_at: std::vec::Vec<u64>,
 }";
     let field_hits = found(&only, fields, FILE);
     assert_eq!(field_hits.len(), 1);

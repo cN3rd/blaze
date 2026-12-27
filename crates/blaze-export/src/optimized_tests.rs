@@ -14,7 +14,9 @@ use blaze_native::descriptor::{self, Descriptor, MAGIC};
 use blaze_native::image::{Addr56, FixTo as NativeFixTo, Fixup as NativeFixup, Image, Import as NativeImport, Placed, Region, TlsReloc};
 #[cfg(feature = "native")]
 use blaze_native::layout::Layout;
-use blaze_own::{LinearGuard, blaze_int::idx, cap::Vec as CapVec};
+use blaze_own::LinearGuard;
+use blaze_own::blaze_int::idx;
+use alloc::vec::Vec as CapVec;
 use crate::tests::{TestBytes, guard_bytes};
 use blaze_sim::Config;
 use blaze_tier::record::{

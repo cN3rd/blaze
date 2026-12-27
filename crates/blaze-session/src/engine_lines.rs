@@ -83,7 +83,8 @@ use core::cell::RefCell;
 use blaze_drive::{Condition, Kind, Key, Name, Print};
 use blaze_engine::{SMap, SSet, SVec};
 use blaze_ids::ContentId;
-use blaze_own::{SharedAlloc, Vec};
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use std::path::Path;
 use blaze_mem::Frame;
 use std::io::Write;
@@ -1057,10 +1058,10 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
     let mut wanted: Vec<print::Wanted<'f>, &Frame> = Vec::new_in(&scratch_frame);
     // (path, first print, past the last): each file's findings are neighbours.
     let mut runs: Vec<(Option<&'f str>, usize, usize), &Frame> = Vec::new_in(&scratch_frame);
-    let mut seen: blaze_own::BTreeMap<Seen<'f>, usize, &Frame> = blaze_own::BTreeMap::new_in(&scratch_frame);
+    let mut seen: std::collections::BTreeMap<Seen<'f>, usize, &Frame> = std::collections::BTreeMap::new_in(&scratch_frame);
     // The waiters, and the failures' own words by task: what a waiter's cause line names.
     let mut waits = { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new(alloc) };
-    let mut failed: blaze_own::BTreeMap<Name, &'f str, &Frame> = blaze_own::BTreeMap::new_in(&scratch_frame);
+    let mut failed: std::collections::BTreeMap<Name, &'f str, &Frame> = std::collections::BTreeMap::new_in(&scratch_frame);
     // The noted findings of a `Kind::Grouped` rule (a body under a refused call or the plan's
     // refusal), printed a line a cause key ([`grouped_lines`]) unless `--each`.
     let mut grouped: Vec<blaze_report::finding::Finding<'f>, &'f Frame> = Vec::new_in(frame);
@@ -1070,17 +1071,17 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
     // base name; each printed finding's rows (print, body, place among the units); and each note
     // of a body said once, by (body, its entry's bytes): a body is one item, whatever number of
     // its rows say the same.
-    let mut views_of: blaze_own::BTreeMap<Name, RowView<'b>, &Frame> = blaze_own::BTreeMap::new_in(&scratch_frame);
+    let mut views_of: std::collections::BTreeMap<Name, RowView<'b>, &Frame> = std::collections::BTreeMap::new_in(&scratch_frame);
     let mut held_by: Vec<(usize, Name, u32), &Frame> = Vec::new_in(&scratch_frame);
-    let mut said_once: blaze_own::BTreeSet<(Name, &'b [u8]), &Frame> = blaze_own::BTreeSet::new_in(&scratch_frame);
+    let mut said_once: std::collections::BTreeSet<(Name, &'b [u8]), &Frame> = std::collections::BTreeSet::new_in(&scratch_frame);
     // D191, A BODY IS COUNTED ONCE: the bodies (by base name) already counted not checked, and
     // those already counted with their borrows refused. Rows of one body whose notes differ in
     // bytes (each unit's item keys are its own) still print each note, but the summary's "could
     // not check N items" and "N bodies ... had the move and borrow check refused" count bodies,
     // never rows. A block with no view entry is a body one unit holds: counted as before.
-    let mut unchecked_bodies: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch_frame);
-    let mut borrows_bodies: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch_frame);
-    fn first_of_body(bodies: &mut blaze_own::BTreeSet<Name, &Frame>, view: Option<RowView<'_>>) -> bool {
+    let mut unchecked_bodies: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch_frame);
+    let mut borrows_bodies: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch_frame);
+    fn first_of_body(bodies: &mut std::collections::BTreeSet<Name, &Frame>, view: Option<RowView<'_>>) -> bool {
         view.map_or(true, |at| bodies.insert(at.base))
     }
     for (name, block) in blocks {
@@ -1439,8 +1440,8 @@ fn grouped_lines<'f>(grouped: &mut Vec<blaze_report::finding::Finding<'f>, &'f F
 /// it, what (`waited::line`). A cause whose failure is not among these lines (its row stands
 /// with no block, or the machine's own) is named by its task. Causes in name order (rule 25).
 fn waited_lines<'f>(
-    waits: &mut blaze_own::cap::Vec<crate::not_checked::waited::Wait<'f>>,
-    failed: &blaze_own::BTreeMap<Name, &'f str, &Frame>,
+    waits: &mut std::vec::Vec<crate::not_checked::waited::Wait<'f>>,
+    failed: &std::collections::BTreeMap<Name, &'f str, &Frame>,
     shown: &mut print::Shown<'f>,
     scratch: &mut print::Scratch,
     frame: &'f Frame,
@@ -1455,7 +1456,7 @@ fn waited_lines<'f>(
 
 fn waited_groups_lines<'f>(
     groups: &[crate::not_checked::waited::Group<'f>],
-    failed: &blaze_own::BTreeMap<Name, &'f str, &Frame>,
+    failed: &std::collections::BTreeMap<Name, &'f str, &Frame>,
     shown: &mut print::Shown<'f>,
     scratch: &mut print::Scratch,
     frame: &'f Frame,
@@ -1495,7 +1496,7 @@ fn waited_groups_lines<'f>(
 /// request already has that key in the pointer and never builds this table. Only paths
 /// the printer actually opened contribute, including an unsuccessful item-chain lookup.
 struct Sources<'f> {
-    files: RefCell<blaze_own::BTreeMap<&'f str, ContentId, &'f Frame>>,
+    files: RefCell<std::collections::BTreeMap<&'f str, ContentId, &'f Frame>>,
     frame: &'f Frame,
 }
 
@@ -1504,7 +1505,7 @@ const MOST_RENDER_BYTES: usize = 1 << 30;
 
 impl<'f> Sources<'f> {
     fn new(frame: &'f Frame) -> Self {
-        Self { files: RefCell::new(blaze_own::BTreeMap::new_in(frame)), frame }
+        Self { files: RefCell::new(std::collections::BTreeMap::new_in(frame)), frame }
     }
 
     fn observe(&self, path: &str, bytes: &[u8]) -> Result<(), CliError> {
@@ -1545,7 +1546,7 @@ impl<'f> Sources<'f> {
         }
         // Same newest (kind, slot) that Leaves::bytes_in seals. Consider only slots
         // that can name a read. A superseded x/mod.rs or x.bl row must never witness that file.
-        let mut candidates = blaze_own::BTreeSet::new_in(self.frame);
+        let mut candidates = std::collections::BTreeSet::new_in(self.frame);
         for &path in files.keys() {
             candidates.insert(path);
             if let Some(stem) = crate::sweep::module_slot_stem(path) {
@@ -1554,8 +1555,8 @@ impl<'f> Sources<'f> {
                 candidates.insert(work::held_str(slot.as_str(), self.frame.arena()));
             }
         }
-        let mut seen = blaze_own::BTreeSet::new_in(self.frame);
-        let mut covered = blaze_own::BTreeSet::new_in(self.frame);
+        let mut seen = std::collections::BTreeSet::new_in(self.frame);
+        let mut covered = std::collections::BTreeSet::new_in(self.frame);
         for row in rows.rows.iter().rev() {
             if !matches!(row.kind, LeafKind::Slot | LeafKind::Manifest | LeafKind::MacroFile) {
                 continue;
@@ -2018,12 +2019,12 @@ impl print::RenderOutput for Capture<'_, '_, '_, '_> {
 /// two rows give different digests is `None`, and so is one no row gives (absent, at both
 /// places): uncertain, its file is drawn, never replayed (a replayed old line is the worst
 /// outcome).
-type Texts<'f> = blaze_own::BTreeMap<&'f str, Option<ContentId>, &'f Frame>;
+type Texts<'f> = std::collections::BTreeMap<&'f str, Option<ContentId>, &'f Frame>;
 
 fn texts_of<'f>(rows: &crate::sweep::Rows<'_>, frame: &'f Frame) -> Result<Texts<'f>, CliError> {
     use crate::sweep::{ABSENT, BOTH, LeafKind};
-    let mut texts: Texts<'f> = blaze_own::BTreeMap::new_in(frame);
-    let mut seen = blaze_own::BTreeSet::new_in(frame);
+    let mut texts: Texts<'f> = std::collections::BTreeMap::new_in(frame);
+    let mut seen = std::collections::BTreeSet::new_in(frame);
     for row in rows.rows.iter().rev() {
         if !matches!(row.kind, LeafKind::Slot | LeafKind::Manifest | LeafKind::MacroFile) {
             continue;

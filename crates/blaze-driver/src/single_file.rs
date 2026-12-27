@@ -2,7 +2,8 @@
 //! Removing a shebang or frontmatter must preserve the original line numbers.
 
 use crate::source_scan::{MainScan, significant_tokens, unraw};
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 
 /// Returns `true` when `raw` names a single Blaze or Rust source file (`*.bl` or `*.rs`).
 pub fn is_script_arg(raw: &str) -> bool {

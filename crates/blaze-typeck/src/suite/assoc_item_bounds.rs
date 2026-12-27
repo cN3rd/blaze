@@ -49,8 +49,8 @@
 //! the front end does for `Serializer::serialize_struct`: here by the fn's name alone.
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::IntSuffix;

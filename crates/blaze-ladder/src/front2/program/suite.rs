@@ -22,7 +22,7 @@ use super::{
     Starts, Tabled, TestEntryRefusal, Vec, checker_of,
 };
 
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use crate::guarded::dedup_sorted;
 use blaze_scope::tests_record::{ShouldPanic, TestsRecord, TestsRecordError};
 use blaze_typeck::PTy;

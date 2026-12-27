@@ -1,7 +1,9 @@
 //! Strict JSON build/check/run/test spec and compile-mode regression tests.
 
 use crate::{Kind, Shape};
-use blaze_own::{Alloc, String, cap};
+use blaze_own::Alloc;
+use blaze_own::String;
+use blaze_own::cap;
 use crate::{
     ApiEncodeError, BuildSpec, CheckSpec, CompileMode, EmitMode, LinkMode, LtoMode, Profile,
     RunSpec, TestSpec, decode_build_spec_json, decode_check_spec_json,

@@ -17,7 +17,8 @@
 use core::fmt;
 
 use blaze_int::Int;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::enc::{EncError, Output, bits, ef, groups, len32, patch32, read32, read64};
 use crate::enc::ef::{Bit, QUANTUM};
@@ -377,7 +378,8 @@ pub fn decode(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
 
     use super::*;
 

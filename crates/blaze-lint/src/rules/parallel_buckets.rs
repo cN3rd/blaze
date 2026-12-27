@@ -83,7 +83,7 @@ pub struct TypedSemanticDiff {
         let mixed = r#"
 struct Buckets<'a> {
     hot: Vec<u32>,
-    warm: blaze_own::cap::Vec<u32>,
+    warm: std::vec::Vec<u32>,
     cold: Option<SVec<'a, u32>>,
 }
 "#;
@@ -103,7 +103,7 @@ struct Buckets<'a> {
                 r#"
 struct SoaLike<'a> {
     keys: Vec<ItemKey>,
-    offsets: blaze_own::cap::Vec<u32>,
+    offsets: std::vec::Vec<u32>,
     names: Vec<&'a str>,
     flags: Vec<u8>,
 }

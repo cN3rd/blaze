@@ -18,7 +18,7 @@ use core::ops::Range;
 
 use blaze_expand::{ReadKind, Reads};
 use blaze_own::Alloc;
-use blaze_own::cap::String;
+use alloc::string::String;
 use blaze_surface::CallShape;
 
 use crate::include_place::{LeftPackage, served_tree};

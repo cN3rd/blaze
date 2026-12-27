@@ -25,7 +25,10 @@
 use core::cell::{Cell, RefCell};
 use core::fmt;
 
-use blaze_own::{Erased, Vec as OwnVec, testing::{TestHeap, heap}};
+use blaze_own::Erased;
+use alloc::vec::Vec as OwnVec;
+use blaze_own::testing::TestHeap;
+use blaze_own::testing::heap;
 use blaze_sim::{Broken, Config, Point, PointId, Tape, check, controls};
 
 use super::{

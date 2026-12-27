@@ -45,7 +45,7 @@ use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 use blaze_surface::Edition;
 use blaze_toolchain::{Role, ToolchainView, UnitKind as ToolchainKind};

@@ -1309,7 +1309,9 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
 
     use parking_lot::Mutex;
     use blaze_own::cap::{BTreeSet, String, Vec};
-    use blaze_own::{AllocFailure, Erased, Inline};
+    use blaze_own::AllocFailure;
+    use blaze_own::Erased;
+    use blaze_own::Inline;
     use blaze_run::oscall::{
         Access, Allowed, CheckoutClass, Clock, MAX_READS_PER_TEST, Op, ReadKind, Where,
         classify_checkout_op, first_reason, resolve_path,

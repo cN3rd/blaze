@@ -24,7 +24,8 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::{idx, len32};
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::body::{BinOp, BodyView, Expr, Pat, Stmt};
 use crate::diag::{Diag, DiagCode};
@@ -237,7 +238,7 @@ fn binding_name(pattern: &[u8]) -> Option<(usize, &[u8])> {
 /// Edit distance with adjacent transposition (optimal string alignment), over bytes.
 /// Three rows of the shorter operand suffice. Charging the full grid first bounds
 /// both work and scratch space, including the empty-string case.
-fn distance(a: &[u8], b: &[u8], row: &mut blaze_own::cap::Vec<u32>, cells: &mut usize) -> Result<u32, Limit>
+fn distance(a: &[u8], b: &[u8], row: &mut alloc::vec::Vec<u32>, cells: &mut usize) -> Result<u32, Limit>
 {
     let (a, b) = if a.len() < b.len() { (b, a) } else { (a, b) };
     let w = b.len().checked_add(1).ok_or(Limit::Steps)?;

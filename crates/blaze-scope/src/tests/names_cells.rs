@@ -1222,12 +1222,12 @@ fn copied_and_borrowed_sections_publish_identical_crate_tables() -> Result<(), C
     });
     let borrowed = result?;
     assert_eq!(calls, 0);
-    let mut payload = blaze_own::Vec::new_in(bump.alloc());
+    let mut payload = std::vec::Vec::new_in(bump.alloc());
     let mut append = crate::names_cells::VerifiedAppend::new(&mut payload);
     assert_eq!(append.push_aligned(1, &[7])?, (0, 1));
-    let (start, len, names_slot) = append.push_verified(16, VerifiedOwned::compute(Section::Names, blaze_own::Vec::from_slice_in(&names, bump.alloc())))?;
+    let (start, len, names_slot) = append.push_verified(16, VerifiedOwned::compute(Section::Names, std::vec::Vec::from_slice_in(&names, bump.alloc())))?;
     assert_eq!((start, len), (16, names_ref.bytes().len()));
-    let (at, size, items_slot) = append.push_verified(8, VerifiedOwned::compute(Section::Items, blaze_own::Vec::from_slice_in(&items, bump.alloc())))?;
+    let (at, size, items_slot) = append.push_verified(8, VerifiedOwned::compute(Section::Items, std::vec::Vec::from_slice_in(&items, bump.alloc())))?;
     assert_eq!((at, size), ((start + len).next_multiple_of(8), items_ref.bytes().len()));
     let (end, empty, expansions_slot) = append.push_verified(16, VerifiedOwned::compute(Section::Expansions, [0u8; 0]))?;
     assert_eq!((end, empty), ((at + size).next_multiple_of(16), 0));

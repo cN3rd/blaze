@@ -79,7 +79,7 @@ struct Items {
 /// has exactly the clause written.
 fn world() -> (Fx, Items) {
     let mut fx = Fx::new();
-    let show = fx.tr("Show", 1, std::vec::Vec::new(), &[]);
+    let show = fx.tr("Show", 1, alloc::vec::Vec::new(), &[]);
     let u8_ = fx.u8();
     let unit = fx.unit();
     fx.trait_fn(show, "shown", false, &[], u8_);
@@ -96,15 +96,15 @@ fn world() -> (Fx, Items) {
     let r_w = fx.r(Mutbl::Not, w_p0);
     fx.impl_fn(imp, "bounded", true, &[r_w], u8_);
     fx.impl_fn(imp, "make", false, &[], w_p0);
-    let own = fx.imp("impl<T> W<T>", 1, w_p0, None, &[], std::vec::Vec::new());
+    let own = fx.imp("impl<T> W<T>", 1, w_p0, None, &[], alloc::vec::Vec::new());
     fx.impl_fn_own(own, "get", true, 0, &[r_w], u8_, std::vec![t_show]);
     let w_b = fx.adt(w_k, &[b]);
-    let c1 = fx.func("c1", 0, &[], u8_, std::vec::Vec::new());
-    let c2 = fx.func("c2", 0, &[b], u8_, std::vec::Vec::new());
-    let c3 = fx.func("c3", 0, &[w_b], u8_, std::vec::Vec::new());
-    let c4 = fx.func("c4", 0, &[], unit, std::vec::Vec::new());
-    let c5 = fx.func("c5", 0, &[], u8_, std::vec::Vec::new());
-    let c6 = fx.func("c6", 0, &[w_b], u8_, std::vec::Vec::new());
+    let c1 = fx.func("c1", 0, &[], u8_, alloc::vec::Vec::new());
+    let c2 = fx.func("c2", 0, &[b], u8_, alloc::vec::Vec::new());
+    let c3 = fx.func("c3", 0, &[w_b], u8_, alloc::vec::Vec::new());
+    let c4 = fx.func("c4", 0, &[], unit, alloc::vec::Vec::new());
+    let c5 = fx.func("c5", 0, &[], u8_, alloc::vec::Vec::new());
+    let c6 = fx.func("c6", 0, &[w_b], u8_, alloc::vec::Vec::new());
     fx.finish();
     (fx, Items { b: b_k, w: w_k, c1, c2, c3, c4, c5, c6, show })
 }
@@ -294,7 +294,7 @@ fn impl_bound_unmet_is_e0599_at_the_method_name() {
     let m = b.method_ranged(x, "bounded", &[], &[]);
     let root = b.block(&[], Some(m.expr));
     let c = check_body(&fx, &b, it.c6, root, Plant::None, InferPlant::None);
-    let found: std::vec::Vec<_> = c.diags.iter().map(|d| (d.code, d.at)).collect();
+    let found: alloc::vec::Vec<_> = c.diags.iter().map(|d| (d.code, d.at)).collect();
     assert_eq!(found, [(DiagCode::NoMethod, m.name)], "w.bounded(): want one E0599 at the name `bounded`");
     let d = c.diags[0];
     assert_eq!(d.name, Some(crate::ids::Name::of("bounded")), "the finding names the method");

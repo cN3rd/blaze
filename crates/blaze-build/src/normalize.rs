@@ -11,7 +11,8 @@
 //! (`type Item = <I as Iterator>::Item`), which is normalized again. That is a work list over
 //! rounds of the ground table, never a recursion, bounded by [`ROUNDS`].
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::guarded::scratch as scratch_vec;
 use blaze_typeck::{List, PNode, PTy, PortableTys};
 

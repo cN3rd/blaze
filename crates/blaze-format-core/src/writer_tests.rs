@@ -4,7 +4,8 @@
 
 use core::mem::size_of;
 
-use blaze_own::{Inline, testing::heap};
+use blaze_own::Inline;
+use blaze_own::testing::heap;
 
 use crate::declared::{Fields, Reflected, assert_declared};
 use crate::test_writer::{TestBytes, TestHeap};

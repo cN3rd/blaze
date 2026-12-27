@@ -687,7 +687,7 @@ fn layout_size<T>() -> usize {
 fn enum_with_more_than_64_const_discriminants_builds_row() {
     use core::fmt::Write as _;
     let a = alloc();
-    let mut items = blaze_own::cap::String::new();
+    let mut items = std::string::String::new();
     for i in 1..=80 {
         writeln!(items, "const C{i}: i32 = {i};").must("write enum source");
     }

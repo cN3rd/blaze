@@ -28,6 +28,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 extern crate alloc;
 #[cfg(feature = "cargo_metadata")]

@@ -357,9 +357,9 @@ pub fn total_macro_archive(name: &str, version: &str, checksum: &str) -> bool {
 /// Synthetic module exports with indices in catalog order.
 pub(crate) fn patched_module_exports(
     crate_name: &str, shared: blaze_own::SharedAlloc<'static>,
-) -> Option<blaze_own::cap::Vec<crate::module::Exported>> {
+) -> Option<std::vec::Vec<crate::module::Exported>> {
     let exports = patched_exports(crate_name)?;
-    let mut out = blaze_own::cap::Vec::new();
+    let mut out = std::vec::Vec::new();
     { 
         for (index, export) in exports.iter().enumerate() {
             out.push(crate::module::Exported {

@@ -25,8 +25,8 @@
 //! `Machine::value_path` (rules/lit_path.rs): the path is then E0425 at expression 0.
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, differences};
 use crate::diag::DiagCode;

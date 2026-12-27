@@ -100,7 +100,9 @@ use blaze_int::splitmix::SplitMixExt;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::{AllocFailure, Share, cap};
+use blaze_own::AllocFailure;
+use blaze_own::Share;
+use blaze_own::cap;
 
 use super::host::Plant;
 use super::{Duration, Global, NameChange, Named, Op, Rng, Sim, SimFile, keep_ordered};

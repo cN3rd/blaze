@@ -7,7 +7,9 @@ use std::format;
 
 use blaze_format::Aligned;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 
 use crate::scratch::ScratchVec;
 use blaze_sim::{Broke, Config, Tape};

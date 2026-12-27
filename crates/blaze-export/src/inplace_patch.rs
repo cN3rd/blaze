@@ -5,7 +5,8 @@
 use blaze_own::cap::VecCompat;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol};
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_tier::record::RelocKind;
 
 use crate::par::usize_to_u64;

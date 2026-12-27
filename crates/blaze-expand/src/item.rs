@@ -14,7 +14,7 @@
 use core::{fmt, ops::Range};
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use parser::SyntaxKind;
 
 use crate::atoms::wide;

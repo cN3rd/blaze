@@ -5,11 +5,12 @@ use blaze_own::Int as _;
 use core::fmt;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::string::String;
+use std::string::String;
 use alloc::vec;
-use alloc::vec::Vec;
+use std::vec::Vec;
 
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 use blaze_sim::{Broken, Config, Tape, check, controls};
 
 use crate::dbsp_traits::{

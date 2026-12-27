@@ -77,7 +77,8 @@ use blaze_code::record::{
 use blaze_code::unwind::{Action, Frame, INST, Row, Unwind, UnwindError, from_raw_rows};
 use blaze_ids::Hasher;
 use blaze_own::blaze_int::{Cast, idx};
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use super::declared::{self, Declared, DeclaredKind, DeclaredRow};
 use super::{Emitted, InlineFrame, Live, LoopHeader, OUTERMOST, Place, Poll, Position, Reloc, RelocKind};

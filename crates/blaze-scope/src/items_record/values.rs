@@ -28,7 +28,7 @@ use core::fmt::Write as _;
 use blaze_id::ItemKey;
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::guarded::GuardedString;
 use blaze_surface::RecordBytes;
 
@@ -229,7 +229,7 @@ mod tests {
         let mut out: RecordBytes<'_> = RecordBytes::new_in(alloc);
         out.resize(8 + 4 * (F_VALUES_AT + 1), 0);
         out[..4].copy_from_slice(b"head");
-        let before: std::vec::Vec<u8> = out.iter().copied().collect();
+        let before: alloc::vec::Vec<u8> = out.iter().copied().collect();
         ({ append(&mut out, &[], 0, alloc) }).unwrap_or_else(|e| panic!("append of no rows: {e:?}"));
         assert_eq!(out.as_slice(), before.as_slice(), "no rows, no byte");
 

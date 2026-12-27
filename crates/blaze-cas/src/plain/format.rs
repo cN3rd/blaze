@@ -11,7 +11,9 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::{AllocFailure, Erased, cap::Vec as CapVec};
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use std::vec::Vec as CapVec;
 use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 

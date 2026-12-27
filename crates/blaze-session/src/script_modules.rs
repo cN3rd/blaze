@@ -521,8 +521,8 @@ mod tests {
             name(subj),
             Key(subj),
             subj,
-            blaze_own::Vec::new_in(alloc),
-            blaze_own::Vec::new_in(alloc),
+            std::vec::Vec::new_in(alloc),
+            std::vec::Vec::new_in(alloc),
             alloc,
         );
         let home_s = home.to_str().expect("utf8 home");
@@ -684,8 +684,8 @@ mod tests {
             name(subj),
             Key(subj),
             subj,
-            blaze_own::Vec::new_in(alloc),
-            blaze_own::Vec::new_in(alloc),
+            std::vec::Vec::new_in(alloc),
+            std::vec::Vec::new_in(alloc),
             alloc,
         );
         let make_wanted = || Wanted {

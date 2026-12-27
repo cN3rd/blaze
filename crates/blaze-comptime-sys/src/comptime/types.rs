@@ -16,7 +16,9 @@ use crate::comptime::{len64, wide};
 
 use blake3::Hasher;
 use blaze_own::cap::{BTreeMap, Vec as CapVec};
-use blaze_own::{Alloc, AllocFailure, TextHead};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::TextHead;
 
 /// Domain separator for [`SynthesizedStructKey`] derivation.
 pub const SYNTHESIZED_STRUCT_DOMAIN: &str = "blaze.comptime.synthesized_struct.v1";
@@ -1460,7 +1462,7 @@ impl ComptimeTypeArena {
     }
 
     /// Constructs a direct generic type application `Ctor<args..>` (e.g. `Option<f.ty>`,
-    /// `SmallVec<f.ty>`).
+    /// `Vec<f.ty>`).
     pub fn generic_app(
         &mut self,
         ctor_key: TypeKey,
@@ -3205,17 +3207,17 @@ pub fn archived_fn_key() -> TypeKey {
 // Display names are not identities. A user-defined Box<T> may store T inline.
 fn is_string_type(key: TypeKey) -> bool {
     ["bstd::text::String", "bstd::cap::String", "bstd::mem::String",
-        "alloc::string::String", "std::string::String"]
+        "alloc::string::String", "alloc::string::String"]
         .iter().any(|path| key == TypeKey::of_named(path))
 }
 
 fn is_vec_ctor(key: TypeKey) -> bool {
-    ["bstd::vec::Vec", "bstd::cap::Vec", "alloc::vec::Vec", "std::vec::Vec"]
+    ["bstd::vec::Vec", "bstd::cap::Vec", "alloc::vec::Vec", "alloc::vec::Vec"]
         .iter().any(|path| key == TypeKey::of_named(path))
 }
 
 fn is_box_ctor(key: TypeKey) -> bool {
-    ["bstd::boxed::Box", "bstd::cap::Box", "alloc::boxed::Box", "std::boxed::Box"]
+    ["bstd::boxed::Box", "bstd::cap::Box", "alloc::boxed::Box", "alloc::boxed::Box"]
         .iter().any(|path| key == TypeKey::of_named(path))
 }
 

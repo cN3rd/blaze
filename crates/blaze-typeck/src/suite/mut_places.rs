@@ -35,7 +35,7 @@
 //! ```
 //! An overloaded index follows the same rule ("Array and slice indexing expressions").
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::body::{Expr, IntSuffix, UnOp};

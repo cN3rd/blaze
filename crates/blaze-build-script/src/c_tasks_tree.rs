@@ -314,7 +314,7 @@ pub fn tree_key(job: &TreeJob<'_, '_>, outputs: &OutputsRef<'_>, inputs: &TreeIn
 }
 
 /// `files` (sorted, checked) as a tree record into `out`.
-fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>) -> Result<(), core::num::TryFromIntError> {
+fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut std::vec::Vec<u8>) -> Result<(), core::num::TryFromIntError> {
     out.clear();
     out.extend_from_slice(TREE_MAGIC);
     out.extend_from_slice(&left_out.to_le_bytes());

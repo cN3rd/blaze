@@ -55,7 +55,7 @@ use blaze_code::record::Symbol;
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::Ty as LirTy;
 use blaze_lir::func::Ext;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_own::planted::{NoPlant, Planted, Plants};
 use blaze_own::Alloc;
 use blaze_build::synthetic_item::OPAQUE_THIN_FOREIGN_KEY;

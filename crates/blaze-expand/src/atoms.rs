@@ -43,7 +43,7 @@
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::GuardedVec;
 
 use crate::{
@@ -599,7 +599,7 @@ impl<'b> AtomsBuilder {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec as CapVec;
+    use alloc::vec::Vec as CapVec;
     use blaze_sim::{Broke, Config, Tape};
 
     use super::{AtomPlant, Atoms, AtomsBuilder, AtomsError, Built};

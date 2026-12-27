@@ -385,7 +385,7 @@ impl<'n> JobTexts<'n> {
             return match error {
                 crate::work::Unread::Fs(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory) => Found::Absent,
                 crate::work::Unread::Fs(error) => {
-                    let why: &'n std::io::Error = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(error, self.frame));
+                    let why: &'n std::io::Error = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(error, self.frame));
                     Found::Unknown(Unread { path: held_str(inner, self.frame.arena()), why })
                 }
                 crate::work::Unread::Text(_) | crate::work::Unread::Changed => Found::Absent,
@@ -486,7 +486,9 @@ impl<'n> JobTexts<'n> {
 impl<'n> SourceTexts<'n> for JobTexts<'n> {
     fn dir_modules(&self, _krate: usize, root: &str) -> Result<Option<&'n [&'n str]>, Unread<'n>> {
         use blaze_fetch::pack::Mode;
-        use blaze_own::{Box, Vec, text::format};
+        use std::boxed::Box;
+        use std::vec::Vec;
+        use blaze_own::text::format;
         use crate::source_tree::{Lookup, active_source_tree};
 
         let frame = self.frame;
@@ -661,7 +663,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             Found::Known(bytes) => match core::str::from_utf8(bytes) {
                 Ok(text) => Some(text),
                 Err(error) => {
-                    let why: &'n core::str::Utf8Error = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(error, self.frame));
+                    let why: &'n core::str::Utf8Error = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(error, self.frame));
                     return unknown(Unread { path: held_str(inner, self.frame.arena()), why });
                 }
             },

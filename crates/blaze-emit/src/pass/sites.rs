@@ -26,7 +26,8 @@ use core::alloc::Allocator;
 
 use blaze_code::record::{PositionField, PositionPart, PositionRow};
 use blaze_lir::func::{DataId, RefId, RefKind};
-use blaze_own::{blaze_int::idx, cap::Vec};
+use blaze_own::blaze_int::idx;
+use alloc::vec::Vec;
 
 use super::{DATA_ALIGN_PAST, Label, MOST_DATA_ALIGN, Pass, unsupported};
 use crate::{
@@ -214,7 +215,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         // Words naming another data row, resolved once every row is placed.
         let scratch = self.scratch;
         let mut inner = { let alloc = scratch;
-            super::scratch_vec(blaze_own::cap::Vec::<(u32, u32, i64)>::new(), alloc)
+            super::scratch_vec(alloc::vec::Vec::<(u32, u32, i64)>::new(), alloc)
         };
         let mut at = 0;
         // The list grows as it is walked: a row reached only from another row's address.

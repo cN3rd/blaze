@@ -24,10 +24,13 @@ use core::hash::{Hash, Hasher as CoreHasher};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::extent::{ExtentGraphManifest, ExtentKind, ExtentRef};
-use blaze_own::{
-    Alloc, Brand, BrandedAlloc, Erased,
-    cap::{BitCol, CompactVec, String},
-};
+use blaze_own::Alloc;
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
+use blaze_own::cap::BitCol;
+use alloc::vec::Vec;
+use alloc::string::String;
 
 use crate::dedup::{AppHash, GenerationHash, ProfileError, validate_identifier};
 
@@ -533,13 +536,13 @@ fn parent_canonical_dir(canonical: &str) -> Option<&str> {
 /// Immutable append-only generation log with O(1) atomic generation pointer flips and
 /// deterministic per-directory pinning.
 pub struct GenerationLog<'id> {
-    generations: CompactVec<Snapshot>,
-    nodes: CompactVec<Node>,
-    leaves: CompactVec<CommandBinding<'id>>,
+    generations: Vec<Snapshot>,
+    nodes: Vec<Node>,
+    leaves: Vec<CommandBinding<'id>>,
     gen_index: Map<GenerationId, usize, BuildKeyHasher>,
     active_gen: Option<GenerationId>,
     next_gen_id: u64,
-    dir_pins: CompactVec<DirectoryPin<'id>>,
+    dir_pins: Vec<DirectoryPin<'id>>,
 }
 
 impl<'id> GenerationLog<'id> {
@@ -548,13 +551,13 @@ impl<'id> GenerationLog<'id> {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            generations: CompactVec::new(),
-            nodes: CompactVec::new(),
-            leaves: CompactVec::new(),
+            generations: Vec::new(),
+            nodes: Vec::new(),
+            leaves: Vec::new(),
             gen_index: Map::with_hasher(BuildKeyHasher::with_seed(0)),
             active_gen: None,
             next_gen_id: 1,
-            dir_pins: CompactVec::new(),
+            dir_pins: Vec::new(),
         }
     }
 
@@ -1152,10 +1155,10 @@ impl<'id> GenerationLog<'id> {
         }
 
         // Stage all fallible work before changing any published root.
-        let mut survivors = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.generations.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut survivors = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.generations.len()).map_err(blaze_own::AllocFailure::from)?;
         let mut index = Map::with_capacity_and_hasher_in(self.generations.len(), BuildKeyHasher::default(), alloc::alloc::Global);
-        let mut nodes = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.nodes.len()).map_err(blaze_own::AllocFailure::from)?;
-        let mut leaves = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.leaves.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut nodes = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.nodes.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut leaves = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.leaves.len()).map_err(blaze_own::AllocFailure::from)?;
         for _ in self.nodes.as_slice() {
             nodes.push(None::<usize>);
         }

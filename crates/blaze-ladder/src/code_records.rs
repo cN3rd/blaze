@@ -61,7 +61,7 @@ use hashbrown::HashMap as CapMap;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::{Op, Verified};
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_own::Alloc;
 pub use blaze_tier::TierName;
 use blaze_tier::{Arch, CallClobbers, Machine, Named, Names, Outside, TierError};
@@ -91,7 +91,7 @@ use reads::ReadList;
 /// a vector with a stored allocator. Keep that allocation through publication.
 /// Neither writer accepts a capability vector or a byte sink, and converting
 /// after encoding would copy the entire record.
-pub type EncodedRecord<'a> = blaze_own::Vec<u8, Alloc<'a>>;
+pub type EncodedRecord<'a> = std::vec::Vec<u8, Alloc<'a>>;
 
 /// A static's entry (its datum record and what its words reach): run.md, "Statics in the run".
 #[path = "static_entry.rs"]

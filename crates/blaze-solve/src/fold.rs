@@ -5,7 +5,10 @@
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, AllocFailure, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
+use blaze_own::cap;
 
 use crate::error::{Limit, Malformed, Met, SolveError};
 use crate::facts::Portable;

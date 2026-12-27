@@ -1,6 +1,7 @@
 //! Shared primitive types and allocator brands with blaze-own.
 
-use blaze_own::{BrandedAlloc, Inline};
+use blaze_own::BrandedAlloc;
+use blaze_own::Inline;
 
 use crate::{BufferRing, FixedVec, RingGroupId, TaskFramePlant, must_ok};
 

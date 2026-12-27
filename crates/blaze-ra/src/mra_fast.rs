@@ -17,7 +17,8 @@
 //! - Supports post-RA `mverify` and reports exact IPRA [`blaze_tier::CallClobbers`],
 //!   callee-saved masks, spill bytes, and `MRaStats::fast_ra_hits = 1`.
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
 use blaze_tier::RegSet;
 
@@ -2521,7 +2522,7 @@ fn emit_def_post_stores(
 #[cfg(test)]
 mod tests {
     use crate::must_ok;
-    use blaze_own::cap::Vec;
+    use alloc::vec::Vec;
     use crate::guard_scratch;
 
     use super::{CopyLoc, CopyWorkspace, GprFanout, NO_REG, lower_parallel_copy_locs};

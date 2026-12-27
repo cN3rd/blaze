@@ -4,7 +4,7 @@ use blaze_own::cap::VecCompat;
 use blaze_lint_defs::{Level, LintId};
 use blaze_own::AllocFailure;
 use blaze_own::blaze_int::{Cast, idx};
-use blaze_own::cap::Vec as Column;
+use alloc::vec::Vec as Column;
 
 use crate::body::{BodyView, Expr, Lit, Pat, Stmt};
 use crate::error::{CheckError, Limit, Stop, table_alloc};

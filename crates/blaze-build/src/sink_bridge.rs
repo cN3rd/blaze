@@ -1,5 +1,6 @@
 //! Cold AArch64 instruction selection from verified lowering or verified LIR.
 
+use blaze_own::cap::Vec;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
@@ -13,8 +14,9 @@ use blaze_lir::func::{Conv, LirTables, LirTablesView, NONE, SigId, SlotId, SlotR
 use blaze_lir::op::{Field, Layout};
 use blaze_lir::{Block, BlockKind, BuildError, Flags, Op, Ty, Value, Verified, View};
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::{CompactVec, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 use blaze_tier::{Arch, Machine, Names};
 use blaze_typeck::typed_body::{self, Callee, LoweringHints, StmtKind, VerifiedLowering};
 
@@ -200,8 +202,8 @@ pub fn select_stage_b_cold_direct_isel<'a>(
 /// Metadata retained by the ladder alongside the selected machine code.
 pub struct AirDirectPlan {
     blocks: u32,
-    slots: CompactVec<SlotRec>,
-    normal_calls: CompactVec<u32>,
+    slots: Vec<SlotRec>,
+    normal_calls: Vec<u32>,
     insts: u32,
 }
 
@@ -252,7 +254,7 @@ struct Journal {
     words: Vec<u32>,
     tys: Vec<u16>,
     edges: Vec<(Block, Block)>,
-    cold_blocks: CompactVec<u32>,
+    cold_blocks: Vec<u32>,
 }
 
 impl Journal {
@@ -310,7 +312,7 @@ impl Journal {
 /// layout separately on begin. Keep branch operands symbolic until encoding.
 struct ColdAirSink<'a> {
     journal: Guarded<'a, Journal>,
-    normal_calls: CompactVec<u32>,
+    normal_calls: Vec<u32>,
     verifier: blaze_lir::StreamVerifier<Alloc<'a>>,
     direct: DirectFastIselSink<'a>,
     os: blaze_tier::Os,
@@ -328,9 +330,9 @@ impl<'a> ColdAirSink<'a> {
                 words: Vec::new(),
                 tys: Vec::new(),
                 edges: Vec::new(),
-                cold_blocks: CompactVec::new(),
+                cold_blocks: Vec::new(),
             }, alloc),
-            normal_calls: CompactVec::new(),
+            normal_calls: Vec::new(),
             verifier: blaze_lir::StreamVerifier::new(alloc),
             direct: DirectFastIselSink::new(names, opts, alloc),
             os: opts.machine.os,

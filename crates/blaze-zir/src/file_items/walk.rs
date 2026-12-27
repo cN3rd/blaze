@@ -4,7 +4,8 @@
 //! worker's scratch the making grows in.
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::{
     AttrKind, AttrSpan, ErrorOrigin, Item, ItemDetail, ItemFlags, ItemIndex, Range, Rename,
     SyntaxError, WrittenVis,

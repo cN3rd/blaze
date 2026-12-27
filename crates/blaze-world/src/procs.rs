@@ -11,12 +11,16 @@ use core::ops::Bound::{Included, Unbounded};
 use std::{collections::BTreeMap, format, fs, io};
 use std::path::{Path, PathBuf};
 use std::string::{String, ToString};
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 #[cfg(feature = "procs-run")]
 use blaze_id::CrateItemKey;
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockSource};
-use blaze_own::{Alloc, DropWith, Erased, cap::{self, BitCol}};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::cap;
+use blaze_own::cap::BitCol;
 #[cfg(feature = "procs-run")]
 use blaze_proc_macro::hook::{AddError, ProcMacros};
 use blaze_proc_macro::module::{ClosureError, CrateId, LockedPackages, ModuleError, Source};

@@ -31,7 +31,8 @@
 
 use core::alloc::Allocator;
 use core::num::NonZeroU32;
-use blaze_own::{Erased, cap::Vec};
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use blaze_code::unwind::{Action, Frame, INST, Row};
 use blaze_lir::{Block, BlockKind, Op, Value, op::Operands};
@@ -119,7 +120,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         };
         rows.cleanup.clear();
         {  rows.cleanup.resize(blocks, false); }
-        let mut todo = blaze_own::cap::Vec::<Block>::new();
+        let mut todo = alloc::vec::Vec::<Block>::new();
         for (block, cleanup) in (0..count).map(Block).zip(rows.cleanup.iter_mut()) {
             if matches!(view.block_kind(block), BlockKind::Cleanup | BlockKind::Terminate) {
                 *cleanup = true;

@@ -1,7 +1,10 @@
 //! Sparse multiplication over packed Boolean relations and distributive gen/kill transfers.
 // #![blaze::sans_io]
 
-use blaze_own::{Alloc, AllocFailure, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 use crate::{Bound, guarded};
 
 /// A read-only row-major Boolean matrix. Unused bits in each row's last word are zero.

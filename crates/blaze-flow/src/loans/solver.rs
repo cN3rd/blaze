@@ -18,7 +18,9 @@
 //! unconditionally preserved across every CFG edge even when no local mentions them.
 // #![blaze::sans_io]
 
-use blaze_own::{BTreeMap, BTreeSet, Vec};
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 use core::{alloc::Allocator, cmp::Ordering, mem, num::NonZeroUsize};
 
 use super::components::Components;

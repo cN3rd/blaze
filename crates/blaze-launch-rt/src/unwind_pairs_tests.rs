@@ -29,7 +29,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_code::eh::Placed;
 use blaze_code::unwind::{Action, Frame, Row};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_tier::Emitted;
 
 use crate::unwind::{deregister, register};

@@ -51,8 +51,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use blaze_fnv::Fnv1a64;
 use indexmap::IndexMap as OrderMap;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::{Arc, CompactVec, Vec as CapVec};
-use blaze_own::{Alloc, DropWith, SharedAlloc, Vec};
+use alloc::vec::Vec;
+use blaze_own::cap::{Arc, Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::SharedAlloc;
 
 use crate::DbspSolveStats;
 use crate::assembly::{Goal, Via};
@@ -393,8 +396,8 @@ impl<'a> DbspSolverState<'a> {
 const DBSP_MAX_GOALS: usize = 1 << 21;
 
 struct OwnedGoal {
-    words: CompactVec<u32>,
-    reads: CompactVec<Read>,
+    words: Vec<u32>,
+    reads: Vec<Read>,
     key_len: usize,
     ans: Option<(Certainty, Via)>,
     required_depth: u32,
@@ -405,8 +408,8 @@ struct OwnedGoal {
 impl OwnedGoal {
     fn empty() -> Self {
         Self {
-            words: CompactVec::new(),
-            reads: CompactVec::new(),
+            words: Vec::new(),
+            reads: Vec::new(),
             key_len: 0,
             ans: None,
             required_depth: 0,

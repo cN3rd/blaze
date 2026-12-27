@@ -14,9 +14,10 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::Vec;
+use std::vec::Vec;
 #[cfg(test)]
-use blaze_own::{Erased, cap};
+use blaze_own::Erased;
+use blaze_own::cap;
 
 /// Pure data-parallel execution seam for sans-IO plain-store algorithms (Rule 14, Rule 78).
 ///

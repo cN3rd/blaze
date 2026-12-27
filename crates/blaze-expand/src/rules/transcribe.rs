@@ -4,7 +4,7 @@
 use crate::atoms::wide;
 use crate::frame::Frame;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use parser::SyntaxKind;
 
 use super::{

@@ -15,7 +15,8 @@
 
 use crate::scratch::{Guarded, vector};
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::{
     Attr, AttrKind, AttrSpan, ErrorOrigin, Item, ItemDetail, ItemFlags, ItemIndex, Range, Rename,
     WrittenVis,

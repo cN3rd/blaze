@@ -21,7 +21,11 @@ use core::alloc::Allocator;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, Erased, SharedAlloc, Vec as OwnVec, cap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec as OwnVec;
+use blaze_own::cap;
 use crate::{GuardedVec, guard_vec, guard_filled, scratch_vec};
 
 use crate::{
@@ -6177,14 +6181,14 @@ mod tests {
         //    (maximum ready frontier >= 8) rather than serialized inside 1 SCC task!
         const RING_N: usize = 8;
         const TOTAL_N: usize = 1 + RING_N + 1;
-        let mut ids = std::vec::Vec::with_capacity(TOTAL_N);
+        let mut ids = alloc::vec::Vec::with_capacity(TOTAL_N);
         for i in 0..TOTAL_N {
             let mut bytes = [0u8; 32];
             bytes[0] = must_ok_msg(u8::try_from(i + 1), "id byte");
             ids.push(BodyId(bytes));
         }
 
-        let mut funcs: std::vec::Vec<Func<SharedAlloc<'static>>> = std::vec::Vec::with_capacity(TOTAL_N);
+        let mut funcs: alloc::vec::Vec<Func<SharedAlloc<'static>>> = alloc::vec::Vec::with_capacity(TOTAL_N);
         // Node 0: leaf(x) = x + 3
         {
             let mut b = Builder::<_, Full>::new_in(64, shared);

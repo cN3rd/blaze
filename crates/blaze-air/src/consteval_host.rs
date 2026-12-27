@@ -12,7 +12,9 @@ use blaze_comptime_sys::comptime::{
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::blaze_int::Cast;
 use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 
 pub use crate::comptime_type::ComptimeTypeKey;
 
@@ -311,7 +313,7 @@ impl Value<'_> {
 mod body_digest {
     
 use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
-    use blaze_own::cap::BTreeSet;
+    use alloc::collections::BTreeSet;
     use super::{
         Alloc, Cast, ComptimeTypeArena, ConstEvalHost, Error, Expr, Hasher, MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, StructTransformKind as Transform,
         TypeKey, Value, hash_comptime_type_args, resolve_const_type,

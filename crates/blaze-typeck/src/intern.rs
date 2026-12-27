@@ -7,7 +7,7 @@ use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::blaze_int::idx;
 use hashbrown::HashMap as ByHash;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::error::{CheckError, Limit, table_alloc};
 

@@ -21,7 +21,7 @@ fn a_filter_never_hides_a_key_it_was_built_of() {
         let repeated: usize = tape.int_in(0..=keys.len(), "repeated");
         keys.extend_from_within(..repeated);
         let filter = Fuse8::of_in(&keys, TestHeap);
-        let mut bytes = blaze_own::Vec::new_in(TestHeap);
+        let mut bytes = std::vec::Vec::new_in(TestHeap);
         filter.encode_into(&mut bytes);
         assert_eq!(bytes.len(), filter.encoded_len());
         let decoded = Fuse8::decode_in(&bytes, TestHeap).unwrap();
@@ -58,7 +58,7 @@ fn a_large_filter_is_about_nine_bits_a_key_and_rarely_wrong() {
 
 #[test]
 fn decode_refuses_what_a_build_does_not_make() {
-    let mut encoded = blaze_own::Vec::new_in(TestHeap);
+    let mut encoded = std::vec::Vec::new_in(TestHeap);
     Fuse8::of_in(&random(3, 100), TestHeap).encode_into(&mut encoded);
     let good: Vec<u8> = encoded.as_slice().to_vec();
     let refused = |bytes: &[u8], why: &str| {

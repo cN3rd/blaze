@@ -14,7 +14,9 @@
 // #![blaze::sans_io]
 
 use alloc::vec::Vec;
-use blaze_own::{Arena, FixedVec, planted::Planted};
+use blaze_own::Arena;
+use blaze_own::FixedVec;
+use blaze_own::planted::Planted;
 
 use crate::bdd::{Cond, PlantedBdd};
 use crate::error::{CondError, ParseError};

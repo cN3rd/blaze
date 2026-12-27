@@ -28,7 +28,9 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_int::Int;
-use blaze_own::{AllocFailure, DropWith, cap::{CompactVec, Vec}};
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use std::vec::Vec;
 
 use super::core::Placed;
 use crate::Key;
@@ -50,7 +52,7 @@ pub struct Placement {
 pub struct StartupImage {
     pub manifest: ContentId,
     /// The placement count on disk is a u32.
-    pub placed: CompactVec<Placement>,
+    pub placed: Vec<Placement>,
 }
 
 /// Why bytes are not a startup image: what is wrong and the byte it is at. Not `Copy`: a copy
@@ -146,7 +148,7 @@ impl StartupImage {
         if bytes.len().widen_to::<u64>() != wanted {
             return Err(ImageError::Short { len: bytes.len().widen_to::<u64>(), wanted });
         }
-        let mut placed = CompactVec::new();
+        let mut placed = Vec::new();
         placed.try_reserve_exact(n).map_err(|why| ImageError::Alloc { rows: n, why: why.into() })?;
         for i in 0..n {
             let at = HEADER + ROW * i;

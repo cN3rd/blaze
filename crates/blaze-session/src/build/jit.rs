@@ -11,7 +11,12 @@ use blaze_ladder::run::make_one::MOST_WALKED;
 use blaze_ladder::run::special::run_roots;
 use blaze_mem::Frame;
 use blaze_own::cap::VecInCompat;
-use blaze_own::{Alloc, Erased, SharedAlloc, String, ThinStr, Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use blaze_own::ThinStr;
+use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
@@ -98,7 +103,7 @@ impl crate::engine_check::EarlyCalls {
     fn append(
         &mut self,
         children: DeclaredCalls,
-        probe: &mut blaze_own::cap::Vec<blaze_typeck::ItemKey>,
+        probe: &mut std::vec::Vec<blaze_typeck::ItemKey>,
     ) {
         for (item, name) in children {
             if self.orders.len() + 1 >= super::walk::WALK_LOOKAHEAD {
@@ -282,7 +287,7 @@ impl crate::engine_check::EarlyJit {
             Err(why) => Err(why),
         };
         self.emitted.get_or_init(|| {
-            blaze_own::Box::new_in(
+            std::boxed::Box::new_in(
                 EarlyEntry {
                     item,
                     builder: self.builder,

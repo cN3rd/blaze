@@ -602,7 +602,7 @@ impl fmt::Display for ProbeDecodeError {
 }
 
 /// Encodes a canonical [`ProbeAnswer`] into binary `bzcp` v1 format for CAS storage.
-pub fn encode_answer(ans: &ProbeAnswer<'_>, out: &mut blaze_own::cap::Vec<u8>) {
+pub fn encode_answer(ans: &ProbeAnswer<'_>, out: &mut std::vec::Vec<u8>) {
     out.extend_from_slice(&ANSWER_MAGIC);
     out.extend_from_slice(&ANSWER_VERSION.to_le_bytes());
     out.extend_from_slice(&ans.code.to_le_bytes());

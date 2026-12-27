@@ -7,7 +7,9 @@ use blaze_flow::flow::{
     Proj, Span, StmtKind,
 };
 use blaze_own::cap::{BrandedVec, Vec};
-use blaze_own::{Alloc, AllocFailure, BrandedAlloc};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::BrandedAlloc;
 use crate::zir::Guarded;
 use core::alloc::Allocator;
 

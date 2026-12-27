@@ -13,7 +13,10 @@ use blaze_ladder::run::closure::SharedTyping;
 use blaze_ladder::run::make_one::EmitMode;
 use blaze_ladder::run::make_one::export_lto::{ExportLtoMachine, LtoProducerId};
 use blaze_mem::Frame;
-use blaze_own::{Alloc, Erased, SharedAlloc, Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_typeck::ItemKey;
 use hashbrown::HashSet as Set;
 

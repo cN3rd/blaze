@@ -7,7 +7,8 @@ use blaze_own::cap::VecCompat;
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
 use crate::frame::Frame;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::guarded::{Guarded, guard};
 use parser::PrefixEntryPoint;
 

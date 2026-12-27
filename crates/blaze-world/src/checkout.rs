@@ -13,7 +13,8 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use blaze_own::{Bump, SharedSegs};
+use blaze_own::Bump;
+use blaze_own::SharedSegs;
 use blaze_own::found::{Found, Unread};
 
 use crate::{ModuleFiles, Tree};
@@ -278,7 +279,7 @@ mod tests {
         // The planted refusal is a name too long for the file system (ENAMETOOLONG): a
         // permission bit would not refuse a run as root. A real file system, because the
         // error's kind is the kernel's fact.
-        let long: std::string::String = "x".repeat(4096);
+        let long: alloc::string::String = "x".repeat(4096);
         let checkout = Checkout::new(root.clone());
         assert!(matches!(checkout.source(&long), Found::Unknown(Unread { .. })), "a refused read is unknown");
         assert!(matches!(checkout.source("missing.rs"), Found::Absent));

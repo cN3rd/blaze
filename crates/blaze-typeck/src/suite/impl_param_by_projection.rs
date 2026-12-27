@@ -36,7 +36,7 @@
 //! `fresh_generic_args`), and one written short of parameters that have defaults takes them
 //! (blaze-ladder front2/adt_paths.rs).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, expect};
 use crate::fixture::{Bb, Fx};

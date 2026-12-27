@@ -6,8 +6,9 @@ use blaze_build::compiled_world::{DagBuilder, KahnLptScheduler, NodeId, Priority
 use blaze_drive::view::{UnitView, ViewKey, at_view};
 use blaze_driver::source_scan::private_function;
 use hashbrown::HashMap;
-use blaze_own::{Alloc, Vec};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use std::vec::Vec;
+use std::vec::Vec as CapVec;
 use blaze_world::crate_list::{CrateGraph, CrateList};
 use blaze_mem::Frame;
 
@@ -467,7 +468,7 @@ impl PendingBody<'_> {
     }
 }
 
-pub(crate) type ReadyBodies = blaze_own::Box<BodyReadyStream, blaze_own::SharedAlloc<'static>>;
+pub(crate) type ReadyBodies = std::boxed::Box<BodyReadyStream, blaze_own::SharedAlloc<'static>>;
 
 /// Private to one check attempt. Workers populate the same sharded cache that
 /// SharedTyping consults before CAS. Only the coordinator can release it after
@@ -480,7 +481,7 @@ pub(crate) struct BodyReadyStream {
 
 impl BodyReadyStream {
     pub(super) fn new(alloc: blaze_own::SharedAlloc<'static>) -> ReadyBodies {
-        blaze_own::Box::new_in(Self {
+        std::boxed::Box::new_in(Self {
             front: blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(alloc),
             witnesses: parking_lot::Mutex::new(Vec::new_in(alloc)),
             cancelled: core::sync::atomic::AtomicBool::new(false),
@@ -628,7 +629,7 @@ mod stream_tests {
         assert!(stream.witnesses.lock().is_empty());
         assert!(stream.stage(ItemKey(2), check, &columns).is_none());
         assert_eq!(stream.front.typed_len(), 1);
-        let front = blaze_own::Box::into_inner(stream).finish(|_, _, _| panic!("cancelled front escaped"))?;
+        let front = std::boxed::Box::into_inner(stream).finish(|_, _, _| panic!("cancelled front escaped"))?;
         assert!(front.is_none());
         Ok(())
     }
@@ -649,7 +650,7 @@ mod stream_tests {
                 assert!(stream.stage(ItemKey(1), check, &columns).is_none());
                 pending.confirm(facts);
             }
-            let front = blaze_own::Box::into_inner(stream).finish(|_, _, _| panic!("ambiguous item escaped"))?;
+            let front = std::boxed::Box::into_inner(stream).finish(|_, _, _| panic!("ambiguous item escaped"))?;
             assert!(front.is_none());
         }
         Ok(())
@@ -661,7 +662,7 @@ mod stream_tests {
         let stream = BodyReadyStream::new(blaze_own::testing::heap().shared());
         let check = Name::new(Kind::BodyCheck, ContentId([3; 32]));
         assert!(stream.stage(ItemKey(1), check, &columns).is_some());
-        let front = blaze_own::Box::into_inner(stream).finish(|_, _, _| panic!("unwitnessed item escaped"))?;
+        let front = std::boxed::Box::into_inner(stream).finish(|_, _, _| panic!("unwitnessed item escaped"))?;
         assert!(front.is_none());
         Ok(())
     }
@@ -679,7 +680,7 @@ mod stream_tests {
                         .ok_or_else(|| CliError::Text { what: "expected a unique producer" })?.confirm(key);
                 }
                 let mut next = 0u8;
-                let front = blaze_own::Box::into_inner(stream).finish(|item, name, facts| {
+                let front = std::boxed::Box::into_inner(stream).finish(|item, name, facts| {
                     next += 1;
                     assert_eq!(item, ItemKey(u128::from(next)));
                     assert_eq!(name.subject, facts.0);
@@ -694,7 +695,7 @@ mod stream_tests {
                         blaze_typeck::checked_record::decode(bytes.as_slice(), heap.alloc())
                             .map_err(|why| EngineCheckError::BodyColumns {
                                 body: Name::new(Kind::BodyCheck, ContentId([id; 32])),
-                                why: blaze_own::Box::new_in(why, heap.shared()),
+                                why: std::boxed::Box::new_in(why, heap.shared()),
                             })?;
                     }
                 }

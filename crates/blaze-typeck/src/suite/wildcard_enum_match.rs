@@ -103,7 +103,7 @@ fn guards_do_not_constrain_variants_but_named_alternatives_do() {
         let mut b = Bb::new();
         let x = b.param("value");
         let scrutinee = b.local(x);
-        let mut arms = std::vec::Vec::new();
+        let mut arms = alloc::vec::Vec::new();
         if guarded {
             arms.push((b.wild(), Some(b.bool()), b.block(&[], None)));
             arms.push((b.bind("other"), Some(b.bool()), b.block(&[], None)));

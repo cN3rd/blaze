@@ -92,7 +92,14 @@ use core::fmt;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Kind, Name, content_key};
 use blaze_id::ContentId;
-use blaze_own::{Alloc, BTreeMap, DropWith, Erased, LinearGuard, SharedAlloc, Vec, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
+use alloc::vec::Vec as CapVec;
 use crate::last::{guard_column, guarded_column};
 
 use crate::engine::{Answer, Cause, CellId, Entered, Gen, Phase, Planned, Readers, Row, SMap, SVec, Stage};
@@ -642,7 +649,7 @@ pub struct PageDelta {
 
 /// One decoded 256-page leaf shard of a 2-level radix answer root (`BEX1`).
 pub struct RadixShard<'a> {
-    pub keys: blaze_own::Box<[Key; RADIX_LEAF_PAGES], SharedAlloc<'a>>,
+    pub keys: alloc::boxed::Box<[Key; RADIX_LEAF_PAGES], SharedAlloc<'a>>,
 }
 
 /// A [`Kept`] as records: what to put, in order, and what the checkout's root names.
@@ -3888,7 +3895,7 @@ use super::{
         let retry = encode_compact(&kept, &mut tasks, None, alloc).require("retry");
         assert_eq!(abandoned.root, retry.root);
         assert!(!retry.task_chunks.is_empty());
-        let mut missing = blaze_own::BTreeSet::new_in(alloc);
+        let mut missing = alloc::collections::BTreeSet::new_in(alloc);
         for &key in retry.task_chunks.iter() {
             missing.insert(key);
         }
@@ -5025,7 +5032,7 @@ use super::{
             tasks: &'p TaskTable<'p>,
             store: &'p BTreeMap<Key, &'p [u8], SharedAlloc<'static>>,
             shard_locks: &'locks [OnceLock<RadixShard<'static>>],
-            page_locks: &'locks [OnceLock<blaze_own::Box<VerifiedPage<'p>, SharedAlloc<'static>>>],
+            page_locks: &'locks [OnceLock<alloc::boxed::Box<VerifiedPage<'p>, SharedAlloc<'static>>>],
             alloc: SharedAlloc<'static>,
             pages_hashed: AtomicUsize,
             rows_hashed: AtomicUsize,
@@ -5070,7 +5077,7 @@ use super::{
                         .require("open compact page");
                     self.pages_hashed.fetch_add(1, Ordering::Relaxed);
                     self.rows_hashed.fetch_add(opened.row_task_ids().count(), Ordering::Relaxed);
-                    blaze_own::Box::new_in(opened, self.alloc)
+                    alloc::boxed::Box::new_in(opened, self.alloc)
                 });
                 Ok(Some(vp))
             }
@@ -5274,7 +5281,7 @@ use super::{
         assert!(enc_v1.is_radix());
         assert!(enc_v1.task_puts > 300, "v1 must span >300 live pages across radix shards, got {}", enc_v1.task_puts);
 
-        let mut store_v1: blaze_own::BTreeMap<Key, SVec<'_, u8>, _> = blaze_own::BTreeMap::new_in(alloc);
+        let mut store_v1: alloc::collections::BTreeMap<Key, SVec<'_, u8>, _> = alloc::collections::BTreeMap::new_in(alloc);
         for (k, b) in enc_v1.puts.iter() {
             store_v1.insert(*k, Vec::from_slice_in(b.as_slice(), alloc));
         }

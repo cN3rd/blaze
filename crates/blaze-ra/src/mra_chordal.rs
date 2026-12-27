@@ -8,7 +8,8 @@
 use core::cmp::Reverse;
 
 use blaze_cfg_layout::scalar::trunc_u32;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::mfunc::PReg;
 use super::mra::{

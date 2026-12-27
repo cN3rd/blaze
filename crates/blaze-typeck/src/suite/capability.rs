@@ -31,7 +31,7 @@ fn alloc() -> Alloc<'static> {
     blaze_own::testing::heap().alloc()
 }
 
-fn names_of<'a>(xs: &'a [Name]) -> std::vec::Vec<Name> {
+fn names_of<'a>(xs: &'a [Name]) -> alloc::vec::Vec<Name> {
     xs.to_vec()
 }
 

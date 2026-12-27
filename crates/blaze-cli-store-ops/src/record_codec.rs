@@ -16,7 +16,8 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{AllocFailure, Vec};
+use blaze_own::AllocFailure;
+use std::vec::Vec;
 use zstd::zstd_safe;
 
 /// Wire magic for selective Zstd-compressed CAS record envelopes (`BZR1`).

@@ -14,7 +14,10 @@
 use core::fmt::Write as _;
 
 use blaze_fetch::pkg_index::{PkgMatch, search_with_overlay, write_completion_description, write_stars};
-use blaze_own::{Alloc, Erased, Heap, String as OwnString};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::Heap;
+use blaze_own::String as OwnString;
 use blaze_mem::Frame;
 use std::io::Write as _;
 

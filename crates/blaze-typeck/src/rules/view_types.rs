@@ -21,7 +21,10 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::{Alloc, DropWith, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
+use blaze_own::cap;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -1317,7 +1320,7 @@ mod tests {
         let ref_s = fx.ty(PNode::Ref(Mutbl::Not, s_ty));
         let mut_s = fx.ty(PNode::Ref(Mutbl::Mut, s_ty));
 
-        let imp = fx.imp("impl S", 0, s_ty, None, &[], std::vec::Vec::new());
+        let imp = fx.imp("impl S", 0, s_ty, None, &[], alloc::vec::Vec::new());
         // `fn read_a(&self.{a}) -> u32`
         let read_a = fx.impl_fn(imp, "read_a", true, &[ref_s], u32_t);
         fx.set_param_views(read_a, &[(0, FieldView::shared(FieldSet::singleton(0)))]);

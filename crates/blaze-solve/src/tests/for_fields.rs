@@ -3,7 +3,7 @@
 use blaze_own::Int as _;
 use core::mem::size_of;
 
-use blaze_own::Vec as OwnVec;
+use std::vec::Vec as OwnVec;
 
 use crate::assembly::{Clause, Goal};
 use crate::canon::{Canon, Decode};
@@ -500,7 +500,7 @@ fn pred_layout_and_canon_roundtrip() -> Result<(), Stop> {
     let pred = Pred::ForFields { container, trait_: TR_TAG, args_after_self: extra };
 
     let mut canon = Canon::new_in(alloc);
-    let mut words = blaze_own::cap::Vec::new();
+    let mut words = std::vec::Vec::new();
     ({ canon.pred_into(&tys, &mut words, pred) })?;
 
     let mut dec = Decode::new_in(alloc);

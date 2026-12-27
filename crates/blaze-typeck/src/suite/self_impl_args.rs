@@ -30,8 +30,8 @@
 //!
 //! No test here runs a compiler for its answer: each expectation is the rule above.
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, differences};
 use crate::diag::DiagCode;

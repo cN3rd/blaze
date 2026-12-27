@@ -628,7 +628,7 @@ fn hostile_constants_stop_by_their_bound() -> Result<(), String> {
     }
     let me = w.key("SELF_REF");
     let e = eval_refusal(&mut w, "SELF_REF")?;
-    assert_eq!(alloc::format!("{:?}", e.refusal), alloc::format!("{:?}", Refusal::Cycle { chain: { let mut v = blaze_own::Vec::new_in(blaze_own::testing::heap().alloc()); v.extend_from_slice(&[me, me]); v } }));
+    assert_eq!(alloc::format!("{:?}", e.refusal), alloc::format!("{:?}", Refusal::Cycle { chain: { let mut v = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc()); v.extend_from_slice(&[me, me]); v } }));
     assert_eq!(e.constant, me);
     Ok(())
 }
@@ -923,7 +923,7 @@ fn refused_by_name() {
     assert_eq!(refusal(&mut w, "IB"), alloc::format!("{:?}", Refusal::InvalidBool { value: 2 }));
     assert_eq!(refusal(&mut w, "IC"), alloc::format!("{:?}", Refusal::InvalidChar { value: 0xD800 }));
     let (c1, c2) = (w.key("CY1"), w.key("CY2"));
-    assert_eq!(refusal(&mut w, "CY1"), alloc::format!("{:?}", Refusal::Cycle { chain: { let mut v = blaze_own::Vec::new_in(blaze_own::testing::heap().alloc()); v.extend_from_slice(&[c1, c2, c1]); v } }));
+    assert_eq!(refusal(&mut w, "CY1"), alloc::format!("{:?}", Refusal::Cycle { chain: { let mut v = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc()); v.extend_from_slice(&[c1, c2, c1]); v } }));
     w.limits.memory = 1 << 20;
     assert_eq!(refusal(&mut w, "MEM"), alloc::format!("{:?}", Refusal::MemoryLimit { limit: 1 << 20 }));
 }

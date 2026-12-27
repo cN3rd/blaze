@@ -7,7 +7,8 @@ use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, replace_linear};
+use blaze_own::Alloc;
+use blaze_own::replace_linear;
 
 // Only reserve a bounded initial buffer. Further growth follows actual writes.
 const INITIAL_BYTES: usize = 64 * 1024;
@@ -26,7 +27,7 @@ impl<'a> Container<'a> for String {
 }
 
 #[cfg(feature = "runner")]
-impl<'a, K, V> Container<'a> for blaze_own::cap::BTreeMap<K, V> {
+impl<'a, K, V> Container<'a> for std::collections::BTreeMap<K, V> {
     fn empty() -> Self { Self::new() }
 }
 

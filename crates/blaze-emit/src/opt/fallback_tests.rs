@@ -540,7 +540,7 @@ fn pre_skips_functions_over_256_blocks() {
         eval::{self, Val},
         pre::{PreOpts, PreStats, eliminate_partial_redundancies_with_opts},
     };
-    use blaze_own::Vec as OwnVec;
+    use alloc::vec::Vec as OwnVec;
 
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();

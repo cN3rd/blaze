@@ -53,7 +53,8 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Domain};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::{Extensions, split::Compress};
 use blaze_surface::builtin_attrs::BUILTIN_ATTRS;

@@ -38,7 +38,9 @@ use core::mem::ManuallyDrop;
 use core::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use blaze_own::{Alloc, blaze_int::idx, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::blaze_int::idx;
+use std::vec::Vec as CapVec;
 use crate::wide;
 use blaze_launch::image::Image;
 use blaze_launch::wire;

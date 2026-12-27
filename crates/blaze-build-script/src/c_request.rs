@@ -23,7 +23,8 @@ use blaze_expand::seen::SeenRoot;
 use blaze_ids::ContentId;
 use blaze_own::cap::{String, Vec};
 use blaze_own::blaze_int::{Narrowed, idx, len32};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 use crate::spawn::{Input, MACHINE_V1, Personality, RequestError, SpawnRequest, Tool};
 
 use crate::probe::is_c_tool;

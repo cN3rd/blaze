@@ -175,13 +175,13 @@ fn one(params: &[Ty], ret: Ty, body: impl FnOnce(&mut Builder<TestHeap, Full>, &
     let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
     let arena = blaze_own::Erased::new(TestHeap);
     let scratch = arena.handle();
-    let mut sig_params = crate::guard_vec(blaze_own::cap::Vec::new(), scratch);
+    let mut sig_params = crate::guard_vec(alloc::vec::Vec::new(), scratch);
     sig_params.extend_from_iter(params.iter().map(|&ty| Param::of(ty)));
     let sig = b.sig(Conv::C, Variadic::No, &sig_params, &[Param::of(ret)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
-    let mut values = crate::guard_vec(blaze_own::cap::Vec::new(), scratch);
+    let mut values = crate::guard_vec(alloc::vec::Vec::new(), scratch);
     values.extend_from_iter(params.iter().map(|&ty| b.param(ty)));
     let value = body(&mut b, &values);
     b.ret(&[value]);
@@ -191,7 +191,7 @@ fn one(params: &[Ty], ret: Ty, body: impl FnOnce(&mut Builder<TestHeap, Full>, &
 fn ran(func: &Func<TestHeap>, args: &[u128]) -> Outcome<TestHeap> {
     let arena = blaze_own::Erased::new(TestHeap);
     let scratch = arena.handle();
-    let mut inputs = crate::guard_vec(blaze_own::cap::Vec::new(), scratch);
+    let mut inputs = crate::guard_vec(alloc::vec::Vec::new(), scratch);
     inputs.extend_from_iter(args.iter().map(|&it| Val::Int(it)));
     must_ok_msg(eval::run_in(func.view(), &inputs, FUEL, TestHeap), "the evaluator runs it")
 }

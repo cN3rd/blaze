@@ -1,7 +1,8 @@
 //! Wire format for printed diagnostics. The host supplies task kinds and handles compression.
 
 use blaze_ids::ContentId;
-use blaze_own::{SharedAlloc, Vec};
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 
 /// The record's form.
 pub const LINES_MAGIC: &[u8; 4] = b"BEFB";

@@ -32,7 +32,8 @@ use blaze_keyed::{
     store::{ENTRY, FOOTER, HEADER},
 };
 use blaze_mem::Frame;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use super::{
     core::{GRACE_NS, LEASE_NS, Liveness, Plain, PlainConfig, Plant, ROOT_LIFE_NS, TAGS},

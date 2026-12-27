@@ -1,6 +1,7 @@
 //! Stack-guard policy and target instruction sequences.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_lir::{Op, View, func::SlotKind};
 
 use super::enc_x64 as x64;

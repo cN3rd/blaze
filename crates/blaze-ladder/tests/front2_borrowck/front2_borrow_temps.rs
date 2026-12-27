@@ -39,7 +39,7 @@ use blaze_ladder::front2::borrows::BorrowRefused;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::Covariant;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 const SOURCE: &str = r#"
 use std::cell::RefCell;

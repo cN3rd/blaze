@@ -3,10 +3,13 @@
 use blaze_own::Int as _;
 use core::fmt::{self, Debug, Write};
 use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
+use std::string::String;
+use std::vec::Vec;
 
-use blaze_own::{Alloc, DropWith, Vec as OwnVec, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use std::vec::Vec as OwnVec;
+use blaze_own::cap;
 use blaze_own::testing::{TestArena, TestArenaOpts};
 use blaze_sim::{Broken, Config, Tape, check, controls};
 

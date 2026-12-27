@@ -13,7 +13,8 @@
 //!    (lint `"local-borrow-across-do"`).
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::body::{Expr, Pat, RhsEvaluation, Stmt, UnOp, rhs_evaluation};
 use crate::columns::AdjustKind;

@@ -68,7 +68,8 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{AllocFailure, Vec};
+use blaze_own::AllocFailure;
+use std::vec::Vec;
 
 use super::Nanos;
 
@@ -696,7 +697,9 @@ mod tests {
 
     use core::fmt::Write as _;
 
-    use blaze_own::{FixedString, FixedVec, Inline};
+    use blaze_own::FixedString;
+    use blaze_own::FixedVec;
+    use blaze_own::Inline;
     use blaze_sim::{Broke, Config as SimConfig, Tape, check, control};
 
     use crate::journal_wire::since::{self, Answer, AskId, CannotVouch, Fault, Place, SincePlant, Step, Watcher};

@@ -65,7 +65,7 @@ pub(super) fn render_error(sub: &str, detail: &str, caps: blaze_report::frame::C
         },
     ];
     let alloc = blaze_own::Heap::process().alloc();
-    let mut rendered = blaze_own::cap::String::new();
+    let mut rendered = std::string::String::new();
     message(
         &mut rendered,
         blaze_report::Severity::Error,

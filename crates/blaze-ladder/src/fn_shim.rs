@@ -12,7 +12,7 @@
 //! canonical `tabled` key across the program (preventing `WalkError::TwoTabled`). A self of any
 //! other type is no shim: it stays the typed refusal it is.
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use blaze_build::{Adts, BuildError, FnTrait, Instance};
 use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};

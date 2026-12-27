@@ -6,7 +6,10 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::replace_linear;
 use blaze_typeck::ItemKey;
 use core::marker::PhantomData;
 use core::ops::Deref;

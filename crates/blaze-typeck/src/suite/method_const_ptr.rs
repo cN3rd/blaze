@@ -15,8 +15,8 @@
 //! fn on_const(p: *const S) -> u8 { p.<m>() }
 //! ```
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::diag::DiagCode;

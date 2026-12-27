@@ -20,7 +20,8 @@
 //!
 //! Expected line: `test world::read_digest::one_head_in_two_tables_has_one_digest ... ok`.
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::{FnSig, Hashes};
 use crate::ids::{Abi, FnPtrHeader, ItemKey, List, Safety};

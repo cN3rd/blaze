@@ -4,7 +4,8 @@
 use core::hash::{BuildHasher, Hash};
 use core::mem::size_of;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::recorder::{MOST_READS, ReadKey, TableRead};
 

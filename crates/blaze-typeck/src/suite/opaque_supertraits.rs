@@ -34,8 +34,8 @@
 //! opaque's bounds now go through the same function.
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

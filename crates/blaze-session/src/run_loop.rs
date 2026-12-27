@@ -186,7 +186,7 @@ pub(crate) fn run_program<'a, R: Resolve + ?Sized>(
     // isolated tests): interactive child owns Ctrl-C / Ctrl-\ while SIGTERM wakes `poll()` via
     // `wake_fd` and relays with bounded `GRACE` (D103).
     let mut held = ForegroundGuard::enter().map_err(LoopError::Signals)?;
-    let mut inbox = blaze_own::Vec::new_in(alloc);
+    let mut inbox = std::vec::Vec::new_in(alloc);
     let mut out = std::vec::Vec::new_in(alloc);
     let ran = drive(child, &mut channel, needs, resolve, ahead, &Bounds::run(), &mut held, &mut inbox, &mut out);
     // The dispositions back (on an unwind, the drop does the same), then the program's end.
@@ -206,7 +206,7 @@ pub(crate) fn drive<S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
     ahead: &[u8],
     bounds: &Bounds,
     signals: &mut S,
-    inbox: &mut blaze_own::Vec<u8, A>,
+    inbox: &mut std::vec::Vec<u8, A>,
     out: &mut std::vec::Vec<u8, A>,
 ) -> Result<Ran, LoopError> {
     drive_with(child, channel, needs, resolve, ahead, bounds, signals, inbox, out, Plant::None)
@@ -340,7 +340,7 @@ fn drive_with<S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
     ahead: &[u8],
     bounds: &Bounds,
     signals: &mut S,
-    inbox: &mut blaze_own::Vec<u8, A>,
+    inbox: &mut std::vec::Vec<u8, A>,
     out: &mut std::vec::Vec<u8, A>,
     plant: Plant,
 ) -> Result<Ran, LoopError> {
@@ -545,7 +545,7 @@ mod tests {
         };
         let alloc = blaze_own::testing::heap().alloc();
         let mut needs = Needs::new(alloc);
-        let mut inbox = blaze_own::Vec::new_in(alloc);
+        let mut inbox = std::vec::Vec::new_in(alloc);
         let mut out = std::vec::Vec::new_in(alloc);
         drive(child, &mut channel, &mut needs, resolve, &[], &bounds, signals, &mut inbox, &mut out)
     }

@@ -3,7 +3,9 @@
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, AllocFailure, DropWith};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::blaze_int::{idx, len32};
 use blaze_own::cap::{BTreeMap, Vec};
@@ -283,7 +285,8 @@ mod tests {
         SynthField, SynthRepr, SynthStructDef, SynthTypeError, SynthTypeId, SynthVariant,
         SynthVariantFields, SynthVisibility,
     };
-    use blaze_own::{LinearGuard, testing::heap};
+    use blaze_own::LinearGuard;
+    use blaze_own::testing::heap;
 
     const KEY: ComptimeTypeKey = ComptimeTypeKey {
         def_id: ContentId([1; 32]),

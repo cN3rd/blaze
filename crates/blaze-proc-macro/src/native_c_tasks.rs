@@ -66,7 +66,8 @@ use blaze_build_script::toolchain::{
 };
 use blaze_core::linked::Exit;
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Heap};
+use blaze_own::Alloc;
+use blaze_own::Heap;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
 
@@ -1998,7 +1999,7 @@ mod tree_spelling_tests {
         let mounted = blaze_roots::Mounts::new(&mounts, Some(b"/h/work/trees/many"), &roots)
             .required("Mounts::new must accept >255 mounts");
         // Mounts::resolve requires an allocator-bearing output vector.
-        let mut rel = blaze_own::Vec::new_in(alloc);
+        let mut rel = std::vec::Vec::new_in(alloc);
         let resolved = mounted.resolve(b"/sysroot/dir-0299/header.h", 4096, &mut rel)
             .required("resolve 300th folder");
         assert!(resolved.index() == 299);

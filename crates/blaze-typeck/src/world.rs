@@ -13,7 +13,10 @@ use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use hashbrown::HashMap;
-use blaze_own::{Alloc, Soa, Vec, blaze_int::Cast};
+use blaze_own::Alloc;
+use blaze_own::Soa;
+use alloc::vec::Vec;
+use blaze_own::blaze_int::Cast;
 use blaze_ty::effect_ty::EffectRow;
 
 use crate::asks::{Ask, AskLog, Clock, Cursor, Tally, Tallying, question_kind};
@@ -58,7 +61,7 @@ fn using_caps_replay_with_the_signature() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut fx = crate::fixture::Fx::new();
     let unit = fx.unit();
-    let item = fx.func("parse", 0, &[], unit, std::vec::Vec::new());
+    let item = fx.func("parse", 0, &[], unit, alloc::vec::Vec::new());
     fx.finish();
     let mut builder = crate::fixture::Bb::new();
     let root = builder.bool();
@@ -1887,7 +1890,7 @@ impl Holed for FnFacts<'_> {
 pub fn extract_param_names_from_zir(
     view: &blaze_zir::ZirBodyView<'_>,
     alloc: Alloc<'_>,
-) -> Result<blaze_own::cap::Vec<Option<Name>>, crate::zir::Refused> {
+) -> Result<alloc::vec::Vec<Option<Name>>, crate::zir::Refused> {
     use blaze_zir::body::form::Pat;
     param_column(view, |using_name, pat| {
         if let Some(index) = using_name {
@@ -1907,7 +1910,7 @@ pub fn extract_param_names_from_zir(
 pub fn extract_param_positional_opt_out_from_zir(
     view: &blaze_zir::ZirBodyView<'_>,
     alloc: Alloc<'_>,
-) -> Result<blaze_own::cap::Vec<bool>, crate::zir::Refused> {
+) -> Result<alloc::vec::Vec<bool>, crate::zir::Refused> {
     use blaze_zir::body::form::Pat;
     param_column(view, |_, pat| {
         let Some(id) = pat else { return Ok(false) };
@@ -1926,7 +1929,7 @@ fn param_column<T: Copy>(
     view: &blaze_zir::ZirBodyView<'_>,
     project: impl Fn(Option<blaze_zir::body::NameIdx>, Option<crate::PatId>) -> Result<T, crate::zir::Refused>,
     alloc: Alloc<'_>,
-) -> Result<blaze_own::cap::Vec<T>, crate::zir::Refused> {
+) -> Result<alloc::vec::Vec<T>, crate::zir::Refused> {
     use blaze_zir::body::form::{NONE, Param, PatId};
     use blaze_zir::body::view::head;
 
@@ -2054,7 +2057,7 @@ pub struct Reads<'w, 'a, W: World> {
     /// Only the outer structural solve opens and takes this slot. Nested
     /// solves and replays append through record_with. A disqualifying read
     /// drops the whole witness, so the root cannot publish a partial proof.
-    pub(crate) structural_reads: Option<blaze_own::Box<crate::obligation_cache::Witness, Alloc<'a>>>,
+    pub(crate) structural_reads: Option<alloc::boxed::Box<crate::obligation_cache::Witness, Alloc<'a>>>,
     pub(crate) structural_hit: Option<crate::obligation_cache::LocalProof<'a>>,
     pub(crate) deferred_const: Option<&'w dyn Fn(u32, PTy) -> Option<ItemKey>>,
     entries: Vec<(Question, u64), Alloc<'a>>,
@@ -2094,8 +2097,8 @@ pub(crate) struct Hashes<'a> {
     seen: HashMap<crate::portable::MemoIdentity, u32, foldhash::fast::FixedState, Alloc<'a>>,
     memo: HashMap<(u32, u32), u64, foldhash::fast::FixedState, Alloc<'a>>,
     roots: Vec<Root, Alloc<'a>>,
-    work: blaze_own::cap::Vec<(u32, bool)>,
-    kids: blaze_own::cap::Vec<u32>,
+    work: alloc::vec::Vec<(u32, bool)>,
+    kids: alloc::vec::Vec<u32>,
 }
 
 impl<'a> Hashes<'a> {
@@ -2844,7 +2847,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
         let start_ns = clock.now_ns();
         let log = AskRecorder {
             log: crate::zir::Guarded::new(AskLog {
-                asks: blaze_own::cap::Vec::new(), end_step: 0, end_ns: 0,
+                asks: alloc::vec::Vec::new(), end_step: 0, end_ns: 0,
             }, alloc),
             clock, start_ns, cursor: Cursor::default(),
         };

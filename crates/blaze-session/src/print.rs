@@ -5,7 +5,8 @@
 
 use blaze_drive::condition::OVER_CAP_RULE;
 use blaze_drive::Print;
-use blaze_own::{Alloc, cap::String};
+use blaze_own::Alloc;
+use std::string::String;
 use blaze_run::guarded::GuardedVec;
 use blaze_report::Severity;
 use blaze_report::frame::plain::{self, Plain, PlainClosing, View};

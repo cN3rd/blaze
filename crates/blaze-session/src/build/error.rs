@@ -3,8 +3,11 @@
 use core::fmt;
 
 use blaze_export::ExportError;
-use blaze_own::cap::String as CapString;
-use blaze_own::{Alloc, Box, SharedAlloc, String};
+use std::string::String as CapString;
+use blaze_own::Alloc;
+use std::boxed::Box;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
 use blaze_text::{Show, Writes as _};
 
 use crate::guarded::format_scratch;

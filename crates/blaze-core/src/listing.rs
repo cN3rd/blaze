@@ -23,7 +23,8 @@
 
 use std::{alloc::Global, fmt};
 
-use blaze_own::{LenIdx as _, Share};
+use blaze_own::LenIdx as _;
+use blaze_own::Share;
 
 use crate::{DirName, FileName, Stamp};
 

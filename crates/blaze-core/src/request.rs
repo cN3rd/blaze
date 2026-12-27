@@ -26,7 +26,10 @@ use std::{
 };
 
 use blaze_machine::{Chain, ChainOutcome, Request};
-use blaze_own::{Alloc, DropWith, Share, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Share;
+use std::vec::Vec;
 
 pub(crate) fn fmt_into<W: fmt::Write + Default>(args: fmt::Arguments<'_>) -> W {
     let mut out = W::default();
@@ -90,7 +93,7 @@ pub(crate) struct FixedBufIndex(pub u16);
 /// Hard upper bound for a lent-slice [`Read`] served from the driver's per-worker scratch buffer.
 pub(crate) const LENT_READ_MAX: ByteLen = ByteLen(64 * 1024);
 
-/// Caller-owned DMA buffer backed by an explicit caller allocator (`blaze_own::cap::Vec`), moved into
+/// Caller-owned DMA buffer backed by an explicit caller allocator (`std::vec::Vec`), moved into
 /// a request and returned in its answer (zero global heap allocation).
 #[derive(Debug)]
 pub struct DmaBuf<'a> {

@@ -2,7 +2,8 @@
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 
 // A stored fn((T, Alloc<'a>)) would make both borrows invariant. This zero-sized
 // callback lets LinearGuard own the pair without preventing shorter parser borrows.

@@ -53,7 +53,6 @@
 
 #[cfg(test)]
 extern crate std;
-#[cfg(test)]
 extern crate alloc;
 
 pub mod classify;

@@ -33,8 +33,12 @@
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
-use blaze_own::{AllocFailure, Int, blaze_int::idx, cap::Vec};
+use blaze_own::AllocFailure;
+use blaze_own::Int;
+use blaze_own::blaze_int::idx;
+use alloc::vec::Vec;
 use gimli::UnwindSection as _;
 
 /// One function's unwind row, at image-relative addresses (base 0 is the image's header).

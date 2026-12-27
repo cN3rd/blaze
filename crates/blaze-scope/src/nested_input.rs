@@ -16,7 +16,8 @@ use core::fmt;
 
 use blaze_expand::{Delim, TokenKind, TokenStream};
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
 
 use crate::expansion_origins::offset_in;
 use crate::guarded::GuardedVec;

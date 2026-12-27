@@ -40,7 +40,10 @@ use blaze_own::cap::VecCompat;
 use blaze_drive::table::{Hashed, Table, TableError};
 pub use blaze_drive::Key as CodeKey;
 use blaze_id::ContentId;
-use blaze_own::{AllocFailure, SharedAlloc, VecDeque, cap::Vec as CapVec};
+use blaze_own::AllocFailure;
+use blaze_own::SharedAlloc;
+use alloc::collections::VecDeque;
+use alloc::vec::Vec as CapVec;
 
 use crate::{SMap, SSet};
 

@@ -2,7 +2,8 @@
 //! A marker resets the backing bytes, so even a redundant dead marker must
 //! conflict with every other slot that could be live at that instruction.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::{
     AliasAnalysis, to_idx, to_u32,

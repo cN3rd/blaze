@@ -8,8 +8,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use blaze_own::Alloc;
@@ -182,15 +182,15 @@ pub struct Fx {
     /// permissive.
     const_strict: bool,
     /// Functions marked `const fn` in this fixture (`Fx::set_const_fn`).
-    const_fns: blaze_own::Vec<ItemKey, Alloc<'static>>,
+    const_fns: alloc::vec::Vec<ItemKey, Alloc<'static>>,
     /// Functions explicitly marked non-`const` in this fixture (`Fx::set_non_const_fn`).
-    non_const_fns: blaze_own::Vec<ItemKey, Alloc<'static>>,
+    non_const_fns: alloc::vec::Vec<ItemKey, Alloc<'static>>,
     /// `#[rustc_const_unstable(feature = .., implied_by = ..)]` entries on callees.
-    const_unstable: blaze_own::Vec<(ItemKey, Name, Option<Name>), Alloc<'static>>,
+    const_unstable: alloc::vec::Vec<(ItemKey, Name, Option<Name>), Alloc<'static>>,
     /// `#[rustc_allow_const_fn_unstable(..)]` entries on caller `const fn`s.
-    allow_const_fn_unstable: blaze_own::Vec<(ItemKey, Name), Alloc<'static>>,
+    allow_const_fn_unstable: alloc::vec::Vec<(ItemKey, Name), Alloc<'static>>,
     /// Crate-level `#![feature(..)]` names enabled in this fixture.
-    crate_features: blaze_own::Vec<Name, Alloc<'static>>,
+    crate_features: alloc::vec::Vec<Name, Alloc<'static>>,
     /// Whether this fixture crate enables `#![feature(staged_api)]`.
     staged_api: bool,
     /// Per-ADT field default constant keys (`World::field_defaults`).
@@ -383,11 +383,11 @@ impl Fx {
             fn_return_region: Vec::new(),
             hidden_members: Vec::new(),
             const_strict: false,
-            const_fns: blaze_own::Vec::new_in(alloc),
-            non_const_fns: blaze_own::Vec::new_in(alloc),
-            const_unstable: blaze_own::Vec::new_in(alloc),
-            allow_const_fn_unstable: blaze_own::Vec::new_in(alloc),
-            crate_features: blaze_own::Vec::new_in(alloc),
+            const_fns: alloc::vec::Vec::new_in(alloc),
+            non_const_fns: alloc::vec::Vec::new_in(alloc),
+            const_unstable: alloc::vec::Vec::new_in(alloc),
+            allow_const_fn_unstable: alloc::vec::Vec::new_in(alloc),
+            crate_features: alloc::vec::Vec::new_in(alloc),
             staged_api: false,
             field_defaults: HashMap::new(),
         }
@@ -698,11 +698,11 @@ impl Fx {
     /// A closed structural record `{ a: A, b: B }` (fields sorted canonically by name bytes).
     pub fn record(&mut self, fields: &[(&str, PTy)]) -> PTy {
         let alloc = self.t.alloc();
-        let mut sorted = blaze_own::Vec::with_capacity_in(fields.len(), alloc);
+        let mut sorted = alloc::vec::Vec::with_capacity_in(fields.len(), alloc);
         sorted.extend_from_slice(fields);
         sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-        let mut names = blaze_own::Vec::with_capacity_in(sorted.len(), alloc);
-        let mut tys = blaze_own::Vec::with_capacity_in(sorted.len(), alloc);
+        let mut names = alloc::vec::Vec::with_capacity_in(sorted.len(), alloc);
+        let mut tys = alloc::vec::Vec::with_capacity_in(sorted.len(), alloc);
         for &(n, t) in sorted.iter() {
             names.push(Name::of(n));
             tys.push(t);
@@ -717,11 +717,11 @@ impl Fx {
     /// `tail` stored as the final element of the field list).
     pub fn open_record(&mut self, fields: &[(&str, PTy)], tail: PTy) -> PTy {
         let alloc = self.t.alloc();
-        let mut sorted = blaze_own::Vec::with_capacity_in(fields.len(), alloc);
+        let mut sorted = alloc::vec::Vec::with_capacity_in(fields.len(), alloc);
         sorted.extend_from_slice(fields);
         sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-        let mut names = blaze_own::Vec::with_capacity_in(sorted.len(), alloc);
-        let mut tys = blaze_own::Vec::with_capacity_in(sorted.len() + 1, alloc);
+        let mut names = alloc::vec::Vec::with_capacity_in(sorted.len(), alloc);
+        let mut tys = alloc::vec::Vec::with_capacity_in(sorted.len() + 1, alloc);
         for &(n, t) in sorted.iter() {
             names.push(Name::of(n));
             tys.push(t);
@@ -1124,7 +1124,7 @@ impl Fx {
         // `contains_illegal_self_type_reference` passes it, as front2's dyn_ty.rs does. The walk
         // stops at such an alias and tests every other node.
         let mut self_outside_receiver = false;
-        let mut kids: blaze_own::Vec<PTy, Alloc<'_>> = blaze_own::Vec::new_in(blaze_own::testing::heap().alloc());
+        let mut kids: alloc::vec::Vec<PTy, Alloc<'_>> = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc());
         while let Some(t) = rest.pop() {
             let n = match view.node(t) {
                 Ok(node) => node,

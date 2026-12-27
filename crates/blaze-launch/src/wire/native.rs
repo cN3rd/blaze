@@ -55,7 +55,7 @@ mod tests {
             Declared { symbol: Symbol([1; 32]), slot: Slot(900) },
         ];
         let down = Down::Native { library: RecordId([0xab; 32]), words: List::of(&pairs) };
-        let mut out = std::vec::Vec::new();
+        let mut out = alloc::vec::Vec::new();
         down.encode(5, &mut out).expect("Native encodes");
         let (item, took) = super::super::split(&out).expect("a frame").expect("a whole frame");
         assert_eq!(took, out.len(), "one frame");
@@ -63,7 +63,7 @@ mod tests {
         assert_eq!(id, 5);
         assert_eq!(read, down);
         let Down::Native { words, .. } = read else { panic!("read as another variant: {read:?}") };
-        let order: std::vec::Vec<u32> = words.iter().map(|it| it.slot.0).collect();
+        let order: alloc::vec::Vec<u32> = words.iter().map(|it| it.slot.0).collect();
         assert_eq!(order, [3, 900], "the word pairs keep the parent's order (word i is pair i)");
         for cut in 0..item.len() {
             assert!(Down::decode(&item[..cut]).is_err(), "a Native cut to {cut} bytes was read");

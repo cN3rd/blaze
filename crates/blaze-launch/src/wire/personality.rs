@@ -43,7 +43,7 @@ mod tests {
     /// refused".
     #[test]
     fn personality_round_trips_and_a_cut_is_refused() {
-        let mut out = std::vec::Vec::new();
+        let mut out = alloc::vec::Vec::new();
         Down::Personality { slot: Slot(300) }.encode(9, &mut out).expect("Personality encodes");
         let (item, took) = super::super::split(&out).expect("a frame").expect("a whole frame");
         assert_eq!(took, out.len(), "one frame");
@@ -56,7 +56,7 @@ mod tests {
 
         // The same envelope with a body `{"Personality": {"slot": 1, "tier": 0}}`: a second key
         // the schema does not have.
-        let mut bad: std::vec::Vec<u8> = std::vec::Vec::new();
+        let mut bad: alloc::vec::Vec<u8> = alloc::vec::Vec::new();
         {
             let mut to = super::super::cbor::Writer::new(&mut bad);
             to.map(3);

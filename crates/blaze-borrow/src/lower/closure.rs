@@ -76,7 +76,9 @@
 
 use blaze_flow::flow::{FlowBuilder, Local, Origin, Place};
 use blaze_flow::ScratchVec;
-use blaze_own::{BTreeMap, BTreeSet, Vec};
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 use blaze_typeck::{BodyView, CaptureKind, Checked, ClosureKind, Expr, ExprId, ItemKey, Mutbl, PNode, PTy, PatId, SigFrom};
 use core::alloc::Allocator;
 
@@ -273,7 +275,7 @@ pub(crate) fn lower_closure_linear<'b, 'c, A: Allocator + Copy + core::alloc::Al
     closure: ExprId,
     facts: &'b F,
     alloc: A,
-) -> Result<(blaze_own::Box<Lower<'b, 'c, F, A, Production>, A>, blaze_flow::flow::Flow<A>), Refusal> {
+) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, A, Production>, A>, blaze_flow::flow::Flow<A>), Refusal> {
     let range = range_of(body, closure);
     let (mut l, _) = closure_walk(body, ck, closure, None, facts, None, &[], true, alloc)?;
     let flow = l.take_flow(range)?;
@@ -295,7 +297,7 @@ fn closure_walk<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Fa
     bindings: &'b [blaze_typeck::CallArgBinding],
     lin: bool,
     alloc: A,
-) -> Result<(blaze_own::Box<Lower<'b, 'c, F, A, Production>, A>, Vec<(Origin, External), A>), Refusal> {
+) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, A, Production>, A>, Vec<(Origin, External), A>), Refusal> {
     let range = range_of(body, closure);
     let Some(&Expr::Closure { is_async, params, body: inner, .. }) = body.exprs.get(closure.ix()) else {
         return Err(Refusal { form: Form::Malformed, range });
@@ -360,7 +362,7 @@ pub fn lower_async_fn<A: Allocator + Copy + core::alloc::AllocatorClone, F: Lowe
     if body.coroutine.is_none() {
         return Err(Refusal { form: Form::Malformed, range });
     }
-    let mut l: blaze_own::Box<Lower<'_, '_, F, A, Production>, A> = Lower::new(body, ck, facts, alloc);
+    let mut l: alloc::boxed::Box<Lower<'_, '_, F, A, Production>, A> = Lower::new(body, ck, facts, alloc);
     let (bindings, specs) = facts.call_arguments();
     l.set_call_bindings(bindings, specs)?;
     l.check_nested_plans(true)?;

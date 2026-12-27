@@ -20,7 +20,8 @@
 
 use core::fmt::Write as _;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
 
 use super::head::{CellFailure, FailPlant, WANT_BYTES, head_task, want_bytes};

@@ -17,7 +17,9 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 use core::{fmt, mem::size_of};
 
 use crate::leb::{self, LebError};
@@ -645,7 +647,8 @@ fn failed_reads_restore_the_offset_and_remaining_bytes() {
 #[cfg(test)]
 #[test]
 fn capability_writes_round_trip_and_failed_padding_keeps_the_bytes() {
-    use blaze_own::{Erased, Inline};
+    use blaze_own::Erased;
+    use blaze_own::Inline;
 
     let inline = Inline::<64>::new();
     let erased = Erased::new(&inline);

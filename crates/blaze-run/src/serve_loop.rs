@@ -35,7 +35,8 @@ use core::fmt;
 
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::{Alloc, cap::VecDeque};
+use blaze_own::Alloc;
+use blaze_own::cap::VecDeque;
 
 use crate::guarded::{Guard, GuardedVec, guard};
 use crate::Nanos;

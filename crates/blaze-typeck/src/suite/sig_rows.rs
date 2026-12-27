@@ -18,7 +18,7 @@
 //! row, naming its source where one where-clause of the body applies (`Selected::ParamEnv`,
 //! writeback/selected_rows.rs `source_not_ground`), else `Selected::Generic`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::fixture::{Bb, Fx};

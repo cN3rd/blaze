@@ -58,7 +58,11 @@ use blaze_ladder::run::special::test_roots::test_roots;
 #[cfg(any(not(target_os = "linux"), test))]
 use blaze_launch::wire::run::COMPLETION_FRAME_MAX;
 use blaze_launch::wire::run::{Symbol, TestCompletion};
-use blaze_own::{Alloc, SharedAlloc, String, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
+use blaze_own::cap;
 use blaze_run::guarded::GuardedVec;
 use blaze_run::head::{Head, ReadDigest};
 use blaze_run::plan::{Address, NotKept};

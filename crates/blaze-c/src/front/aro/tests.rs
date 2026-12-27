@@ -3,11 +3,15 @@
 
 // #![blaze::sans_io]
 
+use alloc::vec::Vec;
 use core::mem::size_of;
 
 use blaze_own::testing::{Counting, TestHeap};
-use blaze_own::cap::{CompactString, CompactVec};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard};
+use blaze_own::cap::String;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
 use blaze_sim::{Broke, Config, Tape, broke, check};
 
 use super::ast::{Ast, AstError, BinaryOp, BuiltinTyKind, MOST_DEPTH, NodeId, NodeKind, UnaryOp};
@@ -89,8 +93,8 @@ fn big_endian_32_target() -> CTarget<'static> {
 }
 
 /// Joins preprocessed tokens into a single space-separated string for crisp assertions.
-fn render_tokens(pp: &Preprocessor, alloc: Alloc<'_>) -> CompactString {
-    let mut out = CompactString::new();
+fn render_tokens(pp: &Preprocessor, alloc: Alloc<'_>) -> String {
+    let mut out = String::new();
     for (i, &tok) in pp.tokens().iter().enumerate() {
         if i > 0 {
             out.push(' ');
@@ -101,7 +105,7 @@ fn render_tokens(pp: &Preprocessor, alloc: Alloc<'_>) -> CompactString {
 }
 
 fn push_u64_decimal(
-    out: &mut CompactString,
+    out: &mut String,
     mut v: u64,
     alloc: Alloc<'_>,
 ) {
@@ -523,7 +527,7 @@ fn object_rescan_limits_hide_set_growth() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
-        let mut src = CompactString::new();
+        let mut src = String::new();
         for i in 0..=must_ok(u64::try_from(super::pp::MAX_EXPANSION_DEPTH), "depth fits u64") {
             src.push_str("#define M");
             push_u64_decimal(&mut src, i, alloc);
@@ -550,7 +554,7 @@ fn nested_macro_prescan_stops_at_depth_limit() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
-        let mut src = CompactString::new();
+        let mut src = String::new();
         src.push_str("#define ID(x) x\n");
         for _ in 0..=super::pp::MAX_EXPANSION_DEPTH {
             src.push_str("ID(");
@@ -578,7 +582,7 @@ fn empty_variadic_arguments_and_nested_elif_are_bounded() {
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
         let path = must_ok(RelPath::new("limits.h"), "path");
-        let mut src = CompactString::new();
+        let mut src = String::new();
         src.push_str("#define IGNORE(...) 1\nIGNORE(");
         for _ in 0..4096 {
             src.push(',');
@@ -593,7 +597,7 @@ fn empty_variadic_arguments_and_nested_elif_are_bounded() {
         drop(pp);
         drop(src);
 
-        let mut src = CompactString::new();
+        let mut src = String::new();
         src.push_str("#if 0\n#elif ");
         for _ in 0..=super::pp::MAX_EXPR_DEPTH {
             src.push('(');
@@ -869,7 +873,7 @@ __LINE__ __FILE__
             if pending.name().as_str() == "dyn.h" {
                 dyn_reads += 1;
             }
-            let mut cand = CompactString::new();
+            let mut cand = String::new();
             let mut found = None;
             for k in 0..pending.len() {
                 let d = must_some(pending.dir(k), "dir");
@@ -1102,7 +1106,7 @@ USER_DEF
             }
 
             // Probe search dirs in exact order, matching `crate::import::Import`.
-            let mut candidate = CompactString::new();
+            let mut candidate = String::new();
             let mut found = None;
             for k in 0..search.len() {
                 let dir = must_some(search.get(k), "in range");
@@ -1195,7 +1199,7 @@ UCHAR
             "mac",
         );
         let t_mac = render_tokens(&pp_mac);
-        let mut expected_mac: CompactString = CompactString::new();
+        let mut expected_mac: String = String::new();
         expected_mac.push_str("1234 8 201710L ");
         expected_mac.push_str(FIXED_DATE);
         expected_mac.push(' ');
@@ -1894,7 +1898,7 @@ fn sim_if_expr_signed_unsigned_oracle() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let got = { let alloc = erased.handle();
-            let mut src = CompactString::new();
+            let mut src = String::new();
             src.push_str("#if (");
             if a_neg {
                 src.push('-');
@@ -1949,9 +1953,9 @@ fn sim_pragma_pack_stack_and_macro_pasting_oracle() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut src = CompactString::new();
+            let mut src = String::new();
             // Reference pack stack model.
-            let mut model_stack = CompactVec::new();
+            let mut model_stack = Vec::new();
             let mut model_pack: Option<u32> = None;
 
             // Include a macro pasting + blue-paint prologue driven by tape choices.
@@ -2072,7 +2076,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut root_src = CompactString::new();
+            let mut root_src = String::new();
             root_src.push_str("#include \"a.h\"\n");
             if inc_a_twice {
                 root_src.push_str("#include \"a.h\"\n");
@@ -2080,7 +2084,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
             root_src.push_str(if angled_b { "#include <b.h>\n" } else { "#include \"b.h\"\n" });
             root_src.push_str("ROOT_END\n");
 
-            let mut a_src = CompactString::new();
+            let mut a_src = String::new();
             if use_once_a {
                 a_src.push_str("#pragma once\n");
             }
@@ -2089,7 +2093,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
             }
             a_src.push_str("IN_A\n");
 
-            let mut b_src = CompactString::new();
+            let mut b_src = String::new();
             if use_guard_b {
                 b_src.push_str("#ifndef B_GUARD\n#define B_GUARD\nIN_B\n#endif\n");
             } else {
@@ -2100,8 +2104,8 @@ fn sim_deterministic_include_dag_and_read_lists() {
                 root_bytes: &[u8],
                 a_bytes: &[u8],
                 b_bytes: &[u8],
-                out_tokens: &mut CompactString,
-                out_reads: &mut CompactString,
+                out_tokens: &mut String,
+                out_reads: &mut String,
                 alloc: Alloc<'_>,
             ) -> Result<(), Broke> {
                 let req = make_request(&["root.h"], &["inc"], &[], alloc);
@@ -2127,7 +2131,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
                     out_reads.push_str(req_name);
                     out_reads.push(';');
 
-                    let mut cand = CompactString::new();
+                    let mut cand = String::new();
                     let mut resolved = None;
                     for k in 0..pending.len() {
                         let dir = must_some(pending.dir(k), "dir");
@@ -2178,10 +2182,10 @@ fn sim_deterministic_include_dag_and_read_lists() {
                 Ok(())
             }
 
-            let mut toks1 = CompactString::new();
-            let mut reads1 = CompactString::new();
-            let mut toks2 = CompactString::new();
-            let mut reads2 = CompactString::new();
+            let mut toks1 = String::new();
+            let mut reads1 = String::new();
+            let mut toks2 = String::new();
+            let mut reads2 = String::new();
 
             run_once(
                 root_src.as_str().as_bytes(),
@@ -2376,7 +2380,7 @@ fn literal_candidates_and_preprocessing_follow_target_and_dialect() {
             (arm, &br"L'\xffffffff' > 0 && !(-1 < L'A')"[..], 2),
             (arm64_macos_target(), &br"L'\xffffffff' == -1"[..], 2),
         ] {
-            let mut source = CompactVec::new();
+            let mut source = Vec::new();
             must_ok(source.try_extend_from_slice(b"#if "), "prefix");
             must_ok(source.try_extend_from_slice(condition), "condition");
             must_ok(source.try_extend_from_slice(

@@ -41,7 +41,8 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, ThinStr, Vec};
-use blaze_own::{Alloc, AllocFailure};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 
 /// What a unit's root gives it from the sysroot with nothing in its manifest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -1290,7 +1291,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
 mod tests {
     
 use super::*;
-    use blaze_own::cap::String;
+    use alloc::string::String;
     use crate::record::{self, CrateIn, RecordRefused, Role, TargetIn, UnitIn, UnitKind};
     use crate::ToolchainView;
 

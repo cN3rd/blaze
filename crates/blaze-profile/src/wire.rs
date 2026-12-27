@@ -15,7 +15,11 @@ use blaze_ids::extent::{
     EXTENT_ENTRY_LEN, ExtentManifestMode,
     MANIFEST_HEADER_LEN, ManifestHeader, ManifestRole, UnifiedExtentManifest,
 };
-use blaze_own::{Alloc, Brand, BrandedAlloc, Erased, cap::{CompactVec, Vec}};
+use blaze_own::Alloc;
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::ProfileStore;
 use crate::dedup::{
@@ -222,7 +226,7 @@ fn encode<'id>(
     out.try_resize(MANIFEST_HEADER_LEN, 0u8)?;
 
     // Section 1: Deduplicated live CodeRecord pages sorted strictly ascending by CodeRecordHash.
-    let mut sorted_pages = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.live_page_count()).map_err(blaze_own::AllocFailure::from)?;
+    let mut sorted_pages = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.live_page_count()).map_err(blaze_own::AllocFailure::from)?;
     for (page_id, record_hash, _) in registry.live_pages_iter() {
         sorted_pages.push((record_hash, page_id));
     }
@@ -246,7 +250,7 @@ fn encode<'id>(
     }
 
     // Section 2: Installed AppManifests sorted strictly ascending by AppHash.
-    let mut sorted_apps = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.app_count()).map_err(blaze_own::AllocFailure::from)?;
+    let mut sorted_apps = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.app_count()).map_err(blaze_own::AllocFailure::from)?;
     for manifest in registry.installed_apps() {
         sorted_apps.push(manifest.root_hash);
     }
@@ -550,7 +554,7 @@ fn decode<'id, A: Allocator>(
         }
         let tail = apps_left * MIN_APP_WIRE_BYTES + AFTER_APPS_BYTES;
         cur.check_count_fits(ref_count, MIN_REF_WIRE_BYTES, tail)?;
-        let mut refs = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(ref_count).map_err(blaze_own::AllocFailure::from)?;
+        let mut refs = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(ref_count).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..ref_count {
             let record_hash = CodeRecordHash::from_bytes(cur.read_hash32()?);
             let page = registry.read_verified_page_by_hash(&record_hash)
@@ -609,7 +613,7 @@ fn decode<'id, A: Allocator>(
         let tail = generations_left * MIN_GEN_WIRE_BYTES + PIN_COUNT_BYTES;
         cur.check_count_fits(change_count, MIN_CHANGE_WIRE_BYTES, hash_bytes + tail)?;
 
-        let mut changes = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(change_count).map_err(blaze_own::AllocFailure::from)?;
+        let mut changes = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(change_count).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..change_count {
             let cmd = cur.read_str(MAX_NAME_LEN)?;
             let value = if cur.read_bool()? {

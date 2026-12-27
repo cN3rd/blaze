@@ -29,7 +29,8 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::front2::body_host::Sourced;
 use blaze_ladder::front2::source::{Log, Records};
 use blaze_ladder::run::make_one::NamesRecords;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use papaya::HashSet as SharedSet;
@@ -254,7 +255,7 @@ pub(crate) fn names_records_envs<'n>(
     };
     let (crate_names, packages): (&'n [&'n str], &'n [&'n str]) = (crate_names.into_bump_slice(), packages.into_bump_slice());
     let callers: &'n [(usize, usize, blaze_expand::Edition)] = callers.into_bump_slice();
-    let texts: &'n JobTexts<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(
+    let texts: &'n JobTexts<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(
         JobTexts {
             root,
             frame,
@@ -279,12 +280,12 @@ pub(crate) fn names_records_envs<'n>(
         },
         frame,
     ));
-    let storage = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(blaze_own::Erased::new(frame), frame));
-    let load: &'n StoreLoad<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(StoreLoad::from_crates(from, packages, texts, snapshot, expansion_keys, files.1, storage.bump(), storage.handle()), frame));
-    let log: &'n Log<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(Log::new(crate_names, g), frame));
+    let storage = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(blaze_own::Erased::new(frame), frame));
+    let load: &'n StoreLoad<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(StoreLoad::from_crates(from, packages, texts, snapshot, expansion_keys, files.1, storage.bump(), storage.handle()), frame));
+    let log: &'n Log<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(Log::new(crate_names, g), frame));
     let keys = load.keys(frame);
-    let records: &'n Records<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(Records::new(keys, load, log, frame, g), frame));
-    let sources: &'n Sourced<'n, JobTexts<'n>> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(Sourced(texts), frame));
+    let records: &'n Records<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(Records::new(keys, load, log, frame, g), frame));
+    let sources: &'n Sourced<'n, JobTexts<'n>> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(Sourced(texts), frame));
     Ok(Opened { records, load, sources })
 }
 
@@ -714,7 +715,7 @@ pub(crate) enum RunNamesError {
     NoGraph,
     /// A store read or put, or the crate list's read (work.rs `payload`); boxed, as `CliError`
     /// holds this type.
-    Store(blaze_own::Box<CliError, Global>),
+    Store(std::boxed::Box<CliError, Global>),
     /// The `UnitGraph` record holds no crate list: its world could not be made (its finding says why).
     WorldNotMade,
     /// No member crate of a `Bin` unit has its root at `root`, the picked program's crate root
@@ -734,7 +735,7 @@ pub(crate) enum RunNamesError {
     /// expansion texts (engine_records.rs: not in the store, not of this form, from the arena, or
     /// misaligned), by the record. Boxed, as `Store` is: the error holds a `LoadError`, whose
     /// `Store` holds a `CliError`, which holds this type.
-    Records { crate_name: &'static str, error: blaze_own::Box<ReadError, Global> },
+    Records { crate_name: &'static str, error: std::boxed::Box<ReadError, Global> },
     /// The program's check scope was refused (blaze-world check_scope.rs), by its rule.
     Scope { rule: &'static str },
     /// The list's packs could not be opened (body_types.rs `open_trees`).
@@ -796,12 +797,12 @@ impl From<NamesInError> for RunNamesError {
 
 /// A store's refusal, boxed (`RunNamesError::Store`).
 fn stored(error: CliError) -> RunNamesError {
-    RunNamesError::Store(blaze_own::Box::new_in(error, Global))
+    RunNamesError::Store(std::boxed::Box::new_in(error, Global))
 }
 
 /// Crate `crate_name`'s record not read, boxed (`RunNamesError::Records`).
 fn unread(crate_name: &'static str, error: ReadError) -> RunNamesError {
-    RunNamesError::Records { crate_name, error: blaze_own::Box::new_in(error, Global) }
+    RunNamesError::Records { crate_name, error: std::boxed::Box::new_in(error, Global) }
 }
 
 /// Which member crate of the list is the program's.
@@ -1847,11 +1848,11 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
     frame: &'n Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<RunCrates<'n>, RunNamesError> {
-    let list: &'n CrateList<'static> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(program.list, frame));
+    let list: &'n CrateList<'static> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(program.list, frame));
     let mut crates: Vec<Crate<'n>, &'n Frame> = Vec::with_capacity_in(program.crates.len(), frame);
     for (at, input) in program.crates.iter() {
         let crate_name = CrateGraph::name(list, *at);
-        let records: CrateRecords<'m> = read.records(store, input, list.key(*at), heap.alloc()).map_err(|error| RunNamesError::Records { crate_name, error: blaze_own::Box::new_in(error, Global) })?;
+        let records: CrateRecords<'m> = read.records(store, input, list.key(*at), heap.alloc()).map_err(|error| RunNamesError::Records { crate_name, error: std::boxed::Box::new_in(error, Global) })?;
         crates.push(Crate { records, name: crate_name, package: list.shown_from(*at), world_at: *at });
     }
     let (packs, corrected) = kept.lazy_trees(env, program.graph.out, program.list).map_err(|why| RunNamesError::Trees { why })?;
@@ -1876,7 +1877,7 @@ pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
     frame: &'n Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<RunCrates<'n>, RunNamesError> {
-    let list: &'n CrateList<'static> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(program.list, frame));
+    let list: &'n CrateList<'static> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(program.list, frame));
     let scope = match program.crates.split_first() {
         Some((&(own_at, own_input), rest_rows)) => {
             let own_name = CrateGraph::name(list, own_at);
@@ -1933,7 +1934,7 @@ pub(crate) fn names_in<'n>(
     let trees = SharedTrees::new(packs, dirs, seen);
     // Every crate's environment, each made at its first ask ([`RunEnvs`]): a body lowered by
     // need reads its own crate's, as `blaze check` gives a body its owner's.
-    let envs: &'n RunEnvs<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(RunEnvs::new(list, rows, scripts, snapshot, from.home_root, frame), frame));
+    let envs: &'n RunEnvs<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(RunEnvs::new(list, rows, scripts, snapshot, from.home_root, frame), frame));
     let envs = Envs { owner: None, rest: Some(envs) };
     let trees = (trees, None);
     let scope = match opened {

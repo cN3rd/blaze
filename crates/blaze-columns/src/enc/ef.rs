@@ -87,7 +87,9 @@
 use core::fmt;
 
 use blaze_int::{Int, idx};
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 
 use super::bits::{self, PAD};
 use super::{EncError, Output, array_at, groups, len32, patch32};
@@ -763,7 +765,8 @@ mod tests {
     use alloc::{format, string::String};
 
     use blaze_int::Int;
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
     use blaze_sim::{Broke, Config, Tape};
 
     use super::super::EncError;

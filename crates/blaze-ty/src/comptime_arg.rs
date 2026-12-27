@@ -1,7 +1,9 @@
 //! A shared representation for `const` and `comptime` arguments after evaluation.
 //! Symbolic integer arithmetic is normalized separately, within one parameter scope.
 
-use blaze_own::{Alloc, AllocFailure, Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 
 use crate::{ArgKind, ConstKind, Ty, TyCx};
 

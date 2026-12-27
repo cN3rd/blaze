@@ -14,9 +14,12 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::{Alloc, AllocFailure, Erased, Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 use blaze_own::blaze_int::Cast;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::scratch as scratch_vec;
 use crate::u32_to_usize;
 use blaze_typeck::{BodyView, ItemKey, List, Name, PNode, PTy, PTys, PortableTys, StableHasher};

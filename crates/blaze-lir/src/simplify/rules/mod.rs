@@ -4,8 +4,9 @@
 
 use core::fmt;
 
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, BrandedAlloc};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
 
 use super::{
     to_idx,

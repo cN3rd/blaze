@@ -26,7 +26,10 @@
 use blaze_own::cap::VecCompat;
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_code::unwind::{Action, Frame, Row};
-use blaze_own::{Alloc, FixedString, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 use core::fmt::Write as _;
 use crate::tests::guard_bytes;
 use blaze_tier::record::{

@@ -30,15 +30,16 @@ use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
 use blaze_ladder::Covariant;
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use std::vec::Vec as CapVec;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
 const MAIN: &str = "extern crate alloc;
-use alloc::boxed::Box;
-use alloc::sync::Arc;
-use alloc::rc::Rc;
-use alloc::vec::Vec;
+use std::boxed::Box;
+use std::sync::Arc;
+use std::rc::Rc;
+use std::vec::Vec;
 use core::ops::{Deref, DerefMut};
 fn main(cx: &Cx, out: Out) -> Result<(), Error> {
     let _ = (cx, out);

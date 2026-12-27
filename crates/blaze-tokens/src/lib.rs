@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 // Tests build `TestArenaOpts { .. }` from its field defaults.
 #![cfg_attr(test, feature(default_field_values))]
+extern crate alloc;
 #[cfg(test)]
 extern crate std;
 // #![deny(blaze::std_use)]

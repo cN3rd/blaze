@@ -39,7 +39,8 @@
 //! read at a body whose module is `#![no_implicit_prelude]` brings the glob module's prelude.
 
 use blaze_id::ItemKey as LibKey;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_scope::names::{Why as PathWhy, Written};
 use blaze_scope::task::to_path_head;
 use blaze_surface::{DefKind, Namespace, PathKind};

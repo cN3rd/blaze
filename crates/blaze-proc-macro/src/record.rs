@@ -265,8 +265,8 @@ pub enum FilesError {
     Stopped { name: RecordName, cause: RecordStop },
     /// Both the primary record repair operation and releasing its repair lock failed.
     RepairAndUnlock {
-        op: blaze_own::Box<FilesError, blaze_own::SharedAlloc<'static>>,
-        unlock: blaze_own::Box<FilesError, blaze_own::SharedAlloc<'static>>,
+        op: std::boxed::Box<FilesError, blaze_own::SharedAlloc<'static>>,
+        unlock: std::boxed::Box<FilesError, blaze_own::SharedAlloc<'static>>,
     },
 }
 
@@ -297,8 +297,8 @@ fn combine_repair_and_unlock(
         (Err(op), Err(unlock)) => {
             let shared = blaze_own::SharedAlloc::global();
             Err(FilesError::RepairAndUnlock {
-                op: blaze_own::Box::new_in(op, shared),
-                unlock: blaze_own::Box::new_in(unlock, shared),
+                op: std::boxed::Box::new_in(op, shared),
+                unlock: std::boxed::Box::new_in(unlock, shared),
             })
         }
     }
@@ -584,7 +584,7 @@ impl DirStore {
             return if held == bytes { Ok(()) } else { Err(FilesError::OtherBytes { name }) };
         }
         let len = name.sealed_len(bytes.len(), MAX_RECORD)?;
-        let mut whole = blaze_own::cap::Vec::new();
+        let mut whole = std::vec::Vec::new();
         whole.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause.into()) })?;
         whole.extend_from_slice(bytes);
         whole.extend_from_slice(&ContentId::of(SEAL, bytes).0);

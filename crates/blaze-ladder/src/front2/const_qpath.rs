@@ -44,7 +44,8 @@
 
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 use crate::guarded::OwnedVec;
 use blaze_ty::TargetLayout;
 use blaze_typeck as tc;
@@ -639,7 +640,7 @@ pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
     self_ty: Option<QSelf>,
     text: &str,
     alloc: Alloc<'a>,
-    mut edits: Option<&mut blaze_own::cap::Vec<super::anon::TextEdit>>,
+    mut edits: Option<&mut std::vec::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String<Alloc<'a>>>, Stop<'h>> {
     let mut out = String::new_in(alloc);
     let mut copied = 0usize;

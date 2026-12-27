@@ -10,8 +10,9 @@
 use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, Producers};
 use blaze_native::Platform;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump};
+use std::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
 
 use super::{ProgramCrate, Source, Table, open_table, program_image, program_key, program_libraries, table_digest, write_table};
 use crate::front2::links::{CrateLinks, LinkKind, text_links};

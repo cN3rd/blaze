@@ -4,7 +4,8 @@
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, path_end};
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use crate::engine::K;
 use crate::loop_tokens::is_map_or_set_type_name;
 use crate::{Rule, Template, TestBits};

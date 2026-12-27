@@ -7,8 +7,12 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::marker::PhantomData;
 
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, replace_linear};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
+use blaze_own::replace_linear;
 use blaze_typeck::ItemKey;
 
 use super::{

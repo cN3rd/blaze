@@ -30,7 +30,7 @@
 use core::cmp::Ordering;
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::guarded::GuardedVec;
 

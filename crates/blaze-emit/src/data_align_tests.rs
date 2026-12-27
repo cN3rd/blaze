@@ -20,8 +20,10 @@
 use blaze_code::place::{At, Words};
 use blaze_code::record::{Symbol, Target};
 use blaze_lir::{Flags, Ty, builder::DataReloc};
-use blaze_own::{Alloc, Erased, Inline};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::Inline;
+use alloc::vec::Vec as CapVec;
 use blaze_tier::record::{BasicDeclares, Emitted, declare, encoded, place, read, seal};
 
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};

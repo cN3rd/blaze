@@ -226,7 +226,7 @@ pub trait TypeCtx {
     /// Each input has one result in order, including incompatible conversions.
     fn union_try_adjustments<'s>(
         &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)], alloc: blaze_own::Alloc<'s>,
-    ) -> Result<blaze_own::Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>, blaze_own::Alloc<'s>>, CheckError>;
+    ) -> Result<alloc::vec::Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>, blaze_own::Alloc<'s>>, CheckError>;
 
     /// The interned type of `v`.
     fn mk(&mut self, v: TyView) -> Result<Ty, CheckError>;
@@ -334,9 +334,9 @@ pub trait TypeCtx {
     /// Appends the goal of every obligation still pending (neither proved nor failed), in the
     /// order registered: what an E0282 names as waiting on its variable (rules/writeback.rs
     /// `undecided_of`).
-    fn pending_goals(&self, out: &mut blaze_own::cap::Vec<Goal>) -> Result<(), CheckError>;
+    fn pending_goals(&self, out: &mut alloc::vec::Vec<Goal>) -> Result<(), CheckError>;
     /// Appends every obligation still pending (goal + cause), in registration order.
-    fn pending_obligations(&self, out: &mut blaze_own::cap::Vec<Obligation>) -> Result<(), CheckError>;
+    fn pending_obligations(&self, out: &mut alloc::vec::Vec<Obligation>) -> Result<(), CheckError>;
     /// Whether `goal` may hold, evaluated in a probe (`predicate_may_hold`): nothing is bound.
     fn may_hold<W: World>(
         &mut self,
@@ -352,7 +352,7 @@ pub trait TypeCtx {
     fn why_chain<W: World>(
         &mut self,
         goal: Goal,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
         reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop>;
     /// Why `goal` is still undecided (blaze-solve `Solver::why_maybe`), in a probe: nothing is
@@ -364,7 +364,7 @@ pub trait TypeCtx {
     fn why_maybe_chain<W: World>(
         &mut self,
         goal: Goal,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+        steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
         reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop>;
     /// The typed cause of an undecided `goal` that stalled on an opaque type: the first opaque
@@ -460,7 +460,7 @@ pub trait TypeCtx {
         shape: crate::world::Shape,
         name: Name,
         reads: &mut Reads<'_, '_, W>,
-        out: &mut blaze_own::cap::Vec<crate::world::AssocItem>
+        out: &mut alloc::vec::Vec<crate::world::AssocItem>
     ) -> Result<(), Stop> {
         out.try_extend_from_slice(reads.inherent(shape, name)?).map_err(crate::error::table_alloc)?;
         Ok(())

@@ -10,7 +10,7 @@ pub(crate) use blaze_cli_inputs::signature::parser_edition;
 use blaze_drive::{Input, Kind, Locate, Name, Part, TaskFailure, Want, Why};
 use blaze_ids::ContentId;
 use blaze_mem::Frame;
-use blaze_own::Vec;
+use std::vec::Vec;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::VecInCompat;
 use blaze_run::guarded::GuardedVec;
@@ -1263,7 +1263,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
                     return Ok(Err(Why::Refused { what, rule: "blaze-cli data_include.rs" }));
                 }
             };
-            let mut part_names = blaze_own::BTreeSet::new_in(scratch);
+            let mut part_names = std::collections::BTreeSet::new_in(scratch);
             if !includes.is_empty() {
                 for part in parts.iter() {
                     part_names.insert(part.name);

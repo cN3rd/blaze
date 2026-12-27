@@ -34,7 +34,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use crate::ScratchVec;

@@ -38,7 +38,9 @@ use crate::comptime::{
     WireLimits, Words,
 };
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Alloc, cap::{BTreeMap, Vec}};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use crate::errno::{Errno, Os};
 use crate::plant::SysPlant;

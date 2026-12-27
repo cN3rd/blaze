@@ -19,7 +19,8 @@ use blaze_lir::{
 };
 use blaze_own::Alloc;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use blaze_own::{Int, cap::Vec as CapVec};
+use blaze_own::Int;
+use alloc::vec::Vec as CapVec;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 use crate::tests::addr_u64;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -648,7 +649,8 @@ mod split_cold_variant {
         builder::{Builder, Full, Param, Variadic},
         func::{BlockKind, Conv, Func},
     };
-    use blaze_own::{Alloc, cap};
+    use blaze_own::Alloc;
+    use blaze_own::cap;
     use blaze_tier::RegSet;
     use crate::opt::abi::{
         AbiFnInput, ArgSlot, CallConvKind, SplitColdVariantAbi, ZeroAbiOpts, plan_module_abi,
@@ -1073,7 +1075,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     }
 
     let alloc = test_alloc();
-    let mut origins = crate::guard_scratch(blaze_own::cap::Vec::new(), alloc);
+    let mut origins = crate::guard_scratch(alloc::vec::Vec::new(), alloc);
     let mut make = |caller: bool, base: u32| {
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64); 2], &[]);
@@ -1122,7 +1124,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
         TrapSource { ordinal: 0, kind: TrapKind::BodyEnd, site: Some((72, 5)), subject: None },
         TrapSource { ordinal: 1, kind: TrapKind::AfterPanic, site: Some((72, 9)), subject: None },
     ];
-    let mut sources = crate::guard_scratch(blaze_own::cap::Vec::new(), alloc);
+    let mut sources = crate::guard_scratch(alloc::vec::Vec::new(), alloc);
     must_some(restore_traps(&mut f.ops, &mut f.data, origins.as_slice(), |_, ordinal, id| {
         sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] });
     }));
@@ -1172,7 +1174,7 @@ fn duplicated_traps_keep_their_source_across_a_synthetic_sink() {
     // Model the output of a cloning pass without depending on a profitability heuristic.
     for arch in [Arch::Arm64, Arch::X86_64] {
         let mut columns = TrapColumns::new(alloc);
-        let mut ordinals = crate::guard_scratch(blaze_own::cap::Vec::new(), alloc);
+        let mut ordinals = crate::guard_scratch(alloc::vec::Vec::new(), alloc);
         let restored = must_ok(columns.restore(
             func.verified(), &[TrapOrigin::Unreachable(7)], &mut ordinals, arch, alloc,
         )).view();
@@ -5795,7 +5797,7 @@ block4 normal:
         ];
 
         // 1. Reference evaluator oracle values.
-        let mut expected = std::vec::Vec::new();
+        let mut expected = alloc::vec::Vec::new();
         for &(sz, al, tag) in &cases {
             let out = must_ok_msg(eval::run_in(
                 func.view(),

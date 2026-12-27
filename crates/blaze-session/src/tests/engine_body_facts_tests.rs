@@ -27,7 +27,7 @@ fn facts_preserve_store_and_cas_key_types() {
     let typed = Some(blaze_drive::Key(blaze_ids::ContentId([7; 32])));
     let ir = Some(blaze_cas::Key(blaze_ids::ContentId([9; 32])));
     let deps = Some(blaze_drive::Key(blaze_ids::ContentId([11; 32])));
-    let mut bytes = blaze_own::Vec::new_in(blaze_own::testing::heap().alloc());
+    let mut bytes = std::vec::Vec::new_in(blaze_own::testing::heap().alloc());
     assert_eq!(facts::write_with_body_ir(Class::Clean, &[], typed, ir, deps, &mut bytes), Ok(()));
     assert_eq!(facts::read(&bytes), Ok(BodyFacts::new(Class::Clean, &[], typed, ir, deps)));
 }

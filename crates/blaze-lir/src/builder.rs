@@ -31,7 +31,10 @@ use alloc::{alloc::Global, vec::Vec};
 use core::alloc::Allocator;
 use core::hash::BuildHasher;
 
-use blaze_own::{Alloc, Erased, FixedVec, cap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::FixedVec;
+use blaze_own::cap;
 use blaze_format::SpanRef;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;

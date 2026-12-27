@@ -33,7 +33,7 @@
 //! object step, where both object candidates apply (E0034 again); `Plain` has no `fmt` at all
 //! (E0599).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, callee, check_body, expect};
 use crate::diag::DiagCode;

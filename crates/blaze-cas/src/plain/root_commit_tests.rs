@@ -17,7 +17,8 @@ use blaze_core::{
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use blaze_mem::Frame;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use super::{
     core::{PlainConfig, TAGS},

@@ -44,8 +44,10 @@ use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx as u32_to_usize;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Arena, Bump};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::Bump;
 pub use blaze_own::found::{Found, Unread};
 use blaze_surface::{
     Binding, BindingState, BuildError, BuiltinFn, CallShape, CrateRootBuilder, CrateRootView,
@@ -9299,7 +9301,7 @@ impl<'a> CrateNames<'a> {
 struct SharedPreparesInner<B: blaze_own::Headed + blaze_own::BumpAlloc + Send + Sync + 'static> {
     // Fields drop in declaration order. No raw cache pointer or manual drop.
     prepares: Prepares<'static>,
-    _bump: blaze_own::Box<B, blaze_own::SharedAlloc<'static>>,
+    _bump: alloc::boxed::Box<B, blaze_own::SharedAlloc<'static>>,
 }
 
 // SAFETY: the Box keeps B at a stable address. All owned cache columns
@@ -9317,19 +9319,19 @@ unsafe impl<B: blaze_own::Headed + blaze_own::BumpAlloc + Send + Sync + 'static>
 /// and freed cleanly when the stage finishes (rule 70).
 #[cfg(feature = "parallel")]
 pub struct SharedPrepares<B: blaze_own::Headed + blaze_own::BumpAlloc + Send + Sync + 'static>(
-    blaze_own::Arc<SharedPreparesInner<B>, blaze_own::SharedAlloc<'static>>,
+    alloc::sync::Arc<SharedPreparesInner<B>, blaze_own::SharedAlloc<'static>>,
 );
 
 #[cfg(feature = "parallel")]
 impl<B: blaze_own::Headed + blaze_own::BumpAlloc + Send + Sync + 'static> SharedPrepares<B> {
     pub fn new(bump: B, kept: blaze_own::SharedAlloc<'static>) -> Self {
-        let bump = blaze_own::Box::new_in(bump, kept);
+        let bump = alloc::boxed::Box::new_in(bump, kept);
         // SAFETY: this private Box is never mutably borrowed or moved out.
         // Its pointee stays fixed until after the cache drops, including on
         // unwind. All accessors shorten erased handles to the Arc borrow.
-        let bump_ref: &'static B = unsafe { &*blaze_own::Box::as_ptr(&bump) };
+        let bump_ref: &'static B = unsafe { &*alloc::boxed::Box::as_ptr(&bump) };
         let prepares = Prepares::empty(Bump::of(bump_ref));
-        Self(blaze_own::Arc::new_in(SharedPreparesInner { prepares, _bump: bump }, kept))
+        Self(alloc::sync::Arc::new_in(SharedPreparesInner { prepares, _bump: bump }, kept))
     }
 
     pub fn share(&self) -> Self {
@@ -9454,7 +9456,7 @@ pub(crate) mod parallel_determinism_tests {
 
     #[test]
     fn map_keeps_local_values_on_the_caller_and_ignores_cursor_resets() {
-        let local = std::rc::Rc::new(core::cell::Cell::new(0));
+        let local = alloc::rc::Rc::new(core::cell::Cell::new(0));
         let slots = [UnsafeCell::new(None), UnsafeCell::new(None)];
         let next = AtomicUsize::new(usize::MAX);
         let work = ParMapWork::new(&|_| {
@@ -9469,12 +9471,12 @@ pub(crate) mod parallel_determinism_tests {
         assert_eq!(local.get(), 2);
         assert_eq!(next.load(Ordering::Acquire), 2);
         drop(slots);
-        assert_eq!(std::rc::Rc::strong_count(&local), 1);
+        assert_eq!(alloc::rc::Rc::strong_count(&local), 1);
     }
 
     #[test]
     fn map_panic_leaves_initialized_slots_for_the_owner() {
-        let local = std::rc::Rc::new(());
+        let local = alloc::rc::Rc::new(());
         let slots = [UnsafeCell::new(Some(local.clone())), UnsafeCell::new(None)];
         let next = AtomicUsize::new(0);
         let failed = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
@@ -9486,7 +9488,7 @@ pub(crate) mod parallel_determinism_tests {
         assert!(failed.is_err());
         assert_eq!(next.load(Ordering::Relaxed), 0);
         drop(slots);
-        assert_eq!(std::rc::Rc::strong_count(&local), 1);
+        assert_eq!(alloc::rc::Rc::strong_count(&local), 1);
     }
 
     fn stage_index(stage: Stage) -> usize {

@@ -40,7 +40,8 @@ use blaze_fetch::{PackView, SourceId};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass as LayoutPass};
 use blaze_manifest::lock::{Lock, LockId, LockSource};
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
 use blaze_scope::resolve::{CrateInput, CrateNames, SourceTexts};
 use blaze_scope::task::Loc;
 use blaze_surface::{BuiltinDerive, CallShape, Path, PathKind, ScopeError};
@@ -1796,7 +1797,7 @@ fn run_names(heap: &'static blaze_own::Heap) -> Result<(), Box<dyn std::error::E
     let checkout: &'static Checkout = Box::leak(Box::new(Checkout::new(root.clone())));
     let mut packages = Fetched { store: sources, paths: &paths, lock, alloc: bump };
     // The crate list (blaze-scope's units list) and the toolchain crates it needs.
-    let listed: &'static blaze_world::Listed<'static, &'static [u8]> = blaze_own::Box::leak_static(blaze_own::Box::new_in(
+    let listed: &'static blaze_world::Listed<'static, &'static [u8]> = std::boxed::Box::leak_static(std::boxed::Box::new_in(
         blaze_world::open_list(&mut DirShelf(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)), blaze_toolchain::PINNED, "aarch64-apple-darwin", graph, lock, &mut packages, bump)
             .unwrap_or_else(|e| panic!("{e}")),
         g(),

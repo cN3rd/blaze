@@ -12,7 +12,9 @@
 //!    negative controls for unproven `'static` / unrelated lifetimes.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::LinearGuard;
+use std::vec::Vec;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{ItemKey, LangItem, Mutbl, Name, PNode, PTy};
 

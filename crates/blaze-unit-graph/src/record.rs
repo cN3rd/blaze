@@ -26,7 +26,9 @@ use core::fmt;
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::layout::Entry;
 use blaze_manifest::lock::LockId;
-use blaze_own::{Alloc, AllocFailure, String};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::String;
 use edition::{Edition, PackageEdition};
 
 use crate::resolve::unit_cfg;

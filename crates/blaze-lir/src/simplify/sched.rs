@@ -21,7 +21,9 @@ use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::{BrandedAlloc, soa, with_brand};
+use blaze_own::BrandedAlloc;
+use blaze_own::soa;
+use blaze_own::with_brand;
 
 use super::{
     SimplifyError,
@@ -264,8 +266,8 @@ fn compute_cfg_liveness<'a>(
         let mut sets = { let alloc = wave_alloc; blaze_own::cap::Soa::<(u64, u64)>::from_elem((0u64, 0u64), total_words, alloc) };
         let (upward_use, live_in) = sets.columns_mut();
         let mut live_out = crate::simplify::scratch_filled(total_words, 0u64, wave_alloc);
-        let mut succ_starts = {  blaze_own::cap::Vec::with_capacity(blocks + 1) };
-        let mut succ_blocks = {  blaze_own::cap::Vec::with_capacity(blocks * 2) };
+        let mut succ_starts = {  alloc::vec::Vec::with_capacity(blocks + 1) };
+        let mut succ_blocks = {  alloc::vec::Vec::with_capacity(blocks * 2) };
 
         for b in 0..blocks {
             {  succ_starts.push(succ_blocks.len()) };
@@ -781,8 +783,8 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     // `rpo_pos[target] <= rpo_pos[bb]`.
     let mut blk_meta = { let alloc = wave_alloc; blaze_own::cap::Soa::<(u32, u8)>::from_elem((NONE, 0u8), blocks, alloc) };
     let (rpo_pos, blk_flags) = blk_meta.columns_mut();
-    let mut postorder = {  blaze_own::cap::Vec::with_capacity(blocks) };
-    let mut stack = {  blaze_own::cap::Vec::with_capacity(blocks * 2) };
+    let mut postorder = {  alloc::vec::Vec::with_capacity(blocks) };
+    let mut stack = {  alloc::vec::Vec::with_capacity(blocks * 2) };
     {  stack.push((0, false)) };
     while let Some((bb, done)) = stack.pop() {
         if done {
@@ -819,7 +821,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     // Scan all reachable terminators once for CFG back-edges replacing loop-header parameters.
     let (_, _, _, _, _, _, head, _, _, _, _, func_flags) = func_inst.columns_mut();
     let mut reps = Replacements::new(alloc, wave_alloc);
-    let mut pending = { blaze_own::cap::Vec::new() };
+    let mut pending = { alloc::vec::Vec::new() };
     let mut seen_pairs = Set::with_hasher_in(FixedState::default(), alloc);
 
     for bb in 0..blocks {
@@ -873,7 +875,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     // Transitively propagate loop-parameter replacements backwards through intermediate in-loop
     // merge/latch `Op::Param`s (e.g., `arm -> latch(l_r2 = next_r2) -> hdr(r2 = l_r2)`).
     if !pending.is_empty() {
-        let mut next_pending = { blaze_own::cap::Vec::new() };
+        let mut next_pending = { alloc::vec::Vec::new() };
         for _ in 0..MAX_PARAM_HOPS {
             if pending.is_empty() {
                 break;
@@ -1035,7 +1037,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
         has_loop = true;
     }
 
-    let mut blk_used = { blaze_own::cap::Vec::new() };
+    let mut blk_used = { alloc::vec::Vec::new() };
     let mut cur_blk_stamp = 0u32;
     let mut cur_stamp = 0u32;
 
@@ -1625,7 +1627,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                 })?;
             }
 
-            let mut ready = {  blaze_own::cap::Vec::with_capacity(seg_len) };
+            let mut ready = {  alloc::vec::Vec::with_capacity(seg_len) };
             {
                 let pred_rem = seg.pred_rems();
                 for i in 0..seg_len {
@@ -3147,11 +3149,11 @@ use blaze_own::testing::TestHeap;
         let out_p = b.slot_addr(out_slot);
         let c0 = b.iconst(Ty::I64, 0);
         let c1 = b.iconst(Ty::I64, 1);
-        let mut ks = {  blaze_own::cap::Vec::with_capacity(12) };
+        let mut ks = {  alloc::vec::Vec::with_capacity(12) };
         for i in 0u128..12 {
             {  ks.push(b.iconst(Ty::I64, 3 + i * 2)) };
         }
-        let mut init_args = {  blaze_own::cap::Vec::with_capacity(16) };
+        let mut init_args = {  alloc::vec::Vec::with_capacity(16) };
         for i in 0u128..15 {
             let off = b.iconst(Ty::I64, i + 1);
             {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
@@ -3166,7 +3168,7 @@ use blaze_own::testing::TestHeap;
         let y = b.param(Ty::I64);
         let rem = b.param(Ty::I64);
 
-        let mut chain_outs = {  blaze_own::cap::Vec::with_capacity(4) };
+        let mut chain_outs = {  alloc::vec::Vec::with_capacity(4) };
         for j in 0..4 {
             let ka = must_some(ks.get(j * 3).copied());
             let kb = must_some(ks.get(j * 3 + 1).copied());
@@ -3188,7 +3190,7 @@ use blaze_own::testing::TestHeap;
         let next_rem = b.binary(Op::Sub, Flags::NONE, rem, c1);
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, sum, out_p, 0, MemAttrs::aligned(3));
-        let mut back_args = {  blaze_own::cap::Vec::with_capacity(16) };
+        let mut back_args = {  alloc::vec::Vec::with_capacity(16) };
         for &p in live_params.iter() {
             {  back_args.push(p) };
         }
@@ -3515,7 +3517,7 @@ use blaze_own::testing::TestHeap;
         let c32 = b.iconst(Ty::I64, 32);
         let c56 = b.iconst(Ty::I64, 56);
         let mask16 = b.iconst(Ty::I64, 0xffff);
-        let mut init_args = {  blaze_own::cap::Vec::with_capacity(17) };
+        let mut init_args = {  alloc::vec::Vec::with_capacity(17) };
         for i in 0u128..12 {
             let off = b.iconst(Ty::I64, i + 1);
             {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
@@ -3557,7 +3559,7 @@ use blaze_own::testing::TestHeap;
         let next_rem = b.binary(Op::Sub, Flags::NONE, rem, c1);
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, of_val_64, out_p, 0, MemAttrs::aligned(3));
-        let mut back_args = {  blaze_own::cap::Vec::with_capacity(17) };
+        let mut back_args = {  alloc::vec::Vec::with_capacity(17) };
         for &p in live_params.iter() {
             {  back_args.push(p) };
         }
@@ -4367,7 +4369,7 @@ use blaze_own::testing::TestHeap;
         let sv = out.func.view();
         must_ok(verify(sv));
 
-        let mut select_fams = {  blaze_own::cap::Vec::new() };
+        let mut select_fams = {  alloc::vec::Vec::new() };
         for inst in sv.block(Block(1)) {
             if let Some((_, _, is_zero_eq)) = select_cmp_info(&sv, inst) {
                 {  select_fams.push(is_zero_eq) };
@@ -4662,7 +4664,7 @@ use blaze_own::testing::TestHeap;
         let c3 = b.iconst(Ty::I64, 3);
         let c5 = b.iconst(Ty::I64, 5);
         let c8 = b.iconst(Ty::I64, 8);
-        let mut init_args = {  blaze_own::cap::Vec::with_capacity(23) };
+        let mut init_args = {  alloc::vec::Vec::with_capacity(23) };
         for i in 0u128..16 {
             let off = b.iconst(Ty::I64, i + 1);
             {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
@@ -4707,7 +4709,7 @@ use blaze_own::testing::TestHeap;
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, w2, out_p, 0, MemAttrs::aligned(3));
 
-        let mut back_args = {  blaze_own::cap::Vec::with_capacity(23) };
+        let mut back_args = {  alloc::vec::Vec::with_capacity(23) };
         for &p in live_params.iter() {
             {  back_args.push(p) };
         }

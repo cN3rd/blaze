@@ -28,7 +28,10 @@ use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::{Alloc, AllocFailure, Erased, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use blaze_own::cap;
 use crate::{GuardedVec, guard_vec};
 
 use crate::{
@@ -1910,7 +1913,9 @@ fn read_field<const N: usize>(bytes: &[u8], off: usize) -> Result<[u8; N], CertD
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Alloc, cap, testing::TestHeap};
+    use blaze_own::Alloc;
+    use blaze_own::cap;
+    use blaze_own::testing::TestHeap;
 
     use super::{
         ContentId, DurableViolation, Erased, Flags, Func, IntCond, Op, SpectrePolicy,

@@ -25,8 +25,9 @@ use core::alloc::Allocator;
 
 use blaze_lir::Ty;
 use blaze_lir::coroutine::FIRST_POINT;
-use blaze_own::{Alloc, Vec};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use alloc::vec::Vec;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::scratch as scratch_vec;
 use blaze_typeck::borrow_air::identity::Identity;
 

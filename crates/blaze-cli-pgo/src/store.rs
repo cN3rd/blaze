@@ -38,8 +38,11 @@ use blaze_lir::static_profile::{
     project_verified_weights, project_weights,
 };
 use blaze_own::fixed::FixedString;
-use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard, Vec};
+use std::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 use blaze_run::guarded::GuardedVec;
 use blaze_text::Writes as _;
 use blaze_tool_rt::guarded::{Scratch, guard};
@@ -867,7 +870,7 @@ pub fn build_local_portable_pgo<'id>(
 ) -> Result<PortablePgo<'id>, PortablePgoError> {
     let source = PgoSourceBucket::LocalRun(local_bucket_id);
     let owner = *alloc.alloc();
-    let mut raw = CompactVec::new();
+    let mut raw = Vec::new();
     for &(sym, calls) in call_counts {
         let w = weight_for_calls(calls);
         if w == 0 {
@@ -899,7 +902,7 @@ pub fn merge_portable_pgo_bytes<'a, 'id>(
     external_blzpgo: Option<&[u8]>,
     local_pgo: &PortablePgo<'_>,
     alloc: &BrandedAlloc<'id, Alloc<'a>>,
-) -> Result<blaze_own::cap::Vec<u8>, PortablePgoError> {
+) -> Result<std::vec::Vec<u8>, PortablePgoError> {
     let mut acc = PortablePgo::empty();
 
     if let Some(bytes) = existing_blzpgo {

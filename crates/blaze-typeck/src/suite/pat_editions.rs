@@ -17,7 +17,7 @@
 //! fn g(a: &(&u8,));    // let (&y,) = a;
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

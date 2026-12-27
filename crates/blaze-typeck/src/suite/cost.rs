@@ -4,7 +4,7 @@
 //! and malformed contracts/loop marks (Rule 3).
 
 use std::vec;
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use crate::body::LoopCost;
 use crate::fixture::{Bb, Fx};

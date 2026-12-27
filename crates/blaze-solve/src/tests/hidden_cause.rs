@@ -7,8 +7,8 @@
 //! future, hiding their real cause).
 
 use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
+use std::string::String;
+use std::vec::Vec;
 
 use blaze_own::Alloc;
 
@@ -50,7 +50,7 @@ fn solve(goal: &str) -> (Answer, Vec<Read>, Option<Def>) {
             let mut a = Arena { tys: &mut tys, vars: &mut vars };
             world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
         }
-        let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
         let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|s| format!("the env: {s:?}"))?;
         let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
         let answer = solver

@@ -11,7 +11,7 @@
 //! fn main(x: u8, y: u16);
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, expect};
 use crate::diag::{Because, DiagCode};

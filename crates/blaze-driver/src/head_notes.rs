@@ -4,7 +4,9 @@
 
 use blaze_own::BoxCompat;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::{Alloc, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::String;
+use alloc::vec::Vec;
 use blaze_mem::Frame;
 
 const SEP: char = '\u{1F}';
@@ -37,7 +39,7 @@ impl RootKind {
 
 /// Keep the rendered text in the request's allocator.
 pub fn leak(g: Alloc<'static>, args: core::fmt::Arguments<'_>) -> &'static str {
-    blaze_own::Box::leak_static(blaze_own::text::format(g, args).into_boxed_str())
+    alloc::boxed::Box::leak_static(blaze_own::text::format(g, args).into_boxed_str())
 }
 
 /// A seed has no task cell and carries its own reason.

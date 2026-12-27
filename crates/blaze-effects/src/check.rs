@@ -13,7 +13,10 @@ use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, BTreeSet, Vec};
-use blaze_own::{Alloc, AllocFailure, DropWith, Refused};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::Refused;
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectError, EffectSet, check_exact_effects};
 
 use crate::facts::{Mode, Target};

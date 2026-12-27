@@ -545,8 +545,8 @@ static ACTIVE_RING: AtomicPtr<Telemetry<'static>> = AtomicPtr::new(ptr::null_mut
 #[cfg(test)]
 static READERS: AtomicU64 = AtomicU64::new(0);
 #[cfg(test)]
-static BORROWED: std::sync::Mutex<blaze_own::cap::Vec<std::sync::Arc<Telemetry<'static>>>> =
-    std::sync::Mutex::new(blaze_own::cap::Vec::new());
+static BORROWED: std::sync::Mutex<std::vec::Vec<std::sync::Arc<Telemetry<'static>>>> =
+    std::sync::Mutex::new(std::vec::Vec::new());
 
 /// Serializes unit tests that install the process-global telemetry ring.
 #[cfg(test)]

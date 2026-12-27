@@ -71,13 +71,13 @@ pub fn drop_with_impls<'a, W: World>(
     drop_with_trait: ItemKey,
     shape: Shape,
     alloc: Alloc<'a>,
-) -> Result<blaze_own::Vec<ItemKey, Alloc<'a>>, ResolveError> {
+) -> Result<alloc::vec::Vec<ItemKey, Alloc<'a>>, ResolveError> {
     let mut reads = Reads::new_in(world, alloc);
     let impls = reads.impls_of(drop_with_trait, shape)?;
     if let Some(q) = reads.first_hole() {
         return Err(ResolveError::Missing(q));
     }
-    let mut out = blaze_own::Vec::new_in(alloc);
+    let mut out = alloc::vec::Vec::new_in(alloc);
     for &imp in impls {
         let h = checked_header(&mut reads, imp)?;
         if h.trait_ != Some(drop_with_trait) || h.polarity != ImplPolarity::Positive {

@@ -14,7 +14,8 @@ use core::fmt;
 use core::mem::offset_of;
 
 use blaze_format::{FormatError, Record, Slice, WriteBuffer, Writer, WriterIn, WriterOpts, open, record};
-use blaze_own::{Alloc, AllocFailure};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 use blaze_own::blaze_int::{idx, Cast};
 
 use crate::guarded::GuardedVec;

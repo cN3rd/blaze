@@ -5,7 +5,7 @@
 //! `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 /// The hit offsets and their referenced bytes share one lifetime and allocator.
 pub struct ScanColumns<T> {
@@ -91,7 +91,8 @@ pub(crate) fn test_attribute<'a>(
 pub mod core_fmt {
     
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use std::vec::Vec;
 
     use crate::LintOutput;
 
@@ -438,7 +439,8 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 pub mod magic {
     use blaze_own::cap::VecCompat;
 use blaze_lex::{LiteralKind, TokenKind};
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use std::vec::Vec;
 
     use super::{ScanColumns, SourceToken, source_tokens};
     use crate::LintOutput;
@@ -724,7 +726,8 @@ use blaze_lex::{LiteralKind, TokenKind};
 pub mod vocab {
     
 use blaze_lex::{LiteralKind, TokenKind};
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use std::vec::Vec;
 
     use super::{ScanColumns, source_tokens};
     use crate::LintOutput;

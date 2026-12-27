@@ -33,7 +33,8 @@
 
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use blaze_scope::crate_roots::TextMarks;
 use blaze_surface::Range;

@@ -90,7 +90,7 @@ fn a() -> Alloc<'static> {
 
 fn bump_static() -> blaze_own::Bump<'static> {
     let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let frame: &'static blaze_mem::Frame = blaze_own::Box::leak_static(blaze_own::Box::new_in(frame, a()));
+    let frame: &'static blaze_mem::Frame = std::boxed::Box::leak_static(std::boxed::Box::new_in(frame, a()));
     frame.alloc(blaze_own::Erased::new(frame)).bump()
 }
 
@@ -124,7 +124,7 @@ fn solved(text: &str) -> &'static Names<'static> {
     };
     let bump = bump_static();
     let names = resolve_crates(&[input], Sysroot::default(), &sources, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    blaze_own::Box::leak_static(blaze_own::Box::new_in(names, a()))
+    std::boxed::Box::leak_static(std::boxed::Box::new_in(names, a()))
 }
 
 /// The text of the item named `name` among the crate's item texts.

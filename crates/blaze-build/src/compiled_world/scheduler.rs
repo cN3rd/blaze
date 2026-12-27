@@ -7,7 +7,8 @@ use core::cmp::Reverse;
 use core::fmt;
 
 use blaze_own::cap::{Heap4, Vec as CapVec};
-use blaze_own::{CachePadded, Erased};
+use blaze_own::CachePadded;
+use blaze_own::Erased;
 
 use super::NodeId;
 use crate::u32_to_usize;

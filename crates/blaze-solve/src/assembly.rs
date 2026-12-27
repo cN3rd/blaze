@@ -16,8 +16,9 @@
 //! copied into every candidate's probe, as the reference's probes inherit `nested_goals`.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, Vec};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::error::{ParamHead, SolveError, Stop};
 use crate::facts::{AdtDef, Ask, AssocDef, FnSigDef, ImplHeader, ImplSet, OpaqueDef, Portable, Read, TraitDef, Facts};
@@ -905,8 +906,8 @@ mod tests {
         Cand, Cx, Done, EnvId, Goal, InferenceConstraints, Langs, Merger, Rule, Source, Via,
         filter_specialized_impls,
     };
-    use blaze_own::cap::Vec as CapVec;
-    use blaze_own::Vec;
+    use alloc::vec::Vec as CapVec;
+    use alloc::vec::Vec;
     use crate::error::{SolveError, Stop};
     use crate::facts::Ask;
     use crate::fold::Scratch;

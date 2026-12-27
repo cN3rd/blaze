@@ -74,7 +74,7 @@ use indexmap::IndexSet as OrderSet;
 use blaze_ids::key::{Field, KeyPart, KeyWriter, PartWriter, Read, Refusal, RefusalTag, Seq, kinds};
 use blaze_ids::{ContentId, Domain, Hasher};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_typeck::{Adt, ExprId, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy, PTys, PatId, PortableTys, ResolveError};
 
 use crate::body_ids::slice_range;

@@ -22,7 +22,9 @@ use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_id::ContentId;
-use blaze_own::{BTreeMap, SharedAlloc, Vec};
+use alloc::collections::BTreeMap;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 
 use crate::engine::{Answer, Cause, CellId, Gen, Planned, Readers, SMap, SVec};
 use crate::last::try_guarded_column;
@@ -504,7 +506,9 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
     use blaze_drive::cells::Cell;
     use blaze_drive::key::{ABSENT, Key, Kind, Name, Tool, content_key};
     use blaze_id::ContentId;
-    use blaze_own::{BTreeMap, SharedAlloc, Vec};
+    use alloc::collections::BTreeMap;
+    use blaze_own::SharedAlloc;
+    use alloc::vec::Vec;
 
     use super::{Answer, CellId, Gen, project_kept_base, stored_cell};
     use crate::test_support::Require;

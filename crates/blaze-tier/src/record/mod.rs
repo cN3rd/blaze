@@ -31,7 +31,9 @@
 use alloc::vec::Vec as StdVec;
 use blaze_code::record::{InstanceKey, LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, Pad, PositionRow, Read, Space, Symbol, Target, TrapRow, Word};
 use blaze_code::unwind::{Frame, Row};
-use blaze_own::{Alloc, cap::{BTreeMap, Vec}};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use crate::Reg;
 

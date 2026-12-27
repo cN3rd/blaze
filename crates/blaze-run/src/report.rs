@@ -51,7 +51,7 @@
 
 use core::fmt::{self, Write};
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 
 use crate::plan::{Basis, Failure, Missed, NotKept, Outcome};

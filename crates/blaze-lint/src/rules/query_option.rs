@@ -27,7 +27,7 @@
 //! `Option` inside another wrapper than `Result`. No kind has a mechanical fix: what the need
 //! names (`Q`) is the author's decision.
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use super::{Kind, Module, Sink, View};
 use crate::engine::{Cand, K};

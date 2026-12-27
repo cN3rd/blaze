@@ -28,7 +28,7 @@
 //! CONTROL (rule 23): with `peel_shared_ref` returning `t` unchanged, `f` is E0271 again and
 //! the first test fails. `g` is clean either way.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{callee, check_body};
 use crate::body::{BinOp, Expr, IntSuffix};

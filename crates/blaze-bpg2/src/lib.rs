@@ -22,13 +22,16 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
+extern crate alloc;
 
 use core::fmt;
 
 use blake3::Hasher;
 use blaze_code::record::Symbol;
 use blaze_lir::{Block, Op, View, body::BodyId};
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 
 /// Magic bytes for persisted `BPG2` branch-entropy & value-specialization profile records.
 pub const BPG2_MAGIC: [u8; 4] = *b"BPG2";
@@ -691,16 +694,16 @@ impl Bpg2Profile {
     /// domain-separated BLAKE3 integrity digest (Rule 25 & Rule 26).
     /// Returns zero bytes (an invalid record) if the counts or byte length do
     /// not fit or the output cannot be allocated.
-    pub fn encode_bytes<'a>(&self, alloc: Alloc<'a>) -> blaze_own::Vec<u8, Alloc<'a>> {
+    pub fn encode_bytes<'a>(&self, alloc: Alloc<'a>) -> alloc::vec::Vec<u8, Alloc<'a>> {
         let (Ok(n_br), Ok(n_val), Some(total)) = (
             u32::try_from(self.branches.len()),
             u32::try_from(self.values.len()),
             record_len(self.branches.len(), self.values.len()),
         ) else {
-            return blaze_own::Vec::new_in(alloc);
+            return alloc::vec::Vec::new_in(alloc);
         };
-        let Ok(mut out) = blaze_own::Vec::<u8, _>::try_with_capacity_in(total, alloc) else {
-            return blaze_own::Vec::new_in(alloc);
+        let Ok(mut out) = alloc::vec::Vec::<u8, _>::try_with_capacity_in(total, alloc) else {
+            return alloc::vec::Vec::new_in(alloc);
         };
         out.extend_from_slice(&BPG2_MAGIC);
         out.extend_from_slice(&BPG2_VERSION.to_le_bytes());

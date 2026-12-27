@@ -6364,7 +6364,7 @@ impl<'n> Store<'n> {
                 if self.has_variant_key(key) {
                     return Err(FilingFailure::Shape("a function key is already a variant key"));
                 }
-                self.file_fn_head(key, blaze_own::Box::into_inner(head), preds, static_, regions, misses)
+                self.file_fn_head(key, std::boxed::Box::into_inner(head), preds, static_, regions, misses)
                     .map_err(|e| HeadError::rows(want, e))?;
             }
             Head::Adt { key, row, defaults, const_params, field_defaults, preds, life, fieldless, regions } => {
@@ -6424,7 +6424,7 @@ impl<'n> Store<'n> {
                 }
                 self.file_head_regions(key, regions).map_err(|e| HeadError::rows(want, e))?;
                 if let Some(p) = preds {
-                    self.preds.insert(key, blaze_own::Box::into_inner(p)).map_err(|e| HeadError::rows(want, e))?;
+                    self.preds.insert(key, std::boxed::Box::into_inner(p)).map_err(|e| HeadError::rows(want, e))?;
                 }
                 self.opaques.insert(key, (fn_, index)).map_err(|e| HeadError::rows(want, e))?;
             }
@@ -6434,7 +6434,7 @@ impl<'n> Store<'n> {
 
     fn file_head_preds(&self, key: ItemKey, owner: Want, preds: Option<super::head_record::HeadPreds>) -> Result<(), RowsError> {
         if let Some(p) = preds {
-            let p = blaze_own::Box::into_inner(p);
+            let p = std::boxed::Box::into_inner(p);
             self.record_where_const_owners(owner, &p.clauses)?;
             self.preds.insert(key, p)?;
         }
@@ -6664,7 +6664,7 @@ impl<'n> Store<'n> {
             // files them (the decoder refuses bounds with no members row).
             if let Some(b) = side.bounds {
                 let item = required("an associated type's item bounds with no members row")?;
-                self.preds.insert(item, blaze_own::Box::into_inner(b)).map_err(|e| HeadError::rows(want, e))?;
+                self.preds.insert(item, std::boxed::Box::into_inner(b)).map_err(|e| HeadError::rows(want, e))?;
             }
             // Its item-bound regions state (form 37), under its key as
             // `Store::trait_members` files it.

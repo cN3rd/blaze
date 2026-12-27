@@ -24,7 +24,8 @@ use blaze_fetch::SourceId;
 use blaze_ids::ContentId;
 use blaze_manifest::layout;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_unit_graph::{Ask, CfgAtom, NoResolver, OutsidePatch, Package, Records, Resolver, TargetDesc};
 use blaze_mem::Frame;
 use std::path::Path;
@@ -687,8 +688,8 @@ impl<'f> Graph<'f> {
             }
         };
         let members: &'f [(LockId, Package<'static>)] = std::boxed::Box::leak(std::boxed::Box::new_in(parts.members, frame));
-        let path_packages: &'f [(LockId, Package<'static>)] = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(parts.path_packages, frame));
-        let outside_patches: &'f [OutsidePatch<'static>] = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(parts.outside_patches, frame));
+        let path_packages: &'f [(LockId, Package<'static>)] = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(parts.path_packages, frame));
+        let outside_patches: &'f [OutsidePatch<'static>] = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(parts.outside_patches, frame));
         let target: &'f TargetDesc<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(target, frame));
         let host: &'f TargetDesc<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(host, frame));
         let ask: &'f Ask<'static> = std::boxed::Box::leak(std::boxed::Box::new_in(ask, frame));

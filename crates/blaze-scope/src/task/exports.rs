@@ -10,7 +10,7 @@
 
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 use blaze_surface::{Binding, BindingState, CrateRootBuilder, Def, DefKind, MacroShapes, Namespace, Origin, ScopeEntry, Visibility};
 

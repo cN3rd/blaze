@@ -26,7 +26,11 @@ use blaze_core::{
 };
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
-use blaze_own::{Alloc, DropWith, Erased, Vec as OwnedVec, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use std::vec::Vec as OwnedVec;
+use blaze_own::cap;
 use blaze_sim::{Broken, Config, Tape, check, controls};
 
 use super::{

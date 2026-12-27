@@ -357,7 +357,7 @@ mod tests {
             HotPatchUp::BlobUpdated { asset_id: 42, generation: 7 },
         ];
         for (idx, msg) in msgs.iter().enumerate() {
-            let mut buf = std::vec::Vec::new();
+            let mut buf = alloc::vec::Vec::new();
             msg.encode(crate::wide(idx) + 1, &mut buf).expect("encode");
             let (item, took) = split(&buf).expect("split").expect("frame");
             assert_eq!(took, buf.len());

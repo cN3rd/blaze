@@ -24,8 +24,8 @@ mod why_no;
 
 use blaze_own::Int as _;
 use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
+use std::string::String;
+use std::vec::Vec;
 
 use blaze_own::Alloc;
 use blaze_sim::{Broke, Config, Tape};
@@ -122,15 +122,15 @@ fn prefilter_case(t: &Tape) -> Result<(), Broke> {
     for b in g.iter_mut() {
         *b = if t.coin("goal byte set") { byte(t) } else { 0 };
     }
-    let mut cols = blaze_own::Vec::new_in(alloc);
+    let mut cols = std::vec::Vec::new_in(alloc);
     let stride = prefilter::columns_of(&fps, &mut cols);
     let off = t.index(32, "alignment");
     let mut buf: Vec<u8> = alloc::vec![0xAA; off];
     buf.extend_from_slice(&cols);
     let c = Columns { bytes: &buf[off..], stride, len: len.truncate_to::<u32>() };
     let want = truth(&g, c);
-    let got = |f: &dyn Fn(&mut blaze_own::Vec<u32, Alloc<'_>>)| -> Vec<u32> {
-        let mut out = blaze_own::Vec::new_in(alloc);
+    let got = |f: &dyn Fn(&mut std::vec::Vec<u32, Alloc<'_>>)| -> Vec<u32> {
+        let mut out = std::vec::Vec::new_in(alloc);
         f(&mut out);
         out.iter().copied().collect()
     };
@@ -307,7 +307,7 @@ fn run_load<S: Strategy>(n: u32, waves: u32, picks: &[u32]) -> Result<(Vec<State
     let alloc = blaze_own::testing::heap().alloc();
     let mut s = staggered(n, waves, |i| picks[crate::index(i) % picks.len()]).map_err(|e| format!("{e}"))?;
     let mut solver = Solver::new_in(alloc);
-    let mut reads = blaze_own::Vec::new_in(alloc);
+    let mut reads = std::vec::Vec::new_in(alloc);
     let env = solver.env(&mut s.tys, &s.world, &[], &mut reads).map_err(|e| format!("{e:?}"))?;
     let mut f: Fulfill<'_, S> = Fulfill::new_in(alloc);
     for &p in &s.goals {
@@ -412,7 +412,7 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut tys = TestTys::new();
-    let mut deferred = blaze_own::Vec::new_in(alloc);
+    let mut deferred = std::vec::Vec::new_in(alloc);
 
     let i32_ty = tys.mk(TyKind::Int(IntTy::I32))?;
     let u8_ty = tys.mk(TyKind::Uint(UintTy::U8))?;
@@ -455,7 +455,7 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
 
     // Canonicalization roundtrip preserves Record schema and Union identity.
     let mut canon = Canon::new_in(alloc);
-    let mut words = blaze_own::cap::Vec::new();
+    let mut words = std::vec::Vec::new();
     let mut dec = Decode::new_in(alloc);
     ({ canon.term_into(&tys, &mut words, rec_a) })?;
     assert_eq!(dec.run(&mut tys, &words)?, None);
@@ -615,7 +615,7 @@ fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() 
     let alloc = blaze_own::testing::heap().alloc();
     let mut tys = TestTys::new();
     let mut solver = Solver::new_in(alloc);
-    let mut reads = blaze_own::Vec::new_in(alloc);
+    let mut reads = std::vec::Vec::new_in(alloc);
     let env = solver.env(&mut tys, &MiniWorld, &[], &mut reads)?;
 
     // Bytes only has `impl From<&'static str>`: MUST NOT satisfy `Pick` (`for<'s> From<&'s str>`).
@@ -666,7 +666,7 @@ mod predicate_regressions {
     fn check(tys: &mut TestTys, facts: &World, assumptions: &[Clause], goal: Clause, expected: Answer) -> Result<(), crate::Stop> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut solver = Solver::new_in(alloc);
-        let mut reads = blaze_own::Vec::new_in(alloc);
+        let mut reads = std::vec::Vec::new_in(alloc);
         let env = solver.env(tys, facts, assumptions, &mut reads)?;
         let query = Goal { env, pred: goal.pred, bound: goal.bound };
         let answer = solver.evaluate(tys, facts, TypingMode::Analysis, query, &mut reads)?;
@@ -689,7 +689,7 @@ mod predicate_regressions {
             let mut solver = Solver::new_in(alloc);
             solver.turn_off(crate::eval::Off { summaries, ..Default::default() });
             let mut tys = TestTys::new();
-            let mut reads = blaze_own::Vec::new_in(alloc);
+            let mut reads = std::vec::Vec::new_in(alloc);
             let env = solver.env(&mut tys, &facts, &[], &mut reads)?;
             let lifetime = tys.mk(TyKind::ReStatic)?;
             let byte = tys.mk(TyKind::Uint(UintTy::U8))?;

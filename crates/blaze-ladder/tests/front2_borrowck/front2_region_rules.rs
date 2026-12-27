@@ -731,7 +731,7 @@ fn main() {}
     // Deep supertrait chain (> 64 states, e.g. 70 levels): traverses past 64 and resolves `'e`.
     use core::fmt::Write as _;
     use blaze_ladder::Covariant;
-    use blaze_own::cap::String as CapString;
+    use std::string::String as CapString;
     let alloc = blaze_own::testing::heap().alloc();
     let bump = blaze_own::testing::bump();
     let mut deep = CapString::new();

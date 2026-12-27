@@ -25,7 +25,10 @@
 use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 use blaze_typeck::FloatTy;
 
 use crate::lit::LitError;

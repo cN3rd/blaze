@@ -27,7 +27,9 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
 use hashbrown::HashMap as Map;

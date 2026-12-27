@@ -90,7 +90,7 @@ use blaze_launch::wire::RecordId;
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::Symbol;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 /// The list's magic: the form's name; its version follows it ([`VERSION`]).
 pub(crate) const MAGIC: [u8; 8] = *b"blzstart";
@@ -418,7 +418,7 @@ pub(crate) struct Rows {
     data: crate::guarded::Scratch<Datum>,
     named: crate::guarded::Scratch<Symbol>,
     values: crate::guarded::Scratch<u8>,
-    groups: blaze_own::cap::Vec<Spans>,
+    groups: std::vec::Vec<Spans>,
     /// The rows the groups take in a list.
     rows: usize,
 }
@@ -436,7 +436,7 @@ impl<'a> Rows {
             data: crate::guarded::Scratch::new(alloc),
             named: crate::guarded::Scratch::new(alloc),
             values: crate::guarded::Scratch::new(alloc),
-            groups: blaze_own::cap::Vec::new(),
+            groups: std::vec::Vec::new(),
             rows: 0,
         }
     }

@@ -8,7 +8,6 @@
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 
-#[cfg(test)]
 extern crate alloc;
 
 pub mod mfunc;
@@ -17,7 +16,7 @@ pub mod mra_chordal;
 pub use mra::mra_fast;
 
 /// Scratch storage paired with the allocator that must release it on every exit.
-pub struct ScratchVecGuard<'a, T>(pub blaze_own::cap::Vec<T>, blaze_own::Alloc<'a>);
+pub struct ScratchVecGuard<'a, T>(pub alloc::vec::Vec<T>, blaze_own::Alloc<'a>);
 
 impl<'a, T> ScratchVecGuard<'a, T> {
     pub fn as_slice(&self) -> &[T] {
@@ -40,8 +39,8 @@ impl<'a, T> ScratchVecGuard<'a, T> {
         self.1
     }
 
-    pub fn into_vec(mut self) -> blaze_own::cap::Vec<T> {
-        core::mem::replace(&mut self.0, blaze_own::cap::Vec::new())
+    pub fn into_vec(mut self) -> alloc::vec::Vec<T> {
+        core::mem::replace(&mut self.0, alloc::vec::Vec::new())
     }
 }
 
@@ -52,7 +51,7 @@ impl<T> Drop for ScratchVecGuard<'_, T> {
 }
 
 pub fn guard_scratch<'a, T>(
-     vec: blaze_own::cap::Vec<T>,
+     vec: alloc::vec::Vec<T>,
     alloc: blaze_own::Alloc<'a>,
 ) -> ScratchVecGuard<'a, T> {
     ScratchVecGuard(vec, alloc)
@@ -60,7 +59,7 @@ pub fn guard_scratch<'a, T>(
 
 /// Keeps capability-owned scratch alive until its last use, including error paths.
 pub fn scratch_vec<'a, T>(
-     vec: blaze_own::cap::Vec<T>,
+     vec: alloc::vec::Vec<T>,
     alloc: blaze_own::Alloc<'a>,
 ) -> ScratchVecGuard<'a, T>
 {

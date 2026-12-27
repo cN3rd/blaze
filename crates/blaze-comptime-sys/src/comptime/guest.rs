@@ -6,7 +6,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 
 use crate::comptime::call::{Answer, Call, CallKind, SysError, Want};

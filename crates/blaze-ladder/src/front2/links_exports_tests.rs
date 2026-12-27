@@ -5,7 +5,8 @@
 //! A child of `links` (its `mod` line is in links.rs, `#[cfg(test)]`), so it reads `Gather`.
 
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::{Bump, Erased};
+use blaze_own::Bump;
+use blaze_own::Erased;
 use blaze_surface::{Edition, ItemIndex};
 
 use super::{CrateExport, CrateInit, CrateLinks, Entry, Gather, KeyFor, LinksError, TextOf};
@@ -125,7 +126,7 @@ static CFG_OUT_INIT: extern \"C\" fn() = f;\n";
     );
 
     // Round-trip through `native_links::write_table` / `open_table` (TABLE_FORM 2).
-    let mut table_bytes = blaze_own::cap::Vec::new();
+    let mut table_bytes = std::vec::Vec::new();
     crate::must_ok({ crate::native_links::write_table(&links, &mut table_bytes) }, "write_table");
     let opened = match crate::must_ok(crate::native_links::open_table(table_bytes.as_slice(), alloc), "open_table") {
         crate::native_links::Table::Links(opened) => opened,

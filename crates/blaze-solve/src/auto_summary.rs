@@ -27,10 +27,11 @@
 //! through an ADT's own fields is the search graph's coinductive cycle, as the Reference has
 //! it, and polymorphic recursion overflows where it did.
 
+use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::{CompactVec, SmallVec, Vec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use crate::guarded::{Guarded, guard};
 
@@ -63,12 +64,12 @@ pub struct Summaries<'a> {
 }
 
 struct SummaryColumns {
-    rows: CompactVec<Row>,
-    params: CompactVec<u32>,
-    opaque: CompactVec<u32>,
-    reads: CompactVec<u32>,
+    rows: Vec<Row>,
+    params: Vec<u32>,
+    opaque: Vec<u32>,
+    reads: Vec<u32>,
     /// The ADTs being summarized, outermost first, bounded by MAX_NEST.
-    stack: SmallVec<Def>,
+    stack: Vec<Def>,
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
@@ -86,11 +87,11 @@ impl<'a> Summaries<'a> {
         Summaries {
             by: Map::with_hasher_in(FixedState::default(), alloc),
             columns: guard(SummaryColumns {
-                rows: CompactVec::new(),
-                params: CompactVec::new(),
-                opaque: CompactVec::new(),
-                reads: CompactVec::new(),
-                stack: SmallVec::new(),
+                rows: Vec::new(),
+                params: Vec::new(),
+                opaque: Vec::new(),
+                reads: Vec::new(),
+                stack: Vec::new(),
             }, alloc),
         }
     }

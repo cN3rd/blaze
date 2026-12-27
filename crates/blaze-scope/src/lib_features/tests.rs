@@ -3,8 +3,8 @@
 //! side's `wasm32-wasip1` and the host.
 
 use std::println;
-use std::string::String as StdString;
-use std::vec::Vec as StdVec;
+use alloc::string::String as StdString;
+use alloc::vec::Vec as StdVec;
 
 use crate::resolve::SourceTexts;
 use crate::task::Cfg;

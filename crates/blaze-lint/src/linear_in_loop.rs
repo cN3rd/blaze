@@ -81,7 +81,7 @@ fn classify_type_at(text: &str, toks: &[Tok], match_pos: &[u32], mut at: usize) 
         }
         return LocalKind::Other;
     }
-    // Path ending in a known collection type name (e.g. `blaze_own::cap::Vec<T>`, `HashSet<..>`).
+    // Path ending in a known collection type name (e.g. `std::vec::Vec<T>`, `HashSet<..>`).
     if is_double_colon(toks, at) {
         at += 2;
     }

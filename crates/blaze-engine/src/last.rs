@@ -39,8 +39,9 @@ use blaze_answer::{AnswerError, CellDigest, Flags, LinesKey, Serial, TreeDigest}
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
 use blaze_id::ContentId;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use crate::engine::{CellId, Phase, Planned};
 

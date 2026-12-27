@@ -29,7 +29,8 @@ use blaze_export::native_so::{SoError, write};
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region, TlsReloc};
 use blaze_native::libraries::{Library, LibraryKind, Source, source};
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 const RTLD_NOW: core::ffi::c_int = 0x2;

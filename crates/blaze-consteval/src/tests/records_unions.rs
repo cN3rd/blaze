@@ -172,8 +172,8 @@ fn check_and_eval_u32(fx: &Fx, bv: &BodyView<'_>, owner: ItemKey, lit_text: &str
     u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
-fn ranges_for(n: usize) -> blaze_own::Vec<Range, Alloc<'static>> {
-    let mut out = blaze_own::Vec::with_capacity_in(n, heap());
+fn ranges_for(n: usize) -> alloc::vec::Vec<Range, Alloc<'static>> {
+    let mut out = alloc::vec::Vec::with_capacity_in(n, heap());
     for i in 0..n {
         let s = u32::try_from(i).unwrap_or(0);
         out.push(Range { start: s, end: s + 1 });

@@ -22,7 +22,9 @@ use blaze_export::{
     SlotDirectory, SlotTable, SlotTableCodecError, plan_inplace_patch_par,
 };
 use blaze_mem::Frame;
-use blaze_own::{SharedAlloc, String, Vec};
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 use std::path::Path;
 
 use crate::CliError;
@@ -419,7 +421,7 @@ impl ExportRunner for CliExportRunner<'_> {
 pub(super) struct LinkedExport<'a> {
     // The caller can publish the sidecar on a worker while this guard stays alive.
     pub(super) output: LockedOutput<'a>,
-    pub(super) next_slot_table_bytes: Option<blaze_own::cap::Vec<u8>>,
+    pub(super) next_slot_table_bytes: Option<std::vec::Vec<u8>>,
     pub(super) exported: Exported,
     pub(super) link_times: ExportLinkTimes,
     pub(super) delta_report: DeltaLinkReport,
@@ -539,7 +541,7 @@ pub(super) fn link_export_program<'a>(
 /// Bind the lock and snapshot to the same destination, including fast launcher clones.
 pub(super) struct LockedOutput<'a> {
     path: &'a str,
-    sidecar: blaze_own::cap::String,
+    sidecar: std::string::String,
     _lock: Option<OutputLock>,
 }
 
@@ -920,7 +922,7 @@ fn encode_slots(
     slots: &SlotTable<'_>,
     frame: &Frame,
     heap: &'static blaze_own::Heap,
-) -> Result<blaze_own::cap::Vec<u8>, CliError> {
+) -> Result<std::vec::Vec<u8>, CliError> {
     let alloc = heap.alloc();
     ({ slots.encode(alloc) }).map(|bytes| bytes).map_err(|why| {
         box_err(
@@ -1206,7 +1208,7 @@ pub(super) enum IncrementalPatchAttempt {
         link_times: ExportLinkTimes,
         relocated_fns: usize,
         exported: Exported,
-        encoded_slots: Option<blaze_own::cap::Vec<u8>>,
+        encoded_slots: Option<std::vec::Vec<u8>>,
         patched_fns: usize,
         total_fns: usize,
         touched_pages: usize,

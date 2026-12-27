@@ -8,8 +8,8 @@
 //! raw pointer (for a local auto trait) when it holds for each constituent.
 
 use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
+use std::string::String;
+use std::vec::Vec;
 
 use blaze_own::Alloc;
 
@@ -52,7 +52,7 @@ fn chains(text: &str) -> Result<Vec<(Vec<Reached>, Leaf)>, String> {
                 world.names.case_sized(&mut a, case.line, &sized, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
                 world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
             }
-            let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+            let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
             let env = solver.env(&mut tys, &world, &env_cl, &mut reads).map_err(|s| format!("the env: {s:?}"))?;
             let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
             let why = solver

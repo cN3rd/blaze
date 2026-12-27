@@ -12,7 +12,9 @@ use blaze_own::cap::VecCompat;
 use blaze_format::{FormatError, Record, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_own::cap::{BrandedVecIdx, Vec};
-use blaze_own::{Alloc, BrandedAlloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
 
 use crate::scratch::{dedup_prefix, scoped_vec};
 

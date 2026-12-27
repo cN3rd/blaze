@@ -44,7 +44,7 @@ use blaze_emit::Isa;
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::func::RefKind;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_typeck::{ItemKey, List, PTys};
 
 use crate::body_ids::DeclaredList;

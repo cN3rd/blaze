@@ -3,7 +3,8 @@ use core::time::Duration;
 
 use blaze_machine::{Batch, Chain, ChainOutcome, DriveOpts, Handler, Machine, Perform, Request, Turn, drive};
 use blaze_own::testing::heap;
-use blaze_own::{Alloc, with_brand};
+use blaze_own::Alloc;
+use blaze_own::with_brand;
 use blaze_sim::{Broke, Config};
 
 use super::{

@@ -4,7 +4,9 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
-use blaze_own::{Alloc, AllocFailure, cap::VecCompat};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::cap::VecCompat;
 use blaze_tool_rt::guarded::Scratch;
 use object::Object;
 

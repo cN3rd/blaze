@@ -1,7 +1,11 @@
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 use hashbrown::HashSet;
-use blaze_own::{Alloc, BTreeSet, FixedVec, String, format_in};
+use blaze_own::Alloc;
+use alloc::collections::BTreeSet;
+use blaze_own::FixedVec;
+use blaze_own::String;
+use blaze_own::format_in;
 
 use super::*;
 

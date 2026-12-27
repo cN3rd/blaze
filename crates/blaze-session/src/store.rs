@@ -30,7 +30,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_cas::plain::{ExtentError, ExtentSpec, Lent, Liveness, Settings, Snapshot};
 use blaze_core::Driver;
-use blaze_own::{Alloc, Arc, Share};
+use blaze_own::Alloc;
+use std::sync::Arc;
+use blaze_own::Share;
 use core::alloc::Allocator;
 use std::alloc::Global;
 
@@ -329,15 +331,15 @@ impl blaze_cas::plain::Par for CxPar {
         grain: usize,
         alloc: A,
         f: impl Fn(usize, usize) -> R + Sync,
-    ) -> blaze_own::Vec<R, A> {
+    ) -> std::vec::Vec<R, A> {
         if count == 0 {
-            return blaze_own::Vec::new_in(alloc);
+            return std::vec::Vec::new_in(alloc);
         }
         let step = grain.max(1);
         let chunks = 1 + (count - 1) / step;
         let w = self.workers();
         if chunks <= 1 || w <= 1 {
-            let mut out = blaze_own::Vec::with_capacity_in(chunks, alloc);
+            let mut out = std::vec::Vec::with_capacity_in(chunks, alloc);
             let mut lo = 0usize;
             while lo < count {
                 let hi = lo.saturating_add(step).min(count);
@@ -358,7 +360,7 @@ impl blaze_cas::plain::Par for CxPar {
                 *value = Some(f(lo, lo.saturating_add(step).min(count)));
             }
         });
-        let mut out = blaze_own::Vec::with_capacity_in(chunks, alloc);
+        let mut out = std::vec::Vec::with_capacity_in(chunks, alloc);
         for (idx, slot) in slots.into_iter().enumerate() {
             out.push(slot.unwrap_or_else(|| {
                 let lo = idx * step;
@@ -517,7 +519,7 @@ pub(crate) struct Clash {
     pub(crate) payload_at: Option<usize>,
     /// When the read lists differ: the names only the held record read and only the put one
     /// did, so a read list that is not a function of the key's inputs shows which reads moved.
-    pub(crate) apart: Option<blaze_own::Box<Apart, Global>>,
+    pub(crate) apart: Option<std::boxed::Box<Apart, Global>>,
     /// The file a whole record's own path entry names.
     pub(crate) path: Option<blaze_own::String<Global>>,
     pub(crate) label: Option<blaze_own::String<Global>>,
@@ -538,7 +540,7 @@ pub(crate) struct Apart {
 
 impl Apart {
     /// `held` and `put`, each sorted by name (a record's reads are): one merge.
-    fn of(held: impl Iterator<Item = Name>, put: impl Iterator<Item = Name>) -> blaze_own::Box<Apart, Global> {
+    fn of(held: impl Iterator<Item = Name>, put: impl Iterator<Item = Name>) -> std::boxed::Box<Apart, Global> {
         let mut apart = Apart { held: blaze_own::FixedVec::new(), put: blaze_own::FixedVec::new(), more_held: 0, more_put: 0 };
         let keep = |list: &mut blaze_own::FixedVec<Name, APART_NAMES>, more: &mut usize, name: Name| {
             if list.try_push(name).is_err() {
@@ -548,7 +550,7 @@ impl Apart {
         let (mut held, mut put) = (held.peekable(), put.peekable());
         loop {
             match (held.peek().copied(), put.peek().copied()) {
-                (None, None) => return blaze_own::Box::new_in(apart, Global),
+                (None, None) => return std::boxed::Box::new_in(apart, Global),
                 (Some(h), Some(p)) if h == p => {
                     held.next();
                     put.next();
@@ -1206,7 +1208,7 @@ pub(crate) enum StoreTeardown {
 /// Keep the names until remote completion, checkpoints and all puts have finished.
 pub(crate) enum CertificateRenewals<'f> {
     Check {
-        names: blaze_own::Vec<blaze_own::String<&'f blaze_mem::Frame>, &'f blaze_mem::Frame>,
+        names: std::vec::Vec<blaze_own::String<&'f blaze_mem::Frame>, &'f blaze_mem::Frame>,
         toolchain: blaze_toolchain::ToolchainId,
     },
     PinnedJit { cert: ContentId, frame: &'f blaze_mem::Frame },

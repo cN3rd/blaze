@@ -6,7 +6,10 @@ use blaze_own::cap::VecCompat;
 use core::fmt::Write;
 
 use blaze_lex::{SkipOptions, Token, TokenKind};
-use blaze_own::{Alloc, cap::{String, Vec}, testing::heap};
+use blaze_own::Alloc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use blaze_own::testing::heap;
 use blaze_sim::{Broke, Config, Tape};
 
 use super::{

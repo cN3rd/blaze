@@ -27,7 +27,8 @@
 //! it may be read back from memory or a callee after the resume), is never read after a
 //! suspension, so its bytes need not outlive the poll that wrote them.
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::{guard_vec, GuardedVec};
 use core::alloc::Allocator;
 

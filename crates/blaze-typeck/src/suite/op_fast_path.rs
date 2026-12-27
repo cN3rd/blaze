@@ -17,7 +17,7 @@
 //! - Both types are known (no inference variable, no projection, no type parameter): nothing is
 //!   left for an obligation to infer.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use crate::body::{BinOp, Expr, UnOp};
 use crate::fixture::{Bb, Fx};

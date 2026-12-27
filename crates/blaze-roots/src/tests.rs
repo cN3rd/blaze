@@ -11,7 +11,10 @@
 use core::fmt;
 
 use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, CollectIn, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::CollectIn;
+use blaze_own::String;
+use alloc::vec::Vec;
 use blaze_sim::{Broken, Config, NoPlant, Planted, Tape, check, controls};
 
 use crate::{

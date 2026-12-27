@@ -4,7 +4,8 @@
 // #![blaze::sans_io]
 
 use std::io::Read as _;
-use blaze_own::{AllocFailure, Int};
+use blaze_own::AllocFailure;
+use blaze_own::Int;
 use crate::git_store::oid::Oid;
 
 /// Why a pack was refused.

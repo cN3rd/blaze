@@ -5,7 +5,8 @@ use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use blaze_ids::ContentId;
-use blaze_own::{DropWith, Erased};
+use blaze_own::DropWith;
+use blaze_own::Erased;
 use blaze_own::cap::VecDeque;
 
 use super::dense::{CrateIdx, DenseShardId, DenseShardWorld, InsertError, LocalItemIdx, ShardPhase};
@@ -118,7 +119,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
             return Ok(false);
         };
         let scratch = self.queue.alloc.handle();
-        let mut bytes = crate::guarded::scratch(blaze_own::cap::Vec::new(), scratch);
+        let mut bytes = crate::guarded::scratch(alloc::vec::Vec::new(), scratch);
         let digest = {  self.dense.encode(id, &mut bytes) }
             .map_err(|error| FlushError::Format(id, error))?;
         sink.write(id, digest, &bytes).map_err(|error| FlushError::Write(id, error))?;

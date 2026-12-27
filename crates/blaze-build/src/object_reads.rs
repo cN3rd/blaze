@@ -1,6 +1,8 @@
 //! Trait-shape dependencies for the instance key, gathered before codegen.
 
-use blaze_own::{Alloc, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 
 use blaze_typeck::{
     AdjustKind, AdtKind, BodyView, Checked, Expr, ExprId, ItemKey, List, PNode, PTy,

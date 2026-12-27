@@ -1,6 +1,7 @@
 //! Whole-file partitioning and deterministic merge of head task results.
 
-use blaze_own::{SharedAlloc, Vec};
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 
 /// Explicit job controls can request cuts smaller than the command's fixed item budget.
 const LARGE_FILE_MIN_TASKS: usize = 64;

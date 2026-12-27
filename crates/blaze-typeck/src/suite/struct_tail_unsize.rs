@@ -23,7 +23,7 @@
 //! Without the struct arm in `coerce_unsized` (rules/coerce.rs), (a) is E0308. (b) and (c) pass
 //! either way: they pin that the solver's rule, not the site, refuses what it must.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::columns::Checked;

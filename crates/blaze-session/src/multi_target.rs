@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Heap};
+use blaze_own::Alloc;
+use blaze_own::Heap;
 use blaze_scope::resolve::SharedOutline;
 use blaze_zir::file_items::Outline;
 use std::path::{Component, Path};

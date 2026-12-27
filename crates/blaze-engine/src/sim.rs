@@ -12,7 +12,8 @@ use ::alloc::vec::Vec as StdVec;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, Key, Kind, Name, Tool};
 use blaze_id::ContentId;
-use blaze_own::{SharedAlloc, Vec};
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 use blaze_sim::{Broke, Config as SimConfig, Tape, check, control};
 
 use crate::pages::bep7::{sat_u32, sat_u64, sat_usize};
@@ -622,7 +623,7 @@ impl History {
             serial: 0,
             store: BTreeMap::new(),
             root: None,
-            causes: blaze_own::BTreeMap::new_in(alloc()),
+            causes: alloc::collections::BTreeMap::new_in(alloc()),
             pages: PagesPlant::None,
         }
     }
@@ -764,10 +765,10 @@ impl History {
             oracle(ours.report.entered == 0, || format!("request {serial}: nothing changed and {} entered", ours.report.entered))?;
         }
         let step = Step { entered: ours.entered.iter().copied().collect(), causes: ours.causes.iter().copied().collect(), prints: here_prints, report: ours.report };
-        let causes = core::mem::replace(&mut self.causes, blaze_own::BTreeMap::new_in(alloc()));
+        let causes = core::mem::replace(&mut self.causes, alloc::collections::BTreeMap::new_in(alloc()));
         // A record key a row: the driver's, here one function of the row, so the section is
         // written and read back with every answer.
-        let mut records = blaze_own::BTreeMap::new_in(alloc());
+        let mut records = alloc::collections::BTreeMap::new_in(alloc());
         for (name, row) in ours.answer.rows.iter() {
             records.insert(*name, blaze_drive::key::Key(ContentId::of("sim record key", &[row.key.0.0, row.out.0].concat())));
         }

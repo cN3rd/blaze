@@ -9,7 +9,8 @@
 //! reads the same. With a width, the lines of the box wrap at words; a command never wraps,
 //! so it pastes whole.
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use crate::frame::text::{PATH_PUNCTUATION, encoded, escape_edit, wrap_preserving_spaces};
 use crate::ui::visible_width;

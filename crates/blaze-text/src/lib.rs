@@ -150,8 +150,6 @@
 // #![deny(blaze::process_static)]
 #![feature(allocator_ext)]
 
-// The tests compare against `core::fmt` through `alloc::format!`.
-#[cfg(test)]
 extern crate alloc;
 
 pub mod adapt;

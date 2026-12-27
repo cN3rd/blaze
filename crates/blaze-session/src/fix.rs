@@ -20,7 +20,8 @@
 //! renamed over the old, the directory synced): a crash leaves each file old or new, never a part.
 
 use blaze_drive::Name;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use blaze_report::frame::words::{Area, HelpKind};
 use blaze_mem::Frame;
@@ -364,7 +365,7 @@ fn choose<'s, 'a, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str], frame
     labels.dedup();
     by_id.sort_unstable_by_key(|&(at, finding)| (finding.id.full, at));
     by_id.dedup_by(|a, b| a.1.id.full == b.1.id.full);
-    let mut seen = blaze_own::BTreeSet::new_in(frame);
+    let mut seen = std::collections::BTreeSet::new_in(frame);
     for &selector in selectors {
         if !seen.insert(selector) {
             continue;

@@ -20,7 +20,9 @@ use core::{hash::BuildHasher, hash::Hash, hash::Hasher};
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, Erased, cap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::cap;
 use crate::{GuardedVec, guard_filled, guard_vec, index, scratch_vec};
 
 use crate::{

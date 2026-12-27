@@ -16,7 +16,8 @@
 
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 use blaze_text::Writes as _;
 
 /// Four-byte packet magic identifying the blaze LAN peer protocol.

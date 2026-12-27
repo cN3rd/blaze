@@ -24,7 +24,8 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 use toml_edit::Document;
 
 use super::profile::BuiltinProfile;

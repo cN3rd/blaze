@@ -75,7 +75,7 @@ use blaze_own::cap::VecCompat;
 use blaze_flow::flow::{Block, BorrowKind, Flow, Local, Operand, Origin, Place, Proj, Stmt, StmtKind, Value};
 use blaze_flow::{LocalBorrowState, ScratchVec};
 use blaze_own::blaze_int::Cast;
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use blaze_typeck::drop_with::{BindingForm, BorrowState};
 use blaze_typeck::{BodyView, CaptureKind, Checked, ClosureKind, Def, Expr, ExprId, ItemKey, Mutbl, PNode, PTy, PTys, Pat, PatId};
 use core::alloc::Allocator;
@@ -774,7 +774,7 @@ type SavedRow = (Place, u8, Option<blaze_flow::flow::Span>);
 
 /// A flow and its lowering tables, kept until every required body lowers successfully.
 struct Checkable<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone> {
-    lower: blaze_own::Box<crate::lower::Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>,
+    lower: alloc::boxed::Box<crate::lower::Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>,
     flow: Flow<A>,
     hooks: Hooks<A>,
     of: Of,
@@ -987,7 +987,7 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
     let (mut l, flow) = if body.coroutine.is_some() {
         crate::lower::coroutine::lower_async_linear(body, ck, body.root, facts, alloc).map_err(NotChecked::Lowering)?
     } else {
-        let mut l: blaze_own::Box<crate::lower::Lower<'_, '_, F, A, crate::lower::one_call::Production>, A> = crate::lower::Lower::new(body, ck, facts, alloc);
+        let mut l: alloc::boxed::Box<crate::lower::Lower<'_, '_, F, A, crate::lower::one_call::Production>, A> = crate::lower::Lower::new(body, ck, facts, alloc);
         l.lin = Some(Hooks::new_in(alloc));
         l.run().map_err(NotChecked::Lowering)?;
         let flow = l.take_flow(crate::lower::range_of(body, body.root)).map_err(NotChecked::Lowering)?;
@@ -1038,7 +1038,7 @@ pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>
 
     // A marked type that is `Copy`: a copy is a second value that must be ended, made where no
     // move is (linear.md "Copy"), so no flow can hold it to one end.
-    let mut copied = blaze_own::BTreeSet::new_in(alloc);
+    let mut copied = alloc::collections::BTreeSet::new_in(alloc);
     let sites = ck.expr_ty.iter().zip(body.expr_ranges.iter()).chain(ck.pat_ty.iter().zip(body.pat_ranges.iter()));
     for (&t, r) in sites {
         let Ok(PNode::Adt(k, _)) = types.tys.node(t) else { continue };

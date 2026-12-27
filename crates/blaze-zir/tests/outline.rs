@@ -1305,7 +1305,7 @@ fn token_record_of<'a>(
     text: &str,
     arena: blaze_own::Arena<'a>,
 ) -> Result<blaze_tokens::Tokens<'a>, String> {
-    use blaze_own::cap::Vec;
+    use std::vec::Vec;
 
     let alloc = arena.alloc();
     let stream = blaze_expand::lex(text, Edition::E2024, alloc)

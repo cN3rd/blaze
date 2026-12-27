@@ -3,7 +3,8 @@
 use core::alloc::Allocator;
 use core::ops::Range;
 
-use blaze_own::{Erased, cap::Vec};
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::func::{
     AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, CompoundRec, FnAttrs, Head, IntrinsicRec,

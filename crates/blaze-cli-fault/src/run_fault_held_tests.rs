@@ -4,7 +4,7 @@
 //! registers it says the register and that none were sent; a row whose value is not known says
 //! no value. The line is written into a buffer on the stack (no heap in this file).
 
-use std::boxed::Box;
+use alloc::boxed::Box;
 use core::fmt::{self, Write as _};
 
 use blaze_code::record::{Held, SUBJECT_SHOWN, Subject, TrapKind, TrapRow};
@@ -12,7 +12,9 @@ use blaze_code::trap;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::fault::{Arm64, Fault, Placed, Regs, Signal, Spot};
 use blaze_launch::wire::run::Symbol;
-use blaze_own::{Erased, Inline, Vec};
+use blaze_own::Erased;
+use blaze_own::Inline;
+use alloc::vec::Vec;
 use blaze_tier::record::{Emitted, Sealed, encode, seal};
 use blaze_typeck::ItemKey;
 

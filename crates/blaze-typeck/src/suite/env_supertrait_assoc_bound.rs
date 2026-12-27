@@ -27,7 +27,7 @@
 //! type than `Self` is not implied: the Reference, "Traits", "Supertraits";
 //! rust-lang/rust#20671): E0277 at the call.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

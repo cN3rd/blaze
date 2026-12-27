@@ -65,7 +65,7 @@ pub(crate) mod sections {
         ALIGN, FORM, HEAD, MAGIC, SECTIONS, Section, Sections, SectionsError, next_section, sections,
     };
 
-    pub(crate) fn write(unresolved: u32, parts: [&[u8]; SECTIONS]) -> blaze_own::Box<[u8], super::Global> {
+    pub(crate) fn write(unresolved: u32, parts: [&[u8]; SECTIONS]) -> std::boxed::Box<[u8], super::Global> {
         blaze_cli_records::sections::write(unresolved, parts, super::Global)
     }
 
@@ -865,7 +865,7 @@ impl Reader {
         crate::sweep::read_checkout_file(&self.root, path, &mut bytes).ok()?;
         // Held to the end of the command, in the names frame: the bytes and their header both
         // (the header was a box of the global heap until 2026-11-21).
-        let held = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(bytes, &self.frame));
+        let held = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(bytes, &self.frame));
         Some(held.as_slice())
     }
 }
@@ -949,7 +949,7 @@ impl Records<'static> for Folder<'_> {
 /// One crate made this command: its payload, out, and the checkout files its resolution read.
 pub(crate) struct Resolved {
     /// The record's payload ([`sections::write`]).
-    payload: blaze_own::Vec<u8, Global>,
+    payload: std::vec::Vec<u8, Global>,
     /// The digest both check drivers publish for this resolution.
     pub(crate) out: ContentId,
     /// Each checkout file read, checkout-relative, sorted and without repeats.
@@ -1013,13 +1013,13 @@ impl Resolved {
 /// Constructs a clean [`Resolved`] for a host toolchain crate reused from
 /// `crate::native_sysroot` (zero checkout reads, zero workspace-member findings).
 pub(crate) fn resolved_from_host_sysroot(
-    payload: blaze_own::Box<[u8], Global>,
+    payload: std::boxed::Box<[u8], Global>,
     out: ContentId,
     expansions: crate::work::Extras,
     kept: blaze_own::SharedAlloc<'static>,
 ) -> Resolved {
     Resolved {
-        payload: blaze_own::Box::into_vec(payload),
+        payload: std::boxed::Box::into_vec(payload),
         out,
         files: std::vec::Vec::new(),
         absent: std::vec::Vec::new(),
@@ -1037,7 +1037,7 @@ pub(crate) fn resolved_from_host_sysroot(
 
 /// A resolved crate's payload ([`sections::write`]) with its unresolved paths as findings.
 struct ScopeRecord {
-    payload: blaze_own::Vec<u8, Global>,
+    payload: std::vec::Vec<u8, Global>,
     findings: PathFindings,
     unresolved: u32,
     /// Why the tests section is empty though the unit is a test unit.
@@ -1056,10 +1056,10 @@ struct ScopeRecord {
     items_out: ContentId,
 }
 
-type KeptBytes = blaze_own::Vec<u8, blaze_own::SharedAlloc<'static>>;
+type KeptBytes = std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>;
 
 fn append_section<A: core::alloc::Allocator>(
-    payload: &mut blaze_own::Vec<u8, A>,
+    payload: &mut std::vec::Vec<u8, A>,
     places: &mut [(usize, usize); sections::SECTIONS],
     idx: usize,
     bytes: &[u8],
@@ -1145,7 +1145,7 @@ fn encode_expansions_in(
         .map_err(|error| unwritten(blaze_own::text::format(alloc, core::format_args!("{error}")).as_str()))?;
     let unique = prepared.unique();
     let n_rec = unique.len();
-    let compress_chunk = |chunk: &[(&str, &[u8])]| -> Result<blaze_own::Vec<(ContentId, blaze_own::Vec<u8, _>), _>, Unwritten> {
+    let compress_chunk = |chunk: &[(&str, &[u8])]| -> Result<std::vec::Vec<(ContentId, std::vec::Vec<u8, _>), _>, Unwritten> {
         let max_raw: usize = chunk.iter().map(|(text, col)| text.len().saturating_add(col.len())).max().unwrap_or(0);
         // ZstdEncoder state (~512 KiB) + 3 growing scratch buffers: tight 4 MiB floor instead
         // of 32 MiB per worker, scaling automatically for unusually large expansions.
@@ -1164,7 +1164,7 @@ fn encode_expansions_in(
         }
         result
     };
-    let mut flat = blaze_own::Vec::with_capacity_in(n_rec, g);
+    let mut flat = std::vec::Vec::with_capacity_in(n_rec, g);
     let par_workers = usize::try_from(workers.get()).unwrap_or(1);
     if par_workers > 1 && n_rec >= 128 {
         let chunk_size = (1 + (n_rec - 1) / par_workers).max(32);
@@ -1196,10 +1196,10 @@ fn encode_expansions_in(
     let (dir_bytes, order) = prepared
         .finish_directory(&stored_keys, alloc)
         .map_err(|error| unwritten(blaze_own::text::format(alloc, core::format_args!("{error}")).as_str()))?;
-    let mut records = blaze_own::Vec::with_capacity_in(n_rec, g);
+    let mut records = std::vec::Vec::with_capacity_in(n_rec, g);
     for &u in order.iter() {
         if let Some(slot) = flat.get_mut(u) {
-            let (key, bytes) = core::mem::replace(slot, (ContentId::default(), blaze_own::Vec::new_in(g)));
+            let (key, bytes) = core::mem::replace(slot, (ContentId::default(), std::vec::Vec::new_in(g)));
             records.push((key, bytes));
         }
     }
@@ -1422,7 +1422,7 @@ fn scope_record_with_scratch<'a>(workers: core::num::NonZeroU32, done: &blaze_sc
             total_len = total_len.checked_add(sec7_est).filter(|&end| end <= (usize::MAX >> 1))
                 .ok_or_else(|| unwritten("payload", "cell table reservation overflow".into()))?;
         }
-        let mut payload = blaze_own::Vec::with_capacity_in(total_len, Global);
+        let mut payload = std::vec::Vec::with_capacity_in(total_len, Global);
         payload.resize(sections::HEAD, 0);
         let pending = Some((sec2, sec3, sec4, sec5, sec6));
         (payload, unresolved_count, tests_refused, test_marks, extras, expansions_out, names_out, items_out, pending)
@@ -1435,7 +1435,7 @@ fn scope_record_with_scratch<'a>(workers: core::num::NonZeroU32, done: &blaze_sc
         let initial_cap = done.record.len().checked_mul(4).and_then(|n| sections::HEAD.checked_add(n))
             .filter(|&end| end <= (usize::MAX >> 1))
             .ok_or_else(|| unwritten("payload", "initial section reservation overflow".into()))?;
-        let mut payload = blaze_own::Vec::with_capacity_in(initial_cap, Global);
+        let mut payload = std::vec::Vec::with_capacity_in(initial_cap, Global);
         payload.resize(sections::HEAD, 0);
         // Section 0: Exports. Section 1: Inner (omitted on disk).
         append_section(&mut payload, &mut places, 0, &done.record);
@@ -1969,7 +1969,7 @@ impl<'f> NamesWorld<'f> {
     #[cfg(feature = "sandbox")]
     pub(crate) fn proc_places(&self, heap: blaze_own::SharedAlloc<'static>) -> impl ExactSizeIterator<Item = (LockId, blaze_world::Place<'static>)> + '_ {
         use blaze_world::Place;
-        let keep = move |dir: &str| &*blaze_own::Box::leak_static(blaze_own::String::from_str_in(dir, heap).into_boxed_str());
+        let keep = move |dir: &str| &*std::boxed::Box::leak_static(blaze_own::String::from_str_in(dir, heap).into_boxed_str());
         self.placed.iter().map(move |&(id, place)| {
             // Pack views borrow the command's mapped source records. Only their directory and
             // the checkout/path directories can point into the Names frame.
@@ -2615,7 +2615,7 @@ pub(crate) fn world_with_mapped<'f>(
     let list: &'static [u8] = {
         let list = blaze_world::crate_list::encode_with(&made.world, &made, heap).map_err(NamesError::List)?;
         // Keep the owner alongside the encoded bytes borrowed by Names, without copying the list.
-        blaze_own::Box::leak_static(blaze_own::Box::new_in(list, heap)).as_slice()
+        std::boxed::Box::leak_static(std::boxed::Box::new_in(list, heap)).as_slice()
     };
     let names = Names::of_list(list, None, heap)?;
     // THE ORACLE, under test (names.rs `differences_from`): every answer the planners take from
@@ -2685,7 +2685,7 @@ fn make_world<'f>(
         opened.graph_decodes.set(opened.graph_decodes.get().saturating_add(1));
         blaze_unit_graph::record::decode(graph_record, frame_alloc).map_err(NamesError::Graph)?
     };
-    let decoded: &'static blaze_unit_graph::record::Decoded<'static> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(decoded, frame));
+    let decoded: &'static blaze_unit_graph::record::Decoded<'static> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(decoded, frame));
     let graph = &decoded.graph;
     let mut shelf = {
         crate::toolchain::HomeShelf::open_ensured(env, home_root, frame).map_err(NamesError::Shelf)?
@@ -2755,7 +2755,7 @@ fn make_world<'f>(
         let listed = {
             blaze_world::open_list_light(&mut shelf, env.toolchain, env.target.as_str(), graph, lock, &mut packages, bump).map_err(&world_err)?
         };
-        let listed: &'f Listed<'f, crate::toolchain::Held<'static>> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(listed, frame));
+        let listed: &'f Listed<'f, crate::toolchain::Held<'static>> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(listed, frame));
         let world = {
             blaze_world::world_from_list(graph, lock, listed, &stored, &mut packages, checkout, bump).map_err(&world_err)?
         };
@@ -2774,7 +2774,7 @@ fn make_world<'f>(
         let listed = {
             blaze_world::open_list(&mut shelf, env.toolchain, env.target.as_str(), graph, lock, &mut packages, bump).map_err(&world_err)?
         };
-        let listed: &'f Listed<'f, crate::toolchain::Held<'static>> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(listed, frame));
+        let listed: &'f Listed<'f, crate::toolchain::Held<'static>> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(listed, frame));
         let world = {
             blaze_world::world(graph, lock, listed, &mut packages, checkout, bump).map_err(&world_err)?
         };
@@ -3168,8 +3168,8 @@ mod unresolved_tests {
         let mut message = std::vec::Vec::new_in(alloc);
         super::unresolved_args(&mut message, why, kind, segments, segment);
         let args: std::vec::Vec<_> = core::str::from_utf8(&message).unwrap_or_else(|e| panic!("diagnostic text: {e:?}")).split('\x1f').collect();
-        let mut headline = blaze_own::cap::String::new();
-        let mut label = blaze_own::cap::String::new();
+        let mut headline = std::string::String::new();
+        let mut label = std::string::String::new();
         let code = {
             say(Area::Cli, super::rule_of(why), &args, &mut headline, &mut label, alloc)
         }.unwrap_or_else(|e| panic!("unresolved wording: {e:?}"));

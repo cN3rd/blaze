@@ -92,7 +92,8 @@ use blaze_launch::wire::tier_up::{TierUpDown, TierUpReady, TierUpRequest, TierUp
 use blaze_launch::wire::{List, RecordId, WireError, split};
 use blaze_launch::{MOST_BOOT_IMAGE_BYTES, Slot, Thread, Tier, Txn};
 use blaze_own::blaze_int::idx as index_of;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_run::first_call::{self, Do, FirstCall, Woken};
 use blaze_run::{CodeRef, FindingsRef, Nanos, SlotId, ThreadId, Why};
 
@@ -7977,7 +7978,9 @@ mod boot_image_native_tests {
     use blaze_native::Platform;
     use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region};
     use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source as native_lib_source};
-    use blaze_own::{Alloc, SharedAlloc, cap};
+    use blaze_own::Alloc;
+    use blaze_own::SharedAlloc;
+    use blaze_own::cap;
     use crate::guarded::{Guarded, guard};
     use blaze_run::SlotId;
 

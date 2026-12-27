@@ -18,7 +18,12 @@ use core::cell::Cell;
 
 use hashbrown::HashMap;
 use blaze_ids::ContentId;
-use blaze_own::{DropWith, Erased, LenIdx, LinearGuard, cap, replace_linear};
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LenIdx;
+use blaze_own::LinearGuard;
+use blaze_own::cap;
+use blaze_own::replace_linear;
 use blaze_ty::unified::{ConstValId, InternPool, MonoKeyId};
 use blaze_typeck::{
     AdjustKind, AdtKind, BinOp, Def, Expr, ExprId, FloatTy, ItemKey, Lit, List, Mutbl, Name, PNode, PTy, PTys, Pat, PatId,

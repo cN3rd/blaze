@@ -17,7 +17,10 @@ use core::fmt;
 
 use blaze_id::ItemKey;
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Arena, Bump, Int};
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::Bump;
+use blaze_own::Int;
 
 use super::{BodyScope, BodyScopeRefusal};
 use crate::guarded::GuardedVec;

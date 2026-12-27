@@ -3,7 +3,8 @@
 //! (`/Volumes/Projects/ref-relax/relax/libs/relax/types/src`). This file dispatches a frame to
 //! its rule and holds what several rules share: argument checking and the `rvalue_hint`.
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_zir::FnMode;
 
 use crate::body::Expr;

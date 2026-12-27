@@ -10,7 +10,7 @@
 //! `coerce_many_complete` so `[&s, diverge(), "lit"]` and `[diverge(), &s, "lit"]` record
 //! `NeverToAny -> &str` rather than a stale `&String`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::body::Expr;

@@ -10,7 +10,9 @@ use alloc::format;
 use std::println;
 
 use blaze_lir::Ty;
-use blaze_own::{Alloc, DropWith, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::cap;
 use blaze_typeck::{Adt, ExprId, ItemKey, PNode, PTy, PortableTys, UintTy};
 
 use crate::layout::{LayoutCx, Layouts, Missing};

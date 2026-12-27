@@ -61,7 +61,11 @@ mod tests;
 use core::fmt;
 
 use blaze_own::cap::{BrandedVec, Vec as CapVec};
-use blaze_own::{Alloc, BTreeMap, BrandedAlloc, String, Vec};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use blaze_own::BrandedAlloc;
+use blaze_own::String;
+use alloc::vec::Vec;
 use edition::{NoEdition, PackageEdition};
 
 use raw::{Raw, RawBuild, RawDep, RawEdition, RawMeta, RawPackage, RawTarget, RawVersion, RawWorkspace};

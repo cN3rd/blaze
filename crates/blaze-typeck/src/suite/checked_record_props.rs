@@ -19,10 +19,10 @@
 //! Each record starts from the clean check of `fn c_projection(a: A) -> u32 { u32::pow(2, 3) }`
 //! (the suite's `checked_record` body), its first expression's type the generated one.
 
-use std::boxed::Box;
+use alloc::boxed::Box;
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use blaze_own::Alloc;
 use blaze_sim::{Broken, Config, Tape, check, controls};
@@ -176,7 +176,7 @@ fn record_with(
     src: &PortableTys<'_>,
     root: PTy,
     plant: ExportPlant,
-) -> Result<blaze_own::Vec<u8, Alloc<'static>>, Broken<RecordBroken>> {
+) -> Result<alloc::vec::Vec<u8, Alloc<'static>>, Broken<RecordBroken>> {
     let alloc = blaze_own::testing::heap().alloc();
     let bytes = encode(c, alloc).map_err(|e| harness("the template's record", e))?;
     let mut d = decode(&bytes, alloc).map_err(|e| harness("the template's record decoded", e))?;

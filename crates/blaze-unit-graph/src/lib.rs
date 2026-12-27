@@ -120,6 +120,8 @@
 #![deny(unsafe_code)]
 // #![deny(blaze::std_use)]
 #![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
+extern crate alloc;
 
 use blaze_own::cap::VecCompat;
 pub mod cfg_matrix;
@@ -136,8 +138,9 @@ mod tests;
 use core::fmt;
 
 use blaze_manifest::lock::LockId;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, String};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::String;
 use edition::PackageEdition;
 
 /// A package's `CARGO_PKG_*` metadata and `-Z bindeps` artifact specs: their home is blaze-manifest's layout.
@@ -289,10 +292,10 @@ impl<'a, T> Scratch<'a, T> {
     /// The column's values, moved into a vector in the column's allocator for a consumer that
     /// owns its handle (`blaze-cli/src/graph.rs::hand_graph`). The column holds a std vector on
     /// the global heap, so its buffer cannot be handed over: the values are moved, not copied.
-    pub fn into_vec(self) -> blaze_own::Vec<T, Alloc<'a>> {
+    pub fn into_vec(self) -> alloc::vec::Vec<T, Alloc<'a>> {
         let alloc = self.alloc;
         let values = self.into_inner();
-        let mut out = blaze_own::Vec::with_capacity_in(values.len(), alloc);
+        let mut out = alloc::vec::Vec::with_capacity_in(values.len(), alloc);
         out.extend(values);
         out
     }

@@ -63,7 +63,10 @@ use core::fmt;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, blaze_int::{Cast, idx}, cap::VecDeque};
+use blaze_own::Alloc;
+use blaze_own::blaze_int::Cast;
+use blaze_own::blaze_int::idx;
+use blaze_own::cap::VecDeque;
 
 use crate::guarded::{Guard, GuardedString, GuardedVec, guard};
 use crate::plan::{Exit, Failure, NotKept, Ran};

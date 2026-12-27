@@ -27,8 +27,8 @@
 //! a solver that stops at the first failing candidate.
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::{Because, UnmetGoal};

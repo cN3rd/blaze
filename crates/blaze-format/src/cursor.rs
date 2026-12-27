@@ -524,7 +524,7 @@ pub trait Put {
 /// DEPRECATED (the `std` feature): [`Put`] for `std`'s `Vec<u8>` on the global heap.
 // Unit tests compare both sinks even when the library's std feature is off.
 #[cfg(any(test, feature = "std"))]
-impl Put for std::vec::Vec<u8> {
+impl Put for alloc::vec::Vec<u8> {
     #[inline]
     fn put_u8(&mut self, value: u8) {
         self.push(value);

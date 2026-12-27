@@ -130,10 +130,10 @@ fn solved_as(crate_name: &'static str, text: &str) -> &'static Names<'static> {
         script: None,
     };
     let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the test's frame");
-    let frame: &'static blaze_mem::Frame = blaze_own::Box::leak_static(blaze_own::Box::new_in(frame, a()));
+    let frame: &'static blaze_mem::Frame = std::boxed::Box::leak_static(std::boxed::Box::new_in(frame, a()));
     let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
     let names = resolve_crates(&[input], Sysroot::default(), &sources, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    blaze_own::Box::leak_static(blaze_own::Box::new_in(names, a()))
+    std::boxed::Box::leak_static(std::boxed::Box::new_in(names, a()))
 }
 
 /// `text` solved as a `no_core` crate `linkage` (as ring_in_body_tests.rs `solved` does ring).

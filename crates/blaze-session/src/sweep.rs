@@ -25,7 +25,11 @@ pub(crate) use blaze_driver::edition::source_slot::{
     alternate_paths, both_id, real_path, real_path_parts, split_above,
 };
 use blaze_ids::ContentId;
-use blaze_own::{AllocFailure, Arena, BTreeMap, Vec, cap};
+use blaze_own::AllocFailure;
+use blaze_own::Arena;
+use std::collections::BTreeMap;
+use std::vec::Vec;
+use blaze_own::cap;
 use blaze_mem::Frame;
 use std::io::{self, Read};
 use std::path::Path;
@@ -550,22 +554,22 @@ pub(crate) enum Plant {
 /// UTF-8 runs in one frame slab. Only the matching frame may grow either column.
 /// The lifetime keeps both buffers inside that frame without storing an allocator.
 pub(crate) struct CapTexts<'f> {
-    bytes: cap::CompactVec<u8>,
+    bytes: cap::Vec<u8>,
     // Bound the count as well as each offset, even for a run of empty strings.
-    ends: cap::CompactVec<u32>,
+    ends: cap::Vec<u32>,
     frame: core::marker::PhantomData<blaze_own::Brand<'f>>,
 }
 
 impl Drop for CapTexts<'_> {
     fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.bytes, cap::CompactVec::new()));
-        drop(core::mem::replace(&mut self.ends, cap::CompactVec::new()));
+        drop(core::mem::replace(&mut self.bytes, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.ends, cap::Vec::new()));
     }
 }
 
 impl<'f> CapTexts<'f> {
     pub(crate) fn new() -> Self {
-        Self { bytes: cap::CompactVec::new(), ends: cap::CompactVec::new(), frame: core::marker::PhantomData }
+        Self { bytes: cap::Vec::new(), ends: cap::Vec::new(), frame: core::marker::PhantomData }
     }
 
     pub(crate) fn len(&self) -> usize {

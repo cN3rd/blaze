@@ -4,7 +4,9 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use super::{
     scratch_filled, scratch_vec,

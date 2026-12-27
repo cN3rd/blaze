@@ -37,7 +37,8 @@
 use blaze_drive::{Kind, Locate, Name, Part, Why};
 use blaze_ids::{ContentId, Hasher};
 use blaze_lint::{Findings, Geometry, Level, OwnHeads, OwnUnit, RootMarks, Rule, RuleSet, Scope, Span, Step, TestBits, UnitPlan, Units, Variants, VariantsView, is_fmt_impl_path, statics_of_path};
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_tool_rt::guarded::{Scratch, dedup_sorted};
 use core::alloc::Allocator;
 
@@ -840,7 +841,7 @@ fn segment_may_have_variant_count_site(
     seg_start: usize,
     seg_end: usize,
     file_len: usize,
-    toks: &mut blaze_own::cap::Vec<SiteTok>
+    toks: &mut std::vec::Vec<SiteTok>
 ) -> bool {
     if !seg.as_bytes().iter().any(u8::is_ascii_digit) {
         return false;
@@ -1010,7 +1011,7 @@ fn may_have_variant_count_site(
     text: &str,
     plan: UnitPlan,
     holes: &[Span],
-    toks: &mut blaze_own::cap::Vec<SiteTok>
+    toks: &mut std::vec::Vec<SiteTok>
 ) -> bool {
     let Ok(base) = usize::try_from(plan.base) else { return true };
     let Ok(end) = usize::try_from(plan.end) else { return true };
@@ -1032,7 +1033,7 @@ fn may_have_variant_count_site(
 /// Dense planning hands over the existing blaze-lint buffer without copying it.
 enum UnitHoles<'a> {
     Sparse(Scratch<Span>),
-    Dense(blaze_lint::LintOutput<'a, blaze_own::cap::Vec<Span>>),
+    Dense(blaze_lint::LintOutput<'a, std::vec::Vec<Span>>),
 }
 
 impl UnitHoles<'_> {
@@ -1496,7 +1497,7 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
     alloc: Alloc<'_>,
     out_alloc: A,
     counts: &mut LintCounts,
-    did: &mut blaze_own::cap::Vec<Result<SparseUnit<A>, Why>>,
+    did: &mut std::vec::Vec<Result<SparseUnit<A>, Why>>,
 ) -> Result<(), SparseLintError> {
     let marked = effective_rules(marks, *rules, path);
     let rules = &marked;
@@ -2259,7 +2260,7 @@ mod tests {
                 let src = std::format!("use {import};\nfn f() {{ let v = Vec::new(); }}\n{siblings}");
                 run(&src, Rule::AmbientHeap)
             };
-            let (cap_key, cap_hits) = check("blaze_own::cap::Vec");
+            let (cap_key, cap_hits) = check("std::vec::Vec");
             let (std_key, std_hits) = check("std::vec::Vec");
             assert_eq!((cap_hits, std_hits), (0, 1));
             assert_ne!(cap_key, std_key, "a changed collection binding invalidates f's key");

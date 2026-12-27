@@ -35,7 +35,7 @@ use blaze_emit::{RecordEmitError, RoutinePlaces};
 use blaze_lir::legalize::{LegalizeError, SoftFloat};
 use blaze_zir::body::head;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_typeck::{ItemKey, List, PortableTys};
 
 use super::heads::CrateCfg;
@@ -418,7 +418,8 @@ mod tests {
     use blaze_lir::func::Conv;
     use blaze_lir::legalize::SoftFloat;
     use blaze_lir::{BlockKind, Builder, Flags, Full, Func, Op, Ty};
-    use blaze_own::{Alloc, FixedVec};
+    use blaze_own::Alloc;
+    use blaze_own::FixedVec;
     use blaze_typeck::{ItemKey, PortableTys};
 
     use super::{Bound, Builtins, COUNT};

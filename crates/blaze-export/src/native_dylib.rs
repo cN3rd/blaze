@@ -67,8 +67,9 @@ use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Image, Placed, Region};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use crate::bytes;
 use crate::par::usize_to_u64;

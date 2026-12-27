@@ -53,11 +53,12 @@ use blaze_core::{
     wait::Clock as _,
 };
 use blaze_ids::ContentId;
-use blaze_own::{
-    Alloc,
-    cap::{String as OwnString, Vec as CapVec},
-    planted::{NoPlant, Planted, Plants},
-};
+use blaze_own::Alloc;
+use std::string::String as OwnString;
+use std::vec::Vec as CapVec;
+use blaze_own::planted::NoPlant;
+use blaze_own::planted::Planted;
+use blaze_own::planted::Plants;
 use blaze_roots::{Checked, Digest, Mount, Mounts, MountsError, Root, RootId, RootKind, Roots, RootsError, Seen};
 
 #[cfg(unix)]

@@ -33,7 +33,7 @@
 use blaze_own::BoxCompat;
 use crate::test_assert::Must;
 use blaze_ladder::Covariant;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::body::lower_fn;
@@ -1450,7 +1450,7 @@ fn main() {}
     let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &seeded.tys, alloc, &mut keep_text, &mut |_, _| Ok(()))
         .unwrap_or_else(|e| panic!("decode dk: {e}"));
     seeded
-        .file_heads(&names, Want::Head(cfg), [(HeadAt::Fn(dk), blaze_own::Box::into_inner(decoded))])
+        .file_heads(&names, Want::Head(cfg), [(HeadAt::Fn(dk), std::boxed::Box::into_inner(decoded))])
         .unwrap_or_else(|e| panic!("file_heads dk: {e}"));
     seeded.field_defaults.insert(rk, <[_]>::to_vec(&[Some(dk)])).must("seed field defaults");
     let (mut buckets, mut consts) = (None, Consts::default());
@@ -1889,7 +1889,7 @@ fn main() {}
     }
 
     fn leak<T>(v: T, alloc: Alloc<'static>) -> &'static mut T {
-        blaze_own::Box::leak_static(blaze_own::Box::new_in(v, alloc))
+        std::boxed::Box::leak_static(std::boxed::Box::new_in(v, alloc))
     }
     let alloc = test_alloc();
     let bump = blaze_own::testing::bump();
@@ -2951,7 +2951,7 @@ fn main() {}
     let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &direct.tys, alloc, &mut keep_text, &mut |_, _| Ok(()))
         .unwrap_or_else(|e| panic!("decode dk_before: {e}"));
     direct
-        .file_heads(&names_after, Want::Adt(opts_after), [(HeadAt::Fn(dk_before), blaze_own::Box::into_inner(decoded))])
+        .file_heads(&names_after, Want::Adt(opts_after), [(HeadAt::Fn(dk_before), std::boxed::Box::into_inner(decoded))])
         .unwrap_or_else(|e| panic!("file_heads: {e}"));
     direct.field_defaults.insert(checker_of(opts_after), <[_]>::to_vec(&[Some(dk_before)])).must("seed field defaults");
     assert!(

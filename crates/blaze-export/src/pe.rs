@@ -18,8 +18,9 @@ use blaze_own::cap::VecCompat;
 use core::num::TryFromIntError;
 
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, DropWith};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 
 use crate::bytes;
 use crate::error::ExportError;

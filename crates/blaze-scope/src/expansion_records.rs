@@ -42,8 +42,9 @@ use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Arena};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use alloc::vec::Vec;
 use alloc::string::String;
 use alloc::string::ToString;
 use crate::guarded::GuardedVec;
@@ -756,19 +757,19 @@ pub fn compress_chunk<A: core::alloc::Allocator + Copy>(
     chunk: &[(&str, &[u8])],
     scratch: Alloc<'_>,
     out_alloc: A,
-) -> Result<blaze_own::Vec<(ContentId, blaze_own::Vec<u8, A>), A>, ExpansionRecordsError> {
+) -> Result<alloc::vec::Vec<(ContentId, alloc::vec::Vec<u8, A>), A>, ExpansionRecordsError> {
     let mut encoder = zstd::bulk::Compressor::new(1).map_err(ExpansionRecordsError::zstd)?;
     let mut raw_buf = Vec::new();
     let mut comp_buf = Vec::new();
     let mut tmp_out = Vec::new();
-    let mut out = blaze_own::Vec::try_with_capacity_in(chunk.len(), out_alloc)
+    let mut out = alloc::vec::Vec::try_with_capacity_in(chunk.len(), out_alloc)
         .map_err(|err| ExpansionRecordsError::zstd(blaze_own::AllocFailure::from(err)))?;
     for &(text, column) in chunk {
         tmp_out.clear();
         let key = {
             compress_one(text, column, &mut encoder, &mut raw_buf, &mut comp_buf, &mut tmp_out)
         }?;
-        let mut owned = blaze_own::Vec::try_with_capacity_in(tmp_out.len(), out_alloc)
+        let mut owned = alloc::vec::Vec::try_with_capacity_in(tmp_out.len(), out_alloc)
             .map_err(|err| ExpansionRecordsError::zstd(blaze_own::AllocFailure::from(err)))?;
         owned.extend_from_slice(&tmp_out);
         out.push((key, owned));
@@ -1167,7 +1168,8 @@ mod tests {
     #[test]
     fn stretch_keeps_only_decoded_text_and_column() {
         use core::mem::size_of;
-        use blaze_own::{Bump, Erased};
+        use blaze_own::Bump;
+        use blaze_own::Erased;
         use blaze_mem::{Frame, Tag};
 
         assert_eq!(size_of::<ScratchBump<'_>>(), size_of::<Bump<'_>>());

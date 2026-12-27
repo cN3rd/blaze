@@ -22,7 +22,6 @@
 
 // The simulation oracles exchange alloc collections with blaze_sim.
 use blaze_own::cap::VecCompat;
-#[cfg(test)]
 extern crate alloc;
 // Test-only fault injection uses thread-local state. Benchmarks print and write timed reports.
 #[cfg(test)]
@@ -36,7 +35,9 @@ use core::{
 };
 
 use blaze_int::Int;
-use blaze_own::{AllocFailure, String, Vec};
+use blaze_own::AllocFailure;
+use blaze_own::String;
+use alloc::vec::Vec;
 
 pub mod elias_fano;
 pub use elias_fano::{EliasFanoError, EliasFanoView};

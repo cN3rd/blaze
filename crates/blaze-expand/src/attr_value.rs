@@ -23,8 +23,9 @@
 //! No recursion: nested calls are a work list, each entry with its depth, bounded by
 //! [`MOST_ATTR_VALUE_DEPTH`] and refused past it.
 
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
 
 use crate::builtin::stringified;
 use crate::error::{ExpandError, LexError, StreamError, Table};

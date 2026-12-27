@@ -34,7 +34,8 @@ use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::Symbol as WireSymbol;
 use blaze_launch::wire::tier_up::{TierUpRequest, TierUpUp};
 use blaze_launch::Slot;
-use blaze_own::{Vec as OwnVec, cap};
+use std::vec::Vec as OwnVec;
+use blaze_own::cap;
 use blaze_run::{SlotId, Why};
 
 use crate::native_lib::RecordFiles;

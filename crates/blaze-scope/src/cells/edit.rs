@@ -31,7 +31,10 @@
 
 use blaze_id::{ContentId, ItemKey};
 use crate::guarded::GuardedVec;
-use blaze_own::{ABTreeMap, ABTreeSet, Alloc, blaze_int::idx};
+use blaze_own::ABTreeMap;
+use blaze_own::ABTreeSet;
+use blaze_own::Alloc;
+use blaze_own::blaze_int::idx;
 
 use super::groups::{ABSENT, NameGroup, RecordError, globs_cell, scope_in};
 

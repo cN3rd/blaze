@@ -23,7 +23,7 @@ use blaze_build_script::{
 };
 use blaze_pins::CLANG_JSON;
 use blaze_ids::ContentId;
-use blaze_own::cap::String as CapString;
+use std::string::String as CapString;
 use blaze_own::Alloc;
 use blaze_record::Digest;
 

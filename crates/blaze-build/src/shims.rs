@@ -23,7 +23,8 @@
 use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::scratch as scratch_vec;
 
 use crate::cabi;

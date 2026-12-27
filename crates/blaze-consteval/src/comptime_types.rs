@@ -20,12 +20,14 @@ use blaze_comptime_sys::comptime::{
     key_of_fn_key, omit_fn_key, partial_fn_key, pick_fn_key, required_fn_key, soa_columns_fn_key,
     synthesize_diff, synthesize_partial, synthesize_soa_columns,
 };
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::{host_count, host_index};
 use hashbrown::hash_map::Entry;
 use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 use blaze_ty::{ComptimeArg, ComptimeValue, IntTy, LinearConstExpr, TargetLayout, Ty, UintTy};
 use blaze_typeck::ItemKey;
 

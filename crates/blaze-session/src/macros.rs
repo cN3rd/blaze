@@ -722,7 +722,7 @@ pub(crate) fn run<'b>(
         Some(listed) => listed,
         None => {
             let Some(graph) = task.inputs.iter().find(|input: &&Input| input.name == Name::unit_graph()) else {
-                let mut wants = blaze_own::Vec::with_capacity_in(1, held);
+                let mut wants = std::vec::Vec::with_capacity_in(1, held);
                 wants.push(Want { name: Name::unit_graph(), home: Name::unit_graph() });
                 return Ok(Did::Need(wants));
             };
@@ -986,7 +986,8 @@ mod tracked_key_tests {
 #[cfg(test)]
 mod elision_tests {
     use super::{ComptimePatch, Edition, Lock, LockId, compute_elided_proc_macros, has_source_indirection};
-    use blaze_own::{Alloc, String};
+    use blaze_own::Alloc;
+    use blaze_own::String;
     use blaze_unit_graph::{HostFeatureSide, Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
 
     fn unit<'a>(at: u32, name: &str, kind: UnitKind<'a>, alloc: Alloc<'a>) -> Unit<'a> {

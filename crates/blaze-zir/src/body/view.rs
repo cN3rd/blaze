@@ -1,7 +1,9 @@
 //! Owned in-memory columns and their borrowed body view.
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, DropWith, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::cap;
 pub use blaze_surface::Range;
 
 use crate::body::form::{

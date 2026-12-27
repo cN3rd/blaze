@@ -2,6 +2,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
 use blaze_lint::{Findings, Rule, RuleSet, Scope, Span, TestBits, Unit, lint};
 
@@ -51,7 +52,7 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
             ("", "#[allow(too_many_arguments)] ", "#[test] fn t() {}", "", ""),
             ("fn f() { use a; ", "{ ( [", "x |", "", ""),
         ] {
-            let mut source = blaze_own::cap::String::new();
+            let mut source = alloc::string::String::new();
             source.push_str(prefix);
             for _ in 0..depth {
                 source.push_str(open);
@@ -187,7 +188,7 @@ fn parameter_qualifiers_and_grouped_capabilities_keep_header_boundaries() {
 fn pipe_is_neither_a_comparison_nor_a_closure_binding() {
     let casts = "fn g() { (x |> f) as u8; (x > y |> f) as u8; (x > y) as u8 }";
     blaze_spans(Rule::BoolAsInt, casts, &["(x > y) as u8"]);
-    let text = "fn g(v: &mut blaze_own::cap::Vec<u8>) { v |> f; v.remove(0) }";
+    let text = "fn g(v: &mut alloc::vec::Vec<u8>) { v |> f; v.remove(0) }";
     blaze_spans(Rule::Renamed, text, &["remove"]);
 }
 

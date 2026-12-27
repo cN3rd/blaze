@@ -22,7 +22,9 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::{Alloc, cap::{String, Vec}};
+use blaze_own::Alloc;
+use std::string::String;
+use std::vec::Vec;
 
 use crate::guarded::write_fmt;
 

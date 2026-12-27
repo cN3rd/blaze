@@ -11,7 +11,15 @@ use alloc::{
     vec::Vec as StdVec,
 };
 
-use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, Overflow, ParseIn, String, cap, planted::Planted};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::FixedString;
+use blaze_own::LinearGuard;
+use blaze_own::Overflow;
+use blaze_own::ParseIn;
+use blaze_own::String;
+use blaze_own::cap;
+use blaze_own::planted::Planted;
 use blaze_sim::{Broken, Config, NoPlant, Tape, controls};
 
 use crate::{
@@ -556,7 +564,9 @@ fn borrowed_strings_reject_escapes() {
 #[cfg(not(blaze_stage0_rustc))]
 #[test]
 fn quoted_strings_borrow_unless_escaped() {
-    use blaze_own::{Erased, Provide, testing::Counting};
+    use blaze_own::Erased;
+    use blaze_own::Provide;
+    use blaze_own::testing::Counting;
     use crate::{Unquoted, parse_quoted};
 
     let counting = Counting::new(heap());

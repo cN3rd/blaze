@@ -7,7 +7,8 @@ use crate::shards::ShardedReadMap;
 use blaze_expand::{Call, ExpandCx, ExpandError, Expanded, MacroDefinition, Prepared, expand, expand_prepared, prepare};
 use blaze_zir::nested::TextualEffect;
 use blaze_id::ItemKey;
-use blaze_own::{Alloc, Bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
 
 /// Cached static textual-transparency classification for one macro definition.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -198,7 +199,7 @@ mod tests {
     use blaze_zir::nested::TextualEffect;
 
     #[test]
-    fn stage_owns_streams_and_proc_names_after_the_input_frame_drops() -> Result<(), std::boxed::Box<dyn core::error::Error>> {
+    fn stage_owns_streams_and_proc_names_after_the_input_frame_drops() -> Result<(), alloc::boxed::Box<dyn core::error::Error>> {
         let stage = SharedPrepares::new(
             SharedBump::new(128 << 20, Tag::Nameres)?,
             blaze_own::testing::heap().shared(),

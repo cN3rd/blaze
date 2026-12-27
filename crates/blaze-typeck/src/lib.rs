@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]
+extern crate alloc;
 
 use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "testing"))]
@@ -95,7 +96,9 @@ pub mod fixture;
 #[cfg(test)]
 mod toy;
 
-use blaze_own::{Alloc, DropWith, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec as CapVec;
 pub(crate) use blaze_own::blaze_int::idx as u32_to_usize;
 
 fn table_index(n: usize) -> Result<u32, CheckError> {
@@ -110,21 +113,21 @@ fn table_index16(n: usize) -> Result<u16, CheckError> {
 /// Keep the allocation grant with the lexical cleanup, including early exits.
 fn scratch_vec<'a, T>(
     alloc: Alloc<'a>,
-) -> blaze_own::cap::Vec<T> {
-    blaze_own::cap::Vec::<T>::new()
+) -> alloc::vec::Vec<T> {
+    alloc::vec::Vec::<T>::new()
 }
 
 /// Keep the outer buffer and each row's owned allocations under one cleanup.
 fn guard_nested_vec<'a, T>(
-     rows: blaze_own::cap::Vec<T>,
+     rows: alloc::vec::Vec<T>,
     alloc: Alloc<'a>,
-) -> blaze_own::cap::Vec<T> {
+) -> alloc::vec::Vec<T> {
     rows
 }
 
 /// An unsuccessful push leaves ownership of the row with the caller.
 fn push_linear<T>(
-    rows: &mut blaze_own::cap::Vec<T>,
+    rows: &mut alloc::vec::Vec<T>,
      row: T
 ) -> Result<(), CheckError> {
     Ok(rows.push(row))
@@ -367,7 +370,7 @@ pub fn check_with_typed_lints<'a, W: World, C: TypeCtx>(
     active: ActiveLintMask,
     source: Option<&str>,
     alloc: Alloc<'a>,
-) -> Result<(Outcome<'a>, blaze_own::cap::Vec<TypedLintFinding>), CheckError> {
+) -> Result<(Outcome<'a>, alloc::vec::Vec<TypedLintFinding>), CheckError> {
     let mut findings = scratch_vec(alloc);
     let lints = rules::dispatch::LintRun { active, source, findings: &mut findings };
     let reads = Reads::new_in(world, alloc);
@@ -576,8 +579,8 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
         }
         // The machine is boxed (its frame was 43 KiB in `run`); `finish_need` takes the reads by
         // value, so the box is opened here, on the two exits that need it.
-        Ok(()) | Err(Stop::Error(_)) if m.reads.holed() => Ok((Outcome::Need(blaze_own::Box::into_inner(m).reads.finish_need(None, alloc)), log)),
-        Err(Stop::Need(q)) => Ok((Outcome::Need(blaze_own::Box::into_inner(m).reads.finish_need(Some(q), alloc)), log)),
+        Ok(()) | Err(Stop::Error(_)) if m.reads.holed() => Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(None, alloc)), log)),
+        Err(Stop::Need(q)) => Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(Some(q), alloc)), log)),
         Ok(()) => Err(CheckError::Malformed(Malformed::HoleInAnswer)),
         Err(Stop::Error(e)) => Err(e),
     }
@@ -592,7 +595,7 @@ fn machine_boxed<'b, 'w, 'c, 'a, W: World, C: TypeCtx>(
     ty: &'c mut C,
     plant: Plant,
     alloc: Alloc<'a>,
-) -> Result<blaze_own::Box<Machine<'b, 'w, 'c, 'a, W, C>, Alloc<'a>>, CheckError> {
+) -> Result<alloc::boxed::Box<Machine<'b, 'w, 'c, 'a, W, C>, Alloc<'a>>, CheckError> {
     blaze_own::try_box_in(Machine::new_in(body, reads, ty, plant, alloc)?, alloc)
         .map_err(|r| error::table_alloc(r.why))
 }
@@ -600,16 +603,16 @@ fn machine_boxed<'b, 'w, 'c, 'a, W: World, C: TypeCtx>(
 /// [`Machine::writeback`] of a boxed machine, moved out in this frame, not [`run`]'s.
 #[inline(never)]
 fn writeback_boxed<'a, W: World, C: TypeCtx>(
-    m: blaze_own::Box<Machine<'_, '_, '_, 'a, W, C>, Alloc<'a>>,
+    m: alloc::boxed::Box<Machine<'_, '_, '_, 'a, W, C>, Alloc<'a>>,
     log: &mut Option<crate::zir::Guarded<'a, AskLog>>,
 ) -> Result<Outcome<'a>, CheckError> {
-    blaze_own::Box::into_inner(m).writeback(log)
+    alloc::boxed::Box::into_inner(m).writeback(log)
 }
 
 /// The size of [`run`]'s frame's one machine handle: a pointer and the allocator, never the
 /// machine (the frame-size guard: blaze-ladder tests/front2_alias_opaques.rs
 /// `a_seeded_body_checks_on_a_small_stack`).
-const _: () = assert!(core::mem::size_of::<blaze_own::Box<u8, Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<alloc::boxed::Box<u8, Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
 
 /// `check` with a planted bug of the hole tests (world.rs `HolePlant`).
 #[cfg(test)]

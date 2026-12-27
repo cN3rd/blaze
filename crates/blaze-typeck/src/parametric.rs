@@ -5,7 +5,8 @@
 // #![deny(blaze::sans_io_core)]
 
 use hashbrown::HashSet;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::{CheckError, Name, PNode, PTy, PTys, Range};
 

@@ -50,7 +50,10 @@ use std::sync::Arc;
 
 use blaze_code::eh::{self, EhError, Entry, Placed};
 use blaze_code::unwind::{self, UnwindError};
-use blaze_own::{Alloc, DropWith, SharedAlloc, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::SharedAlloc;
+use blaze_own::cap;
 use blaze_tier::Emitted;
 
 

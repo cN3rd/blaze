@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Alloc, cap::String};
+    use blaze_own::Alloc;
+    use alloc::string::String;
     use blaze_surface::{Edition, ItemIndex};
 
     use crate::names_digest::{lowered_one_by_one, names_digest};

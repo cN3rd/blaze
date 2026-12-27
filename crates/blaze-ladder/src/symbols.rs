@@ -62,7 +62,7 @@ use core::fmt;
 use blaze_build::vtable::VtableRef;
 use blaze_code::record::Symbol;
 use blaze_ids::ContentId;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_own::Alloc;
 use blaze_typeck::{FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys, PortableTys, UintTy};
 

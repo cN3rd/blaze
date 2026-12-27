@@ -27,7 +27,9 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_own::cap::{Arc, Vec as CapVec};
-use blaze_own::{Alloc, DropWith, Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 
 use crate::DbspSolveStats;
 use crate::assembly::{AStep, Added, Cand, Clause, Cx, Done, EnvId, Goal, Langs, Merger, Rule as CandRule, Source, Step, Via};
@@ -4310,7 +4312,7 @@ mod env_tests {
         let mut tys = TestTys::new();
         let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
         let mut reads = Vec::new_in(alloc);
-        let mut rows = blaze_own::cap::Vec::new();
+        let mut rows = alloc::vec::Vec::new();
         let clauses = &mut rows;
         {
             for i in 0..MAX_ENV {
@@ -4382,7 +4384,7 @@ mod project_fresh_tests {
         let mut solver = Solver::new_in(alloc);
         let mut tys = TestTys::new();
         let shared = tys.mk(TyKind::Bool)?;
-        let mut key = blaze_own::cap::Vec::new();
+        let mut key = alloc::vec::Vec::new();
         let identity = [u32::MAX, 0];
         let mut last = shared;
         for i in 1u128..=64 {

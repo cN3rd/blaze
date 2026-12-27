@@ -54,7 +54,7 @@
 //! - A proc macro of any kind: `Any`.
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 
 use crate::def::{BuiltinAttr, BuiltinFn, LocalInner, MacroContent, MacroDefinition, MacroKind};

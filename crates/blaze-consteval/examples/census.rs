@@ -1,3 +1,4 @@
+#![feature(allocator_ext)]
 //! The evaluator on real code (rule 82): every constant of the given source trees that the
 //! evaluator can reach without naming generics, through the driver's path: ZIR (macros
 //! expanded by name), `to_typeck`, the checker, then `value_of` in a `Settle` loop.
@@ -38,7 +39,10 @@ use blaze_zir::body::{
     InputMarks, NoModule, ZirBody, ZirBodyView, head, lower_anon_const_expanding,
 };
 use blaze_zir::{Bodies, ZirFile, ZirView, outline_auto_extensions};
-use blaze_own::{Alloc, BTreeMap, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use std::collections::BTreeMap;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 use blaze_own::cap::{String, Vec};
 use blaze_surface::{ItemDetail, Range};
 use blaze_typeck::{ItemKey, Mutbl, PNode, UintTy};

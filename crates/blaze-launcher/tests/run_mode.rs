@@ -127,7 +127,7 @@ fn restricted_launcher_runs_the_parent_entry_without_a_sidecar() {
         main.code.extend_from_slice(&instruction.to_le_bytes());
     }
     main.unwind_frame = Some(Frame::PLAIN);
-    let mut record = blaze_own::Vec::new_in(alloc);
+    let mut record = std::vec::Vec::new_in(alloc);
     encode(&seal(main).expect("seal entry"), &mut record);
     let id = *blake3::hash(&record).as_bytes();
     let store = TestStore::new("restricted");
@@ -140,7 +140,7 @@ fn restricted_launcher_runs_the_parent_entry_without_a_sidecar() {
         Duration::from_secs(15),
         &[("__BLAZE_GRANTS", std::ffi::OsStr::new("1:"))],
     );
-    let mut frames = blaze_own::Vec::new_in(alloc);
+    let mut frames = std::vec::Vec::new_in(alloc);
     let pairs = [Declared { symbol: Symbol(symbol), slot: Slot(0) }];
     Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut frames).expect("declare");
     Down::Publish { slot: Slot(0), tier: Tier::Zero, record: RecordId(id) }
@@ -364,7 +364,7 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
         work_rec.code.extend_from_slice(&inst.to_le_bytes());
     }
     work_rec.unwind_frame = Some(Frame::PLAIN);
-    let mut work_bytes = blaze_own::Vec::new_in(alloc);
+    let mut work_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(work_rec).expect("work seals"), &mut work_bytes);
     let work_id = *blake3::hash(&work_bytes).as_bytes();
 
@@ -403,7 +403,7 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     }
     main_rec.unwind_frame = Some(Frame::PLAIN);
     declare(&mut main_rec, &BasicDeclares).expect("main declares");
-    let mut main_bytes = blaze_own::Vec::new_in(alloc);
+    let mut main_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(main_rec).expect("main seals"), &mut main_bytes);
     let main_id = *blake3::hash(&main_bytes).as_bytes();
 
@@ -651,7 +651,7 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
     emit(&mut main_rec, RET);
 
     main_rec.unwind_frame = Some(Frame::PLAIN);
-    let mut main_bytes = blaze_own::Vec::new_in(alloc);
+    let mut main_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(main_rec).expect("main seals"), &mut main_bytes);
     let main_id = *blake3::hash(&main_bytes).as_bytes();
 
@@ -660,7 +660,7 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
     let entry_line = format!("c-main:{}", hex_of(&main_sym.0));
     let (child, mut ours) = spawn_launcher(store.path(), &entry_line, Duration::from_secs(15), &[]);
 
-    let mut ahead = blaze_own::Vec::new_in(alloc);
+    let mut ahead = std::vec::Vec::new_in(alloc);
     let pairs = [Declared { symbol: Symbol(main_sym.0), slot: Slot(0) }];
     Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut ahead).expect("Declare");
     Down::Publish { slot: Slot(0), tier: Tier::Zero, record: RecordId(main_id) }
@@ -723,18 +723,18 @@ fn linux_teardown_with_concurrent_publishes_never_corrupts_heap() {
     rec.code.extend_from_slice(&MOVZ_W0_0.to_le_bytes());
     rec.code.extend_from_slice(&RET.to_le_bytes());
     rec.unwind_frame = Some(Frame::PLAIN);
-    let mut rec_bytes = blaze_own::Vec::new_in(alloc);
+    let mut rec_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(rec).expect("rec seals"), &mut rec_bytes);
     let rec_id = *blake3::hash(&rec_bytes).as_bytes();
 
     let store = TestStore::new("teardown-race");
     store.write_record(&rec_id, &rec_bytes);
 
-    let mut pairs = blaze_own::Vec::with_capacity_in((SLOTS + 1) as usize, alloc);
+    let mut pairs = std::vec::Vec::with_capacity_in((SLOTS + 1) as usize, alloc);
     for idx in 0..=SLOTS {
         pairs.push(Declared { symbol: Symbol(sym_of(idx).0), slot: Slot(idx) });
     }
-    let mut first_batch = blaze_own::Vec::new_in(alloc);
+    let mut first_batch = std::vec::Vec::new_in(alloc);
     let mut msg_id = 1u64;
     Down::Declare { pairs: List::of(&pairs) }.encode(msg_id, &mut first_batch).expect("Declare");
     msg_id += 1;
@@ -749,15 +749,15 @@ fn linux_teardown_with_concurrent_publishes_never_corrupts_heap() {
         .expect("Publish main");
     msg_id += 1;
 
-    let mut stream_batches = blaze_own::Vec::new_in(alloc);
-    let mut cur = blaze_own::Vec::new_in(alloc);
+    let mut stream_batches = std::vec::Vec::new_in(alloc);
+    let mut cur = std::vec::Vec::new_in(alloc);
     for idx in (SEED_SLOTS + 1)..=SLOTS {
         Down::Publish { slot: Slot(idx), tier: Tier::Zero, record: RecordId(rec_id) }
             .encode(msg_id, &mut cur)
             .expect("Publish stream");
         msg_id += 1;
         if idx % 16 == 0 || idx == SLOTS {
-            stream_batches.push(core::mem::replace(&mut cur, blaze_own::Vec::new_in(alloc)));
+            stream_batches.push(core::mem::replace(&mut cur, std::vec::Vec::new_in(alloc)));
         }
     }
 
@@ -860,7 +860,7 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     emit(&mut cb_rec, LDP_FP_LR_POST32);
     emit(&mut cb_rec, RET);
     cb_rec.unwind_frame = Some(Frame::PLAIN);
-    let mut cb_bytes = blaze_own::Vec::new_in(alloc);
+    let mut cb_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(cb_rec).expect("cb seals"), &mut cb_bytes);
     let cb_id = *blake3::hash(&cb_bytes).as_bytes();
 
@@ -888,7 +888,7 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     emit(&mut main_rec, RET);
     main_rec.unwind_frame = Some(Frame::PLAIN);
     declare(&mut main_rec, &BasicDeclares).expect("main declares");
-    let mut main_bytes = blaze_own::Vec::new_in(alloc);
+    let mut main_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(main_rec).expect("main seals"), &mut main_bytes);
     let main_id = *blake3::hash(&main_bytes).as_bytes();
 
@@ -900,7 +900,7 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     let (child, mut ours) = spawn_launcher(store.path(), &entry_line, Duration::from_secs(15), &[]);
 
     let mut parent = Parent::new(&[(main_sym.0, main_id), (cb_sym.0, cb_id)]);
-    let mut bytes = blaze_own::Vec::new_in(alloc);
+    let mut bytes = std::vec::Vec::new_in(alloc);
     let mut buffer = [0u8; 4096];
     let mut needs_answered = 0usize;
     loop {
@@ -910,7 +910,7 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
         }
         bytes.extend_from_slice(&buffer[..got]);
         let mut used = 0;
-        let mut answer = blaze_own::Vec::new_in(alloc);
+        let mut answer = std::vec::Vec::new_in(alloc);
         while let Some((item, took)) = split(&bytes[used..]).expect("split up frame") {
             let (_, up) = Up::decode(item).expect("decode up frame");
             if let Up::Need { need, .. } = up {
@@ -1017,7 +1017,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     // 1. TLS template datum (`Space::Tls`): 8 bytes holding `INIT_VAL`.
     let mut tls_datum = Datum::new_in(Place::ReadOnly, 3, alloc);
     tls_datum.bytes.extend_from_slice(&INIT_VAL.to_le_bytes());
-    let mut tls_datum_bytes = blaze_own::Vec::new_in(alloc);
+    let mut tls_datum_bytes = std::vec::Vec::new_in(alloc);
     tls_datum.seal().expect("tls datum seals").encode(&mut tls_datum_bytes);
     let tls_datum_id = *blake3::hash(&tls_datum_bytes).as_bytes();
 
@@ -1040,7 +1040,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     emit(&mut ender_rec, LDP_FP_LR_POST64);
     emit(&mut ender_rec, RET);
     ender_rec.unwind_frame = Some(Frame::PLAIN);
-    let mut ender_bytes = blaze_own::Vec::new_in(alloc);
+    let mut ender_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(ender_rec).expect("ender seals"), &mut ender_bytes);
     let ender_id = *blake3::hash(&ender_bytes).as_bytes();
 
@@ -1103,7 +1103,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     emit(&mut getter_rec, LDP_FP_LR_POST64);
     emit(&mut getter_rec, RET);
     getter_rec.unwind_frame = Some(Frame::PLAIN);
-    let mut getter_bytes = blaze_own::Vec::new_in(alloc);
+    let mut getter_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(getter_rec).expect("getter seals"), &mut getter_bytes);
     let getter_id = *blake3::hash(&getter_bytes).as_bytes();
 
@@ -1139,7 +1139,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     emit(&mut access_rec, RET);
     access_rec.unwind_frame = Some(Frame::PLAIN);
     declare(&mut access_rec, &BasicDeclares).expect("access declares");
-    let mut access_bytes = blaze_own::Vec::new_in(alloc);
+    let mut access_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(access_rec).expect("access seals"), &mut access_bytes);
     let access_id = *blake3::hash(&access_bytes).as_bytes();
 
@@ -1185,7 +1185,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     emit(&mut worker_rec, RET);
     worker_rec.unwind_frame = Some(Frame::PLAIN);
     declare(&mut worker_rec, &BasicDeclares).expect("worker declares");
-    let mut worker_bytes = blaze_own::Vec::new_in(alloc);
+    let mut worker_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(worker_rec).expect("worker seals"), &mut worker_bytes);
     let worker_id = *blake3::hash(&worker_bytes).as_bytes();
 
@@ -1271,7 +1271,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     emit(&mut main_rec, RET);
     main_rec.unwind_frame = Some(Frame::PLAIN);
     declare(&mut main_rec, &BasicDeclares).expect("main declares");
-    let mut main_bytes = blaze_own::Vec::new_in(alloc);
+    let mut main_bytes = std::vec::Vec::new_in(alloc);
     encode(&seal(main_rec).expect("main seals"), &mut main_bytes);
     let main_id = *blake3::hash(&main_bytes).as_bytes();
 
@@ -1286,7 +1286,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     let entry_line = format!("c-main:{}", hex_of(&main_sym.0));
     let (child, mut ours) = spawn_launcher(store.path(), &entry_line, Duration::from_secs(15), &[]);
 
-    let mut ahead = blaze_own::Vec::new_in(alloc);
+    let mut ahead = std::vec::Vec::new_in(alloc);
     let pairs = [
         Declared { symbol: Symbol(main_sym.0), slot: Slot(0) },
         Declared { symbol: Symbol(worker_sym.0), slot: Slot(1) },

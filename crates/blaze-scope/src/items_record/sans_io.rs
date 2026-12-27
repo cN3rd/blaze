@@ -4,7 +4,7 @@
 
 use blaze_id::ItemKey;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use super::{CrateNames, Guarded, guard, has_leading_inner_sans_io, module_parent, module_sans_io_here};
 use crate::task::skip_attr_token_or_comment;

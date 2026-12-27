@@ -13,7 +13,12 @@ use core::alloc::Allocator;
 
 use blaze_build::InstanceKey;
 use blaze_ids::bits::words_for;
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, cap::Vec, replace_linear};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use alloc::vec::Vec;
+use blaze_own::replace_linear;
 use blaze_typeck::{ItemKey, PTy};
 
 use crate::arith::integer_overflow;
@@ -327,10 +332,10 @@ impl<A: Allocator + Clone> Memory<A> {
 
     /// Bit zero belongs to byte zero of the allocation, regardless of its heap position.
     /// Called after `bytes` has checked that this is a live allocation.
-    pub(crate) fn init_mask<B: Allocator>(&self, id: AllocId, alloc: B) -> Result<blaze_own::Vec<u64, B>, Refusal<'static>> {
+    pub(crate) fn init_mask<B: Allocator>(&self, id: AllocId, alloc: B) -> Result<alloc::vec::Vec<u64, B>, Refusal<'static>> {
         let a = self.get(id)?;
         let words = words_for(heap_index(a.len)?);
-        let mut mask = blaze_own::Vec::try_with_capacity_in(words, alloc)
+        let mut mask = alloc::vec::Vec::try_with_capacity_in(words, alloc)
             .map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), self.limit))?;
         mask.resize(words, 0u64);
         copy_init_bits(Some(&self.init), a.start, &mut mask, 0, a.len)?;

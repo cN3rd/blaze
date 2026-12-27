@@ -647,7 +647,8 @@ mod tests {
     }
 
     fn empty_checked(alloc: Alloc<'static>) -> Checked<'static> {
-        use blaze_own::{Soa, Vec};
+        use blaze_own::Soa;
+        use std::vec::Vec;
         use blaze_typeck::{Needs, PortableTys, ReadList, suggest::Suggests};
         Checked {
             types: PortableTys::new_in(alloc),

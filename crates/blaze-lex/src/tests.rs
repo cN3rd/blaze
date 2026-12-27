@@ -7,9 +7,9 @@
 
 use std::borrow::ToOwned;
 use std::path::{Path, PathBuf};
-use std::string::String;
+use alloc::string::String;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::vec::Vec;
+use alloc::vec::Vec;
 use std::{format, vec};
 
 use blaze_int::Int;

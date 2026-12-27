@@ -14,7 +14,8 @@ use blaze_build_script::facts::Fact;
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::key::{CMode, RunLimits};
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::TestValue;
 use crate::guarded::{Scratch, guard};
 use blaze_build_script::spawn::{Executor, Files, MACHINE_V1, NoSandbox, Personality, SpawnAnswer, SpawnRefused, SpawnRequest, Status, Tool, Written};
@@ -638,7 +639,8 @@ fn compiler_probe_cwd_validation_accepts_out_dir_subdirs_and_rejects_escapes() {
 #[test]
 fn spawn_probe_accepts_out_dir_subdir_and_refuses_escapes() {
     use blaze_build_script::c_tasks_probe::{CanonicalProbe, ProbeAnswer, ProbeAnswerer};
-    use blaze_own::{Arc as OwnArc, SharedAlloc};
+    use std::sync::Arc as OwnArc;
+    use blaze_own::SharedAlloc;
 
     use crate::probe_clang::{CProbeSetting, CProbeStore, CScriptProbes, MemCProbeStore};
 

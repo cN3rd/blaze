@@ -40,7 +40,13 @@ use blaze_ids::producer::Producers;
 use blaze_ladder::crates::{DirShelf, ShelfFile};
 use blaze_ladder::front2::source::LoadedExpansion;
 use blaze_mem::{Frame, Tag};
-use blaze_own::{Alloc, Arc as OwnArc, Bump, Erased, Heap, SharedAlloc, Vec as OwnVec};
+use blaze_own::Alloc;
+use std::sync::Arc as OwnArc;
+use blaze_own::Bump;
+use blaze_own::Erased;
+use blaze_own::Heap;
+use blaze_own::SharedAlloc;
+use std::vec::Vec as OwnVec;
 use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts, SeenRoot};
 use blaze_scope::crate_scope::{EXPORTS_DOMAIN, Kept, resolve_crate_verified_with};
 use blaze_scope::expansion_records::{
@@ -174,8 +180,8 @@ fn bounded_deadline(clock: &WaitClock, limit: Duration) -> Deadline {
 // ============================================================================
 
 pub(crate) fn encode_expansions_v2<'a>(
-    expansions: &blaze_own::cap::BTreeMap<LibKey, &str>,
-    origins: &blaze_own::cap::BTreeMap<LibKey, &[u8]>,
+    expansions: &std::collections::BTreeMap<LibKey, &str>,
+    origins: &std::collections::BTreeMap<LibKey, &[u8]>,
     alloc: Alloc<'a>,
 ) -> Option<crate::guarded::Scratch<u8>> {
     let count = u32::try_from(expansions.len()).ok()?;
@@ -624,8 +630,8 @@ fn decode_stage_names_expansions_to_v2(
     let bump = erased.bump();
     let alloc = bump.alloc();
     let encoded = {
-        let mut exp_map = blaze_own::cap::BTreeMap::new();
-        let mut orig_map = blaze_own::cap::BTreeMap::new();
+        let mut exp_map = std::collections::BTreeMap::new();
+        let mut orig_map = std::collections::BTreeMap::new();
         for i in 0..dir.len() {
             let entry = dir.entry_at(i).ok()?;
             let pos = extras.binary_search_by_key(&entry.record, |(k, _)| *k).ok()?;
@@ -743,7 +749,7 @@ impl SharedSysrootCrate {
     /// Rule 21 airtight check: returns `true` iff every dependency recorded in `self.handed_deps`
     /// is present in `deps` with the exact same `EXPORTS_DOMAIN` digest.
     pub(crate) fn matches_deps(&self, deps: &[VerifiedExports<'_>], alloc: impl core::alloc::Allocator + core::alloc::AllocatorClone) -> bool {
-        let mut by_key = blaze_own::BTreeMap::new_in(alloc);
+        let mut by_key = std::collections::BTreeMap::new_in(alloc);
         for dep in deps {
             by_key.entry(dep.key()).or_insert(dep);
         }
@@ -1925,7 +1931,7 @@ impl Par for SysrootPar {
             return Err(blaze_scope::resolve::NamesError::OutlineWorker {
                 krate,
                 path: krate,
-                why: blaze_own::Box::leak_static(words.into_boxed_str()),
+                why: std::boxed::Box::leak_static(words.into_boxed_str()),
             });
         }
         out.reserve(n);
@@ -2044,7 +2050,7 @@ fn resolve_one_sysroot_crate<'tc>(
     let mut local_globals = {
         crate::guarded::Scratch::with_capacity(tc.deps.len() + 4, alloc)
     };
-    let mut positions = blaze_own::BTreeMap::new_in(bump);
+    let mut positions = std::collections::BTreeMap::new_in(bump);
     let mut place = |g: usize| -> usize {
         if let Some(&p) = positions.get(&g) {
             return p;
@@ -2101,7 +2107,7 @@ fn resolve_one_sysroot_crate<'tc>(
 
     let mut tries = 0usize;
     let max_tries = tc_crates.len().saturating_add(1);
-    let mut globals_by_key = blaze_own::BTreeMap::new_in(bump);
+    let mut globals_by_key = std::collections::BTreeMap::new_in(bump);
     let (done, handed_deps) = loop {
         tries += 1;
         let me = u32::try_from(local_globals.len()).map_err(|_| "sysroot crate index exceeds u32")?;
@@ -2217,8 +2223,8 @@ fn resolve_one_sysroot_crate<'tc>(
     let links = Mapping::copy(links_buf.as_slice());
 
     let exp_v2 = {
-        let mut e_map = blaze_own::cap::BTreeMap::new();
-        let mut o_map = blaze_own::cap::BTreeMap::new();
+        let mut e_map = std::collections::BTreeMap::new();
+        let mut o_map = std::collections::BTreeMap::new();
         for (call, e) in done.names.expansions.iter() {
             if let Some(m) = e.made.as_ref() {
                 e_map.insert(*call, m.text);
@@ -2710,7 +2716,8 @@ use super::{
     use blaze_core::Mapping;
     use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
     use blaze_mem::{Frame, Tag};
-    use blaze_own::{Arc as OwnArc, Erased};
+    use std::sync::Arc as OwnArc;
+    use blaze_own::Erased;
     use blaze_scope::crate_scope::{EXPORTS_DOMAIN, error_record};
     use blaze_scope::scope_record::Verified as VerifiedExports;
     use blaze_surface::Edition;
@@ -2765,8 +2772,8 @@ use super::{
         let k1 = LibKey(ContentId([0x11; 32]));
         let k2 = LibKey(ContentId([0x22; 32]));
         let v2 = {
-            let mut exps = blaze_own::cap::BTreeMap::new();
-            let mut origs = blaze_own::cap::BTreeMap::new();
+            let mut exps = std::collections::BTreeMap::new();
+            let mut origs = std::collections::BTreeMap::new();
             exps.insert(k1, "pub fn alpha() -> u32 { 1 }");
             exps.insert(k2, "pub fn beta() -> u32 { 2 }");
             origs.insert(k1, &[][..]);
@@ -2927,8 +2934,8 @@ use super::{
         let items = super::items_record::encode_for(fixture.names, false, alloc).expect("items");
         let k1 = LibKey(ContentId([0x33; 32]));
         let v2 = {
-            let mut exps = blaze_own::cap::BTreeMap::new();
-            let mut origs = blaze_own::cap::BTreeMap::new();
+            let mut exps = std::collections::BTreeMap::new();
+            let mut origs = std::collections::BTreeMap::new();
             exps.insert(k1, "pub const CORE_VAL: u32 = 7;");
             origs.insert(k1, &[][..]);
             encode_expansions_v2(&exps, &origs, alloc).expect("fixture expansions fit the wire format")

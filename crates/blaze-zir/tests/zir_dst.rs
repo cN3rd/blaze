@@ -11,7 +11,9 @@ use blaze_expand::{
     Expansion, Export, Fragment, HoleOf, HostAsk, HostError, HostWhy, IncludeAs, Included,
     LocalInner, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenOrigin, TokenStream,
 };
-use blaze_own::{Alloc, FixedString, Int};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use blaze_own::Int;
 use blaze_sim::{Broken, Config, Planted, Tape, controls, plants};
 use blaze_surface::{ContentId, CrateItemKey, ItemIndex};
 use blaze_zir::{

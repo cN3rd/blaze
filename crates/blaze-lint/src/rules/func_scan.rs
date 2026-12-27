@@ -465,7 +465,7 @@ pub(crate) fn is_indexed_len_loop(
 }
 
 /// True when `from..to` is a fresh empty Vec-like constructor:
-/// `Vec::new()`, `Vec::with_capacity(..)`, `blaze_own::cap::Vec::<T>::new()`, or `vec![]`
+/// `Vec::new()`, `Vec::with_capacity(..)`, `std::vec::Vec::<T>::new()`, or `vec![]`
 /// (with optional path prefix and turbofish).
 pub(crate) fn is_vec_ctor_expr(view: &View<'_, '_>, from: usize, to: usize) -> bool {
     if from >= to {

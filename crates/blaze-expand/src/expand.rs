@@ -412,7 +412,9 @@ mod edition_policy_tests {
     use core::{cell::Cell, fmt::Write};
 
     use blaze_id::{ContentId, CrateItemKey};
-    use blaze_own::{Alloc, HeapArena, testing::heap};
+    use blaze_own::Alloc;
+    use blaze_own::HeapArena;
+    use blaze_own::testing::heap;
 
     use crate::{
         BuiltinDerive, BuiltinFn, Call, CallSite, DefAt, DefSite, DeriveFacts,

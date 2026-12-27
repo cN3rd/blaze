@@ -16,7 +16,8 @@
 
 use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::blaze_int::{idx, len32};
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_ty::product_row::{RowPlanError, RowSide, plan_row_unify};
 
 use crate::diag::{About, At, DiagCode};

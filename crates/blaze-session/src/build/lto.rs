@@ -20,7 +20,10 @@ use blaze_ladder::run::make_one::export_lto::{
 };
 use blaze_ladder::run::make_one::{EmitMode, MOST_WALKED};
 use blaze_mem::Frame;
-use blaze_own::{Alloc, Erased, SharedAlloc, Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use blaze_tier::record::read as read_record;
 use blaze_typeck::ItemKey;
@@ -1705,7 +1708,7 @@ pub(super) struct ExportLtoPhaseOut {
     pub(super) lto_times: ExportLtoTimes,
     pub(super) lto_bodies: usize,
     pub(super) lto_inlined: usize,
-    pub(super) lto_hot_symbols: blaze_own::cap::Vec<CodeSymbol>,
+    pub(super) lto_hot_symbols: std::vec::Vec<CodeSymbol>,
     pub(super) lto_profile_digest: [u8; 32],
     pub(super) lto_touched_keys: GuardedVec<blaze_cas::Key>,
     pub(super) lto_touched_toolchain_any: bool,

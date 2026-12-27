@@ -27,7 +27,8 @@ use blaze_ladder::front2::shared_keys::{ByPlace, Look, Relative, SharedReads, Sh
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::seam::FrontEnd;
 use blaze_ladder::Covariant;
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use std::vec::Vec as CapVec;
 use blaze_scope::resolve::{Names, aligned};
 use blaze_scope::tests_record::{ShouldPanic, TestsRecord, encode};
 use blaze_surface::Edition;

@@ -22,7 +22,7 @@
 //! ```
 //! Each case is the body `{ let a = <repeat>; }` of `f` or `g`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::{Expr, IntSuffix};

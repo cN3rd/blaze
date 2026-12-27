@@ -10,7 +10,7 @@
 //! [`CommandsError::Room`], never a debug assertion. [`CommandsError::Integer`] and
 //! [`CommandsError::Field`] name the field that cannot hold a value.
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::bytes;
 use crate::macho;
@@ -463,7 +463,8 @@ impl<'n> Commands<'n> {
 #[cfg(test)]
 mod tests {
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
     use super::{Command, Commands, CommandsError, HEADER, Header, Section, Segment, segment_size, usize_to_u64};
     use crate::bytes;
@@ -586,7 +587,7 @@ use blaze_own::{Alloc, cap::Vec};
             let Ok(name) = core::str::from_utf8(&repeated) else {
                 panic!("expected a UTF-8 install name");
             };
-            let install = blaze_own::cap::String::from(name);
+            let install = alloc::string::String::from(name);
             let with = macho::command_room(Some(core::slice::from_ref(&install)));
             let extra = if cfg!(feature = "native") { segment_size(2) + segment_size(8) } else { 0 };
             assert_eq!(with - none, extra + 24 + 304);

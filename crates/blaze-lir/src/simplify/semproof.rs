@@ -727,7 +727,7 @@ fn apply_proofs<A: Allocator + Copy>(
     for _ in 0..blocks {
         { hoist_into.push(super::scratch_vec(0, wave_alloc)) };
     }
-    let mut effective_block = {  blaze_own::cap::Vec::with_capacity(len) };
+    let mut effective_block = {  alloc::vec::Vec::with_capacity(len) };
     for v in 0..len {
         {  effective_block.push(def_block_of(&view, &block_of, v)) };
     }

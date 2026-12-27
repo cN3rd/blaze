@@ -24,8 +24,9 @@
 
 use blaze_expand::origin_column::{ColumnError, OriginColumn, OriginsRef};
 use blaze_id::CrateItemKey;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
 pub use blaze_zir::body::mark_site::{MarkMiss, Root, TextMarks, root_by_mark, root_mark};
 
 

@@ -266,7 +266,7 @@ fn round_trip(out: &Outputs<'_>) {
     let owned = read.to_owned(alloc);
     assert_eq!(&owned, out);
     // External consumers supply their own buffer. Both encoders must agree.
-    let mut again = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
+    let mut again = crate::guarded::guard(std::vec::Vec::new(), alloc);
     owned.encode(&mut again.0);
     assert_eq!(&bytes[..], &again.0[..]);
     // Every proper prefix is refused, never read past its end.

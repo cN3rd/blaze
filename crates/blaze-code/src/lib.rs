@@ -37,7 +37,7 @@ pub trait ByteSink {
     }
 }
 
-impl ByteSink for (&mut blaze_own::cap::Vec<u8>, blaze_own::Alloc<'_>) {
+impl ByteSink for (&mut alloc::vec::Vec<u8>, blaze_own::Alloc<'_>) {
     fn bytes_mut(&mut self) -> &mut [u8] {
         self.0.as_mut_slice()
     }
@@ -51,17 +51,17 @@ impl ByteSink for (&mut blaze_own::cap::Vec<u8>, blaze_own::Alloc<'_>) {
     }
 }
 
-impl<A: core::alloc::Allocator> ByteSink for blaze_own::Vec<u8, A> {
+impl<A: core::alloc::Allocator> ByteSink for alloc::vec::Vec<u8, A> {
     fn bytes_mut(&mut self) -> &mut [u8] {
         self.as_mut_slice()
     }
 
     fn clear(&mut self) {
-        blaze_own::Vec::clear(self);
+        alloc::vec::Vec::clear(self);
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        blaze_own::Vec::extend_from_slice(self, bytes);
+        alloc::vec::Vec::extend_from_slice(self, bytes);
     }
 }
 

@@ -18,8 +18,9 @@ use core::fmt;
 use alloc::{format, string::String as StdString, vec::Vec as StdVec};
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Erased};
-use blaze_own::cap::String;
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::string::String;
 use blaze_own::testing::{Counting, TestHeap};
 use blaze_sim::{Broken, Config, NoPlant, Planted, Tape, check, controls};
 

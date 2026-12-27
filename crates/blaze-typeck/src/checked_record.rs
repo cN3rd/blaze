@@ -32,7 +32,11 @@
 //! [`Checked`] the checker's readers take. A decoded record re-encodes to equal bytes (rule 26),
 //! which the suite's `checked_record` tests hold, with planted controls.
 
-use blaze_own::{Alloc, AllocFailure, Soa, Vec, blaze_int::Cast};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Soa;
+use alloc::vec::Vec;
+use blaze_own::blaze_int::Cast;
 use crate::u32_to_usize;
 
 use crate::columns::{

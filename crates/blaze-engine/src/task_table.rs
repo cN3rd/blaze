@@ -39,8 +39,10 @@ use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::hash_map::Entry;
 use blaze_id::ContentId;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{DropWith, SharedAlloc, Vec};
+use alloc::vec::Vec as CapVec;
+use blaze_own::DropWith;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 
 use crate::engine::{CellId, SVec};
 use crate::last::guard_column;
@@ -760,7 +762,7 @@ pub struct TaskTable<'a> {
     cell_to_no: Map<CompactCellKey, CellNo, DigestState, SharedAlloc<'a>>,
     /// During an edit the ordinary maps hold only additions. Keep the base maps
     /// intact so unwinding never has to allocate or recreate deleted buckets.
-    base: Option<blaze_own::Box<EditBase<'a>, SharedAlloc<'a>>>,
+    base: Option<alloc::boxed::Box<EditBase<'a>, SharedAlloc<'a>>>,
     alloc: SharedAlloc<'a>,
     plant: TaskTablePlant,
 }

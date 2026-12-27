@@ -30,7 +30,8 @@ use core::fmt;
 use blaze_core::atomic::{AtomicU64, Ordering::SeqCst};
 use blaze_core::claim_table::{At, Claim, ClaimError, ClaimTable, Claimed, TaskId, Waited};
 use blaze_ids::ContentId;
-use blaze_own::{Vec, cap};
+use alloc::vec::Vec;
+use blaze_own::cap;
 
 use crate::counts::{Counts, increment};
 use crate::need::{Detail, Fact, Need, Subject, padded_words};

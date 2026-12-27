@@ -79,7 +79,8 @@ use blaze_zir::nested::Nested;
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
 use blaze_zir::body::scope_origin::{CallAt, ScopeOrigin};
 use blaze_zir::body::{ScopeId, TextAt, ZirBodyView};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_scope::expanded_blocks::{ExpansionBlocks, WRAP_OPEN, expansion_block_name, expansion_blocks};
 use blaze_scope::task::key_of;
 

@@ -53,7 +53,7 @@ use core::iter::FusedIterator;
 use core::marker::PhantomData;
 
 use blaze_ids::ContentId;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::Alloc;
 
@@ -1871,7 +1871,10 @@ mod tests {
     use core::fmt;
 
     use blaze_own::testing::{Counting, TestHeap};
-    use blaze_own::{Alloc, BrandedAlloc, Erased, cap};
+    use blaze_own::Alloc;
+    use blaze_own::BrandedAlloc;
+    use blaze_own::Erased;
+    use blaze_own::cap;
     use blaze_sim::{Broken, Config, Expect, Plant, Tape, controls};
 
     fn must_ok<T, E>(res: Result<T, E>, msg: &str) -> T {

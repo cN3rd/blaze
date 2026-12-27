@@ -16,6 +16,7 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
+extern crate alloc;
 
 use core::{fmt, mem::size_of};
 

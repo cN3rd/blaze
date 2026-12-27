@@ -1,6 +1,6 @@
 //! [`OsString`] and [`PathBuf`] in an allocator, on unix, where an `OsStr` is any bytes.
 //!
-//! Their bytes are a `blaze_own::Vec<u8, A>`; `std` is named for `OsStr`, `OsStrExt` and `Path`
+//! Their bytes are a `std::vec::Vec<u8, A>`; `std` is named for `OsStr`, `OsStrExt` and `Path`
 //! alone, the borrowed forms they deref to: a bridge kept for the callers not yet moved. The
 //! forms new code takes are blaze-own's, beside it: `OsString::as_host` gives a
 //! [`blaze_own::OsStr`], `PathBuf::as_host_path` a [`blaze_own::HostPath`] and
@@ -17,7 +17,7 @@ use core::{
 };
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
 
-use blaze_own::Vec;
+use std::vec::Vec;
 
 use super::String;
 
@@ -487,7 +487,9 @@ impl<A: Allocator> PartialEq<&Path> for PathBuf<A> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{HostPath, Inline, OsStr};
+    use blaze_own::HostPath;
+    use blaze_own::Inline;
+    use blaze_own::OsStr;
 
     use super::{OsString, PathBuf};
 

@@ -21,7 +21,9 @@
 
 use blaze_id::ContentId;
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, cap::{String, Vec}};
+use blaze_own::Alloc;
+use alloc::string::String;
+use alloc::vec::Vec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
 

@@ -12,12 +12,12 @@
 
 use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
-use std::boxed::Box as StdBox;
+use alloc::boxed::Box as StdBox;
 
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_fetch::PackView;
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_unit_graph::UnitKind;
 
 use super::{NoFiles, TRIPLE, a, b, shelf, unit};

@@ -20,7 +20,10 @@
 // #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::{OnceCell, OnceCellError, OnceCellOpts, Yield};
+use blaze_own::OnceCell;
+use blaze_own::OnceCellError;
+use blaze_own::OnceCellOpts;
+use blaze_own::Yield;
 
 use crate::env::Env;
 

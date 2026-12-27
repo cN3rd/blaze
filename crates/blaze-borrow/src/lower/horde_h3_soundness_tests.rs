@@ -120,23 +120,23 @@ mod operators {
         let lhs = b.local(arg);
         let (tail, output) = match op {
             Op::Neg => {
-                let tr = fx.tr("Neg", 1, std::vec::Vec::new(), &["Output"]);
+                let tr = fx.tr("Neg", 1, alloc::vec::Vec::new(), &["Output"]);
                 fx.lang(LangItem::Neg, tr);
                 d.trait_(tr, 0);
                 let callee = fx.trait_fn(tr, "neg", true, &[p], byte);
-                fx.imp("impl Neg for Holder", 0, h, Some((tr, &[])), &[("Output", byte)], std::vec::Vec::new());
+                fx.imp("impl Neg for Holder", 0, h, Some((tr, &[])), &[("Output", byte)], alloc::vec::Vec::new());
                 d.func(callee, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[p], output: byte, slots: &[] });
                 d.clause(callee, 0, 0, p, &[]);
                 d.type_outlives(callee, 0, Region::Static);
                 (expression(&mut b, lhs, Expr::Unary { op: UnOp::Neg, operand: lhs }), byte)
             }
             Op::AddAssign => {
-                let tr = fx.tr("AddAssign", 2, std::vec::Vec::new(), &[]);
+                let tr = fx.tr("AddAssign", 2, alloc::vec::Vec::new(), &[]);
                 fx.lang(LangItem::AddAssign, tr);
                 d.trait_(tr, 0);
                 let (receiver, unit) = (fx.r(Mutbl::Mut, p), fx.unit());
                 let callee = fx.trait_fn(tr, "add_assign", true, &[receiver, q], unit);
-                fx.imp("impl AddAssign for Holder", 0, h, Some((tr, &[byte])), &[], std::vec::Vec::new());
+                fx.imp("impl AddAssign for Holder", 0, h, Some((tr, &[byte])), &[], alloc::vec::Vec::new());
                 d.func(callee, FnHead {
                     lifetimes: 1, late: &[0], outlives: &[], inputs: &[receiver, q], output: unit, slots: &[P0],
                 });
@@ -146,13 +146,13 @@ mod operators {
                 (expression(&mut b, lhs, Expr::AssignOp { op: BinOp::Add, lhs, rhs }), unit)
             }
             Op::Eq => {
-                let tr = fx.tr("PartialEq", 2, std::vec::Vec::new(), &[]);
+                let tr = fx.tr("PartialEq", 2, alloc::vec::Vec::new(), &[]);
                 fx.lang(LangItem::PartialEq, tr);
                 d.trait_(tr, 0);
                 let boolean = fx.ty(PNode::Bool);
                 let inputs = [fx.r(Mutbl::Not, p), fx.r(Mutbl::Not, q)];
                 let callee = fx.trait_fn(tr, "eq", true, &inputs, boolean);
-                fx.imp("impl PartialEq for Holder", 0, h, Some((tr, &[byte])), &[], std::vec::Vec::new());
+                fx.imp("impl PartialEq for Holder", 0, h, Some((tr, &[byte])), &[], alloc::vec::Vec::new());
                 d.func(callee, FnHead {
                     lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &inputs, output: boolean, slots: &[P0, fixture::P1],
                 });
@@ -162,9 +162,9 @@ mod operators {
                 (b.bin(BinOp::Eq, lhs, rhs), boolean)
             }
             Op::Deref => {
-                let tr = fx.tr("Deref", 1, std::vec::Vec::new(), &["Target"]);
+                let tr = fx.tr("Deref", 1, alloc::vec::Vec::new(), &["Target"]);
                 fx.lang(LangItem::Deref, tr);
-                let imp = fx.imp("impl Deref for Holder", 0, h, Some((tr, &[])), &[("Target", byte)], std::vec::Vec::new());
+                let imp = fx.imp("impl Deref for Holder", 0, h, Some((tr, &[])), &[("Target", byte)], alloc::vec::Vec::new());
                 world.deref = Some(imp);
                 d.trait_(tr, 0);
                 d.imp(imp, ImplHead {
@@ -174,10 +174,10 @@ mod operators {
                 (b.deref_expr(lhs), byte)
             }
             Op::Index => {
-                let tr = fx.tr("Index", 2, std::vec::Vec::new(), &["Output"]);
+                let tr = fx.tr("Index", 2, alloc::vec::Vec::new(), &["Output"]);
                 fx.lang(LangItem::Index, tr);
                 let idx = fx.usize();
-                let imp = fx.imp("impl Index for Holder", 0, h, Some((tr, &[idx])), &[("Output", byte)], std::vec::Vec::new());
+                let imp = fx.imp("impl Index for Holder", 0, h, Some((tr, &[idx])), &[("Output", byte)], alloc::vec::Vec::new());
                 d.trait_(tr, 0);
                 d.imp(imp, ImplHead {
                     lifetimes: 1, outlives: &[(P0, Region::Static)], self_ty: h, self_slots: &[P0], trait_ref: Some((tr, &[idx], &[])),
@@ -187,8 +187,8 @@ mod operators {
                 (b.index(lhs, index), byte)
             }
         };
-        let short = fx.func("short", 0, &[h], output, std::vec::Vec::new());
-        let long = fx.func("long", 0, &[h], output, std::vec::Vec::new());
+        let short = fx.func("short", 0, &[h], output, alloc::vec::Vec::new());
+        let long = fx.func("long", 0, &[h], output, alloc::vec::Vec::new());
         fx.finish();
         let root = b.block(&[], Some(tail));
         for (owner, region) in [(short, P0), (long, Region::Static)] {
@@ -219,15 +219,15 @@ mod operators {
     #[test]
     fn indexing_a_regionless_table_checks_the_index_header() {
         let mut fx = Fx::new();
-        let tr = fx.tr("Index", 2, std::vec::Vec::new(), &["Output"]);
+        let tr = fx.tr("Index", 2, alloc::vec::Vec::new(), &["Output"]);
         fx.lang(LangItem::Index, tr);
         let byte = fx.u8();
         let idx = fx.r(Mutbl::Not, byte);
         let table = fx.strukt("Table", 0, &[]);
         let t = fx.adt(table, &[]);
-        let imp = fx.imp("impl Index for Table", 0, t, Some((tr, &[idx])), &[("Output", byte)], std::vec::Vec::new());
-        let short = fx.func("short", 0, &[t, idx], byte, std::vec::Vec::new());
-        let long = fx.func("long", 0, &[t, idx], byte, std::vec::Vec::new());
+        let imp = fx.imp("impl Index for Table", 0, t, Some((tr, &[idx])), &[("Output", byte)], alloc::vec::Vec::new());
+        let short = fx.func("short", 0, &[t, idx], byte, alloc::vec::Vec::new());
+        let long = fx.func("long", 0, &[t, idx], byte, alloc::vec::Vec::new());
         fx.finish();
         let mut d = Decls::new();
         d.adt(table, 0);
@@ -418,7 +418,7 @@ fn unused_callback_still_requires_a_universally_callable_item() {
         for placed in [false, true] {
             let mut b = Bb::new();
             let item = b.path(&["f"]);
-            let mut stmts = std::vec::Vec::new();
+            let mut stmts = alloc::vec::Vec::new();
             let operand = if placed {
                 let local = b.bind("item");
                 stmts.push(b.let_(local, None, item));

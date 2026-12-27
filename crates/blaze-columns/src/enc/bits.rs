@@ -87,7 +87,7 @@ pub(super) fn get_at(data: &[u8], base: usize, bit: usize, w: u8) -> u64 {
 pub fn pack<A: core::alloc::Allocator>(
     n: usize,
     w: u8,
-    out: &mut blaze_own::Vec<u8, A>,
+    out: &mut alloc::vec::Vec<u8, A>,
     value: impl Fn(usize) -> u64,
 ) -> Result<(), EncError> {
     if w > 64 {

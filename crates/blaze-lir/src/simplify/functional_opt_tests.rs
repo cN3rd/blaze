@@ -9,7 +9,8 @@
 //! 4. `promote_heap_to_stack` -> `rewrite_local_aos_to_soa` -> `auto_vectorize_loops` splitting
 //!    a non-escaping 64B AoS buffer into unit-stride hot columns and dropping cold stores.
 
-use blaze_own::{Erased, testing::TestHeap};
+use blaze_own::Erased;
+use blaze_own::testing::TestHeap;
 
 use crate::tests::{must_ok, must_ok_msg, must_some};
 use crate::{

@@ -18,7 +18,8 @@ use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, BrandedAlloc};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
 
 use super::{
     scratch_filled, scratch_vec,

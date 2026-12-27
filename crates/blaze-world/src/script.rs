@@ -13,7 +13,9 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_build_script::outputs::{OutputsRef, RecordError};
-use blaze_own::{Alloc, Bump, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use alloc::vec::Vec;
 use blaze_scope::resolve::CrateInput;
 use blaze_unit_graph::UnitId;
 

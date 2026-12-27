@@ -16,7 +16,9 @@ use core::fmt;
 use blaze_fetch::{FileBytes, Mode, PackView};
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_mem::{Arena, Frame, Tag};
-use blaze_own::{Alloc, Bump, Erased};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::Erased;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::resolve::{CrateInput, Found, Names, NamesError, SourceTexts, Unread, resolve_crates};
 use blaze_scope::task::{Par, Scratch, Serial};
@@ -699,7 +701,7 @@ impl Par for ScratchSerial {
 #[cfg(test)]
 mod tests {
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
     use blaze_scope::resolve::{Found, SourceTexts};
     use blaze_toolchain::{ImplicitSysroot, Role, ToolchainView, UnitKind};
     use blaze_toolchain::record::{TargetIn, write};

@@ -38,7 +38,7 @@ use blaze_expand::seen::SeenRoot;
 use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
-use blaze_own::cap::String;
+use std::string::String;
 use blaze_scope::resolve::{At, SourceTexts};
 use blaze_zir::body::{BodyCall, BodyOut, CallInput, Expand, Expansion};
 

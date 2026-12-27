@@ -20,7 +20,7 @@ use blaze_comptime_sys::comptime::{
     AssocItemKind, ComptimeTypeArena, ExistingAssocItem, ExpandedAssocList, FieldVis, StructRepr,
     SynthesizedStructEntry,
 };
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use blaze_own::Alloc;
 use blaze_surface::WrittenVis;
 use parser::{Edition, Extensions, SyntaxKind as K};

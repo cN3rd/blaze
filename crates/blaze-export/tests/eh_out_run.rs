@@ -34,7 +34,9 @@ use blaze_export::{
     Data, DataPlace, Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, TlsRuntime,
     export_records,
 };
-use blaze_own::{Alloc, FixedString, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use std::vec::Vec;
 use core::fmt::Write as _;
 use blaze_tier::record::{
     BasicDeclares, Declare, DeclaredKind, Declares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded,

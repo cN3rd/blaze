@@ -47,7 +47,11 @@ use blaze_ids::{ContentId, crc32c};
 use blaze_ids::extent::STORE_EXTENT_ALIGNMENT;
 use blaze_int::Int;
 use blaze_mem::Kept;
-use blaze_own::{DropWith, Erased, LenIdx, Share, cap::Vec as CapVec};
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LenIdx;
+use blaze_own::Share;
+use std::vec::Vec as CapVec;
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag, TagReach, reach_of},
     store::{ALIGN, ENTRY, FOOTER, Generation, HEADER, Holder, Put, RowRefused, SEGMENT_MOST, StoreError, StoreFile, TwoValues},
@@ -2460,7 +2464,7 @@ const SIZED_BIT: u32 = 1u32 << 31;
 
 /// Shared reachability map type (store-tagged [`Kept`] allocator so `Arc::share()` works across
 /// any store allocator `A` with zero `Global` heap).
-type ReachOwner = blaze_own::Arc<Map<[u8; 32], u32, BuildKeyHasher, Kept>, Kept>;
+type ReachOwner = std::sync::Arc<Map<[u8; 32], u32, BuildKeyHasher, Kept>, Kept>;
 
 /// Cached root reachability and marginal live-byte accounting for one `(roots, leases, touched)`
 /// state and wall-clock interval `[valid_from_ns, valid_until_ns)`. Reused across
@@ -3464,9 +3468,9 @@ struct RootPositions<A: Allocator + core::alloc::AllocatorClone> {
     live: Vec<usize, A>,
     retired_total: usize,
     names: Map<blaze_own::String<A>, usize, FixedState, A>,
-    filters: Map<[u8; 32], (usize, blaze_own::BTreeSet<usize, A>), BuildKeyHasher, A>,
-    dotted: blaze_own::BTreeMap<blaze_own::String<A>, usize, A>,
-    expiries: blaze_own::BTreeSet<(u64, usize), A>,
+    filters: Map<[u8; 32], (usize, std::collections::BTreeSet<usize, A>), BuildKeyHasher, A>,
+    dotted: std::collections::BTreeMap<blaze_own::String<A>, usize, A>,
+    expiries: std::collections::BTreeSet<(u64, usize), A>,
     earliest: u64,
 }
 
@@ -3477,8 +3481,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RootPositions<A> {
             retired_total: 0,
             names: Map::with_hasher_in(FixedState::default(), alloc.clone()),
             filters: Map::with_hasher_in(BuildKeyHasher::default(), alloc.clone()),
-            dotted: blaze_own::BTreeMap::new_in(alloc.clone()),
-            expiries: blaze_own::BTreeSet::new_in(alloc),
+            dotted: std::collections::BTreeMap::new_in(alloc.clone()),
+            expiries: std::collections::BTreeSet::new_in(alloc),
             earliest: NEVER,
         }
     }
@@ -3490,7 +3494,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RootPositions<A> {
             self.dotted.insert(blaze_own::String::from_str_in(&root.name, alloc.clone()), at);
         }
         let filter = sidecar.root_digest(&root.key);
-        let (first, aliases) = self.filters.entry(filter.0).or_insert_with(|| (at, blaze_own::BTreeSet::new_in(alloc)));
+        let (first, aliases) = self.filters.entry(filter.0).or_insert_with(|| (at, std::collections::BTreeSet::new_in(alloc)));
         if *first != at {
             aliases.insert(at);
         }
@@ -3676,7 +3680,7 @@ pub struct Plain<A: Allocator + Clone + core::alloc::AllocatorClone> {
     planning_compact: Option<CompactWork<A>>,
     /// Names of roots set or renewed by this process,
     /// including fresh no-op renewals: never evicted by this process's budget pass.
-    touched_roots: blaze_own::BTreeSet<blaze_own::String<A>, A>,
+    touched_roots: std::collections::BTreeSet<blaze_own::String<A>, A>,
     /// The planted [`Plant::FlipBeforeSync`]'s segments, synced after the flip.
     late_sync: CapVec<FileName>,
     /// Segments of an earlier boot whose map failed, with why: lost only if the directory no
@@ -4230,7 +4234,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// (the invariant's bound at [`NAMESPACE_BYTES_STATED`]) for each lifetime stream it names. What
     /// blaze-cli's "its compaction is behind" line counts against.
     pub fn named_most(&self) -> u32 {
-        let mut streams = blaze_own::BTreeSet::new_in(&self.alloc);
+        let mut streams = std::collections::BTreeSet::new_in(&self.alloc);
         streams.extend(self.manifest.segments.iter().map(|seg| (seg.namespace, seg.temperature)));
         streams.len().max(1).saturating_mul(SEGMENTS_MOST).saturate::<u32>()
     }
@@ -4404,7 +4408,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             flip_parked: None,
             orphans_for_compact: Vec::new_in(a()),
             planning_compact: None,
-            touched_roots: blaze_own::BTreeSet::new_in(a()),
+            touched_roots: std::collections::BTreeSet::new_in(a()),
             late_sync: CapVec::new(),
             unopened: CapVec::new(),
             head_made: false,
@@ -9655,7 +9659,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         }
                     }
                 }
-                let owner = blaze_own::Arc::new_in(owner, SIDECAR_ALLOC);
+                let owner = std::sync::Arc::new_in(owner, SIDECAR_ALLOC);
                 Ok(ReachCache {
                     epoch: self.reach_epoch,
                     roots_hash,
@@ -16480,7 +16484,7 @@ struct Projection<A: Allocator + core::alloc::AllocatorClone> {
     commit: bool,
     hidden_roots: usize,
     selected: Vec<usize, A>,
-    detached: blaze_own::BTreeSet<blaze_own::String<A>, A>,
+    detached: std::collections::BTreeSet<blaze_own::String<A>, A>,
     ghosts: bool,
 }
 
@@ -16492,11 +16496,11 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Projection<A> {
         let sparse_segments = store.orphans.is_empty() && store.folding.is_none();
         let mut retired = !sparse_segments || store.session_scan_ns.is_some()
             || !store.clearable.is_empty() || !store.marks.is_empty();
-        let mut changed = blaze_own::BTreeSet::new_in(&store.alloc);
+        let mut changed = std::collections::BTreeSet::new_in(&store.alloc);
         let mut ghosts = false;
         let commit = matches!(change, Change::Commit { .. });
         let segment_rows = if sparse_segments {
-            let mut ids = blaze_own::BTreeSet::new_in(&store.alloc);
+            let mut ids = std::collections::BTreeSet::new_in(&store.alloc);
             match change {
                 Change::Commit { segs, .. } => ids.extend(segs.iter().map(|item| item.seg.id)),
                 Change::Publish { ids: published } => ids.extend(published.iter().copied()),
@@ -16557,8 +16561,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Projection<A> {
             // Include both old and potentially new fate heads. Only an actual
             // root can join siblings through a dotted prefix. In particular,
             // changing jit.A does not copy the names under jit.B.
-            let mut prefixes = blaze_own::BTreeSet::new_in(&store.alloc);
-            let mut groups = blaze_own::BTreeSet::new_in(&store.alloc);
+            let mut prefixes = std::collections::BTreeSet::new_in(&store.alloc);
+            let mut groups = std::collections::BTreeSet::new_in(&store.alloc);
             for &name in &changed {
                 let family = answer_family_prefix(name).unwrap_or(name);
                 groups.insert(family);
@@ -16577,7 +16581,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Projection<A> {
             // The final fate check also handles nested answer/reach families.
             groups.extend(changed.iter().copied());
             let head = |prefix: &str| groups.contains(prefix);
-            let mut positions = blaze_own::BTreeSet::new_in(&store.alloc);
+            let mut positions = std::collections::BTreeSet::new_in(&store.alloc);
             for &name in &groups {
                 if let Some(at) = store.root_position(name) {
                     positions.insert(at);
@@ -16612,7 +16616,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Projection<A> {
         }
         Ok(Self {
             segment_rows, retired, commit, selected, hidden_roots: base.roots.len() - draft.roots.len(),
-            detached: blaze_own::BTreeSet::new_in(store.alloc.clone()), ghosts,
+            detached: std::collections::BTreeSet::new_in(store.alloc.clone()), ghosts,
         })
     }
 
@@ -16640,7 +16644,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Projection<A> {
         if let Some(rows) = self.segment_rows {
             // Committing an existing digest moves it to the tail. All other
             // edits (seal, publish, touch, adopt) retain the old position.
-            let mut remaining = blaze_own::BTreeMap::new_in(self.detached.allocator());
+            let mut remaining = std::collections::BTreeMap::new_in(self.detached.allocator());
             remaining.extend(draft.segments.iter().map(|s| (s.id, s)));
             let mut moved = 0;
             for at in rows {
@@ -16673,7 +16677,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Projection<A> {
         if self.ghosts {
             d.ghosts = Edits::between(&base.root_ghosts, &draft.root_ghosts, &mut d.added.root_ghosts, |g| *g, |g| *g);
         }
-        let mut after = blaze_own::BTreeMap::new_in(self.detached.allocator());
+        let mut after = std::collections::BTreeMap::new_in(self.detached.allocator());
         after.extend(draft.roots.iter().enumerate().map(|(i, r)| (r.name.as_str(), i)));
         let mut removed = 0;
         for at in self.selected {

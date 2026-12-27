@@ -32,7 +32,10 @@
 //! Adding an impl changes its one bucket, the directory and, when its trait or bucket is new
 //! to the crate, `NoImplsOf`: no other bucket, and no other crate's records.
 
-use blaze_own::{Alloc, DropWith, Int, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Int;
+use blaze_own::LinearGuard;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(test)]
@@ -41,7 +44,7 @@ use core::mem::offset_of;
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
 use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::scratch::ScratchVec;
 
@@ -1602,7 +1605,7 @@ use super::{
         let mut reused: ScratchVec<'_, ReuseBucket<'_>> = ScratchVec::with_capacity_in(base.buckets.len(), alloc);
         let base_dir = DirectoryView::read(&base.directory).map_err(|e| Broke::Oracle(std::format!("dir: {e}")))?;
         for b in base.buckets.iter() {
-            let hit = base_dir.lookup(b.hash).ok_or_else(|| Broke::Oracle(std::string::String::from("missing hit")))?;
+            let hit = base_dir.lookup(b.hash).ok_or_else(|| Broke::Oracle(alloc::string::String::from("missing hit")))?;
             reused.push(ReuseBucket { hash: b.hash, key: b.key, id: b.id, rows: hit.rows, bytes: &b.bytes });
         }
 
@@ -1617,24 +1620,24 @@ use super::{
         let inc = inc;
 
         if inc.directory != full.directory {
-            return Err(Broke::Oracle(std::string::String::from("directory differs from full build")));
+            return Err(Broke::Oracle(alloc::string::String::from("directory differs from full build")));
         }
         if inc.no_impls_of != full.no_impls_of {
-            return Err(Broke::Oracle(std::string::String::from("no_impls_of differs from full build")));
+            return Err(Broke::Oracle(alloc::string::String::from("no_impls_of differs from full build")));
         }
         if inc.buckets.len() != full.buckets.len() {
-            return Err(Broke::Oracle(std::string::String::from("bucket count differs from full build")));
+            return Err(Broke::Oracle(alloc::string::String::from("bucket count differs from full build")));
         }
         for (a, b) in inc.buckets.iter().zip(full.buckets.iter()) {
             if a.id != b.id || a.hash != b.hash || a.key != b.key || a.bytes != b.bytes {
-                return Err(Broke::Oracle(std::string::String::from("bucket bytes differ from full build")));
+                return Err(Broke::Oracle(alloc::string::String::from("bucket bytes differ from full build")));
             }
         }
         // Verify NoImplsOfView::bucket_marks exposes every emitted bucket mark in sorted order.
         let no_impls = NoImplsOfView::read(&inc.no_impls_of).map_err(|e| Broke::Oracle(std::format!("no_impls: {e}")))?;
         for b in inc.buckets.iter() {
             if no_impls.bucket_marks().binary_search(&b.hash.mark()).is_err() {
-                return Err(Broke::Oracle(std::string::String::from("bucket_marks missing emitted bucket")));
+                return Err(Broke::Oracle(alloc::string::String::from("bucket_marks missing emitted bucket")));
             }
         }
         Ok(())

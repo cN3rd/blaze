@@ -41,7 +41,7 @@ use super::world_items::BodyWorld;
 use crate::front_words::{At, FnKind, FnLang, HOSTED_START, LitTexts, int_value, string_bytes};
 use hashbrown::HashMap;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use crate::guarded::{Covariant, OwnedVec, dedup_sorted, format_scratch};
 use blaze_zir::body::head;
 use std::boxed::Box;

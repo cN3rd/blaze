@@ -1,6 +1,7 @@
 use blaze_own::cap::VecInCompat;
 use blaze_own::testing::TestHeap;
-use blaze_own::{String, Vec};
+use blaze_own::String;
+use alloc::vec::Vec;
 
 use crate::{Batch, Column, ColumnError, Field, Scalar, Texts, Type, Values};
 
@@ -145,7 +146,9 @@ fn point_reads_preserve_nulls_empty_strings_and_dictionary_order() {
 
 mod offsets {
     use blaze_own::cap::VecCompat;
-use blaze_own::{DropWith, LinearGuard, cap};
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::cap;
 
     use crate::elias_fano::{decode, encode_u32_to, encode_u64_to};
     use crate::{EliasFanoError, EliasFanoView};

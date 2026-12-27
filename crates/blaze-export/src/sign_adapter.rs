@@ -6,7 +6,8 @@ pub use crate::sign_core::{
 };
 pub(crate) use crate::sign_core::{ALIGNMENT, PAGE_SHIFT, hash_offset, refresh_page};
 use crate::sign_core::{hash_page_with_overlay, page_count, signature_header};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::error::ExportError;
 use crate::layout::PatchSpan;
@@ -162,7 +163,7 @@ use super::{BLOB_HEADER, DIRECTORY_HEADER, HASH, PAGE, refresh_page, signature_h
         use crate::par::{EmitError, MemSliceSink, SliceOutputSink};
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut bytes = blaze_own::cap::Vec::new();
+            let mut bytes = alloc::vec::Vec::new();
             let mut sink = MemSliceSink::new(&mut bytes, alloc);
             let result = sink.write_slices(0, |writer| {
                 let result = super::write_signature_via_writer(writer, 0, "x\0y", 0, true, &SequentialExportRunner, alloc);

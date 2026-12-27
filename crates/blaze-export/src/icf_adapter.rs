@@ -141,7 +141,9 @@ mod tests {
         FoldError, Inputs, Jobs, Member, Records, RefinementWork, Space, Symbol, Target,
         VerifyError, fold_records, verify_icf_soundness,
     };
-    use blaze_own::{DropWith, LinearGuard, cap::Vec as CapVec};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
+    use alloc::vec::Vec as CapVec;
     use crate::TestResult;
     use crate::par::SequentialExportRunner;
     use blaze_tier::record::{

@@ -16,7 +16,8 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{BrandedAlloc, soa};
+use blaze_own::BrandedAlloc;
+use blaze_own::soa;
 
 use crate::guarded::GuardedVec;
 #[cfg(test)]

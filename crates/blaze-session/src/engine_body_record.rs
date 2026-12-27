@@ -239,7 +239,7 @@ impl<'h> TypedFrom<'h> {
 pub(crate) struct PendingTypedPut {
     pub(crate) key: Key,
     pub(crate) class: blaze_ladder::code_records::CodeClass,
-    pub(crate) bytes: blaze_own::Box<[u8], blaze_own::SharedAlloc<'static>>,
+    pub(crate) bytes: std::boxed::Box<[u8], blaze_own::SharedAlloc<'static>>,
 }
 
 /// Per-job batch of encoded dependency/toolchain typed-body puts and cache hits drained from a
@@ -359,8 +359,8 @@ impl<'h> SyncTypedFrom<'h> {
     where
         'h: 'w,
     {
-        let ids: blaze_own::Box<dyn IdsLookupView + 'w, blaze_own::Alloc<'static>> =
-            blaze_own::Box::new_in(self.ids, alloc);
+        let ids: std::boxed::Box<dyn IdsLookupView + 'w, blaze_own::Alloc<'static>> =
+            std::boxed::Box::new_in(self.ids, alloc);
         SnapshotTyped { snapshot, records: self.records, ids, alloc, pending: None }
     }
 
@@ -376,8 +376,8 @@ impl<'h> SyncTypedFrom<'h> {
     where
         'h: 'w,
     {
-        let ids: blaze_own::Box<dyn IdsLookupView + 'w, blaze_own::Alloc<'static>> =
-            blaze_own::Box::new_in(self.ids, alloc);
+        let ids: std::boxed::Box<dyn IdsLookupView + 'w, blaze_own::Alloc<'static>> =
+            std::boxed::Box::new_in(self.ids, alloc);
         SnapshotTyped {
             snapshot,
             records: self.records,
@@ -397,7 +397,7 @@ impl<'h> SyncTypedFrom<'h> {
 pub(crate) struct SnapshotTyped<'h> {
     snapshot: &'h crate::store::StoreSnapshot,
     records: &'h dyn crate::engine_run_answer::Records,
-    ids: blaze_own::Box<dyn IdsLookupView + 'h, blaze_own::Alloc<'static>>,
+    ids: std::boxed::Box<dyn IdsLookupView + 'h, blaze_own::Alloc<'static>>,
     alloc: blaze_own::Alloc<'static>,
     pending: Option<(blaze_own::SharedAlloc<'static>, core::cell::RefCell<WorkerTypedBatch>)>,
 }
@@ -677,7 +677,7 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for SnapshotTyped<'_
         };
         let bytes = match encoded {
             crate::store::record_codec::Encoded::Compressed(buf) => buf.into_boxed_slice(),
-            crate::store::record_codec::Encoded::Raw(slice) => blaze_own::Box::from_slice_in(slice, shared),
+            crate::store::record_codec::Encoded::Raw(slice) => std::boxed::Box::from_slice_in(slice, shared),
         };
         batch.borrow_mut().puts.push(PendingTypedPut { key: dep_key, class, bytes });
     }

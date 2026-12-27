@@ -4,8 +4,12 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, Erased, SharedAlloc, Vec as OwnVec};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec as OwnVec;
 
 use super::{PortableBodyKey, ProjectedPortableWeights, StaleBodyQuery};
 

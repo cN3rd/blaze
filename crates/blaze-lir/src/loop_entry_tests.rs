@@ -26,7 +26,7 @@ const FUEL: u64 = 1_000_000;
 struct Case {
     func: Func<TestHeap>,
     header: Block,
-    keys: std::vec::Vec<LiveKey>,
+    keys: alloc::vec::Vec<LiveKey>,
 }
 
 /// `sum(n) = 0 + 1 + .. + (n - 1)` as one loop:
@@ -165,7 +165,7 @@ fn float_loop() -> Case {
 
 /// Runs `case`'s function on `n` and its variant (made with `plant`) on the words `words`
 /// (by key); whether the two outcomes are equal, with both printed when they are not.
-fn agrees(case: &Case, plant: Plant, args: &[Val], words: &[Val]) -> Result<(), std::string::String> {
+fn agrees(case: &Case, plant: Plant, args: &[Val], words: &[Val]) -> Result<(), alloc::string::String> {
     let whole = must_ok_msg(run_in(case.func.view(), args, FUEL, TestHeap), "the function runs");
     let variant =
         must_ok_msg(entry_variant_planted(case.func.view(), case.header, &case.keys, plant, TestHeap), "the variant is made");
@@ -240,7 +240,7 @@ fn a_planted_variant_is_caught() {
 fn a_value_missing_from_the_loop_map_is_refused() {
     let sum = sum_loop();
     let n = sum.keys[0];
-    let without: std::vec::Vec<LiveKey> = sum.keys[1..].to_vec();
+    let without: alloc::vec::Vec<LiveKey> = sum.keys[1..].to_vec();
     let refused = entry_variant(sum.func.view(), sum.header, &without, TestHeap).map(|_| ());
     assert_eq!(refused, Err(LoopEntryError::NotInMap { value: n.0 }));
     let unsorted = [sum.keys[1], sum.keys[0], sum.keys[2]];

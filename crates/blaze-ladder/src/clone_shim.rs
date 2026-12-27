@@ -18,7 +18,7 @@ use blaze_build::layout::LayoutFacts;
 use blaze_build::{BuildError, Instance};
 use hashbrown::HashMap as Map;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use crate::guarded::{Covariant, guard};
 use blaze_typeck::{ItemKey, LangItem, List, PNode, PTy, PortableTys, ResolveError};
 
@@ -558,7 +558,7 @@ impl Clone for u32 {
     fn run_edition(front: NewFront<'static>, body: &str) -> Result<u8, crate::run::RunError> {
         let _alloc = blaze_own::testing::heap().alloc();
         let text = {
-            let mut text = blaze_own::cap::String::with_capacity(PRELUDE.len() + body.len());
+            let mut text = std::string::String::with_capacity(PRELUDE.len() + body.len());
             text.push_str(PRELUDE);
             text.push_str(body);
             text

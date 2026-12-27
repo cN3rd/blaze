@@ -53,7 +53,7 @@ const FLAG_CHECK_C: &str = "int main(void) { return 0; }\n";
 fn script_record(alloc: Alloc<'_>) -> GuardedVec<'_, u8> {
     let mut outputs = Outputs::new_in(OUT, alloc);
     let o = |name: &str| {
-        let mut path = guard(blaze_own::cap::String::from(OUT), alloc);
+        let mut path = guard(std::string::String::from(OUT), alloc);
         path.0.push('/');
         path.0.push_str(name);
         path
@@ -219,7 +219,7 @@ impl Area for AreaOf<'_> {
         self.0.borrow_mut().put(bytes)
     }
 
-    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed> {
+    fn read(&self, file: FileRef, into: &mut std::vec::Vec<u8>) -> Result<(), StoreFailed> {
         into.clear();
         into.extend_from_slice(self.0.borrow().bytes(file).ok_or(StoreFailed)?);
         Ok(())
@@ -238,7 +238,7 @@ struct Store {
 }
 
 impl CStore for Store {
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> {
+    fn get(&mut self, key: ContentId, into: &mut std::vec::Vec<u8>) -> Result<bool, StoreFailed> {
         self.gets += 1;
         into.clear();
         match self.held.iter().find(|(k, _)| *k == key) {

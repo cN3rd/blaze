@@ -785,7 +785,7 @@ fn walk_dir_iterative(top: &Path, start_dir: &str, origin: Origin, out: &mut Vec
     Ok(())
 }
 
-fn covered_by_folder(path: &str, folders: &blaze_own::BTreeSet<String, Alloc<'_>>) -> bool {
+fn covered_by_folder(path: &str, folders: &std::collections::BTreeSet<String, Alloc<'_>>) -> bool {
     if folders.contains("") || folders.contains(path) {
         return true;
     }
@@ -848,7 +848,7 @@ fn crate_files(top: &Path, dir: &str, origin: Origin, alloc: Alloc<'_>) -> Resul
     let mut files: BTreeMap<String, (Vec<u8>, Mode)> = BTreeMap::new();
     let mut folders = vec![dir.to_owned()];
     let mut singles: Vec<String> = Vec::new();
-    let mut done_folders = blaze_own::BTreeSet::new_in(alloc);
+    let mut done_folders = std::collections::BTreeSet::new_in(alloc);
     while !folders.is_empty() || !singles.is_empty() {
         let mut fresh: Vec<String> = Vec::new();
         for folder in core::mem::take(&mut folders) {

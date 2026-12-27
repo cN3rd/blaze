@@ -18,7 +18,12 @@ use core::ops::{BitAnd, BitOr};
 
 use blaze_machine::{Batch, BatchReady, Chain, Handler, Perform, Request};
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::{Alloc, Brand, DropWith, FixedVec, Share, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Brand;
+use blaze_own::DropWith;
+use blaze_own::FixedVec;
+use blaze_own::Share;
+use std::vec::Vec;
 
 use super::{FileOps, OpenFileEntry, OsError, OsErrorKind, Path, PathBuf, fmt_into, resolve_path};
 

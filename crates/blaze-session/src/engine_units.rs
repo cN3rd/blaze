@@ -64,7 +64,7 @@ use blaze_drive::{Condition, Input, Key, Kind, Locate, Name, Part, Task, TaskFai
 use blaze_engine::{Row, SMap, Stage};
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
-use blaze_own::Vec;
+use std::vec::Vec;
 use blaze_mem::Frame;
 use std::path::Path;
 
@@ -494,7 +494,7 @@ impl<'f> Discovered<'f> {
 
 /// A drive task for an old function: entered once (`entry` 0), under no condition, its inputs
 /// handed whole.
-pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: blaze_own::Vec<Input, blaze_own::Alloc<'a>>, failed: blaze_own::Vec<Name, blaze_own::Alloc<'a>>, alloc: blaze_own::Alloc<'a>) -> Task<'a> {
+pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: std::vec::Vec<Input, blaze_own::Alloc<'a>>, failed: std::vec::Vec<Name, blaze_own::Alloc<'a>>, alloc: blaze_own::Alloc<'a>) -> Task<'a> {
     Task {
         name,
         base: name,
@@ -509,7 +509,7 @@ pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: bl
         edition: 0,
         inputs,
         failed,
-        members: blaze_own::Vec::new_in(alloc),
+        members: std::vec::Vec::new_in(alloc),
     }
 }
 
@@ -721,8 +721,8 @@ fn read_back<'f>(
     // `made_or_make`). A list of an old home (version 5) is refused by its version and the graph
     // discovered in full (D160).
     let names = {
-        let held = blaze_own::Box::from_slice_in(sections.list, env.heap.alloc());
-        let held: &'static [u8] = blaze_own::Box::leak_static(held);
+        let held = std::boxed::Box::from_slice_in(sections.list, env.heap.alloc());
+        let held: &'static [u8] = std::boxed::Box::leak_static(held);
         let maker = crate::names::Maker::new(key, view.out, lockfile.lock, graph.member_dirs(), frame);
         crate::names::Names::of_list(held, Some(maker), env.heap.alloc())
     };

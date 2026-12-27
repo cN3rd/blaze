@@ -16,11 +16,13 @@
 //! sort this replaces). The order of a segment is the order of first reads, a function of the
 //! evaluation alone (rule 25); a writer that wants another order sorts once where it writes.
 
+use alloc::vec::Vec;
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::{CompactVec, Vec as CapVec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use crate::guarded::{Guarded, guard};
 
@@ -36,11 +38,11 @@ pub struct SegLog<'a> {
 
 /// `SegLog::push` checks both the id and the log position with `error::row`.
 struct SegmentColumns {
-    log: CompactVec<u32>,
+    log: Vec<u32>,
     /// Per position: the previous live position of its id, or `NONE`.
-    prev: CompactVec<u32>,
+    prev: Vec<u32>,
     /// Per id: its latest live position, or `NONE`.
-    last: CompactVec<u32>,
+    last: Vec<u32>,
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
@@ -48,7 +50,7 @@ const _: () = assert!(core::mem::size_of::<SegmentColumns>() == 72);
 
 impl<'a> SegLog<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> SegLog<'a> {
-        let columns = SegmentColumns { log: CompactVec::new(), prev: CompactVec::new(), last: CompactVec::new() };
+        let columns = SegmentColumns { log: Vec::new(), prev: Vec::new(), last: Vec::new() };
         SegLog { columns: guard(columns, alloc) }
     }
 

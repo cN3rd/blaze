@@ -25,7 +25,7 @@
 use core::{fmt, ops::Range};
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::atoms::wide;
 use parser::{PrefixEntryPoint, Step, SyntaxKind};
 

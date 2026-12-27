@@ -4,7 +4,7 @@
 
 use core::fmt;
 use blaze_own::blaze_int::Cast;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::AllocFailure;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

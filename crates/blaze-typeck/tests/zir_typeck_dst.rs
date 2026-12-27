@@ -11,7 +11,10 @@ use blaze_expand::{
     TokenStream,
 };
 use blaze_own::blaze_int::{Narrowed, idx, len32};
-use blaze_own::{Alloc, DropWith, FixedString, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::FixedString;
+use blaze_own::LinearGuard;
 use blaze_sim::{Broken, Config, Planted, Tape, check, controls, plants};
 use blaze_surface::{ContentId, CrateItemKey};
 use blaze_typeck::{

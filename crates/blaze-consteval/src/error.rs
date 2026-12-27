@@ -4,7 +4,8 @@
 use core::fmt;
 
 use blaze_air::const_eval_seam::ConstTryFailure;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_typeck::{ItemKey, Range};
 
 use crate::lit::LitError;

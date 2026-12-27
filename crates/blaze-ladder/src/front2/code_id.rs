@@ -39,7 +39,8 @@ use hashbrown::HashSet as Set;
 use blaze_consteval::code_id::DeferredReads;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::fixed::FixedString;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::guarded::{dedup_sorted, guard};
 
@@ -735,7 +736,8 @@ mod tests {
     use blaze_own::BoxCompat;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-    use blaze_own::{Alloc, Erased};
+    use blaze_own::Alloc;
+    use blaze_own::Erased;
 
     use crate::guarded::Covariant;
 
@@ -955,7 +957,7 @@ use hashbrown::HashSet as Set;
         let alloc = blaze_own::testing::heap().alloc();
         let ids = |last: &'static str| {
             let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "frame");
-            let frame: &'static blaze_mem::Frame = blaze_own::Box::leak_static(blaze_own::Box::new_in(frame, alloc));
+            let frame: &'static blaze_mem::Frame = std::boxed::Box::leak_static(std::boxed::Box::new_in(frame, alloc));
             let bump = frame.alloc(Erased::new(frame)).bump();
             let input = CrateInput {
                 name: "app",
@@ -971,7 +973,7 @@ use hashbrown::HashSet as Set;
             };
             let solved = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &Files(last), &Serial, bump), "resolve fixture");
             let names: &'static blaze_scope::resolve::Names<'static> =
-                blaze_own::Box::leak_static(blaze_own::Box::new_in(solved, alloc));
+                std::boxed::Box::leak_static(std::boxed::Box::new_in(solved, alloc));
             let user = crate::must_some(names.try_krate(0), "user crate");
             let root = crate::must_some(user.tables.texts.values().find(|(row, _)| row.name == Some("root")), "root function").0;
             let item = checker_of(root.key);

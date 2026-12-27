@@ -1,4 +1,5 @@
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 
 /// Scoped scheduling and worker allocation for file splitting and outlining.
 ///

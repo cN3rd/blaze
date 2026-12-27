@@ -11,8 +11,12 @@
 //!   crate numbering and the order of completion never enter the bytes.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, replace_linear};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::replace_linear;
+use alloc::vec::Vec;
 
 use blaze_ids::ContentId;
 use blaze_ids::extent::{

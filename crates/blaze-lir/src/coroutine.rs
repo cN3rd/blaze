@@ -70,7 +70,9 @@
 //! Owed: debug rows of kept slots (a `VarRec` names a slot; a kept local needs "the state
 //! plus an offset"), so the outputs drop them.
 
-use blaze_own::{Alloc, Erased, cap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::cap;
 use crate::{GuardedVec, guard_vec};
 use core::alloc::Allocator;
 use core::fmt;

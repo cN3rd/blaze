@@ -2,7 +2,7 @@
 
 use crate::source_scan::{MainScan, significant_tokens};
 use blaze_own::Alloc;
-use blaze_own::cap::String;
+use alloc::string::String;
 use core::iter::Peekable;
 
 pub fn scan_block_comment(bytes: &[u8], start: usize, mut line: u32) -> (usize, u32) {

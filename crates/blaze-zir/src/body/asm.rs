@@ -22,7 +22,8 @@
 //! nodes inside those read through (their tokens and lowered children are the part's).
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::Range;
 use parser::LexedStr;
 use parser::SyntaxKind::{

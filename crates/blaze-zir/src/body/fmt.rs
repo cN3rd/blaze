@@ -9,7 +9,8 @@
 
 use hashbrown::HashMap as Map;
 use blaze_lex::SkipOptions;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_surface::Range;
 use parser::{LexedStr, OutlineStep, PrefixEntryPoint, Step, SyntaxKind};
 

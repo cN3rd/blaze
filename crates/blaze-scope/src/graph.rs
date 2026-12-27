@@ -31,8 +31,9 @@
 use core::fmt;
 
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::Vec;
-use blaze_own::{ABTreeSet, Alloc};
+use alloc::vec::Vec;
+use blaze_own::ABTreeSet;
+use blaze_own::Alloc;
 use blaze_surface::Edition;
 use blaze_unit_graph::{Implicit, ToolchainUnit};
 

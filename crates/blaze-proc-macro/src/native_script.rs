@@ -878,7 +878,7 @@ mod stored_tests {
     use blaze_build_script::outputs::OutputsRef;
     use blaze_build_script::toolchain::{CInputs, Shelf, Sysroot, c_env, map_paths};
     use blaze_ids::ContentId;
-    use blaze_own::cap::String as CapString;
+    use std::string::String as CapString;
 
     use crate::guarded::{Scratch, guard};
 
@@ -1453,7 +1453,7 @@ mod stored_tests {
         let mounts = blaze_roots::Mounts::new(&built.mounts, Some(b"/tmp/out"), &roots)
             .required("Mounts::new must accept 301 mounts");
         // Mounts::resolve requires an allocator-bearing output vector.
-        let mut rel = blaze_own::Vec::new_in(alloc);
+        let mut rel = std::vec::Vec::new_in(alloc);
         assert!(
             mounts.resolve(b"/usr/include/sysroot-299/bits.h", 4096, &mut rel)
                 == Ok(blaze_roots::RootId(299))

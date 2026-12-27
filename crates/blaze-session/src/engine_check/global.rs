@@ -16,7 +16,12 @@ use blaze_ids::extent::{ExtentRef, STORE_EXTENT_ALIGNMENT};
 use blaze_ids::{ContentId, Hasher};
 use blaze_keyed::kind::ReservedTag;
 use blaze_ladder::front2::tables::head::{FrozenHead, WANT_BYTES, want_bytes};
-use blaze_own::{Arc, BTreeMap, Bump, Heap, Share, SharedAlloc};
+use std::sync::Arc;
+use std::collections::BTreeMap;
+use blaze_own::Bump;
+use blaze_own::Heap;
+use blaze_own::Share;
+use blaze_own::SharedAlloc;
 use blaze_run::guarded::GuardedVec;
 use blaze_scope::public_api::PublicApiSlice;
 use blaze_mem::Frame;
@@ -619,7 +624,7 @@ impl Globals {
     }
 
     fn sysroot_error(&self, why: crate::std_image::StdImageError) -> CliError {
-        CliError::StdImage(blaze_own::Box::new_in(why, self.heap.alloc()))
+        CliError::StdImage(std::boxed::Box::new_in(why, self.heap.alloc()))
     }
 
     fn open_std(&mut self, paths: crate::std_image::StdPaths) -> Result<(), CliError> {

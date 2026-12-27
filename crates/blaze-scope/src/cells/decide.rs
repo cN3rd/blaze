@@ -38,7 +38,9 @@
 use core::fmt;
 
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::{Alloc, Int, blaze_int::idx};
+use blaze_own::Alloc;
+use blaze_own::Int;
+use blaze_own::blaze_int::idx;
 
 use super::{CellError, CellId, CellPlant, Cells, Guess, GuessStep, ItemId, Layer, ModId, Node, Step, Value};
 use crate::cell_key::{CellKey, cell_key};

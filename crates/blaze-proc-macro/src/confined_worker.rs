@@ -269,7 +269,7 @@ struct ConfinedWorker {
     child: Option<std::process::Child>,
     raw_stdout: Option<OwnedFd>,
     raw_stderr: Option<OwnedFd>,
-    incoming: blaze_own::cap::Vec<u8>,
+    incoming: std::vec::Vec<u8>,
     shared: SharedAlloc<'static>,
 }
 
@@ -314,7 +314,7 @@ impl ConfinedWorker {
             child: Some(started.child),
             raw_stdout,
             raw_stderr,
-            incoming: blaze_own::cap::Vec::new(),
+            incoming: std::vec::Vec::new(),
             shared,
         };
 
@@ -1593,7 +1593,7 @@ mod tests {
             child: None,
             raw_stdout: None,
             raw_stderr: None,
-            incoming: blaze_own::cap::Vec::new(),
+            incoming: std::vec::Vec::new(),
             shared,
         };
         let tag = WorkerTag::ReadyErr.byte();

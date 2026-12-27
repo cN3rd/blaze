@@ -11,7 +11,10 @@ use core::fmt::{self, Write as _};
 use core::num::NonZeroUsize;
 use core::time::Duration;
 
-use blaze_own::{Arc, SharedAlloc, String, Vec};
+use std::sync::Arc;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 use blaze_mem::Frame;
 use blaze_core::linked::channel::WakePipe;
 use std::time::Instant;

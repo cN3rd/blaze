@@ -40,7 +40,8 @@
 //! in the order checked bodies kept them (each body's rows in the lowering's order, a function
 //! of its text alone).
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_typeck::ItemKey;
 
 use super::super::keys::checker_of;

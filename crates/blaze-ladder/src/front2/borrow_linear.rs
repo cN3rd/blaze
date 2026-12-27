@@ -45,7 +45,8 @@ use blaze_borrow::lower::linear::{
     Callee, DropWithCandidate, HOLDS_LINEAR, HOLDS_MUST_HANDLE, Holds, LinearAdt, LinearFacts,
     LinearFinding, LinearKind, LinearOutcome, Mark, NotChecked, check_linear,
 };
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::PNode as N;
 use blaze_typeck::StableHasher;

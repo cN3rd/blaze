@@ -16,7 +16,8 @@ use std::{format, string::String, vec, vec::Vec as StdVec};
 
 use crate::comptime::wire::{read_call, split_frame, write_answer};
 use crate::comptime::{Answer, Call, FileKind, GuestEffect, GuestEvent, Nanos, SysError, Want, WireLimits, Words};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_own::planted::Planted;
 use blaze_sim::{Broken, Config, Tape, check, controls};
 
@@ -747,7 +748,8 @@ pub(crate) mod child_transport_tests {
 
     use crate::comptime::wire::split_frame;
     use crate::comptime::{Nanos, WireLimits};
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use alloc::vec::Vec;
 
     use super::{Host, Reply, heap};
     use crate::child::{self, ChildFault, Real, Transport, TransportError, TransportSlot};

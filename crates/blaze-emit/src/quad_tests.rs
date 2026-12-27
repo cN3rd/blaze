@@ -52,7 +52,7 @@ fn convert(op: Op, from: Ty, to: Ty) -> Func<Global> {
 
 /// The code's words, in order (the literal words after the code read as two each).
 #[cfg(target_arch = "aarch64")]
-fn words(code: &Code<Global>) -> std::vec::Vec<u32> {
+fn words(code: &Code<Global>) -> alloc::vec::Vec<u32> {
     code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect()
 }
 

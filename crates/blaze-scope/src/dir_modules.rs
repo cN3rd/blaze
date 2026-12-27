@@ -5,7 +5,8 @@
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::{Alloc, Bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
 use blaze_surface::{ChildModDecl, DirModule, DirModuleError, WrittenVis};
 
 use crate::guarded::{GuardedString, GuardedVec};

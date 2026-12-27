@@ -8,7 +8,10 @@ use blaze_typeck::typed_body::{
     AggregateKind, AirTy, AssertKind, BinOp, CastKind, ConstKind, Operand, PlaceId, Proj, Range,
     Value,
 };
-use blaze_own::{Alloc, blaze_int::{Cast, idx}, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::blaze_int::Cast;
+use blaze_own::blaze_int::idx;
+use alloc::vec::Vec as CapVec;
 use blaze_typeck::{
     AdjustKind, AdtKind, ExprId, FmtTrait, FmtUse, List, Mutbl, Name, PNode, PTy, UintTy,
 };

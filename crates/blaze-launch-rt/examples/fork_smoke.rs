@@ -43,7 +43,8 @@ use std::{os::unix::fs::DirBuilderExt, process::ExitCode, time::Duration};
 #[cfg(unix)]
 use blaze_launch_rt::zygote::{self, Asked, Monotonic, Suite, Waits};
 #[cfg(unix)]
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 #[cfg(unix)]
 use blaze_run::{Nanos, TestId, child::Spec, postings::FnName, zygote::{How, Said}};
 

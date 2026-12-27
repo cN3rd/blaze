@@ -24,7 +24,8 @@ use blaze_comptime_sys::comptime::wire::split_frame;
 use blaze_comptime_sys::comptime::{Nanos, WireLimits};
 use blaze_comptime_sys::child::{self, Binding, ChildFault, ChildOpts, InstallError, Real, Transport, TransportError};
 use blaze_comptime_sys::{Limits, Os};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use rustix::{event::{PollFd, PollFlags}, io::Errno, time::{ClockId, Timespec}};
 use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd};
 
@@ -256,7 +257,7 @@ pub(crate) fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
     // The layer keeps its transport for the process's life: a box in `alloc`, never freed.
     let pipe = blaze_own::try_box_in(pipe, alloc)
         .map_err(|refused| ComptimeError::TransportAlloc(refused.why))?;
-    let transport: &'static mut dyn Transport = blaze_own::Box::leak_static(pipe);
+    let transport: &'static mut dyn Transport = std::boxed::Box::leak_static(pipe);
     let opts = ChildOpts { os: OS, limits: Limits { page, .. }, alloc, transport, real };
     child::install(opts).map_err(ComptimeError::Install)
 }

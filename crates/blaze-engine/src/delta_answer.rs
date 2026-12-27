@@ -34,7 +34,11 @@
 //! canonical [`FoldedDelta`] and returns [`DeltaCommitOutcome::RequiresFullRollup`] so the driver
 //! compacts a fresh `BEP9` base and resets `delta_depth` to `0`.
 
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, take_option};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::take_option;
 use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
@@ -44,7 +48,7 @@ use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Key, Kind, Name, content_key};
 use blaze_id::ContentId;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 
 use crate::engine::{CellId, Phase, Planned, Stage, read_at};
 use crate::last::{BatchReads, Found, LastAnswer, LastError, LastRow, ReadOf, Touched, guard_column, search, try_guarded_column};
@@ -2272,9 +2276,9 @@ mod tests {
             let cell = test_cell(i);
             let cell_id = CellId { of: name, cell };
 
-            let mut defines = blaze_own::Vec::with_capacity_in(1, shared);
+            let mut defines = alloc::vec::Vec::with_capacity_in(1, shared);
             defines.push((cell, out));
-            let reads = blaze_own::Vec::new_in(shared);
+            let reads = alloc::vec::Vec::new_in(shared);
             let order = by_cell(name, reads.as_slice(), shared).require("valid empty reads");
 
             answer.cells.insert(cell_id, (out, Gen(10)));

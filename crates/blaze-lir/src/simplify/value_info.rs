@@ -15,9 +15,9 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{
-    BrandedAlloc, Erased, soa,
-};
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
+use blaze_own::soa;
 
 use blaze_own::cap::{Soa, Vec};
 
@@ -4140,7 +4140,10 @@ impl<'id> ValueInfo<'id> {
 #[cfg(test)]
 mod tests {
     use crate::simplify::must_ok;
-    use blaze_own::{Alloc, BrandedAlloc, Erased, testing::TestHeap};
+    use blaze_own::Alloc;
+    use blaze_own::BrandedAlloc;
+    use blaze_own::Erased;
+    use blaze_own::testing::TestHeap;
     use crate::{GuardedVec, simplify::scratch_vec};
 
     use super::{ConstRange, KnownBits, ValFact, ValueInfo, eval_icmp_facts, eval_op_fact, width_mask};

@@ -11,7 +11,12 @@ use core::fmt;
 
 use blaze_ids::{ContentId, crc32c};
 use blaze_int::{Int, Narrowed};
-use blaze_own::{Alloc, AllocFailure, BTreeSet, Heap4, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use std::collections::BTreeSet;
+use blaze_own::Heap4;
+use std::vec::Vec;
+use blaze_own::cap;
 
 /// A BLAKE3 digest.
 pub type Digest = [u8; 32];

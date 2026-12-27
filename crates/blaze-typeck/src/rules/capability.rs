@@ -15,7 +15,9 @@
 //!   [`MAX_WALK_DEPTH`] so recursive types (`struct Node { next: *const Node }`) terminate cleanly.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 use blaze_ty::effect_ty::{
     CapClassId, CapClassifier, CapClassifierError, EffectSet, RcapSet, ReachCap,
     rcap_filter_check,
@@ -1845,8 +1847,8 @@ mod tests {
         let p0 = fx.param(0);
         let ptr_p0 = fx.ty(PNode::Ptr(crate::ids::Mutbl::Mut, p0));
 
-        // `CompactVec<T> { ptr: *mut T, len: u32, cap: u32 }` (no allocator capability).
-        let compact_vec = fx.strukt("CompactVec", 1, &[("ptr", ptr_p0), ("len", u32_), ("cap", u32_)]);
+        // `Vec<T> { ptr: *mut T, len: u32, cap: u32 }` (no allocator capability).
+        let compact_vec = fx.strukt("Vec", 1, &[("ptr", ptr_p0), ("len", u32_), ("cap", u32_)]);
         let compact_vec_u8 = Fx::adt(&mut fx, compact_vec, &[u8_]);
 
         // `[u8; 32]` fixed byte array.
@@ -1868,7 +1870,7 @@ mod tests {
             },
         ));
 
-        // Closure environment ADT without `#![blaze::sans_io]`: captures plain data + `CompactVec<u8>`.
+        // Closure environment ADT without `#![blaze::sans_io]`: captures plain data + `Vec<u8>`.
         let plain_closure = fx.strukt(
             "ZygotePlainClosure",
             0,

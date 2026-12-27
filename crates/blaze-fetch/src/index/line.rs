@@ -22,8 +22,9 @@
 // #![blaze::sans_io]
 
 use alloc::string::ToString;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, Int as _};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::Int as _;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
 use super::record::{

@@ -38,7 +38,7 @@ use core::fmt;
 
 use blaze_own::Alloc;
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::ids::{Region, Ty, ix};
 use crate::memo::Memo;
 use crate::region_ty::{LexicalRegionId, MAX_WALK_DEPTH, MAX_WALK_STEPS, WalkLimit, walk_regions};

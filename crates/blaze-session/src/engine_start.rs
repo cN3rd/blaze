@@ -2504,7 +2504,7 @@ fn run_program_with(
     };
     let panic = blaze_ladder::panic_strategy::of_profile(profile_panic);
     let producer = standing.producers.get::<blaze_ids::producer::CodeBuilder>();
-    let parent = move |why| CliError::OwnProcess(blaze_own::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
+    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
     let isa = crate::run_parent::isa().map_err(parent)?;
     let builder = crate::run_parent::builder_for(picked.edition, overflow, panic, producer, isa).map_err(parent)?;
     // The start list (start_list.rs): under the answer's root, named by the program; its
@@ -2542,7 +2542,7 @@ fn run_program_with(
         overrides.external_blzpgo = Some(ext_bytes.as_slice());
         overrides.external_blzpgo_digest = Some(*ext_digest);
     }
-    let own = |why| CliError::OwnProcess(blaze_own::Box::new_in(why, heap.alloc()));
+    let own = |why| CliError::OwnProcess(std::boxed::Box::new_in(why, heap.alloc()));
     let pgo_error = |why| own(crate::own_process::OwnError::Pgo(why));
     let (pgo_keys, _) = crate::pgo_store::PgoKeyBundle::derive_for_store(
         standing.lent,
@@ -2703,7 +2703,7 @@ fn run_program_with(
                 let checked = front.ids().map_err(parent)?;
                 let mut lower = front.maker(&roots, &checked).map_err(parent)?;
                 let machine = crate::own_process::portable_opt_machine(isa);
-                let mut bytes = blaze_own::Vec::new_in(heap.alloc());
+                let mut bytes = std::vec::Vec::new_in(heap.alloc());
                 crate::fast_run::StageBProgram::collect(
                     roots.root(0), &mut fast_facts, heap.shared(), alloc, |item, name| {
                         let Ok(grant) = Gate::runnable(&checked, item) else {
@@ -3201,7 +3201,7 @@ pub(crate) fn run_tests_status(
     let asked = crate::run_ids::Asked::default();
     let mut ids_line = None;
     let status = if args.list {
-        crate::test_drive::list(&inventory.suites, config, standing.errors, out, frame).map_err(|error| CliError::Test(blaze_own::Box::new_in(error, heap.alloc())))?
+        crate::test_drive::list(&inventory.suites, config, standing.errors, out, frame).map_err(|error| CliError::Test(std::boxed::Box::new_in(error, heap.alloc())))?
     } else {
         watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::BodyIds));
         let list = inventory.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
@@ -3230,7 +3230,7 @@ pub(crate) fn run_tests_status(
         phases.mark_in("body_ids", frame);
         let panic = blaze_ladder::panic_strategy::of_profile(blaze_world::panic::TEST_PROFILE);
         // Boxed in the process heap: the error outlives this frame to `main`'s print.
-        let parent = move |why| CliError::OwnProcess(blaze_own::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
+        let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
         let isa = crate::run_parent::isa().map_err(parent)?;
         let producer = standing.producers.get::<blaze_ids::producer::CodeBuilder>();
         let certificate = crate::start_list::Certificate::of_answer(&standing);
@@ -3254,7 +3254,7 @@ pub(crate) fn run_tests_status(
         for (_, unit) in inventory.suites.iter() {
             let builder = crate::run_parent::builder_for(unit.edition.name(), overflow, panic, producer, isa).map_err(parent)?;
             if !crate::test_drive::suite_matches_plan(*unit, &config.plan)
-                .map_err(|error| CliError::Test(blaze_own::Box::new_in(error, heap.alloc())))?
+                .map_err(|error| CliError::Test(std::boxed::Box::new_in(error, heap.alloc())))?
             {
                 specs.push(crate::test_drive::SuiteSpec { unit: *unit, builder, digests: None, grants_digest });
                 continue;
@@ -3321,7 +3321,7 @@ pub(crate) fn run_tests_status(
                 continue;
             }
             let prior = crate::test_cache::prior_suite_certificate(lent, checkout_hash, spec, standing.root.0, tools_digest)
-                .map_err(|why| CliError::Test(blaze_own::Box::new_in(crate::test_drive::DriveError::CacheStore {
+                .map_err(|why| CliError::Test(std::boxed::Box::new_in(crate::test_drive::DriveError::CacheStore {
                     what: "reading the previous test suite certificate",
                     why: crate::test_cache::CacheError::Store(why),
                 }, heap.alloc())))?;
@@ -3373,7 +3373,7 @@ pub(crate) fn run_tests_status(
                 &mut print,
                 prep_bump,
             )
-            .map_err(|error| CliError::Test(blaze_own::Box::new_in(error, heap.alloc())))?;
+            .map_err(|error| CliError::Test(std::boxed::Box::new_in(error, heap.alloc())))?;
             if matches!(prepared, crate::test_drive::PreparedSuites::Done(_)) {
                 watch.see(blaze_cli_core::status::Step::Says);
             }
@@ -3427,7 +3427,7 @@ pub(crate) fn run_tests_status(
                 // Collect workspace `[[bin]]` targets exposed via `CARGO_BIN_EXE_<name>` by at least
                 // one dirty integration-test/bench suite (`test.md` piece 17). Native-image failures
                 // for a helper are isolated to that package's `expose_bins` suites.
-                let mut needed_bins = blaze_own::BTreeSet::new_in(frame);
+                let mut needed_bins = std::collections::BTreeSet::new_in(frame);
                 for (at, (_, unit)) in inventory.suites.iter().enumerate() {
                     if !dirty.is_suite_dirty(at) || !unit.expose_bins {
                         continue;
@@ -3440,7 +3440,7 @@ pub(crate) fn run_tests_status(
                     }
                 }
                 let mut bin_suites = GuardedVec::new_in(frame.arena().alloc());
-                let mut bin_native_errors = blaze_own::BTreeMap::new_in(frame);
+                let mut bin_native_errors = std::collections::BTreeMap::new_in(frame);
                 for (found, bin_unit) in inventory.bins.iter() {
                     if !needed_bins.contains(&(bin_unit.package, bin_unit.bin_name)) {
                         continue;
@@ -3543,7 +3543,7 @@ pub(crate) fn run_tests_status(
                     return Err(first_of(standing.err, "test", why, ran));
                 }
                 phases.mark_in("test_run", frame);
-                ran.map_err(|error| CliError::Test(blaze_own::Box::new_in(error, heap.alloc())))?
+                ran.map_err(|error| CliError::Test(std::boxed::Box::new_in(error, heap.alloc())))?
             }
         }
     };

@@ -24,8 +24,10 @@ use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::producer::{Expander, ProducerId};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump, Heap4};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::Heap4;
 use blaze_surface::{BindingState, BuildError, Def, DefKind, Edition, GlobEdge, Namespace, RecordBytes, ScopeBuilder, Unresolved, Visibility};
 
 use crate::asked::{Asked, Question, ReadListError, Stale};

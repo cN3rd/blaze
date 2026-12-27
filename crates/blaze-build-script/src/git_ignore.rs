@@ -7,7 +7,7 @@
 //! the checkout-only subset by design.
 
 use blaze_own::Alloc;
-use blaze_own::cap::BTreeMap;
+use std::collections::BTreeMap;
 
 use crate::git::{GitFiles, Refused, join};
 use crate::guarded::{Guarded, GuardedString, Scratch, guard};

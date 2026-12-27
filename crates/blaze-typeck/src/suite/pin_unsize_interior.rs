@@ -29,7 +29,7 @@
 //! body names, here a `format!` temporary of a statement after the `.await`), so the caller's
 //! `O: Send` failing on it is the interior gap, not an answer.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::adjusts;
 use crate::columns::Checked;

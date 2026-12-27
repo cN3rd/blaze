@@ -15,8 +15,8 @@
 
 use blaze_own::Int as _;
 use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
+use std::string::String;
+use std::vec::Vec;
 
 use blaze_own::Alloc;
 
@@ -155,7 +155,7 @@ fn eval_fed(
     tys: &mut TestTys,
     shy: &mut Shy<'_>,
     goal: Goal,
-    reads: &mut blaze_own::Vec<Read, Alloc<'static>>,
+    reads: &mut std::vec::Vec<Read, Alloc<'static>>,
 ) -> Result<Answer, crate::error::Stop> {
     let mode = TypingMode::Analysis;
     match feed {
@@ -181,7 +181,7 @@ fn env_fed(
     tys: &mut TestTys,
     shy: &mut Shy<'_>,
     clauses: &[Clause],
-    reads: &mut blaze_own::Vec<Read, Alloc<'static>>,
+    reads: &mut std::vec::Vec<Read, Alloc<'static>>,
 ) -> Result<crate::assembly::EnvId, crate::error::Stop> {
     match feed {
         Feed::Whole => solver.env(tys, shy.world, clauses, reads),
@@ -221,7 +221,7 @@ fn run_with(text: &str, fresh: bool, off: Off, feed: Feed) -> Result<Run, String
     let mut vars = std::collections::HashMap::new();
     let mut solver = Solver::new_in(alloc);
     solver.turn_off(off);
-    let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+    let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
     let sc = Scope { params: &case.params, bound: &[] };
     // The case's `env` clauses and its parameters' implicit `Sized`, as run.rs builds them
     // (no `?Sized` here).
@@ -247,7 +247,7 @@ fn run_with(text: &str, fresh: bool, off: Off, feed: Feed) -> Result<Run, String
             vars = std::collections::HashMap::new();
             solver = Solver::new_in(alloc);
             solver.turn_off(off);
-            let mut scratch: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+            let mut scratch: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
             let cl = clauses(&mut tys, &mut vars)?;
             env = env_fed(feed, &mut solver, &mut tys, &mut shy, &cl, &mut scratch).map_err(|s| format!("the env: {s:?}"))?;
         }
@@ -1266,7 +1266,7 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     let mut tys = TestTys::new();
     let mut vars = std::collections::HashMap::new();
     let mut solver = Solver::new_in(alloc);
-    let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+    let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
     let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|e| format!("env: {e:?}"))?;
     let mac_cl = parse_goal(&mut tys, &mut vars, 0)?;
     let digest_cl = parse_goal(&mut tys, &mut vars, 1)?;
@@ -1301,7 +1301,7 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     let mut cold_tys = TestTys::new();
     let mut cold_vars = std::collections::HashMap::new();
     let mut cold_solver = Solver::new_in(alloc);
-    let mut cold_reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+    let mut cold_reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
     let cold_env = cold_solver.env(&mut cold_tys, &world, &[], &mut cold_reads).map_err(|e| format!("cold env: {e:?}"))?;
     let cold_digest = parse_goal(&mut cold_tys, &mut cold_vars, 1)?;
     let cold_why = cold_solver
@@ -1340,7 +1340,7 @@ fn cost_hmac_sha2_why_maybe_uses_global_cache() -> Result<(), String> {
     let mut tys = TestTys::new();
     let mut vars = std::collections::HashMap::new();
     let mut solver = Solver::new_in(alloc);
-    let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+    let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
     let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|e| format!("env: {e:?}"))?;
     let CheckA::Goal(p) = &case.goals[0].check else { panic!("goal") };
     let mut out = Vec::new();

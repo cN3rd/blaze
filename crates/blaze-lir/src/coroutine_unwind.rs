@@ -30,7 +30,8 @@
 //! builder refuses too: a caught unwind goes on in ordinary code, which nothing here has
 //! been shown to split right).
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::{guard_vec, GuardedVec};
 use core::alloc::Allocator;
 

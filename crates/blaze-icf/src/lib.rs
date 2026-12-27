@@ -2,6 +2,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
@@ -10,7 +11,8 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol, Target};
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use alloc::vec::Vec as CapVec;
 use blaze_tier::record::{RecordView, RelocKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

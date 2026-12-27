@@ -2,7 +2,9 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 use blaze_typeck::{CaptureKind, Def, Expr, ExprId, ItemKey, Mutbl, PNode, PTy, PTys, PortableTys, UnOp};
 
 use super::{
@@ -611,7 +613,8 @@ mod tests {
         UnOp, classify_place, is_copy_pty, symbolic_needs_drop,
     };
     use blaze_typeck::typed_body::{ConstKind, Operand, Proj, StmtKind, Value};
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
     use blaze_typeck::{
         AdjustKind, InferCtx, ItemKey, Name, Needs, Outcome, PatId, PathIdx,
         fixture::{Bb, Fx},

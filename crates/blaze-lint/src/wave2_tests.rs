@@ -1,5 +1,7 @@
 use blaze_lint_defs::LintSet;
-use blaze_own::{DropWith, LinearGuard, cap::Vec};
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use std::vec::Vec;
 
 use crate::{
     ActiveLintMask, Findings, RuleSet, Scope, TestBits, Unit, Wave1Options, lint_with_wave1,

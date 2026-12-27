@@ -33,7 +33,7 @@ use blaze_borrow::lower::{
 };
 use blaze_flow::{Flow, Origin};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::borrow_air::{AdtFacts, CallBounds, CalleeFacts, External, Facts, FieldRegion, Need, ParamOrigin, Requirement, Shape};
 
@@ -456,8 +456,8 @@ pub(crate) fn flow_of<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(
     Flow<Alloc<'a>>,
-    blaze_own::Vec<ParamOrigin, Alloc<'a>>,
-    Option<blaze_own::Vec<(Origin, External), Alloc<'a>>>,
+    std::vec::Vec<ParamOrigin, Alloc<'a>>,
+    Option<std::vec::Vec<(Origin, External), Alloc<'a>>>,
     Option<Refusal>,
 ), Refusal> {
     // With each flow, its placeholders for the body's type parameters (blaze-borrow

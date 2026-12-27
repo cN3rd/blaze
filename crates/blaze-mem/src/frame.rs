@@ -52,7 +52,9 @@ use core::{
 };
 
 use blaze_own::alloc_ref::{Describe, ExtendTop, Extension, Full, Parent, Who};
-use blaze_own::{Arena, Headed, Header};
+use blaze_own::Arena;
+use blaze_own::Headed;
+use blaze_own::Header;
 
 use crate::{
     MemError, Region, Tag,
@@ -2898,7 +2900,7 @@ pub(crate) fn settle_spare() -> bool {
 pub(crate) fn collect<'f, T: 'f>(
     frame: &'f Frame,
     items: impl IntoIterator<Item = T> + 'f,
-) -> blaze_own::cap::Vec<T> {
+) -> std::vec::Vec<T> {
     crate::arena::collect_in(frame.arena(), items)
 }
 
@@ -3189,7 +3191,8 @@ use std::panic;
     /// A frame, a shared bump and an arena's local each give a working arena.
     #[test]
     fn a_frame_shared_bump_and_local_give_working_arenas() {
-        use blaze_own::{DropWith, cap};
+        use blaze_own::DropWith;
+        use blaze_own::cap;
 
         let frame = ok(Frame::new(Tag::Other));
         let arena = frame.arena();

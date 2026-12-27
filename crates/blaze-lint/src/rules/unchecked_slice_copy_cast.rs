@@ -2,7 +2,8 @@
 //! reinterpretation as well as the bound: typed containers also build slices.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::discarded_error::callee;
 use super::func_scan::skip_let_type_to_eq;

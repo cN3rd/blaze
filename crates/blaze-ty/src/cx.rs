@@ -5,7 +5,8 @@
 
 use core::convert::Infallible;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::error::FoldError;
 use crate::fold::{AllInvariant, BoundTo, Engine, ReplaceBound, Resolve, Shift, Subst, ctx_of};
@@ -441,7 +442,7 @@ impl<'a> TyCx<'a> {
     }
 
     /// Takes the emitted goals into `out`.
-    pub fn take_goals(&mut self, out: &mut blaze_own::Vec<Pred, Alloc<'_>>) {
+    pub fn take_goals(&mut self, out: &mut alloc::vec::Vec<Pred, Alloc<'_>>) {
         out.extend_from_slice(self.goals());
         self.goals_cursor.clear(&mut self.rel.goals);
     }
@@ -462,7 +463,7 @@ impl<'a> TyCx<'a> {
 fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut cx = TyCx::new_in(alloc);
-    let mut taken = blaze_own::Vec::new_in(alloc);
+    let mut taken = alloc::vec::Vec::new_in(alloc);
     let a = cx.next_region_var();
     let b = cx.next_region_var();
     let first = Outlives { longer: a, shorter: b };

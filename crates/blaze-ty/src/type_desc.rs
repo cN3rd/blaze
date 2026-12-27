@@ -10,7 +10,8 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::guarded::GuardedVec;
 

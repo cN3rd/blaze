@@ -35,7 +35,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::String;
+use alloc::string::String;
 
 use crate::plan::NotKept;
 use crate::postings::ReadName;
@@ -772,7 +772,7 @@ mod tests {
 
     #[test]
     fn resolve_path_canonicalizes_checkout_relative_without_host_prefix() {
-        use blaze_own::cap::String;
+        use alloc::string::String;
 
         use super::{Where, is_valid_checkout_rel_path, resolve_path};
 

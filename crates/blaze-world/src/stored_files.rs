@@ -17,7 +17,7 @@ pub struct StoredFiles {
     folder: Option<PathBuf>,
     /// One slot per stored file the readers may ask, by digest, sorted and each once.
     #[expect(clippy::disallowed_types, reason = "a slot of one file, read on its first ask and reused by every reader after: per value, not global state")]
-    files: std::vec::Vec<([u8; 32], std::sync::OnceLock<Result<std::vec::Vec<u8>, StoredWhy>>)>,
+    files: alloc::vec::Vec<([u8; 32], std::sync::OnceLock<Result<alloc::vec::Vec<u8>, StoredWhy>>)>,
 }
 
 impl StoredFiles {
@@ -25,7 +25,7 @@ impl StoredFiles {
     /// A digest not given here is answered [`StoredWhy::NotThere`].
     pub fn new(folder: Option<PathBuf>, digests: impl IntoIterator<Item = [u8; 32]>) -> StoredFiles {
         #[expect(clippy::disallowed_types, reason = "see the field")]
-        let mut files: std::vec::Vec<([u8; 32], std::sync::OnceLock<Result<std::vec::Vec<u8>, StoredWhy>>)> =
+        let mut files: alloc::vec::Vec<([u8; 32], std::sync::OnceLock<Result<alloc::vec::Vec<u8>, StoredWhy>>)> =
             digests.into_iter().map(|digest| (digest, std::sync::OnceLock::new())).collect();
         files.sort_by(|a, b| a.0.cmp(&b.0));
         files.dedup_by(|a, b| a.0 == b.0);

@@ -4,7 +4,11 @@
 
 use std::{format, string::String};
 
-use blaze_own::{DropWith, FixedString, FixedVec, cap::Vec, testing::heap};
+use blaze_own::DropWith;
+use blaze_own::FixedString;
+use blaze_own::FixedVec;
+use alloc::vec::Vec;
+use blaze_own::testing::heap;
 
 use crate::guarded::{Guard, guard};
 

@@ -11,8 +11,10 @@
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, Vec};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 
 use crate::assembly::Goal;
 use crate::error::{SolveError, Stop};

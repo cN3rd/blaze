@@ -11,7 +11,9 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::{Guarded, guard, scratch as scratch_vec};
 use blaze_typeck::{
     AdjustKind, BodyView, Checked, Def, Expr, ExprId, FnPtrHeader, FnSig, ItemKey, List,

@@ -34,7 +34,7 @@ use blaze_build_script::{
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
 use blaze_core::linked::Exit;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_roots::Digest;
 
 use crate::guarded::Scratch;

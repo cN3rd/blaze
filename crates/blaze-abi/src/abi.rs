@@ -35,7 +35,9 @@ use blaze_lir::{
     lto::{SccOrder, tarjan_sccs},
     ty::Form,
 };
-use blaze_own::{Alloc, BrandedAlloc, cap};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::cap;
 use blaze_tier::{CallClobbers, Reg, RegSet};
 
 /// AAPCS64 C-ABI argument GPR cap (`x0..x7`).
@@ -1697,7 +1699,8 @@ mod tests {
         func::{BlockKind, Conv, Ext, FnAttrs, Func, ParamKind, RefKind},
         lto::SccOrder,
     };
-    use blaze_own::{Alloc, cap};
+    use blaze_own::Alloc;
+    use blaze_own::cap;
     use blaze_tier::{CallClobbers, Reg, RegSet};
 
     use super::{

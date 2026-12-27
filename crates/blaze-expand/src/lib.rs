@@ -69,6 +69,7 @@
 //! here too. No token tree, interner, database or syntax tree is involved.
 
 #![no_std]
+extern crate alloc;
 // #![deny(blaze::std_use)]
 
 mod adt;

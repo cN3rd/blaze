@@ -5,7 +5,7 @@ use crate::guarded::{Guarded, guard};
 use crate::atoms::wide;
 use crate::frame::Frame;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use parser::{PrefixEntryPoint, Step, SyntaxKind, Tokens};
 
 use super::{At, CallError, Def, DefTok, Engine, First, Msg, SITE};

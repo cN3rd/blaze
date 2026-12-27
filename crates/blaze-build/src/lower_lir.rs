@@ -20,8 +20,11 @@ use blaze_lir::{
     VerifiedFunc, VerifyError, View,
 };
 use blaze_own::blaze_int::{Cast, idx};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 
 /// Exact bit placement of a field inside a bit-packed struct (`#[repr(packed)]` / `#[repr(wire)]`
 /// with arbitrary bit-width integer fields).

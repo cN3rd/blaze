@@ -21,7 +21,7 @@
 //! impl<T> IntoFuture for T { type Output = u32; type IntoFuture = Ready<u32>; fn into_future(self) -> Ready<u32> }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::Checked;

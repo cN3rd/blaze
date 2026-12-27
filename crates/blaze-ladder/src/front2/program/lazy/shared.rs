@@ -44,7 +44,8 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::ContentId;
-use blaze_own::{SharedAlloc, String as OwnString};
+use blaze_own::SharedAlloc;
+use blaze_own::String as OwnString;
 use crate::guarded::SharedVec;
 use blaze_typeck::ItemKey;
 
@@ -100,11 +101,11 @@ pub(crate) const SINGLEFLIGHT_LEASE: Duration = Duration::from_millis(250);
 
 /// Immutable shared byte buffer allocated in [`SharedAlloc`], returned from shard lookups with an
 /// O(1) atomic refcount increment so shard locks are dropped immediately.
-pub type SharedBytes = Arc<blaze_own::Vec<u8, SharedAlloc<'static>>, SharedAlloc<'static>>;
+pub type SharedBytes = Arc<std::vec::Vec<u8, SharedAlloc<'static>>, SharedAlloc<'static>>;
 
 /// Keep the CLI's backing-store representation at this boundary.
 pub(crate) fn shared_bytes(bytes: &[u8], alloc: SharedAlloc<'static>) -> SharedBytes {
-    Arc::new_in(blaze_own::Vec::from_slice_in(bytes, alloc), alloc)
+    Arc::new_in(std::vec::Vec::from_slice_in(bytes, alloc), alloc)
 }
 
 /// Command-scoped read-only backing store of pre-frozen `BZFZ` dependency heads produced during

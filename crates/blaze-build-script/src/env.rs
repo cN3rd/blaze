@@ -43,7 +43,7 @@
 
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::Hasher;
-use blaze_own::cap::String as CapString;
+use std::string::String as CapString;
 use blaze_own::Alloc;
 use blaze_unit_graph::{CfgAtom, PackageMetaVars, Text};
 

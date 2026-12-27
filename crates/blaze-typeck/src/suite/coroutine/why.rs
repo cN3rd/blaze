@@ -18,8 +18,8 @@
 //! The record's stalled row carries none: the superset's chain is not the exact one's.
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{Items, world};
 use crate::body::Capture;

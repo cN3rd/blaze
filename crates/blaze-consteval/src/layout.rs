@@ -12,7 +12,10 @@
 use core::alloc::Allocator;
 
 pub use blaze_build::layout::{IntRepr, LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange};
-use blaze_own::{Alloc, DropWith, blaze_int::Cast, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::blaze_int::Cast;
+use alloc::vec::Vec;
 pub use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_typeck::{Adt, IntTy, ItemKey, List, PNode, PTy, PortableTys, UintTy};
 

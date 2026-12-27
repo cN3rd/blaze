@@ -25,7 +25,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, BrandedAlloc};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
 use crate::GuardedVec;
 
 use super::{
@@ -1442,7 +1443,7 @@ use blaze_own::testing::TestHeap;
         let entry = b.create_block(BlockKind::Normal);
         let default_blk = b.create_block(BlockKind::Normal);
         let merge = b.create_block(BlockKind::Normal);
-        let mut case_blks = {  blaze_own::cap::Vec::with_capacity(k) };
+        let mut case_blks = {  alloc::vec::Vec::with_capacity(k) };
         for _ in 0..k {
             {  case_blks.push(b.create_block(BlockKind::Normal)) };
         }
@@ -1451,7 +1452,7 @@ use blaze_own::testing::TestHeap;
         let scrut = b.param(Ty::I32);
         let c1 = b.iconst(Ty::I32, 1);
         let c2 = b.iconst(Ty::I32, 2);
-        let mut cases = {  blaze_own::cap::Vec::with_capacity(k) };
+        let mut cases = {  alloc::vec::Vec::with_capacity(k) };
         for (i, &cb) in case_blks.iter().enumerate() {
             {  cases.push((must_ok(u128::try_from(i)), (cb, &[][..]))) };
         }
@@ -1489,9 +1490,9 @@ use blaze_own::testing::TestHeap;
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         let cold = b.create_block(BlockKind::Normal);
-        let mut heads = {  blaze_own::cap::Vec::with_capacity(depth + 1) };
-        let mut lefts = {  blaze_own::cap::Vec::with_capacity(depth) };
-        let mut rights = {  blaze_own::cap::Vec::with_capacity(depth) };
+        let mut heads = {  alloc::vec::Vec::with_capacity(depth + 1) };
+        let mut lefts = {  alloc::vec::Vec::with_capacity(depth) };
+        let mut rights = {  alloc::vec::Vec::with_capacity(depth) };
         for _ in 0..=depth {
             {  heads.push(b.create_block(BlockKind::Normal)) };
         }

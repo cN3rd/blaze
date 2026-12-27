@@ -15,7 +15,9 @@ use hashbrown::HashMap;
 use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, Soa, Vec};
+use blaze_own::Alloc;
+use blaze_own::Soa;
+use alloc::vec::Vec;
 use blaze_zir::FnMode;
 use core::mem::DropGuard;
 
@@ -672,34 +674,34 @@ pub(crate) struct PendingTry {
 /// One grant owns the lists used by deferred checks across inference probes.
 pub(crate) struct DeferredChecks {
     /// The adjustments of the coercion being tried, moved to `adjust` once it commits.
-    pub adj_scratch: blaze_own::cap::Vec<(AdjustKind, Ty)>,
+    pub adj_scratch: alloc::vec::Vec<(AdjustKind, Ty)>,
     /// Each opaque this body defines and its hidden type's variable (rules/opaque_def.rs).
-    pub defining: blaze_own::cap::Vec<(ItemKey, Ty)>,
+    pub defining: alloc::vec::Vec<(ItemKey, Ty)>,
     /// Coercions into `inferred_err_var` deferred until `finish_body` so multiple distinct error
     /// types unify into a single canonical error union instead of forcing the first error type.
-    pub inferred_err_coercions: blaze_own::cap::Vec<(Option<ExprId>, Ty)>,
+    pub inferred_err_coercions: alloc::vec::Vec<(Option<ExprId>, Ty)>,
     /// Defer FromResidual until argument types and any inferred return error settle.
     /// Only generated question marks carry a potential union conversion.
-    pub try_obs: blaze_own::cap::Vec<(ItemKey, TyList, Cause, Option<PendingTry>)>,
+    pub try_obs: alloc::vec::Vec<(ItemKey, TyList, Cause, Option<PendingTry>)>,
     /// Each `become`'s callee signature, compared with `own_sig` over the settled types
     /// (rules/tail_call.rs `tail_call_signatures`).
-    pub tail_calls: blaze_own::cap::Vec<crate::rules::tail_call::PendingTailCall>,
+    pub tail_calls: alloc::vec::Vec<crate::rules::tail_call::PendingTailCall>,
     /// Unsizing pairs `(source, target)` deferred while `source` held an unresolved variable,
     /// alias, or opaque type facing a `dyn` object (`coerce_unsized` / `coerce_unsized_adt`):
     /// consulted by `resolve_dyn_metadata_unsized` when a pending `<V as Pointee>::Metadata ==
     /// DynMetadata<dyn T>` obligation also constrains the same variable `V`.
-    pub dyn_unsizes: blaze_own::cap::Vec<(Ty, Ty)>,
+    pub dyn_unsizes: alloc::vec::Vec<(Ty, Ty)>,
 }
 
 impl DeferredChecks {
     fn new() -> Self {
         Self {
-            adj_scratch: blaze_own::cap::Vec::new(),
-            defining: blaze_own::cap::Vec::new(),
-            inferred_err_coercions: blaze_own::cap::Vec::new(),
-            try_obs: blaze_own::cap::Vec::new(),
-            tail_calls: blaze_own::cap::Vec::new(),
-            dyn_unsizes: blaze_own::cap::Vec::new(),
+            adj_scratch: alloc::vec::Vec::new(),
+            defining: alloc::vec::Vec::new(),
+            inferred_err_coercions: alloc::vec::Vec::new(),
+            try_obs: alloc::vec::Vec::new(),
+            tail_calls: alloc::vec::Vec::new(),
+            dyn_unsizes: alloc::vec::Vec::new(),
         }
     }
 }
@@ -790,7 +792,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub(super) bindings: crate::zir::Guarded<'a, crate::CallBindings>,
     pub target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
     pub arg_specs: &'b [crate::CallArgSpec],
-    pub named_fixes: blaze_own::cap::Vec<crate::NamedArgFix>,
+    pub named_fixes: alloc::vec::Vec<crate::NamedArgFix>,
     /// Last row per expression, or `usize::MAX` for no row. Allocated on first call.
     callee_head: Vec<usize, Alloc<'a>>,
     callee_links: Vec<CalleeLink, Alloc<'a>>,
@@ -816,7 +818,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub diags: Vec<PendingDiag, Alloc<'a>>,
     /// The steps of every finding's why-chain (`PendingDiag::why` ranges into it), in the
     /// order asked; exported at writeback as the record's `why` column.
-    pub why_steps: blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
+    pub why_steps: alloc::vec::Vec<crate::diag::PendingWhyStep>,
     alias_work: Vec<(Ty, bool), Alloc<'a>>,
     alias_done: HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
     alias_items: Vec<Ty, Alloc<'a>>,
@@ -895,7 +897,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// Per-match narrowing stack for structural union scrutinees (`rules/control.rs`).
     pub match_narrow: Vec<MatchNarrow<'a>, Alloc<'a>>,
     /// Lazily indexed pattern resolutions shared by payload and final coverage checks.
-    pub matrix_scratch: Option<blaze_own::Box<crate::rules::match_exhaust::MatrixScratch<'a>, Alloc<'a>>>,
+    pub matrix_scratch: Option<alloc::boxed::Box<crate::rules::match_exhaust::MatrixScratch<'a>, Alloc<'a>>>,
     /// Registered structural record schemas -> ranges into `record_names`.
     pub record_schemas: Vec<(RecordSchema, List), Alloc<'a>>,
     /// Canonical sorted field names referenced by `record_schemas`.
@@ -936,7 +938,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// each of its `impl Trait`s that is a synthetic associated type of the trait, as (the
     /// opaque, the trait, the type's name). `lower` makes such an opaque the projection
     /// `<Self as Tr>::{name}`, which the impl's row normalizes. Empty otherwise.
-    pub rpitit: blaze_own::cap::Vec<(ItemKey, ItemKey, Name)>,
+    pub rpitit: alloc::vec::Vec<(ItemKey, ItemKey, Name)>,
     /// The promoted borrows (rules/promote.rs `analyze_promotions`), sorted by expression.
     pub promoted: Vec<ExprId, Alloc<'a>>,
     /// Each projection lowered while instantiating a callee's signature at a call: the call,
@@ -1957,7 +1959,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     }
 
     /// The list's types, copied out.
-    pub(crate) fn list(&self, l: TyList) -> Result<blaze_own::cap::Vec<Ty>, Stop> {
+    pub(crate) fn list(&self, l: TyList) -> Result<alloc::vec::Vec<Ty>, Stop> {
         let n = self.ty.list_len(l);
         let mut v = crate::scratch_vec(self.alloc);
         { 
@@ -4017,7 +4019,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// The autoderef steps of `base` (rustc's `Autoderef`): `base` first, then each builtin or
     /// overloaded deref, until a type that does not deref, a variable, or the recursion limit
     /// (the second value: E0055 when true).
-    pub(crate) fn autoderef(&mut self, base: Ty, raw_ptrs: bool) -> Result<(blaze_own::cap::Vec<Step>, bool), Stop> {
+    pub(crate) fn autoderef(&mut self, base: Ty, raw_ptrs: bool) -> Result<(alloc::vec::Vec<Step>, bool), Stop> {
         let out = self.autoderef_all(base, raw_ptrs)?;
         #[cfg(test)]
         let out = {
@@ -4030,7 +4032,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         Ok(out)
     }
 
-    fn autoderef_all(&mut self, base: Ty, raw_ptrs: bool) -> Result<(blaze_own::cap::Vec<Step>, bool), Stop> {
+    fn autoderef_all(&mut self, base: Ty, raw_ptrs: bool) -> Result<(alloc::vec::Vec<Step>, bool), Stop> {
         let mut steps = Vec::new();
         let mut cur = self.try_structurally_resolve(base)?;
         steps.push(Step { ty: cur, overloaded: false });

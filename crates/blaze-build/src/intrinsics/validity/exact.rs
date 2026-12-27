@@ -52,7 +52,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_typeck::{Adt, AdtKind, List, PNode, PTy};
 
 use super::Check;

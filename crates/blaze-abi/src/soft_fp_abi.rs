@@ -1,7 +1,8 @@
 //! Scalar half and quad ABI locations and legalization decisions.
 
 use blaze_lir::{Op, Scalar, Ty, Value, View, flags::{FloatCond, IntCond}, func::{Conv, ParamKind, SigId, SigRec}, legalize::SoftFloat};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FpAbiTarget {

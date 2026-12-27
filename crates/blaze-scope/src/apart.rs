@@ -18,7 +18,8 @@
 use core::fmt;
 
 use hashbrown::HashMap;
-use blaze_own::{Alloc, Bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
 
 use crate::crate_scope::Dep;
 use crate::expansions::KeptExpansions;

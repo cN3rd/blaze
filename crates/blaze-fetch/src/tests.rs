@@ -13,7 +13,7 @@ mod sim;
 mod submodule;
 
 pub(crate) fn append_entry(
-    builder: &mut tar::Builder<std::vec::Vec<u8>>,
+    builder: &mut tar::Builder<alloc::vec::Vec<u8>>,
     path: &str,
     kind: tar::EntryType,
     bytes: &[u8],
@@ -34,12 +34,12 @@ pub(crate) fn append_entry(
     builder.append_data(&mut header, path, bytes).expect("tar test entry");
 }
 
-pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> blaze_own::Vec<u8, blaze_own::Alloc<'static>> {
-    use blaze_own::Vec as OwnVec;
+pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> alloc::vec::Vec<u8, blaze_own::Alloc<'static>> {
+    use alloc::vec::Vec as OwnVec;
     use blaze_text::{Writes as _, text_in};
 
     let a = blaze_own::testing::heap().alloc();
-    let mut builder = tar::Builder::new(std::vec::Vec::new());
+    let mut builder = tar::Builder::new(alloc::vec::Vec::new());
     let folder = text_in(a, |o| o.str(name).str("-").str(version));
     append_entry(&mut builder, folder.as_str(), tar::EntryType::Directory, &[], None, 0o755);
     let manifest_path = text_in(a, |o| o.str(folder.as_str()).str("/Cargo.toml"));
@@ -51,7 +51,7 @@ pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> blaze_own:
     append_entry(&mut builder, lib_path.as_str(), tar::EntryType::Regular, lib_rs, None, 0o644);
     let tar = builder.into_inner().expect("tar end");
     let mut gz = OwnVec::new_in(a);
-    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
+    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz
 }
 
@@ -64,7 +64,7 @@ pub(crate) fn renew_tar_checksum(header: &mut [u8]) {
 #[test]
 fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
     use crate::unpack::{Limits, TarGzError, UnpackError, stream_tar_gz_strip_first};
-    use blaze_own::Vec as OwnVec;
+    use alloc::vec::Vec as OwnVec;
 
     let a = blaze_own::testing::heap().alloc();
     for (path, kind, target) in [
@@ -73,7 +73,7 @@ fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
         ("root/link/", tar::EntryType::Symlink, Some("file")),
         ("root/link", tar::EntryType::Symlink, Some("..\\escape")),
     ] {
-        let mut writer = tar::Builder::new(std::vec::Vec::new());
+        let mut writer = tar::Builder::new(alloc::vec::Vec::new());
         append_entry(&mut writer, "root/link", kind, &[],
             target.map(|it| if it.contains('\\') { "file" } else { it }), 0o644);
         let mut tar = writer.into_inner().expect("tar end");
@@ -88,7 +88,7 @@ fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
         }
         renew_tar_checksum(header);
         let mut gz = OwnVec::new_in(a);
-        (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
+        (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
         let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, a, &mut |_| Err(()));
         assert!(matches!(result, Err(TarGzError::Unpack(UnpackError::Outside { .. }))),
             "{path:?}: {result:?}");
@@ -102,7 +102,7 @@ fn tar_refuses_absolute_parent_symlink_traversal_and_oversized_metadata() {
 
     let alloc = blaze_own::testing::heap().alloc();
     let check = |tar: &[u8]| {
-        let mut gzip = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast());
+        let mut gzip = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast());
         gzip.write_all(tar).expect("gzip archive");
         let archive = gzip.finish().expect("gzip trailer");
         let got = stream_tar_gz_strip_first(&archive, &Limits::REAL, alloc, &mut |_| Ok::<(), ()>(()));
@@ -110,7 +110,7 @@ fn tar_refuses_absolute_parent_symlink_traversal_and_oversized_metadata() {
     };
 
     for path in ["/root/escape", "root/../escape"] {
-        let mut writer = tar::Builder::new(std::vec::Vec::new());
+        let mut writer = tar::Builder::new(alloc::vec::Vec::new());
         append_entry(&mut writer, "root/ordinary", tar::EntryType::Regular, b"x", None, 0o644);
         let mut bytes = writer.into_inner().expect("tar end");
         let header = &mut bytes[..512];
@@ -120,12 +120,12 @@ fn tar_refuses_absolute_parent_symlink_traversal_and_oversized_metadata() {
         check(&bytes);
     }
 
-    let mut writer = tar::Builder::new(std::vec::Vec::new());
+    let mut writer = tar::Builder::new(alloc::vec::Vec::new());
     append_entry(&mut writer, "root/link", tar::EntryType::Symlink, &[], Some("file"), 0o644);
     append_entry(&mut writer, "root/link/child", tar::EntryType::Regular, b"x", None, 0o644);
     check(&writer.into_inner().expect("tar end"));
 
-    let mut writer = tar::Builder::new(std::vec::Vec::new());
+    let mut writer = tar::Builder::new(alloc::vec::Vec::new());
     append_entry(&mut writer, "root/meta", tar::EntryType::XHeader, &[b'a'; 65_537], None, 0o644);
     check(&writer.into_inner().expect("tar end"));
 }
@@ -133,10 +133,10 @@ fn tar_refuses_absolute_parent_symlink_traversal_and_oversized_metadata() {
 #[test]
 fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
     use crate::unpack::{Limits, TarGzError, TarGzEvent, UnpackError, stream_tar_gz_strip_first};
-    use blaze_own::Vec as OwnVec;
+    use alloc::vec::Vec as OwnVec;
 
     let a = blaze_own::testing::heap().alloc();
-    let mut writer = tar::Builder::new(std::vec::Vec::new());
+    let mut writer = tar::Builder::new(alloc::vec::Vec::new());
     append_entry(&mut writer, "root/dir", tar::EntryType::Directory, &[], None, 0o755);
     append_entry(&mut writer, "root/dir/first", tar::EntryType::Regular, b"abc", None, 0o644);
     // A final component too long for ustar forces a pax path override.
@@ -168,9 +168,9 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
             tar[start + path.len() - 1] = b'/';
         }
         let mut gz = OwnVec::new_in(a);
-        (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
+        (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
         use std::io::Read as _;
-        let mut decoded = std::vec::Vec::new();
+        let mut decoded = alloc::vec::Vec::new();
         flate2::read::GzDecoder::new(gz.as_slice()).read_to_end(&mut decoded).expect("gzip round-trip");
         assert_eq!(decoded, tar, "archive bytes changed during gzip");
         let mut dirs = 0;
@@ -476,12 +476,12 @@ fn submodule_entries_commit_to_tree_digest_and_fail_closed_on_reads() {
 
 // Fixtures can outlive the call that grew them. Use the same static test heap
 // for every growth and for cleanup, including early oracle failures.
-pub(crate) type TestVec<T> = blaze_own::cap::Vec<T>;
+pub(crate) type TestVec<T> = alloc::vec::Vec<T>;
 
 pub(crate) fn test_vec<T>() -> TestVec<T> {
     
-    let release: fn(blaze_own::cap::Vec<T>) = |v| drop(v);
-    blaze_own::cap::Vec::new()
+    let release: fn(alloc::vec::Vec<T>) = |v| drop(v);
+    alloc::vec::Vec::new()
 }
 
 pub(crate) fn test_bytes(src: &[u8]) -> TestVec<u8> {

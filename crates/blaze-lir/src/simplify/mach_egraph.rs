@@ -32,7 +32,9 @@ use foldhash::fast::FixedState as BuildKeyHasher;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_ids::Hasher as Blake3Hasher;
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 
 use super::{
     scratch_filled, scratch_vec,
@@ -2935,8 +2937,8 @@ fn extract_canonical_dag<A: Allocator + Copy>(
     // 1. Collect distinct leaves (`leaf_eids`) and internal nodes (`raw_nodes`) in post-order.
     //    Nodes reference either `Leaf(idx)` or `Internal(idx)` tagged in high bit (`0x80`).
 
-    let mut stack = {  blaze_own::cap::Vec::with_capacity(16) };
-    let mut results = {  blaze_own::cap::Vec::with_capacity(16) };
+    let mut stack = {  alloc::vec::Vec::with_capacity(16) };
+    let mut results = {  alloc::vec::Vec::with_capacity(16) };
     let mut visited_eids: [EId; MAX_DAG_INPUTS + MAX_DAG_OPS] = [NONE; MAX_DAG_INPUTS + MAX_DAG_OPS];
     let mut visited_refs: [u8; MAX_DAG_INPUTS + MAX_DAG_OPS] = [0; MAX_DAG_INPUTS + MAX_DAG_OPS];
     let mut visited_len = 0usize;
@@ -4029,7 +4031,7 @@ fn materialize_class<A: Allocator + Copy>(
     let wave_allocator = blaze_own::Erased::new(alloc);
     let wave_alloc = wave_allocator.handle();
     let mut frames = scratch_vec(32, wave_alloc);
-    let mut results = {  blaze_own::cap::Vec::with_capacity(32) };
+    let mut results = {  alloc::vec::Vec::with_capacity(32) };
     let mut active = scratch_vec(32, wave_alloc);
 
     let cleanup = |visiting: &mut [bool], active: &[EId]| {
@@ -4328,7 +4330,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
         });
     }
 
-    let mut hot_blocks = { blaze_own::cap::Vec::new() };
+    let mut hot_blocks = { alloc::vec::Vec::new() };
     if opts.hot_only {
         {  hot_blocks.reserve(view.blocks()) };
         let mut any_hot = false;

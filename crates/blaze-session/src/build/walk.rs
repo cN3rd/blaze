@@ -27,7 +27,12 @@ use blaze_ladder::run::make_one::export_lto::{
 use blaze_ladder::run::make_one::{EmitMode, MOST_WALKED, Maker, RecordsProgram, Typing};
 use blaze_ladder::run::special::{EntryForm, Roots};
 use blaze_mem::Frame;
-use blaze_own::{Alloc, Erased, LinearGuard, SharedAlloc, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use blaze_tier::record::{Declare, DeclaredKind, Declares, declare, encode, seal};
 use blaze_typeck::ItemKey;
@@ -234,12 +239,12 @@ enum WalkSlot<P, T> {
 
 struct WalkWindow<P, T> {
     first: usize,
-    slots: blaze_own::VecDeque<WalkSlot<P, T>, Alloc<'static>>,
+    slots: std::collections::VecDeque<WalkSlot<P, T>, Alloc<'static>>,
 }
 
 impl<P, T> WalkWindow<P, T> {
     fn new(first: usize, alloc: Alloc<'static>) -> Self {
-        Self { first, slots: blaze_own::VecDeque::new_in(alloc) }
+        Self { first, slots: std::collections::VecDeque::new_in(alloc) }
     }
 
     fn limit(&self, discovered: usize) -> usize {
@@ -439,7 +444,7 @@ mod window_tests {
     use blaze_own::cap::VecInCompat;
 
     fn completed(row: usize, bytes: &[u8]) -> WalkCompletion {
-        let entry = blaze_own::Vec::from_slice_in(bytes, blaze_own::testing::heap().shared());
+        let entry = std::vec::Vec::from_slice_in(bytes, blaze_own::testing::heap().shared());
         super::emitted_row(row, content_key(bytes).0.0, CompileSuccess::Made(entry))
     }
 
@@ -3645,7 +3650,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
         // declare() calls us per target. Hash each outer instance name just once,
         // retaining the first declaration as in entry order.
         let mut instances = Map::with_hasher_in(FixedState::default(), alloc);
-        let mut declared = blaze_own::BTreeSet::new_in(alloc);
+        let mut declared = std::collections::BTreeSet::new_in(alloc);
         entry.each_declared(
             |d| {
                 declared.insert((d.tabled, d.name));

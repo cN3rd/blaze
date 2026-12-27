@@ -47,7 +47,8 @@ use blaze_keyed::{
     store::{ENTRY, FOOTER, HEADER, Located, Put, Refused, RowRefused, SEGMENT_MOST, SegmentId, SegmentLen, SegmentRef, Source, Statement, StoreError, Verifier},
 };
 use blaze_mem::Frame;
-use blaze_own::{Erased, cap};
+use blaze_own::Erased;
+use blaze_own::cap;
 use blaze_sim::{Config as SimConfig, Tape};
 
 use super::{
@@ -774,7 +775,7 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
 
     let torn = |why: &StoreError| matches!(why, StoreError::Manifest { .. } | StoreError::Row { .. } | StoreError::Format { .. });
     { 
-        let mut pending = cap::SmallVec::<format::ManifestDelta>::new();
+        let mut pending = cap::Vec::<format::ManifestDelta>::new();
         let mut checkpoint = None;
         loop {
             if slot.manifest_at > log.len().widen_to::<u64>() {
@@ -2349,7 +2350,7 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
     let count = (tape.int_in(0..=60u32, "records") as usize);
     let namespace = writes()[(tape.int_in(0..=2u32, "namespace") as usize)];
     { 
-        let mut given = must_ok(<cap::SmallVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count), "allocate record inputs");
+        let mut given = must_ok(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count), "allocate record inputs");
         for _ in 0..count {
             // Keys from a small range, so duplicates happen; each record its own tag and payload.
             let n = tape.int_in(0..=40u32, "key");
@@ -2357,9 +2358,9 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
             let payload = tape.int_in(0..=5_000u32, "payload");
             given.push((n, tag, payload));
         }
-        let mut payloads = cap::SmallVec::new();
+        let mut payloads = cap::Vec::new();
         payloads.extend(given.iter().map(|it| value(it.2)));
-        let mut records = cap::SmallVec::new();
+        let mut records = cap::Vec::new();
         let rows = given.iter().zip(&payloads).map(|(it, bytes)| (RecordRef { tag: Tag(it.1), key: key(it.0).0 }, &bytes[..]));
         records.extend(rows);
         let mut out = Vec::new_in(Global);
@@ -4473,7 +4474,7 @@ fn two_builders_on_other_lanes_write_equal_segments() {
 /// A run of `n` test keys, sorted.
 fn run_of(n: u32) -> Vec<u8> {
     { 
-        let mut entries = cap::CompactVec::new();
+        let mut entries = cap::Vec::new();
         let rows = (0..n).map(|k| Entry { key: key(k).0, tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
         entries.extend(rows);
         must_ok(format::sorted_run(&mut entries), "sort index entries")
@@ -4563,7 +4564,7 @@ fn find_many_equals_find_by_for_every_key() {
         let take = tape.int_in(0..=200u32, "keys");
         let root = test_root();
         { 
-            let mut keys = cap::SmallVec::new();
+            let mut keys = cap::Vec::new();
             for _ in 0..take {
                 let k = tape.int_in(0..=n + 50, "key");
                 keys.push(key(k).0);
@@ -4633,7 +4634,7 @@ fn a_batch_touches_the_index_pages_its_keys_live_on() {
     let n = 1_000_000u32;
     let run = run_of(n);
     { 
-        let mut keys = cap::SmallVec::new();
+        let mut keys = cap::Vec::new();
         let mut checked = 0;
         for batch in [1u32, 64, 4096] {
             keys.clear();
@@ -4677,7 +4678,7 @@ fn a_lookup_finds_every_key_of_an_uneven_run() {
             }
         }
         let run = { 
-            let mut entries = cap::SmallVec::new();
+            let mut entries = cap::Vec::new();
             let rows = keys.iter().map(|k| Entry { key: ContentId(*k), tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
             entries.extend(rows);
             must_ok(format::sorted_run(&mut entries), "sort index entries")
@@ -4750,7 +4751,7 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         assert!(matches!(w[0].store.take_committed(), Some(Ok(_))));
     }
     { 
-        let mut placed = cap::CompactVec::new();
+        let mut placed = cap::Vec::new();
         let rows = (0u32..).zip(order).map(|(slot, n)| Placement { slot, code: key(n).0 });
         placed.extend(rows);
         placed.push(Placement { slot: 5, code: key(400_000).0 });

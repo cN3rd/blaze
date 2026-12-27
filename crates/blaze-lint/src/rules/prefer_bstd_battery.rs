@@ -1016,7 +1016,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         let expected = super::top_level_battery_bound("use roxmltree;");
         assert_eq!(super::top_level_battery_bound("use local::Thing use roxmltree::Document;"), expected);
         {
-            let mut src = blaze_own::cap::String::new();
+            let mut src = std::string::String::new();
             for _ in 0..2048 {
                 src.push_str("use local::{");
             }
@@ -1313,7 +1313,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         }
         let mut imports = super::ScopeImports::default();
         imports.read_use("bstd::cap::*;");
-        imports.read_use("blaze_own::Rc;");
+        imports.read_use("std::rc::Rc;");
         imports.read_use("bstd::boxed::Arc;");
         assert_eq!(imports.resolve(0, false) & (super::parse_collection_bit("Rc") | super::parse_collection_bit("Arc")), 0);
     }
@@ -1321,7 +1321,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     #[test]
     fn item_grain_scope_preserves_battery_bindings_and_keys() {
         use blaze_lint_defs::batteries::lookup_external_crate_index;
-        use blaze_own::cap::Vec;
+        use std::vec::Vec;
         use blaze_zir::ItemKind;
 
         use crate::{Geometry, Units, lint_own_in, module_bindings_zir, real_range, tests::parsed_zir, top_level_battery_bound};

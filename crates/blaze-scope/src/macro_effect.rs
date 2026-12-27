@@ -22,7 +22,7 @@ use blaze_own::cap::VecCompat;
 use blaze_zir::nested::{MacroEffect, effect_through};
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 use blaze_surface::{BindingState, Namespace};
 

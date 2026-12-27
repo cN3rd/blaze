@@ -32,20 +32,20 @@ where
     }
 }
 
-impl core::fmt::Display for Guarded<'_, blaze_own::cap::String> {
+impl core::fmt::Display for Guarded<'_, std::string::String> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(self.as_str())
     }
 }
 
-impl<T> Extend<T> for Guarded<'_, blaze_own::cap::Vec<T>> {
+impl<T> Extend<T> for Guarded<'_, std::vec::Vec<T>> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         let (items, alloc) = self.get_mut();
         {  items.extend(iter); }
     }
 }
 
-impl<T> Guarded<'_, blaze_own::cap::Vec<T>> {
+impl<T> Guarded<'_, std::vec::Vec<T>> {
     pub(crate) fn as_slice(&self) -> &[T] {
         self.get().0.as_slice()
     }
@@ -55,7 +55,7 @@ impl<T> Guarded<'_, blaze_own::cap::Vec<T>> {
     }
 }
 
-impl Guarded<'_, blaze_own::cap::String> {
+impl Guarded<'_, std::string::String> {
     pub(crate) fn as_str(&self) -> &str {
         self.get().0.as_str()
     }
@@ -73,9 +73,9 @@ pub(crate) fn guard<'a, T>(
 }
 
 #[cfg(unix)]
-pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Arguments<'_>, alloc: Alloc<'_>) {
+pub(crate) fn write_fmt(text: &mut std::string::String, args: core::fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Writer<'a, 'b> {
-        text: &'a mut blaze_own::cap::String,
+        text: &'a mut std::string::String,
         alloc: Alloc<'b>,
     }
 
@@ -94,8 +94,8 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
 }
 
 #[cfg(unix)]
-pub(crate) fn format<'a>(alloc: Alloc<'a>, args: core::fmt::Arguments<'_>) -> blaze_own::cap::String {
-    let mut text = blaze_own::cap::String::new();
+pub(crate) fn format<'a>(alloc: Alloc<'a>, args: core::fmt::Arguments<'_>) -> std::string::String {
+    let mut text = std::string::String::new();
     write_fmt(&mut text, args, alloc);
     text
 }

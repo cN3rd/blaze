@@ -860,7 +860,7 @@ impl<'b> BodyView<'b> {
     /// statements' initialisers and `else`s and its tail, a match's guards and arm bodies, a
     /// struct literal's field values and base, an `asm!`'s operand expressions. Patterns,
     /// types and items are not expressions and are not pushed.
-    pub(crate) fn children(&self, e: Expr, out: &mut blaze_own::cap::Vec<ExprId>) -> Result<(), CheckError> {
+    pub(crate) fn children(&self, e: Expr, out: &mut alloc::vec::Vec<ExprId>) -> Result<(), CheckError> {
         match e {
             Expr::Missing
             | Expr::Lit(_)

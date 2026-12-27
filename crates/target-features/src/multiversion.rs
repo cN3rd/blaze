@@ -322,7 +322,10 @@ fn level_features<'a>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Alloc, FixedString, String as OwnString, format_in};
+    use blaze_own::Alloc;
+    use blaze_own::FixedString;
+    use blaze_own::String as OwnString;
+    use blaze_own::format_in;
 
     use super::*;
 

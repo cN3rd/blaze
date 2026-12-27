@@ -35,6 +35,7 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
 pub mod events;
 pub mod first_call;

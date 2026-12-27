@@ -12,10 +12,16 @@
 use blaze_own::cap::BTreeMapCompat;
 use blaze_ids::{ContentId, Hasher, git_oid::Oid};
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockPackage, LockSource};
-use blaze_own::{
-    Alloc, AllocFailure, BTreeMap, BTreeSet, Brand, BrandedAlloc, FixedString,
-    String, Vec, cap,
-};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::FixedString;
+use blaze_own::String;
+use alloc::vec::Vec;
+use blaze_own::cap;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
 /// The record key's domain of a registry crate's files. A change to the record's form

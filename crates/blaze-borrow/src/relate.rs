@@ -180,7 +180,7 @@ const WALK_STACK_CAP: usize = 512;
 const COMP_STACK_CAP: usize = 512;
 
 // Pair ordering groups each source's distinct outgoing edges together.
-type FnEdges<A> = blaze_own::BTreeSet<(At, At), A>;
+type FnEdges<A> = alloc::collections::BTreeSet<(At, At), A>;
 
 fn outgoing<A: core::alloc::AllocatorClone>(edges: &FnEdges<A>, src: At) -> impl Iterator<Item = At> + '_ {
     edges.range((src, At::O(Origin(0)))..=(src, At::Static)).map(|&(_, dst)| dst)
@@ -2571,7 +2571,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                                     continue;
                                 }
                                 // RFC 1214 implied bound under `&'rhs <T as Trait>::Assoc`: if the
-                                // projection normalizes (e.g. `<blaze_own::cap::Vec<T> as Index<Idx>>::Output`
+                                // projection normalizes (e.g. `<alloc::vec::Vec<T> as Index<Idx>>::Output`
                                 // -> `<Idx as SliceIndex<[T]>>::Output`), the normalized alias/type
                                 // carries the same implied bound `: 'rhs`.
                                 if self.fits(s).is_ok() {
@@ -4325,7 +4325,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                     srest = r;
                     self.envs.bind_type(fn_env, k, kid).map_err(|w| self.malformed(node, w))?;
                 }
-                let mut fn_existentials = blaze_own::Vec::new_in(self.envs.alloc());
+                let mut fn_existentials = alloc::vec::Vec::new_in(self.envs.alloc());
                 let mut early = 0u32;
                 for i in 0..params.count() {
                     let is_late = params.is_late(i).map_err(|cause| self.malformed(node, Bad::LifetimeRead { index: i, cause }))?;
@@ -4420,7 +4420,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                 self.walk_with_binder(fn_out, term, Variance::In, BinderCtx::FnPtr(Variance::Co), 1)?;
             }
             let e_arg = core::mem::replace(&mut self.outlives_log, FnEdges::new_in(alloc));
-            let mut fresh = blaze_own::Vec::new_in(alloc);
+            let mut fresh = alloc::vec::Vec::new_in(alloc);
             let fn_existentials = match callable {
                 Callable::Item(origins) => origins,
                 Callable::Pointer | Callable::Closure => {
@@ -4502,7 +4502,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
         // A reflexive entry marks a source whose search has started. Finish
         // that search before answering any query, or discard the cache on error.
         let mut reached = FnEdges::new_in(alloc);
-        let mut work = blaze_own::Vec::new_in(alloc);
+        let mut work = alloc::vec::Vec::new_in(alloc);
         let mut reaches = |walk: &mut Self, src: At, dst: At| -> Result<bool, Refused> {
             if reached.insert((src, src)) {
                 work.push(src);

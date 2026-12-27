@@ -23,8 +23,10 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, Int as _, String};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::Int as _;
+use blaze_own::String;
 use blaze_text::{Put, Show, Writes as _};
 
 use super::line::{Bad, FIELDS, Field};

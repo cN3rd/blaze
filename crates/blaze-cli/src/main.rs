@@ -271,7 +271,7 @@ fn program_error(
 ) -> String {
     use blaze_report::frame::{self, plain};
     let alloc = blaze_own::Heap::process().alloc();
-    let mut rendered = blaze_own::cap::String::new();
+    let mut rendered = std::string::String::new();
     match plain::view(view, terminal) {
         plain::View::Json => plain::json_refused(&mut rendered, words, alloc),
         mode @ (plain::View::Person | plain::View::Agent) => {

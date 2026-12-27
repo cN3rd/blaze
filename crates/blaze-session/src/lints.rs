@@ -4,7 +4,8 @@ use blaze_cli_lint::lints;
 use blaze_drive::Part;
 use blaze_ids::ContentId;
 use blaze_lint::{Findings, RootMarks, Rule, RuleSet, Scope, Span, TestBits};
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 pub(crate) use blaze_cli_lint::lints::{
     AskedUnit, Keyed, LintCounts, Lints, Splitting, UnitKey, effective_rules,

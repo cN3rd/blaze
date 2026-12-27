@@ -9,7 +9,8 @@
 //! universal or `'static`, or a universal reaches another universal or `'static`.
 
 use blaze_flow::flow::Origin;
-use blaze_own::{Alloc, testing::TestHeap};
+use blaze_own::Alloc;
+use blaze_own::testing::TestHeap;
 use blaze_typeck::region_facts::{Outlives, ParamsView};
 use blaze_typeck::regions::{self, Arity, Count, LifetimeParams, Region};
 use blaze_typeck::{FnPtrHeader, ItemKey, List, Mutbl, Name, PNode, PTy, PortableTys, UintTy};
@@ -56,7 +57,7 @@ fn alloc() -> Alloc<'static> {
 type SVec<T> = blaze_flow::ScratchVec<T, TestHeap>;
 
 /// A set of constraints or reached origins, ordered so a failure prints them sorted.
-type BTreeSet<T> = blaze_own::BTreeSet<T, Alloc<'static>>;
+type BTreeSet<T> = alloc::collections::BTreeSet<T, Alloc<'static>>;
 
 const P0: &[Region] = &[Region::Param(0)];
 const P1: &[Region] = &[Region::Param(1)];
@@ -2622,7 +2623,7 @@ fn call_in_reuses_scratch_in_bump_frame() {
     let dest = arg(r_u8, 1, 1);
     let origins = [Origin(0), Origin(1)];
 
-    let frame = blaze_own::Box::new_in(blaze_own::Inline::<{ 256 * 1024 }>::new(), alloc());
+    let frame = alloc::boxed::Box::new_in(blaze_own::Inline::<{ 256 * 1024 }>::new(), alloc());
     let mut scratch = crate::CallScratch::new_in(&*frame);
     let mut used_after_first = 0usize;
     for iter in 0..500usize {
@@ -2649,7 +2650,7 @@ fn call_in_reuses_scratch_in_bump_frame() {
 #[cfg(not(target_pointer_width = "16"))] // The 64 KiB frame exceeds the address space.
 #[test]
 fn envs_truncate_reclaims_pool_capacity_in_bump_frame() {
-    let frame = blaze_own::Box::new_in(blaze_own::Inline::<{ 64 * 1024 }>::new(), alloc());
+    let frame = alloc::boxed::Box::new_in(blaze_own::Inline::<{ 64 * 1024 }>::new(), alloc());
     let mut envs: crate::inst::Envs<'static, _> = crate::inst::Envs::new_in(&*frame);
     let base = crate::must_some(envs.impl_env(2, 2), "base env");
     let mark = envs.len();

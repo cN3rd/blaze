@@ -13,7 +13,8 @@ use blaze_air::{
     RefEntry, Span, Statement, StmtKind, SuspendKind, SwitchCase, UnOp, Unwind, Value, ref_kind,
 };
 use blaze_ids::Fingerprint;
-use blaze_own::{Alloc, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::LinearGuard;
 
 use blaze_ty::effect_ty::{EffectError, EffectSet};
 
@@ -408,7 +409,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             f.call(0x50, &[], (2, 3));
         }
         0x7a => {
-            let mut params = blaze_own::cap::Vec::new();
+            let mut params = alloc::vec::Vec::new();
             for j in 0..SUB_ROOTS {
                 params.push(f.local(SHARED_WORD, LocalKind::Param(j)));
             }
@@ -510,7 +511,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             f.call(0x10, &[Operand::Copy(result), one], (5, 6));
         }
         0x81 => {
-            let mut inputs = blaze_own::cap::Vec::new();
+            let mut inputs = alloc::vec::Vec::new();
             for i in 0..SUB_ROOTS {
                 inputs.push(f.local(CONST_CELL_PTR, LocalKind::Param(i)));
             }
@@ -525,7 +526,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             }
         }
         0x86 => {
-            let mut inputs = blaze_own::cap::Vec::new();
+            let mut inputs = alloc::vec::Vec::new();
             for i in 0..SUB_ROOTS {
                 inputs.push(f.local(SHARED_CELL, LocalKind::Param(i)));
             }
@@ -1992,7 +1993,7 @@ fn pure_signature_rejects_open_or_intersected_effects_in_either_order() {
 
 #[test]
 fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
-    use blaze_own::cap::Vec;
+    use alloc::vec::Vec;
     use crate::{Mode, Summary, Via, Witness};
 
     struct Recorded;
@@ -2052,7 +2053,7 @@ impl Source for Ring {
         inst: u32,
         alloc: Alloc<'_>,
     ) -> Result<Answer<Known<u32>, u32>, Infallible> {
-        use blaze_own::cap::Vec;
+        use alloc::vec::Vec;
         use crate::{Call, Mode, Root, Scan, Sub, Via, Witness};
 
         self.asks += 1;
@@ -2185,7 +2186,7 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
     {
         let solver = guard(solved(&WORLD, &[0x11], alloc), alloc);
         let lookups = Cell::new(0usize);
-        let mut args = blaze_own::cap::Vec::new();
+        let mut args = alloc::vec::Vec::new();
         for arg in (0..SUB_ROOTS).rev() {
             args.push(BoundArg {
                 at: Span { lo: arg, hi: arg + 1 },
@@ -2398,7 +2399,7 @@ fn block_bound_reports_the_undeclared_device_site() {
 
 #[test]
 fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
-    use blaze_own::cap::Vec;
+    use alloc::vec::Vec;
     use crate::{
         EditionCheckError, EffectEdition, ItemRow, Summary, Violation, Witness, check_item_for_edition,
         diagnose_edition_error, diagnose_violation_for_declared,

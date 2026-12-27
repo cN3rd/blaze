@@ -36,7 +36,9 @@ use blaze_pack::{Cut, Mode, PackRefused, PackView, SourceId, plan};
 use blaze_ids::git_oid::Oid;
 use blaze_manifest::layout::{Entry, Layout, LayoutError, Member, Need, Pass as LayoutPass, Units};
 use blaze_manifest::lock::{Lock, LockId, LockPackage, LockSource};
-use blaze_own::{Alloc, BTreeMap, String};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use blaze_own::String;
 
 use crate::{Package, Scratch, Text, scratch, scratch_capacity};
 

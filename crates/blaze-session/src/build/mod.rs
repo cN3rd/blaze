@@ -54,7 +54,10 @@ use blaze_ladder::run::make_one::EmitMode;
 use blaze_ladder::run::make_one::export_lto::ExportLtoTimes;
 use blaze_ladder::run::special::run_roots;
 use blaze_mem::Frame;
-use blaze_own::{Erased, SharedAlloc, String, Vec};
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 use blaze_text::{Writes as _, show_with};
 
 use crate::body_types::{SyncPackDirs, TreesSeen};

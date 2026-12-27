@@ -4,7 +4,7 @@
 
 use core::ops::Range;
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use super::{K, Kind, Module, Sink, View, scope_track};
 use crate::{Rule, Template, TestBits};
@@ -299,7 +299,7 @@ use super::RULE;
     #[test]
     fn distant_bindings_cannot_exempt_an_unchecked_comparator() {
         { 
-            let mut src = blaze_own::cap::String::new();
+            let mut src = std::string::String::new();
             src.push_str("fn f(xs: &mut [i32]) {");
             for _ in 0..super::super::MAX_HEADER_STEPS {
                 src.push(';');

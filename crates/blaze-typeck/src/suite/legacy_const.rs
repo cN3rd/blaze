@@ -14,7 +14,7 @@
 //! E0061 "1 wanted, 2 written" in tempo's build census of tree 4dd8a4485e. No test here runs a
 //! compiler for its answer: each expectation is the rule above.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::IntSuffix;

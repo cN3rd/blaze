@@ -42,7 +42,10 @@ use blaze_keyed::{
     store::{ENTRY, FOOTER, HEADER, StoreError},
 };
 use blaze_mem::Frame;
-use blaze_own::{Alloc, DropWith, cap, replace_linear};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::cap;
+use blaze_own::replace_linear;
 
 use super::{
     core::{GRACE_NS, LEASE_NS, Liveness, Plain, PlainConfig, Plant, ROOT_LIFE_NS, TAGS},

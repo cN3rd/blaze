@@ -55,7 +55,7 @@ use core::mem::DropGuard;
 
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::error::table_alloc;
 use crate::zir::Guarded;
 

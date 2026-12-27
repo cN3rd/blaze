@@ -22,7 +22,7 @@ use blaze_ladder::seam::FrontEnd;
 use blaze_mem::Frame;
 use blaze_ladder::Covariant;
 use blaze_own::Erased;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_scope::package_path::PackagePath;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::names_cells::{NameCell, Section};

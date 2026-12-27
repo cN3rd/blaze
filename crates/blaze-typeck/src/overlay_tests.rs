@@ -7,7 +7,9 @@
 //! table's type, read in place ... ids the shared table gains later are never visible to that
 //! body (its own ids occupy that range)".
 
-use blaze_own::{Erased, Vec, testing::Counting};
+use blaze_own::Erased;
+use alloc::vec::Vec;
+use blaze_own::testing::Counting;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_own::testing::TestHeap;
 use std::format;

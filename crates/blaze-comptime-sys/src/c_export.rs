@@ -41,7 +41,11 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::comptime::wire::split_frame;
 use crate::comptime::{Nanos, WireLimits};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 
 use crate::child::{self, ChildFault, InstallError, Real, Transport, TransportError, TransportSlot};
 use crate::errno::Os;

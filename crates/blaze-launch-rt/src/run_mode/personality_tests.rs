@@ -21,7 +21,8 @@ use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, seal
 use blaze_launch::wire::run::{Declared, Down, Symbol as WireSymbol};
 use blaze_launch::wire::{List, RecordId};
 use blaze_launch::{Slot, Thread, Tier};
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::guarded::{Guarded, guard};
 use super::tests::encoded_record;
 use blaze_run::{Nanos, SlotId};

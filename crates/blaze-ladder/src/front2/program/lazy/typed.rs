@@ -242,7 +242,7 @@ use crate::seam::FrontEnd;
 /// The only constructors are a full owned copy and a checked record decode.
 /// Keep the columns private. A worker gets its own mutable copy, never a
 /// reference to the portable interner or an allocator from another worker.
-struct Frozen(blaze_own::Box<Checked<'static>, SharedAlloc<'static>>);
+struct Frozen(std::boxed::Box<Checked<'static>, SharedAlloc<'static>>);
 
 // SAFETY: copy_in and decode build standalone Owned PortableTys (no overlay,
 // Stable storage or borrowed columns). All vectors, indexes and their box
@@ -294,7 +294,7 @@ impl Decoded {
     {
         let body = self.0.get_or_init(|| {
             checked_record::decode(bytes(), shared.local())
-                .map(|body| Frozen(blaze_own::Box::new_in(body, shared)))
+                .map(|body| Frozen(std::boxed::Box::new_in(body, shared)))
         }).as_ref().map_err(|why| *why)?;
         body.0.copy_in(alloc).map_err(CheckedRecordError::Types)
     }
@@ -331,7 +331,7 @@ impl Slot {
         let bytes = checked_record::encode(&copy, shared.local())?;
         Ok(Self {
             bytes: super::shared::shared_bytes(&bytes, shared),
-            checked: Decoded(OnceLock::from(Ok(Frozen(blaze_own::Box::new_in(copy, shared))))),
+            checked: Decoded(OnceLock::from(Ok(Frozen(std::boxed::Box::new_in(copy, shared))))),
         })
     }
 

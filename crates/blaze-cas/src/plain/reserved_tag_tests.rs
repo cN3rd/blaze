@@ -22,7 +22,8 @@ use blaze_core::sim::{Faults, Sim};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag, TagReach, reach_of};
 use blaze_mem::Frame;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::core::{GRACE_NS, LEASE_NS, Plant, ROOT_LIFE_NS};
 use super::index_tests::{World, key, readable, value};

@@ -746,7 +746,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
     let u_loop_blk = to_u32(insert_at + 1);
     let u_red_blk = to_u32(insert_at + 2);
 
-    let mut blk_map = {  blaze_own::cap::Vec::with_capacity(blocks) };
+    let mut blk_map = {  alloc::vec::Vec::with_capacity(blocks) };
     for b in 0..blocks {
         { {  blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + 3) }) } };
     }
@@ -832,7 +832,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 }
             }
 
-            let mut fb_args = {  blaze_own::cap::Vec::with_capacity(plan.pre_args.len()) };
+            let mut fb_args = {  alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
             for &a in plan.pre_args.iter() {
                 {  fb_args.push(EmitVal::resolve(&val_map, a)) };
             }
@@ -855,8 +855,8 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 NONE
             };
 
-            let mut ptr_streams = {  blaze_own::cap::Vec::<UnrollPtrStream>::with_capacity(plan.unit_loads.len()) };
-            let mut load_stream_idx = {  blaze_own::cap::Vec::with_capacity(plan.unit_loads.len()) };
+            let mut ptr_streams = {  alloc::vec::Vec::<UnrollPtrStream>::with_capacity(plan.unit_loads.len()) };
+            let mut load_stream_idx = {  alloc::vec::Vec::with_capacity(plan.unit_loads.len()) };
             let mut p0_end = NONE;
             if use_ptr_iv {
                 let iv_init64 = if iv_starts_zero {
@@ -931,7 +931,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             // --- `u_loop`: 4x unrolled scalar loop with pointer-IV + breadth-first ILP! ---
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut ptr_params = {  blaze_own::cap::Vec::with_capacity(ptr_streams.len()) };
+            let mut ptr_params = {  alloc::vec::Vec::with_capacity(ptr_streams.len()) };
             let iv0 = if use_ptr_iv {
                 for _ in 0..ptr_streams.len() {
                     {  ptr_params.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, Ty::PTR, 0)) };
@@ -945,7 +945,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 { acc_params.push(red.emit_params(&mut func)) };
             }
 
-            let mut u_next_accs = {  blaze_own::cap::Vec::with_capacity(plan.reductions.len()) };
+            let mut u_next_accs = {  alloc::vec::Vec::with_capacity(plan.reductions.len()) };
             for _ in 0..plan.reductions.len() {
                 {  u_next_accs.push([NONE; UNROLL_FACTOR]) };
             }
@@ -1046,7 +1046,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             // Emit replicated body expressions:
             let has_serial = plan.reductions.iter().any(|r| r.kind == RedKind::Serial);
             if has_serial {
-                let mut cur_serial = {  blaze_own::cap::Vec::with_capacity(plan.reductions.len()) };
+                let mut cur_serial = {  alloc::vec::Vec::with_capacity(plan.reductions.len()) };
                 for ridx in 0..plan.reductions.len() {
                     {  cur_serial.push(acc_params.get(ridx).map_or(NONE, |&[first, ..]| first)) };
                 }
@@ -1088,7 +1088,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                     }
                 }
             } else {
-                let mut cur_fadd = {  blaze_own::cap::Vec::with_capacity(plan.reductions.len()) };
+                let mut cur_fadd = {  alloc::vec::Vec::with_capacity(plan.reductions.len()) };
                 for ridx in 0..plan.reductions.len() {
                     {  cur_fadd.push(acc_params.get(ridx).map_or(NONE, |&[first, ..]| first)) };
                 }
@@ -1171,7 +1171,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             }
 
             let mut back_args: GuardedVec<'_, EmitVal> = scratch_vec(loop_args, wave_alloc);
-            let mut red_args = {  blaze_own::cap::Vec::with_capacity(lanes) };
+            let mut red_args = {  alloc::vec::Vec::with_capacity(lanes) };
             let iv_next = if use_ptr_iv {
                 for &pn in ptr_nexts.iter() {
                     { back_args.push(EmitVal::New(pn)) };
@@ -1207,7 +1207,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             // --- `u_red`: tree-reduce associative accumulators (uses `u_end` from `u_pre`!) ---
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut reduced_vals = {  blaze_own::cap::Vec::with_capacity(plan.reductions.len()) };
+            let mut reduced_vals = {  alloc::vec::Vec::with_capacity(plan.reductions.len()) };
             // Reuse the loop's lane table. Every Param must precede the first combine.
             for (red, row) in plan.reductions.iter().zip(acc_params.iter_mut()) {
                 *row = red.emit_params(&mut func);
@@ -1222,7 +1222,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 }
             }
 
-            let mut tail_args = {  blaze_own::cap::Vec::with_capacity(plan.pre_args.len()) };
+            let mut tail_args = {  alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
             for (pos, &pre_arg) in plan.pre_args.iter().enumerate() {
                 if pos == plan.iv_pos {
                     {  tail_args.push(EmitVal::New(u_end)) };
@@ -1277,7 +1277,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             let t_argc = to_idx(at(view.extra, idx + 2));
             let then_args = view.extra.get(idx + 3..).and_then(|args| args.get(..t_argc))
                 .ok_or(SimplifyError::Refused { inst: term, what: "truncated unroll then arguments" })?;
-            let mut t_args = {  blaze_own::cap::Vec::with_capacity(then_args.len()) };
+            let mut t_args = {  alloc::vec::Vec::with_capacity(then_args.len()) };
             for &arg in then_args {
                 {  t_args.push(EmitVal::resolve(&val_map, arg)) };
             }
@@ -1288,7 +1288,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 .ok_or(SimplifyError::Refused { inst: term, what: "truncated unroll else arguments" })?;
             let exit_count = else_args.len().checked_add(plan.promoted_exits.len())
                 .ok_or(SimplifyError::Refused { inst: term, what: "unrolled exit argument count overflow" })?;
-            let mut e_args = {  blaze_own::cap::Vec::with_capacity(exit_count) };
+            let mut e_args = {  alloc::vec::Vec::with_capacity(exit_count) };
             for &arg in else_args {
                 {  e_args.push(EmitVal::resolve(&val_map, arg)) };
             }
@@ -1722,7 +1722,7 @@ fn plan_rotation<'a, A: Allocator + Copy>(
     let mut preheaders = 0usize;
     let mut preheader = 0u32;
     let mut has_self_loop = false;
-    let mut latch_blks = { blaze_own::cap::Vec::new() };
+    let mut latch_blks = { alloc::vec::Vec::new() };
     for &p in h_preds {
         if p < header {
             preheaders += 1;
@@ -2055,7 +2055,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
                                  val_map: &[u32],
                                  edge_args_at: usize,
                                  target_fixups: &mut crate::GuardedVec<'_, ValFixup>| {
-        let mut edge_args = {  blaze_own::cap::Vec::with_capacity(n_params) };
+        let mut edge_args = {  alloc::vec::Vec::with_capacity(n_params) };
         for k in 0..n_params {
             {  edge_args.push(EmitVal::resolve(val_map, at(view.extra, edge_args_at + k))) };
         }
@@ -2063,7 +2063,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
         for (dst, &src) in local_map.iter_mut().zip(val_map.iter()) {
             *dst = src;
         }
-        let mut aliases = { blaze_own::cap::Vec::new() };
+        let mut aliases = { alloc::vec::Vec::new() };
         let mut local_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
         for (k, &arg) in edge_args.iter().enumerate() {
             match arg {
@@ -2152,7 +2152,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
                     let e_argc = to_idx(at(view.extra, e_at + 1));
                     let args = view.extra.get(e_at + 2..).and_then(|tail| tail.get(..e_argc))
                         .ok_or(SimplifyError::Refused { inst: term, what: "truncated rotation else arguments" })?;
-                    let mut e_args = {  blaze_own::cap::Vec::with_capacity(args.len()) };
+                    let mut e_args = {  alloc::vec::Vec::with_capacity(args.len()) };
                     for &arg in args {
                         {  e_args.push(EmitVal::resolve(&val_map, arg)) };
                     }
@@ -2635,7 +2635,7 @@ use alloc::format;
         assert_eq!(Ty(uv.tys[u_params.start]), Ty::PTR);
         assert_eq!(uv.block(Block(2)).filter(|&k| uv.op(k) == Op::Shl).count(), 0);
         assert_eq!(uv.block(Block(2)).filter(|&k| uv.op(k) == Op::PtrAdd).count(), 1);
-        let mut mul_idxs = {  blaze_own::cap::Vec::new() };
+        let mut mul_idxs = {  alloc::vec::Vec::new() };
         for k in uv.block(Block(2)) {
             if uv.op(k) == Op::Mul {
                 {  mul_idxs.push(k) };

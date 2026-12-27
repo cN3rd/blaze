@@ -66,7 +66,7 @@ fn id(i: usize) -> TestId {
     TestId(bytes)
 }
 
-fn put32(out: &mut blaze_own::cap::Vec<u8>, n: u32) {
+fn put32(out: &mut std::vec::Vec<u8>, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 
@@ -245,7 +245,7 @@ impl<'t> SimZygote<'t> {
         }
         let g = Alloc::global();
         // Pool's public output parameter requires an allocator-bearing vector.
-        let mut effects = blaze_own::Vec::new_in(g);
+        let mut effects = std::vec::Vec::new_in(g);
         let Some(pool) = self.pool.as_mut() else { return };
         for _ in 0..1_000 {
             effects.clear();
@@ -454,7 +454,7 @@ impl Answers for SimAnswers {
         test: TestId,
         _entered: &[FnName],
         reads: &[ReadName],
-        digests: &mut blaze_own::cap::Vec<(ReadName, ReadDigest)>,
+        digests: &mut std::vec::Vec<(ReadName, ReadDigest)>,
         _alloc: Alloc<'_>,
     ) -> Result<(Address, AtAddress<'s>), RunError> {
         for read in reads {

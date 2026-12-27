@@ -8,7 +8,7 @@
 //!
 //! No test here runs a compiler for its answer: each expectation is the rule above.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::{Expr, IntSuffix};

@@ -22,7 +22,9 @@ use core::fmt::Write as _;
 
 use hashbrown::HashMap as Map;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, Erased, String as OwnString};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::String as OwnString;
 use crate::guarded::SharedVec;
 use blaze_surface::{Attr, AttrKind, Item, ItemDetail, ItemIndex, ItemKind};
 use blaze_zir::file_items::{Outline, outline_with_extensions};

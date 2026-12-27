@@ -1,7 +1,7 @@
 //! Source syntax and stable token-place queries shared by ZIR and its consumers.
 
 use blaze_surface::Edition;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use parser::{Extensions, SyntaxKind, VerificationEnabled};
 
 pub(crate) fn item_tokens<'t>(

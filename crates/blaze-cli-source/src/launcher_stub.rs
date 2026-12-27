@@ -8,7 +8,7 @@
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::cap::String;
+use std::string::String;
 use blaze_tool_rt::guarded::format_into;
 use blaze_tool_rt::home::HomeRoot;
 use blaze_mem::Frame;
@@ -286,7 +286,7 @@ pub fn inspect_macho_fast_resign(
 ///   signature with a fresh canonical ad-hoc `LC_CODE_SIGNATURE` via `blaze_export::sign::sign`
 ///   and updates `LC_CODE_SIGNATURE.datasize`, `__LINKEDIT.filesize`, and `__LINKEDIT.vmsize`.
 pub fn resign_macho_after_patch(
-    bytes: &mut blaze_own::cap::Vec<u8>,
+    bytes: &mut std::vec::Vec<u8>,
     slot_offset: usize,
     slot_len: usize
 ) -> Result<(), &'static str> {

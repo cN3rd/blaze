@@ -214,7 +214,7 @@ fn nested_misses_and_hits_both_feed_the_outer_witness() {
         let mut reads = Reads::new_in(&fx, alloc);
         // The question was already heard before capture began.
         assert!(reads.trait_def(inner).expect("inner").is_some());
-        reads.structural_reads = Some(blaze_own::Box::new_in(super::Witness::new(), alloc));
+        reads.structural_reads = Some(alloc::boxed::Box::new_in(super::Witness::new(), alloc));
         assert!(reads.trait_def(outer).expect("outer").is_some());
         let answer = cache.holds(&mut reads, inner, fx.t.view(), &[unit], alloc, |r| {
             assert!(!warm, "the inner hit must replay its reads");
@@ -237,7 +237,7 @@ fn a_nested_candidate_invalidates_the_entire_structural_witness() {
     let cache = SharedObligationCache::new_in(heap().shared());
     let arg = tuple(&mut fx.t);
     let mut reads = Reads::new_in(&fx, alloc);
-    reads.structural_reads = Some(blaze_own::Box::new_in(super::Witness::new(), alloc));
+    reads.structural_reads = Some(alloc::boxed::Box::new_in(super::Witness::new(), alloc));
     assert!(reads.trait_def(tr).expect("trait").is_some());
     let answer = cache.holds(&mut reads, tr, fx.t.view(), &[arg], alloc, |r| {
         assert_eq!(r.impls_of(tr, Shape::Tuple(1))?, &[imp]);

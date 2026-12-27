@@ -15,7 +15,9 @@
 //! Pure, deterministic, `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::{Alloc, cap::{BTreeMap, Vec}};
+use blaze_own::Alloc;
+use std::collections::BTreeMap;
+use std::vec::Vec;
 use crate::{LintOutput, Span};
 
 /// One extracted function item with its alpha-normalized BLAKE3 fingerprint and 5-gram shingles.
@@ -754,7 +756,7 @@ fn signature_comparisons_leave_the_function_body_visible() {
 fn deep_functions_and_truncated_headers_have_bounded_walks() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut src = blaze_own::cap::String::new();
+        let mut src = std::string::String::new();
         for _ in 0..2048 {
             src.push_str("fn f() {");
         }

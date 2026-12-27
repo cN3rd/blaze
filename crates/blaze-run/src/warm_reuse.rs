@@ -26,9 +26,11 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Brand, BrandedAlloc, Erased};
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
 
 /// Target ABI, `.blzpgo` profile digest, and optimizer-tier epoch identifying a persisted warm image.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -507,7 +509,7 @@ fn ensure_unique_current(sorted: &[CurrentSlotSpec]) -> Result<(), WarmReuseErro
 mod tests {
     use crate::test_support::{must_ok, must_some};
     use core::fmt;
-    use std::collections::BTreeMap;
+    use alloc::collections::BTreeMap;
 
     use blaze_own::testing::{Counting, heap};
     use crate::guarded::GuardedVec;

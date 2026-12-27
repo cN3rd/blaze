@@ -1319,7 +1319,7 @@ fn deque_case_in<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke
     tokens::fresh();
     {
         let mut ours: VecDeque<Token, A> = VecDeque::new_in(alloc);
-        let mut model: std::collections::VecDeque<u64> = std::collections::VecDeque::new();
+        let mut model: alloc::collections::VecDeque<u64> = alloc::collections::VecDeque::new();
         for _ in 0..tape.index(64, "steps") {
             let len = model.len();
             let v = tape.below(100, "value");
@@ -1350,7 +1350,7 @@ fn deque_case_in<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke
                 }
                 14 => {
                     let mut other: VecDeque<Token, A> = VecDeque::new_in(alloc);
-                    let mut model_other = std::collections::VecDeque::new();
+                    let mut model_other = alloc::collections::VecDeque::new();
                     for i in 0..tape.index(6, "appended") {
                         let value = v + u64::try_from(i).unwrap();
                         // Wrapped sometimes, so the copy crosses the other ring's end.
@@ -1423,7 +1423,7 @@ fn deque_wrap_case(tape: &Tape) -> Result<(), Broke> {
     let alloc = Counting::new();
     {
         let mut ours: VecDeque<u64, &Counting> = VecDeque::with_capacity_in(8, &alloc);
-        let mut model = std::collections::VecDeque::new();
+        let mut model = alloc::collections::VecDeque::new();
         for i in 0..tape.int_in(1..=7u64, "front") {
             ours.push_front(i);
             model.push_front(i);
@@ -1475,7 +1475,7 @@ fn deque_grows_from_every_wrap() -> Result<(), Broke> {
             for len in 0..=cap {
                 for more in [1, 2, cap + 1] {
                     let mut ours: VecDeque<Token, &Counting> = VecDeque::with_capacity_in(cap, &alloc);
-                    let mut model = std::collections::VecDeque::new();
+                    let mut model = alloc::collections::VecDeque::new();
                     // `head` fillers go in first and out as the values come, so the head ends
                     // at slot `head` without the ring growing.
                     for i in 0..head {

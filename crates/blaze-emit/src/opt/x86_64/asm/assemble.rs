@@ -25,7 +25,8 @@
 //! Anything else is refused by name, never guessed.
 
 use blaze_code::ByteSink;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use core::num::NonZeroUsize;
 use crate::pass::scratch_vec;
 

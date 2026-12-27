@@ -31,7 +31,7 @@
 //!   `ThreadZero`).
 //! - `Zero`: zero-fill data, then the winning common symbols.
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::Platform;
 use crate::libraries::Linked;

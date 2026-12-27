@@ -18,7 +18,8 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use crate::{CDialect, CTarget, FrontEffect, FrontState, PlaceError, RelPath, SearchList};
 

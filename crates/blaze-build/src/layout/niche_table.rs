@@ -28,7 +28,9 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, Inline};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::Inline;
 use blaze_typeck::{AdtKind, IntTy, Mutbl, PNode, PTy, UintTy};
 
 use super::tests::{F, G, World};

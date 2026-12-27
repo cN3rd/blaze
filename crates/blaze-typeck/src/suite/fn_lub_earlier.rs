@@ -24,8 +24,8 @@
 //! `control_without_the_second_direction_the_else_is_e0308`. Without rules/reify.rs's check,
 //! `an_intrinsic_is_never_a_fn_pointer` fails: no finding, and the intrinsic is reified.
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::body::Expr;

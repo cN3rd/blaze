@@ -22,8 +22,9 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, Arena};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
 

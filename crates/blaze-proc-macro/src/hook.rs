@@ -33,7 +33,8 @@ use blaze_expand::{
     Produced, TokenStream,
 };
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 use std::sync::OnceLock as PublishOnce;
 
 use crate::{
@@ -137,7 +138,7 @@ impl core::fmt::Display for Finding {
 /// A crate label alone never authorizes a patch. Only the elision gate can
 /// grant synthetic exports, including the archive-audited identity macro.
 enum PatchProvenance {
-    Elided(blaze_own::cap::Vec<Exported>),
+    Elided(std::vec::Vec<Exported>),
     VerifiedRegistry,
     Unverified,
 }
@@ -261,8 +262,8 @@ impl<T> AtomicStack<T> {
         while !cur.is_null() {
             // SAFETY: `swap(null_mut(), AcqRel)` transferred exclusive ownership of the entire
             // chain to this call; each node was allocated with `self.alloc`.
-            let boxed = unsafe { blaze_own::Box::from_raw_in(cur, self.alloc) };
-            let node = blaze_own::Box::into_inner(boxed);
+            let boxed = unsafe { std::boxed::Box::from_raw_in(cur, self.alloc) };
+            let node = std::boxed::Box::into_inner(boxed);
             cur = node.next;
             emit(node.value);
         }
@@ -287,7 +288,7 @@ struct AtomicNode<T> {
 impl<T> AtomicNode<T> {
     fn allocate(value: T, alloc: SharedAlloc<'static>) -> *mut Self {
         let node = Self { value, next: ptr::null_mut() };
-        blaze_own::Box::into_raw_with_allocator(blaze_own::Box::new_in(node, alloc)).0
+        std::boxed::Box::into_raw_with_allocator(std::boxed::Box::new_in(node, alloc)).0
     }
 
     /// # Safety
@@ -295,7 +296,7 @@ impl<T> AtomicNode<T> {
     unsafe fn drop_chain(mut cur: *mut Self, alloc: SharedAlloc<'static>) {
         while !cur.is_null() {
             // SAFETY: Each node is a live, exclusively owned box in alloc by the caller's contract.
-            let boxed = unsafe { blaze_own::Box::from_raw_in(cur, alloc) };
+            let boxed = unsafe { std::boxed::Box::from_raw_in(cur, alloc) };
             cur = boxed.next;
         }
     }
@@ -361,7 +362,7 @@ impl<T> AtomicList<T> {
                 let candidate = unsafe { &(*node).value };
                 if let Some(res) = check(&existing.value, candidate) {
                     // SAFETY: `node` was never published; drop it in `self.alloc`.
-                    drop(unsafe { blaze_own::Box::from_raw_in(node, self.alloc) });
+                    drop(unsafe { std::boxed::Box::from_raw_in(node, self.alloc) });
                     return (&existing.value, Some(res));
                 }
                 cur = existing.next;
@@ -434,7 +435,7 @@ pub struct ProcMacros<'r> {
     runtime: &'r Runtime,
     store: &'r DirStore,
     limits: Limits,
-    crates: blaze_own::cap::Vec<MacroCrate>,
+    crates: std::vec::Vec<MacroCrate>,
     findings: AtomicStack<Finding>,
     /// Whether the built-in comptime patch library (`crate::comptime_patch`: `serde_derive`,
     /// `bytemuck_derive`, `thiserror-impl`, `derive_more`, `strum_macros`, `paste`) is consulted:
@@ -502,7 +503,7 @@ impl<'r> ProcMacros<'r> {
             runtime,
             store,
             limits,
-            crates: blaze_own::cap::Vec::new(),
+            crates: std::vec::Vec::new(),
             findings: AtomicStack::new(shared),
             comptime_patch,
             patch_hits: AtomicU64::new(0),

@@ -32,6 +32,7 @@
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
 pub use blaze_fixed::fixed;
 pub mod buchi;

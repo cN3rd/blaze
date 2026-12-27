@@ -18,7 +18,10 @@ use std::string::String;
 
 use blaze_drive::Input;
 use blaze_id::CrateItemKey;
-use blaze_own::{Alloc, Bump, Erased, Share};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::Erased;
+use blaze_own::Share;
 use blaze_scope::crate_env::EnvLent;
 use blaze_scope::body_scope::BlocksTally;
 use blaze_scope::crate_scope::{CrateScopeError, resolve_crate_verified_with};
@@ -616,7 +619,7 @@ fn failed_scope(words: String, kept: blaze_own::SharedAlloc<'static>) -> Resolut
     Resolution::Made {
         resolved: Resolved {
             out: crate::work::failed_out(),
-            payload: blaze_own::Box::into_vec(sections::write(0, [&[][..]; sections::SECTIONS])),
+            payload: std::boxed::Box::into_vec(sections::write(0, [&[][..]; sections::SECTIONS])),
             files: std::vec::Vec::new(),
             absent: std::vec::Vec::new(),
             data: std::vec::Vec::new(),
@@ -868,11 +871,11 @@ fn resolve_single_pass(
     let env = match job.env {
         None => None,
         Some(lent) => match lent.copy_in(bump) {
-            Ok(env) => Some(&*blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(env, frame))),
+            Ok(env) => Some(&*std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(env, frame))),
             Err(error) => return failed_with(std::format!("crate `{crate_name}`: its environment's build-script record did not open again: {error:?}")),
         },
     };
-    let callers: &[(usize, usize, blaze_expand::Edition)] = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in([(job.at, job.at, job.input.edition)], frame));
+    let callers: &[(usize, usize, blaze_expand::Edition)] = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in([(job.at, job.at, job.input.edition)], frame));
     let texts = JobTexts {
         root,
         frame,
@@ -1047,7 +1050,7 @@ fn resolve_single_pass(
             }
             Err(unwritten) => (
                 None,
-                blaze_own::Box::into_vec(sections::write(0, [&[][..]; sections::SECTIONS])),
+                std::boxed::Box::into_vec(sections::write(0, [&[][..]; sections::SECTIONS])),
                 std::vec::Vec::new_in(job.kept),
                 Some(std::format!("{unwritten}")),
                 true,
@@ -1062,7 +1065,7 @@ fn resolve_single_pass(
         // one of them moves and a reader of it fails `Waited` on it.
         Err(error) => (
             None,
-            blaze_own::Box::into_vec(sections::write(0, [&[][..]; sections::SECTIONS])),
+            std::boxed::Box::into_vec(sections::write(0, [&[][..]; sections::SECTIONS])),
             std::vec::Vec::new_in(job.kept),
             Some(std::format!("crate `{crate_name}`: its names could not be resolved: {error:?}")),
             false,
@@ -1283,7 +1286,7 @@ pub(crate) fn hand_payload(resolved: &mut Resolved, made: &mut Made<'_>) -> Resu
     if resolved.payload.is_empty() {
         return Err(CliError::Text { what: "a crate's `CrateScope` record answered twice this command: its payload went to the first answer (names/scope.rs `hand_payload`)" });
     }
-    let payload = core::mem::replace(&mut resolved.payload, blaze_own::Vec::new_in(Global));
+    let payload = core::mem::replace(&mut resolved.payload, std::vec::Vec::new_in(Global));
     made.hand(payload)?;
     // Its expansion records with it, moved: the directory in the payload names them, so they
     // go to the store after it (engine_store.rs `put_all`).
@@ -1414,7 +1417,7 @@ use super::sysroot_given;
         const FRAME: usize = 64 << 10;
         const LEN: usize = 1 << 20;
         let bytes: std::vec::Vec<u8> = (0..LEN).map(|i| u8::try_from(i * 31 % 251).expect("remainder below 251")).collect();
-        let payload = blaze_own::Vec::from_slice_in(&bytes, Global);
+        let payload = std::vec::Vec::from_slice_in(&bytes, Global);
         let at = payload.as_ptr();
         let mut resolved = super::Resolved {
             payload,

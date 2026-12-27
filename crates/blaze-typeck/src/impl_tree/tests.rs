@@ -1,4 +1,5 @@
-use blaze_own::{Vec, testing::heap};
+use alloc::vec::Vec;
+use blaze_own::testing::heap;
 use blaze_solve::prefilter::{self, Columns};
 
 use crate::fixture::Fx;

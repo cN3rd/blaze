@@ -10,7 +10,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_own::Alloc;
 use blaze_typeck as tc;
 use blaze_typeck::drop_with::{

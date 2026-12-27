@@ -31,7 +31,8 @@ use blaze_launch::record::{Place as Named, Record, What};
 use blaze_launch::wire::{self, Arch, RecordId};
 use blaze_launch::{KEPT, Slot};
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use crate::drive::{Place, Records};
 use crate::sys::Data;
@@ -909,7 +910,7 @@ mod tests {
             cie: &[], fde: &[], personality: None, lsda: None,
         };
         let alloc = blaze_own::testing::heap().alloc();
-        let mut storage = blaze_own::cap::Vec::new();
+        let mut storage = std::vec::Vec::new();
         let fde = unwind::entry(&rows, 64, 4, None, None, &mut (&mut storage, alloc)).expect("entry");
         let data = storage.as_mut_slice();
         assert_eq!(image_frame(data, 0, fde, 64, 8), Some(&*data));

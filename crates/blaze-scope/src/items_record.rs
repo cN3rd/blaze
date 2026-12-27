@@ -56,7 +56,12 @@ use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::{Soa, Vec};
-use blaze_own::{ABTreeMap, ARc, Alloc, Box, Bump, Rc};
+use blaze_own::ABTreeMap;
+use blaze_own::ARc;
+use blaze_own::Alloc;
+use alloc::boxed::Box;
+use blaze_own::Bump;
+use alloc::rc::Rc;
 use blaze_surface::{CallShape, Edition, FileItemsView, ImplFlags, ItemDetail, ItemIndex, ItemKind, ProcKind, RecordBytes};
 
 use crate::guarded::{Guarded, GuardedVec, dedup_sorted, guard};
@@ -4635,7 +4640,7 @@ impl<'a, L: LoadItems<'a>> RecordItems<'a, L> {
 /// `find` and the file digests against their scalar twins, the code they replaced.
 #[cfg(test)]
 mod twins {
-    use std::vec::Vec as StdVec;
+    use alloc::vec::Vec as StdVec;
 
     use blaze_id::{ContentId, ItemKey};
     use blaze_sim::{Broke, Config};
@@ -4752,7 +4757,7 @@ extern "system" { pub fn host_call(); }
             }
         }
 
-        let mut source = std::string::String::from(
+        let mut source = alloc::string::String::from(
             "#![no_core]\n// sans_io scan fixture\npub mod pure;\npub mod ffi;\n\
              pub mod inline { #![blaze :: sans_io] pub fn inline_pure() {} }\n\
              pub struct Owner; impl Owner { pub fn member(&self) {} }\n",
@@ -4885,7 +4890,7 @@ extern "system" { pub fn host_call(); }
         );
         for text in [chars, deep.as_str(), "{ #![blaze::sans_io] }", "{ #![bad[ } { #![blaze::sans_io] }"] {
             {
-                let mut intervals = blaze_own::cap::Vec::new();
+                let mut intervals = alloc::vec::Vec::new();
                 let index = SansIoFileIndex::new(text, &mut intervals, alloc);
                 for offset in 0..=text.len() + 1 {
                     assert_eq!(
@@ -5051,7 +5056,7 @@ extern "system" { pub fn host_call(); }
             ("/k0/b.rs", B),
             ("/k0/empty.rs", EMPTY),
         ];
-        let texts: &'static MapTexts = std::boxed::Box::leak(std::boxed::Box::new(MapTexts(FILES)));
+        let texts: &'static MapTexts = alloc::boxed::Box::leak(alloc::boxed::Box::new(MapTexts(FILES)));
         let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "k0",
@@ -5176,7 +5181,7 @@ extern "system" { pub fn host_call(); }
             }
         }
 
-        let mut src = std::string::String::with_capacity(256 << 10);
+        let mut src = alloc::string::String::with_capacity(256 << 10);
         src.push_str("#![no_core]\nmacro_rules! sym_name { ($s:literal) => { $s }; }\npub trait Op { fn name(&self) -> u32; }\n");
         const STRUCTS: usize = 300;
         const METHODS: usize = 10;
@@ -5303,7 +5308,7 @@ extern "system" { pub fn host_call(); }
             let alloc = erased.bump().alloc();
             let prefix = "long_distinct_string_".repeat(12);
             assert!(prefix.len() > 240);
-            let owned_strs: StdVec<std::string::String> = (0..N).map(|i| std::format!("{prefix}{i}")).collect();
+            let owned_strs: StdVec<alloc::string::String> = (0..N).map(|i| std::format!("{prefix}{i}")).collect();
             let mut strings = super::Strings::new(alloc);
             for s in owned_strs.iter() {
                 strings.plan(s.as_str()).expect("plan");
@@ -5335,7 +5340,7 @@ extern "system" { pub fn host_call(); }
         }
         let long_prefix = "very_long_distinct_identifier_".repeat(6);
         assert!(long_prefix.len() > 160);
-        let mut src = std::string::String::with_capacity(256 << 10);
+        let mut src = alloc::string::String::with_capacity(256 << 10);
         src.push_str("#![no_core]\n");
         const COUNT: usize = 80;
         for i in 0..COUNT {
@@ -5347,8 +5352,8 @@ extern "system" { pub fn host_call(); }
         for m in 0..20usize {
             let _ = writeln!(src, "macro_rules! {long_prefix}macro_{m} {{ () => {{}} }}");
         }
-        let cfg_keys: StdVec<std::string::String> = (0..30usize).map(|i| std::format!("{long_prefix}cfg_k_{i}")).collect();
-        let cfg_vals: StdVec<std::string::String> = (0..30usize).map(|i| std::format!("{long_prefix}cfg_v_{i}")).collect();
+        let cfg_keys: StdVec<alloc::string::String> = (0..30usize).map(|i| std::format!("{long_prefix}cfg_k_{i}")).collect();
+        let cfg_vals: StdVec<alloc::string::String> = (0..30usize).map(|i| std::format!("{long_prefix}cfg_v_{i}")).collect();
         let cfg_pairs: StdVec<(&str, Option<&str>)> = cfg_keys
             .iter()
             .zip(cfg_vals.iter())
@@ -5423,7 +5428,7 @@ extern "system" { pub fn host_call(); }
                 "50,000 duplicate occurrences of 6 unique strings must use O(unique) frame bytes (<4 KiB), used {}",
                 frame.used()
             );
-            let expected_bytes: std::string::String = UNIQUE.iter().copied().collect();
+            let expected_bytes: alloc::string::String = UNIQUE.iter().copied().collect();
             assert_eq!(strings.bytes.as_slice(), expected_bytes.as_bytes(), "first-use order must be preserved");
             assert_eq!(strings.bytes.capacity(), expected_bytes.len(), "bytes capacity must be exact");
             let bytes_ptr = strings.bytes.as_ptr();
@@ -5445,7 +5450,7 @@ extern "system" { pub fn host_call(); }
                 (krate == 0 && path == self.0).then_some(self.1)
             }
         }
-        let mut src = std::string::String::with_capacity(64 << 10);
+        let mut src = alloc::string::String::with_capacity(64 << 10);
         src.push_str("#![no_core]\nmacro_rules! noop_member { () => {}; }\n");
         const OWNERS: usize = 120;
         for i in 0..OWNERS {

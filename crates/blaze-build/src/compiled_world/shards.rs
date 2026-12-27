@@ -6,8 +6,13 @@ use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, replace_linear};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
+use blaze_own::replace_linear;
 use blaze_typeck::ItemKey;
 
 use crate::guarded::scratch;

@@ -37,7 +37,10 @@ use core::{cell::Cell, fmt};
 use blaze_build_script::guarded::GuardedVec;
 use blaze_build_script::probe_ask::Needs;
 use blaze_id::ContentId;
-use blaze_own::{Alloc, BTreeMap, btree::Entry, cap::Vec};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use blaze_own::btree::Entry;
+use alloc::vec::Vec;
 use blaze_scope::resolve::{Found, SourceTexts, Unread};
 
 use crate::script_setting::toolchain_of;

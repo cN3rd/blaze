@@ -28,7 +28,8 @@
 // #![blaze::spelling_table = "syntax and builtin spellings needed to summarize nested items before name resolution"]
 
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::Range;
 
 use crate::scratch::vector;

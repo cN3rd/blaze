@@ -7,7 +7,7 @@
 //! the origin of the call's path.
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::atoms::wide;
 use crate::limit::reserve_table;
 

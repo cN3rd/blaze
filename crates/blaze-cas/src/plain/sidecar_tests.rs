@@ -19,7 +19,8 @@ use blaze_core::{
 use blaze_ids::{ContentId, crc32c};
 use blaze_keyed::kind::{Namespace, Tag};
 use blaze_mem::Frame;
-use blaze_own::{FixedVec, Share};
+use blaze_own::FixedVec;
+use blaze_own::Share;
 use blaze_sim::{Config, Tape};
 
 use super::{

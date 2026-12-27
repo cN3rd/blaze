@@ -18,7 +18,12 @@ use core::fmt;
 mod wire;
 pub use wire::{Kind, Shape, ShapeError};
 use wire::{Cursor, Fields, FromValue, Map, ToValue, Value, object};
-use blaze_own::{Alloc, AllocFailure, BrandedAlloc, String, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::BrandedAlloc;
+use blaze_own::String;
+use alloc::vec::Vec;
+use blaze_own::cap;
 
 mod build_spec;
 

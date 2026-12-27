@@ -25,8 +25,9 @@
 // #![blaze::sans_io]
 
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 use blaze_roots::{Checked, Digest, Full, ReadList, ReadListOpts, Refused, RelPath, RootId, RootKind, Seen, listing_digest};
 
 use crate::comptime::call::{Answer, Call, CallKind, ClockKind, FileKind, Stream, SysError, Want, Words};
@@ -1280,7 +1281,7 @@ fn resolve(
     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<RootId, blaze_roots::Unmounted> {
-    let mut relative = blaze_own::Vec::new_in(alloc);
+    let mut relative = alloc::vec::Vec::new_in(alloc);
     let root = mounts.resolve(path, most, &mut relative)?;
     out.clear();
     out.extend_from_slice(&relative);

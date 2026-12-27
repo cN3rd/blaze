@@ -31,7 +31,12 @@ use blaze_lir::inline::{InlinePolicy, NoWeights, inline_guided_with_cache};
 use blaze_lir::summary::FnSummary;
 use blaze_lir::{Op, View};
 use blaze_mem::ArenaLocal;
-use blaze_own::{Alloc, Arc, CachePadded, Headed, SharedAlloc, Vec};
+use blaze_own::Alloc;
+use std::sync::Arc;
+use blaze_own::CachePadded;
+use blaze_own::Headed;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_typeck::ItemKey;
 use blaze_mem::Frame;
 
@@ -433,7 +438,7 @@ const _: fn() = || {
 pub(crate) fn scan_blzlir_direct_callees(
     blzlir_bytes: &[u8],
     limit: usize,
-    out: &mut blaze_own::cap::Vec<CodeSymbol>
+    out: &mut std::vec::Vec<CodeSymbol>
 ) {
     if limit == 0 {
         return;
@@ -611,7 +616,7 @@ impl Bodies for BlzlirBodies<'_, '_> {
     }
 }
 
-fn put_at_place<T: Copy>(vec: &mut blaze_own::cap::Vec<T>, place: usize, val: T, fill: T) -> Option<()> {
+fn put_at_place<T: Copy>(vec: &mut std::vec::Vec<T>, place: usize, val: T, fill: T) -> Option<()> {
     if place >= vec.len() {
         let len = place.checked_add(1)?;
         if vec.try_reserve(len - vec.len()).is_err() {

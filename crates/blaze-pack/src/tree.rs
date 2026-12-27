@@ -9,7 +9,14 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, BTreeMap, FixedString, String, Vec, btree::Entry, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::collections::BTreeMap;
+use blaze_own::FixedString;
+use blaze_own::String;
+use alloc::vec::Vec;
+use blaze_own::btree::Entry;
+use blaze_own::cap;
 use blaze_text::{Put, Show, Writes as _};
 
 use crate::{Blake3, Cut};

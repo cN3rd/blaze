@@ -5,7 +5,7 @@
 #![cfg(target_arch = "aarch64")]
 
 use std::alloc::Global;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use blaze_lir::{
     Builder, Flags, Full, Op, Ty, Value,

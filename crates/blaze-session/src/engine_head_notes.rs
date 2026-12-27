@@ -194,7 +194,7 @@ fn parse(words: &str) -> Option<(Option<Cell>, RootKind, &str, &str, Option<&str
 /// The closing lines (module docs): every head note of `blocks`, grouped by reason.
 pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, shown: &print::Shown<'_>, frame: &Frame, out: &impl print::RenderOutput) -> Result<(), CliError> {
     // (why, head) of every note.
-    let mut all: blaze_own::Vec<(&'b str, &'b str), &Frame> = blaze_own::Vec::new_in(frame);
+    let mut all: std::vec::Vec<(&'b str, &'b str), &Frame> = std::vec::Vec::new_in(frame);
     for (name, block) in blocks {
         if !holds_head_notes(name) {
             continue;

@@ -30,7 +30,7 @@ use blaze_toolchain::ToolchainId;
 
 use super::HomeCodeStore;
 use blaze_tool_rt::guarded::{Guarded, Scratch, format_scratch};
-use blaze_own::cap::String;
+use std::string::String;
 use blaze_keyed::kind::ReservedTag;
 
 /// Render an error into the simulation oracle's failure words.

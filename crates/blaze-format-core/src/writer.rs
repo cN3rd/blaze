@@ -2,7 +2,7 @@
 //! [`Writer::new`] from [`WriterOpts`]; [`Persist`], the one trait a kept value writes and reads
 //! itself by; and [`AlignedIn`], owned bytes at the format's alignment, in the caller's allocator.
 //!
-//! Callers returning `blaze_own::Vec<u8, A>` use [`Own`]`<A>` as their [`WriterIn`].
+//! Callers returning `alloc::vec::Vec<u8, A>` use [`Own`]`<A>` as their [`WriterIn`].
 //! [`AlignedIn`] uses a capability vector and owns the allocator for teardown. With the `alloc` feature an
 //! allocator `A` itself also names `alloc`'s `Vec<u8, A>`, for the crates whose record buffers
 //! are still `alloc`'s (blaze-surface's `RecordBytes`, blaze-run's events, blaze-expand's and
@@ -20,7 +20,7 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::mem::{align_of, size_of};
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 // The `alloc` feature's two names, each once: the feature goes whole when its callers are ported
 // (tools/switches.txt).
@@ -30,7 +30,7 @@ use alloc::alloc::Global;
 use crate::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
 
 /// Where a [`Writer`]'s buffer is allocated, which names the buffer: [`Own`]`<A>` for
-/// `blaze_own::Vec<u8, A>`, or (with the `alloc` feature) an allocator `A` for `alloc`'s
+/// `alloc::vec::Vec<u8, A>`, or (with the `alloc` feature) an allocator `A` for `alloc`'s
 /// `Vec<u8, A>`.
 pub trait WriterIn: Sized {
     type Buffer: WriteBuffer;
@@ -52,35 +52,35 @@ pub trait WriteBuffer: Sized {
     fn as_mut_slice(&mut self) -> &mut [u8];
 }
 
-/// A writer's buffer in blaze's own collection, `blaze_own::Vec<u8, A>`, allocated in `A`.
+/// A writer's buffer in blaze's own collection, `alloc::vec::Vec<u8, A>`, allocated in `A`.
 #[derive(Clone, Copy, Debug)]
 pub struct Own<A>(pub A);
 
 impl<A: Allocator> WriterIn for Own<A> {
-    type Buffer = blaze_own::Vec<u8, A>;
-    fn buffer(self, capacity: usize) -> blaze_own::Vec<u8, A> {
-        blaze_own::Vec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self.0)
+    type Buffer = alloc::vec::Vec<u8, A>;
+    fn buffer(self, capacity: usize) -> alloc::vec::Vec<u8, A> {
+        alloc::vec::Vec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self.0)
     }
 }
 
-impl<A: Allocator> WriteBuffer for blaze_own::Vec<u8, A> {
+impl<A: Allocator> WriteBuffer for alloc::vec::Vec<u8, A> {
     fn len(&self) -> usize {
-        blaze_own::Vec::len(self)
+        alloc::vec::Vec::len(self)
     }
     fn clear(&mut self) {
-        blaze_own::Vec::clear(self);
+        alloc::vec::Vec::clear(self);
     }
     fn reserve(&mut self, additional: usize) {
-        blaze_own::Vec::reserve(self, additional);
+        alloc::vec::Vec::reserve(self, additional);
     }
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        blaze_own::Vec::extend_from_slice(self, bytes);
+        alloc::vec::Vec::extend_from_slice(self, bytes);
     }
     fn resize(&mut self, len: usize, fill: u8) {
-        blaze_own::Vec::resize(self, len, fill);
+        alloc::vec::Vec::resize(self, len, fill);
     }
     fn as_mut_slice(&mut self) -> &mut [u8] {
-        blaze_own::Vec::as_mut_slice(self)
+        alloc::vec::Vec::as_mut_slice(self)
     }
 }
 
@@ -103,9 +103,9 @@ const _: () = assert!(size_of::<Writer<Own<Global>>>() == 24);
 /// buffer's.
 #[cfg(feature = "alloc")]
 impl<A: Allocator> WriterIn for A {
-    type Buffer = blaze_own::Vec<u8, A>;
-    fn buffer(self, capacity: usize) -> blaze_own::Vec<u8, A> {
-        blaze_own::Vec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self)
+    type Buffer = alloc::vec::Vec<u8, A>;
+    fn buffer(self, capacity: usize) -> alloc::vec::Vec<u8, A> {
+        alloc::vec::Vec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self)
     }
 }
 
@@ -127,7 +127,7 @@ pub struct WriterOpts<P> {
     /// type's). It is the schema part of the record's key (D162): the store files a buffer under
     /// `Key::of(schema, producer, inputs)` with this same value.
     pub schema: SchemaHash,
-    /// Where the buffer is allocated ([`WriterIn`]): `Own(alloc)` for `blaze_own::Vec<u8, A>`.
+    /// Where the buffer is allocated ([`WriterIn`]): `Own(alloc)` for `alloc::vec::Vec<u8, A>`.
     pub alloc: P,
     /// Initial capacity hint, clamped between the header size and 1 MiB. Defaults to
     /// [`WRITER_CAPACITY`]. It changes no byte written.
@@ -299,7 +299,7 @@ pub fn read_verified<P: Persist>(
 }
 
 /// `value` as a buffer of its own, in `alloc` ([`WriterIn`]: `Own(alloc)` for a
-/// `blaze_own::Vec<u8, A>`).
+/// `alloc::vec::Vec<u8, A>`).
 pub fn to_bytes<T: Persist, P: WriterIn>(value: &T, alloc: P) -> P::Buffer {
     let mut out = Writer::new(WriterOpts { schema: T::SCHEMA, alloc, capacity: None });
     let root = value.write(&mut out);

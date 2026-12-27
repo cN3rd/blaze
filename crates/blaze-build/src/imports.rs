@@ -10,7 +10,8 @@
 use core::fmt;
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, AllocFailure};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 use blaze_typeck::StableHasher;
 
 use crate::guarded::{Guarded, guard};

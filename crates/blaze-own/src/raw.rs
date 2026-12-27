@@ -280,7 +280,7 @@ mod tests {
     use core::panic::Location;
     use core::ptr::NonNull;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::string::String as StdString;
+    use alloc::string::String as StdString;
 
     use super::RawBuf;
     use crate::alloc_ref::{Describe, Full, Parent, Who};

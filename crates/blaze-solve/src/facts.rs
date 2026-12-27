@@ -332,7 +332,7 @@ fn optional_columns_must_cover_every_padded_row() {
     assert!(set.checked_columns().is_ok());
     assert!(ImplSet { columns: Columns::EMPTY, ..set }.checked_columns().is_ok());
     assert!(ImplSet { columns: Columns { len: 1, ..valid }, ..set }.checked_columns().is_err());
-    let mut out = blaze_own::Vec::new_in(blaze_own::testing::heap().alloc());
+    let mut out = alloc::vec::Vec::new_in(blaze_own::testing::heap().alloc());
     for columns in [
         Columns { stride: 0, bytes: &[], ..valid },
         Columns { stride: 2, bytes: &bytes[..2 * WIDTH], ..valid },
@@ -573,7 +573,7 @@ pub trait Log {
     fn note(&mut self, r: Read) -> Result<(), crate::error::SolveError>;
 }
 
-impl Log for blaze_own::Vec<Read, blaze_own::Alloc<'_>> {
+impl Log for alloc::vec::Vec<Read, blaze_own::Alloc<'_>> {
     fn note(&mut self, r: Read) -> Result<(), crate::error::SolveError> {
         Ok(self.push(r))
     }

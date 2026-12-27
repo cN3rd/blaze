@@ -2,7 +2,7 @@
 //! perturbed and can be held back (typeck.md, "Proof"). The type context is the real one,
 //! `InferCtx`; the toy type context was deleted when blaze-ladder switched to it.
 
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use blaze_own::testing::TestHeap;
 
 use crate::error::CheckError;

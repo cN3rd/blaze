@@ -26,7 +26,8 @@
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
 use blaze_id::ItemKey;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_scope::body_macros::{Prepares, macro_lookup_error};
 use blaze_scope::names::Written;
 use blaze_scope::prepares::Kept;
@@ -460,7 +461,8 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> MacroNames<'d> for ScopedBy<'d, 'n, S> {
 #[cfg(test)]
 mod tests {
     use blaze_id::{ContentId, CrateItemKey, ItemKey};
-    use blaze_own::{Alloc, cap::String};
+    use blaze_own::Alloc;
+    use std::string::String;
     use blaze_surface::Range;
 
     use blaze_scope::expanded_blocks::expansion_block_name;

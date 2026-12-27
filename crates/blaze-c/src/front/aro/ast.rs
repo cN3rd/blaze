@@ -7,7 +7,7 @@
 //! - Flat CSR side tables: `extra` (`u32` words), `node_lists` (`NodeId`s), `roots` (`NodeId`s)
 //!
 //! Every node is addressed by a `4 B` [`NodeId`] handle; every buffer is a
-//! [`CompactVec`] freed via [`DropWith`] / [`Ast::free`].
+//! [`Vec`] freed via [`DropWith`] / [`Ast::free`].
 //! In parsed rows, omitted flags are zero and `NONE` denotes an absent operand or symbol.
 //! A layout written as `extra[...]` stores the starting [`ExtraIdx`] of those words.
 
@@ -15,8 +15,12 @@
 
 use core::fmt;
 
-use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::Refused;
 
 use super::pp::Sym;
 use super::source::Span;
@@ -484,16 +488,16 @@ const _: () = assert!(core::mem::size_of::<Children<'_>>() == 32);
 
 /// Compact Struct-of-Arrays AST arena with **zero stored allocators** (`128 B` header).
 ///
-/// Every column is a [`CompactVec`] freed via [`Ast::free`] or [`DropWith::drop_with`].
+/// Every column is a [`Vec`] freed via [`Ast::free`] or [`DropWith::drop_with`].
 pub struct Ast {
-    tags: CompactVec<NodeKind>,
-    flags: CompactVec<u16>,
-    lhs: CompactVec<u32>,
-    rhs: CompactVec<u32>,
-    spans: CompactVec<Span>,
-    extra: CompactVec<u32>,
-    node_lists: CompactVec<NodeId>,
-    roots: CompactVec<NodeId>,
+    tags: Vec<NodeKind>,
+    flags: Vec<u16>,
+    lhs: Vec<u32>,
+    rhs: Vec<u32>,
+    spans: Vec<Span>,
+    extra: Vec<u32>,
+    node_lists: Vec<NodeId>,
+    roots: Vec<NodeId>,
 }
 
 impl Ast {
@@ -501,14 +505,14 @@ impl Ast {
     #[inline]
     pub const fn new() -> Ast {
         Ast {
-            tags: CompactVec::new(),
-            flags: CompactVec::new(),
-            lhs: CompactVec::new(),
-            rhs: CompactVec::new(),
-            spans: CompactVec::new(),
-            extra: CompactVec::new(),
-            node_lists: CompactVec::new(),
-            roots: CompactVec::new(),
+            tags: Vec::new(),
+            flags: Vec::new(),
+            lhs: Vec::new(),
+            rhs: Vec::new(),
+            spans: Vec::new(),
+            extra: Vec::new(),
+            node_lists: Vec::new(),
+            roots: Vec::new(),
         }
     }
 
@@ -1367,7 +1371,7 @@ impl Ast {
         if self.get(root).is_none() {
             return Err(AstError::InvalidNode { id: root });
         }
-        let mut stack = CompactVec::new();
+        let mut stack = Vec::new();
         stack.try_push((root, 0u16))?;
         let mut visited: usize = 0;
         let mut remaining = at(MAX_WALK_WORK);

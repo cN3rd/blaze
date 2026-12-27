@@ -5,7 +5,7 @@
 //! needs; item names come from the caller, which knows them, through [`Names`]).
 
 use blaze_id::ItemKey;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::ids::{Arg, Def, List, Mutability, Node, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY};
 use crate::tys::{AliasKind, ConstKind, PredKind, RegionKind, TyKind, Tys};

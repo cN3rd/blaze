@@ -11,7 +11,8 @@
 //! `#[allow(blaze::raw_thread_math)]` / `#[expect(blaze::raw_thread_math)]` /
 //! `#![allow(blaze::raw_thread_math)]`.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::rules::scope_track::{is_locally_allowed, path_start};
 use crate::rules::{Kind, Module, Sink, View, find_fn_parts, fn_has_gpu_attr, nested_item_end};

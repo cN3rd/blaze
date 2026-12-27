@@ -5,7 +5,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use crate::tape::Tape;
 

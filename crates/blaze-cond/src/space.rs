@@ -17,7 +17,8 @@ use core::fmt;
 
 use blaze_int::Int;
 use alloc::vec::Vec;
-use blaze_own::{Arena, planted::Planted};
+use blaze_own::Arena;
+use blaze_own::planted::Planted;
 
 use crate::bdd::{Cond, PlantedBdd, Var};
 use crate::error::{CondError, SpaceError};

@@ -5,7 +5,9 @@
 use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, AllocFailure, Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 use blaze_ty::Variance;
 use blaze_ty::Variance::{Bivariant, Contravariant, Covariant, Invariant};
 use blaze_zir::{TypeParamVariance, ZirBodyView};

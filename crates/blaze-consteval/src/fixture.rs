@@ -10,7 +10,9 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::LangItem;
-use blaze_own::{LenIdx, cap, format_in};
+use blaze_own::LenIdx;
+use blaze_own::cap;
+use blaze_own::format_in;
 use blaze_zir::body::form::{
     ExprId as LExprId, Field as LField, Param, SegKind, Segment, SelfKind, Shape, TypeId, TypeRef, Variant as LVariant,
 };

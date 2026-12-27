@@ -7,7 +7,8 @@ use blaze_drive::record::{Stored, WholeView};
 use blaze_drive::{Key, Kind, Locate, Name, Part};
 use blaze_engine::{Answer, EngineError, SMap, SVec};
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 use blaze_typeck::ItemKey;
 
 use super::{RecordKeys, groups, shard_delta, world::World};

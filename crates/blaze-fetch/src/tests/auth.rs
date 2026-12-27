@@ -12,9 +12,12 @@
 use blaze_ids::ContentId;
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_own::cap::VecDeque;
-use blaze_own::{
-    Alloc, BTreeMap, BrandedAlloc, FixedString, Full, String as OwnString,
-};
+use blaze_own::Alloc;
+use std::collections::BTreeMap;
+use blaze_own::BrandedAlloc;
+use blaze_own::FixedString;
+use blaze_own::Full;
+use blaze_own::String as OwnString;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_text::{Writes as _, text_in};
 

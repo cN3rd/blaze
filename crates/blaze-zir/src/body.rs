@@ -19,7 +19,8 @@ pub mod super_let;
 mod type_text;
 pub mod view;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 pub use blaze_surface::{Edition, Range};
 pub(crate) use crate::parser_edition;
 pub use self::view::{
@@ -987,7 +988,7 @@ mod tests {
             text, Edition::E2024, parser::Extensions::NONE, &mut TestCfg, alloc,
         ).map_err(|_| "could not lower copied signature")?;
         let view = lowered.view();
-        assert!(view.diags.is_empty(), "{text}: {:?}", view.diags().collect::<std::vec::Vec<_>>());
+        assert!(view.diags.is_empty(), "{text}: {:?}", view.diags().collect::<alloc::vec::Vec<_>>());
         let count = u32::try_from(view.types.len()).map_err(|_| "too many types")?;
         let mut found = false;
         for id in (0..count).map(TypeId) {

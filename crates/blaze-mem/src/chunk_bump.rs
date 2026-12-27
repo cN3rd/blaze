@@ -28,7 +28,11 @@ use core::{
     ptr::{self, NonNull},
 };
 
-use blaze_own::{Alloc, ExtendTop, Extension, Headed, Header};
+use blaze_own::Alloc;
+use blaze_own::ExtendTop;
+use blaze_own::Extension;
+use blaze_own::Headed;
+use blaze_own::Header;
 
 use crate::{
     Tag,

@@ -535,7 +535,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let norm_list = |m: &mut Self,
                              l: TyList,
                              done: &hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
-                             items: &mut blaze_own::cap::Vec<Ty>|
+                             items: &mut alloc::vec::Vec<Ty>|
              -> Result<TyList, Stop> {
                 if !m.ty.list_flags(l).has(TyFlags::HAS_ALIAS) {
                     return Ok(l);

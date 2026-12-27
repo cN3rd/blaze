@@ -41,7 +41,7 @@
 //! test (E0277 for `twice`); one that implements them whatever the kind fails the second (no
 //! E0277 for a closure that moves its capture out).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::{Expr, IntSuffix};

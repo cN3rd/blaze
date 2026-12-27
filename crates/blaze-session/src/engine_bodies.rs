@@ -68,8 +68,9 @@ use blaze_ladder::front2::tables::recorder::{BodyReadScratch, CoarseRead, Placed
 use blaze_ladder::front2::tables::seeds::{HeadSeed, SeedError};
 use blaze_ladder::front2::tables::task::{BodyFrame, ReadIds, ReadKeyer, Said as Line, SaidWhat, StretchStore, StretchStoreOpts, TaskError, WorkBytes, check_body_item};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
-use blaze_own::{SharedAlloc, Vec};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
+use std::vec::Vec as CapVec;
 use crate::guarded::Scratch;
 use blaze_scope::crate_env::EnvLent;
 use blaze_scope::expansion_records::StretchBump;
@@ -641,7 +642,7 @@ struct BodyFinding<'f> {
 /// Still private to the body. Its findings borrow its scratch until the run appends them.
 struct BodyResult<'a, 'b, 's> {
     done: Done<'a>,
-    note: Option<(Said<blaze_own::Box<TaskError, SharedAlloc<'b>>>, Option<crate::engine_seeds::FirstFailure>)>,
+    note: Option<(Said<std::boxed::Box<TaskError, SharedAlloc<'b>>>, Option<crate::engine_seeds::FirstFailure>)>,
     found: Vec<BodyFinding<'s>, &'s Frame>,
     /// The fns declared in the entry's bodies that its check reached (front2 tables/task.rs
     /// `BodyReads::locals`): in its scratch until the run appends them to [`RunOut::locals`].
@@ -743,7 +744,7 @@ pub(crate) struct RunOut<'a> {
     found: SVec<'a, (usize, u16, FoundAt, usize)>,
     messages: SVec<'a, u8>,
     /// Indexed by row within this run. Only a body with a note occupies a slot.
-    notes: SVec<'a, (usize, Said<blaze_own::Box<TaskError, SharedAlloc<'a>>>, Option<crate::engine_seeds::FirstFailure>)>,
+    notes: SVec<'a, (usize, Said<std::boxed::Box<TaskError, SharedAlloc<'a>>>, Option<crate::engine_seeds::FirstFailure>)>,
     /// Each fn declared in a body a checked entry reached, as (the body's index in the run's
     /// `Ran`s, its library key): its entry's covers beside `task.items` (work.rs `covered`: "the
     /// entry's own fn and each fn declared in a body it reached"), so a call of it finds its row
@@ -822,7 +823,7 @@ impl<'a> RunOut<'a> {
     fn check_records(&self, heap: &'static blaze_own::Heap) -> Result<(), EngineCheckError> {
         let Some((body, failure)) = self.record_failure.as_ref() else { return Ok(()) };
         Err(match failure {
-            RecordFailure::Columns(why) => EngineCheckError::BodyColumns { body: *body, why: blaze_own::Box::new_in(*why, heap.shared()) },
+            RecordFailure::Columns(why) => EngineCheckError::BodyColumns { body: *body, why: std::boxed::Box::new_in(*why, heap.shared()) },
             RecordFailure::Encoding(why) => EngineCheckError::BodyEncoding { body: *body, what: leak(heap.alloc(), format_args!("{why}")) },
             RecordFailure::Facts(why) => EngineCheckError::BodyFacts { body: *body, why: crate::engine_body_facts::MakeError::Bytes(*why) },
         })
@@ -4266,7 +4267,7 @@ enum GroupFrontState {
         key: Option<Key>,
         /// Newly encoded `BSF1` payload to persist on coordinator merge (`None` on CAS hit or
         /// when the group's front cannot be keyed from `lang` crates alone).
-        put: Option<(Key, blaze_own::Vec<u8, SharedAlloc<'static>>)>,
+        put: Option<(Key, std::vec::Vec<u8, SharedAlloc<'static>>)>,
     },
     /// Fresh `StretchFront::new` refused (e.g. `LangTwice`): bodies surface it per body.
     None,
@@ -4324,7 +4325,7 @@ fn stretch_front_reads_in_lang_crates(
 /// crates' records are borrowed in place from the store's mapping for `'r` (engine_records.rs).
 struct Group<'f, 'r> {
     columns: ReaderColumns<'r>,
-    scope_arena: std::sync::OnceLock<Result<blaze_own::Box<blaze_mem::SharedBump, Global>, &'static str>>,
+    scope_arena: std::sync::OnceLock<Result<std::boxed::Box<blaze_mem::SharedBump, Global>, &'static str>>,
     list: blaze_world::crate_list::CrateList<'static>,
     /// The member's own `CrateScope` name.
     own: Name,
@@ -4717,7 +4718,7 @@ enum MadeScope<'f, 'r> {
 
 /// Each outlined file's bodies by name with their labels (or the words of why its text could
 /// not be read again), as [`planned_label`] makes them: in the request's frame.
-type Labels<'f> = blaze_own::BTreeMap<u32, Result<blaze_own::BTreeMap<Name, &'f str, &'f Frame>, &'f str>, &'f Frame>;
+type Labels<'f> = std::collections::BTreeMap<u32, Result<std::collections::BTreeMap<Name, &'f str, &'f Frame>, &'f str>, &'f Frame>;
 
 /// The label body `name` of outline `file` prints when it was refused before any records named
 /// it (a member's scope not read, its file claimed by no unit): the label a checked body prints
@@ -4762,7 +4763,7 @@ impl core::fmt::Display for LabelLost {
 
 /// Every body of outline `file` by its name ([`work::body_name`]), each labelled as `groups`
 /// labels a checked one.
-fn file_labels<'f>(root: &std::path::Path, outlined: &[crate::engine_tasks::Outlined<'_>], file: u32, frame: &'f Frame) -> Result<blaze_own::BTreeMap<Name, &'f str, &'f Frame>, LabelLost> {
+fn file_labels<'f>(root: &std::path::Path, outlined: &[crate::engine_tasks::Outlined<'_>], file: u32, frame: &'f Frame) -> Result<std::collections::BTreeMap<Name, &'f str, &'f Frame>, LabelLost> {
     let one = outlined.get(usize::try_from(file).unwrap_or(usize::MAX)).ok_or(LabelLost::NoOutline { file })?;
     let path = core::str::from_utf8(&one.path).map_err(|_| LabelLost::NotText)?;
     blaze_mem::frame::task(blaze_mem::Tag::Parse, |scratch| {
@@ -4775,7 +4776,7 @@ fn file_labels<'f>(root: &std::path::Path, outlined: &[crate::engine_tasks::Outl
         let edition = work::FileEdition::from_byte(one.edition).ok_or(LabelLost::NoEdition { byte: one.edition })?;
         let erased = blaze_own::Erased::new(scratch);
         let outline = crate::multi_target::outline(text, edition, erased.handle());
-        let mut found = blaze_own::BTreeMap::new_in(frame);
+        let mut found = std::collections::BTreeMap::new_in(frame);
         for item in outline.items().iter() {
             if work::checked_body(&outline, item).is_none() && !work::expansion_entry(&outline, item, text) {
                 continue;
@@ -4956,13 +4957,13 @@ struct Found<'f, 'r> {
 
 /// The stage: the crates' records read once a command, and every body's result.
 pub(crate) struct BodiesStage<'f> {
-    pub(crate) early_jit: Option<blaze_own::Box<crate::engine_check::EarlyJit, SharedAlloc<'static>>>,
+    pub(crate) early_jit: Option<std::boxed::Box<crate::engine_check::EarlyJit, SharedAlloc<'static>>>,
     pub(crate) ready: Option<crate::engine_check::ReadyBodies>,
     /// The records read so far, shared with the Heads stage (engine_heads.rs).
     pub(crate) kept: Kept,
     /// Every crate's impl tables, put by the Heads stage (engine_heads.rs) and read only from
     /// the Bodies phase on: each run lends it (`TableSet::lent`).
-    pub(crate) shelf: blaze_own::Box<ImplShelf, Global>,
+    pub(crate) shelf: std::boxed::Box<ImplShelf, Global>,
     /// Every body entered, sorted by name after its phase.
     pub(crate) ran: Vec<Ran<'f>, Global>,
     /// All runs append in order. The frame reserves space for a phase's findings in one go.
@@ -4978,7 +4979,7 @@ pub(crate) struct BodiesStage<'f> {
     /// Bodies of files no member crate of the graph holds: checked by no crate, counted.
     pub(crate) ownerless: u32,
     /// Their files, by name, sorted and once each.
-    ownerless_files: blaze_own::BTreeSet<Name, Global>,
+    ownerless_files: std::collections::BTreeSet<Name, Global>,
     /// The phase's wall time, ns, and the runs it was cut into.
     pub(crate) wall_ns: u64,
     pub(crate) runs: u32,
@@ -5029,11 +5030,11 @@ pub(crate) struct BodiesStage<'f> {
     setup: StretchSetup,
     /// Summed internal body-check `cost::Part` breakdown (`setup`, `lower`, `heads`, `rounds`,
     /// `impls`, `borrows`, `reads`) reported in `.blaze/profile.txt`.
-    cost: blaze_own::Box<blaze_ladder::front2::tables::cost::Spent, Global>,
+    cost: std::boxed::Box<blaze_ladder::front2::tables::cost::Spent, Global>,
     /// Each slice's task as the profile names it ([`Part`], [`BodiesStage::task_label`]): its
     /// time's name (its first body's), its entry's label, and its bodies' place in the entry.
     /// `None`: no entry was sliced.
-    slices: Option<blaze_own::BTreeMap<Name, SliceLabel<'f>, &'f Frame>>,
+    slices: Option<std::collections::BTreeMap<Name, SliceLabel<'f>, &'f Frame>>,
     /// Each run's predicted cost against its thread time ([`SLICE_BYTES`]), for the profile's
     /// `bodies cost:` line.
     cost_fit: CostFit,
@@ -5067,7 +5068,7 @@ pub(crate) struct BodiesStage<'f> {
     unread: Option<Vec<Name, blaze_own::Alloc<'static>>>,
     /// Full-file `FILE_DOMAIN` digests from the request's initial sweep for unread `/0/` checkout
     /// files, sorted by path: verifies lazy disk reads stay on the request snapshot.
-    unread_digests: Option<blaze_own::Arc<std::vec::Vec<(blaze_own::String<SharedAlloc<'static>>, ContentId), SharedAlloc<'static>>, SharedAlloc<'static>>>,
+    unread_digests: Option<std::sync::Arc<std::vec::Vec<(blaze_own::String<SharedAlloc<'static>>, ContentId), SharedAlloc<'static>>, SharedAlloc<'static>>>,
     /// The members record this request put, for the driver to name under the checkout's
     /// members root ([`BodiesStage::members_record`]).
     members_key: Option<Key>,
@@ -5104,10 +5105,10 @@ pub(crate) struct BodiesStage<'f> {
     members_cached: Option<CachedMembers>,
     /// Command-scoped singleflight pack `FileItems` outline cache shared across `Heads` and
     /// `Bodies` within one command (zero cross-command state, rule 51).
-    pack_outlines: Option<blaze_own::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
+    pack_outlines: Option<std::sync::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
     /// Command-scoped expansion cache shared across `Heads` and `Bodies` within one command
     /// (zero cross-command state, rule 51).
-    expansion_cache: Option<blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>>,
+    expansion_cache: Option<std::sync::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>>,
     /// True while a pipelined `Stage::Bodies` wave runs alongside in-flight `Scripts`/`Names`/
     /// `Heads` for other crates: `groups` visits only the member units owning `entered` rows and
     /// defers writing whole-workspace `BLZMEMB` / `ReadGrains` / `uncovered_note` until the final
@@ -5120,7 +5121,7 @@ pub(crate) struct BodiesStage<'f> {
 /// Request-local cached `BLZMEMB` view (or refusal) keyed by its CAS key.
 type CachedMembers = (
     Key,
-    Result<blaze_own::Rc<crate::engine_members_record::View<'static>, blaze_own::Alloc<'static>>, crate::engine_members_record::MembersRefused>,
+    Result<std::rc::Rc<crate::engine_members_record::View<'static>, blaze_own::Alloc<'static>>, crate::engine_members_record::MembersRefused>,
 );
 
 /// Lazy `BLZMEMB` writer that skips encoding, BLAKE3 hashing, and `store.put` when every member
@@ -5449,7 +5450,7 @@ enum CachedDepData {
     /// Shared 16-aligned `[plain_head | file_items]` buffer from command-wide
     /// [`crate::front_load::SharedPackOutlines`], zero-copy shared across `Heads` and `Bodies`
     /// and persisted deterministically to CAS at `Bodies` merge.
-    Shared(blaze_own::Arc<crate::front_load::OwnedPackRecord, SharedAlloc<'static>>),
+    Shared(std::sync::Arc<crate::front_load::OwnedPackRecord, SharedAlloc<'static>>),
 }
 
 /// One packed or unread dependency file's cached `FileItemsView` entry, cached once per phase
@@ -5554,7 +5555,7 @@ enum ColdDepOutline<'n> {
 struct DependencyFiles {
     small: std::sync::OnceLock<Vec<std::sync::OnceLock<CachedDepFile>, SharedAlloc<'static>>>,
     large: std::sync::OnceLock<Vec<std::sync::OnceLock<CachedDepFile>, SharedAlloc<'static>>>,
-    shared: Option<blaze_own::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
+    shared: Option<std::sync::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
     heap: &'static blaze_own::Heap,
     #[cfg(test)]
     plant: DepFilesPlant,
@@ -5568,7 +5569,7 @@ impl DependencyFiles {
 
     fn with_shared(
         heap: &'static blaze_own::Heap,
-        shared: Option<blaze_own::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
+        shared: Option<std::sync::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
     ) -> DependencyFiles {
         DependencyFiles {
             small: std::sync::OnceLock::new(),
@@ -6204,7 +6205,7 @@ fn open_stretch_records<'n>(
             Some((scope.rest, scope.records)),
         ),
     };
-    let texts: &'n crate::job_texts::JobTexts<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(
+    let texts: &'n crate::job_texts::JobTexts<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(
         crate::job_texts::JobTexts {
             root,
             frame,
@@ -6233,25 +6234,25 @@ fn open_stretch_records<'n>(
     if let Some(cache) = expansion_cache {
         load_val = load_val.with_expansion_cache(cache);
     }
-    let load: &'n crate::front_load::StoreLoad<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(
+    let load: &'n crate::front_load::StoreLoad<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(
         load_val,
         frame,
     ));
-    let bodies_load: &'n BodiesLoad<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(
+    let bodies_load: &'n BodiesLoad<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(
         BodiesLoad { scope_ids: &columns.ids, names_keys, inner: load, crates: from, texts, world_ats, packages, list, outlines, has_unread_outlines, unread_digests, dep_files, snapshot, clock },
         frame,
     ));
-    let log: &'n blaze_ladder::front2::source::Log<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(
+    let log: &'n blaze_ladder::front2::source::Log<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(
         blaze_ladder::front2::source::Log::new(crate_names, g),
         frame,
     ));
     let keys = columns.keys.as_slice();
-    let records: &'n blaze_ladder::front2::source::Records<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(
+    let records: &'n blaze_ladder::front2::source::Records<'n> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(
         blaze_ladder::front2::source::Records::new(keys, bodies_load, log, frame, g),
         frame,
     ));
     let sources: &'n blaze_ladder::front2::body_host::Sourced<'n, crate::job_texts::JobTexts<'n>> =
-        blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(blaze_ladder::front2::body_host::Sourced(texts), frame));
+        std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(blaze_ladder::front2::body_host::Sourced(texts), frame));
     crate::run_names::Opened { records, load, sources }
 }
 
@@ -6509,7 +6510,7 @@ pub(crate) struct Prepared<'s, 'f, 'r> {
     expansion_keys: SharedSet<Key, foldhash::fast::FixedState>,
     /// Admitted payloads are shared across Heads and Bodies. Each stretch retains only
     /// distinct compressed payloads it actually needs beyond the shared cache's limits.
-    expansion_cache: blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>,
+    expansion_cache: std::sync::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>,
     /// Stage-wide bounded verified fn-text proof set shared across stretches.
     verified_texts: SharedVerifiedTexts,
     /// Stage-wide bounded cross-worker singleflight table for cold dependency head freezes.
@@ -6517,7 +6518,7 @@ pub(crate) struct Prepared<'s, 'f, 'r> {
     /// Outlined dependency files cached once per phase across all stretches.
     dep_files: DependencyFiles,
     /// Command-scoped singleflight pack `FileItems` outline cache shared with `Heads`.
-    pack_outlines: Option<blaze_own::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
+    pack_outlines: Option<std::sync::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
     /// Each member's check scope, files and item keys (`groups`); `None` when the stage stopped
     /// (every task's row is then in the phase's buffer, filed by `prepare`).
     found: Option<Found<'f, 'r>>,
@@ -6538,7 +6539,7 @@ pub(crate) struct Prepared<'s, 'f, 'r> {
     given_tool: blaze_drive::Tool,
     keep_scratch: bool,
     has_unread_outlines: bool,
-    unread_digests: Option<blaze_own::Arc<std::vec::Vec<(blaze_own::String<SharedAlloc<'static>>, ContentId), SharedAlloc<'static>>, SharedAlloc<'static>>>,
+    unread_digests: Option<std::sync::Arc<std::vec::Vec<(blaze_own::String<SharedAlloc<'static>>, ContentId), SharedAlloc<'static>>, SharedAlloc<'static>>>,
     plants: RowPlants,
 }
 
@@ -6557,8 +6558,8 @@ impl<'r> LazyScopeRecords<'r> {
         snapshot: &'r StoreSnapshot,
         crates: usize,
         names: Option<crate::engine_names::NamesKeys<'r>>,
-        pack_outlines: Option<blaze_own::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
-        expansion_cache: Option<blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>>,
+        pack_outlines: Option<std::sync::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>>,
+        expansion_cache: Option<std::sync::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>>,
         clock: Option<&'r blaze_core::wait::Monotonic>,
         heap: &'static blaze_own::Heap,
     ) -> LazyScopeRecords<'r> {
@@ -6666,7 +6667,7 @@ pub(crate) struct StageReads<'v> {
     /// Where a crate the shelf lacks is read from on a body's first probe (the `Ready` driver's
     /// stored rows, engine_shelf_pages.rs); `None` on the phase path, whose shelf holds every
     /// crate's tables before the bodies run (engine_heads.rs `complete`).
-    source: Option<blaze_own::Box<blaze_ladder::front2::buckets::SharedPages<'v>, Global>>,
+    source: Option<std::boxed::Box<blaze_ladder::front2::buckets::SharedPages<'v>, Global>>,
     heads_failed: &'v crate::engine_head_notes::Failed,
     scope_reads: crate::engine_scope_reads::ScopeReadsAs,
     unsafe_policy: crate::names::UnsafePolicy,
@@ -6950,7 +6951,7 @@ impl<'f> BodiesStage<'f> {
     /// [`Self::reads_view`] whose runs read a crate the shelf lacks from `source` on their
     /// first probe of it (the `Ready` driver, D187: only the crates its bodies probe are read).
     pub(crate) fn reads_paged<'v>(&'v self, source: &'v dyn blaze_ladder::front2::buckets::ShelfSource) -> StageReads<'v> {
-        StageReads { source: Some(blaze_own::Box::new_in(blaze_ladder::front2::buckets::SharedPages::new(source), Global)), ..self.reads_view() }
+        StageReads { source: Some(std::boxed::Box::new_in(blaze_ladder::front2::buckets::SharedPages::new(source), Global)), ..self.reads_view() }
     }
 
     pub(crate) fn new(scope_reads: crate::engine_scope_reads::ScopeReadsAs) -> BodiesStage<'f> {
@@ -6958,7 +6959,7 @@ impl<'f> BodiesStage<'f> {
             early_jit: None,
             ready: None,
             kept: Kept::default(),
-            shelf: blaze_own::Box::new_in(ImplShelf::new(ImplShelfOpts {}), Global),
+            shelf: std::boxed::Box::new_in(ImplShelf::new(ImplShelfOpts {}), Global),
             ran: Vec::new_in(Global),
             findings: None,
             data_files: None,
@@ -6966,7 +6967,7 @@ impl<'f> BodiesStage<'f> {
             items: 0,
             item_tasks: 0,
             ownerless: 0,
-            ownerless_files: blaze_own::BTreeSet::new_in(Global),
+            ownerless_files: std::collections::BTreeSet::new_in(Global),
             wall_ns: 0,
             runs: 0,
             uncovered: 0,
@@ -6988,7 +6989,7 @@ impl<'f> BodiesStage<'f> {
             reader_blooms: None,
             d189_held_bodies: 0,
             setup: StretchSetup::default(),
-            cost: blaze_own::Box::new_in(blaze_ladder::front2::tables::cost::Spent::default(), Global),
+            cost: std::boxed::Box::new_in(blaze_ladder::front2::tables::cost::Spent::default(), Global),
             slices: None,
             cost_fit: CostFit::default(),
             grains_last: None,
@@ -7025,14 +7026,14 @@ impl<'f> BodiesStage<'f> {
     /// Attaches the command-scoped [`crate::front_load::SharedPackOutlines`] cache shared with
     /// `Heads` so `Bodies` reuses pack `FileItems` outlined during `Heads` and persists them to
     /// CAS cleanly at phase merge (zero cross-command state, rule 51).
-    pub(crate) fn set_pack_outlines(&mut self, pack_outlines: blaze_own::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>) {
+    pub(crate) fn set_pack_outlines(&mut self, pack_outlines: std::sync::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>) {
         self.pack_outlines = Some(pack_outlines);
     }
 
     /// Attaches the command-scoped [`crate::front_load::SharedExpansionCache`] shared with
     /// `Heads` so compressed and uncompressed macro expansions decode at most once across the
     /// command (zero cross-command state, rule 51).
-    pub(crate) fn set_expansion_cache(&mut self, cache: blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>) {
+    pub(crate) fn set_expansion_cache(&mut self, cache: std::sync::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>) {
         self.expansion_cache = Some(cache);
     }
 
@@ -7081,7 +7082,7 @@ impl<'f> BodiesStage<'f> {
         store: &mut dyn crate::store::Store<'r>,
         g: blaze_own::Alloc<'static>,
     ) -> Result<
-        Option<Result<blaze_own::Rc<crate::engine_members_record::View<'static>, blaze_own::Alloc<'static>>, crate::engine_members_record::MembersRefused>>,
+        Option<Result<std::rc::Rc<crate::engine_members_record::View<'static>, blaze_own::Alloc<'static>>, crate::engine_members_record::MembersRefused>>,
         CliError,
     > {
         let Some(key) = self.members_last.and_then(|(record, _)| record) else {
@@ -7102,7 +7103,7 @@ impl<'f> BodiesStage<'f> {
         copy.extend_from_slice(held.bytes);
         let bytes: &'static [u8] = copy.leak_static();
         let opened = match crate::engine_members_record::View::open(bytes, g) {
-            Ok(view) => Ok(blaze_own::Rc::new_in(view, g)),
+            Ok(view) => Ok(std::rc::Rc::new_in(view, g)),
             Err(err) => Err(err),
         };
         let out = match &opened {
@@ -7194,7 +7195,7 @@ impl<'f> BodiesStage<'f> {
     pub(crate) fn unread_outlines(
         &mut self,
         unread: Vec<Name, blaze_own::Alloc<'static>>,
-        digests: Option<blaze_own::Arc<std::vec::Vec<(blaze_own::String<SharedAlloc<'static>>, ContentId), SharedAlloc<'static>>, SharedAlloc<'static>>>,
+        digests: Option<std::sync::Arc<std::vec::Vec<(blaze_own::String<SharedAlloc<'static>>, ContentId), SharedAlloc<'static>>, SharedAlloc<'static>>>,
     ) {
         self.unread = Some(unread);
         self.unread_digests = digests;
@@ -7489,7 +7490,7 @@ impl<'f> BodiesStage<'f> {
                 snapshot: snapshot_owner,
                 expansion_keys,
                 expansion_cache: stage.expansion_cache.as_ref().map(blaze_own::Share::share).unwrap_or_else(|| {
-                    blaze_own::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), heap.shared())
+                    std::sync::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), heap.shared())
                 }),
                 verified_texts: SharedVerifiedTexts::new(heap),
                 dep_flights: BodyDepFlights::new(None, heap),
@@ -7593,7 +7594,7 @@ impl<'f> BodiesStage<'f> {
         let mut met = std::vec::Vec::new();
         // Each file's bodies' labels, made once a file the first time a body of it is refused
         // with none ([`planned_label`]); at most one entry an outlined file.
-        let mut labels: Labels<'f> = blaze_own::BTreeMap::new_in(frame);
+        let mut labels: Labels<'f> = std::collections::BTreeMap::new_in(frame);
         let unit_cells = found.as_ref().map(|f| f.holders.unit_cells(&f.grains, heap.alloc()));
         // Each reach rank's unit among the found units (by its `CrateScope` name), once a phase.
         let mut by_rank: Scratch<Option<u32>> = { let alloc = heap.alloc(); Scratch::new(alloc) };
@@ -7754,7 +7755,7 @@ impl<'f> BodiesStage<'f> {
             snapshot: snapshot_owner,
             expansion_keys,
             expansion_cache: self.expansion_cache.as_ref().map(blaze_own::Share::share).unwrap_or_else(|| {
-                blaze_own::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), heap.shared())
+                std::sync::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), heap.shared())
             }),
             verified_texts: SharedVerifiedTexts::new(heap),
             dep_flights,
@@ -8041,7 +8042,7 @@ impl<'f> BodiesStage<'f> {
                 let len = u32::try_from(part.items.len()).map_err(|_| invalid())?;
                 let to = bounds.from.checked_add(len).filter(|&to| to <= bounds.whole).ok_or_else(invalid)?;
                 let label = SliceLabel { entry: whole.label, from: bounds.from, to, whole: bounds.whole };
-                self.slices.get_or_insert_with(|| blaze_own::BTreeMap::new_in(frame)).entry(name).or_insert(label);
+                self.slices.get_or_insert_with(|| std::collections::BTreeMap::new_in(frame)).entry(name).or_insert(label);
             }
             let owner = usize::try_from(whole.group).ok().and_then(|at| found.groups.get(at))
                 .ok_or_else(|| EngineCheckError::Sliced { body: whole.task.planned.name, what: "the entry has no check group" })?;
@@ -8874,8 +8875,8 @@ impl<'f> BodiesStage<'f> {
         // clean): `extra` is the clean rows past each such body's one count.
         let shared = self.shared_rows.as_deref();
         let base_of = |name: Name| shared.and_then(|rows| crate::engine_body_plan::row_named(rows, name)).map(|row| row.base);
-        let mut said_of: blaze_own::BTreeSet<(Name, &str), &Frame> = blaze_own::BTreeSet::new_in(frame);
-        let mut by_base: blaze_own::BTreeMap<Name, (u32, u32), &Frame> = blaze_own::BTreeMap::new_in(frame);
+        let mut said_of: std::collections::BTreeSet<(Name, &str), &Frame> = std::collections::BTreeSet::new_in(frame);
+        let mut by_base: std::collections::BTreeMap<Name, (u32, u32), &Frame> = std::collections::BTreeMap::new_in(frame);
         for one in self.ran.iter() {
             let Some(base) = base_of(one.name) else { continue };
             let counts = by_base.entry(base).or_insert((0, 0));
@@ -8983,7 +8984,7 @@ impl<'f> BodiesStage<'f> {
             }
         }
         let frame = *into.allocator();
-        let mut refused = blaze_own::BTreeMap::new_in(frame);
+        let mut refused = std::collections::BTreeMap::new_in(frame);
         for one in self.ran.iter() {
             let Some(note) = one.note else { continue };
             let cause = refused_cause(&note.said, note.head_failed, frame);
@@ -9060,7 +9061,7 @@ impl<'f> BodiesStage<'f> {
         // (a file no unit holds, an entry no unit's records hold, no member's tree). So held =
         // checked whole + refused, and held + not checked = the distinct bodies entered.
         let mut by_view = crate::engine_body_plan::RowsByView::default();
-        let mut distinct: blaze_own::BTreeMap<Name, (bool, bool), &Frame> = blaze_own::BTreeMap::new_in(frame);
+        let mut distinct: std::collections::BTreeMap<Name, (bool, bool), &Frame> = std::collections::BTreeMap::new_in(frame);
         for one in self.ran.iter() {
             let row = self.shared_rows.as_deref().and_then(|rows| crate::engine_body_plan::row_named(rows, one.name));
             let at_view = row.map_or(false, |row| row.at > 0);
@@ -10852,7 +10853,7 @@ fn join_slices<'a, 'b, 'f>(
         // leak into `Said::Unchecked` so it allocates in `g`.
         let mut joined_why = blaze_own::String::new_in(scratch);
         let mut calls: Vec<&'static str, blaze_own::Alloc<'static>> = Vec::new_in(g);
-        let mut seen_calls = blaze_own::BTreeSet::new_in(scratch);
+        let mut seen_calls = std::collections::BTreeSet::new_in(scratch);
         let (mut noted, mut types_short) = (false, false);
         for (out, _, run_out) in slices.iter() {
             let done = out.done.first().ok_or_else(|| EngineCheckError::Sliced { body: name, what: "missing joined slice row" })?;
@@ -11378,7 +11379,7 @@ where
         match built {
             Ok(front) => {
                 if let Some(key) = front_key.filter(|_| stretch_front_reads_in_lang_crates(group, &front)) {
-                    let mut encoded = blaze_own::Vec::new_in(shared.heap.shared());
+                    let mut encoded = std::vec::Vec::new_in(shared.heap.shared());
                     match front.encode(&mut encoded) {
                         Ok(()) => GroupFrontState::Ready { front, key: Some(key), put: Some((key, encoded)) },
                         Err(err) => GroupFrontState::Error(leak(
@@ -11663,13 +11664,13 @@ where
             // The refused macro calls the body is not checked under, each once, its words in the
             // request's heap: the note's `calls` ([`Said::Unchecked`]), copied out when it is made.
             let mut calls: Vec<&'static str, _> = Vec::new_in(sc);
-            let mut seen_calls: blaze_own::BTreeSet<&'static str, _> = blaze_own::BTreeSet::new_in(sc);
+            let mut seen_calls: std::collections::BTreeSet<&'static str, _> = std::collections::BTreeSet::new_in(sc);
             // Whether a cause of `why` is not about borrows alone: the body's types were then not
             // checked whole ([`Said::Unchecked`]); else only its borrows were ([`Said::BorrowsUnchecked`]).
             let mut types_short = false;
             let mut found: Vec<BodyFinding<'_>, &Frame> = Vec::new_in(sc);
-            let mut exact_findings = blaze_own::BTreeSet::new_in(sc);
-            let mut written_findings = blaze_own::BTreeSet::new_in(sc);
+            let mut exact_findings = std::collections::BTreeSet::new_in(sc);
+            let mut written_findings = std::collections::BTreeSet::new_in(sc);
             // The fns declared in its bodies that the check reached: its covers too.
             let mut locals: Vec<ItemKey, &Frame> = Vec::new_in(sc);
             // Its clean bodies' typed records, copied out of the checker's work.
@@ -11689,7 +11690,7 @@ where
                 let body_sc = cycle.frame();
                 let body_erased = blaze_own::Erased::new(body_sc);
                 let body_alloc = body_erased.handle();
-                let mut encoding = blaze_own::cap::String::new();
+                let mut encoding = std::string::String::new();
                 let mut active = Recorder::with_scratch(
                     RecorderOpts { alloc: body_alloc },
                     &worker_reads.bindings,
@@ -12257,7 +12258,7 @@ where
                     }
                     None | Some(BodyFault::RowFrame | BodyFault::WidenPanic | BodyFault::MissingFact | BodyFault::DropDataLeaf) => (done, stands),
                 };
-                let note = Some((said.map_task(|error| blaze_own::Box::new_in(error, at_phase)), head_failed));
+                let note = Some((said.map_task(|error| std::boxed::Box::new_in(error, at_phase)), head_failed));
                 // Its locals keep the entry's class: a call of one is refused naming it, not
                 // as a fn the table holds nothing for.
                 // Not checked whole: no typed record of it is put.
@@ -13389,7 +13390,7 @@ impl<'v, 'f, 'r> CrateSnapshot<'v, 'f, 'r> {
     fn arena(&self) -> Result<&'v blaze_mem::SharedBump, &'static str> {
         self.group.scope_arena.get_or_init(|| {
             blaze_mem::SharedBump::new(BODIES_FRAME, blaze_mem::Tag::Nameres)
-                .map(|arena| blaze_own::Box::new_in(arena, Global))
+                .map(|arena| std::boxed::Box::new_in(arena, Global))
                 .map_err(|why| leak(self.heap.alloc(), format_args!("cannot reserve the held body scope arena: {why:?}")))
         }).as_deref().map_err(|why| *why)
     }
@@ -13669,7 +13670,7 @@ use super::{
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
 
-        let shared_pack = blaze_own::Arc::new_in(crate::front_load::SharedPackOutlines::new(heap), heap.shared());
+        let shared_pack = std::sync::Arc::new_in(crate::front_load::SharedPackOutlines::new(heap), heap.shared());
 
         // Stage 1 (`Heads`): outlines both cold pack files into `shared_pack`, then drops `ScopeRecords`.
         {

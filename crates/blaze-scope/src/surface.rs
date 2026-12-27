@@ -40,7 +40,8 @@ use blaze_zir::nested::{MacroEffect, Nested, NestedCall, NestedKind, scan};
 use blaze_id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Int};
+use blaze_own::Alloc;
+use blaze_own::Int;
 use blaze_surface::{Namespace, PathKind, Range};
 
 use crate::guarded::GuardedVec;
@@ -961,7 +962,7 @@ enum Binding {
 #[cfg(test)]
 mod tests {
     use core::cell::Cell;
-    use std::vec::Vec;
+    use alloc::vec::Vec;
 
     use blaze_id::{ContentId, ItemKey};
     use blaze_surface::{Namespace, PathKind, Range};
@@ -1176,7 +1177,7 @@ mod tests {
     fn nested_scopes_restore_textual_and_path_bindings_on_exit() {
         assert_eq!(why("fn f() { { macro_rules! fmt_ok { () => { impl X for Y {} } } } fmt_ok!(); }"), None);
         assert!(why("fn f() { { use dep::format as emits_impl; emits_impl!(); } emits_impl!(); }").is_some());
-        let mut text = std::string::String::from("fn f() { use dep::format as ok;");
+        let mut text = alloc::string::String::from("fn f() { use dep::format as ok;");
         for _ in 0..256 {
             text.push_str("{ ok!();");
         }

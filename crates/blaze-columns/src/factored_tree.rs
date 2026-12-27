@@ -3,7 +3,13 @@
 use core::{marker::PhantomData, mem::size_of};
 
 use blaze_int::idx;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::{Box, Vec}, replace_linear};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::cap::Box;
+use alloc::vec::Vec;
+use blaze_own::replace_linear;
 
 /// A tree that cannot be represented, or storage that could not be allocated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

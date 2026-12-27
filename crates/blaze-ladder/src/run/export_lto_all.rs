@@ -63,8 +63,10 @@ use blaze_lir::{
     verify,
 };
 use blaze_own::blaze_int::{Int, idx as u32_idx};
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, SharedAlloc, Vec};
+use std::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_tier::record::{MAGIC as BZCODE10_MAGIC, RelocKind, read as read_bzcode10};
 use blaze_tier::{Arch, CallClobbers, Machine, Reg, RegSet};
 use blaze_typeck::ItemKey;

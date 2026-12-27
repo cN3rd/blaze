@@ -71,8 +71,9 @@ use blaze_launch::wire::run::{BYTES_PART_MOST, Declared, Down, Failure, Needed, 
 use blaze_launch::wire::{List, RecordId, WireError, split};
 use blaze_launch::{Slot, Tier};
 use blaze_ladder::Covariant;
-use blaze_own::{Alloc, Vec};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use std::vec::Vec;
+use std::vec::Vec as CapVec;
 use blaze_cli_core::status::{Answered, Stage, Step, Unwatched, Watch};
 use blaze_typeck::ItemKey;
 use std::path::Path;

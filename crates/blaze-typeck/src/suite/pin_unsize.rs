@@ -43,8 +43,8 @@
 //! IS a `dyn` or slice), tests (a), (b), (d), (e) and the control fail: each coercion is a
 //! mismatch. (c) and (f) pass either way: they pin that the wider question refuses what it must.
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::body::{Capture, IntSuffix};

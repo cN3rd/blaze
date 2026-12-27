@@ -5,7 +5,8 @@
 // #![blaze::sans_io]
 
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Int};
+use blaze_own::Alloc;
+use blaze_own::Int;
 
 use crate::GuardedVec;
 

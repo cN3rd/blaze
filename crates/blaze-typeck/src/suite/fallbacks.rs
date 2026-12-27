@@ -87,7 +87,7 @@ enum DefaultsAt {
 /// literal with `..` and no base, for which the ZIR conversion files no schema.
 /// The check's findings as (code, start of range), sorted; the
 /// literal; and the `true` (the written field's own type error).
-fn defaults_case(at: DefaultsAt) -> (Result<std::vec::Vec<(DiagCode, u32)>, CheckError>, ExprId, ExprId) {
+fn defaults_case(at: DefaultsAt) -> (Result<alloc::vec::Vec<(DiagCode, u32)>, CheckError>, ExprId, ExprId) {
     let mut fx = Fx::new();
     let sized = fx.tr("Sized", 1, Default::default(), &[]);
     fx.lang(LangItem::Sized, sized);
@@ -116,7 +116,7 @@ fn defaults_case(at: DefaultsAt) -> (Result<std::vec::Vec<(DiagCode, u32)>, Chec
     let got = check_with(&b.view(h, root), &fx, &mut cx, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None, blaze_own::testing::heap().alloc());
     let got = got.map(|o| match o {
         Outcome::Done(c) => {
-            let mut v: std::vec::Vec<(DiagCode, u32)> = c.diags.iter().map(|d| (d.code, d.at.start)).collect();
+            let mut v: alloc::vec::Vec<(DiagCode, u32)> = c.diags.iter().map(|d| (d.code, d.at.start)).collect();
             v.sort_unstable();
             v
         }

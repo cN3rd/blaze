@@ -26,8 +26,12 @@ use core::ops::Range;
 
 use blaze_lex::Cpu;
 use blaze_lex::lexer::{FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, Erased, String, Vec};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use blaze_own::String;
+use alloc::vec::Vec;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use sha2::Digest as _;
@@ -87,30 +91,30 @@ pub struct Table<A: Allocator> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawTable {
-    rows: std::vec::Vec<RawRow>,
+    rows: alloc::vec::Vec<RawRow>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRow {
-    name: std::string::String,
-    versions: std::string::String,
-    files: std::vec::Vec<std::string::String>,
-    find: std::string::String,
-    replace: std::string::String,
-    reason: std::string::String,
-    decision: std::string::String,
-    upstream: std::string::String,
-    issue: std::string::String,
-    digests: std::vec::Vec<RawFileDigest>,
+    name: alloc::string::String,
+    versions: alloc::string::String,
+    files: alloc::vec::Vec<alloc::string::String>,
+    find: alloc::string::String,
+    replace: alloc::string::String,
+    reason: alloc::string::String,
+    decision: alloc::string::String,
+    upstream: alloc::string::String,
+    issue: alloc::string::String,
+    digests: alloc::vec::Vec<RawFileDigest>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawFileDigest {
-    version: std::string::String,
-    file: std::string::String,
-    sha256: std::string::String,
+    version: alloc::string::String,
+    file: alloc::string::String,
+    sha256: alloc::string::String,
 }
 
 /// Why the table or a correction was refused; each names the row and, where there is one, the
@@ -500,7 +504,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
         for (at, row) in raw.rows.into_iter().enumerate() {
             let versions = Requirement(VersionReq::parse(&row.versions)
                 .map_err(|why| TableError::Version { at, why })?);
-            let text = |value: std::string::String| String::from_str_in(&value, alloc.clone());
+            let text = |value: alloc::string::String| String::from_str_in(&value, alloc.clone());
             rows.push(Row {
                 name: text(row.name),
                 versions,

@@ -22,7 +22,9 @@
 //! nothing.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, DropWith, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::cap;
 use crate::scratch::{Guarded, guard};
 use blaze_surface::{Edition, Range};
 use parser::SyntaxKind::{

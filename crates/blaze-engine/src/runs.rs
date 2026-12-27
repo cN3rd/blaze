@@ -30,7 +30,10 @@ use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::mem::size_of;
 
-use blaze_own::{Alloc, AllocFailure, SharedAlloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec as CapVec;
 
 use crate::last::{guard_column, try_guarded_column};
 

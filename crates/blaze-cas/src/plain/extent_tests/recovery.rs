@@ -7,7 +7,8 @@ use blaze_core::{FileName, sim::{Faults, Sim}};
 use blaze_ids::ContentId;
 use blaze_keyed::store::StoreError;
 use blaze_mem::Frame;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use super::{NS, PAGE, PRIVATE_SYNC, seal_segment_in_place, segment_len, spec};
 use super::super::{

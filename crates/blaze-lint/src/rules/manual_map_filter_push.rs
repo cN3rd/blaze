@@ -33,12 +33,12 @@ pub(crate) const RULE: Module = Module {
         Kind {
             name: "manual-map-push",
             message: "imperative map-and-push loop: use `out.extend_from_iter(iter.map(...))` \
-                      on `blaze_own::cap::Vec` with `using alloc: Alloc<'_>`",
+                      on `std::vec::Vec` with `using alloc: Alloc<'_>`",
         },
         Kind {
             name: "manual-filter-map-push",
             message: "imperative filter-and-push loop: use `out.extend_from_iter(iter.filter_map(...))` \
-                      on `blaze_own::cap::Vec` with `using alloc: Alloc<'_>`",
+                      on `std::vec::Vec` with `using alloc: Alloc<'_>`",
         },
     ],
 };
@@ -185,7 +185,7 @@ mod tests {
         assert!(
             found(
                 R,
-                "fn parsed(xs: &[&str]) -> Vec<u32> using alloc: Alloc<'_> { let mut out = blaze_own::cap::Vec::new(); for s in xs { if let Some(v) = parse(s) { out.push(v); } } out }",
+                "fn parsed(xs: &[&str]) -> Vec<u32> using alloc: Alloc<'_> { let mut out = std::vec::Vec::new(); for s in xs { if let Some(v) = parse(s) { out.push(v); } } out }",
                 FILE,
             ) == [("manual-filter-map-push", "for s in xs")]
         );

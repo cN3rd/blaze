@@ -3,11 +3,13 @@
 //! ids, the global cache per input, the provisional cache, and the path kinds and cycle heads
 //! the stack entries carry. The stack itself is the engine's frames (eval.rs).
 
+use alloc::vec::Vec;
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::{CompactVec, Vec as CapVec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use crate::canon::RespId;
 use crate::error::SolveError;
@@ -156,20 +158,20 @@ pub const MAX_NESTED: usize = 4096;
 /// `intern` checks both the word end and the row id with `error::row`, so the
 /// word pool and all eight columns that grow once per input fit u32 lengths.
 pub struct Inputs<'a> {
-    words: CompactVec<u32>,
+    words: Vec<u32>,
     /// Exclusive word ends. Inputs are appended contiguously, including empty inputs.
-    rows: CompactVec<u32>,
+    rows: Vec<u32>,
     /// Hash of the words to the first row with it; `next` chains rows of equal hash.
     map: Map<u64, u32, FixedState, Alloc<'a>>,
-    next: CompactVec<u32>,
+    next: Vec<u32>,
     /// Per input: its global cache entry.
-    success: CompactVec<Option<Entry>>,
-    answer_epoch: CompactVec<u64>,
+    success: Vec<Option<Entry>>,
+    answer_epoch: Vec<u64>,
     epoch: u64,
     overflow: CapVec<OverflowEntry>,
     overflow_index: Map<(u32, u32), u32, FixedState, Alloc<'a>>,
     /// Per input: its stack index, or `u32::MAX`.
-    pub(crate) on_stack: CompactVec<u32>,
+    pub(crate) on_stack: Vec<u32>,
     nested_pool: CapVec<u32>,
     /// The entries' read lists, as the solver's read ids (`readlog::ReadLog`).
     reads_pool: CapVec<u32>,
@@ -181,7 +183,7 @@ pub struct Inputs<'a> {
     /// Per input: `(head, tail)` indices into `prov` (or `(NONE, NONE)`), chained via `prov_next`
     /// in FIFO order so provisional lookup only inspects entries belonging to `input` and
     /// `push_provisional` appends in strict `O(1)`.
-    prov_ends: CompactVec<(u32, u32)>,
+    prov_ends: Vec<(u32, u32)>,
     prov_next: CapVec<u32>,
     /// Maximum `p.highest` across all entries currently in `prov` (0 when `prov` is empty),
     /// enabling O(1) skip in `drop_provisional` when no entry depends on `>= head`.
@@ -189,9 +191,9 @@ pub struct Inputs<'a> {
     /// Per input: next-iteration provisional seed for an inner cycle head belonging to an active
     /// outer SCC fixpoint (`None` when not seeded). Avoids nested 2^N fixpoint reruns when N
     /// mutually recursive goals form one SCC (#2964).
-    seed_val: CompactVec<Option<Ans>>,
+    seed_val: Vec<Option<Ans>>,
     /// Per input: lowest enclosing cycle-head stack index owning the seed, or `NONE`.
-    seed_scope: CompactVec<u32>,
+    seed_scope: Vec<u32>,
     /// Active seeded input ids, for O(|SCC|) cleanup when an SCC root finishes or unwinds.
     seeded: CapVec<u32>,
     /// Upper bound on seed owners. Unrelated deeper frames never scan the seed list.
@@ -220,21 +222,21 @@ pub(crate) fn finish_mix(mut h: u64) -> u64 {
 impl Drop for Inputs<'_> {
     fn drop(&mut self) {
         let alloc = *self.map.allocator();
-        drop(core::mem::replace(&mut self.words, CompactVec::new()));
-        drop(core::mem::replace(&mut self.success, CompactVec::new()));
+        drop(core::mem::replace(&mut self.words, Vec::new()));
+        drop(core::mem::replace(&mut self.success, Vec::new()));
         drop(core::mem::replace(&mut self.overflow, CapVec::new()));
-        drop(core::mem::replace(&mut self.on_stack, CompactVec::new()));
+        drop(core::mem::replace(&mut self.on_stack, Vec::new()));
         drop(core::mem::replace(&mut self.nested_pool, CapVec::new()));
         drop(core::mem::replace(&mut self.reads_pool, CapVec::new()));
-        drop(core::mem::replace(&mut self.rows, CompactVec::new()));
-        drop(core::mem::replace(&mut self.next, CompactVec::new()));
-        drop(core::mem::replace(&mut self.answer_epoch, CompactVec::new()));
+        drop(core::mem::replace(&mut self.rows, Vec::new()));
+        drop(core::mem::replace(&mut self.next, Vec::new()));
+        drop(core::mem::replace(&mut self.answer_epoch, Vec::new()));
         drop(core::mem::replace(&mut self.prov, CapVec::new()));
         drop(core::mem::replace(&mut self.prov_depth, CapVec::new()));
-        drop(core::mem::replace(&mut self.prov_ends, CompactVec::new()));
+        drop(core::mem::replace(&mut self.prov_ends, Vec::new()));
         drop(core::mem::replace(&mut self.prov_next, CapVec::new()));
-        drop(core::mem::replace(&mut self.seed_val, CompactVec::new()));
-        drop(core::mem::replace(&mut self.seed_scope, CompactVec::new()));
+        drop(core::mem::replace(&mut self.seed_val, Vec::new()));
+        drop(core::mem::replace(&mut self.seed_scope, Vec::new()));
         drop(core::mem::replace(&mut self.seeded, CapVec::new()));
     }
 }
@@ -242,25 +244,25 @@ impl Drop for Inputs<'_> {
 impl<'a> Inputs<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Inputs<'a> {
         Inputs {
-            words: CompactVec::new(),
-            rows: CompactVec::new(),
+            words: Vec::new(),
+            rows: Vec::new(),
             map: Map::with_hasher_in(FixedState::default(), alloc),
-            next: CompactVec::new(),
-            success: CompactVec::new(),
-            answer_epoch: CompactVec::new(),
+            next: Vec::new(),
+            success: Vec::new(),
+            answer_epoch: Vec::new(),
             epoch: 1,
             overflow: CapVec::new(),
             overflow_index: Map::with_hasher_in(FixedState::default(), alloc),
-            on_stack: CompactVec::new(),
+            on_stack: Vec::new(),
             nested_pool: CapVec::new(),
             reads_pool: CapVec::new(),
             prov: CapVec::new(),
             prov_depth: CapVec::new(),
-            prov_ends: CompactVec::new(),
+            prov_ends: Vec::new(),
             prov_next: CapVec::new(),
             prov_max_highest: 0,
-            seed_val: CompactVec::new(),
-            seed_scope: CompactVec::new(),
+            seed_val: Vec::new(),
+            seed_scope: Vec::new(),
             seeded: CapVec::new(),
             seed_max: 0,
         }

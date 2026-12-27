@@ -29,11 +29,12 @@
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
 use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData};
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 
 mod buffers;

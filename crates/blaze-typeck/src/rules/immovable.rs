@@ -26,7 +26,8 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::body::{Expr, Pat, Stmt, UnOp};
 use crate::columns::{AdjustKind, CaptureKind};
@@ -1007,7 +1008,7 @@ mod tests {
     use crate::world::{Needs, TypeAttrs};
     use crate::{CheckError, Limit, Outcome, check};
 
-    fn check_diags(fx: &Fx, bv: &crate::body::BodyView<'_>) -> std::vec::Vec<DiagCode> {
+    fn check_diags(fx: &Fx, bv: &crate::body::BodyView<'_>) -> alloc::vec::Vec<DiagCode> {
         let mut cx = InferCtx::new_in(heap().alloc());
         match check(bv, fx, &mut cx, &Needs::new_in(heap().alloc()), heap().alloc()) {
             Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),

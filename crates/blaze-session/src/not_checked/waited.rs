@@ -104,7 +104,7 @@ pub(crate) struct Group<'f> {
 /// configurations of one name) counts once. A ring of waits is a typed refusal (rule 3): no
 /// cause can be named.
 pub(crate) fn groups<'f>(
-    waits: &mut blaze_own::cap::Vec<Wait<'f>>,
+    waits: &mut std::vec::Vec<Wait<'f>>,
     frame: &'f Frame,
 ) -> Result<Scratch<Group<'f>>, CliError> {
     waits.sort_unstable();

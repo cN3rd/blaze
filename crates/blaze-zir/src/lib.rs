@@ -11,6 +11,7 @@
 #![feature(fn_traits, unboxed_closures)]
 // Tests build `TestArenaOpts { .. }` from its field defaults.
 #![cfg_attr(test, feature(default_field_values))]
+extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::std_use)]
 
@@ -52,8 +53,10 @@ pub use blaze_lex::SkipOptions;
 use crate::syntax::wide;
 use blaze_format::{Part as WirePart, Record, SchemaHash, declared::Reflected, schema_of};
 use core::mem::size_of;
-use blaze_own::cap::Vec;
-pub use blaze_own::{Alloc, DropWith, LinearGuard};
+use alloc::vec::Vec;
+pub use blaze_own::Alloc;
+pub use blaze_own::DropWith;
+pub use blaze_own::LinearGuard;
 pub use blaze_tokens::{Ctx, CtxNode, NodeRow};
 pub use bp_tree::{BpTree, BpTreeBuilder, BpTreeError, BpTreeView};
 pub use comptime::{

@@ -7,7 +7,7 @@
 //! membership check fails the bound on `sort_compares`.
 
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use crate::guarded::dedup_sorted;
 use blaze_scope::names_cells::NameCell;
 use blaze_scope::names_cells::CellSink as _;

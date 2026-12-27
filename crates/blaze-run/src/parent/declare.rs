@@ -28,7 +28,8 @@ use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, BrandedAlloc};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
 
 use super::{Compiled, Config, Effect, Error, FastRecord, Function, Parent, Row, State};
 use crate::first_call::Symbol;

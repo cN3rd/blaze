@@ -208,7 +208,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
 
         // 1. Registers and `sym` operands: explicit registers and symbols first, then classes.
         let mut placed: [Option<Placed>; OPERANDS_MOST] = [None; OPERANDS_MOST];
-        let mut syms = blaze_own::cap::Vec::<SymTarget>::new();
+        let mut syms = alloc::vec::Vec::<SymTarget>::new();
         let (mut x_used, mut v_used) = (0u32, 0u32);
         let (mut next_input, mut next_member) = (0usize, 0u32);
         for (slot, rec) in placed.iter_mut().zip(operands) {

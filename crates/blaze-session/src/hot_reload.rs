@@ -22,7 +22,8 @@ use blaze_launch::wire::run::{BYTES_PART_MOST, Down, FnSigHash, HotPatchUp, Patc
 use blaze_launch::wire::{List, RecordId, WireError};
 use blaze_launch::{Slot, Txn};
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, Heap};
+use blaze_own::Alloc;
+use blaze_own::Heap;
 use crate::fs_watch::{
     ChangedToken, DebounceOpts, FsWatcher, MAX_WATCHED_FDS, WatchDebouncer, WatchError,
     WatchEvent, WatchToken,

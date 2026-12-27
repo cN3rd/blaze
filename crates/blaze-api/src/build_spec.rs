@@ -19,7 +19,9 @@ use core::alloc::Allocator;
 use core::fmt;
 
 use crate::wire::{Cursor, Fields, FromValue, Kind, Map, ShapeError, ToValue, Value, object};
-use blaze_own::{Alloc, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::String;
+use alloc::vec::Vec;
 
 use crate::{
     ApiDecodeError, CompileMode, DebugOpts,

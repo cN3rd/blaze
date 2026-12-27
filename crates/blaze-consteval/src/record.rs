@@ -10,7 +10,7 @@ use blaze_build::vtable::{VtableKey, VtableRef};
 use blaze_build::{Instance, InstanceKey};
 pub use blaze_build::data::{DataAlloc, DataRecord, DataReloc, DataTarget};
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use blaze_ty::TargetLayout;
 use blaze_typeck::{ItemKey, PTy};
 

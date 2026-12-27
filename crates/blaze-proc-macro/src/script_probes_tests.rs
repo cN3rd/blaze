@@ -14,7 +14,8 @@ use blaze_build_script::probe_check::{CheckerId, ProbeAnswer, ProbeChecker, Prob
 use blaze_comptime_sys::comptime::{Call, Effect, Event, Fuel, Host, HostOpts, Nanos, WireLimits, Words};
 use blaze_ids::ContentId;
 use blaze_mem::{Frame, Tag};
-use blaze_own::{Alloc, Erased};
+use blaze_own::Alloc;
+use blaze_own::Erased;
 
 use crate::TestValue;
 use crate::comptime_script::{ComptimeScriptError, TracedDriver, TracedGrantBacking, TracedGrantSlices};

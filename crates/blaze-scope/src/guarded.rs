@@ -1,5 +1,5 @@
 pub use blaze_lib_features::GuardedString;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 use core::fmt;
 use core::mem::ManuallyDrop;

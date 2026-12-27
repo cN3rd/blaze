@@ -34,7 +34,8 @@
 //! ([`call_bounds_read`]: `FactKind::BorrowHead` with `detail` [`DETAIL`]): the digest of the
 //! resolved bounds, `unread_below` and the trait-bounded parameters, or why none was filed.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::StableHasher;
 use blaze_typeck::borrow_air::{CallBounds, OutlivesType};

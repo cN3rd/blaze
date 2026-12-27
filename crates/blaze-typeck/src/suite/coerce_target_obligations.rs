@@ -21,7 +21,7 @@
 //! fn f3(p: *const u8, r: &u16) -> u32 { need(p, r) }   // E0308 in rustc: `&u16` is no `*const u8`
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

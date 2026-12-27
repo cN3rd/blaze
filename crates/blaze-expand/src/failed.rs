@@ -7,7 +7,8 @@
 
 use core::fmt;
 
-use blaze_own::{Arena, Bump};
+use blaze_own::Arena;
+use blaze_own::Bump;
 
 use crate::expansion::{Diagnostic, Expansion, IncludeFailure, ProcLevel, TokenOrigin};
 use crate::record::{RecordBytes, RecordColumn, RecordError};

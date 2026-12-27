@@ -72,7 +72,7 @@ mod tests {
     fn data_round_trips_and_a_cut_is_refused() {
         let data = [Datum { symbol: Symbol([9; 32]), record: RecordId([0xcd; 32]) }, Datum { symbol: Symbol([2; 32]), record: RecordId([0x11; 32]) }];
         let down = Down::Data { data: List::of(&data) };
-        let mut out = std::vec::Vec::new();
+        let mut out = alloc::vec::Vec::new();
         down.encode(8, &mut out).expect("Data encodes");
         let (item, took) = super::super::split(&out).expect("a frame").expect("a whole frame");
         assert_eq!(took, out.len(), "one frame");
@@ -80,7 +80,7 @@ mod tests {
         assert_eq!(id, 8);
         assert_eq!(read, down);
         let Down::Data { data: told } = read else { panic!("read as another variant: {read:?}") };
-        let order: std::vec::Vec<u8> = told.iter().map(|it| it.symbol.0[0]).collect();
+        let order: alloc::vec::Vec<u8> = told.iter().map(|it| it.symbol.0[0]).collect();
         assert_eq!(order, [9, 2], "the statics keep the parent's order");
         for cut in 0..item.len() {
             assert!(Down::decode(&item[..cut]).is_err(), "a Data cut to {cut} bytes was read");

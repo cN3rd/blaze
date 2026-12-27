@@ -2,6 +2,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
@@ -10,7 +11,9 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
-use blaze_own::{Alloc, Bump, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use alloc::vec::Vec;
 use core::{fmt, marker::PhantomData};
 
 const LINE_BASE: i64 = -5;

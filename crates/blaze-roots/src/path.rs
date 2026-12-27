@@ -6,7 +6,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::{AllocFailure, Vec};
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 
 /// Why bytes are not a [`RelPath`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

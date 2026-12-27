@@ -203,7 +203,8 @@ use blaze_enc_a64::{enc, enc_probe, enc_tls};
 /// Opt-in AArch64 Spectre mitigation encoders (`CSDB`, `SB`, `BTI c`, `MSR SSBS #0/#1`).
 pub mod aarch64_spectre {
     use blaze_lir::tenant_cert::SpectrePolicy;
-    use blaze_own::{Alloc, cap};
+    use blaze_own::Alloc;
+    use blaze_own::cap;
 
     pub use blaze_enc_a64::aarch64_spectre::{
         BTI_C, BTI_J, BTI_JC, COND_HS, COND_LO, CSDB, MSR_SSBS_0, MSR_SSBS_1, SB,

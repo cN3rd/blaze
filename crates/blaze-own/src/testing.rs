@@ -59,7 +59,7 @@ pub(crate) fn unwind_refusals() {
             // A true global allocation failure must not recurse: returning to
             // `handle_alloc_error` keeps its fatal path.
             // `panic!` (not `resume_unwind`) so the test names the refusal it died of.
-            if std::boxed::Box::try_new(layout).is_ok() {
+            if alloc::boxed::Box::try_new(layout).is_ok() {
                 panic!("a std collection's allocation of {} bytes (align {}) was refused", layout.size(), layout.align());
             }
         });

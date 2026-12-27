@@ -35,7 +35,9 @@ use core::fmt;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, blaze_int::idx, cap::BTreeSet};
+use blaze_own::Alloc;
+use blaze_own::blaze_int::idx;
+use alloc::collections::BTreeSet;
 
 use crate::guarded::GuardedVec;
 use crate::{CodeRef, Nanos, SlotId, ThreadId, Why};

@@ -105,7 +105,8 @@ pub(super) use self::linux::Watch;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use std::vec::Vec;
     use rustix::{fs, io::Errno};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
@@ -213,7 +214,7 @@ mod macos {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use blaze_own::cap::Vec;
+    use std::vec::Vec;
     use rustix::io::Errno;
     use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 

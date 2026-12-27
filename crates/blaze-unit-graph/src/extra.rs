@@ -5,7 +5,8 @@
 //! are asked ([`crate::Ask::tests`]), as the library's test unit is.
 
 use blaze_manifest::layout::ExtraKind;
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 
 use crate::{Scratch, Text, UnitKind};
 

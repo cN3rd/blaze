@@ -15,7 +15,8 @@ use blaze_own::hash_tables::ReservedSet as _;
 use core::fmt;
 
 use blaze_air::checked_arith::TargetPtrBits;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_ty::pod_ty::{
     ByteRange, LayoutByteMap, NoPaddingProof, PodProof, PodViolation, SafeTransmuteProof,

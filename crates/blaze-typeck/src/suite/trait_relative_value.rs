@@ -20,7 +20,7 @@
 //! CONTROL: with the `Def::Trait(tr)` arm of `Machine::value_path` taken out, `g` is E0425
 //! "cannot find value `INIT` in the trait H" and the first test fails.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::fixture::{Bb, Fx};

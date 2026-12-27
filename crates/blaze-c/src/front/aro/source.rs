@@ -8,11 +8,16 @@
 
 // #![blaze::sans_io]
 
+use alloc::vec::Vec;
 use core::fmt;
 
 use blaze_ids::ContentId;
-use blaze_own::cap::{CompactString, CompactVec};
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused};
+use blaze_own::cap::String;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::Refused;
 
 use crate::{HeaderId, NONE, Origin, RelPath, Root};
 
@@ -135,10 +140,10 @@ pub struct SourceFile {
     synthetic: bool,
     raw_len: u32,
     content_digest: ContentId,
-    path: CompactString,
-    spliced: CompactVec<u8>,
-    splices: CompactVec<SpliceEntry>,
-    raw_line_starts: CompactVec<u32>,
+    path: String,
+    spliced: Vec<u8>,
+    splices: Vec<SpliceEntry>,
+    raw_line_starts: Vec<u32>,
 }
 
 impl SourceFile {
@@ -262,14 +267,14 @@ impl SourceFile {
 
 /// Phase 1–2 source file registry with **zero stored allocators** (`16 B` header).
 pub struct SourceMap {
-    files: CompactVec<SourceFile>,
+    files: Vec<SourceFile>,
 }
 
 impl SourceMap {
     /// Creates an empty source map with zero allocations.
     #[inline]
     pub const fn new() -> SourceMap {
-        SourceMap { files: CompactVec::new() }
+        SourceMap { files: Vec::new() }
     }
 
     /// Number of registered files (including synthetic buffers).
@@ -341,10 +346,10 @@ impl SourceMap {
             synthetic,
             raw_len,
             content_digest,
-            path: CompactString::try_from_str(path_str)?,
-            spliced: CompactVec::new(),
-            splices: CompactVec::new(),
-            raw_line_starts: CompactVec::new(),
+            path: String::try_from_str(path_str)?,
+            spliced: Vec::new(),
+            splices: Vec::new(),
+            raw_line_starts: Vec::new(),
         };
         let mut file = file;
         let SourceFile { spliced, splices, raw_line_starts, .. } = &mut *file;
@@ -393,9 +398,9 @@ impl SourceMap {
 ///    recovers exact raw byte positions.
 fn splice_phase_1_2(
     raw: &[u8],
-    spliced: &mut CompactVec<u8>,
-    splices: &mut CompactVec<SpliceEntry>,
-    raw_line_starts: &mut CompactVec<u32>,
+    spliced: &mut Vec<u8>,
+    splices: &mut Vec<SpliceEntry>,
+    raw_line_starts: &mut Vec<u32>,
     alloc: Alloc<'_>,
 ) -> Result<(), SourceError> {
     spliced.try_reserve_exact(raw.len())?;
@@ -412,7 +417,7 @@ fn splice_phase_1_2(
     let mut removed: u32 = 0;
 
     fn record_removal(
-        splices: &mut CompactVec<SpliceEntry>,
+        splices: &mut Vec<SpliceEntry>,
         logical_pos: u32,
         delta: u32,
         removed: &mut u32,

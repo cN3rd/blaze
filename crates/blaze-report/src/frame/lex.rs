@@ -3,7 +3,7 @@
 //! header of the item a finding is in (`fn main`), for the frame's context.
 
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use super::{frame_size, index_of};
 

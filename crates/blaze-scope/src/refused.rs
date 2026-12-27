@@ -19,8 +19,9 @@ use core::cell::Cell;
 use blaze_expand::{ExpandCx, HostAsk, HostError, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
 use blaze_surface::{RefusedWhy, ScopeError};
 
 use crate::resolve::Expansion;

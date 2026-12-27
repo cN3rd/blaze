@@ -293,7 +293,7 @@ pub enum CliError {
     /// The run parent could not start or serve the program in its own process (own_process.rs):
     /// blaze's own failure, so [`program::NOT_RUN`] (L6, D103). Boxed in the process heap
     /// ([`CliError`]'s size).
-    OwnProcess(blaze_own::Box<own_process::OwnError, blaze_own::Alloc<'static>>),
+    OwnProcess(std::boxed::Box<own_process::OwnError, blaze_own::Alloc<'static>>),
     /// `blaze run` with no one program to run (run_package.rs: no such package or binary, a
     /// library, or more than one and no `-p` or `--bin`): a failure before any program starts,
     /// so [`program::NOT_RUN`] like every other one of `run` (L6).
@@ -349,7 +349,7 @@ pub enum CliError {
     RunNames(run_names::RunNamesError),
     /// `blaze test`'s suite stopped in blaze, not in a test (test_drive.rs): its setup, a
     /// test's start, the loop or the output. Boxed in the process heap ([`CliError`]'s size).
-    Test(blaze_own::Box<test_drive::DriveError, blaze_own::Alloc<'static>>),
+    Test(std::boxed::Box<test_drive::DriveError, blaze_own::Alloc<'static>>),
     /// `blaze test`'s words after `--` were refused (test_args.rs): the refusal, which borrows
     /// the words, was printed on the error stream the line above (main.rs's `StartTests` arm).
     TestArgs,
@@ -359,17 +359,17 @@ pub enum CliError {
     RunLine(run_line::RunLineError),
     /// The local std shard image failed to load or publish (std_image.rs). Boxed in the
     /// process heap (`CliError`'s size cap).
-    StdImage(blaze_own::Box<std_image::StdImageError, blaze_own::Alloc<'static>>),
+    StdImage(std::boxed::Box<std_image::StdImageError, blaze_own::Alloc<'static>>),
     /// `run` or `test` could not start from the engine's answer (engine_start.rs).
     Start(engine_start::StartError),
     /// `blaze build` failed to build or write the executable (build/mod.rs).
     /// Boxed in the process heap (`CliError`'s size cap).
-    Export(blaze_own::Box<build::ExportCliError, blaze_own::Alloc<'static>>),
+    Export(std::boxed::Box<build::ExportCliError, blaze_own::Alloc<'static>>),
     /// Package picker assets could not be loaded.
     PackagePicker(blaze_own::String<blaze_own::Alloc<'static>>),
     /// Pinned clang toolchain shelf fetch/verification/unpack failed (`clang_shelf.rs`).
     /// Boxed in the process heap (`CliError`'s size cap).
-    ClangShelf(blaze_own::Box<blaze_proc_macro::clang_shelf::ClangShelfError, blaze_own::Alloc<'static>>),
+    ClangShelf(std::boxed::Box<blaze_proc_macro::clang_shelf::ClangShelfError, blaze_own::Alloc<'static>>),
     /// The command was stopped by `SIGINT` or `SIGTERM`.
     Interrupted(blaze_core::run_signals::By),
     /// Installing the process-wide signal guard failed.
@@ -1406,7 +1406,7 @@ mod tests {
     use super::{Choice, CliError, View, engine_check, engine_store, fetch, fix, graph, home, lints, print, toolchain, work};
     use crate::phases::Phases;
     use blaze_own::cap::VecInCompat;
-    use blaze_own::Vec;
+    use std::vec::Vec;
     use std::fmt::Write as _;
     use std::path::Path;
 
@@ -1419,8 +1419,8 @@ mod tests {
     ) -> Result<blaze_engine::pages::Encoded<'a>, blaze_engine::pages::PagesError> {
         let built = blaze_engine::pages::try_encode_par(
             kept, None, |_| None, alloc,
-            |jobs| blaze_own::Vec::from_iter_in(jobs.iter().map(|job| job.run(alloc)), alloc),
-            |jobs| blaze_own::Vec::from_iter_in(jobs.iter().map(|job| job.run(alloc)), alloc),
+            |jobs| std::vec::Vec::from_iter_in(jobs.iter().map(|job| job.run(alloc)), alloc),
+            |jobs| std::vec::Vec::from_iter_in(jobs.iter().map(|job| job.run(alloc)), alloc),
         )?;
         Ok(built.encoded)
     }

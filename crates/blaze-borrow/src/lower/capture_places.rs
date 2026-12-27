@@ -14,7 +14,7 @@
 //!   (`x` when `x.a` and `x.b` are the fields) is refused by name.
 
 use blaze_flow::flow::{Local, Place, Proj};
-use blaze_own::BTreeMap;
+use alloc::collections::BTreeMap;
 use blaze_typeck::env_fields::{Cover, Step, UsePath, use_path};
 use blaze_typeck::{AdjustKind, CaptureKind, CaptureProj, ClosureKind, EnvField, ExprId, Mutbl, PNode, PatId};
 use core::alloc::Allocator;

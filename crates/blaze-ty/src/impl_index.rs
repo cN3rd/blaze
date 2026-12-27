@@ -1,10 +1,12 @@
 //! Candidate lookup by trait and outer constructor. The solver must still unify
 //! each candidate: a 32-bit shape can coarsen distinct nominal keys or arities.
 
+use alloc::vec::Vec;
 use blaze_id::ItemKey;
 use blaze_int::{Int, len32};
-use blaze_own::{Alloc, AllocFailure};
-use blaze_own::cap::{CompactVec, Soa, Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::cap::Soa;
 
 use crate::guarded::{Guard, guard};
 use crate::ids::ix;
@@ -221,7 +223,7 @@ impl<'a> TraitImplIndexBuilder<'a> {
         let mut index = Index::with_capacity_in(count, alloc);
         let rows = { Soa::<Bucket>::with_capacity(count, alloc) };
         let mut rows = guard(rows, alloc);
-        let members = { CompactVec::<ImplId>::with_capacity(self.entries.len()) };
+        let members = { Vec::<ImplId>::with_capacity(self.entries.len()) };
         let mut members = members;
         // Sorted runs give the prefix offsets directly, including blanket runs.
         let mut i = 0;
@@ -250,7 +252,7 @@ pub struct TraitImplIndex<'a> {
     index: Index<'a>,
     rows: Guard<'a, Soa<Bucket>>,
     has_blankets: bool,
-    members: CompactVec<ImplId>,
+    members: Vec<ImplId>,
 }
 
 impl TraitImplIndex<'_> {
@@ -358,7 +360,7 @@ impl TraitImplIndex<'_> {
     /// Serialize sorted runs, including blankets, without scanning gaps in trait ids.
     pub fn encode_flat_aligned<A: core::alloc::Allocator>(
         &self, alloc: A,
-    ) -> Result<blaze_own::Vec<u8, A>, ImplIndexError> {
+    ) -> Result<alloc::vec::Vec<u8, A>, ImplIndexError> {
         let (ids, keys, _, member_ends) = self.rows.0.columns();
         let runs = ids.len();
         let traits = ids.windows(2).filter(|p| p[0] != p[1]).count() + usize::from(runs != 0);
@@ -371,7 +373,7 @@ impl TraitImplIndex<'_> {
             offsets[i] = size;
             size = index_end(size, count)?.1;
         }
-        let mut out = blaze_own::Vec::new_in(alloc);
+        let mut out = alloc::vec::Vec::new_in(alloc);
         out.try_reserve_exact(size).map_err(AllocFailure::from).map_err(|cause| match cause {
             AllocFailure::CapacityOverflow { .. } => ImplIndexError::Overflow,
             AllocFailure::Refused { .. } => ImplIndexError::Allocation,

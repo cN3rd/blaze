@@ -28,7 +28,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_engine::{Buffer, Pool, Stage, Task};
 use blaze_own::planted::{Planted, Plants};
-use blaze_own::{SharedAlloc, Vec};
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_int::Int as _;
 use std::time::Instant as Clock;
 

@@ -26,7 +26,11 @@ use std::ptr::NonNull;
 
 use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
-use blaze_own::{Alloc, Erased, String as OwnString, Vec as OwnVec, testing::TestHeap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::String as OwnString;
+use std::vec::Vec as OwnVec;
+use blaze_own::testing::TestHeap;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_text::Writes as _;
 

@@ -11,7 +11,7 @@
 //! the behavior of arithmetic and logical binary operators on primitive types and which traits
 //! are used to overload these operators for other types."
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{callee, check_body};
 use crate::body::{BinOp, Expr, IntSuffix, UnOp};

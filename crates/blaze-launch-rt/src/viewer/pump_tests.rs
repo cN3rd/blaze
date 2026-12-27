@@ -7,7 +7,8 @@
 use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_sim::{Config as SimConfig, Tape};
 
 use super::*;

@@ -6,7 +6,8 @@ use core::fmt::Write as _;
 
 use blaze_ids::ContentId;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 use blaze_sim::{Config, Tape, check};
 
 use super::guarded::{GuardedString, GuardedVec};

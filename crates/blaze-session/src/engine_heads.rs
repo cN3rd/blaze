@@ -102,7 +102,9 @@ use blaze_ladder::front2::tables::head::{ConstValues, SeededHeads, SeededHeadsOp
 use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts};
 use blaze_ladder::front2::tables::task::cell_id;
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
-use blaze_own::{Alloc, SharedAlloc, Vec};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_scope::items_record::{ImplRow, ItemsRecord, SelfHead};
 use blaze_scope::resolve::At;
 use blaze_surface::ItemIndex;
@@ -832,7 +834,7 @@ pub(crate) struct HeadsStage {
     /// Command/stage-scoped expansion cache wired into `HeadsScopeRecords` -> `StoreLoad` so
     /// compressed and uncompressed macro expansions decode at most once across `Heads` and
     /// `Bodies` (zero cross-command state, rule 51).
-    expansion_cache: Option<blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>>,
+    expansion_cache: Option<std::sync::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>>,
     /// Pending `BSD1` semantic dependency-prefix CAS puts for entered `Signature` tasks, flushed
     /// in [`HeadsStage::put_listings`] and pinned by the Signature group's answer pages.
     semantic_deps_pending: std::vec::Vec<(Key, std::vec::Vec<u8>)>,
@@ -861,7 +863,7 @@ impl HeadsStage {
 
     /// Attaches a command-scoped [`crate::front_load::SharedExpansionCache`] shared with `Bodies`
     /// (zero cross-command state, rule 51).
-    pub(crate) fn set_expansion_cache(&mut self, cache: blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>) {
+    pub(crate) fn set_expansion_cache(&mut self, cache: std::sync::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>) {
         self.expansion_cache = Some(cache);
     }
 
@@ -1254,7 +1256,7 @@ impl HeadsStage {
             listings.record_scope_key(records.key, input.at).map_err(|what| CliError::Text { what })?;
         }
         let exp_cache = self.expansion_cache.get_or_insert_with(|| {
-            blaze_own::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), heap.shared())
+            std::sync::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), heap.shared())
         });
         let lazy = heads_lazy.get_or_insert_with(|| {
             crate::front_load::ScopeRecords::new(lazy_snap, CrateGraph::len(&list), heap)
@@ -2555,19 +2557,19 @@ pub(crate) struct Owners<'s> {
     listings: &'s Listings,
     /// The crates (by key prefix) asked of so far, sorted by prefix: each one's listing, or the
     /// words its listing was refused with ([`HeadAt::Unlisted`]).
-    filled: blaze_own::cap::Vec<([u8; 8], Result<&'static Listing, ListingError>)>,
+    filled: std::vec::Vec<([u8; 8], Result<&'static Listing, ListingError>)>,
 }
 
 impl<'s> Owners<'s> {
     /// `over`: the crates the readers' records are opened over, in their order; `listings`: the
     /// request's table ([`HeadsStage::listings`]).
     pub(crate) fn new(subjects: &'s Subjects, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, _g: Alloc<'static>) -> Owners<'s> {
-        Owners { subjects, body_indexes: None, over, listings, filled: blaze_own::cap::Vec::new() }
+        Owners { subjects, body_indexes: None, over, listings, filled: std::vec::Vec::new() }
     }
 
     /// Share the immutable file inventory and the member's reader-order prefix index.
     pub(crate) fn for_bodies(subjects: &'s SubjectDigests<'s>, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, _g: Alloc<'static>, first: &'s FirstByPrefix) -> Owners<'s> {
-        Owners { subjects: subjects.rows, body_indexes: Some((subjects, first)), over, listings, filled: blaze_own::cap::Vec::new() }
+        Owners { subjects: subjects.rows, body_indexes: Some((subjects, first)), over, listings, filled: std::vec::Vec::new() }
     }
 
     /// Pre-populates `prefix`'s already-built listing (e.g. `CrateSetup::listing`) so intra-crate
@@ -2774,11 +2776,11 @@ pub(crate) struct Listing {
     heads: &'static [ListedHead],
     /// Indexes into `heads` sorted by (head name, entry, file, cell), one a head name: the
     /// least row of each, as `Owners` placed before.
-    by_sig: blaze_own::cap::Vec<u32>,
+    by_sig: std::vec::Vec<u32>,
     /// (head name, why no head task holds it), sorted, one a head name.
     unlisted: &'static [(Name, &'static str)],
     /// (entry, a call whose walk ends under it), sorted: the expansion records its task reads.
-    calls: blaze_own::cap::Vec<(Name, blaze_id::ItemKey)>,
+    calls: std::vec::Vec<(Name, blaze_id::ItemKey)>,
     /// Of every row, in order: two makes under one key are compared by it.
     digest: ContentId,
 }
@@ -2825,7 +2827,7 @@ impl Listing {
 fn listing_of(joined: crate::engine_listing_record::Joined<'_>, g: Alloc<'static>) -> &'static Listing {
     let crate::engine_listing_record::Joined { rows, by_sig, digest } = joined;
     // Each label leaves the record in one exact-size allocation on the request heap.
-    let keep = |text: &str| &*blaze_own::Box::leak_static(blaze_own::CloneIn::clone_in(text, g).into_boxed_str());
+    let keep = |text: &str| &*std::boxed::Box::leak_static(blaze_own::CloneIn::clone_in(text, g).into_boxed_str());
     let mut heads: Vec<ListedHead, Alloc<'static>> = Vec::with_capacity_in(rows.heads.len(), g);
     heads.extend(rows.heads.iter().map(|one| ListedHead {
         entry: one.entry,
@@ -4930,7 +4932,7 @@ impl HeadsStage {
             }
         }
         let exp_cache = self.expansion_cache.get_or_insert_with(|| {
-            blaze_own::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), heap.shared())
+            std::sync::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), heap.shared())
         });
         let lazy = heads_lazy.get_or_insert_with(|| {
             crate::front_load::ScopeRecords::new(lazy_snap, CrateGraph::len(&list), heap)
@@ -5915,7 +5917,7 @@ fn head_const_scope<'n>(
     frame: &'n Frame,
 ) -> Result<crate::engine_heads_once::ConstScope<'n>, &'static str> {
     let crates = crate::run_names::ScopeCrates::ByNeed(crate::run_names::ByNeedScope { own, rest, records: env.scope_records });
-    let head_envs = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(HeadEnvs::new(env.list, own.world_at, rest, frame), frame));
+    let head_envs = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(HeadEnvs::new(env.list, own.world_at, rest, frame), frame));
     let envs = crate::run_names::Envs { owner: crate::job_texts::EnvsByNeed::env_of(head_envs, 0), rest: Some(head_envs) };
     let opened = open_scope_by_need(env.root, env.outlined, crates, env.packs, env.corrected, env.procs, envs, frame, env.heap.alloc(), env.snapshot)
         .map_err(OpenScopeRefused::message)?;
@@ -5928,7 +5930,7 @@ fn head_const_scope<'n>(
         });
     let tables = all_closed_shelved.then(|| {
         let alloc = frame.alloc(blaze_own::Erased::new(frame)).bump().alloc();
-        let table_set: &TableSet<'_> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(TableSet::paged(env.shelf, env.pages, alloc), frame));
+        let table_set: &TableSet<'_> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(TableSet::paged(env.shelf, env.pages, alloc), frame));
         table_set
     });
     Ok(crate::engine_heads_once::ConstScope { opened, lang, tables })
@@ -6055,7 +6057,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
             return Err(why);
         }
         let one = RecursiveOwner { scope, index, pointer_reads: reads.into_bump_slice(), pointers };
-        let held: &RecursiveOwner<'_> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(one, frame));
+        let held: &RecursiveOwner<'_> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(one, frame));
         cache.insert(at, (prefix, held));
         Ok(held)
     };

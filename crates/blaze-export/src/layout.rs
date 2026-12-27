@@ -30,8 +30,10 @@ use blaze_code::place::PlaceError;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol, Target, Word};
 use blaze_code::tls::{CAP as TLS_CAP, DESC_VARS, ROW_BYTES as TLS_ROW_BYTES, ROW_INIT, descriptor as tls_descriptor, var_row as tls_var_row};
 use blaze_ids::Hasher;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, BrandedAlloc, DropWith};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
 use blaze_tier::record::stencil::{StencilDigest, stencil_digest};
 use blaze_tier::record::{RecordView, Reloc, RelocKind, calls, page_offset};
 
@@ -6642,7 +6644,9 @@ impl PatchedSlot {
 mod bolt_tests {
     use blaze_own::cap::VecCompat;
 use blaze_code::record::{Space, Symbol, Target, Word};
-    use blaze_own::{Alloc, DropWith, LinearGuard};
+    use blaze_own::Alloc;
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
     use blaze_tier::record::{
         BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded,
         read as read_v2, seal,

@@ -478,7 +478,8 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
 
 #[test]
 fn tarjan_distinguishes_empty_graph_from_invalid_partial_traversal() {
-    use blaze_own::{Erased, testing::Counting};
+    use blaze_own::Erased;
+    use blaze_own::testing::Counting;
     use crate::lto::{checked_sccs, tarjan_sccs};
 
     let counting = Counting::new(TestHeap);
@@ -504,7 +505,7 @@ fn tarjan_distinguishes_empty_graph_from_invalid_partial_traversal() {
 
 #[test]
 fn lto_bottom_up_scc_and_jit_tier_up() {
-    use blaze_own::Vec as OwnVec;
+    use alloc::vec::Vec as OwnVec;
     use crate::{
         inline::InlinePolicy,
         lto::{ModuleBody, advise_jit_tier_up, lto_optimize_module, tarjan_sccs},
@@ -749,7 +750,7 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
     // 4. Valid BLAKE3 digest over a non-canonical IndirectSiteEntry (total_count < count0 + count1)
     //    must be rejected with `MalformedEntry` (Rule 3: never silently repair corrupt records).
     let alloc = blaze_own::testing::heap().alloc();
-    let mut crafted = crate::guard_vec(blaze_own::cap::Vec::new(), alloc);
+    let mut crafted = crate::guard_vec(alloc::vec::Vec::new(), alloc);
     crafted.extend_from_slice(&PGO_MAGIC);
     crafted.extend_from_slice(&PGO_VERSION.to_le_bytes());
     crafted.extend_from_slice(&1u64.to_le_bytes()); // default_weight

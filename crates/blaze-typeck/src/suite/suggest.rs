@@ -12,8 +12,8 @@
 //! pattern `1000 + i..1001 + i`): [`Names`] maps those ranges to the names as written, which is
 //! what `pick` reads from an item's text.
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::{BinOp, Expr, IntSuffix};

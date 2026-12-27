@@ -48,7 +48,8 @@ use blaze_air::{
 use blaze_ids::Fingerprint;
 use blaze_int::Cast;
 use blaze_own::cap::{BTreeSet, Vec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectSet};
 
 use crate::guard;

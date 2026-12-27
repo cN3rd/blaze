@@ -5,7 +5,10 @@
 
 use blaze_format_core::{FormatError, Record, Slice, open_as};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::{Arena, Erased, Inline, testing};
+use blaze_own::Arena;
+use blaze_own::Erased;
+use blaze_own::Inline;
+use blaze_own::testing;
 use blaze_surface::{DefSite, Edition, Transparency};
 use std::{string::String as Text, vec::Vec as List};
 use parser::SyntaxKind;

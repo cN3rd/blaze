@@ -645,7 +645,10 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
     use crate::tests::{functions, program, tiny};
     use crate::{Data, DataPlace, DataWord, Platform, TestResult};
     use blaze_code::record::{Space, Symbol, Target};
-    use blaze_own::{DropWith, FixedString, LinearGuard, cap::Vec};
+    use blaze_own::DropWith;
+    use blaze_own::FixedString;
+    use blaze_own::LinearGuard;
+    use alloc::vec::Vec;
 
     const PLATFORMS: [(Platform, BinaryFormat, &str); 2] = [
         (Platform::MacosArm64, BinaryFormat::MachO64, "__text"),

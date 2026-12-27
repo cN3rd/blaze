@@ -274,7 +274,7 @@ pub fn read(bytes: &[u8]) -> Result<BodyFactsRecord<'_>, BodyFactsError> {
 #[cfg(test)]
 mod tests {
     use super::{BodyFactsError, BodyFactsRecord, Class, ContentId, covered, read, write};
-    use blaze_own::Vec;
+    use alloc::vec::Vec;
 
     const KEYS: [[u8; 16]; 2] = [[1; 16], [2; 16]];
     const TYPED: ContentId = ContentId([7; 32]);
@@ -395,7 +395,7 @@ mod tests {
 
         // The writer refuses what the reader would, and writes nothing.
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out: blaze_own::Vec<u8, _> = blaze_own::Vec::new_in(alloc);
+        let mut out: alloc::vec::Vec<u8, _> = alloc::vec::Vec::new_in(alloc);
         assert_eq!(write(record(Class::Clean, &[second, first], Some(TYPED)), &mut out), Err(BodyFactsError::Unsorted { at: 1 }), "unsorted keys are not written");
         // An error class with no error cannot be written: its count is a `NonZeroU32` (finding 13).
         assert_eq!(out.len(), 0, "a refusal writes nothing");

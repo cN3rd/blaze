@@ -15,7 +15,13 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_code::a64::{adrp_add_target, adrp_ldr_target, bl_target, read32};
 use blaze_code::record::{Space, Symbol, Target};
-use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, cap::{String as CapString, Vec as CapVec}, replace_linear};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::FixedString;
+use blaze_own::LinearGuard;
+use alloc::string::String as CapString;
+use alloc::vec::Vec as CapVec;
+use blaze_own::replace_linear;
 use blaze_tier::record::{
     Declare, DeclaredKind, Declares, Emitted, RecordBytes, RecordView, Reloc, RelocKind, declare, encoded,
     read as read_record, seal,
@@ -772,7 +778,7 @@ fn macho_const_segment_lands_at_const_at_when_eh_leaves_page_gap() -> TestResult
             laid.const_at
         );
 
-        let mut out = blaze_own::cap::Vec::new();
+        let mut out = alloc::vec::Vec::new();
         macho::write(&laid, &eh, "const-gap", &[0u8; 32], &mut out, alloc)?;
         check::macho(&out)?;
         let const_at = usize::try_from(laid.const_at)?;
@@ -1795,7 +1801,7 @@ fn macho_refuses_out_of_range_chained_import_index() -> TestResult {
         ];
         let mut laid = lay_out(&members, &[], sym("main"), None, macho::plan(), 0x1000, alloc)?;
         let eh = crate::eh_out::eh_sections(&laid, &members, None, Platform::MacosArm64)?;
-        let mut out = blaze_own::cap::Vec::new();
+        let mut out = alloc::vec::Vec::new();
         // Control: valid laid-out program writes cleanly.
         macho::write(&laid, &eh, "valid", &[0u8; 32], &mut out, alloc)?;
 
@@ -2223,7 +2229,7 @@ fn par_blake3_seeded_matches_sequential_exact_boundaries() -> TestResult {
             5 * STRIPE + 17,
         ];
         let max_len = *lengths.iter().max().ok_or("missing max_len")?;
-        let mut payload = blaze_own::cap::Vec::with_capacity(max_len);
+        let mut payload = alloc::vec::Vec::with_capacity(max_len);
         for i in 0..max_len {
             payload.push((i.wrapping_mul(131) ^ (i >> 7)).to_le_bytes()[0]);
         }
@@ -2255,11 +2261,11 @@ fn par_blake3_seeded_matches_sequential_exact_boundaries() -> TestResult {
 fn par_prefix_sum_matches_sequential_exact() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     for len in [0usize, 1, 7, 511, 512, 513, 1024, 2500, 4099] {
-        let mut values = blaze_own::cap::Vec::with_capacity(len);
+        let mut values = alloc::vec::Vec::with_capacity(len);
         for i in 0..len {
             values.push(((crate::par::usize_to_u64(i) * 37 + 16) % 4096) & !15u64);
         }
-        let mut expected = blaze_own::cap::Vec::with_capacity(len);
+        let mut expected = alloc::vec::Vec::with_capacity(len);
         let mut acc = 0u64;
         for &v in values.iter() {
             expected.push(acc);
@@ -2267,7 +2273,7 @@ fn par_prefix_sum_matches_sequential_exact() -> TestResult {
         }
         for workers in [1usize, 4, 8] {
             let runner = ThreadExportRunner::new_forced(workers);
-            let mut got = blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u64, len));
+            let mut got = alloc::vec::Vec::from_iter(core::iter::repeat_n(0u64, len));
             let total = crate::par::parallel_prefix_sum_u64(values.as_slice(), got.as_mut_slice(), &runner, alloc)?;
             assert_eq!(total, acc, "prefix sum total mismatch at len={len}, workers={workers}");
             assert_eq!(got.as_slice(), expected.as_slice(), "prefix sum offsets mismatch at len={len}, workers={workers}");

@@ -9,7 +9,9 @@ use std::vec::Vec;
 use std::{format, vec};
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::{Alloc, Bump, Erased};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::Erased;
 use crate::guarded::{Guarded, guard};
 use blaze_sim::Tape;
 use blaze_surface::{NameList, SurfaceError};

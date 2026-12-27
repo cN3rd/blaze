@@ -359,7 +359,7 @@ impl Phases {
             writeln!(err, "blaze: {}", tally.lowerings).map_err(crate::CliError::Out)?;
         }
         if let Some(top) = self.top_compile.as_ref().filter(|top| !top.is_empty()) {
-            let mut tables = blaze_own::cap::String::new();
+            let mut tables = std::string::String::new();
             crate::compile_stats::format_top_fn_tables(&mut tables, top)
                 .map_err(|_| crate::CliError::Text { what: "formatting the top functions by compile time" })?;
             for line in tables.as_str().lines() {

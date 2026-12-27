@@ -16,7 +16,7 @@ use core::convert::Infallible;
 
 use blaze_own::Alloc;
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::error::FoldError;
 use crate::flags::Flags;

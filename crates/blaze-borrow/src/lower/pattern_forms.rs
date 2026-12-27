@@ -52,7 +52,8 @@
 
 use blaze_flow::flow::{Block, BorrowKind, Local, Place, Proj, StmtKind};
 use blaze_flow::ScratchVec;
-use blaze_own::{BTreeSet, cap::Vec};
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 use blaze_typeck::{ExprId, List, Mutbl, Name, PNode, PTy, Pat, PatId};
 use core::alloc::Allocator;
 
@@ -115,7 +116,7 @@ impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lowe
             return Ok((binds, no_peel));
         }
         let mut pending: ScratchVec<Subtree, A> = ScratchVec::new_in(self.alloc);
-        let mut firsts: blaze_own::BTreeMap<Name, PatId, A> = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut firsts: alloc::collections::BTreeMap<Name, PatId, A> = alloc::collections::BTreeMap::new_in(self.alloc);
         // Pending siblings below this depth are outside the outermost or-pattern.
         let mut outside = None;
         let mut steps = 0usize;

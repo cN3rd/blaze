@@ -30,7 +30,9 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use std::vec::Vec;
 
 use crate::engine::{K, token_kind};
 use crate::{Arg, Edit, Finding, Findings, Fix, LintError, Run, Span, Template, Unit, count};
@@ -770,7 +772,7 @@ fn only_variant_separators_count() -> Result<(), LintError> {
 fn reject_excessive_variant_name_expansion_before_emitting() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut src = blaze_own::cap::String::new();
+        let mut src = std::string::String::new();
         for _ in 0..2048 {
             src.push_str("enum E { A, B, C } const N: usize = 3;\n");
         }

@@ -57,7 +57,7 @@ pub(super) fn encode_opt_u64(
     values: &[u64],
     default: u64,
     what: &'static str,
-    scratch: &mut blaze_own::cap::Vec<u8>,
+    scratch: &mut alloc::vec::Vec<u8>,
     out: &mut RecordBytes<'_>,
     alloc: Alloc<'_>,
 ) -> Result<u32, ItemsRecordError> {
@@ -75,7 +75,7 @@ pub(super) fn encode_opt_u64(
 pub(super) fn encode_opt_id(
     rows: &[[u8; 32]],
     what: &'static str,
-    scratch: &mut blaze_own::cap::Vec<u8>,
+    scratch: &mut alloc::vec::Vec<u8>,
     out: &mut RecordBytes<'_>,
     alloc: Alloc<'_>,
 ) -> Result<u32, ItemsRecordError> {

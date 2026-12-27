@@ -1966,7 +1966,7 @@ enum Held<'a> {
 
 // Keep only page descriptors. A sorted Vec would shift every previous
 // descriptor on reverse-order probes.
-type OpenPages<'a> = RefCell<blaze_own::BTreeMap<CrateItemKey, OpenedPage<'a>, Alloc<'a>>>;
+type OpenPages<'a> = RefCell<std::collections::BTreeMap<CrateItemKey, OpenedPage<'a>, Alloc<'a>>>;
 
 struct OpenedPage<'a> {
     bytes: &'a [u8],
@@ -2113,9 +2113,9 @@ pub struct TableSet<'a> {
     // Owned records live until put, paged records stay borrowed in Held::Paged.
     // The request shelf keeps its own shared slots instead.
     pages: Option<&'a SharedPages<'a>>,
-    local_checks: RefCell<blaze_own::BTreeMap<(usize, usize, u8), (), Alloc<'a>>>,
+    local_checks: RefCell<std::collections::BTreeMap<(usize, usize, u8), (), Alloc<'a>>>,
     notes: RefCell<CapVec<ImplRead>>,
-    hashes: RefCell<blaze_own::BTreeMap<surface::BucketKey, surface::BucketHash, Alloc<'a>>>,
+    hashes: RefCell<std::collections::BTreeMap<surface::BucketKey, surface::BucketHash, Alloc<'a>>>,
     probes: RefCell<Covariant<'a, Map<ProbeKey, ProbeName, foldhash::fast::FixedState>>>,
     probe_derivations: Cell<usize>,
     any_cache: RefCell<Option<AnyFilterCache<'a>>>,
@@ -2224,7 +2224,7 @@ impl<'a> TableSet<'a> {
     /// as [`TableSet::lent`] over a shelf holding every crate (front2_tables_task.rs
     /// `a_paged_shelf_answers_as_the_whole_one`).
     pub fn paged(shelf: &'a ImplShelf, source: &'a dyn ShelfSource, alloc: Alloc<'a>) -> TableSet<'a> {
-        let opened = RefCell::new(blaze_own::BTreeMap::new_in(alloc));
+        let opened = RefCell::new(std::collections::BTreeMap::new_in(alloc));
         let mut reader = Self::reader(Held::Paged { shelf, source, opened }, alloc);
         reader.pages = source.shared_pages();
         reader
@@ -2255,9 +2255,9 @@ impl<'a> TableSet<'a> {
         Self {
             held,
             pages: None,
-            local_checks: RefCell::new(blaze_own::BTreeMap::new_in(alloc)),
+            local_checks: RefCell::new(std::collections::BTreeMap::new_in(alloc)),
             notes: RefCell::new(CapVec::new()),
-            hashes: RefCell::new(blaze_own::BTreeMap::new_in(alloc)),
+            hashes: RefCell::new(std::collections::BTreeMap::new_in(alloc)),
             probes: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             probe_derivations: Cell::new(0),
             any_cache: RefCell::new(None),

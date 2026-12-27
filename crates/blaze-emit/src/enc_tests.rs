@@ -1,5 +1,8 @@
 mod spectre {
-    use blaze_own::{Alloc, Erased, cap, testing::TestHeap};
+    use blaze_own::Alloc;
+    use blaze_own::Erased;
+    use blaze_own::cap;
+    use blaze_own::testing::TestHeap;
 
     use crate::{ScratchVecGuard, scratch_vec};
     use crate::aarch64_spectre::{

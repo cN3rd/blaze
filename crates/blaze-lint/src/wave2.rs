@@ -1,7 +1,7 @@
 //! Additional canonical syntax lints for the shared token walk.
 
 use blaze_lint_defs::{LintId, Level};
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use crate::wave1::{Anchor, OTHER_CLASS, SyntaxFinding, Tokens};
 

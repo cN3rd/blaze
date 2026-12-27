@@ -2,7 +2,8 @@
 //! and delimiter links from the shared lex. Unresolved syntax is left to later lint passes.
 
 use blaze_lint_defs::{Level, LintId, LintSet};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::sequences::{byte_index, word_index};
 use crate::engine::{K, NO_MATCH_POS, Tok};

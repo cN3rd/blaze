@@ -22,7 +22,8 @@
 //! [`reads_hold`] asks each again.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use parser::SyntaxKind::USE;
 
 use crate::body::form::{BadRow, LocalItem, NameIdx, Node, ScopeId};

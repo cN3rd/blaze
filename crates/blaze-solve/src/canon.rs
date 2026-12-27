@@ -11,7 +11,9 @@
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, Vec, cap};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
+use blaze_own::cap;
 use crate::fold::WorkBuffer;
 
 use crate::assembly::{EnvId, Goal, Via};
@@ -1472,7 +1474,8 @@ impl<'a> Responses<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Vec, cap};
+    use alloc::vec::Vec;
+    use blaze_own::cap;
 
     use super::{
         Canon, Decode, MAX_VARS, P_WF, RespGoal, Responses, T_BOOL, T_CANON, T_FNPTR,

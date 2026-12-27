@@ -5,8 +5,8 @@
 //! trait A {}   auto trait Send {}   auto trait Sync {}   trait Iterator { type Item; }
 //! ```
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{Want, adjusts, callee, check_body, differences};
 use crate::diag::DiagCode;
@@ -50,7 +50,7 @@ fn rows() -> (Fx, Rows) {
 
 /// The objects of `object_order_and_repeats_make_no_new_type`, made by `make` (the constructor
 /// or the planted bug's): the differences from the Reference's answer, one line each.
-fn order_differences(make: fn(&mut Fx, &[PTy]) -> PTy) -> Vec<std::string::String> {
+fn order_differences(make: fn(&mut Fx, &[PTy]) -> PTy) -> Vec<alloc::string::String> {
     let (mut fx, r) = rows();
     let one = make(&mut fx, &[r.a, r.send, r.sync]);
     let mut out = Vec::new();
@@ -65,10 +65,10 @@ fn order_differences(make: fn(&mut Fx, &[PTy]) -> PTy) -> Vec<std::string::Strin
     }
     let (it_u8, it_u8_swapped) = (make(&mut fx, &[r.iter, r.item_u8]), make(&mut fx, &[r.item_u8, r.iter]));
     if it_u8 != it_u8_swapped {
-        out.push(std::string::String::from("the binding written first made another type"));
+        out.push(alloc::string::String::from("the binding written first made another type"));
     }
     if make(&mut fx, &[r.iter, r.item_u16]) == it_u8 {
-        out.push(std::string::String::from("dyn Iterator<Item = u16> is dyn Iterator<Item = u8>"));
+        out.push(alloc::string::String::from("dyn Iterator<Item = u16> is dyn Iterator<Item = u8>"));
     }
     out
 }

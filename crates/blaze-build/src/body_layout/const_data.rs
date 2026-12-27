@@ -8,7 +8,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::Int;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::scratch as scratch_vec;
 use crate::u32_to_usize;
 

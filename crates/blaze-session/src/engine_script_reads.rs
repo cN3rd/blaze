@@ -63,7 +63,8 @@ use blaze_ids::ContentId;
 use blaze_mem::Frame;
 use blaze_own::BoxCompat;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 use blaze_proc_macro::script_sandbox;
 use std::path::Path;
 
@@ -582,13 +583,13 @@ pub(crate) fn keep_rows_with<'r>(
     out: &mut Rows<'_>,
 ) {
     let alloc = *out.rows.allocator();
-    let mut fresh_unique: blaze_own::BTreeMap<(ReadKind, &'r str), ContentId, _> =
-        blaze_own::BTreeMap::new_in(alloc);
+    let mut fresh_unique: std::collections::BTreeMap<(ReadKind, &'r str), ContentId, _> =
+        std::collections::BTreeMap::new_in(alloc);
     for (kind, path, answer) in fresh_scripts {
         fresh_unique.entry((kind, path)).or_insert(answer);
     }
-    let mut seen: blaze_own::BTreeSet<(ReadKind, &str), _> = blaze_own::BTreeSet::new_in(alloc);
-    let mut seen_more: blaze_own::BTreeSet<Name, _> = blaze_own::BTreeSet::new_in(alloc);
+    let mut seen: std::collections::BTreeSet<(ReadKind, &str), _> = std::collections::BTreeSet::new_in(alloc);
+    let mut seen_more: std::collections::BTreeSet<Name, _> = std::collections::BTreeSet::new_in(alloc);
     for followed in followed.into_iter() {
         for leaf in followed.rows.iter() {
             let Some(kind) = ReadKind::of_leaf(leaf.kind) else { continue };
@@ -827,7 +828,7 @@ impl<'f> Served<'f> {
         frame: &'f Frame,
     ) -> Result<Served<'f>, script_sandbox::RootUnresolved> {
         let root = script_sandbox::RealRoot::of_start(checkout, blaze_own::planted::NoPlant)?;
-        Ok(Served::Root(blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(root, frame))))
+        Ok(Served::Root(std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(root, frame))))
     }
 
     /// The root as text, for what prints it or names a folder from it (engine_check.rs's shown
@@ -843,8 +844,8 @@ impl<'f> Served<'f> {
     /// resolved path, never a second resolution.
     pub(crate) fn within<'g>(self, frame: &'g Frame) -> Served<'g> {
         match self {
-            Served::Root(root) => Served::Root(blaze_own::Box::into_bump_ref(
-                blaze_own::Box::new_in(root.clone(), frame),
+            Served::Root(root) => Served::Root(std::boxed::Box::into_bump_ref(
+                std::boxed::Box::new_in(root.clone(), frame),
             )),
             Served::Simulated => Served::Simulated,
         }
@@ -896,7 +897,7 @@ pub(crate) struct CheckoutSweep<'t, 'f> {
     root_abs: Option<&'f str>,
     /// Each status question asked this command, by its key ([`status_key`]): the answer's
     /// digest (the cell's), and the answer.
-    status: blaze_own::BTreeMap<ContentId, (ContentId, StatusCell<'t>), &'f Frame>,
+    status: std::collections::BTreeMap<ContentId, (ContentId, StatusCell<'t>), &'f Frame>,
     /// The answers the last command kept, by question key (sorted), or why there are none.
     previous: Result<Scratch<(ContentId, git::StatusAnswer<'t>)>, NoCoverage>,
     /// The checkout's journal this command ([`CheckoutSweep::prepare`]); `None`: no place.
@@ -1257,7 +1258,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         Self {
             tree,
             root_abs: None,
-            status: blaze_own::BTreeMap::new_in(frame),
+            status: std::collections::BTreeMap::new_in(frame),
             previous: Err(NoCoverage::NotRead),
             journal: None,
             counts: StatusCounts::NONE,

@@ -3,14 +3,16 @@
 //! arm"; the same row with a site nothing places names the item and byte; a row with no site
 //! names the construct alone; a `brk` with no row says only the reason.
 
-use std::boxed::Box;
+use alloc::boxed::Box;
 
 use blaze_code::record::{Held, TrapKind, TrapRow};
 use blaze_code::trap;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::fault::{Fault, Placed, Signal, Spot};
 use blaze_launch::wire::run::Symbol;
-use blaze_own::{Erased, Inline, Vec};
+use blaze_own::Erased;
+use blaze_own::Inline;
+use alloc::vec::Vec;
 use blaze_tier::record::{Emitted, Sealed, encode, seal};
 use blaze_typeck::ItemKey;
 
@@ -54,7 +56,7 @@ fn trap_record(alloc: blaze_own::Alloc<'_>) -> Sealed<'_> {
     seal(record).unwrap_or_else(|e| panic!("the record seals: {e:?}"))
 }
 
-fn said(offset: u64, placing: bool, bytes: &[u8]) -> std::string::String {
+fn said(offset: u64, placing: bool, bytes: &[u8]) -> alloc::string::String {
     let at = Spot { placed: Placed::Code, symbol: Symbol(FUNCTION), record: RecordId([0x2d; 32]), offset };
     let fault = Fault { signal: Signal::Trap, pc: Some(0x1000 + offset), at: Some(at), address: 0x1000 + offset, touched: Some(at), write: None, code: None, regs: None, callers: None };
     std::format!("{}", report::<core::convert::Infallible, Box<str>>(fault, &mut World { placing }, Some(Ok(bytes))))

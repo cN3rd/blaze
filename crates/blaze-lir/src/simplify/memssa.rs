@@ -32,7 +32,9 @@ use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, Erased, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 use crate::GuardedVec;
 use super::{scratch_filled, scratch_vec};
 
@@ -1325,7 +1327,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         &self,
         header: u32,
         in_loop: &mut [bool],
-        out_body: &mut blaze_own::cap::Vec<u32>,
+        out_body: &mut alloc::vec::Vec<u32>,
         visits_left: &mut [u8]
     ) -> Result<Option<(u32, u32)>, OpaqueLoop>
     {
@@ -1633,7 +1635,7 @@ fn emit_int_const<A: Allocator>(
     push_data_inst(func, iconst_wide_op, ty, start, loc)
 }
 
-fn clear_partition(writes: &mut blaze_own::cap::Vec<ActiveWrite>, target: Partition) {
+fn clear_partition(writes: &mut alloc::vec::Vec<ActiveWrite>, target: Partition) {
     let mut i = 0;
     while i < writes.len() {
         if writes.get(i).is_some_and(|w| w.partition == target) {
@@ -1648,7 +1650,7 @@ fn clear_partition(writes: &mut blaze_own::cap::Vec<ActiveWrite>, target: Partit
 /// Uniform `MemsetByte` ranges are split around `[off, off + len)` when within capacity so
 /// untouched sub-ranges remain foldable; SSA writes overlapping `[off, off + len)` are removed.
 fn clobber_slot_range(
-    writes: &mut blaze_own::cap::Vec<ActiveWrite>,
+    writes: &mut alloc::vec::Vec<ActiveWrite>,
     slot: u32,
     off: i64,
     len: i64
@@ -1734,7 +1736,7 @@ fn clobber_slot_range(
 /// Invalidates Heap active writes that may alias `loc` (never touches `NonEscapingSlot`s or
 /// `ImmutableData`).
 fn clobber_heap_by_loc<A: Allocator + Copy>(
-    writes: &mut blaze_own::cap::Vec<ActiveWrite>,
+    writes: &mut alloc::vec::Vec<ActiveWrite>,
     alias: &AliasAnalysis<A>,
     loc: MemLoc,
 ) {
@@ -1765,7 +1767,7 @@ fn clobber_heap_by_loc<A: Allocator + Copy>(
 /// length bulk writes `Memcpy`/`Memmove`/`Memset` and escaped slot lifetime markers; never
 /// touches `NonEscapingSlot`s or `ImmutableData`).
 fn clobber_heap_by_base<A: Allocator + Copy>(
-    writes: &mut blaze_own::cap::Vec<ActiveWrite>,
+    writes: &mut alloc::vec::Vec<ActiveWrite>,
     alias: &AliasAnalysis<A>,
     dst_base: BaseObj,
 ) {
@@ -1787,7 +1789,7 @@ fn clobber_heap_by_base<A: Allocator + Copy>(
 /// perform a foreign access; under an active protector a foreign write is UB, so active
 /// stores and dominating loads on protected non-escaping `Param`s survive opaque calls.
 fn clobber_heap_across_opaque_call<A: Allocator + Copy>(
-    writes: &mut blaze_own::cap::Vec<ActiveWrite>,
+    writes: &mut alloc::vec::Vec<ActiveWrite>,
     alias: &AliasAnalysis<A>,
 ) {
     let mut i = 0;
@@ -1804,7 +1806,7 @@ fn clobber_heap_across_opaque_call<A: Allocator + Copy>(
 }
 
 #[inline]
-fn push_active_write(writes: &mut blaze_own::cap::Vec<ActiveWrite>, w: ActiveWrite)
+fn push_active_write(writes: &mut alloc::vec::Vec<ActiveWrite>, w: ActiveWrite)
 {
     if writes.len() >= MAX_ACTIVE_WRITES {
         let _ = writes.swap_remove(0);
@@ -1835,9 +1837,9 @@ fn scan_loop_modifications<A: Allocator + Copy>(
     alias: &AliasAnalysis<A>,
     loop_body: &[u32],
     mod_slot: &mut [u32],
-    heap_stores: &mut blaze_own::cap::Vec<MemLoc>,
-    heap_bulk_bases: &mut blaze_own::cap::Vec<BaseObj>,
-    clobbered_escaped_slots: &mut blaze_own::cap::Vec<u32>
+    heap_stores: &mut alloc::vec::Vec<MemLoc>,
+    heap_bulk_bases: &mut alloc::vec::Vec<BaseObj>,
+    clobbered_escaped_slots: &mut alloc::vec::Vec<u32>
 ) -> LoopModSummary
 {
     heap_stores.clear();
@@ -1962,7 +1964,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
 
     // Map each non-escaping slot to a compact index `0..ne_count` for SoA per-block version matrix.
     let mut slot_to_ne = scratch_filled(nslots, NONE, wave_alloc);
-    let mut ne_to_slot = {  blaze_own::cap::Vec::with_capacity(alias.non_escaping_count) };
+    let mut ne_to_slot = {  alloc::vec::Vec::with_capacity(alias.non_escaping_count) };
     // Bound both exit versions and phi operands. Above budget keep local
     // forwarding, but never build a per-slot version graph at joins.
     let track_cross_block_slots = alias.non_escaping_count > 0
@@ -1990,22 +1992,22 @@ fn forward_loads_memssa<A: Allocator + Copy>(
     } else {
         scratch_vec(0, wave_alloc)
     };
-    let mut exit_write_pool = { blaze_own::cap::Vec::<ActiveWrite>::new() };
+    let mut exit_write_pool = { alloc::vec::Vec::<ActiveWrite>::new() };
     let mut exit_write_start = scratch_filled(blocks, 0u32, wave_alloc);
     let mut exit_write_len = scratch_filled(blocks, 0u32, wave_alloc);
     let mut block_done = scratch_filled(blocks, false, wave_alloc);
 
     // Scratch buffers reused across blocks (zero per-block heap churn).
-    let mut cur_writes = {  blaze_own::cap::Vec::with_capacity(32) };
+    let mut cur_writes = {  alloc::vec::Vec::with_capacity(32) };
     let mut cur_slot_ver = scratch_filled(ne_count, MemVersion::LIVE_ON_ENTRY, wave_alloc);
-    let mut phi_scratch = { blaze_own::cap::Vec::new() };
+    let mut phi_scratch = { alloc::vec::Vec::new() };
     let mut loop_in_scratch = scratch_filled(blocks, false, wave_alloc);
-    let mut loop_body_scratch = { blaze_own::cap::Vec::new() };
+    let mut loop_body_scratch = { alloc::vec::Vec::new() };
     let mut visits_left = scratch_filled(blocks, MAX_LOOP_VISITS, wave_alloc);
     let mut loop_mod_slot = scratch_filled(nslots, NONE, wave_alloc);
-    let mut loop_heap_stores = { blaze_own::cap::Vec::new() };
-    let mut loop_heap_bulk_bases = { blaze_own::cap::Vec::new() };
-    let mut loop_clobbered_escaped = { blaze_own::cap::Vec::new() };
+    let mut loop_heap_stores = { alloc::vec::Vec::new() };
+    let mut loop_heap_bulk_bases = { alloc::vec::Vec::new() };
+    let mut loop_clobbered_escaped = { alloc::vec::Vec::new() };
 
     // Walk reachable blocks in RPO order!
     for &b in &cfg.graph.rpo {
@@ -2998,7 +3000,7 @@ fn slot_interval_fully_covered(killed: &[KilledInterval], slot: u32, lo: i64, le
     cursor >= hi
 }
 
-fn clear_killed_partition(killed: &mut blaze_own::cap::Vec<KilledInterval>, target: Partition) {
+fn clear_killed_partition(killed: &mut alloc::vec::Vec<KilledInterval>, target: Partition) {
     let mut i = 0;
     while i < killed.len() {
         if killed.get(i).is_some_and(|k| k.partition == target) {
@@ -3011,7 +3013,7 @@ fn clear_killed_partition(killed: &mut blaze_own::cap::Vec<KilledInterval>, targ
 
 /// Removes or splits killed intervals in `NonEscapingSlot(slot)` that overlap read `[r_lo, r_lo + r_len)`.
 fn expose_slot_read(
-    killed: &mut blaze_own::cap::Vec<KilledInterval>,
+    killed: &mut alloc::vec::Vec<KilledInterval>,
     slot: u32,
     r_lo: i64,
     r_len: i64
@@ -3104,7 +3106,7 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
 
     let mut kill = scratch_filled(len, false, wave_alloc);
     let mut killed_count = 0u32;
-    let mut killed_ivs = {  blaze_own::cap::Vec::with_capacity(16) };
+    let mut killed_ivs = {  alloc::vec::Vec::with_capacity(16) };
     // Tag overrides by block so untouched slots cost nothing at block entry.
     let mut slot_live_after = scratch_filled(nslots, (NONE, false), wave_alloc);
 
@@ -3520,10 +3522,10 @@ fn hoist_invariant_loads_ssa<A: Allocator + Copy>(
     let mut total_hoisted = 0u32;
 
     let mut in_loop = scratch_filled(blocks, false, wave_alloc);
-    let mut body = { blaze_own::cap::Vec::new() };
+    let mut body = { alloc::vec::Vec::new() };
     let mut visits_left = scratch_filled(blocks, MAX_LOOP_VISITS, wave_alloc);
-    let mut store_locs = { blaze_own::cap::Vec::new() };
-    let mut bulk_dst_bases = { blaze_own::cap::Vec::new() };
+    let mut store_locs = { alloc::vec::Vec::new() };
+    let mut bulk_dst_bases = { alloc::vec::Vec::new() };
     let mut clobbered_slots = scratch_filled(view.slots.len(), NONE, wave_alloc);
     let mut reached = scratch_filled(len, NONE, wave_alloc);
     // Bound pairwise disjointness proofs across the function. Reserve the

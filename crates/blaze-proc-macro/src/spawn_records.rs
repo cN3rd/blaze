@@ -6,7 +6,8 @@
 //! key already holding other bytes is refused naming the key (rule 21): two answers under one
 //! key mean the key misses an input, and the fix is the key.
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::guarded::{Scratch, guard};
 use blaze_build_script::spawn::{Executor, Files, Seen, SpawnAnswer, SpawnRefused, SpawnRequest, Status};
 

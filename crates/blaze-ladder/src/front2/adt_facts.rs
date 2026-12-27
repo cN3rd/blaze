@@ -20,7 +20,7 @@
 //! The core is sans-IO: [`AdtFactsInput`] is filled by the driver (borrows.rs
 //! `adt_facts_of`), then [`AdtFactsInput::solve`] makes the [`AdtFactsTable`].
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_own::Alloc;
 use blaze_typeck as tc;
 use tc::{ContentHash, StableHasher};

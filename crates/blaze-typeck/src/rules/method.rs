@@ -40,7 +40,7 @@
 use hashbrown::HashSet;
 use blaze_own::Alloc;
 #[cfg(test)]
-use blaze_own::Vec;
+use alloc::vec::Vec;
 
 use crate::body::Segment;
 use crate::columns::AdjustKind;
@@ -432,7 +432,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// `probe_op` in `Mode::MethodCall`: the pick, or the code of the error.
     fn probe_method<'s>(
-        &mut self, steps: &'s mut blaze_own::cap::Vec<Step>, limit: bool, name: Name, scope: ScopeId,
+        &mut self, steps: &'s mut alloc::vec::Vec<Step>, limit: bool, name: Name, scope: ScopeId,
     ) -> Result<Result<Pick<'s>, Miss>, Stop> {
         let mut unsize_at = None;
         if let Some(last) = steps.last().copied() {

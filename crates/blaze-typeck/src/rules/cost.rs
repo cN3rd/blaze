@@ -369,7 +369,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn cached_cost(
         &mut self,
         callee: ItemKey,
-        cache: &mut blaze_own::cap::Vec<(ItemKey, CostContract)>,
+        cache: &mut alloc::vec::Vec<(ItemKey, CostContract)>,
     ) -> Result<CostContract, Stop> {
         if let Some(&(_, c)) = cache.iter().find(|&&(k, _)| k == callee) {
             return Ok(c);

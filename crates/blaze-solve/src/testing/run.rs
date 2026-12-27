@@ -135,7 +135,7 @@ fn run_case<T: Tys>(case: &CaseA, decls: &[(u32, &DeclA)], tys: &mut T) -> Parse
     let mut scratch = Scratch::new_in(alloc);
     let mut vars: HashMap<String, crate::term::Ty> = HashMap::new();
     let mut solver = Solver::new_in(alloc);
-    let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+    let mut reads: alloc::vec::Vec<Read, Alloc<'static>> = alloc::vec::Vec::new_in(alloc);
     let param_indices = name_indices(&case.params);
     let sc = ScopeLookup { params: &param_indices, bound: None };
     let mut clauses: Vec<Clause> = Vec::new();

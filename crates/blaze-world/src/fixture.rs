@@ -7,7 +7,7 @@
 //! per path.
 
 use std::string::{String as StdString, ToString};
-use std::vec::Vec as StdVec;
+use alloc::vec::Vec as StdVec;
 
 use blaze_fetch::Mode;
 use blaze_fetch::pack::{Builder, Kind, Limits};

@@ -2,7 +2,8 @@
 //! both an emission context and a concrete collection binding in that function.
 
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::func_scan::{find_for_in_kw, find_stmt_semi, skip_let_type_to_eq};
 use super::parallel_maps::for_each_fn_param_type;

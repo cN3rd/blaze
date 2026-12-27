@@ -15,7 +15,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Vec;
+use alloc::vec::Vec;
 
 use crate::ids::ItemKey;
 use crate::portable::PTy;

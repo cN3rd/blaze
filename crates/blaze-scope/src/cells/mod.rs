@@ -18,7 +18,11 @@
 use core::fmt;
 
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::{ABTreeMap, ABTreeSet, Alloc, Int, blaze_int::idx};
+use blaze_own::ABTreeMap;
+use blaze_own::ABTreeSet;
+use blaze_own::Alloc;
+use blaze_own::Int;
+use blaze_own::blaze_int::idx;
 use blaze_surface::{CallRole, DeclsBuilder, SurfaceError};
 
 use crate::blocks::ModuleOrigin;

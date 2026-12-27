@@ -948,7 +948,7 @@ fn emit_switch_head<A: Allocator + Copy>(
     };
 
     let j_params = view.params(Block(sw.join));
-    let mut merged = {  blaze_own::cap::Vec::with_capacity(j_params.len()) };
+    let mut merged = {  alloc::vec::Vec::with_capacity(j_params.len()) };
 
     for k in 0..j_params.len() {
         let default_val = resolve_val(val_map, at_u32(view.extra, sw.default_join_args_at + k));
@@ -1116,7 +1116,7 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
 
     let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
     let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
-    let mut param_aliases = { blaze_own::cap::Vec::new() };
+    let mut param_aliases = { alloc::vec::Vec::new() };
     let mut canonicalized = 0u32;
 
     let head = match pat {
@@ -1244,7 +1244,7 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
                 EmitVal::Pending(_) => NONE,
             };
             let j_params = view.params(Block(join));
-            let mut merged_vals = {  blaze_own::cap::Vec::with_capacity(t_args_old.len()) };
+            let mut merged_vals = {  alloc::vec::Vec::with_capacity(t_args_old.len()) };
             for k in 0..t_args_old.len() {
                 let tv_old = at_u32(t_args_old, k);
                 let ev_old = at_u32(e_args_old, k);
@@ -1322,7 +1322,7 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
     let (d, d_taken) = if taken_by_block.is_empty() {
         (dead(func.view(), alloc)?, super::scratch_vec(0, wave_alloc))
     } else {
-        let mut func_taken = {  blaze_own::cap::Vec::with_capacity(blocks) };
+        let mut func_taken = {  alloc::vec::Vec::with_capacity(blocks) };
         for b in 0..blocks {
             let bias = if to_u32(b) == head {
                 u16::MAX
@@ -1708,7 +1708,7 @@ fn balance_select_chains_once<A: Allocator + Copy>(
     let mut claimed = super::scratch_filled(len, false, wave_alloc);
     let mut skip = super::scratch_filled(len, false, wave_alloc);
     let mut rewrite_idx = super::scratch_filled(len, NONE, wave_alloc);
-    let mut rewrites = { blaze_own::cap::Vec::new() };
+    let mut rewrites = { alloc::vec::Vec::new() };
 
     for b in 0..blocks {
         let range = view.block(Block(to_u32(b)));

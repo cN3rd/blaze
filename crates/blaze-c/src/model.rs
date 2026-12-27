@@ -23,7 +23,7 @@ use blaze_format_core::declared::Reflected;
 use blaze_format_core::{Part, Record, SchemaHash, schema_of};
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::place::{PlaceError, RelPath, Root};
 use crate::{NONE, at, narrow};

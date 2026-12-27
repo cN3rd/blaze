@@ -56,7 +56,12 @@ use blaze_ladder::run::special::{MakerKind, MakerStart};
 use blaze_ladder::run::RunError;
 use blaze_launch::Slot;
 use blaze_mem::{Arena, Frame};
-use blaze_own::{Alloc, CachePadded, Heap, SharedAlloc, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::CachePadded;
+use blaze_own::Heap;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 use blaze_run::jit_sched::TierUpWorkerId;
 use blaze_typeck::ItemKey;
 use blaze_core::linked::channel::WakePipe;
@@ -828,7 +833,7 @@ impl HitProgramAirLane {
         }
     }
 
-    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) {
+    fn drain(&self, out: &mut std::vec::Vec<blaze_cas::Key>) {
         let end = self.written.load(Ordering::Acquire);
         let mut cur = self.drained.load(Ordering::Acquire);
         while cur < end {
@@ -890,7 +895,7 @@ impl HitProgramAirLog {
         }
     }
 
-    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) {
+    fn drain(&self, out: &mut std::vec::Vec<blaze_cas::Key>) {
         for lane in self.lanes.iter() {
             lane.drain(out);
         }
@@ -969,7 +974,7 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
         self
     }
 
-    pub(crate) fn drain_hit_program_air(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) {
+    pub(crate) fn drain_hit_program_air(&self, out: &mut std::vec::Vec<blaze_cas::Key>) {
         self.hit_program_air.drain(out);
     }
 
@@ -2237,14 +2242,14 @@ fn suite_refused(tabled: ItemKey, why: &'static str) -> WalkError<RunError> {
 /// All `MakerStart::Direct(_)` tests in the same suite share ONE resident maker retargeted via
 /// `set_direct_entry`.
 pub(in crate::code_pool) struct SuiteMakersCache<M> {
-    kept: blaze_own::cap::Vec<(SuiteId, MakerKind, M)>,
+    kept: std::vec::Vec<(SuiteId, MakerKind, M)>,
     cap: usize,
     evicted: bool,
 }
 
 impl<M> SuiteMakersCache<M> {
     pub(in crate::code_pool) fn new(_alloc: Alloc<'static>, cap: usize) -> Self {
-        Self { kept: blaze_own::cap::Vec::new(), cap: cap.max(1), evicted: false }
+        Self { kept: std::vec::Vec::new(), cap: cap.max(1), evicted: false }
     }
 
     #[inline]

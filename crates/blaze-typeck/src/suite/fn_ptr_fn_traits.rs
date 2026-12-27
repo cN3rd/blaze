@@ -14,7 +14,7 @@
 //! fn with_sysv(f: extern "sysv64" fn(u8) -> u16);
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

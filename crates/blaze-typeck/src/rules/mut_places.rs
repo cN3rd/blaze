@@ -49,7 +49,7 @@
 //! adjustments are scanned once. No recursion: work lists.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::body::{Expr, Pat, Stmt, UnOp};
 use crate::columns::AdjustKind;

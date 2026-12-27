@@ -1,6 +1,7 @@
 //! Mach-O constants and export trie encoding, independent of native C images.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::bytes;
 
 /// `BIND_SPECIAL_DYLIB_FLAT_LOOKUP` (-2) in `dyld_chained_import_addend64`'s 16-bit

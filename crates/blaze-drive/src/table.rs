@@ -14,8 +14,10 @@
 use core::alloc::Allocator;
 use core::cell::Cell;
 
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, Erased};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
 
 use crate::key::{Key, Name};
 
@@ -450,7 +452,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let limit = usize::try_from(u32::MAX)?;
         {
-            let mut indices = TableIndices::U32(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0, 3)));
+            let mut indices = TableIndices::U32(alloc::vec::Vec::from_iter(core::iter::repeat_n(0, 3)));
             let first = indices.set(0, limit - 1, alloc);
             let compact = matches!(&indices, TableIndices::U32(_));
             let second = indices.set(1, limit, alloc);

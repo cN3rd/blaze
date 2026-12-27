@@ -362,8 +362,8 @@ pub(super) fn visit_labels(
 /// One round's inference context, made in this frame and boxed in `alloc`: the caller's frame
 /// holds the box's two words ([`check_rounds_as`]).
 #[inline(never)]
-fn infer_boxed_fresh<'r>(alloc: blaze_own::Alloc<'r>) -> blaze_own::Box<tc::InferCtxIn<'r, 'r>, blaze_own::Alloc<'r>> {
-    blaze_own::Box::new_in(InferCtx::analysis_in(alloc), alloc)
+fn infer_boxed_fresh<'r>(alloc: blaze_own::Alloc<'r>) -> std::boxed::Box<tc::InferCtxIn<'r, 'r>, blaze_own::Alloc<'r>> {
+    std::boxed::Box::new_in(InferCtx::analysis_in(alloc), alloc)
 }
 
 /// One round's inference context reusing a stretch [`tc::infer::FactCache<'static>`] while keeping
@@ -372,11 +372,11 @@ fn infer_boxed_fresh<'r>(alloc: blaze_own::Alloc<'r>) -> blaze_own::Box<tc::Infe
 fn infer_boxed_reused<'r>(
     alloc: blaze_own::Alloc<'r>,
     facts: tc::infer::FactCache<'static>,
-) -> blaze_own::Box<tc::InferCtxIn<'r, 'static>, blaze_own::Alloc<'r>> {
-    blaze_own::Box::new_in(tc::InferCtxIn::analysis_with_facts_in(alloc, facts), alloc)
+) -> std::boxed::Box<tc::InferCtxIn<'r, 'static>, blaze_own::Alloc<'r>> {
+    std::boxed::Box::new_in(tc::InferCtxIn::analysis_with_facts_in(alloc, facts), alloc)
 }
 
-const _: () = assert!(core::mem::size_of::<blaze_own::Box<InferCtx<'static>, blaze_own::Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<std::boxed::Box<InferCtx<'static>, blaze_own::Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
 
 /// Per-round inference context that optionally borrows `store.stretch_facts` (strictly
 /// single-threaded inside one worker's stretch, zero TLS/statics/unsafe). Recursive checks see
@@ -384,11 +384,11 @@ const _: () = assert!(core::mem::size_of::<blaze_own::Box<InferCtx<'static>, bla
 /// and returns the cache to `store.stretch_facts`.
 enum RoundCx<'r> {
     Reused {
-        cx: blaze_own::Box<tc::InferCtxIn<'r, 'static>, blaze_own::Alloc<'r>>,
+        cx: std::boxed::Box<tc::InferCtxIn<'r, 'static>, blaze_own::Alloc<'r>>,
         committed: bool,
     },
     Fresh {
-        cx: blaze_own::Box<tc::InferCtxIn<'r, 'r>, blaze_own::Alloc<'r>>,
+        cx: std::boxed::Box<tc::InferCtxIn<'r, 'r>, blaze_own::Alloc<'r>>,
     },
 }
 
@@ -530,7 +530,7 @@ impl<'r> RoundCx<'r> {
 
     fn restore_to(self, slot: &mut Option<tc::infer::FactCache<'static>>) {
         if let RoundCx::Reused { cx, committed } = self {
-            let mut facts = blaze_own::Box::into_inner(cx).into_facts();
+            let mut facts = std::boxed::Box::into_inner(cx).into_facts();
             facts.end_body_reuse(committed);
             *slot = Some(facts);
         }
@@ -3929,7 +3929,8 @@ mod round_cap_tests {
 #[cfg(test)]
 mod replay_read_tests {
     use super::{ItemKey, Name, Question, merge_read_rows};
-    use blaze_own::{Soa, testing::heap};
+    use blaze_own::Soa;
+    use blaze_own::testing::heap;
 
     use blaze_typeck::{ReadList, Shape};
 

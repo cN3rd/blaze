@@ -5,8 +5,11 @@
 //! the pinned library's `find_eh_action` (library/std/src/sys/personality/dwarf/eh.rs,
 //! nightly-2026-10-27), quoted in eh.rs. A planted bug, a pad one instruction late, is caught.
 
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, FixedVec, LinearGuard};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::FixedVec;
+use blaze_own::LinearGuard;
 
 use crate::eh::{self, EhError, Placed};
 use crate::record::Pad;

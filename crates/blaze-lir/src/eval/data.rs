@@ -102,9 +102,9 @@ pub(super) struct Data<'s, A: Allocator> {
 impl<'s, A: Allocator + Clone> Data<'s, A> {
     pub(super) fn new_in(alloc: A, grant: blaze_own::Alloc<'s>) -> Data<'s, A> {
         Data {
-            fixed: crate::guard_vec(blaze_own::cap::Vec::new(), grant),
+            fixed: crate::guard_vec(alloc::vec::Vec::new(), grant),
             placed: Map::with_hasher_in(FixedState::default(), alloc),
-            funcs: crate::guard_vec(blaze_own::cap::Vec::new(), grant),
+            funcs: crate::guard_vec(alloc::vec::Vec::new(), grant),
         }
     }
 
@@ -155,7 +155,7 @@ impl<'a, A: Allocator + Clone> Run<'a, '_, A> {
             return Ok(id);
         }
         let id = self.make(inst, first)?;
-        let mut work = crate::guard_vec(blaze_own::cap::Vec::new(), self.memory.grant);
+        let mut work = crate::guard_vec(alloc::vec::Vec::new(), self.memory.grant);
         if work.try_reserve(1).is_err() {
             return Err(self.refuse(inst, "a relocation queue beyond the evaluator's capacity"));
         }

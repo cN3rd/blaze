@@ -13,7 +13,7 @@
 //! `with_no_default_rhs_is_inferred_and_refused`, is that old form: the same body over a
 //! trait with no default, where inferring is the rule, gives E0277 (`Unsatisfied`).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::Checked;

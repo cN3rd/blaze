@@ -67,7 +67,7 @@
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use crate::guarded::Scratch;
 use blaze_run::head::ReadDigest;
 use blaze_run::plan::{Address, Config, Exit, NotKept, Ran};

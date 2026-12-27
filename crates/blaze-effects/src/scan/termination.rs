@@ -5,7 +5,8 @@
 use blaze_air::{
     AirBodyView, BinOp, Local, Operand, PlaceId, Proj, Statement, StmtKind, UnOp, Unwind, Value,
 };
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::air::{LocalSummary, length_root, local, rows, scalar, shrink_amount, unsigned_width, writes};
 use super::loops::Graph;

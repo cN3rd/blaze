@@ -37,11 +37,11 @@ fn const_param_impl_resolves_at_an_instance() {
     let usize_ = fx.usize();
     let p0 = fx.param(0);
     let r_self = fx.r(Mutbl::Not, p0);
-    let kind = fx.tr("Kind", 1, std::vec::Vec::new(), &[]);
+    let kind = fx.tr("Kind", 1, alloc::vec::Vec::new(), &[]);
     let kind_fn = fx.trait_fn(kind, "kind", true, &[r_self], u8_);
     let n1 = fx.ty(PNode::ConstParam(1));
     let arr = fx.ty(PNode::Array(p0, n1));
-    let imp = fx.imp("impl<T, const N: usize> Kind for [T; N]", 2, arr, Some((kind, &[])), &[], std::vec::Vec::new());
+    let imp = fx.imp("impl<T, const N: usize> Kind for [T; N]", 2, arr, Some((kind, &[])), &[], alloc::vec::Vec::new());
     fx.const_param(imp, 1, usize_);
     let r_arr = fx.r(Mutbl::Not, arr);
     let impl_kind = fx.impl_fn(imp, "kind", true, &[r_arr], u8_);

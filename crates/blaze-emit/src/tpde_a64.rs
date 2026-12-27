@@ -3191,7 +3191,8 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
 #[cfg(test)]
 mod tests {
     use crate::test_support::{must_ok, must_ok_msg, must_some};
-    use blaze_own::{Alloc, Vec};
+    use blaze_own::Alloc;
+    use alloc::vec::Vec;
     use blaze_tier::record::{RelocKind, encode, read};
     use blaze_tier::{Arch, Machine, Os};
 

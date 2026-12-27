@@ -7,7 +7,8 @@ use std::sync::{Arc, OnceLock};
 
 use hashbrown::HashMap;
 use blaze_id::ItemKey as LibKey;
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 use crate::guarded::SharedVec;
 use blaze_typeck::ItemKey;
 

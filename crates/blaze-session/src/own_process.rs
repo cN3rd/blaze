@@ -83,9 +83,10 @@ use blaze_launch::wire::{LONGEST_FRAME, List, RecordId, split};
 use blaze_mem::Arena;
 use blaze_own::cap::{Soa, Vec as CapVec};
 use blaze_own::pod;
-use blaze_own::{
-    Alloc, BrandedAlloc, SharedAlloc, Vec,
-};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_run::jit_sched::{
     DemandFailWhy, JitConfig, JitEffect, JitEvent, JitScheduler, JitWorkerId, RunId, TierUpWorkerId, Waiter,
 };
@@ -4111,7 +4112,7 @@ struct LiveTieredPool<'l, 's, 'p, 'n, 'h, 'b, 't> {
     machine: ExportLtoMachine,
     pool_config: JitConfig,
     heap: &'static blaze_own::Heap,
-    wake: Option<blaze_own::Arc<WakePipe, SharedAlloc<'static>>>,
+    wake: Option<std::sync::Arc<WakePipe, SharedAlloc<'static>>>,
     pool: Option<TieredJitPool<'s, 'n, 't, crate::run_ids::Runnable, WorkerTypedBatch>>,
     cached_lir_pool: Option<CachedLirTierPool<'s, 't>>,
     pending_typed: &'l mut GuardedVec<WorkerTypedBatch>,
@@ -4126,16 +4127,16 @@ where
     'n: 's,
     't: 's,
 {
-    fn ensure_wake(&mut self) -> Result<blaze_own::Arc<WakePipe, SharedAlloc<'static>>, LoopError> {
+    fn ensure_wake(&mut self) -> Result<std::sync::Arc<WakePipe, SharedAlloc<'static>>, LoopError> {
         if let Some(wake) = self.wake.as_ref() {
-            return Ok(blaze_own::Arc::clone(wake));
+            return Ok(std::sync::Arc::clone(wake));
         }
         let shared = self.heap.shared();
-        let wake = blaze_own::Arc::new_in(
+        let wake = std::sync::Arc::new_in(
             WakePipe::new().map_err(|err| tiered_jit_error([0; 32], TieredJitError::WakePipe(err), shared))?,
             shared,
         );
-        self.wake = Some(blaze_own::Arc::clone(&wake));
+        self.wake = Some(std::sync::Arc::clone(&wake));
         Ok(wake)
     }
 
@@ -8731,7 +8732,7 @@ mod tests {
         std::thread::scope(|scope| {
             let pool_clock = PoolClock::new();
             let wake = match WakePipe::new() {
-                Ok(w) => blaze_own::Arc::new_in(w, shared),
+                Ok(w) => std::sync::Arc::new_in(w, shared),
                 Err(err) => panic!("wake: {err:?}"),
             };
             let pool = match CodePool::start_cached_lir_tier(

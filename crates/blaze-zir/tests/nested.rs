@@ -7,7 +7,9 @@ mod tests {
         self,
         NestedEnd, NestedKind, after_first_top_level_comma, may_declare_format_args, scan,
     };
-    use blaze_own::{Int, cap::{String, Vec}};
+    use blaze_own::Int;
+    use std::string::String;
+    use std::vec::Vec;
 
     fn shape(text: &str) -> (bool, Vec<u8>) {
         let alloc = blaze_own::testing::heap().alloc();

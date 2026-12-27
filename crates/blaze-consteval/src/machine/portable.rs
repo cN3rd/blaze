@@ -5,7 +5,10 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use hashbrown::HashMap;
-use blaze_own::{Alloc, AllocFailure, Erased, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use blaze_own::cap;
 
 use super::{scratch_failure, scratch_vec};
 use blaze_ty::unified::{ConstValId, InternPool, MonoKeyId, PoolTyId};

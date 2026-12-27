@@ -1,7 +1,9 @@
 //! Storage for independent analyses. A body may finish, suspend with holes, or
 //! unwind. Only a completed callback can put columns back into the idle slot.
 
-use blaze_own::{Alloc, Box, Vec};
+use blaze_own::Alloc;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 
 use super::{FulfillError, InferCtx, Obligation, Pred, STy, State};
 

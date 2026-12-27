@@ -10,7 +10,7 @@
 //! extern "C" fn h(x: u8) -> u8;
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, adjusts, check_body, expect};
 use crate::diag::DiagCode;
@@ -168,7 +168,7 @@ fn no_coercion_across_abis_or_from_unsafe() {
 
 /// `{ let y: u8 = ..; let f: H fn(u8) -> u8 = |x| BODY; }`: the closure's diagnostics and its
 /// adjustments. `capture`: BODY is `y` (a local of the enclosing body), else `x`.
-fn closure_to(h: FnPtrHeader, capture: bool) -> (Vec<DiagCode>, std::string::String) {
+fn closure_to(h: FnPtrHeader, capture: bool) -> (Vec<DiagCode>, alloc::string::String) {
     let (fx, main) = world();
     let mut b = Bb::new();
     let u8_ = b.ty(PNode::Uint(UintTy::U8));

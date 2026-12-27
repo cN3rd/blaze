@@ -3,7 +3,8 @@ use core::alloc::Allocator;
 use blaze_typeck::typed_body::{
     AirTy, Callee, ConstKind, ItemId, PortableTy, Range, RefEntry, ref_kind,
 };
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_typeck::infer::assoc_def;
 use blaze_typeck::{FloatTy, IntTy, ItemKey, List, Mutbl, PNode, PTy, UintTy};
 

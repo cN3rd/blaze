@@ -6,8 +6,12 @@
 use blaze_own::cap::VecInCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, CloneIn, DropWith, Vec, blaze_int::Cast};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::CloneIn;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
+use blaze_own::blaze_int::Cast;
+use alloc::vec::Vec as CapVec;
 use crate::{scratch_vec, table_index, u32_to_usize};
 use crate::checked_record::{float_tag, mutbl_tag};
 
@@ -16,7 +20,7 @@ use crate::hash::{ContentHash, StableHasher};
 use crate::ids::{ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, RecordSchema, UintTy};
 use crate::intern::ListIndex;
 use hashbrown::HashMap;
-use blaze_own::Box;
+use alloc::boxed::Box;
 use core::cell::{Cell, RefCell};
 use core::hash::BuildHasher;
 
@@ -276,7 +280,7 @@ impl<'a> PTys<'a> {
     }
 
     pub(crate) fn collect_children(
-        &self, node: PNode, out: &mut blaze_own::cap::Vec<PTy>
+        &self, node: PNode, out: &mut alloc::vec::Vec<PTy>
     ) -> Result<(), CheckError> {
         self.collect_bounded(node, out, usize::MAX, crate::error::Limit::Steps)
     }
@@ -731,7 +735,7 @@ fn hash_list(l: List, h: &mut StableHasher) {
 /// order of a record's terms, for converting them (infer/facts.rs) and for hashing them
 /// (world.rs `Hashes`).
 pub(crate) fn node_children(
-    t: PTys<'_>, n: PNode, out: &mut blaze_own::cap::Vec<u32>
+    t: PTys<'_>, n: PNode, out: &mut alloc::vec::Vec<u32>
 ) -> Result<(), CheckError> {
     if matches!(n, PNode::Future(..)) {
         return Ok(());
@@ -1836,7 +1840,7 @@ const _: fn() = || {
 
 // Charge repeated edges before growing any of the portable substitution or import stacks.
 fn schedule_children(
-    stack: &mut blaze_own::cap::Vec<(PTy, bool)>,
+    stack: &mut alloc::vec::Vec<(PTy, bool)>,
     remaining: &mut usize,
     at: PTy,
     children: &[PTy]
@@ -3315,7 +3319,7 @@ impl<'b> PTysView<'b> {
     }
 
     pub(crate) fn collect_children(
-        &self, node: PNode, out: &mut blaze_own::cap::Vec<PTy>
+        &self, node: PNode, out: &mut alloc::vec::Vec<PTy>
     ) -> Result<(), CheckError> {
         let mut sink = ChildSink {
             push: |p| Ok(out.push(p)),
@@ -3629,7 +3633,7 @@ use super::{
     use crate::hash::{ContentHash, StableHasher};
     use crate::ids::{IntTy, ItemKey, List, Mutbl, Name, RecordSchema, UintTy};
     use crate::tests::success;
-    use blaze_own::Vec;
+    use alloc::vec::Vec;
     use blaze_own::testing::heap;
 
     #[test]

@@ -275,8 +275,8 @@ pub fn write<P: WriterIn>(view: &View<'_>, out: &mut Writer<P>) -> u64 {
     }
 }
 
-/// `view` encoded into an explicit caller allocator (`blaze_own::Vec<u8, A>`).
-pub fn to_bytes_in<A: core::alloc::Allocator>(view: &View<'_>, alloc: A) -> blaze_own::Vec<u8, A> {
+/// `view` encoded into an explicit caller allocator (`alloc::vec::Vec<u8, A>`).
+pub fn to_bytes_in<A: core::alloc::Allocator>(view: &View<'_>, alloc: A) -> alloc::vec::Vec<u8, A> {
     let mut out = Writer::new(blaze_format::WriterOpts {
         schema: SCHEMA,
         alloc: blaze_format::Own(alloc),
@@ -299,7 +299,7 @@ pub fn read(buffer: &[u8]) -> Result<View<'_>, ReadError> {
 /// Release the returned vector with the same allocation capability.
 pub fn encode_packed(
     view: &View<'_>
-) -> Result<blaze_own::cap::Vec<u8>, ReadError> {
+) -> Result<alloc::vec::Vec<u8>, ReadError> {
     pack_wire::pack_lir(view).map_err(ReadError::Packed)
 }
 
@@ -520,7 +520,7 @@ enum SectionCursor {
 impl<const N: usize> SectionTableWriter<N> {
     /// Reserves the zero-filled header and writes its magic and section count.
     pub fn try_begin(
-        out: &mut blaze_own::cap::Vec<u8>,
+        out: &mut alloc::vec::Vec<u8>,
         magic: &[u8; 8]
     ) -> Result<Self, SectionWriteError> {
         Self::begin_with(out.len(), out, magic, |out, end| {
@@ -556,7 +556,7 @@ impl<const N: usize> SectionTableWriter<N> {
     /// Opens exactly the next section, reserving its alignment padding before changing state.
     pub fn try_start_section(
         &mut self,
-        out: &mut blaze_own::cap::Vec<u8>,
+        out: &mut alloc::vec::Vec<u8>,
         index: usize
     ) -> Result<usize, SectionWriteError> {
         self.start_with(out.len(), index, |start| {
@@ -676,7 +676,7 @@ use super::{
 
     #[test]
     fn section_writer_requires_ordered_complete_sections() {
-        let mut bytes = blaze_own::cap::Vec::new();
+        let mut bytes = alloc::vec::Vec::new();
         let magic = b"sections";
         let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, magic));
         assert!(writer.try_end_section(&bytes, 0).is_err());
@@ -715,7 +715,7 @@ use super::{
 
     #[test]
     fn section_writer_refuses_missing_payload_and_truncated_header() {
-        let mut bytes = blaze_own::cap::Vec::new();
+        let mut bytes = alloc::vec::Vec::new();
         let writer = must_ok(SectionTableWriter::<1>::try_begin(&mut bytes, b"sections"));
         assert_eq!(writer.try_finish(&mut bytes), Err(SectionWriteError::Incomplete { completed: 0, required: 1 }));
         bytes.clear();
@@ -740,7 +740,7 @@ use super::{
         assert_eq!(must_ok(decode_packed(&packed, TestHeap)).view(), view);
         for bytes in [&raw[..], &packed[..]] {
             assert_eq!(must_ok(read_to_func_in(bytes, TestHeap)).view(), view);
-            let mut shifted = {  blaze_own::cap::Vec::<u8>::with_capacity(bytes.len() + 1) };
+            let mut shifted = {  alloc::vec::Vec::<u8>::with_capacity(bytes.len() + 1) };
             let offset =
                 usize::from(shifted.as_ptr().addr() % blaze_format::ALIGN == 0);
             { 

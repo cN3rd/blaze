@@ -4,7 +4,8 @@
 use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::{
     ClosureBounds, Kind, LocalMacros, MacroSet, Module, Sink, View,
@@ -824,7 +825,7 @@ impl<'u> Bindings<'u> {
             }
             return;
         }
-        let mut joined = blaze_own::cap::String::new();
+        let mut joined = std::string::String::new();
         let parsed = match Self::fold_continuations(literal, &mut joined) {
             Ok(quoted) => blaze_text::parse_quoted(quoted),
             Err(failure) => Err(blaze_own::ParseIn::Refused(failure)),
@@ -845,7 +846,7 @@ impl<'u> Bindings<'u> {
     // Consume paired backslashes together so a literal backslash immediately
     // before a newline cannot start a continuation.
     fn fold_continuations<'a>(
-        mut rest: &'a str, joined: &'a mut blaze_own::cap::String
+        mut rest: &'a str, joined: &'a mut std::string::String
     ) -> Result<&'a str, blaze_own::AllocFailure> {
         if !rest.contains("\\\n") && !rest.contains("\\\r\n") {
             return Ok(rest);

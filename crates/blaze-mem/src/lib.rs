@@ -103,7 +103,8 @@ pub mod tag;
 pub mod text;
 
 // Preserve the public formatting macros without a second copy of their definitions.
-pub(crate) use blaze_own::{format_in, format_into};
+pub(crate) use blaze_own::format_in;
+pub(crate) use blaze_own::format_into;
 
 pub use append::AppendVec;
 pub use arena::{Arena, ArenaLocal};

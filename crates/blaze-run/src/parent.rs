@@ -51,7 +51,10 @@ use core::fmt;
 
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_own::cap::{BTreeMap, BTreeSet, Vec, VecDeque};
-use blaze_own::{Alloc, AllocFailure, BrandedAlloc, soa};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::BrandedAlloc;
+use blaze_own::soa;
 
 pub use self::declare::{CompiledNamed, Named, NamedOptimized, Resolve};
 pub use crate::first_call::Symbol;

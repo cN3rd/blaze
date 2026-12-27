@@ -27,7 +27,7 @@
 //! Planted bug, caught by `control_output_from_first_statement`: `Plant::AsyncOutputFromFirst`
 //! (the future's output taken from the block's first statement instead of its tail).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, expect};
 use crate::body::{Capture, IntSuffix};

@@ -30,9 +30,9 @@ use blaze_build_script::served::{InPackage, in_package};
 use blaze_expand::ProcKind;
 use blaze_manifest::lock::{Checksum, Lock, LockSource};
 use blaze_own::Alloc;
-use blaze_own::cap::String as CapString;
+use std::string::String as CapString;
 #[cfg(feature = "runtime")]
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 
 use crate::guarded::{Scratch, format_into, format_scratch};
 
@@ -184,7 +184,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone> Loc
         let alloc = self.alloc;
         let scratch = blaze_own::Erased::new(alloc);
         let seen = { let alloc = scratch.handle();
-            let mut seen = blaze_own::BTreeSet::new_in(self.alloc);
+            let mut seen = std::collections::BTreeSet::new_in(self.alloc);
             seen.insert(root);
             let mut stack = crate::guarded::Scratch::new(alloc);
             stack.push(root);
@@ -610,7 +610,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
     let Some(root_pkg) = lock.packages.get(package.index()) else {
         return Err(ClosureError::NotLocked { name: format!("lock index {}", package.index()), version: String::new() });
     };
-    let mut path_cache = blaze_own::BTreeMap::new_in(alloc);
+    let mut path_cache = std::collections::BTreeMap::new_in(alloc);
     let digest = { let alloc = scratch_alloc;
         let mut want_feats = Scratch::with_capacity(features.len(), alloc);
         want_feats.extend(features.iter().map(|f| f.as_ref()));

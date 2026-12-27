@@ -33,7 +33,7 @@ use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::toolchain::{self, PinError, Sysroot};
 use blaze_pins::{CLANG_JSON, CLANG_PATH};
 use blaze_own::Alloc;
-use blaze_own::cap::String as CapString;
+use std::string::String as CapString;
 
 use crate::guarded::{Scratch, join_parts as text};
 use crate::native_unit::{NativeSetting, Rpaths, sdk_version};

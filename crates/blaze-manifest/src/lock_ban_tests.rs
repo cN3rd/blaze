@@ -14,7 +14,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 
 /// The split, spelled in two pieces so this file does not hold it whole.

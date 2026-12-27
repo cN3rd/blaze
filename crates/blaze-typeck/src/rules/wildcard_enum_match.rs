@@ -4,7 +4,8 @@
 use blaze_own::hash_tables::ReservedSet as _;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::args_inline::TypedFinding;
 use crate::body::{Expr, Pat};

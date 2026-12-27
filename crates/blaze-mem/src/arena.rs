@@ -24,7 +24,10 @@ use core::{
     sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering},
 };
 
-use blaze_own::{DropWith, Headed, Header, cap};
+use blaze_own::DropWith;
+use blaze_own::Headed;
+use blaze_own::Header;
+use blaze_own::cap;
 
 use crate::{
     MemError, Region, Tag,

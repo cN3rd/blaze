@@ -24,7 +24,7 @@
 //! borrow check, which knows no bivariance (sound: invariance asks more).
 
 use blaze_own::blaze_int::idx as u32_idx;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_own::Alloc;
 use blaze_typeck as tc;
 use tc::regions::{Arity, NotKnown, Region, region_arity};

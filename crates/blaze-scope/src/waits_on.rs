@@ -31,7 +31,7 @@ use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_surface::{CallRole, CallShape, CrateRootBuilder, DefKind, Namespace, Path, PathKind, Rename, ScopeBuilder, ScopeError, Unresolved, UseForm, UseSite};
 
 use crate::names::{self, PathError, VariantHit, Why, World, Written};

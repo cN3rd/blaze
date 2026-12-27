@@ -2,7 +2,10 @@
 //! breaks the form, and fills at its address against the run's words.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 
 use crate::datum::{Datum, DatumError, DatumView, FillError, OWN_DATUM, Place, fill};
 use crate::image::ImageError;

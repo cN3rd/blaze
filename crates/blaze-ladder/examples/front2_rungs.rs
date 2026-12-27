@@ -457,7 +457,9 @@ mod tests {
                 _ => unsafe { libc::abort() },
             }
         };
-        use blaze_own::{DropWith, LinearGuard, cap};
+        use blaze_own::DropWith;
+        use blaze_own::LinearGuard;
+        use blaze_own::cap;
 
         let alloc = blaze_own::testing::heap().alloc();
         let mut lines = cap::Vec::<String>::new();

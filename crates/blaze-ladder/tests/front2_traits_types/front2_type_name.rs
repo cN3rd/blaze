@@ -7,10 +7,10 @@
 //!
 //! The rule: the pinned core, library/core/src/any.rs, `type_name`: "Returns the name of a type
 //! as a string slice"; rustc prints an item by its def path from its crate's name (the
-//! declaring module, never a re-export: `alloc::string::String`, not `std::string::String`).
+//! declaring module, never a re-export: `std::string::String`, not `std::string::String`).
 //!
 //! Lines it prints (and asserts):
-//!   `OPTION: core::option::Option<alloc::string::String>` (two crates' paths, an argument)
+//!   `OPTION: core::option::Option<std::string::String>` (two crates' paths, an argument)
 //!   `LOCAL: type_names::D` (this crate's item, by the crate's name)
 //!   `MIXED: (u8, &str, [i32; 3])` (primitives, a reference, a tuple, an array's length)
 //!   `FN_PTR: fn(u8) -> bool`
@@ -38,7 +38,7 @@ use blaze_surface::{Namespace, PathKind};
 const MAIN: &str = "#![feature(core_intrinsics)]
 
 extern crate alloc;
-use alloc::string::String;
+use std::string::String;
 use core::intrinsics::type_name;
 
 fn main() {}
@@ -92,7 +92,7 @@ fn type_name_prints_item_paths_from_the_records() {
             .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let cases: [(&str, &str); 6] = [
-        ("OPTION", "core::option::Option<alloc::string::String>"),
+        ("OPTION", "core::option::Option<std::string::String>"),
         ("LOCAL", "type_names::D"),
         ("MIXED", "(u8, &str, [i32; 3])"),
         ("FN_PTR", "fn(u8) -> bool"),
@@ -617,7 +617,7 @@ pub extern "C" fn main() -> i32 {
         let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
         let mut program = Front2Program::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("Front2Program: {e}"));
         let tn = program.type_names().must("Front2Program implements TypeNames");
-        let mut main_path = blaze_own::cap::String::new();
+        let mut main_path = std::string::String::new();
         let entry = program.entry().must("entry");
         let main_key = program.function(entry).must("indexed function row").key;
         assert!(tn.item_path(main_key, &mut |s| {

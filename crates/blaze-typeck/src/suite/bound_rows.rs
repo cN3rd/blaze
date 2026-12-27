@@ -24,8 +24,8 @@
 //! fn cloner(v: Vec<&u8>) { v.clone(); }   // `Vec<&u8>: Clone`, then `&u8: Clone`, both Impl
 //! ```
 
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::{check_body, clauses};
 use crate::body::IntSuffix;

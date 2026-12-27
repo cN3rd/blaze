@@ -9,7 +9,10 @@ use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use parking_lot::Mutex;
-use blaze_own::{CachePadded, SharedAlloc, String, Vec};
+use blaze_own::CachePadded;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 use blaze_tool_rt::guarded::Scratch;
 use blaze_typeck::ItemKey;
 
@@ -170,7 +173,7 @@ impl WalkFailureCollector {
         }
         let alloc = self.alloc.local();
         let mut groups = { Scratch::new(alloc) };
-        let mut by_signature = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut by_signature = std::collections::BTreeMap::new_in(self.alloc);
         for entry in entries.iter() {
             let sig = normalize_signature(entry.message.as_str());
             let at = *by_signature.entry((entry.is_panic, sig)).or_insert_with(|| {

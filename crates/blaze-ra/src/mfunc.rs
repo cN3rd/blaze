@@ -13,7 +13,10 @@ use core::ops::Range;
 
 use blaze_cfg_layout::scalar::{ceil_usize, to_idx, trunc_u32, u32_of};
 use blaze_enc_a64::enc::{self, Cond, Lse, Size};
-use blaze_own::{Alloc, blaze_int::{Cast, idx}, cap};
+use blaze_own::Alloc;
+use blaze_own::blaze_int::Cast;
+use blaze_own::blaze_int::idx;
+use blaze_own::cap;
 use blaze_tier::{Os, RelocKind};
 
 /// Sentinel `vflag_def` / `vflag_use` value meaning "no virtual flag".

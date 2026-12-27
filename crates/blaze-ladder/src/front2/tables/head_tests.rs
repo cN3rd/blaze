@@ -496,13 +496,13 @@ fn paired_world(app: &'static str) -> (&'static Names<'static>, Src, &'static bl
 pub(crate) fn paired_world_with_core(app: &'static str, core: &'static str) -> (&'static Names<'static>, Src, &'static blaze_mem::Frame) {
     let g = a();
     let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the records reader's frame");
-    let frame: &'static blaze_mem::Frame = blaze_own::Box::leak_static(blaze_own::Box::new_in(frame, g));
+    let frame: &'static blaze_mem::Frame = std::boxed::Box::leak_static(std::boxed::Box::new_in(frame, g));
     let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
     let app_input = input("app", "/app/lib.rs", &[("core", CORE_AT)]);
     let crates = [app_input, input("core", "/core/lib.rs", &[])];
     let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "core crate index"))), ..Sysroot::default() };
     let solved = resolve_crates(&crates, sysroot, &Texts { app, core }, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let solved: &'static Names<'static> = blaze_own::Box::leak_static(blaze_own::Box::new_in(solved, g));
+    let solved: &'static Names<'static> = std::boxed::Box::leak_static(std::boxed::Box::new_in(solved, g));
     let crates = solved.crates();
     let kept = Kept {
         names: frame.alloc_slice_from_iter(crates.iter().map(|c| {
@@ -525,9 +525,9 @@ pub(crate) fn paired_world_with_core(app: &'static str, core: &'static str) -> (
     };
     let crate_names = frame.alloc_slice_from_iter(crates.iter().map(|c| c.name));
     let crate_keys = frame.alloc_slice_from_iter(crates.iter().map(|c| c.key));
-    let log: &'static Log<'static> = blaze_own::Box::leak_static(blaze_own::Box::new_in(Log::new(crate_names, g), g));
+    let log: &'static Log<'static> = std::boxed::Box::leak_static(std::boxed::Box::new_in(Log::new(crate_names, g), g));
     let load: &'static Kept = frame.alloc(kept);
-    let names: Src = blaze_own::Box::leak_static(blaze_own::Box::new_in(Records::new(crate_keys, load, log, frame, g), g));
+    let names: Src = std::boxed::Box::leak_static(std::boxed::Box::new_in(Records::new(crate_keys, load, log, frame, g), g));
     (solved, names, frame)
 }
 

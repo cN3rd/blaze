@@ -26,7 +26,9 @@
 
 use blaze_expand::{CfgAttrError, CfgPredicateError, Delim, TokenKind};
 use blaze_zir::body::{Cfg, CfgAnswer};
-use blaze_own::{Alloc, cap::{String, Vec}};
+use blaze_own::Alloc;
+use std::string::String;
+use std::vec::Vec;
 use blaze_scope::items_record::wasm_import_attr;
 use blaze_surface::{AttrKind, Edition, ItemDetail, Range};
 

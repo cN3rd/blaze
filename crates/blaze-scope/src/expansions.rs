@@ -29,7 +29,9 @@ use blaze_expand::{Call, CallKey, Expansion, MacroDefinition, SourceIndexes};
 use blaze_expand::kept::{KeptError, KeptSet, SetEntry, SetSource, write_set};
 use blaze_id::ContentId;
 use blaze_ids::producer::{Expander, ProducerId};
-use blaze_own::{Alloc, Arena, Bump};
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::Bump;
 use crate::guarded::GuardedVec;
 
 /// One of this solve's expansions: found in the earlier set (its index there), or made now
@@ -325,7 +327,9 @@ pub mod verification {
     use super::{ContentId, Mutex};
     use core::sync::atomic::{AtomicUsize, Ordering};
     use parking_lot::RwLock;
-    use blaze_own::{Arc, SharedAlloc, String};
+    use alloc::sync::Arc;
+    use blaze_own::SharedAlloc;
+    use blaze_own::String;
 
     type Heap = SharedAlloc<'static>;
     struct Proofs {

@@ -5,7 +5,7 @@
 use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::error::table_alloc;
 use blaze_own::blaze_int::idx;
 
@@ -352,7 +352,7 @@ mod tests {
         ImplPolarity, ItemKey, LangItem, ObligationFilter, PNode, Question, ResolveError, Shape,
         TraitBitMatrix, idx,
     };
-    use blaze_own::Vec;
+    use alloc::vec::Vec;
     use super::BitMatVerdict::{NeedFullSolver, ProvenUnconditional, ProvenUnsat};
     use crate::fixture::Fx;
     use crate::{List, Name, PortableTys};

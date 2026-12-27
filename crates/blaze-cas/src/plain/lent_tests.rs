@@ -484,7 +484,8 @@ mod batch_crc_and_presorted_tests {
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
     use blaze_mem::Kept;
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use std::vec::Vec;
 
     use super::Path;
     use super::super::{Lent, LentError, Visibility, record_crc};

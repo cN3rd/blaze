@@ -42,11 +42,13 @@ use core::alloc::Allocator;
 use core::cmp::Reverse;
 
 use blaze_lir::{Block, BlockKind, Flags, Op, View, cfg::CfgAnalysis};
-use blaze_own::{
-    Alloc, Brand, BrandedAlloc,
-    cap::{BrandedVec, Soa, Vec},
-    soa::Columns,
-};
+use blaze_own::Alloc;
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::cap::BrandedVec;
+use blaze_own::cap::Soa;
+use alloc::vec::Vec;
+use blaze_own::soa::Columns;
 
 use crate::scalar::{
     at_bool, at_u8, at_u32, at_u64, at_u128, at_usize, has_flag, set_at, set_flag, to_idx,
@@ -2143,7 +2145,9 @@ mod tests {
 
     #[test]
     fn nested_cfg_and_ext_tsp_scopes_release_scratch() {
-        use blaze_own::{Erased, testing::{Counting, TestHeap}};
+        use blaze_own::Erased;
+        use blaze_own::testing::Counting;
+        use blaze_own::testing::TestHeap;
 
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, test_alloc());
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);

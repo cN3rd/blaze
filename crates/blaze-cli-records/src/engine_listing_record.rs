@@ -54,8 +54,9 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::Covariant;
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::tables::head::{WANT_BYTES, want_bytes};
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, Vec};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_scope::expansion_records::{Entry, ExpansionRecordsError};
 use blaze_tool_rt::guarded::{Scratch, dedup_sorted, dedup_sorted_by_key};
 

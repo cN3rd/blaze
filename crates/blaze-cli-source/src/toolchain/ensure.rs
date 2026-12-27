@@ -437,7 +437,7 @@ fn render_missing_toolchain_fix_box(
         },
     ];
     let options = if include_unset_env { &options[..] } else { &options[..1] };
-    let mut rendered = blaze_own::cap::String::new();
+    let mut rendered = std::string::String::new();
     fix_box(&mut rendered, &FixBox { title: "fix", options }, caps, alloc);
     String::from(rendered.as_str().trim_end_matches('\n'))
 }

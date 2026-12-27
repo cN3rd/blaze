@@ -5,7 +5,9 @@ use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use blaze_ladder::front2::source::{NamesSource as _, Records};
-use blaze_own::{CachePadded, SharedAlloc, Vec};
+use blaze_own::CachePadded;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_cli_core::status::{
     ActiveGroupRef, ActiveItemRef, Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind,
 };

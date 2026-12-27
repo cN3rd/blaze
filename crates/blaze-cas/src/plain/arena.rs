@@ -20,7 +20,7 @@
 //!   ([`Arena::seal`]: the puts since the last take, sorted, appended with one publish);
 //! - `runs`: each run's `(start, len)` in `entries`, published after its entries.
 //!
-//! A snapshot holds an [`ArenaView`]: each slab shared (`blaze_own::Arc` in the caller's
+//! A snapshot holds an [`ArenaView`]: each slab shared (`std::sync::Arc` in the caller's
 //! `Sync` allocator, `blaze_mem::Kept` of the store's tag) and its published run and block
 //! watermarks. It reads runs and bytes below the corresponding watermark, so a record put
 //! after the take is absent through it (the
@@ -45,7 +45,10 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use blaze_int::Int;
 use blaze_keyed::kind::{Namespace, Tag};
 use blaze_mem::{AppendVec, Kept, MemError, OsError, Tag as MemTag};
-use blaze_own::{AllocFailure, Arc, Share, Vec};
+use blaze_own::AllocFailure;
+use std::sync::Arc;
+use blaze_own::Share;
+use std::vec::Vec;
 
 use super::lent::LentError;
 

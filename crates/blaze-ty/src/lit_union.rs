@@ -25,7 +25,8 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::guarded::GuardedVec;
 use crate::union_ty::{NicheKind, UnionLayout};
@@ -918,7 +919,7 @@ mod tests {
         LiteralAtom, LiteralUnionError, LiteralUnionLayout, LiteralUnionSet, LiteralUnionTagWidth, LiteralWidenPlan,
         NicheKind,
     };
-    use std::string::String;
+    use alloc::string::String;
 
     #[test]
     fn full_u16_tag_space_has_no_niche() -> Result<(), LiteralUnionError> {

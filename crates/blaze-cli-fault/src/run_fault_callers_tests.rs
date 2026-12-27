@@ -4,7 +4,7 @@
 //! eight named, the count; the walk's end always; no walk on the host, nothing. The line is
 //! written into a buffer on the stack (no heap in this file).
 
-use std::boxed::Box;
+use alloc::boxed::Box;
 use core::fmt::{self, Write as _};
 
 use blaze_launch::wire::RecordId;

@@ -540,7 +540,7 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 what: "a target given another number of arguments than its parameters",
             });
         }
-        let mut args = crate::guard_vec(blaze_own::cap::Vec::new(), self.memory.grant);
+        let mut args = crate::guard_vec(alloc::vec::Vec::new(), self.memory.grant);
         args.try_reserve_exact(to.args.len())
             .map_err(|cause| EvalError::Allocation { inst, op: self.view.op(inst), cause })?;
         for value in to.args.iter() {

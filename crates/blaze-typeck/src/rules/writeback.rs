@@ -17,7 +17,9 @@ use blaze_own::cap::VecCompat;
 use super::MAX_INITIAL_CAPACITY;
 use super::async_fn::bounded_portable_children;
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Soa, Vec};
+use blaze_own::Alloc;
+use blaze_own::Soa;
+use alloc::vec::Vec;
 
 use crate::columns::{Adjusts, Callees, CapturePlaceRows, CaptureProjs, Captures, Checked, Closures, ConstArgs, ExprDefs, Fields, FruFields, PatConstArgs, PatDefs, UnionPats};
 use crate::ty::ClosureKind;
@@ -96,7 +98,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(super) fn bounded_ty_children(
         &self,
         v: TyView,
-        out: &mut blaze_own::cap::Vec<Ty>,
+        out: &mut alloc::vec::Vec<Ty>,
         remaining: usize,
     ) -> Result<(), CheckError> {
         let (first, second, list) = match v {
@@ -544,12 +546,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         cur: PTy,
         owner_args: List,
         mapped: &[PTy],
-        kids: &mut blaze_own::cap::Vec<PTy>,
+        kids: &mut alloc::vec::Vec<PTy>,
     ) -> Result<PTy, CheckError> {
         let lookup = |c: PTy| -> Result<PTy, CheckError> {
             mapped.get(idx(c.0)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: at_u32, child: c.0 }))
         };
-        let map_list = |out: &mut PortableTys<'a>, l: List, kids: &mut blaze_own::cap::Vec<PTy>| -> Result<(List, bool), CheckError> {
+        let map_list = |out: &mut PortableTys<'a>, l: List, kids: &mut alloc::vec::Vec<PTy>| -> Result<(List, bool), CheckError> {
             kids.clear();
             let mut changed = false;
             for &c in out.view().list(l)? {

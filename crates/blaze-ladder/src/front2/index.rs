@@ -13,7 +13,8 @@ use hashbrown::hash_map::Entry;
 use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_mem::Frame;
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 use blaze_own::cap::{String, Vec};
 use blaze_scope::resolve::Names;
 
@@ -481,7 +482,9 @@ mod tests {
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
     use blaze_mem::{Frame, tag::Tag};
-    use blaze_own::{Bump, Erased, SharedAlloc};
+    use blaze_own::Bump;
+    use blaze_own::Erased;
+    use blaze_own::SharedAlloc;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
     use blaze_scope::task::Serial;

@@ -2,7 +2,8 @@
 //! file), a pc's inline chain naming each spliced body, and the descriptor's list as a debugger
 //! would walk it.
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_run::InstanceKey;
 use blaze_tier::{Arch, InlineFrame, OUTERMOST, Position};
 

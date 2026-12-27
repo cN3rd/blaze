@@ -55,8 +55,9 @@ use core::fmt;
 
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use crate::scratch::{ScratchVec, scratch_map};
 

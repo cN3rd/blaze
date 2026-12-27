@@ -107,7 +107,7 @@ fn a_call() -> Checked<'static> {
     c
 }
 
-fn bytes_of(c: &Checked<'_>) -> blaze_own::Vec<u8, Alloc<'static>> {
+fn bytes_of(c: &Checked<'_>) -> alloc::vec::Vec<u8, Alloc<'static>> {
     encode(c, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("the record: {e}"))
 }
 

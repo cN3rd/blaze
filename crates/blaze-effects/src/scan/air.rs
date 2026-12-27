@@ -6,7 +6,8 @@ use blaze_air::{
     Value,
 };
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::{EffectFacts, Exit, Step};
 

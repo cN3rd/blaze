@@ -5,7 +5,9 @@ use blaze_typeck::typed_body::{
     AsmArch, BlockKind, BodyError, Callee, ConstKind, Operand, PlaceId, Proj, Range, StmtKind, Unwind, Value, ref_kind,
 };
 use blaze_lir::func::{AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, RefKind, RefRec};
-use blaze_own::{Alloc, cap::Vec, blaze_int::idx};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
+use blaze_own::blaze_int::idx;
 use blaze_typeck::{AsmKind, AsmPiece, AsmReg, Def, Expr, ExprId, List, PNode, UnOp};
 
 use super::{BuildError, Instance, Lower, ix, malformed};

@@ -17,7 +17,7 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use blaze_own::blaze_int::idx;
 
 use crate::error::{CheckError, Malformed};
@@ -49,7 +49,7 @@ pub enum Region {
 /// Siblings share the counter but only the current path can bind a region.
 pub(crate) struct BinderPath {
     next: u32,
-    open: blaze_own::cap::Vec<u32>,
+    open: alloc::vec::Vec<u32>,
 }
 
 impl<'a> BinderPath {

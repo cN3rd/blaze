@@ -38,8 +38,10 @@ use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::coroutine::{CoroutineError, StateLayout};
 use blaze_lir::func::{Conv, RefKind, SlotKind};
 use blaze_lir::{BlockKind, Builder, Flags, Op, Ty};
-use blaze_own::{Alloc, AllocFailure, Erased};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use alloc::vec::Vec as CapVec;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 use blaze_typeck::{
     BodyView, Checked, Expr, ExprId, FnSig, ItemKey, List, PNode, PTy, PTys, PortableTys,

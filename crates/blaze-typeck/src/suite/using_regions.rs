@@ -503,7 +503,7 @@ fn g5_closure_captures_outer_using_capability_direct_and_provide() {
     assert_eq!(args[0].binding, out, "closure call `v.push(x)` must bind `alloc` to `out`, NOT `tmp`");
     assert_eq!(args[0].pass, UsingPassMode::Convert { fn_key: provide_fn, reborrow: false });
 
-    let mut caps: std::vec::Vec<(crate::ids::PatId, CaptureKind)> = (0..c.captures.len())
+    let mut caps: alloc::vec::Vec<(crate::ids::PatId, CaptureKind)> = (0..c.captures.len())
         .filter(|&i| c.captures.column::<0>()[i] == cl)
         .map(|i| (c.captures.column::<1>()[i], c.captures.column::<2>()[i]))
         .collect();

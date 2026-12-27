@@ -578,7 +578,7 @@ impl<'a> Outputs<'a> {
     }
 
     /// Append the record to a caller-provided capability buffer.
-    pub fn encode(&self, out: &mut blaze_own::cap::Vec<u8>) {
+    pub fn encode(&self, out: &mut std::vec::Vec<u8>) {
         self.write_record(&mut |bytes| { out.extend_from_slice(bytes) });
     }
 

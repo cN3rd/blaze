@@ -24,7 +24,8 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use blaze_own::{SharedAlloc, cap::Vec};
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 
 use crate::shm_jit_ring::{
     DonePushStatus, DrainReport, EnqueueStatus, PromoteDone, PromoteKind, PromoteReq,

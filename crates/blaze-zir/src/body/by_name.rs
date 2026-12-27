@@ -16,7 +16,10 @@ use blaze_expand::{
     LexError, MacroDefinition, NestedCall, NestedKind, Place, PlaceOf, Prepared, ProcKind, Raw, ReadAnswer, ReadKind, Reads, Spacing, StreamError, TokenKind, TokenStream, call_key, expand, expand_prepared, lex,
 };
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, DropWith, FixedString, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::FixedString;
+use blaze_own::cap;
 use blaze_surface::Edition;
 
 use crate::body::expand::{BodyCall, BodyOut, CallInput, Expand, Expansion, InputMarks, LocalForm, LocalMacro, MacroLookupError};

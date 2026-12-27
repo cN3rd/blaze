@@ -44,8 +44,9 @@
 use blaze_own::cap::VecInCompat;
 use blaze_drive::Name;
 use blaze_manifest::layout::{Entry, Layout, Member, Need, Pass, Units};
-use blaze_own::{Alloc, Vec};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use std::vec::Vec;
+use std::vec::Vec as CapVec;
 use crate::guarded::{Scratch, dedup_sorted_by_key};
 use blaze_mem::Frame;
 use std::io::ErrorKind;
@@ -375,7 +376,7 @@ fn select_named<'u, 'f>(
     frame: &Frame,
     selected: &mut CapVec<&'u IndexedMember<'f>>,
 ) -> Result<(), PickError> {
-    let mut by_name = blaze_own::BTreeMap::new_in(frame);
+    let mut by_name = std::collections::BTreeMap::new_in(frame);
     for member in members {
         by_name.entry(member.name).or_insert(Some(member));
     }
@@ -468,7 +469,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
                 let mut programs: Scratch<&IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
                 match &mut snapshot.defaults {
                     IndexedDefaults::Listed(indices) => {
-                        let mut seen = blaze_own::BTreeSet::new_in(frame);
+                        let mut seen = std::collections::BTreeSet::new_in(frame);
                         for &idx in *indices {
                             let Some(member) = u32_to_usize(idx).and_then(|at| members.get(at)) else { continue };
                             if !member.bins.is_empty() && seen.insert(idx) {
@@ -547,7 +548,7 @@ fn for_defaults(
         let Some(entries) = item.as_array() else {
             return Err(PickError::DefaultMembers { line, column });
         };
-        let mut by_dir = blaze_own::BTreeMap::new_in(frame);
+        let mut by_dir = std::collections::BTreeMap::new_in(frame);
         // The workspace index bounds the entire member list by u32 before selection.
         for (index, member) in (0u32..).zip(members) {
             by_dir.entry(member.dir.as_str()).or_insert(index);
@@ -1004,7 +1005,7 @@ fn plan_enclosing_anchor<'f>(
         // Seed BFS with `start_dir` (and any workspace members beneath `here`).
         // Tuple: `(dir_from_ceiling, is_workspace_member, is_root_manifest)`.
         let mut queue: Scratch<(&'f str, bool, bool)> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
-        let mut seen: blaze_own::BTreeSet<&'f str, &'f Frame> = blaze_own::BTreeSet::new_in(frame);
+        let mut seen: std::collections::BTreeSet<&'f str, &'f Frame> = std::collections::BTreeSet::new_in(frame);
         {  queue.push((start_dir, true, true)); }
         seen.insert(start_dir);
 

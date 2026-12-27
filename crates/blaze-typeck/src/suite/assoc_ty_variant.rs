@@ -14,7 +14,7 @@
 //! impl HasErr for S { type Error = E; fn make() -> E { Self::Error::Overflow } }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, expect};
 use crate::diag::DiagCode;

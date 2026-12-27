@@ -4,7 +4,8 @@
 // #![deny(blaze::sans_io_core)]
 
 use blaze_int::{Int, Narrowed};
-use blaze_own::{AllocFailure, cap::Vec};
+use blaze_own::AllocFailure;
+use std::vec::Vec;
 
 const SCALE: u32 = 12;
 const TOTAL: u32 = 1 << SCALE;
@@ -200,7 +201,8 @@ mod tests {
     use blaze_own::cap::VecCompat;
 use super::{Error, TOTAL, decode, encode, frequencies};
     use crate::must_ok;
-    use blaze_own::{Erased, cap::Vec};
+    use blaze_own::Erased;
+    use std::vec::Vec;
     use blaze_sim::Config;
 
     fn round_trip(input: &[u8]) -> usize {

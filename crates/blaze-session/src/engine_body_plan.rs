@@ -251,7 +251,7 @@ impl<'f> Holders<'f> {
     pub(crate) fn cells<'a>(unit_cells: &[UnitCells], decided: Decision, passed: &[u32], reads: &[CellId], frame: &'a Frame) -> &'a [CellId] {
         let file_only = matches!(decided, Decision::NotHeld);
         let extra = if file_only { passed.len() } else { passed.len().saturating_mul(2) };
-        let mut ids = blaze_own::Vec::with_capacity_in(extra + reads.len(), frame);
+        let mut ids = std::vec::Vec::with_capacity_in(extra + reads.len(), frame);
         for &unit in passed.iter() {
             if let Some(&pair) = usize::try_from(unit).ok().and_then(|i| unit_cells.get(i)) {
                 ids.push(pair.files);
@@ -686,7 +686,7 @@ impl ReachFiles {
 }
 
 struct LazyReach<'r> {
-    members: blaze_own::Rc<crate::engine_members_record::View<'r>, blaze_own::Alloc<'static>>,
+    members: std::rc::Rc<crate::engine_members_record::View<'r>, blaze_own::Alloc<'static>>,
     /// Crate-list index (`at: u32`) for each ranked unit `0..units.len()`, in rank order.
     member_at: Scratch<u32>,
     cache: core::cell::RefCell<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, blaze_own::Alloc<'static>>>,
@@ -710,7 +710,7 @@ pub(crate) fn member_files<'a>(member: &'a crate::engine_members_record::Member<
 
 impl<'r> LazyReach<'r> {
     fn new(
-        members: blaze_own::Rc<crate::engine_members_record::View<'r>, blaze_own::Alloc<'static>>,
+        members: std::rc::Rc<crate::engine_members_record::View<'r>, blaze_own::Alloc<'static>>,
         member_at: Scratch<u32>,
         alloc: blaze_own::Alloc<'static>,
     ) -> Self {
@@ -920,7 +920,7 @@ impl Reach {
     pub(crate) fn of_members_shared(
         list: &CrateList<'_>,
         scoped: Option<&crate::engine_check::ScopedUnits>,
-        members: blaze_own::Rc<crate::engine_members_record::View<'static>, blaze_own::Alloc<'static>>,
+        members: std::rc::Rc<crate::engine_members_record::View<'static>, blaze_own::Alloc<'static>>,
         found: &[FoundEdge],
         g: blaze_own::Alloc<'static>,
     ) -> Result<Reach, ReachUnknown> {
@@ -965,7 +965,7 @@ impl Reach {
     /// any file in `files`, sorted and deduplicated: passed as `closed` to `read_needed` in
     /// `ready_pre_heads` so every member reaching an entering `Signature` task has its complete
     /// module tree outlined before `HeadsStage::run_phase` runs.
-    pub(crate) fn roots_reaching(&self, files: &[Name], out: &mut blaze_own::cap::Vec<Name>, alloc: blaze_own::Alloc<'_>) {
+    pub(crate) fn roots_reaching(&self, files: &[Name], out: &mut std::vec::Vec<Name>, alloc: blaze_own::Alloc<'_>) {
         let mut visited = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for &file in files {
             for &(_, rank) in self.ranks(file) {
@@ -994,7 +994,7 @@ impl Reach {
 
     /// The views of the units with a row of the body of `file` whose cut is `cut`, in rank,
     /// into `views` (cleared first): what [`ViewPlan::view_of`] is asked over.
-    pub(crate) fn views_into(&self, file: Name, cut: Cut, views: &mut blaze_own::cap::Vec<ViewKey>) {
+    pub(crate) fn views_into(&self, file: Name, cut: Cut, views: &mut std::vec::Vec<ViewKey>) {
         views.clear();
         views.extend(self.body_ranks(file, cut).filter_map(|rank| self.units.get(rank as usize)).map(|one| one.view));
     }
@@ -1704,7 +1704,7 @@ mod tests {
         let u1 = Name::new(Kind::CrateScope, ContentId([2; 32]));
         { let alloc = g;
 
-            use blaze_own::cap::Vec as CapVec;
+            use std::vec::Vec as CapVec;
             let mut h0 = CapVec::new();
             let mut h1 = CapVec::new();
             let mut all_files = Scratch::new(alloc);
@@ -1736,7 +1736,7 @@ mod tests {
             });
             let bytes = writer.finish();
             let view = rec::View::open(&bytes, g).unwrap_or_else(|e| panic!("open members: {e:?}"));
-            let rc = blaze_own::Rc::new_in(view, g);
+            let rc = std::rc::Rc::new_in(view, g);
             let mut member_at = Scratch::with_capacity(2, alloc);
             member_at.extend_from_slice(&[0, 1]);
             let lazy = LazyReach::new(rc, member_at, g);

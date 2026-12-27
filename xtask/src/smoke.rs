@@ -614,7 +614,7 @@ fn others() -> usize {
     map.insert(1, 2);
     let mut buffer = itoa::Buffer::new();
     let text = buffer.format(42u32);
-    let mut small: smallvec::SmallVec<[u8; 4]> = smallvec::SmallVec::new();
+    let mut small: smallvec::Vec<[u8; 4]> = smallvec::Vec::new();
     small.push(1);
     small.push(2);
     let at = memchr::memchr(b'2', text.as_bytes()).unwrap_or(9);

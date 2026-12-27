@@ -70,11 +70,11 @@ fn record(shape: Shape, alloc: Alloc<'_>) -> GuardedVec<'_, u8> {
     outputs.link_libs.push(GuardedString::from_str_in(shape.library, alloc));
     outputs.link_search.push((shape.search, GuardedString::from_str_in(shape.directory, alloc)));
     let (configure, prefix, cwd) = {
-        let mut configure = guard(blaze_own::cap::String::from(OUT), alloc);
+        let mut configure = guard(std::string::String::from(OUT), alloc);
         configure.0.push_str("/build/configure");
-        let mut prefix = guard(blaze_own::cap::String::from("--prefix="), alloc);
+        let mut prefix = guard(std::string::String::from("--prefix="), alloc);
         prefix.0.push_str(OUT);
-        let mut cwd = guard(blaze_own::cap::String::from(OUT), alloc);
+        let mut cwd = guard(std::string::String::from(OUT), alloc);
         cwd.0.push_str("/build");
         (configure, prefix, cwd)
     };
@@ -147,7 +147,7 @@ struct Store {
 }
 
 impl CStore for Store {
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> {
+    fn get(&mut self, key: ContentId, into: &mut std::vec::Vec<u8>) -> Result<bool, StoreFailed> {
         into.clear();
         match self.held.iter().find(|(k, _)| *k == key) {
             Some((_, bytes)) => {
@@ -188,7 +188,7 @@ impl crate::c_tasks::Area for AlwaysPresentArea {
         Err(crate::c_tasks::StoreFailed)
     }
 
-    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>) -> Result<(), crate::c_tasks::StoreFailed> {
+    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut std::vec::Vec<u8>) -> Result<(), crate::c_tasks::StoreFailed> {
         Err(crate::c_tasks::StoreFailed)
     }
 
@@ -204,7 +204,7 @@ impl crate::c_tasks::Area for EmptyArea {
         Err(crate::c_tasks::StoreFailed)
     }
 
-    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>) -> Result<(), crate::c_tasks::StoreFailed> {
+    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut std::vec::Vec<u8>) -> Result<(), crate::c_tasks::StoreFailed> {
         Err(crate::c_tasks::StoreFailed)
     }
 

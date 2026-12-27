@@ -32,6 +32,7 @@
 #![feature(default_field_values)]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
 pub mod ask;
 pub mod counts;

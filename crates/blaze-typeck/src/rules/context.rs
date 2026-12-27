@@ -17,7 +17,9 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec;
 use blaze_ty::Mutability;
 use blaze_ty::context_ty::{
     BindingId, ContextClause, ContextCoercion, ContextError, ContextLoweringPlan, ContextParam,
@@ -696,7 +698,8 @@ mod tests {
     };
     use crate::ids::{ExprId, ItemKey, Mutbl, Name};
     use crate::ty::Ty;
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
 
     fn expect_ok<T, E: core::fmt::Debug>(res: Result<T, E>, msg: &str) -> T {
         match res {

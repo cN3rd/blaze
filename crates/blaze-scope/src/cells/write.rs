@@ -19,7 +19,9 @@
 
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
-use blaze_own::{ABTreeMap, Alloc, blaze_int::idx};
+use blaze_own::ABTreeMap;
+use blaze_own::Alloc;
+use blaze_own::blaze_int::idx;
 use blaze_surface::{AnonImport, Binding, GlobEdge, Path, ScopeBuilder, ScopeEntry, ScopeError, Site, TextualDef, TextualMark, Unresolved, UseSite};
 
 use super::{CellPlant, Cells, FragId, ItemId, ModId, NAMESPACES, Outcome, Slot, ns_at};

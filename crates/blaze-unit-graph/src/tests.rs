@@ -10,8 +10,9 @@ use core::fmt;
 
 use blaze_manifest::layout::{DepKind, ExtraKind};
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::cap::String as CapString;
-use blaze_own::{Alloc, String};
+use alloc::string::String as CapString;
+use blaze_own::Alloc;
+use blaze_own::String;
 use blaze_sim::{Broke, Config, Tape};
 use edition::{Edition, PackageEdition};
 
@@ -343,8 +344,8 @@ fn lock_text(world: &[P]) -> Buffer {
     let mut out = buffer();
     {  out.push_str("version = 4\n"); }
     // Fixtures use literal version prefixes and the first matching world element.
-    let mut prefixes = blaze_own::BTreeMap::new_in(a());
-    let mut counts = blaze_own::BTreeMap::new_in(a());
+    let mut prefixes = alloc::collections::BTreeMap::new_in(a());
+    let mut counts = alloc::collections::BTreeMap::new_in(a());
     for q in world {
         *counts.entry(q.name.as_str()).or_insert(0usize) += 1;
         for (end, _) in q.version.char_indices() {

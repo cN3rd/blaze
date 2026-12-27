@@ -12,7 +12,8 @@
 use core::fmt::{self, Write as _};
 
 use blaze_code::record::OWN_RELRO;
-use blaze_own::{Alloc, FixedString};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
 use blaze_tier::Arch;
 use blaze_tier::record::{Emitted, FormError, Reloc, RelocKind, Sealed, read as read_record, seal, seal_x86_64};
 
@@ -179,9 +180,9 @@ fn push_message(record: &mut Emitted<'_>, message: &str) -> Result<(), StubError
 mod tests {
     use super::{Arch, MOST_MESSAGE, ReadStubError, UNREADABLE, read_reason, read_record, reason, record};
 
-    fn stub_reason(arch: Arch, message: &str) -> std::string::String {
+    fn stub_reason(arch: Arch, message: &str) -> alloc::string::String {
         let heap = blaze_own::testing::heap();
-        let mut out = blaze_own::Vec::new_in(heap.alloc());
+        let mut out = alloc::vec::Vec::new_in(heap.alloc());
         let sealed = { let alloc = heap.alloc(); record(arch, message, alloc) }.unwrap_or_else(|e| panic!("stub record: {e:?}"));
         blaze_tier::record::encode(&sealed, &mut out);
         let view = read_record(out.as_slice()).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));
@@ -196,14 +197,14 @@ mod tests {
             }
             Arch::Nvptx64 | Arch::Amdgpu => panic!("unexpected stub arch in test: {arch:?}"),
         }
-        std::string::String::from(reason(out.as_slice()))
+        alloc::string::String::from(reason(out.as_slice()))
     }
 
     /// A message past the old caps (256 and 512 bytes) survives whole on both architectures: the
     /// whole why of an unbuilt function reaches the user (issue #3043).
     #[test]
     fn a_long_message_survives_whole() {
-        let mut message = std::string::String::from("blaze native module: called unbuilt function: ");
+        let mut message = alloc::string::String::from("blaze native module: called unbuilt function: ");
         while message.len() < 3000 {
             message.push_str("the head of `variadics_please::AllTuplesParsed` could not be frozen; ");
         }

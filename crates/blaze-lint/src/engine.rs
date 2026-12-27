@@ -10,8 +10,9 @@ use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use memchr::{memchr, memrchr};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith};
+use std::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 use blaze_zir::{Edition, RangeU32, SyntaxKind, ZirView, word_kind};
 use aho_corasick::{Anchored, automaton::{Automaton, StateID}};
 
@@ -5809,7 +5810,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// An old name of blaze-own's collections. Fixed where the receiver is known to be
     /// blaze-own's: a local whose every binding in this item is a typed `let` or parameter of a
     /// blaze-own type, or a `let` from a blaze-own constructor; or a path call through a
-    /// blaze-own type (`blaze_own::cap::Vec::insert(..)`). Reported for a person where the name is
+    /// blaze-own type (`std::vec::Vec::insert(..)`). Reported for a person where the name is
     /// one only blaze-own has (`insert_many`, `try_insert_many`) and the receiver is unknown.
     /// Not reported otherwise: `insert`, `remove`, `contains` and `position` are also std's
     /// maps', sets', slices' and iterators'.
@@ -7668,7 +7669,7 @@ mod tests {
             (Rule::BoolAsInt, "const fn f() { g(); { let x = true as u8; } } fn h() { let x = true as u8; }", 1),
             (Rule::BoolAsInt, "const A: [u8; 1] = [true as u8]; fn h() { let x = true as u8; }", 1),
             (Rule::BoolAsInt, "static A: [u8; 1] = [true as u8];", 0),
-            (Rule::Renamed, "fn f(v: &mut blaze_own::cap::Vec<u8>) { fn h(v: X) {} v.remove(0); }", 1),
+            (Rule::Renamed, "fn f(v: &mut std::vec::Vec<u8>) { fn h(v: X) {} v.remove(0); }", 1),
             (Rule::UnboundedWait, "fn f() { loop { loop {} break; } loop { g()?; } }", 1),
         ] {
             let alloc = blaze_own::testing::heap().alloc();

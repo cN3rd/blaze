@@ -2,7 +2,9 @@
 //! makes a record whose tree is the pin's. Each test flips by the one byte or field it plants.
 
 use blaze_manifest::native::{Archive, TreePin};
-use blaze_own::{Alloc, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::String;
+use alloc::vec::Vec;
 
 use super::{Format, Limits, NativeError, record_in, url_in, verify};
 use crate::pack::PackView;
@@ -15,24 +17,24 @@ fn alloc() -> Alloc<'static> {
 }
 
 /// A tar of `entries` (path, bytes; a `None` body is a folder), gzipped.
-fn tar_gz(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> std::vec::Vec<u8> {
+fn tar_gz(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> alloc::vec::Vec<u8> {
     let tar = tar_of(entries, link);
     let mut gz = Vec::new_in(alloc());
-    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
+    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(tar.as_slice())?; gz.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("gzip");
     gz.as_slice().to_vec()
 }
 
 /// A tar of `entries`, as bzip2 (the test encoder; level 1, so a tar over 100k is two blocks).
-fn tar_bz2(entries: &[(&str, Option<&[u8]>)]) -> std::vec::Vec<u8> {
+fn tar_bz2(entries: &[(&str, Option<&[u8]>)]) -> alloc::vec::Vec<u8> {
     use std::io::Write as _;
     let tar = tar_of(entries, None);
-    let mut encoder = bzip2::write::BzEncoder::new(std::vec::Vec::new(), bzip2::Compression::new(1));
+    let mut encoder = bzip2::write::BzEncoder::new(alloc::vec::Vec::new(), bzip2::Compression::new(1));
     encoder.write_all(tar.as_slice()).expect("bzip2");
     encoder.finish().expect("bzip2")
 }
 
-fn tar_of(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> std::vec::Vec<u8> {
-    let mut w = tar::Builder::new(std::vec::Vec::new());
+fn tar_of(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> alloc::vec::Vec<u8> {
+    let mut w = tar::Builder::new(alloc::vec::Vec::new());
     for (path, body) in entries {
         match body {
             None => crate::tests::append_entry(&mut w, path, tar::EntryType::Directory, &[], None, 0o755),
@@ -53,7 +55,7 @@ fn tar_of(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> std:
     tar
 }
 
-fn honest() -> std::vec::Vec<u8> {
+fn honest() -> alloc::vec::Vec<u8> {
     let include = std::format!("{TOP}/include/cef.h");
     tar_gz(&[(TOP, None), (&include, Some(b"#define CEF 1\n"))], None)
 }
@@ -72,7 +74,7 @@ fn named_pin(name: &str, bytes: &[u8], tree: TreePin) -> Archive<'static> {
     }
 }
 
-fn record(bytes: &[u8], pin: &Archive<'_>) -> Result<std::vec::Vec<u8>, NativeError> {
+fn record(bytes: &[u8], pin: &Archive<'_>) -> Result<alloc::vec::Vec<u8>, NativeError> {
     let verified = verify(bytes, pin, &Limits::REAL)?;
     let (out, _made) = record_in(verified, pin, &Limits::REAL, Vec::new_in(alloc()), alloc())?;
     Ok(out.as_slice().to_vec())
@@ -146,7 +148,7 @@ fn an_escaping_entry_is_refused() {
 #[test]
 fn a_tar_bz2_makes_the_same_tree_as_the_same_tar_gzipped() {
     // Over level 1's 100k block, so the tar crosses a block (and a piece) boundary.
-    let big: std::vec::Vec<u8> = (0..150_000u32).map(|i| {
+    let big: alloc::vec::Vec<u8> = (0..150_000u32).map(|i| {
         let [high, ..] = i.wrapping_mul(2_654_435_761).to_be_bytes();
         high
     }).collect();

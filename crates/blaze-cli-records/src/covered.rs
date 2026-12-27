@@ -640,7 +640,7 @@ pub fn each_covered<'n, 'a, T>(
     root: Root<'n>,
     alloc: Alloc<'a>,
     check: impl FnMut(&mut ProjectWorld<'n, &'n Records<'n>>, BodyRef<'n>) -> T,
-) -> blaze_own::cap::Vec<Reached<'n, T>> {
+) -> alloc::vec::Vec<Reached<'n, T>> {
     world.each_from(&[root.listed()], alloc, check)
 }
 

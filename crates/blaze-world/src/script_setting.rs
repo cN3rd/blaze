@@ -28,7 +28,8 @@ use blaze_build_script::guarded::GuardedVec;
 use blaze_build_script::probe::Row;
 use blaze_build_script::probe_ask::{feature_rows, ships_rows};
 use blaze_id::ContentId;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_scope::lib_features::{LibFeatures, LibFeaturesOpts, ScanError};
 use blaze_scope::resolve::{SourceTexts, Unread};
 
@@ -258,8 +259,8 @@ pub use setup::{NativeRefused, ScriptSetup, ScriptSetupError, ScriptSetupOpts};
 
 #[cfg(feature = "procs-run")]
 mod setup {
-    use std::sync::Arc;
-    use std::vec::Vec;
+    use alloc::sync::Arc;
+    use alloc::vec::Vec;
 
     use blaze_build_script::probe::Row;
     use blaze_own::Alloc;

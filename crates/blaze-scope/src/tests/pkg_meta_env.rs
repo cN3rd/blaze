@@ -83,7 +83,7 @@ fn the_metadata_round_trips_through_facts_and_a_script_pair_shadows_it() {
     let alloc = root.alloc();
     let printed = "cargo:rustc-env=CARGO_PKG_AUTHORS=from-script\n";
     let out = blaze_build_script::Outputs::read(printed.as_bytes(), "/out", blaze_build_script::instr::OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-    let mut bytes = blaze_own::cap::Vec::new();
+    let mut bytes = std::vec::Vec::new();
     out.encode(&mut bytes);
     let record = blaze_build_script::OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
     let env = CrateEnv::of(EnvFacts { build_script: true, script: Some(record), ..facts(SeenRoot::Package, Some(META)) }, alloc).unwrap_or_else(|e| panic!("{e}"));

@@ -29,7 +29,8 @@ use crate::{Compress, RangeU32};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, Domain, Hasher};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::{Item, ItemFlags, ItemIndex, Range};
 
 use super::Outline;

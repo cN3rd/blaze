@@ -11,7 +11,12 @@ mod tests;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, SharedAlloc, SpinMutex, SpinMutexOpts, Vec, Yield};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use blaze_own::SpinMutex;
+use blaze_own::SpinMutexOpts;
+use alloc::vec::Vec;
+use blaze_own::Yield;
 use blaze_solve::fulfill::State;
 
 use crate::ids::{ItemKey, List};
@@ -357,7 +362,7 @@ impl SharedObligationCache<'_> {
         if reads.structural_reads.is_some() || reads.holed() {
             return solve(reads);
         }
-        reads.structural_reads = Some(blaze_own::Box::new_in(Witness::new(), alloc));
+        reads.structural_reads = Some(alloc::boxed::Box::new_in(Witness::new(), alloc));
         let result = solve(reads);
         if let Some(witness) = reads.structural_reads.take() {
             if matches!(result, Ok(true)) && !reads.holed() && witness.covers(trait_) {
@@ -398,7 +403,7 @@ pub(crate) struct LocalProof<'a> {
     list: crate::TyList,
     key: Key,
     state: State,
-    witness: blaze_own::Box<Witness, Alloc<'a>>,
+    witness: alloc::boxed::Box<Witness, Alloc<'a>>,
 }
 
 pub(crate) struct Structural {

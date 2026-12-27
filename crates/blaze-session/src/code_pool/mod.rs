@@ -64,7 +64,9 @@ use blaze_ladder::run::make_one::export_lto::ExportLtoMachine;
 use blaze_ladder::run::make_one::{EmitMode, MakeWatch, NamesRecords, RecordsProgram, Typing};
 use blaze_ladder::run::special::{MakerStart, Roots};
 use blaze_mem::Arena;
-use blaze_own::{Alloc, Heap, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::Heap;
+use blaze_own::SharedAlloc;
 use blaze_run::jit_sched::JitConfig;
 use blaze_typeck::ItemKey;
 use std::path::Path;
@@ -139,7 +141,7 @@ impl CodePool {
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
         collect_sizes: bool,
-        wake_override: Option<blaze_own::Arc<blaze_core::linked::channel::WakePipe, SharedAlloc<'static>>>,
+        wake_override: Option<std::sync::Arc<blaze_core::linked::channel::WakePipe, SharedAlloc<'static>>>,
         heap: &'static Heap,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
@@ -176,7 +178,7 @@ impl CodePool {
         tier_arena: &'t Arena,
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
-        wake: blaze_own::Arc<blaze_core::linked::channel::WakePipe, SharedAlloc<'static>>,
+        wake: std::sync::Arc<blaze_core::linked::channel::WakePipe, SharedAlloc<'static>>,
         heap: &'static Heap,
     ) -> Result<CachedLirTierPool<'s, 't>, TieredJitError>
     where

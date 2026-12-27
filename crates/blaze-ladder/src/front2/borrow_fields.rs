@@ -27,7 +27,7 @@ use hashbrown::HashMap as Map;
 use blaze_typeck::borrow_air::FieldRegion;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::region_facts::RegionFacts;
 use blaze_typeck::regions::{Arity, Region, RegionError, Unknown, region_arity};

@@ -1,6 +1,7 @@
 //! Compare the heap capability sink with std and verify shortest-form LEB128 independently.
 
-use blaze_own::{cap, testing::heap};
+use blaze_own::cap;
+use blaze_own::testing::heap;
 
 use crate::cursor::Put;
 

@@ -29,7 +29,8 @@ use core::alloc::Allocator;
 
 use crate::{Columns, Kids, RegionTypes, SlotCount, Unknown, Variance, Why};
 use blaze_flow::ScratchVec;
-use blaze_own::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
 use blaze_typeck::region_facts::ColView;
 use blaze_typeck::regions::Region;
 use blaze_typeck::{CaptureKind, Checked, ExprId, ItemKey, Name, PNode, PTy};

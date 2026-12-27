@@ -37,7 +37,7 @@
 //! Prints `test suite::opaque_hidden_closure::an_opaque_output_with_a_nested_closure_reveals_at_an_instance ... ok`
 //! and `test suite::opaque_hidden_closure::the_same_where_clause_is_unmet_in_analysis ... ok`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use blaze_own::Alloc;
 

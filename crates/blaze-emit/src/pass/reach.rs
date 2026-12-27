@@ -70,7 +70,9 @@
 
 use blaze_lir::View;
 use blaze_lir::func::NONE;
-use blaze_own::{Alloc, blaze_int::idx, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::blaze_int::idx;
+use alloc::vec::Vec;
 
 use super::{Label, Pass, Patch};
 use crate::{

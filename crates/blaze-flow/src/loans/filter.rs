@@ -5,7 +5,8 @@
 //! point where that holder is dead.
 // #![blaze::sans_io]
 
-use blaze_own::{Erased, cap::Soa};
+use blaze_own::Erased;
+use blaze_own::cap::Soa;
 use core::alloc::Allocator;
 
 use super::solver::{Exhausted, Meter};

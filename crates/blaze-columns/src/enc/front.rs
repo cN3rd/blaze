@@ -48,7 +48,7 @@
 //! - Strings that share nothing (hashes, random keys): the saving is only the 4-byte end down
 //!   to 1 or 2 length bytes; FSST or a dictionary may do better where bytes repeat inside.
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use super::{EncError, Output, len32, patch32, read8, read32};
 

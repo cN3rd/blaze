@@ -15,7 +15,8 @@ use std::vec::Vec;
 
 use hashbrown::HashSet as Set;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use std::vec::Vec as CapVec;
 use blaze_typeck::{Checked, ItemKey};
 
 use super::body::{Body, BodyError};

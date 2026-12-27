@@ -31,8 +31,10 @@ use blaze_launch_rt::run_mode::{Act, CName, Event, Memory, Outside, Placing, Roo
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use std::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 use blaze_run::SlotId;
 
 const LIBRARY: RecordId = RecordId([0x5c; 32]);

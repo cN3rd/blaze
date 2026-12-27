@@ -12,7 +12,8 @@
 //!   `#[expect(blaze::branch_divergent_inner_loop)]` /
 //!   `#![allow(blaze::branch_divergent_inner_loop)]`.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::rules::scope_track::is_locally_allowed;
 use crate::rules::{Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, fn_has_gpu_attr, nested_item_end};

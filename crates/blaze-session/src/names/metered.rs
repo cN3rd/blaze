@@ -17,7 +17,8 @@
 use core::cell::{Cell, RefCell};
 use core::fmt;
 
-use blaze_own::{Alloc, Erased};
+use blaze_own::Alloc;
+use blaze_own::Erased;
 use blaze_scope::task::{ExpandPart, Par, Scratch, Stage};
 use blaze_mem::Frame;
 

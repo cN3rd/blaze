@@ -1,4 +1,5 @@
-use blaze_own::{DropWith, LinearGuard};
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 use super::{
     DebugFunctionLines, DebugLineFile, DebugLineInfo, DebugLineProgram, DebugLineRow,
     DebugLineSequence, DwarfError, Encoder, FunctionRange, LebFault, LineHeader,

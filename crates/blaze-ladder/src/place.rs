@@ -31,7 +31,7 @@ use blaze_launch_rt::{Config, Driver, Place, Records, Shared};
 use blaze_lir::VtableSlotOffset;
 use blaze_own::Alloc;
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 
 
 /// What a body's literal word `place` is filled with.

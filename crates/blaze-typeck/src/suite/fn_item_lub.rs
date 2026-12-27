@@ -16,7 +16,7 @@
 //! `control_without_the_lub_the_second_arm_is_e0308`, which gives the E0308 the owner's hello
 //! world stopped on ("found FnDef(..), expected FnDef(..)", text `{ read_lock }`).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::diag::DiagCode;
@@ -44,10 +44,10 @@ fn world() -> (Fx, ItemKey) {
 struct Got {
     diags: Vec<(DiagCode, u32)>,
     /// The adjustments of the first arm, then of the second.
-    first: std::string::String,
-    second: std::string::String,
+    first: alloc::string::String,
+    second: alloc::string::String,
     /// The type of `f`.
-    f: std::string::String,
+    f: alloc::string::String,
 }
 
 /// `fn main() { let f = match true { x => FIRST, y => SECOND }; }`. Expressions: 0 `true`,

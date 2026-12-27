@@ -8,7 +8,7 @@ use blaze_typeck::{Name, UsingParam};
 
 
 /// The owned trailing slots used by both source and persisted heads.
-pub type UsingParams<'a> = blaze_own::Vec<UsingParam, blaze_own::Alloc<'a>>;
+pub type UsingParams<'a> = alloc::vec::Vec<UsingParam, blaze_own::Alloc<'a>>;
 
 // Only these representations guarantee that shared access always yields the
 // same slots. Keep the trait private to prevent downstream implementations.

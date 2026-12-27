@@ -24,10 +24,9 @@ use blaze_comptime_sys::{Fd, Limits as SysLimits, MAC, Os, Ret, Sys, SysOpts, Sy
 use blaze_expand::{CallPath, Edition, ProcCall, ProcKind, ProcLimit, ReadAnswer, lex};
 use blaze_ids::ContentId;
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
-use blaze_own::{
-    Alloc,
-    planted::{NoPlant, Planted},
-};
+use blaze_own::Alloc;
+use blaze_own::planted::NoPlant;
+use blaze_own::planted::Planted;
 use blaze_sim::{Broken, Config, Tape, check, controls};
 
 use crate::TestValue;

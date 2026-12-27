@@ -16,7 +16,7 @@
 
 use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_surface::{AttrKind, CallRole, CallShape, Item, ItemDetail, ItemIndex, MacroCallDecl};
 
 use crate::guarded::guard;

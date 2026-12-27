@@ -11,7 +11,8 @@ use blaze_own::cap::VecInCompat;
 use std::hint::black_box;
 use std::time::Instant;
 
-use blaze_own::{Alloc, Vec as OVec};
+use blaze_own::Alloc;
+use std::vec::Vec as OVec;
 use blaze_solve::assembly::{Clause, Goal};
 use blaze_solve::eval::{Answer, Solver, Stats};
 use blaze_solve::fulfill::{Fulfill, Rescan, Strategy, Wake};

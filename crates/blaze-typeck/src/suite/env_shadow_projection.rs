@@ -40,8 +40,8 @@
 //! sit in an inherent impl of `Iter<T>` (the environment, not the container, is what decides).
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

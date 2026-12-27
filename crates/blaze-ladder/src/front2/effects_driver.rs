@@ -1850,7 +1850,7 @@ mod unmarked_tests {
 
     use blaze_effects::solve::Solver;
     use blaze_own::Alloc;
-    use blaze_own::cap::String;
+    use std::string::String;
     use blaze_typeck::typed_body::{
         AirBodyBuilder, BlockDecl, BlockKind, Local, LocalDecl, LocalKind, Place, PortableTy,
         PortableTys, Range, Span, Statement, StmtKind,

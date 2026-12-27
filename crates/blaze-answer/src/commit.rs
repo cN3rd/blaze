@@ -4,7 +4,11 @@
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
 use blaze_id::ContentId;
-use blaze_own::{ABTreeMap, Alloc, BTreeMap, LenIdx, cap::Vec};
+use blaze_own::ABTreeMap;
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use blaze_own::LenIdx;
+use alloc::vec::Vec;
 
 use crate::answer::{AnswerView, SegmentRef, encode_root};
 use crate::bytes::{bits, len64, pack, packed_bytes};
@@ -675,7 +679,7 @@ mod tests {
 use blaze_drive::cells::Cell;
     use blaze_drive::key::{Key, Kind, Name};
     use blaze_id::ContentId;
-    use blaze_own::cap::Vec;
+    use alloc::vec::Vec;
 
     use super::{Commit, Effects, RowIn, Write};
     use crate::segment::RunView;

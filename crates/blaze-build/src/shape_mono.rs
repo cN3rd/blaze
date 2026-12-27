@@ -8,7 +8,8 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::{Hash, Hasher};
 
-use blaze_own::{Erased, cap::Vec};
+use blaze_own::Erased;
+use alloc::vec::Vec;
 use crate::guarded::scratch;
 use blaze_typeck::{ItemKey, StableHasher};
 

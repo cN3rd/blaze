@@ -1487,7 +1487,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
         let check_inner_inst = |inst: usize,
                                 allow_load: bool,
                                 dep: &mut [bool],
-                                load_ptrs: &mut blaze_own::cap::Vec<u32>,
+                                load_ptrs: &mut alloc::vec::Vec<u32>,
                                 dep_loads: &mut u32|
          -> bool {
             if view.op(inst) == Op::Assume {

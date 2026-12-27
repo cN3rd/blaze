@@ -24,7 +24,10 @@ use blaze_build_script::guarded::GuardedVec;
 use blaze_drive::{Input, Key, Kind, Locate, Name, TaskFailure, Why};
 use blaze_engine::{Buffer, CellId, Done, Phase, Planned, SVec, Stage, StoredPages as _, Task as EngineTask, Tools};
 use blaze_ids::ContentId;
-use blaze_own::{BTreeMap, SharedAlloc, Vec, cap};
+use std::collections::BTreeMap;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
+use blaze_own::cap;
 use blaze_int::Int as _;
 use blaze_proc_macro::patches::{build_scripts, is_registered_build_script};
 use blaze_text::PutDisplay as _;
@@ -1213,7 +1216,7 @@ fn scoped_module_sets<'f>(
     let list = world.list();
     // Each run enters the work list once, even when several readers need its links.
     let runs = list.runs().count();
-    let mut seen = blaze_own::BTreeSet::new_in(frame);
+    let mut seen = std::collections::BTreeSet::new_in(frame);
     let mut allowed_scripts = Vec::with_capacity_in(runs, frame);
     let mut script_modules = Vec::with_capacity_in(list.modules().count() + runs, frame);
     // The stored macro subjects are deduplicated. Distinct rows can share one.
@@ -1697,7 +1700,7 @@ impl<'f> ScriptsStage<'f> {
     /// The profile's line of the scripts' reads of the checkout: the cells this request planned
     /// or made, by kind; the runs kept; the holes, and the first one's words.
     pub(crate) fn profile(&self, text: &mut blaze_own::String<&Frame>) {
-        let mut cells = blaze_own::BTreeMap::new_in(*text.allocator());
+        let mut cells = std::collections::BTreeMap::new_in(*text.allocator());
         for (name, _, kind) in self.given.iter() {
             cells.insert(*name, *kind);
         }

@@ -37,7 +37,7 @@ use crate::ids::{ExprId, IntTy, ItemKey};
 use crate::machine::{Lower, Machine};
 use crate::ty::{Cause, Ty, TyList, TyView, TypeCtx};
 use crate::world::{Def, FnSig, World};
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 /// The bits of `-value` at the signed type `t`, two's complement in its width (as consteval
 /// writes a const value, little-endian in the low bits). `None` for `isize`, whose width is the

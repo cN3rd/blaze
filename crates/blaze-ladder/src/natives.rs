@@ -69,8 +69,10 @@ use blaze_native::descriptor::{self, DescriptorError, Names};
 use blaze_native::layout::{self, LAYOUT_VERSION, Layout, LayoutError};
 use blaze_native::libraries::{self, Library, LibraryError, LibraryKind, Linked, Source};
 use blaze_native::resolve::{self, Input, InputKind, Origin, ResolveError, Wanted};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Arena, Bump};
+use std::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::Bump;
 
 use crate::front2::links::{CrateLinks, LinkKind};
 use crate::guarded::dedup_sorted;

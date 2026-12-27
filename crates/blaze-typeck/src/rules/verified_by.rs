@@ -12,7 +12,8 @@
 // #![blaze::sans_io]
 
 use hashbrown::HashMap;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::body::{BodyView, Expr};
 use crate::columns::Checked;

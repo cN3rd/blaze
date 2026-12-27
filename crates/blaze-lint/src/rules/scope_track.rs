@@ -1,7 +1,7 @@
 //! Scope and attribute queries shared by token rules.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use crate::{Rule, RuleMask};
 use crate::engine::K;

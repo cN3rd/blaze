@@ -1,6 +1,8 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, SharedAlloc, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 use blaze_surface::{Attr, AttrSpan, Edition, Item, ItemFlags, ItemIndex, Range, SyntaxError};
 
 use super::{Assembled, Bodies, ByTokens, Extensions, Outline, OutlineScratch, SideBySide, walk};

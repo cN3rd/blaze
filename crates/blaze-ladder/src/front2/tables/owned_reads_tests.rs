@@ -16,7 +16,8 @@
 //! as one recorder a head task kept) breaks (a) on the same fixture.
 
 use blaze_id::ItemKey as LibKey;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use crate::guarded::dedup_sorted;
 
 use super::head::{ConstValues, SeededHeads, SeededHeadsOpts, StoreConsts, head_task, want_bytes};

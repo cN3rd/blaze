@@ -58,7 +58,8 @@
 //! - the feature gate (E0658 without `adt_const_params` / `unsized_const_params`): front2
 //!   reads no crate's `#![feature]` list (no `NamesSource` question answers it).
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use blaze_typeck::{Mutbl, PNode, PTy, PortableTys};
 

@@ -15,7 +15,7 @@
 //! fn h() { let d: WANT = discriminant_value(&X0); }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

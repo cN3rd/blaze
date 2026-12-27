@@ -6,7 +6,9 @@ use blaze_typeck::typed_body::{
     AirTy, BinOp, Block, BlockKind, BorrowKind, CastKind, ConstKind, LocalKind, Operand, Place, PlaceId, Proj,
     Range, Span, StmtKind, SwitchCase, Value, ref_kind,
 };
-use blaze_own::{Alloc, blaze_int::Cast, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::blaze_int::Cast;
+use alloc::vec::Vec;
 use super::{Guarded, guard, scratch};
 use super::expr::UnionTransfer;
 use blaze_typeck::{
@@ -1160,7 +1162,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         alloc: Alloc<'a>,
     ) -> Result<bool, BuildError> {
         let mut pending = scratch(Vec::new(), alloc);
-        let mut seen = blaze_own::cap::BTreeSet::new();
+        let mut seen = alloc::collections::BTreeSet::new();
         let scratch_error = |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
         pending.push(root);
         while let Some(id) = pending.pop() {

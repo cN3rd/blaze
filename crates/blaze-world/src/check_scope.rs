@@ -70,8 +70,9 @@
 //! its read list names each owner's `CrateScope` by that key, so the side is in what it reads.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 
 use crate::crate_list::CrateGraph;
 use crate::{Scoped, Side, World};

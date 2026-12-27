@@ -53,7 +53,10 @@
 //! (`ROOM_SLACK` says why the measure is an upper bound).
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, LinearGuard, blaze_int::idx, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::LinearGuard;
+use blaze_own::blaze_int::idx;
+use alloc::vec::Vec;
 use blaze_code::eh::{
     CFA_ADVANCE_LOC, CFA_DEF_CFA, CFA_DEF_CFA_OFFSET, CFA_DEF_CFA_REGISTER, CFA_NOP,
     CFA_OFFSET, CFA_OFFSET_EXTENDED, CODE_ALIGN, DATA_ALIGN, OMIT,

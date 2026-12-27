@@ -16,7 +16,8 @@ use blaze_fetch::PackView;
 use blaze_ids::ContentId;
 use blaze_keyed::proof::{Snapshot, scope};
 use blaze_keyed::tracked::{BodyGrain, KeyProof, Tracked};
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_scope::crate_env::EnvLent;
 use blaze_world::PackOrigin;
 use blaze_world::crate_list::{CrateList, TreeRow};
@@ -285,7 +286,7 @@ impl CachedCheckout {
     }
 }
 
-type CheckoutBucketSlot = Once<blaze_own::Box<CheckoutNode, blaze_own::SharedAlloc<'static>>>;
+type CheckoutBucketSlot = Once<std::boxed::Box<CheckoutNode, blaze_own::SharedAlloc<'static>>>;
 
 struct CheckoutNode {
     hash: u64,
@@ -350,7 +351,7 @@ impl CheckoutCache {
             let node = match slot.get() {
                 Some(node) => node,
                 None => slot.get_or_init(|| {
-                    blaze_own::Box::new_in(
+                    std::boxed::Box::new_in(
                         CheckoutNode {
                             hash,
                             path: blaze_own::String::from_str_in(inner, alloc),
@@ -379,7 +380,7 @@ impl Drop for CheckoutCache {
         for bucket in table.drain(..).chain(core::iter::once(last)) {
             let mut cur = bucket.into_inner();
             while let Some(node) = cur {
-                let CheckoutNode { next, .. } = blaze_own::Box::into_inner(node);
+                let CheckoutNode { next, .. } = std::boxed::Box::into_inner(node);
                 cur = next.into_inner();
             }
         }
@@ -531,7 +532,7 @@ impl<'f> SyncLazyTrees<'f> {
             refused: std::sync::OnceLock::new(),
             checkout: CheckoutCache::new(),
         };
-        Ok(blaze_own::Box::leak_static(blaze_own::Box::new_in(lazy, g)))
+        Ok(std::boxed::Box::leak_static(std::boxed::Box::new_in(lazy, g)))
     }
 
     pub(crate) fn trees_len(&self) -> usize {
@@ -587,7 +588,7 @@ impl<'f> SyncLazyTrees<'f> {
         // Only the winning worker allocates the diagnostic kept for the program's lifetime.
         self.refused.get_or_init(|| {
             let msg = blaze_text::text_in(self.heap.shared(), |out| blaze_text::Writes::show(out, why));
-            blaze_own::Box::leak_static(msg.into_boxed_str())
+            std::boxed::Box::leak_static(msg.into_boxed_str())
         });
     }
 
@@ -704,7 +705,7 @@ impl SyncPackDirs {
 
 /// Home paths and refusals share the command lifetime of the published pack slots.
 fn pack_text(heap: &'static blaze_own::Heap, words: &str) -> &'static str {
-    blaze_own::Box::leak_static(blaze_own::String::from_str_in(words, heap.shared()).into_boxed_str())
+    std::boxed::Box::leak_static(blaze_own::String::from_str_in(words, heap.shared()).into_boxed_str())
 }
 
 /// Tree `k` (1-based) of `list` opened from where the table names it ([`open_trees`] says how
@@ -745,7 +746,7 @@ fn map_pack_in_dir(
     let mapping = blaze_core::Mapping::map_file(&dir.join(hex))
         .map_err(|e| kept(blaze_own::text::format(scratch, core::format_args!("{at} could not be mapped: {e}")).as_str()))?;
     // Kept for the command: every body reads the pack's files in place.
-    let mapping: &'static blaze_core::Mapping = blaze_own::Box::leak_static(blaze_own::Box::new_in(mapping, heap.alloc()));
+    let mapping: &'static blaze_core::Mapping = std::boxed::Box::leak_static(std::boxed::Box::new_in(mapping, heap.alloc()));
     let bytes = mapping.bytes();
     if let PackOrigin::Shelf { digest } = row.origin {
         if bytes.get(bytes.len().saturating_sub(32)..) != Some(&digest[..]) {
@@ -1032,7 +1033,7 @@ pub(crate) fn owner_env_by<'j>(
 /// `jobs`. Refused by name: a script record that is not an outputs record, a version that is
 /// not SemVer.
 pub(crate) fn row_env<'j>(list: &CrateList<'static>, at: usize, script: Option<&'j [u8]>, home_root: Option<crate::store::HomeRoot<'_>>, jobs: &'j Frame) -> Result<&'j blaze_scope::crate_env::CrateEnv<'j>, &'static str> {
-    let erased: &'j blaze_own::Erased<&'j Frame> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(blaze_own::Erased::new(jobs), jobs));
+    let erased: &'j blaze_own::Erased<&'j Frame> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(blaze_own::Erased::new(jobs), jobs));
     let alloc = erased.handle();
     let mut facts: blaze_scope::crate_env::EnvFacts<'j> = list.env_facts(at);
     if let Some(bytes) = script {
@@ -1042,13 +1043,13 @@ pub(crate) fn row_env<'j>(list: &CrateList<'static>, at: usize, script: Option<&
         let Ok(outputs) = blaze_build_script::outputs::OutputsRef::open(record) else {
             return Err("a crate's build-script record is not an outputs record (blaze-build-script `OutputsRef::open`)");
         };
-        let area: &'j blaze_world::StoredFiles = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(crate::scripts::file_area(home_root, &outputs), jobs));
+        let area: &'j blaze_world::StoredFiles = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(crate::scripts::file_area(home_root, &outputs), jobs));
         facts.script = Some(outputs.with_area(area));
     }
     let Ok(env) = blaze_scope::crate_env::CrateEnv::of(facts, alloc) else {
         return Err("a crate's package version is not MAJOR.MINOR.PATCH (the cargo book, \"The `version` field\")");
     };
-    Ok(blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(env, jobs)))
+    Ok(std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(env, jobs)))
 }
 
 /// An owner's lent environment and the script read it was made with ([`owner_env_by`]).
@@ -1141,7 +1142,7 @@ use super::{
         builder.file("src/lib.rs", Mode::File, b"pub fn ok() {}\n").expect("file");
         builder.file("v8", Mode::Submodule, &sub_oid).expect("submodule");
         let pack_bytes = builder.finish().expect("pack bytes");
-        let leaked: &'static [u8] = blaze_own::Box::leak_static(pack_bytes.into_boxed_slice());
+        let leaked: &'static [u8] = std::boxed::Box::leak_static(pack_bytes.into_boxed_slice());
         let view = PackView::open_verified(leaked).expect("valid pack");
         let cached = CachedPack::new(view, heap.shared());
 

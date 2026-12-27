@@ -23,7 +23,8 @@
 use crate::scratch::guard;
 use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, SkipOptions, validate};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::split::{End, scan};
 use blaze_surface::{Edition, Range};
 
@@ -238,7 +239,8 @@ fn scan_mega_file<'a>(
 #[cfg(test)]
 mod tests {
     use blaze_ids::ContentId;
-    use blaze_own::{cap::String, testing::heap};
+    use alloc::string::String;
+    use blaze_own::testing::heap;
 
     use super::{
         Alloc, ChunkSplitError, Edition, MEGA_FILE_THRESHOLD_BYTES, Range, SplitConfig, Vec, guard,
@@ -289,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn small_file_below_threshold_takes_o1_fast_path_with_zero_scan() -> Result<(), std::string::String> {
+    fn small_file_below_threshold_takes_o1_fast_path_with_zero_scan() -> Result<(), alloc::string::String> {
         let alloc = heap().alloc();
 
         // Empty file -> 1 empty chunk, fast path, 0 bytes scanned.
@@ -375,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn mega_file_192kib_splits_and_matches_whole_file_outline_exact() -> Result<(), std::string::String> {
+    fn mega_file_192kib_splits_and_matches_whole_file_outline_exact() -> Result<(), alloc::string::String> {
         let alloc = heap().alloc();
         let mega = {
             build_synthetic_mega_file(192 * 1024, alloc).map_err(|err| std::format!("fixture: {err}"))?
@@ -458,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn mega_file_single_giant_item_never_splits_mid_item() -> Result<(), std::string::String> {
+    fn mega_file_single_giant_item_never_splits_mid_item() -> Result<(), alloc::string::String> {
         let alloc = heap().alloc();
         let src = {
             let mut src = String::with_capacity(96 * 1024);

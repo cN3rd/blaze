@@ -26,7 +26,8 @@ use blaze_build_script::{
     toolchain::{CInputs, Shelf},
 };
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Heap};
+use blaze_own::Alloc;
+use blaze_own::Heap;
 use blaze_proc_macro::{
     native_facts::{self, IMAGE_SUBJECT, ProbeRpcServer, ShimRun},
     native_script::{NativeScript, run_script},

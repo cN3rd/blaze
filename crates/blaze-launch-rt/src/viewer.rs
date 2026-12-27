@@ -44,7 +44,12 @@ use std::{ffi::OsStr, fs, io::{self, Read, Write}, net::{Shutdown, SocketAddr, T
 
 use blaze_core::wait::{Clock, Deadline, Monotonic, WaitError, Waited};
 use self::watch::{PollEvents, PollFd};
-use blaze_own::{Alloc, Arc, Share, SharedAlloc, cap::{String as CapString, Vec as CapVec}};
+use blaze_own::Alloc;
+use std::sync::Arc;
+use blaze_own::Share;
+use blaze_own::SharedAlloc;
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 
 use crate::guarded::format as format_guarded;
 use crate::telemetry::{Event, MappedRing};

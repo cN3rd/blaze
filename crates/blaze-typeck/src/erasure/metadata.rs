@@ -5,11 +5,13 @@ use blaze_own::cap::VecInCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::blaze_int::idx;
 use hashbrown::HashMap;
-use blaze_own::{Alloc, Soa, Vec};
+use blaze_own::Alloc;
+use blaze_own::Soa;
+use alloc::vec::Vec;
 
 use super::Remap;
 use crate::error::table_alloc;
-use blaze_own::cap::Vec as Column;
+use alloc::vec::Vec as Column;
 use crate::body::{BodyView, Expr};
 use crate::columns::{Checked, SigFrom, SupertraitOrigin, UsingPassMode};
 use crate::coroutine_id::CLOSURE_BASE;

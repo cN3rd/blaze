@@ -21,7 +21,8 @@ use core::ffi::{c_char, c_int};
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_run::child::{Child, ChildError, Ending, SETUP, Spec, Step};
 use blaze_run::oscall::{Allowed, Observe, Op};
 use blaze_run::postings::FnName;

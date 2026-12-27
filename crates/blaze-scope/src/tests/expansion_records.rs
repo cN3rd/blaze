@@ -420,7 +420,7 @@ fn a_call_by_path_and_by_textual_scope_share_one_record() {
 #[test]
 fn previous_expansion_record_form_2_is_refused() {
     let bump = super::SyncFrame::leaked();
-    let mut bytes = blaze_own::cap::Vec::new();
+    let mut bytes = std::vec::Vec::new();
     { 
         ExpansionRecord::write_raw("pub struct S;", &[], &mut bytes).expect("write raw record");
     }

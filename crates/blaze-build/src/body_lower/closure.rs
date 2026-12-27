@@ -1,7 +1,8 @@
 use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{AirTy, BlockKind, CalleeId, Local, Operand, PlaceId, Proj, Value};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_typeck::env_fields::{Cover, PathError, Step, cover, use_path};
 use blaze_typeck::{CaptureKind, Expr, ExprId, Mutbl, PNode, Pat, PatId, Stmt, UsingParam};
 

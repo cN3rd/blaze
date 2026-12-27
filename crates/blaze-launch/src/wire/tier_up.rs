@@ -17,7 +17,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Vec;
+use alloc::vec::Vec;
 
 use super::cbor::{Reader, Writer};
 use super::run::Symbol;
@@ -402,7 +402,7 @@ impl<'a> TierUpDown<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec as CapVec;
+    use alloc::vec::Vec as CapVec;
 
     use super::*;
     use crate::Thread;

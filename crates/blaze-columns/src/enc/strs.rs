@@ -26,7 +26,8 @@
 //! tie going to the earlier of [`StrScheme::ALL`]; then only the winner is encoded.
 
 use blaze_int::Int;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::block::GetCost;
 use super::fsst::{self, Decoder, Table};

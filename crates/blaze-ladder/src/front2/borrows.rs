@@ -22,8 +22,9 @@ use blaze_flow::loans::{Access, conflicts, for_each_access};
 use blaze_flow::{BorrowFinding, BorrowKind, Flow, Loan, MoveFindingKind, MoveOut, Point, StmtKind, Value};
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Arc};
+use std::vec::Vec;
+use blaze_own::Alloc;
+use std::sync::Arc;
 use crate::guarded::SharedVec;
 use blaze_typeck as tc;
 use blaze_typeck::borrow_air::{
@@ -2258,7 +2259,7 @@ impl super::body_host::BodySources for ViewSources<'_> {
     fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
         self.inner.seen(krate)
     }
-    fn shown_file<'a>(&self, krate: usize, path: &str, alloc: Alloc<'a>) -> Option<blaze_own::cap::String> {
+    fn shown_file<'a>(&self, krate: usize, path: &str, alloc: Alloc<'a>) -> Option<std::string::String> {
         self.observed.set(true);
         self.inner.shown_file(krate, path, alloc)
     }
@@ -4528,7 +4529,7 @@ impl CallArguments<'static> {
     /// projected body with different expression IDs replays only its live calls.
     pub(super) fn from_report(
         report: super::check::CallReport, body: &Body<'_>,
-    ) -> Result<Option<blaze_own::Box<Self, Alloc<'static>>>, super::check::CheckFail> {
+    ) -> Result<Option<std::boxed::Box<Self, Alloc<'static>>>, super::check::CheckFail> {
         let Some(report) = report.filter(|r| !r.bindings.is_empty()) else { return Ok(None) };
         let _alloc = report.get().1;
         let mut specs = Vec::new();
@@ -4547,7 +4548,7 @@ impl CallArguments<'static> {
 
     pub(super) fn boxed(
         self, owner: tc::ItemKey,
-    ) -> Result<blaze_own::Box<Self, Alloc<'static>>, super::check::CheckFail> {
+    ) -> Result<std::boxed::Box<Self, Alloc<'static>>, super::check::CheckFail> {
         let alloc = self.report.get().1;
         blaze_own::try_box_in(self, alloc).map_err(|r| {
             super::check::CheckFail::Check {
@@ -8394,7 +8395,7 @@ fn crc_for_loop_ok() -> u32 {
         };
         let (cold, first) = worker();
         let (warm, second) = worker();
-        assert!(blaze_own::Arc::ptr_eq(&cold, &warm));
+        assert!(std::sync::Arc::ptr_eq(&cold, &warm));
         assert_eq!(first.as_slice(), second.as_slice());
     }
 
@@ -8787,7 +8788,7 @@ mod opaque_output_free_regions_tests {
     use crate::front2::project::{BodyRef, ProjectWorld};
     use crate::refusal::SourceFile;
     use blaze_own::Alloc;
-    use blaze_own::cap::String;
+    use std::string::String;
 
     struct ShowBuffer<'s, 'a>(&'s mut String, Alloc<'a>);
 
@@ -8920,7 +8921,7 @@ fn main() {}
             // Positives: Rust accepts each. A failure prints the flows the check ran over (which
             // origin pair it could not prove: the deciding output if the cause is another).
             for name in ["plain_iter", "dyn_capture_iter", "dyn_returned", "granted_where", "granted_implied"] {
-                let mut shown = blaze_own::cap::String::new();
+                let mut shown = std::string::String::new();
                 let (types, borrows) = world.check_borrows_shown(member(name), &mut ShowBuffer(&mut shown, alloc), alloc);
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(borrows.is_clean(), "{name} borrows: {borrows:?}\n{}", shown.as_str());

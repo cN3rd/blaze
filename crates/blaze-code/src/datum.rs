@@ -31,7 +31,8 @@ use core::fmt;
 
 use blaze_own::blaze_int::{Cast, idx as datum_index};
 use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use crate::ByteSink;
 use crate::image::ImageError;

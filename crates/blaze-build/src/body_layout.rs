@@ -11,8 +11,9 @@ use blaze_emit::opt::direct_isel::{DirectIselOpts, DirectIselOut};
 use blaze_lir::builder::{AsmOperand, AsmPiece, MemAttrs, Param, RegKind, Sink, Variadic};
 use blaze_lir::func::{AsmOperandKind, AsmPieceRec, AsmRec, Conv, FnAttrs, RefKind, SlotId};
 use blaze_lir::{Builder, Flags, Ty, Value as Ssa, VerifiedFunc};
-use blaze_own::{Alloc, DropWith};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec as CapVec;
 use blaze_tier::{Emitted, Named, Names, Outside, RoutinePlaces};
 use blaze_typeck::typed_body::{
     ASM_CONST_PIECE, AggregateKind, AirTy, AsmArch, AssertKind, BinOp, Callee, CalleeId, ConstId,
@@ -201,8 +202,8 @@ fn alloc_container(path: &str) -> bool {
         DropItem::Bump | DropItem::BrandedBump | DropItem::FixedState => false,
         DropItem::Unknown => matches!(path,
             "blaze_own::cap::SmallTagCol" | "blaze_own::cap::VecDeque"
-            | "blaze_own::cap::BTreeMap" | "blaze_own::cap::BTreeSet"
-            | "blaze_own::cap::Arc" | "blaze_own::cap::Rc" | "blaze_own::cap::ThinArc"
+            | "alloc::collections::BTreeMap" | "alloc::collections::BTreeSet"
+            | "alloc::sync::Arc" | "alloc::rc::Rc" | "blaze_own::cap::ThinArc"
             | "blaze_own::cap::ThinStr" | "blaze_own::cap::Heap4" | "blaze_own::cap::BucketWriter"
             | "blaze_own::cap::FlatMap" | "blaze_own::cap::FlatSet" | "blaze_own::cap::Packed"
             | "blaze_own::cap::SharedSegs" | "indexmap::IndexMap" | "indexmap::IndexSet"

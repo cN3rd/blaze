@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn overlaps_matches_quadratic_oracle_across_all_shapes() {
-        let long_raw: std::vec::Vec<(u32, u32)> = (0..100).map(|i| (i * 10, i * 10 + 3)).collect();
+        let long_raw: alloc::vec::Vec<(u32, u32)> = (0..100).map(|i| (i * 10, i * 10 + 3)).collect();
         let long = DisjointRanges::try_from_sorted_disjoint(&long_raw).expect("long is valid");
 
         let adjacent_raw: [(u32, u32); 4] = [(0, 3), (4, 7), (8, 11), (12, 15)];

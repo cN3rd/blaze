@@ -24,7 +24,10 @@
 use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_own::{Alloc, cap::{BTreeMap, BTreeSet, Vec}};
+use blaze_own::Alloc;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::vec::Vec;
 
 use crate::engine::{Cand, K, NO_MATCH_POS, Plan, Tok as EngineTok};
 use crate::loop_tokens::{
@@ -1954,7 +1957,7 @@ fn parse_let_binding(
                     && match_delim(match_pos, close + 3) == Some(end - 1));
             if close + 1 == end || extracted {
                 var.kind = annotation.unwrap_or(init_kind);
-                let vec_ctor = matches!(ty, Some("Vec" | "VecIdx" | "CompactVec" | "SmallVec"))
+                let vec_ctor = matches!(ty, Some("Vec" | "VecIdx" | "Vec" | "Vec"))
                     || (ty == Some("Default") && var.kind == LocalKind::LinearSeq);
                 let path = if is_double_colon(toks, start) { start + 2 } else { start };
                 let heap_path = matches!(tok_str(text, toks[path]), "std" | "alloc");
@@ -2073,7 +2076,7 @@ fn resolve_alloc_expr(
     Some(id)
 }
 
-/// Parses a constructor expression such as `blaze_own::cap::Vec::<u8>::new()` or
+/// Parses a constructor expression such as `std::vec::Vec::<u8>::new()` or
 /// `Vec::with_capacity(n)` or `vec![...]`.
 fn parse_ctor_call<'t>(
     text: &'t str,
@@ -2100,7 +2103,7 @@ fn parse_ctor_call<'t>(
     let mut open_paren: Option<usize> = None;
 
     // Bounded: walks full `a::b::Type::<T>::ctor::<U>(...)` paths cleanly, including lowercase
-    // module path segments like `blaze_own::cap::Vec::new()`.
+    // module path segments like `std::vec::Vec::new()`.
     while at < limit && toks[at].kind == TokenKind::Ident {
         let seg = tok_str(text, toks[at]);
         at += 1;
@@ -2113,7 +2116,7 @@ fn parse_ctor_call<'t>(
             after_seg = skip_angle_group(toks, after_seg + 2, limit);
         }
         // If directly followed by `(`, `seg` is the constructor/function name and `prev_seg` is
-        // the owning type (e.g. `Vec` in `blaze_own::cap::Vec::new()`).
+        // the owning type (e.g. `Vec` in `std::vec::Vec::new()`).
         if after_seg < limit && toks[after_seg].kind == TokenKind::OpenParen {
             type_seg = prev_seg;
             ctor_seg = Some(seg);
@@ -3266,8 +3269,8 @@ mod tests {
         // `with_capacity(0)` does NOT preallocate!
         let zero_cap_src = concat!(
             "fn zero_cap(insts: &[u32]) using alloc: Bump<'_> {\n",
-            "    let mut a = blaze_own::cap::Vec::with_capacity(0);\n",
-            "    let mut b = blaze_own::cap::Vec::<u32>::with_capacity(0usize);\n",
+            "    let mut a = std::vec::Vec::with_capacity(0);\n",
+            "    let mut b = std::vec::Vec::<u32>::with_capacity(0usize);\n",
             "    for &x in insts {\n",
             "        if x > 0 { let mut tmp = Vec::new(); tmp.push(x); }\n",
             "        a.push(x);\n",
@@ -3594,7 +3597,7 @@ mod tests {
     #[test]
     fn quadratic_uses_typed_and_inferred_sequences_regardless_of_name() {
         let src = "fn f(xs: &[u32], queue: &VecDeque<u32>, text: &mut String) {
-            let mut seen = blaze_own::cap::Vec::<u32>::new();
+            let mut seen = std::vec::Vec::<u32>::new();
             for &x in xs {
                 if !seen.contains(&x) { seen.push(x); }
                 seen.insert(0, x);
@@ -3864,7 +3867,7 @@ mod tests {
             ("fn f() { loop { ys.iter().rev().rfind(pred); } }", 1),
             ("fn f() { loop { text.rfind('x'); ys.iter().rev(x).rfind(pred); } }", 0),
             ("fn f() { loop { ids.insert(0,); } }", 0),
-            ("fn f() { let ids = blaze_own::cap::BTreeMap::new(); loop { ids.insert(0, x); } }", 0),
+            ("fn f() { let ids = std::collections::BTreeMap::new(); loop { ids.insert(0, x); } }", 0),
             ("fn f() { loop { ys.iter().rev(x).rev().rev().rev().rev().rev().any(pred); } }", 0),
             ("fn f() { loop { ys.iter().rev().rev().rev().rev().rev().any(pred); } }", 1),
             ("fn f() { loop { ys.iter().copied().find_map(pred); } }", 1),
@@ -3873,7 +3876,7 @@ mod tests {
             ("fn f() { loop { ys.iter().rev(x).find(pred); ys.iter(x).any(pred); } }", 0),
             ("fn f() { loop { [0; 64].iter().all(pred); [0; N].iter().all(pred); } }", 1),
             ("fn f(lookup: &Map<K, V, foldhash::fast::FixedState>) { loop { lookup.insert(0, v); } }", 0),
-            ("fn f(xs: &SmallVec<T>) { loop { xs.contains(x); } }", 1),
+            ("fn f(xs: &Vec<T>) { loop { xs.contains(x); } }", 1),
             ("fn f(xs: &[u8]) { fn g(xs: &Map<K, V, foldhash::fast::FixedState>) {} loop { xs.contains(x); } }", 1),
             ("fn f(xs: &[u8]) {} fn g(xs: &Map<K, V, foldhash::fast::FixedState>, a: &[u8], b: &[u8], c: &[u8], d: &[u8]) {
                 loop { xs.insert(0, x); }

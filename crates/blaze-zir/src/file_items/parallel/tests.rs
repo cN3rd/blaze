@@ -3,7 +3,10 @@
 
 use core::cell::Cell;
 
-use blaze_own::{Alloc, SharedAlloc, cap::String, testing::heap};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use alloc::string::String;
+use blaze_own::testing::heap;
 use crate::scratch::{Guarded, guard};
 use blaze_surface::{Edition, ItemIndex, Range};
 
@@ -60,7 +63,7 @@ impl OutlinePar for Reverse {
     }
 }
 
-fn assert_ranges(text: &str, ranges: &[Range]) -> Result<(), std::string::String> {
+fn assert_ranges(text: &str, ranges: &[Range]) -> Result<(), alloc::string::String> {
     let mut end = 0;
     for range in ranges {
         assert_eq!(range.start, end, "ranges must cover the source without gaps");
@@ -78,7 +81,7 @@ fn assert_parity(
     serial: &file_items::Outline,
     parallel: &file_items::Outline,
     alloc: Alloc<'_>,
-) -> Result<(), std::string::String> {
+) -> Result<(), alloc::string::String> {
     assert_eq!(parallel, serial, "all outline columns, including errors and messages");
     assert_eq!(parallel.surface(), serial.surface());
     // Outline::eq deliberately excludes topology; compare its encoding and navigation too.
@@ -105,7 +108,7 @@ fn assert_parity(
     Ok(())
 }
 
-fn check_case(text: &str, edition: Edition, bodies: Bodies, extensions: Extensions, chunks: &[usize]) -> Result<(), std::string::String> {
+fn check_case(text: &str, edition: Edition, bodies: Bodies, extensions: Extensions, chunks: &[usize]) -> Result<(), alloc::string::String> {
     let alloc = heap().alloc();
     let serial = file_items::outline_with_extensions(text, edition, bodies, extensions, alloc);
     let serial_ranges = { crate::split_top_level(text, alloc) };
@@ -131,7 +134,7 @@ fn check_case(text: &str, edition: Edition, bodies: Bodies, extensions: Extensio
 }
 
 #[test]
-fn trailing_trivia_at_a_part_boundary_allows_assembly() -> Result<(), std::string::String> {
+fn trailing_trivia_at_a_part_boundary_allows_assembly() -> Result<(), alloc::string::String> {
     let first = "fn first() {} /* trailing { } */ // comment\n  ";
     let text = concat!("fn first() {} /* trailing { } */ // comment\n  ", "fn second() {}");
     let split = u32::try_from(first.len()).map_err(|err| std::format!("{err}"))?;
@@ -189,7 +192,7 @@ fn large_file<'a>(alloc: Alloc<'a>) -> String {
 }
 
 #[test]
-fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out() -> Result<(), std::string::String> {
+fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out() -> Result<(), alloc::string::String> {
     let alloc = heap().alloc();
     let text = { large_file(alloc) };
     let serial = file_items::outline(&text, Edition::E2024, alloc);
@@ -214,7 +217,7 @@ fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out() -> 
 }
 
 #[test]
-fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle() -> Result<(), std::string::String> {
+fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle() -> Result<(), alloc::string::String> {
     let alloc = heap().alloc();
     let text = { large_file(alloc) };
     let expected = file_items::outline(&text, Edition::E2024, alloc);
@@ -242,7 +245,7 @@ fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle() -
 }
 
 #[test]
-fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), std::string::String> {
+fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), alloc::string::String> {
     let alloc = heap().alloc();
     for (open, line, close) in [
         ("const RAW: &str = r###\"\n", "fn decoy_λ() { } ; 🦀\n", "\"###;\n"),
@@ -270,7 +273,7 @@ fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), 
 }
 
 #[test]
-fn inner_attributes_errors_empty_and_single_huge_items_keep_serial_semantics() -> Result<(), std::string::String> {
+fn inner_attributes_errors_empty_and_single_huge_items_keep_serial_semantics() -> Result<(), alloc::string::String> {
     let cases = [
         "",
         " \n// only trivia é 🦀\n/* nested /* comment */ */\n",
@@ -310,7 +313,7 @@ fn inner_attributes_errors_empty_and_single_huge_items_keep_serial_semantics() -
 }
 
 #[test]
-fn explicit_extensions_and_leading_extension_attributes_survive_assembly() -> Result<(), std::string::String> {
+fn explicit_extensions_and_leading_extension_attributes_survive_assembly() -> Result<(), alloc::string::String> {
     let extensions = Extensions::RECORDS;
     let extended = concat!(
         "//! Extension crate\n#![blaze::records]\n",
@@ -323,7 +326,7 @@ fn explicit_extensions_and_leading_extension_attributes_survive_assembly() -> Re
         extended, Edition::E2024, Bodies::Skipped, extensions, alloc,
     );
     assert!(serial.errors().is_empty(), "{:?}",
-        serial.errors().iter().map(|error| (error.range, serial.message(error))).collect::<std::vec::Vec<_>>());
+        serial.errors().iter().map(|error| (error.range, serial.message(error))).collect::<alloc::vec::Vec<_>>());
     assert_eq!(serial.extensions(), extensions);
     for bodies in [Bodies::Skipped, Bodies::Parsed] {
         check_case(extended, Edition::E2024, bodies, extensions, &[0, 1, 2, 7])?;

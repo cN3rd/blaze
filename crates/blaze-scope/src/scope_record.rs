@@ -53,8 +53,10 @@ use core::sync::atomic::AtomicU64;
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Arena, Bump};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::Bump;
+use alloc::vec::Vec;
 use blaze_surface::{
     Binding, BuildError, CallShape, Edition, GlobEdge, Globs, Namespace, ProcKind, RecordBytes, ScopeBuilder, ScopeEntry, ScopeError, ScopeView, TextualDef,
 };
@@ -1569,14 +1571,14 @@ mod bzcs_v12_export_bloom_tests {
             }
             // Public glob forces u128::MAX.
             if has_glob && dep.module_export_bloom(root) != Some(u128::MAX) {
-                return Err(Broke::Oracle(std::string::String::from("exported glob must store u128::MAX bloom")));
+                return Err(Broke::Oracle(alloc::string::String::from("exported glob must store u128::MAX bloom")));
             }
             // Empty submodule exports nothing and absent module returns false.
             if dep.module_export_bloom(sub) != Some(0) {
-                return Err(Broke::Oracle(std::string::String::from("empty module must store 0 bloom")));
+                return Err(Broke::Oracle(alloc::string::String::from("empty module must store 0 bloom")));
             }
             if dep.may_export(key("absent"), Namespace::Types, "alpha") {
-                return Err(Broke::Oracle(std::string::String::from("absent module must return false")));
+                return Err(Broke::Oracle(alloc::string::String::from("absent module must return false")));
             }
             Ok(())
         });

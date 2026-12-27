@@ -45,13 +45,14 @@ use blaze_drive::{Kind, Locate, Name, Why};
 use blaze_engine::pages::FilePlace;
 use blaze_engine::{Answer, Buffer, CellId, Done, Edit, Engine, EngineError, Everything, Phase, Planned, Pool, SMap, SSet, SVec, Stage, StoredPages, Task};
 use blaze_run::guarded::GuardedVec;
-use blaze_own::{SharedAlloc, Vec};
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_manifest::layout::{Entry, ExtraKind, Layout, Need, Pass};
 use blaze_report::query::{Counts, Outcome, outcome};
 use blaze_unit_graph::record::ScannedKind;
 use blaze_world::crate_list::CrateGraph;
 use blaze_int::Int as _;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use crate::guarded::Scratch;
 use blaze_mem::Frame;
 
@@ -141,7 +142,7 @@ pub(crate) enum EngineCheckError {
     JitFrontend { status: u8, errors: u32, failures: u32 },
     /// A body's run facts record could not be made at the Bodies put (engine_body_facts.rs).
     BodyFacts { body: Name, why: crate::engine_body_facts::MakeError },
-    BodyColumns { body: Name, why: blaze_own::Box<blaze_typeck::checked_record::CheckedRecordError, SharedAlloc<'static>> },
+    BodyColumns { body: Name, why: std::boxed::Box<blaze_typeck::checked_record::CheckedRecordError, SharedAlloc<'static>> },
     BodyEncoding { body: Name, what: &'static str },
     /// An entry whose bodies were checked in slices could not be made one result again
     /// (engine_bodies.rs `join_slices`): the stage's own inconsistency, named.
@@ -716,7 +717,7 @@ fn warm_with_flags(
                 },
                 None,
             )
-            .map_err(|error| CliError::ClangShelf(blaze_own::Box::new_in(error, heap.alloc())))?;
+            .map_err(|error| CliError::ClangShelf(std::boxed::Box::new_in(error, heap.alloc())))?;
             let line = format_warm_clang_line(crate::graph::TRIPLE, &clang_outcome, &request);
             writeln!(out, "{}", line.as_str()).map_err(CliError::Out)?;
     }
@@ -1608,7 +1609,7 @@ impl<'r, 'm> Standing<'r, 'm> {
         ids: &crate::run_ids::RunIds<'_>,
     ) -> Result<blaze_ladder::front2::program::lazy::SharedLazyFront, CliError> {
         if let Some(stream) = self.ready_bodies.take() {
-            if let Some(front) = blaze_own::Box::into_inner(stream).finish(|item, name, key| {
+            if let Some(front) = std::boxed::Box::into_inner(stream).finish(|item, name, key| {
                     if ids.grain(item) != Some(crate::run_ids::Grain::Workspace)
                         || ids.check_of(item) != Some(name)
                         || ids.checked(item) != Some(crate::run_ids::Checked::Clean)
@@ -1885,7 +1886,7 @@ impl ScopedUnits {
                 }
             }
             CheckScope::Test { packages, bin_roots, .. } => {
-                let mut expose_bins_pkgs = blaze_own::BTreeSet::new_in(alloc);
+                let mut expose_bins_pkgs = std::collections::BTreeSet::new_in(alloc);
                 for at in 0..n {
                     if !list.member(at) || packages.binary_search(&list.package(at)).is_err() {
                         continue;
@@ -5092,7 +5093,7 @@ pub(crate) struct EarlyJit {
     pub(crate) emitted: std::sync::OnceLock<EmittedEntry>,
 }
 
-pub(crate) type EmittedEntry = blaze_own::Box<EarlyEntry, SharedAlloc<'static>>;
+pub(crate) type EmittedEntry = std::boxed::Box<EarlyEntry, SharedAlloc<'static>>;
 pub(crate) type DeclaredCalls = SVec<'static, (blaze_typeck::ItemKey, SVec<'static, u8>)>;
 
 pub(crate) type EarlyCode = Result<EarlyProduct, blaze_own::ThinStr<SharedAlloc<'static>>>;
@@ -5481,7 +5482,7 @@ impl BaseFrom {
 enum BoardSlot<'b, 'f> {
     Ready(&'b crate::engine_status::Board<'f>),
     Lazy {
-        slot: &'b mut Option<blaze_own::Box<crate::engine_status::Board<'f>, blaze_own::Alloc<'static>>>,
+        slot: &'b mut Option<std::boxed::Box<crate::engine_status::Board<'f>, blaze_own::Alloc<'static>>>,
         asking: crate::engine_status::Asking<'f>,
         began: core::time::Duration,
         workers: u16,
@@ -5588,7 +5589,7 @@ fn check_live_from<'f, 's: 'f>(
     let heap = opts.heap;
     let total_workers = u16::try_from(opts.workers.get()).unwrap_or(u16::MAX);
     let eager_watch = asking.every.is_some() || live.is_some();
-    let mut board: Option<blaze_own::Box<crate::engine_status::Board<'_>, blaze_own::Alloc<'static>>> =
+    let mut board: Option<std::boxed::Box<crate::engine_status::Board<'_>, blaze_own::Alloc<'static>>> =
         eager_watch.then(|| board_in(heap, &asking, phases.now().duration_since(clock), total_workers));
     let mut active = None;
     let mut printed = false;
@@ -5722,7 +5723,7 @@ fn check_live_from<'f, 's: 'f>(
             if !cfg!(test) && teardown == crate::store::StoreTeardown::ForgetForExit {
                 core::mem::forget(request_mem_slot);
             }
-            return Ok(blaze_own::Box::into_inner(checked));
+            return Ok(std::boxed::Box::into_inner(checked));
         }
         // The signal handler already published the stopped status.
         Ok(Err(error @ CliError::EngineCheck(EngineCheckError::Stopped { .. }))) => return Err(error),
@@ -5782,8 +5783,8 @@ fn board_in<'f>(
     asking: &crate::engine_status::Asking<'f>,
     began: core::time::Duration,
     workers: u16,
-) -> blaze_own::Box<crate::engine_status::Board<'f>, blaze_own::Alloc<'static>> {
-    let board = blaze_own::Box::new_in(crate::engine_status::Board::new(asking, began), heap.alloc());
+) -> std::boxed::Box<crate::engine_status::Board<'f>, blaze_own::Alloc<'static>> {
+    let board = std::boxed::Box::new_in(crate::engine_status::Board::new(asking, began), heap.alloc());
     board.set_workers(workers);
     board
 }
@@ -5794,15 +5795,15 @@ fn board_in<'f>(
 /// `Result` in every wrapper frame and its moves: ~199 KiB between `check` and `checking`
 /// (wave-1119 t59 frames: `watched` 47 KiB, its scope 34 KiB, `check`'s closure 31 KiB,
 /// `catch_unwind` 23 KiB and two `do_call`s of 16 KiB), all under every stage's frames (rule 54).
-type BoxedChecked = blaze_own::Box<Checked, blaze_own::Alloc<'static>>;
+type BoxedChecked = std::boxed::Box<Checked, blaze_own::Alloc<'static>>;
 
 /// `make`'s value boxed on the process heap, made in this call: a debug build keeps the value
 /// and its move in the frame that makes it, so a stage's fixed table made inline in
 /// [`checking`] sat there for the whole command (rule 54); made here, only the box's pointer
 /// does. A box, not the request's frame: the value's drop must run.
 #[inline(never)]
-fn made_boxed<T>(heap: &'static blaze_own::Heap, make: impl FnOnce() -> T) -> blaze_own::Box<T, blaze_own::Alloc<'static>> {
-    blaze_own::Box::new_in(make(), heap.alloc())
+fn made_boxed<T>(heap: &'static blaze_own::Heap, make: impl FnOnce() -> T) -> std::boxed::Box<T, blaze_own::Alloc<'static>> {
+    std::boxed::Box::new_in(make(), heap.alloc())
 }
 
 /// Lazily initializes `slot`'s [`crate::engine_phase_mem::RequestMem`] on first arena use so
@@ -5835,7 +5836,7 @@ fn open_stored<'a>(
 
 struct CheckedSetup<'f, 'h> {
     elided_macros: std::vec::Vec<blaze_ids::ContentId, std::alloc::Global>,
-    laid: Option<blaze_own::Box<crate::units::Laid<'f>, blaze_own::Alloc<'static>>>,
+    laid: Option<std::boxed::Box<crate::units::Laid<'f>, blaze_own::Alloc<'static>>>,
     standing_lock: Option<crate::fetch::Lockfile<'f>>,
     standing_members: Option<GuardedVec<crate::graph::CheckoutDir>>,
     rows: Rows<'f>,
@@ -6833,11 +6834,11 @@ fn checking<'f, 's: 'f>(
         });
         (grains, members)
     };
-    let pack_outlines = blaze_own::Arc::new_in(
+    let pack_outlines = std::sync::Arc::new_in(
         crate::front_load::SharedPackOutlines::new(heap),
         heap.shared(),
     );
-    let expansion_cache = blaze_own::Arc::new_in(
+    let expansion_cache = std::sync::Arc::new_in(
         crate::front_load::SharedExpansionCache::new(heap),
         heap.shared(),
     );
@@ -6847,7 +6848,7 @@ fn checking<'f, 's: 'f>(
         .then(|| BodyReadyStream::new(heap.shared()));
     if let Some(JitTarget { target, stream: true }) = jit {
         if workers.get() > 1 {
-            bodies.early_jit = Some(blaze_own::Box::new_in(EarlyJit {
+            bodies.early_jit = Some(std::boxed::Box::new_in(EarlyJit {
                 file: Name::file(target.root.as_bytes()),
                 builder: crate::program::run_builder(root, target.edition,
                     producers.get::<blaze_ids::producer::CodeBuilder>(), heap, frame)?,
@@ -6873,7 +6874,7 @@ fn checking<'f, 's: 'f>(
     let lazy_dep_bodies = demand.is_reachable_only();
     let mut ready_preflight = None;
     if matches!(chosen, crate::engine_ready_edit::Chosen::Wake { .. }) && last_root.is_some() && !crate::engine_units::ready_lays_out() {
-        let attempt = own_frame(|| -> Result<Result<blaze_own::Box<CheckedSetup<'_, '_>, blaze_own::Alloc<'static>>, crate::engine_ready_edit::ReadyRefused>, CliError> {
+        let attempt = own_frame(|| -> Result<Result<std::boxed::Box<CheckedSetup<'_, '_>, blaze_own::Alloc<'static>>, crate::engine_ready_edit::ReadyRefused>, CliError> {
             #[cfg(test)]
             stack_probe::at("checking: the setup");
             // `choose_driver` chose the wake only with each of these (its facts `stood`, `root`,
@@ -7054,7 +7055,7 @@ fn checking<'f, 's: 'f>(
                 command_probes.clear_checked_dep_probe_hex();
             }
             phases.mark_in("ready wake (the entering names from the stored pages, admitted, their tasks)", frame);
-            Ok(Ok(blaze_own::Box::new_in(
+            Ok(Ok(std::boxed::Box::new_in(
                 CheckedSetup {
                     elided_macros: std::vec::Vec::new_in(std::alloc::Global),
                     laid: None,
@@ -7115,7 +7116,7 @@ fn checking<'f, 's: 'f>(
     let mut records = RecordKeys { base: stored.as_ref().map(|one| one as &dyn StoredPages), changes: SMap::new_in(request) };
     let mut setup = match ready_preflight {
         Some(pre) => pre,
-        None => own_frame(|| -> Result<blaze_own::Box<CheckedSetup<'_, '_>, blaze_own::Alloc<'static>>, CliError> {
+        None => own_frame(|| -> Result<std::boxed::Box<CheckedSetup<'_, '_>, blaze_own::Alloc<'static>>, CliError> {
             // The phase path's setup (or a ready request under a test's `ready_lays_out` plant).
             #[cfg(test)]
             stack_probe::at("checking: the setup");
@@ -7549,10 +7550,10 @@ fn checking<'f, 's: 'f>(
                 planned.retain(|one| !(matches!(one.name.kind, Kind::Signature | Kind::Lint) && skipped.files.binary_search(&one.file).is_ok()));
             }
             planned.sort_unstable_by_key(|one| (one.file, one.name));
-            Ok(blaze_own::Box::new_in(
+            Ok(std::boxed::Box::new_in(
                 CheckedSetup {
                     elided_macros,
-                    laid: laid_here.map(|laid| blaze_own::Box::new_in(laid, heap.alloc())),
+                    laid: laid_here.map(|laid| std::boxed::Box::new_in(laid, heap.alloc())),
                     standing_lock,
                     standing_members,
                     rows,
@@ -8007,7 +8008,7 @@ fn checking<'f, 's: 'f>(
     #[cfg(test)]
     let mut planted_kept = GuardedVec::new_in(heap.alloc());
 
-    let mut upstream = blaze_own::Box::new_in(Upstream {
+    let mut upstream = std::boxed::Box::new_in(Upstream {
         world: world::Builder::new(heap),
         globals: global::Globals::new(place.target.as_str(), crate::engine_seeds::tool_of(&tools), heap),
         pack_outlines: blaze_own::Share::share(&pack_outlines),
@@ -8141,7 +8142,7 @@ fn checking<'f, 's: 'f>(
                 // Keep the complete plans for producer edges, file digests and publication.
                 let files = if edit.is_empty() { files.as_slice() } else { edit.as_slice() };
                 Engine::new_in(tools, start, &Edit { files }, Everything, blaze_engine::Plant::None, alloc)
-                    .map(|engine| blaze_own::Box::new_in(engine, heap.alloc()))
+                    .map(|engine| std::boxed::Box::new_in(engine, heap.alloc()))
             })?;
             drop(_index_op);
             phases.mark_in("engine setup (index loaded)", frame);
@@ -8342,7 +8343,7 @@ fn checking<'f, 's: 'f>(
         }
         // Boxed on the process heap: 7 KiB by value (wave-1119 t59 type sizes), it rode in this
         // stretch's result, whose slots are [`checking`]'s for the whole call (rule 54).
-        let accounts = blaze_own::Box::new_in(blaze_own::Box::into_inner(times).finish(&mut phase_times, workers), heap.alloc());
+        let accounts = std::boxed::Box::new_in(std::boxed::Box::into_inner(times).finish(&mut phase_times, workers), heap.alloc());
         // Every phase's arena made and dropped by now (each ended in its iteration).
         phase_mem.counts = request_mem.counts();
         // Every expansion of this command is done: its proc-macro answers to their store, once, so
@@ -8362,7 +8363,7 @@ fn checking<'f, 's: 'f>(
         let (mut finished, driver_line) = {
             let _finish_op = board.enter_coordinator(CoordinatorOp::Finish, board.now(clock));
             match drove {
-                Drove::Phases(engine, why) => (blaze_own::Box::into_inner(engine).finish()?, DriverLine::Phases(why)),
+                Drove::Phases(engine, why) => (std::boxed::Box::into_inner(engine).finish()?, DriverLine::Phases(why)),
                 Drove::Ready(ReadyDrove { finished, facts }) => (finished, DriverLine::Ready(facts)),
             }
         };
@@ -8772,7 +8773,7 @@ fn checking<'f, 's: 'f>(
         drop(store);
         #[cfg(not(test))]
         let store_mapped_all = false;
-        Ok(blaze_own::Box::new_in((finished.causes, report, request_gen, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), (heap_engine, heap_lines_made, heap_printed, heap_stored), driver_line, signatures_entered, audited, store_mapped_all), heap.alloc()))
+        Ok(std::boxed::Box::new_in((finished.causes, report, request_gen, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), (heap_engine, heap_lines_made, heap_printed, heap_stored), driver_line, signatures_entered, audited, store_mapped_all), heap.alloc()))
     })?;
     // The whole cleanup line: this profile is written after the commit (store.rs).
     #[cfg(test)]
@@ -8784,7 +8785,7 @@ fn checking<'f, 's: 'f>(
     };
     phases.mark_in("store committed", frame);
     own_frame(|| -> Result<BoxedChecked, CliError> {
-        let (causes, report, request_gen, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), (heap_engine, heap_lines_made, heap_printed, heap_stored), driver_line, signatures_entered, audited, _store_mapped_all) = blaze_own::Box::into_inner(answered);
+        let (causes, report, request_gen, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), (heap_engine, heap_lines_made, heap_printed, heap_stored), driver_line, signatures_entered, audited, _store_mapped_all) = std::boxed::Box::into_inner(answered);
         #[cfg(test)]
         let (undefined_reads, head_rows, lint_rows) = audited;
         #[cfg(not(test))]
@@ -8906,9 +8907,9 @@ fn checking<'f, 's: 'f>(
         };
         let clean = status == 0 && shown.counts.errors == 0
             && shown.counts.failures == 0 && tally.failures == 0;
-        Ok(blaze_own::Box::new_in(Checked {
+        Ok(std::boxed::Box::new_in(Checked {
             early_jit: bodies.early_jit.take().filter(|_| clean)
-                .and_then(|jit| blaze_own::Box::into_inner(jit).emitted.into_inner()),
+                .and_then(|jit| std::boxed::Box::into_inner(jit).emitted.into_inner()),
             ready_bodies: bodies.ready.take().filter(|_| clean),
             status,
             failures: shown.counts.failures.saturating_add(tally.failures),
@@ -8945,10 +8946,10 @@ fn checking<'f, 's: 'f>(
             units: discovered.units,
             plan: discovered.plan,
             pages_written: saved.new_pages,
-            records: blaze_own::Box::into_inner(ledger),
+            records: std::boxed::Box::into_inner(ledger),
             sweep: sweep_counts,
-            seeds: blaze_own::Box::into_inner(seed_counts),
-            phase_mem: blaze_own::Box::into_inner(phase_mem),
+            seeds: std::boxed::Box::into_inner(seed_counts),
+            phase_mem: std::boxed::Box::into_inner(phase_mem),
             names_oracle: oracle,
             reflect_patches: reflect_patch_stats,
             stored: stored_keys,
@@ -8985,7 +8986,7 @@ fn manifest_paths<'r>(rows: &'r Rows<'_>, frame: &'r Frame) -> impl Fn(Name) -> 
             return Some("Cargo.toml");
         }
         paths.get_or_init(|| {
-            let mut by_name = blaze_own::BTreeMap::new_in(frame);
+            let mut by_name = std::collections::BTreeMap::new_in(frame);
             for path in rows.rows.iter().map(|leaf| rows.path(leaf)).filter(|path| path.ends_with("Cargo.toml")) {
                 by_name.entry(Name::manifest(path.as_bytes())).or_insert(path);
             }
@@ -9571,7 +9572,7 @@ fn certificate_checked(
     std::fs::write(root.join(print::PROFILE), text.as_bytes()).map_err(CliError::Fs)?;
     // PHASE-MEM-DEBT(CHECKED): `Checked` outlives the request (main.rs prints it, the tests read
     // it) and has no lifetime, so its lists are on the process heap; boxed there ([`BoxedChecked`]).
-    Ok(blaze_own::Box::new_in(Checked {
+    Ok(std::boxed::Box::new_in(Checked {
         early_jit: None,
         ready_bodies: None,
         status,
@@ -9627,8 +9628,8 @@ fn certificate_checked(
 struct Upstream<'f> {
     world: world::Builder<'f>,
     globals: global::Globals,
-    pack_outlines: blaze_own::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>,
-    expansion_cache: blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>,
+    pack_outlines: std::sync::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>,
+    expansion_cache: std::sync::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>,
 }
 
 /// The drive's state: what every stage of a request after its plan reads and writes, made once
@@ -9873,7 +9874,7 @@ fn plan_start_bodies<'a>(
     let ranks = eager_rank_mask(ctx.list, reach, units, frame);
     // A file can supply many bodies and views. Scan its ranks once by stable
     // file name. Unranked files are neither dependencies nor entry sources.
-    let mut eager_files = blaze_own::BTreeMap::new_in(frame);
+    let mut eager_files = std::collections::BTreeMap::new_in(frame);
     if let (Some(reach), Some(ranks)) = (reach, ranks.as_deref()) {
         let body_files = planned.iter().filter(|task| task.name.kind == Kind::BodyCheck).map(|task| task.file);
         let sources = ctx.outlined.iter().filter(|one| policy.predicts_entry() && !crate::data_include::is_data(one.edition));
@@ -10157,7 +10158,7 @@ fn prune_lazy_demand_heads(
 fn entry_tasks<'f>(
     root: &std::path::Path,
     reach_ref: &crate::engine_body_plan::Reach,
-    eager_by_file: &blaze_own::BTreeMap<Name, Option<bool>, &Frame>,
+    eager_by_file: &std::collections::BTreeMap<Name, Option<bool>, &Frame>,
     outlined: &[Outlined<'_>],
     entry_root: &str,
     entry_items: &[&str],
@@ -10505,7 +10506,7 @@ impl ScopeIndex {
                     continue;
                 }
             };
-            let mut paths = blaze_own::BTreeSet::new_in(frame);
+            let mut paths = std::collections::BTreeSet::new_in(frame);
             for &slot in reached.iter() {
                 let at = outlined.binary_search_by_key(&slot, |one| one.name)
                     .map_err(|_| EngineCheckError::MissingIndexedRow { name: slot })?;
@@ -10693,10 +10694,10 @@ impl ScopeIndex {
         frame: &'f Frame,
     ) -> &'f [bool] {
         let blocked = frame.alloc_slice_fill_with(self.scope_names.len(), |_| false);
-        let mut roots = blaze_own::BTreeSet::new_in(frame);
-        let mut files = blaze_own::BTreeSet::new_in(frame);
+        let mut roots = std::collections::BTreeSet::new_in(frame);
+        let mut files = std::collections::BTreeSet::new_in(frame);
         let mut pending = GuardedVec::new_in(frame.arena().alloc());
-        let mut new_outlines = blaze_own::BTreeMap::new_in(frame);
+        let mut new_outlines = std::collections::BTreeMap::new_in(frame);
         for &(file, place) in old {
             roots.insert(place.unit);
             pending.push(file);
@@ -11678,8 +11679,8 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
         }
     }
     checkout_units.sort_unstable();
-    let mut by_unit = blaze_own::BTreeMap::new_in(&scratch);
-    let mut standing = blaze_own::BTreeSet::new_in(&scratch);
+    let mut by_unit = std::collections::BTreeMap::new_in(&scratch);
+    let mut standing = std::collections::BTreeSet::new_in(&scratch);
     for &(root, test, unit, external) in checkout_units.iter() {
         by_unit.entry(unit).or_insert((root, test, external));
         if by.binary_search_by_key(&unit, |b| b.unit).is_err() {
@@ -11690,7 +11691,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     // 1. Each found file's root and flags now: a unit whose names answered gives its flag where
     // they read the file; one that stood or failed keeps its flag; one the list no longer has
     // gives none.
-    let mut masks: blaze_own::BTreeMap<Name, (Name, u8), &Frame> = blaze_own::BTreeMap::new_in(&scratch);
+    let mut masks: std::collections::BTreeMap<Name, (Name, u8), &Frame> = std::collections::BTreeMap::new_in(&scratch);
     for one in by.iter() {
         let Some((root, test, _)) = unit_of(one.unit) else {
             // A crate no checkout unit is: a fetched or toolchain crate, whose names read its
@@ -11766,12 +11767,12 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     }
     let mut probes: SVec<'r, (SVec<'r, u8>, sweep::Probed)> = SVec::with_capacity_in(news.len(), alloc);
     // Keep a single place and probe per name when a module upgrades a data read.
-    let mut new_places = blaze_own::BTreeMap::new_in(&scratch);
+    let mut new_places = std::collections::BTreeMap::new_in(&scratch);
     // Track Rust and `DATA_FILE` names separately so a macro-found Rust module (or one of its
     // children) upgrades an existing `DATA_FILE` outline instead of being dropped.
-    let mut seen_rust: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
-    let mut seen_data: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
-    let mut merged_at = blaze_own::BTreeMap::new_in(&scratch);
+    let mut seen_rust: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
+    let mut seen_data: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
+    let mut merged_at = std::collections::BTreeMap::new_in(&scratch);
     for (at, one) in merged.iter().enumerate() {
         merged_at.entry(one.name).or_insert(at);
         if crate::data_include::is_data(one.edition) {
@@ -11787,7 +11788,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
             seen_rust.insert(outline.name);
         }
     }
-    let mut upgraded: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
+    let mut upgraded: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
     let mut wave: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
     let mut pending_data: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
     for (outline, probe, root, external) in news.iter().copied() {
@@ -11855,7 +11856,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     }
     drop(merged_at);
     merged.sort_unstable_by_key(|one| one.name);
-    let mut prior_places = blaze_own::BTreeMap::new_in(&scratch);
+    let mut prior_places = std::collections::BTreeMap::new_in(&scratch);
     for &(file, place) in serve.places {
         prior_places.entry(file).or_insert(place);
     }
@@ -11870,7 +11871,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     }
     let edges = crate::engine_body_plan::found_edges(&units, &found_now, heap.alloc());
     // The affected files: the parts' closure of the found files then and now.
-    let mut affected: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
+    let mut affected: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
     let mut stack: GuardedVec<Name> = GuardedVec::new_in(scratch.arena().alloc());
     stack.extend(old.iter().map(|(file, _)| *file));
     stack.extend(masks.keys().copied());
@@ -11886,7 +11887,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     }
     // Live: a found file now, a checkout root, a file a part of a file outside the affected
     // ones names, and a file a part of a live one names; an affected file with no outline is not.
-    let mut live: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
+    let mut live: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
     live.extend(found_now.iter().map(|(file, _)| *file));
     live.extend(checkout_units.iter().map(|one| one.0).filter(|root| affected.contains(root)));
     for one in merged.iter() {
@@ -12114,7 +12115,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
 
 /// Marks `file` found by a unit of `root` ([`serve_found`]): one root a found file
 /// ([`EngineCheckError::FoundTwoRoots`]).
-fn found_mark(masks: &mut blaze_own::BTreeMap<Name, (Name, u8), &Frame>, file: Name, root: Name, bit: u8) -> Result<(), EngineCheckError> {
+fn found_mark(masks: &mut std::collections::BTreeMap<Name, (Name, u8), &Frame>, file: Name, root: Name, bit: u8) -> Result<(), EngineCheckError> {
     let entry = masks.entry(file).or_insert((root, 0));
     if entry.0 != root {
         return Err(EngineCheckError::FoundTwoRoots { file, first: entry.0, second: root });
@@ -12581,7 +12582,7 @@ impl<'r> Driving<'r> {
 /// The phase path's engine, boxed on the process heap and made in a call of its own: 3.2 KiB
 /// by value (wave-1119 t59 type sizes), it and its moves (the `?` of its making, `driving`,
 /// `drove`, the drive's `map`) sat in [`checking`]'s frame under every stage (rule 54).
-type BoxedEngine<'r> = blaze_own::Box<Engine<'r, Everything>, blaze_own::Alloc<'static>>;
+type BoxedEngine<'r> = std::boxed::Box<Engine<'r, Everything>, blaze_own::Alloc<'static>>;
 
 /// What the drive left for [`checking`]'s tail: the phase path's engine, to be finished, or
 /// the ready drive's finished answer.
@@ -12788,8 +12789,8 @@ fn ready_setup<'f, 'h, 'a>(
         if sections.list.is_empty() {
             return Ok(Err(ReadyRefused::NoList));
         }
-        let held = blaze_own::Box::from_slice_in(sections.list, env.heap.alloc());
-        let leaked: &'static [u8] = blaze_own::Box::leak_static(held);
+        let held = std::boxed::Box::from_slice_in(sections.list, env.heap.alloc());
+        let leaked: &'static [u8] = std::boxed::Box::leak_static(held);
         match crate::names::Names::of_list(leaked, None, env.heap.alloc()) {
             Ok(names) => names,
             Err(crate::names::ListRefused::Open(why)) => return Ok(Err(ReadyRefused::Graph(crate::engine_units::BackRefused::List { key, why }))),
@@ -13535,7 +13536,7 @@ fn keep_unread(
             }
         }
     }
-    bodies.unread_outlines(unread, (!digests.is_empty()).then(|| blaze_own::Arc::new_in(digests, heap.shared())));
+    bodies.unread_outlines(unread, (!digests.is_empty()).then(|| std::sync::Arc::new_in(digests, heap.shared())));
 }
 
 /// Maximum pre-heads fixpoint waves on the `Ready` path when `Signature` / `ImplBucket` tasks
@@ -13590,8 +13591,8 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
     ledger: &mut crate::engine_store::Ledger,
     phase_mem: &mut crate::engine_phase_mem::PhaseLedger,
     request_mem: &crate::engine_phase_mem::RequestMem,
-    pack_outlines: &blaze_own::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>,
-    expansion_cache: &blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>,
+    pack_outlines: &std::sync::Arc<crate::front_load::SharedPackOutlines, SharedAlloc<'static>>,
+    expansion_cache: &std::sync::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>,
     lint_rules: blaze_lint::RuleSet,
     ready_plant: crate::engine_ready_edit::CommitPlant,
 ) -> Result<(SVec<'r, crate::engine_ready_check::PreHead<'r>>, u32), CliError> {
@@ -15057,8 +15058,8 @@ fn publish_standing_units<'f>(
     frame: &'f Frame,
 ) -> Option<crate::engine_units::Discovered<'f>> {
     let made = {
-        let held = blaze_own::Box::from_slice_in(list, env.heap.alloc());
-        let held: &'static [u8] = blaze_own::Box::leak_static(held);
+        let held = std::boxed::Box::from_slice_in(list, env.heap.alloc());
+        let held: &'static [u8] = std::boxed::Box::leak_static(held);
         let Ok(made) = crate::names::Names::of_list(held, Some(maker), env.heap.alloc()) else { return None };
         made
     };
@@ -15256,7 +15257,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
         let Ok(tc_view) = blaze_toolchain::ToolchainView::open(&buf, toolchain) else {
             return Ok(None);
         };
-        let mut packs = blaze_own::BTreeSet::new_in(frame);
+        let mut packs = std::collections::BTreeSet::new_in(frame);
         for krate in tc_view.crates() {
             packs.insert(krate.pack);
         }
@@ -15279,7 +15280,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
     // Verify every in-scope checkout crate root has a `FilePlace` in `last_root.places` (for
     // edition) and every skipped target root has a `Told` note in `last_lines`.
     let scoped_check = ScopedUnits::of(check_scope, &list_view, alloc);
-    let mut listed: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(frame);
+    let mut listed: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(frame);
     for r in 0..list_view.len() {
         if let Some(file_path) = list_view.root(r).strip_prefix("/0/") {
             let file = Name::file(file_path.as_bytes());
@@ -15322,8 +15323,8 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
     };
     let mut member_dirs: GuardedVec<crate::graph::CheckoutDir> = GuardedVec::new_in(frame.arena().alloc());
     manifest_dirs.sort_unstable();
-    let mut member_ids = blaze_own::BTreeSet::new_in(frame);
-    let mut path_packages = blaze_own::BTreeMap::new_in(frame);
+    let mut member_ids = std::collections::BTreeSet::new_in(frame);
+    let mut path_packages = std::collections::BTreeMap::new_in(frame);
     for (at, package) in lockfile.lock.packages.iter().enumerate() {
         if package.source != blaze_manifest::lock::LockSource::Path {
             continue;
@@ -15497,19 +15498,19 @@ fn plan<'h, 'm>(
     // file reached BOTH via `include_str!` / `include_bytes!` AND via `mod x;` is always outlined
     // once as a Rust module (with `Surface`, bodies, heads, and raw-bytes `DATA` cell), never
     // shadowed by an earlier `DATA_FILE` wave regardless of walk order.
-    let mut seen_rust: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
-    let mut seen_data: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
+    let mut seen_rust: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
+    let mut seen_data: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
     let mut wave: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
     let mut pending_external: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
     let mut external_found: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
     let mut pending_data: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
-    let mut selected_roots: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
-    let mut skipped_roots: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
-    let mut allowed_found_units: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
+    let mut selected_roots: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
+    let mut skipped_roots: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
+    let mut allowed_found_units: std::collections::BTreeSet<Name, &Frame> = std::collections::BTreeSet::new_in(&scratch);
     if let Some(laid) = laid {
         if let Some(names) = names {
-            let selected: blaze_own::BTreeSet<Name, &Frame> = {
-                let mut selected = blaze_own::BTreeSet::new_in(&scratch);
+            let selected: std::collections::BTreeSet<Name, &Frame> = {
+                let mut selected = std::collections::BTreeSet::new_in(&scratch);
                 let list = names.list();
                 for r in 0..blaze_world::crate_list::CrateGraph::len(list) {
                     if scoped.map_or(false, |s| !s.allows(r)) {
@@ -15561,7 +15562,7 @@ fn plan<'h, 'm>(
     if let Some(names) = names {
         // A layout already seeded member roots above. Otherwise the stored list and
         // places supply every root. External roots are always walked for CrateScope.
-        let mut editions = blaze_own::BTreeMap::new_in(&scratch);
+        let mut editions = std::collections::BTreeMap::new_in(&scratch);
         if let Some(laid) = laid {
             for &(path, edition) in laid.path_roots.iter() {
                 editions.entry(path).or_insert(edition);
@@ -15607,7 +15608,7 @@ fn plan<'h, 'm>(
         // Carry only skipped member roots on standing whole-workspace checks.
         if laid.is_none() && scoped.is_none() {
             if let Some(prev_places) = last_places {
-                let mut skipped = blaze_own::BTreeMap::new_in(&scratch);
+                let mut skipped = std::collections::BTreeMap::new_in(&scratch);
                 for (&file, place) in prev_places.iter() {
                     if place.unit == file && place.flags & PLACE_SKIPPED != 0 && !selected_roots.contains(&file) {
                         skipped_roots.insert(file);
@@ -15650,8 +15651,8 @@ fn plan<'h, 'm>(
     // paths serve both halves of the first wave. Never publish a speculative
     // diagnostic, probe, lint text, sidecar or child edge before its parent.
     type Prefetch<'a> = Result<(Outlined<'a>, sweep::Probed, OutlineExtra<'a>), CliError>;
-    let mut prefetched: blaze_own::BTreeMap<(Name, u8, bool, bool), Prefetch<'h>, &Frame> =
-        blaze_own::BTreeMap::new_in(&scratch);
+    let mut prefetched: std::collections::BTreeMap<(Name, u8, bool, bool), Prefetch<'h>, &Frame> =
+        std::collections::BTreeMap::new_in(&scratch);
     // A slot has one immutable sweep probe. Ownership and found flags affect
     // publication only, never the file's outline.
     let identity = |want: &Want<'_>| (want.name, want.edition, want.module, want.external);
@@ -15843,7 +15844,7 @@ fn plan<'h, 'm>(
     outlined.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     // Walk selected roots first. A shared module belongs to the selected set,
     // and each skipped target only counts files it reaches for the first time.
-    let mut visited = blaze_own::BTreeSet::new_in(&scratch);
+    let mut visited = std::collections::BTreeSet::new_in(&scratch);
     let mut next = GuardedVec::new_in(scratch.arena().alloc());
     let mut skipped_file_names = SVec::new_in(alloc);
     let mut skipped_targets = SVec::with_capacity_in(skipped_roots.len(), alloc);
@@ -16140,9 +16141,9 @@ fn wants<'w>(
     // whose every file part is a target's root.
     root: Option<Name>,
     external: bool,
-    only_roots: Option<&blaze_own::BTreeSet<Name, &'w Frame>>,
-    seen_rust: &mut blaze_own::BTreeSet<Name, &'w Frame>,
-    seen_data: &mut blaze_own::BTreeSet<Name, &'w Frame>,
+    only_roots: Option<&std::collections::BTreeSet<Name, &'w Frame>>,
+    seen_rust: &mut std::collections::BTreeSet<Name, &'w Frame>,
+    seen_data: &mut std::collections::BTreeSet<Name, &'w Frame>,
     rust_into: &mut GuardedVec<Want<'w>>,
     data_into: &mut GuardedVec<Want<'w>>,
     scratch: &'w Frame,
@@ -16199,9 +16200,9 @@ fn wants<'w>(
 fn found_wants<'w>(
     kept: &Kept<'_, '_, '_>,
     found_last: &[(Name, blaze_engine::pages::FilePlace)],
-    only_units: Option<&blaze_own::BTreeSet<Name, &'w Frame>>,
-    seen_rust: &mut blaze_own::BTreeSet<Name, &'w Frame>,
-    seen_data: &mut blaze_own::BTreeSet<Name, &'w Frame>,
+    only_units: Option<&std::collections::BTreeSet<Name, &'w Frame>>,
+    seen_rust: &mut std::collections::BTreeSet<Name, &'w Frame>,
+    seen_data: &mut std::collections::BTreeSet<Name, &'w Frame>,
     rust_into: &mut GuardedVec<Want<'w>>,
     external_into: &mut GuardedVec<Want<'w>>,
     data_into: &mut GuardedVec<Want<'w>>,
@@ -16283,7 +16284,7 @@ pub(crate) fn absent_module_out() -> blaze_ids::ContentId {
 const MAX_IN_HAND_LINT_BYTES: usize = 32 << 20;
 const RESPLIT_SIDECAR_DOMAIN: &str = "blaze-cli outline region tree 3";
 
-type InHandLintText = (Name, blaze_ids::ContentId, blaze_own::Arc<[u8], SharedAlloc<'static>>);
+type InHandLintText = (Name, blaze_ids::ContentId, std::sync::Arc<[u8], SharedAlloc<'static>>);
 type ResplitSidecarEntry<'h> = (Name, RegionWrites<'h>);
 
 /// Side outputs produced alongside an [`Outlined`] file: already-verified bytes for zero-copy
@@ -17110,7 +17111,7 @@ fn outline_one_extra<'h>(
             if effective_lints.is_some()
                 && bytes.len() <= MAX_IN_HAND_LINT_BYTES
             {
-                if let Ok(arc) = blaze_own::Arc::try_from_slice_in(&bytes, SharedAlloc::global()) {
+                if let Ok(arc) = std::sync::Arc::try_from_slice_in(&bytes, SharedAlloc::global()) {
                     extra.lint_text = Some((want.name, edition_source_id, arc));
                 }
             }
@@ -18485,14 +18486,14 @@ test = false
         assert_eq!((errors, checked.failures, checked.bodies_checked), (0, 0, 1));
         let stream = checked.ready_bodies.expect("successful exhaustive check");
         let mut main = None;
-        let front = blaze_own::Box::into_inner(stream).finish(|item, name, facts| {
+        let front = std::boxed::Box::into_inner(stream).finish(|item, name, facts| {
             assert_eq!(name.kind, blaze_drive::Kind::BodyCheck);
             assert_ne!(facts.0, blaze_ids::ContentId([0; 32]));
             assert!(main.replace(item).is_none(), "only main has a body");
             Ok(true)
         }).expect("validate witnesses").expect("every staged body has a witness");
         assert_eq!(front.typed_len(), 1);
-        let emitted = blaze_own::Box::into_inner(checked.early_jit.expect("worker must make main before returning its batch"));
+        let emitted = std::boxed::Box::into_inner(checked.early_jit.expect("worker must make main before returning its batch"));
         assert_eq!(Some(emitted.item), main);
         let record = emitted.bytes.expect("entry order").expect("lower and emit the checked main");
         blaze_ladder::code_records::EntryView::read(&record).expect("complete pre-join entry");
@@ -18944,8 +18945,8 @@ mod scope_index_tests {
         let mut frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Query).expect("scale test frame");
 
         // Build sorted `BTreeSet<Name>` waves matching `Engine::select` iteration order.
-        let mut heads_wave = blaze_own::BTreeSet::new_in(alloc);
-        let mut heads_unsettled = blaze_own::BTreeSet::new_in(alloc);
+        let mut heads_wave = std::collections::BTreeSet::new_in(alloc);
+        let mut heads_unsettled = std::collections::BTreeSet::new_in(alloc);
         heads_unsettled.insert(scope_names[CRATES - 1]);
         for &i in impl_names.iter() {
             heads_wave.insert(i);
@@ -18955,8 +18956,8 @@ mod scope_index_tests {
             heads_wave.insert(s);
             heads_unsettled.insert(s);
         }
-        let mut bodies_wave = blaze_own::BTreeSet::new_in(alloc);
-        let mut bodies_unsettled = blaze_own::BTreeSet::new_in(alloc);
+        let mut bodies_wave = std::collections::BTreeSet::new_in(alloc);
+        let mut bodies_unsettled = std::collections::BTreeSet::new_in(alloc);
         for &(b, _) in bodies.iter() {
             heads_unsettled.insert(b);
             bodies_wave.insert(b);

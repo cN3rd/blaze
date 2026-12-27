@@ -6,7 +6,7 @@ use alloc::alloc::Global;
 use alloc::format;
 use alloc::string::String;
 use blaze_own::blaze_int::{Cast, idx, len32};
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::{Guarded, guard};
 
 use blaze_lir::Ty;
@@ -56,37 +56,37 @@ fn checked_fixture<'a>(view: &BodyView<'_>, world: &impl World, alloc: Alloc<'a>
 
 /// A body under construction, with the literal values its form does not hold.
 struct BodyBuf {
-    exprs: blaze_own::cap::Vec<Expr>,
-    expr_ranges: blaze_own::cap::Vec<Range>,
-    pats: blaze_own::cap::Vec<Pat>,
-    pat_ranges: blaze_own::cap::Vec<Range>,
-    pat_lists: blaze_own::cap::Vec<PatId>,
-    stmts: blaze_own::cap::Vec<Stmt>,
-    expr_lists: blaze_own::cap::Vec<ExprId>,
-    stmt_lists: blaze_own::cap::Vec<StmtId>,
-    arms: blaze_own::cap::Vec<Arm>,
-    field_inits: blaze_own::cap::Vec<FieldInit>,
-    paths: blaze_own::cap::Vec<BodyPath>,
-    segments: blaze_own::cap::Vec<Segment>,
-    params: blaze_own::cap::Vec<PatId>,
+    exprs: alloc::vec::Vec<Expr>,
+    expr_ranges: alloc::vec::Vec<Range>,
+    pats: alloc::vec::Vec<Pat>,
+    pat_ranges: alloc::vec::Vec<Range>,
+    pat_lists: alloc::vec::Vec<PatId>,
+    stmts: alloc::vec::Vec<Stmt>,
+    expr_lists: alloc::vec::Vec<ExprId>,
+    stmt_lists: alloc::vec::Vec<StmtId>,
+    arms: alloc::vec::Vec<Arm>,
+    field_inits: alloc::vec::Vec<FieldInit>,
+    paths: alloc::vec::Vec<BodyPath>,
+    segments: alloc::vec::Vec<Segment>,
+    params: alloc::vec::Vec<PatId>,
     types: PortableTys<'static>,
-    lits: blaze_own::cap::Vec<(ExprId, u128)>,
-    pat_lits: blaze_own::cap::Vec<(PatId, u128)>,
-    strs: blaze_own::cap::Vec<(ExprId, &'static str)>,
+    lits: alloc::vec::Vec<(ExprId, u128)>,
+    pat_lits: alloc::vec::Vec<(PatId, u128)>,
+    strs: alloc::vec::Vec<(ExprId, &'static str)>,
     /// String literal patterns' texts (`Adts::str_pat`).
-    pat_strs: blaze_own::cap::Vec<(PatId, &'static str)>,
+    pat_strs: alloc::vec::Vec<(PatId, &'static str)>,
     /// Struct patterns' `name: pat` fields (`BodyView::field_pats`).
-    field_pats: blaze_own::cap::Vec<FieldPat>,
+    field_pats: alloc::vec::Vec<FieldPat>,
     /// `asm!`s' template pieces, operands and text (`BodyView::asm_*`; tests/asm.rs).
-    asm_pieces: blaze_own::cap::Vec<blaze_typeck::AsmPiece>,
-    asm_operands: blaze_own::cap::Vec<blaze_typeck::AsmOperand>,
+    asm_pieces: alloc::vec::Vec<blaze_typeck::AsmPiece>,
+    asm_operands: alloc::vec::Vec<blaze_typeck::AsmOperand>,
     asm_text: &'static str,
     /// Call arguments' literal values for `#[rustc_legacy_const_generics]` (`BodyView::call_arg_ints`).
-    call_arg_ints: blaze_own::cap::Vec<(ExprId, u128)>,
+    call_arg_ints: alloc::vec::Vec<(ExprId, u128)>,
     /// Every expression made, as `BodyView::unsafe_blocks`: a test body is checked as written
     /// inside `unsafe`, so its intrinsic calls and `asm!`s need no block (the unsafety check's
     /// own tests are blaze-ladder's tests/front2_unsafety.rs).
-    unsafe_blocks: blaze_own::cap::Vec<ExprId>,
+    unsafe_blocks: alloc::vec::Vec<ExprId>,
     /// The body's Rust edition (`BodyView::edition`, default 2024).
     edition: Edition,
 }
@@ -95,30 +95,30 @@ impl BodyBuf {
     fn new() -> BodyBuf {
         let alloc = blaze_own::testing::heap().alloc();
         BodyBuf {
-            exprs: blaze_own::cap::Vec::new(),
-            expr_ranges: blaze_own::cap::Vec::new(),
-            pats: blaze_own::cap::Vec::new(),
-            pat_ranges: blaze_own::cap::Vec::new(),
-            pat_lists: blaze_own::cap::Vec::new(),
-            stmts: blaze_own::cap::Vec::new(),
-            expr_lists: blaze_own::cap::Vec::new(),
-            stmt_lists: blaze_own::cap::Vec::new(),
-            arms: blaze_own::cap::Vec::new(),
-            field_inits: blaze_own::cap::Vec::new(),
-            paths: blaze_own::cap::Vec::new(),
-            segments: blaze_own::cap::Vec::new(),
-            params: blaze_own::cap::Vec::new(),
+            exprs: alloc::vec::Vec::new(),
+            expr_ranges: alloc::vec::Vec::new(),
+            pats: alloc::vec::Vec::new(),
+            pat_ranges: alloc::vec::Vec::new(),
+            pat_lists: alloc::vec::Vec::new(),
+            stmts: alloc::vec::Vec::new(),
+            expr_lists: alloc::vec::Vec::new(),
+            stmt_lists: alloc::vec::Vec::new(),
+            arms: alloc::vec::Vec::new(),
+            field_inits: alloc::vec::Vec::new(),
+            paths: alloc::vec::Vec::new(),
+            segments: alloc::vec::Vec::new(),
+            params: alloc::vec::Vec::new(),
             types: PortableTys::new_in(alloc),
-            lits: blaze_own::cap::Vec::new(),
-            pat_lits: blaze_own::cap::Vec::new(),
-            strs: blaze_own::cap::Vec::new(),
-            pat_strs: blaze_own::cap::Vec::new(),
-            field_pats: blaze_own::cap::Vec::new(),
-            asm_pieces: blaze_own::cap::Vec::new(),
-            asm_operands: blaze_own::cap::Vec::new(),
+            lits: alloc::vec::Vec::new(),
+            pat_lits: alloc::vec::Vec::new(),
+            strs: alloc::vec::Vec::new(),
+            pat_strs: alloc::vec::Vec::new(),
+            field_pats: alloc::vec::Vec::new(),
+            asm_pieces: alloc::vec::Vec::new(),
+            asm_operands: alloc::vec::Vec::new(),
             asm_text: "",
-            call_arg_ints: blaze_own::cap::Vec::new(),
-            unsafe_blocks: blaze_own::cap::Vec::new(),
+            call_arg_ints: alloc::vec::Vec::new(),
+            unsafe_blocks: alloc::vec::Vec::new(),
             edition: Edition::E2024,
         }
     }
@@ -359,14 +359,14 @@ struct TestWorld {
     overflow: crate::OverflowChecks,
     /// What [`Adts::ub_checks`] answers.
     ub: crate::UbChecks,
-    fns: blaze_own::cap::Vec<Fun>,
+    fns: alloc::vec::Vec<Fun>,
     call_report: Option<Guarded<'static, blaze_typeck::CheckExtrasReport>>,
-    structs: blaze_own::cap::Vec<Struct>,
+    structs: alloc::vec::Vec<Struct>,
     /// The fns declared `extern "C"`; every other is of the Rust ABI.
-    c_abi: blaze_own::cap::Vec<ItemKey>,
+    c_abi: alloc::vec::Vec<ItemKey>,
     /// The fns declared `extern "rust-call"` (to the builder only: the checker sees them as
     /// Rust fns, which types their bodies and calls the same).
-    rust_call: blaze_own::cap::Vec<ItemKey>,
+    rust_call: alloc::vec::Vec<ItemKey>,
     /// The `panic_bounds_check` lang item fn, if declared.
     bounds: Option<ItemKey>,
     /// The `drop_in_place` lang item fn, if declared.
@@ -374,13 +374,13 @@ struct TestWorld {
     /// The `panic_cannot_unwind` lang item fn, if declared (tests/nounwind.rs).
     cannot_unwind: Option<ItemKey>,
     /// Per struct with a `Drop` impl: the struct, and the `Drop::drop` fn its drop calls.
-    drops: blaze_own::cap::Vec<(ItemKey, ItemKey)>,
+    drops: alloc::vec::Vec<(ItemKey, ItemKey)>,
     /// The fns declared `#[rustc_intrinsic]`, and which intrinsic each is.
-    intrinsics: blaze_own::cap::Vec<(ItemKey, Intrinsic)>,
+    intrinsics: alloc::vec::Vec<(ItemKey, Intrinsic)>,
     /// The ADTs with `repr` attributes; every other is `repr(Rust)`.
-    reprs: blaze_own::cap::Vec<(ItemKey, ReprAttrs)>,
+    reprs: alloc::vec::Vec<(ItemKey, ReprAttrs)>,
     /// The `static` items a path may name.
-    statics: blaze_own::cap::Vec<(ItemKey, StaticItem)>,
+    statics: alloc::vec::Vec<(ItemKey, StaticItem)>,
     /// The `const` items and their evaluated values (`None`: the evaluator gave none).
     consts: Vec<(ItemKey, Option<DataRecord<Global>>), Global>,
     const_block: Option<(ItemKey, ExprId, DataRecord<Global>)>,
@@ -389,17 +389,17 @@ struct TestWorld {
     /// Every item's const generic parameters (`World::const_params`), by index, their types of
     /// this world's table, and the one-segment names that resolve to them as `Def::TyParam`
     /// (tests/const_paths.rs).
-    const_params: blaze_own::cap::Vec<(u32, PTy)>,
-    param_names: blaze_own::cap::Vec<(Name, u32)>,
+    const_params: alloc::vec::Vec<(u32, PTy)>,
+    param_names: alloc::vec::Vec<(Name, u32)>,
     /// What `Adts::const_fn_instance` answers: the instance a constant's fn relocation names.
-    const_fns: blaze_own::cap::Vec<(crate::InstanceKey, Instance)>,
+    const_fns: alloc::vec::Vec<(crate::InstanceKey, Instance)>,
     /// `#[lang = "deref"] trait Deref { type Target; }` (`DEREF`) and its one impl (`DEREF_IMPL`):
     /// `impl Deref for <self> { type Target = <target>; }`, both types of this world's table.
     deref: Option<(PTy, PTy)>,
     deref_generics: u32,
     /// The trait's associated type, and the impl's `Target`.
-    deref_defs: blaze_own::cap::Vec<blaze_typeck::AssocTyDef>,
-    deref_assoc: blaze_own::cap::Vec<(Name, PTy)>,
+    deref_defs: alloc::vec::Vec<blaze_typeck::AssocTyDef>,
+    deref_assoc: alloc::vec::Vec<(Name, PTy)>,
     /// What `Adts::deref_fn(Not)` answers: the fn a call at `[Self]` runs.
     deref_fn: Option<ItemKey>,
     /// The ADT `Adts::lang_adt(ManuallyDrop)` answers.
@@ -408,7 +408,7 @@ struct TestWorld {
     owned_box: Option<ItemKey>,
     /// The fixture solver of `LayoutFacts::normalize`: `<self_ as Deref>::Target = target`,
     /// both types of this world's table (tests/projections.rs).
-    projs: blaze_own::cap::Vec<(PTy, PTy)>,
+    projs: alloc::vec::Vec<(PTy, PTy)>,
     /// A fn's where-clauses (`T: Deref`), their types of this world's table.
     where_clauses: Vec<(ItemKey, Vec<PClause, Global>), Global>,
     /// `#[lang = "index"] trait Index<Idx> { type Output; }` (`INDEX`) and its one impl
@@ -416,8 +416,8 @@ struct TestWorld {
     /// the trait's arguments after `Self` (`[idx]`), of this world's table (tests/index.rs).
     index: Option<(PTy, blaze_typeck::ArgsAfterSelf)>,
     /// The trait's associated type, and the impl's `Output`.
-    index_defs: blaze_own::cap::Vec<blaze_typeck::AssocTyDef>,
-    index_assoc: blaze_own::cap::Vec<(Name, PTy)>,
+    index_defs: alloc::vec::Vec<blaze_typeck::AssocTyDef>,
+    index_assoc: alloc::vec::Vec<(Name, PTy)>,
     /// What `Adts::index_fn(Not)` answers: the fn a call at `[Self, Idx]` runs.
     index_fn: Option<ItemKey>,
     /// `#[lang = "index_mut"] trait IndexMut<Idx>: Index<Idx> {}` (`INDEX_MUT`) and its one
@@ -426,11 +426,11 @@ struct TestWorld {
     index_mut_fn: Option<ItemKey>,
     /// Inherent methods `impl <ADT> { fn <name>(&mut self, ..) }` (`TestWorld::method`): the
     /// ADT's shape, the name, the item as `inherent` answers it, and the impl's self type.
-    methods: blaze_own::cap::Vec<(Shape, Name, AssocItem, PTy)>,
+    methods: alloc::vec::Vec<(Shape, Name, AssocItem, PTy)>,
     /// The bug a control plants in the walk (`Adts::planted`).
     planted: crate::Planted,
     /// The fns declared `#[track_caller]` (`Adts::track_caller`; tests/track_caller.rs).
-    tracked: blaze_own::cap::Vec<ItemKey>,
+    tracked: alloc::vec::Vec<ItemKey>,
     /// What `Adts::location_adt` answers and whether the world places caller sites.
     location: Option<ItemKey>,
     /// What `Adts::fn_trait_method` answers for each of `Fn`, `FnMut`, `FnOnce`: the item a
@@ -439,7 +439,7 @@ struct TestWorld {
     /// The one definition site `Adts::def_site` can answer (tests/track_caller.rs).
     def_site: Option<crate::CallerSite<'static>>,
     /// The fns declared `#[unsafe(naked)]` (`Adts::fn_attrs`; tests/asm.rs).
-    naked: blaze_own::cap::Vec<ItemKey>,
+    naked: alloc::vec::Vec<ItemKey>,
     /// Per-ADT field default constant keys (`World::field_defaults`).
     field_defaults: Vec<(ItemKey, Vec<Option<ItemKey>, Global>), Global>,
 }
@@ -470,45 +470,45 @@ impl TestWorld {
             // As the record path's baseline settings (blaze-ladder code_records.rs), no debug
             // assertions.
             ub: crate::UbChecks::Off,
-            fns: blaze_own::cap::Vec::new(),
+            fns: alloc::vec::Vec::new(),
             call_report: None,
-            structs: blaze_own::cap::Vec::new(),
-            c_abi: blaze_own::cap::Vec::new(),
-            rust_call: blaze_own::cap::Vec::new(),
+            structs: alloc::vec::Vec::new(),
+            c_abi: alloc::vec::Vec::new(),
+            rust_call: alloc::vec::Vec::new(),
             bounds: None,
             drop_in_place: None,
             cannot_unwind: None,
-            drops: blaze_own::cap::Vec::new(),
-            intrinsics: blaze_own::cap::Vec::new(),
-            reprs: blaze_own::cap::Vec::new(),
-            statics: blaze_own::cap::Vec::new(),
+            drops: alloc::vec::Vec::new(),
+            intrinsics: alloc::vec::Vec::new(),
+            reprs: alloc::vec::Vec::new(),
+            statics: alloc::vec::Vec::new(),
             consts: Vec::new_in(Global),
             const_block: None,
             promoted: Vec::new_in(Global),
-            const_params: blaze_own::cap::Vec::new(),
-            param_names: blaze_own::cap::Vec::new(),
-            const_fns: blaze_own::cap::Vec::new(),
+            const_params: alloc::vec::Vec::new(),
+            param_names: alloc::vec::Vec::new(),
+            const_fns: alloc::vec::Vec::new(),
             deref: None,
             deref_generics: 0,
-            deref_defs: blaze_own::cap::Vec::new(),
-            deref_assoc: blaze_own::cap::Vec::new(),
+            deref_defs: alloc::vec::Vec::new(),
+            deref_assoc: alloc::vec::Vec::new(),
             deref_fn: None,
             manually_drop: None,
             owned_box: None,
-            projs: blaze_own::cap::Vec::new(),
+            projs: alloc::vec::Vec::new(),
             where_clauses: Vec::new_in(Global),
             index: None,
-            index_defs: blaze_own::cap::Vec::new(),
-            index_assoc: blaze_own::cap::Vec::new(),
+            index_defs: alloc::vec::Vec::new(),
+            index_assoc: alloc::vec::Vec::new(),
             index_fn: None,
             index_mut_fn: None,
-            methods: blaze_own::cap::Vec::new(),
+            methods: alloc::vec::Vec::new(),
             planted: crate::Planted::Nothing,
-            tracked: blaze_own::cap::Vec::new(),
+            tracked: alloc::vec::Vec::new(),
             location: None,
             fn_trait_method: None,
             def_site: None,
-            naked: blaze_own::cap::Vec::new(),
+            naked: alloc::vec::Vec::new(),
             field_defaults: Vec::new_in(Global),
         }
     }
@@ -3791,7 +3791,7 @@ impl Tables<'_> {
 }
 
 #[cfg(target_arch = "aarch64")]
-type PlacedFns<A> = blaze_own::Vec<(ItemKey, Option<List>, blaze_launch_rt::exec::Executable), A>;
+type PlacedFns<A> = alloc::vec::Vec<(ItemKey, Option<List>, blaze_launch_rt::exec::Executable), A>;
 
 /// [`run_native_with`], placing the vtables each fn names from `tables`.
 #[cfg(target_arch = "aarch64")]

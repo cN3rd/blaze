@@ -12,7 +12,8 @@ use core::{fmt::Write as _, hint::black_box};
 // copies of this crate.
 use std::time::Instant;
 
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 use blaze_text::{Parse, Writes, twins};
 
 const N: u32 = 2_000_000;

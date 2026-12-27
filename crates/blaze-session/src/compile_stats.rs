@@ -7,7 +7,9 @@ use core::fmt::{self, Write as _};
 use core::time::Duration;
 
 use blaze_ladder::run::make_one::{LowerBreakdown, MakeSizes};
-use blaze_own::{SharedAlloc, String, Vec};
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 
 /// Maximum number of entries retained in each per-worker and merged top-N compile profile table
 /// (Rule 18: strictly bounded memory).

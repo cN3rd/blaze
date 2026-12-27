@@ -16,7 +16,8 @@
 //! empty path is the package's directory itself, which names no file.
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, Bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
 
 use crate::guarded::GuardedString;
 

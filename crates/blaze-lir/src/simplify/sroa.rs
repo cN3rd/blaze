@@ -37,7 +37,8 @@
 
 use core::{alloc::Allocator, convert::Infallible};
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::GuardedVec;
 
 use super::{SimplifyError, at_u16, at_u32, set_at, to_idx, to_u32};
@@ -875,29 +876,29 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
 
     // Round-level plan state.
     let mut block_plan = super::scratch_filled(blocks, NONE, wave_alloc);
-    let mut plans = { blaze_own::cap::Vec::new() };
-    let mut plan_fields = { blaze_own::cap::Vec::new() };
+    let mut plans = { alloc::vec::Vec::new() };
+    let mut plan_fields = { alloc::vec::Vec::new() };
     let mut drop_inst = super::scratch_filled(n, false, wave_alloc);
     let mut load_to_new_param = super::scratch_filled(n, NONE, wave_alloc);
     let mut claimed_blocks = super::scratch_filled(blocks, false, wave_alloc);
     let mut claimed_slots = super::scratch_filled(nslots, false, wave_alloc);
 
     // Reusable per-candidate scratch buffers (epoch-stamped so clearing is O(1)).
-    let mut incoming_slot_offs = { blaze_own::cap::Vec::new() };
+    let mut incoming_slot_offs = { alloc::vec::Vec::new() };
     let mut derived_epoch: GuardedVec<'_, u32> = super::scratch_filled(n, 0u32, wave_alloc);
     let mut derived_val: GuardedVec<'_, i128> = super::scratch_filled(n, 0i128, wave_alloc);
     let mut derived_epoch_cur: u32 = 0;
-    let mut bfs_work = { blaze_own::cap::Vec::new() };
-    let mut phi_loads = { blaze_own::cap::Vec::new() };
-    let mut phi_ptr_adds = { blaze_own::cap::Vec::new() };
+    let mut bfs_work = { alloc::vec::Vec::new() };
+    let mut phi_loads = { alloc::vec::Vec::new() };
+    let mut phi_ptr_adds = { alloc::vec::Vec::new() };
     let mut unique_fields: GuardedVec<'_, (i128, u16)> = super::scratch_vec(0, wave_alloc);
     let mut in_set_epoch: GuardedVec<'_, u32> = super::scratch_filled(nslots, 0u32, wave_alloc);
     let mut in_epoch: u32 = 0;
-    let mut in_slots = { blaze_own::cap::Vec::new() };
+    let mut in_slots = { alloc::vec::Vec::new() };
     let mut slot_accesses: GuardedVec<'_, (u32, i128, u16)> = super::scratch_vec(0, wave_alloc);
     let mut nonzeroable = super::scratch_vec(0, wave_alloc);
-    let mut slot_zerosets = { blaze_own::cap::Vec::new() };
-    let mut copy_partners = { blaze_own::cap::Vec::new() };
+    let mut slot_zerosets = { alloc::vec::Vec::new() };
+    let mut copy_partners = { alloc::vec::Vec::new() };
 
     for m_idx in 1..blocks {
         let m = to_u32(m_idx);
@@ -1356,7 +1357,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
     // `Op::Load`s right before each incoming predecessor's terminator.
     let mut out = Out::rewrite(view, alloc, wave_alloc);
     let mut map = super::scratch_filled(n + plan_fields.len(), NONE, wave_alloc);
-    let mut edge_loads = { blaze_own::cap::Vec::new() };
+    let mut edge_loads = { alloc::vec::Vec::new() };
 
     for b in 0..blocks {
         out.func.block_starts.push(to_u32(out.func.ops.len()));
@@ -2059,7 +2060,7 @@ fn find<'a, A: Allocator + Copy>(w: Walk<'_, 'a>, cfg: &Cfg<'_, A>, wave_alloc: 
     // Propagate scalar field layouts bidirectionally across slot-to-slot `Copy` accesses.
     if any_copy {
         let mut converged = false;
-        let mut new_fields = { blaze_own::cap::Vec::new() };
+        let mut new_fields = { alloc::vec::Vec::new() };
         'rounds: for _ in 0..MAX_COPY_PROP_ROUNDS {
             propagate_kept_copies(&mut kept, &copy_roots);
             new_fields.clear();
@@ -2547,9 +2548,9 @@ fn place<'a, A: Allocator + Copy>(view: &View<'_>, cfg: &Cfg<'_, A>, found: &mut
     // so a wide switch doesn't scan all its dead arms again for each field. Each
     // live-in block is popped once, so these indices fit the CFG's u32 edge space.
     let mut live = super::scratch_filled(blocks, (NONE, NONE), wave_alloc);
-    let mut edges = { blaze_own::cap::Vec::new() };
+    let mut edges = { alloc::vec::Vec::new() };
     let (mut work_mark, mut phi_mark) = (super::scratch_filled(blocks, NONE, wave_alloc), super::scratch_filled(blocks, NONE, wave_alloc));
-    let mut work = { blaze_own::cap::Vec::new() };
+    let mut work = { alloc::vec::Vec::new() };
     let mut placed: GuardedVec<'_, (u32, u32)> = super::scratch_vec(0, wave_alloc);
     let (mut d, mut u) = (0, 0);
     for f in 0..to_u32(nfields) {
@@ -2727,13 +2728,13 @@ fn rename<'a, A: Allocator + Copy>(
         generation: super::scratch_filled(found.slot_fields.len(), 0, wave_alloc),
         undo: super::scratch_vec(0, wave_alloc),
     };
-    let mut copy_snap = { blaze_own::cap::Vec::new() };
+    let mut copy_snap = { alloc::vec::Vec::new() };
     let mut load_def = super::scratch_filled(found.accesses.len(), Def::Undef, wave_alloc);
     let mut edge_args = super::scratch_vec(0, wave_alloc);
     let mut edge_at = super::scratch_filled(blocks, NONE, wave_alloc);
     let mut writebacks = super::scratch_vec(0, wave_alloc);
     // (block, undo length at its entry, its next child).
-    let mut stack = { blaze_own::cap::Vec::new() };
+    let mut stack = { alloc::vec::Vec::new() };
     let mut enter = if blocks > 0 { Some(0u32) } else { None };
     loop {
         if let Some(b) = enter.take() {
@@ -3082,7 +3083,7 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
 
     /// A value of `ty` whose bits nothing wrote, made once per block: `iconst 0` for a
     /// scalar integer (the evaluator runs it), `uninit` otherwise.
-    fn undef(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
+    fn undef(&mut self, cache: &mut alloc::vec::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;
@@ -3094,7 +3095,7 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
     }
 
     /// A zero-byte scalar of `ty`, made once per block.
-    fn zero_scalar(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
+    fn zero_scalar(&mut self, cache: &mut alloc::vec::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;
@@ -3122,7 +3123,7 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
     }
 
     /// A zero-byte scalar or native 128-bit vector of `ty` (from `memset(_, 0, _)`), made once per block.
-    fn zero(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
+    fn zero(&mut self, cache: &mut alloc::vec::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;
@@ -3481,9 +3482,9 @@ fn emit<A: Allocator + Copy>(
     let mut map = super::scratch_filled(n + phis.field.len(), NONE, wave_alloc);
     // Per input value: the value a replaced load stands for, to follow before `map`.
     let mut redirect = super::scratch_filled(n, NONE, wave_alloc);
-    let mut cache = { blaze_own::cap::Vec::new() };
-    let mut zero_cache = { blaze_own::cap::Vec::new() };
-    let mut extras = { blaze_own::cap::Vec::new() };
+    let mut cache = { alloc::vec::Vec::new() };
+    let mut zero_cache = { alloc::vec::Vec::new() };
+    let mut extras = { alloc::vec::Vec::new() };
     for b in 0..to_u32(blocks) {
         out.func.block_starts.push(to_u32(out.func.ops.len()));
         out.func.block_kinds.push(view.block_kinds.get(to_idx(b)).copied().ok_or_else(|| layout_error(0))?);
@@ -4272,9 +4273,9 @@ use super::scalar_replace;
         b.set_signature(sig);
 
         let entry = b.create_block(BlockKind::Normal);
-        let mut lefts = {  blaze_own::cap::Vec::with_capacity(STAGES) };
-        let mut rights = {  blaze_own::cap::Vec::with_capacity(STAGES) };
-        let mut merges = {  blaze_own::cap::Vec::with_capacity(STAGES) };
+        let mut lefts = {  alloc::vec::Vec::with_capacity(STAGES) };
+        let mut rights = {  alloc::vec::Vec::with_capacity(STAGES) };
+        let mut merges = {  alloc::vec::Vec::with_capacity(STAGES) };
         for _ in 0..STAGES {
             {  lefts.push(b.create_block(BlockKind::Normal)) };
             {  rights.push(b.create_block(BlockKind::Normal)) };

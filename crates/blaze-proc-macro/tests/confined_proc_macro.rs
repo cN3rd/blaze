@@ -14,7 +14,9 @@ use std::{
 
 use blaze_comptime_sys::comptime::{Call as ComptimeCall, Want as ComptimeWant, WireLimits, wire::write_call};
 use blaze_expand::{CallPath, Edition, ProcCall, ProcKind, ReadKind, lex};
-use blaze_own::{DropWith, LinearGuard, cap};
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::cap;
 use blaze_proc_macro::{
     host::{CallError, Limits, ProcMacroExecTier, Runtime, RuntimeError, SandboxError},
     module::{Exported, ModuleRecord, NATIVE_MODULE_FILE, SAFETY_MARKER_FILE, sha256_hex},

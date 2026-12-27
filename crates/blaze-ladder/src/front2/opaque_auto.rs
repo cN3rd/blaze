@@ -48,7 +48,7 @@ use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
 use crate::guarded::OwnedVec;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::{Checked, CoroutineFacts, Hidden, ItemKey, List, PNode, PTy, PTys, PortableTys};
 

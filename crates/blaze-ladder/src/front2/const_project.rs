@@ -225,7 +225,7 @@ fn unground_node(ground: &PortableTys<'_>, t: PTy) -> Option<tc::PNode> {
     let view = ground.view();
     let mut work = Vec::new();
     // blaze-build each_child requires a stored-allocator output.
-    let mut children: blaze_own::Vec<PTy, Alloc<'_>> = blaze_own::Vec::new_in(ground.alloc());
+    let mut children: std::vec::Vec<PTy, Alloc<'_>> = std::vec::Vec::new_in(ground.alloc());
     work.push(t);
     while let Some(at) = work.pop() {
         let Ok(node) = view.node(at) else { return Some(tc::PNode::Error) };

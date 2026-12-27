@@ -33,7 +33,7 @@ use crate::atoms::wide;
 use crate::error::{StreamError, Table};
 use crate::frame::Frame;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::{Guarded, guard};
 
 use super::{

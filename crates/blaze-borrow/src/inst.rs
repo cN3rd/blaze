@@ -1116,7 +1116,7 @@ pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::Alloca
             // The binder's variables, fresh once each, in column order (inputs, then output).
             // Freeze the dense prefix on the first gap. Allocate fresh origins on first
             // encounter, but append the sparse suffix in key order for binary search.
-            let mut sparse = blaze_own::BTreeMap::new_in(envs.alloc);
+            let mut sparse = alloc::collections::BTreeMap::new_in(envs.alloc);
             for t in inputs.iter().chain(core::iter::once(&output)) {
                 for r in t.col {
                     if let Region::Late { binder: b, var } = *r {

@@ -14,7 +14,10 @@ use blaze_int::Int;
 
 use blaze_mem::{Frame, Tag};
 use alloc::vec::Vec;
-use blaze_own::{Arena, FixedString, FixedVec, planted::Planted};
+use blaze_own::Arena;
+use blaze_own::FixedString;
+use blaze_own::FixedVec;
+use blaze_own::planted::Planted;
 use blaze_sim::{Broken, Config, Expect, NoPlant, Plant, Point, PointId, Tape, check, controls};
 
 use crate::cfg::{self, Op};

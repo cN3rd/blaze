@@ -22,7 +22,10 @@ use std::alloc::Global;
 
 use papaya::HashMap as SharedMap;
 use blaze_fetch::Mode;
-use blaze_own::{Alloc, Arc, SharedAlloc, Vec};
+use blaze_own::Alloc;
+use std::sync::Arc;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_scope::resolve::SharedOutline;
 use blaze_surface::Edition;
 use blaze_zir::Extensions;

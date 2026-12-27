@@ -20,7 +20,10 @@ use core::{
 };
 
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::{Alloc, Brand, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Brand;
+use blaze_own::DropWith;
+use std::vec::Vec;
 
 // ---------------------------------------------------------------------------
 // Handle kinds & 8-byte generational branded `Handle<'io, K>`
@@ -792,7 +795,10 @@ mod tests {
 use core::num::NonZeroU32;
 
     use blaze_own::testing::heap;
-    use blaze_own::{DropWith, LinearGuard, cap::Vec, with_brand};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
+    use std::vec::Vec;
+    use blaze_own::with_brand;
     use blaze_sim::{Broke, Config};
 
     use super::{

@@ -21,7 +21,8 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, Refused};
+use blaze_own::Alloc;
+use blaze_own::Refused;
 
 use crate::effect_ty::{EffectPolyError, EffectSet, LoweringMode};
 use crate::guarded::GuardedVec;

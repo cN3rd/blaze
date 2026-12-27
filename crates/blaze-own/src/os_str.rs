@@ -629,7 +629,7 @@ mod tests {
         assert_eq!(bytes(HostPath::from_text("a//b//").parent()), Some(&b"a"[..]));
         assert_eq!(bytes(HostPath::from_text("/").parent()), None);
         assert_eq!(bytes(HostPath::from_text("").parent()), None);
-        let parts: std::vec::Vec<&[u8]> = HostPath::from_text("/a//b/../c/").parts().map(OsStr::as_bytes).collect();
+        let parts: alloc::vec::Vec<&[u8]> = HostPath::from_text("/a//b/../c/").parts().map(OsStr::as_bytes).collect();
         assert_eq!(parts, [&b"a"[..], b"b", b"..", b"c"]);
 
         let base = HostPath::from_text("/a/b");
@@ -648,7 +648,7 @@ mod tests {
         assert_eq!(refused.path.as_bytes(), b"a/b");
         assert!(RootedPath::new(HostPath::from_text("")).is_err());
         let mut at = RootedPath::new(HostPath::from_text("/a/b/c")).ok().expect("rooted");
-        let mut seen = std::vec::Vec::new();
+        let mut seen = alloc::vec::Vec::new();
         while let Some(parent) = at.parent() {
             assert!(parent.is_rooted());
             seen.push(parent.as_bytes());

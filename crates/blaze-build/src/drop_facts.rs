@@ -24,7 +24,7 @@
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::scratch as scratch_vec;
 use blaze_typeck::{AdtKind, CheckError, ItemKey, PNode, PTy, PortableTys, UintTy};
 

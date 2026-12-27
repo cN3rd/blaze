@@ -20,8 +20,9 @@
 use blaze_expand::origin_column::{ColumnError, InputShape, OriginColumn, OriginsRef, TextMark, input_places};
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Bump};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use alloc::vec::Vec;
 use crate::guarded::GuardedVec;
 use blaze_surface::{Edition, ItemIndex};
 

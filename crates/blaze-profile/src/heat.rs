@@ -3,10 +3,13 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{
-    Alloc, Brand, BrandedAlloc, Erased, FixedVec,
-    cap::{CompactVec, ThinArcSlice},
-};
+use blaze_own::Alloc;
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
+use blaze_own::FixedVec;
+use alloc::vec::Vec;
+use blaze_own::cap::ThinArcSlice;
 
 #[cfg(test)]
 mod tests;
@@ -134,13 +137,13 @@ fn split_bit(a: &[u8; 40], b: &[u8; 40]) -> Result<u16, HeatError> {
 pub struct WeightedPatriciaTree<'id> {
     root: Option<u32>,
     _brand: Brand<'id>,
-    branches: CompactVec<Branch>,
-    leaves: CompactVec<WeightedSymbol>,
+    branches: Vec<Branch>,
+    leaves: Vec<WeightedSymbol>,
 }
 
 impl<'id> WeightedPatriciaTree<'id> {
     const fn new(brand: Brand<'id>) -> Self {
-        Self { root: None, _brand: brand, branches: CompactVec::new(), leaves: CompactVec::new() }
+        Self { root: None, _brand: brand, branches: Vec::new(), leaves: Vec::new() }
     }
 
     /// Ignore zeros. Positive symbols must be strictly increasing in byte

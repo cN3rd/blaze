@@ -13,7 +13,7 @@
 //! Planted bug: `InferPlant::AnyLength` (two arrays unify when their elements do, whatever their
 //! lengths), caught by `control_any_length`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, expect};
 use crate::diag::DiagCode;

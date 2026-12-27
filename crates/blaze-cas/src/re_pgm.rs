@@ -16,7 +16,8 @@
 // #![deny(blaze::sans_io_core)]
 
 use blaze_int::Int;
-use blaze_own::{AllocFailure, cap::Vec};
+use blaze_own::AllocFailure;
+use std::vec::Vec;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::ops::Range;
@@ -599,7 +600,7 @@ use super::{
     };
     use crate::must_ok;
     use blaze_mem::{Kept, Tag};
-    use blaze_own::cap::Vec;
+    use std::vec::Vec;
 
     fn check(view: RePgmView<'_>, keys: &[u64], values: &[usize], key: u64, epsilon: u16) {
         let (want, expected) = match keys.binary_search(&key) {

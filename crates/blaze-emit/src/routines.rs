@@ -122,7 +122,7 @@ mod tests {
         let heap = blaze_own::testing::heap();
         let alloc: Alloc<'_> = heap.alloc();
         let (legal, called) = legalized(func.view(), &places, alloc).unwrap_or_else(|why| panic!("an f128 add with every routine bound legalizes: {why}"));
-        assert_eq!(called.iter().collect::<std::vec::Vec<_>>(), [SoftFloat::AddTf3], "{called:?}");
+        assert_eq!(called.iter().collect::<alloc::vec::Vec<_>>(), [SoftFloat::AddTf3], "{called:?}");
         assert_eq!(called, Called::of_bits(SoftFloat::AddTf3.bit()));
         let legal = must_some_msg(legal, "an f128 add is rewritten");
         let view = legal.view();

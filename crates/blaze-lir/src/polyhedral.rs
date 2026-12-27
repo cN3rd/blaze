@@ -6,7 +6,7 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 use core::fmt;
 

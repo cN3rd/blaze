@@ -8,7 +8,7 @@
 //! fn f(x: u32) -> u32 { become <operand> }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::IntSuffix;

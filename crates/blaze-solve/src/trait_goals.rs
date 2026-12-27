@@ -9,7 +9,7 @@
 //! fingerprint prefilter (`prefilter.rs`, the reference's `DeepRejectCtxt::args_may_unify` in
 //! `assemble_impl_candidates`).
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::assembly::{AStep, BuiltinSource, Cand, Cx, Done, MergeInfo, Merger, Source, Step, Via};
 use crate::canon::RespId;
@@ -576,7 +576,7 @@ fn object_candidate_cannot_hide_a_competing_impl() -> Result<(), Stop> {
     let mut resps = crate::canon::Responses::new_in(alloc);
     let resp = resps.no_constraints(0, Certainty::Yes, Via::None)?;
     let mut m = Merger { resps: &mut resps, vars: 0, bail: None };
-    let mut rows = blaze_own::cap::Vec::new();
+    let mut rows = alloc::vec::Vec::new();
     for source in [Source::Builtin(BuiltinSource::Object), Source::Impl(Def(1))] {
         rows.push(Done { cand: Cand::new(source, crate::assembly::Rule::Certain(Certainty::Yes)), resp });
     }

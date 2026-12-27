@@ -16,7 +16,9 @@ use core::cell::{Cell, OnceCell, RefCell};
 pub use super::dense_reads::BodyReadScratch;
 
 use blaze_id::ItemKey;
-use blaze_own::{Alloc, cap::{Box, Vec}};
+use blaze_own::Alloc;
+use blaze_own::cap::Box;
+use std::vec::Vec;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use crate::guarded::{Covariant, ExtendScratch, dedup_sorted};

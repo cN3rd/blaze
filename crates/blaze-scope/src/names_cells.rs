@@ -51,8 +51,10 @@ use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump, Int};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::Int;
 use blaze_surface::{Binding, CrateRootHead, CrateRootView, DefKind, Globs, ItemKind, MacroShapes, Namespace, RefusedWhy, ScopeView};
 
 use crate::cell_key::{BindingKey, BindingKeys, cell_key};
@@ -1301,8 +1303,8 @@ impl<'a> VerifiedWhole<'a> {
 mod stable {
     pub trait Bytes: AsRef<[u8]> {}
 
-    impl<A: core::alloc::Allocator> Bytes for blaze_own::Vec<u8, A> {}
-    impl<A: core::alloc::Allocator> Bytes for blaze_own::Box<[u8], A> {}
+    impl<A: core::alloc::Allocator> Bytes for alloc::vec::Vec<u8, A> {}
+    impl<A: core::alloc::Allocator> Bytes for alloc::boxed::Box<[u8], A> {}
     impl<const N: usize> Bytes for [u8; N] {}
     impl<const N: usize> Bytes for &[u8; N] {}
     impl Bytes for &[u8] {}
@@ -1379,12 +1381,12 @@ struct Appended {
 
 /// Keep offsets across reallocations. Only finishing can lend the copied bytes.
 pub struct VerifiedAppend<'p, A: core::alloc::Allocator> {
-    dst: &'p mut blaze_own::Vec<u8, A>,
+    dst: &'p mut alloc::vec::Vec<u8, A>,
     slots: [Option<Appended>; 3],
 }
 
 impl<'p, A: core::alloc::Allocator> VerifiedAppend<'p, A> {
-    pub fn new(dst: &'p mut blaze_own::Vec<u8, A>) -> Self {
+    pub fn new(dst: &'p mut alloc::vec::Vec<u8, A>) -> Self {
         Self { dst, slots: [None; 3] }
     }
 
@@ -3033,7 +3035,8 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
     use crate::names_record::NamesRecordError;
     use crate::resolve::aligned;
     use blaze_id::{ContentId, ItemKey};
-    use blaze_own::{Alloc, Bump};
+    use blaze_own::Alloc;
+    use blaze_own::Bump;
     use blaze_own::testing::{TestArena, TestArenaOpts};
     use blaze_surface::{Binding, BindingState, Def, DefKind, Namespace, Origin, RefusedWhy, ScopeBuilder, ScopeEntry, ScopeView, Visibility};
 

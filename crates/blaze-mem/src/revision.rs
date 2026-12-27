@@ -64,7 +64,7 @@ struct Placed<'a, B: Built> {
 struct Slot<B: Built> {
     // A value can retain local.arena() itself. Keep that address stable across moves
     // of Revisions and allocate the box only when this slot is first published.
-    arena: UnsafeCell<Option<blaze_own::Box<Arena, crate::Kept>>>,
+    arena: UnsafeCell<Option<std::boxed::Box<Arena, crate::Kept>>>,
     /// The revision's record, in its arena; null when the slot holds none.
     value: AtomicPtr<Placed<'static, B>>,
     /// Started when the slot stopped being current; its arena is reused once it has passed.
@@ -172,7 +172,7 @@ impl<B: Built> Revisions<B> {
         // SAFETY: only the publisher touches this slot and no borrow of its arena remains.
         let storage = unsafe { &mut *slot.arena.get() };
         let arena = storage.get_or_insert_with(|| {
-            blaze_own::Box::new_in(Arena::new(self.tag), crate::Kept(self.tag))
+            std::boxed::Box::new_in(Arena::new(self.tag), crate::Kept(self.tag))
         });
         arena.reset();
 

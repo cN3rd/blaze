@@ -1,6 +1,7 @@
 //! Shared scalar conversions and bounds-checked table access for the emitters.
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use crate::{ScratchVecGuard, scratch_vec};
 

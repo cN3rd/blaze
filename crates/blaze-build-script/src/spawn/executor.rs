@@ -7,8 +7,9 @@
 use core::str::FromStr;
 use core::fmt;
 
-use blaze_own::cap::String;
-use blaze_own::{Alloc, DropWith};
+use std::string::String;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 use super::{SpawnAnswer, SpawnRequest};
 

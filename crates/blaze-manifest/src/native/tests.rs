@@ -1,7 +1,10 @@
 //! The native-input reader: what it takes, and that each refusal names the key, the path and
 //! why. Each test flips by the one line of the manifest or pin it writes.
 
-use blaze_own::{Alloc, String, format_in, testing::heap};
+use blaze_own::Alloc;
+use blaze_own::String;
+use blaze_own::format_in;
+use blaze_own::testing::heap;
 use toml_edit::Document;
 
 use super::{CSafetyMode, GuestPath, NativeInputs, NativePin, PackageNativeC, PackageNativeRefused};

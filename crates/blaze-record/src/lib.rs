@@ -60,7 +60,6 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-#[cfg(test)]
 extern crate alloc;
 
 mod chain;

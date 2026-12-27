@@ -20,7 +20,8 @@
 //! `command`, `not_checked`.
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 use blaze_text::{Put, Writes};
 
 use super::{Counts, Coverage, Edit, Output, Position};

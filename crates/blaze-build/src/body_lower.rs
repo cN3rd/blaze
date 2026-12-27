@@ -7,7 +7,13 @@ use blaze_typeck::typed_body::{
     ConstDecl, ConstId, ConstKind, DropContext, LoanDecl, Local, LocalKind, LoweringHints, LoweringView, Operand,
     Place, PlaceId, PortableTys, Proj, Range, Span, Statement, StmtKind, SuspendKind, Unwind, Value,
 };
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, Vec, blaze_int::idx, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
+use blaze_own::blaze_int::idx;
+use alloc::vec::Vec as CapVec;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 use blaze_typeck::{
     BodyView, CaptureKind, Checked, Expr, ExprId, FnSig, ItemKey, List, Mutbl, PNode, PTy, Pat, PatId,
@@ -465,7 +471,8 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::Allocator
 
 mod local_gate {
     use blaze_typeck::typed_body::{AirBodyBuilder, AirTy, Local, LocalDecl, LocalKind, Place, PlaceId};
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use alloc::vec::Vec;
 
     use super::{BuildError, NonParamLocalKind, ix};
 
@@ -2544,7 +2551,8 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
 mod contract_erasure_tests {
     use super::lower_checked_to_air;
     use blaze_typeck::typed_body::StmtKind;
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
     use blaze_typeck::{
         BinOp, InferCtx, Needs, Outcome, PortableTys,
         fixture::{Bb, Fx},

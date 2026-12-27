@@ -20,7 +20,9 @@ use core::alloc::Allocator;
 
 use std::io::Read as _;
 use blaze_own::cap::VecCompat;
-use blaze_own::{Int, Vec, blaze_int::idx};
+use blaze_own::Int;
+use std::vec::Vec;
+use blaze_own::blaze_int::idx;
 
 use crate::git_store::{
     oid::{Kind, Oid},

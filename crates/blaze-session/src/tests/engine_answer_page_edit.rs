@@ -6,7 +6,8 @@ use crate::store::Store as _;
 use blaze_cas::plain::Settings;
 use blaze_drive::{Kind, Tool};
 use blaze_engine::{Buffer, Cause, CellId, Done, Edit, Engine, Everything, Gen, Phase, Planned, Plant, Row, Stage};
-use blaze_own::{BTreeMap, Vec};
+use std::collections::BTreeMap;
+use std::vec::Vec;
 use crate::tests::engine_check_tests::TestWorld;
 
 const ROWS: u32 = 50_000;

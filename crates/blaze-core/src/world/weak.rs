@@ -80,7 +80,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
 use super::threads::Woke;
 use crate::atomic::Ordering;

@@ -12,7 +12,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use parser::SyntaxKind as K;
 
 use crate::{ItemIdx, ItemKind, RangeU32, ZirInst, ZirTag, ZirView};
@@ -338,7 +338,7 @@ mod tests {
     use crate::{Edition, Extensions, lower_file};
     use crate::scratch::guard;
 
-    fn item_index(view: ZirView<'_>, kind: ItemKind) -> Result<ItemIdx, std::string::String> {
+    fn item_index(view: ZirView<'_>, kind: ItemKind) -> Result<ItemIdx, alloc::string::String> {
         let index = view.item_kind.iter().position(|&byte| byte == kind.byte())
             .ok_or_else(|| std::format!("missing {kind:?} item"))?;
         u32::try_from(index).map(ItemIdx).map_err(|err| std::format!("{kind:?} index: {err}"))

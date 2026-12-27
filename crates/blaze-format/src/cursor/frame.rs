@@ -1,6 +1,7 @@
 //! [`Put`] for byte buffers lent with their allocation capability for one call.
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use super::{Put, usize_to_u64};
 
@@ -28,7 +29,7 @@ impl FrameSink for (&mut cap::Vec<u8>, Alloc<'_>) {
 }
 
 #[cfg(any(test, feature = "std"))]
-impl FrameSink for std::vec::Vec<u8> {
+impl FrameSink for alloc::vec::Vec<u8> {
     #[inline]
     fn reserve_frame(&mut self, additional: usize) {
         self.reserve(additional);

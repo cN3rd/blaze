@@ -26,7 +26,8 @@ use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, Erased};
+use blaze_own::Alloc;
+use blaze_own::Erased;
 use crate::{GuardedVec, guard_filled, scratch_vec};
 
 use crate::{

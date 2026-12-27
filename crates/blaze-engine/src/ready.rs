@@ -160,7 +160,13 @@ use core::fmt;
 use blaze_drive::key::{self, Key, Kind, Name};
 use blaze_id::ContentId;
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::{AllocFailure, BTreeMap, BTreeSet, DropWith, SharedAlloc, Vec, cap::Vec as CapVec};
+use blaze_own::AllocFailure;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use blaze_own::DropWith;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
+use alloc::vec::Vec as CapVec;
 
 use crate::code_pool::{Time, Worker};
 use crate::engine::{Answer, Buffer, Cause, CellId, Decision, Engine, EngineError, Finished, Planned, SMap, SSet, STAGES, SVec, Scope, Stage, Standing, Task};

@@ -935,7 +935,10 @@ use blaze_code::record::Symbol;
     use blaze_native::image::{EhPointer, FixTo, Fixup, Frame, Image, Import, Placed, Region};
     use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
     use blaze_native::unwind::Row;
-    use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+    use blaze_own::Alloc;
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
+    use alloc::vec::Vec;
 
     use super::{MergeError, merge};
     use crate::eh_out::{Outside, eh_sections_with};

@@ -475,7 +475,7 @@ impl<A: Allocator + Copy> Components<A> {
 #[cfg(test)]
 mod tests {
     use super::{Components, Meter, Origin};
-    use std::vec::Vec;
+    use alloc::vec::Vec;
 
     #[test]
     fn point_components_close_across_words_and_split_at_the_next_point() {

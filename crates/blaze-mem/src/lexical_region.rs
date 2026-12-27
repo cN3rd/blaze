@@ -10,11 +10,13 @@
 //! - [`with_nested_region`] & [`LexicalRegion::nested`]: exclusive sub-regions that roll back
 //!   only inner allocations on exit or unwind.
 //! - Bind `with alloc = r.alloc() { ... }` inside the region to grow
-//!   [`blaze_own::cap::Vec`] and [`blaze_own::cap::String`] in its frame.
+//!   [`std::vec::Vec`] and [`std::string::String`] in its frame.
 
 use core::{fmt, marker::PhantomData};
 
-use blaze_own::{Alloc, Box, Bump};
+use blaze_own::Alloc;
+use std::boxed::Box;
+use blaze_own::Bump;
 
 use crate::frame::{Frame, Marker};
 
@@ -202,7 +204,8 @@ pub(crate) fn with_nested_region<R>(
 mod tests {
 use std::panic;
 
-    use blaze_own::{DropWith, cap};
+    use blaze_own::DropWith;
+    use blaze_own::cap;
 
     use super::{with_nested_region, with_region};
     use crate::Tag;

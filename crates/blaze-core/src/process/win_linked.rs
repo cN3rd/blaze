@@ -11,7 +11,9 @@ use core::time::Duration;
 use std::{ffi::{OsStr, OsString}, path::Path, os::windows::ffi::{OsStrExt as _, OsStringExt as _}};
 
 use blaze_mem::{Frame, Tag as MemTag};
-use blaze_own::{Alloc, Erased, cap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::cap;
 use native::{
     Handle, OwnedHandle, WinError,
     JobLimits, JobObject, StdStream, HandleRef as _, console,

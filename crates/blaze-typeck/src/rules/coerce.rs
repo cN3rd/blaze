@@ -29,7 +29,7 @@ const MAX_DYN_WALK: usize = 256;
 /// Deduplicate before enqueueing. A wide list of repeated arguments costs
 /// one queue slot, while distinct children cannot grow it past the walk limit.
 fn queue_dyn_node<T: Copy + Eq + core::hash::Hash>(
-    work: &mut blaze_own::cap::Vec<T>,
+    work: &mut alloc::vec::Vec<T>,
     visited: &mut hashbrown::HashSet<T, foldhash::fast::FixedState, blaze_own::Alloc<'_>>,
     node: T
 ) -> Result<bool, Stop> {
@@ -523,7 +523,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         &mut self,
         pair: (TyView, TyView),
         tuples: bool,
-        work: &mut blaze_own::cap::Vec<(Ty, Ty)>,
+        work: &mut alloc::vec::Vec<(Ty, Ty)>,
         visited: &mut hashbrown::HashSet<(Ty, Ty), foldhash::fast::FixedState, blaze_own::Alloc<'_>>,
     ) -> Result<bool, Stop> {
         let (lx, ly) = if let (TyView::Adt(kx, lx), TyView::Adt(ky, ly)) = pair {

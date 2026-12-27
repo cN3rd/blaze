@@ -206,7 +206,7 @@ impl<A: Allocator + Copy> Points<A> {
 #[cfg(test)]
 mod tests {
     use super::Ready;
-    use std::vec::Vec;
+    use alloc::vec::Vec;
 
     #[test]
     fn changed_points_run_once_in_reverse_postorder_across_word_boundaries() {

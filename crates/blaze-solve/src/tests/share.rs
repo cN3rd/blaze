@@ -2,11 +2,11 @@
 //! own BODY (a fresh solver, a fresh arena, its case's environment), all bodies over one table,
 //! and the answers and read sets are compared with the same bodies over no table.
 
-use alloc::collections::BTreeMap;
+use std::collections::BTreeMap;
 use alloc::format;
-use alloc::string::String;
+use std::string::String;
 use std::sync::Mutex;
-use alloc::vec::Vec;
+use std::vec::Vec;
 
 use blaze_own::Alloc;
 
@@ -156,10 +156,10 @@ fn bodies(world: &World, f: &crate::testing::parse::FileA, table: Option<&Table>
             world.names.case_sized(&mut a, case.line, &sized, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
             world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
         }
-        let mut scratch: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+        let mut scratch: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
         let env = solver.env(&mut tys, world, &env_cl, &mut scratch).map_err(|s| format!("the env: {s:?}"))?;
         let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
-        let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
         let mut src = Body { world, table };
         let answer = solver
             .evaluate_from(&mut tys, &mut src, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
@@ -451,10 +451,10 @@ goal W<u8>: Copy => no
             }
             world.names.pred(&mut a, sc, g.line, p, &mut cl).unwrap_or_else(|e| panic!("goal: {e}"));
         }
-        let mut scratch: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+        let mut scratch: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
         let env = solver.env(tys, &world, &env_cl, &mut scratch).unwrap_or_else(|s| panic!("env: {s:?}"));
         let [c]: [Clause; 1] = cl.try_into().unwrap_or_else(|_| panic!("one predicate"));
-        let mut reads: blaze_own::Vec<Read, Alloc<'static>> = blaze_own::Vec::new_in(alloc);
+        let mut reads: std::vec::Vec<Read, Alloc<'static>> = std::vec::Vec::new_in(alloc);
         solver
             .evaluate(tys, &world, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
             .unwrap_or_else(|s| panic!("evaluate: {s:?}"))

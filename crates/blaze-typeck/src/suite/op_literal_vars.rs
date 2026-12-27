@@ -40,7 +40,7 @@
 //! fn f(a: u8, x: f32, i: i32, r: &i32) { <body> }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use crate::body::{BinOp, Expr, IntSuffix};
 use crate::diag::DiagCode;

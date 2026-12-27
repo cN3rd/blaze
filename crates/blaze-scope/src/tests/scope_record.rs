@@ -29,7 +29,9 @@ use std::vec::Vec;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::testing::Counting;
 use crate::guarded::GuardedVec;
-use blaze_own::{Alloc, Erased, Int};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::Int;
 use blaze_surface::{
     Binding, BindingState, BuildError, CallShape, Def, DefKind, Edition, GlobEdge, Namespace, Origin, ProcKind,
     ScopeBuilder, ScopeEntry, Visibility,

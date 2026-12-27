@@ -12,10 +12,10 @@ use blaze_ids::extent::{
     STORE_EXTENT_ALIGNMENT, UnifiedExtentManifest,
 };
 use blaze_own::testing::{Counting, heap};
-use blaze_own::{
-    Alloc, BrandedAlloc, Erased,
-    cap::{CompactVec, Vec},
-};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::gc::ReclaimEntries;
 use crate::{
@@ -874,7 +874,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
         let store_alloc = alloc;
         { 
             for &offset in &probe_offsets {
-                let mut corrupted = ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len), "cap");
+                let mut corrupted = ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len), "cap");
                 ok(corrupted.try_extend_from_slice(orig), "copy");
                 corrupted.as_mut_slice()[offset] ^= 0x01; // exact 1-bit flip
                 if let Ok(d) = ProfileStore::decode_wire(store_alloc, corrupted.as_slice()) {
@@ -884,7 +884,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
             }
 
             // A valid outer root cannot authorize a contradictory startup bit.
-            let mut forged = CompactVec::new();
+            let mut forged = Vec::new();
             ok(forged.try_extend_from_slice(orig), "copy");
             forged.as_mut_slice()[table] ^= 1;
             let header = ok(UnifiedExtentManifest::encode(
@@ -910,7 +910,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
                 }
                 Err(other) => panic!("expected WireTruncated, got {other:?}"),
             }
-            let mut with_trailer = ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len + 1), "cap");
+            let mut with_trailer = ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len + 1), "cap");
             ok(with_trailer.try_extend_from_slice(orig), "copy");
             with_trailer.push(0u8);
             match ProfileStore::decode_wire(store_alloc, with_trailer.as_slice()) {
@@ -934,7 +934,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
 // 8. Crafted-Wire Inner Validation (Valid Outer Checksum, Malicious Body)
 // ---------------------------------------------------------------------------
 
-fn append_context(body: &mut CompactVec<u8>) {
+fn append_context(body: &mut Vec<u8>) {
     ok(body.try_extend_from_slice(&CONTEXT.abi_version.to_le_bytes()), "ABI");
     ok(body.try_extend_from_slice(&CONTEXT.cpu_features), "CPU");
     ok(body.try_extend_from_slice(&CONTEXT.layout_digest), "layout");
@@ -942,7 +942,7 @@ fn append_context(body: &mut CompactVec<u8>) {
     ok(body.try_extend_from_slice(&CONTEXT.opt_assumptions), "assumptions");
 }
 
-fn wrap_wire_body(body: &[u8], payload: Option<&[u8]>, alloc: Alloc<'_>) -> CompactVec<u8> {
+fn wrap_wire_body(body: &[u8], payload: Option<&[u8]>, alloc: Alloc<'_>) -> Vec<u8> {
     let entry = payload.map(|bytes| ExtentEntry {
         extent: ExtentRef::new(ExtentKind::Executable, STORE_EXTENT_ALIGNMENT, bytes),
         startup: true,
@@ -951,7 +951,7 @@ fn wrap_wire_body(body: &[u8], payload: Option<&[u8]>, alloc: Alloc<'_>) -> Comp
     let header = ok(UnifiedExtentManifest::encode(
         ExtentManifestMode::ProfileGraph, ManifestRole::Profile, body, table,
     ), "authenticated test manifest");
-    let mut wire = CompactVec::new();
+    let mut wire = Vec::new();
     ok(wire.try_extend_from_slice(&header), "header");
     ok(wire.try_extend_from_slice(body), "contract");
     ok(wire.try_extend_from_slice(table), "table");
@@ -985,7 +985,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             extent.len = ok(u64::try_from(crate::MAX_WIRE_PAYLOAD_BYTES), "payload cap");
             let entry = ExtentEntry { extent, startup: true }.encode();
             let body = [0u8; 64 * 180];
-            let mut wire = CompactVec::new();
+            let mut wire = Vec::new();
             ok(wire.try_extend_from_slice(&[0; MANIFEST_HEADER_LEN]), "header space");
             ok(wire.try_extend_from_slice(&body), "page space");
             let table_start = wire.len();
@@ -1101,7 +1101,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 let payload = [0x99u8; 32];
                 let def = compute_def_hash(b"legit::fn");
                 let forged_key = CodeRecordHash::from_bytes([0xDE; 32]);
-                let mut body = CompactVec::new();
+                let mut body = Vec::new();
                 ok(body.try_extend_from_slice(forged_key.as_bytes()), "rk");
                 ok(body.try_extend_from_slice(def.as_bytes()), "def");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "mono len");
@@ -1137,7 +1137,7 @@ fn crafted_wire_inner_validation_adversarial() {
                     target_chip: TARGET_CHIP,
                     context: CONTEXT,
                 });
-                let mut body = CompactVec::new();
+                let mut body = Vec::new();
                 ok(body.try_extend_from_slice(rk.as_bytes()), "rk");
                 ok(body.try_extend_from_slice(def.as_bytes()), "def");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "mono");
@@ -1186,7 +1186,7 @@ fn crafted_wire_inner_validation_adversarial() {
             // 3. Inflated count (claims 200,000 apps in a 4-byte body) rejected with WireTruncated
             //    BEFORE any allocation!
             {
-                let mut body = CompactVec::new();
+                let mut body = Vec::new();
                 ok(body.try_extend_from_slice(&200_000u32.to_le_bytes()), "apps");
                 let wire = wrap_wire_body(body.as_slice(), None, alloc);
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
@@ -1208,7 +1208,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 (0, 0, empty, ProfileError::WireMissingActiveGeneration),
                 (1, 0, forged, ProfileError::WireGenerationHashMismatch { expected: forged, actual: empty }),
             ] {
-                let mut body = CompactVec::new();
+                let mut body = Vec::new();
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 apps");
                 ok(body.try_extend_from_slice(&2u64.to_le_bytes()), "next");
                 ok(body.try_extend_from_slice(&active.to_le_bytes()), "active");

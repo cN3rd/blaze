@@ -19,7 +19,8 @@
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::error::{CheckError, Stop};
 use crate::ids::{FloatTy, IntTy, ItemKey, Mutbl, Name, UintTy};

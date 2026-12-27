@@ -26,7 +26,8 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::object::{
     Bind, Def, Group, Names, Object, Platform, ReadError, Reloc, RelocKind, RelocTo, Section, SectionKind, Symbol, at32, finish_relocs, fits, index, offset,

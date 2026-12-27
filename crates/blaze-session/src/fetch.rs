@@ -521,7 +521,7 @@ fn local_only(
 /// so both unit-graph discovery (`graph.rs`) and world construction (`names.rs`) read the same
 /// single `mmap` without re-opening or re-mapping the file.
 pub(crate) fn hold_mapping(mapping: blaze_core::Mapping, heap: Alloc<'static>) -> &'static [u8] {
-    let mapping: &'static blaze_core::Mapping = blaze_own::Box::leak_static(blaze_own::Box::new_in(mapping, heap));
+    let mapping: &'static blaze_core::Mapping = std::boxed::Box::leak_static(std::boxed::Box::new_in(mapping, heap));
     mapping.bytes()
 }
 
@@ -671,7 +671,7 @@ fn adopt_local<'c>(
     cargo: &'c mut CargoCache,
     env: &FetchEnv<'_>,
     unit: &Unit<'_, '_>,
-    tries: &mut blaze_own::cap::Vec<Try<'c>>,
+    tries: &mut std::vec::Vec<Try<'c>>,
 ) -> Result<bool, CliError> {
     match unit {
         Unit::Crate { .. } => adopt_local_crate(root, cargo, env, unit, tries),
@@ -684,7 +684,7 @@ fn adopt_local_crate<'c>(
     cargo: &'c mut CargoCache,
     env: &FetchEnv<'_>,
     unit: &Unit<'_, '_>,
-    tries: &mut blaze_own::cap::Vec<Try<'c>>,
+    tries: &mut std::vec::Vec<Try<'c>>,
 ) -> Result<bool, CliError> {
     let looked: &'c Looked = cargo.looked(env)?;
     let (registry, folders) = match looked {

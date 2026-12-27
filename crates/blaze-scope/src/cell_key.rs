@@ -19,7 +19,8 @@ use hashbrown::HashMap as Map;
 use blaze_id::ItemKey;
 use blaze_ids::{ContentId, Domain, Hasher};
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Int};
+use blaze_own::Alloc;
+use blaze_own::Int;
 use blaze_surface::Namespace;
 
 use crate::guarded::GuardedVec;

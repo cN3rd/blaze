@@ -23,7 +23,9 @@ use blaze_own::cap::VecCompat;
 use std::string::String;
 use std::vec;
 
-use blaze_own::{DropWith, LinearGuard, cap};
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::cap;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{ExprId, FnPtrHeader, IntSuffix, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy, UintTy};
 

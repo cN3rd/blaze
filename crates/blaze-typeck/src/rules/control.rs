@@ -515,13 +515,13 @@ use hashbrown::HashSet;
         use blaze_ty::union_ty::UnionError;
 
         let mut batches = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut order = blaze_own::Vec::new_in(self.alloc);
+        let mut order = alloc::vec::Vec::new_in(self.alloc);
         for i in 0..self.deferred.try_obs.len() {
             let &(_, args, cause, site) = self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
             let Some(pending) = site else { continue };
             let Some((members, dst, src)) = self.try_error_types(pending, args)? else { continue };
             let (sites, _) = batches.reserve_or_insert_with(&members, |&key| {
-                (key, (blaze_own::Vec::new_in(self.alloc), None))
+                (key, (alloc::vec::Vec::new_in(self.alloc), None))
             }).map_err(table_alloc)?;
             let ok = self.checked_expr_ty(pending.expr)?;
             order.push((members, sites.len(), dst, At::of(cause), i));
@@ -786,7 +786,7 @@ use hashbrown::HashSet;
         Ok(())
     }
 
-    fn collect_inferred_err_members(&mut self, root: Ty, out: &mut blaze_own::cap::Vec<Ty>) -> Result<(), Stop> {
+    fn collect_inferred_err_members(&mut self, root: Ty, out: &mut alloc::vec::Vec<Ty>) -> Result<(), Stop> {
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
         stack.push(root);
         let mut steps = 0u32;
@@ -1084,7 +1084,7 @@ use hashbrown::HashSet;
                                 // Alternatives and separate arms contribute rows to the same
                                 // member's matrix. A guard can fail even for a matching row.
                                 let (roots, coverage) = narrow.payloads.reserve_or_insert_with(&tag, |&key| {
-                                    (key, (blaze_own::Vec::new_in(self.alloc), super::match_exhaust::PayloadCoverage::new(self.alloc)))
+                                    (key, (alloc::vec::Vec::new_in(self.alloc), super::match_exhaust::PayloadCoverage::new(self.alloc)))
                                 }).map_err(table_alloc)?;
                                 roots.push(sub);
                                 let member = self.ty.list_get(narrow.orig_members, tag);

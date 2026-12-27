@@ -35,7 +35,8 @@
 //! row says which it holds, so a plain auto goal resting on a superset `No` is the gap too.
 
 use blaze_borrow::lower::{InteriorPart, Refusal, lower_async_witness};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_typeck as tc;
 
 

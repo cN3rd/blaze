@@ -33,7 +33,7 @@
 //! CONTROL (rule 23): with the `None if at == DerefAt::Operator` arm removed, `g` is E0614
 //! again and the first test fails. `k` is clean either way.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::{Expr, UnOp};

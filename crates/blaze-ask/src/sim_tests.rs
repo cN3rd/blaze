@@ -24,8 +24,12 @@ use core::fmt;
 
 use blaze_core::claim_table::{Claimed, TaskId};
 use blaze_ids::ContentId;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, FixedString, FixedVec, LinearGuard};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::FixedString;
+use blaze_own::FixedVec;
+use blaze_own::LinearGuard;
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::ask::{ASK_REFUSED, AskError, Asked, Asker, AskerOpts, Board, Given, Maker, Plant, Step};

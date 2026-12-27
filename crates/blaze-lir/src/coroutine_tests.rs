@@ -224,7 +224,7 @@ fn mask(value: u64, ty: Ty) -> u64 {
 
 /// The target's parameters take its arguments, all read before any is written.
 fn enter(frame: &mut Frame, view: View<'_>, to: Target<'_>) -> Result<Block, Fault> {
-    let mut args = blaze_own::cap::Vec::new();
+    let mut args = alloc::vec::Vec::new();
     for value in to.args.iter() {
         {  args.push(get(frame, value)?) };
     }
@@ -543,7 +543,7 @@ fn agree<A: Allocator>(view: View<'_>, shape: Shape, split: &Split<A>, upvars: [
     let full = direct(view, shape, upvars, None).map_err(|f| Broke::Harness(format!("the direct run: {f}\n{}", texts())))?;
     let yields = full.iter().filter(|event| matches!(event, Event::Out(values) if values.first() == Some(&PENDING))).count();
     let yields = must_ok_msg(u32::try_from(yields), "yield count bounded by test fuel");
-    let mut schedules = blaze_own::cap::Vec::new();
+    let mut schedules = alloc::vec::Vec::new();
     {  schedules.push(None) };
     for k in 0..=yields.min(4) {
         {  schedules.push(Some(k)) };

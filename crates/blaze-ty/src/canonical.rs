@@ -5,7 +5,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_int::len32;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use crate::ids::{Arg, Def, Node, PRESETS, TAG_LIST, Ty, TyListId, ix};

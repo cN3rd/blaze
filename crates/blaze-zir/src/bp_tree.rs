@@ -12,7 +12,8 @@
 
 use crate::scratch::{Guarded, guard};
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::Item;
 use core::{fmt, ops::RangeInclusive};
 

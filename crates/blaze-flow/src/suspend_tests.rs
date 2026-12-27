@@ -8,7 +8,7 @@
 #![cfg(test)]
 
 use std::format;
-use std::string::String;
+use alloc::string::String;
 
 use crate::must_ok;
 use crate::flow::{Block, BorrowKind, Flow, FlowBuilder, Local, Operand, Place, Span, Stmt, StmtKind};

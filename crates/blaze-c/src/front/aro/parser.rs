@@ -5,8 +5,11 @@
 
 use core::fmt;
 
-use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, DropWith, LinearGuard, Refused};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::Refused;
 
 use super::ast::{
     Ast, AstError, BinaryOp, BuiltinTyKind, DeclFlags, MOST_DEPTH, NodeId, NodeKind, NodeRange,
@@ -74,9 +77,9 @@ pub fn parse_tokens(
         return Err(ParseError::PreprocessorIncomplete { state: pp.state() });
     }
     let checkpoint = ast.checkpoint()?;
-    let mut bindings = CompactVec::new();
-    let mut visible = CompactVec::new();
-    let mut pack_markers = CompactVec::new();
+    let mut bindings = Vec::new();
+    let mut visible = Vec::new();
+    let mut pack_markers = Vec::new();
     let mut parser = Parser {
         pp, ast, bindings: &mut bindings, visible: &mut visible, pack_markers: &mut pack_markers, pos: 0,
     };
@@ -98,9 +101,9 @@ struct Parser<'a> {
     ast: &'a mut Ast,
     // Dense symbol lookup with an undo log for nested scopes. None leaves
     // implicit standard typedefs visible, Some(false) shadows them.
-    visible: &'a mut CompactVec<Option<bool>>,
-    bindings: &'a mut CompactVec<Binding>,
-    pack_markers: &'a mut CompactVec<NodeId>,
+    visible: &'a mut Vec<Option<bool>>,
+    bindings: &'a mut Vec<Binding>,
+    pack_markers: &'a mut Vec<NodeId>,
     // Each grammar loop consumes a token or exits. The preprocessor caps
     // the output slice, and no production rewinds this cursor.
     pos: usize,
@@ -478,7 +481,7 @@ impl Parser<'_> {
 
     fn translation_unit(&mut self, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         let start = self.span();
-        let mut declarations = CompactVec::new();
+        let mut declarations = Vec::new();
         while self.kind(0) != T::Eof {
             if self.keyword(0) == Some(K::Asm) {
                 let span = self.asm(false)?;
@@ -712,7 +715,7 @@ impl Parser<'_> {
         let mut decl = NodeId::NONE;
         if self.eat(T::LBrace) {
             let mut has_named_field = false;
-            let mut fields = CompactVec::new();
+            let mut fields = Vec::new();
             while !self.eat(T::RBrace) {
                 let spec = self.specifiers(depth + 1, alloc)?;
                 if spec.is_typedef || spec.safety.is_some() || spec.flags & !QUALIFIERS != 0 {
@@ -784,7 +787,7 @@ impl Parser<'_> {
     fn declarator(
         &mut self,
         mode: DeclaratorMode,
-        ops: &mut CompactVec<Derived>,
+        ops: &mut Vec<Derived>,
         depth: usize,
         alloc: Alloc<'_>,
     ) -> Result<Sym, ParseError> {
@@ -919,7 +922,7 @@ impl Parser<'_> {
         depth: usize,
         alloc: Alloc<'_>,
     ) -> Result<(Sym, NodeId), ParseError> {
-        let mut ops = CompactVec::new();
+        let mut ops = Vec::new();
         let name = self.declarator(mode, &mut ops, depth, alloc)?;
         let ty = self.apply_declarator(base, ops.as_slice(), mode, alloc)?;
         Ok((name, ty))
@@ -939,7 +942,7 @@ impl Parser<'_> {
             return Ok((NodeRange::EMPTY, false));
         }
         let scope = self.bindings.len();
-        let mut params = CompactVec::new();
+        let mut params = Vec::new();
         let variadic = loop {
             if self.kind(0) == T::Ellipsis {
                 if params.is_empty() && self.pp.lang == Lang::C
@@ -984,7 +987,7 @@ impl Parser<'_> {
 
     fn declaration(
         &mut self,
-        out: &mut CompactVec<NodeId>,
+        out: &mut Vec<NodeId>,
         depth: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), ParseError> {
@@ -1005,7 +1008,7 @@ impl Parser<'_> {
         if spec.record.is_some() {
             out.try_push(spec.record)?;
         }
-        let mut ops = CompactVec::new();
+        let mut ops = Vec::new();
         let mut first = true;
         loop {
             ops.clear();
@@ -1082,7 +1085,7 @@ impl Parser<'_> {
         if !self.eat(T::LBrace) {
             return self.expression(ASSIGNMENT, depth);
         }
-        let mut values = CompactVec::new();
+        let mut values = Vec::new();
         while self.kind(0) != T::RBrace {
             let value = self.initializer(depth + 1, alloc)?;
             values.try_push(value)?;
@@ -1100,7 +1103,7 @@ impl Parser<'_> {
         let start = self.span();
         self.require_token(T::LBrace)?;
         let scope = self.bindings.len();
-        let mut statements = CompactVec::new();
+        let mut statements = Vec::new();
         while !self.eat(T::RBrace) {
             if self.starts_declaration() {
                 self.declaration(&mut statements, depth + 1)?;
@@ -1150,7 +1153,7 @@ impl Parser<'_> {
         let scope = self.bindings.len();
         let init_start = self.span();
         let init = if self.starts_declaration() {
-            let mut declarations = CompactVec::new();
+            let mut declarations = Vec::new();
             self.declaration(&mut declarations, depth)?;
             match declarations.as_slice() {
                 [only] => *only,
@@ -1394,7 +1397,7 @@ impl Parser<'_> {
             expr = match self.kind(0) {
                 T::LParen => {
                     self.pos += 1;
-                    let mut args = CompactVec::new();
+                    let mut args = Vec::new();
                     if !self.eat(T::RParen) {
                         loop {
                             let arg = self.expression(ASSIGNMENT, depth + 1)?;

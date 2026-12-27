@@ -117,7 +117,7 @@ fn root_name_with<'f>(prefix: &str, input: &[u8], frame: &'f Frame) -> blaze_own
 /// path into the root key so sibling workspaces sharing `.blaze/` never collide (Rule 21).
 pub(crate) fn root_name<'f>(checkout: &str, frame: &'f Frame) -> blaze_own::String<&'f Frame> {
     if let Some(manifest) = crate::units::active_manifest_path(frame) {
-        let mut key = blaze_own::Vec::new_in(frame);
+        let mut key = std::vec::Vec::new_in(frame);
         key.extend_from_slice(checkout.as_bytes());
         key.push(0);
         key.extend_from_slice(b"manifest=");
@@ -143,8 +143,8 @@ pub(crate) fn scoped_root_name<'f>(checkout: &str, scope: crate::engine_check::C
     match scope {
         crate::engine_check::CheckScope::Whole => root_name(checkout, frame),
         crate::engine_check::CheckScope::Test { packages, bin, bin_roots } => {
-            let mut key = blaze_own::Vec::new_in(frame);
-            let push_part = |buf: &mut blaze_own::Vec<u8, &'f Frame>, bytes: &[u8]| {
+            let mut key = std::vec::Vec::new_in(frame);
+            let push_part = |buf: &mut std::vec::Vec<u8, &'f Frame>, bytes: &[u8]| {
                 let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                 buf.extend_from_slice(&len.to_le_bytes());
                 buf.extend_from_slice(bytes);
@@ -172,8 +172,8 @@ pub(crate) fn scoped_root_name<'f>(checkout: &str, scope: crate::engine_check::C
             root_name_with(prefix.as_str(), key.as_slice(), frame)
         }
         crate::engine_check::CheckScope::Bin { package, root } | crate::engine_check::CheckScope::Export { package, root } => {
-            let mut key = blaze_own::Vec::new_in(frame);
-            let push_part = |buf: &mut blaze_own::Vec<u8, &'f Frame>, bytes: &[u8]| {
+            let mut key = std::vec::Vec::new_in(frame);
+            let push_part = |buf: &mut std::vec::Vec<u8, &'f Frame>, bytes: &[u8]| {
                 let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                 buf.extend_from_slice(&len.to_le_bytes());
                 buf.extend_from_slice(bytes);
@@ -254,7 +254,7 @@ pub(crate) fn unroot_checkout<D: Driver>(
         None => None,
     };
     if let Some((removed, bases)) = removed_pointer.zip(bases) {
-        let mut kept: blaze_own::Vec<Base, &Frame> = blaze_own::Vec::with_capacity_in(bases.len(), frame);
+        let mut kept: std::vec::Vec<Base, &Frame> = std::vec::Vec::with_capacity_in(bases.len(), frame);
         for base in bases.iter() {
             if base.pointer != removed {
                 kept.push(*base);
@@ -278,7 +278,7 @@ pub(crate) fn unroot_checkout<D: Driver>(
                     &[bytes.as_slice()],
                 ).map_err(crate::store::PlaceError::from)?;
                 lent.root_for(BASES_ROOT, &[record], blaze_cas::plain::ROOT_LIFE_NS).map_err(crate::store::PlaceError::from)?;
-                let mut kept_indexes: blaze_own::Vec<blaze_cas::Key, &Frame> = blaze_own::Vec::with_capacity_in(kept.len(), frame);
+                let mut kept_indexes: std::vec::Vec<blaze_cas::Key, &Frame> = std::vec::Vec::with_capacity_in(kept.len(), frame);
                 for base in kept.iter() {
                     kept_indexes.push(kept_index_for_base(lent, base.pointer)?);
                     renew_base_slot(lent, base.workspace, base.layout, frame);
@@ -429,7 +429,7 @@ impl Workspace {
 /// The digest of the rows' manifests (each `Manifest` row's path, flags and id, by path): equal
 /// for two checkouts whose layouts read equal files; `None` with no manifest row.
 pub(crate) fn layout_of(rows: &Rows<'_>, frame: &Frame) -> Option<ContentId> {
-    let mut manifests: blaze_own::Vec<(&str, u8, ContentId), &Frame> = blaze_own::Vec::new_in(frame);
+    let mut manifests: std::vec::Vec<(&str, u8, ContentId), &Frame> = std::vec::Vec::new_in(frame);
     manifests.extend(rows.rows.iter().filter(|leaf| leaf.kind == crate::sweep::LeafKind::Manifest).map(|leaf| (rows.path(leaf), leaf.flags, leaf.id)));
     if manifests.is_empty() {
         return None;
@@ -448,11 +448,11 @@ pub(crate) fn layout_of(rows: &Rows<'_>, frame: &Frame) -> Option<ContentId> {
 /// names and whether a source is written are read, so a lock this reader cannot follow gives
 /// fewer names (a weaker identity, never a wrong answer: the module's doc).
 pub(crate) fn workspace_of_lock(text: &[u8], frame: &Frame) -> Option<ContentId> {
-    let mut names: blaze_own::Vec<&[u8], &Frame> = blaze_own::Vec::new_in(frame);
+    let mut names: std::vec::Vec<&[u8], &Frame> = std::vec::Vec::new_in(frame);
     let mut in_package = false;
     let mut name: Option<&[u8]> = None;
     let mut sourced = false;
-    fn flush<'t>(in_package: bool, name: Option<&'t [u8]>, sourced: bool, names: &mut blaze_own::Vec<&'t [u8], &Frame>) {
+    fn flush<'t>(in_package: bool, name: Option<&'t [u8]>, sourced: bool, names: &mut std::vec::Vec<&'t [u8], &Frame>) {
         if let (true, Some(name), false) = (in_package, name, sourced) {
             names.push(name);
         }
@@ -524,14 +524,14 @@ pub(crate) fn pick_by_root(bases: &[Base], root: ContentId) -> Option<Base> {
 
 /// The bases record's entries, newest first; `None` for bytes not of this form (the record is
 /// then written anew, [`BaseKept::Replaced`]).
-pub(crate) fn decode_bases<'f>(bytes: &[u8], frame: &'f Frame) -> Option<blaze_own::Vec<Base, &'f Frame>> {
+pub(crate) fn decode_bases<'f>(bytes: &[u8], frame: &'f Frame) -> Option<std::vec::Vec<Base, &'f Frame>> {
     let rest = bytes.strip_prefix(BASES_MAGIC.as_slice())?;
     let count = usize::try_from(u32::from_le_bytes(rest.get(..4)?.try_into().ok()?)).ok()?;
     let rest = &rest[4..];
     if count > BASES_MOST || rest.len() != count * BASE_ENTRY {
         return None;
     }
-    let mut out = blaze_own::Vec::with_capacity_in(count, frame);
+    let mut out = std::vec::Vec::with_capacity_in(count, frame);
     for entry in rest.chunks_exact(BASE_ENTRY) {
         let id = |at: usize| ContentId(entry[at..at + 32].try_into().expect("32 bytes"));
         let seq = u64::from_le_bytes(entry[160..168].try_into().expect("eight bytes"));
@@ -542,8 +542,8 @@ pub(crate) fn decode_bases<'f>(bytes: &[u8], frame: &'f Frame) -> Option<blaze_o
 }
 
 /// The record's bytes of `bases` (newest first).
-pub(crate) fn encode_bases<'f>(bases: &[Base], frame: &'f Frame) -> blaze_own::Vec<u8, &'f Frame> {
-    let mut out = blaze_own::Vec::with_capacity_in(8 + bases.len() * BASE_ENTRY, frame);
+pub(crate) fn encode_bases<'f>(bases: &[Base], frame: &'f Frame) -> std::vec::Vec<u8, &'f Frame> {
+    let mut out = std::vec::Vec::with_capacity_in(8 + bases.len() * BASE_ENTRY, frame);
     out.extend_from_slice(BASES_MAGIC);
     out.extend_from_slice(&u32::try_from(bases.len()).unwrap_or(u32::MAX).to_le_bytes());
     for base in bases {
@@ -560,9 +560,9 @@ pub(crate) fn encode_bases<'f>(bases: &[Base], frame: &'f Frame) -> blaze_own::V
 /// `bases` with `now` as its newest entry (sans-IO; `now.seq` is ignored and set past every
 /// other): the entry of the same workspace and layout replaced, then the oldest dropped past
 /// [`BASES_PER_WORKSPACE`] of one workspace and past [`BASES_MOST`] in all.
-pub(crate) fn with_base<'f>(bases: &[Base], now: Base, frame: &'f Frame) -> blaze_own::Vec<Base, &'f Frame> {
+pub(crate) fn with_base<'f>(bases: &[Base], now: Base, frame: &'f Frame) -> std::vec::Vec<Base, &'f Frame> {
     let seq = bases.iter().map(|it| it.seq).max().map_or(0, |most| most.saturating_add(1));
-    let mut out = blaze_own::Vec::with_capacity_in(bases.len() + 1, frame);
+    let mut out = std::vec::Vec::with_capacity_in(bases.len() + 1, frame);
     out.push(Base { seq, ..now });
     for base in bases {
         if out.len() == BASES_MOST {
@@ -596,13 +596,13 @@ pub(crate) fn candidate_bases<'f>(
     lock: ContentId,
     root: ContentId,
     frame: &'f Frame,
-) -> blaze_own::Vec<Base, &'f Frame> {
-    fn push_unique<'f>(out: &mut blaze_own::Vec<Base, &'f Frame>, base: Base) {
+) -> std::vec::Vec<Base, &'f Frame> {
+    fn push_unique<'f>(out: &mut std::vec::Vec<Base, &'f Frame>, base: Base) {
         if !out.iter().any(|existing: &Base| existing.pointer == base.pointer) {
             out.push(base);
         }
     }
-    let mut out = blaze_own::Vec::new_in(frame);
+    let mut out = std::vec::Vec::new_in(frame);
     if let Some(ws) = workspace {
         if lock != NO_LOCK {
             for &base in bases {
@@ -954,14 +954,14 @@ pub(crate) fn page_error(why: PagesError) -> CliError {
 // A small directory of slots, with one block allocated only if a lookup reaches it. The
 // snapshot owns the mappings even while workers publish later generations of the store.
 const BLOCK: usize = 64;
-type PageBox<'a> = blaze_own::Box<VerifiedPage<'a>, SharedAlloc<'a>>;
+type PageBox<'a> = std::boxed::Box<VerifiedPage<'a>, SharedAlloc<'a>>;
 type PageSlot<'a> = OnceLock<Option<PageBox<'a>>>;
-type PageBlock<'a> = blaze_own::Box<[PageSlot<'a>; BLOCK], SharedAlloc<'a>>;
+type PageBlock<'a> = std::boxed::Box<[PageSlot<'a>; BLOCK], SharedAlloc<'a>>;
 /// The producer header shards' slots, one each, in the request's memory: 128 slots of about a
 /// hundred bytes, which held inline made `Stored` some 12 KiB, copied at each move of it through
 /// the command's top-level check frame in a debug build (the stack overflow of
 /// `a_changed_archive_checksum_enters_the_body_through_the_graph`, wave-1119 t26).
-type HeaderSlots<'a> = blaze_own::Box<[OnceLock<Result<IndexedHeaders<'a>, PagesError>>; HeaderPages::COUNT], SharedAlloc<'a>>;
+type HeaderSlots<'a> = std::boxed::Box<[OnceLock<Result<IndexedHeaders<'a>, PagesError>>; HeaderPages::COUNT], SharedAlloc<'a>>;
 
 /// Hot atomic read/byte counters for [`Stored`], each padded to its own 128-byte cache line
 /// (`blaze_own::CachePadded`, rule 86) and boxed off-stack so `Stored` stays `<= 1 KiB` by value
@@ -981,7 +981,7 @@ struct StoredMetrics {
 /// global `asks.fetch_add(1)` contention across 128 cores (rule 86).
 struct AskedShard<'a> {
     asks: core::sync::atomic::AtomicUsize,
-    entries: parking_lot::Mutex<blaze_own::Vec<(Name, blaze_engine::Ask), SharedAlloc<'a>>>,
+    entries: parking_lot::Mutex<std::vec::Vec<(Name, blaze_engine::Ask), SharedAlloc<'a>>>,
 }
 
 pub(crate) struct Stored<'a> {
@@ -992,19 +992,19 @@ pub(crate) struct Stored<'a> {
     headers: &'a Headers,
     header_pages: HeaderSlots<'a>,
     alloc: SharedAlloc<'a>,
-    blocks: blaze_own::Vec<OnceLock<PageBlock<'a>>, SharedAlloc<'a>>,
+    blocks: std::vec::Vec<OnceLock<PageBlock<'a>>, SharedAlloc<'a>>,
     /// Lazy cache of decoded 256-page radix leaf shards (`bits > RADIX_FLAT_MAX_BITS`); empty
     /// for flat roots. Kept off-stack in a `Vec` so `Stored` stays `<= 1 KiB` by value.
-    radix_shards: blaze_own::Vec<OnceLock<Option<pages::RadixShard<'a>>>, SharedAlloc<'a>>,
+    radix_shards: std::vec::Vec<OnceLock<Option<pages::RadixShard<'a>>>, SharedAlloc<'a>>,
     /// Lazy cache of the global `BEXT` `TaskTable` for compact `BER7`/`BEP7` roots
     /// (`root.is_compact()`); boxed off-stack so `Stored` stays `<= 1 KiB` by value.
-    task_table: OnceLock<Option<blaze_own::Box<blaze_engine::TaskTable<'a>, SharedAlloc<'a>>>>,
+    task_table: OnceLock<Option<std::boxed::Box<blaze_engine::TaskTable<'a>, SharedAlloc<'a>>>>,
     refused: OnceLock<PagesError>,
     /// How a page's bytes are known to be its key's: the store's proof handed through
     /// ([`pages::Check::Store`], the command's path: no byte hashed, a page's head alone checked)
     /// or every byte hashed and every entry walked ([`pages::Check::Hashed`], `--verify`).
     check: pages::Check,
-    metrics: blaze_own::Box<StoredMetrics, SharedAlloc<'a>>,
+    metrics: std::boxed::Box<StoredMetrics, SharedAlloc<'a>>,
     /// Each name asked, sharded across [`ASKED_SHARDS`] 128-byte `CachePadded` shards indexed
     /// directly by `name`'s hash bytes (zero shared atomic counter): what [`Stored::asked`] tells
     /// by kind, repeats and distinct names apart (rule 17).
@@ -1020,7 +1020,7 @@ const ASKED_SHARDS: usize = 32;
 /// `AskedShard::asks` (`AskedByKind::untold`).
 const MOST_ASKS_PER_SHARD: usize = 4096;
 
-type AskedShards<'a> = blaze_own::Box<[blaze_own::CachePadded<AskedShard<'a>>; ASKED_SHARDS], SharedAlloc<'a>>;
+type AskedShards<'a> = std::boxed::Box<[blaze_own::CachePadded<AskedShard<'a>>; ASKED_SHARDS], SharedAlloc<'a>>;
 
 /// A request's rows asked of the stored answer, by kind ([`Stored::asked`]): each kind's asks
 /// (repeats included) and distinct names, and the asks past the cap not told; and by purpose
@@ -1116,9 +1116,9 @@ impl<'a> Stored<'a> {
         use blaze_own::CachePadded;
         use core::sync::atomic::{AtomicU64, AtomicUsize};
         let total_pages = root.page_count();
-        let blocks = blaze_own::Vec::from_iter_in((0..total_pages.div_ceil(BLOCK)).map(|_| OnceLock::new()), alloc);
-        let radix_shards = blaze_own::Vec::from_iter_in((0..root.page_shards.len()).map(|_| OnceLock::new()), alloc);
-        let metrics = blaze_own::Box::new_in(
+        let blocks = std::vec::Vec::from_iter_in((0..total_pages.div_ceil(BLOCK)).map(|_| OnceLock::new()), alloc);
+        let radix_shards = std::vec::Vec::from_iter_in((0..root.page_shards.len()).map(|_| OnceLock::new()), alloc);
+        let metrics = std::boxed::Box::new_in(
             StoredMetrics {
                 task_reads: CachePadded::new(AtomicUsize::new(0)),
                 header_reads: CachePadded::new(AtomicUsize::new(0)),
@@ -1129,13 +1129,13 @@ impl<'a> Stored<'a> {
             alloc,
         );
         Self {
-            root, snapshot, headers, header_pages: blaze_own::Box::new_in(core::array::from_fn(|_| OnceLock::new()), alloc), alloc, blocks, radix_shards, task_table: OnceLock::new(), refused: OnceLock::new(), check,
+            root, snapshot, headers, header_pages: std::boxed::Box::new_in(core::array::from_fn(|_| OnceLock::new()), alloc), alloc, blocks, radix_shards, task_table: OnceLock::new(), refused: OnceLock::new(), check,
             metrics,
-            asked: blaze_own::Box::new_in(
+            asked: std::boxed::Box::new_in(
                 core::array::from_fn(|_| {
                     CachePadded::new(AskedShard {
                         asks: AtomicUsize::new(0),
-                        entries: parking_lot::Mutex::new(blaze_own::Vec::with_capacity_in(0, alloc)),
+                        entries: parking_lot::Mutex::new(std::vec::Vec::with_capacity_in(0, alloc)),
                     })
                 }),
                 alloc,
@@ -1179,7 +1179,7 @@ impl<'a> Stored<'a> {
             total_asks = total_asks.saturating_add(shard_asks);
             kept_cap = kept_cap.saturating_add(shard_asks.min(MOST_ASKS_PER_SHARD));
         }
-        let mut sorted: blaze_own::Vec<(Name, blaze_engine::Ask), SharedAlloc<'a>> = blaze_own::Vec::with_capacity_in(kept_cap, self.alloc);
+        let mut sorted: std::vec::Vec<(Name, blaze_engine::Ask), SharedAlloc<'a>> = std::vec::Vec::with_capacity_in(kept_cap, self.alloc);
         let mut kept = 0usize;
         for shard in self.asked.iter() {
             let asked = shard.entries.lock();
@@ -1332,7 +1332,7 @@ impl<'a> Stored<'a> {
                 self.alloc,
             );
             match decoded {
-                Ok(table) => Some(blaze_own::Box::new_in(table, self.alloc)),
+                Ok(table) => Some(std::boxed::Box::new_in(table, self.alloc)),
                 Err(why) => {
                     self.refused.get_or_init(|| read_err.unwrap_or(why));
                     None
@@ -1621,7 +1621,7 @@ impl<'a> Stored<'a> {
         if key == Key::default() {
             return Ok(None);
         }
-        let block = self.blocks[index / BLOCK].get_or_init(|| blaze_own::Box::new_in(core::array::from_fn(|_| OnceLock::new()), self.alloc));
+        let block = self.blocks[index / BLOCK].get_or_init(|| std::boxed::Box::new_in(core::array::from_fn(|_| OnceLock::new()), self.alloc));
         let compact_tasks = if self.check == pages::Check::Hashed && self.root.is_compact() {
             self.task_table()?
         } else {
@@ -1639,7 +1639,7 @@ impl<'a> Stored<'a> {
                 },
             });
             match opened {
-                Ok(page) => Some(blaze_own::Box::new_in(page, self.alloc)),
+                Ok(page) => Some(std::boxed::Box::new_in(page, self.alloc)),
                 Err(why) => {
                     self.refused.get_or_init(|| why);
                     None
@@ -1668,7 +1668,7 @@ impl<'a> Stored<'a> {
             None
         };
         let mut seen_pages = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut cas_buf: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::new_in(alloc);
+        let mut cas_buf: std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>> = std::vec::Vec::new_in(alloc);
         for name in dirty_tasks {
             let Ok(page_idx) = usize::try_from(pages::content_page_of(name, self.root.bits)) else {
                 continue;
@@ -2128,8 +2128,8 @@ fn carried_beside_indexes<'a, D: Driver>(
     source: Option<(&str, Key)>,
     alloc: SharedAlloc<'a>,
     frame: &Frame,
-) -> Result<blaze_own::Vec<blaze_cas::Key, SharedAlloc<'a>>, CliError> {
-    let mut indexes = blaze_own::Vec::with_capacity_in(BESIDE_DELTA_CAP + 1, alloc);
+) -> Result<std::vec::Vec<blaze_cas::Key, SharedAlloc<'a>>, CliError> {
+    let mut indexes = std::vec::Vec::with_capacity_in(BESIDE_DELTA_CAP + 1, alloc);
     if let Some((prefix, pointer)) = source {
         let name = blaze_own::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
         let direct = blaze_cas::plain::beside_key(blaze_cas::Key(pointer.0));
@@ -2159,14 +2159,14 @@ fn carried_beside_indexes<'a, D: Driver>(
 fn extend_beside_indexes<D: Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     owner: Key,
-    indexes: &mut blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>>,
+    indexes: &mut std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>>,
     row_keys: &[Key],
     alloc: SharedAlloc<'_>,
 ) -> Result<(), CliError> {
     if row_keys.is_empty() {
         return Ok(());
     }
-    let mut carried = blaze_own::Vec::with_capacity_in(indexes.len(), alloc);
+    let mut carried = std::vec::Vec::with_capacity_in(indexes.len(), alloc);
     for &index in indexes.iter() {
         let invalid = || page_error(PagesError::Reach {
             owner, index: Key(index.0), what: "missing or malformed carried answer index",
@@ -2185,7 +2185,7 @@ fn extend_beside_indexes<D: Driver>(
     }
     // Keep each batch self-contained. A new Names summary can reuse a shard
     // from an older batch that will rotate out before the summary does.
-    let mut added = blaze_own::Vec::with_capacity_in(row_keys.len(), alloc);
+    let mut added = std::vec::Vec::with_capacity_in(row_keys.len(), alloc);
     added.extend(row_keys.iter().map(|key| blaze_cas::Key(key.0)));
     if carried.len() >= BESIDE_DELTA_CAP {
         let (largest, base) = *carried.iter().max_by_key(|(_, keys)| keys.len()).expect("at cap");
@@ -2215,7 +2215,7 @@ fn encode_leaves_fast<'g, 'p>(
     rows: &Rows<'_>,
     prev: Option<(&Leaves<'_>, &'p [u8])>,
     frame: &'g Frame,
-) -> Result<blaze_own::Vec<u8, &'g Frame>, CliError> {
+) -> Result<std::vec::Vec<u8, &'g Frame>, CliError> {
     let Some((prev_leaves, prev_bytes)) = prev else {
         return Leaves::bytes_in(rows, frame);
     };
@@ -2233,11 +2233,11 @@ fn encode_leaves_fast<'g, 'p>(
     if prev_bytes.len() != row_at.saturating_add(row_stride.saturating_mul(n)) {
         return Leaves::bytes_in(rows, frame);
     }
-    let mut seen: blaze_own::Vec<bool, &Frame> = blaze_own::Vec::with_capacity_in(n, frame);
+    let mut seen: std::vec::Vec<bool, &Frame> = std::vec::Vec::with_capacity_in(n, frame);
     for _ in 0..n {
         seen.push(false);
     }
-    let mut dirty: blaze_own::Vec<(usize, crate::sweep::Leaf), &Frame> = blaze_own::Vec::new_in(frame);
+    let mut dirty: std::vec::Vec<(usize, crate::sweep::Leaf), &Frame> = std::vec::Vec::new_in(frame);
     let mut cursor = 0usize;
     for &leaf in rows.rows.iter() {
         let path = rows.path(&leaf);
@@ -2279,10 +2279,10 @@ fn encode_leaves_fast<'g, 'p>(
         }
     }
     // Every previous slot matched once: copy `prev_bytes` once and patch only the `dirty` rows.
-    let mut out = blaze_own::Vec::with_capacity_in(prev_bytes.len(), frame);
+    let mut out = std::vec::Vec::with_capacity_in(prev_bytes.len(), frame);
     out.extend_from_slice(prev_bytes);
     if !dirty.is_empty() {
-        let mut stamp_buf: blaze_own::Vec<u8, &Frame> = blaze_own::Vec::with_capacity_in(STAMP_BYTES, frame);
+        let mut stamp_buf: std::vec::Vec<u8, &Frame> = std::vec::Vec::with_capacity_in(STAMP_BYTES, frame);
         for (idx, leaf) in dirty {
             let at = row_at + row_stride * idx;
             let Some(row_slice) = out.get_mut(at..at + row_stride) else {
@@ -2459,13 +2459,13 @@ fn run_jobs_par<'a, J, R, F>(
     jobs: &[J],
     alloc: SharedAlloc<'a>,
     run: F,
-) -> Result<blaze_own::Vec<R, SharedAlloc<'a>>, CliError>
+) -> Result<std::vec::Vec<R, SharedAlloc<'a>>, CliError>
 where
     J: Sync,
     R: Send,
     F: Fn(&J) -> R + Sync,
 {
-    let mut out = blaze_own::Vec::with_capacity_in(jobs.len(), alloc);
+    let mut out = std::vec::Vec::with_capacity_in(jobs.len(), alloc);
     if jobs.len() < min_par || workers.get() <= 1 {
         out.extend(jobs.iter().map(&run));
         return Ok(out);
@@ -2511,13 +2511,13 @@ fn run_jobs_par_framed<'a, J, R, F>(
     alloc: SharedAlloc<'a>,
     reuse_frame: Option<&Frame>,
     run: F,
-) -> Result<blaze_own::Vec<R, SharedAlloc<'a>>, CliError>
+) -> Result<std::vec::Vec<R, SharedAlloc<'a>>, CliError>
 where
     J: Sync,
     R: Send,
     F: Fn(&J, &Frame) -> R + Sync,
 {
-    let mut out = blaze_own::Vec::with_capacity_in(jobs.len(), alloc);
+    let mut out = std::vec::Vec::with_capacity_in(jobs.len(), alloc);
     if jobs.is_empty() {
         return Ok(out);
     }
@@ -2592,7 +2592,7 @@ fn put_local_answer_one<'m, D: Driver, S: Sharing>(
 struct VerifiedRecords<'a> {
     generation: Option<u64>,
     held: hashbrown::HashMap<(blaze_drive::Kind, Key), (core::ops::Range<usize>, usize, Option<Name>), foldhash::fast::FixedState, SharedAlloc<'a>>,
-    children: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'a>>,
+    children: std::vec::Vec<blaze_cas::Key, SharedAlloc<'a>>,
 }
 
 impl<'a> VerifiedRecords<'a> {
@@ -2600,7 +2600,7 @@ impl<'a> VerifiedRecords<'a> {
         Self {
             generation: None,
             held: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            children: blaze_own::Vec::new_in(alloc),
+            children: std::vec::Vec::new_in(alloc),
         }
     }
 
@@ -2671,7 +2671,7 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
     workers: core::num::NonZeroU32,
     span: &'static str,
     batch_par: &crate::store::CxPar,
-    mut collect_toolchain: Option<&mut blaze_own::Vec<Key, SharedAlloc<'a>>>,
+    mut collect_toolchain: Option<&mut std::vec::Vec<Key, SharedAlloc<'a>>>,
     alloc: SharedAlloc<'a>,
     verified: &mut VerifiedRecords<'_>,
 ) -> Result<(BesideCache<'a>, u32), CliError> {
@@ -2679,7 +2679,7 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
 
     enum ReachPayload<'a> {
         Single([u8; 32]),
-        Many(blaze_own::Vec<u8, SharedAlloc<'a>>),
+        Many(std::vec::Vec<u8, SharedAlloc<'a>>),
         Missing(Key),
         OverCap,
     }
@@ -2690,8 +2690,8 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
         crc: u32,
     }
 
-    let mut all_recs = blaze_own::Vec::with_capacity_in(usize::try_from(encoded.task_puts).unwrap_or(0), alloc);
-    let mut indirect = blaze_own::Vec::new_in(alloc);
+    let mut all_recs = std::vec::Vec::with_capacity_in(usize::try_from(encoded.task_puts).unwrap_or(0), alloc);
+    let mut indirect = std::vec::Vec::new_in(alloc);
     let mut groups = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut toolchain_groups = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for (page, rows) in encoded.page_records() {
@@ -2736,8 +2736,8 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
                 crc,
             };
         }
-        let mut keys: blaze_own::Vec<Key, &Frame> =
-            blaze_own::Vec::with_capacity_in(rows.len() + 1 + (end - start), scratch);
+        let mut keys: std::vec::Vec<Key, &Frame> =
+            std::vec::Vec::with_capacity_in(rows.len() + 1 + (end - start), scratch);
         keys.push(page);
         for &(_, record) in rows.iter().filter(|row| admit_payload(row)) {
             keys.push(record);
@@ -2748,8 +2748,8 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
         if keys.len() > blaze_cas::plain::INDEX_KEYS_MOST {
             return PreparedReach { page, beside, payload: ReachPayload::OverCap, crc: 0 };
         }
-        let mut packed: blaze_own::Vec<u8, SharedAlloc<'a>> =
-            blaze_own::Vec::with_capacity_in(keys.len().saturating_mul(32), alloc);
+        let mut packed: std::vec::Vec<u8, SharedAlloc<'a>> =
+            std::vec::Vec::with_capacity_in(keys.len().saturating_mul(32), alloc);
         for k in &keys {
             packed.extend_from_slice(&k.0.0);
         }
@@ -2765,8 +2765,8 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
 
     let total_pages = u32::try_from(all_recs.len()).unwrap_or(u32::MAX);
     let mut indexed_beside: BesideCache<'a> = hashbrown::HashMap::with_capacity_and_hasher_in(all_recs.len(), foldhash::fast::FixedState::default(), alloc);
-    let mut presorted: blaze_own::Vec<(blaze_cas::Key, &[u8], u32), SharedAlloc<'a>> =
-        blaze_own::Vec::with_capacity_in(prepared.len(), alloc);
+    let mut presorted: std::vec::Vec<(blaze_cas::Key, &[u8], u32), SharedAlloc<'a>> =
+        std::vec::Vec::with_capacity_in(prepared.len(), alloc);
     for item in &mut prepared {
         match &mut item.payload {
             ReachPayload::Single(raw) => {
@@ -2916,12 +2916,12 @@ fn save<'m, D: Driver, S: Sharing>(
                     Ok(built) => built,
                     Err(error) => {
                         keep_first(&mut pool_err, error);
-                        blaze_own::Vec::new_in(alloc)
+                        std::vec::Vec::new_in(alloc)
                     }
                 },
             );
             check_encode_errors(snap_err, None, pool_err)?;
-            (encoded.map_err(page_error)?, blaze_own::Vec::new_in(alloc))
+            (encoded.map_err(page_error)?, std::vec::Vec::new_in(alloc))
         }
         (true, Some(stored)) => {
             let mut pool_err: Option<CliError> = None;
@@ -2941,12 +2941,12 @@ fn save<'m, D: Driver, S: Sharing>(
                     Ok(built) => built,
                     Err(error) => {
                         keep_first(&mut pool_err, error);
-                        blaze_own::Vec::new_in(alloc)
+                        std::vec::Vec::new_in(alloc)
                     }
                 },
             );
             check_encode_errors(snap_err, None, pool_err)?;
-            (encoded.map_err(page_error)?, blaze_own::Vec::new_in(alloc))
+            (encoded.map_err(page_error)?, std::vec::Vec::new_in(alloc))
         }
         (true, None) => {
             return Err(page_error(PagesError::Base { serial: kept.answer.serial }));
@@ -2982,7 +2982,7 @@ fn save<'m, D: Driver, S: Sharing>(
                         Ok(built) => built,
                         Err(error) => {
                             keep_first(&mut part_err, error);
-                            blaze_own::Vec::new_in(alloc)
+                            std::vec::Vec::new_in(alloc)
                         }
                     }
                 },
@@ -2994,7 +2994,7 @@ fn save<'m, D: Driver, S: Sharing>(
                         Ok(built) => built,
                         Err(error) => {
                             keep_first(&mut pool_err, error);
-                            blaze_own::Vec::new_in(alloc)
+                            std::vec::Vec::new_in(alloc)
                         }
                     }
                 },
@@ -3035,7 +3035,7 @@ fn save<'m, D: Driver, S: Sharing>(
     // intermediate `chunk_buf` copy. Any `TwoValues` error delegates to `store.put_local` for the
     // full `Clash` diagnostic.
 
-    let mut puts = core::mem::replace(&mut encoded.puts, blaze_own::Vec::new_in(alloc));
+    let mut puts = core::mem::replace(&mut encoded.puts, std::vec::Vec::new_in(alloc));
     let put_par = crate::store::CxPar::new();
     let mut at = 0usize;
     for chunk in puts.chunks_mut(PUT_LOCAL_BATCH) {
@@ -3052,8 +3052,8 @@ fn save<'m, D: Driver, S: Sharing>(
             None
         };
         let put_res = {
-            let mut batch: blaze_own::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
-                blaze_own::Vec::with_capacity_in(chunk.len(), alloc);
+            let mut batch: std::vec::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
+                std::vec::Vec::with_capacity_in(chunk.len(), alloc);
             for (i, (key, bytes)) in chunk.iter().enumerate() {
                 let crc = if i < known {
                     page_crcs
@@ -3088,7 +3088,7 @@ fn save<'m, D: Driver, S: Sharing>(
             Err((_, error)) => return Err(error.into()),
         }
         for (_, bytes) in chunk.iter_mut() {
-            *bytes = blaze_own::Vec::new_in(alloc);
+            *bytes = std::vec::Vec::new_in(alloc);
         }
     }
     drop(puts);
@@ -3149,7 +3149,7 @@ fn save<'m, D: Driver, S: Sharing>(
         Ok(built) => built,
         Err(error) => {
             keep_first(&mut header_pool_err, error);
-            blaze_own::Vec::new_in(alloc)
+            std::vec::Vec::new_in(alloc)
         }
     });
     if let Some(error) = header_pool_err {
@@ -3158,8 +3158,8 @@ fn save<'m, D: Driver, S: Sharing>(
     let (headers, writes) = header_result.map_err(page_error)?;
     saved.new_headers = writes.len() as u32;
     if !writes.is_empty() {
-        let mut header_batch: blaze_own::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
-            blaze_own::Vec::with_capacity_in(writes.len(), alloc);
+        let mut header_batch: std::vec::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
+            std::vec::Vec::with_capacity_in(writes.len(), alloc);
         for (key, bytes, crc_opt) in &writes {
             let crc = crc_opt.unwrap_or_else(|| blaze_cas::plain::record_crc(&key.0, drive_tag, bytes.as_slice()));
             header_batch.push((blaze_cas::Key(key.0), drive_tag, bytes.as_slice(), crc));
@@ -3189,7 +3189,7 @@ fn save<'m, D: Driver, S: Sharing>(
         saved.puts += 1;
     }
     let leaves = encode_leaves_fast(rows, hint.leaves, frame)?;
-    let mut pointer: blaze_own::Vec<u8, &Frame> = blaze_own::Vec::with_capacity_in(POINTER_BYTES, frame);
+    let mut pointer: std::vec::Vec<u8, &Frame> = std::vec::Vec::with_capacity_in(POINTER_BYTES, frame);
     pointer.extend_from_slice(POINTER_MAGIC);
     pointer.extend_from_slice(&encoded.root.0.0);
     pointer.extend_from_slice(&lines.0.0.0);
@@ -3228,7 +3228,7 @@ fn save<'m, D: Driver, S: Sharing>(
     if lent.generation() != verified_generation {
         verify_encoded_records(lent, &encoded, &mut verified)?;
     }
-    let mut toolchain_records = blaze_own::Vec::new_in(alloc);
+    let mut toolchain_records = std::vec::Vec::new_in(alloc);
     let (indexed_beside, reach_puts) = publish_page_reach_par(store,
         lent,
         &encoded,
@@ -3249,7 +3249,7 @@ fn save<'m, D: Driver, S: Sharing>(
         (Some(base), Some(key)) => Some((base.root.page_count(), key)),
         _ => None,
     };
-    let mut unsharded_indexes: Option<blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>>> = None;
+    let mut unsharded_indexes: Option<std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>>> = None;
     let (pages_live, rekeyed) = if !encoded.is_radix() {
         let last_pages = match (last, last_root) {
             (Some(base), Some(key)) if !base.root.is_radix() => Some((&base.root.pages[..], key)),
@@ -3285,7 +3285,7 @@ fn save<'m, D: Driver, S: Sharing>(
     };
     saved.pages = pages_live;
     saved.rekeyed = rekeyed;
-    let mut base_direct = blaze_own::Vec::with_capacity_in(2 + encoded.tree_keys().len() + HeaderPages::COUNT, alloc);
+    let mut base_direct = std::vec::Vec::with_capacity_in(2 + encoded.tree_keys().len() + HeaderPages::COUNT, alloc);
     base_direct.push(blaze_cas::Key(key.0));
     base_direct.push(blaze_cas::Key(encoded.root.0));
     base_direct.extend(encoded.tree_keys().iter().map(|k| blaze_cas::Key(k.0)));
@@ -3493,8 +3493,8 @@ fn keep_base<'m, D: Driver, S: Sharing>(
     let lock = rows.lock_id().unwrap_or(NO_LOCK);
     let (old_bases, replaced) = match read_bases(store, frame)? {
         Some(Some(bases)) => (bases, false),
-        Some(None) => (blaze_own::Vec::new_in(frame), true),
-        None => (blaze_own::Vec::new_in(frame), false),
+        Some(None) => (std::vec::Vec::new_in(frame), true),
+        None => (std::vec::Vec::new_in(frame), false),
     };
     let Some(workspace) = workspace_of_rows(&old_bases, rows.workspace, layout, lock) else { return Ok(BaseKept::Unknown) };
     let now = Base { workspace: workspace.id, lock, layout, root: root_of(rows, frame), pointer, seq: 0 };
@@ -3573,7 +3573,7 @@ fn keep_base<'m, D: Driver, S: Sharing>(
             unroot_base_slot(lent, old.workspace, old.layout, frame);
         }
     }
-    let mut kept_indexes: blaze_own::Vec<blaze_cas::Key, &Frame> = blaze_own::Vec::with_capacity_in(bases.len(), frame);
+    let mut kept_indexes: std::vec::Vec<blaze_cas::Key, &Frame> = std::vec::Vec::with_capacity_in(bases.len(), frame);
     for base in bases.iter() {
         if base.workspace == now.workspace && base.layout == now.layout {
             kept_indexes.push(base_direct_index);
@@ -3639,7 +3639,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
 ) -> Result<Option<Key>, CliError> {
     let old_cas_ptr = blaze_cas::Key(pointer.key.0);
     let old_beside = blaze_cas::plain::beside_key(old_cas_ptr);
-    let mut direct: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::new_in(alloc);
+    let mut direct: std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>> = std::vec::Vec::new_in(alloc);
     if let Some(held) = lent.get(&old_beside).map_err(crate::store::PlaceError::from)?
         && blaze_keyed::kind::ReservedTag::Index.is(held.tag)
         && held.bytes.len() % 32 == 0
@@ -3665,7 +3665,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
 
     let mut answer_indexes = carried_beside_indexes(lent, pointer.source, alloc, frame)?;
     let leaves = Leaves::bytes_in(rows, frame)?;
-    let mut ptr_bytes: blaze_own::Vec<u8, &Frame> = blaze_own::Vec::with_capacity_in(POINTER_BYTES, frame);
+    let mut ptr_bytes: std::vec::Vec<u8, &Frame> = std::vec::Vec::with_capacity_in(POINTER_BYTES, frame);
     ptr_bytes.extend_from_slice(POINTER_MAGIC);
     ptr_bytes.extend_from_slice(&pointer.root.0.0);
     ptr_bytes.extend_from_slice(&pointer.lines.0.0);
@@ -3695,7 +3695,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
     let reach_name = blaze_own::format_in!(frame, "{name}.{REACH_ROOT}");
     let answer_name = blaze_own::format_in!(frame, "{name}.{ANSWER_ROOT}");
     if !root_dir.is_radix() {
-        let mut indexes: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::new_in(alloc);
+        let mut indexes: std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>> = std::vec::Vec::new_in(alloc);
         indexes.extend(
             root_dir
                 .pages
@@ -3713,7 +3713,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
         let num_shards = root_dir.page_count().div_ceil(REACH_SHARD_PAGES);
         let leaves_per_reach = REACH_SHARD_PAGES / pages::RADIX_LEAF_PAGES;
         let mut shard_name = blaze_own::String::new_in(frame);
-        let mut scratch: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::with_capacity_in(REACH_SHARD_PAGES, alloc);
+        let mut scratch: std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>> = std::vec::Vec::with_capacity_in(REACH_SHARD_PAGES, alloc);
         for shard in 0..num_shards {
             shard_name.clear();
             let _ = write!(shard_name, "{name}.{REACH_ROOT}.{shard:02x}");
@@ -3769,7 +3769,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
 
 /// The bases the home keeps: `None` with no [`BASES_ROOT`]; `Some(None)` for a root or record
 /// not of this form (written anew by the next save).
-fn read_bases<'m, 'f, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, frame: &'f Frame) -> Result<Option<Option<blaze_own::Vec<Base, &'f Frame>>>, CliError> {
+fn read_bases<'m, 'f, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, frame: &'f Frame) -> Result<Option<Option<std::vec::Vec<Base, &'f Frame>>>, CliError> {
     let Some(keys) = store.named(BASES_ROOT)? else { return Ok(None) };
     // The record alone ([`BASES_ROOT`]); a root of more keys is the one-root form before
     // 2026-11-21, not this one.
@@ -4158,8 +4158,8 @@ fn toolchain_rows<'r, 'a, D: Driver, S: Sharing, A: core::alloc::Allocator, R>(
     kept: &'r Kept<'a>,
     alloc: A,
     take: impl Fn(&'r blaze_engine::Row<'a>) -> R,
-) -> blaze_own::Vec<ToolchainRow<R>, A> {
-    let mut rows = blaze_own::Vec::new_in(alloc);
+) -> std::vec::Vec<ToolchainRow<R>, A> {
+    let mut rows = std::vec::Vec::new_in(alloc);
     // Name is ordered by kind first. Seek directly to the three eligible
     // ranges in the payload map, without walking all bodies or source files.
     use blaze_drive::Kind;
@@ -4377,7 +4377,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
     tc_kept.answer.cells = blaze_engine::Answer::new_in(alloc).cells;
     for (&name, row) in tc_kept.answer.rows.iter() {
         if !row.inline {
-            tc_kept.answer.by_file.entry(row.file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(name);
+            tc_kept.answer.by_file.entry(row.file).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(name);
         }
         for &(cell, digest) in row.defines.iter() {
             tc_kept.answer.cells.insert(blaze_engine::CellId { of: name, cell }, (digest, row.serial));
@@ -4401,7 +4401,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
             Ok(built) => built,
             Err(error) => {
                 keep_first(&mut tc_part_err, error);
-                blaze_own::Vec::new_in(alloc)
+                std::vec::Vec::new_in(alloc)
             }
         },
         |jobs| {
@@ -4411,7 +4411,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
                 Ok(built) => built,
                 Err(error) => {
                     keep_first(&mut tc_page_err, error);
-                    blaze_own::Vec::new_in(alloc)
+                    std::vec::Vec::new_in(alloc)
                 }
             }
         },
@@ -4431,8 +4431,8 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
     let tc_page_crcs = tc_out.page_crcs;
     let tc_batch_par = crate::store::CxPar::new();
     if !encoded.puts.is_empty() {
-        let mut page_batch: blaze_own::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
-            blaze_own::Vec::with_capacity_in(encoded.puts.len(), alloc);
+        let mut page_batch: std::vec::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
+            std::vec::Vec::with_capacity_in(encoded.puts.len(), alloc);
         for (idx, (key, bytes)) in encoded.puts.iter().enumerate() {
             let crc = tc_page_crcs
                 .get(idx)
@@ -4458,7 +4458,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
             Ok(built) => built,
             Err(error) => {
                 keep_first(&mut tc_hdr_err, error);
-                blaze_own::Vec::new_in(alloc)
+                std::vec::Vec::new_in(alloc)
             }
         }
     });
@@ -4467,8 +4467,8 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
     }
     let (headers, writes) = header_result.map_err(page_error)?;
     if !writes.is_empty() {
-        let mut hdr_batch: blaze_own::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
-            blaze_own::Vec::with_capacity_in(writes.len(), alloc);
+        let mut hdr_batch: std::vec::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
+            std::vec::Vec::with_capacity_in(writes.len(), alloc);
         for (key, bytes, crc_opt) in &writes {
             let crc = crc_opt.unwrap_or_else(|| blaze_cas::plain::record_crc(&key.0, drive_tag, bytes.as_slice()));
             hdr_batch.push((blaze_cas::Key(key.0), drive_tag, bytes.as_slice(), crc));
@@ -4488,7 +4488,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
     put_local_answer_one(store, lent, empty_lines_key, &empty_lines_bytes, &tc_batch_par)?;
     let empty_rows = Rows::new_in(frame);
     let leaves = Leaves::bytes_in(&empty_rows, frame)?;
-    let mut pointer: blaze_own::Vec<u8, &Frame> = blaze_own::Vec::with_capacity_in(POINTER_BYTES, frame);
+    let mut pointer: std::vec::Vec<u8, &Frame> = std::vec::Vec::with_capacity_in(POINTER_BYTES, frame);
     pointer.extend_from_slice(POINTER_MAGIC);
     pointer.extend_from_slice(&encoded.root.0.0);
     pointer.extend_from_slice(&empty_lines_key.0.0);
@@ -4536,7 +4536,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
             .copied()
             .unwrap_or_else(|| blaze_cas::plain::beside_key(blaze_cas::Key(p.0)))
     };
-    let mut page_idx = blaze_own::Vec::new_in(alloc);
+    let mut page_idx = std::vec::Vec::new_in(alloc);
     if !encoded.is_radix() {
         page_idx.extend(encoded.pages.iter().filter(|p| **p != Key::default()).map(|p| index_of(*p)));
     } else {
@@ -4549,7 +4549,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
         }
     }
     page_idx.sort_unstable();
-    let mut direct = blaze_own::Vec::new_in(alloc);
+    let mut direct = std::vec::Vec::new_in(alloc);
     direct.push(blaze_cas::Key(encoded.root.0));
     direct.extend(encoded.tree_keys().iter().map(|k| blaze_cas::Key(k.0)));
     direct.push(blaze_cas::Key(empty_lines_key.0));
@@ -4626,7 +4626,7 @@ fn test_pages_digest<D: Driver>(
     frame: &Frame,
 ) -> Result<ContentId, CliError> {
     if !encoded.is_radix() {
-        let mut page_keys: blaze_own::Vec<u8, &Frame> = blaze_own::Vec::with_capacity_in(encoded.pages.len() * 32, frame);
+        let mut page_keys: std::vec::Vec<u8, &Frame> = std::vec::Vec::with_capacity_in(encoded.pages.len() * 32, frame);
         for page in encoded.pages.iter() {
             page_keys.extend_from_slice(&page.0.0);
         }
@@ -4731,14 +4731,14 @@ fn merge_carried_indexes<'h>(
     last_root: Key,
     known_beside: Option<&BesideCache<'_>>,
     alloc: SharedAlloc<'h>,
-) -> Result<(blaze_own::Vec<blaze_cas::Key, SharedAlloc<'h>>, u32), CliError> {
+) -> Result<(std::vec::Vec<blaze_cas::Key, SharedAlloc<'h>>, u32), CliError> {
     let index_of = |page: Key| {
         known_beside
             .and_then(|map| map.get(&page.0.0).copied())
             .unwrap_or_else(|| blaze_cas::plain::beside_key(blaze_cas::Key(page.0)))
     };
-    let mut out: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'h>> = blaze_own::Vec::new_in(alloc);
-    let mut into: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'h>> = blaze_own::Vec::new_in(alloc);
+    let mut out: std::vec::Vec<blaze_cas::Key, SharedAlloc<'h>> = std::vec::Vec::new_in(alloc);
+    let mut into: std::vec::Vec<blaze_cas::Key, SharedAlloc<'h>> = std::vec::Vec::new_in(alloc);
     let mut pages = 0u32;
     for (was, is) in old.iter().zip(now.iter()).filter(|(was, is)| was != is) {
         pages = pages.saturating_add(1);
@@ -4752,7 +4752,7 @@ fn merge_carried_indexes<'h>(
     out.sort_unstable();
     into.sort_unstable();
     let count = carried.len() / 32;
-    let mut indexes: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'h>> = blaze_own::Vec::with_capacity_in((count + into.len()).saturating_sub(out.len()), alloc);
+    let mut indexes: std::vec::Vec<blaze_cas::Key, SharedAlloc<'h>> = std::vec::Vec::with_capacity_in((count + into.len()).saturating_sub(out.len()), alloc);
     let (mut gone, mut added) = (0usize, 0usize);
     for at in 0..count {
         let key = cas_key_at(carried, at);
@@ -4788,14 +4788,14 @@ fn page_indexes<'h, D: Driver>(
     rekey: Rekey,
     known_beside: Option<&BesideCache<'_>>,
     alloc: SharedAlloc<'h>,
-) -> Result<(blaze_own::Vec<blaze_cas::Key, SharedAlloc<'h>>, Rekeyed), CliError> {
+) -> Result<(std::vec::Vec<blaze_cas::Key, SharedAlloc<'h>>, Rekeyed), CliError> {
     let index_of = |page: Key| {
         known_beside
             .and_then(|map| map.get(&page.0.0).copied())
             .unwrap_or_else(|| blaze_cas::plain::beside_key(blaze_cas::Key(page.0)))
     };
     let whole = |why: WhyWhole| {
-        let mut indexes = blaze_own::Vec::new_in(alloc);
+        let mut indexes = std::vec::Vec::new_in(alloc);
         indexes.extend(now.iter().filter(|page| **page != Key::default()).map(|page| index_of(*page)));
         indexes.sort_unstable();
         let pages = u32::try_from(indexes.len()).unwrap_or(u32::MAX);
@@ -4818,9 +4818,9 @@ fn keys_equal_bytes(keys: &[blaze_cas::Key], bytes: &[u8]) -> bool {
 
 /// Merges sorted 32-byte keys from `carried` with sorted deduplicated `added` into one sorted
 /// deduplicated vector.
-fn merge_sorted_keys<'h>(carried: &[u8], added: &[blaze_cas::Key], alloc: SharedAlloc<'h>) -> blaze_own::Vec<blaze_cas::Key, SharedAlloc<'h>> {
+fn merge_sorted_keys<'h>(carried: &[u8], added: &[blaze_cas::Key], alloc: SharedAlloc<'h>) -> std::vec::Vec<blaze_cas::Key, SharedAlloc<'h>> {
     let count = carried.len() / 32;
-    let mut out = blaze_own::Vec::with_capacity_in(count + added.len(), alloc);
+    let mut out = std::vec::Vec::with_capacity_in(count + added.len(), alloc);
     let mut i = 0usize;
     let mut added_iter = added.iter().copied().peekable();
     while i < count {
@@ -4944,8 +4944,8 @@ fn publish_reach_shards_from<D: Driver>(
     // indexes in `{name}.reach.delta` while no page was cleared to empty and the accumulated delta
     // fits within REACH_DELTA_CAP.
     if proof.is_ok() {
-        let mut added: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::new_in(alloc);
-        let mut replaced: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::new_in(alloc);
+        let mut added: std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>> = std::vec::Vec::new_in(alloc);
+        let mut replaced: std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>> = std::vec::Vec::new_in(alloc);
         let mut moved = 0u32;
         let mut cleared = false;
         let has_deltas = match source {
@@ -5020,7 +5020,7 @@ fn publish_reach_shards_from<D: Driver>(
 
     // Fold / cold path: write each base shard whose sorted indexes changed (renewing unchanged
     // shards in O(1) with 0 probes when `proof` holds) and reset `{name}.reach.delta` to empty.
-    let mut scratch: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::with_capacity_in(REACH_SHARD_PAGES, alloc);
+    let mut scratch: std::vec::Vec<blaze_cas::Key, SharedAlloc<'_>> = std::vec::Vec::with_capacity_in(REACH_SHARD_PAGES, alloc);
     let mut rekeyed_pages = 0u32;
     let leaves_per_reach = REACH_SHARD_PAGES / pages::RADIX_LEAF_PAGES;
     for shard in 0..num_shards {
@@ -5124,7 +5124,7 @@ pub(crate) fn push_reach_shards<'f, D: Driver, S: Sharing>(
     store: &mut CommandStore<'_, '_, D, S>,
     name: &str,
     frame: &'f Frame,
-    out: &mut blaze_own::Vec<blaze_own::String<&'f Frame>, &'f Frame>,
+    out: &mut std::vec::Vec<blaze_own::String<&'f Frame>, &'f Frame>,
 ) -> Result<(), CliError> {
     let first = blaze_own::format_in!(frame, "{name}.{REACH_ROOT}.00");
     if store.named(first.as_str())?.is_none() {
@@ -5209,9 +5209,9 @@ mod reach_shard_tests {
             lent.put(&blaze_cas::Key(key.0), Namespace::LOCAL, ReservedTag::Drive.tag(), &bytes).expect("row");
             key
         };
-        let mut rows = blaze_own::Vec::new_in(alloc);
+        let mut rows = std::vec::Vec::new_in(alloc);
         rows.extend((0..1024).map(put));
-        let mut indexes = blaze_own::Vec::new_in(alloc);
+        let mut indexes = std::vec::Vec::new_in(alloc);
         extend_beside_indexes(&lent, rows[0], &mut indexes, &rows, alloc).expect("initial index");
         let base = indexes[0];
         lent.root_through("beside.answer", &indexes, blaze_cas::plain::ROOT_LIFE_NS).expect("root");
@@ -5238,7 +5238,7 @@ mod reach_shard_tests {
         // Each new batch reuses an old key. Overflow the fold budget and
         // check that both the base and the complete latest batch survive.
         for edit in 0..BESIDE_DELTA_CAP - 1 {
-            let mut batch = blaze_own::Vec::new_in(alloc);
+            let mut batch = std::vec::Vec::new_in(alloc);
             batch.push(rows[1024]);
             batch.extend((0..160).map(|i| put(2048 + edit * 160 + i)));
             extend_beside_indexes(&lent, rows[0], &mut indexes, &batch, alloc).expect("large edit");
@@ -5272,7 +5272,7 @@ mod reach_shard_tests {
 
         // 4 shards of REACH_SHARD_PAGES (2,048 pages total).
         let total_pages = REACH_SHARD_PAGES * 4;
-        let mut pages = blaze_own::Vec::with_capacity_in(total_pages, alloc);
+        let mut pages = std::vec::Vec::with_capacity_in(total_pages, alloc);
         for i in 0..total_pages {
             let bytes = (i as u32).to_le_bytes();
             let page_key = Key(ContentId::of("reach shard test page", &bytes));
@@ -5291,7 +5291,7 @@ mod reach_shard_tests {
         lent.commit().expect("commit cold shards");
 
         // `push_reach_shards` detects sharded answers (shards + delta) and skips unsharded names.
-        let mut shards_found = blaze_own::Vec::new_in(frame);
+        let mut shards_found = std::vec::Vec::new_in(frame);
         push_reach_shards(&mut store, "small-absent", frame, &mut shards_found).expect("unsharded check");
         assert!(shards_found.is_empty(), "absent/unsharded root adds 0 shard names");
         push_reach_shards(&mut store, "big", frame, &mut shards_found).expect("sharded check");
@@ -5301,7 +5301,7 @@ mod reach_shard_tests {
 
         // Mutate ONLY 1 page in shard 0: all 4 base shards renew in O(1) (0 probes), and only
         // `{name}.reach.delta` is published (1 probe, not 512!).
-        let mut next_pages = blaze_own::Vec::with_capacity_in(total_pages, alloc);
+        let mut next_pages = std::vec::Vec::with_capacity_in(total_pages, alloc);
         next_pages.extend_from_slice(&pages);
         let replaced_old = next_pages[7];
         let replacement = Key(ContentId::of("reach shard test page", b"edited-7"));
@@ -5359,7 +5359,7 @@ mod reach_shard_tests {
 
         let shard_count = 16usize;
         let total_pages = REACH_SHARD_PAGES * shard_count;
-        let mut pages = blaze_own::Vec::with_capacity_in(total_pages, alloc);
+        let mut pages = std::vec::Vec::with_capacity_in(total_pages, alloc);
         for i in 0..total_pages {
             let bytes = (i as u32).to_le_bytes();
             let page_key = Key(ContentId::of("reach shard test page", &bytes));
@@ -5378,7 +5378,7 @@ mod reach_shard_tests {
         lent.commit().expect("commit cold");
 
         // Edit 82 pages spread across ALL 16 shards (without delta, 16 * 512 = 8,192 probes).
-        let mut pages_v2 = blaze_own::Vec::with_capacity_in(total_pages, alloc);
+        let mut pages_v2 = std::vec::Vec::with_capacity_in(total_pages, alloc);
         pages_v2.extend_from_slice(&pages);
         let mut old_7_beside = [0u8; 32];
         for n in 0..82usize {
@@ -5431,7 +5431,7 @@ mod reach_shard_tests {
 
         // Now push delta past REACH_DELTA_CAP by editing 450 pages in shard 0 & shard 1 alone:
         // triggers a clean fold (only shards 0..16 that changed since cold rewrite; delta resets to 0).
-        let mut pages_v3 = blaze_own::Vec::with_capacity_in(total_pages, alloc);
+        let mut pages_v3 = std::vec::Vec::with_capacity_in(total_pages, alloc);
         pages_v3.extend_from_slice(&pages_v2);
         for n in 0..450usize {
             let slot = n;
@@ -5501,11 +5501,11 @@ mod reach_shard_tests {
             let file = Name::new(Kind::FileItems, ContentId::of("radix e2e file", &(i % 12).to_le_bytes()));
             let name = Name::new(Kind::BodyCheck, ContentId::of("radix e2e task", &i.to_le_bytes()));
             let source = ContentId::of("radix e2e src", &i.to_le_bytes());
-            cold.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(name);
+            cold.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(name);
             cold.places.insert(file, pages::FilePlace { unit: file, edition: 3, flags: 1 });
             cold.answer.rows.insert(name, Row {
                 key: tools.key(name, &source), phase, file, source, out: payload_v1.0, serial: Gen(1),
-                defines: blaze_own::Vec::new_in(alloc), reads: blaze_own::Vec::new_in(alloc), by_cell: blaze_own::Vec::new_in(alloc),
+                defines: std::vec::Vec::new_in(alloc), reads: std::vec::Vec::new_in(alloc), by_cell: std::vec::Vec::new_in(alloc),
                 findings: 0, inline: false, failed: false,
             });
             cold.causes.insert(name, (Gen(1), Cause::New));
@@ -5523,7 +5523,7 @@ mod reach_shard_tests {
             store.put(*k, b).expect("put v1");
         }
         for (page, rows) in enc_v1.page_records() {
-            let mut recs = blaze_own::Vec::new_in(alloc);
+            let mut recs = std::vec::Vec::new_in(alloc);
             recs.push(blaze_cas::Key(page.0));
             for &(_, rec) in rows {
                 recs.push(blaze_cas::Key(rec.0));
@@ -5537,7 +5537,7 @@ mod reach_shard_tests {
         ).expect("publish cold radix reach shards");
         assert_eq!(live1, enc_v1.live_pages);
         assert_eq!(rekey1.whole, Some(WhyWhole::NoLast));
-        let mut direct1 = blaze_own::Vec::new_in(alloc);
+        let mut direct1 = std::vec::Vec::new_in(alloc);
         direct1.push(blaze_cas::Key(enc_v1.root.0));
         direct1.extend(enc_v1.tree_keys().iter().map(|k| blaze_cas::Key(k.0)));
         let idx1 = lent.index(&direct1).expect("direct1");
@@ -5592,11 +5592,11 @@ mod reach_shard_tests {
         assert_eq!(eng.next_phase().expect("phase"), Some(phase));
         assert_eq!(eng.tasks().len(), 3);
         let mut batch = blaze_engine::Buffer::new_in(alloc);
-        let mut records = blaze_own::BTreeMap::new_in(alloc);
+        let mut records = std::collections::BTreeMap::new_in(alloc);
         for task in eng.tasks() {
             batch.done.push(blaze_engine::Done {
                 name: task.planned.name, key: task.key, out: payload_v2.0,
-                defines: blaze_own::Vec::new_in(alloc), reads: blaze_own::Vec::new_in(alloc),
+                defines: std::vec::Vec::new_in(alloc), reads: std::vec::Vec::new_in(alloc),
                 findings: 0, failed: false,
             });
             records.insert(task.planned.name, payload_v2);
@@ -5604,7 +5604,7 @@ mod reach_shard_tests {
         eng.merge(core::slice::from_mut(&mut batch)).expect("merge");
         assert_eq!(eng.next_phase().expect("settled"), None);
         let blaze_engine::Finished { answer: edit_answer, causes: edit_causes, .. } = eng.finish().expect("finish");
-        let edit_kept = Kept::after(blaze_own::BTreeMap::new_in(alloc), edit_answer, &edit_causes, records);
+        let edit_kept = Kept::after(std::collections::BTreeMap::new_in(alloc), edit_answer, &edit_causes, records);
 
         let enc_v2 = pages::encode_changes_radix(
             &edit_kept,
@@ -5612,7 +5612,7 @@ mod reach_shard_tests {
             alloc,
             |k| stored_v1.get_radix_record(k).expect("radix record"),
             |jobs| {
-                let mut out = blaze_own::Vec::with_capacity_in(jobs.len(), alloc);
+                let mut out = std::vec::Vec::with_capacity_in(jobs.len(), alloc);
                 for job in jobs { out.push(job.run(alloc)); }
                 out
             },
@@ -5626,7 +5626,7 @@ mod reach_shard_tests {
             store.put(*k, b).expect("put v2");
         }
         for (page, rows) in enc_v2.page_records() {
-            let mut recs = blaze_own::Vec::new_in(alloc);
+            let mut recs = std::vec::Vec::new_in(alloc);
             recs.push(blaze_cas::Key(page.0));
             for &(_, rec) in rows { recs.push(blaze_cas::Key(rec.0)); }
             lent.index_beside(blaze_cas::Key(page.0), &recs).expect("index beside v2");
@@ -5642,7 +5642,7 @@ mod reach_shard_tests {
         assert_eq!(rekey2, Rekeyed { pages: 4, whole: None });
         assert_eq!(probes_delta, 4, "4-page radix edit probes only 4 delta keys (got {probes_delta})");
 
-        let mut direct2 = blaze_own::Vec::new_in(alloc);
+        let mut direct2 = std::vec::Vec::new_in(alloc);
         direct2.push(blaze_cas::Key(enc_v2.root.0));
         direct2.extend(enc_v2.tree_keys().iter().map(|k| blaze_cas::Key(k.0)));
         let idx2 = lent.index(&direct2).expect("direct2");
@@ -5777,7 +5777,7 @@ mod reach_shard_tests {
         let task = Name::new(Kind::BodyCheck, ContentId::of("base aux test body", b"f"));
         let src = ContentId::of("base aux test src", b"v1");
         let payload = put_test_body(&mut store, task, src, alloc);
-        cold.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(task);
+        cold.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(task);
         cold.answer.rows.insert(task, Row {
             key: tools.key(task, &src),
             phase: Phase::new(Stage::Bodies, 0),
@@ -5785,9 +5785,9 @@ mod reach_shard_tests {
             source: src,
             out: payload.0,
             serial: Gen(1),
-            defines: blaze_own::Vec::new_in(alloc),
-            reads: blaze_own::Vec::new_in(alloc),
-            by_cell: blaze_own::Vec::new_in(alloc),
+            defines: std::vec::Vec::new_in(alloc),
+            reads: std::vec::Vec::new_in(alloc),
+            by_cell: std::vec::Vec::new_in(alloc),
             findings: 0,
             inline: false,
             failed: false,
@@ -6049,8 +6049,8 @@ mod reach_shard_tests {
         let mut cold = Kept::new_in(alloc);
         cold.answer = Answer::new_in(alloc);
         cold.answer.serial = Gen(1);
-        cold.answer.by_file.entry(file_a).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(task_a);
-        let mut defines_a = blaze_own::Vec::new_in(alloc);
+        cold.answer.by_file.entry(file_a).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(task_a);
+        let mut defines_a = std::vec::Vec::new_in(alloc);
         defines_a.push((cell_a, ContentId::of("val", b"a1")));
         cold.answer.rows.insert(task_a, Row {
             key: tools.key(task_a, &src_a),
@@ -6060,8 +6060,8 @@ mod reach_shard_tests {
             out: rec_a.0,
             serial: Gen(1),
             defines: defines_a,
-            reads: blaze_own::Vec::new_in(alloc),
-            by_cell: blaze_own::Vec::new_in(alloc),
+            reads: std::vec::Vec::new_in(alloc),
+            by_cell: std::vec::Vec::new_in(alloc),
             findings: 0,
             inline: false,
             failed: false,
@@ -6126,14 +6126,14 @@ mod reach_shard_tests {
         let mut eng = Engine::new_in(tools, stored_store.answer(), &edit, Everything, blaze_engine::Plant::None, alloc).expect("engine");
         assert_eq!(eng.next_phase().expect("phase"), Some(phase));
         let mut batch = blaze_engine::Buffer::new_in(alloc);
-        let mut inc_records = blaze_own::BTreeMap::new_in(alloc);
+        let mut inc_records = std::collections::BTreeMap::new_in(alloc);
         for task in eng.tasks() {
             batch.done.push(Done {
                 name: task.planned.name,
                 key: task.key,
                 out: rec_b.0,
-                defines: blaze_own::Vec::new_in(alloc),
-                reads: blaze_own::Vec::new_in(alloc),
+                defines: std::vec::Vec::new_in(alloc),
+                reads: std::vec::Vec::new_in(alloc),
                 findings: 0,
                 failed: false,
             });
@@ -6143,7 +6143,7 @@ mod reach_shard_tests {
         assert_eq!(eng.next_phase().expect("settled"), None);
         let blaze_engine::Finished { answer: edit_answer, causes: edit_causes, .. } = eng.finish().expect("finish");
 
-        let inc = Kept::after(blaze_own::BTreeMap::new_in(alloc), edit_answer, &edit_causes, inc_records);
+        let inc = Kept::after(std::collections::BTreeMap::new_in(alloc), edit_answer, &edit_causes, inc_records);
         let saved_inc = save_changes(&mut store,
             &lent,
             "compact.test",
@@ -6247,7 +6247,7 @@ mod reach_shard_tests {
         let task = Name::new(Kind::BodyCheck, ContentId::of("adopt compact body", b"f"));
         let src = ContentId::of("adopt compact src", b"v1");
         let payload = put_test_body(&mut store, task, src, alloc);
-        cold.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(task);
+        cold.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(task);
         cold.answer.rows.insert(task, Row {
             key: tools.key(task, &src),
             phase: Phase::new(Stage::Bodies, 0),
@@ -6255,9 +6255,9 @@ mod reach_shard_tests {
             source: src,
             out: payload.0,
             serial: Gen(1),
-            defines: blaze_own::Vec::new_in(alloc),
-            reads: blaze_own::Vec::new_in(alloc),
-            by_cell: blaze_own::Vec::new_in(alloc),
+            defines: std::vec::Vec::new_in(alloc),
+            reads: std::vec::Vec::new_in(alloc),
+            by_cell: std::vec::Vec::new_in(alloc),
             findings: 0,
             inline: false,
             failed: false,
@@ -6386,12 +6386,12 @@ mod reach_shard_tests {
 
         // Create 16 distinct producer cells: half narrowed with a non-ALL bloom, half wildcard
         // (`ModBloom::ALL`, omitted on disk).
-        let mut cell_ids: blaze_own::Vec<CellId, &Frame> = blaze_own::Vec::new_in(frame);
-        let mut reader_pairs: blaze_engine::SVec<'_, (CellId, Name)> = blaze_own::Vec::new_in(alloc);
+        let mut cell_ids: std::vec::Vec<CellId, &Frame> = std::vec::Vec::new_in(frame);
+        let mut reader_pairs: blaze_engine::SVec<'_, (CellId, Name)> = std::vec::Vec::new_in(alloc);
         let mut cold = Kept::new_in(alloc);
         cold.answer = Answer::new_in(alloc);
         cold.answer.serial = Gen(1);
-        let mut reads_v1 = blaze_own::Vec::new_in(alloc);
+        let mut reads_v1 = std::vec::Vec::new_in(alloc);
         for i in 0u8..16 {
             let prod_file = Name::new(Kind::FileItems, ContentId::of("dp-pfile", &[i]));
             let prod = Name::new(Kind::CrateScope, ContentId::of("dp-prod", &[i]));
@@ -6400,8 +6400,8 @@ mod reach_shard_tests {
             let cell = Cell([i.wrapping_add(1); 16]);
             let cid = CellId { of: prod, cell };
             cell_ids.push(cid);
-            cold.answer.by_file.entry(prod_file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(prod);
-            let mut defs = blaze_own::Vec::new_in(alloc);
+            cold.answer.by_file.entry(prod_file).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(prod);
+            let mut defs = std::vec::Vec::new_in(alloc);
             defs.push((cell, pval));
             cold.answer.cells.insert(cid, (pval, Gen(1)));
             cold.answer.rows.insert(prod, Row {
@@ -6412,8 +6412,8 @@ mod reach_shard_tests {
                 out: pval,
                 serial: Gen(1),
                 defines: defs,
-                reads: blaze_own::Vec::new_in(alloc),
-                by_cell: blaze_own::Vec::new_in(alloc),
+                reads: std::vec::Vec::new_in(alloc),
+                by_cell: std::vec::Vec::new_in(alloc),
                 findings: 0,
                 inline: false,
                 failed: false,
@@ -6429,7 +6429,7 @@ mod reach_shard_tests {
             }
         }
         cold.answer.readers = blaze_engine::engine::Readers::from_pairs(reader_pairs, alloc);
-        cold.answer.by_file.entry(file_a).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(task_reader);
+        cold.answer.by_file.entry(file_a).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(task_reader);
         cold.answer.rows.insert(task_reader, Row {
             key: tools.key(task_reader, &src_v1),
             phase: Phase::new(Stage::Bodies, 0),
@@ -6437,9 +6437,9 @@ mod reach_shard_tests {
             source: src_v1,
             out: rec_v1.0,
             serial: Gen(1),
-            defines: blaze_own::Vec::new_in(alloc),
+            defines: std::vec::Vec::new_in(alloc),
             reads: reads_v1,
-            by_cell: blaze_own::Vec::new_in(alloc),
+            by_cell: std::vec::Vec::new_in(alloc),
             findings: 0,
             inline: false,
             failed: false,
@@ -6482,9 +6482,9 @@ mod reach_shard_tests {
             let mut eng = Engine::new_in(tools, stored.answer(), &edit, Everything, blaze_engine::Plant::None, alloc).expect("engine");
             assert_eq!(eng.next_phase().expect("phase"), Some(phase));
             let mut batch = blaze_engine::Buffer::new_in(alloc);
-            let mut inc_records = blaze_own::BTreeMap::new_in(alloc);
+            let mut inc_records = std::collections::BTreeMap::new_in(alloc);
             for task in eng.tasks() {
-                let mut reads = blaze_own::Vec::new_in(alloc);
+                let mut reads = std::vec::Vec::new_in(alloc);
                 for (i, &cid) in cell_ids.iter().enumerate() {
                     reads.push((cid, ContentId::of("dp-pval", &[i as u8])));
                 }
@@ -6492,7 +6492,7 @@ mod reach_shard_tests {
                     name: task.planned.name,
                     key: task.key,
                     out: rec_v2.0,
-                    defines: blaze_own::Vec::new_in(alloc),
+                    defines: std::vec::Vec::new_in(alloc),
                     reads,
                     findings: 0,
                     failed: false,
@@ -6513,7 +6513,7 @@ mod reach_shard_tests {
                     edit_answer.insert_reader_bloom(cid, task_reader, bloom);
                 }
             }
-            let kept = Kept::after(blaze_own::BTreeMap::new_in(alloc), edit_answer, &edit_causes, inc_records);
+            let kept = Kept::after(std::collections::BTreeMap::new_in(alloc), edit_answer, &edit_causes, inc_records);
             save_changes(&mut store, &lent, "dirty.pages.test", toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &kept,
                 Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
                 (lines.0, &lines.1), &stored, &rows, alloc, frame, &[],
@@ -6571,13 +6571,13 @@ mod reach_shard_tests {
         assert_eq!(small_out.as_slice(), &[20, 40, 60]);
 
         // 2. Multi-worker dynamic stealing preserves exact deterministic 0..N order.
-        let mut jobs = blaze_own::Vec::with_capacity_in(128, alloc);
+        let mut jobs = std::vec::Vec::with_capacity_in(128, alloc);
         for i in 0..128u32 {
             jobs.push(i);
         }
         let par_out = run_jobs_par(workers, 4, "test par order", &jobs, alloc, |&x| x.wrapping_mul(31).wrapping_add(7))
             .expect("par order");
-        let mut expected = blaze_own::Vec::with_capacity_in(128, alloc);
+        let mut expected = std::vec::Vec::with_capacity_in(128, alloc);
         for &x in jobs.iter() {
             expected.push(x.wrapping_mul(31).wrapping_add(7));
         }
@@ -6586,14 +6586,14 @@ mod reach_shard_tests {
         // 3. Framed dynamic stealing preserves order AND creates at most `worker_count` frames
         // (strictly fewer than `jobs.len()`, proving per-worker Frame reuse instead of per-job churn).
         let framed_out = run_jobs_par_framed(workers, 4, "test framed reuse", &jobs, alloc, None, |&x, frame| {
-            let mut scratch = blaze_own::Vec::with_capacity_in(64, frame);
+            let mut scratch = std::vec::Vec::with_capacity_in(64, frame);
             scratch.extend_from_slice(&x.to_le_bytes());
             let frame_addr = core::ptr::from_ref(frame).addr();
             let val = u32::from_le_bytes([scratch[0], scratch[1], scratch[2], scratch[3]]);
             (val.wrapping_mul(17).wrapping_add(3), frame_addr)
         })
         .expect("framed reuse");
-        let mut distinct_frames = blaze_own::BTreeSet::new_in(alloc);
+        let mut distinct_frames = std::collections::BTreeSet::new_in(alloc);
         for (i, &(val, addr)) in framed_out.iter().enumerate() {
             let want = (i as u32).wrapping_mul(17).wrapping_add(3);
             assert_eq!(val, want, "run_jobs_par_framed must preserve exact index order at {i}");
@@ -6608,13 +6608,13 @@ mod reach_shard_tests {
         );
     }
 
-    pub(super) fn test_run_facts(alloc: SharedAlloc<'_>) -> blaze_own::Vec<u8, SharedAlloc<'_>> {
-        let mut facts = blaze_own::Vec::new_in(alloc);
+    pub(super) fn test_run_facts(alloc: SharedAlloc<'_>) -> std::vec::Vec<u8, SharedAlloc<'_>> {
+        let mut facts = std::vec::Vec::new_in(alloc);
         crate::engine_body_facts::write(crate::engine_body_facts::Class::Clean, &[], None, &mut facts).expect("encode run facts");
         facts
     }
 
-    pub(super) fn test_head_payload(alloc: SharedAlloc<'_>) -> blaze_own::Vec<u8, SharedAlloc<'_>> {
+    pub(super) fn test_head_payload(alloc: SharedAlloc<'_>) -> std::vec::Vec<u8, SharedAlloc<'_>> {
         let mut payload = test_run_facts(alloc);
         let len = u32::try_from(payload.len()).expect("facts length");
         payload.extend_from_slice(&len.to_le_bytes());
@@ -6636,10 +6636,10 @@ mod reach_shard_tests {
 
     /// Minimal valid `CrateScope` whole drive record listing `expansions` in its expansion
     /// directory for the bottom-up Merkle test.
-    pub(super) fn test_scope_record<'a>(krate: Name, expansions: &[Key], alloc: SharedAlloc<'a>) -> blaze_own::Vec<u8, SharedAlloc<'a>> {
+    pub(super) fn test_scope_record<'a>(krate: Name, expansions: &[Key], alloc: SharedAlloc<'a>) -> std::vec::Vec<u8, SharedAlloc<'a>> {
         use blaze_scope::expansion_records::{DIRECTORY_FORM, DIRECTORY_ROW};
         let count = u32::try_from(expansions.len()).expect("a u32 of calls");
-        let mut dir = blaze_own::Vec::new_in(alloc);
+        let mut dir = std::vec::Vec::new_in(alloc);
         dir.extend_from_slice(&count.to_le_bytes());
         dir.extend_from_slice(&DIRECTORY_FORM.to_le_bytes());
         dir.extend_from_slice(&count.to_le_bytes());
@@ -6656,7 +6656,7 @@ mod reach_shard_tests {
         let empty: &[u8] = &[];
         let payload = crate::names::sections::write(0, [empty, empty, empty, empty, empty, dir.as_slice(), empty, empty]);
         let head = blaze_drive::record::write_plain_head(krate, krate.subject, ContentId::default(), &[], payload.len(), blaze_own::Alloc::from(alloc));
-        let mut record = blaze_own::Vec::with_capacity_in(head.len() + payload.len(), alloc);
+        let mut record = std::vec::Vec::with_capacity_in(head.len() + payload.len(), alloc);
         record.extend_from_slice(&head);
         record.extend_from_slice(&payload);
         record
@@ -6692,7 +6692,7 @@ mod reach_shard_tests {
         let make_kept = |rec: Key| {
             let mut kept = Kept::new_in(alloc);
             kept.answer.serial = Gen(1);
-            kept.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(krate);
+            kept.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(krate);
             kept.answer.rows.insert(krate, Row {
                 key: tools.key(krate, &src),
                 phase: Phase::new(Stage::Names, 0),
@@ -6700,9 +6700,9 @@ mod reach_shard_tests {
                 source: src,
                 out: rec.0,
                 serial: Gen(1),
-                defines: blaze_own::Vec::new_in(alloc),
-                reads: blaze_own::Vec::new_in(alloc),
-                by_cell: blaze_own::Vec::new_in(alloc),
+                defines: std::vec::Vec::new_in(alloc),
+                reads: std::vec::Vec::new_in(alloc),
+                by_cell: std::vec::Vec::new_in(alloc),
                 findings: 0,
                 inline: false,
                 failed: false,
@@ -6793,11 +6793,11 @@ mod reach_shard_tests {
 
         let mut kept = Kept::new_in(alloc);
         kept.answer.serial = Gen(1);
-        kept.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(sig);
-        let mut reads = blaze_own::Vec::new_in(alloc);
+        kept.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(sig);
+        let mut reads = std::vec::Vec::new_in(alloc);
         reads.push((read_cell, blaze_drive::key::ABSENT));
         kept.answer.readers.insert(read_cell, sig);
-        let mut by_cell = blaze_own::Vec::new_in(alloc);
+        let mut by_cell = std::vec::Vec::new_in(alloc);
         by_cell.push(0);
         kept.answer.rows.insert(sig, Row {
             key: tools.key(sig, &sig_src),
@@ -6806,7 +6806,7 @@ mod reach_shard_tests {
             source: sig_src,
             out: sig_rec.0,
             serial: Gen(1),
-            defines: blaze_own::Vec::new_in(alloc),
+            defines: std::vec::Vec::new_in(alloc),
             reads,
             by_cell,
             findings: 0,

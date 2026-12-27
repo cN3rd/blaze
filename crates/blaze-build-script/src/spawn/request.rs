@@ -7,7 +7,9 @@ use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 
 use super::guarded::GuardedVec;
 use super::{Malformed, Put, RecordBytes, Take, guest_path_ok};

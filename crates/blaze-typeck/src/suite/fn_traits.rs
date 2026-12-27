@@ -22,7 +22,7 @@
 //! fn main();
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, adjusts, check_body, expect};
 use crate::diag::DiagCode;

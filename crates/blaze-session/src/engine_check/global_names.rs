@@ -14,7 +14,8 @@ use blaze_drive::{Key, Name, record::Stored};
 use blaze_engine::Task;
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
-use blaze_own::{SharedAlloc, Vec};
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_scope::expansion_records::Directory;
 
 use crate::{CliError, names::Resolved, store::Store};
@@ -85,7 +86,7 @@ pub(crate) fn probe(
         }
         extras.records.push((child, Vec::from_slice_in(bytes, Global)));
     }
-    Ok(Some(crate::names::resolved_from_host_sysroot(blaze_own::Box::from_slice_in(payload, Global), out, extras, kept)))
+    Ok(Some(crate::names::resolved_from_host_sysroot(std::boxed::Box::from_slice_in(payload, Global), out, extras, kept)))
 }
 
 /// A fresh global scope is mounted before its dependents are released. The

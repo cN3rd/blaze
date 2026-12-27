@@ -206,7 +206,7 @@ use crate::rules::tests::{FILE, found, kinds, none};
     fn deeply_nested_cfg_attr_uses_the_token_walk() {
         let depth = 4096usize;
         {
-            let mut src = blaze_own::cap::String::new();
+            let mut src = std::string::String::new();
             src.push_str("#[");
             for _ in 0..depth {
                 src.push_str("cfg_attr(a, ");

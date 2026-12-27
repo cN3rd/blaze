@@ -3,7 +3,7 @@
 // #![blaze::sans_io]
 
 use blaze_air::{AirBodyView, Span, StmtKind, air_stmt_succs};
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 
 use super::air::LocalSummary;

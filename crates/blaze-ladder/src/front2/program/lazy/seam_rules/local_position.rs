@@ -9,7 +9,9 @@ use blaze_zir::file_items::OutlineScratch;
 use blaze_zir::nested::{NestedEnd, NestedKind};
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_mem::{Frame, Tag};
-use blaze_own::{Alloc, Erased, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use std::vec::Vec;
 use blaze_surface::{Edition, Range};
 use blaze_typeck::ItemKey;
 

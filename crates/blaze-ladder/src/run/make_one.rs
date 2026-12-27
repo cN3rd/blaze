@@ -63,7 +63,7 @@ use blaze_build::shape_mono::{QuotientKey, ShapeDeduper, TargetAbi};
 use blaze_build::vtable::{MAX_WITNESS_BOUNDS, PolyWitnessBound};
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
-use blaze_own::cap::{CompactVec, String as CapString, Vec as CapVec};
+use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_build::synthetic_item::{OPAQUE_THIN_FOREIGN_KEY, is_synthetic_item_key};
 use crate::guarded::{Covariant, OwnedVec, SharedVec, dedup_sorted, format_into, guard};
 
@@ -253,14 +253,14 @@ use super::{
     ) -> BuiltLir<A> {
         BuiltLir {
             func: func.view().to_func_in(alloc),
-            funcs: blaze_own::Vec::new_in(alloc),
-            statics: blaze_own::Vec::new_in(alloc),
-            c_statics: blaze_own::Vec::new_in(alloc),
-            vtables: blaze_own::Vec::new_in(alloc),
-            vtable_data: blaze_own::Vec::new_in(alloc),
-            tls: blaze_own::Vec::new_in(alloc),
-            traps: blaze_own::Vec::new_in(alloc),
-            c_text: blaze_own::Vec::new_in(alloc),
+            funcs: std::vec::Vec::new_in(alloc),
+            statics: std::vec::Vec::new_in(alloc),
+            c_statics: std::vec::Vec::new_in(alloc),
+            vtables: std::vec::Vec::new_in(alloc),
+            vtable_data: std::vec::Vec::new_in(alloc),
+            tls: std::vec::Vec::new_in(alloc),
+            traps: std::vec::Vec::new_in(alloc),
+            c_text: std::vec::Vec::new_in(alloc),
         }
     }
 
@@ -273,7 +273,7 @@ use super::{
         name: impl Fn() -> Named,
         alloc: A,
     ) -> Result<BuiltLir<A>, RunError> {
-        let mut c_text = blaze_own::Vec::new_in(alloc);
+        let mut c_text = std::vec::Vec::new_in(alloc);
         let too_large = |what| RunError::CodeRecord {
             function: name(),
             error: CodeRecordError::Seal(blaze_tier::record::FormError::TooLarge { what }),
@@ -284,7 +284,7 @@ use super::{
             c_text.extend_from_slice(s.as_bytes());
             Ok((start, len))
         };
-        let mut funcs = blaze_own::Vec::with_capacity_in(names.funcs.len(), alloc);
+        let mut funcs = std::vec::Vec::with_capacity_in(names.funcs.len(), alloc);
         for &callee in names.funcs {
             funcs.push(match callee {
                 Callee::Symbol(s) => BuiltCallee::Symbol(s),
@@ -294,24 +294,24 @@ use super::{
                 }
             });
         }
-        let mut c_statics = blaze_own::Vec::with_capacity_in(names.c_statics.len(), alloc);
+        let mut c_statics = std::vec::Vec::with_capacity_in(names.c_statics.len(), alloc);
         for cs in names.c_statics {
             let (start, len) = push_c(cs.name)?;
             c_statics.push(BuiltForeignStatic { item: cs.item, start, len, weak: cs.weak });
         }
-        let mut data = blaze_own::Vec::with_capacity_in(vtable_data.len(), alloc);
+        let mut data = std::vec::Vec::with_capacity_in(vtable_data.len(), alloc);
         for (symbol, bytes) in vtable_data {
-            data.push((*symbol, blaze_own::Vec::from_slice_in(bytes.as_slice(), alloc)));
+            data.push((*symbol, std::vec::Vec::from_slice_in(bytes.as_slice(), alloc)));
         }
         Ok(BuiltLir {
             func: func.view().to_func_in(alloc),
             funcs,
-            statics: blaze_own::Vec::from_slice_in(names.statics, alloc),
+            statics: std::vec::Vec::from_slice_in(names.statics, alloc),
             c_statics,
-            vtables: blaze_own::Vec::from_slice_in(names.vtables, alloc),
+            vtables: std::vec::Vec::from_slice_in(names.vtables, alloc),
             vtable_data: data,
-            tls: blaze_own::Vec::from_slice_in(names.tls, alloc),
-            traps: blaze_own::Vec::from_slice_in(traps, alloc),
+            tls: std::vec::Vec::from_slice_in(names.tls, alloc),
+            traps: std::vec::Vec::from_slice_in(traps, alloc),
             c_text,
         })
     }
@@ -325,7 +325,9 @@ use super::CompileSession;
         use blaze_emit::{CallMode, EmitProfile, OptRecordAbiOpts, Optimizer};
         use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
-        use blaze_own::{Alloc, SharedAlloc, Vec};
+        use blaze_own::Alloc;
+        use blaze_own::SharedAlloc;
+        use std::vec::Vec;
         use crate::code_records::EncodedRecord;
         use blaze_tier::{Arch, CallClobbers, Tier as _};
         use blaze_tier::record::{
@@ -339,7 +341,7 @@ use hashbrown::HashSet as CapSet;
         };
         use crate::front2::builtins_shim::Routines;
         use crate::guarded::{Guarded, guard};
-        use blaze_own::cap::Vec as CapVec;
+        use std::vec::Vec as CapVec;
         use crate::symbols::{fn_symbol_of_name, static_symbol, tls_symbol};
 
         type SharedRows = Vec<(ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>;
@@ -496,7 +498,7 @@ use hashbrown::HashSet as CapSet;
         use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
         use blaze_code::record::Symbol;
-        use blaze_own::Vec;
+        use std::vec::Vec;
         use blaze_typeck::ItemKey;
         use super::{BuiltCallee, BuiltForeignStatic};
         use crate::guarded::SharedVec;
@@ -767,21 +769,21 @@ pub struct BuiltForeignStatic {
 pub struct BuiltLir<A: core::alloc::Allocator> {
     pub func: blaze_lir::Func<A>,
     /// Direct function references in `func.refs` order (without soft-float routines appended yet).
-    pub funcs: blaze_own::Vec<BuiltCallee, A>,
+    pub funcs: std::vec::Vec<BuiltCallee, A>,
     /// Static items in `func.refs` order.
-    pub statics: blaze_own::Vec<ItemKey, A>,
+    pub statics: std::vec::Vec<ItemKey, A>,
     /// Foreign (`extern`) statics among `statics`.
-    pub c_statics: blaze_own::Vec<BuiltForeignStatic, A>,
+    pub c_statics: std::vec::Vec<BuiltForeignStatic, A>,
     /// Vtable symbols in `func.refs` order.
-    pub vtables: blaze_own::Vec<blaze_code::record::Symbol, A>,
+    pub vtables: std::vec::Vec<blaze_code::record::Symbol, A>,
     /// Encoded vtable datums needed by `vtables` (and their supertraits).
-    pub vtable_data: blaze_own::Vec<(blaze_code::record::Symbol, blaze_own::Vec<u8, A>), A>,
+    pub vtable_data: std::vec::Vec<(blaze_code::record::Symbol, std::vec::Vec<u8, A>), A>,
     /// Thread-local items in `func.refs` order.
-    pub tls: blaze_own::Vec<ItemKey, A>,
+    pub tls: std::vec::Vec<ItemKey, A>,
     /// Build-side trap sources for `Op::Unreachable` instructions.
-    pub traps: blaze_own::Vec<blaze_code::record::TrapSource, A>,
+    pub traps: std::vec::Vec<blaze_code::record::TrapSource, A>,
     /// Concatenated UTF-8 bytes of all C function and C static names referenced by this body.
-    pub c_text: blaze_own::Vec<u8, A>,
+    pub c_text: std::vec::Vec<u8, A>,
 }
 
 impl<A: core::alloc::Allocator> BuiltLir<A> {
@@ -822,7 +824,7 @@ struct EntryLirCapture<'e> {
     machine: blaze_tier::Machine,
     shared: blaze_own::SharedAlloc<'static>,
     mode: EmitMode,
-    out: &'e mut Option<blaze_own::Vec<u8, blaze_own::SharedAlloc<'static>>>,
+    out: &'e mut Option<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>>,
 }
 
 impl EntryLirCapture<'_> {
@@ -835,7 +837,7 @@ impl EntryLirCapture<'_> {
     ) -> Result<(), RunError> {
         export_lto::prepare_built_lir_in_place(&mut owned, self.machine, scratch)
             .map_err(|error| RunError::Build { function: name(), error: BuildError::Verify(error), range: None })?;
-        let mut bytes = blaze_own::Vec::new_in(self.shared);
+        let mut bytes = std::vec::Vec::new_in(self.shared);
         export_lto::encode_built_lir_checked_into(
             &owned, declared.len(), |i| declared.get(i).map(|row| (row.tabled, row.name)), scratch, &mut bytes,
         ).map_err(|error| RunError::CodeRecord {
@@ -851,7 +853,7 @@ impl EntryLirCapture<'_> {
 /// stub or a polymorphization cache entry.
 struct WaveCapture {
     shared: blaze_own::SharedAlloc<'static>,
-    calls: Option<blaze_own::Vec<[u8; 32], blaze_own::SharedAlloc<'static>>>,
+    calls: Option<std::vec::Vec<[u8; 32], blaze_own::SharedAlloc<'static>>>,
 }
 
 /// Destination for one built instance inside [`run_instance_loop`]: either emit an encoded `CodeStore`
@@ -1574,7 +1576,7 @@ struct PolyCached {
 /// <= 4 arguments, avoiding heap allocation on every lookup).
 enum SmallArgs {
     Inline { len: u8, buf: [PTy; 4] },
-    Heap(CompactVec<PTy>),
+    Heap(Vec<PTy>),
 }
 
 impl SmallArgs {
@@ -5532,7 +5534,7 @@ fn post_lir_key(
         key.update(&[0]).update(bytes.as_slice());
     } else {
         let owned = session::build_owned_lir_in(func, names, data, traps, &name, scratch)?;
-        let mut bytes = blaze_own::Vec::new_in(scratch);
+        let mut bytes = std::vec::Vec::new_in(scratch);
         export_lto::encode_built_lir_checked_into(
             &owned, declared.len(), |i| declared.get(i).map(|row| (row.tabled, row.name)), scratch, &mut bytes,
         ).map_err(|error| RunError::CodeRecord {
@@ -5738,7 +5740,7 @@ fn resolve_and_emit_phase<'f, P: FrontEnd, A: core::alloc::Allocator + Copy>(
                         air.plan().normal_calls().iter().filter_map(|&place| usize::try_from(place).ok()), &funcs, fn_alloc,
                     ),
                 };
-                capture.calls = Some(blaze_own::Vec::from_slice_in(calls.as_slice(), capture.shared));
+                capture.calls = Some(std::vec::Vec::from_slice_in(calls.as_slice(), capture.shared));
             }
             let mut declared = {  CapVec::with_capacity(reach.rows.len()) };
             { 
@@ -8227,7 +8229,7 @@ fn poly_read_rows<'a>(rows: &'a [ReadRow<'_>]) -> impl ExactSizeIterator<Item = 
 
 fn copy_poly_lir(capture: Option<&mut EntryLirCapture<'_>>, lir: Option<&[u8]>) {
     if let (Some(capture), Some(lir)) = (capture, lir) {
-        *capture.out = Some(blaze_own::Vec::from_slice_in(lir, capture.shared));
+        *capture.out = Some(std::vec::Vec::from_slice_in(lir, capture.shared));
     }
 }
 
@@ -9351,7 +9353,7 @@ pub struct Maker<'n, G: Grant, T: Typing<RecordsProgram<'n>> = SecondCheck> {
     /// Whether slow/large function reports are emitted directly via `(watch.report)(sizes)`.
     report_slow_makes: bool,
     /// Most recently captured encoded `BLZLIR03` payload from [`Self::make_over`].
-    captured_lir: Option<blaze_own::Vec<u8, blaze_own::SharedAlloc<'static>>>,
+    captured_lir: Option<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>>,
     wave: Option<WaveCapture>,
     /// Cached `compiler_builtins` soft-float routine bindings usable even before `self.made` is
     /// constructed (e.g. warm export LTO runs with 100% `HomeCodeStore` hits).
@@ -9648,12 +9650,12 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     }
 
     /// No evidence for a make that reused an existing entry.
-    pub fn take_wave_calls(&mut self) -> Option<blaze_own::Vec<[u8; 32], blaze_own::SharedAlloc<'static>>> {
+    pub fn take_wave_calls(&mut self) -> Option<std::vec::Vec<[u8; 32], blaze_own::SharedAlloc<'static>>> {
         self.wave.as_mut()?.calls.take()
     }
 
     /// Takes the most recently captured `BLZLIR03` bytes produced during `Order::make`, if any.
-    pub fn take_captured_lir(&mut self) -> Option<blaze_own::Vec<u8, blaze_own::SharedAlloc<'static>>> {
+    pub fn take_captured_lir(&mut self) -> Option<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>> {
         self.captured_lir.take()
     }
 
@@ -9717,7 +9719,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         &mut self,
         tabled: ItemKey,
         out_alloc: A,
-    ) -> Option<blaze_own::Vec<u8, A>> {
+    ) -> Option<std::vec::Vec<u8, A>> {
         if self.void(tabled).is_some() {
             return None;
         }
@@ -9766,7 +9768,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
             crate::front2::tables::task::keep_frontend_body(&*program, i, done, &mut subst, &adts, alloc)
         })?;
         let bytes = bytes.ok()?;
-        Some(blaze_own::Vec::from_slice_in(&bytes, out_alloc))
+        Some(std::vec::Vec::from_slice_in(&bytes, out_alloc))
     }
 
     /// Instance `name` (symbols.rs `encode_instance_into` bytes) of fn `tabled`, for a person
@@ -11460,7 +11462,7 @@ pub extern "C" fn main() -> i32 {
             features: blaze_tier::Machine::LSE,
         };
         let mut entry = CapVec::new();
-        let mut captured: Option<blaze_own::Vec<u8, blaze_own::SharedAlloc<'static>>> = None;
+        let mut captured: Option<std::vec::Vec<u8, blaze_own::SharedAlloc<'static>>> = None;
         let mut lir_out: Option<BuiltLir<blaze_own::Alloc<'_>>> = None;
 
         {

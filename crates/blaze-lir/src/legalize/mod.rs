@@ -26,7 +26,9 @@ use core::fmt;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, AllocFailure, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::cap;
 use crate::{GuardedVec, guard_vec};
 
 use crate::{

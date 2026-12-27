@@ -17,7 +17,10 @@ use blaze_own::cap::VecCompat;
 use alloc::string::ToString as _;
 use std::io::Read as _;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, AllocFailure, Int as _, Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Int as _;
+use alloc::vec::Vec;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
 use crate::pack::{self, Builder, Mode, PackRefused, Sink};
@@ -355,7 +358,7 @@ pub(crate) fn gzip_member<E>(
 /// A bounded tar stream buffered until `tar::Archive` can validate and walk it.
 pub(crate) struct TarInto<'a, 't, S: Sink> {
     limits: TarLimits,
-    bytes: std::vec::Vec<u8>,
+    bytes: alloc::vec::Vec<u8>,
     builder: Builder<'a, S>,
     alloc: Alloc<'a>,
     top: Option<&'t str>,
@@ -363,7 +366,7 @@ pub(crate) struct TarInto<'a, 't, S: Sink> {
 
 impl<'a, 't, S: Sink> TarInto<'a, 't, S> {
     pub(crate) fn new(limits: TarLimits, builder: Builder<'a, S>, top: Option<&'t str>, alloc: Alloc<'a>) -> Self {
-        Self { limits, bytes: std::vec::Vec::new(), builder, alloc, top }
+        Self { limits, bytes: alloc::vec::Vec::new(), builder, alloc, top }
     }
 
     pub(crate) fn finish(self) -> Result<(S, Made), UnpackError> {
@@ -444,7 +447,7 @@ fn walk_tar<E>(
     mut emit: impl FnMut(TarGzEvent<'_>) -> Result<(), E>,
 ) -> Result<Made, TarGzError<E>> {
     let unpack = TarGzError::Unpack;
-    let malformed = |why: &'static str| unpack(UnpackError::Tar(std::string::String::from(why)));
+    let malformed = |why: &'static str| unpack(UnpackError::Tar(alloc::string::String::from(why)));
     if input.len() < 1024 || input.len() % 512 != 0 || !input.ends_with(&[0u8; 1024]) {
         return Err(malformed("tar has no complete two-block terminator"));
     }
@@ -477,7 +480,7 @@ fn walk_tar<E>(
             if entry.size() > u64::from(limits.most_meta) {
                 return Err(unpack(UnpackError::Outside { path: Cut::of(entry.header().path_bytes().as_ref()) }));
             }
-            let mut metadata = std::vec::Vec::new();
+            let mut metadata = alloc::vec::Vec::new();
             entry.read_to_end(&mut metadata).map_err(|error| unpack(tar_error(error)))?;
             if metadata.contains(&b'\\') {
                 return Err(unpack(UnpackError::Outside { path: Cut::of(&metadata) }));
@@ -487,11 +490,11 @@ fn walk_tar<E>(
 
     let mut tar = tar::Archive::new(input);
     let entries = tar.entries().map_err(|error| unpack(tar_error(error)))?;
-    let mut first_folder: Option<std::string::String> = None;
+    let mut first_folder: Option<alloc::string::String> = None;
     let mut spellings = CapVec::new();
-    let mut components: blaze_own::BTreeMap<_, (usize, core::ops::Range<usize>), _> =
-        blaze_own::BTreeMap::new_in(alloc);
-    let mut seen = std::collections::BTreeMap::<std::string::String, tar::EntryType>::new();
+    let mut components: alloc::collections::BTreeMap<_, (usize, core::ops::Range<usize>), _> =
+        alloc::collections::BTreeMap::new_in(alloc);
+    let mut seen = alloc::collections::BTreeMap::<alloc::string::String, tar::EntryType>::new();
     let mut path_bytes = 0usize;
     let mut files = 0u32;
     let mut total_bytes = 0u64;
@@ -520,7 +523,7 @@ fn walk_tar<E>(
             let (head, tail) = path.split_once('/').unwrap_or((path, ""));
             match &first_folder {
                 Some(first) if first != head => return Err(outside()),
-                None => first_folder = Some(std::string::String::from(head)),
+                None => first_folder = Some(alloc::string::String::from(head)),
                 Some(_) => {}
             }
             tail
@@ -569,7 +572,7 @@ fn walk_tar<E>(
                     return Err(outside());
                 }
             }
-            seen.insert(std::string::String::from(rel), kind);
+            seen.insert(alloc::string::String::from(rel), kind);
         }
         if dir {
             if !rel.is_empty() {
@@ -652,7 +655,7 @@ where
 {
     let limits = &limits.bounded();
     let inflate = Inflate { most_out: limits.most_inflated, most_ratio: limits.most_ratio, most_header: 4096 };
-    let mut input = std::vec::Vec::new();
+    let mut input = alloc::vec::Vec::new();
     gzip_member(archive, inflate, |part| {
         input.extend_from_slice(part);
         Ok(())

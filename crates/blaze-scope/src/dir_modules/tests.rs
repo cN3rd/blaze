@@ -1,5 +1,7 @@
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::{Alloc, Bump, testing::bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::testing::bump;
 use blaze_surface::{ChildModDecl, DirModuleError, Edition, WrittenVis, discover_dir_modules};
 use blaze_zir::file_items::{Outline, outline};
 

@@ -5,7 +5,7 @@
 //!   `CaptureProj::Deref` so the `Box` itself is moved (RFC 2229: moving a part out of `Box` would
 //!   leave the outer owner responsible for freeing the allocation).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{check_body, clauses};
 use crate::body::{Expr, IntSuffix};

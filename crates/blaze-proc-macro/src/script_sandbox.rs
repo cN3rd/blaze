@@ -909,7 +909,7 @@ pub struct ScriptSandbox {
     pub(crate) c_trees: GuardedVec<'static, (u32, String, GuardedVec<'static, (String, String)>)>,
     /// The `OUT_DIR` states the deferred requests saw, and the bytes of their files by digest
     /// (blaze-build-script outputs.rs, THE C INPUTS).
-    pub(crate) c_states: blaze_own::cap::Vec<OutState>,
+    pub(crate) c_states: std::vec::Vec<OutState>,
     pub(crate) c_held: BTreeMap<[u8; 32], Vec<u8>>,
     c_held_bytes: u64,
     /// `OUT_DIR`'s edit count when the last state was taken, and that state.
@@ -1074,7 +1074,7 @@ impl ScriptSandbox {
             exit: None,
             c_requests: GuardedVec::new_in(alloc),
             c_trees: GuardedVec::new_in(alloc),
-            c_states: blaze_own::cap::Vec::new(),
+            c_states: std::vec::Vec::new(),
             c_held: BTreeMap::new(),
             c_held_bytes: 0,
             c_snapped: None,
@@ -1741,7 +1741,7 @@ pub fn git_answer(tree: &Tree, folder: &str, words: &[&str], alloc: Alloc<'_>) -
 /// The nearest marker consumed by git.rs `find`, relative to the granted tree.
 /// A .git directory without a readable HEAD does not bind the question.
 pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str, alloc: Alloc<'_>) -> &'f str {
-    let mut marker = blaze_own::cap::String::new();
+    let mut marker = std::string::String::new();
     while !folder.is_empty() {
         marker.clear();
         marker.push_str(folder);
@@ -1794,7 +1794,7 @@ pub(crate) struct GitView<'s> {
     tree: &'s Tree,
     reads: Option<&'s mut Vec<Read>>,
     /// Folders (relative to the root) proven real by `lstat`; sorted by bytes.
-    real_folders: blaze_own::cap::Vec<blaze_own::cap::String>,
+    real_folders: std::vec::Vec<std::string::String>,
     fault: Option<git::Refused>,
     counts: GitCounts,
 }
@@ -1825,7 +1825,7 @@ impl<'s> GitView<'s> {
         GitView {
             tree,
             reads: None,
-            real_folders: blaze_own::cap::Vec::new(),
+            real_folders: std::vec::Vec::new(),
             fault: None,
             counts: GitCounts::default(),
         }
@@ -1870,7 +1870,7 @@ impl<'s> GitView<'s> {
                 }
             }
             {
-                let known = blaze_own::cap::String::from(folder);
+                let known = std::string::String::from(folder);
                 self.real_folders.insert(at, known);
             }
         }
@@ -1906,7 +1906,7 @@ impl GitFiles for GitView<'_> {
     /// command's opens). A link on the way, or as the file, is refused, never followed: git
     /// reads its own files and an ignore or attributes file through no link either, and a link
     /// out of the tree was refused before as well.
-    fn read(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read(&mut self, rel: &str, into: &mut std::vec::Vec<u8>, alloc: Alloc<'_>) -> bool {
         self.count_read(rel);
         let tree: &Tree = self.tree;
         if let Tree::Dir(root) = tree {
@@ -1975,7 +1975,7 @@ impl GitFiles for GitView<'_> {
         true
     }
 
-    fn read_range(&mut self, rel: &str, at: u64, raw_len: u64, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read_range(&mut self, rel: &str, at: u64, raw_len: u64, into: &mut std::vec::Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Ok(len) = usize::try_from(raw_len) else { return false };
         let tree: &Tree = self.tree;
         match tree {
@@ -2164,7 +2164,7 @@ impl GitFiles for GitView<'_> {
         }
     }
 
-    fn list<'a>(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<blaze_build_script::guarded::GuardedString<'a>>, alloc: Alloc<'a>) {
+    fn list<'a>(&mut self, rel: &str, into: &mut std::vec::Vec<blaze_build_script::guarded::GuardedString<'a>>, alloc: Alloc<'a>) {
         self.counts.lists = self.counts.lists.saturating_add(1);
         let tree: &Tree = self.tree;
         if let Tree::Dir(root) = tree {
@@ -2240,7 +2240,7 @@ impl GitFiles for GitView<'_> {
     }
 
     /// A link contributes its own bytes even when its target is outside the tree.
-    fn read_link(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), git::LinkUnread> {
+    fn read_link(&mut self, rel: &str, into: &mut std::vec::Vec<u8>) -> Result<(), git::LinkUnread> {
         let tree: &Tree = self.tree;
         let Tree::Dir(root) = tree else { return Err(git::LinkUnread::NotALink) };
         let path = self.inside(root, rel).ok_or(git::LinkUnread::NotALink)?;

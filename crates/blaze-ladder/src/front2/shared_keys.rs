@@ -49,7 +49,8 @@
 
 use blaze_expand::{Delim, TokenKind, cfg_predicate_at, lex};
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::guarded::dedup_sorted;
 use blaze_scope::resolve::{At, Names};

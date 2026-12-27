@@ -59,9 +59,9 @@ pub fn parse(text: &str) -> Result<Vec<u64>, TextError> {
     }
     Ok(out)
 }
-pub fn parse_in<A: Allocator>(text: &str, alloc: A) -> Result<blaze_own::Vec<u64, A>, TextError> {
+pub fn parse_in<A: Allocator>(text: &str, alloc: A) -> Result<std::vec::Vec<u64, A>, TextError> {
     let values = parse(text)?;
-    let mut out = blaze_own::Vec::new_in(alloc);
+    let mut out = std::vec::Vec::new_in(alloc);
     out.extend_from_slice(&values);
     Ok(out)
 }

@@ -1,5 +1,5 @@
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use core::mem::ManuallyDrop;
 use crate::error::{StreamError, Table};
 
@@ -127,7 +127,9 @@ impl<T: Eq> Eq for GuardedVec<T> {}
 #[cfg(test)]
 #[test]
 fn guard_can_shorten_both_lifetimes_and_release_storage() {
-    use blaze_own::{Erased, testing::{Counting, heap}};
+    use blaze_own::Erased;
+    use blaze_own::testing::Counting;
+    use blaze_own::testing::heap;
 
     // Test the guard independently of the element variance of cap::Vec.
     struct Column<'a> {

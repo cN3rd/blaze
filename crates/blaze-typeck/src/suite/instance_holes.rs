@@ -11,7 +11,7 @@
 //! (census classes 37 and 35). Each case holds back one question and wants it named; its
 //! control answers the question and wants the plain answer.
 
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use blaze_own::testing::TestHeap;
 
 use crate::ids::{ItemKey, List, Name};

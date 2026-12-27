@@ -7,7 +7,8 @@
 // #![blaze::sans_io]
 
 use alloc::string::ToString;
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
 use super::record::Validator;

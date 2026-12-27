@@ -50,7 +50,7 @@ mod tests {
     #[test]
     fn thread_locals_round_trips_and_a_cut_is_refused() {
         let told = Down::ThreadLocals { descriptor: Symbol([0xd5; 32]), ender: Symbol([0xe7; 32]) };
-        let mut out = std::vec::Vec::new();
+        let mut out = alloc::vec::Vec::new();
         told.encode(4, &mut out).expect("ThreadLocals encodes");
         let (item, took) = super::super::split(&out).expect("a frame").expect("a whole frame");
         assert_eq!(took, out.len(), "one frame");

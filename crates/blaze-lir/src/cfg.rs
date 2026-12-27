@@ -8,7 +8,10 @@
 use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
+use blaze_own::cap;
 
 use crate::{
     Block, GuardedVec, Ty, View,
@@ -321,8 +324,8 @@ fn distinct_edges<'a>(
 /// Distinct predecessors from all blocks, in block order. Unlike
 /// [`CfgAnalysis::preds`], includes predecessors unreachable from entry.
 pub(crate) struct AllPreds<A: Allocator> {
-    offsets: blaze_own::cap::Vec<u32>,
-    data: blaze_own::cap::Vec<u32>,
+    offsets: alloc::vec::Vec<u32>,
+    data: alloc::vec::Vec<u32>,
     storage: blaze_own::Erased<A>,
 }
 
@@ -554,9 +557,9 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         let (parent, rest) = rest.split_at_mut(blocks);
         let (bucket, path) = rest.split_at_mut(blocks);
         let unseen: DomNode = DomNode { semi: NONE, label: NONE, ancestor: NONE };
-        let mut nodes = {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) };
+        let mut nodes = {  alloc::vec::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) };
         let mut rpo: Vec<u32, A> = Vec::with_capacity_in(blocks, alloc);
-        let mut stack = {  blaze_own::cap::Vec::with_capacity(blocks) };
+        let mut stack = {  alloc::vec::Vec::with_capacity(blocks) };
         if root_ix < blocks {
             *nodes.get_mut(root_ix)? = DomNode::discovered(root, 0);
             *vertex.get_mut(0)? = root;
@@ -724,8 +727,8 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         }
 
         if self.blocks <= EXACT_LOOP_MAX_BLOCKS {
-            let mut stamp = {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) };
-            let mut work = { blaze_own::cap::Vec::new() };
+            let mut stamp = {  alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) };
+            let mut work = { alloc::vec::Vec::new() };
             let mut cur_stamp = 0u32;
 
             for &hdr in &self.rpo {
@@ -789,7 +792,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         } else {
             // O(V + E) RPO-interval prefix-sum fallback for mega-functions (`blocks > 4096`).
             let rpo_len = self.rpo.len();
-            let mut max_latch_rank = {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) };
+            let mut max_latch_rank = {  alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) };
             for (rank, &b) in self.rpo.iter().enumerate() {
                 let rank_u32 = usize_u32(rank);
                 for &s in self.succs(b) {
@@ -803,7 +806,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                     }
                 }
             }
-            let mut depth_diff = {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) };
+            let mut depth_diff = {  alloc::vec::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) };
             for (sr, &latch) in max_latch_rank.iter().enumerate() {
                 if latch != NONE {
                     if let Some(s) = depth_diff.get_mut(sr) {

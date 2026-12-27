@@ -38,7 +38,11 @@ use blaze_format::FormatError;
 use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
 use crate::guarded::GuardedVec;
-use blaze_own::{Alloc, Arena, Bump, Int, blaze_int::idx};
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::Bump;
+use blaze_own::Int;
+use blaze_own::blaze_int::idx;
 use blaze_surface::{Edition, ScopeBuilder, ScopeView};
 
 use super::edit::{MemberRefusal, MemberRefusalOf, Members, OneGroup, OneGroupRefusal, Solved};

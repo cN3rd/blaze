@@ -28,7 +28,7 @@
 
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use crate::guarded::OwnedVec;
-use blaze_own::{Alloc};
+use blaze_own::Alloc;
 use blaze_surface::{Edition, Range};
 use blaze_typeck::region_facts::{ClauseRegions, HeadRegions, Outlives};
 use blaze_typeck::regions::{Arity, LifetimeParams, Region, RegionCol, RegionError, each_slot_node, region_arity, slots as slot_count};

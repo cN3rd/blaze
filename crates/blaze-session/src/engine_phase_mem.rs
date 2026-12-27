@@ -83,7 +83,8 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use blaze_engine::{STAGES, Stage};
 use blaze_mem::{LiveAtDrop, MemError, Root, RootOpts, Tag};
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 
 /// The most a request's arena takes: address space, committed as used (blaze-mem root.rs), so a
 /// cap, not a reservation; the request's frame's ([`crate::engine_check::REQUEST_FRAME`]).

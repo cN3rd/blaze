@@ -193,7 +193,7 @@ pub(crate) fn render<'a>(
         return out;
     }
     let is_written = |b: u32| written.get(idx(b)).copied().unwrap_or(false);
-    let mut event_storage = blaze_own::cap::Vec::new();
+    let mut event_storage = alloc::vec::Vec::new();
     let events = &mut event_storage;
     for (b, block) in (0u32..u32::MAX).zip(nested.blocks.iter()) {
         let inlined = matches!(outer, Outer::Inline { .. }) && b == 0;

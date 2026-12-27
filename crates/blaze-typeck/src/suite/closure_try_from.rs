@@ -42,7 +42,7 @@
 //! Were the output not deduced, the `From` goal would have a variable for its `Self` and must
 //! stay pending until the call's bound fixes it, never be judged on its own.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

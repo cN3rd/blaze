@@ -74,7 +74,7 @@ use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{TextAt, ZirBodyView, form as lf, head};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_surface::Range;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, Name, PNode, PTy, PTys};

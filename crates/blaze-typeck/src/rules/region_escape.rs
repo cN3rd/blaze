@@ -14,7 +14,8 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_ty::region_ty::{
     EscapeReason, EscapeVerdict, LexicalRegionId, RegionAnalysis, RegionAnalysisError, RegionScope,
     RegionTyId,

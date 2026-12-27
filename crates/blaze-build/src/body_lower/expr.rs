@@ -6,7 +6,10 @@ use blaze_typeck::typed_body::{
     CastKind, ConstKind, LocalKind, Operand, PlaceId, Proj, Range, Span, StmtKind, SuspendKind, SwitchCase,
     UnOp, Unwind, Value, ref_flags, ref_kind,
 };
-use blaze_own::{Alloc, DropWith, cap::Vec as CapVec, blaze_int::idx};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use alloc::vec::Vec as CapVec;
+use blaze_own::blaze_int::idx;
 #[cfg(feature = "regex")]
 use blaze_own::blaze_int::Cast;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
@@ -4398,7 +4401,8 @@ mod record_multi_spread_tests {
         StmtKind, StructBase, StructField, UintTy, Value, shift_upper_bound, signed_shift_count,
         wrapping_shift_reduction,
     };
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
     use blaze_typeck::fixture::{Bb, Fx};
     use blaze_typeck::{InferCtx, IntSuffix, IntTy, Needs, Outcome, PortableTys};
     use crate::test_fixtures::Fixture;

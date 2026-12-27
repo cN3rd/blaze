@@ -15,7 +15,9 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, CloneIn, DropWith};
+use blaze_own::Alloc;
+use blaze_own::CloneIn;
+use blaze_own::DropWith;
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_ty::GuardedVec;
 use crate as tc;
@@ -190,7 +192,7 @@ fn typeck_item<'a>(
 
 fn record_param_callables(
     signature: &ZirBodyView<'_>,
-    out: &mut blaze_own::Vec<(usize, tc::effect_row::Callable), Alloc<'_>>,
+    out: &mut alloc::vec::Vec<(usize, tc::effect_row::Callable), Alloc<'_>>,
 ) -> Result<(), Refused> {
     let rows = signature.fn_param_rows().ok_or(BadRow { column: "function parameters", tag: u16::MAX })?;
     for (slot, &row) in signature.rows(rows)?.iter().enumerate() {
@@ -443,7 +445,7 @@ pub trait Types {
 pub enum LetLayer {
     /// A `&` or `&mut` expression: the made type's layer is a reference.
     Ref,
-    /// A call of the path `Box::new` (or `std::boxed::Box::new`, `alloc::boxed::Box::new`) with
+    /// A call of the path `Box::new` (or `alloc::boxed::Box::new`, `alloc::boxed::Box::new`) with
     /// one argument: the made type's layer is an ADT whose first type argument is the boxed
     /// type. Which ADT is checked where types are known (borrow lowering closure.rs
     /// `let_layers_typed`: the call's type is the owned box).
@@ -682,7 +684,7 @@ pub enum PathNs {
 pub struct Guarded<'a, T> {
     inner: (T, Alloc<'a>),
     // Cache replay can reconstruct syntax without borrowing the original type table.
-    pub(crate) projected: Option<blaze_own::Box<BodyMetadata<'a>, Alloc<'a>>>,
+    pub(crate) projected: Option<alloc::boxed::Box<BodyMetadata<'a>, Alloc<'a>>>,
 }
 
 impl<'a, T> Guarded<'a, T> {
@@ -2451,7 +2453,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    /// Whether `callee` is written as the path `Box::new`, `std::boxed::Box::new` or
+    /// Whether `callee` is written as the path `Box::new`, `alloc::boxed::Box::new` or
     /// `alloc::boxed::Box::new` (generic arguments on `Box` allowed, none on `new`): a
     /// [`LetLayer::Box`]. The spelling only; what `Box` names is checked where types are known
     /// (borrow lowering closure.rs `let_layers_typed`), so a shadowing `Box` records a layer

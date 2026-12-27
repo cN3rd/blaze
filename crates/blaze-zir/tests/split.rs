@@ -2,7 +2,8 @@
 mod support;
 
 use support::guarded;
-use blaze_own::{cap::Vec, testing::heap};
+use std::vec::Vec;
+use blaze_own::testing::heap;
 use blaze_zir::{Speculated, chunk_starts, join, speculate, split_top_level};
 
 /// On every file of library/, joining speculative chunks gives the serial split.

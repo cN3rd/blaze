@@ -25,7 +25,8 @@
 //! table, in [`super::strs`]).
 
 use blaze_int::Int;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::bits::{BLOCK, PAD};
 use super::block::{self, ENTRY, Entry, GetCost, Plan, Scheme};

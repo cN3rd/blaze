@@ -791,7 +791,7 @@ pub fn answer<'a, C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(probe: &Pr
 pub mod fake {
     use core::cell::Cell;
 
-    use blaze_own::cap::Vec as CapVec;
+    use std::vec::Vec as CapVec;
     use blaze_own::Alloc;
 
     use crate::guarded::{Guarded, GuardedString, GuardedVec, Scratch, guard};

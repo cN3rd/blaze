@@ -9,7 +9,7 @@
 //! `Expectation::HasType(Path)` into `match`, causing `IncompatibleArms` (`found PathBuf,
 //! expected Path`) on the second arm.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::IntSuffix;

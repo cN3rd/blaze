@@ -10,11 +10,12 @@
 //! - depth: 100,000 nested parentheses and 100,000 nested binary operators check without
 //!   growing the native stack.
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_own::testing::TestHeap;
 use std::format;
-use std::string::String;
+use alloc::string::String;
 
 use crate::body::{BinOp, BindAnn, BodyView, Expr, IntSuffix, Lit, Pat, Stmt};
 use crate::columns::Checked;
@@ -328,14 +329,14 @@ fn an_answer_not_read_changes_nothing() {
     blaze_sim::check(Config::cases(300), |tape: &Tape| read_list_property(tape, Plant::None));
 }
 
-fn walked_result(case: &Case, world: &ToyWorld, plant: Plant) -> Result<(std::vec::Vec<crate::ty::TyView>, ReadList<'static>), Broke> {
+fn walked_result(case: &Case, world: &ToyWorld, plant: Plant) -> Result<(alloc::vec::Vec<crate::ty::TyView>, ReadList<'static>), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut ty = InferCtx::new_in(alloc);
     let reads = Reads::new_in(world, alloc);
     let mut machine = Machine::new_in(case.body.view(world.owner, case.root), reads, &mut ty, plant, alloc)
         .map_err(|e| Broke::Harness(format!("start walk: {e:?}")))?;
     crate::walk(&mut machine, None).map_err(|e| Broke::Harness(format!("walk: {e:?}")))?;
-    let mut types = std::vec::Vec::with_capacity(machine.expr_ty.len());
+    let mut types = alloc::vec::Vec::with_capacity(machine.expr_ty.len());
     for &expr_ty in machine.expr_ty.iter() {
         let resolved = machine.ty.shallow_resolve(expr_ty);
         types.push(machine.ty.view(resolved));
@@ -847,7 +848,7 @@ struct SigWorld<'a> {
     nominal: Option<crate::comptime_types::ComptimeAlias<'a>>,
     owner: ItemKey,
     types: crate::portable::PortableTys<'a>,
-    inputs: blaze_own::Vec<crate::portable::PTy, Alloc<'a>>,
+    inputs: alloc::vec::Vec<crate::portable::PTy, Alloc<'a>>,
     output: crate::portable::PTy,
 }
 
@@ -859,7 +860,7 @@ impl<'a> SigWorld<'a> {
         output: crate::portable::PTy,
         alloc: Alloc<'a>,
     ) -> SigWorld<'a> {
-        let mut ins = blaze_own::Vec::with_capacity_in(inputs.len(), alloc);
+        let mut ins = alloc::vec::Vec::with_capacity_in(inputs.len(), alloc);
         ins.extend_from_slice(inputs);
         SigWorld { owner, types, inputs: ins, output, nominal: None }
     }
@@ -1330,7 +1331,7 @@ fn structural_records_literal_field_update_and_destructure() {
         // 11: block
         Expr::Block { stmts: List { start: 0, len: 4 }, tail: Some(ExprId(10)), scope: ScopeId(0) },
     ];
-    let mut expr_ranges = blaze_own::Vec::with_capacity_in(exprs.len(), alloc);
+    let mut expr_ranges = alloc::vec::Vec::with_capacity_in(exprs.len(), alloc);
     for i in 0..exprs.len() {
         expr_ranges.push(Range { start: 100 + ordinal(i), end: 101 + ordinal(i) });
     }
@@ -2150,12 +2151,12 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
     const N_LETS: usize = 1024;
     const N_CLOSURES: usize = 16;
 
-    let mut pats = std::vec::Vec::with_capacity(N_LETS + N_CLOSURES);
-    let mut pat_ranges = std::vec::Vec::with_capacity(N_LETS + N_CLOSURES);
-    let mut exprs = std::vec::Vec::with_capacity(N_LETS + N_CLOSURES * 2 + 2);
-    let mut expr_ranges = std::vec::Vec::with_capacity(N_LETS + N_CLOSURES * 2 + 2);
-    let mut stmts = std::vec::Vec::with_capacity(N_LETS + N_CLOSURES);
-    let mut stmt_list = std::vec::Vec::with_capacity(N_LETS + N_CLOSURES);
+    let mut pats = alloc::vec::Vec::with_capacity(N_LETS + N_CLOSURES);
+    let mut pat_ranges = alloc::vec::Vec::with_capacity(N_LETS + N_CLOSURES);
+    let mut exprs = alloc::vec::Vec::with_capacity(N_LETS + N_CLOSURES * 2 + 2);
+    let mut expr_ranges = alloc::vec::Vec::with_capacity(N_LETS + N_CLOSURES * 2 + 2);
+    let mut stmts = alloc::vec::Vec::with_capacity(N_LETS + N_CLOSURES);
+    let mut stmt_list = alloc::vec::Vec::with_capacity(N_LETS + N_CLOSURES);
 
     let mk_bind = |name: &'static str| Pat::Bind {
         ann: BindAnn { mutable: false, by_ref: None },
@@ -2183,7 +2184,7 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
         stmt_list.push(s_id);
     }
 
-    let mut closure_ids = std::vec::Vec::with_capacity(N_CLOSURES);
+    let mut closure_ids = alloc::vec::Vec::with_capacity(N_CLOSURES);
     for c in 0..N_CLOSURES {
         let cap_pat = PatId(ordinal(c * 17 % N_LETS));
         let body_e = ExprId(ordinal(exprs.len()));

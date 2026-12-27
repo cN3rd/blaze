@@ -36,7 +36,6 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 
-#[cfg(test)]
 extern crate alloc;
 
 pub mod cells;

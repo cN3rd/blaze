@@ -4,7 +4,7 @@ use core::alloc::Allocator;
 
 use blaze_driver::body_facts::{self, BodyFactsRecord};
 pub(crate) use blaze_driver::body_facts::{BodyFactsError, Class};
-use blaze_own::Vec;
+use std::vec::Vec;
 
 /// A body's run facts as [`read`] gives them: the class, covered items' keys, typed record key,
 /// Stage A `BZAIR01` body IR CAS key, and content-addressed `BSD1` semantic-deps key in place.

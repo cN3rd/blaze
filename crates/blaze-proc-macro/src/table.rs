@@ -30,8 +30,9 @@ use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use blaze_expand::atoms::{ATOM, Atoms, AtomsBuilder, Checked};
 use blaze_expand::{Ctx, Edition, Produced, ReadAnswer, ReadKind, Reads, TokenOrigin, TokenStream};
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, SharedAlloc};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use std::vec::Vec as CapVec;
 use parking_lot::Mutex as Lock;
 use crate::guarded::Scratch;
 #[cfg(test)]

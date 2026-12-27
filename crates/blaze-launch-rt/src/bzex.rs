@@ -1790,7 +1790,7 @@ mod extent_tests {
                 let mut bytes = image(4096);
                 let area = u64::from(Geometry::for_page_size(4096).expect("geometry").area_start);
                 let placed = eh::Placed { entry_at: area + 8192, code_at: area, personality: Some(128) };
-                let mut out = blaze_own::cap::Vec::new();
+                let mut out = std::vec::Vec::new();
                 let entry = eh::entry(&unwind, placed, &mut (&mut out, alloc)).expect("entry");
                 let out = out.as_mut_slice();
                 let len = entry.lsda.unwrap_or(out.len());

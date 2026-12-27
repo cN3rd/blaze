@@ -28,7 +28,7 @@ use core::fmt;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 
 use crate::guarded::GuardedVec;

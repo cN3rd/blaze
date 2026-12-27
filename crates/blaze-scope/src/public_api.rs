@@ -7,7 +7,7 @@
 use hashbrown::HashSet;
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_surface::{BuildError, ImplFlags, ItemKind, WrittenVis};
 
 use crate::crate_scope::{CrateScope, RecordRead};

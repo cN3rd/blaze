@@ -20,7 +20,8 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, blaze_int::Cast};
+use blaze_own::Alloc;
+use blaze_own::blaze_int::Cast;
 use blaze_ty::pat_ty::{
     AssocRefinement, AssumeBoundsHint, IdxIntTy, IndexBoundError, IndexBoundProof,
     IndexRefinementArg, IntInterval, IntPatTy, LenRefinedIdx, SoaColumnLayout, SymLen,
@@ -191,32 +192,32 @@ struct NarrowEntry {
 /// for LIR. Growth and teardown use the caller’s allocation grant.
 pub(crate) struct SoaLenEnv {
     /// Iterative union-find parent table indexed by `SymLen.0`.
-    parents: blaze_own::cap::Vec<u32>,
+    parents: alloc::vec::Vec<u32>,
     /// Statically known inclusive minimum length per canonical `SymLen` class (`0` when unknown).
-    min_lens: blaze_own::cap::Vec<u128>,
+    min_lens: alloc::vec::Vec<u128>,
     /// Statically known exact compile-time length per canonical `SymLen` class (e.g. `[T; N]`).
-    exact_lens: blaze_own::cap::Vec<Option<u128>>,
+    exact_lens: alloc::vec::Vec<Option<u128>>,
     /// Current symbolic length for each tracked container or `Soa<T>` column.
-    containers: blaze_own::cap::Vec<(ContainerRef, SymLen)>,
+    containers: alloc::vec::Vec<(ContainerRef, SymLen)>,
     /// Lexical stack of index narrowings and invalidations.
-    narrowings: blaze_own::cap::Vec<NarrowEntry>,
+    narrowings: alloc::vec::Vec<NarrowEntry>,
     /// Proof witnesses emitted by [`check_soa_column_index`] and Flux [`TraitIndexRefinement`]
     /// discharge for LIR lowering.
-    witnesses: blaze_own::cap::Vec<BoundsCheckElided>,
+    witnesses: alloc::vec::Vec<BoundsCheckElided>,
     /// LIR `Op::Assume` hints consumed from discharged Flux [`IndexBoundProof`] tokens.
-    assume_hints: blaze_own::cap::Vec<(ExprId, AssumeBoundsHint)>,
+    assume_hints: alloc::vec::Vec<(ExprId, AssumeBoundsHint)>,
 }
 
 impl SoaLenEnv {
     pub(crate) const fn new() -> Self {
         Self {
-            parents: blaze_own::cap::Vec::new(),
-            min_lens: blaze_own::cap::Vec::new(),
-            exact_lens: blaze_own::cap::Vec::new(),
-            containers: blaze_own::cap::Vec::new(),
-            narrowings: blaze_own::cap::Vec::new(),
-            witnesses: blaze_own::cap::Vec::new(),
-            assume_hints: blaze_own::cap::Vec::new(),
+            parents: alloc::vec::Vec::new(),
+            min_lens: alloc::vec::Vec::new(),
+            exact_lens: alloc::vec::Vec::new(),
+            containers: alloc::vec::Vec::new(),
+            narrowings: alloc::vec::Vec::new(),
+            witnesses: alloc::vec::Vec::new(),
+            assume_hints: alloc::vec::Vec::new(),
         }
     }
 
@@ -886,7 +887,7 @@ impl SoaSplitBorrowCheck {
         soa: PatId,
         accesses: &[SoaColumnAccess],
         alloc: Alloc<'_>,
-    ) -> Result<blaze_own::cap::Vec<BoundsCheckElided>, SoaSplitBorrowError> {
+    ) -> Result<alloc::vec::Vec<BoundsCheckElided>, SoaSplitBorrowError> {
         for (i, &acc_a) in accesses.iter().enumerate() {
             if plan.place_of(acc_a.field_id).is_none() {
                 return Err(SoaSplitBorrowError::UnknownField { field_id: acc_a.field_id });
@@ -1514,7 +1515,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         k: ItemKey,
         args: TyList,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
         let Some(adt) = self.reads.adt(k)? else {
             return Ok(None);
         };
@@ -1554,7 +1555,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         schema: RecordSchema,
         field_tys: TyList,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
         let n = self.ty.list_len(field_tys);
         if n == 0 || n > u32::from(u16::MAX) + 1 {
             return Ok(None);
@@ -1599,7 +1600,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn soa_layout_for_row(
         &mut self,
         row: SoaRowKind,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
         match row {
             SoaRowKind::Adt(k, args) => self.soa_layout_for_adt(k, args),
             SoaRowKind::Record(schema, fields) => self.soa_layout_for_record(schema, fields),

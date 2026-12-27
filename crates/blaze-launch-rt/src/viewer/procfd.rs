@@ -39,7 +39,7 @@ pub(super) fn gather(pid: u32, alloc: Alloc<'_>) -> Result<Resources<'_>, Resour
 #[cfg(target_os = "macos")]
 mod macos_procfd {
     use blaze_own::Alloc;
-    use blaze_own::cap::Vec;
+    use std::vec::Vec;
     use rustix::io::Errno;
     use libc::{self, proc_fdinfo};
 
@@ -163,7 +163,8 @@ use core::fmt::Write as _;
 use std::{fs, io, os::unix::ffi::OsStrExt};
 
 #[cfg(target_os = "linux")]
-use blaze_own::{FixedString, cap::Vec};
+use blaze_own::FixedString;
+use std::vec::Vec;
 
 
 #[cfg(target_os = "linux")]

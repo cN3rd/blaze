@@ -390,8 +390,8 @@ pub(crate) fn copy_standing_rows(
     if !stands {
         return false;
     }
-    let mut existing: blaze_own::BTreeSet<(LeafKind, &str), &Frame> =
-        blaze_own::BTreeSet::new_in(frame);
+    let mut existing: std::collections::BTreeSet<(LeafKind, &str), &Frame> =
+        std::collections::BTreeSet::new_in(frame);
     for leaf in to.rows.iter() {
         if matches!(leaf.kind, LeafKind::MacroFiles | LeafKind::MacroFile | LeafKind::MacroFolder) {
             existing.insert((leaf.kind, to.path(leaf)));

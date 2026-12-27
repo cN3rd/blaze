@@ -41,7 +41,8 @@
 
 use blaze_flow::flow::Origin;
 use blaze_flow::ScratchVec;
-use blaze_own::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
 use blaze_typeck::region_facts::{ClauseView, Outlives, RegionFacts, UnreadWhy};
 use blaze_typeck::regions::{NotKnown, Region, Unknown, region_arity};
 use blaze_typeck::{ExprId, ItemKey, List, Name, PNode, PTy, PTys};

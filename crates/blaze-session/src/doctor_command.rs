@@ -3,7 +3,10 @@
 use core::fmt::{self, Write as _};
 
 use blaze_cas::plain::{self, Entry, PlaceName, ENTRY, FOOTER, HEADER};
-use blaze_own::{Alloc, Erased, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::String;
+use std::vec::Vec;
 use blaze_paths::home::names::{BINS, BINS_CURRENT, BINS_GENERATIONS, BINS_PREVIOUS};
 use blaze_report::frame::{self, Caps, FixBox, FixOption};
 use blaze_report::palette::{Depth, Ground, Token};
@@ -679,8 +682,8 @@ fn collect_doctor_snapshot(
     Ok(snapshot)
 }
 
-fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) -> Result<blaze_own::cap::String, CliError> {
-    let mut output = blaze_own::cap::String::new();
+fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) -> Result<std::string::String, CliError> {
+    let mut output = std::string::String::new();
     let theme = Theme {
         depth: match caps.colour {
             frame::Colour::None => Depth::None,

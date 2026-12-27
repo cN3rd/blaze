@@ -25,7 +25,9 @@ use blaze_fetch::fetch::{Outcome, Why};
 use blaze_fetch::plan::Unit;
 use blaze_fetch::Failed;
 use blaze_id::ContentId;
-use blaze_own::{Alloc, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::String;
+use alloc::vec::Vec;
 use blaze_text::Writes as _;
 
 use crate::key::{Kind, Name};
@@ -140,7 +142,8 @@ mod tests {
     use blaze_fetch::UnpackError;
     use blaze_fetch::Oid;
     use blaze_manifest::lock::LockId;
-    use blaze_own::{AllocFailure, String};
+    use blaze_own::AllocFailure;
+    use blaze_own::String;
     use blaze_text::Writes as _;
 
     use super::{Made, index, made, name, unit_of};

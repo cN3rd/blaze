@@ -2,7 +2,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::{GuardedVec, guard_vec};
 
 use super::{

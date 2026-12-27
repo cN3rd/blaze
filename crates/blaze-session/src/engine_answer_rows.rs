@@ -5,7 +5,7 @@ use core::fmt;
 
 use blaze_core::Driver;
 use blaze_drive::{Key, Name};
-use blaze_own::Vec;
+use std::vec::Vec;
 
 use crate::CliError;
 
@@ -241,7 +241,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
     use blaze_engine::{CellId, Planned};
     use blaze_ids::ContentId;
     use blaze_own::Alloc;
-    use blaze_own::cap::Vec as CapVec;
+    use std::vec::Vec as CapVec;
 
     use super::{Key, Name};
     use crate::engine_answer::Facts;

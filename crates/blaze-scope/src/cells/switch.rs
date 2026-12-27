@@ -3,7 +3,8 @@
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use crate::guarded::{Guarded, GuardedVec, guard};
-use blaze_own::{Alloc, Bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
 
 use blaze_surface::{ScopeBuilder, ScopeView};
 

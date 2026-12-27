@@ -52,7 +52,7 @@ use std::{
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_mem::Tag as MemTag;
-use blaze_own::{blaze_int::idx};
+use blaze_own::blaze_int::idx;
 use rustix::io::Errno;
 use std::alloc::Global;
 

@@ -28,7 +28,7 @@ use foldhash::fast::FixedState;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::planted::{Planted, Plants};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::model::{
     AbiRow, BaseRow, ConstRow, DeclKind, DeclsBuilder, EnumRow, FieldRow, FnRow, HeaderRow, MOST_DEPTH, MacroRow,

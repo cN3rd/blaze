@@ -12,7 +12,8 @@ use core::cell::RefCell;
 use blaze_id::{ContentId, ItemKey};
 use blaze_mem::{Frame, Tag};
 use crate::guarded::GuardedVec;
-use blaze_own::{Erased, Int};
+use blaze_own::Erased;
+use blaze_own::Int;
 use blaze_surface::Namespace;
 
 use super::names_cells::{BEFORE, Side, family};

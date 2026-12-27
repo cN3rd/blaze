@@ -17,7 +17,9 @@ use core::fmt::Write as _;
 
 use blaze_mem::{Frame, Tag};
 use crate::guarded::{GuardedString, GuardedVec};
-use blaze_own::{Alloc, Erased, Int};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::Int;
 
 use super::entry::input;
 use crate::graph::Sysroot;

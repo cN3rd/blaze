@@ -25,7 +25,7 @@
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_own::Alloc;
 
 use crate::guarded::guard;

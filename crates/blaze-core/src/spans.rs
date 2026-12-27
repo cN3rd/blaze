@@ -36,7 +36,8 @@ use std::{
     sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering},
 };
 
-use blaze_own::{LenIdx as _, cap};
+use blaze_own::LenIdx as _;
+use blaze_own::cap;
 
 use crate::{Cache, FileName, IoError};
 
@@ -694,7 +695,8 @@ mod tests {
 
     #[test]
     fn wrapping_byte_ranges_are_refused_before_pointer_arithmetic() {
-        use blaze_own::{DropWith, testing::heap};
+        use blaze_own::DropWith;
+        use blaze_own::testing::heap;
 
         // SAFETY: no effect touches the memory.
         let mut memory = crate::ok(unsafe { Memory::new("small", 8) });

@@ -187,11 +187,11 @@ mod tests {
         assert_eq!(sorted.get(&99), None);
         assert_eq!(sorted.get(&101), None);
 
-        // Verify non-Copy keys (`std::string::String`) and `Borrow<str>` lookups work cleanly.
-        let mut owned_keys: Vec<(std::string::String, usize), _> = Vec::new_in(alloc);
-        owned_keys.push((std::string::String::from("charlie"), 3));
-        owned_keys.push((std::string::String::from("alpha"), 1));
-        owned_keys.push((std::string::String::from("bravo"), 2));
+        // Verify non-Copy keys (`alloc::string::String`) and `Borrow<str>` lookups work cleanly.
+        let mut owned_keys: Vec<(alloc::string::String, usize), _> = Vec::new_in(alloc);
+        owned_keys.push((alloc::string::String::from("charlie"), 3));
+        owned_keys.push((alloc::string::String::from("alpha"), 1));
+        owned_keys.push((alloc::string::String::from("bravo"), 2));
         let wrapped = SortedSlice::sort_and_wrap(&mut owned_keys);
         assert_eq!(wrapped.get("alpha"), Some(&1));
         assert_eq!(wrapped.get("bravo"), Some(&2));

@@ -8,7 +8,10 @@ use blaze_lir::{
     Block, Op, Ty, View,
     func::{Conv, ParamKind, Sig, SigId},
 };
-use blaze_own::{Alloc, BrandedAlloc, cap::{BrandedVec, Vec}};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::cap::BrandedVec;
+use alloc::vec::Vec;
 
 use crate::{ScratchVecGuard, scalar::vec_filled, scratch_vec};
 

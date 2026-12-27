@@ -54,11 +54,14 @@ use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::shelf_pins;
 use blaze_build_script::toolchain;
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Arc as OwnArc, SharedAlloc};
+use blaze_own::Alloc;
+use std::sync::Arc as OwnArc;
+use blaze_own::SharedAlloc;
 #[cfg(any(target_os = "linux", test))]
 use blaze_own::cap::{String, Vec};
 #[cfg(target_os = "linux")]
-use blaze_own::{Share as _, String as OwnString};
+use blaze_own::Share as _;
+use blaze_own::String as OwnString;
 use blaze_pins::CLANG_JSON;
 #[cfg(any(target_os = "linux", test))]
 use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};

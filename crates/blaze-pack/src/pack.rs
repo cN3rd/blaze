@@ -43,7 +43,12 @@ use alloc::vec::Vec as StdVec;
 use alloc::string::ToString;
 
 use blaze_ids::LtHash16;
-use blaze_own::{Alloc, AllocFailure, Bump, Int as _, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Bump;
+use blaze_own::Int as _;
+use alloc::vec::Vec;
+use blaze_own::cap;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 use std::io::{self, Read};
 use zstd::zstd_safe;
@@ -120,7 +125,7 @@ const RUST_DICT: &[u8] = concat!(
     "use std::path::{Path, PathBuf};\n",
     "use std::string::{String, ToString};\n",
     "use std::sync::{Arc, Mutex, RwLock};\n",
-    "use std::vec::Vec;\n",
+    "use alloc::vec::Vec;\n",
     "#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]\n",
     "#[cfg(target_arch = \"aarch64\")]\n#[cfg(target_arch = \"x86_64\")]\n",
     "#[cfg(target_os = \"linux\")]\n#[cfg(target_os = \"macos\")]\n#[cfg(target_os = \"windows\")]\n",

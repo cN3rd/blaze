@@ -36,7 +36,7 @@
 use core::fmt::{self, Write as _};
 
 use blaze_own::Alloc;
-use blaze_own::cap::String;
+use std::string::String;
 use crate::guarded::{Scratch, dedup_sorted};
 use blaze_run::guarded::GuardedVec;
 use blaze_run::head::{self, Head, HeadError, HeadRow, ReadDigest};
@@ -1484,7 +1484,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 }
 
 // Both status replacements lengthen the marker, so move the suffix once in place.
-fn replace_marker(line: &mut blaze_own::cap::Vec<u8>, at: usize, old: usize, marker: &[u8]) {
+fn replace_marker(line: &mut std::vec::Vec<u8>, at: usize, old: usize, marker: &[u8]) {
     let end = line.len();
     line.resize(end + (marker.len() - old), 0);
     line.copy_within(at + old..end, at + marker.len());

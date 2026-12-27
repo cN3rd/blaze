@@ -205,7 +205,7 @@ mod placed {
 
     use blaze_code::eh::Placed;
     use blaze_code::unwind::{Action, Frame, Row};
-    use blaze_own::cap::Vec;
+    use std::vec::Vec;
     use blaze_tier::Emitted;
 
     use super::super::{Registry, RunRegistry, Span, eh_bytes};

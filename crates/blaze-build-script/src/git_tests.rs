@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::git_store::{DeltaWhy, Kind, Oid, PackWhy, oid_of, store::StoreWhy};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use crate::guarded::GuardedString;
 use blaze_sim::{Broke, Config, Tape};
 
@@ -1049,7 +1049,7 @@ mod after {
     use core::fmt;
 
     use blaze_own::Alloc;
-    use blaze_own::cap::Vec;
+    use std::vec::Vec;
     use crate::guarded::GuardedString;
     use blaze_sim::{Broken, Config, Tape};
 

@@ -369,8 +369,8 @@ fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
 ) -> crate::GuardedVec<'a, usize> {
     let blocks = cfg.blocks;
     let mut visited = super::scratch_filled(blocks, false, wave_alloc);
-    let mut post = {  blaze_own::cap::Vec::with_capacity(blocks) };
-    let mut stack = {  blaze_own::cap::Vec::with_capacity(blocks) };
+    let mut post = {  alloc::vec::Vec::with_capacity(blocks) };
+    let mut stack = {  alloc::vec::Vec::with_capacity(blocks) };
     let mut rpo = super::scratch_vec(blocks, wave_alloc);
 
     for root in 0..blocks {
@@ -424,7 +424,7 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
 
     let cfg = CfgAnalysis::build(&view, alloc);
     let mut is_cold = super::scratch_filled(blocks, false, wave_alloc);
-    let mut identity = {  blaze_own::cap::Vec::with_capacity(blocks) };
+    let mut identity = {  alloc::vec::Vec::with_capacity(blocks) };
     for b in 0..blocks {
         {  identity.push(b) };
         let blk = Block(u32_of(b));

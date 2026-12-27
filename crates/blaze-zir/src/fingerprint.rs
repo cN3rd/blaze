@@ -5,7 +5,8 @@ use blake3::Hasher;
 use blake3::hazmat::HasherExt;
 use blaze_expand::HoleOf;
 use blaze_ids::Domain;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use parser::SyntaxKind as K;
 
 use crate::file_items::INITIAL_ROWS;
@@ -1265,7 +1266,7 @@ mod tests {
         verify_early_cutoff,
     };
 
-    fn expansion_body(site: u8, renumber: bool, alloc: Alloc<'_>) -> Result<[u8; 32], std::string::String> {
+    fn expansion_body(site: u8, renumber: bool, alloc: Alloc<'_>) -> Result<[u8; 32], alloc::string::String> {
         use blaze_expand::{Ctx, CtxNode, DefSite, Delim, Fragment, Mark, MarkOf, TokenOrigin,
             TokenStream, Transparency};
         use blaze_surface::{ContentId, CrateItemKey};
@@ -1668,7 +1669,7 @@ mod tests {
     }
 
     #[test]
-    fn expansion_fingerprints_follow_parent_marks_and_ignore_context_numbers() -> Result<(), std::string::String> {
+    fn expansion_fingerprints_follow_parent_marks_and_ignore_context_numbers() -> Result<(), alloc::string::String> {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let original = expansion_body(1, false, alloc)?;

@@ -17,7 +17,12 @@ use blaze_ladder::run::make_one::{Maker, RecordsProgram, Typing};
 use blaze_ladder::run::special::{Special, make_special};
 use blaze_mem::Frame;
 use blaze_own::cap::VecInCompat;
-use blaze_own::{Alloc, Bump, Erased, SharedAlloc, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 use blaze_typeck::ItemKey;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as CapMap;
@@ -167,7 +172,7 @@ pub(super) fn datum_to_export<'a>(
     let word_count = view.words();
     let mut words: Vec<DataWord, Bump<'a>> = Vec::with_capacity_in(word_count, bump);
     let mut outside: Vec<(CodeSymbol, &'a str), Bump<'a>> = Vec::new_in(bump);
-    let mut named = blaze_own::BTreeSet::new_in(bump);
+    let mut named = std::collections::BTreeSet::new_in(bump);
     for w in 0..word_count {
         let word = view.word(w);
         let word_target = if word.target == OWN_DATUM {
@@ -481,7 +486,7 @@ pub(super) fn datum_to_export_shared<'a>(
     let word_count = view.words();
     let mut words: Vec<DataWord, SharedAlloc<'static>> = Vec::with_capacity_in(word_count, shared);
     let mut outside: Vec<(CodeSymbol, &'a str), SharedAlloc<'static>> = Vec::new_in(shared);
-    let mut named = blaze_own::BTreeSet::new_in(shared);
+    let mut named = std::collections::BTreeSet::new_in(shared);
     for w in 0..word_count {
         let word = view.word(w);
         let word_target = if word.target == OWN_DATUM {

@@ -6,7 +6,10 @@ use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 use blaze_typeck::{
     Adt, AdtKind, CtorKind, Field, ItemKey, List, Name, PTy, PTys, UintTy, Variant,
     typed_body::comptime_type::{

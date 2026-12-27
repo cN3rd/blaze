@@ -6,7 +6,9 @@ mod support;
 use support::guarded;
 use core::fmt::{self, Write};
 
-use blaze_own::{Alloc, FixedString, Int};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use blaze_own::Int;
 use blaze_sim::{Broken, Config, Planted, Tape, controls, plants};
 use blaze_surface::FileItemsView;
 use blaze_zir::fingerprint::{

@@ -206,8 +206,8 @@ fn world() -> (Fx, World) {
     )
 }
 
-fn codes(c: &Checked<'_>) -> blaze_own::Vec<DiagCode, blaze_own::Alloc<'static>> {
-    let mut out = blaze_own::Vec::with_capacity_in(c.diags.len(), blaze_own::testing::heap().alloc());
+fn codes(c: &Checked<'_>) -> alloc::vec::Vec<DiagCode, blaze_own::Alloc<'static>> {
+    let mut out = alloc::vec::Vec::with_capacity_in(c.diags.len(), blaze_own::testing::heap().alloc());
     out.extend(c.diags.iter().map(|d| d.code));
     out
 }

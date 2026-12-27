@@ -5,7 +5,8 @@
 
 use blaze_id::{ContentId, ItemKey};
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::ids::{MOST_ROWS, PRESETS, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY, ix};
 use crate::kind::{self, Role, ct, re, ty};
 use crate::properties::{Facts, PLANES, Summary, derive, primitive};
@@ -89,7 +90,7 @@ impl Drop for TySnapshot<'_> {
 impl<A: core::alloc::Allocator + Copy> InternPool<A> {
     /// Canonical BZIN01 with 16-byte relative section offsets. The store
     /// supplies the aligned base. Use encode_snapshot_with_remap for local roots.
-    pub fn encode_flat_aligned(&self, alloc: A) -> blaze_own::Vec<u8, A> {
+    pub fn encode_flat_aligned(&self, alloc: A) -> alloc::vec::Vec<u8, A> {
         self.encode_snapshot(alloc)
     }
 }

@@ -27,7 +27,9 @@ use blaze_export::native_dylib::{DylibError, FLAT_LOOKUP, write};
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
-use blaze_own::{Alloc, FixedString, cap};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use blaze_own::cap;
 use core::fmt::Write as _;
 
 fn read_u64(bytes: &[u8], at: &mut usize) -> Result<u64, leb128::read::Error> {

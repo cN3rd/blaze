@@ -125,7 +125,8 @@ use blaze_lir::{
     Func, Ty, VerifiedFunc, VerifyError, View,
     legalize::{LegalizeError, TableFailure, VectorTarget},
 };
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_tier::{Arch, CallClobbers, Emitted, Machine, Names, Tier, TierError, TierName};
 
 use crate::{BULK_INLINE_MOST, Called, EmitError, Isa, RecordEmitError, RoutinePlaces, record::emit_record_sourced};

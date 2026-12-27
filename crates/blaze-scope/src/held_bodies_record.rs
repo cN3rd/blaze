@@ -52,7 +52,7 @@ use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::guarded::GuardedVec;
 use blaze_surface::RecordBytes;
 

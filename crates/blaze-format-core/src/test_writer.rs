@@ -2,7 +2,7 @@
 
 use core::ops::{Deref, DerefMut};
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::{WriteBuffer, WriterIn};
 

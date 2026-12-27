@@ -59,7 +59,9 @@
 
 use core::{alloc::Allocator, fmt};
 
-use blaze_own::{Alloc, Erased, cap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::cap;
 use crate::{GuardedVec, guard_filled, scratch_vec};
 
 use crate::{
@@ -1450,7 +1452,8 @@ impl<A: Allocator + Copy> RewriteSink for LoopRewrite<'_, '_, '_, A> {
 
 #[cfg(test)]
 mod plan_tests {
-    use blaze_own::{Erased, testing::TestHeap};
+    use blaze_own::Erased;
+    use blaze_own::testing::TestHeap;
 
     use super::{LiveKey, LoopEntryError, OsrHeaderDesc, block_of, number, plan_osr_entries};
     use crate::{

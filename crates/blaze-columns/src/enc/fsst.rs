@@ -24,7 +24,8 @@
 //! byte; any other code is a corrupt column.
 
 use blaze_int::Int;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::bits;
 use super::plant::{self, Plant};

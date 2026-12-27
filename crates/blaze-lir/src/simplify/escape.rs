@@ -15,7 +15,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased};
+use blaze_own::Alloc;
+use blaze_own::Erased;
 
 use super::{
     SimplifyError,

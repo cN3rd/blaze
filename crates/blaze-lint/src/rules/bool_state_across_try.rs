@@ -3,7 +3,9 @@
 
 use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use std::vec::Vec;
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, nested_item_end, scope_track::is_locally_allowed};
 use crate::engine::K;

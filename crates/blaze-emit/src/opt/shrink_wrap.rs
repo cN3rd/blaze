@@ -2,7 +2,8 @@
 
 use core::ops::Range;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::{ScratchVecGuard, scalar::{to_idx, vec_filled}, scratch_vec};
 

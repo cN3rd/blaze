@@ -54,7 +54,9 @@ use blaze_native::image::{Image, Region};
 use blaze_native::layout::{Layout, lay};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
 use blaze_native::resolve::{Input, InputKind, Origin, Wanted, plan};
-use blaze_own::{Alloc, FixedString, cap};
+use blaze_own::Alloc;
+use blaze_own::FixedString;
+use blaze_own::cap;
 use core::fmt::{Display, Write as _};
 use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal};
 

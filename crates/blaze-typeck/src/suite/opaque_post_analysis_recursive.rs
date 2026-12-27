@@ -45,7 +45,7 @@
 //! `test suite::opaque_post_analysis_recursive::the_recursive_instance_output_is_no_other_type ... ok`
 //! and `test suite::opaque_post_analysis_recursive::a_recursive_future_is_no_other_type_at_an_instance ... ok`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use blaze_own::Alloc;
 

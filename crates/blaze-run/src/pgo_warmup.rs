@@ -139,7 +139,7 @@ mod tests {
     use crate::test_support::must_ok;
     use std::cmp::Reverse;
     use crate::guarded::GuardedVec;
-    use std::collections::BTreeSet;
+    use alloc::collections::BTreeSet;
     use std::fmt;
 
     use blaze_sim::{Broken, Config, Tape, controls, plants};

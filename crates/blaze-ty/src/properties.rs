@@ -1,7 +1,9 @@
 //! Independent of solver markers. A semantic fact can go from unknown to one answer
 //! exactly once. Only unresolved inputs need reverse edges to their consumers.
 
-use blaze_own::{Alloc, cap::{BitCol, Vec}};
+use blaze_own::Alloc;
+use blaze_own::cap::BitCol;
+use alloc::vec::Vec;
 
 use crate::guarded::{Guard, guard};
 use crate::ids::{ix, ix8, row};

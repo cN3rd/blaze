@@ -15,14 +15,19 @@
 
 // #![blaze::sans_io]
 
+use alloc::vec::Vec;
 use core::fmt;
 use core::num::NonZeroU32;
 
 use blaze_format_core::derive_record::usize_to_u64;
 use blaze_fnv::fnv1a_64;
 use blaze_ids::ContentId;
-use blaze_own::cap::{CompactString, CompactVec};
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused};
+use blaze_own::cap::String;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::Refused;
 
 use super::ast::BinaryOp;
 use super::lex::{
@@ -87,13 +92,13 @@ impl HideSetId {
     pub const EMPTY: HideSetId = HideSetId(0);
 }
 
-/// Zero-stored-allocator string interner (`48 B`: 3 `CompactVec`s, open-addressed FNV-1a table).
+/// Zero-stored-allocator string interner (`48 B`: 3 `Vec`s, open-addressed FNV-1a table).
 pub struct Interner {
-    bytes: CompactVec<u8>,
+    bytes: Vec<u8>,
     /// `(start, len)` in `bytes` for each [`Sym`].
-    spans: CompactVec<(u32, u32)>,
+    spans: Vec<(u32, u32)>,
     /// Open-addressed power-of-two bucket table storing `sym_id + 1` (`0` = empty).
-    buckets: CompactVec<u32>,
+    buckets: Vec<u32>,
 }
 
 /// Preserve the entire u32 range for compact lengths, including the last offset.
@@ -109,9 +114,9 @@ impl Interner {
     #[inline]
     pub const fn new() -> Interner {
         Interner {
-            bytes: CompactVec::new(),
-            spans: CompactVec::new(),
-            buckets: CompactVec::new(),
+            bytes: Vec::new(),
+            spans: Vec::new(),
+            buckets: Vec::new(),
         }
     }
 
@@ -230,9 +235,9 @@ impl Interner {
 
     fn rehash(&mut self, new_cap: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let symbols = compact_len(self.spans.len(), "Interner symbols")?;
-        let mut next = CompactVec::try_from_elem(0u32, new_cap, alloc)?;
+        let mut next = Vec::try_from_elem(0u32, new_cap, alloc)?;
         for sym_idx in 0..symbols {
-            // CompactVec lengths are u32, so every index is below NONE.
+            // Vec lengths are u32, so every index is below NONE.
             let sym = Sym(sym_idx);
             Self::insert_bucket(next.as_mut_slice(), self.get_bytes(sym), sym.0)?;
         }
@@ -277,14 +282,14 @@ const _: () = assert!(core::mem::size_of::<ExpToken>() == 24);
 
 /// Pool of sorted Prosser hide sets with **zero stored allocators** (`32 B`).
 struct HideSetPool {
-    elems: CompactVec<Sym>,
+    elems: Vec<Sym>,
     /// Index 0 is reserved for [`HideSetId::EMPTY`]; entry `k` (1-based) is `(start, len)` in `elems`.
-    ranges: CompactVec<(u32, u32)>,
+    ranges: Vec<(u32, u32)>,
 }
 
 impl HideSetPool {
     const fn new() -> HideSetPool {
-        HideSetPool { elems: CompactVec::new(), ranges: CompactVec::new() }
+        HideSetPool { elems: Vec::new(), ranges: Vec::new() }
     }
 
     fn slice(&self, id: HideSetId) -> &[Sym] {
@@ -486,21 +491,21 @@ pub struct MacroDef {
 
 /// Flat CSR macro table indexed directly by [`Sym`] (`64 B`, zero stored allocators).
 pub struct MacroTable {
-    defs: CompactVec<MacroDef>,
-    params: CompactVec<Sym>,
-    body: CompactVec<PpToken>,
+    defs: Vec<MacroDef>,
+    params: Vec<Sym>,
+    body: Vec<PpToken>,
     /// Direct map `sym.0 -> index into defs` (or [`NONE`] if undefined).
-    by_sym: CompactVec<u32>,
+    by_sym: Vec<u32>,
 }
 
 impl MacroTable {
     #[inline]
     pub const fn new() -> MacroTable {
         MacroTable {
-            defs: CompactVec::new(),
-            params: CompactVec::new(),
-            body: CompactVec::new(),
-            by_sym: CompactVec::new(),
+            defs: Vec::new(),
+            params: Vec::new(),
+            body: Vec::new(),
+            by_sym: Vec::new(),
         }
     }
 
@@ -550,7 +555,7 @@ impl MacroTable {
         body: &[PpToken],
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
-        // CompactVec stores u32 lengths. Check the borrowed slices before appending.
+        // Vec stores u32 lengths. Check the borrowed slices before appending.
         let body_start = compact_len(self.body.len(), "macro replacement")?;
         let Ok(body_len) = u32::try_from(body.len()) else {
             return Err(AllocFailure::CapacityOverflow {
@@ -850,9 +855,9 @@ struct PendingInclude {
     /// Counts successful replies across searches, including probes and skipped files.
     next_file: FileNo,
     kind: PendingKind,
-    name: CompactString,
-    dirs_text: CompactString,
-    dirs: CompactVec<SearchDir>,
+    name: String,
+    dirs_text: String,
+    dirs: Vec<SearchDir>,
 }
 
 impl PendingInclude {
@@ -860,9 +865,9 @@ impl PendingInclude {
         PendingInclude {
             next_file: FileNo(0),
             kind: PendingKind::RootHeader { index: 0 },
-            name: CompactString::new(),
-            dirs_text: CompactString::new(),
-            dirs: CompactVec::new(),
+            name: String::new(),
+            dirs_text: String::new(),
+            dirs: Vec::new(),
         }
     }
 
@@ -1016,13 +1021,13 @@ struct HasIncludeEntry {
 
 /// Flat list of strings with zero stored allocators (`32 B`).
 struct StringList {
-    bytes: CompactString,
-    ranges: CompactVec<(u32, u32)>,
+    bytes: String,
+    ranges: Vec<(u32, u32)>,
 }
 
 impl StringList {
     const fn new() -> StringList {
-        StringList { bytes: CompactString::new(), ranges: CompactVec::new() }
+        StringList { bytes: String::new(), ranges: Vec::new() }
     }
 
     fn len(&self) -> usize {
@@ -1119,22 +1124,22 @@ pub struct Preprocessor {
     root_headers: StringList,
     include_dirs: StringList,
 
-    frames: CompactVec<IncludeFrame>,
+    frames: Vec<IncludeFrame>,
     input_bytes_left: usize,
     input_tokens_left: usize,
     reads_left: usize,
-    cond_stack: CompactVec<CondFrame>,
-    pack_stack: CompactVec<PackEntry>,
-    pack_events: CompactVec<PackEvent>,
+    cond_stack: Vec<CondFrame>,
+    pack_stack: Vec<PackEntry>,
+    pack_events: Vec<PackEvent>,
 
-    pragma_once: CompactVec<ContentId>,
-    include_guards: CompactVec<IncludeGuardEntry>,
-    resolved_includes: CompactVec<ResolvedInclude>,
-    has_include_cache: CompactVec<HasIncludeEntry>,
+    pragma_once: Vec<ContentId>,
+    include_guards: Vec<IncludeGuardEntry>,
+    resolved_includes: Vec<ResolvedInclude>,
+    has_include_cache: Vec<HasIncludeEntry>,
 
     pending: PendingInclude,
-    output: CompactVec<PpToken>,
-    warnings: CompactVec<PpWarning>,
+    output: Vec<PpToken>,
+    warnings: Vec<PpWarning>,
 }
 
 impl Preprocessor {
@@ -1173,20 +1178,20 @@ impl Preprocessor {
             hides: HideSetPool::new(),
             root_headers: StringList::new(),
             include_dirs: StringList::new(),
-            frames: CompactVec::new(),
+            frames: Vec::new(),
             input_bytes_left: MAX_INPUT_BYTES,
             input_tokens_left: MAX_INPUT_TOKENS,
             reads_left: MAX_READS,
-            cond_stack: CompactVec::new(),
-            pack_stack: CompactVec::new(),
-            pack_events: CompactVec::new(),
-            pragma_once: CompactVec::new(),
-            include_guards: CompactVec::new(),
-            resolved_includes: CompactVec::new(),
-            has_include_cache: CompactVec::new(),
+            cond_stack: Vec::new(),
+            pack_stack: Vec::new(),
+            pack_events: Vec::new(),
+            pragma_once: Vec::new(),
+            include_guards: Vec::new(),
+            resolved_includes: Vec::new(),
+            has_include_cache: Vec::new(),
             pending: PendingInclude::new(),
-            output: CompactVec::new(),
-            warnings: CompactVec::new(),
+            output: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 
@@ -1694,7 +1699,7 @@ impl Preprocessor {
         request: &Request<'_>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
-        let mut buf = CompactString::new();
+        let mut buf = String::new();
         for def in request.defines.iter() {
             self.input_bytes_left = self.input_bytes_left.checked_sub(def.name.len())
                 .and_then(|n| n.checked_sub(def.value.map_or(1, |v| v.text.len())))
@@ -1735,7 +1740,7 @@ impl Preprocessor {
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         let name_sym = self.interner.intern(name.as_bytes())?;
-        let mut body = CompactVec::new();
+        let mut body = Vec::new();
         let mut lex = Lexer::new(body_text.as_bytes(), self.dialect, self.lang);
         loop {
             let rt = lex.next_token();
@@ -1893,7 +1898,7 @@ impl Preprocessor {
             // Directive line: `#` at start of logical line.
             if rt.kind == TokenKind::Hash && rt.flags.contains(TokenFlags::START_OF_LINE) {
                 let line_start_offset = start_pos;
-                let mut line = CompactVec::new();
+                let mut line = Vec::new();
                 let action = self.handle_directive(header, rt, line_start_offset, &mut line, alloc)?;
                 match action {
                     FrameStep::Continue => continue,
@@ -1930,7 +1935,7 @@ impl Preprocessor {
                 && !pp_tok.flags.contains(TokenFlags::DISABLE_EXPAND)
                 && self.macros.is_defined(pp_tok.sym)
             {
-                let mut stream = CompactVec::try_from_slice(&[ExpToken { tok: pp_tok, hide: HideSetId::EMPTY }])?;
+                let mut stream = Vec::try_from_slice(&[ExpToken { tok: pp_tok, hide: HideSetId::EMPTY }])?;
                 self.expand_top_level(header, pp_tok.span, &mut stream, alloc)?;
             } else {
                 if self.output.len() >= MAX_EXPANDED_TOKENS {
@@ -1945,7 +1950,7 @@ impl Preprocessor {
     fn read_directive_line(
         &mut self,
         header: HeaderId,
-        out: &mut CompactVec<PpToken>,
+        out: &mut Vec<PpToken>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         loop {
@@ -1980,7 +1985,7 @@ impl Preprocessor {
         header: HeaderId,
         hash_rt: RawToken,
         line_start_offset: u32,
-        rest: &mut CompactVec<PpToken>,
+        rest: &mut Vec<PpToken>,
         alloc: Alloc<'_>,
     ) -> Result<FrameStep, PpError> {
         let hash_span = self.sources.map_span(header, hash_rt.start, hash_rt.end());
@@ -2236,7 +2241,7 @@ impl Preprocessor {
             }
             DirKind::Line => {
                 self.read_directive_line(header, rest, alloc)?;
-                let mut expanded = CompactVec::new();
+                let mut expanded = Vec::new();
                 for &tok in rest.as_slice() {
                     expanded.try_push(ExpToken { tok, hide: HideSetId::EMPTY })?;
                 }
@@ -2332,7 +2337,7 @@ impl Preprocessor {
         // Function-like macro iff `(` immediately follows the macro name with NO leading whitespace!
         let mut idx = 1usize;
         let mut is_fn = false;
-        let mut params = CompactVec::new();
+        let mut params = Vec::new();
         let mut variadic: Option<Sym> = None;
 
         if line.get(idx).is_some_and(|t| {
@@ -2444,7 +2449,7 @@ impl Preprocessor {
         header: HeaderId,
         hash_span: Span,
         is_next: bool,
-        rest: &mut CompactVec<PpToken>,
+        rest: &mut Vec<PpToken>,
         alloc: Alloc<'_>,
     ) -> Result<FrameStep, PpError> {
         // First lex using header-name mode so `<foo/bar.h>` or `"foo.h"` lexes as one token.
@@ -2469,7 +2474,7 @@ impl Preprocessor {
         let first_tok = self.materialize_raw_token(header, first_rt, alloc)?;
         self.read_directive_line(header, rest, alloc)?;
 
-        let mut header_name_buf = CompactString::new();
+        let mut header_name_buf = String::new();
         let angled: bool;
         if first_tok.kind == TokenKind::HeaderNameAngle || first_tok.kind == TokenKind::HeaderNameQuote
         {
@@ -2483,7 +2488,7 @@ impl Preprocessor {
             header_name_buf.try_push_str(inner)?;
         } else {
             // Computed include: macro-expand the line!
-            let mut exp = CompactVec::new();
+            let mut exp = Vec::new();
             exp.try_push(ExpToken { tok: first_tok, hide: HideSetId::EMPTY })?;
             for &t in rest.as_slice() {
                 exp.try_push(ExpToken { tok: t, hide: HideSetId::EMPTY })?;
@@ -2494,7 +2499,7 @@ impl Preprocessor {
         }
 
         // Normalize `./` segments while rejecting escapes above root.
-        let mut norm_name = CompactString::new();
+        let mut norm_name = String::new();
         let path = normalize_include_name(header_name_buf.as_str(), &mut norm_name, alloc)?;
         let lookup_key = self.include_lookup_key(path, angled, is_next)?;
 
@@ -2745,7 +2750,7 @@ impl Preprocessor {
 
         // Macro-expand inner tokens (common in MSVC/GCC headers: `#pragma pack(MY_PACK)`).
         let header = self.frames.last().map_or(HeaderId(NONE), |f| f.header);
-        let mut exp = CompactVec::new();
+        let mut exp = Vec::new();
         for &t in inner {
             exp.try_push(ExpToken { tok: t, hide: HideSetId::EMPTY })?;
         }
@@ -2855,7 +2860,7 @@ impl Preprocessor {
         &mut self,
         header: HeaderId,
         span: Span,
-        stream: &mut CompactVec<ExpToken>,
+        stream: &mut Vec<ExpToken>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         self.expand_loop(header, stream, true, 0, alloc)?;
@@ -2872,7 +2877,7 @@ impl Preprocessor {
     fn expand_token_list(
         &mut self,
         header: HeaderId,
-        stream: &mut CompactVec<ExpToken>,
+        stream: &mut Vec<ExpToken>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         self.expand_loop(header, stream, false, 0, alloc)
@@ -2886,7 +2891,7 @@ impl Preprocessor {
     fn expand_loop(
         &mut self,
         header: HeaderId,
-        stream: &mut CompactVec<ExpToken>,
+        stream: &mut Vec<ExpToken>,
         can_pull_from_file: bool,
         depth: usize,
         alloc: Alloc<'_>,
@@ -2898,7 +2903,7 @@ impl Preprocessor {
         }
         // Reuse the input allocation as the work stack. The caller owns the
         // output even on error and discards any partial expansion.
-        let mut pending = core::mem::replace(stream, CompactVec::new());
+        let mut pending = core::mem::replace(stream, Vec::new());
         pending.as_mut_slice().reverse();
         let out = stream;
 
@@ -2924,7 +2929,7 @@ impl Preprocessor {
                 continue;
             }
 
-            let mut rep = CompactVec::new();
+            let mut rep = Vec::new();
             match def.kind {
                 MacroKind::Builtin(b) => {
                     let expanded = self.expand_builtin_macro(b, cur.tok.span, cur.tok.flags, alloc)?;
@@ -2951,8 +2956,8 @@ impl Preprocessor {
                     let _lparen = pending.pop();
 
                     // Collect arguments up to balanced `)`.
-                    let mut arg_tokens = CompactVec::new();
-                    let mut arg_ranges = CompactVec::new();
+                    let mut arg_tokens = Vec::new();
+                    let mut arg_ranges = Vec::new();
                     let rparen_hide = self.collect_macro_args(
                         header,
                         cur.tok.span,
@@ -3053,7 +3058,7 @@ impl Preprocessor {
                     Self::charge(&mut self.spelling_left, bytes, span)?;
                     return Ok(PpToken::new(TokenKind::StrLit, span, sym, flags));
                 }
-                let mut quoted = CompactString::new();
+                let mut quoted = String::new();
                 quoted.try_push('"')?;
                 if let Some(sf) = self.frames.last().and_then(|f| self.sources.get(f.header)) {
                     let bytes = sf.path().len().saturating_mul(2);
@@ -3102,7 +3107,7 @@ impl Preprocessor {
     fn ensure_next_is_lparen(
         &mut self,
         header: HeaderId,
-        pending: &mut CompactVec<ExpToken>,
+        pending: &mut Vec<ExpToken>,
         can_pull_from_file: bool,
         alloc: Alloc<'_>,
     ) -> Result<bool, PpError> {
@@ -3141,7 +3146,7 @@ impl Preprocessor {
     fn pull_next_exp_token(
         &mut self,
         header: HeaderId,
-        pending: &mut CompactVec<ExpToken>,
+        pending: &mut Vec<ExpToken>,
         can_pull_from_file: bool,
         alloc: Alloc<'_>,
     ) -> Result<Option<ExpToken>, PpError> {
@@ -3185,10 +3190,10 @@ impl Preprocessor {
         &mut self,
         header: HeaderId,
         call_span: Span,
-        pending: &mut CompactVec<ExpToken>,
+        pending: &mut Vec<ExpToken>,
         can_pull_from_file: bool,
-        arg_tokens: &mut CompactVec<ExpToken>,
-        arg_ranges: &mut CompactVec<(u32, u32)>,
+        arg_tokens: &mut Vec<ExpToken>,
+        arg_ranges: &mut Vec<(u32, u32)>,
         alloc: Alloc<'_>,
     ) -> Result<HideSetId, PpError> {
         let mut paren_depth: u32 = 0;
@@ -3236,7 +3241,7 @@ impl Preprocessor {
         call_span: Span,
         call_flags: TokenFlags,
         hide: HideSetId,
-        out: &mut CompactVec<ExpToken>,
+        out: &mut Vec<ExpToken>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         let invalid = || PpError::MalformedDirective { span: call_span };
@@ -3289,7 +3294,7 @@ impl Preprocessor {
         arg_tokens: &[ExpToken],
         arg_ranges: &[(u32, u32)],
         prescan_depth: usize,
-        out: &mut CompactVec<ExpToken>,
+        out: &mut Vec<ExpToken>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         // Charge discarded tokens and placemakers too. Each identifier can
@@ -3308,16 +3313,16 @@ impl Preprocessor {
         };
         // Cache each argument's prescan once, including empty expansions. Raw-only
         // uses (#, ##) and discarded arguments must never advance __COUNTER__.
-        let mut ranges = CompactVec::new();
+        let mut ranges = Vec::new();
         for _ in 0..formal_count {
             ranges.try_push(None)?;
         }
-        let mut cache = CompactVec::new();
-        let mut va_expanded = CompactVec::new();
+        let mut cache = Vec::new();
+        let mut va_expanded = Vec::new();
         let mut va_ready = false;
 
         // Flatten body (expanding `__VA_OPT__(...)` before substitution/pasting).
-        let mut body_flat = CompactVec::new();
+        let mut body_flat = Vec::new();
         let body_len = at(def.body_len);
         let body_start = at(def.body_start);
         let replacement = |table: &MacroTable, i: usize| {
@@ -3386,7 +3391,7 @@ impl Preprocessor {
         };
 
         // Track whether each emitted slot was a placemaker (empty argument next to `##`).
-        let mut items = CompactVec::new();
+        let mut items = Vec::new();
 
         let flat_len = body_flat.len();
         let flat = |index: usize| body_flat.as_slice().get(index).copied().ok_or_else(invalid);
@@ -3514,7 +3519,7 @@ impl Preprocessor {
                                 Some(range) => range,
                                 None => {
                                     let start = compact_len(cache.len(), "argument start")?;
-                                    let mut expanded_arg = CompactVec::try_from_slice(positional(idx)?)?;
+                                    let mut expanded_arg = Vec::try_from_slice(positional(idx)?)?;
                                     self.expand_loop(header, &mut expanded_arg, false, prescan_depth, alloc)?;
                                     cache.try_extend_from_slice(expanded_arg.as_slice())?;
                                     let range = (start, compact_len(cache.len(), "argument end")?);
@@ -3600,7 +3605,7 @@ impl Preprocessor {
     ) -> Result<ExpToken, PpError> {
         let size = self.token_text(lhs.tok).len().saturating_add(self.token_text(rhs.tok).len());
         Self::charge(&mut self.spelling_left, size, span)?;
-        let mut joined = CompactString::new();
+        let mut joined = String::new();
         joined.try_push_str(self.token_text(lhs.tok))?;
         joined.try_push_str(self.token_text(rhs.tok))?;
         let bytes = joined.as_str().as_bytes();
@@ -3629,7 +3634,7 @@ impl Preprocessor {
         alloc: Alloc<'_>,
     ) -> Result<Sym, PpError> {
         Self::charge(&mut self.spelling_left, 2, span)?;
-        let mut s = CompactString::new();
+        let mut s = String::new();
         s.try_push('"')?;
         for (k, et) in slice.iter().enumerate() {
             // At most one escape per byte and one separating space per token.
@@ -3657,7 +3662,7 @@ impl Preprocessor {
         slice: &[PpToken],
         alloc: Alloc<'_>,
     ) -> Result<Sym, AllocFailure> {
-        let mut s = CompactString::new();
+        let mut s = String::new();
         for (k, tok) in slice.iter().enumerate() {
             if k > 0 && tok.flags.contains(TokenFlags::LEADING_SPACE) {
                 s.try_push(' ')?;
@@ -3670,7 +3675,7 @@ impl Preprocessor {
     fn extract_header_from_expanded(
         &self,
         toks: &[ExpToken],
-        out: &mut CompactString,
+        out: &mut String,
         alloc: Alloc<'_>,
     ) -> Result<Option<bool>, AllocFailure> {
         if let [only] = toks {
@@ -3725,7 +3730,7 @@ impl Preprocessor {
         // Step 1: resolve `defined`, `__has_include`, `__has_include_next`, `__has_builtin`,
         // `__has_attribute`, `__has_feature`, `__has_extension` BEFORE general macro expansion
         // of their operands!
-        let mut pre = CompactVec::new();
+        let mut pre = Vec::new();
         let mut i = 0usize;
         while let Some(&t) = raw_tokens.get(i) {
             let invalid = || PpError::InvalidExpr { span: t.span };
@@ -3779,7 +3784,7 @@ impl Preprocessor {
                     return Err(invalid());
                 }
                 let inner = args.get(..end).ok_or_else(invalid)?;
-                let mut arg_exp = CompactVec::new();
+                let mut arg_exp = Vec::new();
                 for &at in inner {
                     arg_exp.try_push(ExpToken { tok: at, hide: HideSetId::EMPTY })?;
                 }
@@ -3788,11 +3793,11 @@ impl Preprocessor {
                 if inner.first().map(|tok| tok.kind) != Some(TokenKind::Lt) {
                     self.expand_token_list(header, &mut arg_exp, alloc)?;
                 }
-                let mut name_buf = CompactString::new();
+                let mut name_buf = String::new();
                 let angled = self
                     .extract_header_from_expanded(arg_exp.as_slice(), &mut name_buf, alloc)?
                     .ok_or(PpError::InvalidExpr { span: t.span })?;
-                let mut norm = CompactString::new();
+                let mut norm = String::new();
                 let path = normalize_include_name(name_buf.as_str(), &mut norm, alloc)?;
                 let key = self.include_lookup_key(path, angled, is_next)?;
                 if let Some(present) = self
@@ -3865,7 +3870,7 @@ impl Preprocessor {
         }
 
         // Step 3: resolve any `defined` produced by macro expansion (GCC/Clang compatibility).
-        let mut final_toks = CompactVec::new();
+        let mut final_toks = Vec::new();
         let mut k = 0usize;
         while let Some(et) = pre.as_slice().get(k) {
             let t = et.tok;
@@ -4302,7 +4307,7 @@ fn resume_lexer<'src>(
 /// Borrow canonical input directly. Only rewritten paths need the caller's empty buffer.
 fn normalize_include_name<'a>(
     raw: &'a str,
-    out: &'a mut CompactString,
+    out: &'a mut String,
     alloc: Alloc<'_>,
 ) -> Result<RelPath<'a>, PpError> {
     // Validate the original prefix before cancelling components. Otherwise
@@ -4313,7 +4318,7 @@ fn normalize_include_name<'a>(
         Err(e) => return Err(PpError::Path(e)),
     }
 
-    let mut segs = CompactVec::new();
+    let mut segs = Vec::new();
     // RelPath already bounded raw to MOST bytes. Keep the borrowed UTF-8 components.
     let mut offset = 0usize;
     for part in raw.split('/') {

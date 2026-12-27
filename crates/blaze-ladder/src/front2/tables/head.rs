@@ -65,7 +65,10 @@ use blaze_engine::CellId;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use crate::guarded::{OwnedVec, SharedVec};
-use blaze_own::{Alloc, SharedAlloc, Soa, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use blaze_own::Soa;
+use std::vec::Vec as CapVec;
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
 use crate::guarded::Covariant;
@@ -883,7 +886,7 @@ fn freeze_noting<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
 struct MakingFrame<'n, 'a> {
     used_open_head: bool,
     want: Want,
-    store: blaze_own::Box<Store<'n>, Alloc<'static>>,
+    store: std::boxed::Box<Store<'n>, Alloc<'static>>,
     keys: Keys,
     stack: CapVec<HeadFrame<'n>>,
     const_stack: CapVec<HeadFrame<'n>>,
@@ -895,7 +898,7 @@ struct MakingFrame<'n, 'a> {
     last_const: LibKey,
 }
 
-type ActiveFrame<'n, 'a> = blaze_own::Box<MakingFrame<'n, 'a>, Alloc<'a>>;
+type ActiveFrame<'n, 'a> = std::boxed::Box<MakingFrame<'n, 'a>, Alloc<'a>>;
 
 // Keep the driver buffers at stable addresses. An attempt may recursively ask the
 // same source for a dependency, so it takes ownership while lending them to the step.
@@ -904,7 +907,7 @@ struct DriveScratch<'n, 'a> {
     imports: FrozenImportCacheIn<'n, 'a>,
 }
 
-type ScratchBox<'n, 'a> = blaze_own::Box<DriveScratch<'n, 'a>, Alloc<'a>>;
+type ScratchBox<'n, 'a> = std::boxed::Box<DriveScratch<'n, 'a>, Alloc<'a>>;
 
 const _: () = assert!(core::mem::size_of::<Option<ActiveFrame<'static, 'static>>>() <= 32);
 const _: () = assert!(core::mem::size_of::<Option<ScratchBox<'static, 'static>>>() <= 32);
@@ -1098,13 +1101,13 @@ fn ensure_in_stack<'n, 'a, N: NamesSource<'n>, H: HeadSource>(
 /// A freeze's store, made in this frame and boxed in `scratch` (its own allocator): the
 /// caller's frame holds the box's two words, never the store ([`freeze_noting`]).
 #[inline(never)]
-pub fn store_boxed<'n>(sized: Option<LibKey>, pointers: Pointers, frame: &'n blaze_mem::Frame, scratch: Alloc<'static>) -> blaze_own::Box<Store<'n>, Alloc<'static>> {
-    let mut store = blaze_own::Box::new_in(Store::new(sized, frame, scratch), scratch);
+pub fn store_boxed<'n>(sized: Option<LibKey>, pointers: Pointers, frame: &'n blaze_mem::Frame, scratch: Alloc<'static>) -> std::boxed::Box<Store<'n>, Alloc<'static>> {
+    let mut store = std::boxed::Box::new_in(Store::new(sized, frame, scratch), scratch);
     store.pointers = pointers;
     store
 }
 
-const _: () = assert!(core::mem::size_of::<blaze_own::Box<Store<'static>, Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<std::boxed::Box<Store<'static>, Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
 
 /// Why [`ensure_in`] stopped: a constant's value to evaluate, or the freeze's failure.
 enum Need {
@@ -1503,7 +1506,7 @@ pub(crate) fn transfer_cell_in_process<'n, N: NamesSource<'n>>(
         plan.file_keys(cell, &[], dst_keys)?;
     }
     file_named_items(cell, dst, dst_keys, &plan.items, tys_before, &mut |first| cache.0.key_beginning(names, None, first))?;
-    dst.file_heads(names, cell, heads.into_iter().map(|(at, h)| (at, blaze_own::Box::into_inner(h))))
+    dst.file_heads(names, cell, heads.into_iter().map(|(at, h)| (at, std::boxed::Box::into_inner(h))))
         .map_err(|error| FreezeError::failed(FreezeFailure::Head { want: cell, error }))?;
     for &(at, kind) in refused_regions.iter() {
         dst.regions.file_unlaid(head_record::regions_key(at), kind, kind.name()).map_err(|error| FreezeError::rows(cell, error))?;
@@ -1604,7 +1607,7 @@ fn file_frozen_finish<'n>(
     keys: &Keys,
     frozen: &FrozenHead<'_>,
     members: &[MemberText<'_>],
-    heads: CapVec<(HeadAt, blaze_own::Box<Head<'n>, Alloc<'static>>)>,
+    heads: CapVec<(HeadAt, std::boxed::Box<Head<'n>, Alloc<'static>>)>,
     tys_before: usize,
     scratch: Alloc<'static>,
     lookup_beginning: &mut dyn FnMut([u8; 16]) -> Option<LibKey>,
@@ -1630,7 +1633,7 @@ fn file_frozen_finish<'n>(
         file_named_items(cell, store, keys, &local.items, tys_before, lookup_beginning)?;
         local.refused.as_slice()
     };
-    store.file_heads(names, cell, heads.into_iter().map(|(at, h)| (at, blaze_own::Box::into_inner(h)))).map_err(|error| FreezeError::failed(FreezeFailure::Head { want: cell, error }))?;
+    store.file_heads(names, cell, heads.into_iter().map(|(at, h)| (at, std::boxed::Box::into_inner(h)))).map_err(|error| FreezeError::failed(FreezeFailure::Head { want: cell, error }))?;
     // The same step files each soft refusal into the store's regions: a reader is told its
     // kind by name, as in the store that made it, never `NoHead`.
     for &(key, kind) in refused {
@@ -1840,7 +1843,7 @@ struct ImportPlan<A: core::alloc::Allocator + Copy> {
 impl<A: core::alloc::Allocator + Copy> ImportPlan<A> {
     fn new(
         cell: Want,
-        heads: &[(HeadAt, blaze_own::Box<Head<'_>, Alloc<'static>>)],
+        heads: &[(HeadAt, std::boxed::Box<Head<'_>, Alloc<'static>>)],
         frozen: Option<&FrozenHead<'_>>,
         scratch: Alloc<'static>,
         alloc: A,
@@ -2039,7 +2042,7 @@ fn field_defaults_for_plan<A: core::alloc::Allocator + Copy>(
     container: ItemKey,
     row: &crate::front2::heads::AdtRow,
     field_defaults: &[Option<ItemKey>],
-    heads: &[(HeadAt, blaze_own::Box<Head<'_>, Alloc<'static>>)],
+    heads: &[(HeadAt, std::boxed::Box<Head<'_>, Alloc<'static>>)],
     scratch: Alloc<'static>,
     defaults: &mut SharedVec<(ItemKey, blaze_own::String<A>), A>,
     alloc: A,
@@ -3027,7 +3030,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             reused.last_const = want.key();
             reused
         } else {
-            blaze_own::Box::new_in(MakingFrame {
+            std::boxed::Box::new_in(MakingFrame {
                 used_open_head: false,
                 want,
                 store: store_boxed(sized, pointers, self.frame, self.scratch),
@@ -3080,7 +3083,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                 owners.enter(top);
             }
             let existing = self.making.column_mut::<1>().last_mut().and_then(Option::take);
-            let mut buffers = self.buffers.take().unwrap_or_else(|| blaze_own::Box::new_in(DriveScratch {
+            let mut buffers = self.buffers.take().unwrap_or_else(|| std::boxed::Box::new_in(DriveScratch {
                 encode: head_record::EncodeScratch::new_in(alloc),
                 imports: FrozenImportCacheIn::new_in(alloc),
             }, alloc));
@@ -3384,7 +3387,9 @@ pub use freeze_scratch::{FreezeReset, FreezeScratch};
 
 mod freeze_scratch {
     use blaze_mem::Frame;
-    use blaze_own::{Alloc, Erased, ExtendTop};
+    use blaze_own::Alloc;
+    use blaze_own::Erased;
+    use blaze_own::ExtendTop;
     use core::alloc::{AllocError, Allocator, Layout};
     use core::cell::RefCell;
     use core::ptr::{self, NonNull};

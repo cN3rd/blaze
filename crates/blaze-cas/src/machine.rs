@@ -880,7 +880,9 @@ mod tests {
         CancelAction, DriveError, DriveOpts, GraceBudget, Machine, Stopped, drive, emit_lean,
         verify_graph,
     };
-    use blaze_own::{FixedString, testing::heap, with_brand};
+    use blaze_own::FixedString;
+    use blaze_own::testing::heap;
+    use blaze_own::with_brand;
 
     use super::{
         CasPublishError, CasPublishOpts, CasPublishPlant, CasPublished, CasRecordPublishMachine,

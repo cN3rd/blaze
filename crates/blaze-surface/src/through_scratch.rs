@@ -27,7 +27,9 @@
 use crate::column::wide;
 
 use blaze_id::ItemKey;
-use blaze_own::{Alloc, Int, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Int;
+use alloc::vec::Vec;
 
 use crate::scratch::{ScratchMap, ScratchVec, scratch_map};
 

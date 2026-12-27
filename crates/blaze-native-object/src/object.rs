@@ -13,8 +13,9 @@
 use core::ops::Range;
 use ::object::Object as _;
 
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 
 /// The platform a native object is built for: it fixes the one object format accepted
 /// (Mach-O on macOS, ELF on Linux) and the architecture (arm64 or x86-64).

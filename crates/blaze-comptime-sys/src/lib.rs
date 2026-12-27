@@ -26,6 +26,7 @@
 // #![cfg_attr(not(feature = "child"), deny(blaze::process_static))]
 #![cfg_attr(not(feature = "child"), forbid(unsafe_code))]
 #![cfg_attr(feature = "child", deny(unsafe_code))]
+extern crate alloc;
 
 #[cfg(test)]
 extern crate std;

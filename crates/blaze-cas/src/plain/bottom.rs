@@ -102,7 +102,11 @@ use blaze_core::{
 use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_int::Int;
-use blaze_own::{BTreeSet, DropWith, Erased, Share, cap};
+use std::collections::BTreeSet;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::Share;
+use blaze_own::cap;
 
 /// The store's driver: [`OverDir`] or [`OverBlock`], over the driver beneath.
 pub trait Bottom: Driver + Sized {

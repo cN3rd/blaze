@@ -17,7 +17,9 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::{Alloc, AllocFailure, blaze_int::idx};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::blaze_int::idx;
 
 use crate::guarded::GuardedVec;
 #[cfg(test)]

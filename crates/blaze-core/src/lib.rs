@@ -137,7 +137,10 @@ pub mod listing;
 pub mod os;
 
 use blaze_mem::meter::Call;
-use blaze_own::{Alloc, AllocFailure, DropWith, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::cap;
 use core::{fmt, time::Duration};
 
 pub use crate::listing::{Kind, Leaf, Listing, ListingBuilder, ListingError};
@@ -189,7 +192,7 @@ pub(crate) trait Confine: Send + Sync {
         command: &Command,
         scratch: &std::path::Path,
         handed: &Handed,
-        frame: &mut blaze_own::cap::Vec<u8>,
+        frame: &mut std::vec::Vec<u8>,
         alloc: blaze_own::Alloc<'_>,
     ) -> Result<(), ConfineError> {
         _ = (command, scratch, handed, frame, alloc);

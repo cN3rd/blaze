@@ -67,7 +67,8 @@ use blaze_ladder::front2::program::lazy::LoadedPolyCode;
 use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_ladder::front2::tables::head::{FreezeError, FreezeFailure, FrozenHead, Known, KnownHeads, NotTheirs, VERSION, WANT_BYTES, cell_id as head_cell_id, want_bytes};
 use blaze_ladder::front2::tables::seeds::{BodyLocals, MOST_CELLS, RequestHeads, SeedError};
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 use blaze_world::crate_list::{CrateGraph, CrateList};
 use blaze_mem::Frame;
 
@@ -265,7 +266,7 @@ impl blaze_ladder::front2::program::lazy::PolyCodeBacking for StandingPolyCodeBa
                 return None;
             }
         };
-        let bytes = std::sync::Arc::new_in(blaze_own::Vec::from_slice_in(bytes, alloc), alloc);
+        let bytes = std::sync::Arc::new_in(std::vec::Vec::from_slice_in(bytes, alloc), alloc);
         Some(LoadedPolyCode { target, bytes })
     }
 
@@ -325,7 +326,7 @@ impl blaze_ladder::front2::program::lazy::FrozenHeadSource for StandingFrozenHea
         match dependency_head_decoded(bytes, names_at, cell, alloc) {
             Ok(crate::store::record_codec::Decoded::Owned(decoded)) => Some(std::sync::Arc::new_in(decoded, alloc)),
             Ok(crate::store::record_codec::Decoded::Borrowed(raw)) => {
-                let mut owned = blaze_own::Vec::with_capacity_in(raw.len(), alloc);
+                let mut owned = std::vec::Vec::with_capacity_in(raw.len(), alloc);
                 owned.extend_from_slice(raw);
                 Some(std::sync::Arc::new_in(owned, alloc))
             }
@@ -1779,7 +1780,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
                 kind_words(cell)
             ),
         );
-        blaze_own::Box::leak_static(words.into_boxed_str())
+        std::boxed::Box::leak_static(words.into_boxed_str())
     }
 
     /// Resolve the listing's logical file slot in the defining unit. For a macro-written
@@ -1823,7 +1824,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
             let _ = write!(words, " and {more} more");
         }
         let _ = write!(words, " and not under this body's unit for the referenced crate (requested defining unit {}): a head is frozen once a unit that holds its item (engine_heads.rs `head_cell`, `run_items`)", UnitWords(unit_of(cell)));
-        blaze_own::Box::leak_static(words.into_boxed_str())
+        std::boxed::Box::leak_static(words.into_boxed_str())
     }
 }
 
@@ -2009,8 +2010,8 @@ impl RequestTable<'_> {
         }
         // In the request's heap, lent to every worker until the request ends (a map entry
         // retired by a replace never frees them: they are not its).
-        let copy = blaze_own::Box::from_slice_in(bytes, self.heap.alloc());
-        let lent: &'static [u8] = blaze_own::Box::leak_static(copy);
+        let copy = std::boxed::Box::from_slice_in(bytes, self.heap.alloc());
+        let lent: &'static [u8] = std::boxed::Box::leak_static(copy);
         match fresh.try_insert(id, Fresh { cell, krate, bytes: lent }) {
             Ok(_) => Ok(()),
             Err(occupied) => self.again(cell, occupied.current.bytes, bytes),

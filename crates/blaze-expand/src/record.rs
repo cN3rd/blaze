@@ -17,8 +17,9 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::mem::size_of;
 
-use blaze_own::{Alloc, Arena};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use alloc::vec::Vec;
 use crate::atoms::wide;
 
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts};

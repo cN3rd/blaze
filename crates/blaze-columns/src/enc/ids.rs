@@ -14,7 +14,8 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_int::Int;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::ints::{IntPolicy, IntView, encode_ints};
 use super::plant::{self, Plant};

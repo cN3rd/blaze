@@ -51,8 +51,8 @@ use blaze_id::CrateItemKey;
 use blaze_ids::ContentId;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ladder::native_links::{self, Asked, LibraryKind, Linked, Platform, ProgramCrate, Source, Table, TableError, TbdError};
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::Vec;
+use std::vec::Vec as CapVec;
+use std::vec::Vec;
 use blaze_world::crate_list::CrateGraph;
 use blaze_mem::{Frame, Tag};
 
@@ -1154,7 +1154,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
             None => outputs.push(None),
             Some(script) => match native_image::script_outputs(script.payload, ask.home_root) {
                 Ok((opened, area)) => {
-                    let area: &blaze_world::StoredFiles = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(area, out_frame));
+                    let area: &blaze_world::StoredFiles = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(area, out_frame));
                     outputs.push(Some((script.out, opened.with_area(area))));
                 }
                 Err(why) => return Err(NativeError::Script { package: held(c.package, ask), script: script.name, why }),
@@ -1191,7 +1191,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
         linked.push(ProgramCrate { package: c.package, outputs: output, links: table });
     }
     let linked: &'s [ProgramCrate<'s>] = linked.into_bump_slice();
-    let producer: &'s ProducerId<Native> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(ask.producer, out_frame));
+    let producer: &'s ProducerId<Native> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(ask.producer, out_frame));
     let installs = match native_links::program_libraries(linked, prepared.platform, producer, alloc) {
         Ok(asked) => stubs_read(&asked, prepared.sdk, ask, out_frame)?.installs,
         Err(error) => return Err(NativeError::Link { what: "the program's libraries", words: held(blaze_own::text::format(out_frame, core::format_args!("{error:?}")).as_str(), ask) }),
@@ -1333,7 +1333,7 @@ pub(crate) fn layout_native_module_crates<'s>(
         linked.push(ProgramCrate { package: c.package, outputs: c.outputs, links: table });
     }
     let linked: &'s [ProgramCrate<'s>] = linked.into_bump_slice();
-    let producer_ref: &'s ProducerId<Native> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(producer, out_frame));
+    let producer_ref: &'s ProducerId<Native> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(producer, out_frame));
     let asked = native_links::program_libraries(linked, platform, producer_ref, alloc)
         .map_err(|error| {
             blaze_own::text::format(out_frame, core::format_args!("resolving native module libraries: {error:?}"))
@@ -1491,7 +1491,7 @@ fn image_in_with_payload<'s, 'w>(
             Some(script) => match native_image::script_outputs(script.payload, ask.home_root) {
                 Ok((opened, area)) => {
                     // Held in the scratch frame for as long as the link reads the outputs.
-                    let area: &blaze_world::StoredFiles = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(area, scratch));
+                    let area: &blaze_world::StoredFiles = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(area, scratch));
                     outputs.push(Some((script.out, opened.with_area(area))));
                 }
                 Err(why) => return Err(NativeError::Script { package: held(c.package, ask), script: script.name, why }),

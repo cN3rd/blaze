@@ -16,8 +16,10 @@ use core::fmt;
 
 use blaze_format::{FormatError, Record, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, BrandedAlloc, DropWith};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
 
 use crate::scratch::scoped_vec;
 

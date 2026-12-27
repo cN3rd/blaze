@@ -22,7 +22,8 @@ use blaze_lir::func::{BlockKind, Conv, RefKind};
 use blaze_lir::op::Op;
 use blaze_lir::ty::Ty;
 use blaze_lir::verify::verify_in;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_tier::record::{BasicDeclares, RelocKind, declare, encoded, read, seal};
 use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces, Tier as TierTrait};
 

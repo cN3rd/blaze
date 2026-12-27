@@ -10,9 +10,13 @@ use blaze_typeck::typed_body::{
     Operand, Place, PlaceId, PortableTy, Proj, Range, Span, Statement, StmtKind, Unwind, Value,
 };
 use blaze_lir::coroutine_machine::MachineShape;
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec as CapVec;
 #[cfg(test)]
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use blaze_typeck::{BodyView, Checked, FnSig, Mutbl, PNode, PTy};
 
 use crate::body_lower::{DirectAirLowering, LowerEntry, lower_checked_direct};

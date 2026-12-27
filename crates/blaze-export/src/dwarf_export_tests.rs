@@ -1,6 +1,7 @@
 use blaze_code::record::Symbol;
 use blaze_mem::{Frame, Tag};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::tests::guard_bytes;
 use blaze_tier::record::{Emitted, RecordBytes, encoded, read, seal, seal_x86_64};
 

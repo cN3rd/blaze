@@ -69,7 +69,7 @@ pub enum Event {
     Stop,
 }
 
-type Storage<'a, T> = (blaze_own::cap::Vec<T>, SharedAlloc<'a>);
+type Storage<'a, T> = (std::vec::Vec<T>, SharedAlloc<'a>);
 
 /// An owning guard for a capability vector crossing the control-thread queue.
 /// The shared provider outlives producers, consumers and queued messages.
@@ -81,14 +81,14 @@ impl<T> SharedBuffer<T> {
             {  drop(items) };
         }
         let cleanup: for<'a> fn(Storage<'a, T>) = release::<T>;
-        Self((blaze_own::cap::Vec::new(), alloc))
+        Self((std::vec::Vec::new(), alloc))
     }
 
     pub fn as_slice(&self) -> &[T] {
         self.0.0.as_slice()
     }
 
-    pub(crate) fn get_mut(&mut self) -> &mut blaze_own::cap::Vec<T> {
+    pub(crate) fn get_mut(&mut self) -> &mut std::vec::Vec<T> {
         &mut self.0.0
     }
 
@@ -885,7 +885,7 @@ fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
 /// chain, so the walk uses the ABI's `.pdata` unwind tables via `RtlCaptureContext` +
 /// `RtlLookupFunctionEntry` + `RtlVirtualUnwind`.
 #[inline(never)]
-pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>) -> bool {
+pub(crate) fn walk(area: &Range<usize>, frames: &mut std::vec::Vec<Frame>) -> bool {
     let Ok((low, high)) = sys::stack() else {
         return false;
     };

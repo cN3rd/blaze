@@ -37,7 +37,8 @@
 //! 5. [`mopt_fuse_addsub_cbz_post_ra`] (post-RA only): fuses adjacent `SubImm`/`AddImm`/`SubReg`/
 //!    `AddReg` + `Cbz`/`Cbnz` into Apple Silicon macro-op fused `subs`/`adds` + `b.eq`/`b.ne`.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
 use crate::scalar::{at, set_at as set, to_idx, u32_of};
 
@@ -5396,7 +5397,8 @@ fn compact_nops<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) {
 #[cfg(test)]
 mod tests {
     use crate::test_support::{must_ok_msg, must_some_msg};
-    use blaze_own::{Alloc, Vec};
+    use blaze_own::Alloc;
+    use alloc::vec::Vec;
     use blaze_tier::Os;
 
     use super::{MOptStats, mov_imm_inst_cost, optimize_mfunc};
@@ -8916,7 +8918,7 @@ mod tests {
                     assert!(matches!(f.ops[1], MOp::MovImm { dst: d, imm: 7, .. } if d == dst));
                 } else {
                     super::peephole_post_ra_backward_copy_fold(
-                        &mut f, 0, end, out, &mut crate::guard_scratch(blaze_own::cap::Vec::new(), test_alloc()), &mut stats,
+                        &mut f, 0, end, out, &mut crate::guard_scratch(alloc::vec::Vec::new(), test_alloc()), &mut stats,
                     );
                     assert_eq!(matches!(f.ops[1], MOp::Nop), dead);
                     let expected = if dead { dst } else { src };
@@ -8950,7 +8952,7 @@ mod tests {
         let end: usize = f.ops.len();
         let mut stats: MOptStats = MOptStats::default();
         super::peephole_post_ra_backward_copy_fold(
-            &mut f, 0, end, None, &mut crate::guard_scratch(blaze_own::cap::Vec::new(), test_alloc()), &mut stats,
+            &mut f, 0, end, None, &mut crate::guard_scratch(alloc::vec::Vec::new(), test_alloc()), &mut stats,
         );
         assert_eq!(stats.movs_eliminated, 2);
         assert_eq!(f.ops.as_slice(), &[add(x0), MOp::Nop, sub, MOp::Nop, MOp::Ret]);

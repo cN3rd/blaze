@@ -36,7 +36,11 @@ use alloc::{format, string::{String as StdString, ToString}};
 
 use blaze_c::CDialect;
 use blaze_own::cap::BrandedVec;
-use blaze_own::{Alloc, BTreeMap, BrandedAlloc, String, Vec};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use blaze_own::BrandedAlloc;
+use blaze_own::String;
+use alloc::vec::Vec;
 use toml_edit::{Document, Item};
 use serde::Deserialize;
 

@@ -1081,7 +1081,7 @@ struct ConstLayouts {
     wide: ArchLayouts,
 }
 
-type LayoutTable = blaze_own::Box<Layouts<Alloc<'static>>, Alloc<'static>>;
+type LayoutTable = std::boxed::Box<Layouts<Alloc<'static>>, Alloc<'static>>;
 
 #[derive(Default)]
 struct ArchLayouts {
@@ -1101,7 +1101,7 @@ impl ConstLayouts {
             LayoutArch::X86_64 => &mut tables.x86_64,
             LayoutArch::Other => &mut tables.other,
         };
-        slot.get_or_insert_with(|| blaze_own::Box::new_in(Layouts::with_target_in(ptr_bytes, arch, alloc), alloc))
+        slot.get_or_insert_with(|| std::boxed::Box::new_in(Layouts::with_target_in(ptr_bytes, arch, alloc), alloc))
     }
 }
 
@@ -2858,7 +2858,7 @@ pub fn int_of(record: &ConstRecord<Alloc<'_>>) -> Option<u128> {
 #[test]
 fn int_of_requires_an_initialized_root() {
     use blaze_consteval::DataRecord;
-    use blaze_own::Vec;
+    use std::vec::Vec;
 
     let alloc = Alloc::global();
     let value = (1u128 << 127) | 0x1234;

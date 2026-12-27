@@ -42,7 +42,8 @@ use blaze_lir::{
     func::NONE,
     op::{Layout, WalkError, Word, walk},
 };
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use super::{FRAME_LIMIT, MOST_SLOT_ALIGN, float_width::FloatWidth, wide};
 use crate::{EmitError, ScratchVecGuard, guard_scratch};

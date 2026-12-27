@@ -3,7 +3,8 @@
 //! and hold no address and no time (point 6).
 
 use blaze_code::record::Symbol;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 /// One sample, as the sampler writes it into its ring: on macOS the control thread with the
 /// program thread suspended (`thread_suspend` + `thread_get_state`); on Linux the

@@ -12,7 +12,7 @@
 
 use blaze_own::Alloc;
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::guarded::{GuardedVec, guard};
 use crate::ids::{Universe, VarKind, ix, row, small};

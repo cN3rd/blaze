@@ -45,7 +45,11 @@ pub use super::mra_chordal::ChordalRaStats;
 
 use core::fmt;
 
-use blaze_own::{Alloc, BrandedAlloc, Int, cap::{self, BrandedVec}};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::Int;
+use blaze_own::cap;
+use blaze_own::cap::BrandedVec;
 use crate::{ScratchVecGuard, scratch_vec};
 use blaze_tier::{CallClobbers, Reg, RegSet};
 
@@ -3807,7 +3811,7 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
         scratch_vec(cap::Vec::from_iter(core::iter::repeat_n((0u32, 0u32), n_blocks)), alloc)
     };
 
-    let mut pending = crate::guard_scratch(blaze_own::cap::Vec::new(), alloc);
+    let mut pending = crate::guard_scratch(alloc::vec::Vec::new(), alloc);
     let mut copy_workspace = mra_fast::CopyWorkspace::new(opts.spill_base_off, alloc);
 
     for &blk in func.block_order.iter() {
@@ -4005,7 +4009,8 @@ pub mod fixtures {
 #[cfg(test)]
 mod tests {
     use crate::{must_err, must_ok, must_some};
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use alloc::vec::Vec;
     use crate::{guard_scratch, scratch_vec};
     use blaze_tier::{CallClobbers, Os, Reg, RegSet};
 

@@ -39,7 +39,9 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::Symbol;
-use blaze_own::{Alloc, AllocFailure, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::cap;
 use blaze_tier::sample::{EdgeRow, Profile, ProfileRow, SampleEntry, Startup};
 
 

@@ -36,7 +36,8 @@ use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_own::{AllocFailure, Vec as OwnVec};
+use blaze_own::AllocFailure;
+use alloc::vec::Vec as OwnVec;
 use blaze_text::{Put, Show, Writes as _};
 
 /// 6-byte magic header identifying a Blaze zero-copy package index.
@@ -816,7 +817,8 @@ fn insert_ranked<'a>(out: &mut [PkgMatch<'a>], len: &mut usize, item: PkgMatch<'
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{String as OwnString, testing::heap};
+    use blaze_own::String as OwnString;
+    use blaze_own::testing::heap;
 
     use super::{
         BUILTIN_SEED, ENTRY_BYTES, HEADER_BYTES, MAGIC, PkgEntry, PkgIndexError, PkgIndexView,

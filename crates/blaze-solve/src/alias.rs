@@ -41,7 +41,7 @@ use crate::guarded::guard;
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use blaze_own::Alloc;
 
 
@@ -1528,7 +1528,7 @@ goal <u32 as Example>::A == u8 => no
         let mut added = CapVec::new();
         let mut cx = Cx {
             tys: &mut tys, ask: Ask::new(&world), reads: &mut ReadLog::new_in(alloc),
-            added: &mut added, deferred: &mut blaze_own::Vec::new_in(alloc),
+            added: &mut added, deferred: &mut alloc::vec::Vec::new_in(alloc),
             scratch: &mut fold::Scratch::new_in(alloc), langs: &mut Langs::new(),
             universe: &mut 0, via: Via::None, env: &[], mode: TypingMode::PostAnalysis, alloc,
             goal: Goal { env: EnvId(0), pred: Pred::Projection { alias, term }, bound: 0 },

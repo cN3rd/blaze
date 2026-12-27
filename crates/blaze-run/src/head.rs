@@ -41,7 +41,7 @@
 use core::fmt;
 
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use blaze_own::Alloc;
 
 use crate::guarded::GuardedVec;

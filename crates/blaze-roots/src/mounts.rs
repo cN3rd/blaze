@@ -8,7 +8,7 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::Vec;
+use alloc::vec::Vec;
 
 use crate::path::{PathError, push_segments};
 use crate::roots::{RootId, Roots};

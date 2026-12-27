@@ -43,7 +43,9 @@ use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, Erased, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec as CapVec;
 
 use crate::frame::FrameError;
 use crate::place::{self, Abs, Bound, PlaceError};

@@ -10,7 +10,11 @@
 
 use crate::test_support::must_ok;
 use blaze_launch_rt::exec::Executable;
-use blaze_own::{Alloc, DropWith, LinearGuard, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
+use blaze_own::cap;
 
 use crate::opt::sme2::{
     SME2_GEMM_FLAG_ACCUM, emit_sme2_epilogue_f32_kernel, emit_sme2_gemm_bf16_f32,

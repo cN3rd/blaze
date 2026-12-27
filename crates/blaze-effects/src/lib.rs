@@ -28,8 +28,10 @@
 #![no_std]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 
 /// Release temporary columns on every exit, including a suspended scan or solve.
 fn guard<T>(

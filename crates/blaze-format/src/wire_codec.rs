@@ -39,7 +39,9 @@ use core::fmt;
 use blaze_format_core::derive_record::usize_to_u64;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::blaze_int::{Int, idx};
-use blaze_own::{AllocFailure, Vec, cap};
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
+use blaze_own::cap;
 
 use crate::{AlignedIn, FormatError, Record, open};
 
@@ -2311,7 +2313,8 @@ fn lz_rans4_decode(
 mod tests {
     use core::mem::size_of;
 
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::Alloc;
+    use alloc::vec::Vec;
     use blaze_sim::Config;
 
     use super::{

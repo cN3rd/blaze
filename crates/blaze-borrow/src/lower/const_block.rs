@@ -67,7 +67,7 @@ pub fn lower_const_block<A: Allocator + Copy + core::alloc::AllocatorClone, F: L
     let stats = l.stats;
     let flow = l.take_flow(range)?;
     l.verify_copy_unknown(&flow)?;
-    let params = core::mem::replace(&mut l.param_origs, blaze_own::Vec::new_in(alloc));
+    let params = core::mem::replace(&mut l.param_origs, alloc::vec::Vec::new_in(alloc));
     Ok(Lowered { flow, stats, params, coarse: l.coarse.get() })
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn lower_const_block_linear<'b, 'c, A: Allocator + Copy + core::alloc
     block: ExprId,
     facts: &'b F,
     alloc: A,
-) -> Result<(blaze_own::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>, blaze_flow::flow::Flow<A>), Refusal> {
+) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>, blaze_flow::flow::Flow<A>), Refusal> {
     let range = range_of(body, block);
     let mut l = const_block_walk::<A, F, crate::lower::one_call::Production>(body, ck, block, facts, None, true, alloc)?;
     let flow = l.take_flow(range)?;
@@ -97,12 +97,12 @@ fn const_block_walk<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F
     from_trait: Option<ItemKey>,
     lin: bool,
     alloc: A,
-) -> Result<blaze_own::Box<Lower<'b, 'c, F, A, R>, A>, Refusal> {
+) -> Result<alloc::boxed::Box<Lower<'b, 'c, F, A, R>, A>, Refusal> {
     let range = range_of(body, block);
     let Some(&Expr::ConstBlock { stmts, tail, .. }) = body.exprs.get(block.ix()) else {
         return Err(Refusal { form: Form::Malformed, range });
     };
-    let mut l: blaze_own::Box<Lower<'b, 'c, F, A, R>, A> = Lower::new_nested(body, ck, facts, block, alloc);
+    let mut l: alloc::boxed::Box<Lower<'b, 'c, F, A, R>, A> = Lower::new_nested(body, ck, facts, block, alloc);
     l.from_trait = from_trait;
     if lin {
         l.lin = Some(crate::lower::linear::Hooks::new_in(alloc));

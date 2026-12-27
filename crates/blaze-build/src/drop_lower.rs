@@ -17,8 +17,10 @@ use blaze_flow::flow::{
 };
 use blaze_flow::moves::{self, DropKind, Inits};
 use blaze_flow::record::Plant;
-use blaze_own::{Alloc, AllocFailure, Erased};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 use crate::guarded::{Guarded, guard, scratch};
 use blaze_typeck::{AdtKind, PNode, PTy};
 
@@ -1422,7 +1424,9 @@ mod tests {
         Operand, Place, PlaceId, PortableTy, PortableTys, Proj, Range, Span, Statement, StmtKind,
         SwitchCase, Unwind,
     };
-    use blaze_own::{Alloc, DropWith, LinearGuard};
+    use blaze_own::Alloc;
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
     use blaze_typeck::{IntTy, PNode, PortableTys as GroundTys};
 
     use super::{LinearObligation, LinearViolation, ObligationKind, analyze_with_coroutine, live_unresolved_drop};

@@ -2,7 +2,8 @@
 //! Only direct scans classify a helper. Calling another helper never does.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, find_loop_body_open, func_scan, path_end, scope_track};
 use crate::engine::K;

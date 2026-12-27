@@ -6,9 +6,9 @@
 //! allocator. [`String::from_str_in`], [`frame::path`](crate::frame::path)
 //! and [`frame::os_string`](crate::frame::os_string) make one in a frame.
 //!
-//! [`String`] is `blaze_own`'s, over `blaze_own::Vec<u8, A>`, re-exported here: text has one
+//! [`String`] is `blaze_own`'s, over `std::vec::Vec<u8, A>`, re-exported here: text has one
 //! home. Its `into_bytes` and `into_boxed_str` give `blaze_own`'s `Vec` and `Box`. [`OsString`]
-//! and [`PathBuf`] stay here, over `blaze_own::Vec<u8, A>`, because they deref to std's `OsStr`
+//! and [`PathBuf`] stay here, over `std::vec::Vec<u8, A>`, because they deref to std's `OsStr`
 //! and `Path`.
 //!
 //! None of them has a default allocator: every place that makes one says where its bytes go.

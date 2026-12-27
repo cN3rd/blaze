@@ -8,7 +8,9 @@ use blaze_build::compiled_world::{
 };
 use blaze_drive::{Key, Kind, Name, Part};
 use blaze_engine::{SMap, SVec, Stage, Task};
-use blaze_own::{Heap, SharedAlloc, Vec};
+use blaze_own::Heap;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_mem::Frame;
 
 use super::{EngineCheckError, RecordKeys};

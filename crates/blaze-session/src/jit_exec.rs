@@ -39,7 +39,7 @@ pub(crate) fn execute(
             .is_some_and(|v| !v.is_empty() && v != "0");
 
     let manifest = JitBuildManifest::decode_hex(opts.manifest, &frame).map_err(|why| {
-        CliError::Export(blaze_own::Box::new_in(
+        CliError::Export(std::boxed::Box::new_in(
             crate::build::ExportCliError::JitManifest {
                 shown: crate::build::owned_fmt_err(format_args!("{why}"), &frame, heap.alloc()),
             },

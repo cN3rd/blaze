@@ -2,7 +2,8 @@ use core::ops::{Deref, DerefMut};
 
 use hashbrown::HashMap as Map;
 use blaze_own::cap::{BrandedVecIdx, String, Vec};
-use blaze_own::{Alloc, BrandedAlloc};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
 
 /// Temporary columns never leave the writer's allocator scope. Keep cleanup
 /// armed across fallible row conversion and release through that same brand.

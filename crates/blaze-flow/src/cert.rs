@@ -14,8 +14,9 @@
 //!   preservation inequality holds.
 // #![blaze::sans_io]
 
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
 use core::alloc::Allocator;
 use core::fmt;
 

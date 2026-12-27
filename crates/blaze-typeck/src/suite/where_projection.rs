@@ -11,7 +11,7 @@
 //! fn main<T: Other>(t: T) -> u32 where T: Inject<<T as Other>::A> { t.go() }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, expect};
 use crate::fixture::{Bb, Fx};

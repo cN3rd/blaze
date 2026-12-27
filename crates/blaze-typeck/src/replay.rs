@@ -15,7 +15,7 @@
 //! `Path` question whose path the body no longer writes at that scope names no segments to ask
 //! with. Both are [`Replay::Unaskable`]: the body is checked again.
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 
 use crate::body::BodyView;
@@ -176,7 +176,8 @@ fn ask<'w, 'a, W: World>(reads: &mut Reads<'w, 'a, W>, body: &BodyView<'_>, q: Q
 mod tests {
     use blaze_own::testing::TestHeap;
 
-    use blaze_own::{Alloc, Vec};
+    use blaze_own::Alloc;
+    use alloc::vec::Vec;
 
     use super::{Replay, replay};
     use crate::body::{BindAnn, BodyView, Expr, Pat};
@@ -301,7 +302,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut fx = crate::fixture::Fx::new();
         let unit = fx.unit();
-        let item = fx.func("map", 0, &[unit, unit], unit, std::vec::Vec::new());
+        let item = fx.func("map", 0, &[unit, unit], unit, alloc::vec::Vec::new());
         fx.finish();
         let question = Question::FnSig(item);
         let body = body(&world());

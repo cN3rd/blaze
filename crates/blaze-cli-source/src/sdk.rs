@@ -1891,7 +1891,7 @@ enum AsyncSdkInner {
     Inline,
     /// Background thread spawned on cold miss, overlapped with `locate`/`Units`/`Outlines`/`fetch`.
     Background {
-        shared: blaze_own::Arc<AsyncSdkShared, blaze_own::SharedAlloc<'static>>,
+        shared: std::sync::Arc<AsyncSdkShared, blaze_own::SharedAlloc<'static>>,
         wait_budget: core::time::Duration,
     },
 }
@@ -2096,14 +2096,14 @@ impl AsyncSdk {
         };
 
         let owned_env = OwnedXcrunEnv::from_env(env, shared_alloc);
-        let shared = blaze_own::Arc::new_in(
+        let shared = std::sync::Arc::new_in(
             AsyncSdkShared {
                 state: parking_lot::Mutex::new(AsyncSdkState::Pending),
                 parker: blaze_core::wait::Parker::new(),
             },
             shared_alloc,
         );
-        let worker_shared = blaze_own::Arc::clone(&shared);
+        let worker_shared = std::sync::Arc::clone(&shared);
         let worker_why = why.clone();
         let spawned = std::thread::Builder::new()
             .name(std::string::String::from("blaze-sdk-xcrun"))

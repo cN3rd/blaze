@@ -32,7 +32,7 @@ use blaze_launch_rt::exec::Executable;
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv};
 use blaze_lir::{Builder, Flags, Full, Op, Ty, Value};
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use blaze_typeck::{PNode, PTy, UintTy};
 
 use crate::data::{DataRecord, DataTarget};

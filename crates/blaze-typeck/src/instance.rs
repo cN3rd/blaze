@@ -20,7 +20,7 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec as Column;
+use alloc::vec::Vec as Column;
 use crate::error::table_alloc;
 
 use crate::error::{CheckError, Limit, Malformed, RegionColumnWhy, Stop};
@@ -138,7 +138,7 @@ impl ClosureSource for NoClosures {
 fn copy_substitution(
     cx: &InferCtxIn<'_, '_>,
     args: crate::ty::TyList,
-    subst: &mut blaze_own::cap::Vec<Ty>
+    subst: &mut alloc::vec::Vec<Ty>
 ) -> Result<(), CheckError> {
     let n = cx.list_len(args);
     subst.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;

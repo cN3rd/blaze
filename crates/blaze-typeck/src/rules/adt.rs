@@ -1388,7 +1388,8 @@ mod tests {
 use crate::tests::success;
     use core::fmt::Write;
 
-    use blaze_own::{FixedString, FixedVec};
+    use blaze_own::FixedString;
+    use blaze_own::FixedVec;
 
     use crate::body::{Expr, IntSuffix};
     use crate::diag::DiagCode;

@@ -31,7 +31,9 @@
 
 use blaze_own::cap::VecCompat;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, Vec, cap};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
+use blaze_own::cap;
 use crate::guarded::guard;
 
 use crate::assembly::{Cand, Cx, Goal, Source, Step};
@@ -419,7 +421,7 @@ fn trait_ref_is_knowable<T: Tys, F: Facts, L: Log + ?Sized>(
 /// before the probe, so such a goal has no candidate (no solution). The two differ only where
 /// an impl of the trait applies to a type its supertrait does not hold for, which the impl's
 /// own well-formedness check refuses.
-pub fn unknowable<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, g: TraitGoal, out: &mut blaze_own::cap::Vec<Cand>) -> Result<bool, Stop> {
+pub fn unknowable<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, g: TraitGoal, out: &mut alloc::vec::Vec<Cand>) -> Result<bool, Stop> {
     if cx.mode != TypingMode::Coherence {
         return Ok(false);
     }

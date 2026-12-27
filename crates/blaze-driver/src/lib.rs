@@ -3,6 +3,7 @@
 #![no_std]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
 pub mod body_batch;
 pub mod body_facts;

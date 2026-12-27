@@ -23,7 +23,10 @@
 use crate::unpack::Inflate;
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::native::{Archive, TreePin};
-use blaze_own::{Alloc, AllocFailure, Int as _, String};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Int as _;
+use blaze_own::String;
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 use alloc::string::ToString as _;
 use std::io::{Cursor, Read as _};
@@ -324,7 +327,7 @@ pub fn record_in<'a, S: Sink>(
             let mut decoder = zstd::stream::read::Decoder::new(bytes)
                 .map_err(|error| NativeError::Zstd(error.to_string()))?;
             decoder.window_log_max(27).map_err(|error| NativeError::Zstd(error.to_string()))?;
-            let mut tar = std::vec::Vec::new();
+            let mut tar = alloc::vec::Vec::new();
             decoder.take(u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1))
                 .read_to_end(&mut tar).map_err(|error| NativeError::Zstd(error.to_string()))?;
             if tar.len() > most {

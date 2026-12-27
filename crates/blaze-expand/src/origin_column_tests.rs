@@ -5,7 +5,7 @@
 //! only the expansions' texts are written by hand, token by token, as a renderer writes them.
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::atoms::wide;
 use crate::guarded::{Guarded, guard};
 

@@ -35,7 +35,8 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, AllocFailure};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 use blaze_own::cap::{String, Vec};
 use crate::guarded::guard;
 use blaze_typeck::{
@@ -783,7 +784,10 @@ const fn ctor_tag(ctor: CtorKind) -> u8 {
 mod tests {
     use core::cell::RefCell;
 
-    use blaze_own::{Alloc, Erased, Inline, cap::Vec};
+    use blaze_own::Alloc;
+    use blaze_own::Erased;
+    use blaze_own::Inline;
+    use alloc::vec::Vec;
     use crate::guarded::guard;
     use blaze_typeck::{
         AdtKind, CtorKind, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys,

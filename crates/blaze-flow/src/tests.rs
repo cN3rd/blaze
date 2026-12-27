@@ -2,12 +2,13 @@
 //! (flow.md: the Reference, RFC 2094, RFC 2025, the Polonius book).
 
 use blaze_own::cap::VecCompat;
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_sim::{Broke, Config, Tape, check, control};
 
 use crate::{must_ok, must_some};
@@ -4157,7 +4158,7 @@ fn zero_drift_exhaustive_constant_disjoint_soundness_over_real_loans_fn() {
         }
     }
 
-    let mut projs = std::vec::Vec::new();
+    let mut projs = alloc::vec::Vec::new();
     projs.push(Proj::Index);
     for min_length in 1u32..=6 {
         for offset in 0u32..min_length {

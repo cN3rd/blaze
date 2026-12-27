@@ -17,7 +17,10 @@ use blaze_own::BoxSliceCompat;
 use core::alloc::Allocator;
 
 use blaze_int::Int;
-use blaze_own::{Alloc, Erased, Vec as OwnVec, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use std::vec::Vec as OwnVec;
+use std::vec::Vec as CapVec;
 
 use rand_xoshiro::SplitMix64;
 use blaze_int::splitmix::mix;
@@ -78,7 +81,7 @@ pub struct Fuse8<A: Allocator> {
     /// Slots the first of a key's three slots falls in: the segment count times its length.
     first_slots: u32,
     /// `first_slots` plus two segments.
-    fingerprints: blaze_own::Box<[u8], A>,
+    fingerprints: std::boxed::Box<[u8], A>,
 }
 
 impl<A: Allocator, B: Allocator> PartialEq<Fuse8<B>> for Fuse8<A> {
@@ -163,7 +166,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
             return Err(FuseError::FingerprintLength);
         }
         // alloc: the decoded filter owns its fingerprints, once per filter received
-        let fingerprints = blaze_own::Box::from_slice_in(fingerprints, alloc);
+        let fingerprints = std::boxed::Box::from_slice_in(fingerprints, alloc);
         Ok(Fuse8 { seed, segment_length, first_slots, fingerprints })
     }
 }

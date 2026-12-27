@@ -30,7 +30,7 @@
 //! argument at that index, which is already a solver term.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_solve::term::{AliasKind as SAlias, Def as SDef, List as SList, Polarity, Pred, Rigid, Ty as STy, TyKind as K};
 
 use super::{Conv, FactCache, INITIAL_ARGS, assoc_def, digest, table_index};

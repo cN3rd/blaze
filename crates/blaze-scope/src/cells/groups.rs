@@ -48,8 +48,10 @@
 use hashbrown::HashMap;
 use blaze_id::{ContentId, ItemKey};
 use crate::guarded::GuardedVec;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Int, blaze_int::idx};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Int;
+use blaze_own::blaze_int::idx;
 
 use super::decide::{Seen, digest};
 use super::{Cell, CellId, Cells, FragId, Hold, ItemId, Layer, ModId, NAMESPACES, Node, Skip, Slot, Step, Value};

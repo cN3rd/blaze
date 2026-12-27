@@ -2,7 +2,8 @@
 #![cfg(test)]
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Inline, cap};
+use blaze_own::Inline;
+use blaze_own::cap;
 
 use crate::{must_err, must_ok, must_some};
 use crate::flow::{BorrowKind, Bound, Flow, FlowBuilder, Loan, Local, Operand, Place, Point, Proj, Span, Stmt, StmtKind};
@@ -387,7 +388,7 @@ fn huge_multi_placeholder_hot_local_body_stays_far_below_tier_two_budget() {
     let o_cross = b.origin(false);
     b.mentions(cross_ref.0, o_cross);
 
-    let mut bbs = std::vec::Vec::with_capacity(N_BLOCKS);
+    let mut bbs = alloc::vec::Vec::with_capacity(N_BLOCKS);
     for _ in 0..N_BLOCKS {
         bbs.push(b.block());
     }
@@ -503,7 +504,7 @@ fn nested_chain_body(n: u32, origins_per_leaf: u32, force_tier_two: bool) -> Flo
         b.assign(Place(2), Operand::Const, SPAN);
     }
 
-    let mut prev_acc_origs: std::vec::Vec<crate::flow::Origin> = std::vec::Vec::new();
+    let mut prev_acc_origs: alloc::vec::Vec<crate::flow::Origin> = alloc::vec::Vec::new();
     let mut prev_acc_local = 0u32;
 
     for k in 0..n {
@@ -520,7 +521,7 @@ fn nested_chain_body(n: u32, origins_per_leaf: u32, force_tier_two: bool) -> Flo
         b.subset(ph_a, o_ref);
 
         // `leaf_k = F_k::iter_access(ref_k)`
-        let mut leaf_origs = std::vec::Vec::with_capacity(crate::wide(origins_per_leaf));
+        let mut leaf_origs = alloc::vec::Vec::with_capacity(crate::wide(origins_per_leaf));
         for _ in 0..origins_per_leaf {
             let o = b.origin(false);
             b.mentions(leaf_l, o);
@@ -534,7 +535,7 @@ fn nested_chain_body(n: u32, origins_per_leaf: u32, force_tier_two: bool) -> Flo
 
         // `acc_k = acc_{k-1}.chain(leaf_k)`
         let acc_count = (k + 1) * origins_per_leaf;
-        let mut acc_origs = std::vec::Vec::with_capacity(crate::wide(acc_count));
+        let mut acc_origs = alloc::vec::Vec::with_capacity(crate::wide(acc_count));
         for _ in 0..acc_count {
             let o = b.origin(false);
             b.mentions(acc_l, o);

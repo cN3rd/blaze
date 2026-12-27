@@ -21,7 +21,13 @@ use hashbrown::HashMap;
 use hashbrown::HashSet;
 use indexmap::IndexSet as OrderSet;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::{Alloc, AllocFailure, DropWith, LenIdx, LinearGuard, Vec, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LenIdx;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
+use blaze_own::cap;
 use blaze_ty::unified::{ConstValId, ConstValRef};
 use blaze_typeck::{AdtKind, BinOp, FloatTy, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys, PortableTys, UintTy, UnOp};
 

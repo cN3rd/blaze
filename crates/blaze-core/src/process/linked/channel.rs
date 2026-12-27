@@ -342,7 +342,7 @@ impl Channel {
     /// refused before its body is read.
     pub fn recv_message<A: Allocator>(
         &mut self,
-        into: &mut blaze_own::Vec<u8, A>,
+        into: &mut std::vec::Vec<u8, A>,
         most: u32,
         deadline: Deadline,
         clock: &impl Clock,
@@ -369,7 +369,7 @@ impl Channel {
             // read_some takes initialized bytes. Keep only the bytes read, including
             // when the call returns a deadline, EOF or an error, or the clock unwinds.
             struct PendingRead<'a, A: Allocator> {
-                buffer: &'a mut blaze_own::Vec<u8, A>,
+                buffer: &'a mut std::vec::Vec<u8, A>,
                 at: usize,
                 committed: bool,
             }
@@ -596,7 +596,10 @@ mod tests {
 
     use core::time::Duration;
 
-    use blaze_own::{Alloc, DropWith, LinearGuard, cap};
+    use blaze_own::Alloc;
+    use blaze_own::DropWith;
+    use blaze_own::LinearGuard;
+    use blaze_own::cap;
 
     use super::{
         Channel, ChannelError, ChannelOp, ChannelPoll, ChildEnd, Clock, Deadline,
@@ -688,7 +691,7 @@ mod tests {
         let soon = || Deadline::after(clock.now(), Duration::from_millis(50));
         let (mut parent, child) = crate::ok(pair());
         let alloc = blaze_own::testing::heap().alloc();
-        let mut inbox = blaze_own::Vec::new_in(alloc);
+        let mut inbox = std::vec::Vec::new_in(alloc);
         raw_write(&child, b"\0\0\0\x03a");
         assert_eq!(crate::ok(parent.recv_message(&mut inbox, 16, soon(), &clock)), Message::Deadline);
         assert_eq!(&inbox[..], b"\0\0\0\x03a", "the half stays for the next call");
@@ -707,7 +710,7 @@ mod tests {
         let (mut parent, child) = crate::ok(pair());
         raw_write(&child, b"\0\0\0\x40");
         assert_eq!(
-            parent.recv_message(&mut blaze_own::Vec::new_in(alloc), 16, soon(), &clock),
+            parent.recv_message(&mut std::vec::Vec::new_in(alloc), 16, soon(), &clock),
             Err(ChannelError::TooLong { len: 64, most: 16 })
         );
         println!("channel: split frame joined, deadline kept the half, torn named, hangup named");
@@ -765,8 +768,8 @@ mod tests {
         let mut child_sent = 0usize;
         // recv_message can reserve a full read while one message lacks just its last byte.
         // Size both inboxes once so interleaved growth cannot exhaust the 2 MiB frame.
-        let mut parent_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
-        let mut child_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
+        let mut parent_inbox = std::vec::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
+        let mut child_inbox = std::vec::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
         let received = |len| {
             cap::Vec::<u8>::with_capacity(len)
         };

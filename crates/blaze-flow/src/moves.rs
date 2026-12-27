@@ -8,7 +8,10 @@
 //! The result of dereferencing an expression with type `Box<T>` ...".
 // #![blaze::sans_io]
 
-use blaze_own::{DropWith, Erased, Vec, cap::Soa};
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use alloc::vec::Vec;
+use blaze_own::cap::Soa;
 use core::alloc::Allocator;
 
 use crate::bits::{self, BitWorklist, BlockBits};

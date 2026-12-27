@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use alloc::{format, vec};
 
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 
 use super::{DepKind, Entry, Layout, LayoutError, Need, Pass, Source, Units};
 

@@ -46,7 +46,8 @@
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 use crate::guarded::OwnedVec;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, Name, PNode, PTys, Shape};
@@ -406,7 +407,7 @@ pub(crate) fn substitute_mapped<'a, H: Heads + ?Sized>(
     impl_trait: Option<LibKey>,
     text: &str,
     alloc: Alloc<'a>,
-    mut edits: Option<&mut blaze_own::cap::Vec<super::anon::TextEdit>>,
+    mut edits: Option<&mut std::vec::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String<Alloc<'a>>>, Stop> {
     let Some(table) = heads.inherent_leaves() else { return Ok(None) };
     const EMPTY: Option<Candidate<'static>> = None;

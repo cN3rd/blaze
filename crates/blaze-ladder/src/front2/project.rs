@@ -15,7 +15,10 @@ use blaze_scope::body_macros::Prepares;
 use hashbrown::HashMap as Map;
 use indexmap::IndexMap as OrderMap;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, cap::{Box as CapBox, String, Vec}};
+use blaze_own::Alloc;
+use blaze_own::cap::Box as CapBox;
+use std::string::String;
+use std::vec::Vec;
 use crate::guarded::{Covariant, ExtendScratch, format_covariant, guard};
 use blaze_scope::resolve::Names;
 
@@ -172,7 +175,7 @@ impl Refused {
 }
 
 /// Bytes returned directly by blaze_typeck::checked_record::encode and encode_decided.
-pub(crate) type CheckedBytes<'a> = blaze_own::Vec<u8, Alloc<'a>>;
+pub(crate) type CheckedBytes<'a> = std::vec::Vec<u8, Alloc<'a>>;
 
 /// The solver's ordered evidence for one effect diagnostic. Each step carries
 /// the body whose item-relative span locates that step.

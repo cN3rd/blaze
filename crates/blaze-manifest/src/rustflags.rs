@@ -37,7 +37,13 @@ use core::fmt;
 
 use blaze_cond::{Atom, ParseError, cfg};
 use blaze_own::cap::{BrandedVec, Vec as CapVec};
-use blaze_own::{Alloc, Arena, BrandedAlloc, Erased, Inline, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::Arena;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
+use blaze_own::Inline;
+use blaze_own::String;
+use alloc::vec::Vec;
 use toml_edit::{Document, Item};
 
 pub type Text<'a> = String<Alloc<'a>>;

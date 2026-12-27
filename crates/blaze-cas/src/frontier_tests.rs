@@ -5,7 +5,8 @@ use crate::{
     ribbon::{RibbonFilter, RibbonFilterRef, Width},
 };
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_sim::Tape;
 
 fn mmap(name: &str, bytes: &[u8]) -> blaze_core::Mapping {

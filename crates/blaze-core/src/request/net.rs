@@ -5,7 +5,8 @@ use core::fmt;
 use core::marker::PhantomData;
 
 use blaze_machine::Request;
-use blaze_own::{Brand, Share};
+use blaze_own::Brand;
+use blaze_own::Share;
 
 use super::ErrMessage;
 use crate::Address;

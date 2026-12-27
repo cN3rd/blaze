@@ -2,7 +2,7 @@
 //! the depth is the caller's to count; these are the types it counts with.
 
 use core::fmt;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::error::{StreamError, Table};
 
 /// Maximum payload of one expansion table. A small input can repeat one

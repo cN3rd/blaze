@@ -37,7 +37,9 @@
 
 use super::{Coerced, Global, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
+use blaze_own::Alloc;
+use std::string::String;
+use std::vec::Vec as CapVec;
 use crate::front2::heads::Want;
 use crate::front2::keys::{Origin, checker_of};
 use crate::front2::program::method_dispatch;

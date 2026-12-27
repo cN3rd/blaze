@@ -28,8 +28,10 @@ use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;
 use blaze_own::blaze_int::idx as wide;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump, Int};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::Int;
 use blaze_surface::{
     AttrKind, BuiltinAttr, BuiltinDerive, CallRole, CallShape, ChildModDecl, CrateRootBuilder, CrateRootHead, DeclaredItem,
     DeclsBuilder, Def, DefKind, Dep, Edition, ExternCrateDecl, ExternTarget, Item, ItemDetail, ItemIndex, ItemKind,

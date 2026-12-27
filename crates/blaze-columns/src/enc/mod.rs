@@ -40,7 +40,9 @@ mod tests;
 use core::fmt;
 use core::hash::Hash;
 
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use indexmap::IndexMap;
 

@@ -29,7 +29,8 @@ use core::fmt::Write as _;
 use blaze_ask::{AskError, After, Asked, Asker, AskerOpts, Board, Counts, Detail, Fact, GateSet, Given, Maker, Need, Plant, Step, Subject};
 use blaze_core::claim_table::{ClaimError, TaskId};
 use blaze_id::ContentId;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_typeck as tc;
 
 use super::heads::{Seeded, Store, Want};

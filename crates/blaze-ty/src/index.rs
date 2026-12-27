@@ -21,7 +21,8 @@ use core::simd::cmp::SimdPartialEq;
 use core::simd::{Select, Simd};
 
 use blaze_int::Int;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 
 /// Slots a group holds.

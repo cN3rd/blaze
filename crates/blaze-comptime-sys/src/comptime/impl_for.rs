@@ -16,7 +16,9 @@ use crate::comptime::{len64, wide};
 
 use blake3::Hasher;
 use blaze_own::cap::{BTreeMap, Vec as CapVec};
-use blaze_own::{Alloc, AllocFailure, TextHead};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::TextHead;
 
 use crate::comptime::types::{
     ComptimeType, ComptimeTypeArena, FieldVis, IdentError, TextSpan, TypeKey, strip_raw_ident,

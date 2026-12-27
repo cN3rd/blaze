@@ -25,7 +25,7 @@
 
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{ReadRoot, SourceOrigin, include_target};
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 use blaze_surface::CallShape;
 

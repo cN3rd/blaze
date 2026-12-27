@@ -9,7 +9,7 @@
 
 use std::alloc::Global;
 
-use blaze_own::Vec;
+use std::vec::Vec;
 use blaze_sim::{Broke, Config, Tape, check, control};
 
 use super::{Claims, Guided, Piece, PoolPlant, Schedule, Static, in_chunk_order};

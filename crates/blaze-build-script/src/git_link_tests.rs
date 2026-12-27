@@ -11,7 +11,7 @@
 use crate::tests::Required;
 use crate::git_store::{Kind, Oid, oid_of};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use crate::git::{FileKind, FileStat, GitFiles, LinkUnread, Refused};
 use crate::git_objects::status;
 use crate::guarded::{GuardedString, Scratch};

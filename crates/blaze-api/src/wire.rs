@@ -2,7 +2,8 @@
 
 use core::{alloc::Allocator, cell::RefCell, fmt, marker::PhantomData};
 
-use blaze_own::{String, Vec};
+use blaze_own::String;
+use alloc::vec::Vec;
 
 pub(crate) use serde_json::{Map, Value};
 

@@ -5,7 +5,8 @@
 
 use alloc::{format, string::String, vec, vec::Vec};
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use blaze_sim::{Broke, Config, Tape};
 
 use super::bits::{self, BLOCK, PAD};
@@ -288,7 +289,7 @@ fn twin(tape: &Tape) -> Result<(), Broke> {
     let w = tape.int_in(0u8..=64, "width");
     let n = tape.int_in(0usize..=300, "count");
     let values: Vec<u64> = (0..n).map(|_| tape.next_u64("value") & bits::mask(w)).collect();
-    let mut packed = blaze_own::Vec::new_in(global());
+    let mut packed = alloc::vec::Vec::new_in(global());
     bits::pack(n, w, &mut packed, |j| values[j]).map_err(|e| oracle(format!("pack refused: {e}")))?;
     for align in 0..8 {
         let mut buf = vec![0u8; align];

@@ -34,7 +34,11 @@ use blaze_lir::{
     verify,
 };
 use blaze_mem::Frame;
-use blaze_own::{Alloc, Erased, SharedAlloc, String, Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use blaze_own::String;
+use std::vec::Vec;
 use blaze_typeck::ItemKey;
 
 use crate::phases::Phases;

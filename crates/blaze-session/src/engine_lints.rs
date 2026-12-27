@@ -161,9 +161,9 @@ pub(crate) fn units_of(parts: &[Part], whole: Name) -> std::vec::Vec<UnitPart, G
 pub(crate) struct Found {
     pub(crate) name: Name,
     pub(crate) chain: Option<u64>,
-    pub(crate) findings: blaze_own::Vec<(u16, u32, u32, usize, usize), Global>,
-    pub(crate) words: blaze_own::Vec<u8, Global>,
-    pub(crate) fixes: blaze_own::Vec<u8, Global>,
+    pub(crate) findings: std::vec::Vec<(u16, u32, u32, usize, usize), Global>,
+    pub(crate) words: std::vec::Vec<u8, Global>,
+    pub(crate) fixes: std::vec::Vec<u8, Global>,
 }
 
 /// One found-unit slice inside a validated `"BLF1"` payload (`Prior::raw`), zero-copy borrowed.
@@ -536,7 +536,7 @@ pub(crate) struct LintsStage {
     priors: hashbrown::HashMap<Name, Result<Prior, &'static str>, foldhash::fast::FixedState, Global>,
     /// Verified file bytes already read by `outline_one` during this request, keyed by `FileItems`
     /// name and guarded by its `edition_source` digest. Dropped in [`LintsStage::release_priors`].
-    in_hand: hashbrown::HashMap<Name, (ContentId, blaze_own::Arc<[u8], SharedAlloc<'static>>), foldhash::fast::FixedState, Global>,
+    in_hand: hashbrown::HashMap<Name, (ContentId, std::sync::Arc<[u8], SharedAlloc<'static>>), foldhash::fast::FixedState, Global>,
     /// Each task entered and made, sorted by name after its phase.
     made: std::vec::Vec<Made, Global>,
     /// Each task refused, and why (rule 19).
@@ -562,7 +562,7 @@ impl LintsStage {
     /// Registers already-verified file bytes read by `outline_one` for `file` (`Kind::FileItems`),
     /// keyed by `source` (`edition_source`), so `lint_file_in` borrows them zero-copy without
     /// re-reading from disk or re-hashing the whole file.
-    pub(crate) fn keep_text(&mut self, file: Name, source: ContentId, bytes: blaze_own::Arc<[u8], SharedAlloc<'static>>) {
+    pub(crate) fn keep_text(&mut self, file: Name, source: ContentId, bytes: std::sync::Arc<[u8], SharedAlloc<'static>>) {
         self.in_hand.insert(file, (source, bytes));
     }
 
@@ -1004,7 +1004,7 @@ fn lint_text_in(
         let marks = crate::lints::marks_for_file(text);
         let rules = rules.ok_or_else(|| refused("lint rules missing for a planned file"))?;
         let mut did = {
-            blaze_own::cap::Vec::with_capacity(asked.len())
+            std::vec::Vec::with_capacity(asked.len())
         };
         crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;

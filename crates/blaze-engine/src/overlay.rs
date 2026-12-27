@@ -93,8 +93,13 @@ use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_id::ContentId;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, BTreeMap, BTreeSet, DropWith, SharedAlloc, Vec};
+use alloc::vec::Vec as CapVec;
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use blaze_own::DropWith;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 
 use crate::cell_table::CellTable;
 use crate::engine::{Answer, Cause, CellId, EngineError, Gen, Phase, Plant, Planned, Row, SMap, SSet, SVec, Stage};

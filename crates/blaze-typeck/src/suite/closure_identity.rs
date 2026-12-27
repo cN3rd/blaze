@@ -14,7 +14,7 @@
 //! signature come from the fixture's `Fx::closures`, as the world answers
 //! `Question::Closure(owner, ordinal)` from the owner's `Checked::closures`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::{Expr, IntSuffix};

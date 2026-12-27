@@ -26,7 +26,8 @@ use core::ops::{Deref, DerefMut};
 use core::panic::Location;
 
 use blaze_own::alloc_ref::{Describe, Parent, Who};
-use blaze_own::{Box, SharedAlloc};
+use std::boxed::Box;
+use blaze_own::SharedAlloc;
 
 use crate::{Frame, MemError, OsError, SharedBump, Tag};
 

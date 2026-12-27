@@ -1,7 +1,8 @@
 //! Trait discipline and lexical witness selection for impl buckets.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use crate::guarded::Covariant;
 
 use super::{ItemKey, LibKey, Name, Shape, Want};

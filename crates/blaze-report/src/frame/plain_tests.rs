@@ -264,7 +264,7 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
         patches: &[patch],
     };
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut lines = blaze_own::cap::String::new();
+        let mut lines = std::string::String::new();
         assert_eq!(agent_report(&mut lines, &report, alloc), Ok(()));
         assert_eq!(
             lines.as_str(),
@@ -277,7 +277,7 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
         );
         drop(lines);
 
-        let mut data = blaze_own::cap::String::new();
+        let mut data = std::string::String::new();
         assert_eq!(json_report(&mut data, &report, alloc), Ok(()));
         let object = data.as_str();
         assert_eq!(object.lines().count(), 1);
@@ -303,7 +303,7 @@ fn a_bad_later_patch_leaves_both_outputs_untouched() {
     let plain = Plain { text: Some("é".as_bytes()), start: 0, end: 2, ..syntax() };
     let valid = PatchRef { start: 0, end: 2, with: "e", reason: "normalize" };
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut out = blaze_own::cap::String::from("prior\n");
+        let mut out = std::string::String::from("prior\n");
         for (start, end) in [(1, 1), (2, 1), (0, 3)] {
             let report = PlainReport { plain, witness: &[], patches: &[valid, PatchRef { start, end, ..valid }] };
             let bad = PlainError::OutOfText { start, end, len: 2 };
@@ -321,7 +321,7 @@ fn colliding_edits_leave_both_outputs_untouched() {
     use crate::PatchRef;
 
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut out = blaze_own::cap::String::from("prior\n");
+        let mut out = std::string::String::from("prior\n");
         for (first_start, first_end, second_start, second_end) in [(1, 4, 3, 5), (2, 2, 2, 2), (1, 4, 2, 2)] {
             let first = PatchRef { start: first_start, end: first_end, with: "a", reason: "first" };
             let second = PatchRef { start: second_start, end: second_end, with: "b", reason: "second" };
@@ -363,7 +363,7 @@ fn out_of_order_patches_keep_their_order_and_character_columns() {
         ],
     };
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut lines = blaze_own::cap::String::new();
+        let mut lines = std::string::String::new();
         assert_eq!(agent_report(&mut lines, &report, alloc), Ok(()));
         assert_eq!(lines.as_str(), concat!(
             "4hx9m  error[syntax]  src/lib.rs:1:2  expected expression\n",
@@ -374,7 +374,7 @@ fn out_of_order_patches_keep_their_order_and_character_columns() {
         ));
         drop(lines);
 
-        let mut data = blaze_own::cap::String::new();
+        let mut data = std::string::String::new();
         assert_eq!(json_report(&mut data, &report, alloc), Ok(()));
         assert!(data.as_str().contains(r#""line":1,"col":2,"end_line":2,"end_col":2"#));
         assert!(data.as_str().ends_with(concat!(
@@ -402,7 +402,7 @@ fn agent_patches_distinguish_newlines_from_spaces_and_literal_escapes() {
         ],
     };
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut lines = blaze_own::cap::String::new();
+        let mut lines = std::string::String::new();
         assert_eq!(agent_report(&mut lines, &report, alloc), Ok(()));
         assert_eq!(
             lines.as_str(),

@@ -6,8 +6,11 @@ use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::{Cell, RefCell};
 use core::ptr::NonNull;
 
-use blaze_own::cap::Vec;
-use blaze_own::{BumpAlloc, Erased, Headed, Header};
+use alloc::vec::Vec;
+use blaze_own::BumpAlloc;
+use blaze_own::Erased;
+use blaze_own::Headed;
+use blaze_own::Header;
 
 use crate::Global;
 

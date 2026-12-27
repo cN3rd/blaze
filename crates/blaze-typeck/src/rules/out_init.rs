@@ -23,7 +23,9 @@ use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 use blaze_ty::out_ref_ty::{
     FieldInitMask, InitPathVerdict, InitState, MAX_TRACKED_FIELDS, OutRefError, OutRefTy,
     PlacementProof, UnwindDropPlan, check_escape, check_exit_state, check_read, check_read_field,
@@ -2319,7 +2321,7 @@ mod tests {
         use crate::world::Needs;
         use crate::{Outcome, check};
 
-        let check_body = |fx: &Fx, bv: &crate::body::BodyView<'_>| -> std::vec::Vec<DiagCode> {
+        let check_body = |fx: &Fx, bv: &crate::body::BodyView<'_>| -> alloc::vec::Vec<DiagCode> {
             let mut cx = InferCtx::new_in(heap().alloc());
             match check(bv, fx, &mut cx, &Needs::new_in(heap().alloc()), heap().alloc()) {
                 Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),
@@ -2614,7 +2616,7 @@ mod tests {
         use crate::world::Needs;
         use crate::{Outcome, check};
 
-        let check_body = |fx: &Fx, bv: &crate::body::BodyView<'_>| -> std::vec::Vec<DiagCode> {
+        let check_body = |fx: &Fx, bv: &crate::body::BodyView<'_>| -> alloc::vec::Vec<DiagCode> {
             let mut cx = InferCtx::new_in(heap().alloc());
             match check(bv, fx, &mut cx, &Needs::new_in(heap().alloc()), heap().alloc()) {
                 Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),

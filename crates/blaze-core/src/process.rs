@@ -21,7 +21,8 @@ pub mod linked;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
 
-use blaze_own::{AllocFailure, cap};
+use blaze_own::AllocFailure;
+use blaze_own::cap;
 use rustix::io::Errno;
 use libc::pid_t;
 use std::{

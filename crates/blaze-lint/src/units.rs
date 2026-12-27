@@ -12,7 +12,10 @@
 //! ([`real_place`], from today's outline), so a child that grows moves no stored place (rule 71).
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, cap::{String, Vec}};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use std::string::String;
+use std::vec::Vec;
 use blaze_surface::Item;
 use blaze_zir::{ItemKind, ZirView};
 
@@ -480,7 +483,7 @@ impl<'a> Units<'a> {
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 
     use super::{UnitPlan, Units, own_text, real_place};
     use crate::{Findings, LintError, RuleSet, Run, Scope, Span, TestBits};

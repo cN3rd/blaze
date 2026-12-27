@@ -6,7 +6,7 @@
 
 use blaze_flow::flow::Place;
 use blaze_flow::ScratchVec;
-use blaze_own::BTreeMap;
+use alloc::collections::BTreeMap;
 use blaze_typeck::regions::Region;
 use blaze_typeck::{ExprId, ItemKey, PNode, PTy};
 use core::alloc::Allocator;

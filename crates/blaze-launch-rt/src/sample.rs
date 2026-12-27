@@ -22,8 +22,9 @@
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use blaze_own::cap::Vec;
-use blaze_own::{DropWith, SharedAlloc};
+use std::vec::Vec;
+use blaze_own::DropWith;
+use blaze_own::SharedAlloc;
 use blaze_tier::sample::SampleEntry;
 
 pub mod clock;

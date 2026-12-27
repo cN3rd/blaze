@@ -29,7 +29,7 @@ fn syn_file<'t>(path: &str) -> Option<&'t [u8]> {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> std::string::String {
+fn sha256_hex(bytes: &[u8]) -> alloc::string::String {
     let mut hasher = sha2::Sha256::default();
     sha2::Digest::update(&mut hasher, bytes);
     sha2::Digest::finalize(hasher).iter().map(|b| std::format!("{b:02x}")).collect()
@@ -57,7 +57,7 @@ fn syn_1_parser_parse_is_kept_on_wasi_and_pinned_by_content() {
     assert!(matches!(refused, Refused::Changed { file: "src/buffer.rs", version: "1.0.109", .. }), "{refused}");
     println!("syn row on other bytes: {refused}");
 
-    let mut text = std::string::String::from(TABLE);
+    let mut text = alloc::string::String::from(TABLE);
     for (file, real) in SYN_DIGESTS {
         text = text.replace(real, &sha256_hex(syn_file(file).expect("a fixture")));
     }

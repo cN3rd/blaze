@@ -144,7 +144,7 @@ impl CrateDigestRow {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Vec;
+    use alloc::vec::Vec;
 
     use super::{CrateDigestRow, RowError};
 

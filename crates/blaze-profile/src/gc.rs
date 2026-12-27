@@ -16,7 +16,10 @@ use core::alloc::Allocator;
 
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
-use blaze_own::{Brand, BrandedAlloc, Erased, cap::Vec};
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::dedup::{AppHash, CodeRecordHash, ProfileError, SharedCodeRegistry};
 use crate::generation::{GenerationId, GenerationLog};

@@ -8,7 +8,9 @@ use alloc::alloc::Global;
 
 use blaze_format::SpanRef;
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Erased, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::{
     GuardedVec, guard_vec,

@@ -79,7 +79,7 @@ mod tpde_production {
         }
         must_ok(declare(&mut record, &BasicDeclares));
         let sealed = must_ok(seal(record));
-        let mut bytes = blaze_own::Vec::new_in(alloc);
+        let mut bytes = alloc::vec::Vec::new_in(alloc);
         encode(&sealed, &mut bytes);
         let decoded = must_ok(read(bytes.as_slice()));
         let record = sealed.record();

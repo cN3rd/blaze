@@ -12,7 +12,12 @@ use core::{
 };
 use std::thread;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, SharedSegs, cap::{Box, Vec}};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::SharedSegs;
+use blaze_own::cap::Box;
+use std::vec::Vec;
 
 use crate::{
     MemError, Root, RootOpts, Tag, ok, page_size, some,

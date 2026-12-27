@@ -22,7 +22,8 @@
 //! a body whose types were not checked clean was not borrow checked and lists none.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::StableHasher;
 use blaze_typeck::borrow_air::{AdtFacts, BodyOut, CalleeFacts, FieldLead, FieldRegion, Region, RegionsUnread, SigLife, UnreadWhy, Variance};

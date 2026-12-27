@@ -95,7 +95,7 @@ fn a_saturated_255_hash_doc_comment_renders_as_lexable_string() {
         tokens.get(4).map(|t| t.kind)
     );
     let alloc = stream.allocator();
-    let mut rendered_lit = blaze_own::cap::String::new();
+    let mut rendered_lit = std::string::String::new();
     blaze_expand::write_token(&stream, &tokens[4], &mut rendered_lit);
     let mut decoded = crate::guarded::GuardedString::new_in(alloc);
     assert!(blaze_expand::decode_str_literal(rendered_lit.as_str(), |ch| decoded.push(ch)), "rendered literal decodes");

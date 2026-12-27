@@ -22,7 +22,7 @@ use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 
 use blaze_own::String;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use crate::guarded::guard;
 use blaze_typeck::{Abi, FloatTy, IntTy, ItemKey, Mutbl, Name, PNode, PTy, PTys, Safety, UintTy};
 

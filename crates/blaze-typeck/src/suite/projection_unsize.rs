@@ -26,7 +26,7 @@
 //! mismatch. The pointee is now resolved first when the target is an object
 //! (rules/coerce.rs `coerce_unsized`).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{adjusts, check_body};
 use crate::body::Expr;

@@ -34,8 +34,9 @@
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
 
 use crate::Platform;
 use crate::ar::{self, ArError};

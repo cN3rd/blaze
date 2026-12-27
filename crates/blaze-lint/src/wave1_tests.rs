@@ -1,5 +1,7 @@
 use blaze_lint_defs::{Level, LintId, LintSet, group};
-use blaze_own::{DropWith, LinearGuard, cap::Vec};
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use std::vec::Vec;
 
 use crate::wave1::Stream;
 use crate::{
@@ -255,7 +257,7 @@ const CASES: [Case; 38] = [
         negative: &[
             "fn f() { let v = vec![1]; }",
             "fn f() { let mut v = Vec::new(); other.push(1); }",
-            "use blaze_own::cap::Vec; fn f() using alloc: Alloc<'_> { let mut v = Vec::new(); v.push(1); }",
+            "use std::vec::Vec; fn f() using alloc: Alloc<'_> { let mut v = Vec::new(); v.push(1); }",
             "fn f() using alloc: Alloc<'_> { use bstd::cap::*; let mut v = Vec::new(); v.push(1); }",
         ],
     },

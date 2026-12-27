@@ -38,7 +38,8 @@ use blaze_lir::interp::{
 use blaze_lir::{Op, View};
 use blaze_ladder::Covariant;
 use blaze_own::cap::Box as CapBox;
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 use blaze_tier::record::RecordView;
 use blaze_tool_rt::guarded::Scratch;
 use crate::env::{EnvError, env_var};
@@ -348,7 +349,7 @@ pub(crate) struct StageBEntry<'a, C: CalleeProvider> {
 }
 
 type Shared = SharedAlloc<'static>;
-type Instance = (blaze_typeck::ItemKey, blaze_own::Vec<u8, Shared>);
+type Instance = (blaze_typeck::ItemKey, std::vec::Vec<u8, Shared>);
 
 /// The root has index zero. Each discovered callee gets the next function index.
 /// RefId stays local to each caller. Only the external place is relocated.
@@ -364,7 +365,7 @@ impl<'a> StageBProgram {
         shared: Shared,
         alloc: Alloc<'a>,
         mut lower: impl FnMut(blaze_typeck::ItemKey, &[u8])
-            -> Result<Option<(BuiltLir<Shared>, blaze_own::Vec<Instance, Shared>)>, E>,
+            -> Result<Option<(BuiltLir<Shared>, std::vec::Vec<Instance, Shared>)>, E>,
     ) -> Result<Option<Self>, E> {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
@@ -434,7 +435,7 @@ impl<'a> StageBProgram {
                         };
                         // Later references use indices, so only the first takes the name.
                         let Some((key, bytes)) = declared.get_mut(decl) else { return Ok(None) };
-                        let name = core::mem::replace(bytes, blaze_own::Vec::new_in(shared));
+                        let name = core::mem::replace(bytes, std::vec::Vec::new_in(shared));
                         work.push((*key, name));
                         indices.insert(symbol.0, index);
                         index
@@ -942,9 +943,9 @@ mod tests {
     }
 
     fn verified_body(
-        b: Builder<Shared>, funcs: blaze_own::Vec<BuiltCallee, Shared>, shared: Shared,
+        b: Builder<Shared>, funcs: std::vec::Vec<BuiltCallee, Shared>, shared: Shared,
     ) -> BuiltLir<Shared> {
-        use blaze_own::Vec;
+        use std::vec::Vec;
 
         BuiltLir {
             func: b.finish_verified().unwrap_or_else(|err| panic!("verified function: {err:?}")).into_func(),
@@ -964,7 +965,7 @@ mod tests {
         use blaze_ladder::run::special::RootRow;
         use blaze_ladder::symbols::fn_symbol_of_name;
         use blaze_lir::ty::Scalar;
-        use blaze_own::Vec;
+        use std::vec::Vec;
         use blaze_typeck::ItemKey;
 
         let shared = heap().shared();
@@ -1000,7 +1001,7 @@ mod tests {
     fn checked_unit_entry_resolves_reachable_air_and_runs_without_native() -> Result<(), FastRunError> {
         use blaze_ladder::run::special::RootRow;
         use blaze_ladder::symbols::fn_symbol_of_name;
-        use blaze_own::Vec;
+        use std::vec::Vec;
         use blaze_typeck::ItemKey;
 
         let shared = heap().shared();

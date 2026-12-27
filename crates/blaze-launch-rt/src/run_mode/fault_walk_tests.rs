@@ -164,7 +164,7 @@ fn the_callers_are_named_by_the_rows_and_fit_the_room() {
     let room = blaze_own::Inline::<4096>::new();
     let erased = blaze_own::Erased::new(&room);
     let alloc = erased.handle();
-    let mut frame = { blaze_own::cap::Vec::with_capacity(4096) };
+    let mut frame = { std::vec::Vec::with_capacity(4096) };
     fault_frame(&fault, &mut (&mut frame, alloc)).expect("the longest frame fits the handler's room");
     let (item, _) = split(frame.as_slice()).expect("a frame").expect("a whole frame");
     assert_eq!(Up::decode(item), Ok((0, Up::Fault { fault })));

@@ -84,8 +84,9 @@ pub fn fetched_seen<'d>(source: &blaze_manifest::lock::LockSource<'_>, dir: &'d 
     }
 }
 use blaze_manifest::lock::LockId;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
 use blaze_unit_graph::{PackageMetaVars, UnitGraph, UnitKind};
 
 use crate::guarded::{GuardedString, GuardedVec};

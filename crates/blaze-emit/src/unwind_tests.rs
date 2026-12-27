@@ -13,7 +13,10 @@ use blaze_lir::{
     builder::{Param, Variadic},
     func::{BlockKind, Conv, Func, RefKind},
 };
-use blaze_own::{Alloc, Vec, alloc_ref::Erased, testing::TestHeap};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
+use blaze_own::alloc_ref::Erased;
+use blaze_own::testing::TestHeap;
 use blaze_tier::record::{BasicDeclares, declare, encode, read, seal};
 
 use crate::{Named, Names, Outside, record::emit_record, tests::{ISA, emitted}};

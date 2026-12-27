@@ -29,7 +29,6 @@
 
 // Test oracles use alloc for collections and formatting. The host tests also need
 // std for real threads, synchronization, the machine clock and panic recovery.
-#[cfg(test)]
 extern crate alloc;
 #[cfg(test)]
 extern crate std;

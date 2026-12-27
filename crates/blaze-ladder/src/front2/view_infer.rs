@@ -2,7 +2,7 @@
 //! Share receiver eligibility with production, but compute the fixed point independently.
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::{FieldView, ItemKey};
 

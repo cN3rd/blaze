@@ -8,8 +8,9 @@ use blaze_own::cap::BTreeSetCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, AllocFailure};
-use blaze_own::cap::BTreeSet;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::collections::BTreeSet;
 use blaze_typeck::{ItemKey, List, Mutbl, PNode, PTy, PTys};
 
 use crate::guarded::guard;

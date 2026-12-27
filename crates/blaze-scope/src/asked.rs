@@ -21,8 +21,9 @@ use hashbrown::HashMap;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
 use blaze_surface::{Binding, BindingState, Def, DefKind, Edition, Namespace, Visibility};
 
 use crate::crate_scope::Dep;

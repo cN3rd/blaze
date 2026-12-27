@@ -8,10 +8,10 @@
 
 use blaze_own::blaze_int::idx;
 use core::cell::RefCell;
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::Alloc;
@@ -88,7 +88,7 @@ fn in_dependency_order(w: &World) -> Result<Vec<(CrateItemKey, ItemKey)>, String
 pub(crate) fn links_agree_world(w: &World, root: ItemKey) -> Result<super::Agreed, super::Disagreement<'static, N>> {
     let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
     w.expanded.borrow_mut().clear();
-    let solved: &'static SolvedCrates = std::boxed::Box::leak(std::boxed::Box::new(SolvedCrates { crates: RefCell::new(Vec::new()) }));
+    let solved: &'static SolvedCrates = alloc::boxed::Box::leak(alloc::boxed::Box::new(SolvedCrates { crates: RefCell::new(Vec::new()) }));
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
@@ -99,7 +99,7 @@ pub(crate) fn links_agree_world(w: &World, root: ItemKey) -> Result<super::Agree
         if at == root {
             return c.links_agree(alloc, alloc);
         }
-        let held: &'static RefCell<Cells<'static, N>> = std::boxed::Box::leak(std::boxed::Box::new(RefCell::new(c)));
+        let held: &'static RefCell<Cells<'static, N>> = alloc::boxed::Box::leak(alloc::boxed::Box::new(RefCell::new(c)));
         solved.crates.borrow_mut().push((krate, at, held));
     }
     panic!("{root:x} is the root of no crate of the world");
@@ -118,7 +118,7 @@ pub(crate) fn solve_world<F: ScopeFacts<Name = N>>(
 ) -> Result<BTreeMap<ItemKey, Resolved<'static, N>>, String> {
     let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
     w.expanded.borrow_mut().clear();
-    let solved: &'static SolvedCrates = std::boxed::Box::leak(std::boxed::Box::new(SolvedCrates { crates: RefCell::new(Vec::new()) }));
+    let solved: &'static SolvedCrates = alloc::boxed::Box::leak(alloc::boxed::Box::new(SolvedCrates { crates: RefCell::new(Vec::new()) }));
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
@@ -142,7 +142,7 @@ pub(crate) fn solve_world<F: ScopeFacts<Name = N>>(
             }
             by.insert(k, Resolved { scope });
         }
-        let held: &'static RefCell<Cells<'static, N>> = std::boxed::Box::leak(std::boxed::Box::new(RefCell::new(c)));
+        let held: &'static RefCell<Cells<'static, N>> = alloc::boxed::Box::leak(alloc::boxed::Box::new(RefCell::new(c)));
         solved.crates.borrow_mut().push((krate, root, held));
     }
     Ok(by)

@@ -1,5 +1,7 @@
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Vec, cap};
+use blaze_own::Alloc;
+use std::vec::Vec;
+use blaze_own::cap;
 use blaze_sim::{Config, Tape};
 
 use super::{

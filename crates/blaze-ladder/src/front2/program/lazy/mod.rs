@@ -502,7 +502,7 @@ const DIRECT_SEED_RESET_TYS: usize = 32_768;
 /// [`crate::front2::tables::head::transfer_cell_in_process`] (zero `BZFZ` framing, zero
 /// `make_record_lives`, zero BLAKE3 digests).
 struct DirectSeedState<'n> {
-    store: blaze_own::Box<Store<'n>, Alloc<'static>>,
+    store: std::boxed::Box<Store<'n>, Alloc<'static>>,
     keys: crate::front2::keys::Keys,
     enc_scratch: crate::front2::head_record::EncodeScratch<'static>,
     buf: blaze_surface::RecordBytes<'static>,
@@ -783,7 +783,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
             return Ok(Seeded::Lower);
         };
         let state = guard.get_or_insert_with(|| {
-            let mut s = blaze_own::Box::new_in(Store::new(self.sized, self.frame, self.alloc), self.alloc);
+            let mut s = std::boxed::Box::new_in(Store::new(self.sized, self.frame, self.alloc), self.alloc);
             s.pointers = self.pointers;
             s.seed_on_ensure = false;
             DirectSeedState {

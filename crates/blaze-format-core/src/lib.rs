@@ -1,7 +1,7 @@
 //! blaze v2's data format (docs/plan/design/bottom.md section 13): **the bytes in memory are the
 //! bytes on disk**. This crate is the part that defines and reads records, the checked
 //! little-endian [`cursor`] and the [`leb`] codec. Their writers and [`derive_record`] encoders
-//! append to `blaze_own::cap::Vec<u8>`. Use the same allocator for growth and teardown.
+//! append to `alloc::vec::Vec<u8>`. Use the same allocator for growth and teardown.
 //!
 //! A long-lived structure (a query's result, a pack of the store, the daemon's image) is a
 //! tree of [`Record`]s in one byte buffer: no pointer, no `Arc`, aligned, little-endian, and
@@ -27,7 +27,7 @@
 //! names `Global`, and the expansion of [`record!`] names `::core` and this crate only, with no
 //! `unsafe` (the [`declared`] module says why that is sound): a `#![no_std]` crate that forbids
 //! `unsafe_code` declares, writes ([`Writer`]`<`[`Own`]`<A>>`, made by [`Writer::new`] with the
-//! allocator named, into `blaze_own::Vec<u8, A>`), persists ([`Persist`], [`to_bytes`]) and
+//! allocator named, into `alloc::vec::Vec<u8, A>`), persists ([`Persist`], [`to_bytes`]) and
 //! reads records. The `alloc` feature adds `alloc`'s `Vec<u8, A>` as a writer's buffer, still in
 //! a named allocator, for the crates not yet moved off it, and the deprecated item on the
 //! global heap that callers not yet ported use (`Aligned`).

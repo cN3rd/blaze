@@ -9,7 +9,7 @@
 //! program is decided, with no finding and no chain row. The other leaf kinds are the solver's
 //! (blaze-solve tests/why_maybe.rs), mapped one to one (infer/mod.rs `why_maybe_in`).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{case_ambiguous, check_body, world};
 use crate::diag::{DiagCode, WhyCand, WhyLeaf, WhyReached};

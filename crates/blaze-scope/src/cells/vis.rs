@@ -15,8 +15,9 @@
 //! keeps any program from being built on the choice.
 
 use blaze_id::ItemKey;
-use blaze_own::{Alloc, blaze_int::idx};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::blaze_int::idx;
+use alloc::vec::Vec;
 use blaze_surface::{ScopeBuilder, ScopeError};
 
 use super::{CellError, CellPlant, Cells, FragId, ModId};

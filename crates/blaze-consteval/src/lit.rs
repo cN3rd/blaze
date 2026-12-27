@@ -3,7 +3,9 @@
 //! at the expression's item-relative range.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 
 use crate::Refusal;
 use crate::machine::{scratch_failure, scratch_vec};

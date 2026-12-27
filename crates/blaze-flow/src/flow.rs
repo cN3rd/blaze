@@ -1,7 +1,8 @@
 //! Stage A borrow and move IR: flat body tables, typed IDs, a builder and a stable text format.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{BTreeMap, Vec};
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 use core::{alloc::Allocator, fmt};
 
 /// Compact 256-bit field/column mask (`Copy`, zero allocation) covering up to 256 struct fields

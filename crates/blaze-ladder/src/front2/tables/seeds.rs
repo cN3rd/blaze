@@ -32,7 +32,8 @@
 
 use core::cell::{Cell, RefCell};
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::super::heads::{Seeded, Store, Want};
 use super::super::keys::Keys;

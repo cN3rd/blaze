@@ -23,7 +23,13 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::{String, Vec as CapVec}, replace_linear};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use alloc::string::String;
+use alloc::vec::Vec as CapVec;
+use blaze_own::replace_linear;
 use blaze_typeck::{AdtKind, ItemKey, PNode, PTy, PTys};
 
 use crate::guarded::{Guarded, guard};

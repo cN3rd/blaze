@@ -34,7 +34,14 @@
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
-use blaze_own::{Alloc, AllocFailure, BTreeMap, BTreeSet, Box, FixedString, Int as _, String};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::boxed::Box;
+use blaze_own::FixedString;
+use blaze_own::Int as _;
+use blaze_own::String;
 use blaze_own::cap::{Vec as CapVec, VecDeque};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 

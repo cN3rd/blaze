@@ -5,7 +5,8 @@ use core::mem::{align_of, size_of, size_of_val};
 use core::ops::Range;
 
 use blaze_format::{FormatError, Record, Slice, Writer};
-use blaze_own::{Alloc, Int};
+use blaze_own::Alloc;
+use blaze_own::Int;
 pub(crate) use blaze_own::blaze_int::idx as wide;
 
 use crate::error::BuildError;

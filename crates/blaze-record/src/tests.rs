@@ -13,7 +13,8 @@ use core::cell::{Cell, RefCell};
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use rand_xoshiro::SplitMix64;
 
 /// The test's root allocator capability (D102).

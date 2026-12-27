@@ -22,7 +22,9 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, Erased, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec as CapVec;
 
 use crate::record::{Datum, Fixup, Kind, Place, Record, Through, To, What};
 use crate::sink::Bytes;

@@ -3,7 +3,7 @@
 //! with `Expectation::None` (`adjust_for_branches`), so `{ 8 }` infers `u8` from `else { x }`
 //! instead of `u64` from the outer cast (`blaze-lint/src/lib.rs:1207, 1224, 1233`).
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::{BinOp, Expr, IntSuffix, UnOp};

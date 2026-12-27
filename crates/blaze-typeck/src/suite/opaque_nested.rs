@@ -32,7 +32,7 @@
 //! Prints `test suite::opaque_nested::send_of_an_opaque_inside_an_adt_is_the_opaques_gap ... ok`.
 
 use std::format;
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::fixture::{Bb, Fx};

@@ -16,7 +16,8 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 use hashbrown::HashSet as Set;
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use crate::body::{Arm, Expr, Lit, Pat};
 use crate::columns::UnionPat;
@@ -421,7 +422,7 @@ impl<'a> MatrixScratch<'a> {
 }
 
 impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
-    fn indexed_matrix_scratch(&mut self) -> Result<blaze_own::Box<MatrixScratch<'a>, Alloc<'a>>, Stop> {
+    fn indexed_matrix_scratch(&mut self) -> Result<alloc::boxed::Box<MatrixScratch<'a>, Alloc<'a>>, Stop> {
         let mut scratch = match self.matrix_scratch.take() {
             Some(cache) => cache,
             None => blaze_own::try_box_in(MatrixScratch::new(self.alloc), self.alloc)
@@ -2325,7 +2326,7 @@ use crate::tests::{present, success};
         Name, Needs, Outcome, PNode, PTy, PTys, PatId, PathIdx, Predicates, ScopeId, Seal,
         Shape, TraitDef, TypeAttrs, UintTy, World,
     };
-    use std::vec::Vec;
+    use alloc::vec::Vec;
 
     #[test]
     fn unit_variant_proves_inhabited_without_fetching_cold_sibling_payload() -> Result<(), crate::Stop> {

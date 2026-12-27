@@ -1,13 +1,15 @@
 //! The named line (run_fault.rs `report`), pure: a fault as the child tells it, the names the
 //! walk gives, and the bytes of the record the pc is in.
 
-use std::boxed::Box;
+use alloc::boxed::Box;
 use blaze_code::record::{Space, Symbol as CodeSymbol, Target};
 use blaze_code::trap;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::fault::{Fault, Placed, Signal, Spot};
 use blaze_launch::wire::run::Symbol;
-use blaze_own::{Erased, Inline, Vec};
+use blaze_own::Erased;
+use blaze_own::Inline;
+use alloc::vec::Vec;
 use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, encode, seal};
 use blaze_typeck::ItemKey;
 

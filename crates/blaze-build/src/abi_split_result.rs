@@ -21,7 +21,7 @@ use blaze_lir::builder::{MemAttrs, Param, Sink};
 use blaze_lir::func::SlotKind;
 use blaze_lir::{BlockKind, Builder, Flags, IntCond, Op, Ty, Value};
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::Vec as CapVec;
+use alloc::vec::Vec as CapVec;
 use blaze_typeck::{AdtKind, CtorKind, Name, PNode, PTy, Variant};
 
 use crate::abi::air_column_start;
@@ -1317,7 +1317,7 @@ mod tests {
             let large = tys.push(PortableTy::Array(byte, 400));
             let args = tys.push_list(&[hot, large]);
             let result = tys.push(PortableTy::Adt { item: ItemId(0), args });
-            let mut ground_types = blaze_own::Vec::new_in(alloc);
+            let mut ground_types = alloc::vec::Vec::new_in(alloc);
             let byte = g.n(BYTE);
             ground_types.push(byte);
             let ok = if zst {
@@ -1334,9 +1334,9 @@ mod tests {
             body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), Range::EMPTY, 2, ref_kind::ADT, 0));
             body.locals.push(local(result, LocalKind::Return));
             body.places.push(root(Local(0), result));
-            let mut refs = blaze_own::Vec::new_in(alloc);
+            let mut refs = alloc::vec::Vec::new_in(alloc);
             refs.push(key);
-            let mut callees = blaze_own::Vec::new_in(alloc);
+            let mut callees = alloc::vec::Vec::new_in(alloc);
             let span = Span::default();
             let kind = blaze_typeck::typed_body::BlockKind::Normal;
             if caller {

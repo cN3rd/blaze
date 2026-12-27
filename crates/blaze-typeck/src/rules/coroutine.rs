@@ -27,7 +27,7 @@
 //! and captures, including the pending `IntoFuture` at the suspend point.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::body::{Capture, Expr, Pat, Stmt};

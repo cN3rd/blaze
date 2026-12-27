@@ -14,8 +14,9 @@
 //! set, not of the order they were assembled in (impls declared in another order give the
 //! same choice).
 
-use blaze_own::cap::{SmallVec, Vec};
-use blaze_own::{Alloc, LenIdx};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::LenIdx;
 
 use crate::guarded::{Guarded, guard};
 
@@ -280,10 +281,10 @@ pub struct Trace<'a> {
 }
 
 struct TraceColumns {
-    goals: SmallVec<TracedGoal>,
-    cands: SmallVec<TracedCand>,
-    merges: SmallVec<TracedMerge>,
-    roots: SmallVec<TracedRoot>,
+    goals: Vec<TracedGoal>,
+    cands: Vec<TracedCand>,
+    merges: Vec<TracedMerge>,
+    roots: Vec<TracedRoot>,
 }
 
 const _: () = assert!(crate::index(MAX_TRACED_GOALS) <= u16::MAX_USIZE);
@@ -296,10 +297,10 @@ impl<'a> Trace<'a> {
     pub fn new_in(ask: TraceAsk, alloc: Alloc<'a>) -> Trace<'a> {
         let ask = TraceAsk { goals: ask.goals.min(MAX_TRACED_GOALS), cands: ask.cands.min(MAX_TRACED_CANDS), ..ask };
         let columns = TraceColumns {
-            goals: SmallVec::new(),
-            cands: SmallVec::new(),
-            merges: SmallVec::new(),
-            roots: SmallVec::new(),
+            goals: Vec::new(),
+            cands: Vec::new(),
+            merges: Vec::new(),
+            roots: Vec::new(),
         };
         Trace { ask, columns: guard(columns, alloc), dropped: 0 }
     }

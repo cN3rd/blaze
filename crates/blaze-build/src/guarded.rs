@@ -1,7 +1,9 @@
 use core::fmt;
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 
 // The teardown callback accepts any allocator borrow so the guard stays covariant in 'a.
 pub(crate) type Guarded<'a, T> = (T, Alloc<'a>);

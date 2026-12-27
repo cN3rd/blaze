@@ -464,7 +464,7 @@ pub struct Sharded<T, A: Allocator + Clone> {
     slots: Chunks<T, A>,
     /// The first index no shard has claimed.
     next: AtomicU32,
-    shards: blaze_own::Box<[Shard<A>], A>,
+    shards: std::boxed::Box<[Shard<A>], A>,
     /// `shards.len() - 1`.
     mask: usize,
     /// Where a chunk of slots is made, the first time an index falls in it.
@@ -505,7 +505,7 @@ impl Shards {
 const FIRST: usize = 64;
 const CHUNKS: usize = 27;
 
-type Chunks<T, A> = [Once<blaze_own::Box<[Once<(ContentId, T)>], A>>; CHUNKS];
+type Chunks<T, A> = [Once<std::boxed::Box<[Once<(ContentId, T)>], A>>; CHUNKS];
 
 /// The indices `next..end` a shard has claimed and not yet handed out.
 struct Claimed {
@@ -547,8 +547,8 @@ fn chunk_of(raw: u32) -> (usize, usize) {
 
 /// Initialize a fixed-size table with one allocation in `alloc`; if making an element unwinds,
 /// the vector drops the elements made so far and frees its block.
-fn boxed_table<T, A: Allocator>(len: usize, alloc: A, init: impl Fn() -> T) -> blaze_own::Box<[T], A> {
-    let mut table = blaze_own::Vec::with_capacity_in(len, alloc);
+fn boxed_table<T, A: Allocator>(len: usize, alloc: A, init: impl Fn() -> T) -> std::boxed::Box<[T], A> {
+    let mut table = std::vec::Vec::with_capacity_in(len, alloc);
     for _ in 0..len {
         table.push(init());
     }

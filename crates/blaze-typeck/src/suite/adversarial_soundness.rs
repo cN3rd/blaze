@@ -18,7 +18,7 @@
 //!    through destructuring `let (y, _) = (x, 0); y`, through `match Opt::Some(x) { Opt::Some(y) => y, .. }`,
 //!    and G1 nested `region tmp` UAF mutation of an outer receiver.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use blaze_own::testing::heap;
 use blaze_ty::view_ty::{FieldSet, FieldView};

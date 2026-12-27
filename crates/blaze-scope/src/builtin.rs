@@ -134,7 +134,7 @@ pub fn is_builtin_type(key: ItemKey) -> bool {
 #[cfg(test)]
 mod tests {
     use std::format;
-    use std::vec::Vec;
+    use alloc::vec::Vec;
 
     use blaze_id::ItemKey;
 

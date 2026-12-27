@@ -17,12 +17,13 @@
 //! occurrence, printed. Two terms are equal up to renaming when the printings are equal.
 
 use blaze_own::Int as _;
-use alloc::boxed::Box;
+use std::boxed::Box;
 use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
+use std::string::String;
+use std::vec::Vec;
 
-use blaze_own::{Vec as OwnVec, cap};
+use std::vec::Vec as OwnVec;
+use blaze_own::cap;
 use crate::guarded::guard;
 use blaze_sim::{Broken, Config, Tape, check, controls};
 

@@ -21,7 +21,7 @@ use blaze_ladder::code_records::MemoryStore;
 use blaze_ladder::run::special::EntryForm as LineForm;
 use blaze_ladder::run::special::EntryLine;
 use blaze_ladder::format_covariant;
-use blaze_own::cap::String as CapString;
+use std::string::String as CapString;
 use blaze_tier::record::{self, BasicDeclares, Emitted, Reloc, RelocKind};
 use blaze_mem::{Frame, Tag};
 

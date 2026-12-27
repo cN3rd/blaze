@@ -5,7 +5,8 @@ use blaze_build::compiled_world::CompiledWorldView;
 use blaze_build::l1_tile::L1TileArena;
 use blaze_ladder::front2::program::WorldBridge;
 use blaze_ladder::front2::source::NamesSource;
-use blaze_own::{Alloc, FixedVec};
+use blaze_own::Alloc;
+use blaze_own::FixedVec;
 use blaze_scope::items_record::{ItemPrefix, ItemReadError};
 use blaze_scope::resolve::At;
 

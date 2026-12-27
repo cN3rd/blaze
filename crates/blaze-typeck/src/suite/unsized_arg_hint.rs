@@ -34,7 +34,7 @@
 //! CONTROL (rule 23): with `rvalue_hint` matching the type itself instead of its
 //! `struct_tail`, `a` is E0308 + E0277 (`dyn Tr: Sized`) again and the first test fails.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::fixture::{Bb, Fx};

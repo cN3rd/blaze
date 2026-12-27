@@ -882,9 +882,9 @@ fn materialize_class<A: Allocator + Copy>(
     loc: u32,
     alloc: A,
 ) -> Option<u32> {
-    let mut frames = {  blaze_own::cap::Vec::with_capacity(32) };
-    let mut results = {  blaze_own::cap::Vec::with_capacity(32) };
-    let mut active = {  blaze_own::cap::Vec::with_capacity(32) };
+    let mut frames = {  alloc::vec::Vec::with_capacity(32) };
+    let mut results = {  alloc::vec::Vec::with_capacity(32) };
+    let mut active = {  alloc::vec::Vec::with_capacity(32) };
     {  frames.push(MatFrame::Enter(cid)) };
 
     while let Some(frame) = frames.pop() {
@@ -1017,7 +1017,7 @@ pub fn superopt_a64<A: Allocator + Copy>(
         return Ok(SuperoptOutput { func: view.to_func_in(alloc), stats: SuperoptStats::default() });
     }
 
-    let mut hot_blocks = { blaze_own::cap::Vec::new() };
+    let mut hot_blocks = { alloc::vec::Vec::new() };
     if opts.hot_only {
         {  hot_blocks.reserve(view.blocks()) };
         let mut any_hot = false;
@@ -1342,7 +1342,7 @@ use blaze_own::testing::TestHeap;
         let out = must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true, alloc));
 
         assert!(out.stats.cost_after < out.stats.cost_before, "expected cost drop: {:?}", out.stats);
-        let mut ops = {  blaze_own::cap::Vec::with_capacity(out.func.ops.len()) };
+        let mut ops = {  alloc::vec::Vec::with_capacity(out.func.ops.len()) };
         for i in 0..out.func.ops.len() {
             {  ops.push(out.func.view().op(i)) };
         }

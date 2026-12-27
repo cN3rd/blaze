@@ -5,7 +5,8 @@ use crate::engine::{K, NO_MATCH_POS};
 use crate::wave1::{CheckSpec, Tokens, check_spec};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use crate::{LintError, Span, SyntaxFinding};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

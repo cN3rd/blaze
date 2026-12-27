@@ -36,7 +36,9 @@ use blaze_lir::{
     func::{Conv, Ext, FnAttrs, ParamFactsRec, ParamKind, ParamRec, SigId, SigRec},
     ty::Form,
 };
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use alloc::vec::Vec;
 use blaze_typeck::{Mutbl, PNode, PTy, PTys};
 
 use crate::abi::Pass;

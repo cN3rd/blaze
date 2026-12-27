@@ -23,7 +23,8 @@ use blaze_machine::{
     EdgeKind, GraphEdge, HandleOp, Machine, MachineGraph, Request, StateId, StateNode, Turn,
 };
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::{FixedString, Full};
+use blaze_own::FixedString;
+use blaze_own::Full;
 
 /// Planted-bug switches for [`FetchUnitMachine`] controls (rules 43 & 53).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]

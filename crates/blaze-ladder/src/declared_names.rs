@@ -13,7 +13,7 @@
 
 use blaze_code::record::{Symbol, Target};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_tier::record::{Declare, DeclaredKind, Declares};
 use blaze_typeck::ItemKey;
 

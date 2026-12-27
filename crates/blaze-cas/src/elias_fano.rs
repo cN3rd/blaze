@@ -18,7 +18,8 @@
 // #![deny(blaze::sans_io_core)]
 
 use blaze_int::{Int, Narrowed};
-use blaze_own::{AllocFailure, cap::Vec};
+use blaze_own::AllocFailure;
+use std::vec::Vec;
 use core::alloc::Allocator;
 
 const MAGIC: &[u8; 8] = b"BEF128\x01\0";
@@ -458,7 +459,8 @@ mod tests {
     use blaze_own::cap::VecCompat;
 use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory_end};
     use crate::{must_ok, must_some};
-    use blaze_own::{Erased, cap::Vec};
+    use blaze_own::Erased;
+    use std::vec::Vec;
     use blaze_sim::Config;
 
     fn elias_fano_oracle(values: &[u64], view: EliasFanoView<'_>) {

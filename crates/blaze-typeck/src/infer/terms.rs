@@ -17,7 +17,8 @@
 //! plus the kind's code ([`var_index`]). Region bindings record their positions interleaved
 //! with blaze-ty's binding log, so fulfillment cursors remain valid across later bindings.
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_solve::error::{Malformed, Met, SolveError};
 use blaze_solve::term::{
     self as s, AliasKind as SAlias, Def as SDef, Flags as SFlags, List as SList, Markers, Rigid, Ty as STy,

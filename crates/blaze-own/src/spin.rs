@@ -531,7 +531,7 @@ mod tests {
     /// Eight threads add under the lock; none is lost.
     #[test]
     fn spin_mutex_loses_no_update_under_threads() {
-        let threads: std::vec::Vec<_> = (0..8)
+        let threads: alloc::vec::Vec<_> = (0..8)
             .map(|_| {
                 thread::spawn(|| {
                     for _ in 0..1000 {
@@ -563,7 +563,7 @@ mod tests {
     #[test]
     fn once_cell_makes_once_and_a_failure_publishes_nothing() {
         let makes = Arc::new(AtomicUsize::new(0));
-        let threads: std::vec::Vec<_> = (0..8)
+        let threads: alloc::vec::Vec<_> = (0..8)
             .map(|_| {
                 let makes = Arc::clone(&makes);
                 thread::spawn(move || {

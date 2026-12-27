@@ -47,7 +47,7 @@
 //! future's `Send`, candidate (c), decided from its witness). If this test passes, (a), (b) and
 //! (d) are cleared and the cause is in (c) or in the records of `Bytes`' impl.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

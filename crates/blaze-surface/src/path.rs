@@ -8,7 +8,8 @@ use core::fmt;
 use blaze_format::FormatError;
 use blaze_id::{ContentId, CrateItemKey, Portable};
 use blaze_own::cap::{BrandedVecIdx, Vec};
-use blaze_own::{Alloc, BrandedAlloc};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
 
 use crate::column::{NONE, Strings, Text, at_of_record, check_text, count, text_of, wide};
 use crate::error::BuildError;

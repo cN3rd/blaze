@@ -33,7 +33,7 @@
 //! CONTROL (rule 23): with the `else if !self.impl_clauses_may_hold(..)` branch taken out of
 //! `instantiate_method`, `g` is E0277 (`u8: IsOpt` at the inherent pick) and `p` is E0034.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::fixture::{Bb, Fx};

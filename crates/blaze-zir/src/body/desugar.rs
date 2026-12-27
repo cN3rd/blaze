@@ -41,7 +41,8 @@
 //! ```
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::Range;
 
 use crate::body::asm::AsmKind;
@@ -1267,7 +1268,7 @@ mod tests {
         let (_, &[param]) = v.body().ok_or("body root")? else { return Err("one parameter") };
         let count = u32::try_from(v.exprs.len()).map_err(|_| "expression count")?;
         let mut reads = 0;
-        let mut temps = std::vec::Vec::new();
+        let mut temps = alloc::vec::Vec::new();
         for id in (0..count).map(ExprId) {
             let expr = v.expr(id).map_err(|_| "expression")?;
             assert!(!matches!(expr, Expr::Underscore));

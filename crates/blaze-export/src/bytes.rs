@@ -3,7 +3,7 @@
 //! which `<kern/cs_blobs.h>` defines big-endian.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 pub(crate) fn u8(out: &mut Vec<u8>, value: u8) {
     out.push(value);

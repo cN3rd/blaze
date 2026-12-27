@@ -31,7 +31,9 @@ use papaya::HashSet as SharedSet;
 use blaze_core::wait::{Deadline, Monotonic, WaitError, Waited, wait_shared};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::source::{Load, LoadedExpansion};
-use blaze_own::{Alloc, Bump, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::SharedAlloc;
 use blaze_scope::items_record::{CurrentFile, ItemsRecordError, OpenRefusal, StoreRefusal, VerifiedItems};
 use blaze_scope::names_record::{NamesRecordError, Verified, VerifiedModules};
 use blaze_scope::package_path::PackagePath;
@@ -215,7 +217,7 @@ pub(crate) fn read_crate<'n>(store: &mut dyn Store<'n>, input: &Input, key: Crat
     };
     match blaze_drive::record::open(held.bytes) {
         Ok(blaze_drive::record::Stored::Whole(view)) => {
-            let mut slots = blaze_own::Vec::from_iter_in(view.reads().filter_map(|(name, out)| {
+            let mut slots = std::vec::Vec::from_iter_in(view.reads().filter_map(|(name, out)| {
                 (name.kind == blaze_drive::Kind::Surface && out != blaze_drive::key::ABSENT).then_some(name.subject)
             }), bump);
             slots.sort_unstable();
@@ -393,7 +395,7 @@ pub(crate) fn pack_head_refusal(file: u32, error: blaze_drive::record::EncodeErr
 /// One FileItemsRoot schema and one immutable slice for this cell's entire life.
 #[derive(Default)]
 pub(crate) struct FileItemsCheck {
-    checked: std::sync::OnceLock<Result<(), blaze_own::Box<blaze_format::FormatError, blaze_mem::Kept>>>,
+    checked: std::sync::OnceLock<Result<(), std::boxed::Box<blaze_format::FormatError, blaze_mem::Kept>>>,
     #[cfg(test)]
     validations: core::sync::atomic::AtomicUsize,
 }
@@ -410,7 +412,7 @@ impl FileItemsCheck {
             self.validations.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             blaze_surface::FileItemsView::read(bytes)
                 .map(|view| initial = Some(view))
-                .map_err(|error| blaze_own::Box::new_in(error, blaze_mem::Kept(blaze_mem::Tag::Parse)))
+                .map_err(|error| std::boxed::Box::new_in(error, blaze_mem::Kept(blaze_mem::Tag::Parse)))
         }).as_ref().map_err(|error| (**error).clone())?;
         if let Some(view) = initial {
             return Ok(view);
@@ -786,7 +788,7 @@ pub(crate) enum CachedPackFileItems {
         key: Key,
         text_digest: ContentId,
         surface: ContentId,
-        record: blaze_own::Arc<OwnedPackRecord, SharedAlloc<'static>>,
+        record: std::sync::Arc<OwnedPackRecord, SharedAlloc<'static>>,
     },
 }
 
@@ -815,7 +817,7 @@ impl CachedPackFileItems {
         }
     }
 
-    pub(crate) fn owned_record(&self) -> Option<&blaze_own::Arc<OwnedPackRecord, SharedAlloc<'static>>> {
+    pub(crate) fn owned_record(&self) -> Option<&std::sync::Arc<OwnedPackRecord, SharedAlloc<'static>>> {
         match self {
             CachedPackFileItems::Snapshot { .. } => None,
             CachedPackFileItems::Owned { record, .. } => Some(record),
@@ -905,7 +907,7 @@ impl PackOutlineKey {
 struct PackOutlineNode {
     key: PackOutlineKey,
     slot: SingleflightSlot<CachedPackFileItems>,
-    children: [std::sync::OnceLock<blaze_own::Box<PackOutlineNode, SharedAlloc<'static>>>; 2],
+    children: [std::sync::OnceLock<std::boxed::Box<PackOutlineNode, SharedAlloc<'static>>>; 2],
 }
 
 /// The result cannot borrow the task frame, even on an early return.
@@ -970,7 +972,7 @@ impl<'a> PackFile<'a> {
     }
 }
 
-type SharedRecord = blaze_own::Arc<OwnedPackRecord, SharedAlloc<'static>>;
+type SharedRecord = std::sync::Arc<OwnedPackRecord, SharedAlloc<'static>>;
 
 /// Only lazy runs need a publication journal. Stage caches already have
 /// DependencyFiles as their writer. No references into worker frames escape.
@@ -1010,7 +1012,7 @@ pub(crate) struct SharedPackOutlines {
     #[cfg(test)]
     outlines: core::sync::atomic::AtomicUsize,
     buckets: SingleflightSlot<
-        std::vec::Vec<std::sync::OnceLock<blaze_own::Box<PackOutlineNode, SharedAlloc<'static>>>, SharedAlloc<'static>>,
+        std::vec::Vec<std::sync::OnceLock<std::boxed::Box<PackOutlineNode, SharedAlloc<'static>>>, SharedAlloc<'static>>,
     >,
 }
 
@@ -1062,7 +1064,7 @@ impl SharedPackOutlines {
             let head = head.try_as_slice().map_err(|error| pack_head_refusal(file, error))?;
             let owned = OwnedPackRecord::from_record(file, head, &encoded, self.heap.shared())?;
             owned.file_items(file)?;
-            let record = blaze_own::Arc::new_in(owned, self.heap.shared());
+            let record = std::sync::Arc::new_in(owned, self.heap.shared());
             Ok(self.publish(owner, CachedPackFileItems::Owned {
                 edition: edition.byte(), key, text_digest: digest, surface, record,
             }))
@@ -1140,7 +1142,7 @@ impl SharedPackOutlines {
         }).map_err(|error| error.describe(self.heap))?;
         let mut slot = buckets.get(key.bucket()).ok_or("pack outline bucket outside table")?;
         let mut branches = key.branches();
-        let mut pending: Option<blaze_own::Box<PackOutlineNode, SharedAlloc<'static>>> = None;
+        let mut pending: Option<std::boxed::Box<PackOutlineNode, SharedAlloc<'static>>> = None;
         loop {
             if let Some(node) = slot.get() {
                 if node.key == key {
@@ -1151,7 +1153,7 @@ impl SharedPackOutlines {
                 continue;
             }
             let candidate = pending.take().unwrap_or_else(|| {
-                blaze_own::Box::new_in(
+                std::boxed::Box::new_in(
                     PackOutlineNode {
                         key,
                         slot: SingleflightSlot::new(),
@@ -1349,7 +1351,7 @@ struct OpenedCrate<'r> {
 
 struct HeadsSnapNode {
     snap: crate::store::SharedSnapshot,
-    next: core::cell::OnceCell<blaze_own::Box<HeadsSnapNode, blaze_own::Alloc<'static>>>,
+    next: core::cell::OnceCell<std::boxed::Box<HeadsSnapNode, blaze_own::Alloc<'static>>>,
 }
 
 /// Append-only snapshot pin list for [`ScopeRecords`] across pipelined `Names` -> `Heads` waves.
@@ -1359,7 +1361,7 @@ struct HeadsSnapNode {
 /// zero `unsafe`, while [`ScopeRecords::advance_snapshot`] advances the active read snapshot after
 /// a `Names` wave without dropping previously opened `core`/`alloc`/`std`/dep slots.
 pub(crate) struct HeadsSnaps {
-    head: core::cell::OnceCell<blaze_own::Box<HeadsSnapNode, blaze_own::Alloc<'static>>>,
+    head: core::cell::OnceCell<std::boxed::Box<HeadsSnapNode, blaze_own::Alloc<'static>>>,
 }
 
 impl HeadsSnaps {
@@ -1387,7 +1389,7 @@ impl HeadsSnaps {
             cur = &node.next;
         }
         let node = cur.get_or_init(|| {
-            blaze_own::Box::new_in(HeadsSnapNode { snap, next: core::cell::OnceCell::new() }, alloc)
+            std::boxed::Box::new_in(HeadsSnapNode { snap, next: core::cell::OnceCell::new() }, alloc)
         });
         node.snap.as_ref()
     }
@@ -1424,10 +1426,10 @@ pub(crate) struct ScopeRecords<'r> {
     slots: SingleflightSlot<std::vec::Vec<SingleflightSlot<Result<OpenedCrate<'r>, &'static str>>, blaze_own::SharedAlloc<'static>>>,
     /// Shared per-`(world_at, file, edition)` singleflight `FileItems` outline cache across all
     /// workers and across `Heads` and `Bodies` within one command (Rule 51: dropped at command end).
-    pack_outlines: blaze_own::Arc<SharedPackOutlines, blaze_own::SharedAlloc<'static>>,
+    pack_outlines: std::sync::Arc<SharedPackOutlines, blaze_own::SharedAlloc<'static>>,
     /// Optional command/stage-scoped expansion cache shared across `Heads` and `Bodies` loaders
     /// opened via [`OpenByNeed`] (Rule 18 bounded, Rule 51 dropped at command end).
-    expansion_cache: Option<blaze_own::Arc<SharedExpansionCache, blaze_own::SharedAlloc<'static>>>,
+    expansion_cache: Option<std::sync::Arc<SharedExpansionCache, blaze_own::SharedAlloc<'static>>>,
     /// Command clock for bounded singleflight backoff waits (Rule 18, Rule 75).
     clock: Option<&'r Monotonic>,
     /// Hot counters isolated onto separate 128-byte cache lines ([`CachePadded`], rule 86) so
@@ -1451,7 +1453,7 @@ impl<'r> ScopeRecords<'r> {
     pub(crate) fn for_run(snapshot: &'r StoreSnapshot, crates: usize, heap: &'static blaze_own::Heap) -> Self {
         let mut outlines = SharedPackOutlines::new(heap);
         outlines.journal = Some(parking_lot::RwLock::new(PackJournal::new(heap)));
-        Self::with_pack_outlines(snapshot, crates, blaze_own::Arc::new_in(outlines, heap.shared()), None, heap)
+        Self::with_pack_outlines(snapshot, crates, std::sync::Arc::new_in(outlines, heap.shared()), None, heap)
     }
 
     /// Sort only new records, never the slot table. Validate the entire batch
@@ -1601,7 +1603,7 @@ impl<'r> ScopeRecords<'r> {
 
     /// No crate opened yet, for a crate list of `crates` crates, over the committed `snapshot`.
     pub(crate) fn new(snapshot: &'r StoreSnapshot, crates: usize, heap: &'static blaze_own::Heap) -> ScopeRecords<'r> {
-        let pack_outlines = blaze_own::Arc::new_in(SharedPackOutlines::new(heap), heap.shared());
+        let pack_outlines = std::sync::Arc::new_in(SharedPackOutlines::new(heap), heap.shared());
         Self::with_pack_outlines(snapshot, crates, pack_outlines, None, heap)
     }
 
@@ -1610,7 +1612,7 @@ impl<'r> ScopeRecords<'r> {
     pub(crate) fn with_pack_outlines(
         snapshot: &'r StoreSnapshot,
         crates: usize,
-        pack_outlines: blaze_own::Arc<SharedPackOutlines, blaze_own::SharedAlloc<'static>>,
+        pack_outlines: std::sync::Arc<SharedPackOutlines, blaze_own::SharedAlloc<'static>>,
         clock: Option<&'r Monotonic>,
         heap: &'static blaze_own::Heap,
     ) -> ScopeRecords<'r> {
@@ -1633,7 +1635,7 @@ impl<'r> ScopeRecords<'r> {
     /// through this [`ScopeRecords`] shares decoded compressed and uncompressed expansion records.
     pub(crate) fn with_expansion_cache(
         mut self,
-        cache: blaze_own::Arc<SharedExpansionCache, blaze_own::SharedAlloc<'static>>,
+        cache: std::sync::Arc<SharedExpansionCache, blaze_own::SharedAlloc<'static>>,
     ) -> Self {
         self.expansion_cache = Some(cache);
         self
@@ -1786,7 +1788,7 @@ pub(crate) fn present(snapshot: &StoreSnapshot, one: &Unopened) -> Result<Result
 /// per unique crate per phase.
 pub(crate) struct CrateRecordsCache<'r> {
     slots: crate::guarded::Scratch<Option<(Input, CrateRecords<'r>)>>,
-    present: blaze_own::cap::Vec<Option<Unopened>>,
+    present: std::vec::Vec<Option<Unopened>>,
 }
 
 impl<'r> CrateRecordsCache<'r> {
@@ -1794,7 +1796,7 @@ impl<'r> CrateRecordsCache<'r> {
         {
             let mut slots = crate::guarded::Scratch::new(alloc);
             slots.resize(len, None);
-            CrateRecordsCache { slots, present: blaze_own::cap::Vec::new() }
+            CrateRecordsCache { slots, present: std::vec::Vec::new() }
         }
     }
 
@@ -2046,8 +2048,8 @@ const MOST_CACHED_EXPANSION_BYTES: usize = 256 << 20;
 /// [`SharedExpansionCache`] so 5,540+ expansion demands across stretches decompress each distinct
 /// record at most once and allocate 0 bytes in `BODIES_FRAME`.
 pub(crate) struct DecompressedExpansion {
-    text: blaze_own::Box<str, SharedAlloc<'static>>,
-    column: blaze_own::Box<[u8], SharedAlloc<'static>>,
+    text: std::boxed::Box<str, SharedAlloc<'static>>,
+    column: std::boxed::Box<[u8], SharedAlloc<'static>>,
 }
 
 impl DecompressedExpansion {
@@ -2058,8 +2060,8 @@ impl DecompressedExpansion {
 
 struct ExpansionCacheNode {
     key: Key,
-    slot: SingleflightSlot<blaze_own::Arc<DecompressedExpansion, SharedAlloc<'static>>>,
-    next: std::sync::OnceLock<blaze_own::Box<ExpansionCacheNode, SharedAlloc<'static>>>,
+    slot: SingleflightSlot<std::sync::Arc<DecompressedExpansion, SharedAlloc<'static>>>,
+    next: std::sync::OnceLock<std::boxed::Box<ExpansionCacheNode, SharedAlloc<'static>>>,
 }
 
 impl Drop for ExpansionCacheNode {
@@ -2077,7 +2079,7 @@ impl Drop for ExpansionCacheNode {
 pub(crate) struct SharedExpansionCache {
     heap: &'static blaze_own::Heap,
     clock: Option<&'static Monotonic>,
-    buckets: SingleflightSlot<std::vec::Vec<std::sync::OnceLock<blaze_own::Box<ExpansionCacheNode, SharedAlloc<'static>>>, SharedAlloc<'static>>>,
+    buckets: SingleflightSlot<std::vec::Vec<std::sync::OnceLock<std::boxed::Box<ExpansionCacheNode, SharedAlloc<'static>>>, SharedAlloc<'static>>>,
     entries: CachePadded<core::sync::atomic::AtomicUsize>,
     bytes: CachePadded<core::sync::atomic::AtomicUsize>,
 }
@@ -2133,7 +2135,7 @@ impl SharedExpansionCache {
                 }
                 return Ok(None);
             }
-            let candidate = blaze_own::Box::new_in(
+            let candidate = std::boxed::Box::new_in(
                 ExpansionCacheNode {
                     key,
                     slot: SingleflightSlot::new(),
@@ -2209,8 +2211,8 @@ impl SharedExpansionCache {
                         return Ok(SlotBuild::Uncached(()));
                     }
                     let text = blaze_own::String::from_str_in(record.text, shared).into_boxed_str();
-                    let column = blaze_own::Box::from_slice_in(record.column, shared);
-                    let arc = blaze_own::Arc::new_in(DecompressedExpansion { text, column }, shared);
+                    let column = std::boxed::Box::from_slice_in(record.column, shared);
+                    let arc = std::sync::Arc::new_in(DecompressedExpansion { text, column }, shared);
                     Ok(SlotBuild::Publish(arc))
                 })
             },
@@ -2909,7 +2911,7 @@ use super::{
     }
 
     /// Each crate's `CrateScope` payload as names.rs `run` writes it.
-    pub(super) fn payloads(names: &Names<'_>) -> std::vec::Vec<blaze_own::Box<[u8], std::alloc::Global>> {
+    pub(super) fn payloads(names: &Names<'_>) -> std::vec::Vec<std::boxed::Box<[u8], std::alloc::Global>> {
         let g = Alloc::global();
         let mut out = std::vec::Vec::new();
         for c in names.crates().iter() {
@@ -3166,7 +3168,7 @@ use super::{
             .unwrap_or_else(|e| panic!("the three crates' names: {e:?}"));
         let names: &'static Names<'static> = std::boxed::Box::leak(std::boxed::Box::new(names));
         let keys: std::vec::Vec<CrateItemKey> = names.crates().iter().map(|c| c.key).collect();
-        let payloads: &'static [blaze_own::Box<[u8], std::alloc::Global>] = std::vec::Vec::leak(payloads(names));
+        let payloads: &'static [std::boxed::Box<[u8], std::alloc::Global>] = std::vec::Vec::leak(payloads(names));
         let g = Alloc::global();
         // The readers in the command's order (body_types.rs `prepare`): the owner, then its
         // dependencies, then the sysroot's crates; here app, core, std, not the world's order.
@@ -4119,7 +4121,7 @@ use super::{
         let expected_items = reference.items().len();
         let expected_raw = reference.to_file_items(text, digest, alloc).expect("reference to_file_items");
 
-        let shared_outlines = blaze_own::Arc::new_in(SharedPackOutlines::new(heap), shared_alloc);
+        let shared_outlines = std::sync::Arc::new_in(SharedPackOutlines::new(heap), shared_alloc);
         let outline_calls = AtomicUsize::new(0);
         let arrived = AtomicUsize::new(0);
         const THREADS: usize = 8;
@@ -4177,7 +4179,7 @@ use super::{
                                 .expect("an owned FileItems record");
                             assert_eq!(record.check.validations(), 1);
                             let bytes = record.file_items_bytes().expect("owned FileItems bytes must be present");
-                            let copied = blaze_own::Box::from_slice_in(bytes, shared_alloc);
+                            let copied = std::boxed::Box::from_slice_in(bytes, shared_alloc);
                             (hit.current.surface, hit.current.view.file(), hit.current.view.len(), copied)
                     }));
                 }
@@ -4237,7 +4239,7 @@ use super::{
         let text = "pub fn recover_me(v: u32) -> u32 { v.wrapping_mul(3) }\n";
         let ed = Edition::E2021;
         let expected_surface = blaze_zir::file_items::outline(text, ed, alloc).surface();
-        let shared_outlines = blaze_own::Arc::new_in(SharedPackOutlines::new(heap), shared_alloc);
+        let shared_outlines = std::sync::Arc::new_in(SharedPackOutlines::new(heap), shared_alloc);
 
         // First caller panics inside the singleflight claim.
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -4300,7 +4302,7 @@ use super::{
         let payloads = payloads(&names);
         let full_snap = kept(&names, true);
         let empty_snap = kept(&names, false);
-        let cache = blaze_own::Arc::new_in(SharedExpansionCache::new(heap), heap.shared());
+        let cache = std::sync::Arc::new_in(SharedExpansionCache::new(heap), heap.shared());
 
         let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let erased = blaze_own::Erased::new(&frame);
@@ -4434,7 +4436,7 @@ use super::{
         let payloads = payloads(&names);
         // Force raw encoding independently of compression thresholds and origin formats.
         let _alloc = heap.alloc();
-        let mut raw = blaze_own::cap::Vec::new();
+        let mut raw = std::vec::Vec::new();
         ({ ExpansionRecord::write_raw("raw", &[], &mut raw) }).expect("raw record");
         let raw_key = blaze_scope::expansion_records::record_key(raw.as_slice());
         let snapshot = kept_with_extra(&names, true, Some(raw.as_slice()));

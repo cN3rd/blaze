@@ -29,7 +29,9 @@ use rustix::fs::{MemfdFlags, memfd_create};
 use libc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD, dl_iterate_phdr, dl_phdr_info, c_int, c_void, size_t};
 use std::os::fd::IntoRawFd;
 use parking_lot::Mutex;
-use blaze_own::{Alloc, AllocFailure, cap};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::cap;
 use core::ffi::CStr;
 use core::fmt::Write as _;
 

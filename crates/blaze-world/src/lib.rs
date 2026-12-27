@@ -33,6 +33,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(feature = "std", feature(allocator_ext))]
 #![feature(btreemap_alloc)]
+extern crate alloc;
 
 use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "std"))]
@@ -66,7 +67,9 @@ use blaze_fetch::PackView;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_own::found::{Found, Unread};
-use blaze_own::{Alloc, Bump, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use alloc::vec::Vec;
 use blaze_scope::crate_env::{CrateEnv, MemberDirError, RepoDirError};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, NamesError, SourceTexts, resolve_crates};

@@ -43,7 +43,7 @@
 //! terms, so the lending form and the non-lending form are the same term; borrowck of the
 //! call (blaze-flow) is what keeps two lent futures from being live at once.
 
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::assembly::{BuiltinSource, Cand, Cx, Rule as CandRule, Step};
 use crate::builtin::{self, Callable, ClosureKind, Rule};

@@ -66,7 +66,7 @@ use blaze_drive::{Key, Name, Tool};
 use blaze_ids::ContentId;
 use blaze_ladder::Covariant;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_tool_rt::guarded::{Scratch, dedup_sorted, dedup_sorted_by_key};
 
 use crate::unit::Unit;

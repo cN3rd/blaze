@@ -1,6 +1,7 @@
 //! Lexical scans and surface ownership for front-end planning.
 
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_surface::ItemIndex;
 
 /// Traits whose methods can be invoked implicitly by the compiler (drop glue, operators,

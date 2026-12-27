@@ -11,7 +11,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use alloc::vec::Vec as CapVec;
 
 /// A list the core appends to.
 pub trait Items<T> {
@@ -68,39 +69,39 @@ impl Bytes for (&mut CapVec<u8>, Alloc<'_>) {
     }
 }
 
-impl<T, A: Allocator> Items<T> for blaze_own::Vec<T, A> {
+impl<T, A: Allocator> Items<T> for alloc::vec::Vec<T, A> {
     fn push(&mut self, value: T) {
-        blaze_own::Vec::push(self, value);
+        alloc::vec::Vec::push(self, value);
     }
 }
 
-impl<A: Allocator> Bytes for blaze_own::Vec<u8, A> {
+impl<A: Allocator> Bytes for alloc::vec::Vec<u8, A> {
     fn reserve(&mut self, additional: usize) {
-        blaze_own::Vec::reserve(self, additional);
+        alloc::vec::Vec::reserve(self, additional);
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {
-        blaze_own::Vec::as_mut_slice(self)
+        alloc::vec::Vec::as_mut_slice(self)
     }
 
     fn push(&mut self, byte: u8) {
-        blaze_own::Vec::push(self, byte);
+        alloc::vec::Vec::push(self, byte);
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        blaze_own::Vec::extend_from_slice(self, bytes);
+        alloc::vec::Vec::extend_from_slice(self, bytes);
     }
 
     fn truncate(&mut self, len: usize) {
-        blaze_own::Vec::truncate(self, len);
+        alloc::vec::Vec::truncate(self, len);
     }
 
     fn clear(&mut self) {
-        blaze_own::Vec::clear(self);
+        alloc::vec::Vec::clear(self);
     }
 
     fn resize(&mut self, len: usize, byte: u8) {
-        blaze_own::Vec::resize(self, len, byte);
+        alloc::vec::Vec::resize(self, len, byte);
     }
 }
 

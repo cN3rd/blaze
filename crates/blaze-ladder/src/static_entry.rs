@@ -44,7 +44,7 @@ use blaze_build::vtable::VtableKey;
 use blaze_build::{InstanceKey, StaticItem};
 use blaze_code::datum::{Datum, DatumError, DatumView, OWN_DATUM, Place};
 use blaze_code::record::{Space, Symbol, Target, Word};
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
 
@@ -512,7 +512,7 @@ mod tests {
     use blaze_code::datum::{OWN_DATUM, Place};
     use blaze_code::record::{Space, Target, Word};
     use blaze_typeck::ItemKey;
-    use blaze_own::cap::Vec as CapVec;
+    use std::vec::Vec as CapVec;
 
 
     use super::{StaticEntryView, StaticFnTarget, StaticRecordError, make_static_entry, make_static_entry_with_targets, make_template_entry, make_template_entry_with_targets};

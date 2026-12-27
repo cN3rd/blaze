@@ -12,7 +12,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Erased, cap::Vec};
+use blaze_own::Erased;
+use alloc::vec::Vec;
 
 use crate::{Error, Range};
 

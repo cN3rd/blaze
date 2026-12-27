@@ -127,9 +127,9 @@ pub fn run_calls_in<A: Allocator + Clone>(
     let Some(base) = memory.open(view) else {
         return Err(EvalError::Unsupported { inst: 0, op: view.op(0), what: "stack slots beyond the evaluator's capacity" });
     };
-    let frames = crate::guard_vec(blaze_own::cap::Vec::new(), grant);
-    let tuples = crate::guard_vec(blaze_own::cap::Vec::new(), grant);
-    let mut verified = crate::guard_vec(blaze_own::cap::Vec::new(), grant);
+    let frames = crate::guard_vec(alloc::vec::Vec::new(), grant);
+    let tuples = crate::guard_vec(alloc::vec::Vec::new(), grant);
+    let mut verified = crate::guard_vec(alloc::vec::Vec::new(), grant);
     verified.try_reserve_exact(1)
         .map_err(|cause| EvalError::Allocation { inst: 0, op: view.op(0), cause })?;
     verified.push((root, proof));
@@ -139,7 +139,7 @@ pub fn run_calls_in<A: Allocator + Clone>(
 
 /// A body's values, none set. Its stack slots are opened in the run's memory.
 fn fresh<'s>(view: View<'_>, grant: blaze_own::Alloc<'s>) -> Result<crate::GuardedVec<'s, Option<Val>>, EvalError> {
-    let mut values = crate::guard_vec(blaze_own::cap::Vec::new(), grant);
+    let mut values = crate::guard_vec(alloc::vec::Vec::new(), grant);
     values.try_reserve_exact(view.len())
         .map_err(|cause| EvalError::Allocation { inst: 0, op: view.op(0), cause })?;
     values.resize(view.len(), None);

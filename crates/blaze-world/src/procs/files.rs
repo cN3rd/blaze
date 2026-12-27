@@ -18,8 +18,8 @@
 
 use std::path::Path;
 use std::string::{String, ToString};
-use std::sync::Arc;
-use std::vec::Vec;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use blaze_fetch::{FileBytes, PackView};
 use blaze_proc_macro::sandbox::{Files, ListedBytes, ScriptRoot};
@@ -133,7 +133,7 @@ mod tests {
 
     use std::path::{Path, PathBuf};
     use std::string::{String, ToString};
-    use std::vec::Vec;
+    use alloc::vec::Vec;
     use std::{format, vec};
 
     use blaze_fetch::PackView;
@@ -247,13 +247,13 @@ mod tests {
             ("crates/rpc/rpc-eth-api/src/core.rs", "pub trait EthApi {}"),
             ("crates/rpc/rpc-eth-api/src/lib.rs", "mod core;"),
         ], blaze_own::testing::heap().alloc());
-        let git: &'static [u8] = std::boxed::Box::leak(git.into_boxed_slice());
+        let git: &'static [u8] = alloc::boxed::Box::leak(git.into_boxed_slice());
         let git = match PackView::open_verified(git) {
             Ok(view) => view,
             Err(err) => panic!("a pack: {err:?}"),
         };
         let registry = pack(&[("Cargo.toml", DEP_MANIFEST), ("src/lib.rs", "")], blaze_own::testing::heap().alloc());
-        let registry: &'static [u8] = std::boxed::Box::leak(registry.into_boxed_slice());
+        let registry: &'static [u8] = alloc::boxed::Box::leak(registry.into_boxed_slice());
         let registry = match PackView::open_verified(registry) {
             Ok(view) => view,
             Err(err) => panic!("a pack: {err:?}"),
@@ -294,7 +294,7 @@ mod tests {
             ("crates/rpc/rpc-eth-api/Cargo.toml", DEP_MANIFEST),
             ("crates/rpc/rpc-eth-api/src/lib.rs", "mod core;"),
         ]);
-        let repo = match PackView::open(std::boxed::Box::leak(repo.into_boxed_slice())) {
+        let repo = match PackView::open(alloc::boxed::Box::leak(repo.into_boxed_slice())) {
             Ok(view) => view,
             Err(err) => panic!("a git record: {err:?}"),
         };

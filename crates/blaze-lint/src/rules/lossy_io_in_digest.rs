@@ -3,7 +3,8 @@
 
 use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use super::func_scan::{find_stmt_semi, skip_let_type_to_eq};
 use super::scope_track::is_locally_allowed;
 use super::{Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, nested_item_end, path_end};

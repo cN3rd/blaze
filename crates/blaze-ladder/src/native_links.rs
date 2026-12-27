@@ -28,7 +28,8 @@ use blaze_ids::producer::{Native, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 pub use blaze_native::Platform;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, Bump};
+use blaze_own::Alloc;
+use blaze_own::Bump;
 use blaze_scope::resolve::CrateNames;
 use blaze_surface::ItemIndex;
 

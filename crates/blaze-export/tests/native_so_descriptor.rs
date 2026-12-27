@@ -22,7 +22,8 @@ use blaze_export::native_so::write;
 use blaze_native::Platform;
 use blaze_native::descriptor::{self, Descriptor, DescriptorError, MAGIC};
 use blaze_native::image::{Image, Placed, Region};
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 const SONAME: &str = "libdescriptor-round-trip.so";
 const START: u64 = 0x1_0000;

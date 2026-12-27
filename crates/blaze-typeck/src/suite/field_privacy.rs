@@ -12,7 +12,7 @@
 //! fn f(p: P) { let x = p.<field>; }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::Expr;
@@ -28,7 +28,7 @@ type Finding = (DiagCode, Option<Node>, Option<Name>);
 
 /// `fn f(p: P) { let x = p.<field>; }`: the findings, the field expression and its type as
 /// shown.
-fn case(field: &str) -> (Vec<Finding>, ExprId, std::string::String) {
+fn case(field: &str) -> (Vec<Finding>, ExprId, alloc::string::String) {
     let mut fx = Fx::new();
     let sized = fx.tr("Sized", 1, Vec::new(), &[]);
     fx.lang(LangItem::Sized, sized);
@@ -254,7 +254,7 @@ fn non_exhaustive_construction_depends_on_variant_and_crate() {
 /// `inherent_value` must skip inaccessible private inherent items instead of reporting E0034
 /// `AmbiguousMethod`, report E0624 `PrivateMethod` when only private impls match, and keep
 /// E0034 when two visible impls match.
-fn inherent_path_case(hide_u8: bool, hide_u16: bool, hide_u32: bool) -> (Vec<Finding>, std::string::String) {
+fn inherent_path_case(hide_u8: bool, hide_u16: bool, hide_u32: bool) -> (Vec<Finding>, alloc::string::String) {
     let mut fx = Fx::new();
     let sized = fx.tr("Sized", 1, Vec::new(), &[]);
     fx.lang(LangItem::Sized, sized);

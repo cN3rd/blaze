@@ -24,10 +24,16 @@ use blake3::Hasher as Blake3Hasher;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::extent::{ExtentEntry, ExtentGraphManifest, ExtentId, ExtentKind, ExtentRef, ManifestError, STORE_EXTENT_ALIGNMENT};
-use blaze_own::{
-    Alloc, AllocFailure, Brand, BrandedAlloc, Erased, Refused,
-    cap::{BitCol, CompactVec, Soa, String},
-};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
+use blaze_own::Refused;
+use blaze_own::cap::BitCol;
+use alloc::vec::Vec;
+use blaze_own::cap::Soa;
+use alloc::string::String;
 
 use crate::generation::GenerationId;
 
@@ -460,7 +466,7 @@ pub struct AppManifest<'id> {
     app_name: String,
     pub root_hash: AppHash,
     target_triple: String,
-    code_records: CompactVec<CodeRecordRef>,
+    code_records: Vec<CodeRecordRef>,
 }
 
 /// Zero-allocation borrowed view of an [`AppManifest`].
@@ -619,10 +625,10 @@ pub(crate) fn validate_target_str(text: &str, err: ProfileError) -> Result<(), P
 /// [`SharedCodeRegistry::commit_page_reclaim`].
 pub(crate) struct PreparedPageReclaim<'id> {
     _brand: Brand<'id>,
-    dead_slots: CompactVec<(SharedPageId, CodeRecordHash)>,
-    new_payload_slab: CompactVec<u8>,
-    new_key_slab: CompactVec<u8>,
-    new_offsets: CompactVec<(usize, u32, u32, u32)>,
+    dead_slots: Vec<(SharedPageId, CodeRecordHash)>,
+    new_payload_slab: Vec<u8>,
+    new_key_slab: Vec<u8>,
+    new_offsets: Vec<(usize, u32, u32, u32)>,
     reclaimed_bytes: u64,
 }
 
@@ -639,11 +645,11 @@ pub type PageColumns = (CodeRecordHash, ExtentId, DefHash, PageMeta);
 pub struct SharedCodeRegistry<'id> {
     pages: Soa<PageColumns>,
     live: BitCol,
-    free_slots: CompactVec<SharedPageId>,
-    payload_slab: CompactVec<u8>,
-    key_slab: CompactVec<u8>,
+    free_slots: Vec<SharedPageId>,
+    payload_slab: Vec<u8>,
+    key_slab: Vec<u8>,
     by_hash: Map<CodeRecordHash, SharedPageId, BuildKeyHasher>,
-    apps: CompactVec<AppManifest<'id>>,
+    apps: Vec<AppManifest<'id>>,
     app_index: Map<AppHash, usize, BuildKeyHasher>,
     install_verifications: u64,
     dedup_hits: u64,
@@ -657,11 +663,11 @@ impl<'id> SharedCodeRegistry<'id> {
         Self {
             pages: Soa::new(),
             live: BitCol::new(),
-            free_slots: CompactVec::new(),
-            payload_slab: CompactVec::new(),
-            key_slab: CompactVec::new(),
+            free_slots: Vec::new(),
+            payload_slab: Vec::new(),
+            key_slab: Vec::new(),
             by_hash: Map::with_hasher(BuildKeyHasher::with_seed(0)),
-            apps: CompactVec::new(),
+            apps: Vec::new(),
             app_index: Map::with_hasher(BuildKeyHasher::with_seed(0)),
             install_verifications: 0,
             dedup_hits: 0,
@@ -860,7 +866,7 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         // Phase 1: Pure validation & verify-once BLAKE3 digest checking (zero logical mutation).
-        let mut refs = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(records.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut refs = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(records.len()).map_err(blaze_own::AllocFailure::from)?;
         let mut seen = Map::with_capacity_and_hasher_in(records.len(), BuildKeyHasher::default(), alloc::alloc::Global);
 
         let mut new_page_count = 0usize;
@@ -967,8 +973,8 @@ impl<'id> SharedCodeRegistry<'id> {
 
         let manifest_name = blaze_own::cap::try_to_owned(app_name)?;
         let manifest_triple = blaze_own::cap::try_to_owned(target_triple)?;
-        let mut incremented_existing = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(records.len()).map_err(blaze_own::AllocFailure::from)?;
-        let mut reused_slots = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(reuse_count).map_err(blaze_own::AllocFailure::from)?;
+        let mut incremented_existing = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(records.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut reused_slots = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(reuse_count).map_err(blaze_own::AllocFailure::from)?;
 
         self.pages.try_reserve(append_count, alloc)?;
         self.payload_slab.try_reserve(new_payload_bytes).map_err(blaze_own::AllocFailure::from)?;
@@ -1302,7 +1308,7 @@ impl<'id> SharedCodeRegistry<'id> {
         expected_root_hash: AppHash,
         app_name: &str,
         target_triple: &str,
-        records: CompactVec<CodeRecordRef>,
+        records: Vec<CodeRecordRef>,
         alloc: Alloc<'_>,
     ) -> Result<(), ProfileError> {
         let records = records;
@@ -1446,10 +1452,10 @@ impl<'id> SharedCodeRegistry<'id> {
         if dead_records.is_empty() && dead_apps.is_empty() {
             return Ok(PreparedPageReclaim {
                 _brand: brand.brand(),
-                dead_slots: CompactVec::new(),
-                new_payload_slab: CompactVec::new(),
-                new_key_slab: CompactVec::new(),
-                new_offsets: CompactVec::new(),
+                dead_slots: Vec::new(),
+                new_payload_slab: Vec::new(),
+                new_key_slab: Vec::new(),
+                new_offsets: Vec::new(),
                 reclaimed_bytes: 0,
             });
         }
@@ -1476,7 +1482,7 @@ impl<'id> SharedCodeRegistry<'id> {
 
         // Validate & deduplicate dead_records against post-dead_apps reference counts.
         let mut dead_map = Map::with_capacity_and_hasher_in(record_capacity, BuildKeyHasher::default(), alloc::alloc::Global);
-        let mut dead_slots = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record_capacity).map_err(blaze_own::AllocFailure::from)?;
+        let mut dead_slots = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record_capacity).map_err(blaze_own::AllocFailure::from)?;
         let mut reclaimed_bytes = 0u64;
 
         for &rec_hash in dead_records {
@@ -1524,9 +1530,9 @@ impl<'id> SharedCodeRegistry<'id> {
             return Ok(PreparedPageReclaim {
                 _brand: brand.brand(),
                 dead_slots: dead_slots,
-                new_payload_slab: CompactVec::new(),
-                new_key_slab: CompactVec::new(),
-                new_offsets: CompactVec::new(),
+                new_payload_slab: Vec::new(),
+                new_key_slab: Vec::new(),
+                new_offsets: Vec::new(),
                 reclaimed_bytes: 0,
             });
         }
@@ -1559,9 +1565,9 @@ impl<'id> SharedCodeRegistry<'id> {
             live_survivor_count += 1;
         }
 
-        let mut new_payload_slab = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_payload_total).map_err(blaze_own::AllocFailure::from)?;
-        let mut new_key_slab = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_key_total).map_err(blaze_own::AllocFailure::from)?;
-        let mut new_offsets = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_survivor_count).map_err(blaze_own::AllocFailure::from)?;
+        let mut new_payload_slab = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_payload_total).map_err(blaze_own::AllocFailure::from)?;
+        let mut new_key_slab = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_key_total).map_err(blaze_own::AllocFailure::from)?;
+        let mut new_offsets = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_survivor_count).map_err(blaze_own::AllocFailure::from)?;
 
         for idx in self.live.iter_ones() {
             if dead_map.contains_key(hashes.get(idx).ok_or(ProfileError::SlabOverflow)?) {

@@ -2,7 +2,8 @@
 //! Links use arm + 1 so zero ends a list and also marks a vacant hash slot.
 
 use crate::atoms::wide;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::{Arm, Def, First, Style, input::View};
 use crate::tokens::{Delim, Ident, TokenKind, hash_bytes, index, row_slot};

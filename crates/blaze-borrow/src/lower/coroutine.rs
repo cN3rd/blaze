@@ -68,7 +68,7 @@
 //! so `_0` is set to a constant (no loan, no move) before it.
 
 use blaze_flow::ScratchVec;
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use blaze_flow::flow::{Block, BorrowKind, Flow, FlowBuilder, Local, Operand, Origin, Place, StmtKind};
@@ -228,7 +228,7 @@ fn lower_async_with<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts,
     };
     // Only expressions evaluated by this block contribute suspension points. Evaluating a
     // closure or nested async block constructs its captures; its body has a flow of its own.
-    let mut l: blaze_own::Box<Lower<'_, '_, F, A, R>, A> = Lower::new_nested(body, ck, facts, inner, alloc);
+    let mut l: alloc::boxed::Box<Lower<'_, '_, F, A, R>, A> = Lower::new_nested(body, ck, facts, inner, alloc);
     l.from_trait = from_trait;
     l.async_root = Some(block);
     let mut externals: Vec<(Origin, External), A> = Vec::new_in(alloc);
@@ -261,12 +261,12 @@ pub(crate) fn lower_async_linear<'b, 'c, A: Allocator + Copy + core::alloc::Allo
     block: ExprId,
     facts: &'b F,
     alloc: A,
-) -> Result<(blaze_own::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>, Flow<A>), Refusal> {
+) -> Result<(alloc::boxed::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>, Flow<A>), Refusal> {
     let range = range_of(body, block);
     let Some(&Expr::AsyncBlock { body: inner, .. }) = body.exprs.get(block.ix()) else {
         return Err(Refusal { form: Form::Malformed, range });
     };
-    let mut l: blaze_own::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A> = Lower::new_nested(body, ck, facts, inner, alloc);
+    let mut l: alloc::boxed::Box<Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A> = Lower::new_nested(body, ck, facts, inner, alloc);
     l.lin = Some(crate::lower::linear::Hooks::new_in(alloc));
     l.async_root = Some(block);
     // Linearity needs only the body and its flow, not the exported origins.
@@ -481,7 +481,7 @@ fn interior_with<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let target = out.view();
     let mut todo: ScratchVec<PTy, A> = ScratchVec::new_in(alloc);
     todo.extend(parts.iter().map(|p| p.ty));
-    let mut seen = blaze_own::BTreeSet::new_in(alloc);
+    let mut seen = alloc::collections::BTreeSet::new_in(alloc);
     let mut children: ScratchVec<PTy, A> = ScratchVec::new_in(alloc);
     while let Some(ty) = todo.pop() {
         if !seen.insert(ty) {
@@ -982,7 +982,7 @@ impl<'b, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::
         // Parameters usually occur in pattern order. Index reordered lists once, retaining
         // the first occurrence if a pattern is repeated.
         let ordered = body.params.windows(2).all(|w| w[0] <= w[1]);
-        let mut index: blaze_own::BTreeMap<PatId, usize, A> = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut index: alloc::collections::BTreeMap<PatId, usize, A> = alloc::collections::BTreeMap::new_in(self.alloc);
         if !ordered {
             for (i, &p) in body.params.iter().enumerate().rev() {
                 index.insert(p, i);
@@ -1036,7 +1036,7 @@ impl<'b, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::
         let origins = self.origin_range(start, laid.len(), block)?;
         // As in signature(), a higher-ranked result is universally quantified.
         // Its bound lifetimes must not share an input's existential with the same index.
-        let mut late = blaze_own::BTreeMap::new_in(self.alloc);
+        let mut late = alloc::collections::BTreeMap::new_in(self.alloc);
         for (j, &r) in origins.zip(laid.iter()) {
             let u = match r {
                 Some(r @ Region::Late { .. }) if output && self.facts.fn_binders() => {

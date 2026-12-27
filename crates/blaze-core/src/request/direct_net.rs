@@ -15,7 +15,10 @@ use core::fmt;
 use core::net::{IpAddr, SocketAddr};
 
 use blaze_machine::{Handler, Perform, Request};
-use blaze_own::{Alloc, Brand, DropWith, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Brand;
+use blaze_own::DropWith;
+use std::vec::Vec;
 
 use super::{
     DriverVec, OsError, OsErrorKind, OsRead as _, OsWrite as _, TcpListener, TcpStream, fmt_into,
@@ -1070,7 +1073,8 @@ impl<'io, 'b, B: DirectNetBackend> Handler<Unlisten<'io>> for DirectNetHandler<'
 mod tests {
     use blaze_machine::{Handler, Perform};
     use blaze_own::testing::heap;
-    use blaze_own::{Alloc, with_brand};
+    use blaze_own::Alloc;
+    use blaze_own::with_brand;
 
     use super::{
         DirectNetBackend, DirectNetHandler, DirectNetHandlerError, InMemoryDirectNet,

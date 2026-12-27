@@ -1,6 +1,7 @@
 use blaze_drive::fetch_task;
 use blaze_fetch::plan::Unit;
-use blaze_own::{Alloc, String as OwnString};
+use blaze_own::Alloc;
+use blaze_own::String as OwnString;
 use blaze_text::Writes as _;
 
 use super::{FetchEnv, Lockfile, record_path, run, sources_dir};

@@ -76,7 +76,7 @@ use blaze_ladder::front2::project::BodyRef;
 use blaze_ladder::front2::project_records::{Listing, list_with};
 use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_surface::ItemIndex;
 use blaze_tool_rt::guarded::{Scratch, dedup_sorted};
 

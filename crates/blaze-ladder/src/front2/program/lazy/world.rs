@@ -9,7 +9,8 @@ use blaze_build::compiled_world::{
     WorldFnId, WorldFormatError, WorldItemId, WorldOpaqueId,
 };
 use blaze_build::compiled_world::wire::Wire;
-use blaze_own::{Alloc, SharedAlloc};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 use crate::guarded::SharedVec;
 use std::sync::Arc;
 use blaze_typeck::ItemKey;

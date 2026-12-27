@@ -40,8 +40,9 @@ use blaze_expand::{
 use hashbrown::HashSet;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
-use blaze_own::cap::String;
-use blaze_own::{Alloc, Bump};
+use alloc::string::String;
+use blaze_own::Alloc;
+use blaze_own::Bump;
 use crate::guarded::{GuardedString, GuardedVec};
 use blaze_surface::{Binding, CallShape, CrateRootBuilder, CrateRootHead, Edition, Globs, MacroShapes, Namespace, RefusedWhy, ScopeBuilder};
 

@@ -2,7 +2,8 @@
 
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_code::a64::branch_target;
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use alloc::vec::Vec as CapVec;
 use crate::tests::{TestBytes, guard_bytes};
 use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal, seal_x86_64};
 

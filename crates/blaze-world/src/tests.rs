@@ -3,10 +3,10 @@
 //! macro whose host-side dependency is not followed, a build script's cfg joined or counted
 //! missing; the same graph listed in another order gives byte-equal inputs.
 
-use std::boxed::Box as StdBox;
-use std::collections::BTreeMap as StdMap;
+use alloc::boxed::Box as StdBox;
+use alloc::collections::BTreeMap as StdMap;
 use std::string::{String as StdString, ToString};
-use std::vec::Vec as StdVec;
+use alloc::vec::Vec as StdVec;
 use std::{format, vec};
 
 use blaze_build_script::Outputs;
@@ -15,7 +15,9 @@ use blaze_build_script::instr::OutputLimits;
 use blaze_build_script::outputs::{FileLimits, OutputsRef};
 use blaze_fetch::PackView;
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::{Alloc, Bump, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use alloc::vec::Vec;
 use blaze_scope::task::Serial;
 use blaze_toolchain::Shelf;
 use blaze_unit_graph::{CfgAtom, Resolver, Scratch, StdIs, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind};

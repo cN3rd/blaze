@@ -10,8 +10,10 @@
 use blaze_own::cap::VecCompat;
 use blaze_build_script::guarded::GuardedString;
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Bump, DropWith};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::Bump;
+use blaze_own::DropWith;
 use blaze_scope::units::{toolchain_edition, toolchain_unit_hasher};
 use blaze_surface::Edition;
 use blaze_toolchain::record::RecordRefused;
@@ -588,14 +590,14 @@ mod tests {
 
     const TRIPLE: &str = "aarch64-unknown-linux-gnu";
     const ALL: Needs = Needs { std: true, proc_macro: true, test: false };
-    type Files = std::vec::Vec<(std::string::String, std::vec::Vec<u8>)>;
+    type Files = alloc::vec::Vec<(alloc::string::String, alloc::vec::Vec<u8>)>;
 
     fn make_shelf(ecs_edition: &'static str, permuted: bool) -> (ToolchainId, Files) {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let pack = crate::fixture::pack(&[("src/lib.rs", "#![no_core]\n")], alloc);
         let Some(pack_digest) = blaze_toolchain::shelf::pack_digest(&pack) else { panic!("pack footer") };
-        let pack_hex = std::string::String::from(blaze_toolchain::Hex::of(&pack_digest).as_str());
+        let pack_hex = alloc::string::String::from(blaze_toolchain::Hex::of(&pack_digest).as_str());
         let krate = |name: &'static str, edition: &'static str, role: blaze_toolchain::Role| blaze_toolchain::record::CrateIn {
             name,
             version: "0.0.0",
@@ -647,8 +649,8 @@ mod tests {
         let target = blaze_toolchain::record::TargetIn { triple: TRIPLE, units: &units, cfg: &cfg };
         let manifest = crate::fixture::manifest_bytes(&crates, &[target], alloc);
         let id = blaze_toolchain::ToolchainView::id_of_bytes(&manifest);
-        let mut files = std::vec::Vec::new();
-        files.push((std::string::String::from(blaze_toolchain::Hex::of(&id.0).as_str()), manifest));
+        let mut files = alloc::vec::Vec::new();
+        files.push((alloc::string::String::from(blaze_toolchain::Hex::of(&id.0).as_str()), manifest));
         files.push((pack_hex, pack));
         (id, files)
     }

@@ -45,7 +45,8 @@ use blaze_id::CrateItemKey;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::Range;
 use blaze_zir::body::block_uses::BlockUse;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_surface::{Rename, UseForm};
 use blaze_typeck::ItemKey;
 

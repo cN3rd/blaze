@@ -12,7 +12,7 @@ use hashbrown::HashMap as Map;
 use indexmap::IndexMap as OrderMap;
 use indexmap::IndexSet as OrderSet;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_own::Alloc;
 
 use crate::DbspSolveStats;

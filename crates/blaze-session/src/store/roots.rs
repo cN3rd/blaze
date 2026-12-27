@@ -551,8 +551,8 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
         indexes.extend(held.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
     }
     // Partition only after deduplication so repeated keys cannot spill into another index.
-    let append_indexes = |keys: &mut blaze_own::cap::Vec<CasKey>,
-                          out: &mut blaze_own::cap::Vec<CasKey>| -> Result<(), RootError> {
+    let append_indexes = |keys: &mut std::vec::Vec<CasKey>,
+                          out: &mut std::vec::Vec<CasKey>| -> Result<(), RootError> {
         keys.as_mut_slice().sort_unstable();
         keys.dedup();
         for chunk in keys.as_slice().chunks(INDEX_KEYS_MOST) {

@@ -30,7 +30,12 @@ use blaze_lir::{
     AtomicRmw, Block, Flags, FloatCond, IntCond, Op, Ordering, Ty, View,
     func::{BlockKind, Conv, Ext, IntrinsicId, ParamKind, ParamRec, RefId, RefKind, SigId},
 };
-use blaze_own::{Alloc, BTreeMap, BrandedAlloc, cap::{self, BrandedVec}, soa};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use blaze_own::BrandedAlloc;
+use blaze_own::cap;
+use blaze_own::cap::BrandedVec;
+use blaze_own::soa;
 use blaze_tier::{Emitted, Names, Outside, Reloc, RelocKind, TierError, TierName};
 use super::lir_helpers::resolve_outside_emitted as resolve_x64_outside;
 
@@ -9519,7 +9524,8 @@ mod tests {
         builder::{Builder, Facts, Full, MemAttrs, Param, Variadic},
         func::{BlockKind, Conv, ParamKind, RefKind, SlotKind},
     };
-    use blaze_own::{Alloc, cap};
+    use blaze_own::Alloc;
+    use blaze_own::cap;
     use blaze_tier::{Machine, Named, Names, Outside, RoutinePlaces};
     use crate::scratch_vec;
 

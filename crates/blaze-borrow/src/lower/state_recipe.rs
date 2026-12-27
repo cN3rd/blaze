@@ -37,7 +37,7 @@
 //! largest futures.
 
 use blaze_flow::ScratchVec;
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use blaze_typeck::{BodyView, Mutbl, PTy};

@@ -1220,12 +1220,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// The traits of the body's where-clauses whose self type is parameter `i`, elaborated
     /// through their supertraits (rustc's `assemble_inherent_candidates_from_param` reads the
     /// elaborated param env: `T: Sub` with `trait Sub: Base` gives `Base`'s methods too).
-    pub(crate) fn param_bound_traits(&mut self, i: u32, out: &mut blaze_own::cap::Vec<ItemKey>) -> Result<(), Stop> {
+    pub(crate) fn param_bound_traits(&mut self, i: u32, out: &mut alloc::vec::Vec<ItemKey>) -> Result<(), Stop> {
         self.item_param_bound_traits(self.body.owner, i, out)
     }
 
     pub(super) fn item_param_bound_traits(
-        &mut self, owner: ItemKey, i: u32, out: &mut blaze_own::cap::Vec<ItemKey>,
+        &mut self, owner: ItemKey, i: u32, out: &mut alloc::vec::Vec<ItemKey>,
     ) -> Result<(), Stop> {
         let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &key in out.iter() {
@@ -1248,7 +1248,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// `out[start..]`'s traits, each followed by its supertraits not yet in `out`, transitively
     /// (a parameter's bounds, an object's principal).
-    pub(crate) fn elaborate_bound_traits(&mut self, out: &mut blaze_own::cap::Vec<ItemKey>, start: usize) -> Result<(), Stop> {
+    pub(crate) fn elaborate_bound_traits(&mut self, out: &mut alloc::vec::Vec<ItemKey>, start: usize) -> Result<(), Stop> {
         // The worklist is `out` itself from `start`: each distinct trait is pushed once, so it
         // ends after the world's traits at most.
         let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);

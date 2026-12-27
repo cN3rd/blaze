@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use blaze_core::sim::{Faults, Sim};
 use blaze_mem::Frame;
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use blaze_keyed::kind::ReservedTag;
 

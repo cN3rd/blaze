@@ -713,7 +713,7 @@ impl Runtime {
         let next = AtomicUsize::new(0);
         let shared = self.heap.shared();
         let worker = || {
-            let mut done = blaze_own::cap::Vec::new();
+            let mut done = std::vec::Vec::new();
             loop {
                 let at = next.fetch_add(1, Ordering::Relaxed);
                 let Some(module) = modules.get(at) else { return done };
@@ -942,7 +942,7 @@ pub(crate) struct CallContext {
     pub(crate) reply: GuardedVec<'static, u8>,
     /// Reply buffer filled by `host_comptime_frame`, kept live until the next `comptime_frame`
     /// call (matching `blaze_comptime_sys::c_export::InprocFrameFn`).
-    pub(crate) comptime_reply: blaze_own::cap::Vec<u8>,
+    pub(crate) comptime_reply: std::vec::Vec<u8>,
     /// Final expansion output frame written once by `host_output`.
     output: Option<Scratch<u8>>,
     /// First fatal host-side stop recorded during the call.
@@ -1643,7 +1643,7 @@ impl Runtime {
             sandbox: Sandbox::new(package),
             output_limit: limits.output.min(MAX_PAYLOAD_BYTES),
             reply: GuardedVec::new_in(self.heap.alloc()),
-            comptime_reply: blaze_own::cap::Vec::new(),
+            comptime_reply: std::vec::Vec::new(),
             output: None,
             stop: None,
             server_error: None,

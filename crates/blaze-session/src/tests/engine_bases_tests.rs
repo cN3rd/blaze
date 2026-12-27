@@ -77,7 +77,7 @@ fn run(tape: &Tape, keep: Keep) -> Result<(), Broke> {
         let next = match keep {
             Keep::List => with_base(&bases, base_of(*save), &frame),
             Keep::OnePointer => {
-                let mut one = blaze_own::Vec::new_in(&frame);
+                let mut one = std::vec::Vec::new_in(&frame);
                 one.push(Base { seq: bases.first().map_or(0, |it| it.seq + 1), ..base_of(*save) });
                 one
             }
@@ -144,7 +144,7 @@ fn the_pick_is_by_lock_then_workspace() {
     let frame = test_frame();
     let a = Workspace { id: id(1) };
     let entry = |workspace: u8, lock: ContentId, pointer: u8| Base { workspace: id(workspace), lock, layout: id(pointer), root: id(0x60 + pointer), pointer: Key(id(pointer)), seq: 0 };
-    let mut bases = blaze_own::Vec::new_in(&frame);
+    let mut bases = std::vec::Vec::new_in(&frame);
     for base in [entry(1, id(7), 10), entry(1, id(8), 11), entry(2, id(7), 12)] {
         bases = with_base(&bases, base, &frame);
     }
@@ -207,7 +207,7 @@ fn candidate_bases_orders_by_lock_then_workspace_then_root_without_duplicates() 
         pointer: Key(id(ptr)),
         seq: 0,
     };
-    let mut bases = blaze_own::Vec::new_in(&frame);
+    let mut bases = std::vec::Vec::new_in(&frame);
     // Oldest -> newest: ws1/lockA (ptr 10), ws1/lockB (ptr 11), ws1/lockA newer layout (ptr 12), ws2/lockA (ptr 13).
     for base in [
         entry(1, id(0xA1), 1, 0x61, 10),

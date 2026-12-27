@@ -11,7 +11,7 @@
 // #![blaze::sans_io]
 
 use minicbor::{Decoder, Encoder};
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::comptime::call::{Answer, Call, ClockKind, FileKind, Stream, SysError, Want, Words};
 use crate::comptime::{len64, wide};

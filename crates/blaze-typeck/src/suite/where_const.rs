@@ -10,7 +10,7 @@
 //! fn main<U>(u: U) { need(5u8); need(5u32); need(u); }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, check_body, check_body_by, differences, expect};
 use crate::body::IntSuffix;

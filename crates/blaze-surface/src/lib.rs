@@ -45,6 +45,7 @@
 #![cfg_attr(not(test), no_std)]
 // #![deny(blaze::std_use)]
 #![feature(str_as_str)]
+extern crate alloc;
 
 // Use the same layout metadata as blaze_format::record! and field!. Call
 // inside an inline const so a missing field is a compile-time error.

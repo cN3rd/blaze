@@ -12,7 +12,7 @@
 //! impl IntoFuture for Ready { type Output = u8; type IntoFuture = Ready; .. }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{Want, adjusts, callee, check_body, expect};
 use crate::body::FmtTrait;

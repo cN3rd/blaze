@@ -34,8 +34,12 @@ use core::cmp::Ordering;
 use core::fmt;
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, AllocFailure, Brand, BrandedAlloc, DropWith};
-use blaze_own::cap::{CompactVec, Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Brand;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
+
 use blaze_typeck::ItemKey;
 
 /// Magic header identifying a `BZTI01` zero-copy toolchain image.
@@ -190,8 +194,8 @@ struct StagedEntry {
 /// Encoding borrows the staged data and can use an independent allocator. Release the builder via
 /// [`DropWith::drop_with`] or [`Self::free`].
 pub(crate) struct ToolchainImageBuilder<'id> {
-    entries: CompactVec<StagedEntry>,
-    payloads: CompactVec<u8>,
+    entries: Vec<StagedEntry>,
+    payloads: Vec<u8>,
     brand: PhantomData<Brand<'id>>,
 }
 
@@ -199,7 +203,7 @@ impl<'id> ToolchainImageBuilder<'id> {
     /// Creates an empty builder without allocating.
     #[inline]
     pub(crate) const fn new() -> Self {
-        Self { entries: CompactVec::new(), payloads: CompactVec::new(), brand: PhantomData }
+        Self { entries: Vec::new(), payloads: Vec::new(), brand: PhantomData }
     }
 
     /// Number of staged entries.
@@ -260,7 +264,7 @@ impl<'id> ToolchainImageBuilder<'id> {
         let count_usize = self.entries.len();
 
         // Build deterministic sorted permutation of staged entries without mutating `self`.
-        let mut order = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count_usize).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?;
+        let mut order = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count_usize).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?;
         for idx in 0..entry_count {
             order.push(idx);
         }

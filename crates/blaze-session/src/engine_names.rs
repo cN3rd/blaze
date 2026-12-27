@@ -23,7 +23,11 @@ use blaze_drive::{Input, Key, Kind, Locate, Name, Part, TaskFailure, Why};
 use blaze_driver::outline_schedule::{KahnCompleteError, KahnError};
 use blaze_engine::{Buffer, CellId, Done, Phase, Planned, SVec, Stage, Task as EngineTask};
 use blaze_ids::ContentId;
-use blaze_own::{BTreeMap, Heap4, Share, SharedAlloc, Vec};
+use std::collections::BTreeMap;
+use blaze_own::Heap4;
+use blaze_own::Share;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use std::alloc::Global;
 use blaze_scope::crate_env::EnvLent;
 use blaze_scope::graph::{CrateId, Sysroot};
@@ -387,7 +391,7 @@ struct GlobalScope {
 #[derive(Default)]
 struct Probe {
     global: Option<GlobalScope>,
-    resolved: Option<blaze_own::Box<Resolved, SharedAlloc<'static>>>,
+    resolved: Option<std::boxed::Box<Resolved, SharedAlloc<'static>>>,
 }
 
 /// Crate keys cover the sealed pack or lock checksum, feature set, cfg and
@@ -438,7 +442,7 @@ fn probe_scope(
     }.store_id());
     let kept = handles.env.heap.shared();
     let resolved = crate::engine_check::global_names::probe(store, key, task, kept)?
-        .map(|scope| blaze_own::Box::new_in(scope, kept));
+        .map(|scope| std::boxed::Box::new_in(scope, kept));
     Ok(Probe { global: Some(GlobalScope { key, hit: resolved.is_some() }), resolved })
 }
 
@@ -3343,7 +3347,7 @@ impl Job<'_, '_> {
         let job = ScopeJob { workers: self.workers, kept: self.kept, at: self.at, member: krate.member, input: CrateInput { deps: &own_deps, ..input }, deps: &exports, sysroot, packs: self.packs.into(), outlined: Some(outlined), corrected: self.corrected, env, procs: self.procs, oracle: self.oracle, clock: &monotonic, board: Some(self.board), block_scopes };
         let (resolution, scope_bytes) = match probe.resolved {
             Some(resolved) => (
-                Resolution::Made { resolved: blaze_own::Box::into_inner(resolved), ok: true, unresolved: 0, oracle: None, d189: None },
+                Resolution::Made { resolved: std::boxed::Box::into_inner(resolved), ok: true, unresolved: 0, oracle: None, d189: None },
                 crate::names::metered::ScopeBytes::default(),
             ),
             None => crate::names::resolve_with_prepares(root, &job, self.shared_prepares.as_ref(), frame),
@@ -3483,7 +3487,7 @@ fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[O
     let datas = data.iter().map(|(path, _)| (Name::file(path.as_bytes()), path.as_str()));
     // Probe by name first. Only unresolved paths need the physical-path pass (mod.rs
     // aliases); index those requests, avoiding a workspace-sized index for each crate.
-    let mut missing = blaze_own::BTreeMap::new_in(heap);
+    let mut missing = std::collections::BTreeMap::new_in(heap);
     let mut candidates = blaze_scope::GuardedVec::new_in(heap.local());
     for (read, path) in modules.chain(datas) {
         // Held, even as a failed outline (that failure is its own row's, `finish` stops on it):
@@ -3890,7 +3894,7 @@ impl<'a> ShadowedItemsMap<'a> {
         &self,
         file_path: &[u8],
         shadowed: &ShadowedNames,
-        out: &mut blaze_own::cap::Vec<blaze_surface::ItemIndex>
+        out: &mut std::vec::Vec<blaze_surface::ItemIndex>
     ) -> Option<bool> {
         out.clear();
         let path_str = core::str::from_utf8(file_path).ok()?;

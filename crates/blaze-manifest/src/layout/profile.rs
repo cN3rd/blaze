@@ -18,7 +18,9 @@
 
 use core::num::NonZeroU32;
 
-use blaze_own::{Alloc, BTreeMap, String};
+use blaze_own::Alloc;
+use alloc::collections::BTreeMap;
+use blaze_own::String;
 use toml_edit::{Document, Item};
 
 use super::{LayoutError, ManifestId, Span, Text};

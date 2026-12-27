@@ -426,7 +426,8 @@ mod tests {
         ConstUsingCaps, RequiresArgBinding, RequiresConstEvaluator, RequiresConstVal, RequiresEvalOutcome,
         RequiresFailureWitness, compute_requires_proof_digest, evaluate_const_call_purity,
     };
-    use blaze_own::{FixedString, TextHead};
+    use blaze_own::FixedString;
+    use blaze_own::TextHead;
     use core::fmt::{Display, Write};
 
     fn check_display(value: impl Display, expected: &str) {

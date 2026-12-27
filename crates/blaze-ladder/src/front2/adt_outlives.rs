@@ -22,7 +22,7 @@
 
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_typeck::regions::Region;
 
 use super::adt_variance::{LaidNode, child_of, is_late};

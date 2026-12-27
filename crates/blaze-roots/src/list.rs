@@ -3,11 +3,13 @@
 
 // #![blaze::sans_io]
 
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use blaze_own::cap::{CompactString, CompactVec};
+use blaze_own::cap::String;
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Alloc, LenIdx};
+use blaze_own::Alloc;
+use blaze_own::LenIdx;
 
 use crate::Limits;
 use crate::path::RelPath;
@@ -94,8 +96,8 @@ struct Row {
 // Both lengths are bounded by u32 limits. Keep one allocator for growth and teardown
 // as the buffers move between ReadList, Checked and Refused.
 struct Buffers<'a> {
-    text: CompactString,
-    rows: CompactVec<Row>,
+    text: String,
+    rows: Vec<Row>,
     alloc: Alloc<'a>,
 }
 
@@ -111,7 +113,7 @@ impl<'a> ReadList<'a> {
             let Buffers { text, rows, alloc } = buffers;
             drop((text, rows));
         }
-        let buffers = Buffers { text: CompactString::new(), rows: CompactVec::new(), alloc: opts.alloc };
+        let buffers = Buffers { text: String::new(), rows: Vec::new(), alloc: opts.alloc };
         let release: for<'b> fn(Buffers<'b>) = release;
         ReadList { buffers: buffers, limits: opts.limits }
     }
@@ -312,7 +314,7 @@ impl<'a> Checked<'a> {
         let kept = rows.iter().map(|row| row.len).sum::<u32>();
         if kept.to_usize() < text.len() {
             { 
-                let mut compact = CompactString::with_capacity(kept.to_usize());
+                let mut compact = String::with_capacity(kept.to_usize());
                 let mut write = 0;
                 for row in rows.as_mut_slice() {
                     compact.push_str(row.text(text));

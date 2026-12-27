@@ -15,7 +15,9 @@ use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
-use blaze_own::{Alloc, BTreeMap, String as OwnString};
+use blaze_own::Alloc;
+use std::collections::BTreeMap;
+use blaze_own::String as OwnString;
 use blaze_text::Writes as _;
 
 use super::{TestVec, make_crate, test_bytes, test_vec};

@@ -1,6 +1,10 @@
 //! Permute expected types, never the argument expressions or their evaluation order.
 
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 use crate::ids::{ExprId, ItemKey, List, Name};
 use crate::ty::{Ty, TyList, TypeCtx};
 use blaze_own::cap::VecCompat;

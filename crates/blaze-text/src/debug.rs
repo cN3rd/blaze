@@ -43,7 +43,15 @@ use core::ops::{Bound, Range, RangeBounds, RangeInclusive};
 use core::ptr::{self, DynMetadata, NonNull};
 
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Arc, BTreeMap, BTreeSet, Box, FixedString, Rc, String, Vec, VecDeque};
+use alloc::sync::Arc;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::boxed::Box;
+use blaze_own::FixedString;
+use alloc::rc::Rc;
+use blaze_own::String;
+use alloc::vec::Vec;
+use alloc::collections::VecDeque;
 
 use crate::plant::TextPlant;
 use crate::put::{Count, Put};

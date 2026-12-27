@@ -42,7 +42,13 @@
 use core::net::{IpAddr, SocketAddr};
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Box, FixedString, FixedVec, Int as _, String, Vec};
+use blaze_own::Alloc;
+use alloc::boxed::Box;
+use blaze_own::FixedString;
+use blaze_own::FixedVec;
+use blaze_own::Int as _;
+use blaze_own::String;
+use alloc::vec::Vec;
 use blaze_own::cap::{Vec as CapVec, VecDeque};
 use blaze_text::{Put, Show, Writes as _};
 

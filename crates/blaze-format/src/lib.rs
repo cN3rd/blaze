@@ -19,6 +19,7 @@
 // Tests use std's collections and printing; the crate itself sees `std` only under its feature.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), forbid(unsafe_code))]
+extern crate alloc;
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 

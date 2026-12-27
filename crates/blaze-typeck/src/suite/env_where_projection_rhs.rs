@@ -22,7 +22,7 @@
 //! `PartialOrd`); the where-clause naming `P::Target` as `Rhs`: E0308 at the second argument
 //! (`&&Q::Target` is no `&P::Target`), so the clause, not the argument, chose `Rhs`.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::DiagCode;

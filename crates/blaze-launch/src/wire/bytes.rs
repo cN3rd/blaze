@@ -87,8 +87,8 @@ mod tests {
     use super::super::{RecordId, WireError, split};
     use super::{BYTES_PART_MOST, BYTES_RECORD_MOST};
 
-    fn item_of(down: &Down<'_>) -> std::vec::Vec<u8> {
-        let mut out = std::vec::Vec::new();
+    fn item_of(down: &Down<'_>) -> alloc::vec::Vec<u8> {
+        let mut out = alloc::vec::Vec::new();
         down.encode(4, &mut out).expect("Bytes encodes");
         let (item, took) = split(&out).expect("a frame").expect("a whole frame");
         assert_eq!(took, out.len(), "one frame");

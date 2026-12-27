@@ -52,8 +52,9 @@ use blaze_ladder::code_records::{CodeStore, EntryError, StoreError};
 use blaze_ladder::run::special::{EntryForm, StartHead};
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::Symbol;
-use blaze_own::{Alloc, SharedAlloc};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use std::vec::Vec as CapVec;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -3102,7 +3103,7 @@ mod tests {
 
     struct DummyFront;
     impl Publication for DummyFront {
-        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut blaze_own::cap::Vec<u8>) -> Result<bool, ParentError> {
+        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut std::vec::Vec<u8>) -> Result<bool, ParentError> {
             unreachable!("image construction reads the start list's resolved position values")
         }
     }

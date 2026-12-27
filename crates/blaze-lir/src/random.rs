@@ -26,7 +26,9 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, cap};
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use blaze_own::cap;
 use crate::{GuardedVec, guard_vec};
 use blaze_sim::Tape;
 

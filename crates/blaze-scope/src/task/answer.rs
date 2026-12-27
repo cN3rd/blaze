@@ -5,7 +5,7 @@
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use blaze_surface::{
     BindingState, Def, DefKind, Globs, Namespace, Origin, Visibility,
     globs_digest, textual_digest,

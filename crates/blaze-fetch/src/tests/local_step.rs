@@ -16,8 +16,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
-use blaze_own::cap::Vec as CapVec;
-use blaze_own::{String as OwnString, Vec as OwnVec};
+use std::vec::Vec as CapVec;
+use blaze_own::String as OwnString;
+use std::vec::Vec as OwnVec;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_text::Writes as _;
 

@@ -28,7 +28,7 @@ use hashbrown::HashMap;
 use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use crate::guarded::{Covariant, OwnedVec};
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;

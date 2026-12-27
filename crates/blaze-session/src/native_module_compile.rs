@@ -55,7 +55,12 @@ use blaze_ladder::tls_index::{make_ender_entry, tls_ender_symbol};
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockSource};
 use blaze_mem::{Arena, Frame, Tag};
 use blaze_own::arc::Weak as OwnWeak;
-use blaze_own::{Alloc, Arc as OwnArc, Bump, Erased, SharedAlloc, Vec as OwnVec};
+use blaze_own::Alloc;
+use std::sync::Arc as OwnArc;
+use blaze_own::Bump;
+use blaze_own::Erased;
+use blaze_own::SharedAlloc;
+use std::vec::Vec as OwnVec;
 use blaze_proc_macro::include_reads::{ReadSet, Scope as ReadScope};
 use blaze_proc_macro::module::{NATIVE_MODULE_FILE, sha256_hex};
 use blaze_proc_macro::script::ScriptRuntime;
@@ -2422,7 +2427,7 @@ impl<'f> SourceRecords<'f> for PackDir<'f> {
         let path = self.folder.join(hex_str);
         let mapping = blaze_core::Mapping::map_file(&path).ok()?;
         let held: &'f blaze_core::Mapping =
-            blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(mapping, self.frame));
+            std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(mapping, self.frame));
         Some(held.bytes())
     }
 }
@@ -3995,7 +4000,7 @@ const MAX_PROC_MACRO_NAMES: usize = 65_536;
 const MAX_PROC_MACRO_MACROS_BYTES: usize = 8 * 1024 * 1024;
 
 /// Only a catalog measured from the borrowed exports can reach the staging transaction.
-struct MacroCatalog(blaze_own::cap::String);
+struct MacroCatalog(std::string::String);
 
 impl MacroCatalog {
     fn encode(entries: &[blaze_scope::task::ProcHarnessEntry<'_>], _alloc: Alloc<'static>) -> Result<Self, SelfCompileError> {
@@ -4011,7 +4016,7 @@ impl MacroCatalog {
         let mut budget = Budget(MAX_PROC_MACRO_MACROS_BYTES);
         Self::write(entries, &mut budget)?;
         let bytes = MAX_PROC_MACRO_MACROS_BYTES - budget.0;
-        let text = { <blaze_own::cap::String as blaze_own::cap::TryAlloc>::try_reserved(bytes) }
+        let text = { <std::string::String as blaze_own::cap::TryAlloc>::try_reserved(bytes) }
             .map_err(|why| SelfCompileError::StoreError(std::format!("allocating proc-macro catalog: {why:?}")))?;
         let mut text = text;
         Self::write(entries, &mut text)?;
@@ -4090,7 +4095,7 @@ fn scan_host_feature_rows<'a, 'tc>(
     alloc: Alloc<'a>,
 ) -> Result<
     crate::guarded::Scratch<blaze_build_script::probe::Row>,
-    blaze_own::cap::String,
+    std::string::String,
 > {
     use blaze_build_script::probe_ask::{Needs, feature_rows};
     use blaze_scope::lib_features::{LibFeatures, LibFeaturesOpts};
@@ -4503,7 +4508,7 @@ fn compile_unit_to_native(
     // Collect `root_unit` + transitive host dependency closure in deterministic sorted order (Rule 25).
     let (unit_order, unit_to_pos) = { let alloc = resolve_alloc;
         let mut unit_order = crate::guarded::Scratch::new(alloc);
-        let mut unit_to_pos = blaze_own::cap::BTreeMap::new();
+        let mut unit_to_pos = std::collections::BTreeMap::new();
         let mut stack = crate::guarded::Scratch::new(alloc);
         stack.push(root_unit);
         while let Some(uid) = stack.pop() {
@@ -4577,8 +4582,8 @@ fn compile_unit_to_native(
         )),
         (None, _) | (_, None) => None,
     };
-    let mut dep_pm_keys_by_unit: blaze_own::BTreeMap<UnitId, CrateItemKey, Alloc<'_>> =
-        blaze_own::BTreeMap::new_in(resolve_alloc);
+    let mut dep_pm_keys_by_unit: std::collections::BTreeMap<UnitId, CrateItemKey, Alloc<'_>> =
+        std::collections::BTreeMap::new_in(resolve_alloc);
     if let Some(hook) = pm_hook.as_mut() {
         dep_pm_records.as_mut_slice().reverse();
         while let Some((uid, pm_key, record, pkg, ver)) = dep_pm_records.pop() {
@@ -4677,7 +4682,7 @@ struct NativeUnitKeyInputs<'i, 'g, 'l> {
     lock: &'i Lock<'l>,
     members: &'i [(LockId, &'i str, blaze_world::PathKind)],
     unit_order: &'i [UnitId],
-    unit_to_pos: &'i blaze_own::cap::BTreeMap<UnitId, usize>,
+    unit_to_pos: &'i std::collections::BTreeMap<UnitId, usize>,
     dep_script_bytes: &'i HashMap<UnitId, &'i [u8], foldhash::fast::FixedState>,
 }
 
@@ -4881,9 +4886,9 @@ fn compile_unit_in<'a, 'tc: 'a>(
     slot: crate::engine_status::SlotHandle<'_>,
     root_unit: UnitId,
     unit_order: &[UnitId],
-    unit_to_pos: &blaze_own::cap::BTreeMap<UnitId, usize>,
+    unit_to_pos: &std::collections::BTreeMap<UnitId, usize>,
     pm_hook: Option<&'a blaze_proc_macro::hook::ProcMacros<'a>>,
-    dep_pm_keys_by_unit: &blaze_own::BTreeMap<UnitId, CrateItemKey, Alloc<'_>>,
+    dep_pm_keys_by_unit: &std::collections::BTreeMap<UnitId, CrateItemKey, Alloc<'_>>,
     mode: CompileMode,
     depth: u8,
     tc_id: ToolchainId,
@@ -5416,7 +5421,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
                     };
                     kept_files.push(files_slice);
 
-                    let mut expansions = blaze_own::BTreeMap::new_in(scope_alloc);
+                    let mut expansions = std::collections::BTreeMap::new_in(scope_alloc);
                     for (call, e) in c.expansions.iter() {
                         if let Some(m) = e.made.as_ref() {
                             let bytes: &[u8] = match &m.origins {
@@ -5748,7 +5753,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
 fn native_module_link_order<'a>(
     graph: &UnitGraph<'_>,
     unit_order: &[UnitId],
-    unit_to_pos: &blaze_own::cap::BTreeMap<UnitId, usize>,
+    unit_to_pos: &std::collections::BTreeMap<UnitId, usize>,
     alloc: Alloc<'a>,
 ) -> crate::guarded::Scratch<usize> {
     {
@@ -6312,7 +6317,7 @@ struct WaveCodeStore<'s, 'a> {
     pinned: RefCell<Map<CodeKey, &'a [u8], FixedState, Alloc<'a>>>,
     frame: &'a Frame,
     publication: Publication,
-    owner_name: blaze_own::cap::Vec<u8>,
+    owner_name: std::vec::Vec<u8>,
 }
 
 impl<'s, 'a> WaveCodeStore<'s, 'a> {
@@ -6331,7 +6336,7 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
             pinned: RefCell::new(Map::with_hasher_in(FixedState::default(), alloc)),
             frame,
             publication: Publication::Idle,
-            owner_name: blaze_own::cap::Vec::new(),
+            owner_name: std::vec::Vec::new(),
         }
     }
 
@@ -8162,7 +8167,9 @@ use crate::own_process::TestValue;
     use blaze_ladder::run::OverflowChecks;
     use blaze_manifest::lock::LockId;
     use blaze_mem::{Frame, Tag};
-    use blaze_own::{Alloc, Erased, Vec as OwnVec};
+    use blaze_own::Alloc;
+    use blaze_own::Erased;
+    use std::vec::Vec as OwnVec;
     use crate::guarded::Scratch;
     use blaze_typeck::ItemKey;
     use blaze_unit_graph::{HostFeatureSide, Scratch as GraphColumn, scratch, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
@@ -8932,7 +8939,7 @@ use crate::own_process::TestValue;
         let graph = host_graph(units, alloc);
         let unit_order = [UnitId(0), UnitId(1), UnitId(3), UnitId(2)];
         let unit_to_pos = {
-            let mut positions = blaze_own::cap::BTreeMap::new();
+            let mut positions = std::collections::BTreeMap::new();
             for (pos, &uid) in unit_order.iter().enumerate() {
                 positions.insert(uid, pos);
             }
@@ -9846,7 +9853,7 @@ use crate::own_process::TestValue;
             .expect("first Linux runner");
         let second = wave.linux_native_run_for_script(&store, host, 2, fs_root, env, heap, true)
             .expect("coalesced Linux runner");
-        assert!(blaze_own::Arc::ptr_eq(&first, &second), "repeat calls must share a runner");
+        assert!(std::sync::Arc::ptr_eq(&first, &second), "repeat calls must share a runner");
         assert_eq!(first.setting().sysroot, blaze_build_script::toolchain::Sysroot::LinuxHost);
         assert!(!first.setting().sdk_version.is_empty());
         wave.verify_linux_native_run_unchanged(host, heap.alloc())
@@ -9917,7 +9924,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         let members = [(pkg_id("local_helper"), "crates/local_helper", blaze_world::PathKind::Member)];
         let keys_for = |unit_order: &[UnitId], output: &[u8]| {
             let positions = {
-                let mut m = blaze_own::cap::BTreeMap::new();
+                let mut m = std::collections::BTreeMap::new();
                 for (pos, &uid) in unit_order.iter().enumerate() {
                     m.insert(uid, pos);
                 }
@@ -9967,7 +9974,8 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
 
     #[test]
     fn shareable_dep_code_records_and_wave_dep_scopes_reuse_across_proc_macros() {
-        use blaze_own::{Arc as OwnArc, SharedAlloc};
+        use std::sync::Arc as OwnArc;
+        use blaze_own::SharedAlloc;
 
         let heap = blaze_own::testing::heap();
         let shared = heap.shared();

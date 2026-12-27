@@ -52,6 +52,7 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
+extern crate alloc;
 
 mod glob;
 mod list;

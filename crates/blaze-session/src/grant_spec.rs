@@ -22,7 +22,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use indexmap::IndexSet as OrderSet;
-use blaze_own::cap::String;
+use std::string::String;
 use blaze_own::fixed::FixedString;
 use blaze_own::Alloc;
 use blaze_tool_rt::guarded::{Guarded, guard};
@@ -1717,7 +1717,7 @@ mod tests {
     use std::vec;
 
     use blaze_own::Alloc;
-    use blaze_own::cap::String;
+    use std::string::String;
 
     use super::{
         GrantSpec, GrantSpecError, GrantToken, GrantsInput, LoadGrantsError, TimeGrant,

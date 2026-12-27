@@ -2,11 +2,14 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::replace_linear;
 use crate::guarded::guard;
 use blaze_fnv::Fnv1a64;
 use hashbrown::HashMap as Map;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::{index, len64};
 use crate::canon::{self, WordKind};

@@ -6,7 +6,8 @@ use blaze_own::Int as _;
 use std::collections::HashMap;
 use alloc::vec::Vec;
 
-use blaze_own::{Alloc, Vec as OVec};
+use blaze_own::Alloc;
+use alloc::vec::Vec as OVec;
 
 use crate::error::{Limit, SolveError};
 use crate::term::{Children, Def, Flags, List, Markers, Rigid, Ty, TyKind, Var, VarKind, children, is_const, is_region};

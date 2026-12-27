@@ -4,7 +4,7 @@
 //! (`[Field(0), Field(0)]`, `len == 2`), NOT widen to `job` (`len == 0`) or `job.settings`
 //! (`len == 1`), so disjoint moves such as `drop(job.owned)` remain valid.
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::{check_body, clauses};
 use crate::body::{Expr, IntSuffix, StructBase};

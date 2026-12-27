@@ -82,7 +82,7 @@ fn address(i: usize, versions: &[u64; FNS]) -> Address {
     Address(bytes)
 }
 
-fn put32(out: &mut blaze_own::cap::Vec<u8>, n: u32) {
+fn put32(out: &mut std::vec::Vec<u8>, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 

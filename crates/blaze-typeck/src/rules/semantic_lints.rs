@@ -2,7 +2,8 @@
 //! Pass the same body and world snapshot that produced the checked columns.
 
 use blaze_own::hash_tables::ReservedSet as _;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::error::table_alloc;
 use crate::{
     Adt, AdtKind, BodyView, CheckError, Checked, Def, Expr, ExprId, FnSig,
@@ -403,7 +404,7 @@ mod tests {
 
     fn findings(
         fx: &Fx, bb: &Bb, owner: ItemKey, root: ExprId,
-    ) -> Result<std::vec::Vec<SemanticLintFinding>, &'static str> {
+    ) -> Result<alloc::vec::Vec<SemanticLintFinding>, &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let body = bb.view(owner, root);
         let Outcome::Done(checked) = crate::check_body(&body, fx, &Needs::new_in(alloc), alloc)

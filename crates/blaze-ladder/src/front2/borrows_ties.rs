@@ -28,7 +28,7 @@
 //! count one more (detail [`TRAIT_DETAIL`], keyed by the trait).
 
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::StableHasher;
 use blaze_typeck::borrow_air::{Tie, Ties};

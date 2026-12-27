@@ -18,7 +18,8 @@ use blaze_own::cap::VecCompat;
 use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 
-use blaze_own::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
 
 use super::bep7::{self, EntrySource, PAGE_FLAG_COMPACT, READER_HEAD_V7, RowBlooms};
 use super::{
@@ -3615,7 +3616,7 @@ where
                 return Err(PagesError::Count { page: ROOT_PAGE, count: index });
             };
             let shard = if shard_key == Key::default() {
-                RadixShard { keys: blaze_own::Box::new_in([Key::default(); RADIX_LEAF_PAGES], alloc) }
+                RadixShard { keys: alloc::boxed::Box::new_in([Key::default(); RADIX_LEAF_PAGES], alloc) }
             } else {
                 let shard_u32 = u32::try_from(shard_idx).unwrap_or(u32::MAX);
                 let sealed = super::requested(get_record(shard_key), shard_key, ROOT_PAGE)?;

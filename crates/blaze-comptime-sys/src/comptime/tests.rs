@@ -19,7 +19,8 @@
 use core::fmt;
 use std::{format, string::String, vec, vec::Vec as StdVec};
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_roots::{Digest, Glob, Mount, Mounts, Root, RootId, RootKind, Roots, Seen, listing_digest};
 use blaze_sim::{Broken, Config, Planted, Tape, check, controls};
 

@@ -15,7 +15,8 @@
 //! of the body's `type_lists` and `OwnTys` overlay with the resulting `ConstValue`, and lets
 //! `check_body` re-check the body with the real constant value.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::zir::{ConstGapWhy, ConstSite};
 use blaze_typeck::{List, PNode, PTy, PTys};

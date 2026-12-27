@@ -29,7 +29,8 @@
 //! [`Scope::marks`] and so in every unit's key.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 use blaze_zir::{Edition, SyntaxKind};
 
 use crate::engine::{Cand, K, Plan, Tok};
@@ -2164,7 +2165,8 @@ pub fn kind_of(template: Template, args: &[Arg]) -> Option<&'static str> {
 pub(crate) mod tests {
     use core::ops::{Deref, DerefMut};
 
-    use blaze_own::{FixedString, FixedVec};
+    use blaze_own::FixedString;
+    use blaze_own::FixedVec;
 
     use crate::{Finding, Findings, Rule, RuleSet, Scope, TestBits, Unit, lint, show_message};
 

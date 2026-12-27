@@ -5,7 +5,9 @@ use core::cmp;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Heap4, Vec};
+use blaze_own::Alloc;
+use blaze_own::Heap4;
+use alloc::vec::Vec;
 use blaze_surface::Edition;
 use blaze_zir::Extensions;
 
@@ -486,7 +488,9 @@ pub fn reweight_critical_heights<'a, 'mem>(
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecCompat;
-use blaze_own::{String, Vec, testing::heap};
+use blaze_own::String;
+use alloc::vec::Vec;
+use blaze_own::testing::heap;
 
     use super::{KahnCompleteError, KahnError, KahnScheduler, NamesParallelStats, OutlineCacheKey, PreparseStats};
 

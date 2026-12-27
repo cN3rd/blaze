@@ -145,7 +145,7 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
     use blaze_cas::plain::Namespace;
     use blaze_drive::{Locate, Part, record};
     use blaze_keyed::kind::ReservedTag;
-    use blaze_own::Vec;
+    use std::vec::Vec;
     use blaze_scope::expansion_records::{DIRECTORY_FORM, DIRECTORY_ROW};
 
     use crate::engine_answer_rows::{PublishError, verify_page_record};
@@ -272,11 +272,11 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
         kept.answer.serial = serial;
         kept.answer.rows.insert(name, Row {
             key: tools.key(name, &source), phase: Phase::new(Stage::Outlines, 0), file: name,
-            source, out: record.0, serial, defines: blaze_own::Vec::new_in(alloc),
-            reads: blaze_own::Vec::new_in(alloc), by_cell: blaze_own::Vec::new_in(alloc),
+            source, out: record.0, serial, defines: std::vec::Vec::new_in(alloc),
+            reads: std::vec::Vec::new_in(alloc), by_cell: std::vec::Vec::new_in(alloc),
             findings: 0, inline: false, failed: false,
         });
-        kept.answer.by_file.entry(name).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(name);
+        kept.answer.by_file.entry(name).or_insert_with(|| std::vec::Vec::new_in(alloc)).push(name);
         kept.records.insert(name, record);
         kept.causes.insert(name, (serial, Cause::New));
         (name, record)

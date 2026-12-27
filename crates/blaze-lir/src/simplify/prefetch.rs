@@ -262,7 +262,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
     }
     let cfg = CfgAnalysis::build(&view, alloc);
 
-    let mut plans = { blaze_own::cap::Vec::new() };
+    let mut plans = { alloc::vec::Vec::new() };
     let mut planned_body = scratch_filled(blocks, usize::MAX, wave_alloc);
 
     for hdr_idx in 0..blocks {

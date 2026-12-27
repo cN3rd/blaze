@@ -39,7 +39,8 @@
 
 use blaze_ids::ContentId;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::guarded::guard;
 use blaze_typeck as tc;

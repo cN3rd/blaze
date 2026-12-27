@@ -3,8 +3,8 @@
 
 use blaze_own::blaze_int::idx;
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use blaze_id::ItemKey;
 use blaze_own::Alloc;
@@ -896,7 +896,7 @@ impl super::DepNames<N> for SolvedDep {
 
 /// A crate's enums as the tests write them: each variant's name, key and whether it is a
 /// record variant (`V { .. }`: no value).
-struct TestEnums(std::collections::BTreeMap<ItemKey, Vec<(N, ItemKey, bool)>>);
+struct TestEnums(alloc::collections::BTreeMap<ItemKey, Vec<(N, ItemKey, bool)>>);
 
 impl super::EnumNames<N> for TestEnums {
     fn holds(&self, of: ItemKey) -> bool {
@@ -947,9 +947,9 @@ fn a_path_through_an_enum_reads_its_variants() {
     let m = w.module(root, "m", V::Pub);
     let e = w.item(m, "E", Namespace::Types, crate::DefKind::Enum, V::Crate);
     let (a, r) = (w.fun(prelude, "variant_a", V::Priv), w.fun(prelude, "variant_r", V::Priv));
-    let mut held = std::collections::BTreeMap::new();
+    let mut held = alloc::collections::BTreeMap::new();
     held.insert(e, std::vec![("A", a, false), ("R", r, true)]);
-    let enums: &'static TestEnums = std::boxed::Box::leak(std::boxed::Box::new(TestEnums(held)));
+    let enums: &'static TestEnums = alloc::boxed::Box::leak(alloc::boxed::Box::new(TestEnums(held)));
     w.use_(root, "m::E::A", V::Priv);
     w.use_(root, "m::E::R", V::Priv);
     w.use_(root, "m::E::Q", V::Priv);
@@ -983,7 +983,7 @@ fn a_path_through_an_enum_reads_its_variants() {
 /// `root`'s crate solved with `dep`'s (crate 2) read as decided.
 fn with_dep(w: &World, root: ItemKey, dep: ItemKey, plant: CellPlant) -> Cells<'static, N> {
     let d = cells_of(w, dep, CellPlant::None);
-    let reader: &'static SolvedDep = std::boxed::Box::leak(std::boxed::Box::new(SolvedDep { cells: core::cell::RefCell::new(d), krate: crate::tests::crate_key(2), root: dep }));
+    let reader: &'static SolvedDep = alloc::boxed::Box::leak(alloc::boxed::Box::new(SolvedDep { cells: core::cell::RefCell::new(d), krate: crate::tests::crate_key(2), root: dep }));
     w.expanded.borrow_mut().clear();
     let mut c = Cells::load_planted(w, root, Some(reader), plant, Alloc::global()).expect("the core loads");
     let expand = |call: ItemKey, _: crate::Def| {

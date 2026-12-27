@@ -50,7 +50,9 @@ use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, ItemKey as LibKey};
 use blaze_zir::body::form as lf;
 use crate::guarded::OwnedVec;
-use blaze_own::{Alloc, cap::{Box as CapBox, Vec as CapVec}};
+use blaze_own::Alloc;
+use blaze_own::cap::Box as CapBox;
+use std::vec::Vec as CapVec;
 use blaze_surface::RecordBytes;
 use blaze_ty::effect_ty::{CallableCapture, EffectRowSet, EffectVar, MAX_ROW_VARS};
 use blaze_typeck as tc;
@@ -699,18 +701,18 @@ impl<'h> HeadRef<'h, '_> {
 
 /// A decoded head's clauses, in its allocator: kept out of the frames that decode, match and
 /// file heads, as [`FiledRegions`] is (a `Preds` is ~250 bytes, in five variants).
-pub(crate) type HeadPreds = blaze_own::Box<Preds, Mem>;
+pub(crate) type HeadPreds = std::boxed::Box<Preds, Mem>;
 
 /// Maximum stack footprint of a [`Head`] between `decode_retaining` and `file_frozen`.
 /// Function metadata, clauses and regions grow independently behind allocator-owned boxes.
 pub(crate) const HEAD_MOST: usize = 768;
 const _: () = assert!(size_of::<Head<'static>>() <= HEAD_MOST);
-const _: () = assert!(size_of::<blaze_own::Box<FnHead<'static>, Mem>>() <= 16);
+const _: () = assert!(size_of::<std::boxed::Box<FnHead<'static>, Mem>>() <= 16);
 const _: () = assert!(size_of::<Option<HeadPreds>>() <= 16);
 
 /// One head, decoded: the store's own head types, so it is usable where a lowered one is.
 pub enum Head<'n> {
-    Fn { key: ItemKey, head: blaze_own::Box<FnHead<'n>, Mem>, preds: Option<HeadPreds>, static_: Option<tc::Mutbl>, regions: Option<FiledRegions>, misses: OwnedVec<'static, HeadMiss> },
+    Fn { key: ItemKey, head: std::boxed::Box<FnHead<'n>, Mem>, preds: Option<HeadPreds>, static_: Option<tc::Mutbl>, regions: Option<FiledRegions>, misses: OwnedVec<'static, HeadMiss> },
     Adt {
         key: LibKey,
         row: AdtRow,
@@ -3019,7 +3021,7 @@ pub fn decode_with_origins<'n>(
     alloc: Mem,
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
 ) -> Result<Head<'n>, HeadRecordError> {
-    decode_with_origins_boxed(bytes, text, tys, alloc, register).map(blaze_own::Box::into_inner)
+    decode_with_origins_boxed(bytes, text, tys, alloc, register).map(std::boxed::Box::into_inner)
 }
 
 /// As [`decode_with_origins`], keeping the decoded [`Head`] boxed in `alloc` to avoid placing
@@ -3030,7 +3032,7 @@ pub(crate) fn decode_with_origins_boxed<'n>(
     tys: &PortableTys<'_>,
     alloc: Mem,
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
-) -> Result<blaze_own::Box<Head<'n>, Mem>, HeadRecordError> {
+) -> Result<std::boxed::Box<Head<'n>, Mem>, HeadRecordError> {
     let record = decode_retaining(bytes, text, tys, alloc)?;
     for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
@@ -3055,7 +3057,7 @@ pub fn decode_with_origins_boxed_inline<'n>(
     alloc: Mem,
     keep_text: &mut dyn FnMut(&str) -> &'n str,
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
-) -> Result<blaze_own::Box<Head<'n>, Mem>, HeadRecordError> {
+) -> Result<std::boxed::Box<Head<'n>, Mem>, HeadRecordError> {
     let record = decode_retaining_with(bytes, ReadText::Source(text), tys, alloc, Some(keep_text), None)?;
     for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
@@ -3073,7 +3075,7 @@ pub(crate) fn decode_with_origins_boxed_inline_verified<'n>(
     keep_text: &mut dyn FnMut(&str) -> &'n str,
     verify_text: &mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool,
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
-) -> Result<blaze_own::Box<Head<'n>, Mem>, HeadRecordError> {
+) -> Result<std::boxed::Box<Head<'n>, Mem>, HeadRecordError> {
     let record = decode_retaining_with(bytes, ReadText::Source(text), tys, alloc, Some(keep_text), Some(verify_text))?;
     for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
@@ -3084,7 +3086,7 @@ pub(crate) fn decode_with_origins_boxed_inline_verified<'n>(
 /// A standalone head and its origin table. The table belongs to this record, so writing it
 /// again needs only the table in which its terms were interned.
 pub struct DecodedHead<'n> {
-    head: blaze_own::Box<Head<'n>, Mem>,
+    head: std::boxed::Box<Head<'n>, Mem>,
     origins: CapVec<(ItemKey, OpaqueOrigin)>,
 }
 
@@ -3369,7 +3371,7 @@ impl<'r> In<'r, '_, '_, '_> {
         text: ReadText<'n>,
         keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
         verify_text: Option<&mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool>,
-    ) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    ) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let mut params = UsingParams::new_in(self.alloc);
         let HeadPrefix { kind, terms, function, nodes_at } = self.accept(read_prefix(self.bytes, |param| {
             params.push(param);
@@ -3396,15 +3398,15 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(always)]
-    fn box_head<'n>(&self, head: Head<'n>) -> blaze_own::Box<Head<'n>, Mem> {
-        blaze_own::Box::new_in(head, self.alloc)
+    fn box_head<'n>(&self, head: Head<'n>) -> std::boxed::Box<Head<'n>, Mem> {
+        std::boxed::Box::new_in(head, self.alloc)
     }
 
     #[inline(never)]
     fn decode_head_kind<'n>(
         &mut self,
         kind: u8,
-    ) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    ) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         match kind {
             K_ADT => self.adt(),
             K_CTOR => self.ctor(),
@@ -3436,7 +3438,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn ctor<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn ctor<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.key("a constructor's key")?;
         let adt = self.key("a constructor's ADT")?;
         let generics = self.u32("a constructor's generics")?;
@@ -3446,7 +3448,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn alias<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn alias<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.lib("an alias's key")?;
         let generics = self.u32("an alias's generics")?;
         let ty = self.ty("an alias's type")?;
@@ -3496,7 +3498,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn alias_refused<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn alias_refused<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.lib("a refused alias's key")?;
         let n = self.count("a refused alias's why")?;
         let text = self.take(n, "a refused alias's why")?;
@@ -3506,7 +3508,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn fn_refused<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn fn_refused<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.key("a refused fn's key")?;
         let n = self.count("a refused fn's why")?;
         let text = self.take(n, "a refused fn's why")?;
@@ -3516,7 +3518,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn trait_alias<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn trait_alias<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.lib("a trait alias's key")?;
         let generics = self.u32("a trait alias's generics")?;
         let clauses = self.own("a trait alias's clauses", |r| r.clause())?;
@@ -3526,7 +3528,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn opaque<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn opaque<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.key("an opaque type's key")?;
         let fn_ = self.key("an opaque type's fn")?;
         let index = self.u32("an opaque type's index")?;
@@ -3938,7 +3940,7 @@ impl<'r> In<'r, '_, '_, '_> {
     fn preds(&mut self) -> Option<HeadPreds> {
         let clauses = self.own("where-clauses", |r| r.clause())?;
         let conds = self.own("`where const` conditions", |r| Some(lf::ConstIdx(r.u32("a `where const` condition")?)))?;
-        Some(blaze_own::Box::new_in(Preds::decoded(clauses, conds, self.alloc), self.alloc))
+        Some(std::boxed::Box::new_in(Preds::decoded(clauses, conds, self.alloc), self.alloc))
     }
     fn region(&mut self) -> Option<Region> {
         let tag = self.u8("a region's tag")?;
@@ -4175,7 +4177,7 @@ impl<'r> In<'r, '_, '_, '_> {
         text: ReadText<'n>,
         keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
         verify_text: Option<&mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool>,
-    ) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    ) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let mode = self.u8("a fn text's mode")?;
         let (text, text_prefix, text_inline, text_len) = match mode {
             0 | 1 => {
@@ -4367,7 +4369,7 @@ impl<'r> In<'r, '_, '_, '_> {
             self_assoc,
         };
         self.accept(validate_signature_columns(&head, self.tys.view()))?;
-        let head = blaze_own::Box::new_in(head, self.alloc);
+        let head = std::boxed::Box::new_in(head, self.alloc);
         Some(self.box_head(Head::Fn { key, head, preds, static_, regions: None, misses }))
     }
 
@@ -4390,7 +4392,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn adt<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn adt<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.lib("an ADT's key")?;
         let kind = match self.u8("an ADT's kind")? {
             0 => tc::AdtKind::Struct,
@@ -4608,7 +4610,7 @@ impl<'r> In<'r, '_, '_, '_> {
         Some(SuperLifetimes { edges, args, alias_outlives })
     }
     #[inline(never)]
-    fn trait_<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn trait_<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.lib("a trait's key")?;
         let generics = self.u32("a trait's generics")?;
         let defaults = self.own("parameter defaults", |r| r.opt("a parameter default", |r| r.ty("a parameter default")))?;
@@ -4691,7 +4693,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     #[inline(never)]
-    fn impl_<'n>(&mut self) -> Option<blaze_own::Box<Head<'n>, Mem>> {
+    fn impl_<'n>(&mut self) -> Option<std::boxed::Box<Head<'n>, Mem>> {
         let key = self.key("an impl's key")?;
         let generics = self.u32("an impl's generics")?;
         let self_ty = self.ty("an impl's self type")?;

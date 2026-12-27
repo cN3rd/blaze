@@ -642,11 +642,11 @@ pub(crate) fn shown_segments<'a, 'n, S: NamesSource<'n>>(
     names: S,
     module: LibKey,
     _alloc: Alloc<'a>,
-) -> Option<blaze_own::cap::Vec<&'n str>> {
+) -> Option<std::vec::Vec<&'n str>> {
     let Ok(mut named) = names.written_module(module, 0) else { return None };
     let mut path = names.module_path(named)?;
     {
-        let mut segments = blaze_own::cap::Vec::new();
+        let mut segments = std::vec::Vec::new();
         loop {
             let segment = path.rsplit("::").next().filter(|s| !s.is_empty())?;
             segments.push(segment);

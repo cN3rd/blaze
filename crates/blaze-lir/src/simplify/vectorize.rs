@@ -31,7 +31,9 @@ use core::alloc::Allocator;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, BrandedAlloc, Erased};
+use blaze_own::Alloc;
+use blaze_own::BrandedAlloc;
+use blaze_own::Erased;
 
 use super::{
     scratch_filled, scratch_vec,
@@ -1164,9 +1166,9 @@ pub fn recognize_parallel_call_reductions<A: Allocator + Copy>(
     view: View<'_>,
     laws: AlgebraicLawTable<'_>,
     alloc: A,
-) -> Result<blaze_own::Vec<ParallelCallReduction, A>, SimplifyError> {
+) -> Result<alloc::vec::Vec<ParallelCallReduction, A>, SimplifyError> {
     verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
-    let mut plans = blaze_own::Vec::new_in(alloc);
+    let mut plans = alloc::vec::Vec::new_in(alloc);
     if laws.is_empty() || super::aegraph::unstable_values(&view) {
         return Ok(plans);
     }

@@ -8,7 +8,8 @@ use blaze_native::layout::{Layout, LayoutError, lay};
 use blaze_native::object::{Bind, Def, Object, Reloc, RelocKind, RelocTo, Section, SectionKind, Symbol};
 use blaze_native::resolve::{Input, InputKind, Origin, Plan, Pulled, Resolution};
 use blaze_native::unwind::{Row, write_unwind_info};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 const ORIGIN: Origin<'static> = Origin { package: "t@0.1.0", file: "libt.a" };
 

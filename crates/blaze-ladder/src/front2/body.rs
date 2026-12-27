@@ -21,7 +21,8 @@ use std::vec::Vec;
 use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use hashbrown::HashSet as Set;
 use blaze_id::ItemKey as LibKey;
-use blaze_own::{Alloc, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use std::vec::Vec as CapVec;
 use crate::guarded::OwnedVec;
 use blaze_scope::body_macros::Prepares;
 use blaze_surface::Range;
@@ -490,7 +491,7 @@ pub struct Body<'n> {
     pub lowered: ZirBody<'static, 'n>,
     pub typeck: blaze_typeck::zir::Guarded<'static, TypeckBody>,
     /// Original expression IDs for checked calls and executable call lookups.
-    pub(super) call_plans: Option<blaze_own::Box<super::borrows::CallArguments<'static>, Alloc<'static>>>,
+    pub(super) call_plans: Option<std::boxed::Box<super::borrows::CallArguments<'static>, Alloc<'static>>>,
     /// The body's own types (closures, futures, holes, written types the records' table
     /// lacked), numbered after the records' table (`Store::tys`) as it stood when the body was
     /// lowered: read with it, `tys.view(&store.tys)`. A record is answered from `Store::tys`

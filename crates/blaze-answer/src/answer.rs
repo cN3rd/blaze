@@ -6,7 +6,11 @@
 use blaze_drive::cells::Cell;
 use blaze_drive::key::Name;
 use blaze_id::ContentId;
-use blaze_own::{Alloc, LenIdx, SharedAlloc, Vec, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::LenIdx;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
+use alloc::vec::Vec as CapVec;
 
 use crate::bytes::{arr, len64, put_u32, put_u64, u32_at, u64_at};
 #[cfg(test)]

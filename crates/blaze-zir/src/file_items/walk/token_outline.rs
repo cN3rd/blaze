@@ -20,7 +20,8 @@
 //! This path is for a record that has no text.
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::scratch::vector;
 use blaze_tokens::{TokenRange, Tokens};
 use parser::{
@@ -235,7 +236,7 @@ pub fn outline_token_record<'a>(
 
 #[cfg(test)]
 #[test]
-fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> Result<(), std::string::String> {
+fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> Result<(), alloc::string::String> {
     use blaze_expand::{OriginMaps, TokenOrigin, Transparency, lex, token_record};
     use blaze_own::testing::{TestArena, TestArenaOpts};
 

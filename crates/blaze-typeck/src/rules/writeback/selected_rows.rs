@@ -8,7 +8,8 @@ use blaze_own::cap::VecCompat;
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use indexmap::IndexSet;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 
 use super::super::MAX_INITIAL_CAPACITY;
 use super::{Export, writeback_row};
@@ -660,7 +661,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         inert: Inert,
         seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
         out: &mut Vec<Projected, Alloc<'a>>,
-        nest: &mut blaze_own::cap::Vec<(usize, u32)>,
+        nest: &mut alloc::vec::Vec<(usize, u32)>,
         e: ExprId,
         depth: u32,
         ty: PTy,
@@ -756,7 +757,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         inert: Inert,
         seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
         out: &mut Vec<Projected, Alloc<'a>>,
-        nest: &mut blaze_own::cap::Vec<(usize, u32)>,
+        nest: &mut alloc::vec::Vec<(usize, u32)>,
         e: ExprId,
         depth: u32,
         cur: PTy,
@@ -2090,9 +2091,9 @@ fn scan_proj_clauses<'a>(
     chain: &[Option<PTy>; 8],
     inert: Inert,
     out: &mut PortableTys<'a>,
-    work: &mut blaze_own::cap::Vec<(ItemKey, List)>,
+    work: &mut alloc::vec::Vec<(ItemKey, List)>,
     visited: &mut HashMap<(ItemKey, List), (), foldhash::fast::FixedState, Alloc<'a>>,
-    scratch: &mut blaze_own::cap::Vec<PTy>,
+    scratch: &mut alloc::vec::Vec<PTy>,
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<Option<PTy>, CheckError> {

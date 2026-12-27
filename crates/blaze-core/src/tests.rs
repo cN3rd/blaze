@@ -1546,7 +1546,7 @@ fn an_answer_is_its_bytes_and_a_confine_hands_nothing_unless_it_says() {
     assert!(Cold.warm().is_none());
     let handed = Handed { run: 1, stdin: 0, stdout: 0, stderr: 0, job: 0 };
     let alloc = blaze_own::testing::heap().alloc();
-    let mut frame = blaze_own::cap::Vec::<u8>::new();
+    let mut frame = std::vec::Vec::<u8>::new();
     let result = Cold.hand(&command, std::path::Path::new("."), &handed, &mut frame, alloc);
     let empty = frame.is_empty();
     drop(frame);

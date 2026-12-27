@@ -36,7 +36,10 @@ use core::fmt;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, Key, Kind, Name};
 use blaze_id::ContentId;
-use blaze_own::{AllocFailure, SharedAlloc, Vec, cap::Vec as CapVec};
+use blaze_own::AllocFailure;
+use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
+use alloc::vec::Vec as CapVec;
 
 use crate::engine::{CellId, Done, Made, Planned, SVec, Stage, Stands, Task};
 use crate::overlay::RowFacts;

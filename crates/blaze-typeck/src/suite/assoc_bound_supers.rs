@@ -42,8 +42,8 @@
 //! its goal is the same one (`<A as Seq>::Error: Err2` and the supertraits).
 
 use std::format;
-use std::string::String;
-use std::vec::Vec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::IntSuffix;

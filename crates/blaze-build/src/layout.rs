@@ -105,8 +105,9 @@ use core::fmt;
 
 pub use crate::normalize::NormStep;
 
-use blaze_own::{Alloc, Erased};
-use blaze_own::cap::Vec as CapVec;
+use blaze_own::Alloc;
+use blaze_own::Erased;
+use alloc::vec::Vec as CapVec;
 use crate::guarded::{guard, scratch as scratch_vec};
 use blaze_typeck::{Adt, AdtKind, ExprId, FloatTy, IntTy, ItemKey, Name, PNode, PTy, PortableTys, UintTy};
 

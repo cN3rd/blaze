@@ -71,8 +71,11 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicPtr, AtomicU8, AtomicUsize, Ordering};
 
 use blaze_launch::{Frame, FrameKind};
-use blaze_own::{Alloc, DropWith, LinearGuard, SharedAlloc};
-use blaze_own::cap::String;
+use blaze_own::Alloc;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
+use blaze_own::SharedAlloc;
+use std::string::String;
 
 use crate::guarded::format_into;
 

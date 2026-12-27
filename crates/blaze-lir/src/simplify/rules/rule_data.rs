@@ -2019,7 +2019,7 @@ mod tests {
     #[test]
     fn shipped_rules_keep_structural_preconditions_and_round_trip() {
         assert_eq!(SHIPPED_RULES.len(), 24);
-        let mut writer = std::string::String::new();
+        let mut writer = alloc::string::String::new();
         must_ok_msg(format_table(&SHIPPED_RULES, &mut writer), "format_table");
         let reparsed = must_ok_msg(parse_rules(&writer), "round-trip parse_rules");
         assert_eq!(reparsed.as_slice(), SHIPPED_RULES.as_slice());

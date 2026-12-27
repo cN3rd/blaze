@@ -41,6 +41,7 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 #![feature(btreemap_alloc)]
+extern crate alloc;
 
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
@@ -53,9 +54,17 @@ use blaze_drive::Kind;
 use blaze_drive::key::Name;
 use blaze_engine::{Planned, Stage, Task};
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::{
-    Alloc, AllocFailure, Arena, BTreeSet, DropWith, Erased, LinearGuard, Provide, Vec, cap, replace_linear,
-};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Arena;
+use alloc::collections::BTreeSet;
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
+use blaze_own::Provide;
+use alloc::vec::Vec;
+use blaze_own::cap;
+use blaze_own::replace_linear;
 use blaze_surface::{AttrKind, FileItemsView, ItemDetail, ItemKind, Rename, WrittenVis};
 
 // A partially constructed graph or scheduler can exit through any allocation or

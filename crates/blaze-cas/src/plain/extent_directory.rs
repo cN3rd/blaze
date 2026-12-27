@@ -9,7 +9,7 @@ use core::alloc::Allocator;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
-use blaze_own::Vec;
+use std::vec::Vec;
 
 use super::{
     extent::ExtentLoc,

@@ -5,7 +5,10 @@ use core::str::FromStr;
 use core::fmt;
 
 use blaze_own::cap::{String, Vec, VecDeque};
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::DropWith;
+use blaze_own::LinearGuard;
 
 // The callback accepts *any* allocator lifetime so the guard is covariant
 // in the allocator borrow. Only the original grant is ever installed.

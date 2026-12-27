@@ -57,7 +57,9 @@ use std::vec::Vec;
 use blaze_zir::nested::{NestedEnd, NestedKind, scan};
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
 use blaze_zir::body::{AttrMeta, head};
-use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
+use blaze_own::Alloc;
+use std::string::String;
+use std::vec::Vec as CapVec;
 use blaze_surface::{Edition, Item, ItemDetail, ItemKind, Range};
 use blaze_typeck::ItemKey;
 

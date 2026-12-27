@@ -9,7 +9,8 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, String};
+use blaze_own::Alloc;
+use blaze_own::String;
 use blaze_tier::RelocKind;
 
 use super::mfunc::{

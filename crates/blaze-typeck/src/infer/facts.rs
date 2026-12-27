@@ -22,7 +22,8 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use blaze_solve::facts::{
     AdtDef, AdtFlags, AssocDef, AssocKind, AssocTy, ConstHolds, Facts, Fetch, FnSigDef, ImplAssoc, ImplFlags, ImplHeader,
     ImplPolarity, ImplSet, Missing, OpaqueDef, Portable, Question as SQ, Seal, TraitDef, TraitFlags as STraitFlags,
@@ -474,9 +475,9 @@ pub struct FactCache<'a> {
     /// The call's erased region, once a node needed it.
     erased: Option<STy>,
     /// `ty`'s work list: a node and whether its children were pushed.
-    work: blaze_own::cap::Vec<(u32, bool)>,
+    work: alloc::vec::Vec<(u32, bool)>,
     /// `ty`'s scratch: one node's children.
-    kids: blaze_own::cap::Vec<u32>,
+    kids: alloc::vec::Vec<u32>,
     /// A planted bug (`suite::control_first_impl_taken`): an impl bucket keeps only its first impl.
     #[cfg(test)]
     pub(crate) first_impl_only: bool,
@@ -1059,8 +1060,8 @@ impl<'a> FactCache<'a> {
             seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             erased: None,
-            work: blaze_own::cap::Vec::new(),
-            kids: blaze_own::cap::Vec::new(),
+            work: alloc::vec::Vec::new(),
+            kids: alloc::vec::Vec::new(),
             #[cfg(test)]
             first_impl_only: false,
             #[cfg(test)]
@@ -1918,7 +1919,7 @@ impl<'a> FactCache<'a> {
 
         let mut work = crate::scratch_vec(alloc);
         let mut vals = crate::scratch_vec(alloc);
-        let push_list = |work: &mut blaze_own::cap::Vec<RegWork>, l: crate::ids::List, child_depth: u32| -> Result<(), Stop> {
+        let push_list = |work: &mut alloc::vec::Vec<RegWork>, l: crate::ids::List, child_depth: u32| -> Result<(), Stop> {
             if l.len > MOST_REGION_STEPS || work.len() > crate::u32_to_usize(MOST_REGION_STEPS) * 2 - crate::u32_to_usize(l.len) {
                 return Err(CheckError::Limit(Limit::RegionWalk {
                     node: root, steps: MOST_REGION_STEPS, depth: Self::MOST_REGION_DEPTH,
@@ -2072,7 +2073,7 @@ impl<'a> FactCache<'a> {
                     }
                 }
                 RegWork::Build(build) => {
-                    let pop_list = |vals: &mut blaze_own::cap::Vec<STy>,
+                    let pop_list = |vals: &mut alloc::vec::Vec<STy>,
                                     lists: &mut Vec<STy, Alloc<'a>>,
                                     len: u32| -> Result<SList, Stop> {
                         let start_idx = vals.len().checked_sub(crate::u32_to_usize(len)).ok_or_else(unbalanced)?;
@@ -3198,7 +3199,7 @@ impl<'a> FactCache<'a> {
         terms: &crate::infer::Terms<'_>,
         goal_args: SList,
         reads: &mut Reads<'_, '_, W>,
-        out: &mut blaze_own::cap::Vec<ItemKey>
+        out: &mut alloc::vec::Vec<ItemKey>
     ) -> Result<(), crate::instance::ResolveError> {
         self.bind_scope(reads);
         if bucket.is_empty() {
@@ -3581,7 +3582,7 @@ mod fingerprint_tests {
         let mut linear = Reads::new_in(&world, alloc);
         let all = linear.impls_of(tr, Shape::Slice)?;
         assert_eq!(all.len(), 257);
-        let mut expected = blaze_own::Vec::new_in(alloc);
+        let mut expected = alloc::vec::Vec::new_in(alloc);
         let query = prefilter::fingerprint_goal(&terms, goal);
         for &key in all {
             let h = linear.impl_header(key)?.ok_or(crate::ResolveError::Missing(Question::ImplHeader(key)))?;
@@ -3782,7 +3783,7 @@ mod fingerprint_tests {
         let mut fresh_cache = FactCache::new_in(alloc);
         fresh_cache.fill(SQ::TraitDef(SDef(atomic_primitive.0)), &mut fresh_reads)?;
         let (fresh_list, _) = fresh_reads.finish(alloc);
-        let mut fresh_set: std::vec::Vec<(Question, u64)> = fresh_list
+        let mut fresh_set: alloc::vec::Vec<(Question, u64)> = fresh_list
             .questions()
             .iter()
             .map(|&q| (q, crate::tests::present(fresh_list.hash_of(&q))))
@@ -3811,7 +3812,7 @@ mod fingerprint_tests {
         cache.begin_body_reuse(ItemKey(101));
         let Some(row) = cache.traits.get(&atomic_primitive.0) else { panic!("cached trait") };
         cache.touch_row(&row.touched_gen, row.reads);
-        let mut replayed_set: std::vec::Vec<(Question, u64)> = std::vec::Vec::new();
+        let mut replayed_set: alloc::vec::Vec<(Question, u64)> = alloc::vec::Vec::new();
         cache.for_each_replayed_read(|q, d| replayed_set.push((q, d)));
         cache.end_body_reuse(true);
         replayed_set.sort();
@@ -3884,7 +3885,7 @@ mod fingerprint_tests {
 
             let c = cache.table(q, view);
             let Ok(s_self) = cache.ty(c, self_ty) else { panic!("convert self failed") };
-            let mut terms = blaze_own::Vec::with_capacity_in(1 + rest.len(), alloc);
+            let mut terms = alloc::vec::Vec::with_capacity_in(1 + rest.len(), alloc);
             terms.push(s_self);
             for &r in rest {
                 let Ok(sr) = cache.ty(c, r) else { panic!("convert arg failed") };

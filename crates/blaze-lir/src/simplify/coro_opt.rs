@@ -22,7 +22,8 @@
 use core::alloc::Allocator;
 use core::cmp::Reverse;
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 
 use super::{
     dce::{NONE, for_each_use},

@@ -1,6 +1,8 @@
 use blaze_ids::ContentId;
 use blaze_own::testing::{TestHeap, every_failure, heap};
-use blaze_own::{DropWith, Erased, LinearGuard};
+use blaze_own::DropWith;
+use blaze_own::Erased;
+use blaze_own::LinearGuard;
 use blaze_typeck::typed_body::comptime_type::{
     ComptimeTypeDef, ComptimeTypeKey, SynthEnumDef, SynthField, SynthRepr, SynthStructDef,
     SynthTypeError, SynthVariant, SynthVariantFields, SynthVisibility,

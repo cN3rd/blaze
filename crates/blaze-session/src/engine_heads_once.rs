@@ -111,7 +111,9 @@ use blaze_ladder::front2::tables::task::cell_id;
 use blaze_ladder::front2::tables::view::Tables;
 use blaze_ladder::front2::receiver::Pointers;
 use blaze_own::pod::bytes_of_slice;
-use blaze_own::{Alloc, SharedAlloc, Vec};
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
+use std::vec::Vec;
 use blaze_scope::expansion_records::StretchBump;
 use blaze_mem::Frame;
 use blaze_own::CachePadded;
@@ -153,7 +155,7 @@ fn shard_of_want(want: Want) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) struct SliceRef(u32);
 
-type SlabBucket<T> = Vec<OnceLock<blaze_own::Box<[T], SharedAlloc<'static>>>, SharedAlloc<'static>>;
+type SlabBucket<T> = Vec<OnceLock<std::boxed::Box<[T], SharedAlloc<'static>>>, SharedAlloc<'static>>;
 type SlabOuter<T> = Vec<OnceLock<SlabBucket<T>>, SharedAlloc<'static>>;
 
 struct SlabShard<T> {
@@ -468,10 +470,10 @@ pub(crate) struct TrackedOwners<'a> {
     clock: &'a std::time::Instant,
     /// Project reads relative to the frozen cell's crate, including recursive requests.
     interface_reads: bool,
-    stack: RefCell<blaze_own::cap::Vec<(Want, bool)>>,
+    stack: RefCell<std::vec::Vec<(Want, bool)>>,
     refusal: LocalCell<Option<&'static str>>,
     /// Absolute data-file indices read by constant evaluations in this ask.
-    data_owners: RefCell<blaze_own::cap::Vec<(usize, Option<Want>)>>,
+    data_owners: RefCell<std::vec::Vec<(usize, Option<Want>)>>,
     closed_depth: LocalCell<u32>,
     closed_started: LocalCell<Option<std::time::Instant>>,
     dep_freeze_ns: LocalCell<u64>,
@@ -490,9 +492,9 @@ impl<'a> TrackedOwners<'a> {
             once,
             clock,
             interface_reads,
-            stack: RefCell::new(blaze_own::cap::Vec::new()),
+            stack: RefCell::new(std::vec::Vec::new()),
             refusal: LocalCell::new(None),
-            data_owners: RefCell::new(blaze_own::cap::Vec::new()),
+            data_owners: RefCell::new(std::vec::Vec::new()),
             closed_depth: LocalCell::new(0),
             closed_started: LocalCell::new(None),
             dep_freeze_ns: LocalCell::new(0),
@@ -1930,7 +1932,7 @@ pub(crate) struct OnceConsts<'r, 'n> {
     owners: Option<&'r TrackedOwners<'r>>,
     clock: Option<&'r std::time::Instant>,
     frame: &'n Frame,
-    named: Option<(blaze_own::Box<Store<'n>, Alloc<'static>>, Keys)>,
+    named: Option<(std::boxed::Box<Store<'n>, Alloc<'static>>, Keys)>,
     bucket_scratch: Option<FreezeScratch>,
     tables_checked: bool,
     tables_ready: bool,

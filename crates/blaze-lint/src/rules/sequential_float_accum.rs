@@ -12,7 +12,8 @@
 //! - test code (`TestBits::ANY`) and `#[allow(blaze::sequential_float_accum)]` /
 //!   `#[expect(blaze::sequential_float_accum)]` / `#![allow(blaze::sequential_float_accum)]`.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use crate::engine::K;
 use crate::rules::func_scan::{is_for_loop_start, parse_let_binding_name, skip_let_type_to_eq};

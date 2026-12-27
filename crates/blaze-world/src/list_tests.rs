@@ -10,10 +10,10 @@
 //! kept every proc macro WITHOUT its dependencies (lib.rs `world`: "A proc macro's dependencies
 //! are the host's build: not followed"), so `pm`'s extern prelude held no `dep`.
 
-use std::boxed::Box as StdBox;
-use std::collections::BTreeMap as StdMap;
-use std::string::String as StdString;
-use std::vec::Vec as StdVec;
+use alloc::boxed::Box as StdBox;
+use alloc::collections::BTreeMap as StdMap;
+use alloc::string::String as StdString;
+use alloc::vec::Vec as StdVec;
 
 use blaze_fetch::PackView;
 use blaze_manifest::lock::{Lock, LockId};
@@ -786,7 +786,7 @@ source = \"git+https://github.com/o/r?rev=abc#0123456789abcdef0123456789abcdef01
 fn cfg_absence_never_aliases_a_string() {
     let encode = |value: Option<&str>| {
         let alloc = a();
-        let mut bytes = crate::Scoped::new(blaze_own::cap::Vec::new(), alloc);
+        let mut bytes = crate::Scoped::new(alloc::vec::Vec::new(), alloc);
         super::put_cfg(&mut bytes, &[("x", value)]);
         bytes.as_slice().to_vec()
     };
@@ -973,7 +973,7 @@ fn path_and_member_at_same_directory_are_distinct_crates() {
 
 #[test]
 fn script_subject_has_one_lock_owner() {
-    let mut subjects = blaze_own::BTreeMap::new_in(a());
+    let mut subjects = alloc::collections::BTreeMap::new_in(a());
     let subject = crate::script_subject("same", "1.0.0", Side::Target, &[], a());
     assert!(matches!(super::claim_script(&mut subjects, subject, LockId(4), "lib"), Ok(true)), "new owner");
     assert!(matches!(super::claim_script(&mut subjects, subject, LockId(4), "bin"), Ok(false)), "same owner");

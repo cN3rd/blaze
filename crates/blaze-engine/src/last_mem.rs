@@ -14,8 +14,9 @@ use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Key, Name};
 use blaze_id::ContentId;
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, SharedAlloc};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::SharedAlloc;
 
 use crate::engine::{Answer, CellId, Gen, Planned, Row, SMap};
 use crate::last::{BatchReads, Found, LastAnswer, LastError, LastRow, ReadOf, Touched, collect_column, try_guarded_column};

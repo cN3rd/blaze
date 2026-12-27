@@ -15,7 +15,7 @@ use blaze_format_core::{Own, Placed, Slice, Unfit, Writer, WriterOpts};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use core::marker::PhantomData;
-use blaze_own::cap::CompactVec;
+use alloc::vec::Vec;
 use blaze_own::Arena;
 
 use crate::form::{
@@ -84,21 +84,21 @@ impl core::error::Error for BuildError {}
 /// The writer of one token record, every column in the arena borrowed for `'b` (passed to each
 /// method that may grow one): 11 columns and two hashbrown-backed indexes.
 pub struct TokensBuilder<'b> {
-    words: CompactVec<u32>,
-    lexeme_of: CompactVec<u32>,
-    ctxs: CompactVec<u32>,
-    origin_values: CompactVec<u32>,
-    origin_tags: CompactVec<u8>,
-    joined: CompactVec<u64>,
-    lexeme_ends: CompactVec<u32>,
-    lexeme_bytes: CompactVec<u8>,
+    words: Vec<u32>,
+    lexeme_of: Vec<u32>,
+    ctxs: Vec<u32>,
+    origin_values: Vec<u32>,
+    origin_tags: Vec<u8>,
+    joined: Vec<u64>,
+    lexeme_ends: Vec<u32>,
+    lexeme_bytes: Vec<u8>,
     /// A lexeme's hash to the last lexeme of that hash; `chain[k]` the one before `k`. Only
     /// looked up and inserted, never walked: its order reaches no byte of the record.
     lexeme_heads: Map<u64, u32, foldhash::fast::FixedState>,
-    chain: CompactVec<u32>,
-    nodes: CompactVec<NodeRow>,
+    chain: Vec<u32>,
+    nodes: Vec<NodeRow>,
     node_indexes: Map<CtxNode, u32, foldhash::fast::FixedState>,
-    groups: CompactVec<TokenRange>,
+    groups: Vec<TokenRange>,
     _brand: PhantomData<&'b ()>,
 }
 
@@ -106,17 +106,17 @@ pub struct TokensBuilder<'b> {
 // All columns are arena-backed and Copy. Consume them just as DropWith<Arena> does.
 impl Drop for TokensBuilder<'_> {
     fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.words, CompactVec::new()));
-        drop(core::mem::replace(&mut self.lexeme_of, CompactVec::new()));
-        drop(core::mem::replace(&mut self.ctxs, CompactVec::new()));
-        drop(core::mem::replace(&mut self.origin_values, CompactVec::new()));
-        drop(core::mem::replace(&mut self.origin_tags, CompactVec::new()));
-        drop(core::mem::replace(&mut self.joined, CompactVec::new()));
-        drop(core::mem::replace(&mut self.lexeme_ends, CompactVec::new()));
-        drop(core::mem::replace(&mut self.lexeme_bytes, CompactVec::new()));
-        drop(core::mem::replace(&mut self.chain, CompactVec::new()));
-        drop(core::mem::replace(&mut self.nodes, CompactVec::new()));
-        drop(core::mem::replace(&mut self.groups, CompactVec::new()));
+        drop(core::mem::replace(&mut self.words, Vec::new()));
+        drop(core::mem::replace(&mut self.lexeme_of, Vec::new()));
+        drop(core::mem::replace(&mut self.ctxs, Vec::new()));
+        drop(core::mem::replace(&mut self.origin_values, Vec::new()));
+        drop(core::mem::replace(&mut self.origin_tags, Vec::new()));
+        drop(core::mem::replace(&mut self.joined, Vec::new()));
+        drop(core::mem::replace(&mut self.lexeme_ends, Vec::new()));
+        drop(core::mem::replace(&mut self.lexeme_bytes, Vec::new()));
+        drop(core::mem::replace(&mut self.chain, Vec::new()));
+        drop(core::mem::replace(&mut self.nodes, Vec::new()));
+        drop(core::mem::replace(&mut self.groups, Vec::new()));
     }
 }
 
@@ -124,7 +124,7 @@ impl Drop for TokensBuilder<'_> {
 // allocator's grow hook. Copy into a fresh, geometrically sized block on overflow.
 #[inline]
 fn append_column<T: Copy>(
-    column: &mut CompactVec<T>,
+    column: &mut Vec<T>,
     values: &[T]
 ) -> Result<(), BuildError> {
     let capacity = column.capacity();
@@ -132,7 +132,7 @@ fn append_column<T: Copy>(
         let required = column.len().checked_add(values.len())
             .ok_or(BuildError::TooLarge { what: "token column length" })?;
         let doubled = capacity.saturating_mul(2).min(crate::form::at(u32::MAX));
-        let mut next = CompactVec::with_capacity(required.max(doubled));
+        let mut next = Vec::with_capacity(required.max(doubled));
         next.extend_from_slice(column.as_slice());
         drop(core::mem::replace(column, next));
     }
@@ -144,19 +144,19 @@ impl<'b> TokensBuilder<'b> {
     /// An empty builder: nothing allocated until the first token, context or group.
     pub const fn new() -> TokensBuilder<'b> {
         TokensBuilder {
-            words: CompactVec::new(),
-            lexeme_of: CompactVec::new(),
-            ctxs: CompactVec::new(),
-            origin_values: CompactVec::new(),
-            origin_tags: CompactVec::new(),
-            joined: CompactVec::new(),
-            lexeme_ends: CompactVec::new(),
-            lexeme_bytes: CompactVec::new(),
+            words: Vec::new(),
+            lexeme_of: Vec::new(),
+            ctxs: Vec::new(),
+            origin_values: Vec::new(),
+            origin_tags: Vec::new(),
+            joined: Vec::new(),
+            lexeme_ends: Vec::new(),
+            lexeme_bytes: Vec::new(),
             lexeme_heads: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            chain: CompactVec::new(),
-            nodes: CompactVec::new(),
+            chain: Vec::new(),
+            nodes: Vec::new(),
             node_indexes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            groups: CompactVec::new(),
+            groups: Vec::new(),
             _brand: PhantomData,
         }
     }

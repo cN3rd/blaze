@@ -7,7 +7,9 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::{AllocFailure, LenIdx as _, cap};
+use blaze_own::AllocFailure;
+use blaze_own::LenIdx as _;
+use blaze_own::cap;
 
 #[cfg(any(windows, test))]
 pub(crate) mod barrier;
@@ -531,7 +533,8 @@ mod tests {
     fn stamps_and_cursors_round_trip() {
         let stamp =
             Stamp { ino: 7, size: 1 << 40, mtime_ns: 3, ctime_ns: u64::MAX, dev: 0x5155, mode: 0o100755 };
-        use blaze_own::{DropWith, testing::heap};
+        use blaze_own::DropWith;
+        use blaze_own::testing::heap;
         let alloc = heap().alloc();
         let mut bytes = cap::Vec::<u8>::new();
         let encoded = { stamp.encode(&mut bytes) };

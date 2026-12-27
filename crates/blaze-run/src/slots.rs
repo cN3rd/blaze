@@ -49,8 +49,11 @@ use core::fmt;
 
 use hashbrown::HashSet as Set;
 use blaze_own::blaze_int::{Cast, idx};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, BrandedAlloc, soa};
+use alloc::vec::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::BrandedAlloc;
+use blaze_own::soa;
 
 use crate::guarded::GuardedVec;
 

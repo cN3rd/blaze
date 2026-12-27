@@ -2,7 +2,8 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use alloc::vec::Vec;
 use crate::scratch::vector;
 use crate::syntax::wide;
 use blaze_surface::{Attr, ErrorOrigin, FileItem, FileItemsView, Item, ItemIndex, Range, SyntaxError, WrittenVis};
@@ -820,7 +821,7 @@ mod tests {
     }
 
     #[test]
-    fn outline_extents_survive_pretokenized_input() -> Result<(), std::string::String> {
+    fn outline_extents_survive_pretokenized_input() -> Result<(), alloc::string::String> {
         let text = "struct Packet(u8);\nconst TOTAL: usize = { 1 };\n\
             macro_rules! make { () => {} }\nmake!();\ntrait Alias = Sized;\n\
             mod children { pub(in crate::children) fn member() {} }";

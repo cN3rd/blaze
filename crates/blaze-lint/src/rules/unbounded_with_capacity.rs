@@ -3,7 +3,8 @@
 //! a read in its arguments is not itself evidence of an unchecked count.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::Alloc;
+use std::vec::Vec;
 
 use super::discarded_error::callee;
 use super::func_scan::{find_stmt_semi, skip_let_type_to_eq};

@@ -16,7 +16,7 @@
 //! impl Neg for i32 { type Output = i32; }
 //! ```
 
-use std::vec::Vec;
+use alloc::vec::Vec;
 
 use super::check_body;
 use crate::body::{Expr, UnOp};

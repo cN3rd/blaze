@@ -649,7 +649,7 @@ mod tests {
                 "fn f(xs: &[u32]) { let mut buf = Vec::new(); let mut s = String::new(); for &x in xs { buf.clear(); s.clear(); buf.push(x); } }",
                 // Empty capability containers allocate nothing.
                 "fn f() using alloc: Alloc<'_> { loop { let _ = bstd::cap::Map::<u8, u8>::new(); } }",
-                "fn f() using alloc: Alloc<'_> { loop { let _ = blaze_own::cap::Vec::<u8>::new(); } }",
+                "fn f() using alloc: Alloc<'_> { loop { let _ = std::vec::Vec::<u8>::new(); } }",
                 "use bstd::cap::String; fn f() using alloc: Alloc<'_> { loop { let _ = String::new(); } }",
                 // Outside any loop.
                 "fn f(x: &str, bs: &[u8]) { let _ = Vec::new(); let _ = String::new(); let _ = HashMap::new(); let _ = BTreeMap::new(); let _ = format!(\"{x}\"); let _ = x.to_string(); let _ = x.to_owned(); let _ = bs.to_vec(); }",

@@ -37,7 +37,7 @@ use blaze_engine::LastAnswer;
 use blaze_ids::ContentId;
 use blaze_manifest::layout;
 #[cfg(test)]
-use blaze_own::Vec;
+use std::vec::Vec;
 // Layout and decoded members borrow different frames. Their nested vectors
 // must be covariant so collect can borrow either table for the same walk.
 use blaze_build_script::guarded::GuardedVec;
@@ -1197,11 +1197,11 @@ pub(crate) fn collect<'a>(
 
         // Index each edge once per applicable table. An explicit alias claims the
         // edge before the unrenamed dependency in the same package and table.
-        let mut renamed = blaze_own::BTreeSet::new_in(frame);
+        let mut renamed = std::collections::BTreeSet::new_in(frame);
         for dep in member.deps.iter().filter(|dep| dep.renamed) {
             renamed.insert((table_tag(dep.kind), dep.package, dep.key_ident));
         }
-        let mut edges = blaze_own::BTreeMap::new_in(frame);
+        let mut edges = std::collections::BTreeMap::new_in(frame);
         for &(r, unit_kind) in member_units.iter() {
             let tables: &[layout::DepKind] = match unit_kind {
                 MemberUnitKind::Normal => &[layout::DepKind::Normal],

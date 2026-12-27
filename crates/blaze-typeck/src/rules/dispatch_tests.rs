@@ -50,7 +50,7 @@ fn unpredictable_function_pointer_comparisons() {
 #[path = "dispatch_wave2_tests.rs"]
 mod wave2;
 
-fn check(fx: &Fx, view: BodyView<'_>, active: ActiveLintMask, source: Option<&str>) -> std::vec::Vec<TypedLintFinding> {
+fn check(fx: &Fx, view: BodyView<'_>, active: ActiveLintMask, source: Option<&str>) -> alloc::vec::Vec<TypedLintFinding> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut tys = InferCtx::new_in(alloc);
     let (outcome, findings) =
@@ -59,12 +59,12 @@ fn check(fx: &Fx, view: BodyView<'_>, active: ActiveLintMask, source: Option<&st
     let findings = findings;
     let Outcome::Done(checked) = outcome else { panic!("fixture world should answer every question") };
     assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-    std::vec::Vec::from(findings.as_slice())
+    alloc::vec::Vec::from(findings.as_slice())
 }
 
 fn pair(
     lint: &'static str,
-    signature: impl Fn(&mut Fx) -> (std::vec::Vec<PTy>, PTy),
+    signature: impl Fn(&mut Fx) -> (alloc::vec::Vec<PTy>, PTy),
     build: impl Fn(&mut Bb, bool) -> (ExprId, ExprId),
 ) {
     pair_with_text(lint, signature, |body, positive| {
@@ -103,8 +103,8 @@ fn assert_finding(fx: &Fx, view: BodyView<'_>, target: ExprId, lint: &'static st
 /// Runs both cases with source ranges for literals whose spelling the lint inspects.
 fn pair_with_text(
     lint: &'static str,
-    signature: impl Fn(&mut Fx) -> (std::vec::Vec<PTy>, PTy),
-    build: impl Fn(&mut Bb, bool) -> (ExprId, ExprId, std::vec::Vec<(ExprId, &'static str)>),
+    signature: impl Fn(&mut Fx) -> (alloc::vec::Vec<PTy>, PTy),
+    build: impl Fn(&mut Bb, bool) -> (ExprId, ExprId, alloc::vec::Vec<(ExprId, &'static str)>),
 ) {
     for positive in [false, true] {
         let mut fx = Fx::new();
@@ -117,7 +117,7 @@ fn pair_with_text(
         let (root, target, text) = build(&mut body, positive);
         let mut view = body.view(owner, root);
         let mut ranges = view.expr_ranges.to_vec();
-        let mut source = std::string::String::new();
+        let mut source = alloc::string::String::new();
         for (expr, text) in text {
             let start = u32::try_from(source.len()).expect("fixture start fits a source range");
             source.push_str(text);
@@ -140,7 +140,7 @@ fn bool_binary(positive: bool, body: &mut Bb, rhs: impl FnOnce(&mut Bb, bool, Pa
 }
 
 // Lowering represents a range as a struct whose lang-item path has no name segments.
-fn range_paths(view: BodyView<'_>, range: ExprId, lang: LangItem) -> std::vec::Vec<BodyPath> {
+fn range_paths(view: BodyView<'_>, range: ExprId, lang: LangItem) -> alloc::vec::Vec<BodyPath> {
     let Expr::Struct { path, .. } = view.expr(range).unwrap() else { unreachable!() };
     let mut paths = view.paths.to_vec();
     paths[path.ix()].segments = crate::ids::List::EMPTY;
@@ -431,7 +431,7 @@ fn collection_is_never_read() {
     }
 }
 
-fn bools_to_bool(fx: &mut Fx) -> (std::vec::Vec<PTy>, PTy) {
+fn bools_to_bool(fx: &mut Fx) -> (alloc::vec::Vec<PTy>, PTy) {
     let flag = fx.ty(PNode::Bool);
     (std::vec![flag, flag], flag)
 }

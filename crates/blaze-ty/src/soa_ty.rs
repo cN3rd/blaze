@@ -22,8 +22,9 @@ use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_own::cap::Vec;
-use blaze_own::{AllocFailure, Erased};
+use alloc::vec::Vec;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
 
 use crate::guarded::GuardedVec;
 

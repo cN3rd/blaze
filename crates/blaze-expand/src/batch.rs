@@ -5,7 +5,7 @@
 use blaze_own::cap::VecCompat;
 use crate::guarded::{GuardedVec, guard};
 use blaze_own::Alloc;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 
 use crate::{Call, ExpandCx, ExpandError, Expanded, Prepared, expand_prepared};
 

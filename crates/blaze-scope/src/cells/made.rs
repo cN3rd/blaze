@@ -17,7 +17,10 @@
 //! of one name each namespace's row is the import that binds it there (`Cells::row_import`).
 
 use blaze_id::ItemKey;
-use blaze_own::{ABTreeMap, ABTreeSet, Alloc, blaze_int::idx};
+use blaze_own::ABTreeMap;
+use blaze_own::ABTreeSet;
+use blaze_own::Alloc;
+use blaze_own::blaze_int::idx;
 use blaze_surface::{BuildError, ImportsBuilder, LinksBuilder, ScopeBuilder, Table, TextualDef};
 
 use super::{Cells, FragId, ItemId, ModId, NAMESPACES, Outcome, ns_at};

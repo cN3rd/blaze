@@ -124,11 +124,11 @@ impl<'s, A: Allocator + Clone> Memory<'s, A> {
     pub(super) fn new_in(alloc: A, grant: blaze_own::Alloc<'s>) -> Memory<'s, A> {
         Memory {
             grant,
-            allocs: crate::guard_vec(blaze_own::cap::Vec::new(), grant),
-            bytes: crate::guard_vec(blaze_own::cap::Vec::new(), grant),
+            allocs: crate::guard_vec(alloc::vec::Vec::new(), grant),
+            bytes: crate::guard_vec(alloc::vec::Vec::new(), grant),
             next: 1,
-            saved_stacks: crate::guard_vec(blaze_own::cap::Vec::new(), grant),
-            input_slots: crate::guard_vec(blaze_own::cap::Vec::new(), grant),
+            saved_stacks: crate::guard_vec(alloc::vec::Vec::new(), grant),
+            input_slots: crate::guard_vec(alloc::vec::Vec::new(), grant),
             data: Data::new_in(alloc, grant),
         }
     }

@@ -27,7 +27,11 @@ use blake3::Hasher;
 use blaze_comptime_sys::comptime::prim_lists::PrimListKind;
 use blaze_comptime_sys::comptime::{strip_raw_ident, validate_ident};
 use blaze_own::cap::{Box as CapBox, BrandedVec, String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, TextHead};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::BrandedAlloc;
+use blaze_own::DropWith;
+use blaze_own::TextHead;
 use parser::{
     Edition, Extensions, LexedStr, OutlineStep, Step, SyntaxKind as K, Tokens, TopEntryPoint,
     word_kind,

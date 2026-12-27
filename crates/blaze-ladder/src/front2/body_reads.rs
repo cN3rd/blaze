@@ -27,7 +27,7 @@ use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
 use crate::guarded::SharedVec;
-use blaze_own::cap::Vec as CapVec;
+use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, ReadList};
 

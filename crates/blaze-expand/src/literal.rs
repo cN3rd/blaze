@@ -6,7 +6,7 @@
 use core::fmt;
 
 use blaze_own::Alloc;
-use blaze_own::cap::String;
+use alloc::string::String;
 
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};

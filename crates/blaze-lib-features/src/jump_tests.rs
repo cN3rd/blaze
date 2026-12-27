@@ -1,7 +1,8 @@
 //! Compare scalar and vector searches on drawn texts and crates.
 use core::{fmt, marker::PhantomData};
 
-use blaze_own::{Alloc, testing::heap};
+use blaze_own::Alloc;
+use blaze_own::testing::heap;
 use blaze_sim::{Broken, Config, Expect, Plant, Plants, Tape, check, controls};
 
 use super::{FeatureCfg, FeatureSources, GuardedString, Jump, Lex, LibFeatures, LibFeaturesOpts, Listed, ScanError, Scalar, Vector};

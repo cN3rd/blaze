@@ -13,7 +13,9 @@ use blaze_lir::pgo::{BodyIdentity, BodyWeight, PgoRecordError, PgoSiteTable, Sta
 use blaze_lir::static_profile::{
     BodyObservation, PgoSourceBucket, PortablePgo, SourceBucketWeights, StaleBodyQuery, encode_blzpgo,
 };
-use blaze_own::{BrandedAlloc, LinearGuard, Vec};
+use blaze_own::BrandedAlloc;
+use blaze_own::LinearGuard;
+use std::vec::Vec;
 
 use crate::guard::DEFAULT_GUARD_LAMBDA_MILLI;
 use crate::sketch::CONTEXT_SKETCH_CAP;

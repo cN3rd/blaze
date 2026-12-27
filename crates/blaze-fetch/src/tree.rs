@@ -17,7 +17,11 @@
 use alloc::{alloc::Global, collections::TryReserveError, string::String, vec::Vec};
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, Erased, blaze_int::Cast, cap::Vec as CapVec};
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use blaze_own::Erased;
+use blaze_own::blaze_int::Cast;
+use alloc::vec::Vec as CapVec;
 pub use blaze_pack::tree::Kind;
 use blaze_pack::tree::{self, ParseProblem, TreeEntry, TreeProblem};
 

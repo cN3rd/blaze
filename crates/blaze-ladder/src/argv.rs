@@ -21,8 +21,9 @@ use core::fmt;
 use core::ops::Deref;
 use core::ptr::NonNull;
 
-use blaze_own::{Alloc, AllocFailure};
-use blaze_own::cap::Vec;
+use blaze_own::Alloc;
+use blaze_own::AllocFailure;
+use std::vec::Vec;
 
 
 /// The program's command line: its name, then its arguments, and the same as C's `argc` and

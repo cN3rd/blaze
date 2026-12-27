@@ -1,5 +1,5 @@
 use blaze_lir::{BlockKind, Builder, Full, builder::Variadic, func::Conv, verify};
-use blaze_own::Vec;
+use alloc::vec::Vec;
 use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces};
 
 use crate::test_support::{must_ok, must_ok_msg, must_some};

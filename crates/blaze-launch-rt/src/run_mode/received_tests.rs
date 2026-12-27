@@ -8,7 +8,8 @@ use blaze_own::cap::VecCompat;
 use blaze_launch::wire::run::{BYTES_HELD_MOST, BYTES_PART_MOST, Declared, Down, Symbol as WireSymbol};
 use blaze_launch::wire::{List, RecordId};
 use blaze_launch::{Slot, Tier};
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::guarded::{Guarded, guard};
 
 use super::super::{Event, RecordSource, RunMode, RunModeError};

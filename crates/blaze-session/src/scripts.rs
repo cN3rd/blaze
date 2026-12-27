@@ -56,7 +56,8 @@ use blaze_build_script::toolchain::Mode;
 use blaze_drive::{Input, Kind, Name, Task, Want};
 use blaze_ids::ContentId;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use blaze_own::{Alloc, Erased};
+use blaze_own::Alloc;
+use blaze_own::Erased;
 use blaze_proc_macro::native_unit::{NativeSetting, placed};
 use blaze_proc_macro::script::ScriptRuntime;
 use blaze_proc_macro::script_sandbox::{ScriptRoot, Tree, dir_tree, fetched_tree};
@@ -533,7 +534,7 @@ impl<'f> Records<'f> for SourcesDir<'f> {
         // `SourceError`), named by its package and key: the same answer a missing one gets.
         let mapping = blaze_core::Mapping::map_file(std::path::Path::new(&path)).ok()?;
         // Kept for the command: the view over its bytes is read by every later job.
-        let mapping: &'f blaze_core::Mapping = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(mapping, self.frame));
+        let mapping: &'f blaze_core::Mapping = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(mapping, self.frame));
         Some(mapping.bytes())
     }
 }
@@ -678,10 +679,10 @@ impl<'f> Scripts<'f> {
         let mut packages = MembersOnly { members: member_slice, lock: lock_ref, bump };
         let listed = blaze_world::open_list(&mut shelf, env.toolchain, env.target.as_str(), graph, lock_ref, &mut packages, bump)
             .map_err(|e| SetupError::Setting(said(frame, format_args!("script list: {e}"))))?;
-        let listed: &'f blaze_world::Listed<'f, crate::toolchain::Held<'f>> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(listed, frame));
+        let listed: &'f blaze_world::Listed<'f, crate::toolchain::Held<'f>> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(listed, frame));
         let sw = blaze_world::script_world(graph, listed, &NO_CHECKOUT, bump)
             .map_err(|e| SetupError::Setting(said(frame, format_args!("script world: {e}"))))?;
-        let sw: &'f blaze_world::ScriptWorld<'f> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(sw, frame));
+        let sw: &'f blaze_world::ScriptWorld<'f> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(sw, frame));
         let by_subject = names.script_runs(frame.arena().alloc());
         Self::finish_open(env, graph, Some(sw), by_subject, graph_record, lock, Some(member_slice), frame)
     }
@@ -697,7 +698,7 @@ impl<'f> Scripts<'f> {
         let decoded = blaze_unit_graph::record::decode(graph_record, alloc)
             .map_err(|e| SetupError::Setting(said(frame, format_args!("unit graph decode: {e}"))))?;
         let decoded: &'f blaze_unit_graph::record::Decoded<'f> =
-            blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(decoded, frame));
+            std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(decoded, frame));
         Ok(&decoded.graph)
     }
 
@@ -759,8 +760,8 @@ impl<'f> Scripts<'f> {
                 drop(error);
                 failure
             })?;
-            let held: &'f Arc<std::vec::Vec<Row>> = blaze_own::Box::into_bump_ref(
-                blaze_own::Box::new_in(Arc::new(rows.to_vec()), frame),
+            let held: &'f Arc<std::vec::Vec<Row>> = std::boxed::Box::into_bump_ref(
+                std::boxed::Box::new_in(Arc::new(rows.to_vec()), frame),
             );
             Ok(held)
         }).unwrap_or(Err("opening the native script probe table panicked"));
@@ -826,7 +827,7 @@ impl<'f> Scripts<'f> {
         let no_sdk = sdk_identity(env).is_none();
         let producer_hex = crate::producers::proc_macro_compiler_id(scripts_producer);
         let producer_id = frame.alloc_str(producer_hex.as_str());
-        let shared: &'f Shared<'f> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(Shared { result_alloc: env.heap.shared(), runtime, store, checkout, spawn, no_sdk, linux_sysroot, producer_id, target: env.target, graph_record }, frame));
+        let shared: &'f Shared<'f> = std::boxed::Box::into_bump_ref(std::boxed::Box::new_in(Shared { result_alloc: env.heap.shared(), runtime, store, checkout, spawn, no_sdk, linux_sysroot, producer_id, target: env.target, graph_record }, frame));
         Ok(shared)
     }
 
@@ -1660,7 +1661,7 @@ fn open_c_probes_with_sdk(
                 out.str("c-probe home root: ").put_display(&error)
             });
             return blaze_proc_macro::probe_clang::CProbeSetting::Unavailable(
-                blaze_own::Arc::from_str_in(msg.as_str(), env.heap.shared()),
+                std::sync::Arc::from_str_in(msg.as_str(), env.heap.shared()),
             );
         }
     };
@@ -2525,8 +2526,8 @@ fn run(job: &ScriptJob<'_>, scratch: &Frame, checkout: &mut crate::engine_script
 /// Rebases a package-relative sandbox read subject (`file:`, `stat:`, `dir:`, `git:`) under
 /// `prefix` (checkout-relative external package dir) so `collect_reads` tracks the real checkout
 /// leaf path.
-fn rebase_read_subject<'a>(prefix: &str, subject: &str, _alloc: Alloc<'a>) -> Option<blaze_own::cap::String> {
-    let mut out = blaze_own::cap::String::new();
+fn rebase_read_subject<'a>(prefix: &str, subject: &str, _alloc: Alloc<'a>) -> Option<std::string::String> {
+    let mut out = std::string::String::new();
     if let Some((tag, rel)) = subject.split_once(':') {
         match tag {
             "file" | "stat" | "dir" => {
@@ -2603,7 +2604,7 @@ pub(crate) fn admit_reads_with_probes<'a>(
     let RanAs::Native = ran_as;
     let image_subject = blaze_proc_macro::native_facts::IMAGE_SUBJECT;
     let image = observed.iter().find(|read| read.subject == image_subject).and_then(|read| read.digest);
-    let mut receipts = blaze_own::BTreeMap::new_in(alloc);
+    let mut receipts = std::collections::BTreeMap::new_in(alloc);
     let mut file = |path: Subject, answer| cells.push(reads::CheckoutRead { kind: reads::ReadKind::File, path, answer });
     for read in observed {
         let subject = read.subject.as_str();

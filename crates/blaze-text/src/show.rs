@@ -5,7 +5,14 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Arc, BTreeMap, BTreeSet, Box, Rc, String, Vec, VecDeque};
+use alloc::sync::Arc;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::boxed::Box;
+use alloc::rc::Rc;
+use blaze_own::String;
+use alloc::vec::Vec;
+use alloc::collections::VecDeque;
 
 use crate::float::Float;
 use crate::int::Integer;

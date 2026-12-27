@@ -2048,7 +2048,7 @@ fn check_one_rule(src: &str, expected: &[&str]) {
     let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies(heap.alloc());
     use core::fmt::Write as _;
-    let mut report = blaze_own::cap::String::new();
+    let mut report = std::string::String::new();
     let mut missing = expected.to_vec();
     for (b, _) in bodies.iter() {
         let name = match b {

@@ -2,7 +2,7 @@
 //! instruction owns the token span. The events keep only kinds and token counts.
 
 use crate::syntax::wide;
-use blaze_own::cap::Vec;
+use alloc::vec::Vec;
 use parser::{Step, SyntaxKind};
 
 pub(crate) const FLOAT_SPLIT: u64 = 1 << 16;

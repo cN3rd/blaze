@@ -31,7 +31,8 @@ use core::ptr::{self, NonNull};
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
+use blaze_own::cap;
 use crate::guarded::guard;
 use rustix::io::Errno;
 use libc::{mode_t, pid_t, size_t, ssize_t};
