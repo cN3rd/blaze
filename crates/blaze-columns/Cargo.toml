@@ -16,7 +16,6 @@ doctest = false
 [dependencies]
 # Every buffer, in the allocator the caller names.
 # Integer conversions that say what they do, in place of `as`.
-blaze-int.workspace = true
 # `enc::front`: the lengths' LEB128, by its one home.
 leb128.workspace = true
 # `enc`: the dictionary builder (distinct values in first-use order) its dictionaries are made by.

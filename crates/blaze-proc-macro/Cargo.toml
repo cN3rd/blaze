@@ -54,7 +54,6 @@ blake3.workspace = true
 # Digests and keys as file names and text (records, the file area, shelf folders).
 const-hex.workspace = true
 # A compiler probe's answer is read into a frame (spawn_route.rs `spawn_probe`).
-blaze-mem.workspace = true
 # The bridge's byte cursor (`wire.rs`).
 blaze-format = { workspace = true, optional = true }
 # The span a worker opens while waiting on a module load (`host.rs`).
@@ -92,7 +91,6 @@ windows-sys.workspace = true
 [dev-dependencies]
 # `blaze_own::testing::heap()`: a test's root allocator (D102).
 # A test's table of source corrections, read with the lexer's scalar width.
-blaze-lex.workspace = true
 # The example's check that an expansion's output outlines as items.
 blaze-zir.workspace = true
 # The simulation tests' tapes and planted-bug controls.

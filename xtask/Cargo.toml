@@ -12,7 +12,6 @@ repository.workspace = true
 
 [dependencies]
 tempfile.workspace = true
-blaze-fnv.workspace = true
 clap.workspace = true
 blake3.workspace = true
 blaze-core.workspace = true
@@ -33,10 +32,8 @@ blaze-surface.workspace = true
 # Hex, its one home: digests named in hex, a git source's commit, `%XX` and `\xNN` escapes.
 const-hex.workspace = true
 # `Shown` and text writers (`ambient`).
-blaze-text.workspace = true
 # Allocator handles and collections (`blaze-own`).
 # A plain `fn main`'s one frame (memory from the OS), handed down in place of a heap from nowhere.
-blaze-lex.workspace = true
 rustc_lexer.workspace = true
 # `reality`: the paths of the pins in a checkout (pins/README.md).
 # Canonical `.blaze/` checkout and home paths (`smoke`, `homes`).

@@ -14,13 +14,10 @@ cpu LIR optimization and verified rewrites	crates/blaze-lir	blaze_lir::simplify
 diff and patch	crates/blaze-std	bstd::diff
 dwarf 4 line tables	crates/blaze-dwarf	blaze_dwarf
 engine answer indirect store keys	crates/blaze-session	crate::engine_answer_rows::verify_page_record
-fnv-1a	crates/blaze-fnv	blaze_fnv
 gpu IR and compute graphs	crates/blaze-gpu-emit	blaze_gpu_emit::gpu
 identical code folding and read-only data deduplication	crates/blaze-icf	blaze_icf
-integer casts	crates/blaze-int	blaze_int::Int
 isolated LIR execution	crates/blaze-lir	blaze_lir::interp
 json strict validation	crates/blaze-json-check	blaze_json_check
-json string escaping	crates/blaze-text	blaze_text::escape::json
 key encoding (KeyPart, KeyWriter)	crates/blaze-ids	blaze_ids::key
 memchr	crates/blaze-std	bstd::search
 memo (claimed, published, shared)	crates/blaze-std	bstd::sync::Memo
@@ -28,8 +25,6 @@ native build-script and C child runner	crates/blaze-std	bstd::procs::hermetic::p
 native relocatable objects (ELF and Mach-O)	crates/blaze-native-object	blaze_native_object
 portable PGO profiles	crates/blaze-portable-pgo	blaze_portable_pgo
 query answer (have / absent / need)	crates/blaze-query	blaze_query::Answer
-simd byte scanning	crates/blaze-lex	blaze_lex::simd
-text formatting (Show, Writes, debug)	crates/blaze-text	blaze_text
 typed bodies and AIR records	crates/blaze-air	blaze_air
 verified LIR lowering	crates/blaze-build	blaze_build::lower_lir
 x86-64 instruction encoding	crates/blaze-enc-x64	blaze_enc_x64::enc_x64

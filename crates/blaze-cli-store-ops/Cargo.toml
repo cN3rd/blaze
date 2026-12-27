@@ -43,14 +43,12 @@ blaze-paths.workspace = true
 blaze-report.workspace = true
 blaze-run.workspace = true
 sha1.workspace = true
-blaze-text.workspace = true
 blaze-tier.workspace = true
 blaze-tool-rt = { workspace = true, features = ["auth"] }
 blaze-typeck.workspace = true
 
 [dev-dependencies]
 blaze-emit.workspace = true
-blaze-mem.workspace = true
 blaze-sim.workspace = true
 blaze-toolchain.workspace = true
 edition.workspace = true

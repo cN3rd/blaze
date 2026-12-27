@@ -51,12 +51,10 @@ flate2.workspace = true
 leb128.workspace = true
 
 [dev-dependencies]
-blaze-fnv.workspace = true
 # Self dev-dep enables `runner` so `blaze test -p blaze-build-script` runs the full suite.
 blaze-build-script.workspace = true
 # `Alloc::global()` in the tests and the census; `testing::heap()`, a test's root allocator (D102).
 # The census's entry frame and each test's top frame: memory from the OS, handed down.
-blaze-mem.workspace = true
 blaze-sim.workspace = true
 # git_tests.rs: a hand-built delta's two sizes, LEB128 by its one home.
 # The census reads the lock and every package's manifest, as blaze-unit-graph's example does.

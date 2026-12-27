@@ -14,7 +14,6 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-fnv.workspace = true
 foldhash.workspace = true
 # Vec, SortedMap, VecDeque with the allocator always named: the crate's only collections.
 # `ItemKey`, `CrateItemKey`, `ContentId`: every item and file is named by its key.
@@ -28,7 +27,6 @@ blaze-manifest = { workspace = true, default-features = false }
 # The Fetch task (fetch_task.rs): the plan's units, their outcomes and why one failed.
 blaze-fetch.workspace = true
 # A failed unit's finding, shown into the caller's allocator.
-blaze-text.workspace = true
 # A key and a name through `{}`. On blaze-own alone.
 const-hex.workspace = true
 

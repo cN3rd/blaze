@@ -46,7 +46,6 @@ blaze-build = { workspace = true, features = ["testing"] }
 # `check`, `control`: the arithmetic property and its planted bugs.
 blaze-sim.workspace = true
 # `examples/cost.rs`: each evaluation in a task's frame, as the builder runs it (rule 11).
-blaze-mem.workspace = true
 # `examples/census.rs`: real trees parsed as ZIR, macros expanded by name.
 blaze-expand.workspace = true
 blaze-id.workspace = true

@@ -18,7 +18,6 @@ doctest = false
 # `ItemKey`: what an item is in the arena's item column (`Def` is a row of it).
 blaze-id.workspace = true
 # Integer conversions that say what they do, in place of `as`.
-blaze-int.workspace = true
 # `Vec` and `Alloc<'a>`: every column, in the allocator the task names.
 
 [dev-dependencies]

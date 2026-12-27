@@ -14,7 +14,6 @@ doctest = false
 
 [dependencies]
 blaze-ids = { path = "../blaze-ids", default-features = false }
-blaze-mem = { workspace = true, optional = true }
 rustc_lexer.workspace = true
 tracing = { workspace = true, optional = true }
 
@@ -22,14 +21,11 @@ edition.workspace = true
 
 [dev-dependencies]
 rand_xoshiro.workspace = true
-blaze-int.workspace = true
-blaze-fnv.workspace = true
 blaze-cli-source = { workspace = true, default-features = false }
 blaze-ids.workspace = true
 # Self dev-dep enables `trace` so `blaze test -p parser` exercises the tracing spans too.
 parser.workspace = true
 blaze-core.workspace = true
-test-utils.workspace = true
 blaze-sim.workspace = true
 
 [[bench]]
@@ -40,7 +36,7 @@ harness = false
 # `trace` is opt-in here and enabled via root `[workspace.dependencies]` so `blaze-cli` keeps
 # parser spans while `blaze-expand`/`blaze-tokens`/`blaze-zir` and Stage-1 `mblaze` shed `tracing`.
 default = []
-mem = ["dep:blaze-mem"]
+mem = []
 # Emit `tracing` parser/lexer spans.
 trace = ["dep:tracing"]
 # `LexedStr::lexes_alike`, the fast lexer against `rustc_lexer` alone, for the fuzz target; only

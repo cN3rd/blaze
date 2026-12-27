@@ -19,8 +19,6 @@ test-support = []
 [dependencies]
 blaze-drive.workspace = true
 blaze-ids.workspace = true
-blaze-lex.workspace = true
-blaze-mem.workspace = true
 blaze-surface.workspace = true
 blaze-tool-rt.workspace = true
 blaze-world.workspace = true

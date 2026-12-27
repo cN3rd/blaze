@@ -21,7 +21,6 @@ blaze-expand.workspace = true
 blaze-id.workspace = true
 blaze-ids.workspace = true
 blaze-ladder.workspace = true
-blaze-mem.workspace = true
 blaze-scope.workspace = true
 blaze-surface.workspace = true
 blaze-tool-rt.workspace = true

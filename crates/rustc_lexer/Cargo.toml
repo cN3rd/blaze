@@ -25,4 +25,3 @@ unicode-ident.workspace = true
 unicode-properties.workspace = true
 
 [dev-dependencies]
-test-utils.workspace = true

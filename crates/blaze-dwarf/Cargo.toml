@@ -19,7 +19,6 @@ blaze-code.workspace = true
 leb128.workspace = true
 
 [dev-dependencies]
-blaze-mem.workspace = true
 
 [lints]
 workspace = true

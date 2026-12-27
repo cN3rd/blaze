@@ -15,11 +15,10 @@ doctest = false
 
 [features]
 default = []
-mem = ["dep:blaze-mem"]
+mem = []
 pins = ["dep:blaze-pins"]
 
 [dependencies]
-blaze-fnv.workspace = true
 # `ContentId`, `CrateItemKey`, `ItemKey`, `Portable`: what a record names a crate, a module
 # and a definition's content by.
 blaze-id.workspace = true
@@ -39,7 +38,6 @@ blaze-tokens.workspace = true
 # `Hasher`: the keys and a definition's content hash.
 blaze-ids = { path = "../blaze-ids", default-features = false }
 # `frame::task`: the task frame a `macro_rules!` call's matcher lists live in.
-blaze-mem = { workspace = true, optional = true }
 # `LexedStr`: the lexer's kinds and lengths, which `lex` reads straight into a stream; the
 # fragment entry points the matcher parses `expr`, `ty`, `pat` and the rest with.
 parser = { path = "../parser", default-features = false }
@@ -50,7 +48,6 @@ rustc_lexer.workspace = true
 blaze-pins = { workspace = true, optional = true }
 
 [dev-dependencies]
-blaze-mem.workspace = true
 blaze-sim.workspace = true
 # The rules examples' baseline digests: 64-bit FNV-1a of each expansion's rendering.
 # `blaze_own::testing::heap().alloc()`: the tests' root allocator.

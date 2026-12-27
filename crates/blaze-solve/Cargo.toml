@@ -18,7 +18,6 @@ doctest = false
 indexmap.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
-blaze-fnv.workspace = true
 # `Vec` and `Alloc`: every column, pool and stack, in the allocator the caller names.
 # `HashMap`: the task cache's index from a canonical input's hash to its row. By path, not the
 # workspace entry, which turns on the `serde` and `shared` adapters and crates from outside.
@@ -30,7 +29,6 @@ testing = []
 
 [dev-dependencies]
 # The cost example's entry frame and each test's top frame: memory from the OS, handed down.
-blaze-mem.workspace = true
 # `check`, `control`: the prefilter's property and its planted-bug control.
 blaze-sim.workspace = true
 

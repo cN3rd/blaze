@@ -23,7 +23,6 @@ blaze-air.workspace = true
 # A static's identity survives the body-local reference directory.
 blaze-ids.workspace = true
 # `Cast`: integer conversions that say what they do.
-blaze-int.workspace = true
 # `Vec` and `Alloc<'a>`: the walk's side tables and the summaries, in the allocator the caller
 # names.
 # `EffectSet`, `EffectError`, `check_exact_effects`: the five words and the exact-list rule, one

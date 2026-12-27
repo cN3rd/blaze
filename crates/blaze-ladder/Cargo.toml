@@ -15,7 +15,6 @@ doctest = false
 
 [dependencies]
 papaya.workspace = true
-blaze-fnv.workspace = true
 indexmap.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
@@ -53,7 +52,6 @@ blaze-solve = { workspace = true }
 # Keys, symbols and record ids as hex (a native record's identifier, error lines).
 const-hex.workspace = true
 # The command's frame: a body's local items are kept in it for the command (front2/locals.rs).
-blaze-mem.workspace = true
 # A checked body to LIR, and LIR to AArch64 code (the baseline tier).
 blaze-build.workspace = true
 # front2/borrows.rs: a checked body lowered to its flow, then the move and borrow checks.

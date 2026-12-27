@@ -15,7 +15,6 @@ doctest = false
 
 # Zero third-party crates.
 [dependencies]
-blaze-fnv.workspace = true
 indexmap.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true

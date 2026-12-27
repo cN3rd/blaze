@@ -15,7 +15,6 @@ doctest = false
 
 [dependencies]
 papaya.workspace = true
-blaze-fnv.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
 # A boot id's UUID digits read (`boot`).
@@ -23,7 +22,6 @@ const-hex.workspace = true
 # blaze's one `#![no_std]` lock home (`Lock`, `ReadLock`, `Signal`, wait-for graph, stall analysis).
 parking_lot.workspace = true
 blaze-machine.workspace = true
-blaze-mem.workspace = true
 # D169's meter: an effect's kind (`Effect::metered`), opens (descriptors.rs), lock waits
 # (lock.rs) and parks (wait.rs) add to the thread's cells.
 # `SortedTexts`: a listing's names as one buffer and its ends (`listing`). Already under
@@ -31,7 +29,6 @@ blaze-mem.workspace = true
 crossbeam-channel.workspace = true
 crossbeam-queue.workspace = true
 rand_xoshiro.workspace = true
-blaze-int.workspace = true
 # `trust::pem`: the PEM bundles of the machine's TLS roots (portable; only reading the system's
 # store is per-OS).
 base64.workspace = true
@@ -48,7 +45,6 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_System_JobObjects", "Win32_System_Pipes", "Win32_Security", "Win32_System_Memory", "Win32_System_Ioctl", "Win32_System_SystemServices", "Win32_UI_Shell", "Win32_Security_Cryptography", "Win32_Security_Authorization"] }
 
 [target.'cfg(blaze_check)'.dependencies]
-blaze-check.workspace = true
 
 [features]
 # `blaze_core::testing::os()` (os.rs): a test's root of real-OS authority, for the crates whose

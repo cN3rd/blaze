@@ -20,7 +20,6 @@ blaze-pack.workspace = true
 # Explicit typestate sans-IO machine ABI, state-graph verifier, and Script test handler.
 blaze-machine.workspace = true
 # Text without `core::fmt`: URLs and every error's words.
-blaze-text.workspace = true
 # The lock file's one reader (`lock`) and pinned native-input archive tables (`native`).
 blaze-manifest = { workspace = true, features = ["native"] }
 # A `.crate`'s check (SHA-256) and HMAC-free digests; SHA-512 for pins (`digest`).
@@ -45,7 +44,6 @@ serde_json.workspace = true
 blaze-json-check.workspace = true
 serde.workspace = true
 semver.workspace = true
-blaze-lex.workspace = true
 
 [dev-dependencies]
 # The simulation: `check` and `control`.
@@ -55,7 +53,6 @@ tempfile = "3"
 sha1.workspace = true
 # `Alloc::global()`, at the example's top and in tests.
 # The examples' entry frame and each test's top frame: memory from the OS, handed down.
-blaze-mem.workspace = true
 
 [lints]
 workspace = true

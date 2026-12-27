@@ -64,7 +64,6 @@ windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_Syst
 
 [dev-dependencies]
 # examples/fork_smoke: its entry's frame (memory from the OS), handed to the zygote.
-blaze-mem.workspace = true
 # sample/tests.rs: the frame check's property and planted-bug control, the pace's property.
 blaze-sim.workspace = true
 tempfile = "3"
@@ -72,7 +71,6 @@ tempfile = "3"
 
 # sample/ring_wait.rs: the ring under the interleaving checker (`--cfg blaze_check`).
 [target.'cfg(blaze_check)'.dependencies]
-blaze-check.workspace = true
 
 [lints]
 workspace = true

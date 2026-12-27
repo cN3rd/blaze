@@ -41,7 +41,6 @@ blaze-id.workspace = true
 # `PackView`: a fetched package's files and a toolchain crate's, read in place.
 blaze-fetch.workspace = true
 # The source corrections' lexer width (`blaze_fetch::correct`, D58).
-blaze-lex.workspace = true
 # The toolchain's manifest and packs, through the caller's `Shelf`.
 blaze-toolchain.workspace = true
 # src/script.rs: `OutputsRef`, a build script's outputs record read in place (its cfgs join the

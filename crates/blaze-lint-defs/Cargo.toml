@@ -22,7 +22,6 @@ edition.workspace = true
 
 [dev-dependencies]
 rand_xoshiro.workspace = true
-blaze-int.workspace = true
 
 [lints]
 workspace = true

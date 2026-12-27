@@ -16,7 +16,6 @@ producer = ["lowering"]
 doctest = false
 
 [dependencies]
-blaze-fnv.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
 parser = { path = "../parser", default-features = false }
@@ -26,7 +25,6 @@ blaze-expand = { path = "../blaze-expand", default-features = false }
 blaze-format.workspace = true
 blaze-ids = { path = "../blaze-ids", default-features = false }
 leb128.workspace = true
-blaze-lex.workspace = true
 memchr.workspace = true
 blaze-surface.workspace = true
 blaze-tokens.workspace = true

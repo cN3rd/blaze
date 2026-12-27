@@ -35,7 +35,6 @@ blaze-report.workspace = true
 # The bundle trailer is also read by the CLI that writes it.
 blaze-export.workspace = true
 # Fixed-stack bundle diagnostics.
-blaze-text.workspace = true
 # The process's wait driver, chosen first in `main` (direct system calls: THREADS.md D6).
 blaze-core.workspace = true
 

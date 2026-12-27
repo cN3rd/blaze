@@ -35,7 +35,6 @@ blaze-ids = { path = "../blaze-ids", default-features = false }
 # Independently verify the page hashes of a signed Mach-O image.
 sha2.workspace = true
 # Bundle diagnostics use the native Show interface.
-blaze-text.workspace = true
 # LEB128 of `.eh_frame`, Mach-O's dyld opcodes and export trie, and wasm: the one home.
 leb128.workspace = true
 # The `bzcode02` code record (`RecordView`, `read`, `from_v1`) and its placer's two shared rules
@@ -53,7 +52,6 @@ blaze-icf = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true
 # `blaze_own::testing::heap()` and `TestHeap`: the tests' root allocator (D102).
 # The example's entry frame and each test's top frame: memory from the OS, handed down.
-blaze-mem.workspace = true
 # tests/native_run.rs: `toolchain::clang_pin` over `blaze_pins::CLANG_JSON`, the one home of the
 # pinned clang's digest (the shelf folder's name).
 blaze-build-script.workspace = true

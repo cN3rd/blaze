@@ -33,13 +33,11 @@ const-hex.workspace = true
 blaze-ids.workspace = true
 blaze-launch.workspace = true
 blaze-manifest = { workspace = true, features = ["native"] }
-blaze-mem.workspace = true
 blaze-paths.workspace = true
 blaze-proc-macro = { workspace = true, features = ["runtime"] }
 blaze-surface.workspace = true
 blaze-report.workspace = true
 rustix.workspace = true
-blaze-text.workspace = true
 toml.workspace = true
 blaze-tool-rt.workspace = true
 blaze-toolchain.workspace = true

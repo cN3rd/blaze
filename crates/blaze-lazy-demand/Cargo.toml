@@ -17,7 +17,6 @@ doctest = false
 [dependencies]
 blaze-drive.workspace = true
 blaze-engine.workspace = true
-blaze-lex.workspace = true
 blaze-surface.workspace = true
 edition.workspace = true
 

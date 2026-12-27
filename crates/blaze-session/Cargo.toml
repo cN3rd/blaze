@@ -53,7 +53,6 @@ blaze-zir.workspace = true
 blaze-lazy-demand.workspace = true
 # `tokenize`: the literal `include_str!`/`include_bytes!` calls a file's outline lists as data
 # parts (data_include.rs).
-blaze-lex.workspace = true
 # A body's parse for its `BodyCheck` task: the entry blaze-zir's `lower_body` parses with.
 parser.workspace = true
 # `Edition`, `ItemDetail`, `ItemKind`: the outline's value types.
@@ -73,7 +72,6 @@ blaze-apple-sdk.workspace = true
 # Vec, SortedMap, VecDeque in the command's frame.
 # `syscalls::snapshot`: the memory layer's own system calls, counted and timed, for the profile's
 # `memory` line (rule 17).
-blaze-mem.workspace = true
 # D169's meter: what each phase, stage, task and body used (phases.rs, engine_pool.rs), and the
 # store's asks and puts (engine_records.rs, engine_store.rs).
 # `blaze run`'s program after its check: the walking skeleton's straight line, lower to call
@@ -99,7 +97,6 @@ blaze-cli-store-ops.workspace = true
 # Content hashes for surviving build and fetch paths.
 sha2.workspace = true
 object.workspace = true
-blaze-int.workspace = true
 rand = { workspace = true, features = ["sys_rng"] }
 glob.workspace = true
 # Strict JSON build/check/run/test specs and emit-mode parsing.
@@ -155,7 +152,6 @@ blaze-fetch.workspace = true
 # driver of its own over the records' folder.
 blaze-core.workspace = true
 # A unit's and a refusal's words (`Show`), as blaze-fetch writes them.
-blaze-text.workspace = true
 # `check`'s lints (lints.rs): the rules over a file's lint units, their findings and words; the
 # root manifest's `[workspace.metadata.blaze] lints` step read with toml_edit.
 blaze-lint.workspace = true
@@ -188,7 +184,6 @@ blaze-cli-lint = { workspace = true, features = ["test-support"] }
 blaze-cli-store-ops = { workspace = true, features = ["test-support"] }
 # native_module_compile.rs compares the exported C names with the runtime.
 # `blaze_mem::meter::testing::stop`: readers off for byte-equality tests.
-blaze-mem = { workspace = true, features = ["testing"] }
 # The names fixture runs a real worker pool over its simulated filesystem.
 # `check` and `control`: the sweep's simulation and its planted-bug control.
 blaze-sim.workspace = true

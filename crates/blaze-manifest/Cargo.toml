@@ -48,7 +48,6 @@ cargo_metadata = { version = "0.23.1", optional = true }
 [dev-dependencies]
 # `blaze_own::testing::heap()`, the tests' root allocator.
 # `Root`: the root heap a test makes at its top (src/layout/meta_tests.rs), its handles borrowed.
-blaze-mem.workspace = true
 # `tests/layout.rs` and `native::tests`: exercise `native` + JSON fixture decoding under `blaze test`.
 blaze-manifest = { workspace = true, features = ["native"] }
 serde_json.workspace = true
