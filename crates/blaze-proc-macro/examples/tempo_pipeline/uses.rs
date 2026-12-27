@@ -12,7 +12,6 @@
 use std::collections::BTreeMap;
 
 use blaze_expand::{Delim, LexError, Raw, TokenKind, TokenStream, lex};
-use blaze_own::Alloc;
 use blaze_surface::Edition;
 
 /// What a name of the file is bound to by its `use` items.
@@ -32,8 +31,8 @@ pub(crate) struct Uses {
 
 impl Uses {
     /// The `use` items of `text`.
-    pub(crate) fn of(text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<Uses, LexError> {
-        let stream = lex(text, edition, alloc)?;
+    pub(crate) fn of(text: &str, edition: Edition) -> Result<Uses, LexError> {
+        let stream = lex(text, edition)?;
         let mut uses = Uses::default();
         let list = stream.tokens();
         let mut at = 0;
@@ -70,7 +69,7 @@ impl Uses {
 
     /// The tree after a `use` keyword at `from`, up to its `;`: each name it binds. Where the
     /// reading stopped (past the `;`, or at the token it does not read).
-    fn read_tree(&mut self, stream: &TokenStream<'_>, from: usize) -> usize {
+    fn read_tree(&mut self, stream: &TokenStream, from: usize) -> usize {
         let list = stream.tokens();
         // The path so far, and for each open brace the path's length at it.
         let mut path: Vec<String> = Vec::new();
@@ -164,7 +163,7 @@ mod tests {
             macro_rules! m { () => { use $crate::x; } }
             mod inner { use other::select; }
         ";
-        let uses = match Uses::of(text, blaze_surface::Edition::E2021, blaze_own::testing::heap().alloc()) {
+        let uses = match Uses::of(text, blaze_surface::Edition::E2021) {
             Ok(uses) => uses,
             Err(error) => panic!("the text lexes: {error:?}"),
         };

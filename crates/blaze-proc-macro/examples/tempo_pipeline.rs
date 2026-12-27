@@ -47,7 +47,7 @@ use blaze_expand::{
 };
 use blaze_id::CrateItemKey;
 use blaze_manifest::lock::{Checksum, Lock, LockSource};
-use blaze_zir::{Bodies as ParseBodies, DropWith, ItemKind, ZirView, outline_auto_extensions};
+use blaze_zir::{Bodies as ParseBodies, ItemKind, ZirView, outline_auto_extensions};
 use blaze_zir::body::{
     BodyCall, BodyOut, Cfg, CfgAnswer, ConstIdx, Expand, Expansion, ExprId, TypeId,
     ZirBodyView as View,
@@ -55,11 +55,10 @@ use blaze_zir::body::{
 };
 use blaze_typeck::{ItemKey, PNode, PTy, PortableTys};
 use blaze_typeck::zir::{Refused, Types, no_const_arg, to_typeck};
-use blaze_own::Alloc;
 use blaze_proc_macro::{
     hook::{Finding, ProcCx, ProcMacros, Reached, crate_key},
     host::{Limits, Runtime},
-    module::{Source, package_files_digest_in},
+    module::{Source, package_files_digest},
     sandbox::Package,
 };
 use blaze_surface::Edition;
@@ -161,24 +160,18 @@ struct Resolve<'n> {
 }
 
 impl<'d> MacroNames<'d> for Resolve<'_> {
-    fn resolve<'a>(
-        &self,
-        path: &str,
-        _: PathAt,
-        kind: ProcKind,
-        alloc: Alloc<'a>,
-    ) -> Result<Resolved<'d, 'a>, NoMacro<'a>>
+    fn resolve<'a>(&self, path: &str, _: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
-        self.find(path, kind, alloc).ok_or(NoMacro::NotListed)
+        self.find(path, kind).ok_or(NoMacro::NotListed)
     }
 }
 
 impl Resolve<'_> {
     /// The proc macro `path` names among the lock's packages by distance, `None` when none or
     /// more than one nearest. Its first segment is read through the file's `use` items first.
-    fn find<'d, 'a>(&self, path: &str, kind: ProcKind, alloc: Alloc<'a>) -> Option<Resolved<'d, 'a>> {
+    fn find<'d>(&self, path: &str, kind: ProcKind) -> Option<Resolved<'d>> {
         let written: Vec<&str> = path.split([':', ' ']).filter(|it| !it.is_empty()).collect();
         let name = *written.last()?;
         if written.len() == 1 && kind == ProcKind::Attr && BUILTIN_ATTRS.contains(&name) {
@@ -257,7 +250,7 @@ impl Resolve<'_> {
                     transparency: None,
                 };
                 let helpers: Vec<&str> = m.helpers.iter().map(String::as_str).collect();
-                match MacroDefinition::proc_macro(m.krate, kind, name, &helpers, at, alloc) {
+                match MacroDefinition::proc_macro(m.krate, kind, name, &helpers, at) {
                     Ok(def) => Some(Resolved::Def(def)),
                     Err(error) => {
                         let cause = format!("{kind:?} {}: {error}", segs.join("::"));
@@ -306,8 +299,6 @@ impl Cfg for HostCfg {
 /// A file's outside but its proc macros: the package's cargo variables and the cfg.
 struct Host {
     package: Arc<Package>,
-    /// The cfg predicate's scratch: the thread's handle of the entry's heap.
-    alloc: Alloc<'static>,
 }
 
 impl ExpandCx for Host {
@@ -319,9 +310,9 @@ impl ExpandCx for Host {
         }
     }
 
-    fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError> {
         let mut atom = |name: &str, value: Option<&str>| -> Result<bool, ()> { Ok(HostCfg.atom(name, value) == CfgAnswer::Yes) };
-        blaze_expand::cfg_predicate(predicate, self.alloc, &mut atom).map_err(|_| HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })
+        blaze_expand::cfg_predicate(predicate, &mut atom).map_err(|_| HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })
     }
 
     fn include(&self, _: &str, _: IncludeAs) -> Result<Included<'_>, HostError> {
@@ -332,7 +323,7 @@ impl ExpandCx for Host {
         Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused })
     }
 
-    fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused })
     }
 }
@@ -364,7 +355,7 @@ impl ExpandCx for Counted<'_, '_> {
         self.cx.env(name)
     }
 
-    fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
+    fn cfg(&self, predicate: &TokenStream) -> Result<bool, HostError> {
         self.cx.cfg(predicate)
     }
 
@@ -380,14 +371,14 @@ impl ExpandCx for Counted<'_, '_> {
         self.cx.place_of_call(what, call)
     }
 
-    fn run_proc_macro<'a>(&self, def: &MacroDefinition<'_>, call: ProcCall<'_>, alloc: Alloc<'a>) -> Result<Produced<'a>, HostError> {
+    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let krate = match def.kind() {
             MacroKind::ProcMacro { krate, .. } => self.labels.get(&krate).map_or("?", String::as_str),
             MacroKind::Rules | MacroKind::Macro2 | MacroKind::BuiltinFn(_) | MacroKind::BuiltinAttr(_) | MacroKind::BuiltinDerive(_) => "?",
         };
         let label = format!("{:?} {krate} {}", call.kind, def.proc_name().unwrap_or("?"));
         let input = call.input;
-        let result = self.cx.run_proc_macro(def, call, alloc);
+        let result = self.cx.run_proc_macro(def, call);
         let mut tally = self.tally.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let t = tally.entry(label.clone()).or_default();
         t.calls += 1;
@@ -448,11 +439,8 @@ struct Noted<'n, E> {
 }
 
 impl<E: Expand> Expand for Noted<'_, E> {
-    fn expand_body<'out>(
-        &mut self, call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut,
-        alloc: Alloc<'out>,
-    ) -> Expansion {
-        let e = self.inner.expand_body(call, cfg, out, alloc);
+    fn expand_body(&mut self, call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut) -> Expansion {
+        let e = self.inner.expand_body(call, cfg, out);
         match e {
             Expansion::Expanded => self.expanded += 1,
             Expansion::Unsupported => self.unsupported += 1,
@@ -497,7 +485,7 @@ impl Types for Unresolved {
 }
 
 impl Bodies {
-    fn check(&mut self, from: usize, view: &View<'_>, alloc: Alloc<'_>) {
+    fn check(&mut self, from: usize, view: &View<'_>) {
         if view.cfg_out() {
             self.cfg_out[from] += 1;
             return;
@@ -517,8 +505,8 @@ impl Bodies {
                 Err(_) => "lower: a bad row".to_owned(),
             }
         } else {
-            let mut tys = PortableTys::new_in(alloc);
-            let converted = { to_typeck(view, ItemKey(0), &mut tys, &mut Unresolved, alloc) };
+            let mut tys = PortableTys::new_in();
+            let converted = { to_typeck(view, ItemKey(0), &mut tys, &mut Unresolved) };
             match converted {
                 Ok(_) => {
                     self.clean[from] += 1;
@@ -590,7 +578,7 @@ enum Availability {
 
 /// Visit the eager ZIR directory once, including items declared inside written bodies.
 /// A parent's cfg applies to its descendants; generated items have no directory here.
-fn census(zir: ZirView<'_>, expand: &mut dyn Expand, bodies: &mut Bodies, alloc: Alloc<'_>) -> Result<Census, &'static str> {
+fn census(zir: ZirView<'_>, expand: &mut dyn Expand, bodies: &mut Bodies) -> Result<Census, &'static str> {
     let mut stats = Census::default();
     let mut scopes: Vec<(Availability, bool)> = Vec::new();
     for (item, &kind) in zir.item_kind.iter().enumerate() {
@@ -605,7 +593,7 @@ fn census(zir: ZirView<'_>, expand: &mut dyn Expand, bodies: &mut Bodies, alloc:
             None => (Availability::Enabled, false),
         };
         if matches!(availability, Availability::Enabled) && zir.item_flags[item] & blaze_zir::item_flags::CFG_GATED != 0 {
-            availability = match zir.lower_item_signature(item, &mut HostCfg, alloc) {
+            availability = match zir.lower_item_signature(item, &mut HostCfg) {
                 Ok(signature) if signature.view().cfg_out() => Availability::CfgOut,
                 Ok(_) => Availability::Enabled,
                 Err(_) => Availability::Unknown,
@@ -635,12 +623,12 @@ fn census(zir: ZirView<'_>, expand: &mut dyn Expand, bodies: &mut Bodies, alloc:
             }
             Availability::Enabled => {}
         }
-        match zir.lower_item_body_expanding(item, &mut HostCfg, &mut blaze_zir::body::NoModule, expand, alloc) {
+        match zir.lower_item_body_expanding(item, &mut HostCfg, &mut blaze_zir::body::NoModule, expand) {
             Ok(body) => {
                 let view = body.view();
                 // Associated constants without an initializer have no body.
                 if kind == ItemKind::Fn || view.body().is_some() || view.cfg_out() || view.unhandled().next().is_some() || view.diags().next().is_some() {
-                    bodies.check(from, &view, alloc);
+                    bodies.check(from, &view);
                 }
             }
             Err(_) => {
@@ -653,32 +641,29 @@ fn census(zir: ZirView<'_>, expand: &mut dyn Expand, bodies: &mut Bodies, alloc:
 }
 
 fn main() -> std::process::ExitCode {
-    let heap = blaze_own::Heap::process();
-    match run_pipeline(heap) {
+    match run_pipeline() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => { eprintln!("{error:?}"); std::process::ExitCode::FAILURE }
     }
 }
 
-fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
+fn run_pipeline() -> Result<(), RunError> {
     let args: Vec<String> = std::env::args().collect();
     // `--no-proc-macros`: register no macro crate, so every procedural macro call is left
     // unresolved: the "before" of the bodies' check.
     let (checkout, store, units, out, without) = match &args[..] {
         [_, checkout, store, units, out] => (checkout, store, units, out, false),
         [_, checkout, store, units, out, flag] if flag == "--no-proc-macros" => (checkout, store, units, out, true),
-        [..] => return Err(RunError::new(heap.alloc(), format_args!(
+        [..] => return Err(RunError::new(format_args!(
             "usage: tempo_pipeline <checkout> <module store> <unit list> <out> [--no-proc-macros]"
         ))),
     };
     let (checkout, store, out) = (Path::new(checkout), Path::new(store), PathBuf::from(out));
-    // The process heap, named once at the entry: the runtime's, and every allocator the file
-    // loop hands down.
     let read_text = |path: &Path| fs::read_to_string(path);
     let lock_text = read_text(&checkout.join("Cargo.lock"))
-        .map_err(|e| RunError::new(heap.alloc(), format_args!("reading the checkout's Cargo.lock: {e}")))?;
-    let parsed = Lock::read(lock_text.as_bytes(), heap.alloc())
-        .map_err(|e| RunError::new(heap.alloc(), format_args!("the checkout's Cargo.lock: {e}")))?;
+        .map_err(|e| RunError::new(format_args!("reading the checkout's Cargo.lock: {e}")))?;
+    let parsed = Lock::read(lock_text.as_bytes())
+        .map_err(|e| RunError::new(format_args!("the checkout's Cargo.lock: {e}")))?;
     // Keep the resolver's graph in lock order so every resolved dependency index is exact.
     let lock: Vec<Locked> = parsed.packages.iter().map(|pkg| Locked {
         name: pkg.name.as_str().to_owned(),
@@ -691,11 +676,11 @@ fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
         deps: pkg.deps.iter().map(|id| id.index()).collect(),
     }).collect();
     let locked = blaze_proc_macro::module::LockedPackages::of(&parsed);
-    let mut built = modules(store, checkout, &locked, heap.alloc())?;
-    let runtime = Runtime::new(heap)
-        .map_err(|e| RunError::new(heap.alloc(), format_args!("proc-macro runtime: {e}")))?;
+    let mut built = modules(store, checkout, &locked)?;
+    let runtime = Runtime::new()
+        .map_err(|e| RunError::new(format_args!("proc-macro runtime: {e}")))?;
     let records = expansion_records(Path::new("/"), &out)
-        .map_err(|e| RunError::new(heap.alloc(), format_args!("expansion records: {e}")))?;
+        .map_err(|e| RunError::new(format_args!("expansion records: {e}")))?;
     let mut procs = ProcMacros::new(blaze_proc_macro::hook::ProcMacrosOpts {
         runtime: &runtime,
         store: &records,
@@ -705,18 +690,18 @@ fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
     let mut macros = Vec::new();
     let mut labels = HashMap::new();
     let unit_list = read_text(Path::new(units))
-        .map_err(|e| RunError::new(heap.alloc(), format_args!("reading {units}: {e}")))?;
+        .map_err(|e| RunError::new(format_args!("reading {units}: {e}")))?;
     let mut registered = 0usize;
     for line in unit_list.lines().filter(|_| !without).filter_map(|l| l.trim().strip_prefix("proc-macro u")).filter(|l| l.starts_with(|c: char| c.is_ascii_digit())) {
         let mut words = line.split_whitespace().skip(1);
         let (Some(name), Some(version)) = (words.next(), words.next()) else {
-            return Err(RunError::new(heap.alloc(), format_args!("{units}: expected name and version in proc-macro u{line}")));
+            return Err(RunError::new(format_args!("{units}: expected name and version in proc-macro u{line}")));
         };
         let mut candidates = lock.iter().enumerate().filter(|(_, pkg)| pkg.name == name && pkg.version == version);
         let (package, _) = candidates.next()
-            .ok_or_else(|| RunError::new(heap.alloc(), format_args!("{name} {version} missing from Cargo.lock")))?;
+            .ok_or_else(|| RunError::new(format_args!("{name} {version} missing from Cargo.lock")))?;
         if candidates.next().is_some() {
-            return Err(RunError::new(heap.alloc(), format_args!("{name} {version} has multiple sources in Cargo.lock")));
+            return Err(RunError::new(format_args!("{name} {version} has multiple sources in Cargo.lock")));
         }
         let features: Vec<&str> = line
             .split_once('[')
@@ -731,38 +716,38 @@ fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
         let source = match &parsed.packages[package].source {
             LockSource::Path => {
                 let dir = package_dir(checkout, name)
-                    .map_err(|e| RunError::new(heap.alloc(), format_args!("package {name}: {e}")))?;
-                digest = package_files_digest_in(&dir, heap.alloc())
-                    .map_err(|e| RunError::new(heap.alloc(), format_args!("its files ({}): {e}", dir.display())))?;
+                    .map_err(|e| RunError::new(format_args!("package {name}: {e}")))?;
+                digest = package_files_digest(&dir)
+                    .map_err(|e| RunError::new(format_args!("its files ({}): {e}", dir.display())))?;
                 Source::Path { files_sha256: digest.as_str() }
             }
             LockSource::Git { commit, .. } => {
                 let commit = commit.as_str();
                 git_path = git_of(store, name, version, commit)
-                    .map_err(|e| RunError::new(heap.alloc(), format_args!("reading git identity of {name} {version} at {commit}: {e}")))?;
+                    .map_err(|e| RunError::new(format_args!("reading git identity of {name} {version} at {commit}: {e}")))?;
                 Source::Git { commit, path: git_path.as_str() }
             }
             LockSource::Registry { .. } => {
                 let checksum = lock[package].checksum.as_deref().filter(|sum| !sum.is_empty())
-                    .ok_or_else(|| RunError::new(heap.alloc(), format_args!("{name} {version} missing registry checksum in Cargo.lock")))?;
+                    .ok_or_else(|| RunError::new(format_args!("{name} {version} missing registry checksum in Cargo.lock")))?;
                 Source::Registry { checksum }
             }
         };
         let key = procs.add_reached(store, &locked, &Reached { name, version, source, features: &features, compiler: "" })
-            .map_err(|e| RunError::new(heap.alloc(), format_args!("{e}")))?;
+            .map_err(|e| RunError::new(format_args!("{e}")))?;
         // The builder's key and this crate's agree, or the module reads as missing.
         if let Some(at) = built.iter().position(|m| m.name == name && m.version == version && crate_key(&m.key) == key) {
             built.swap_remove(at);
         } else if built.iter().any(|m| m.name == name && m.version == version) {
-            return Err(RunError::new(heap.alloc(), format_args!("{name} {version}: builder and runner module keys differ")));
+            return Err(RunError::new(format_args!("{name} {version}: builder and runner module keys differ")));
         }
         let exports = match procs.exports(key) {
             Ok(Some(exports)) => exports,
             Ok(None) => {
-                return Err(RunError::new(heap.alloc(), format_args!("macro crate {name} {version}: not registered in runner")));
+                return Err(RunError::new(format_args!("macro crate {name} {version}: not registered in runner")));
             }
             Err(error) => {
-                return Err(RunError::new(heap.alloc(), format_args!("macro crate {name} {version}: {error}")));
+                return Err(RunError::new(format_args!("macro crate {name} {version}: {error}")));
             }
         };
         for e in exports {
@@ -781,9 +766,9 @@ fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
         through_use: Mutex::new(BTreeMap::new()),
     };
     let root_manifest = read_text(&checkout.join("Cargo.toml"))
-        .map_err(|e| RunError::new(heap.alloc(), format_args!("reading the checkout's Cargo.toml: {e}")))?;
+        .map_err(|e| RunError::new(format_args!("reading the checkout's Cargo.toml: {e}")))?;
     let files = sources(checkout)
-        .map_err(|e| RunError::new(heap.alloc(), format_args!("listing sources under {}: {e}", checkout.display())))?;
+        .map_err(|e| RunError::new(format_args!("listing sources under {}: {e}", checkout.display())))?;
     let threads = std::thread::available_parallelism().map_or(8, |n| n.get().min(12));
     println!("ZIR body census: using package editions for parsing, imports and proc-macro hosts");
     println!("item calls, attributes and derives are not expanded; attribute census, generated-item bodies and item expansion depth are unavailable");
@@ -822,12 +807,12 @@ fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
                         };
                         // A file that does not lex has no `use` read: said, and its calls resolved
                         // by name alone (the driver refuses its text the same way).
-                        let uses = Uses::of(&text, edition, heap.alloc()).unwrap_or_else(|e| {
+                        let uses = Uses::of(&text, edition).unwrap_or_else(|e| {
                             println!("  {}: does not lex ({e:?}): its `use` items not read", path.display());
                             Uses::default()
                         });
                         let resolve = Resolve { names: &names, member, uses: &uses };
-                        let counted = Counted { cx: ProcCx { inner: Host { package: Arc::clone(&package), alloc: heap.alloc() }, procs: &procs, package, edition }, labels: &labels, tally: &tally, panics: &panics };
+                        let counted = Counted { cx: ProcCx { inner: Host { package: Arc::clone(&package) }, procs: &procs, package, edition }, labels: &labels, tally: &tally, panics: &panics };
                         let rules: &[(&str, blaze_expand::Prepared<'_>)] = &[];
                         let at = DefAt {
                             site: DefSite { krate: CrateItemKey(blaze_ids::ContentId([1; 32])), module: None },
@@ -838,15 +823,15 @@ fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
                         };
                         let lists = Lists { rules, builtin_at: at, then: Some(&resolve) };
                         let mut by_name = Noted {
-                            inner: ByName::with_names(&lists, counted, heap.alloc()), failed: &failed,
+                            inner: ByName::with_names(&lists, counted), failed: &failed,
                             expanded: 0, unsupported: 0, failed_calls: 0,
                         };
                         let mut bodies = Bodies::default();
                         let parse_edition = blaze_zir::parser_edition(edition);
-                        let parsed = outline_auto_extensions(&text, parse_edition, ParseBodies::Parsed, heap.alloc());
+                        let parsed = outline_auto_extensions(&text, parse_edition, ParseBodies::Parsed);
                         let mut stats = match parsed {
                             Ok(file) => {
-                                let stats = census(file.view(), &mut by_name, &mut bodies, heap.alloc());
+                                let stats = census(file.view(), &mut by_name, &mut bodies);
                                 drop(file);
                                 stats.unwrap_or_else(|error| {
                                     println!("  {}: ZIR census failed: {error}", path.display());
@@ -876,7 +861,7 @@ fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
                 b.add(bodies);
             }
             Ok(())
-        }).map_err(|e| RunError::new(heap.alloc(), format_args!("{e}")))?;
+        }).map_err(|e| RunError::new(format_args!("{e}")))?;
         let elapsed = started.elapsed();
         let tally = tally.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
         let sum = tally.values().fold(Tally::default(), |a, t| Tally {

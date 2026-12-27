@@ -39,7 +39,7 @@ impl core::fmt::Debug for RunError {
 pub(crate) fn modules(
     store: &Path,
     checkout: &Path,
-    locked: &LockedPackages<'_, '_>,
+    locked: &LockedPackages<'_>,
 ) -> Result<Vec<ModuleRecord>, RunError> {
     let mut out = Vec::new();
     let root = store.join("proc-macro/modules");

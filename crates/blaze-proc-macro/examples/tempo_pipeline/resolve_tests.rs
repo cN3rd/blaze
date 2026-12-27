@@ -52,13 +52,12 @@ fn names() -> Names {
 }
 
 fn sent_to_a_proc_macro(names: &Names, file: &str, path: &str) -> bool {
-    let alloc = blaze_own::testing::heap().alloc();
-    let uses = match Uses::of(file, blaze_surface::Edition::E2021, alloc) {
+    let uses = match Uses::of(file, blaze_surface::Edition::E2021) {
         Ok(uses) => uses,
         Err(error) => panic!("the file lexes: {error:?}"),
     };
     let resolve = Resolve { names, member: 0, uses: &uses };
-    resolve.find(path, ProcKind::FnLike, alloc).is_some()
+    resolve.find(path, ProcKind::FnLike).is_some()
 }
 
 #[test]

@@ -34,14 +34,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use blaze_build_script::git;
-use blaze_build_script::guarded::GuardedVec;
 use blaze_build_script::key::CMode;
 use blaze_build_script::native::Runner;
 use blaze_build_script::outputs::OutputsRef;
 use blaze_fetch::{PackView, SourceId};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass as LayoutPass};
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use blaze_own::Alloc;
 use blaze_proc_macro::{
     native_setting::{NativeRunOpts, native_setting},
     native_unit::placed,
@@ -67,7 +65,7 @@ struct DirShelf(String);
 
 impl blaze_toolchain::Shelf for DirShelf {
     type Error = std::io::Error;
-    type Bytes = &'static [u8];
+    type Bytes = Vec<u8>;
     fn at(&self) -> blaze_toolchain::shelf::ShelfAt {
         blaze_toolchain::shelf::ShelfAt::Home
     }
@@ -78,10 +76,10 @@ impl blaze_toolchain::Shelf for DirShelf {
             Err(e) => Err(e),
         }
     }
-    fn read(&mut self, name: &str, size: u64) -> Result<&'static [u8], std::io::Error> {
+    fn read(&mut self, name: &str, size: u64) -> Result<Vec<u8>, std::io::Error> {
         let mut bytes = Vec::new();
         std::fs::File::open(format!("{}/{name}", self.0))?.take(size).read_to_end(&mut bytes)?;
-        Ok(Box::leak(bytes.into_boxed_slice()))
+        Ok(bytes)
     }
 }
 
@@ -133,17 +131,17 @@ const MAC_CFG: &[(&str, Option<&str>)] = &[
     ("unix", None),
 ];
 
-fn mac(alloc: Alloc<'static>) -> TargetDesc<'static> {
+fn mac() -> TargetDesc {
     let cfg = MAC_CFG.iter().map(|&(name, value)| match value {
-        Some(v) => CfgAtom::pair(name, v, alloc),
-        None => CfgAtom::flag(name, alloc),
+        Some(v) => CfgAtom::pair(name, v),
+        None => CfgAtom::flag(name),
     });
-    TargetDesc::new(TARGET, cfg, alloc)
+    TargetDesc::new(TARGET, cfg)
 }
 
 /// The workspace's layout, read from the checkout.
-fn layout(anchor: &Path, alloc: Alloc<'static>) -> Result<blaze_manifest::layout::Units<'static>, String> {
-    let mut reader = Layout::new("", alloc).map_err(|e| e.to_string())?;
+fn layout(anchor: &Path) -> Result<blaze_manifest::layout::Units, String> {
+    let mut reader = Layout::new("").map_err(|e| e.to_string())?;
     for _ in 0..64 {
         let needs = match reader.pass() {
             Ok(LayoutPass::Done(units)) => return Ok(units),
@@ -195,8 +193,8 @@ struct Folder {
     records: PathBuf,
 }
 
-impl Records<'static> for Folder {
-    fn record(&mut self, source: &SourceId<'_>) -> Option<&'static [u8]> {
+impl<'w> Records<'w> for Folder {
+    fn record(&mut self, source: &SourceId<'_>) -> Option<&'w [u8]> {
         let path = self.records.join(const_hex::display(&source.key().0).to_string());
         match std::fs::read(&path) {
             Ok(bytes) => Some(Box::leak(bytes.into_boxed_slice())),
@@ -239,47 +237,38 @@ fn run_tempo_scripts() -> Result<u8, String> {
     // The served root, resolved once (the argument may be relative: made absolute here).
     let absolute = std::path::absolute(&root).map_err(|e| format!("{checkout}: {e}"))?;
     let real_root = blaze_proc_macro::script_sandbox::RealRoot::resolve(&absolute).map_err(|e| e.to_string())?;
-    // An entry that takes no grant yet (a plain `fn main`): the run's memory is one frame
-    // taken from the OS here, kept for the process's life since the lock and the resolution
-    // below are `'static`, and handed down.
-    let frame: &'static blaze_mem::Frame =
-        Box::leak(Box::new(blaze_mem::Frame::with_reserve(1 << 36, blaze_mem::Tag::Usercode).map_err(|e| format!("entry frame: {e}"))?));
-    let erased: &'static blaze_own::Erased<&'static blaze_mem::Frame> = Box::leak(Box::new(blaze_own::Erased::new(frame)));
-    let alloc: Alloc<'static> = erased.handle();
-    let bump: blaze_own::Bump<'static> = erased.bump();
     let bytes = std::fs::read(root.join("Cargo.lock")).map_err(|e| format!("{}: {e}", root.join("Cargo.lock").display()))?;
-    let lock: &'static Lock<'static> = match Lock::read(&bytes, alloc) {
-        Ok(lock) => Box::leak(Box::new(lock)),
+    let lock = match Lock::read(&bytes) {
+        Ok(lock) => lock,
         Err(e) => return Err(format!("Cargo.lock: {e}")),
     };
-    let ws = layout(&root, alloc).map_err(|e| format!("workspace layout: {e}"))?;
+    let ws = layout(&root).map_err(|e| format!("workspace layout: {e}"))?;
     let written = ws.resolver.as_ref().map(|(r, _)| r.as_str());
     let resolver = Resolver::of(written, ws.root_edition).map_err(|_| format!("unknown resolver {written:?}"))?;
     let mut member_dirs: BTreeMap<LockId, String> = BTreeMap::new();
-    let mut roots = blaze_unit_graph::scratch(alloc);
+    let mut roots = Vec::new();
     let mut members = Vec::new();
     // Each member's folder, checkout-relative: where the world finds a path package's files.
-    let mut paths: Vec<blaze_world::CheckoutPath<'static>> = Vec::new();
+    let mut paths = Vec::new();
     for m in ws.members.iter() {
         if let Some(id) = lock.named(&m.name).find(|id| matches!(lock.package(*id).source, LockSource::Path)) {
             roots.push(id);
             member_dirs.insert(id, m.dir.as_str().to_owned());
-            members.push((id, Package::from_member(m, alloc)));
-            paths.push(blaze_world::CheckoutPath { id, dir: Box::leak(m.dir.as_str().to_owned().into_boxed_str()), kind: blaze_world::PathKind::Member });
+            members.push((id, Package::from_member(m)));
+            paths.push(blaze_world::CheckoutPath { id, dir: m.dir.as_str(), kind: blaze_world::PathKind::Member });
         }
     }
-    let features = blaze_unit_graph::scratch(alloc);
-    let ask: &'static Ask<'static> =
-        Box::leak(Box::new(Ask { roots, features, all_features: false, no_default_features: false, tests: false }));
-    let target: &'static TargetDesc<'static> = Box::leak(Box::new(mac(alloc)));
-    let mut res = Resolution::new(lock, target, target, ask, resolver, alloc);
+    let features = Vec::new();
+    let ask = Ask { roots, features, all_features: false, no_default_features: false, tests: false };
+    let target = mac();
+    let mut res = Resolution::new(&lock, &target, &target, &ask, resolver);
     for (id, p) in members {
         res.member(id, p).map_err(|e| e.to_string())?;
     }
     let folder = Folder { records: PathBuf::from(fetch_store).join("records") };
-    let mut sources = StoreSources::new(lock, folder, PackView::open_source_put, alloc).map_err(|e| e.to_string())?;
+    let mut sources = StoreSources::new(&lock, folder, PackView::open_source_put).map_err(|e| e.to_string())?;
     let mut passes = 0;
-    let graph: &'static UnitGraph<'static> = Box::leak(Box::new(loop {
+    let graph = &loop {
         passes += 1;
         if passes > 64 {
             return Err("no graph after 64 passes".into());
@@ -294,7 +283,7 @@ fn run_tempo_scripts() -> Result<u8, String> {
                 }
             }
         }
-    }));
+    };
 
     let units = &graph.units;
     // `dependents`: for each package named, how many library units of the graph depend on its
@@ -328,17 +317,14 @@ fn run_tempo_scripts() -> Result<u8, String> {
     // the crate list, both sides' toolchain crates from the pinned toolchain, and their texts,
     // over which the probe tables are made.
     let home = std::env::var("HOME").map_err(|e| format!("HOME for the pinned toolchain: {e}"))?;
-    let checkout: &'static blaze_world::Checkout = Box::leak(Box::new(blaze_world::Checkout::new(root.clone())));
-    let world: &'static blaze_world::World<'static> = {
-        let mut packages = blaze_world::Fetched { store: &mut sources, paths: &paths, lock, alloc: bump };
-        let mut shelf = DirShelf(format!("{home}/{}", blaze_paths::home::TOOLCHAIN));
-        let listed = blaze_world::open_list(&mut shelf, blaze_toolchain::PINNED, TARGET, graph, lock, &mut packages, bump)
-            .map_err(|e| format!("the crate list: {e}"))?;
-        let listed: &'static blaze_world::Listed<'static, &'static [u8]> = Box::leak(Box::new(listed));
-        let world = blaze_world::world(graph, lock, listed, &mut packages, checkout, bump)
-            .map_err(|e| format!("the world: {e}"))?;
-        Box::leak(Box::new(world))
-    };
+    let checkout = blaze_world::Checkout::new(root.clone());
+    let storage = blaze_world::WorldStorage::new();
+    let mut packages = blaze_world::Fetched { store: &mut sources, paths: &paths, lock: &lock, storage: &storage };
+    let mut shelf = DirShelf(format!("{home}/{}", blaze_paths::home::TOOLCHAIN));
+    let listed = blaze_world::open_list(&mut shelf, blaze_toolchain::PINNED, TARGET, graph, &lock, &mut packages, &storage)
+        .map_err(|e| format!("the crate list: {e}"))?;
+    let world = blaze_world::world(graph, &lock, &listed, &mut packages, &checkout, &storage)
+        .map_err(|e| format!("the world: {e}"))?;
 
     let runtime = ScriptRuntime::new(&store, std::path::PathBuf::from("/")).map_err(|e| format!("the script runtime: {e}"))?;
     // `check`'s placement: C requests deferred; the bindgen class (D69's NATIVE_EVERY_MODE)
@@ -352,14 +338,14 @@ fn run_tempo_scripts() -> Result<u8, String> {
         Some((shelf, sdk, shim)) => {
             let cores = std::thread::available_parallelism().map_err(|e| format!("worker count: {e}"))?;
             let workers = core::num::NonZeroU32::try_from(cores).map_err(|_| format!("too many workers: {cores}"))?;
-            let owned = native_setting(shelf, sdk, &work, TARGET, alloc).map_err(|e| e.to_string())?;
+            let owned = native_setting(shelf, sdk, &work, TARGET).map_err(|e| e.to_string())?;
             println!("native: shelf {}, SDK {} (version {}), work {}", owned.shelf.as_str(), owned.sdk.as_str(), owned.sdk_version.as_str(), owned.work.as_str());
             Ok(NativeRunOpts { setting: owned, shim, workers, fs_root: std::path::PathBuf::from("/") })
         }
     };
-    let mut features = blaze_world::lib_features_record::FeatureMemory::new(alloc);
+    let mut features = blaze_world::lib_features_record::FeatureMemory::new();
     let order = links_order(graph).map_err(|e| e.to_string())?;
-    let setup = ScriptSetup::open_recorded(ScriptSetupOpts { world, target: TARGET, macro_target: MACRO_TARGET, native, spawn: None, alloc }, ONE_RUN_TOOL, &mut features)
+    let setup = ScriptSetup::open_recorded(ScriptSetupOpts { world: &world, target: TARGET, macro_target: MACRO_TARGET, native, spawn: None }, ONE_RUN_TOOL, &mut features)
         .map_err(|e| format!("the scripts' setting: {e}"))?;
     println!("probe table: {} rows for {TARGET}, {} for {MACRO_TARGET}", setup.table.len(), setup.macro_table.len());
     match &setup.native {
@@ -385,7 +371,7 @@ fn run_tempo_scripts() -> Result<u8, String> {
     // Every script in `links` order: each run of a script's `links` closure is made before it,
     // and kept as its outputs RECORD with the tree its package was served, which is what the
     // command's `Script` task is handed of it.
-    let mut runs: BTreeMap<UnitId, (GuardedVec<'_, u8>, Tree, ScriptRoot)> = BTreeMap::new();
+    let mut runs: BTreeMap<UnitId, (Vec<u8>, Tree, ScriptRoot)> = BTreeMap::new();
     let (mut ran_count, mut asked) = (0usize, 0usize);
     for name in wanted {
         if !order.iter().any(|s| units[s.index()].name.as_str() == name.as_str()) {
@@ -416,7 +402,7 @@ fn run_tempo_scripts() -> Result<u8, String> {
                         }
                         LockSource::Path | LockSource::Registry { .. } => None,
                     };
-                    fetched_tree(&view, dir.as_str(), git, &[], alloc).unwrap_or_else(|error| panic!("{package}: {error}"))
+                    fetched_tree(&view, dir.as_str(), git, &[]).unwrap_or_else(|error| panic!("{package}: {error}"))
                 }
             })
             .clone();
@@ -431,14 +417,14 @@ fn run_tempo_scripts() -> Result<u8, String> {
                     println!("    given DEP_{}_{}={value:?}", links.to_uppercase().replace('-', "_"), key.to_uppercase().replace('-', "_"));
                 }
             }
-            given.push(GivenRun { script: input, links, outputs, tree: blaze_own::Share::share(tree), root: blaze_own::Share::share(root), direct });
+            given.push(GivenRun { script: input, links, outputs, tree: tree.clone(), root: root.clone(), direct });
         }
         // The one choice point (D112), made by the run itself: said here for the census.
-        let Runner::Native { because } = placed(graph, script, setting.mode, alloc);
+        let Runner::Native { because } = placed(graph, script, setting.mode);
         let because = &units[because.index()];
         println!("  native (its closure holds {} {}, D112)", because.name.as_str(), because.version.as_str());
         let started = Instant::now();
-        let ran = match outputs_given(&runtime, &setting, graph, script, None, blaze_own::Share::share(&tree), blaze_own::Share::share(&folder), &given, alloc) {
+        let ran = match outputs_given(&runtime, &setting, graph, script, None, tree.clone(), folder.clone(), &given) {
             Ok(ran) => ran,
             Err(error) => {
                 println!("  run: {error}");
@@ -475,7 +461,7 @@ fn run_tempo_scripts() -> Result<u8, String> {
         }
         println!("    reads {}: {}", ran.reads.len(), ran.reads.iter().map(|r| r.subject.as_str()).collect::<Vec<_>>().join(" "));
         if served.links.is_some() || export.is_some() {
-            let mut record = GuardedVec::new_in(alloc);
+            let mut record = Vec::new();
             o.encode_into(&mut record);
             if let Some(dir) = &export {
                 export_record(dir, &store, unit, served.for_host, o, &record);
@@ -499,7 +485,7 @@ fn run_tempo_scripts() -> Result<u8, String> {
 /// (`<blaze store>/build-script/files`, where the native runner renamed them) by
 /// `std::fs::copy`, which clones on APFS; a digest already there is left. A stored file the
 /// area lacks stops the export naming it.
-fn export_record(dir: &Path, store: &Path, unit: &blaze_unit_graph::Unit<'_>, for_host: bool, outputs: &blaze_build_script::Outputs<'_>, record: &[u8]) {
+fn export_record(dir: &Path, store: &Path, unit: &blaze_unit_graph::Unit, for_host: bool, outputs: &blaze_build_script::Outputs, record: &[u8]) {
     let side = if for_host { "host" } else { "target" };
     let path = dir.join(format!("{}@{}@{side}.outputs", unit.name.as_str(), unit.version.as_str()));
     std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
