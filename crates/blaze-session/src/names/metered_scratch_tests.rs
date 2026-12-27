@@ -30,7 +30,7 @@ use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
 use blaze_surface::Edition;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
-use bstd::mem::{Frame, Tag};
+use blaze_mem::{Frame, Tag};
 
 use super::{CallScratch, Metered};
 use crate::phases::byte_rows::Label;

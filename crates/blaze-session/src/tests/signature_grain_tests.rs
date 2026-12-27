@@ -14,7 +14,8 @@
 //! `u16`, numeric widening is an `as` cast only): `f(1u8)` against `fn f(_x: u16)` is one type
 //! error at the call.
 
-use super::{Checked, Io, Limits, MANIFEST, SimWorld, check, write};
+use super::{Checked, MANIFEST};
+use super::engine_check_tests::{TestWorld, check_world as check, write};
 
 /// Bodies a macro wrote at module level, checked by the call's own `BodyCheck` (lane I).
 #[path = "expansion_bodies_tests.rs"]
@@ -49,7 +50,7 @@ fn made_pair(checked: &Checked) -> (u32, u32) {
 
 /// Checks the workspace as written, edits the file `callee` to `CALLEE_U16` and checks, puts
 /// `CALLEE_U8` back and checks.
-fn three_checks(io: &Io, callee: &str) -> ThreeChecks {
+fn three_checks(io: &TestWorld, callee: &str) -> ThreeChecks {
     let first = check(io);
     assert_eq!(first.failures, 0, "{}", first.profile);
     write(io, callee, CALLEE_U16);
@@ -65,8 +66,8 @@ fn three_checks(io: &Io, callee: &str) -> ThreeChecks {
 }
 
 /// The two-file workspace, written into a fresh simulated home.
-fn two_files() -> Io {
-    let io = Io::simulated(SimWorld::new(21, Limits::USUAL));
+fn two_files() -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", TWO_FILES);
     write(&io, "src/a.rs", CALLEE_U8);
@@ -75,8 +76,8 @@ fn two_files() -> Io {
 }
 
 /// Two members, `a` (the callee) and `b` (the caller, depending on `a` by path).
-fn two_crates() -> Io {
-    let io = Io::simulated(SimWorld::new(22, Limits::USUAL));
+fn two_crates() -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
     write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "a/src/lib.rs", CALLEE_U8);
@@ -133,7 +134,7 @@ const MACRO_CALLEE_U16: &str = "macro_rules! write_f {\n    ($t:ty) => {\n      
 /// `macro-written head: errors (0, 1, 0); call edit (Signature, BodyCheck) made (1, 2)`.
 #[test]
 fn a_head_a_workspace_macro_wrote_is_read_by_its_call() {
-    let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", TWO_FILES);
     write(&io, "src/a.rs", MACRO_CALLEE_U8);
@@ -174,8 +175,8 @@ struct EditSeen {
     after: std::string::String,
 }
 
-fn edit_seen(seed: u64, first: &str, edited: &str, caller: &str) -> EditSeen {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn edit_seen(_seed: u64, first: &str, edited: &str, caller: &str) -> EditSeen {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", TWO_FILES);
     write(&io, "src/a.rs", first);
@@ -208,8 +209,8 @@ struct Seen {
 
 /// The two-file workspace checked once a state, each `(a.rs, b.rs)` in turn on one store; each
 /// check's [`Seen`], printed before any assertion.
-fn checks_of(seed: u64, states: &[(&str, &str)]) -> std::vec::Vec<Seen> {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn checks_of(_seed: u64, states: &[(&str, &str)]) -> std::vec::Vec<Seen> {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", TWO_FILES);
     let mut seen = std::vec::Vec::new();
@@ -499,7 +500,7 @@ fn a_missing_type_in_a_body_is_e0412() {
 fn a_name_after_a_refused_macro_call_is_not_an_error() {
     const NOT_F: &str = "macro_rules! make {\n    (fn $n:ident) => { pub fn $n() {} };\n}\nmake!(struct f);\n";
     // `fresh_two_files`'s world, kept: its stored answer is asked for the records below.
-    let io = Io::simulated(SimWorld::new(99, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", TWO_FILES);
     write(&io, "src/a.rs", NOT_F);
@@ -630,8 +631,8 @@ fn a_struct_declared_in_a_body_needs_no_signature() {
 }
 
 /// The two-file workspace with `caller` as `b.rs`, checked once fresh (seed `seed`): the check.
-fn fresh_two_files(seed: u64, callee: &str, caller: &str) -> Checked {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn fresh_two_files(_seed: u64, callee: &str, caller: &str) -> Checked {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", TWO_FILES);
     write(&io, "src/a.rs", callee);
@@ -650,7 +651,7 @@ fn fresh_two_files(seed: u64, callee: &str, caller: &str) -> Checked {
 /// Prints `handed head: Bodies entered E, the same without the call`.
 #[test]
 fn a_body_reading_another_files_head_needs_its_signature_once_and_settles() {
-    let io = Io::simulated(SimWorld::new(51, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", TWO_FILES);
     write(&io, "src/a.rs", CALLEE_U8);
@@ -678,7 +679,7 @@ fn a_head_whose_signature_fails_is_read_alike_in_any_order() {
     const BROKEN: &str = "pub fn f(_x: Missing) {}\n";
     let mut seen = std::vec::Vec::new();
     for seed in [61, 62] {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", MANIFEST);
         write(&io, "src/lib.rs", TWO_FILES);
         write(&io, "src/a.rs", BROKEN);
@@ -696,8 +697,8 @@ fn a_head_whose_signature_fails_is_read_alike_in_any_order() {
 /// The made counts of one check after `edit` is written to `src/a.rs` of the two-file
 /// workspace, checked once before (`Heads`, `Bodies` entries: `made_pair`), with the edited
 /// check's findings and profile rows a reader of a failure needs.
-fn made_after_rows(seed: u64, edit: &str) -> ((u32, u32), std::string::String) {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn made_after_rows(_seed: u64, edit: &str) -> ((u32, u32), std::string::String) {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", TWO_FILES);
     write(&io, "src/a.rs", CALLEE_U8);

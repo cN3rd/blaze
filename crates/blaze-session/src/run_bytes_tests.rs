@@ -6,17 +6,15 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use blaze_ladder::code_records::MemoryStore;
-use bstd::io::{Io, Limits, SimWorld};
-use bstd::mem::TASK_FRAME;
-use bstd::path::Path;
-use bstd::test::BUDGET;
+use blaze_mem::{Frame, Tag};
 
 use super::tests::{DYN, ECHO, HUB, LEAF, SHOUT, ToyFront, W, builder, frames, need, symbol_of};
 use super::{
-    Alloc, Built, CapScratch, Cx, Dir, Down, Folder, Lazy, ListHeld, Needed, Needs, ParentError,
-    RECORDS, ReadWrite, RecordId, RecordsDir, StartHead, Symbol, ahead_of, file_name, split,
+    Alloc, Built, CapScratch, Down, Folder, Lazy, ListHeld, Needed, Needs, ParentError,
+    RECORDS, RecordId, RecordsDir, StartHead, Symbol, ahead_of, file_name, split,
     start_list,
 };
 use crate::run_bytes::{Chosen, Delivery, RunBytes, SentWhy};
@@ -129,13 +127,14 @@ fn hub_inbox() -> std::vec::Vec<u8> {
 }
 
 /// The file of `id` in `dir`: there, and its bytes.
-fn file_of(cx: &Cx, dir: &Dir<ReadWrite>, id: &[u8; 32], frame: &bstd::mem::Frame) -> Option<std::vec::Vec<u8>> {
+fn file_of(dir: &Path, id: &[u8; 32]) -> Option<std::vec::Vec<u8>> {
     let mut name = [0u8; 64];
-    let path = file_name(id, &mut name).expect("a record's file name");
-    dir.stat(cx, &path).expect("stat")?;
-    let mut bytes = bstd::mem::Bytes::new_in(frame, "a record file the test reads");
-    dir.read_all(cx, &path, &mut bytes).expect("the file reads");
-    Some(bytes.as_slice().to_vec())
+    let path = file_name(id, &mut name);
+    let path = dir.join(path);
+    if !path.try_exists().expect("stat record") {
+        return None;
+    }
+    Some(std::fs::read(path).expect("read record"))
 }
 
 /// Asserts, one run of the wire model each way through the callers' seam (`Chosen::of`):
@@ -149,23 +148,21 @@ fn file_of(cx: &Cx, dir: &Dir<ReadWrite>, id: &[u8; 32], frame: &bstd::mem::Fram
 /// Prints "run bytes: 6 records inline, each once before its namer, 0 files; the control files 6, no Bytes".
 #[test]
 fn inline_sends_each_named_record_once_and_files_none() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let temp = tempfile::Builder::new().prefix("run-bytes-").tempdir_in(".").expect("tempdir");
+    let frame = Frame::with_reserve(1 << 22, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
-    let fs = io.need_fs().expect("files");
-    let records = Path::new(RECORDS).expect("a path");
+    let records = Path::new(RECORDS);
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
 
     // Both through the callers' seam (`Chosen::of`), the inline run's records folder handed as
     // the callers hand theirs.
-    let home = fs.home(&cx, "/h", &records).expect("the inline run's records folder");
+    let home = temp.path().join("h").join(records);
     let mut sent = std::vec::Vec::new();
     {
         let mut store = MemoryStore::new_in(alloc);
-        let mut lazy = Lazy::new(&cx, toy(), Chosen::of(Delivery::Inline, RecordsDir { cx: &cx, dir: &home }, alloc), &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Inline, RecordsDir { dir: &home }, alloc), &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut sent).expect("the head");
@@ -176,16 +173,17 @@ fn inline_sends_each_named_record_once_and_files_none() {
     assert_eq!(ids, got.named, "the child was sent records no message names, or named records it was never sent");
     assert_eq!(got.bytes.len(), 6, "hub, echo, S, T, shout and leaf are six records: {:?}", frames(&sent));
     for id in ids.iter() {
-        assert!(file_of(&cx, &home, id, &frame).is_none(), "the inline run filed record {}", short(id));
+        assert!(file_of(&home, id).is_none(), "the inline run filed record {}", short(id));
     }
-    assert!(fs.root().stat(&cx, &Path::new("h/.blaze").expect("a path")).expect("stat").is_none(), "the inline run made a folder under the home");
+    assert!(!temp.path().join("h/.blaze").exists(), "the inline run made a folder under the home");
 
     // The control: the same needs through the files.
-    let dir = fs.home(&cx, "/c", &records).expect("the control's records folder");
+    let dir = temp.path().join("c").join(records);
+    std::fs::create_dir_all(&dir).expect("the control's records folder");
     let mut filed = std::vec::Vec::new();
     {
         let mut store = MemoryStore::new_in(alloc);
-        let mut lazy = Lazy::new(&cx, toy(), Chosen::of(Delivery::Files, RecordsDir { cx: &cx, dir: &dir }, alloc), &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Files, RecordsDir { dir: &dir }, alloc), &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut filed).expect("the head");
@@ -197,7 +195,7 @@ fn inline_sends_each_named_record_once_and_files_none() {
     assert_eq!(others, control, "inline, the messages other than Bytes are not the control's");
     let mut files = 0;
     for (id, bytes) in got.bytes.iter() {
-        let file = file_of(&cx, &dir, id, &frame).unwrap_or_else(|| panic!("the control did not file record {}", short(id)));
+        let file = file_of(&dir, id).unwrap_or_else(|| panic!("the control did not file record {}", short(id)));
         assert_eq!(&file, bytes, "record {}: the bytes sent inline are not the control's file", short(id));
         files += 1;
     }
@@ -205,9 +203,9 @@ fn inline_sends_each_named_record_once_and_files_none() {
 }
 
 /// One inline run over `store`, no list: its messages, the list it writes and its head.
-fn first_inline(cx: &Cx, front: ToyFront<'_>, store: &mut MemoryStore, inbox: &[u8], alloc: Alloc<'_>) -> (std::vec::Vec<u8>, std::vec::Vec<Line>, StartHead) {
+fn first_inline(front: ToyFront<'_>, store: &mut MemoryStore, inbox: &[u8], alloc: Alloc<'_>) -> (std::vec::Vec<u8>, std::vec::Vec<Line>, StartHead) {
     let mut out = std::vec::Vec::new();
-    let mut lazy = Lazy::new(cx, front, RunBytes::new(alloc), store, builder(), alloc);
+    let mut lazy = Lazy::new(front, RunBytes::new(alloc), store, builder(), alloc);
     let mut needs = Needs::new(alloc);
     let mut kept = { CapScratch::new(alloc) };
     let head = ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut out).expect("the head");
@@ -231,15 +229,14 @@ fn codes(lines: &[Line]) -> std::vec::Vec<Symbol> {
 /// Prints "run bytes replay: 4 of 4 groups from the store, 6 records, nothing built; with no pointers 2 kept, built at echo".
 #[test]
 fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let temp = tempfile::Builder::new().prefix("run-bytes-").tempdir_in(".").expect("tempdir");
+    let frame = Frame::with_reserve(1 << 22, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
     let mut store = MemoryStore::new_in(alloc);
-    let (first, lines, head) = first_inline(&cx, toy(), &mut store, &hub_inbox(), alloc);
+    let (first, lines, head) = first_inline(toy(), &mut store, &hub_inbox(), alloc);
     assert_eq!(codes(&lines), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "run 1's list lost a first answer");
     let one = inline(&first).unwrap_or_else(|why| panic!("run 1: {why}"));
     let mut list = { crate::guarded::Scratch::new(alloc) };
@@ -251,7 +248,7 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     let mut second = std::vec::Vec::new();
     let tally = {
         let start_list::Held::Today(today) = start_list::read(list.as_slice(), alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(&cx, toy(), RunBytes::new(alloc), &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(toy(), RunBytes::new(alloc), &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
@@ -260,7 +257,7 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
         needs.serve(&mut lazy, &hub_inbox(), &mut second).expect("run 2 served from the list");
         assert!(lazy.is_cold(), "run 2 built the front end");
         // A crash's read of a code record sent this run, and of one never sent.
-        let mut struck = bstd::mem::Bytes::new_in(&frame, "the code record a crash struck in");
+        let mut struck = std::vec::Vec::new();
         lazy.read_record(&hub, &mut struck).expect("hub's record reads back");
         assert_eq!(Some(struck.as_slice()), one.bytes.get(&hub.0).map(std::vec::Vec::as_slice), "the crash read is not the record sent");
         match lazy.read_record(&RecordId([0xee; 32]), &mut struck) {
@@ -276,12 +273,12 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     assert_eq!(std::format!("{tally}"), "start list: placed 4 of 4 first answers (2 data, 0 positioned); resolved after the list 0; front end built: no");
 
     // The control: run 1 through the files, so no pointer is written.
-    let fs = io.need_fs().expect("files");
-    let dir = fs.home(&cx, "/c", &Path::new(RECORDS).expect("a path")).expect("the control's records folder");
+    let dir = temp.path().join("c").join(RECORDS);
+    std::fs::create_dir_all(&dir).expect("the control's records folder");
     let mut bare = MemoryStore::new_in(alloc);
     let mut filed = std::vec::Vec::new();
     let control_lines: std::vec::Vec<Line> = {
-        let mut lazy = Lazy::new(&cx, toy(), RecordsDir { cx: &cx, dir: &dir }, &mut bare, builder(), alloc);
+        let mut lazy = Lazy::new(toy(), RecordsDir { dir: &dir }, &mut bare, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut filed).expect("the head");
@@ -292,7 +289,7 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     let mut third = std::vec::Vec::new();
     {
         let start_list::Held::Today(today) = start_list::read(list.as_slice(), alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(&cx, toy(), RunBytes::new(alloc), &mut bare, builder(), alloc);
+        let mut lazy = Lazy::new(toy(), RunBytes::new(alloc), &mut bare, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut third).expect("placed");
@@ -312,16 +309,14 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
 /// Prints "run bytes replay: a vtable's datum found through its carrier, nothing built".
 #[test]
 fn an_inline_replay_finds_a_vtables_datum_through_its_carrier() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 22, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
     let inbox = need(Needed::Symbol(symbol_of(DYN)));
     let mut store = MemoryStore::new_in(alloc);
-    let (first, lines, head) = first_inline(&cx, toy(), &mut store, &inbox, alloc);
+    let (first, lines, head) = first_inline(toy(), &mut store, &inbox, alloc);
     let datum = W.to_le_bytes();
     let id = *blake3::hash(&datum).as_bytes();
     let one = inline(&first).unwrap_or_else(|why| panic!("run 1: {why}; {:?}", frames(&first)));
@@ -334,7 +329,7 @@ fn an_inline_replay_finds_a_vtables_datum_through_its_carrier() {
     let mut second = std::vec::Vec::new();
     {
         let start_list::Held::Today(today) = start_list::read(list.as_slice(), alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(&cx, toy(), RunBytes::new(alloc), &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(toy(), RunBytes::new(alloc), &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
@@ -369,7 +364,7 @@ fn datum_pointer_keys_isolate_entry_forms() {
 
     // Even if the store holds a malformed/other-form entry under the previous ENTRY_FORM's
     // pointer key for the same datum bytes, `ahead` misses cleanly rather than reading it.
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 22, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let (calls, starts) = (Cell::new(0), Cell::new(0));

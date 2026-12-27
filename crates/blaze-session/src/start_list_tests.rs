@@ -4,7 +4,7 @@
 //! named by what they are; and writing a list equal to the one held writes nothing. The oracle is
 //! the model rows `row(n)` (rule 8), never another reader's answer.
 
-
+use crate::guarded::Scratch;
 use blaze_cas::plain::{Lent, Settings as StoreSettings};
 use blaze_core::FileName;
 use blaze_core::sim::{Faults, Sim};
@@ -12,13 +12,12 @@ use blaze_ids::ContentId;
 use blaze_ladder::code_records::CodeKey;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::Symbol;
-use crate::guarded::Scratch;
 
 use super::{
     CapError, Certificate, EntryForm, EntryLine, HEAD, Held, LONGEST, ListName, MOST_ROWS, ROW,
     ReadError, Row, Rows, StartHead, VERSION, Wrote, encode_lines, held, read, word_form, write,
 };
-use crate::store::plain_place::{Facts, StoreAlloc, after_answer, config, open, test_cx};
+use crate::store::plain_place::{Facts, StoreAlloc, after_answer, config, open};
 
 /// Model row `n`: every word distinct from every other row's.
 fn row(n: u32) -> Row {
@@ -36,7 +35,12 @@ fn rows(count: u32) -> std::vec::Vec<Row> {
 
 fn process(sim: Sim, n: u64) -> Lent<Sim, StoreAlloc> {
     let alloc = blaze_own::testing::heap().alloc();
-    let cfg = config(FileName::new("store").expect("a name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 9000 + n }, alloc);
+    let cfg = config(
+        FileName::new("store").expect("a name"),
+        &StoreSettings::default(),
+        Facts { boot: Some(1), nonce: 9000 + n },
+        alloc,
+    );
     open(sim, cfg, alloc).expect("the store opens")
 }
 
@@ -59,7 +63,8 @@ const ENTRY: StartHead = StartHead {
 /// Prints "start list: 300 rows round trip, equal bytes on rewrite; another certificate yields 300 symbols only".
 #[test]
 fn rows_round_trip_and_another_certificate_yields_symbols_only() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame =
+        blaze_mem::Frame::with_reserve(1 << 22, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let model = rows(300);
@@ -88,9 +93,13 @@ fn rows_round_trip_and_another_certificate_yields_symbols_only() {
             let want: std::vec::Vec<Symbol> = model.iter().map(|row| row.symbol).collect();
             assert_eq!(got, want, "another certificate's symbols are not the list's, in order");
         }
-        Held::Today(_) => panic!("another certificate's rows were handed out with keys and records: old code could be placed"),
+        Held::Today(_) => panic!(
+            "another certificate's rows were handed out with keys and records: old code could be placed"
+        ),
     }
-    std::println!("start list: 300 rows round trip, equal bytes on rewrite; another certificate yields 300 symbols only");
+    std::println!(
+        "start list: 300 rows round trip, equal bytes on rewrite; another certificate yields 300 symbols only"
+    );
 }
 
 /// Asserts: `Rows` takes 8,192 rows and refuses the 8,193rd naming its symbol; `encode` of
@@ -98,7 +107,8 @@ fn rows_round_trip_and_another_certificate_yields_symbols_only() {
 /// Prints "start list: 8192 rows kept, row 8193 refused by its symbol".
 #[test]
 fn the_cap_refuses_row_8193_by_name() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 24, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame =
+        blaze_mem::Frame::with_reserve(1 << 24, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut kept = Rows::new_in(alloc);
@@ -108,7 +118,11 @@ fn the_cap_refuses_row_8193_by_name() {
     }
     assert!(kept.is_full());
     let past = row(limit);
-    assert_eq!(kept.push(past), Err(CapError::Full { symbol: past.symbol }), "row 8,193 was taken or refused without its name");
+    assert_eq!(
+        kept.push(past),
+        Err(CapError::Full { symbol: past.symbol }),
+        "row 8,193 was taken or refused without its name"
+    );
     let mut over = rows(limit);
     over.push(past);
     let mut bytes = { Scratch::new(alloc) };
@@ -129,7 +143,8 @@ fn the_cap_refuses_row_8193_by_name() {
 /// Prints "start list: every truncation and overlong input refused by kind".
 #[test]
 fn truncated_or_oversized_input_is_a_typed_error() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 23, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame =
+        blaze_mem::Frame::with_reserve(1 << 23, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut bytes = { Scratch::new(alloc) };
@@ -138,13 +153,18 @@ fn truncated_or_oversized_input_is_a_typed_error() {
     for cut in 0..whole.len() {
         match read(&whole[..cut], alloc) {
             Err(ReadError::Short { len }) => assert!(cut < HEAD && len == cut),
-            Err(ReadError::Length { len, want }) => assert!(cut >= HEAD && len == cut && want == whole.len()),
+            Err(ReadError::Length { len, want }) => {
+                assert!(cut >= HEAD && len == cut && want == whole.len())
+            }
             other => panic!("a list cut at {cut} of {} read as {other:?}", whole.len()),
         }
     }
     let mut long = std::vec::Vec::from(whole);
     long.push(0);
-    assert_eq!(read(&long, alloc).map(|_| ()), Err(ReadError::Length { len: whole.len() + 1, want: whole.len() }));
+    assert_eq!(
+        read(&long, alloc).map(|_| ()),
+        Err(ReadError::Length { len: whole.len() + 1, want: whole.len() })
+    );
     let huge = std::vec![0u8; LONGEST + 1];
     assert_eq!(read(&huge, alloc).map(|_| ()), Err(ReadError::Oversized { len: LONGEST + 1 }));
     let mut magic = std::vec::Vec::from(whole);
@@ -157,7 +177,11 @@ fn truncated_or_oversized_input_is_a_typed_error() {
     // is reported as old at its head and remade, never read on to fail at an entry.
     let mut older = std::vec::Vec::from(whole);
     older[8..12].copy_from_slice(&(VERSION - 1).to_le_bytes());
-    assert_eq!(read(&older, alloc).map(|_| ()), Err(ReadError::Old { found: VERSION - 1 }), "the previous version's list was read, or refused as something else");
+    assert_eq!(
+        read(&older, alloc).map(|_| ()),
+        Err(ReadError::Old { found: VERSION - 1 }),
+        "the previous version's list was read, or refused as something else"
+    );
     let mut count = std::vec::Vec::from(whole);
     let too_many = u32::try_from(MOST_ROWS + 1).expect("oversized row count");
     count[12..16].copy_from_slice(&too_many.to_le_bytes());
@@ -167,23 +191,41 @@ fn truncated_or_oversized_input_is_a_typed_error() {
     let unknown = (0u32..).find(|&word| word_form(word).is_none()).expect("a word no form has");
     let mut form = std::vec::Vec::from(whole);
     form[48..52].copy_from_slice(&unknown.to_le_bytes());
-    assert_eq!(read(&form, alloc).map(|_| ()), Err(ReadError::Form { found: unknown }), "an entry form no launcher has was read");
+    assert_eq!(
+        read(&form, alloc).map(|_| ()),
+        Err(ReadError::Form { found: unknown }),
+        "an entry form no launcher has was read"
+    );
     let mut word = std::vec::Vec::from(whole);
     word[84..88].copy_from_slice(&2u32.to_le_bytes());
-    assert_eq!(read(&word, alloc).map(|_| ()), Err(ReadError::Personality { found: 2 }), "a personality word past 1 was read");
+    assert_eq!(
+        read(&word, alloc).map(|_| ()),
+        Err(ReadError::Personality { found: 2 }),
+        "a personality word past 1 was read"
+    );
     let mut stray = std::vec::Vec::from(whole);
     stray[84..88].copy_from_slice(&0u32.to_le_bytes());
-    assert_eq!(read(&stray, alloc).map(|_| ()), Err(ReadError::Personality { found: 0 }), "no routine with a symbol that is not zero was read");
+    assert_eq!(
+        read(&stray, alloc).map(|_| ()),
+        Err(ReadError::Personality { found: 0 }),
+        "no routine with a symbol that is not zero was read"
+    );
     let none = StartHead { personality: None, ..ENTRY };
     let mut unnamed = { Scratch::new(alloc) };
     ({ encode_lines(&TODAY, none, &rows(1), &mut unnamed) }).expect("1 row");
     match read(unnamed.as_slice(), alloc).expect("a list naming no routine").under(&TODAY) {
-        Held::Today(today) => assert_eq!(today.head(), none, "a head naming no routine read back as another"),
+        Held::Today(today) => {
+            assert_eq!(today.head(), none, "a head naming no routine read back as another")
+        }
         Held::Other(_) => panic!("today's certificate read as another"),
     }
     let mut twice = { Scratch::new(alloc) };
-    ({ encode_lines(&TODAY, ENTRY, &[row(1), row(2), row(1)], &mut twice) }).expect("the encoder does not dedup");
-    assert_eq!(read(twice.as_slice(), alloc).map(|_| ()), Err(ReadError::Twice { symbol: row(1).symbol }));
+    ({ encode_lines(&TODAY, ENTRY, &[row(1), row(2), row(1)], &mut twice) })
+        .expect("the encoder does not dedup");
+    assert_eq!(
+        read(twice.as_slice(), alloc).map(|_| ()),
+        Err(ReadError::Twice { symbol: row(1).symbol })
+    );
     std::println!("start list: every truncation and overlong input refused by kind");
 }
 
@@ -195,12 +237,15 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     use blaze_ids::producer::Producers;
     use blaze_ladder::run::{OverflowChecks, Panic};
 
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame =
+        blaze_mem::Frame::with_reserve(1 << 22, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let isa = Isa { arch: Arch::Arm64, os: Os::MacOs, lse: true };
     let producer = Producers::for_tests(b"launch test").get();
-    let builder = crate::run_parent::builder_for("2024", OverflowChecks::On, Panic::Unwind, producer, isa).expect("a run builder");
+    let builder =
+        crate::run_parent::builder_for("2024", OverflowChecks::On, Panic::Unwind, producer, isa)
+            .expect("a run builder");
     let root = "hello/src/main.rs";
     let name = ListName::for_launch(root, &TODAY, &builder);
     let other = ListName::for_launch(root, &OTHER, &builder);
@@ -213,11 +258,10 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     assert_ne!(name, ListName::for_launch(root, &TODAY, &changed));
     let mut first = { Scratch::new(alloc) };
     ({ encode_lines(&TODAY, ENTRY, &rows(5), &mut first) }).expect("5 rows");
-    let cx = test_cx();
     let lent = process(Sim::new(1, Faults::default()), 1);
     assert_eq!(held(&lent, &name).expect("a read"), None, "a list before any was written");
     assert_eq!(write(&lent, &name, None, first.as_slice()).expect("a write"), Wrote::Written);
-    after_answer(&cx, &lent, 0).expect("the commit after the answer");
+    after_answer(&lent, 0).expect("the commit after the answer");
     let lent = process(back(lent), 2);
     let kept = held(&lent, &name).expect("a read").expect("the list written");
     assert_eq!(kept, first.as_slice(), "the next process read other bytes");
@@ -228,7 +272,7 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     ({ encode_lines(&OTHER, ENTRY, &rows(2), &mut second) }).expect("2 rows");
     assert_eq!(held(&lent, &other).expect("a read"), None, "B inherited A's descriptor");
     assert_eq!(write(&lent, &other, None, second.as_slice()).expect("a write"), Wrote::Written);
-    after_answer(&cx, &lent, 0).expect("the commit after the answer");
+    after_answer(&lent, 0).expect("the commit after the answer");
     let lent = process(back(lent), 3);
     for (certificate, count) in [(TODAY, 5), (OTHER, 2)] {
         let key = ListName::for_launch(root, &certificate, &builder);
@@ -237,6 +281,9 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
             panic!("another certificate displaced this generation");
         };
         assert_eq!(today.head(), ENTRY);
-        assert!(today.groups().map(|group| group.code()).eq((0..count).map(row)), "missing or changed placement groups");
+        assert!(
+            today.groups().map(|group| group.code()).eq((0..count).map(row)),
+            "missing or changed placement groups"
+        );
     }
 }

@@ -57,7 +57,7 @@ pub struct StartupImage {
 /// of a must-handle error is a second obligation, and the copied-from one is dropped (each
 /// `return Err(ImageError::..)` of `decode_in` was a finding while it was `Copy`).
 #[derive(Clone, PartialEq, Eq, Debug)]
-// An error of this type is propagated, matched by variant, or given to bstd::error::ignored (errors-must-be-handled.md).
+// An error of this type is propagated or matched by variant.
 // #[blaze::must_handle]
 pub enum ImageError {
     /// Shorter than its header or than the rows it says it holds.

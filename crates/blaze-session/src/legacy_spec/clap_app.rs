@@ -202,7 +202,7 @@ impl<'a> Parsed<'a> {
                                 .is_some_and(|tail| tail.starts_with('='))
                         })
                     }) {
-                        return Some(&token[2..]);
+                        return Some(&token[3..]);
                     }
                     return Some(&token[start..start + value.len()]);
                 }
@@ -356,7 +356,7 @@ mod tests {
 
             let words = ["run", "-p=foo", "--", "--user-flag", "value"];
             let parsed = parse(&words).unwrap();
-            assert_eq!(parsed.opt("package"), Some("=foo"));
+            assert_eq!(parsed.opt("package"), Some("foo"));
             assert_eq!(parsed.passthrough(), &["--user-flag", "value"]);
     }
 

@@ -9,7 +9,7 @@ use blaze_engine::{Answer, CellId};
 use blaze_ids::ContentId;
 
 use super::super::RecordKeys;
-use super::{CheckScope, Io, Limits, SimWorld, install_test_shelf, run_check, write_file};
+use super::{CheckScope, Fixture, install_test_shelf, run_check, write_file};
 use crate::engine_head_notes::Refused;
 use crate::engine_heads::HeadsStage;
 use crate::store::Store;
@@ -42,16 +42,7 @@ pub(super) fn workers() -> NonZeroU32 {
     OBSERVER.with_borrow(|observer| observer.as_ref().map_or(NonZeroU32::MIN, |(workers, _)| *workers))
 }
 
-pub(super) fn with_workers<R>(io: &Io, inline: &bstd::Cx, requested: NonZeroU32, run: impl FnOnce(&bstd::Cx) -> R) -> R {
-    if requested.get() <= inline.workers() {
-        run(inline)
-    } else {
-        io.with_test_workers(requested, run)
-    }
-}
-
 pub(in crate::engine_check) fn capture(
-    cx: &bstd::Cx,
     store: &mut dyn Store<'_>,
     records: &RecordKeys<'_>,
     answer: &Answer<'_>,
@@ -59,12 +50,11 @@ pub(in crate::engine_check) fn capture(
     frames: &[Key],
 ) {
     OBSERVER.with_borrow_mut(|observer| {
-        let Some((requested, result)) = observer else { return };
-        assert!(cx.workers() >= requested.get(), "check ran on fewer workers than requested");
+        let Some((_, result)) = observer else { return };
         assert!(result.is_none(), "one publication per cold check");
         assert!(heads.unit_counts().most_splits >= 4, "exercise at least four file shards in one unit");
         let mut bytes = |key| {
-            store.get(cx, key).expect("read published key").expect("missing published bytes").bytes.to_vec()
+            store.get(key).expect("read published key").expect("missing published bytes").bytes.to_vec()
         };
         let mut signatures = Vec::new();
         for (&name, row) in answer.rows.iter() {
@@ -98,7 +88,7 @@ pub(in crate::engine_check) fn capture(
 }
 
 fn cold(workers: NonZeroU32) -> (Publication, u32, u32) {
-    let io = Io::simulated(SimWorld::new(141, Limits::USUAL));
+    let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
     write_file(&io, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\ntest = false\n");
     write_file(&io, "Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n");

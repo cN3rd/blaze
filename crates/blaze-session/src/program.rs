@@ -1,4 +1,4 @@
-//! `blaze run`'s program, after its check: the package's source files read through bstd and
+//! `blaze run`'s program, after its check: the package's source files read from the checkout and
 //! handed to the program's own process (own_process.rs `run_own`; run.md "Every program runs
 //! in the child"), whose functions run_parent.rs's `CommandFront` makes from records as they
 //! are reached. A reached function this build cannot make is a stub: the program runs, and
@@ -10,41 +10,59 @@ use blaze_ladder::run::OverflowChecks;
 use blaze_manifest::layout::panic;
 use blaze_manifest::layout::profile::{self, BuiltinProfile};
 use blaze_manifest::layout::ManifestId;
-use blaze_own::cap::String;
-use bstd::Cx;
-use bstd::clock::Clock;
-use bstd::env::Env;
-use bstd::fs::{Dir, Fs, ReadWrite};
-use bstd::host::Host;
-use bstd::mem::{Bytes, Frame};
-use bstd::out::Out;
+use blaze_mem::Frame;
+use std::path::Path;
 
 use crate::CliError;
 
 /// What `blaze run` hands the program: the specific capabilities the launcher uses (`fs`, `env`,
 /// `host`, `clock`, `out`, `err`), which program (`-p`, `--bin`: run_package.rs), whether `--open`
-/// asked to open the Explore web page, the grants named on its command line (`--grant name=value`,
-/// run.md), and the words after `--`.
+/// asked to open the Explore web page, and the words after `--`.
 pub struct Launch<'a> {
-    pub fs: &'a Fs,
-    pub env: Option<&'a Env>,
-    pub host: &'a Host,
-    pub clock: &'a Clock,
-    pub out: &'a Out,
-    pub err: &'a Out,
     pub select: crate::run_package::Select<'a>,
     pub open: blaze_run::viewer::OpenExplore,
     pub live: bool,
-    pub grants: &'a [(&'a str, &'a str)],
-    pub grants_specs: &'a [&'a str],
-    pub raw_grants: &'a [&'a str],
     pub pgo_profile: Option<&'a str>,
     pub args: &'a [&'a str],
+    pub grants_wire: Option<&'a str>,
 }
 
-/// Runs the package at `root`: the status `main` ended with. A hosted program (its entry bstd's
-/// `bstd_hosted_start`) reaches the world only through the host table made here, over the
-/// command's `Io` and only what `launch` grants; the host lives until the program has returned.
+pub(crate) fn encode_launch_grants_wire_parts(
+    grants_specs: &[&str],
+    raw_grants: &[&str],
+    alloc: blaze_own::Alloc<'_>,
+) -> Result<Option<blaze_own::cap::String>, crate::grant_spec::GrantSpecError> {
+    if grants_specs.is_empty() && raw_grants.is_empty() {
+        return Ok(None);
+    }
+    let mut spec = crate::grant_spec::GrantSpec::new_in(alloc);
+    for raw in grants_specs {
+        let loaded = crate::grant_spec::load_grants_spec(raw, alloc)?;
+        spec.try_merge(&loaded)?;
+    }
+    for raw in raw_grants {
+        spec.parse_shorthand(raw)?;
+    }
+    spec.encode_wire(alloc).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn encode_grants_wire_encodes_capabilities() {
+        let alloc = blaze_own::testing::heap().alloc();
+        assert_eq!(super::encode_launch_grants_wire_parts(&[], &[], alloc).unwrap(), None);
+        let cap = super::encode_launch_grants_wire_parts(&[], &["fs=ro:.", "net=example.com:443"], alloc)
+            .unwrap().expect("capability wire");
+        assert_eq!(cap.as_str(), "1:fs-read=.,net=example.com:443");
+        let combined = super::encode_launch_grants_wire_parts(
+            &[r#"{"fs":{"ro":["."]},"env":["PATH"]}"#], &["time"], alloc,
+        ).unwrap().expect("merged capability wire");
+        assert_eq!(combined.as_str(), "1:fs-read=.,env=PATH,time");
+    }
+}
+
+/// Runs the package at `root`: the status `main` ended with, in its own process.
 ///
 /// Its files are the root package's `src/` folder, listed: the program starts beside its check
 /// (`Gate::Beside`), before the walk has opened a file, so the walk's rows are
@@ -71,15 +89,14 @@ const RUN_VERIFIED_DOMAIN: &str = "blaze run verified cache 1";
 
 /// Builds the `dev`-profile code [`blaze_ladder::code_records::Builder`] for `picked` on this host.
 pub(crate) fn run_builder(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     edition: &str,
     producer: blaze_ids::producer::ProducerId<blaze_ids::producer::CodeBuilder>,
     heap: &'static blaze_own::Heap,
     frame: &Frame,
 ) -> Result<blaze_ladder::code_records::Builder, CliError> {
-    let overflow = dev_overflow(cx, root, frame)?;
-    let panic = dev_panic(cx, root, frame)?;
+    let overflow = dev_overflow(root, frame)?;
+    let panic = dev_panic(root, frame)?;
     let parent = move |why| CliError::OwnProcess(blaze_own::Box::new_in(crate::own_process::OwnError::Parent(why), heap.alloc()));
     let isa = crate::run_parent::isa().map_err(parent)?;
     crate::run_parent::builder_for(edition, overflow, panic, producer, isa).map_err(parent)
@@ -88,8 +105,7 @@ pub(crate) fn run_builder(
 #[expect(unused_variables, reason = "`units` waits for the image path that loads the program from its records")]
 #[expect(clippy::too_many_arguments, reason = "the run's edge: each argument one handle or fact of it")]
 pub(crate) fn run<'h>(
-    cx: &Cx,
-    root: &'h Dir<ReadWrite>,
+    root: &'h Path,
     launch: &Launch<'_>,
     picked: &crate::run_package::Program<'_>,
     program_unit: blaze_id::CrateItemKey,
@@ -131,7 +147,6 @@ pub(crate) fn run<'h>(
     heap: &'static blaze_own::Heap,
     frame: &Frame,
 ) -> Result<u8, CliError> {
-    let cx = cx.span("blaze run: the program");
     let run_verified_id = blaze_ids::ContentId::of(RUN_VERIFIED_DOMAIN, &pgo_keys.start_list().id().0);
     let mut verified = crate::test_cache::VerifiedCache::new(heap.alloc());
     if let Err(why) = verified.load_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest) {
@@ -142,13 +157,12 @@ pub(crate) fn run<'h>(
     }
     // EVERY program runs in its own process under the lazy parent (own_process.rs, D103, D124;
     // run.md "Every program runs in the child"), and nothing of it is built here: its start
-    // (the roots: bstd's hosted entry, a C `main`, the shim of a Rust program with std, or
-    // `main` called directly) is read from the names records only when today's start list does
+    // (the roots: a C `main`, the shim of a Rust program with std, or `main` called directly)
+    // is read from the names records only when today's start list does
     // not give it, and each function is found or made at its first call. Its status is the
     // program's, unchanged; a failure of the parent's own is `CliError::OwnProcess`, which
     // `run` ends with `NOT_RUN` (main.rs).
     let roots = blaze_own::Erased::new(frame);
-    let grants_wire = encode_launch_grants_wire_for(launch, roots.handle())?;
     // The Rust fns the program's C calls are roots of its walk (run_parent.rs `CommandFront`).
     let exports = native.map_or(&[][..], |send| send.items);
     // The make watch's clock starts here, at the command's edge (rule 75).
@@ -159,7 +173,6 @@ pub(crate) fn run<'h>(
     front_builder.producer = pgo_keys.producer();
     let front = crate::run_parent::CommandFront::new(root, names, ids, typed, front_builder, heap, roots.handle(), watch, exports, make_watch, Some(verified), backing_heads, Some(backing_poly_code), impl_shelf);
     crate::own_process::run_own(
-        &cx,
         launch,
         picked,
         program_unit,
@@ -171,7 +184,6 @@ pub(crate) fn run<'h>(
         today,
         pgo_keys,
         overrides,
-        grants_wire.as_ref().map(|wire| wire.as_str()),
         run_verified_id,
         closed_crates_digest,
         counted,
@@ -180,66 +192,6 @@ pub(crate) fn run<'h>(
         frame,
     )
     .map_err(move |error| CliError::OwnProcess(blaze_own::Box::new_in(error, heap.alloc())))
-}
-
-/// Encodes the child process's `__BLAZE_GRANTS` wire string from parsed CLI `flags` via
-/// [`crate::host_grants::build_grant_spec`]:
-/// - Returns `Ok(Some(wire))` whenever any `--grants` policy or capability `--grant` shorthand was
-///   configured;
-/// - Returns `Ok(None)` when no capability grants are configured.
-pub(crate) fn encode_grants_wire<'a>(
-    flags: &crate::Flags<'_>,
-    alloc: blaze_own::Alloc<'a>,
-) -> Result<Option<String>, CliError> {
-    let (spec, any_specified) = crate::host_grants::build_grant_spec(flags, alloc)?;
-    if !any_specified {
-        return Ok(None);
-    }
-    let wire = spec.encode_wire(alloc).map_err(CliError::GrantSpec)?;
-    Ok(Some(wire))
-}
-
-/// Encodes `__BLAZE_GRANTS` for `launch` (forwarding `--grants` JSON specs,
-/// raw `--grant` shorthands including bare tokens like `all`/`time`, and fallback `(k, v)` pairs,
-/// and builds the resulting wire value).
-pub(crate) fn encode_launch_grants_wire_for<'a>(
-    launch: &Launch<'_>,
-    alloc: blaze_own::Alloc<'a>,
-) -> Result<Option<String>, CliError> {
-    encode_launch_grants_wire_parts(launch.grants, launch.grants_specs, launch.raw_grants, alloc)
-}
-
-/// Builds the `__BLAZE_GRANTS` wire string from `Launch`'s grant slices
-/// through [`encode_grants_wire`] / [`crate::host_grants::build_grant_spec`].
-fn encode_launch_grants_wire_parts<'a>(
-    launch_grants: &[(&str, &str)],
-    grants_specs: &[&str],
-    raw_grants: &[&str],
-    alloc: blaze_own::Alloc<'a>,
-) -> Result<Option<String>, CliError> {
-    let joined = {
-        let mut joined = crate::guarded::Scratch::with_capacity(if raw_grants.is_empty() { launch_grants.len() } else { 0 }, alloc);
-        if raw_grants.is_empty() {
-            for &(name, value) in launch_grants {
-                joined.push(crate::guarded::format_scratch(alloc, format_args!("{name}={value}")));
-            }
-        }
-        joined
-    };
-    let mut flags = crate::Flags::empty();
-    for &spec in grants_specs {
-        flags.grants_specs.push(spec);
-    }
-    if !raw_grants.is_empty() {
-        for &raw in raw_grants {
-            flags.raw_grants.push(raw);
-        }
-    } else {
-        for item in joined.iter() {
-            flags.raw_grants.push(item.as_str());
-        }
-    }
-    encode_grants_wire(&flags, alloc)
 }
 
 /// The exit status of `blaze run` and `blaze test` for every failure before the program starts
@@ -254,22 +206,22 @@ pub(crate) const NOT_RUN: u8 = 125;
 /// manifest (`Cargo.toml` at `root`, the checkout's root, where the layout reads the workspace
 /// from; a member's own `[profile]` is not read, as cargo reads only the root's) says otherwise
 /// under `[profile.dev]` (blaze-manifest `layout::profile`).
-pub fn dev_overflow(cx: &Cx, root: &Dir<ReadWrite>, frame: &Frame) -> Result<OverflowChecks, CliError> {
-    profile_overflow(cx, root, BuiltinProfile::Dev, frame)
+pub fn dev_overflow(root: &Path, frame: &Frame) -> Result<OverflowChecks, CliError> {
+    profile_overflow(root, BuiltinProfile::Dev, frame)
 }
 
 /// The `release` profile's `overflow-checks` (decision D101), which `blaze export` builds the
 /// program with: off, unless the workspace root's manifest explicitly enables it under
 /// `[profile.release]`.
-pub fn release_overflow(cx: &Cx, root: &Dir<ReadWrite>, frame: &Frame) -> Result<OverflowChecks, CliError> {
-    profile_overflow(cx, root, BuiltinProfile::Release, frame)
+pub fn release_overflow(root: &Path, frame: &Frame) -> Result<OverflowChecks, CliError> {
+    profile_overflow(root, BuiltinProfile::Release, frame)
 }
 
-fn profile_overflow(cx: &Cx, root: &Dir<ReadWrite>, which: BuiltinProfile, frame: &Frame) -> Result<OverflowChecks, CliError> {
+fn profile_overflow(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result<OverflowChecks, CliError> {
     let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
     let root_manifest = crate::units::active_root_manifest(frame);
-    let mut bytes = Bytes::new_in(frame, "the root manifest");
-    crate::sweep::read_checkout_file(cx, root, root_manifest, &mut bytes)?;
+    let mut bytes = std::vec::Vec::new();
+    crate::sweep::read_checkout_file(root, root_manifest, &mut bytes)?;
     let text = core::str::from_utf8(bytes.as_slice())
         .map_err(|why| refused(&format_args!("the root manifest {root_manifest} is not UTF-8: {why}")))?;
     let erased = blaze_own::Erased::new(frame);
@@ -282,21 +234,21 @@ fn profile_overflow(cx: &Cx, root: &Dir<ReadWrite>, which: BuiltinProfile, frame
 /// root's manifest says `[profile.dev] panic = "abort"` (Rust's rule: no `panic` key unwinds;
 /// blaze-manifest `layout::panic`, which refuses any other value naming the manifest, the
 /// profile and the value). Not read for a test build (blaze-world `panic::TEST_PROFILE`).
-pub fn dev_profile_panic(cx: &Cx, root: &Dir<ReadWrite>, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
-    profile_panic(cx, root, BuiltinProfile::Dev, frame)
+pub fn dev_profile_panic(root: &Path, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
+    profile_panic(root, BuiltinProfile::Dev, frame)
 }
 
 /// The `release` profile's `panic` (UNWIND.md 3.1), which `blaze export` reads from
 /// `[profile.release]` in the workspace root's manifest (`unwind` unless `panic = "abort"`).
-pub fn release_profile_panic(cx: &Cx, root: &Dir<ReadWrite>, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
-    profile_panic(cx, root, BuiltinProfile::Release, frame)
+pub fn release_profile_panic(root: &Path, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
+    profile_panic(root, BuiltinProfile::Release, frame)
 }
 
-fn profile_panic(cx: &Cx, root: &Dir<ReadWrite>, which: BuiltinProfile, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
+fn profile_panic(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
     let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
     let root_manifest = crate::units::active_root_manifest(frame);
-    let mut bytes = Bytes::new_in(frame, "the root manifest");
-    crate::sweep::read_checkout_file(cx, root, root_manifest, &mut bytes)?;
+    let mut bytes = std::vec::Vec::new();
+    crate::sweep::read_checkout_file(root, root_manifest, &mut bytes)?;
     let text = core::str::from_utf8(bytes.as_slice())
         .map_err(|why| refused(&format_args!("the root manifest {root_manifest} is not UTF-8: {why}")))?;
     let erased = blaze_own::Erased::new(frame);
@@ -305,40 +257,6 @@ fn profile_panic(cx: &Cx, root: &Dir<ReadWrite>, which: BuiltinProfile, frame: &
 
 /// The program's strategy for the record run of `blaze run` (`own_process::run_own`'s caller
 /// passes it): the target-side program unit's, a binary, by blaze-world's one function.
-pub fn dev_panic(cx: &Cx, root: &Dir<ReadWrite>, frame: &Frame) -> Result<blaze_ladder::run::Panic, CliError> {
-    Ok(blaze_ladder::panic_strategy::of_profile(dev_profile_panic(cx, root, frame)?))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::encode_launch_grants_wire_parts;
-
-    #[test]
-    fn encode_grants_wire_encodes_capabilities() {
-        let alloc = blaze_own::testing::heap().alloc();
-        // Local checkout with no grants: no `__BLAZE_GRANTS` env var emitted.
-        assert_eq!(encode_launch_grants_wire_parts(&[], &[], &[], alloc).expect("local empty"), None);
-        // Pure bstd hosted `<param>=whole` is skipped for `__BLAZE_GRANTS`.
-        assert_eq!(encode_launch_grants_wire_parts(&[("files", "whole")], &[], &[], alloc).expect("hosted local"), None);
-        // Capability grant shorthand encodes via `host_grants::build_grant_spec`.
-        let cap = encode_launch_grants_wire_parts(&[("fs", "ro:."), ("net", "example.com:443")], &[], &[], alloc)
-            .expect("cap grants")
-            .expect("wire");
-        assert!(cap.as_str().as_bytes().starts_with(crate::grant_spec::VERSION_PREFIX), "got: {}", cap.as_str());
-        assert!(cap.as_str().contains("fs-read=."), "got: {}", cap.as_str());
-        assert!(cap.as_str().contains("net=example.com:443"), "got: {}", cap.as_str());
-        // Unified `--grants '{...}'` + bare `--grant time` merges additively.
-        let json_and_bare = encode_launch_grants_wire_parts(
-            &[],
-            &["{\"fs\":{\"ro\":[\".\"]},\"env\":[\"PATH\"]}"],
-            &["time"],
-            alloc,
-        )
-        .expect("json + bare grant")
-        .expect("wire");
-        assert!(json_and_bare.as_str().contains("fs-read=."), "got: {}", json_and_bare.as_str());
-        assert!(json_and_bare.as_str().contains("env=PATH"), "got: {}", json_and_bare.as_str());
-        assert!(json_and_bare.as_str().contains("time"), "got: {}", json_and_bare.as_str());
-    }
-
+pub fn dev_panic(root: &Path, frame: &Frame) -> Result<blaze_ladder::run::Panic, CliError> {
+    Ok(blaze_ladder::panic_strategy::of_profile(dev_profile_panic(root, frame)?))
 }

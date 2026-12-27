@@ -13,12 +13,8 @@
 //! equal second counted `twice`, other bytes refused. CONTROL: the planted "second write wins"
 //! (`OncePlant::SecondWins`) is caught.
 
-use bstd::int::Int as _;
-use super::engine_check_tests::{engine_opts, entries, opts};
-use super::{
-    BUDGET, Content, Durable, Io, Limits, Path, SHELF_CFG, SimWorld, Status, TASK_FRAME, engine_check, graph,
-    stdout, toolchain, write,
-};
+use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, stdout_world as stdout, write_world as write};
+use super::{SHELF_CFG, engine_check, graph, toolchain};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::string::String as Label;
@@ -45,8 +41,8 @@ const A_LIB_BODY: &str = "pub struct Point {\n    pub x: u32,\n}\n\npub fn make(
 const A_LIB_FIELD: &str = "pub struct Point {\n    pub x: u32,\n    pub y: u32,\n}\n\npub fn make(p: Point) -> Point {\n    p\n}\n\npub fn twice(p: Point, q: Point) -> u32 {\n    p.x + q.x\n}\n";
 const B_LIB: &str = "pub type Num = u32;\npub type Word = u32;\npub struct Holder {\n    pub p: a::Point,\n}\n\npub fn wrap(p: a::Point) -> Holder {\n    Holder { p }\n}\n\npub fn first(h: &Holder) -> Word {\n    h.p.x\n}\n\npub fn again(p: a::Point) -> a::Point {\n    a::make(p)\n}\n";
 
-fn two_members(seed: u64) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn two_members(_seed: u64) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "a/Cargo.toml", A_MANIFEST);
     write(&io, "a/src/lib.rs", A_LIB);
@@ -63,8 +59,8 @@ const DIRECTORY_ITEMS: &str = concat!(
     "pub fn read() -> u8 { Value::number() }\n",
 );
 
-pub(super) fn module_members(physical: &str, items: &str, a_lib: &str, b_lib: &str) -> Io {
-    let io = Io::simulated(SimWorld::new(47, Limits::USUAL));
+pub(super) fn module_members(physical: &str, items: &str, a_lib: &str, b_lib: &str) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "a/Cargo.toml", A_MANIFEST);
     write(&io, "b/Cargo.toml", B_MANIFEST);
@@ -83,14 +79,14 @@ pub(super) struct ModuleReads {
     pub(super) a_test: [u8; 8],
 }
 
-pub(super) fn module_reads(io: &Io, physical: &str, slot: &str, text: &str) -> ModuleReads {
+pub(super) fn module_reads(io: &TestWorld, physical: &str, slot: &str, text: &str) -> ModuleReads {
     use crate::store::Store as _;
     use blaze_world::crate_list::CrateGraph as _;
 
-    super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
-        let (kept, _) = crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared()).expect("open answer").expect("read answer");
+    super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open answer").expect("read answer");
         let rows = &kept.answer.rows;
         let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, opts.heap.alloc());
         let planned: BTreeSet<_> = outline.items().iter()
@@ -104,7 +100,7 @@ pub(super) fn module_reads(io: &Io, physical: &str, slot: &str, text: &str) -> M
         let mut owners = BTreeMap::new();
         for (name, row) in rows.iter().filter(|(name, _)| name.kind == Kind::Signature) {
             assert!(!row.failed && row.findings == 0, "signature {name} failed");
-            let held = store.get(cx, kept.records[name]).expect("open signature record").expect("stored signature");
+            let held = store.get(kept.records[name]).expect("open signature record").expect("stored signature");
             let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(held.bytes).expect("read signature record") else { panic!("expected a whole Signature record") };
             crate::engine_seeds::each_run(view.payload, &mut |tag, cell, at, len| {
                 let frozen = FrozenHead::read(&view.payload[at..at + len]).expect("frozen run");
@@ -128,7 +124,7 @@ pub(super) fn module_reads(io: &Io, physical: &str, slot: &str, text: &str) -> M
 
         // Both b units depend on the same ordinary library of a. The other unit rooted at
         // a/src/lib.rs is a's test harness. This labels owners independently of the run tags.
-        let graph = store.get(cx, kept.records[&Name::unit_graph()]).expect("open graph").expect("stored graph");
+        let graph = store.get(kept.records[&Name::unit_graph()]).expect("open graph").expect("stored graph");
         let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(graph.bytes).expect("read graph") else { panic!("expected a whole unit graph") };
         let list = crate::graph_payload::sections(view.payload).expect("graph sections").crates().expect("crate list").expect("workspace members");
         let members = |path: &'static str| (0..list.len()).filter(|&at| list.member(at) && list.root(at).strip_prefix("/0/") == Some(path)).collect::<std::vec::Vec<_>>();
@@ -163,14 +159,14 @@ impl ModuleReads {
     }
 }
 
-pub(super) fn module_checked(io: &Io, units: HeadUnits, listings: ListingsPlant) -> engine_check::Checked {
+pub(super) fn module_checked(io: &TestWorld, units: HeadUnits, listings: ListingsPlant) -> engine_check::Checked {
     let mut o = opts(io, 2, true);
     // The directory fixtures use ADTs. Their borrow checks need core's Copy and Drop facts.
     let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, o.heap.alloc());
     for (name, bytes) in files {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("fixture shelf write context");
-        let path = Path::new(&format!("h/{}/{name}", toolchain::SHELF)).expect("fixture shelf path");
-        io.need_fs().expect("files").root().publish(&cx, &path, Content::bytes(&bytes), Durable::No).expect("write fixture shelf");
+        let path = io.home().join(toolchain::SHELF).join(name);
+        std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
+        std::fs::write(path, bytes).expect("write fixture shelf");
     }
     o.toolchain = id;
     o.head_units = units;
@@ -182,7 +178,7 @@ pub(super) fn clean_module(checked: &engine_check::Checked) {
     assert_eq!(checked.seeds.bodies.refused, 0, "{:?}", checked.bodies.0);
     assert!(checked.bodies.1 >= 3, "at least the three reader bodies checked clean: {:?}", checked.bodies.0);
     assert!(checked.bodies.0.is_empty(), "{:?}", checked.bodies.0);
-    assert_ne!(checked.status.0, Status::FAILED.0);
+    assert_ne!(checked.status, 1);
 }
 
 pub(super) fn path_plant_refused(checked: &engine_check::Checked, slot: &str, physical: &str) {
@@ -242,7 +238,7 @@ fn a_head_selecting_a_trait_constant_reads_the_dependency_head_cells() {
     let checked = module_checked(&io, HeadUnits::Each, ListingsPlant::Rule);
     assert_eq!(checked.seeds.bodies.refused, 0, "{:?}", checked.bodies.0);
     assert!(checked.bodies.0.is_empty() && checked.bodies.1 >= 2, "{:?}", checked.bodies);
-    assert_ne!(checked.status.0, Status::FAILED.0);
+    assert_ne!(checked.status, 1);
 
     // Selecting the impl reads Marker's coherence marks and Width's parameters. Both
     // units of b depend on the ordinary library of a. The caller consumes the frozen
@@ -267,7 +263,7 @@ struct Said {
 
 impl Said {
     fn same_answer(&self, other: &Said) -> bool {
-        self.ids == other.ids && self.lines == other.lines && self.checked.status.0 == other.checked.status.0
+        self.ids == other.ids && self.lines == other.lines && self.checked.status == other.checked.status
     }
 
     fn once(&self) -> OnceCounts {
@@ -280,7 +276,7 @@ impl Said {
 }
 
 /// One request on 2 workers, its head tasks over `sources`.
-fn request(io: &Io, fresh: bool, sources: Sources, units: HeadUnits) -> Said {
+fn request(io: &TestWorld, fresh: bool, sources: Sources, units: HeadUnits) -> Said {
     let mut o = opts(io, 2, fresh);
     o.head_sources = sources;
     o.head_units = units;
@@ -313,7 +309,7 @@ impl OnceCounts {
     }
 }
 
-fn observed_request(io: &Io, sources: Sources, units: HeadUnits) -> (Said, UnitReads) {
+fn observed_request(io: &TestWorld, sources: Sources, units: HeadUnits) -> (Said, UnitReads) {
     UNIT_READS.set(Some(UnitReads::new()));
     let said = request(io, false, sources, units);
     (said, UNIT_READS.take().expect("observing this request"))
@@ -333,14 +329,14 @@ struct HeadRows {
 }
 
 impl HeadRows {
-    fn cold(io: &Io, files: &[(&str, &str)]) -> Self {
+    fn cold(io: &TestWorld, files: &[(&str, &str)]) -> Self {
         use crate::store::Store as _;
         use blaze_world::crate_list::CrateGraph as _;
 
-        super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
-            let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-            let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("open the cold pointer").expect("a cold answer").expect("read its pointer");
-            let (kept, _) = crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared()).expect("open the cold pages").expect("read the cold rows");
+        super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
+            let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+            let pointer = crate::engine_answer::load_pointer(store, &root).expect("open the cold pointer").expect("a cold answer").expect("read its pointer");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open the cold pages").expect("read the cold rows");
             let longest = kept.answer.rows.iter()
                 .filter(|(name, _)| name.kind == Kind::Signature)
                 .map(|(_, row)| row.reads.len())
@@ -353,7 +349,7 @@ impl HeadRows {
             // The graph distinguishes units of the same crate. Its crate keys also let us
             // name fine cells (including absent Lang and binding lookups) by their real keys.
             let graph = kept.records[&Name::unit_graph()];
-            let held = store.get(cx, graph).expect("open the unit graph").expect("the stored unit graph");
+            let held = store.get(graph).expect("open the unit graph").expect("the stored unit graph");
             let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(held.bytes).expect("read the unit graph") else {
                 panic!("expected a whole unit graph");
             };
@@ -466,9 +462,9 @@ fn check_counts(rows: &HeadRows, sources: Sources, units: &UnitReads, counts: On
     assert_eq!(units.keys().copied().collect::<BTreeSet<_>>(), rows.expected, "{sources:?} cold task/unit coverage");
     let lengths = units.values().flatten().map(ReadSet::len);
     let most = lengths.clone().max().expect("the fixture has head tasks");
-    assert_eq!(most, bstd::int::idx(counts.read_most), "{sources:?} longest unit list");
-    assert_eq!(lengths.clone().count(), bstd::int::idx(counts.read_lists), "{sources:?} unit lists counted");
-    assert_eq!(lengths.map(|n| n.widen_to::<u64>()).sum::<u64>(), counts.read_cells, "{sources:?} total cells counted");
+    assert_eq!(most, usize::try_from(counts.read_most).expect("head count fits"), "{sources:?} longest unit list");
+    assert_eq!(lengths.clone().count(), usize::try_from(counts.read_lists).expect("list count fits"), "{sources:?} unit lists counted");
+    assert_eq!(lengths.map(|n| u64::try_from(n).expect("cell count fits")).sum::<u64>(), counts.read_cells, "{sources:?} total cells counted");
 }
 
 struct ReadDifference {
@@ -557,7 +553,7 @@ fn compare_unit_reads(rows: &HeadRows, head: &UnitReads, job: &UnitReads, head_m
 
 /// The row after an edit: the incremental answer against a fresh check's (rule 21: no row is
 /// fast by being stale), printed with its counts.
-fn row(io: &Io, name: &str, now: &Said) {
+fn row(io: &TestWorld, name: &str, now: &Said) {
     let fresh = request(io, true, Sources::Job, HeadUnits::Each);
     let o = now.once();
     println!(
@@ -577,16 +573,16 @@ fn row(io: &Io, name: &str, now: &Said) {
 
 /// The actual frozen runs, including each unit's record bytes. The row key and the
 /// envelope's read list can change when a spelling resolves through an extra alias.
-pub(super) fn frozen_runs(io: &Io, task: Name) -> (blaze_drive::Key, std::vec::Vec<u8>) {
+pub(super) fn frozen_runs(io: &TestWorld, task: Name) -> (blaze_drive::Key, std::vec::Vec<u8>) {
     use crate::store::Store as _;
 
-    super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (kept, _) = crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared()).expect("open pages").expect("read rows");
+    super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open pages").expect("read rows");
         let row = &kept.answer.rows[&task];
         assert!(!row.failed && row.findings == 0 && !row.defines.is_empty(), "the signature task produced its cells");
-        let held = store.get(cx, kept.records[&task]).expect("open signature record").expect("stored signature");
+        let held = store.get(kept.records[&task]).expect("open signature record").expect("stored signature");
         let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(held.bytes).expect("read signature record") else {
             panic!("expected a whole Signature record");
         };
@@ -694,7 +690,7 @@ fn each_head_is_frozen_once_and_its_readers_follow_its_meaning() {
 fn the_cutoff_oracle_catches_a_dropped_expansion_read() {
     const LIB: &str = "macro_rules! later { () => { macro_rules! nothing { () => {}; } }; }\nlater!();\n";
     let fixture = || {
-        let io = Io::simulated(SimWorld::new(23, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", A_MANIFEST);
         write(&io, "src/lib.rs", LIB);
         io
@@ -742,7 +738,7 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
     const B_READER: &str = "pub fn take(n: a::Num) -> u32 {\n    n\n}\n\npub fn again(p: a::Point) -> a::Point {\n    a::make(p)\n}\n";
 
     let build_world = |a_lib: &str| {
-        let io = Io::simulated(SimWorld::new(71, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", FOUR_WORKSPACE);
         write(&io, "a/Cargo.toml", A_MANIFEST);
         write(&io, "a/src/lib.rs", a_lib);
@@ -754,13 +750,13 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
         write(&io, "d/src/lib.rs", D_LIB);
         io
     };
-    let run_with_shelf = |io: &Io, fresh: bool| {
+    let run_with_shelf = |io: &TestWorld, fresh: bool| {
         let mut o = opts(io, 2, fresh);
         let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, o.heap.alloc());
         for (name, bytes) in files {
-            let cx = io.cx(BUDGET, TASK_FRAME).expect("fixture shelf write context");
-            let path = Path::new(&format!("h/{}/{name}", toolchain::SHELF)).expect("fixture shelf path");
-            io.need_fs().expect("files").root().publish(&cx, &path, Content::bytes(&bytes), Durable::No).expect("write fixture shelf");
+            let path = io.home().join(toolchain::SHELF).join(name);
+            std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
+            std::fs::write(path, bytes).expect("write fixture shelf");
         }
         o.toolchain = id;
         o.head_sources = Sources::Job;
@@ -840,7 +836,7 @@ fn entry(bytes: &'static [u8]) -> Entry<'static> {
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> &'static blaze_own::Heap {
-    let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
+    let io = TestWorld::new();
     opts(&io, 2, false).heap
 }
 

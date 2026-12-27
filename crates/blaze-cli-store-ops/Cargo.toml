@@ -44,10 +44,9 @@ blaze-paths.workspace = true
 blaze-report.workspace = true
 blaze-run.workspace = true
 sha1.workspace = true
-blaze-std = { path = "../blaze-std", default-features = false }
 blaze-text.workspace = true
 blaze-tier.workspace = true
-blaze-tool-rt = { workspace = true, features = ["auth", "host-path"] }
+blaze-tool-rt = { workspace = true, features = ["auth"] }
 blaze-typeck.workspace = true
 
 [dev-dependencies]
@@ -55,7 +54,6 @@ blaze-emit.workspace = true
 blaze-mem.workspace = true
 blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-sim.workspace = true
-blaze-std = { path = "../blaze-std", default-features = false, features = ["testing"] }
 blaze-toolchain.workspace = true
 edition.workspace = true
 

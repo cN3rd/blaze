@@ -79,11 +79,8 @@
 
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
-use bstd::int::Int;
+use blaze_int::Int;
 use crate::guarded::Scratch;
-use blaze_ladder::Covariant;
-use core::convert::Infallible;
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
@@ -110,10 +107,8 @@ use blaze_scope::items_record::{ImplRow, ItemsRecord, SelfHead};
 use blaze_scope::resolve::At;
 use blaze_surface::ItemIndex;
 use blaze_world::crate_list::CrateGraph;
-use bstd::cx::Cx;
-use bstd::mem::Frame;
-use bstd::sync::CachePadded;
-use bstd::task::Class;
+use blaze_mem::Frame;
+use blaze_own::CachePadded;
 use std::alloc::Global;
 
 use crate::CliError;
@@ -128,29 +123,6 @@ use crate::front_load::OpenByNeed;
 use crate::names::expansion_texts::ExpansionTexts;
 use crate::run_names::Crate;
 use crate::work;
-
-/// Why engine_heads.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// The error is written into the words of the refusal returned or filed for its tasks (head
-    /// notes and `CliError::Text` carry words).
-    SaidInRefusal,
-    /// One of several members' unread scopes: the first cause is said in the refusal, the rest
-    /// counted in it (`unread_count`).
-    CountedAfterFirst,
-    /// A member's own records unread while listing another crate's files: the member's own head
-    /// tasks and bodies are refused with this cause by name (the same `records_of`).
-    SaidByItsOwnTasks,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::SaidInRefusal => "said-in-refusal: the scope's cause is written into the head task's refusal, a notes record of words by design (`refuse`, `pre_refused`: the task's stored refusal text); the task is refused, never run as if it had read",
-            Ignore::CountedAfterFirst => "counted-after-first: the refusal says the first member's cause and counts every other member whose scope was not read",
-            Ignore::SaidByItsOwnTasks => "said-by-its-own-tasks: the member's own head tasks and bodies are refused with this cause by name; here it only lists no file",        }
-    }
-}
 
 /// A task's frame: its scope's records opened, its filing's scratch (blocks taken as used).
 const HEADS_FRAME: usize = 1 << 30;
@@ -336,9 +308,8 @@ impl OpenByNeed for HeadsScopeRecords<'_, '_, '_> {
         self.lazy.pack_file_items(world_at, nfiles, file, expected_surface, edition, text, verify_digest, bump)
     }
 
-    fn pack_file_items_with_cx<'s>(
+    fn pack_file_items_with_digest<'s>(
         &'s self,
-        cx: Option<&Cx>,
         world_at: usize,
         nfiles: usize,
         file: u32,
@@ -349,7 +320,7 @@ impl OpenByNeed for HeadsScopeRecords<'_, '_, '_> {
         verify_digest: bool,
         bump: blaze_own::Bump<'s>,
     ) -> Option<Result<blaze_scope::items_record::CurrentFile<'s>, blaze_scope::items_record::ItemsRecordError>> {
-        self.lazy.pack_file_items_with_cx(cx, world_at, nfiles, file, expected_surface, edition, text, known_digest, verify_digest, bump)
+        self.lazy.pack_file_items_with_digest(world_at, nfiles, file, expected_surface, edition, text, known_digest, verify_digest, bump)
     }
 
     fn expansion_cache(&self) -> Option<&crate::front_load::SharedExpansionCache> {
@@ -365,7 +336,6 @@ impl OpenByNeed for HeadsScopeRecords<'_, '_, '_> {
 fn scope_by_need_heads<'r, 'p>(
     cache: &mut crate::front_load::CrateRecordsCache<'r>,
     read: &mut EngineRecords<'r>,
-    cx: &Cx,
     store: &mut dyn crate::store::Store<'r>,
     snapshot: &crate::store::StoreSnapshot,
     names: crate::engine_names::NamesInputs<'_, '_>,
@@ -376,7 +346,7 @@ fn scope_by_need_heads<'r, 'p>(
     heap: &'static blaze_own::Heap,
 ) -> Result<Result<(HeadsScope<'r, 'p>, bool), crate::engine_bodies::ScopeRefusal>, CliError> {
     let g = heap.alloc();
-    let (own_input, own_records) = match cache.records_of(read, cx, store, names, list, at, g) {
+    let (own_input, own_records) = match cache.records_of(read, store, names, list, at, g) {
         Ok(found) => found,
         Err(err) => return Ok(Err(err)),
     };
@@ -399,7 +369,7 @@ fn scope_by_need_heads<'r, 'p>(
             continue;
         }
         if list.member(one) {
-            match cache.records_of(read, cx, store, names, list, one, g) {
+            match cache.records_of(read, store, names, list, one, g) {
                 Ok((input, _)) => {
                     rest.push(crate::front_load::Unopened { input, key: list.key(one), world_at: one, name: CrateGraph::name(list, one), package: list.shown_from(one) });
                     scope.push(input.name);
@@ -733,12 +703,9 @@ impl<'p> SubjectEntries<'p> {
     #[expect(clippy::too_many_arguments, reason = "phase-wide subject entry cache and worker pool fanout")]
     fn populate(
         &mut self,
-        cx: &Cx,
         outlined: &[Outlined<'_>],
         pending: &[([u8; 8], u32, usize)],
         subjects: &mut SVec<'p, Subject>,
-        max_workers: NonZeroU32,
-        at_phase: SharedAlloc<'p>,
         frame: &Frame,
     ) -> Result<(), CliError> {
         if pending.is_empty() {
@@ -756,50 +723,9 @@ impl<'p> SubjectEntries<'p> {
         if !missing.is_empty() {
             missing.sort_unstable();
             missing.dedup();
-            let workers = usize::try_from(cx.workers().min(max_workers.get())).unwrap_or(1).max(1);
-            if workers > 1 && missing.len() >= 32 {
-                let missing_slice = missing.as_slice();
-                let len = missing_slice.len();
-                let chunks = workers.min(len / 16 + usize::from(len % 16 != 0)).max(1);
-                let chunk_len = len / chunks + usize::from(len % chunks != 0);
-                let scope = cx.scope();
-                scope.narrow_workers(max_workers, Class::Foreground);
-                let mut running = Vec::with_capacity_in(chunks, frame);
-                for chunk in missing_slice.chunks(chunk_len) {
-                    running.push(scope.may_overlap("engine heads: subject entries", bstd::mem::TASK_FRAME, move |_cx: &Cx| {
-                        let mut out: SVec<'p, (usize, crate::signature::SignatureFile, ContentId)> = SVec::with_capacity_in(chunk.len(), at_phase);
-                        for &idx in chunk.iter() {
-                            if let Some(one) = outlined.get(idx) {
-                                out.push((idx, crate::signature::SignatureFile::new(&one.path), crate::engine_listing_record::entries_of(one)));
-                            }
-                        }
-                        Ok::<_, Infallible>(out)
-                    }));
-                }
-                let mut stopped = None;
-                for handle in running.into_iter() {
-                    match handle.join(cx) {
-                        Ok(part) => {
-                            for (idx, sig, entries) in part.into_iter() {
-                                if let Some(slot) = self.cached.get_mut(idx) {
-                                    *slot = Some((sig, entries));
-                                }
-                            }
-                        }
-                        Err(error) => {
-                            stopped.get_or_insert(error);
-                        }
-                    }
-                }
-                scope.join(cx).map_err(CliError::Pool)?;
-                if let Some(error) = stopped {
-                    return Err(CliError::Pool(error));
-                }
-            } else {
-                for &idx in missing.iter() {
-                    if let (Some(one), Some(slot)) = (outlined.get(idx), self.cached.get_mut(idx)) {
-                        *slot = Some((crate::signature::SignatureFile::new(&one.path), crate::engine_listing_record::entries_of(one)));
-                    }
+            for &idx in missing.iter() {
+                if let (Some(one), Some(slot)) = (outlined.get(idx), self.cached.get_mut(idx)) {
+                    *slot = Some((crate::signature::SignatureFile::new(&one.path), crate::engine_listing_record::entries_of(one)));
                 }
             }
         }
@@ -1001,9 +927,9 @@ impl HeadsStage {
 
     /// Publish the request's listing records and distinct semantic dependency sets once,
     /// after the final Bodies stretch has finished extending the shared listing table.
-    pub(crate) fn put_listings(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'_>, ledger: &mut crate::engine_store::Ledger, stage: Stage) -> Result<u32, CliError> {
+    pub(crate) fn put_listings(&mut self, store: &mut dyn crate::store::Store<'_>, ledger: &mut crate::engine_store::Ledger, stage: Stage) -> Result<u32, CliError> {
         let mut count = match &self.listings {
-            Some(listings) => listings.put_made(cx, store, ledger, stage)?,
+            Some(listings) => listings.put_made(store, ledger, stage)?,
             None => 0,
         };
         if !self.semantic_deps_pending.is_empty() {
@@ -1015,7 +941,6 @@ impl HeadsStage {
             }
             for (key, bytes) in pending {
                 let put = store.put_record(
-                    cx,
                     key,
                     blaze_keyed::kind::ReservedTag::Drive.tag(),
                     &[bytes.as_slice()],
@@ -1089,7 +1014,6 @@ impl HeadsStage {
     #[expect(clippy::too_many_arguments, reason = "a phase's edge: each argument one handle of it")]
     pub(crate) fn run_phase<'a, 'p, 'r, 'l>(
         &mut self,
-        cx: &Cx,
         store: &mut dyn crate::store::Store<'r>,
         read: &mut EngineRecords<'r>,
         handles: &Handles<'_, '_, '_, '_>,
@@ -1107,7 +1031,6 @@ impl HeadsStage {
         once: &crate::engine_heads_once::HeadsOnce,
         outline_mode: crate::engine_body_plan::OutlineReachMode,
     ) -> Result<(), CliError> {
-        let cx = cx.span("engine: the heads phase");
         let snapshot_owner = store.snapshot()?.ok_or_else(|| CliError::Text { what: "the Heads stage needs a committed store snapshot for expansion text (engine_heads.rs)" })?;
         let snapshot = snapshot_owner.as_ref();
         // Reuse the append-only snapshot pin list across all Heads waves so non-member scope
@@ -1120,7 +1043,7 @@ impl HeadsStage {
         self.clear_reentered_rows(tasks, at_phase);
         // The per-item head tasks first ([`HeadsStage::run_items`]), then the crates' tables.
         // Closed-dep impl tables (`!member` with no member in scope) depend only on earlier Names
-        // records and overlap with `HeadsSetup` before `HeadsSplit` begins.
+        // records and are published before `HeadsSplit` begins.
         let mut items: SVec<'p, Task> = SVec::new_in(at_phase);
         let mut table_tasks: SVec<'p, Task> = SVec::new_in(at_phase);
         for &task in tasks.iter() {
@@ -1142,7 +1065,7 @@ impl HeadsStage {
         let mut pre_refused: SVec<'p, (usize, &'static str, SVec<'p, CellId>)> = SVec::new_in(at_phase);
         if !items.is_empty() && !tasks.is_empty() {
             if let (Some(graph), Some(names)) = (handles.graph, handles.names) {
-                if let Some(list) = kept.list(&cx, store, &graph, frame)? {
+                if let Some(list) = kept.list(store, &graph, frame)? {
                     if kept.lazy_trees(handles.env, graph.out, list).is_ok() {
                         let cache = scope_cache.get_or_insert_with(|| crate::front_load::CrateRecordsCache::new(CrateGraph::len(&list), g));
                         let mut by_name: SVec<'p, (Name, usize)> = SVec::with_capacity_in(CrateGraph::len(&list), at_phase);
@@ -1158,7 +1081,7 @@ impl HeadsStage {
                             if list.member(at) {
                                 continue;
                             }
-                            match scope_by_need_heads(cache, read, &cx, store, snapshot, names, &list, at, at_phase, frame, heap)? {
+                            match scope_by_need_heads(cache, read, store, snapshot, names, &list, at, at_phase, frame, heap)? {
                                 Ok((scope, true)) => {
                                     if scope.rest.iter().any(|one| list.member(one.world_at)) {
                                         continue;
@@ -1200,7 +1123,7 @@ impl HeadsStage {
         let mut phase_subjects: SVec<'p, Subject> = SVec::new_in(at_phase);
         let mut loaded_prefixes: SVec<'p, [u8; 8]> = SVec::new_in(at_phase);
         let done_before_items = buffer.done.len();
-        let closed_worked = self.run_items(&cx, store, read, handles, kept, shelf, &items, view, buffer, times, alloc, at_phase, frame, snapshot, &snapshot_owner, &mut scope_cache, &mut preopened, &closed_jobs, at_cells, lazy_snap, heads_lazy, once, outline_paths, &mut subject_entries, &mut phase_subjects, &mut loaded_prefixes, outline_mode)?;
+        let closed_worked = self.run_items(store, read, handles, kept, shelf, &items, view, buffer, times, alloc, at_phase, frame, snapshot, &snapshot_owner, &mut scope_cache, &mut preopened, &closed_jobs, at_cells, lazy_snap, heads_lazy, once, outline_paths, &mut subject_entries, &mut phase_subjects, &mut loaded_prefixes, outline_mode)?;
         let done_after_items = buffer.done.len();
         if tasks.is_empty() {
             if !prev_deltas.is_empty() {
@@ -1238,7 +1161,7 @@ impl HeadsStage {
         };
         // The crate list, each crate's check scope and the packs are the graph record's.
         let graph_cell = CellId { of: graph.name, cell: WHOLE };
-        let Some(list) = kept.list(&cx, store, &graph, frame)? else {
+        let Some(list) = kept.list(store, &graph, frame)? else {
             for task in tasks.iter() {
                 refuse(task, "the crates' inputs could not be made (names.rs `world`; the `UnitGraph` record's finding says why)", &[graph_cell], buffer);
             }
@@ -1282,7 +1205,7 @@ impl HeadsStage {
                 refuse(task, "an `ImplBucket` task of a crate the crate list does not hold", &[graph_cell], buffer);
                 continue;
             };
-            match scope_by_need_heads(cache, read, &cx, store, snapshot, names, &list, at, at_phase, frame, heap)? {
+            match scope_by_need_heads(cache, read, store, snapshot, names, &list, at, at_phase, frame, heap)? {
                 Ok((scope, true)) => {
                     let cells = scope_cells(graph.name, &list, at, Some(&scope), at_phase);
                     let own = names.input_of(blaze_drive::key::crate_scope_name(&list.key(at))).map(|input| input.name);
@@ -1322,7 +1245,7 @@ impl HeadsStage {
         // member subjects and path index already built in `run_items` for this phase.
         let subjects: &Subjects = if !jobs.is_empty() {
             let workspace = WorkspaceOutlines::get(&mut kept.head_outlines, graph.out, outline_paths, handles.outlined, heap);
-            member_subjects(cache, read, &cx, store, names, &list, handles.outlined, &jobs, workspace, &mut subject_entries, &mut phase_subjects, &mut loaded_prefixes, handles.workers, at_phase, frame, heap)?;
+            member_subjects(cache, read, store, names, &list, handles.outlined, &jobs, workspace, &mut subject_entries, &mut phase_subjects, &mut loaded_prefixes, frame, heap)?;
             &phase_subjects[..]
         } else {
             &[]
@@ -1340,10 +1263,9 @@ impl HeadsStage {
         let lazy_before = lazy.counts();
         let scope_records = HeadsScopeRecords::new(cache, lazy, &mut preopened, at_phase);
         let scope_records = &scope_records;
-        // 2. The tables, largest-first (LPT) on the workers; restored to task order below.
+        // 2. The tables, largest-first (LPT) on bounded scoped threads; restored to task order below.
         let procs = names.stage().names.as_ref().and_then(|names| names.procs());
         let root = handles.root;
-        let fs = &handles.env.fs;
         let outlined = handles.outlined;
         let clock = handles.clock;
         let max_workers = handles.workers;
@@ -1352,40 +1274,32 @@ impl HeadsStage {
             let job_dispatch = ready_order(jobs.iter().map(|job| {
                 (impl_job_weight(job, g).widen_to::<u64>(), handles.is_reachable(job.task.planned.name))
             }), g)?;
-            let scope = cx.scope();
-            scope.narrow_workers(handles.workers, Class::Foreground);
-            let mut running = Vec::with_capacity_in(jobs.len(), g);
-            for at in job_dispatch.into_iter() {
-                let Some(job) = jobs.get(at) else { continue };
-                let checkout = crate::source_tree::CheckoutBinding::capture();
-                running.push((
-                    at,
-                    scope.may_overlap("engine impl tables", HEADS_FRAME, move |cx: &Cx| {
-                        let _checkout = checkout.enter();
-                        let began = clock.now();
-                        let made = work::unwinding(|| tables_of(cx, root, fs, outlined, packs, corrected, procs, job, scope_records, subjects, at_cells, heap, listings, snapshot, max_workers, Some(once), at_phase));
-                        Ok::<_, Infallible>((made, clock.now().since(began).map_or(0, crate::engine_times::ns), crate::engine_times::ns(began.since_start())))
-                    }),
-                ));
-            }
             let mut worked_paired: SVec<'p, (usize, (Result<Result<Worked<'p>, &'static str>, work::Panicked>, u64))> = SVec::with_capacity_in(jobs.len(), at_phase);
-            let mut stopped = None;
-            for (at, handle) in running.into_iter() {
-                match handle.join(&cx) {
-                    Ok((made, ns, start)) => {
+            for batch in job_dispatch.chunks(usize::try_from(max_workers.get()).unwrap_or(1).max(1)) {
+                std::thread::scope(|scope| -> Result<(), CliError> {
+                    let mut running = Vec::with_capacity_in(batch.len(), g);
+                    for &at in batch {
+                        let Some(job) = jobs.get(at) else { continue };
+                        let checkout = crate::source_tree::CheckoutBinding::capture();
+                        running.push((at, scope.spawn(move || -> Result<_, &'static str> {
+                            let _checkout = checkout.enter();
+                            let worker_frame = Frame::with_reserve(HEADS_FRAME, blaze_mem::Tag::Infer)
+                                .map_err(|_| "Heads table worker frame could not be reserved")?;
+                            let start = crate::engine_times::ns(clock.elapsed());
+                            let made = work::unwinding(|| tables_of(&worker_frame, root, outlined, packs, corrected, procs, job, scope_records, subjects, at_cells, heap, listings, snapshot, NonZeroU32::MIN, Some(once), at_phase));
+                            let ns = crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
+                            Ok((made, ns, start))
+                        })));
+                    }
+                    for (at, handle) in running {
+                        let (made, ns, start) = handle.join().map_err(|_| CliError::Text { what: "Heads table worker panicked" })?.map_err(|what| CliError::Text { what })?;
                         times.job(crate::engine_times::Step::HeadsTables, start, start.saturating_add(ns));
                         worked_paired.push((at, (made, ns)));
                     }
-                    Err(error) => {
-                        stopped.get_or_insert(error);
-                    }
-                }
+                    Ok(())
+                })?;
             }
-            scope.join(&cx).map_err(CliError::Pool)?;
             read.add_by_need(by_need_delta(lazy.counts(), lazy_before));
-            if let Some(error) = stopped {
-                return Err(CliError::Pool(error));
-            }
             // Rule 25: restore exact original `jobs` order before merging rows and shelf tables.
             worked_paired.sort_unstable_by_key(|(at, _)| *at);
             worked.extend(worked_paired.into_iter().map(|(_, res)| res));
@@ -1580,7 +1494,7 @@ impl HeadsStage {
 /// answer keeps (`record`), so every body reads one shelf holding every crate. A crate whose
 /// task failed, or that has no row, is left off: a body asking it fails naming the crate
 /// (buckets/records.rs `NoTables`), never answered from less (rule 3).
-pub(crate) fn complete(cx: &Cx, store: &mut dyn crate::store::Store<'_>, names: &NamesStage<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, shelf: &mut ImplShelf, record: &dyn Fn(Name) -> Result<Option<Key>, CliError>, view: View<'_, '_>, frame: &Frame) -> Result<u32, CliError> {
+pub(crate) fn complete(store: &mut dyn crate::store::Store<'_>, names: &NamesStage<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, shelf: &mut ImplShelf, record: &dyn Fn(Name) -> Result<Option<Key>, CliError>, view: View<'_, '_>, frame: &Frame) -> Result<u32, CliError> {
     let Some(world) = names.names.as_ref() else { return Ok(0) };
     let mut read_back = 0u32;
     let list = world.list();
@@ -1603,7 +1517,7 @@ pub(crate) fn complete(cx: &Cx, store: &mut dyn crate::store::Store<'_>, names: 
         let Some(at) = record(name)? else {
             return Err(CliError::Text { what: "a standing `ImplBucket` row has no record key (pages.rs `records`; engine_heads.rs `complete`)" });
         };
-        let read = work::payload(cx, store, &Input { name, at, out: row.out }, frame)?;
+        let read = work::payload(store, &Input { name, at, out: row.out })?;
         shelf.put_framed(key, read.payload()).map_err(|err| CliError::Text { what: shelf_error_reason(err) })?;
         read_back += 1;
     }
@@ -1756,15 +1670,14 @@ where
 }
 
 /// One crate's tables on a worker: its scope's records opened in the task's frame, its rows filed.
-/// Large or header-heavy crates split filing across workers via dynamic LPT work stealing on
-/// `cx.scope()`, with the parent worker reusing its already-opened scope and each helper opening
+/// Large or header-heavy crates split filing across workers via dynamic LPT work stealing with
+/// the parent worker reusing its already-opened scope and each helper opening
 /// its scope at most once (lazily after stealing a chunk). The member subjects place source reads.
 /// At cell grain, each header's head read is placed too.
 #[expect(clippy::too_many_arguments, reason = "a worker's edge: each argument one handle of it")]
 fn tables_of<'p>(
-    cx: &Cx,
-    root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
-    fs: &bstd::fs::Fs,
+    frame: &Frame,
+    root: &std::path::Path,
     outlined: &[Outlined<'_>],
     packs: &'static crate::body_types::SyncLazyTrees<'static>,
     corrected: &'static [(u32, &'static str, &'static str)],
@@ -1780,10 +1693,9 @@ fn tables_of<'p>(
     once: Option<&crate::engine_heads_once::HeadsOnce>,
     at_phase: SharedAlloc<'p>,
 ) -> Result<Worked<'p>, &'static str> {
-    let frame = cx.frame();
     let g = heap.alloc();
     let scope_crates = crate::run_names::ScopeCrates::ByNeed(scope_records.scope(job.own_crate, &job.rest)?);
-    let opened = open_scope_by_need(cx, root, fs, outlined, scope_crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, frame, g, snapshot).map_err(OpenScopeRefused::message)?;
+    let opened = open_scope_by_need(root, outlined, scope_crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, frame, g, snapshot).map_err(OpenScopeRefused::message)?;
     let records = opened.records;
     if let Some((framed_bytes, out, cached_defines, cached_reads)) = once.and_then(|o| o.member_impl(job.krate)) {
         let (reads, heads) = place_table_reads(records, scope_crates, subjects, at_cells, listings, cached_reads, frame, g, at_phase).map_err(|e| e.0)?;
@@ -1845,7 +1757,7 @@ fn tables_of<'p>(
         let payload = ImplTables::framed_with_rows(&written.records, &row_idx, Global);
         return Ok(Worked { out, defines, reads, heads, payload });
     }
-    let workers = usize::try_from(cx.workers().min(max_workers.get())).unwrap_or(1);
+    let workers = usize::try_from(max_workers.get()).unwrap_or(1);
     let total_weight: usize = rows.iter().map(|row| if is_slow_impl_row(row) { IMPL_SLOW_WEIGHT } else { 1 }).sum();
     let (out, defines, reads, heads, tables) = if workers > 1 && rows.len() >= IMPL_TABLE_SPLIT_MIN_ROWS && total_weight >= IMPL_TABLE_SPLIT_MIN_WEIGHT {
         let crate_key = NamesSource::crate_key(records, 0).ok_or("its crate has no key in its own records (front2 source.rs `crate_key`)")?;
@@ -1891,29 +1803,27 @@ fn tables_of<'p>(
         let mut reads = std::vec::Vec::new_in(at_phase);
         let mut heads = std::vec::Vec::new_in(at_phase);
         let mut chunk_err: Option<&'static str> = None;
-        {
-            let scope = cx.scope();
-            scope.narrow_workers(max_workers, Class::Foreground);
+        std::thread::scope(|scope| {
             let mut running = Vec::with_capacity_in(helper_count, frame);
             for _ in 0..helper_count {
                 let checkout = crate::source_tree::CheckoutBinding::capture();
-                running.push(scope.may_overlap("engine impl tables worker", HEADS_FRAME, move |cx: &Cx| {
+                running.push(scope.spawn(move || -> Result<Option<StolenImplChunks>, &'static str> {
                     let first = cursor_ref.fetch_add(1, Ordering::Relaxed);
                     if first >= ranges_slice.len() {
-                        return Ok::<Result<Option<StolenImplChunks>, &'static str>, Infallible>(Ok(None));
+                        return Ok(None);
                     }
                     let _checkout = checkout.enter();
                     let g = heap.alloc();
-                    let chunk_frame = cx.frame();
+                    let chunk_frame = Frame::with_reserve(HEADS_FRAME, blaze_mem::Tag::Infer)
+                        .map_err(|_| "its impl tables chunk frame could not be reserved")?;
                     let chunk_crates = scope_crates;
-                    let opened_chunk = match open_scope_by_need(cx, root, fs, outlined, chunk_crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, chunk_frame, g, snapshot) {
+                    let opened_chunk = match open_scope_by_need(root, outlined, chunk_crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, &chunk_frame, g, snapshot) {
                         Ok(opened_chunk) => opened_chunk,
-                        Err(err) => return Ok(Err(err.message())),
+                        Err(err) => return Err(err.message()),
                     };
-                    let res = steal_impl_chunks(first, &opened_chunk, chunk_crates, ordered_slice, ranges_slice, cursor_ref, subjects, at_cells, listings, chunk_frame, g, shared)
+                    steal_impl_chunks(first, &opened_chunk, chunk_crates, ordered_slice, ranges_slice, cursor_ref, subjects, at_cells, listings, &chunk_frame, g, shared)
                         .map(Some)
-                        .map_err(|e| e.0);
-                    Ok(res)
+                        .map_err(|e| e.0)
                 }));
             }
             // Parent worker participates in the same stealing queue reusing its already-opened
@@ -1932,7 +1842,7 @@ fn tables_of<'p>(
                 }
             }
             for handle in running.into_iter() {
-                match handle.join(cx) {
+                match handle.join() {
                     Ok(Ok(Some((local_chunks, local_reads, local_heads)))) => {
                         chunks.extend(local_chunks.into_iter());
                         reads.extend_from_slice(&local_reads);
@@ -1942,17 +1852,10 @@ fn tables_of<'p>(
                     Ok(Err(why)) => {
                         chunk_err.get_or_insert(why);
                     }
-                    Err(error) => {
-                        chunk_err.get_or_insert_with(|| crate::engine_head_notes::leak(g, format_args!(
-                            "its impl tables chunk failed on worker (engine_heads.rs `tables_of`): {error}"
-                        )));
-                    }
+                    Err(_) => { chunk_err.get_or_insert("its impl tables chunk worker panicked"); }
                 }
             }
-            if scope.join(cx).is_err() {
-                chunk_err.get_or_insert("its impl tables chunk pool failed (engine_heads.rs `tables_of`)");
-            }
-        }
+        });
         if let Some(why) = source_refusal(&opened, g) {
             return Err(why);
         }
@@ -2756,7 +2659,7 @@ impl<'s> Owners<'s> {
         } else {
             Ok(())
         };
-        let listing = registered.and_then(|()| self.listings.listing_with_cx(None, records, &one, k, at, self.subjects));
+        let listing = registered.and_then(|()| self.listings.listing_at(records, &one, k, at, self.subjects));
         // Linear in the crates this reader asked of (a scope's crates, once each).
         if let Err(at) = self.filled.binary_search_by_key(&prefix, |(p, _)| *p) {
             {  self.filled.insert(at, (prefix, listing.clone())); }
@@ -3335,14 +3238,12 @@ impl Listings {
     /// made now; `Err`: why none (rule 3).
     fn listing<'n>(&self, records: &'n Records<'n>, over: &crate::front_load::CrateRecords<'n>, k: usize, key: blaze_id::CrateItemKey, subjects: &Subjects) -> Result<&'static Listing, ListingError> {
         let at = ListingKey { krate: key.0.0, subjects: subjects_digest(subjects, key.prefix()).0 };
-        self.listing_with_cx(None, records, over, k, at, subjects)
+        self.listing_at(records, over, k, at, subjects)
     }
 
-    /// Same as [`Self::listing`], parallelizing per-file part building across `cx`'s worker pool
-    /// when `cx` is provided and the crate has at least 8 files to list.
-    fn listing_with_cx<'n>(
+    /// Same as [`Self::listing`], with an already computed listing key.
+    fn listing_at<'n>(
         &self,
-        cx: Option<&Cx>,
         records: &'n Records<'n>,
         over: &crate::front_load::CrateRecords<'n>,
         k: usize,
@@ -3356,7 +3257,7 @@ impl Listings {
                 return Ok(found);
             }
         }
-        let made = self.list_crate(cx, records, over, k, key, subjects);
+        let made = self.list_crate(records, over, k, key, subjects);
         if let Some(why) = crate::engine_head_notes::source_failure(records, self.heap.alloc()) {
             return Err(ListingError::Said(why));
         }
@@ -3392,7 +3293,6 @@ impl Listings {
     /// bytes on either path, so a listing read is a listing made (rule 26).
     fn list_crate<'n>(
         &self,
-        cx: Option<&Cx>,
         records: &'n Records<'n>,
         over: &crate::front_load::CrateRecords<'n>,
         k: usize,
@@ -3454,12 +3354,12 @@ impl Listings {
                 }
             }
         }
-        // MADE: the walk (no text), then each file's part (parallelized when `walked.files.len() >= 8`).
+        // MADE: the walk (no text), then each file's part.
         let before = Self::filed(records);
         let walked = { let alloc = g; walk_crate(records, &over.expansions, k, alloc) };
         let mut all = listing_record::Rows::new(g);
         {  all.unlisted.extend_from_slice(&walked.unlisted); }
-        if cx.is_some() && walked.files.len() >= 8 {
+        if walked.files.len() >= 8 {
             struct PendingPart<'n, 's> {
                 slot: usize,
                 subject: &'s Subject,
@@ -3529,92 +3429,7 @@ impl Listings {
                     pending.push(PendingPart { slot, subject, text, heads, module_paths, calls, key, faulted });
                 }
             }
-            if let Some(cx) = cx.filter(|_| pending.len() >= 2) {
-                let plant = self.plant;
-                let heap = self.heap;
-                let pending_slice = pending.as_slice();
-                let next = CachePadded::new(AtomicUsize::new(0));
-                let next_ref = &next;
-                let mut built: Vec<bstd::sync::PublishOnce<Result<crate::engine_heads_once::SliceRef, &'static str>>, SharedAlloc<'static>> = Vec::with_capacity_in(pending_slice.len(), shared);
-                for _ in 0..pending_slice.len() {
-                    built.push(bstd::sync::PublishOnce::new());
-                }
-                let built_slice = built.as_slice();
-                let duplicate = core::sync::atomic::AtomicBool::new(false);
-                let duplicate_ref = &duplicate;
-                let run_one = |idx: usize| {
-                    let Some(part) = pending_slice.get(idx) else { return };
-                    let wg = heap.alloc();
-                    let bytes = encode_part_pure(
-                        part.text,
-                        edition,
-                        part.subject,
-                        part.heads,
-                        part.module_paths.as_slice(),
-                        part.calls,
-                        plant,
-                        wg,
-                        shared,
-                    );
-                    if built_slice.get(idx).map_or(true, |slot| slot.set(self.keep_bytes(bytes)).is_err()) {
-                        duplicate_ref.store(true, Ordering::Relaxed);
-                    }
-                };
-                let workers = usize::try_from(cx.workers()).unwrap_or(1).max(1);
-                let helpers = workers.saturating_sub(1).min(pending_slice.len().saturating_sub(1));
-                let scope = cx.scope();
-                let mut handles = Vec::with_capacity_in(helpers, g);
-                for _ in 0..helpers {
-                    handles.push(scope.may_overlap("engine heads list part", 4 << 20, move |_cx: &Cx| {
-                        loop {
-                            let idx = next_ref.fetch_add(1, Ordering::Relaxed);
-                            if idx >= pending_slice.len() {
-                                break;
-                            }
-                            run_one(idx);
-                        }
-                        Ok::<(), Infallible>(())
-                    }));
-                }
-                loop {
-                    let idx = next_ref.fetch_add(1, Ordering::Relaxed);
-                    if idx >= pending_slice.len() {
-                        break;
-                    }
-                    run_one(idx);
-                }
-                let mut pool_failed = false;
-                for handle in handles.into_iter() {
-                    if handle.join(cx).is_err() {
-                        pool_failed = true;
-                    }
-                }
-                if scope.join(cx).is_err() || pool_failed {
-                    return Err(ListingError::Said("parallel file-part listing worker failed (engine_heads.rs `Listings::list_crate`)"));
-                }
-                if duplicate.load(Ordering::Relaxed) {
-                    return Err(ListingError::Said("invalid or duplicate head listing assignment"));
-                }
-                for (idx, part) in pending.iter().enumerate() {
-                    let Some(bytes) = built_slice.get(idx).and_then(|s| s.get().copied()) else {
-                        return Err(ListingError::Said("parallel file-part listing missed an encoded part (engine_heads.rs `Listings::list_crate`)"));
-                    };
-                    let bytes = bytes?;
-                    let opened = listing_record::open_part(self.bytes(bytes), g).map_err(|_| LISTING_NOT_OPENED)?;
-                    self.parts_made.fetch_add(1, Ordering::Relaxed);
-                    match part.key {
-                        Some(_) if part.faulted => {
-                            self.faulted.fetch_add(1, Ordering::Relaxed);
-                        }
-                        Some(at) => self.hold(at, bytes, true, false)?,
-                        None => {}
-                    }
-                    if let Some(slot) = file_slots.get_mut(part.slot) {
-                        *slot = Some(opened);
-                    }
-                }
-            } else {
-                for part in pending.iter() {
+            for part in pending.iter() {
                     let bytes = self.keep_bytes(encode_part_pure(part.text, edition, part.subject, part.heads, part.module_paths.as_slice(), part.calls, self.plant, g, shared))?;
                     let opened = listing_record::open_part(self.bytes(bytes), g).map_err(|_| LISTING_NOT_OPENED)?;
                     self.parts_made.fetch_add(1, Ordering::Relaxed);
@@ -3627,7 +3442,6 @@ impl Listings {
                     }
                     if let Some(slot) = file_slots.get_mut(part.slot) {
                         *slot = Some(opened);
-                    }
                 }
             }
             for rows in file_slots.into_iter().flatten() {
@@ -3723,7 +3537,7 @@ impl Listings {
     }
 
     /// The answer writer visits every made record once, in key order.
-    fn put_made(&self, cx: &Cx, store: &mut dyn crate::store::Store<'_>, ledger: &mut crate::engine_store::Ledger, stage: Stage) -> Result<u32, CliError> {
+    fn put_made(&self, store: &mut dyn crate::store::Store<'_>, ledger: &mut crate::engine_store::Ledger, stage: Stage) -> Result<u32, CliError> {
         let g = self.heap.alloc();
         let mut puts: Scratch<(Key, &[u8])> = { let alloc = g; Scratch::new(alloc) };
         {  puts.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
@@ -3740,7 +3554,7 @@ impl Listings {
             .map_err(|_| CliError::Text { what: "a crate head listing record could not be compressed into BZR1 (engine_heads.rs `Listings::put_made`)" })?;
             let stored = encoded.as_slice();
             ledger.put(stage, *key, &[stored], 0);
-            store.put(cx, *key, stored)?;
+            store.put(*key, stored)?;
         }
         Ok(u32::try_from(puts.len()).unwrap_or(u32::MAX))
     }
@@ -4250,7 +4064,6 @@ pub(crate) fn names_read(view: View<'_, '_>, id: CellId) -> CellId {
 fn member_subjects<'r, 'p, 'h>(
     cache: &mut crate::front_load::CrateRecordsCache<'r>,
     read: &mut EngineRecords<'r>,
-    cx: &Cx,
     store: &mut dyn crate::store::Store<'r>,
     names: crate::engine_names::NamesInputs<'_, '_>,
     list: &blaze_world::crate_list::CrateList<'static>,
@@ -4260,8 +4073,6 @@ fn member_subjects<'r, 'p, 'h>(
     subject_entries: &mut SubjectEntries<'p>,
     subjects: &mut SVec<'p, Subject>,
     loaded_prefixes: &mut SVec<'p, [u8; 8]>,
-    max_workers: NonZeroU32,
-    at_phase: SharedAlloc<'p>,
     frame: &Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError> {
@@ -4291,7 +4102,7 @@ fn member_subjects<'r, 'p, 'h>(
         // A member whose own records cannot be read lists no file here (its heads placed as a
         // dependency's, coarser, never missed); its typed cause is printed by the refusal of
         // that member's own head tasks and bodies.
-        let (input, own_records) = match cache.records_of(read, cx, store, names, list, member, g) {
+        let (input, own_records) = match cache.records_of(read, store, names, list, member, g) {
             Ok(found) => found,
             Err(why) => {
                 drop(why);
@@ -4312,7 +4123,7 @@ fn member_subjects<'r, 'p, 'h>(
     loaded_prefixes.sort_unstable();
     loaded_prefixes.dedup();
     if !pending.is_empty() {
-        subject_entries.populate(cx, outlined, &pending, subjects, max_workers, at_phase, frame)?;
+        subject_entries.populate(outlined, &pending, subjects, frame)?;
         subjects.sort_unstable();
         subjects.dedup();
     }
@@ -4572,12 +4383,10 @@ impl HeadsStage {
     /// The head tasks of one Heads phase (module docs, "THE HEAD TASKS"): each member crate's
     /// setup once ([`crate_setup`]), its tasks cut into split jobs over every worker
     /// ([`split_count`]), merged in task order ([`in_split_order`]), each result its row in
-    /// `buffer`. Overlaps any closed-dep `ImplBucket` jobs (`closed_jobs`) onto the same worker
-    /// scope as `HeadsSetup`, joining both before `HeadsSplit`.
+    /// `buffer`. Closed-dep `ImplBucket` jobs (`closed_jobs`) are completed before `HeadsSplit`.
     #[expect(clippy::too_many_arguments, reason = "a phase's edge: each argument one handle of it")]
     fn run_items<'a, 'p, 'r, 'l, 'h>(
         &mut self,
-        cx: &Cx,
         store: &mut dyn crate::store::Store<'r>,
         read: &mut EngineRecords<'r>,
         handles: &Handles<'h, '_, '_, '_>,
@@ -4642,7 +4451,7 @@ impl HeadsStage {
         };
         // The crate list, each member's check scope and the packs are the graph record's.
         let graph_cell = CellId { of: graph.name, cell: WHOLE };
-        let Some(list) = kept.list(cx, store, &graph, frame)? else {
+        let Some(list) = kept.list(store, &graph, frame)? else {
             for task in tasks.iter() {
                 refuse(task, "the crates' inputs could not be made (names.rs `world`; the `UnitGraph` record's finding says why)", &[graph_cell], buffer);
             }
@@ -4749,72 +4558,7 @@ impl HeadsStage {
             short.iter().any(|file| long.binary_search(file).is_ok())
         };
         let outlined_ref = handles.outlined;
-        let active_workers = usize::try_from(cx.workers().min(handles.workers.get())).unwrap_or(1).max(1);
-        if active_workers > 1 && unique_roots.len() >= 4 {
-            let roots_slice = unique_roots.as_slice();
-            let chunks = active_workers.min(roots_slice.len()).max(1);
-            let chunk_len = roots_slice.len() / chunks + usize::from(roots_slice.len() % chunks != 0);
-            let scope = cx.scope();
-            scope.narrow_workers(handles.workers, Class::Foreground);
-            let mut running = Vec::with_capacity_in(chunks, frame);
-            for chunk in roots_slice.chunks(chunk_len) {
-                running.push(scope.may_overlap("engine heads: reached roots", bstd::mem::TASK_FRAME, move |_cx: &Cx| {
-                    let local_g = heap.alloc();
-                    let mut out: SVec<'p, Result<(SVec<'p, Name>, bool), crate::engine_body_plan::Unoutlined>> = SVec::with_capacity_in(chunk.len(), at_phase);
-                    for &(root_name, mode) in chunk.iter() {
-                        let reach_opt = match mode {
-                            Some(reach_mode) => match crate::engine_body_plan::reached_in_mode(outlined_ref, root_name, reach_mode, local_g) {
-                                Ok(reach) => reach,
-                                Err(err) => {
-                                    out.push(Err(err));
-                                    continue;
-                                }
-                            },
-                            None => crate::engine_body_plan::reached(outlined_ref, root_name, local_g).ok(),
-                        };
-                        let Some(reach) = reach_opt else {
-                            out.push(Ok((SVec::new_in(at_phase), false)));
-                            continue;
-                        };
-                        let reaches_any = reaches_task(&reach);
-                        let mut kept_reach = SVec::new_in(at_phase);
-                        if reaches_any {
-                            kept_reach.reserve(reach.len());
-                            kept_reach.extend_from_slice(&reach);
-                        }
-                        out.push(Ok((kept_reach, reaches_any)));
-                    }
-                    Ok::<_, Infallible>(out)
-                }));
-            }
-            let mut stopped = None;
-            let mut first_unoutlined: Option<crate::engine_body_plan::Unoutlined> = None;
-            for handle in running.into_iter() {
-                match handle.join(cx) {
-                    Ok(part) => {
-                        for item in part.into_iter() {
-                            match item {
-                                Ok(pair) => reached_roots.push(pair),
-                                Err(err) => {
-                                    first_unoutlined.get_or_insert(err);
-                                }
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        stopped.get_or_insert(error);
-                    }
-                }
-            }
-            scope.join(cx).map_err(CliError::Pool)?;
-            if let Some(error) = stopped {
-                return Err(CliError::Pool(error));
-            }
-            if let Some(err) = first_unoutlined {
-                return Err(EngineCheckError::Unoutlined(err).into());
-            }
-        } else {
-            for &(root_name, mode) in unique_roots.iter() {
+        for &(root_name, mode) in unique_roots.iter() {
                 let reach_opt = match mode {
                     Some(reach_mode) => crate::engine_body_plan::reached_in_mode(outlined_ref, root_name, reach_mode, g)
                         .map_err(EngineCheckError::Unoutlined)?,
@@ -4831,7 +4575,6 @@ impl HeadsStage {
                     kept_reach.extend_from_slice(&reach);
                 }
                 reached_roots.push((kept_reach, reaches_any));
-            }
         }
         // Each reaching member unit's cfg-blind walk index (only units whose walk reaches at least
         // one task file can ever match `task.planned.file`).
@@ -4859,7 +4602,7 @@ impl HeadsStage {
                 continue;
             }
             walks.push((scope_name, prefix, reach_idx));
-            let (scope, whole) = match scope_by_need_heads(cache, read, cx, store, snapshot, names, &list, member, at_phase, frame, heap)? {
+            let (scope, whole) = match scope_by_need_heads(cache, read, store, snapshot, names, &list, member, at_phase, frame, heap)? {
                 Ok(made) => made,
                 Err(cause) => {
                     every_member_read = false;
@@ -4916,7 +4659,7 @@ impl HeadsStage {
         if task_files.iter().any(|file| held_files.binary_search(file).is_err()) {
             for member in unvisited_members.iter().copied() {
                 let prefix = list.key(member).prefix();
-                let (input, own_records) = match cache.records_of(read, cx, store, names, &list, member, g) {
+                let (input, own_records) = match cache.records_of(read, store, names, &list, member, g) {
                     Ok(found) => found,
                     Err(cause) => {
                         every_member_read = false;
@@ -4938,7 +4681,7 @@ impl HeadsStage {
                 if !holds_task_file {
                     continue;
                 }
-                let (scope, whole) = match scope_by_need_heads(cache, read, cx, store, snapshot, names, &list, member, at_phase, frame, heap)? {
+                let (scope, whole) = match scope_by_need_heads(cache, read, store, snapshot, names, &list, member, at_phase, frame, heap)? {
                     Ok(made) => made,
                     Err(cause) => {
                         every_member_read = false;
@@ -4964,7 +4707,7 @@ impl HeadsStage {
             }
         }
         // Populate deduplicated `(SignatureFile, entries_of)` in parallel across all workers.
-        subject_entries.populate(cx, handles.outlined, &pending_subjects, subjects, handles.workers, at_phase, frame)?;
+        subject_entries.populate(handles.outlined, &pending_subjects, subjects, frame)?;
         subjects.sort_unstable();
         subjects.dedup();
         jobs.sort_unstable_by_key(|job| job.prefix);
@@ -5156,7 +4899,7 @@ impl HeadsStage {
                 for member in dep_members.iter().copied() {
                     // As in `member_subjects`: a member whose own records cannot be read lists no
                     // file here; its own head tasks and bodies are refused with the cause by name.
-                    let (input, own_records) = match cache.records_of(read, cx, store, names, &list, member, g) {
+                    let (input, own_records) = match cache.records_of(read, store, names, &list, member, g) {
                         Ok(found) => found,
                         Err(why) => {
                             drop(why);
@@ -5177,7 +4920,7 @@ impl HeadsStage {
                 loaded_subjects.sort_unstable();
                 loaded_subjects.dedup();
                 if !pending_deps.is_empty() {
-                    subject_entries.populate(cx, handles.outlined, &pending_deps, subjects, handles.workers, at_phase, frame)?;
+                    subject_entries.populate(handles.outlined, &pending_deps, subjects, frame)?;
                     subjects.sort_unstable();
                     subjects.dedup();
                 }
@@ -5201,13 +4944,12 @@ impl HeadsStage {
         for job in jobs.iter_mut() {
             job.tasks.sort_unstable_by_key(|task| (!api(task), task.planned.file, task.planned.name));
         }
-        // 2. Each member's heads, at once, on the workers: first each crate's setup, once a crate
+        // 2. Each member's heads: first each crate's setup, once a crate
         // (`crate_setup`: its listing from the request's table, its lang index's reads, its
         // receiver pointers and theirs), then its tasks cut into split jobs (`split_count`),
         // each over a source and recorders of its own (`heads_of`), all crates' splits at once.
         let procs = names.stage().names.as_ref().and_then(|names| names.procs());
         let root = handles.root;
-        let fs = &handles.env.fs;
         let outlined = handles.outlined;
         let clock = handles.clock;
         let subjects = &subjects[..];
@@ -5220,7 +4962,7 @@ impl HeadsStage {
             listings.record_scope_key(records.key, input.at).map_err(|what| CliError::Text { what })?;
         }
         let board = handles.board;
-        // Each crate's setup and any closed-dep `ImplBucket` jobs share one worker scope.
+        // Prepare setups and closed-dependency tables before running split workers.
         let mut setups: SVec<'p, (Setup<'p>, u64)> = SVec::with_capacity_in(jobs.len(), at_phase);
         let mut closed_worked: SVec<'p, ClosedWorked<'p>> = SVec::with_capacity_in(closed_jobs.len(), at_phase);
         let splits: SVec<'p, HeadShard>;
@@ -5235,80 +4977,65 @@ impl HeadsStage {
             let closed_dispatch = ready_order(closed_jobs.iter().map(|(_, job)| {
                 (impl_job_weight(job, g).widen_to::<u64>(), handles.is_reachable(job.task.planned.name))
             }), g)?;
-            let scope = cx.scope();
-            scope.narrow_workers(handles.workers, Class::Foreground);
-            let mut running = Vec::with_capacity_in(jobs.len(), frame);
-            for at in setup_dispatch.into_iter() {
-                let Some(job) = jobs.get(at) else { continue };
-                let checkout = crate::source_tree::CheckoutBinding::capture();
-                running.push((
-                    at,
-                    scope.may_overlap("engine heads: a crate's setup", HEADS_FRAME, move |cx: &Cx| {
-                        let _checkout = checkout.enter();
-                        let began = clock.now();
-                        let made = work::unwinding(|| crate_setup(cx, root, fs, outlined, packs, corrected, procs, job, scope_records, subjects, view, heap, listings, snapshot, at_phase));
-                        Ok::<_, Infallible>((made, clock.now().since(began).map_or(0, crate::engine_times::ns), crate::engine_times::ns(began.since_start())))
-                    }),
-                ));
-            }
-            let mut running_closed = Vec::with_capacity_in(closed_jobs.len(), frame);
-            for at in closed_dispatch.into_iter() {
-                let Some((_, job)) = closed_jobs.get(at) else { continue };
-                let checkout = crate::source_tree::CheckoutBinding::capture();
-                running_closed.push((
-                    at,
-                    scope.may_overlap("engine impl tables (closed dep)", HEADS_FRAME, move |cx: &Cx| {
-                        let _checkout = checkout.enter();
-                        let began = clock.now();
-                        let made = if board.stopping().is_some() {
-                            Ok(Err(NOT_BEGUN))
-                        } else {
-                            work::unwinding(|| tables_of(cx, root, fs, outlined, packs, corrected, procs, job, scope_records, &[], at_cells, heap, listings, snapshot, max_workers, None, at_phase))
-                        };
-                        Ok::<_, Infallible>((made, clock.now().since(began).map_or(0, crate::engine_times::ns), crate::engine_times::ns(began.since_start())))
-                    }),
-                ));
-            }
             let mut setups_paired: Vec<(usize, (Setup<'p>, u64)), &Frame> = Vec::with_capacity_in(jobs.len(), frame);
-            let mut stopped = None;
-            for (at, handle) in running.into_iter() {
-                match handle.join(cx) {
-                    Ok((made, ns, start)) => {
+            for batch in setup_dispatch.chunks(usize::try_from(max_workers.get()).unwrap_or(1).max(1)) {
+                std::thread::scope(|scope| -> Result<(), CliError> {
+                    let mut running = Vec::with_capacity_in(batch.len(), frame);
+                    for &at in batch {
+                        let Some(job) = jobs.get(at) else { continue };
+                        let checkout = crate::source_tree::CheckoutBinding::capture();
+                        running.push((at, scope.spawn(move || -> Result<_, &'static str> {
+                            let _checkout = checkout.enter();
+                            let worker_frame = Frame::with_reserve(HEADS_FRAME, blaze_mem::Tag::Infer)
+                                .map_err(|_| "Heads setup frame could not be reserved")?;
+                            let start = crate::engine_times::ns(clock.elapsed());
+                            let made = work::unwinding(|| crate_setup(&worker_frame, root, outlined, packs, corrected, procs, job, scope_records, subjects, view, heap, listings, snapshot, at_phase));
+                            let ns = crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
+                            Ok((made, ns, start))
+                        })));
+                    }
+                    for (at, handle) in running {
+                        let (made, ns, start) = handle.join().map_err(|_| CliError::Text { what: "Heads setup worker panicked" })?.map_err(|what| CliError::Text { what })?;
                         times.job(crate::engine_times::Step::HeadsSetup, start, start.saturating_add(ns));
                         setups_paired.push((at, (made, ns)));
                     }
-                    Err(error) => {
-                        stopped.get_or_insert(error);
-                    }
-                }
+                    Ok(())
+                })?;
             }
-            // Rule 25: restore exact original `jobs` order for `setups`.
             setups_paired.sort_unstable_by_key(|(at, _)| *at);
             setups.extend(setups_paired.into_iter().map(|(_, one)| one));
-            // Join closed-dep `ImplBucket` jobs (which overlapped with `HeadsSetup` from t=0) and
-            // publish their tables onto `shelf` BEFORE `HeadsSplit` starts so `OnceConsts` runs
-            // `Buckets::admit_tables` through `TableSet::paged` instead of scanning unfiled impls.
             let mut closed_paired: SVec<'p, (usize, ClosedWorked<'p>)> = SVec::with_capacity_in(closed_jobs.len(), at_phase);
-            for (at, handle) in running_closed.into_iter() {
-                match handle.join(cx) {
-                    Ok((made, ns, start)) => {
+            for batch in closed_dispatch.chunks(usize::try_from(max_workers.get()).unwrap_or(1).max(1)) {
+                std::thread::scope(|scope| -> Result<(), CliError> {
+                    let mut running = Vec::with_capacity_in(batch.len(), frame);
+                    for &at in batch {
+                        let Some((_, job)) = closed_jobs.get(at) else { continue };
+                        let checkout = crate::source_tree::CheckoutBinding::capture();
+                        running.push((at, scope.spawn(move || -> Result<_, &'static str> {
+                            let _checkout = checkout.enter();
+                            let worker_frame = Frame::with_reserve(HEADS_FRAME, blaze_mem::Tag::Infer)
+                                .map_err(|_| "Heads closed table frame could not be reserved")?;
+                            let start = crate::engine_times::ns(clock.elapsed());
+                            let made = if board.stopping().is_some() {
+                                Ok(Err(NOT_BEGUN))
+                            } else {
+                                work::unwinding(|| tables_of(&worker_frame, root, outlined, packs, corrected, procs, job, scope_records, &[], at_cells, heap, listings, snapshot, NonZeroU32::MIN, None, at_phase))
+                            };
+                            let ns = crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
+                            Ok((made, ns, start))
+                        })));
+                    }
+                    for (at, handle) in running {
+                        let (made, ns, start) = handle.join().map_err(|_| CliError::Text { what: "Heads closed table worker panicked" })?.map_err(|what| CliError::Text { what })?;
                         times.job(crate::engine_times::Step::HeadsSetupTables, start, start.saturating_add(ns));
                         closed_paired.push((at, ClosedWorked { made, ns, shelved: false }));
                     }
-                    Err(error) => {
-                        stopped.get_or_insert(error);
-                    }
-                }
+                    Ok(())
+                })?;
             }
             // Rule 25: restore exact original `closed_jobs` order before shelving and merging rows.
             closed_paired.sort_unstable_by_key(|(at, _)| *at);
             closed_worked.extend(closed_paired.into_iter().map(|(_, worked)| worked));
-            scope.join(cx).map_err(CliError::Pool)?;
-            // A failed handle leaves a hole in the sorted results. Never zip
-            // those rows with the full job list and shelf another crate's table.
-            if let Some(error) = stopped {
-                return Err(CliError::Pool(error));
-            }
             // Do not fan a single stale file out into every task in its crate.
             for (setup, _) in setups.iter() {
                 if let Ok(Err(HeadAbort::Incomplete(what))) = setup {
@@ -5343,8 +5070,6 @@ impl HeadsStage {
                 // All split workers and recursive owners borrow one set of checks
                 // while the shelf and the request's aligned pages are pinned.
                 let pages = SharedPages::new(once);
-                let split_scope = cx.scope();
-                split_scope.narrow_workers(handles.workers, Class::Foreground);
                 // Persistent work-stealing workers (one `FreezeScratch` and one `crate_frame` per
                 // worker instead of per split), then merged in split order ([`in_split_order`]).
                 arrived.reserve(splits.len());
@@ -5353,7 +5078,6 @@ impl HeadsStage {
                 let steal_cursor_ref = &steal_cursor;
                 let worker_env = HeadsWorkerEnv {
                     root,
-                    fs,
                     outlined,
                     packs,
                     corrected,
@@ -5379,33 +5103,26 @@ impl HeadsStage {
                     at_phase,
                     max_workers: workers,
                 };
-                let mut running_workers = Vec::with_capacity_in(worker_count, frame);
-                for _ in 0..worker_count {
-                    let checkout = crate::source_tree::CheckoutBinding::capture();
-                    running_workers.push(split_scope.may_overlap("engine heads", HEADS_FRAME, move |cx: &Cx| {
-                        let _checkout = checkout.enter();
-                        Ok::<_, Infallible>(steal_head_splits(cx, worker_env, steal_cursor_ref))
-                    }));
-                }
-                for handle in running_workers.into_iter() {
-                    match handle.join(cx) {
-                        Ok(batch) => {
-                            for (at, (made, ns), start) in batch.into_iter() {
-                                times.job(crate::engine_times::Step::HeadsSplit, start, start.saturating_add(ns));
-                                arrived.push((at, (made, ns)));
-                            }
-                        }
-                        Err(error) => {
-                            stopped.get_or_insert(error);
+                std::thread::scope(|scope| -> Result<(), CliError> {
+                    let mut running_workers = Vec::with_capacity_in(worker_count, frame);
+                    for _ in 0..worker_count {
+                        let checkout = crate::source_tree::CheckoutBinding::capture();
+                        running_workers.push(scope.spawn(move || {
+                            let _checkout = checkout.enter();
+                            steal_head_splits(worker_env, steal_cursor_ref)
+                        }));
+                    }
+                    for handle in running_workers {
+                        let batch = handle.join().map_err(|_| CliError::Text { what: "Heads split worker panicked" })?;
+                        for (at, (made, ns), start) in batch.into_iter() {
+                            times.job(crate::engine_times::Step::HeadsSplit, start, start.saturating_add(ns));
+                            arrived.push((at, (made, ns)));
                         }
                     }
-                }
-                split_scope.join(cx).map_err(CliError::Pool)?;
+                    Ok(())
+                })?;
             }
             read.add_by_need(by_need_delta(lazy.counts(), lazy_before));
-            if let Some(error) = stopped {
-                return Err(CliError::Pool(error));
-            }
         }
         let worked = merge_head_shards(arrived, splits.len(), head_jobs.merge, at_phase, once, g)?;
         // 3. Each unit's results gathered by task (units in prefix order, a unit's splits in task
@@ -5719,7 +5436,7 @@ pub(crate) const NOT_BEGUN: &str = "not checked: the command was stopped by a si
 #[derive(Clone, Copy)]
 struct OnBoard<'b> {
     board: &'b crate::engine_status::Board<'b>,
-    clock: &'b bstd::clock::Clock,
+    clock: &'b std::time::Instant,
     shows: &'b [(Name, [u8; 8])],
 }
 
@@ -5866,9 +5583,7 @@ impl<'n> crate::job_texts::EnvsByNeed<'n> for HeadEnvs<'n> {
 /// the setup, each split, and each impl tables job open, the one place a head job opens them.
 #[expect(clippy::too_many_arguments, reason = "the names records' edge: each argument one input of them")]
 fn open_scope_by_need<'n>(
-    cx: &'n Cx,
-    root: &'n bstd::fs::Dir<bstd::fs::ReadWrite>,
-    fs: &'n bstd::fs::Fs,
+    root: &'n std::path::Path,
     outlined: &'n [Outlined<'n>],
     crates: crate::run_names::ScopeCrates<'_, 'n>,
     packs: &'static crate::body_types::SyncLazyTrees<'static>,
@@ -5879,8 +5594,8 @@ fn open_scope_by_need<'n>(
     g: Alloc<'static>,
     snapshot: &'n crate::store::StoreSnapshot,
 ) -> Result<crate::run_names::Opened<'n>, OpenScopeRefused> {
-    let packs = ((packs, fs), Some(outlined));
-    crate::run_names::names_records_envs(cx, root, crates, packs, corrected, crate::job_texts::Procs::of(procs), std::vec::Vec::new_in(Global), envs, Some(snapshot), None, frame, g)
+    let packs = (packs, Some(outlined));
+    crate::run_names::names_records_envs(root, crates, packs, corrected, crate::job_texts::Procs::of(procs), std::vec::Vec::new_in(Global), envs, Some(snapshot), None, frame, g)
         .map_err(|_| OpenScopeRefused)
 }
 
@@ -5911,9 +5626,8 @@ fn setup_cell<'n>(
 /// table (made here when no job made it yet: [`Listings::listing`]).
 #[expect(clippy::too_many_arguments, reason = "a worker's edge: each argument one handle of it")]
 fn crate_setup<'p>(
-    cx: &Cx,
-    root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
-    fs: &bstd::fs::Fs,
+    frame: &Frame,
+    root: &std::path::Path,
     outlined: &[Outlined<'_>],
     packs: &'static crate::body_types::SyncLazyTrees<'static>,
     corrected: &'static [(u32, &'static str, &'static str)],
@@ -5927,10 +5641,9 @@ fn crate_setup<'p>(
     snapshot: &crate::store::StoreSnapshot,
     at_phase: SharedAlloc<'p>,
 ) -> Result<CrateSetup<'p>, HeadAbort> {
-    let frame = cx.frame();
     let g = heap.alloc();
     let crates = crate::run_names::ScopeCrates::ByNeed(scope_records.scope(job.own, &job.rest)?);
-    let opened = open_scope_by_need(cx, root, fs, outlined, crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, frame, g, snapshot).map_err(OpenScopeRefused::message)?;
+    let opened = open_scope_by_need(root, outlined, crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, frame, g, snapshot).map_err(OpenScopeRefused::message)?;
     let records = opened.records;
     let lang = job.lang.as_slice();
     let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
@@ -5997,7 +5710,7 @@ fn crate_setup<'p>(
     }
     let over = (job.own.records.key == crate_key).then_some(&job.own.records).ok_or("its crate is not the first of the crates its records were opened over (run_names.rs `names_records`)")?;
     let at = ListingKey { krate: crate_key.0.0, subjects: subjects_digest(subjects, job.prefix).0 };
-    let listing = listings.listing_with_cx(Some(cx), records, over, 0, at, subjects);
+    let listing = listings.listing_at(records, over, 0, at, subjects);
     if let Some(why) = source_refusal(&opened, g) {
         return Err(HeadAbort::Incomplete(why));
     }
@@ -6113,8 +5826,7 @@ type CrateSetupRan<'p> = HeadRun<CrateSetup<'p>>;
 
 #[derive(Clone, Copy)]
 struct HeadsWorkerEnv<'e, 'a, 'p, 'r, 'h> {
-    root: &'e bstd::fs::Dir<bstd::fs::ReadWrite>,
-    fs: &'e bstd::fs::Fs,
+    root: &'e std::path::Path,
     outlined: &'e [Outlined<'h>],
     packs: &'static crate::body_types::SyncLazyTrees<'static>,
     corrected: &'static [(u32, &'static str, &'static str)],
@@ -6144,24 +5856,23 @@ struct HeadsWorkerEnv<'e, 'a, 'p, 'r, 'h> {
 /// Claim one shard at a time. Only the empty frames survive between claims, so a
 /// worker's dispatch history cannot affect a shard's reads or recursive outcomes.
 fn steal_head_splits<'p>(
-    cx: &Cx,
     env: HeadsWorkerEnv<'_, '_, 'p, '_, '_>,
     cursor: &CachePadded<AtomicUsize>,
 ) -> SVec<'p, (u32, (HeadSplitRan<'p>, u64), u64)> {
     let mut out: SVec<'p, (u32, (HeadSplitRan<'p>, u64), u64)> = SVec::new_in(env.at_phase);
-    let active_workers = usize::try_from(cx.workers()).unwrap_or(env.max_workers).min(env.max_workers).max(1);
+    let active_workers = env.max_workers.max(1);
     let (scratch_reset_at, scratch_keep) = heads_scratch_caps(active_workers);
-    let mut frames = blaze_ladder::front2::tables::head::FreezeScratch::new(HEADS_FRAME, scratch_keep, bstd::mem::Tag::Infer)
+    let mut frames = blaze_ladder::front2::tables::head::FreezeScratch::new(HEADS_FRAME, scratch_keep, blaze_mem::Tag::Infer)
         .map_err(|_| "could not reserve heads scratch frame (engine_heads.rs `heads_of`)")
         .and_then(|scratch| {
-            Frame::with_reserve(HEADS_FRAME, bstd::mem::Tag::Infer)
+            Frame::with_reserve(HEADS_FRAME, blaze_mem::Tag::Infer)
                 .map(|frame| (scratch, frame))
                 .map_err(|_| "could not reserve heads crate frame (engine_heads.rs `heads_of`)")
         });
 
     while let Some(&at) = env.dispatch.get(cursor.fetch_add(1, Ordering::Relaxed)) {
         let shard = &env.splits[at];
-        let began = env.on_board.clock.now();
+        let began = crate::engine_times::ns(env.on_board.clock.elapsed());
         let made = match &mut frames {
             Err(why) => Ok(Err(HeadAbort::Refused(*why))),
             Ok((scratch, frame)) => {
@@ -6171,11 +5882,11 @@ fn steal_head_splits<'p>(
                         frame.trim(scratch_keep);
                     }
                 }
-                work::unwinding(|| heads_of(cx, env, frame, scratch, scratch_reset_at, shard))
+                work::unwinding(|| heads_of(env, frame, scratch, scratch_reset_at, shard))
             }
         };
-        let ns = env.on_board.clock.now().since(began).map_or(0, crate::engine_times::ns);
-        out.push((shard.merge_index, (made, ns), crate::engine_times::ns(began.since_start())));
+        let ns = crate::engine_times::ns(env.on_board.clock.elapsed()).saturating_sub(began);
+        out.push((shard.merge_index, (made, ns), began));
     }
     out
 }
@@ -6194,7 +5905,6 @@ pub(crate) fn source_refusal<'n>(opened: &crate::run_names::Opened<'n>, g: Alloc
 /// Use the same lazy records, environments and paged impl policy whether the
 /// owner is the shard's root or a dependency reached during a head freeze.
 fn head_const_scope<'n>(
-    cx: &'n Cx,
     env: &'n HeadsWorkerEnv<'_, '_, '_, '_, '_>,
     own: Crate<'n>,
     rest: &'n [crate::front_load::Unopened],
@@ -6204,7 +5914,7 @@ fn head_const_scope<'n>(
     let crates = crate::run_names::ScopeCrates::ByNeed(crate::run_names::ByNeedScope { own, rest, records: env.scope_records });
     let head_envs = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(HeadEnvs::new(env.list, own.world_at, rest, frame), frame));
     let envs = crate::run_names::Envs { owner: crate::job_texts::EnvsByNeed::env_of(head_envs, 0), rest: Some(head_envs) };
-    let opened = open_scope_by_need(cx, env.root, env.fs, env.outlined, crates, env.packs, env.corrected, env.procs, envs, frame, env.heap.alloc(), env.snapshot)
+    let opened = open_scope_by_need(env.root, env.outlined, crates, env.packs, env.corrected, env.procs, envs, frame, env.heap.alloc(), env.snapshot)
         .map_err(OpenScopeRefused::message)?;
     opened.records.name_lang_crates(lang);
     let all_closed_shelved = !env.shelf.is_empty()
@@ -6224,7 +5934,6 @@ fn head_const_scope<'n>(
 /// A dependency's heads and constants must see exactly the crates its own job would
 /// see, even if it has no scheduled job. Reuse the parent scope's inputs.
 fn owner_head_scope<'n>(
-    cx: &'n Cx,
     env: &'n HeadsWorkerEnv<'_, '_, '_, '_, '_>,
     job: &ItemJob<'_, '_>,
     prefix: [u8; 8],
@@ -6260,7 +5969,7 @@ fn owner_head_scope<'n>(
         })?;
         rest.push(*entry);
     }
-    head_const_scope(cx, env, own, rest.into_bump_slice(), lang.into_bump_slice(), frame)
+    head_const_scope(env, own, rest.into_bump_slice(), lang.into_bump_slice(), frame)
 }
 
 /// Every resumed frame must use the same name lookup, lang items and
@@ -6275,7 +5984,6 @@ struct RecursiveOwner<'n> {
 /// Lower a single contiguous run of signatures. A panic discards this shard's
 /// entire output without exposing any of its provisional heads to peers.
 fn heads_of<'e, 'a, 'p, 'r, 'h>(
-    cx: &Cx,
     env: HeadsWorkerEnv<'e, 'a, 'p, 'r, 'h>,
     frame: &Frame,
     scratch_frame: &mut blaze_ladder::front2::tables::head::FreezeScratch,
@@ -6301,7 +6009,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
     let scope = env.scope_records.scope(job.own, &job.rest)?;
     let scope_crates = crate::run_names::ScopeCrates::ByNeed(scope);
     let crate::engine_heads_once::ConstScope { opened, lang, tables } =
-        head_const_scope(cx, &env, scope.own, scope.rest, &job.lang, frame)?;
+        head_const_scope(&env, scope.own, scope.rest, &job.lang, frame)?;
     let records = opened.records;
     let body_sources: Option<&dyn blaze_ladder::front2::body_host::BodySources> = Some(opened.sources);
     let CrateSetup { sized, pointers, ref pointer_reads, ref members, listing, ref index, .. } = *setup;
@@ -6318,7 +6026,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
             Ok(at) => return Ok(cache[at].1),
             Err(at) => at,
         };
-        let scope = owner_head_scope(cx, &env, job, prefix, frame)?;
+        let scope = owner_head_scope(&env, job, prefix, frame)?;
         let records = scope.opened.records;
         let recorder = Recorder::new(RecorderOpts { alloc: fa });
         let names = Tables::new(TablesOpts { records, impls: None, lang_crates: scope.lang, reads: &recorder });
@@ -6481,7 +6189,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                 owners: Some(&tracked),
             }).with_owner_scope(&freeze_scope);
             'tasks: while let Some(task) = cur_tasks.get(cur_at_task) {
-                let task_began = env.on_board.clock.now();
+                let task_began = std::time::Instant::now();
                 let mut cur = if let Some(cur) = active.take() {
                     cur
                 } else {
@@ -6663,7 +6371,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                     // until the end of the task to reset. Yield mid-task so `scratch_frame` resets
                     // and trims cleanly between heads while preserving `cur` across batches.
                     if cur.at_head < cur.mine.len() && batch_frame.used() >= scratch_reset_at {
-                        cur.elapsed_ns = cur.elapsed_ns.saturating_add(env.on_board.clock.now().since(task_began).map_or(0, crate::engine_times::ns));
+                        cur.elapsed_ns = cur.elapsed_ns.saturating_add(crate::engine_times::ns(task_began.elapsed()));
                         active = Some(cur);
                         break 'tasks;
                     }
@@ -6685,7 +6393,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                         }
                     }
                     ListingsPlant::DropItemText(missing) => cur.worked.reads.retain(|id| *id != missing),
-                    ListingsPlant::DropOwnNames => cur.worked.reads.retain(|id| cur.own_block_reads.scan_for(id).is_none()),
+                    ListingsPlant::DropOwnNames => cur.worked.reads.retain(|id| !cur.own_block_reads.contains(id)),
                     ListingsPlant::Rule | ListingsPlant::SlotSignature | ListingsPlant::PerAsk => {}
                 }
                 once_each(&mut cur.worked.reads);
@@ -6693,7 +6401,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                 cur.worked.semantic_deps.sort_unstable();
                 cur.worked.semantic_deps.dedup();
                 env.once.read_list(&cur.worked.reads);
-                let task_ns = cur.elapsed_ns.saturating_add(env.on_board.clock.now().since(task_began).map_or(0, crate::engine_times::ns));
+                let task_ns = cur.elapsed_ns.saturating_add(crate::engine_times::ns(task_began.elapsed()));
                 cur.worked.ns = task_ns;
                 cur_done.push(match cur.failed {
                     Some(why) => Err(HeadFailed { why, reads: cur.worked.reads, incomplete_reads: cur.incomplete_reads, ns: task_ns, label: cur.worked.label }),
@@ -6994,7 +6702,7 @@ mod nested {
                 assert_eq!(plan.worker_count, workers.min(serial.shards.len()));
                 assert_eq!(plan.shards.as_slice(), serial.shards.as_slice());
                 let actual: std::vec::Vec<_> = plan.shards.iter().enumerate().flat_map(|(index, shard)| {
-                    assert_eq!(bstd::int::idx(shard.merge_index), index);
+                    assert_eq!(usize::try_from(shard.merge_index).expect("merge index"), index);
                     let range = usize::try_from(shard.from).unwrap_or(usize::MAX)..usize::try_from(shard.to).unwrap_or(usize::MAX);
                     assert!((1..=SHARD_TARGET_ITEMS).contains(&range.len()));
                     range.map(move |at| (shard.job, at))
@@ -7048,7 +6756,7 @@ mod nested {
             let clean = ShardOutcomes::new(alloc);
             clean.memo().expect("exclusive shard writer").put(frozen).expect("clean recursive freeze");
             let dirty = ShardOutcomes::new(alloc);
-            let frame = Frame::with_reserve(8 << 20, bstd::mem::Tag::Other).expect("records frame");
+            let frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Other).expect("records frame");
             let bump = frame.alloc(blaze_own::Erased::new(&frame)).handle();
             let log = frame.alloc(Log::new(&["leaf"], bump));
             let keys = [blaze_id::CrateItemKey(leaf.key().0)];
@@ -7073,7 +6781,7 @@ mod nested {
             arrived.push((dirty_slot, (Ok(Ok(HeadShardOutput { rows, outcomes: dirty })), 0)));
             arrived.push((1 - dirty_slot, (Ok(Ok(HeadShardOutput { rows: SVec::new_in(alloc), outcomes: clean })), 0)));
             let merged = merge_head_shards(arrived, 2, MergePlant::Rule, alloc, &once, g).expect("no false rule 21 conflict");
-            assert!(matches!(&merged[bstd::int::idx(dirty_slot)].0, Ok(Err(HeadAbort::Incomplete(reason))) if *reason == why));
+            assert!(matches!(&merged[usize::try_from(dirty_slot).expect("dirty slot")].0, Ok(Err(HeadAbort::Incomplete(reason))) if *reason == why));
             assert_eq!(once.look(parent), Some(frozen));
             assert!(once.look_failed(parent).is_none() && once.look_failed(leaf).is_none());
             assert!(once.look(sibling).is_none());

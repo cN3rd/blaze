@@ -3,7 +3,6 @@
 //! reporting, local content-addressed LTO cache, and post-LTO extra walk.
 
 use blaze_code::record::Symbol as CodeSymbol;
-use blaze_tier::record::read as read_record;
 use blaze_ladder::body_ids::{BodyIds as _, LIR_STUB_MAGIC, LirStubView, RowKind, Scratch, Walk};
 use blaze_ladder::code_records::{entry_of, statics};
 use blaze_ladder::front2::builtins_shim;
@@ -16,30 +15,33 @@ use blaze_ladder::run::make_one::export_lto::built_lir_cache_key;
 use blaze_ladder::run::make_one::export_lto::{
     ExportLirBuilder, ExportLtoCache, ExportLtoDagOutputs, ExportLtoMachine, ExportLtoMode,
     ExportLtoSyncReader, ExportLtoTimes, LtoProducerId, LtoProgressSink, LtoRowResult,
-    decode_lto_scc_header, export_lto_run_dag_sequential,
-    extract_direct_calls, optimize_export_all_par_with_calls,
+    decode_lto_scc_header, export_lto_run_dag_sequential, extract_direct_calls,
+    optimize_export_all_par_with_calls,
 };
 use blaze_ladder::run::make_one::{EmitMode, MOST_WALKED};
+use blaze_mem::Frame;
 use blaze_own::{Alloc, Erased, SharedAlloc, Vec};
 use blaze_run::guarded::GuardedVec;
+use blaze_tier::record::read as read_record;
 use blaze_typeck::ItemKey;
-use bstd::Cx;
-use bstd::mem::Frame;
 
 use crate::code_pool::{
     ActiveWorkerSlots, DepBodyIrPool, DepBodyIrRecord, MAX_WORKERS, SerialMaker,
     format_item_short_label,
 };
-use blaze_cli_store_ops::code_store::HomeCodeStore;
 use crate::compile_stats::CompileTopStats;
 use crate::phases::Phases;
 use crate::{CliError, run_names};
+use blaze_cli_store_ops::code_store::HomeCodeStore;
 
-use super::error::{ErrorText, ExportCliError, Ignore, LtoCacheFault, box_err, owned_fmt, owned_str};
+use super::error::{
+    ErrorText, ExportCliError, Ignore, LtoCacheFault, box_err, owned_fmt, owned_str,
+};
 use super::report_build_activity;
 use super::walk::{EXPORT_PAR_MIN_MISSES, ExportWalkCounts, walk_remaining_parallel};
 use super::walk_cache::{
-    RowOutcome, WalkEdgeRecorder, export_lto_machine, flush_dep_body_ir_puts, flush_worker_typed_batches,
+    RowOutcome, WalkEdgeRecorder, export_lto_machine, flush_dep_body_ir_puts,
+    flush_worker_typed_batches,
 };
 
 /// Virtual reservation for each parallel export LTO worker's reusable scratch frame (reset after
@@ -82,7 +84,7 @@ pub(super) const fn lto_batch_size(count: usize, worker_count: usize) -> usize {
 /// all `count` items have been claimed.
 #[inline]
 pub(super) fn steal_next_batch(
-    next: &bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
+    next: &core::sync::atomic::AtomicUsize,
     batch: usize,
     count: usize,
 ) -> Option<(usize, usize)> {
@@ -100,7 +102,7 @@ pub(super) fn steal_next_batch(
 /// exactly one worker.
 #[inline]
 pub(super) fn steal_next_lpt_batch(
-    next: &bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
+    next: &core::sync::atomic::AtomicUsize,
     single_prefix: usize,
     tail_batch: usize,
     count: usize,
@@ -112,11 +114,8 @@ pub(super) fn steal_next_lpt_batch(
             return None;
         }
         let rem = count.saturating_sub(cur);
-        let take = if cur < single_prefix || rem <= single_prefix {
-            1
-        } else {
-            tail_batch.min(rem)
-        };
+        let take =
+            if cur < single_prefix || rem <= single_prefix { 1 } else { tail_batch.min(rem) };
         let end = cur.saturating_add(take).min(count);
         if next
             .compare_exchange_weak(
@@ -140,7 +139,10 @@ pub(super) fn collect_lto_worker_parts<T>(
     parts: Vec<Result<Vec<(usize, T), SharedAlloc<'static>>, &'static str>, SharedAlloc<'static>>,
     scope_failed: bool,
     out_alloc: SharedAlloc<'static>,
-) -> Result<Vec<T, SharedAlloc<'static>>, blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError> {
+) -> Result<
+    Vec<T, SharedAlloc<'static>>,
+    blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
+> {
     use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
 
     let mut slots: GuardedVec<Option<T>> = GuardedVec::with_capacity_in(count, out_alloc.local());
@@ -177,39 +179,41 @@ pub(super) fn collect_lto_worker_parts<T>(
     let mut out = Vec::with_capacity_in(count, out_alloc);
     for slot in slots.iter_mut() {
         let Some(item) = slot.take() else {
-            return Err(ExportLtoSimplifyError::Refused { inst: 0, what: "export LTO worker missed index" });
+            return Err(ExportLtoSimplifyError::Refused {
+                inst: 0,
+                what: "export LTO worker missed index",
+            });
         };
         out.push(item);
     }
     Ok(out)
 }
 
-/// `Cx::scope`-backed parallel executor for `optimize_export_all_par_cached`: dynamically steals
+/// Scoped-thread parallel executor for `optimize_export_all_par_cached`: dynamically steals
 /// work across `workers` with one reusable bump [`Frame`] per worker and returns results in exact
 /// ascending index order (Rule 25).
-struct LtoWaitClock<'a>(&'a bstd::clock::Clock);
+struct LtoWaitClock(std::time::Instant);
 
-impl blaze_core::wait::Clock for LtoWaitClock<'_> {
+impl blaze_core::wait::Clock for LtoWaitClock {
     fn now(&self) -> core::time::Duration {
-        self.0.now().since_start()
+        self.0.elapsed()
     }
 }
 
-pub(super) struct CliLtoRunner<'c> {
-    pub(super) cx: &'c Cx,
-    pub(super) clock: &'c bstd::clock::Clock,
+pub(super) struct CliLtoRunner {
+    pub(super) began: std::time::Instant,
     pub(super) workers: core::num::NonZeroU32,
 }
 
 /// `PublishOnce`-backed lock-free [`ExportLtoDagOutputs`] view for [`CliLtoRunner::par_dag`].
 struct PublishDagOutputs<'a, T> {
-    slots: &'a [bstd::sync::PublishOnce<T>],
+    slots: &'a [std::sync::OnceLock<T>],
 }
 
 impl<T: Send + Sync> ExportLtoDagOutputs<T> for PublishDagOutputs<'_, T> {
     #[inline]
     fn get(&self, task_idx: usize) -> Option<&T> {
-        self.slots.get(task_idx).and_then(bstd::sync::PublishOnce::get)
+        self.slots.get(task_idx).and_then(std::sync::OnceLock::get)
     }
 }
 
@@ -220,11 +224,7 @@ const LPT_EMPTY: u32 = u32::MAX;
 
 #[inline]
 fn lpt_bucket(prio: u64) -> usize {
-    if prio == 0 {
-        0
-    } else {
-        usize::try_from(63 - prio.leading_zeros()).unwrap_or(0)
-    }
+    if prio == 0 { 0 } else { usize::try_from(63 - prio.leading_zeros()).unwrap_or(0) }
 }
 
 /// 100% lock-free, zero-allocation-per-push, LPT heaviest-first Kahn DAG scheduler for
@@ -235,18 +235,18 @@ fn lpt_bucket(prio: u64) -> usize {
 ///   is impossible by construction!)
 /// - Per-worker zero-lock `blaze_core::wait::Parker` for idle parking with Dekker wake fences.
 struct ParDagState {
-    heads: [bstd::sync::CachePadded<core::sync::atomic::AtomicU32>; LPT_BUCKETS],
-    non_empty_mask: bstd::sync::CachePadded<core::sync::atomic::AtomicU64>,
+    heads: [core::sync::atomic::AtomicU32; LPT_BUCKETS],
+    non_empty_mask: core::sync::atomic::AtomicU64,
     next: Vec<core::sync::atomic::AtomicU32, SharedAlloc<'static>>,
     remaining_deps: Vec<core::sync::atomic::AtomicU32, SharedAlloc<'static>>,
-    remaining_tasks: bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
-    live_tasks: bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
-    done: bstd::sync::CachePadded<core::sync::atomic::AtomicBool>,
-    cycle_detected: bstd::sync::CachePadded<core::sync::atomic::AtomicBool>,
-    aborted: bstd::sync::CachePadded<core::sync::atomic::AtomicBool>,
-    parked_count: bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
-    parked: Vec<bstd::sync::CachePadded<core::sync::atomic::AtomicBool>, SharedAlloc<'static>>,
-    parkers: Vec<bstd::sync::CachePadded<blaze_core::wait::Parker>, SharedAlloc<'static>>,
+    remaining_tasks: core::sync::atomic::AtomicUsize,
+    live_tasks: core::sync::atomic::AtomicUsize,
+    done: core::sync::atomic::AtomicBool,
+    cycle_detected: core::sync::atomic::AtomicBool,
+    aborted: core::sync::atomic::AtomicBool,
+    parked_count: core::sync::atomic::AtomicUsize,
+    parked: Vec<core::sync::atomic::AtomicBool, SharedAlloc<'static>>,
+    parkers: Vec<blaze_core::wait::Parker, SharedAlloc<'static>>,
 }
 
 impl ParDagState {
@@ -258,7 +258,6 @@ impl ParDagState {
         alloc: SharedAlloc<'static>,
     ) -> Self {
         use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
-        use bstd::sync::CachePadded;
 
         let mut next = Vec::with_capacity_in(node_count, alloc);
         let mut remaining_deps = Vec::with_capacity_in(node_count, alloc);
@@ -269,20 +268,20 @@ impl ParDagState {
         let mut parked = Vec::with_capacity_in(worker_count, alloc);
         let mut parkers = Vec::with_capacity_in(worker_count, alloc);
         for _ in 0..worker_count {
-            parked.push(CachePadded::new(AtomicBool::new(false)));
-            parkers.push(CachePadded::new(blaze_core::wait::Parker::new()));
+            parked.push((AtomicBool::new(false)));
+            parkers.push((blaze_core::wait::Parker::new()));
         }
         Self {
-            heads: core::array::from_fn(|_| CachePadded::new(AtomicU32::new(LPT_EMPTY))),
-            non_empty_mask: CachePadded::new(AtomicU64::new(0)),
+            heads: core::array::from_fn(|_| (AtomicU32::new(LPT_EMPTY))),
+            non_empty_mask: (AtomicU64::new(0)),
             next,
             remaining_deps,
-            remaining_tasks: CachePadded::new(AtomicUsize::new(node_count)),
-            live_tasks: CachePadded::new(AtomicUsize::new(initial_ready)),
-            done: CachePadded::new(AtomicBool::new(false)),
-            cycle_detected: CachePadded::new(AtomicBool::new(false)),
-            aborted: CachePadded::new(AtomicBool::new(false)),
-            parked_count: CachePadded::new(AtomicUsize::new(0)),
+            remaining_tasks: (AtomicUsize::new(node_count)),
+            live_tasks: (AtomicUsize::new(initial_ready)),
+            done: (AtomicBool::new(false)),
+            cycle_detected: (AtomicBool::new(false)),
+            aborted: (AtomicBool::new(false)),
+            parked_count: (AtomicUsize::new(0)),
             parked,
             parkers,
         }
@@ -342,7 +341,9 @@ impl ParDagState {
                         mask &= !bit;
                         break;
                     }
-                    let Some(next_slot) = self.next.get(usize::try_from(head).unwrap_or(usize::MAX)) else {
+                    let Some(next_slot) =
+                        self.next.get(usize::try_from(head).unwrap_or(usize::MAX))
+                    else {
                         return None;
                     };
                     let nxt = next_slot.load(Ordering::Acquire);
@@ -398,7 +399,7 @@ impl ParDagState {
         }
     }
 
-    fn wait_for_work(&self, worker_idx: usize, clock: &bstd::clock::Clock) {
+    fn wait_for_work(&self, worker_idx: usize, began: std::time::Instant) {
         use core::sync::atomic::Ordering;
         for round in 0..8 {
             if self.non_empty_mask.load(Ordering::Acquire) != 0 || self.is_stopped() {
@@ -412,7 +413,9 @@ impl ParDagState {
                 std::thread::yield_now();
             }
         }
-        let (Some(flag), Some(parker)) = (self.parked.get(worker_idx), self.parkers.get(worker_idx)) else {
+        let (Some(flag), Some(parker)) =
+            (self.parked.get(worker_idx), self.parkers.get(worker_idx))
+        else {
             return;
         };
         if !flag.swap(true, Ordering::SeqCst) {
@@ -424,7 +427,7 @@ impl ParDagState {
             }
             return;
         }
-        let wait_clock = LtoWaitClock(clock);
+        let wait_clock = LtoWaitClock(began);
         let deadline = blaze_core::wait::Deadline::after(
             blaze_core::wait::Clock::now(&wait_clock),
             core::time::Duration::from_millis(2),
@@ -436,10 +439,12 @@ impl ParDagState {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "worker loop for CliLtoRunner::par_map over shared work-stealing cursor")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "worker loop for CliLtoRunner::par_map over shared work-stealing cursor"
+)]
 fn run_lto_par_map_worker<T: Send, F>(
-    worker_cx: &Cx,
-    next: &bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
+    next: &core::sync::atomic::AtomicUsize,
     single_prefix: usize,
     batch: usize,
     count: usize,
@@ -450,19 +455,14 @@ fn run_lto_par_map_worker<T: Send, F>(
 where
     F: Fn(usize, Alloc<'_>) -> T + Sync,
 {
-    let mut scratch = match Frame::with_reserve(EXPORT_LTO_WORKER_FRAME, bstd::mem::Tag::Other) {
+    let mut scratch = match Frame::with_reserve(EXPORT_LTO_WORKER_FRAME, blaze_mem::Tag::Other) {
         Ok(frame) => frame,
         Err(_) => return Err("export LTO worker scratch frame reserve failed"),
     };
-    let mut local: Vec<(usize, T), SharedAlloc<'static>> = Vec::with_capacity_in(est_per_worker, out_alloc);
+    let mut local: Vec<(usize, T), SharedAlloc<'static>> =
+        Vec::with_capacity_in(est_per_worker, out_alloc);
     while let Some((start, end)) = steal_next_lpt_batch(next, single_prefix, batch, count) {
-        if worker_cx.check().is_err() || bstd::procs::CancelToken::active().is_cancelled() {
-            return Err("export LTO worker stopped");
-        }
         for idx in start..end {
-            if bstd::procs::CancelToken::active().is_cancelled() {
-                return Err("export LTO worker stopped");
-            }
             reset_lto_worker_scratch(&mut scratch);
             let erased = Erased::new(&scratch);
             local.push((idx, f(idx, erased.handle())));
@@ -471,13 +471,15 @@ where
     Ok(local)
 }
 
-#[expect(clippy::too_many_arguments, reason = "worker loop for lock-free LPT Kahn DAG dispatch in CliLtoRunner::par_dag")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "worker loop for lock-free LPT Kahn DAG dispatch in CliLtoRunner::par_dag"
+)]
 fn run_lto_par_dag_worker<T: Send + Sync, F>(
     worker_idx: usize,
-    worker_cx: &Cx,
-    clock: &bstd::clock::Clock,
+    began: std::time::Instant,
     state: &ParDagState,
-    outputs: &[bstd::sync::PublishOnce<T>],
+    outputs: &[std::sync::OnceLock<T>],
     dependents_offsets: &[u32],
     dependents: &[u32],
     priorities: &[u64],
@@ -502,7 +504,7 @@ where
     }
 
     let mut abort_guard = AbortOnDrop { state, armed: true };
-    let mut scratch = match Frame::with_reserve(EXPORT_LTO_WORKER_FRAME, bstd::mem::Tag::Other) {
+    let mut scratch = match Frame::with_reserve(EXPORT_LTO_WORKER_FRAME, blaze_mem::Tag::Other) {
         Ok(frame) => frame,
         Err(_) => {
             state.abort();
@@ -514,20 +516,18 @@ where
     let mut local_next: Option<u32> = None;
 
     loop {
-        if worker_cx.check().is_err() || bstd::procs::CancelToken::active().is_cancelled() {
-            state.abort();
-            return Err("export LTO DAG worker stopped");
-        }
         if state.aborted.load(Ordering::Acquire) {
             break;
         }
         let task_u32 = if let Some(cand) = local_next.take() {
-            let cand_prio = priorities.get(usize::try_from(cand).unwrap_or(usize::MAX)).copied().unwrap_or(0);
+            let cand_prio =
+                priorities.get(usize::try_from(cand).unwrap_or(usize::MAX)).copied().unwrap_or(0);
             let top_mask = state.non_empty_mask.load(Ordering::Relaxed);
             // If a strictly heavier LPT straggler bucket is waiting in the shared stacks, defer
             // `cand` and grab the heavier straggler first; otherwise run `cand` inline (0 queue ops).
             if top_mask != 0
-                && usize::try_from(63 - top_mask.leading_zeros()).unwrap_or(0) > lpt_bucket(cand_prio)
+                && usize::try_from(63 - top_mask.leading_zeros()).unwrap_or(0)
+                    > lpt_bucket(cand_prio)
             {
                 state.push_ready(cand, cand_prio);
                 state.wake_workers(1);
@@ -543,7 +543,7 @@ where
         } else if state.is_stopped() {
             break;
         } else {
-            state.wait_for_work(worker_idx, clock);
+            state.wait_for_work(worker_idx, began);
             continue;
         };
 
@@ -576,7 +576,8 @@ where
         for &v_u32 in deps {
             let v = usize::try_from(v_u32).map_err(|_| "export LTO DAG dependent id overflow")?;
             let rem = state.remaining_deps.get(v).ok_or("export LTO DAG dependent out of range")?;
-            let before = rem.try_update(Ordering::AcqRel, Ordering::Acquire, |cur| cur.checked_sub(1))
+            let before = rem
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| cur.checked_sub(1))
                 .map_err(|_| "export LTO DAG dependency count underflow")?;
             if before == 1 {
                 newly_ready.push(v_u32);
@@ -604,13 +605,22 @@ where
                 // immediately inline (`pop()`) and remaining dependents push into LPT buckets
                 // heaviest-on-top!
                 newly_ready.sort_unstable_by(|&a, &b| {
-                    let pa = priorities.get(usize::try_from(a).unwrap_or(usize::MAX)).copied().unwrap_or(0);
-                    let pb = priorities.get(usize::try_from(b).unwrap_or(usize::MAX)).copied().unwrap_or(0);
+                    let pa = priorities
+                        .get(usize::try_from(a).unwrap_or(usize::MAX))
+                        .copied()
+                        .unwrap_or(0);
+                    let pb = priorities
+                        .get(usize::try_from(b).unwrap_or(usize::MAX))
+                        .copied()
+                        .unwrap_or(0);
                     pa.cmp(&pb).then_with(|| b.cmp(&a))
                 });
                 let heaviest = newly_ready.pop();
                 for &v_u32 in newly_ready.iter() {
-                    let prio = priorities.get(usize::try_from(v_u32).unwrap_or(usize::MAX)).copied().unwrap_or(0);
+                    let prio = priorities
+                        .get(usize::try_from(v_u32).unwrap_or(usize::MAX))
+                        .copied()
+                        .unwrap_or(0);
                     state.push_ready(v_u32, prio);
                 }
                 state.wake_workers(newly_ready.len());
@@ -631,9 +641,9 @@ where
     Ok(())
 }
 
-impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'_> {
+impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
     fn max_workers(&self) -> usize {
-        usize::try_from(self.workers.get().min(self.cx.workers())).unwrap_or(1).max(1)
+        self.workers.get() as usize
     }
 
     fn par_map<T: Send, F>(
@@ -641,7 +651,10 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
         count: usize,
         out_alloc: SharedAlloc<'static>,
         f: F,
-    ) -> Result<Vec<T, SharedAlloc<'static>>, blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError>
+    ) -> Result<
+        Vec<T, SharedAlloc<'static>>,
+        blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
+    >
     where
         F: Fn(usize, Alloc<'_>) -> T + Sync,
     {
@@ -651,14 +664,14 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
         if count == 0 {
             return Ok(out);
         }
-        let active_workers = self.workers.get().min(self.cx.workers());
+        let active_workers = self.max_workers();
         if count < EXPORT_LTO_PAR_MIN || active_workers <= 1 {
-            let mut scratch = Frame::with_reserve(EXPORT_LTO_WORKER_FRAME, bstd::mem::Tag::Other)
-                .map_err(|_| ExportLtoSimplifyError::Refused { inst: 0, what: "export LTO scratch frame reserve failed" })?;
+            let mut scratch = Frame::with_reserve(EXPORT_LTO_WORKER_FRAME, blaze_mem::Tag::Other)
+                .map_err(|_| ExportLtoSimplifyError::Refused {
+                inst: 0,
+                what: "export LTO scratch frame reserve failed",
+            })?;
             for idx in 0..count {
-                if self.cx.check().is_err() {
-                    return Err(ExportLtoSimplifyError::Refused { inst: 0, what: "export LTO worker stopped" });
-                }
                 reset_lto_worker_scratch(&mut scratch);
                 let erased = Erased::new(&scratch);
                 out.push(f(idx, erased.handle()));
@@ -666,26 +679,21 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
             return Ok(out);
         }
 
-        let worker_count = usize::try_from(active_workers).unwrap_or(1).min(count);
+        let worker_count = active_workers.min(count);
         let batch = lto_batch_size(count, worker_count);
         let single_prefix = worker_count.saturating_mul(4);
-        let next = bstd::sync::CachePadded::new(core::sync::atomic::AtomicUsize::new(0));
+        let next = (core::sync::atomic::AtomicUsize::new(0));
         let next_ref = &next;
         let f_ref = &f;
         let est_per_worker = (count / worker_count).saturating_add(batch);
 
         let run_worker_next = next_ref;
-        let scope = self.cx.scope();
-        scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
-        let helpers = worker_count.saturating_sub(1);
-        let mut handles = Vec::with_capacity_in(helpers, out_alloc);
-        for _ in 0..helpers {
-            handles.push(scope.may_overlap(
-                "export: LTO worker",
-                4 << 20,
-                move |worker_cx: &Cx| -> Result<_, core::convert::Infallible> {
-                    Ok(run_lto_par_map_worker(
-                        worker_cx,
+        std::thread::scope(|scope| {
+            let helpers = worker_count.saturating_sub(1);
+            let mut handles = std::vec::Vec::with_capacity(helpers);
+            for _ in 0..helpers {
+                handles.push(scope.spawn(move || {
+                    run_lto_par_map_worker(
                         run_worker_next,
                         single_prefix,
                         batch,
@@ -693,37 +701,40 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
                         est_per_worker,
                         out_alloc,
                         f_ref,
-                    ))
-                },
-            ));
-        }
-
-        // Run one worker inline on the calling thread so all `worker_count` cores saturate at
-        // `t = 0` without waiting on deque stealing.
-        let mut parts: Vec<Result<Vec<(usize, T), SharedAlloc<'static>>, &'static str>, SharedAlloc<'static>> =
-            Vec::with_capacity_in(worker_count, out_alloc);
-        parts.push(run_lto_par_map_worker(
-            self.cx,
-            next_ref,
-            single_prefix,
-            batch,
-            count,
-            est_per_worker,
-            out_alloc,
-            f_ref,
-        ));
-        for handle in handles {
-            match handle.join(self.cx) {
-                Ok(Ok(part)) => parts.push(Ok(part)),
-                Ok(Err(what)) => parts.push(Err(what)),
-                Err(_) => parts.push(Err("export LTO worker task panicked or stopped")),
+                    )
+                }));
             }
-        }
-        let scope_failed = scope.join(self.cx).is_err();
-        collect_lto_worker_parts(count, parts, scope_failed, out_alloc)
+
+            // Run one worker inline on the calling thread so all `worker_count` cores saturate at
+            // `t = 0` without waiting on deque stealing.
+            let mut parts: Vec<
+                Result<Vec<(usize, T), SharedAlloc<'static>>, &'static str>,
+                SharedAlloc<'static>,
+            > = Vec::with_capacity_in(worker_count, out_alloc);
+            parts.push(run_lto_par_map_worker(
+                next_ref,
+                single_prefix,
+                batch,
+                count,
+                est_per_worker,
+                out_alloc,
+                f_ref,
+            ));
+            for handle in handles {
+                match handle.join() {
+                    Ok(Ok(part)) => parts.push(Ok(part)),
+                    Ok(Err(what)) => parts.push(Err(what)),
+                    Err(_) => parts.push(Err("export LTO worker task panicked or stopped")),
+                }
+            }
+            collect_lto_worker_parts(count, parts, false, out_alloc)
+        })
     }
 
-    #[expect(clippy::too_many_arguments, reason = "Kahn DAG dispatch over task count, CSR reverse edges, LPT priorities, allocator, and task closure")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Kahn DAG dispatch over task count, CSR reverse edges, LPT priorities, allocator, and task closure"
+    )]
     fn par_dag<T: Send + Sync, F>(
         &self,
         node_count: usize,
@@ -733,7 +744,10 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
         priorities: &[u64],
         out_alloc: SharedAlloc<'static>,
         f: F,
-    ) -> Result<Vec<T, SharedAlloc<'static>>, blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError>
+    ) -> Result<
+        Vec<T, SharedAlloc<'static>>,
+        blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
+    >
     where
         F: Fn(usize, &dyn ExportLtoDagOutputs<T>, Alloc<'_>) -> T + Sync,
     {
@@ -742,24 +756,34 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
         if node_count == 0 {
             return Ok(Vec::new_in(out_alloc));
         }
-        let edge_count = u32::try_from(dependents.len()).map_err(|_| ExportLtoSimplifyError::Refused {
-            inst: 0, what: "export LTO DAG edge count exceeds u32",
-        })?;
+        let edge_count =
+            u32::try_from(dependents.len()).map_err(|_| ExportLtoSimplifyError::Refused {
+                inst: 0,
+                what: "export LTO DAG edge count exceeds u32",
+            })?;
         if deps_count.len() != node_count
             || priorities.len() != node_count
             || dependents_offsets.len().checked_sub(1) != Some(node_count)
             || dependents_offsets.first() != Some(&0)
             || dependents_offsets.last() != Some(&edge_count)
         {
-            return Err(ExportLtoSimplifyError::Refused { inst: 0, what: "export LTO DAG table length mismatch" });
+            return Err(ExportLtoSimplifyError::Refused {
+                inst: 0,
+                what: "export LTO DAG table length mismatch",
+            });
         }
-        let active_workers = self.workers.get().min(self.cx.workers());
+        let active_workers = self.max_workers();
         if node_count < EXPORT_LTO_PAR_MIN || active_workers <= 1 {
             // The sequential scheduler skips unusable edges. Ensure every
             // edge is needed to finish, so a skipped edge cannot yield success.
             let edges = deps_count.iter().try_fold(0u32, |sum, &degree| sum.checked_add(degree));
-            if edges != Some(edge_count) || !dependents_offsets.windows(2).all(|pair| matches!(pair, [a, b] if a <= b)) {
-                return Err(ExportLtoSimplifyError::Refused { inst: 0, what: "export LTO DAG inconsistent edges" });
+            if edges != Some(edge_count)
+                || !dependents_offsets.windows(2).all(|pair| matches!(pair, [a, b] if a <= b))
+            {
+                return Err(ExportLtoSimplifyError::Refused {
+                    inst: 0,
+                    what: "export LTO DAG inconsistent edges",
+                });
             }
             return export_lto_run_dag_sequential(
                 node_count,
@@ -777,23 +801,35 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
             if deg == 0 {
                 let prio = priorities.get(u).copied().unwrap_or(0);
                 let Ok(u_u32) = u32::try_from(u) else {
-                    return Err(ExportLtoSimplifyError::Refused { inst: 0, what: "export LTO DAG task id overflow" });
+                    return Err(ExportLtoSimplifyError::Refused {
+                        inst: 0,
+                        what: "export LTO DAG task id overflow",
+                    });
                 };
                 initial_roots.push((prio, u_u32));
             }
         }
         if initial_roots.is_empty() {
-            return Err(ExportLtoSimplifyError::Refused { inst: 0, what: "export LTO DAG has no ready roots (cycle)" });
+            return Err(ExportLtoSimplifyError::Refused {
+                inst: 0,
+                what: "export LTO DAG has no ready roots (cycle)",
+            });
         }
 
-        let mut outputs: Vec<bstd::sync::PublishOnce<T>, SharedAlloc<'static>> =
+        let mut outputs: Vec<std::sync::OnceLock<T>, SharedAlloc<'static>> =
             Vec::with_capacity_in(node_count, out_alloc);
         for _ in 0..node_count {
-            outputs.push(bstd::sync::PublishOnce::new());
+            outputs.push(std::sync::OnceLock::new());
         }
 
-        let worker_count = usize::try_from(active_workers).unwrap_or(1).min(node_count);
-        let state = ParDagState::new_in(node_count, deps_count, initial_roots.len(), worker_count, out_alloc);
+        let worker_count = active_workers.min(node_count);
+        let state = ParDagState::new_in(
+            node_count,
+            deps_count,
+            initial_roots.len(),
+            worker_count,
+            out_alloc,
+        );
         // Sort ascending by `(priority, Reverse(node))` so LIFO bucket push puts the heaviest
         // straggler root at the very top of its LPT bucket.
         initial_roots.sort_unstable_by(|&(pa, a), &(pb, b)| pa.cmp(&pb).then_with(|| b.cmp(&a)));
@@ -803,24 +839,19 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
         drop(initial_roots);
 
         let state_ref = &state;
-        let outputs_ref = outputs.as_slice();
         let f_ref = &f;
 
-        let scope = self.cx.scope();
-        scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
-        let helpers = worker_count.saturating_sub(1);
-        let mut handles = Vec::with_capacity_in(helpers, out_alloc);
-        let clock_ref = self.clock;
-        for helper_idx in 0..helpers {
-            let worker_idx = helper_idx + 1;
-            handles.push(scope.may_overlap(
-                "export: LTO DAG worker",
-                4 << 20,
-                move |worker_cx: &Cx| -> Result<_, core::convert::Infallible> {
-                    Ok(run_lto_par_dag_worker(
+        std::thread::scope(|scope| {
+            let outputs_ref = outputs.as_slice();
+            let helpers = worker_count.saturating_sub(1);
+            let mut handles = std::vec::Vec::with_capacity(helpers);
+            let began = self.began;
+            for helper_idx in 0..helpers {
+                let worker_idx = helper_idx + 1;
+                handles.push(scope.spawn(move || {
+                    run_lto_par_dag_worker(
                         worker_idx,
-                        worker_cx,
-                        clock_ref,
+                        began,
                         state_ref,
                         outputs_ref,
                         dependents_offsets,
@@ -828,54 +859,53 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
                         priorities,
                         out_alloc,
                         f_ref,
-                    ))
-                },
-            ));
-        }
+                    )
+                }));
+            }
 
-        let mut err_what: Option<&'static str> = None;
-        if let Err(what) = run_lto_par_dag_worker(
-            0,
-            self.cx,
-            clock_ref,
-            state_ref,
-            outputs_ref,
-            dependents_offsets,
-            dependents,
-            priorities,
-            out_alloc,
-            f_ref,
-        ) {
-            err_what.get_or_insert(what);
-            state.abort();
-        }
-        for handle in handles {
-            match handle.join(self.cx) {
-                Ok(Ok(())) => {}
-                Ok(Err(what)) => {
-                    err_what.get_or_insert(what);
-                    state.abort();
-                }
-                Err(_) => {
-                    err_what.get_or_insert("export LTO DAG worker task panicked or stopped");
-                    state.abort();
+            let mut err_what: Option<&'static str> = None;
+            if let Err(what) = run_lto_par_dag_worker(
+                0,
+                began,
+                state_ref,
+                outputs_ref,
+                dependents_offsets,
+                dependents,
+                priorities,
+                out_alloc,
+                f_ref,
+            ) {
+                err_what.get_or_insert(what);
+                state.abort();
+            }
+            for handle in handles {
+                match handle.join() {
+                    Ok(Ok(())) => {}
+                    Ok(Err(what)) => {
+                        err_what.get_or_insert(what);
+                        state.abort();
+                    }
+                    Err(_) => {
+                        err_what.get_or_insert("export LTO DAG worker task panicked or stopped");
+                        state.abort();
+                    }
                 }
             }
-        }
-        if scope.join(self.cx).is_err() {
-            err_what.get_or_insert("export LTO DAG worker scope join failed");
-        }
-        if state.cycle_detected.load(core::sync::atomic::Ordering::Acquire) {
-            err_what.get_or_insert("export LTO DAG contains cycle or unreachable task");
-        }
-        if let Some(what) = err_what {
-            return Err(ExportLtoSimplifyError::Refused { inst: 0, what });
-        }
-
+            if state.cycle_detected.load(core::sync::atomic::Ordering::Acquire) {
+                err_what.get_or_insert("export LTO DAG contains cycle or unreachable task");
+            }
+            if let Some(what) = err_what {
+                return Err(ExportLtoSimplifyError::Refused { inst: 0, what });
+            }
+            Ok(())
+        })?;
         let mut out = Vec::with_capacity_in(node_count, out_alloc);
         for slot in outputs {
             let Some(val) = slot.into_inner() else {
-                return Err(ExportLtoSimplifyError::Refused { inst: 0, what: "export LTO DAG missed task output" });
+                return Err(ExportLtoSimplifyError::Refused {
+                    inst: 0,
+                    what: "export LTO DAG missed task output",
+                });
             };
             out.push(val);
         }
@@ -889,12 +919,11 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
 /// so `--release` builds never freeze at `0/N` during LTO/emit (Rule 16).
 pub(super) struct CliLtoProgress<'a> {
     watch: &'a (dyn blaze_cli_core::status::Watch + Sync),
-    clock: &'a bstd::clock::Clock,
-    started: bstd::clock::Instant,
+    started: std::time::Instant,
     bin: &'a str,
     row_labels: Vec<crate::engine_status::Label, SharedAlloc<'static>>,
     slots: ActiveWorkerSlots,
-    slot_busy: Vec<bstd::sync::CachePadded<core::sync::atomic::AtomicBool>, SharedAlloc<'static>>,
+    slot_busy: Vec<core::sync::atomic::AtomicBool, SharedAlloc<'static>>,
     slot_cursor: core::sync::atomic::AtomicUsize,
     total: core::sync::atomic::AtomicUsize,
     completed: core::sync::atomic::AtomicUsize,
@@ -902,11 +931,13 @@ pub(super) struct CliLtoProgress<'a> {
 }
 
 impl<'a> CliLtoProgress<'a> {
-    #[expect(clippy::too_many_arguments, reason = "pre-formats row labels once when live TUI is active so LTO workers never touch non-Sync Records")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pre-formats row labels once when live TUI is active so LTO workers never touch non-Sync Records"
+    )]
     pub(super) fn new<'n>(
         watch: &'a (dyn blaze_cli_core::status::Watch + Sync),
-        clock: &'a bstd::clock::Clock,
-        started: bstd::clock::Instant,
+        started: std::time::Instant,
         bin: &'a str,
         walk: &Walk<'_>,
         records: &'n blaze_ladder::front2::source::Records<'n>,
@@ -914,14 +945,10 @@ impl<'a> CliLtoProgress<'a> {
         shared: SharedAlloc<'static>,
     ) -> Self {
         let enabled = watch.paths();
-        let slot_cap = if enabled {
-            workers.clamp(1, MAX_WORKERS)
-        } else {
-            0
-        };
+        let slot_cap = if enabled { workers.clamp(1, MAX_WORKERS) } else { 0 };
         let mut slot_busy = Vec::with_capacity_in(slot_cap, shared);
         for _ in 0..slot_cap {
-            slot_busy.push(bstd::sync::CachePadded::new(core::sync::atomic::AtomicBool::new(false)));
+            slot_busy.push((core::sync::atomic::AtomicBool::new(false)));
         }
         let mut row_labels = Vec::with_capacity_in(if enabled { walk.len() } else { 0 }, shared);
         if enabled {
@@ -933,7 +960,6 @@ impl<'a> CliLtoProgress<'a> {
         }
         Self {
             watch,
-            clock,
             started,
             bin,
             row_labels,
@@ -947,10 +973,7 @@ impl<'a> CliLtoProgress<'a> {
     }
 
     fn now_ms(&self) -> u64 {
-        u64::try_from(
-            self.clock.now().since(self.started).unwrap_or_default().as_millis(),
-        )
-        .unwrap_or(u64::MAX)
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     fn maybe_emit(&self, force: bool) {
@@ -981,7 +1004,8 @@ impl<'a> CliLtoProgress<'a> {
         let total = self.total.load(core::sync::atomic::Ordering::Relaxed);
         let done = self.completed.load(core::sync::atomic::Ordering::Relaxed).min(total);
         let (top, active_slots) = self.slots.sample_top(now_ms);
-        let mut item_refs = [blaze_cli_core::status::ActiveItemRef { label: "", elapsed_ms: 0 }; blaze_cli_core::status::MAX_GROUP_ITEMS];
+        let mut item_refs = [blaze_cli_core::status::ActiveItemRef { label: "", elapsed_ms: 0 };
+            blaze_cli_core::status::MAX_GROUP_ITEMS];
         let mut count = 0usize;
         for entry in top {
             let Some((row, elapsed_ms)) = entry else {
@@ -1004,19 +1028,22 @@ impl<'a> CliLtoProgress<'a> {
         ));
         let active_u32 = u32::try_from(active_slots.max(1)).unwrap_or(u32::MAX);
         if count == 0 {
-            let items = [blaze_cli_core::status::ActiveItemRef { label: self.bin, elapsed_ms: now_ms }];
+            let items =
+                [blaze_cli_core::status::ActiveItemRef { label: self.bin, elapsed_ms: now_ms }];
             let groups = [blaze_cli_core::status::ActiveGroupRef {
                 kind: blaze_cli_core::status::WorkKind::Blaze,
                 items: &items,
                 extra: 0,
             }];
-            self.watch.see(blaze_cli_core::status::Step::Activity(blaze_cli_core::status::Activity {
-                verb: "lto",
-                progress,
-                active: active_u32,
-                hint: Some("thin-lto"),
-                groups: &groups,
-            }));
+            self.watch.see(blaze_cli_core::status::Step::Activity(
+                blaze_cli_core::status::Activity {
+                    verb: "lto",
+                    progress,
+                    active: active_u32,
+                    hint: Some("thin-lto"),
+                    groups: &groups,
+                },
+            ));
         } else {
             let extra = u16::try_from(active_slots.saturating_sub(count)).unwrap_or(u16::MAX);
             let groups = [blaze_cli_core::status::ActiveGroupRef {
@@ -1024,13 +1051,15 @@ impl<'a> CliLtoProgress<'a> {
                 items: item_refs.get(..count).unwrap_or(&[]),
                 extra,
             }];
-            self.watch.see(blaze_cli_core::status::Step::Activity(blaze_cli_core::status::Activity {
-                verb: "lto",
-                progress,
-                active: active_u32,
-                hint: Some("thin-lto"),
-                groups: &groups,
-            }));
+            self.watch.see(blaze_cli_core::status::Step::Activity(
+                blaze_cli_core::status::Activity {
+                    verb: "lto",
+                    progress,
+                    active: active_u32,
+                    hint: Some("thin-lto"),
+                    groups: &groups,
+                },
+            ));
         }
     }
 }
@@ -1089,15 +1118,12 @@ struct HomeLtoSyncReader {
     // ErrorText owns a thread-local Alloc. Send the first diagnostic through the shared heap.
     shared: SharedAlloc<'static>,
     fault: parking_lot::Mutex<Option<([u8; 32], blaze_own::String<SharedAlloc<'static>>)>>,
-    clock: bstd::clock::Clock,
-    began: bstd::clock::Instant,
+    began: std::time::Instant,
 }
 
 impl ExportLtoSyncReader for HomeLtoSyncReader {
     fn now_ns(&self) -> u64 {
-        self.clock.now().since(self.began).map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
-        })
+        u64::try_from(self.began.elapsed().as_nanos()).unwrap_or(u64::MAX)
     }
 
     fn get_slice_with(&self, key: [u8; 32], on_hit: &mut dyn FnMut(&[u8])) -> bool {
@@ -1112,7 +1138,10 @@ impl ExportLtoSyncReader for HomeLtoSyncReader {
             Err(why) => {
                 let mut fault = self.fault.lock();
                 if fault.is_none() {
-                    *fault = Some((key, blaze_own::text::format(self.shared, core::format_args!("{why}"))));
+                    *fault = Some((
+                        key,
+                        blaze_own::text::format(self.shared, core::format_args!("{why}")),
+                    ));
                     drop(why);
                 } else {
                     drop(why);
@@ -1130,8 +1159,7 @@ impl ExportLtoSyncReader for HomeLtoSyncReader {
 /// worker reads, batching writes via `Lent::put_batch_with_crc` + coarse
 /// parallel commits (`EXPORT_LTO_COMMIT_BYTES`), and tracking every read/written key so
 /// `checkpoint_export_roots` roots them against GC (Rule 16, Rule 21, Rule 51).
-pub(super) struct HomeLtoCache<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver> {
-    cx: &'c Cx,
+pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver> {
     workers: core::num::NonZeroU32,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     sync_reader: Option<HomeLtoSyncReader>,
@@ -1140,7 +1168,7 @@ pub(super) struct HomeLtoCache<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze
     ids: &'i crate::run_ids::RunIds<'id>,
     producer: LtoProducerId,
     phases: &'p Phases,
-    began: bstd::clock::Instant,
+    began: std::time::Instant,
     frame: &'f Frame,
     heap: &'static blaze_own::Heap,
     row_lir_machine: ExportLtoMachine,
@@ -1151,12 +1179,14 @@ pub(super) struct HomeLtoCache<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze
     io_error: core::cell::RefCell<Option<LtoCacheFault>>,
 }
 
-impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
-    HomeLtoCache<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D>
+impl<'m, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
+    HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D>
 {
-    #[expect(clippy::too_many_arguments, reason = "local LTO cache borrows cx, worker cap, store, walk, outcomes, ids, precomputed keys, progress sink, producer digest, clock, and allocators")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "local LTO cache borrows cx, worker cap, store, walk, outcomes, ids, precomputed keys, progress sink, producer digest, clock, and allocators"
+    )]
     pub(super) fn new(
-        cx: &'c Cx,
         workers: core::num::NonZeroU32,
         lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
         walk: &'w Walk<'w>,
@@ -1164,7 +1194,7 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
         ids: &'i crate::run_ids::RunIds<'id>,
         producer: LtoProducerId,
         phases: &'p Phases,
-        began: bstd::clock::Instant,
+        began: std::time::Instant,
         frame: &'f Frame,
         heap: &'static blaze_own::Heap,
         row_lir_machine: ExportLtoMachine,
@@ -1172,14 +1202,13 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
         progress: Option<&'g CliLtoProgress<'g>>,
     ) -> Self {
         let mut init_fault: Option<LtoCacheFault> = None;
-        let par = crate::store::CxPar::with_workers(cx, workers);
+        let par = crate::store::CxPar::new();
         let sync_reader = match lent.map_all_par_for_maintenance(&par) {
             Ok(()) => match lent.snapshot_in(heap.shared()) {
                 Ok(snapshot) => Some(HomeLtoSyncReader {
                     snapshot,
                     shared: heap.shared(),
                     fault: parking_lot::Mutex::new(None),
-                    clock: phases.clock().clone(),
                     began,
                 }),
                 Err(why) => {
@@ -1197,7 +1226,6 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
             }
         };
         Self {
-            cx,
             workers,
             lent,
             sync_reader,
@@ -1221,7 +1249,10 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
     pub(super) fn take_error(&self) -> Option<LtoCacheFault> {
         // A failed probe can lead to a second error writing the same key.
         if let Some((key, why)) = self.sync_reader.as_ref().and_then(|r| r.fault.lock().take()) {
-            return Some(LtoCacheFault::Read { key, why: owned_str(why.as_str(), self.heap.alloc()) });
+            return Some(LtoCacheFault::Read {
+                key,
+                why: owned_str(why.as_str(), self.heap.alloc()),
+            });
         }
         self.io_error.borrow_mut().take()
     }
@@ -1249,7 +1280,9 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
         }
     }
 
-    pub(super) fn into_touched_keys(self) -> (GuardedVec<blaze_cas::Key>, GuardedVec<blaze_cas::Key>) {
+    pub(super) fn into_touched_keys(
+        self,
+    ) -> (GuardedVec<blaze_cas::Key>, GuardedVec<blaze_cas::Key>) {
         (self.touched_program.into_inner(), self.touched_toolchain.into_inner())
     }
 
@@ -1262,7 +1295,7 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
     }
 }
 
-impl<D: blaze_core::Driver> ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, D> {
+impl<D: blaze_core::Driver> ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, '_, '_, '_, '_, D> {
     fn lir_key(&self, row: usize, machine: ExportLtoMachine) -> Option<[u8; 32]> {
         if machine == self.row_lir_machine {
             if let Some(Some(precomputed)) = self.row_lir_keys.get(row).copied() {
@@ -1271,25 +1304,41 @@ impl<D: blaze_core::Driver> ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, 
         }
         let content_key = match *self.outcomes.get(row)? {
             RowOutcome::Keyed(key) | RowOutcome::LirStubKeyed(key) => key,
-            RowOutcome::Unkeyed(_) | RowOutcome::LirStub { .. } | RowOutcome::Lto { .. }
-            | RowOutcome::LtoCached(_) | RowOutcome::UnbuiltStub(_) | RowOutcome::DeadStripped
-            | RowOutcome::SkippedColdLazy | RowOutcome::Failed => return None,
+            RowOutcome::Unkeyed(_)
+            | RowOutcome::LirStub { .. }
+            | RowOutcome::Lto { .. }
+            | RowOutcome::LtoCached(_)
+            | RowOutcome::UnbuiltStub(_)
+            | RowOutcome::DeadStripped
+            | RowOutcome::SkippedColdLazy
+            | RowOutcome::Failed => return None,
         };
         let tabled = self.walk.tabled(row);
         let body = self.ids.body_check(tabled)?;
         if body.reads.is_empty() {
             return None;
         }
-        let ctx = crate::code_pool::LirKeyCtx::from_body(self.producer, machine, self.walk.symbol(row), body);
+        let ctx = crate::code_pool::LirKeyCtx::from_body(
+            self.producer,
+            machine,
+            self.walk.symbol(row),
+            body,
+        );
         Some(ctx.key_for(content_key))
     }
 
     fn unkeyed_lir(&self, row: usize) -> Option<&[u8]> {
         match self.outcomes.get(row)? {
             RowOutcome::LirStub { lir: Some(bytes), .. } => Some(bytes.as_slice()),
-            RowOutcome::LirStub { lir: None, .. } | RowOutcome::Keyed(_) | RowOutcome::LirStubKeyed(_)
-            | RowOutcome::Unkeyed(_) | RowOutcome::Lto { .. } | RowOutcome::LtoCached(_)
-            | RowOutcome::UnbuiltStub(_) | RowOutcome::DeadStripped | RowOutcome::SkippedColdLazy
+            RowOutcome::LirStub { lir: None, .. }
+            | RowOutcome::Keyed(_)
+            | RowOutcome::LirStubKeyed(_)
+            | RowOutcome::Unkeyed(_)
+            | RowOutcome::Lto { .. }
+            | RowOutcome::LtoCached(_)
+            | RowOutcome::UnbuiltStub(_)
+            | RowOutcome::DeadStripped
+            | RowOutcome::SkippedColdLazy
             | RowOutcome::Failed => None,
         }
     }
@@ -1305,7 +1354,11 @@ impl<D: blaze_core::Driver> ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, 
         self.sync_reader.as_ref().map(|r| r as &dyn ExportLtoSyncReader)
     }
 
-    fn get(&self, key: [u8; 32], alloc: SharedAlloc<'static>) -> Option<Vec<u8, SharedAlloc<'static>>> {
+    fn get(
+        &self,
+        key: [u8; 32],
+        alloc: SharedAlloc<'static>,
+    ) -> Option<Vec<u8, SharedAlloc<'static>>> {
         let mut out = None;
         if self.get_slice_with(key, &mut |bytes| {
             let mut copy = Vec::with_capacity_in(bytes.len(), alloc);
@@ -1363,7 +1416,7 @@ impl<D: blaze_core::Driver> ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, 
         {
             return;
         }
-        let par = crate::store::CxPar::with_workers(self.cx, self.workers);
+        let par = crate::store::CxPar::new();
         if self.lent.uncommitted_bytes() > EXPORT_LTO_COMMIT_BYTES {
             if let Err(why) = self.lent.commit_par(&par) {
                 let why = self.format_lent(why);
@@ -1460,7 +1513,7 @@ impl ExportLirBuilder for NoFallbackLirBuilder<'_> {
         &mut self,
         rows: &[usize],
         _machine: ExportLtoMachine,
-        _shared: SharedAlloc<'static>
+        _shared: SharedAlloc<'static>,
     ) -> Result<
         Vec<
             (
@@ -1477,7 +1530,10 @@ impl ExportLirBuilder for NoFallbackLirBuilder<'_> {
 
     fn prepare_routines(
         &self,
-    ) -> Result<Option<blaze_ladder::front2::builtins_shim::BoundRef<'_>>, blaze_ladder::code_records::CodeRecordError> {
+    ) -> Result<
+        Option<blaze_ladder::front2::builtins_shim::BoundRef<'_>>,
+        blaze_ladder::code_records::CodeRecordError,
+    > {
         Ok(Some(self.bound_routines.as_ref()))
     }
 }
@@ -1527,7 +1583,10 @@ pub(super) fn persist_public_toolchain_opt_record<D: blaze_core::Driver>(
     heap: &'static blaze_own::Heap,
 ) -> Result<bool, CliError> {
     let positionless = positionless_opt_record(record).map_err(|why| {
-        let shown = ErrorText::format(format_args!("invalid public toolchain opt record {:?}: {why}", opt_key.0), heap.alloc());
+        let shown = ErrorText::format(
+            format_args!("invalid public toolchain opt record {:?}: {why}", opt_key.0),
+            heap.alloc(),
+        );
         box_err(ExportCliError::Lto { shown }, heap)
     })?;
     if !positionless {
@@ -1538,10 +1597,13 @@ pub(super) fn persist_public_toolchain_opt_record<D: blaze_core::Driver>(
             box_err(ExportCliError::KeepStore { class: "public toolchain opt commit", why }, heap)
         })?;
     }
-    let (saved, _) = crate::own_process::save_opt_cas_public(lent, opt_key, record).map_err(|why| {
-        box_err(ExportCliError::KeepStore { class: "public toolchain opt code", why }, heap)
-    })?;
-    {  dep_typed_toolchain.push(saved); }
+    let (saved, _) =
+        crate::own_process::save_opt_cas_public(lent, opt_key, record).map_err(|why| {
+            box_err(ExportCliError::KeepStore { class: "public toolchain opt code", why }, heap)
+        })?;
+    {
+        dep_typed_toolchain.push(saved);
+    }
     Ok(true)
 }
 
@@ -1589,8 +1651,12 @@ pub(super) fn prepare_export_pgo<'pgo, 'a, D: blaze_core::Driver>(
     let bpg2_ptr = crate::pgo_store::bpg2_ptr_key(build_shape);
     let bpg2_loaded = match crate::pgo_store::load_bpg2(lent, &bpg2_ptr, alloc) {
         Ok(Some((bpg2_rec_key, _bpg2_bytes))) => {
-            {  dep_typed_program.push(bpg2_ptr); }
-            {  dep_typed_program.push(bpg2_rec_key); }
+            {
+                dep_typed_program.push(bpg2_ptr);
+            }
+            {
+                dep_typed_program.push(bpg2_rec_key);
+            }
             true
         }
         Ok(None) => false,
@@ -1601,13 +1667,14 @@ pub(super) fn prepare_export_pgo<'pgo, 'a, D: blaze_core::Driver>(
     let bpg1 = match persisted_pgo {
         Some(raw_bytes) => {
             if current_identities.is_empty() {
-                let _ = blaze_lir::pgo::PgoSiteTable::decode(raw_bytes.as_slice(), alloc)
-                    .map_err(|why| {
+                let _ = blaze_lir::pgo::PgoSiteTable::decode(raw_bytes.as_slice(), alloc).map_err(
+                    |why| {
                         box_err(
                             ExportCliError::Pgo(crate::pgo_store::PgoStoreError::Decode(why)),
                             heap,
                         )
-                    })?;
+                    },
+                )?;
                 Some(raw_bytes)
             } else {
                 let (resolved_bytes, stats) = crate::pgo_store::resolve_bpg1_with_stale(
@@ -1617,10 +1684,7 @@ pub(super) fn prepare_export_pgo<'pgo, 'a, D: blaze_core::Driver>(
                     alloc,
                 )
                 .map_err(|why| {
-                    box_err(
-                        ExportCliError::Pgo(crate::pgo_store::PgoStoreError::Decode(why)),
-                        heap,
-                    )
+                    box_err(ExportCliError::Pgo(crate::pgo_store::PgoStoreError::Decode(why)), heap)
                 })?;
                 stale_stats = stats;
                 if stats.total_stale_hits() > 0 {
@@ -1716,12 +1780,13 @@ fn direct_call_source<'r>(
 /// persists walk-built `BLZLIR03` payloads, walks any post-LTO newly discovered symbols, flushes
 /// pending dep/toolchain records, and releases walk-only buffers before assembly/linking.
 #[inline(never)]
-#[expect(clippy::too_many_arguments, reason = "export LTO phase borrows command-scoped build tables and consumes walk-only state before assembly")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "export LTO phase borrows command-scoped build tables and consumes walk-only state before assembly"
+)]
 pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
-    cx: &Cx,
     workers: core::num::NonZeroU32,
-    clock: &bstd::clock::Clock,
-    root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    root: &std::path::Path,
     crates: run_names::RunCrates<'_>,
     sync_typed: crate::engine_body_record::SyncTypedFrom<'_>,
     dep_air_pool: &DepBodyIrPool,
@@ -1746,18 +1811,25 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     today: &crate::start_list::Today,
     closed_crates_digest: [u8; 32],
     lto_producer: LtoProducerId,
-    lto_began: bstd::clock::Instant,
+    lto_began: std::time::Instant,
     walk: &mut Walk<'a>,
     next_row: &mut usize,
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     codes: &mut HomeCodeStore<'_, D>,
     row_lir_keys: crate::guarded::Scratch<Option<[u8; 32]>>,
     persisted_pgo: Option<ResolvedBpg1<'_, 'static>>,
-    mut pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
+    mut pending_typed_batches: Vec<
+        crate::engine_body_record::WorkerTypedBatch,
+        SharedAlloc<'static>,
+    >,
     mut pending_body_ir_puts: Vec<DepBodyIrRecord, SharedAlloc<'static>>,
     dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
-    maker: &mut SerialMaker<'n, crate::run_ids::Runnable, SharedTyping<crate::engine_body_record::StoreTyped<'n>>>,
+    maker: &mut SerialMaker<
+        'n,
+        crate::run_ids::Runnable,
+        SharedTyping<crate::engine_body_record::StoreTyped<'n>>,
+    >,
     mut verified: crate::test_cache::VerifiedCache,
     mut edge_recorder: WalkEdgeRecorder<'a>,
     mut scratch: Scratch,
@@ -1766,7 +1838,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     counts: &mut ExportWalkCounts,
     top_stats: Option<&mut CompileTopStats>,
     phases: &Phases,
-    err: &bstd::out::Out,
+    err: &mut (dyn std::io::Write + Send),
     watch: &(dyn blaze_cli_core::status::Watch + Sync),
     bin_label: &str,
     frame: &'f Frame,
@@ -1776,7 +1848,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     // `Workspace`, `Locked` third-party dependencies, and `Toolchain` (`core`/`alloc`/`std`)
     // (cached in `Namespace::LOCAL` under Merkle SCC keys `BLZOLT01`, never polluting portable
     // `HomeCodeStore`).
-    let lto_workers = usize::try_from(workers.get().min(cx.workers())).unwrap_or(1).max(1);
+    let lto_workers = usize::try_from(workers.get()).unwrap_or(1).max(1);
     let _opt_phase = crate::code_pool::enter_active_phase(
         crate::code_pool::BuildPhase::Opt,
         u32::try_from(lto_workers).unwrap_or(u32::MAX),
@@ -1808,10 +1880,15 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         if call_src.is_some() {
             eligible_rows.push(row);
         }
-        { row_call_sources.push(call_src); }
+        {
+            row_call_sources.push(call_src);
+        }
     }
     let mut current_pgo_identities = {
-        crate::guarded::Scratch::with_capacity(if persisted_pgo.is_some() { eligible_rows.len() } else { 0 }, alloc)
+        crate::guarded::Scratch::with_capacity(
+            if persisted_pgo.is_some() { eligible_rows.len() } else { 0 },
+            alloc,
+        )
     };
     if persisted_pgo.is_some() {
         for &row in eligible_rows.as_slice() {
@@ -1839,18 +1916,20 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         blaze_api::LtoMode::Thin => ExportLtoMode::Thin,
         blaze_api::LtoMode::Full => ExportLtoMode::Full,
     };
-    lto_opts.tier_policy = select_export_tier_policy(opt_all, fast_dev, prepared_pgo.bpg1.is_some());
+    lto_opts.tier_policy =
+        select_export_tier_policy(opt_all, fast_dev, prepared_pgo.bpg1.is_some());
     lto_opts.machine = export_lto_machine(isa);
     let lto_machine_features = lto_opts.machine.features;
     // The plain JIT key cannot represent a profile, a baseline tier, or whole-program
     // calling conventions. Keep those artifacts under their own LTO keys.
-    let publish_plain = crate::store::TRUSTED_BUILDER && opt_all
-        && prepared_pgo.bpg1.is_none() && lto_mode == blaze_api::LtoMode::Thin;
+    let publish_plain = crate::store::TRUSTED_BUILDER
+        && opt_all
+        && prepared_pgo.bpg1.is_none()
+        && lto_mode == blaze_api::LtoMode::Thin;
     lto_opts.pgo_bytes = prepared_pgo.bpg1.as_ref().map(ResolvedBpg1::as_slice);
-    let lto_runner = CliLtoRunner { cx, clock, workers };
+    let lto_runner = CliLtoRunner { began: lto_began, workers };
     let lto_progress = CliLtoProgress::new(
         watch,
-        clock,
         lto_began,
         bin_label,
         &*walk,
@@ -1859,7 +1938,6 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         heap.shared(),
     );
     let lto_cache = HomeLtoCache::new(
-        cx,
         workers,
         lent,
         &*walk,
@@ -1875,10 +1953,10 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         Some(&lto_progress),
     );
     let lto_out = {
-        let _lto_span = cx.span("export: all-crate LTO");
-        let bound_routines = resolve_export_bound_routines(records, alloc, heap.alloc())
-            .map_err(|why| {
-                let shown = owned_fmt(format_args!("binding export routines: {why}"), frame, heap.alloc());
+        let bound_routines =
+            resolve_export_bound_routines(records, alloc, heap.alloc()).map_err(|why| {
+                let shown =
+                    owned_fmt(format_args!("binding export routines: {why}"), frame, heap.alloc());
                 box_err(ExportCliError::Lto { shown }, heap)
             })?;
         let mut lir_builder = NoFallbackLirBuilder { walk: &*walk, bound_routines };
@@ -1890,16 +1968,21 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             |row| ids.grain(walk.tabled(row)) == Some(crate::run_ids::Grain::Workspace),
             |row| ids.grain(walk.tabled(row)) == Some(crate::run_ids::Grain::Toolchain),
             |row| matches!(row_sources_slice.get(row), Some(Some(DirectCallSource::LirStub(_)))),
-            |row, node_by_sym, out, scratch| match row_sources_slice.get(row).and_then(Option::as_ref) {
+            |row, node_by_sym, out, scratch| match row_sources_slice
+                .get(row)
+                .and_then(Option::as_ref)
+            {
                 Some(DirectCallSource::Record(rec_bytes)) => {
-                    {  extract_direct_calls(rec_bytes, arch, node_by_sym, out); }
+                    extract_direct_calls(rec_bytes, arch, node_by_sym, out);
                 }
                 Some(DirectCallSource::LirStub(view)) => {
                     out.clear();
                     view.each_direct_call(|sym| {
                         if let Some(&node_idx) = node_by_sym.get(&sym) {
                             if let Ok(node_u32) = u32::try_from(node_idx) {
-                                {  out.push(node_u32); }
+                                {
+                                    out.push(node_u32);
+                                }
                             }
                         }
                     });
@@ -1917,11 +2000,13 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             return Err(box_err(ExportCliError::LtoCache(cache_err), heap));
         }
         result.map_err(|why| {
-            if let Some(by) = bstd::procs::CancelToken::active().reason() {
-                return box_err(ExportCliError::Interrupted(by), heap);
-            }
-            let shown = if let blaze_ladder::run::make_one::export_lto::ExportLtoError::Record { symbol, .. } = &why {
-                let item = walk.row_of(&CodeSymbol(*symbol))
+            let shown = if let blaze_ladder::run::make_one::export_lto::ExportLtoError::Record {
+                symbol,
+                ..
+            } = &why
+            {
+                let item = walk
+                    .row_of(&CodeSymbol(*symbol))
                     .and_then(|r| records.key_beginning(walk.tabled(r).0.to_be_bytes()))
                     .map(|lib| blaze_ladder::front2::item_shown::ItemShown::of_lib(records, lib));
                 if let Some(path) = item.as_ref().and_then(|item| item.path()) {
@@ -1943,7 +2028,9 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     drop(lto_progress);
     drop(row_lir_keys);
     let lto_touched_toolchain_any = !lto_touched_toolchain.is_empty();
-    {  dep_typed_toolchain.extend_from_slice(lto_touched_toolchain.as_slice()); }
+    {
+        dep_typed_toolchain.extend_from_slice(lto_touched_toolchain.as_slice());
+    }
     let lto_times = lto_out.times;
     let lto_bodies = lto_out.optimized_bodies;
     let lto_inlined = lto_out.total_inlined;
@@ -1951,46 +2038,68 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     let lto_profile_digest = lto_out.profile_digest;
     let mut extra_roots: GuardedVec<(Option<usize>, ItemKey, Vec<u8, SharedAlloc<'static>>)> =
         GuardedVec::new_in(heap.alloc());
-    let mut publish_toolchain = |row, inlined_bodies: usize, source: ToolchainOpt<'_>| -> Result<(), CliError> {
-        // An LTO row carries only a count, not the callee identities needed for BZSI.
-        if !publish_plain || inlined_bodies != 0
-            || ids.grain(walk.tabled(row)) != Some(crate::run_ids::Grain::Toolchain)
-        {
-            return Ok(());
-        }
-        let Some(base_key) = walk.key(row) else { return Ok(()) };
-        let symbol = walk.symbol(row).0;
-        let opt_key = crate::own_process::opt_ptr_key(symbol, base_key.0.0, isa, lto_machine_features, lto_producer);
-        let record = match source {
-            ToolchainOpt::Inline(record) => record,
-            ToolchainOpt::Cached(cas_key) => {
-                let held = lent.get(&cas_key)
-                    .map_err(|why| {
-                        box_err(ExportCliError::KeepStore { class: "public toolchain opt code read", why }, heap)
-                    })?
-                    .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol }, heap))?;
-                if !blaze_keyed::kind::ReservedTag::Code.is(held.tag) {
-                    let fault = LtoCacheFault::Tag { key: cas_key.0.0, tag: held.tag };
-                    return Err(box_err(ExportCliError::LtoCache(fault), heap));
-                }
-                decode_lto_scc_header(held.bytes)
-                    .ok_or_else(|| {
-                        let shown = owned_str("corrupt BLZOLT01 record", heap.alloc());
-                        box_err(ExportCliError::Decode { symbol, what: "BLZOLT01 header", shown }, heap)
-                    })?
-                    .record
+    let mut publish_toolchain =
+        |row, inlined_bodies: usize, source: ToolchainOpt<'_>| -> Result<(), CliError> {
+            // An LTO row carries only a count, not the callee identities needed for BZSI.
+            if !publish_plain
+                || inlined_bodies != 0
+                || ids.grain(walk.tabled(row)) != Some(crate::run_ids::Grain::Toolchain)
+            {
+                return Ok(());
             }
+            let Some(base_key) = walk.key(row) else { return Ok(()) };
+            let symbol = walk.symbol(row).0;
+            let opt_key = crate::own_process::opt_ptr_key(
+                symbol,
+                base_key.0.0,
+                isa,
+                lto_machine_features,
+                lto_producer,
+            );
+            let record = match source {
+                ToolchainOpt::Inline(record) => record,
+                ToolchainOpt::Cached(cas_key) => {
+                    let held = lent
+                        .get(&cas_key)
+                        .map_err(|why| {
+                            box_err(
+                                ExportCliError::KeepStore {
+                                    class: "public toolchain opt code read",
+                                    why,
+                                },
+                                heap,
+                            )
+                        })?
+                        .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol }, heap))?;
+                    if !blaze_keyed::kind::ReservedTag::Code.is(held.tag) {
+                        let fault = LtoCacheFault::Tag { key: cas_key.0.0, tag: held.tag };
+                        return Err(box_err(ExportCliError::LtoCache(fault), heap));
+                    }
+                    decode_lto_scc_header(held.bytes)
+                        .ok_or_else(|| {
+                            let shown = owned_str("corrupt BLZOLT01 record", heap.alloc());
+                            box_err(
+                                ExportCliError::Decode { symbol, what: "BLZOLT01 header", shown },
+                                heap,
+                            )
+                        })?
+                        .record
+                }
+            };
+            persist_public_toolchain_opt_record(lent, opt_key, record, dep_typed_toolchain, heap)?;
+            Ok(())
         };
-        persist_public_toolchain_opt_record(lent, opt_key, record, dep_typed_toolchain, heap)?;
-        Ok(())
-    };
     for row_res in lto_out.rows {
         let index = match &row_res {
             LtoRowResult::Cached { row, .. } | LtoRowResult::DeadStripped { row, .. } => *row,
             LtoRowResult::Inline(body) => body.row,
         };
         let slot = outcomes.get_mut(index).ok_or_else(|| {
-            let shown = owned_fmt(format_args!("LTO returned out-of-range walk row {index}"), frame, heap.alloc());
+            let shown = owned_fmt(
+                format_args!("LTO returned out-of-range walk row {index}"),
+                frame,
+                heap.alloc(),
+            );
             box_err(ExportCliError::Lto { shown }, heap)
         })?;
         match row_res {
@@ -2000,11 +2109,12 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
                 *slot = RowOutcome::LtoCached(cas_key);
             }
             LtoRowResult::Inline(body) => {
-                publish_toolchain(body.row, body.inlined_bodies, ToolchainOpt::Inline(body.record.as_slice()))?;
-                *slot = RowOutcome::Lto {
-                    record: body.record,
-                    vtable_data: body.vtable_data,
-                };
+                publish_toolchain(
+                    body.row,
+                    body.inlined_bodies,
+                    ToolchainOpt::Inline(body.record.as_slice()),
+                )?;
+                *slot = RowOutcome::Lto { record: body.record, vtable_data: body.vtable_data };
                 for (tabled, name_bytes) in body.extra_declared {
                     extra_roots.push((None, tabled, name_bytes));
                 }
@@ -2026,12 +2136,17 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     });
     for (declarer_row, tabled, name_bytes) in extra_roots {
         let reached = match declarer_row {
-            Some(parent) => walk.root_from::<RunError>(parent, (tabled, name_bytes.as_slice()), MOST_WALKED),
+            Some(parent) => {
+                walk.root_from::<RunError>(parent, (tabled, name_bytes.as_slice()), MOST_WALKED)
+            }
             None => walk.root::<RunError>((tabled, name_bytes.as_slice()), MOST_WALKED),
         };
         reached.map_err(|why| {
             box_err(
-                ExportCliError::Walk { symbol: roots_entry.0, shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()) },
+                ExportCliError::Walk {
+                    symbol: roots_entry.0,
+                    shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()),
+                },
                 heap,
             )
         })?;
@@ -2039,7 +2154,10 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     for item in lto_out.extra_walk_statics {
         walk.root_static::<RunError>(item, MOST_WALKED).map_err(|why| {
             box_err(
-                ExportCliError::Walk { symbol: roots_entry.0, shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()) },
+                ExportCliError::Walk {
+                    symbol: roots_entry.0,
+                    shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()),
+                },
                 heap,
             )
         })?;
@@ -2047,7 +2165,10 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     for item in lto_out.extra_walk_tls {
         walk.root_thread_local::<RunError>(item, MOST_WALKED).map_err(|why| {
             box_err(
-                ExportCliError::Walk { symbol: roots_entry.0, shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()) },
+                ExportCliError::Walk {
+                    symbol: roots_entry.0,
+                    shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()),
+                },
                 heap,
             )
         })?;
@@ -2061,12 +2182,13 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         } else {
             0
         };
-        let mut extra_row_lir_keys = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
+        let mut extra_row_lir_keys = {
+            let alloc = heap.alloc();
+            crate::guarded::Scratch::new(alloc)
+        };
         let mut extra_row_depths = GuardedVec::new_in(heap.alloc());
         let extra_failures = crate::code_pool::WalkFailureCollector::new_in(heap.shared());
         walk_remaining_parallel(
-            cx,
-            clock,
             root,
             crates,
             sync_typed,
@@ -2125,14 +2247,21 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
                 .unwrap_or((extra_failures.len(), 0));
             watch.see(blaze_cli_core::status::Step::Says);
             for line in report.as_str().lines() {
-                err.line(cx, line)?;
+                writeln!(err, "{line}").map_err(|why| {
+                    box_err(
+                        ExportCliError::Lto {
+                            shown: owned_fmt(
+                                format_args!("writing LTO error: {why}"),
+                                frame,
+                                heap.alloc(),
+                            ),
+                        },
+                        heap,
+                    )
+                })?;
             }
             return Err(box_err(
-                ExportCliError::WalkFailures {
-                    total,
-                    unique_signatures,
-                    policy: failure_policy,
-                },
+                ExportCliError::WalkFailures { total, unique_signatures, policy: failure_policy },
                 heap,
             ));
         }
@@ -2198,9 +2327,10 @@ mod tests {
         CliLtoRunner, CodeSymbol, EXPORT_LTO_WORKER_KEEP, EXPORT_LTO_WORKER_TRIM, Erased,
         ExportLtoCache as _, ExportLtoMode, Frame, HomeLtoCache, ItemKey, LtoCacheFault,
         LtoProducerId, LtoRowResult, NoFallbackLirBuilder, ParDagState, Phases, ResolvedBpg1,
-        RowOutcome, SharedAlloc, Vec, Walk, built_lir_cache_key, builtins_shim, decode_lto_scc_header,
-        export_lto_machine, optimize_export_all_par_with_calls, prepare_export_pgo,
-        reset_lto_worker_scratch, resolve_export_bound_routines, select_export_tier_policy,
+        RowOutcome, SharedAlloc, Vec, Walk, built_lir_cache_key, builtins_shim,
+        decode_lto_scc_header, export_lto_machine, optimize_export_all_par_with_calls,
+        prepare_export_pgo, reset_lto_worker_scratch, resolve_export_bound_routines,
+        select_export_tier_policy,
     };
 
     fn empty_bound() -> builtins_shim::Bound {
@@ -2208,9 +2338,17 @@ mod tests {
 
         struct Empty;
         impl<'n> Load<'n> for Empty {
-            fn names(&self, _: usize) -> Option<&'n [u8]> { None }
-            fn items(&self, _: usize) -> Option<&'n [u8]> { None }
-            fn file(&self, _: usize, _: blaze_scope::package_path::PackagePath<'_>) -> Option<&'n str> {
+            fn names(&self, _: usize) -> Option<&'n [u8]> {
+                None
+            }
+            fn items(&self, _: usize) -> Option<&'n [u8]> {
+                None
+            }
+            fn file(
+                &self,
+                _: usize,
+                _: blaze_scope::package_path::PackagePath<'_>,
+            ) -> Option<&'n str> {
                 None
             }
             fn expansion(&self, _: usize, _: blaze_id::ItemKey) -> Option<LoadedExpansion<'n>> {
@@ -2218,7 +2356,7 @@ mod tests {
             }
         }
 
-        let frame = Frame::with_reserve(8 << 20, bstd::mem::Tag::Other).expect("records frame");
+        let frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Other).expect("records frame");
         let alloc = frame.alloc(Erased::new(&frame)).handle();
         let log = frame.alloc(Log::new(&[], alloc));
         let records = frame.alloc(Records::new(&[], &Empty, log, &frame, alloc));
@@ -2251,8 +2389,6 @@ mod tests {
 
     #[test]
     fn snapshot_pointer_fault_reaches_home_cache_but_absence_is_a_miss() {
-        use bstd::io::{Io, Limits, SimWorld};
-
         let lent = lto_store();
         let tag = ReservedTag::Code.tag();
         let target = blaze_cas::Key(ContentId([1; 32]));
@@ -2264,18 +2400,31 @@ mod tests {
         lent.commit().expect("commit pointers");
 
         let heap = blaze_own::testing::heap();
-        let io = Io::simulated(SimWorld::new(80, Limits::USUAL));
-        let phases = Phases::new(io.clock().expect("sim clock"));
+        let phases = Phases::new();
         let workers = core::num::NonZeroU32::MIN;
-        io.with_test_workers(workers, |cx| {
+        {
+            let frame = Frame::new(blaze_mem::Tag::Other).expect("LTO frame");
             let walk = Walk::new_in(heap.alloc());
             let ids = crate::run_ids::RunIds::empty_for_tests();
             let machine = export_lto_machine(blaze_emit::Isa {
-                arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true,
+                arch: blaze_emit::Arch::Arm64,
+                os: blaze_emit::Os::MacOs,
+                lse: true,
             });
             let cache = HomeLtoCache::new(
-                cx, workers, &lent, &walk, &[], &ids, LtoProducerId::for_tests(b"pointer"),
-                &phases, phases.now(), cx.frame(), heap, machine, &[], None,
+                workers,
+                &lent,
+                &walk,
+                &[],
+                &ids,
+                LtoProducerId::for_tests(b"pointer"),
+                &phases,
+                phases.now(),
+                &frame,
+                heap,
+                machine,
+                &[],
+                None,
             );
             let reader = cache.sync_reader().expect("snapshot reader");
             assert!(!reader.get_slice_with([4; 32], &mut |_| panic!("absent key hit")));
@@ -2288,12 +2437,16 @@ mod tests {
                 Some(LtoCacheFault::Read { key, .. }) if key == first.0.0
             ));
             assert!(cache.take_error().is_none(), "first fault must drain exactly once");
-        });
+        }
     }
 
     fn encoded_leaf(addend: u128, shared: SharedAlloc<'static>) -> Vec<u8, SharedAlloc<'static>> {
         use blaze_ladder::run::make_one::{BuiltLir, export_lto::encode_built_lir};
-        use blaze_lir::{BlockKind, Builder, Flags, Full, Op, Ty, builder::{Param, Variadic}, func::Conv};
+        use blaze_lir::{
+            BlockKind, Builder, Flags, Full, Op, Ty,
+            builder::{Param, Variadic},
+            func::Conv,
+        };
 
         let mut b: Builder<_, Full> = Builder::new_in(64, shared);
         let params = [Param::of(Ty::I64)];
@@ -2322,8 +2475,6 @@ mod tests {
     #[test]
     fn fresh_home_snapshot_hits_every_emitted_body_in_full_and_thin_lto() {
         use blaze_ladder::run::make_one::export_lto::{AotTierPolicy, ExportLtoOpts};
-        use bstd::io::{Io, Limits, SimWorld};
-
         // Both SCC and Thin summary probes switch to the parallel snapshot at 16 nodes.
         // Distinct constants keep Full LTO from folding the leaves together.
         const N: usize = 16;
@@ -2348,12 +2499,13 @@ mod tests {
         }
         let ids = crate::run_ids::RunIds::empty_for_tests();
         let producer = LtoProducerId::for_tests(b"home LTO repeat");
-        let isa = blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true };
-        let io = Io::simulated(SimWorld::new(81, Limits::USUAL));
-        let phases = Phases::new(io.clock().expect("sim clock"));
+        let isa =
+            blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true };
+        let phases = Phases::new();
+        let frame = Frame::new(blaze_mem::Tag::Other).expect("LTO frame");
         let workers = core::num::NonZeroU32::new(2).expect("two workers");
-        io.with_test_workers(workers, |cx| {
-            let runner = CliLtoRunner { cx, clock: phases.clock(), workers };
+        {
+            let runner = CliLtoRunner { began: phases.now(), workers };
             for mode in [ExportLtoMode::Full, ExportLtoMode::Thin] {
                 let lent = lto_store();
                 for (key, bytes) in payloads.iter() {
@@ -2366,15 +2518,38 @@ mod tests {
                 opts.tier_policy = AotTierPolicy::OptAll;
                 let run = || {
                     let cache = HomeLtoCache::new(
-                        cx, workers, &lent, &walk, outcomes.as_slice(), &ids, producer,
-                        &phases, phases.now(), cx.frame(), heap, opts.machine, &keys, None,
+                        workers,
+                        &lent,
+                        &walk,
+                        outcomes.as_slice(),
+                        &ids,
+                        producer,
+                        &phases,
+                        phases.now(),
+                        &frame,
+                        heap,
+                        opts.machine,
+                        &keys,
+                        None,
                     );
                     assert!(cache.sync_reader().is_some());
-                    let mut builder = NoFallbackLirBuilder { walk: &walk, bound_routines: empty_bound() };
+                    let mut builder =
+                        NoFallbackLirBuilder { walk: &walk, bound_routines: empty_bound() };
                     let out = optimize_export_all_par_with_calls(
-                        &walk, &rows, |_| true, |_| false, |_| true, |_, _, calls, _| calls.clear(),
-                        &mut builder, opts, shared, heap.alloc(), &runner, &cache,
-                    ).expect("optimize LIR-only leaves");
+                        &walk,
+                        &rows,
+                        |_| true,
+                        |_| false,
+                        |_| true,
+                        |_, _, calls, _| calls.clear(),
+                        &mut builder,
+                        opts,
+                        shared,
+                        heap.alloc(),
+                        &runner,
+                        &cache,
+                    )
+                    .expect("optimize LIR-only leaves");
                     assert!(cache.take_error().is_none());
                     assert_eq!(out.rows.len(), N);
                     out
@@ -2388,7 +2563,8 @@ mod tests {
                         panic!("leaf must have an emitted-code cache key");
                     };
                     let key = blaze_cas::Key(ContentId(*cache_key));
-                    let bytes = lent.get(&key).expect("read emitted code").expect("stored BLZOLT01");
+                    let bytes =
+                        lent.get(&key).expect("read emitted code").expect("stored BLZOLT01");
                     assert!(decode_lto_scc_header(bytes.bytes).is_some());
                 }
                 let before = lent.counts().gets;
@@ -2399,15 +2575,6 @@ mod tests {
                 assert_eq!(warm.times.lir_misses, 0);
                 assert_eq!(lent.counts().gets, before, "all warm probes must use the snapshot");
             }
-        });
-    }
-
-    #[derive(Clone, Copy)]
-    struct CorruptPgoRefused;
-
-    impl bstd::error::Why for CorruptPgoRefused {
-        fn id(self) -> &'static str {
-            "corrupt-pgo-refused: the test verified that corrupt profile data was rejected"
         }
     }
 
@@ -2416,7 +2583,8 @@ mod tests {
         // Rule 23 causal proof: allocating 48 MiB (well past the old 32 MiB trim cliff, below
         // the new 256 MiB ceiling) and resetting 50 times MUST trigger 0 `madvise` trims while
         // keeping the warm working set committed.
-        let mut scratch = Frame::with_reserve(512 << 20, bstd::mem::Tag::Other).expect("reserve frame");
+        let mut scratch =
+            Frame::with_reserve(512 << 20, blaze_mem::Tag::Other).expect("reserve frame");
         let warm_bytes = 48usize << 20;
         let mut trims = 0usize;
         for _ in 0..50 {
@@ -2424,13 +2592,17 @@ mod tests {
                 trims += 1;
             }
             let erased = Erased::new(&scratch);
-            { let alloc = erased.handle();
+            {
+                let alloc = erased.handle();
                 let mut buf = crate::guarded::Scratch::with_capacity(warm_bytes, alloc);
                 buf.resize(warm_bytes, 0x5Au8);
                 core::hint::black_box(buf.as_slice());
             }
         }
-        assert_eq!(trims, 0, "worker scratch reset below 256 MiB must trigger zero per-fn madvise trims");
+        assert_eq!(
+            trims, 0,
+            "worker scratch reset below 256 MiB must trigger zero per-fn madvise trims"
+        );
         assert!(
             scratch.committed() >= warm_bytes,
             "warm working set must remain committed without purge/reuse churn (committed={})",
@@ -2441,7 +2613,8 @@ mod tests {
         {
             let erased = Erased::new(&scratch);
             let outlier = EXPORT_LTO_WORKER_TRIM.saturating_add(8 << 20);
-            { let alloc = erased.handle();
+            {
+                let alloc = erased.handle();
                 let mut buf = crate::guarded::Scratch::with_capacity(outlier, alloc);
                 buf.resize(outlier, 0xA5u8);
                 core::hint::black_box(buf.as_slice());
@@ -2462,18 +2635,22 @@ mod tests {
     fn lto_select_export_tier_policy_defaults_to_static_loops_only() {
         use blaze_ladder::run::make_one::export_lto::{AotTierPolicy, NoPgoBehavior};
 
-        assert_eq!(select_export_tier_policy(false, false, false),
-        AotTierPolicy::PgoGated {
-            min_pgo_weight: 100,
-            promote_unprofiled_loops: true,
-            without_pgo: NoPgoBehavior::StaticLoopsOnly,
-        });
-        assert_eq!(select_export_tier_policy(false, true, false),
-        AotTierPolicy::PgoGated {
-            min_pgo_weight: 100,
-            promote_unprofiled_loops: false,
-            without_pgo: NoPgoBehavior::FastOnly,
-        });
+        assert_eq!(
+            select_export_tier_policy(false, false, false),
+            AotTierPolicy::PgoGated {
+                min_pgo_weight: 100,
+                promote_unprofiled_loops: true,
+                without_pgo: NoPgoBehavior::StaticLoopsOnly,
+            }
+        );
+        assert_eq!(
+            select_export_tier_policy(false, true, false),
+            AotTierPolicy::PgoGated {
+                min_pgo_weight: 100,
+                promote_unprofiled_loops: false,
+                without_pgo: NoPgoBehavior::FastOnly,
+            }
+        );
         assert_eq!(select_export_tier_policy(true, false, false), AotTierPolicy::OptAll);
         assert_eq!(select_export_tier_policy(true, false, true), AotTierPolicy::OptAll);
     }
@@ -2528,11 +2705,7 @@ mod tests {
             ],
             &[],
             &[
-                BodyIdentity {
-                    body: foo_v1,
-                    item_path_hash: sym_foo,
-                    cfg_shape_digest: shape_foo,
-                },
+                BodyIdentity { body: foo_v1, item_path_hash: sym_foo, cfg_shape_digest: shape_foo },
                 BodyIdentity {
                     body: bar_exact,
                     item_path_hash: sym_bar,
@@ -2545,16 +2718,8 @@ mod tests {
         let bpg1_bytes = bpg1_table.encode(alloc);
 
         let current_ids = [
-            BodyIdentity {
-                body: foo_v2,
-                item_path_hash: sym_foo,
-                cfg_shape_digest: shape_foo,
-            },
-            BodyIdentity {
-                body: bar_exact,
-                item_path_hash: sym_bar,
-                cfg_shape_digest: shape_bar,
-            },
+            BodyIdentity { body: foo_v2, item_path_hash: sym_foo, cfg_shape_digest: shape_foo },
+            BodyIdentity { body: bar_exact, item_path_hash: sym_bar, cfg_shape_digest: shape_bar },
         ];
         // An unchanged store profile must remain a borrow all the way to ThinLTO.
         {
@@ -2597,9 +2762,15 @@ mod tests {
 
         // Corrupt BPG1 must fail loudly.
         let bad_bpg1 = ResolvedBpg1::Original(b"NOPE_CORRUPT");
-        let Err(error) =
-            prepare_export_pgo(&lent, shape, Some(bad_bpg1), &current_ids, &mut rooted, alloc, heap)
-        else {
+        let Err(error) = prepare_export_pgo(
+            &lent,
+            shape,
+            Some(bad_bpg1),
+            &current_ids,
+            &mut rooted,
+            alloc,
+            heap,
+        ) else {
             panic!("corrupt BPG1 must fail loudly");
         };
         drop(error);
@@ -2614,7 +2785,8 @@ mod tests {
         let Ok(_) = lent.point(tag, &bpg2_ptr, &corrupt_key) else {
             panic!("point corrupt");
         };
-        let Err(error) = prepare_export_pgo(&lent, shape, None, &current_ids, &mut rooted, alloc, heap)
+        let Err(error) =
+            prepare_export_pgo(&lent, shape, None, &current_ids, &mut rooted, alloc, heap)
         else {
             panic!("corrupt BPG2 sidecar must fail loudly");
         };
@@ -2650,11 +2822,9 @@ mod tests {
 
         // Parallel diamond + fan-in DAG across 4 workers:
         // 0 -> {2, 3}, 1 -> {3, 4}, {2, 3, 4} -> 5
-        let io = bstd::test::native("/tmp".as_ref()).expect("native world");
-        let clock = io.need_clock().expect("clock");
         let workers = core::num::NonZeroU32::new(4).expect("four workers");
-        io.with_test_workers(workers, |cx| {
-            let runner = CliLtoRunner { cx, clock: &clock, workers };
+        {
+            let runner = CliLtoRunner { began: std::time::Instant::now(), workers };
             let deps_count = [0u32, 0, 1, 2, 1, 3];
             let offsets = [0u32, 2, 4, 5, 6, 7, 7];
             let dependents = [2u32, 3, 3, 4, 5, 5, 5];
@@ -2692,7 +2862,13 @@ mod tests {
             // decrement below zero would otherwise appear to finish cleanly.
             for edge in [1u32, 2] {
                 let result = runner.par_dag(
-                    2, &[0, 0], &[0, 1, 1], &[edge], &[1, 1], shared, |idx, _, _| idx,
+                    2,
+                    &[0, 0],
+                    &[0, 1, 1],
+                    &[edge],
+                    &[1, 1],
+                    shared,
+                    |idx, _, _| idx,
                 );
                 assert!(result.is_err());
             }
@@ -2703,13 +2879,21 @@ mod tests {
             let cyc_dependents = [2u32, 1];
             let cyc_prios = [1u64, 1, 1];
             let err = runner
-                .par_dag(3, &cyc_deps, &cyc_offsets, &cyc_dependents, &cyc_prios, shared, |idx, _, _| idx)
+                .par_dag(
+                    3,
+                    &cyc_deps,
+                    &cyc_offsets,
+                    &cyc_dependents,
+                    &cyc_prios,
+                    shared,
+                    |idx, _, _| idx,
+                )
                 .expect_err("cycle must fail cleanly");
             assert!(matches!(
                 err,
                 blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError::Refused { .. }
             ));
-        });
+        }
     }
 
     /// Rule 23 + Rule 54 causal proof: `HomeLtoCache` keys (`lir_key` / `built_lir_cache_key` and
@@ -2749,12 +2933,29 @@ mod tests {
 
         let p_live_1 = crate::producers::lto_producer_id(&b1).expect("LTO producer");
         let p_live_2 = crate::producers::lto_producer_id(&b2).expect("LTO producer");
-        let p_alt_driver = LtoProducerId::derive(&b1, b"alt-lto-driver-source", env!("CARGO_PKG_VERSION").as_bytes());
-        let p_alt_ver = LtoProducerId::derive(&b1, &crate::producers::lto_driver_source().expect("LTO producer"), b"0.99.0-next");
+        let p_alt_driver = LtoProducerId::derive(
+            &b1,
+            b"alt-lto-driver-source",
+            env!("CARGO_PKG_VERSION").as_bytes(),
+        );
+        let p_alt_ver = LtoProducerId::derive(
+            &b1,
+            &crate::producers::lto_driver_source().expect("LTO producer"),
+            b"0.99.0-next",
+        );
 
-        assert_ne!(p_live_1, p_live_2, "different CodeBuilder producer MUST change HomeLtoCache LtoProducerId");
-        assert_ne!(p_live_1, p_alt_driver, "different LTO driver source MUST change HomeLtoCache LtoProducerId");
-        assert_ne!(p_live_1, p_alt_ver, "different compiler version MUST change HomeLtoCache LtoProducerId");
+        assert_ne!(
+            p_live_1, p_live_2,
+            "different CodeBuilder producer MUST change HomeLtoCache LtoProducerId"
+        );
+        assert_ne!(
+            p_live_1, p_alt_driver,
+            "different LTO driver source MUST change HomeLtoCache LtoProducerId"
+        );
+        assert_ne!(
+            p_live_1, p_alt_ver,
+            "different compiler version MUST change HomeLtoCache LtoProducerId"
+        );
 
         let sym = CodeSymbol::of_name("shared_lir_body");
         let content_key = [0x31; 32];
@@ -2766,7 +2967,10 @@ mod tests {
         let k_drv = built_lir_cache_key(p_alt_driver, machine, sym, content_key, body_key, &reads);
         let k_ver = built_lir_cache_key(p_alt_ver, machine, sym, content_key, body_key, &reads);
 
-        assert_ne!(k1, k2, "two producer IDs MUST produce distinct HomeLtoCache keys for the same LIR body");
+        assert_ne!(
+            k1, k2,
+            "two producer IDs MUST produce distinct HomeLtoCache keys for the same LIR body"
+        );
         assert_ne!(k1, k_drv, "two LTO driver builds MUST produce distinct HomeLtoCache keys");
         assert_ne!(k1, k_ver, "two blaze versions MUST produce distinct HomeLtoCache keys");
     }

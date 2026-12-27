@@ -1,7 +1,5 @@
 //! Check-result policy for downstream commands and stored answer selection.
 
-use bstd::entry::Status;
-
 /// Whether a downstream start command (`run` / `test` / `build` / `ci`) must skip opening
 /// `CrateScope` records and return the check's failure status directly.
 ///
@@ -12,16 +10,16 @@ use bstd::entry::Status;
 /// - Body/lint errors with zero task failures (`errors > 0 && failures == 0`) stop `build`
 ///   (`stop_on_errors = true`), while `run` and `test` continue to D151's call gate
 ///   (`stop_on_errors = false`) so uncalled broken bodies do not block clean runs/tests.
-pub const fn check_blocks_start(errors: u32, failures: u32, status: Status, stop_on_errors: bool) -> Option<Status> {
+pub const fn check_blocks_start(errors: u32, failures: u32, status: u8, stop_on_errors: bool) -> Option<u8> {
     if failures > 0 || (stop_on_errors && errors > 0) {
-        Some(if status.0 == Status::OK.0 { Status::FAILED } else { status })
+        Some(if status == 0 { 1 } else { status })
     } else {
         None
     }
 }
 
-pub fn jit_rejection(errors: u32, failures: u32, status: Status) -> Option<Status> {
-    check_blocks_start(errors, failures, status, true).or_else(|| (status != Status::OK).then_some(status))
+pub fn jit_rejection(errors: u32, failures: u32, status: u8) -> Option<u8> {
+    check_blocks_start(errors, failures, status, true).or_else(|| (status != 0).then_some(status))
 }
 
 /// Coverage dominates freshness. Serial is only a tie-breaker within a checkout.
@@ -31,29 +29,29 @@ pub fn fallback_rank(requested: usize, overlap: usize, current: bool, serial: u6
 
 #[cfg(test)]
 mod tests {
-    use super::{Status, check_blocks_start, fallback_rank};
+    use super::{check_blocks_start, fallback_rank};
 
     #[test]
     fn check_blocks_start_stops_all_commands_on_task_failures_without_breaking_d151() {
-        let code = |errors: u32, failures: u32, status: Status, stop_on_errors: bool| -> Option<u8> {
-            check_blocks_start(errors, failures, status, stop_on_errors).map(|s| s.0)
+        let code = |errors: u32, failures: u32, status: u8, stop_on_errors: bool| -> Option<u8> {
+            check_blocks_start(errors, failures, status, stop_on_errors)
         };
 
         // a blocked operation or failed `MacroModule` / `CrateScope`: 1 failure, 0 errors.
         // Every downstream runner (`test`, `run`, `build`, `ci`) must exit cleanly with status 1
         // before querying missing `CrateScope` rows.
-        assert_eq!(code(0, 1, Status::FAILED, false), Some(Status::FAILED.0));
-        assert_eq!(code(0, 1, Status::FAILED, true), Some(Status::FAILED.0));
-        assert_eq!(code(0, 1, Status::OK, false), Some(Status::FAILED.0));
+        assert_eq!(code(0, 1, 1, false), Some(1));
+        assert_eq!(code(0, 1, 1, true), Some(1));
+        assert_eq!(code(0, 1, 0, false), Some(1));
 
         // Body-level compile errors with zero task failures: `build` stops (`stop_on_errors = true`),
         // while `test` / `run` proceed to D151's per-call gate (`stop_on_errors = false`).
-        assert_eq!(code(2, 0, Status::FAILED, true), Some(Status::FAILED.0));
-        assert_eq!(code(2, 0, Status::FAILED, false), None);
+        assert_eq!(code(2, 0, 1, true), Some(1));
+        assert_eq!(code(2, 0, 1, false), None);
 
         // Clean check: all commands proceed.
-        assert_eq!(code(0, 0, Status::OK, false), None);
-        assert_eq!(code(0, 0, Status::OK, true), None);
+        assert_eq!(code(0, 0, 0, false), None);
+        assert_eq!(code(0, 0, 0, true), None);
     }
 
     #[test]

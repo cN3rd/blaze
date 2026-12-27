@@ -14,7 +14,6 @@
 //! - A `compile_fail` doctest that unexpectedly compiles FAILS loudly; any infrastructure refusal
 //!   is reported as `NOT RUN` (failing the run) and never silently reported green (Rule 3).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_driver::doctest::{
@@ -25,21 +24,20 @@ use blaze_driver::doctest::{
 pub(crate) use blaze_driver::doctest::{contains_fn_main, is_error_code_token, preprocess_hidden_lines};
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass};
-use blaze_ladder::{Covariant, format_covariant};
+use blaze_ladder::format_covariant;
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
-use bstd::int::Int as _;
-use crate::guarded::{Guarded, Scratch, format_scratch, guard};
+use blaze_int::Int as _;
+use crate::guarded::{Scratch, format_scratch, guard};
 use blaze_run::plan::{Filter, Ignored};
 use blaze_run::report::Format;
-use bstd::Cx;
-use bstd::fs::{Content, Dir, Durable, ReadWrite, RemoveAllOpts, WalkLimits};
-use bstd::mem::Frame;
-use bstd::out::Out;
-use bstd::path::Path;
+use blaze_mem::Frame;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
 
 use crate::test_args::TestArgs;
-use crate::{CheckDriver, CheckOpts, CliError, Flags, Phases, Status, TestOpts};
+use crate::{CheckDriver, CheckOpts, CliError, Flags, TestOpts};
+use crate::phases::Phases;
 
 /// Maximum number of source files walked for one library crate (Rule 18).
 const MAX_CRATE_FILES: usize = 1024;
@@ -157,7 +155,7 @@ impl DoctestSummary {
 
 /// Returns whether `[lib]` doctests are enabled in `manifest_toml` (`doctest = false` opts out).
 pub(crate) fn lib_doctest_enabled(manifest_toml: &str) -> bool {
-    let Ok(frame) = Frame::with_reserve(64 << 10, bstd::mem::Tag::Other) else {
+    let Ok(frame) = Frame::with_reserve(64 << 10, blaze_mem::Tag::Other) else {
         return true;
     };
     let erased = blaze_own::Erased::new(&frame);
@@ -951,8 +949,7 @@ pub(crate) struct LibDoctestTarget {
 
 /// Discovers library targets for `selected_packages` (respecting `[lib] doctest = false`).
 pub(crate) fn discover_lib_targets<'a>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     selected_packages: &[&str],
     manifest_path: Option<&str>,
     frame: &Frame,
@@ -977,19 +974,19 @@ pub(crate) fn discover_lib_targets<'a>(
                     for need in needs.iter() {
                         match need {
                             Need::Manifest(path) => {
-                                let mut bytes = bstd::mem::Bytes::new_in(frame, "doctest layout manifest");
-                                let text: Option<&str> = match root.read_all(cx, &Path::new(path.as_str())?, &mut bytes) {
+                                let mut bytes = std::vec::Vec::new();
+                                let text: Option<&str> = match crate::sweep::read_checkout_file(root, path.as_str(), &mut bytes) {
                                     Ok(_) => Some(&*frame.alloc_str(
                                         core::str::from_utf8(bytes.as_slice())
                                             .map_err(|_| CliError::Text { what: "a manifest is not UTF-8" })?,
                                     )),
-                                    Err(err) if err.kind == bstd::fs::FsKind::NotFound => None,
+                                    Err(crate::work::Unread::Fs(err)) if err.kind() == io::ErrorKind::NotFound => None,
                                     Err(err) => return Err(err.into()),
                                 };
                                 layout.manifest(path.as_str(), text).map_err(|e| refused(&e))?;
                             }
                             Need::Listing(dir) => {
-                                let listing = crate::sweep::list_dir(cx, root, dir.as_str(), frame)?;
+                                let listing = crate::sweep::list_dir(root, dir.as_str(), frame)?;
                                 let entries = listing.as_ref().map(|listing| { let alloc = erased.handle();
                                     let mut entries = Scratch::with_capacity(listing.len(), alloc);
                                     entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
@@ -1046,8 +1043,7 @@ pub(crate) fn discover_lib_targets<'a>(
 /// Recursively collects a library crate's source files starting from `lib_root` by following
 /// non-`#[cfg(test)]` `mod <name>;` declarations. Deterministic sorted order, bounded by `MAX_CRATE_FILES`.
 pub(crate) fn collect_crate_sources<'a, 'f>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     lib_root: &'f str,
     frame: &'f Frame,
     alloc: Alloc<'a>,
@@ -1061,9 +1057,9 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
     // A missing candidate is normal (foo.rs or foo/mod.rs). Once queued,
     // only cfg-gated declarations may refer to absent files.
     let is_file = |candidate: &str| -> Result<bool, CliError> {
-        match root.stat(cx, &Path::new(candidate)?) {
+        match crate::sweep::stat_checkout_entry(root, candidate) {
             Ok(meta) => Ok(meta.map_or(false, |m| !m.dir)),
-            Err(err) if err.kind == bstd::fs::FsKind::NotFound => Ok(false),
+            Err(crate::work::Unread::Fs(err)) if err.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(err) => Err(err.into()),
         }
     };
@@ -1074,11 +1070,10 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
         if results.len() >= MAX_CRATE_FILES {
             return Err(CliError::Text { what: "doctest discovery exceeded 1024 source files in one library crate" });
         }
-        let rel_path = Path::new(file_rel)?;
-        let mut bytes = bstd::mem::Bytes::new_in(frame, "doctest source file");
-        match root.read_all(cx, &rel_path, &mut bytes) {
+        let mut bytes = std::vec::Vec::new();
+        match crate::sweep::read_checkout_file(root, file_rel, &mut bytes) {
             Ok(_) => {}
-            Err(err) if conditional && err.kind == bstd::fs::FsKind::NotFound => continue,
+            Err(crate::work::Unread::Fs(err)) if conditional && err.kind() == io::ErrorKind::NotFound => continue,
             Err(err) => return Err(err.into()),
         }
         {
@@ -1185,56 +1180,47 @@ fn matches_name_filter(name: &str, args: &TestArgs<'_>) -> bool {
     ok_filter && !args.skip.iter().any(|skip| name.contains(*skip))
 }
 
-/// Capture sink for inner in-process Blaze check/test calls (reuses `Out::with_sink_in`).
-struct DoctestCaptureSink {
-    buf: std::sync::Arc<std::sync::Mutex<std::vec::Vec<u8>>>,
-}
+struct DoctestCaptureSink(std::vec::Vec<u8>);
 
-impl bstd::out::OutSink for DoctestCaptureSink {
-    fn write_chunk(&self, _cx: &Cx, bytes: &[u8]) -> Result<(), &'static str> {
-        let mut guard = self.buf.lock().map_err(|_| "doctest capture buffer lock poisoned")?;
+impl io::Write for DoctestCaptureSink {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         const CAP: usize = 256 << 10;
-        let room = CAP.saturating_sub(guard.len());
+        let room = CAP.saturating_sub(self.0.len());
         let take = bytes.len().min(room);
-        guard.extend_from_slice(&bytes[..take]);
-        Ok(())
+        self.0.extend_from_slice(&bytes[..take]);
+        Ok(bytes.len())
     }
+
+    fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
 /// RAII cleanup guard for a generated `.blaze/doctest-...` directory inside `root`,
-/// operating strictly through the capability `Dir<ReadWrite>` (Rule 75, works identically on
-/// native disks and `SimWorld`).
-struct ScratchGuard<'c, 'a> {
-    cx: &'c Cx,
-    root: &'c Dir<ReadWrite>,
-    frame: &'c Frame,
-    path: Path,
-    error: &'a mut Option<bstd::fs::WalkError<core::convert::Infallible>>,
+/// with bounded discovery before removal.
+struct ScratchGuard<'a> {
+    root: &'a Path,
+    path: PathBuf,
+    error: &'a mut Option<io::Error>,
 }
 
-impl Drop for ScratchGuard<'_, '_> {
+impl Drop for ScratchGuard<'_> {
     fn drop(&mut self) {
-        let opts = RemoveAllOpts {
-            limits: WalkLimits { folders: 2048, entries: 16384, depth: 32 },
-            frame: self.frame,
-        };
-        if let Err(error) = self.root.remove_dir_all(self.cx, &self.path, opts, Durable::No) {
-            *self.error = Some(error);
+        match std::fs::symlink_metadata(self.root.join(&self.path)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+            Err(error) => {
+                *self.error = Some(error);
+                return;
+            }
+            Ok(_) => {}
         }
-    }
-}
-
-/// Why `doctest.rs` drops a must-handle `CliError` after reporting it (`bstd::error::ignored`).
-#[derive(Clone, Copy)]
-enum DoctestIgnore {
-    /// Formatted into the doctest's `NOT RUN` diagnostic line, which fails the overall run.
-    ReportedInNotRun,
-}
-
-impl bstd::error::Why for DoctestIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            Self::ReportedInNotRun => "reported-in-not-run: the doctest's CliError was formatted into its NOT RUN line and counted in summary.not_run, failing the test run",
+        let limits = crate::checkout::WalkLimits { folders: 2048, entries: 16384, depth: 32 };
+        let verified = crate::checkout::walk_confined(
+            self.root, Some(&self.path), limits,
+            |_, kind, _| Ok::<_, io::Error>(kind.is_dir()),
+        );
+        let result = verified.map_err(|err| io::Error::other(format!("{err:?}")))
+            .and_then(|()| std::fs::remove_dir_all(self.root.join(&self.path)));
+        if let Err(error) = result {
+            *self.error = Some(error);
         }
     }
 }
@@ -1246,15 +1232,15 @@ enum CaseVerdict {
     NotRun(std::string::String),
 }
 
-fn compile_fail_verdict(status: Status, expected: &[String], emitted: &[std::string::String], captured: &str) -> CaseVerdict {
-    if status == Status::OK {
+fn compile_fail_verdict(status: u8, expected: &[String], emitted: &[std::string::String], captured: &str) -> CaseVerdict {
+    if status == 0 {
         return if expected.is_empty() {
             CaseVerdict::Failed("compile_fail doctest compiled unexpectedly".to_owned())
         } else {
             CaseVerdict::Failed(format!("compile_fail doctest compiled unexpectedly, expected error codes {expected:?}, emitted {emitted:?}"))
         };
     }
-    if status != Status::FAILED {
+    if status != 1 {
         let snippet: std::string::String = captured.chars().take(600).collect();
         return CaseVerdict::NotRun(format!("compile_fail doctest check ended with unexpected status {status:?}: {snippet}"));
     }
@@ -1344,15 +1330,8 @@ fn doctest_parents(
 /// When `total == 0` and `!doc_only`, prints nothing so existing unit-test-only output is untouched.
 #[expect(clippy::too_many_arguments, reason = "driver edge: checkout capabilities, flags, selected packages, and parsed test args")]
 pub(crate) fn run_doctests_for_checkout(
-    cx: &Cx,
-    fs: &bstd::fs::Fs,
-    env: Option<&bstd::env::Env>,
-    net: Option<&bstd::net::Net>,
-    host: &bstd::host::Host,
-    clock: &bstd::clock::Clock,
-    rng: &mut bstd::rng::Rng,
-    out: &Out,
-    err: &Out,
+    out: &mut (dyn io::Write + Send),
+    err: &mut (dyn io::Write + Send),
     phases: &mut Phases,
     heap: &'static blaze_own::Heap,
     flags: &Flags<'_>,
@@ -1360,21 +1339,14 @@ pub(crate) fn run_doctests_for_checkout(
     doc_only: bool,
 ) -> Result<DoctestSummary, CliError> {
     run_doctests_for_checkout_with_toolchain(
-        cx, fs, env, net, host, clock, rng, out, err, phases, heap, flags, selected_packages, doc_only, blaze_toolchain::PINNED,
+        out, err, phases, heap, flags, selected_packages, doc_only, blaze_toolchain::PINNED,
     )
 }
 
 #[expect(clippy::too_many_arguments, reason = "driver edge: checkout capabilities, flags, selected packages, parsed test args, and toolchain")]
 pub(crate) fn run_doctests_for_checkout_with_toolchain(
-    cx: &Cx,
-    fs: &bstd::fs::Fs,
-    env: Option<&bstd::env::Env>,
-    net: Option<&bstd::net::Net>,
-    host: &bstd::host::Host,
-    clock: &bstd::clock::Clock,
-    rng: &mut bstd::rng::Rng,
-    out: &Out,
-    err: &Out,
+    out: &mut (dyn io::Write + Send),
+    err: &mut (dyn io::Write + Send),
     phases: &mut Phases,
     heap: &'static blaze_own::Heap,
     flags: &Flags<'_>,
@@ -1382,18 +1354,19 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     doc_only: bool,
     toolchain: blaze_toolchain::ToolchainId,
 ) -> Result<DoctestSummary, CliError> {
-    let frame = cx.frame();
+    let frame = crate::engine_check::request_frame()?;
+    let frame = &frame;
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
 
-    let checkout_kind = crate::checkout::checkout(flags.dir, frame)?;
-    let located = crate::run_package::locate(cx, fs, &checkout_kind, frame)?;
+    let checkout_kind = crate::checkout::checkout(flags.dir).map_err(CliError::Path)?;
+    let located = crate::run_package::locate(&checkout_kind, frame)?;
     let root = &located.root;
 
-    let libs = discover_lib_targets(cx, root, selected_packages, located.manifest.or(flags.manifest_path), frame, alloc)?;
+    let libs = discover_lib_targets(root, selected_packages, located.manifest.or(flags.manifest_path), frame, alloc)?;
     let mut cases = { Scratch::new(alloc) };
     for lib in libs.iter() {
-        let files = collect_crate_sources(cx, root, lib.lib_root.as_str(), frame, alloc)?;
+        let files = collect_crate_sources(root, lib.lib_root.as_str(), frame, alloc)?;
         for &(file_rel, ref source) in files.iter() {
             let extracted = extract_file(file_rel, source.as_str(), lib.edition, alloc);
             if extracted.is_empty() {
@@ -1416,7 +1389,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     let mut test_args = match crate::test_args::parse(flags.program.as_slice(), alloc) {
         Ok(args) => args,
         Err(error) => {
-            err.line(cx, format_args!("blaze test: {error}")).map_err(CliError::Out)?;
+            writeln!(err, "blaze test: {error}").map_err(CliError::Out)?;
             return Err(CliError::TestArgs);
         }
     };
@@ -1433,9 +1406,8 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
                 continue;
             }
             match test_args.format {
-                Format::Text => out.line(cx, format_args!("{}: doctest", name.as_str())).map_err(CliError::Out)?,
-                Format::Json => out
-                    .line(cx, format_args!("{{\"event\":\"listed\",\"path\":\"{}\",\"kind\":\"doctest\"}}", name.as_str()))
+                Format::Text => writeln!(out, "{}: doctest", name.as_str()).map_err(CliError::Out)?,
+                Format::Json => writeln!(out, "{{\"event\":\"listed\",\"path\":\"{}\",\"kind\":\"doctest\"}}", name.as_str())
                     .map_err(CliError::Out)?,
             }
         }
@@ -1455,12 +1427,12 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
         }
         None => "Cargo.lock",
     };
-    let mut lock_buf = bstd::mem::Bytes::new_in(frame, "doctest lockfile");
-    let root_lock = match root.read_all(cx, &Path::new(active_lock)?, &mut lock_buf) {
-        Ok(_) => Some(core::str::from_utf8(lock_buf.as_slice()).map_err(|why| {
+    let mut lock_buf = std::vec::Vec::new();
+    let root_lock = match crate::sweep::read_checkout_file(root, active_lock, &mut lock_buf) {
+        Ok(_) => Some(core::str::from_utf8(&lock_buf).map_err(|why| {
             CliError::Program(crate::ManifestRefused::of(&format_args!("{active_lock}: {why}"), frame))
         })?),
-        Err(error) if error.kind == bstd::fs::FsKind::NotFound => None,
+        Err(crate::work::Unread::Fs(error)) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
     };
 
@@ -1483,27 +1455,26 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
         }
 
         if lock.is_none() {
-            match root.make_dir(cx, &Path::new(".blaze")?, Durable::No) {
-                Ok(_) => {}
-                Err(error) if error.kind == bstd::fs::FsKind::Exists => {}
-                Err(error) => return Err(error.into()),
+            crate::print::ensure_checkout_ignore(root)?;
+            let path = root.join(".blaze/doctests.lock");
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true).write(true).create(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                options.custom_flags(libc::O_NOFOLLOW);
             }
-            lock = Some(root.lock_exclusive(cx, &Path::new(".blaze/doctests.lock")?)?);
+            let file = options.open(path).map_err(CliError::Fs)?;
+            file.lock().map_err(CliError::Fs)?;
+            lock = Some(file);
         }
         let deadline_ms = (test_args.deadline.0 / 1_000_000).max(1);
         let id = staged_case_id(lib, dt, *parent, *parent_at, toolchain, flags, deadline_ms);
         let case_rel = format_covariant(alloc, format_args!("{STAGED_PREFIX}{id:x}"));
         let mut cleanup_error = None;
-        let guard = ScratchGuard { cx, root, frame, path: Path::new(case_rel.as_str())?, error: &mut cleanup_error };
+        let guard = ScratchGuard { root, path: PathBuf::from(case_rel.as_str()), error: &mut cleanup_error };
         let verdict = execute_single_doctest(
-            cx,
-            fs,
             root,
-            env,
-            net,
-            host,
-            clock,
-            rng,
             phases,
             heap,
             flags,
@@ -1525,11 +1496,11 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
             }
             CaseVerdict::Failed(reason) => {
                 summary.failed = summary.failed.saturating_add(1);
-                report_case_failed(cx, out, test_args.format, name.as_str(), &reason)?;
+                report_case_failed(out, test_args.format, name.as_str(), &reason)?;
             }
             CaseVerdict::NotRun(reason) => {
                 summary.not_run = summary.not_run.saturating_add(1);
-                report_case_not_run(cx, out, test_args.format, name.as_str(), &reason)?;
+                report_case_not_run(out, test_args.format, name.as_str(), &reason)?;
             }
         }
         if let Some(error) = cleanup_error {
@@ -1540,22 +1511,15 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     }
 
     if let Some(lock) = lock {
-        lock.unlock(cx)?;
+        lock.unlock().map_err(CliError::Fs)?;
     }
-    report_summary(cx, out, test_args.format, summary)?;
+    report_summary(out, test_args.format, summary)?;
     Ok(summary)
 }
 
 #[expect(clippy::too_many_arguments, reason = "single doctest execution stages one crate and invokes Blaze check or test in-process")]
 fn execute_single_doctest(
-    cx: &Cx,
-    fs: &bstd::fs::Fs,
-    root: &Dir<ReadWrite>,
-    env: Option<&bstd::env::Env>,
-    net: Option<&bstd::net::Net>,
-    host: &bstd::host::Host,
-    clock: &bstd::clock::Clock,
-    rng: &mut bstd::rng::Rng,
+    root: &Path,
     phases: &mut Phases,
     heap: &'static blaze_own::Heap,
     flags: &Flags<'_>,
@@ -1569,10 +1533,27 @@ fn execute_single_doctest(
     alloc: Alloc<'_>,
 ) -> CaseVerdict {
     let publish_file = |rel: &str, bytes: &[u8]| -> Result<(), std::string::String> {
-        let p = Path::new(rel).map_err(|e| format!("invalid doctest path `{rel}`: {e:?}"))?;
-        root.publish(cx, &p, Content::bytes(bytes), Durable::No)
-            .map(|_| ())
-            .map_err(|e| format!("writing `{rel}`: {e}"))
+        let p = crate::checkout::checked_path(rel).map_err(|e| format!("invalid doctest path `{rel}`: {e}"))?;
+        let mut dir = root.to_path_buf();
+        for part in p.parent().ok_or("doctest path has no parent")?.components() {
+            dir.push(part);
+            match std::fs::create_dir(&dir) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists
+                    && std::fs::symlink_metadata(&dir).is_ok_and(|meta| meta.file_type().is_dir()) => {}
+                Err(error) => return Err(format!("creating doctest stage `{rel}`: {error}")),
+            }
+        }
+        let full = root.join(p);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut file = options.open(full).map_err(|e| format!("writing `{rel}`: {e}"))?;
+        file.write_all(bytes).map_err(|e| format!("writing `{rel}`: {e}"))
     };
 
     // The full digest names the stage. Its first 128 bits distinguish generated package names
@@ -1622,20 +1603,8 @@ fn execute_single_doctest(
         return CaseVerdict::NotRun(why);
     }
 
-    let out_buf = std::sync::Arc::new(std::sync::Mutex::new(std::vec::Vec::new()));
-    let err_buf = std::sync::Arc::new(std::sync::Mutex::new(std::vec::Vec::new()));
-    let cap_out = Out::with_sink_in(
-        bstd::out::Stream::Out,
-        bstd::term::Tty::NotTerminal,
-        DoctestCaptureSink { buf: std::sync::Arc::clone(&out_buf) },
-        heap.shared(),
-    );
-    let cap_err = Out::with_sink_in(
-        bstd::out::Stream::Err,
-        bstd::term::Tty::NotTerminal,
-        DoctestCaptureSink { buf: std::sync::Arc::clone(&err_buf) },
-        heap.shared(),
-    );
+    let mut cap_out = DoctestCaptureSink(std::vec::Vec::new());
+    let mut cap_err = DoctestCaptureSink(std::vec::Vec::new());
 
     let is_check_only = matches!(dt.kind, DoctestKind::CompileFail { .. } | DoctestKind::NoRun);
     let mut check_opts = CheckOpts::default();
@@ -1662,15 +1631,15 @@ fn execute_single_doctest(
         let mut emitted = std::vec::Vec::new();
         let compile_fail = matches!(&dt.kind, DoctestKind::CompileFail { .. });
         let outcome = crate::engine_check::check_options_with_toolchain_and_codes(
-            cx, &check_opts, fs, env, net, host, clock, rng, &cap_out, &cap_err, phases, heap, toolchain,
+            &check_opts, &mut cap_out, &mut cap_err, phases, heap, toolchain,
             compile_fail.then_some(&mut emitted),
         );
-        let captured = join_captured(&out_buf, &err_buf);
+        let captured = join_captured(&cap_out.0, &cap_err.0);
         match (&dt.kind, outcome) {
             (DoctestKind::CompileFail { expected_codes }, Ok(status)) => {
                 compile_fail_verdict(status, expected_codes.as_slice(), &emitted, &captured)
             }
-            (DoctestKind::NoRun, Ok(Status::OK)) => CaseVerdict::Passed { reused: false },
+            (DoctestKind::NoRun, Ok(0)) => CaseVerdict::Passed { reused: false },
             (DoctestKind::NoRun, Ok(_)) => CaseVerdict::Failed(first_diagnostic_summary(&captured, "no_run doctest failed to compile")),
             (DoctestKind::Run | DoctestKind::ShouldPanic, Ok(_)) => {
                 CaseVerdict::NotRun("internal error: runnable doctest entered check-only path".to_owned())
@@ -1707,11 +1676,11 @@ fn execute_single_doctest(
         guest.push(&deadline);
         opts.run.args = guest;
         let outcome = crate::engine_start::test_options(
-            cx, &opts, fs, env, net, host, clock, rng, &cap_out, &cap_err, phases, heap,
+            &opts, &mut cap_out, &mut cap_err, phases, heap,
         ).map(|result| result.status);
-        let captured = join_captured(&out_buf, &err_buf);
+        let captured = join_captured(&cap_out.0, &cap_err.0);
         match outcome {
-            Ok(Status::OK) => CaseVerdict::Passed { reused: reused_pass(&captured) },
+            Ok(0) => CaseVerdict::Passed { reused: reused_pass(&captured) },
             Ok(_) => CaseVerdict::Failed(first_diagnostic_summary(&captured, "doctest execution failed")),
             Err(error) => {
                 let msg = format!("blaze test error: {error}");
@@ -1737,19 +1706,15 @@ fn reused_pass(report: &str) -> bool {
 }
 
 fn join_captured(
-    out_buf: &std::sync::Mutex<std::vec::Vec<u8>>,
-    err_buf: &std::sync::Mutex<std::vec::Vec<u8>>,
+    out_buf: &[u8],
+    err_buf: &[u8],
 ) -> std::string::String {
     let mut text = std::string::String::new();
-    if let Ok(g) = out_buf.lock() {
-        text.push_str(&std::string::String::from_utf8_lossy(&g));
+    text.push_str(&std::string::String::from_utf8_lossy(out_buf));
+    if !err_buf.is_empty() && !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
     }
-    if let Ok(g) = err_buf.lock() {
-        if !g.is_empty() && !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str(&std::string::String::from_utf8_lossy(&g));
-    }
+    text.push_str(&std::string::String::from_utf8_lossy(err_buf));
     text
 }
 
@@ -1764,35 +1729,36 @@ fn first_diagnostic_summary(captured: &str, fallback: &str) -> std::string::Stri
     last.map_or_else(|| fallback.to_owned(), |l| l.trim().to_owned())
 }
 
-fn report_case_failed(cx: &Cx, out: &Out, format: Format, name: &str, reason: &str) -> Result<(), CliError> {
+fn report_case_failed(out: &mut (dyn io::Write + Send), format: Format, name: &str, reason: &str) -> Result<(), CliError> {
     match format {
-        Format::Text => out.line(cx, format_args!("FAILED doctest {name}: {reason}")).map_err(CliError::Out),
+        Format::Text => writeln!(out, "FAILED doctest {name}: {reason}").map_err(CliError::Out),
         Format::Json => {
             let escaped = json_escape(reason);
-            out.line(cx, format_args!("{{\"event\":\"doctest_failed\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}"))
+            writeln!(out, "{{\"event\":\"doctest_failed\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}")
                 .map_err(CliError::Out)
         }
     }
 }
 
-fn report_case_not_run(cx: &Cx, out: &Out, format: Format, name: &str, reason: &str) -> Result<(), CliError> {
+fn report_case_not_run(out: &mut (dyn io::Write + Send), format: Format, name: &str, reason: &str) -> Result<(), CliError> {
     match format {
-        Format::Text => out.line(cx, format_args!("NOT RUN doctest {name}: {reason}")).map_err(CliError::Out),
+        Format::Text => writeln!(out, "NOT RUN doctest {name}: {reason}").map_err(CliError::Out),
         Format::Json => {
             let escaped = json_escape(reason);
-            out.line(cx, format_args!("{{\"event\":\"doctest_not_run\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}"))
+            writeln!(out, "{{\"event\":\"doctest_not_run\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}")
                 .map_err(CliError::Out)
         }
     }
 }
 
-fn report_summary(cx: &Cx, out: &Out, format: Format, s: DoctestSummary) -> Result<(), CliError> {
+fn report_summary(out: &mut (dyn io::Write + Send), format: Format, s: DoctestSummary) -> Result<(), CliError> {
     let ran = s.passed.saturating_sub(s.reused).saturating_add(s.failed);
     match format {
         Format::Text => {
             let verdict = if s.ok() { "ok" } else { "FAILED" };
-            out.line(
-                cx,
+            writeln!(
+                out,
+                "{}",
                 format_args!(
                     "doctest result: {verdict}. ran {ran}: {} passed, {} failed; {} reused from kept results; {} ignored; {} not run; {} filtered out",
                     s.passed - s.reused, s.failed, s.reused, s.ignored, s.not_run, s.filtered
@@ -1800,9 +1766,9 @@ fn report_summary(cx: &Cx, out: &Out, format: Format, s: DoctestSummary) -> Resu
             )
             .map_err(CliError::Out)
         }
-        Format::Json => out
-            .line(
-                cx,
+        Format::Json => writeln!(
+                out,
+                "{}",
                 format_args!(
                     "{{\"event\":\"doctest_summary\",\"ok\":{},\"ran\":{ran},\"passed\":{},\"failed\":{},\"reused\":{},\"ignored\":{},\"not_run\":{},\"filtered\":{}}}",
                     s.ok(),
@@ -1839,8 +1805,8 @@ fn json_escape(input: &str) -> std::string::String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, CaseVerdict, CliError, Content, DoctestEdition, DoctestKind, Durable, Frame, Path,
-        Status, collect_crate_sources, compile_fail_verdict, doctest_parents, extract_file, join_rel,
+        Alloc, CaseVerdict, CliError, DoctestEdition, DoctestKind, Frame,
+        collect_crate_sources, compile_fail_verdict, doctest_parents, extract_file, join_rel,
         lib_doctest_enabled, parse_fence_info, scan_external_mods, wrap_for_check, wrap_for_test,
     };
 
@@ -1979,7 +1945,7 @@ pub fn attrs() {}
                 panic!("expected compile_fail for {info}");
             };
             let codes: std::vec::Vec<_> = emitted.iter().map(|code| (*code).to_owned()).collect();
-            compile_fail_verdict(Status::FAILED, expected_codes.as_slice(), &codes, "source text containing E0308")
+            compile_fail_verdict(1, expected_codes.as_slice(), &codes, "source text containing E0308")
         };
         assert!(matches!(verdict("compile_fail", &[]), CaseVerdict::Passed { .. }));
         assert!(matches!(verdict("compile_fail,E0308", &["E0308"]), CaseVerdict::Passed { .. }));
@@ -2129,21 +2095,16 @@ pub fn wrap_cases() {}
 
     #[test]
     fn invalid_second_module_fails_source_discovery() {
-        use bstd::io::{Io, Limits, SimWorld};
-        use bstd::mem::TASK_FRAME;
-        use bstd::test::BUDGET;
-
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("data").expect("path")).expect("open");
+        let root = tempfile::Builder::new().prefix("doctest-source-").tempdir_in(".").expect("tempdir");
+        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         for (path, bytes) in [
             ("lib.rs", b"pub mod a; #[cfg(unix)] pub mod b;".as_slice()),
             ("a.rs", b"// valid".as_slice()),
             ("b.rs", b"\xff".as_slice()),
         ] {
-            root.publish(&cx, &Path::new(path).expect("path"), Content::bytes(bytes), Durable::No).expect("write");
+            std::fs::write(root.path().join(path), bytes).expect("write");
         }
-        let Err(error) = collect_crate_sources(&cx, &root, "lib.rs", cx.frame(), heap()) else {
+        let Err(error) = collect_crate_sources(root.path(), "lib.rs", &frame, heap()) else {
             panic!("discovery accepted non-UTF-8 source");
         };
         assert!(matches!(&error, CliError::Text { what } if what.contains("UTF-8")), "{error}");
@@ -2152,13 +2113,8 @@ pub fn wrap_cases() {}
 
     #[test]
     fn only_conditional_modules_may_have_missing_explicit_paths() {
-        use bstd::io::{Io, Limits, SimWorld};
-        use bstd::mem::TASK_FRAME;
-        use bstd::test::BUDGET;
-
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("data").expect("path")).expect("open");
+        let root = tempfile::Builder::new().prefix("doctest-mod-").tempdir_in(".").expect("tempdir");
+        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let source = r##"
             #[cfg(any(unix, windows))] #[path = "missing.rs"] mod absent;
             #[cfg(feature = "extras")] mod extras { #[path = "missing.rs"] mod absent; }
@@ -2172,16 +2128,16 @@ pub fn wrap_cases() {}
             ("raw.rs", "// raw"),
             ("required.rs", r#"#[path = "missing.rs"] mod required; #[cfg(unix)] #[path = "missing.rs"] mod optional;"#),
         ] {
-            root.publish(&cx, &Path::new(path).expect("path"), Content::bytes(text.as_bytes()), Durable::No).expect("write");
+            std::fs::write(root.path().join(path), text).expect("write");
         }
-        let files = collect_crate_sources(&cx, &root, "lib.rs", cx.frame(), heap()).expect("discovery");
+        let files = collect_crate_sources(root.path(), "lib.rs", &frame, heap()).expect("discovery");
         assert_eq!(files.len(), 3);
         assert_eq!(files[0].0, "ab.rs");
         assert_eq!(files[2].0, "raw.rs");
-        let Err(error) = collect_crate_sources(&cx, &root, "required.rs", cx.frame(), heap()) else {
+        let Err(error) = collect_crate_sources(root.path(), "required.rs", &frame, heap()) else {
             panic!("discovery accepted a missing required module");
         };
-        assert!(matches!(&error, CliError::Fs(err) if err.kind == bstd::fs::FsKind::NotFound), "{error}");
+        assert!(matches!(&error, CliError::Fs(err) if err.kind() == std::io::ErrorKind::NotFound), "{error}");
         drop(error);
     }
 
@@ -2211,7 +2167,7 @@ pub(crate) mod gamma {
 #[cfg(test)]
 mod unit_tests; #[path = "a;b.rs"] pub(crate) mod last;
 "#;
-        let frame = Frame::new(bstd::mem::Tag::Other).expect("frame");
+        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         let mods = scan_external_mods(src, "pkg/src", "pkg/src/file", &frame, alloc).expect("scan");
         assert_eq!(mods.len(), 7, "{mods:?}");
         assert_eq!(mods[0].name, "alpha");

@@ -12,7 +12,7 @@
 
 use blaze_drive::{Kind, Name};
 use blaze_ids::ContentId;
-use bstd::mem::Frame;
+use blaze_mem::{Frame, Tag};
 
 use super::CRATES_SHOWN;
 use crate::CliError;
@@ -25,10 +25,17 @@ const LABEL_SEPARATOR: u8 = 0x1f;
 /// A `WAITED` finding's words, in `held`: the name of the task it needs that failed, as
 /// [`NAME_DIGITS`] hex digits, then 0x1F, then its crate as printed (`a`, or `a (macro side)`;
 /// empty for a task that is no crate's scope).
-pub(crate) fn words<'b>(on: Name, label: Option<(&str, bool)>, held: &'b Frame) -> bstd::mem::String<&'b Frame> {
+pub(crate) fn words<'b>(
+    on: Name,
+    label: Option<(&str, bool)>,
+    held: &'b Frame,
+) -> blaze_own::text::String<&'b Frame> {
     let (label, macro_side) = label.unwrap_or(("", false));
     let suffix = if macro_side { " (macro side)" } else { "" };
-    let mut words = bstd::mem::String::with_capacity_in(NAME_DIGITS + 1 + label.len() + suffix.len(), held);
+    let mut words = blaze_own::text::String::with_capacity_in(
+        NAME_DIGITS + 1 + label.len() + suffix.len(),
+        held,
+    );
     for byte in core::iter::once(on.kind.wire_byte()).chain(on.subject.0) {
         let mut pair = [0u8; 2];
         const_hex::encode_to_slice([byte], &mut pair).expect("one byte takes two hex digits");
@@ -45,8 +52,13 @@ pub(crate) fn words<'b>(on: Name, label: Option<(&str, bool)>, held: &'b Frame) 
 /// The cause and crate of a `WAITED` finding's words ([`words`]' form). Words of another form
 /// are a typed refusal naming the rule (rule 3): never counted under some other cause.
 pub(crate) fn read(words: &[u8]) -> Result<(Name, &str), CliError> {
-    let refused = CliError::Text { what: "a waited finding whose words are not its cause's name and its crate (blaze-cli not_checked/waited.rs `words`)" };
-    let (Some(digits), Some(&LABEL_SEPARATOR)) = (words.get(..NAME_DIGITS), words.get(NAME_DIGITS)) else { return Err(refused) };
+    let refused = CliError::Text {
+        what: "a waited finding whose words are not its cause's name and its crate (blaze-cli not_checked/waited.rs `words`)",
+    };
+    let (Some(digits), Some(&LABEL_SEPARATOR)) = (words.get(..NAME_DIGITS), words.get(NAME_DIGITS))
+    else {
+        return Err(refused);
+    };
     // Lowercase only, as `words` writes: a table lookup a digit (66 a finding, and tempo's no-op
     // reads 31,000).
     if !digits.iter().all(|&c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
@@ -91,7 +103,10 @@ pub(crate) struct Group<'f> {
 /// The waits grouped by the cause their chain ends at, in cause order. A task waiting twice (two
 /// configurations of one name) counts once. A ring of waits is a typed refusal (rule 3): no
 /// cause can be named.
-pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f Frame) -> Result<Scratch<Group<'f>>, CliError> {
+pub(crate) fn groups<'f>(
+    waits: &mut blaze_own::cap::Vec<Wait<'f>>,
+    frame: &'f Frame,
+) -> Result<Scratch<Group<'f>>, CliError> {
     waits.sort_unstable();
     crate::guarded::dedup_sorted_by_key(waits, |wait| wait.name);
     let waits = waits.as_slice();
@@ -115,10 +130,16 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
             let root = roots.get_mut(index).ok_or_else(invalid)?;
             match *root {
                 Root::Resolved(cause) => break cause,
-                Root::Visiting => return Err(CliError::Text { what: "the waited tasks wait on each other in a ring: no cause can be named (blaze-cli not_checked/waited.rs, rule 3)" }),
+                Root::Visiting => {
+                    return Err(CliError::Text {
+                        what: "the waited tasks wait on each other in a ring: no cause can be named (blaze-cli not_checked/waited.rs, rule 3)",
+                    });
+                }
                 Root::Unseen => *root = Root::Visiting,
             }
-            { path.push(index); }
+            {
+                path.push(index);
+            }
             let on = waits.get(index).ok_or_else(invalid)?.on;
             match waits.binary_search_by_key(&on, |wait| wait.name) {
                 Ok(next) => index = next,
@@ -128,13 +149,16 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
         while let Some(i) = path.pop() {
             *roots.get_mut(i).ok_or_else(invalid)? = Root::Resolved(cause);
         }
-        { caused.push((cause, at)); }
+        {
+            caused.push((cause, at));
+        }
     }
     caused.sort_unstable();
     let mut out = { Scratch::new(alloc) };
     for group in crate::adjacent_runs(caused.as_slice(), |a, b| a.0 == b.0) {
         let Some(&(cause, _)) = group.first() else { continue };
-        let tasks = u32::try_from(group.len()).map_err(|_| CliError::Text { what: "more than 2^32 tasks waited on one cause" })?;
+        let tasks = u32::try_from(group.len())
+            .map_err(|_| CliError::Text { what: "more than 2^32 tasks waited on one cause" })?;
         let mut crates = { Scratch::with_capacity(group.len(), alloc) };
         let mut files = { Scratch::with_capacity(group.len(), alloc) };
         let mut items = 0u32;
@@ -160,33 +184,50 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
 /// The line under a cause: "3 crates, 2 files, 9 items not checked because of it (12 tasks in
 /// all): `a`, `b`, `c`", the first [`CRATES_SHOWN`] crates named and "and N more" past them.
 /// Counts of none are left out.
-pub(crate) fn line<'f>(group: &Group<'_>, frame: &'f Frame) -> Result<bstd::mem::String<&'f Frame>, CliError> {
+pub(crate) fn line<'f>(
+    group: &Group<'_>,
+    frame: &'f Frame,
+) -> Result<blaze_own::text::String<&'f Frame>, CliError> {
     let text = |_: core::fmt::Error| CliError::Text { what: "a waited line's words" };
     let plural = |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
-    let mut words = bstd::mem::String::new_in(frame);
+    let mut words = blaze_own::text::String::new_in(frame);
     let n = group.crates.len();
-    for (count, one, many) in [(n, "crate", "crates"), (group.files.len(), "file", "files"), (usize::try_from(group.items).unwrap_or(usize::MAX), "item", "items")] {
+    for (count, one, many) in [
+        (n, "crate", "crates"),
+        (group.files.len(), "file", "files"),
+        (usize::try_from(group.items).unwrap_or(usize::MAX), "item", "items"),
+    ] {
         if count == 0 {
             continue;
         }
         if !words.is_empty() {
             words.push_str(", ");
         }
-        core::fmt::write(&mut words, format_args!("{count} {}", plural(count, one, many))).map_err(text)?;
+        core::fmt::write(&mut words, format_args!("{count} {}", plural(count, one, many)))
+            .map_err(text)?;
     }
     let tasks = plural(usize::try_from(group.tasks).unwrap_or(usize::MAX), "task", "tasks");
     if words.is_empty() {
         // No crate or item among them: the tasks alone.
-        core::fmt::write(&mut words, format_args!("{} {tasks} not checked because of it", group.tasks)).map_err(text)?;
+        core::fmt::write(
+            &mut words,
+            format_args!("{} {tasks} not checked because of it", group.tasks),
+        )
+        .map_err(text)?;
     } else {
-        core::fmt::write(&mut words, format_args!(" not checked because of it ({} {tasks} in all)", group.tasks)).map_err(text)?;
+        core::fmt::write(
+            &mut words,
+            format_args!(" not checked because of it ({} {tasks} in all)", group.tasks),
+        )
+        .map_err(text)?;
     }
     for (i, name) in group.crates.iter().take(CRATES_SHOWN).enumerate() {
         words.push_str(if i == 0 { ": " } else { ", " });
         core::fmt::write(&mut words, format_args!("`{name}`")).map_err(text)?;
     }
     if n > CRATES_SHOWN {
-        core::fmt::write(&mut words, format_args!(" and {} more", n - CRATES_SHOWN)).map_err(text)?;
+        core::fmt::write(&mut words, format_args!(" and {} more", n - CRATES_SHOWN))
+            .map_err(text)?;
     }
     Ok(words)
 }
@@ -196,10 +237,11 @@ mod tests {
     use super::{Wait, groups, line, read, words};
     use blaze_drive::{Kind, Name};
     use blaze_ids::ContentId;
+    use blaze_mem::{Frame, Tag};
 
     #[test]
     fn a_chain_entering_a_cycle_has_no_root() {
-        let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).unwrap();
+        let frame = Frame::with_reserve(1 << 20, Tag::Other).unwrap();
         let alloc = frame.arena().alloc();
         let mut waits = { crate::guarded::Scratch::new(alloc) };
         let task = |n| Name::new(Kind::BodyCheck, ContentId([n; 32]));
@@ -215,11 +257,14 @@ mod tests {
 
     #[test]
     fn every_waited_kind_round_trips_with_a_nonuniform_digest() {
-        let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("a test frame");
-        let subject = ContentId(core::array::from_fn(|i| u8::try_from(i * 7).expect("digest byte")));
+        let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("a test frame");
+        let subject =
+            ContentId(core::array::from_fn(|i| u8::try_from(i * 7).expect("digest byte")));
         for kind in Kind::ALL {
             let cause = Name::new(kind, subject);
-            for (label, expected) in [(None, ""), (Some(("a", false)), "a"), (Some(("a", true)), "a (macro side)")] {
+            for (label, expected) in
+                [(None, ""), (Some(("a", false)), "a"), (Some(("a", true)), "a (macro side)")]
+            {
                 let said = words(cause, label, &frame);
                 assert_eq!(read(said.as_bytes()).expect("a waited finding"), (cause, expected));
             }
@@ -232,7 +277,7 @@ mod tests {
     /// loop) and the bodies count under the crate's scope, two groups, and the assertion fails.
     #[test]
     fn a_chain_of_waits_counts_under_its_root() {
-        let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("a test frame");
+        let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("a test frame");
         let root = Name::new(Kind::Script, ContentId([7; 32]));
         let said = words(root, Some(("a", true)), &frame);
         assert_eq!(read(said.as_str().as_bytes()).expect("its own form"), (root, "a (macro side)"));
@@ -256,7 +301,19 @@ mod tests {
         }
         let all = groups(&mut waits, &frame).expect("no ring");
         assert_eq!(all.len(), 1, "{all:?}");
-        assert_eq!((all[0].cause, all[0].crates.as_slice(), all[0].files.as_slice(), all[0].items, all[0].tasks), (root, &["a", "b"][..], &[4, 5][..], 3, 5));
-        assert_eq!(line(&all[0], &frame).expect("words").as_str(), "2 crates, 2 files, 3 items not checked because of it (5 tasks in all): `a`, `b`");
+        assert_eq!(
+            (
+                all[0].cause,
+                all[0].crates.as_slice(),
+                all[0].files.as_slice(),
+                all[0].items,
+                all[0].tasks
+            ),
+            (root, &["a", "b"][..], &[4, 5][..], 3, 5)
+        );
+        assert_eq!(
+            line(&all[0], &frame).expect("words").as_str(),
+            "2 crates, 2 files, 3 items not checked because of it (5 tasks in all): `a`, `b`"
+        );
     }
 }

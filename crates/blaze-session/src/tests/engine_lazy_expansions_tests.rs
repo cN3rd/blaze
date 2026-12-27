@@ -9,22 +9,21 @@
 //! keeps it in its `seen` memo), so the stage's demands are one per opening of the member's
 //! records that reads the text, never one per body.
 
-use super::{Io, Limits, SimWorld, write};
+use super::engine_check_tests::{TestWorld, write_world as write};
 
-fn library(io: &Io, source: &str) {
+fn library(io: &TestWorld, source: &str) {
     write(io, "Cargo.toml", "[package]\nname = \"lazy\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\ntest = false\n");
     write(io, "src/lib.rs", source);
 }
 
-fn body_reads(io: &Io) -> std::vec::Vec<std::vec::Vec<(blaze_engine::CellId, blaze_ids::ContentId)>> {
-    super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
-        let frame = cx.frame();
-        let root = crate::engine_answer::root_name(opts.place.checkout, frame);
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root)
+fn body_reads(io: &TestWorld) -> std::vec::Vec<std::vec::Vec<(blaze_engine::CellId, blaze_ids::ContentId)>> {
+    super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root)
             .expect("the stored answer reads")
             .expect("the lazy expansion check stores an answer")
             .expect("the stored pointer is readable");
-        let (kept, _) = crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared())
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared())
             .expect("the answer pages read")
             .expect("the answer rows open");
         kept.answer
@@ -36,7 +35,7 @@ fn body_reads(io: &Io) -> std::vec::Vec<std::vec::Vec<(blaze_engine::CellId, bla
     })
 }
 
-fn cells_options(io: &Io, fresh: bool) -> crate::engine_check::Opts<'static> {
+fn cells_options(io: &TestWorld, fresh: bool) -> crate::engine_check::Opts<'_> {
     let mut opts = super::engine_check_tests::opts(io, 2, fresh);
     opts.scope_reads = crate::engine_scope_reads::ScopeReadsAs::Cells;
     opts
@@ -44,7 +43,7 @@ fn cells_options(io: &Io, fresh: bool) -> crate::engine_check::Opts<'static> {
 
 /// The units that hold the members, from the Bodies profile's owed-listing line ("bodies:
 /// members opened M of T, ...": T counts UNITS, engine_owed_listing_tests.rs `counters`).
-fn units_of(io: &Io) -> u64 {
+fn units_of(io: &TestWorld) -> u64 {
     let profile = super::engine_check_tests::profile(io);
     let line = profile
         .lines()
@@ -56,7 +55,7 @@ fn units_of(io: &Io) -> u64 {
         .unwrap_or_else(|| panic!("word 2 of the members line is the unit count: {line}"))
 }
 
-fn expansion_reads(io: &Io) -> (u64, u64) {
+fn expansion_reads(io: &TestWorld) -> (u64, u64) {
     super::engine_check_tests::profile(io)
         .lines()
         .find_map(|line| line.strip_prefix("bodies: expansion text record demands "))
@@ -80,7 +79,7 @@ fn expansion_reads(io: &Io) -> (u64, u64) {
 /// a floor to assert.
 #[test]
 fn editing_a_plain_body_beside_a_struct_writing_call_demands_no_expansion_text() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     library(
         &io,
         "macro_rules! make_type { () => { pub struct Generated; }; }\nmake_type!();\n\npub fn plain() -> u8 {\n    1\n}\n",
@@ -99,7 +98,7 @@ fn editing_a_plain_body_beside_a_struct_writing_call_demands_no_expansion_text()
 /// stage demands no expansion text: (0, 0).
 #[test]
 fn bodies_that_name_a_macro_written_struct_demand_no_expansion_text() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     library(
         &io,
         "macro_rules! make_type { () => { pub struct Generated; }; }\nmake_type!();\n\npub fn first() -> Generated {\n    Generated\n}\n\npub fn second() -> Generated {\n    Generated\n}\n",
@@ -124,7 +123,7 @@ fn bodies_that_name_a_macro_written_struct_demand_no_expansion_text() {
 /// re-checks both bodies.
 #[test]
 fn two_bodies_one_call_wrote_demand_its_text_once_per_records_opening() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     library(
         &io,
         "macro_rules! two {\n    () => {\n        pub fn first() -> u8 { 1 }\n        pub fn second() -> u8 { 2 }\n    };\n}\ntwo!();\n",

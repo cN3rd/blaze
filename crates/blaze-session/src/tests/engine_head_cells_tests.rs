@@ -175,7 +175,7 @@ fn print(what: &str, lines: &[Words<'_>]) {
 /// impl headers fall under one cell: the very collision `meters` printed; the test names them.
 #[test]
 fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 22, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let outline = blaze_zir::file_items::outline(TEXT, Edition::E2021, alloc);

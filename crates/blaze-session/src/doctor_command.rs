@@ -9,16 +9,12 @@ use blaze_report::frame::{self, Caps, FixBox, FixOption};
 use blaze_report::palette::{Depth, Ground, Token};
 use blaze_report::ui::Theme;
 use blaze_toolchain::shelf::{self, Shelf};
-use bstd::args::Args;
-use bstd::clock::Clock;
+use std::fs::{self, Metadata};
+use std::io::{Read as _, Write as IoWrite};
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
-use bstd::entry::Status;
-use bstd::env::Env;
-use bstd::fs::{Dir, EntryKind, Fs, ReadOnly};
-use bstd::mem::{Bytes, Frame, Tag};
-use bstd::out::Out;
-use bstd::path::Path;
-use bstd::Cx;
+use blaze_mem::{Frame, Tag};
 
 use crate::bin_shelf::{DEFAULT_KEEP_RECENT, doctor_history, is_snapshot_hash_name};
 use crate::store::HomeRoot;
@@ -27,9 +23,9 @@ use crate::{CliError, toolchain};
 
 const STORE_CLEAN: &str = "blaze clean --store";
 const STORE_VERIFY: &str = "blaze doctor --verify-store";
-const STORE_QUARANTINE: &str = "quarantine=$(mktemp -d \"$BLAZE_HOME/store-quarantine.XXXXXX\") && mv \"$BLAZE_HOME/store\" \"$quarantine/store\"";
-const SHELF_LIST: &str = "blaze self list";
-const SHELF_GC: &str = "blaze self gc";
+const STORE_QUARANTINE: &str = "Move the store aside after stopping all Blaze processes, then run blaze warm-toolchain";
+const SHELF_LIST: &str = "blaze doctor --json";
+const SHELF_GC: &str = "blaze gc";
 const TOOLCHAIN_WARM: &str = "blaze warm-toolchain";
 const HOME_ON_CHECKOUT_FS: &str = "BLAZE_HOME=\"${BLAZE_HOME_ON_CHECKOUT_FS:?Set this to your existing Blaze home on the checkout filesystem}\" TMPDIR=\"$PWD\" blaze doctor";
 const STALE_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
@@ -241,8 +237,8 @@ impl DoctorReport {
         counts
     }
 
-    fn status(&self) -> Status {
-        if self.counts()[2] == 0 { Status::OK } else { Status::FAILED }
+    fn status(&self) -> u8 {
+        if self.counts()[2] == 0 { 0 } else { 1 }
     }
 }
 
@@ -370,10 +366,34 @@ fn verify_segment(bytes: &[u8], id: u64, counts: &mut Verification) {
     }
 }
 
-fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Result<StoreFacts, CliError> {
-    let root = Path::new(STORE_ROOT)?;
+fn directory(path: &Path) -> std::io::Result<Option<std::vec::Vec<(std::string::String, Metadata)>>> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if !meta.file_type().is_dir() {
+        return Err(std::io::Error::other("expected directory"));
+    }
+    let mut entries = std::vec::Vec::new();
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let Some(name) = entry.file_name().into_string().ok() else { continue };
+        entries.push((name, fs::symlink_metadata(entry.path())?));
+    }
+    entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(Some(entries))
+}
+
+fn modified_ns(meta: &Metadata) -> u64 {
+    meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .and_then(|time| u64::try_from(time.as_nanos()).ok()).unwrap_or(0)
+}
+
+fn store_facts(home: &Path, now_ns: u64, verify: bool) -> Result<StoreFacts, CliError> {
+    let root = home.join(STORE_ROOT);
     let mut facts = StoreFacts::default();
-    facts.root = match home.entries_confined(cx, &root) {
+    facts.root = match directory(&root) {
         Ok(Some(_)) => Looked::Present,
         Ok(None) => Looked::Missing,
         Err(_) => Looked::Invalid,
@@ -381,8 +401,8 @@ fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Resu
     if facts.root != Looked::Present {
         return Ok(facts);
     }
-    let format = Path::new(STORE_DIR)?;
-    let entries = match home.entries_confined(cx, &format) {
+    let format = home.join(STORE_DIR);
+    let entries = match directory(&format) {
         Ok(Some(entries)) => entries,
         Ok(None) => return Ok(facts),
         Err(_) => {
@@ -392,8 +412,8 @@ fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Resu
     };
     facts.format = Looked::Present;
     let mut counts = Verification::default();
-    if let Some(index) = entries.find("head") {
-        if let Some(head) = blaze_cli_store_ops::head_inspect::inspect_store_head(cx, home, &entries, index) {
+    if entries.iter().any(|(name, _)| name == "head") {
+        if let Some(head) = blaze_cli_store_ops::head_inspect::inspect_store_head(&format, "head") {
             facts.head = Looked::Present;
             facts.recovered_head = head.recovered;
             facts.committed = head.committed.map(|summary| {
@@ -404,8 +424,7 @@ fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Resu
                 for id in summary.active_segments() {
                     active += 1;
                     if verify {
-                        let name = blaze_own::text::format(cx.frame(), core::format_args!("seg-{id:016x}"));
-                        if entries.find(name.as_str()).is_none() {
+                        if !entries.iter().any(|(name, _)| name == &format!("seg-{id:016x}")) {
                             counts.unreadable_segments += 1;
                         }
                     }
@@ -420,12 +439,12 @@ fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Resu
             facts.head = Looked::Invalid;
         }
     }
-    if let Some(index) = entries.find("flip") {
-        facts.flip = if entries.kind(index) == EntryKind::File { Looked::Present } else { Looked::Invalid };
+    if let Some((_, meta)) = entries.iter().find(|(name, _)| name == "flip") {
+        facts.flip = if meta.file_type().is_file() { Looked::Present } else { Looked::Invalid };
     }
-    for (index, (name, kind)) in entries.iter().enumerate() {
+    for (name, meta) in &entries {
         if name.starts_with("ribbon-tmp-") && plain::store_leaf(name)
-            && now_ns.saturating_sub(entries.look(index).modified_ns) >= STALE_NS
+            && now_ns.saturating_sub(modified_ns(meta)) >= STALE_NS
         {
             facts.stale += 1;
         }
@@ -437,44 +456,32 @@ fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Resu
         if !verify {
             continue;
         }
-        if kind != EntryKind::File {
+        if !meta.file_type().is_file() {
             counts.corrupt_segments += 1;
             continue;
         }
-        let Ok(path) = entries.path(index) else {
-            counts.unreadable_segments += 1;
-            continue;
-        };
-        if entries.len_of(index) < ((HEADER + FOOTER) as u64) || entries.len_of(index) > plain::SEGMENT_MOST {
+        if meta.len() < ((HEADER + FOOTER) as u64) || meta.len() > plain::SEGMENT_MOST {
             counts.corrupt_segments += 1;
             continue;
         }
-        let Ok(len) = usize::try_from(entries.len_of(index)) else {
+        let Ok(len) = usize::try_from(meta.len()) else {
             counts.unreadable_segments += 1;
             continue;
         };
-        let Some(reserve) = len.checked_add(64 << 10) else {
-            counts.unreadable_segments += 1;
-            continue;
-        };
-        let Ok(frame) = Frame::with_reserve(reserve, Tag::Other) else {
-            counts.unreadable_segments += 1;
-            continue;
-        };
-        let mut bytes = Bytes::new_in(&frame, "doctor store segment");
-        match home.read_range_confined(cx, &path, 0, len + 1, &mut bytes) {
-            Ok(read) if read == len => verify_segment(bytes.as_slice(), id, &mut counts),
-            Ok(_) | Err(_) => counts.unreadable_segments += 1,
+        let mut bytes = std::vec::Vec::new();
+        match fs::File::open(format.join(name)).and_then(|file| file.take((len + 1) as u64).read_to_end(&mut bytes)) {
+            Ok(read) if read == len => verify_segment(&bytes, id, &mut counts),
+            _ => counts.unreadable_segments += 1,
         }
     }
     facts.verification = verify.then_some(counts);
     Ok(facts)
 }
 
-fn bins_facts(cx: &Cx, home: &Dir<ReadOnly>) -> Result<BinsFacts, CliError> {
-    let bins = Path::new(BINS)?;
+fn bins_facts(home: &Path) -> Result<BinsFacts, CliError> {
+    let bins = home.join(BINS);
     let mut facts = BinsFacts::default();
-    let entries = match home.entries_confined(cx, &bins) {
+    let entries = match directory(&bins) {
         Ok(Some(entries)) => entries,
         Ok(None) => return Ok(facts),
         Err(_) => {
@@ -483,31 +490,30 @@ fn bins_facts(cx: &Cx, home: &Dir<ReadOnly>) -> Result<BinsFacts, CliError> {
         }
     };
     facts.directory = Looked::Present;
-    let frame = cx.frame();
-    let binary = Path::new(blaze_paths::BLAZE_BIN)?;
     // The shelf's directory entries are sorted. Preserve that order for history lookups.
-    let mut snapshots = Vec::new_in(frame);
-    for (index, (hash, kind)) in entries.iter().enumerate() {
+    let mut snapshots = std::vec::Vec::new();
+    for (hash, meta) in &entries {
         if !is_snapshot_hash_name(hash) {
             continue;
         }
-        let info = entries.path(index).ok().filter(|_| kind == EntryKind::Dir)
-            .and_then(|path| home.look(cx, &path.join(&binary)).ok());
-        if let Some(info) = info.filter(|info| info.look.kind == EntryKind::File) {
-            snapshots.push((hash, info.mode, entries.look(index).modified_ns));
+        let info = meta.file_type().is_dir().then(|| fs::symlink_metadata(bins.join(hash).join(blaze_paths::BLAZE_BIN)).ok()).flatten();
+        if let Some(info) = info.filter(|info| info.file_type().is_file()) {
+            #[cfg(unix)]
+            let mode = { use std::os::unix::fs::PermissionsExt; info.permissions().mode() };
+            #[cfg(not(unix))]
+            let mode = 0;
+            snapshots.push((hash.as_str(), mode, modified_ns(meta)));
         } else {
             facts.invalid_snapshots += 1;
         }
     }
 
-    let mut link = Bytes::new_in(frame, "doctor current generation");
-    let current_index = entries.find(BINS_CURRENT);
-    let read = current_index.filter(|&index| entries.kind(index) == EntryKind::Link)
-        .and_then(|index| entries.path(index).ok())
-        .map_or(false, |path| home.read_link(cx, &path, &mut link).is_ok());
+    let current_index = entries.iter().find(|(name, _)| name == BINS_CURRENT);
+    let link = current_index.filter(|(_, meta)| meta.file_type().is_symlink())
+        .and_then(|_| fs::read_link(bins.join(BINS_CURRENT)).ok());
     // Activation writes a relative symlink with exactly one hash component.
-    let current = if read {
-        core::str::from_utf8(link.as_slice()).ok().filter(|hash| is_snapshot_hash_name(hash))
+    let current = if let Some(link) = link.as_ref() {
+        link.to_str().filter(|hash| is_snapshot_hash_name(hash))
             .and_then(|hash| snapshots.binary_search_by(|&(name, _, _)| name.cmp(hash)).ok())
             .and_then(|index| snapshots.get(index).copied())
     } else {
@@ -521,14 +527,13 @@ fn bins_facts(cx: &Cx, home: &Dir<ReadOnly>) -> Result<BinsFacts, CliError> {
         (Some(_), None) => Looked::Invalid,
     };
 
-    if let Some(index) = entries.find(BINS_GENERATIONS) {
-        let mut history = Bytes::new_in(frame, "doctor generation history");
-        let read = entries.kind(index) == EntryKind::File && entries.path(index).ok()
-            .map_or(false, |path| home.read_all_confined(cx, &path, &mut history).is_ok());
-        if read {
+    if let Some((_, meta)) = entries.iter().find(|(name, _)| name == BINS_GENERATIONS) {
+        let history = (meta.file_type().is_file() && meta.len() <= 8 * 1024 * 1024)
+            .then(|| fs::read(bins.join(BINS_GENERATIONS)).ok()).flatten();
+        if let Some(history) = history {
             let exists = |hash: &str| snapshots.binary_search_by(|&(name, _, _)| name.cmp(hash)).is_ok();
             let hashes = snapshots.iter().map(|&(hash, _, _)| hash);
-            if let Ok((generations, broken, evictable)) = doctor_history(history.as_slice(), current, exists, hashes) {
+            if let Ok((generations, broken, evictable)) = doctor_history(&history, current, exists, hashes) {
                 facts.history = Looked::Present;
                 facts.generations = generations;
                 facts.broken = broken;
@@ -542,12 +547,12 @@ fn bins_facts(cx: &Cx, home: &Dir<ReadOnly>) -> Result<BinsFacts, CliError> {
     } else {
         facts.generations = snapshots.len();
         // Legacy GC preserves the most recent directories plus both activation links.
-        link.clear();
-        let previous = entries.find(BINS_PREVIOUS).filter(|&index| entries.kind(index) == EntryKind::Link)
-            .and_then(|index| entries.path(index).ok())
-            .filter(|path| home.read_link(cx, path, &mut link).is_ok())
-            .and_then(|_| core::str::from_utf8(link.as_slice()).ok());
-        facts.invalid_previous = entries.find(BINS_PREVIOUS).is_some() && !previous.map_or(false, is_snapshot_hash_name);
+        let previous = entries.iter().find(|(name, _)| name == BINS_PREVIOUS)
+            .filter(|(_, meta)| meta.file_type().is_symlink())
+            .and_then(|_| fs::read_link(bins.join(BINS_PREVIOUS)).ok());
+        let previous = previous.as_ref().and_then(|link| link.to_str());
+        facts.invalid_previous = entries.iter().any(|(name, _)| name == BINS_PREVIOUS)
+            && !previous.map_or(false, is_snapshot_hash_name);
         snapshots.sort_unstable_by_key(|&(hash, _, modified)| core::cmp::Reverse((modified, hash)));
         facts.evictable = snapshots.iter().skip(DEFAULT_KEEP_RECENT)
             .filter(|&&(hash, _, _)| Some(hash) != current && Some(hash) != previous).count();
@@ -555,9 +560,17 @@ fn bins_facts(cx: &Cx, home: &Dir<ReadOnly>) -> Result<BinsFacts, CliError> {
     Ok(facts)
 }
 
-fn toolchain_facts(cx: &Cx, fs: &Fs, user_home: Option<&str>) -> Looked {
+fn toolchain_facts(user_home: Option<&str>, frame: &Frame) -> Looked {
     let Some(user_home) = user_home else { return Looked::Missing };
-    let Ok(mut home) = toolchain::HomeShelf::open(cx, fs, user_home, cx.frame()) else {
+    let Ok(path) = HomeRoot::UserHome(user_home).format_subpath(blaze_paths::home::names::TOOLCHAIN) else {
+        return Looked::Invalid;
+    };
+    match directory(&path) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Looked::Missing,
+        Err(_) => return Looked::Invalid,
+    }
+    let Ok(mut home) = toolchain::HomeShelf::open(user_home, frame) else {
         return Looked::Invalid;
     };
     let id = blaze_toolchain::PINNED;
@@ -598,14 +611,14 @@ fn native_device(meta: &rustix::fs::Stat) -> u64 {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: &str, frame: &Frame) {
+fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: &str) {
     snapshot.unix_modes = true;
     let device = |path| native_stat(path).ok().as_ref().map(native_device);
     snapshot.devices[0] = device(".");
     snapshot.devices[2] = device(tmp);
     let Some(home) = home else { return };
-    let full = home.format_subpath("", frame);
-    if let Ok(meta) = native_stat(full.as_str()) {
+    let Ok(full) = home.format_subpath("") else { return };
+    if let Ok(meta) = native_stat(&full.to_string_lossy()) {
         snapshot.devices[1] = Some(native_device(&meta));
         #[cfg(target_os = "linux")]
         { snapshot.home_mode = Some(meta.st_mode); }
@@ -614,8 +627,8 @@ fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: 
     }
     let uid = rustix::process::geteuid().as_raw();
     let access = |relative| {
-        let full = home.format_subpath(relative, frame);
-        match native_stat(full.as_str()) {
+        let Ok(full) = home.format_subpath(relative) else { return Some(false) };
+        match native_stat(&full.to_string_lossy()) {
             Ok(meta) => {
                 let mode = meta.st_mode;
                 Some(meta.st_uid == uid && mode & 0o170000 == 0o040000
@@ -636,33 +649,32 @@ fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: 
 }
 
 fn collect_doctor_snapshot(
-    cx: &Cx,
-    fs: &Fs,
-    env: Option<&Env>,
-    clock: &Clock,
     verify: bool,
-    alloc: Alloc<'_>,
+    frame: &Frame,
 ) -> Result<DoctorSnapshot, CliError> {
-    let home = HomeRoot::from_env(env)?;
+    let blaze_home = crate::blaze_home()?;
+    let user_home = crate::user_home()?;
+    let home = HomeRoot::resolve(blaze_home.as_deref(), user_home.as_deref());
     let mut snapshot = DoctorSnapshot {
-        pin: toolchain_facts(cx, fs, crate::user_home(env)?),
+        pin: toolchain_facts(user_home.as_deref(), frame),
         ..DoctorSnapshot::default()
     };
     if let Some(home) = home {
-        if let Ok(dir) = home.open_dir(cx, fs) {
-            let dir = dir.read_only();
-            snapshot.store = store_facts(cx, &dir, clock.wall().as_ns(), verify)?;
-            snapshot.store.custom_home = matches!(home, HomeRoot::BlazeHome(_));
-            snapshot.bins = bins_facts(cx, &dir)?;
-        } else {
+        let dir = home.store_dir();
+        let now_ns = SystemTime::now().duration_since(UNIX_EPOCH).ok()
+            .and_then(|time| u64::try_from(time.as_nanos()).ok()).unwrap_or(0);
+        snapshot.store = store_facts(&dir, now_ns, verify)?;
+        snapshot.store.custom_home = matches!(home, HomeRoot::BlazeHome(_));
+        snapshot.bins = bins_facts(&dir)?;
+        if matches!(directory(&dir), Err(_)) {
             snapshot.store.root = Looked::Invalid;
             snapshot.bins.directory = Looked::Invalid;
         }
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        let staging = crate::env_var(env, "TMPDIR")?;
-        native_facts(&mut snapshot, home, staging.filter(|path| !path.is_empty()).unwrap_or("/tmp"), cx.frame());
+        let staging = crate::env_var("TMPDIR")?;
+        native_facts(&mut snapshot, home, staging.as_deref().filter(|path| !path.is_empty()).unwrap_or("/tmp"));
     }
     Ok(snapshot)
 }
@@ -734,46 +746,22 @@ pub struct DoctorOpts {
     pub json: bool,
 }
 
-#[cfg(test)]
-pub(crate) fn run(
-    cx: &Cx,
-    args: &Args,
-    fs: &Fs,
-    env: Option<&Env>,
-    clock: &Clock,
-    out: &Out,
-) -> Result<Status, CliError> {
-    let frame = cx.frame();
-    let mut argv = Vec::with_capacity_in(args.len(), frame);
-    argv.extend(args.each().skip(1));
-    let parsed = blaze_cli_spec::clap_app::parse(argv.as_slice())
-        .map_err(|error| CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&error)))?;
-    run_options(cx, fs, env, clock, out, DoctorOpts {
-        verify_store: parsed.flag("verify-store"),
-        json: parsed.flag("json"),
-    }).map(|(status, _)| status)
-}
-
 pub(crate) fn run_options(
-    cx: &Cx,
-    fs: &Fs,
-    env: Option<&Env>,
-    clock: &Clock,
-    out: &Out,
+    out: &mut dyn IoWrite,
     opts: DoctorOpts,
-) -> Result<(Status, [u64; 3]), CliError> {
-    let frame = cx.frame();
-    let erased = Erased::new(frame);
+) -> Result<(u8, [u64; 3]), CliError> {
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).map_err(|_| CliError::Text { what: "blaze doctor: could not reserve frame" })?;
+    let erased = Erased::new(&frame);
     let alloc = erased.handle();
-    let snapshot = collect_doctor_snapshot(cx, fs, env, clock, opts.verify_store, alloc)?;
+    let snapshot = collect_doctor_snapshot(opts.verify_store, &frame)?;
     let report = evaluate_doctor(&snapshot);
     if opts.json {
         let json = render_doctor_json(&report, alloc)?;
-        out.line(cx, json.as_str())?;
+        writeln!(out, "{json}")?;
     } else {
-        let caps = crate::print::report_caps(env, out, frame::Choice::Auto)?;
+        let caps = crate::print::report_caps(frame::Choice::Auto)?;
         let text = render_doctor_human(&report, caps, alloc)?;
-        out.write_all(cx, text.as_bytes())?;
+        out.write_all(text.as_bytes())?;
     }
     Ok((report.status(), report.counts()))
 }
@@ -783,7 +771,7 @@ mod tests {
     use super::{
         BinsFacts, Caps, CheckStatus, Committed, DoctorReport, DoctorSnapshot, Erased,
         Frame, HEADER, Looked, SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY,
-        Status, StoreFacts, TOOLCHAIN_WARM, Vec, Verification, evaluate_doctor,
+        StoreFacts, TOOLCHAIN_WARM, Vec, Verification, evaluate_doctor,
         plain, render_doctor_human, render_doctor_json, verify_segment,
     };
     use blaze_ids::ContentId;
@@ -827,7 +815,26 @@ mod tests {
     fn healthy_snapshot_passes_every_check() {
         let report = evaluate_doctor(&healthy());
         assert_eq!(report.counts(), [5, 0, 0]);
-        assert_eq!(report.status(), Status::OK);
+        assert_eq!(report.status(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_store_inspection_does_not_follow_a_linked_store_directory() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::Builder::new().prefix("doctor-").tempdir_in(".").expect("fixture");
+        std::fs::create_dir(root.path().join("real")).expect("real directory");
+        symlink("real", root.path().join(super::STORE_ROOT)).expect("linked store");
+        assert_eq!(super::store_facts(root.path(), 0, false).expect("store facts").root, Looked::Invalid);
+    }
+
+    #[test]
+    fn missing_toolchain_inspection_does_not_create_a_home() {
+        let root = tempfile::Builder::new().prefix("doctor-").tempdir_in(".").expect("fixture");
+        let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
+        assert_eq!(super::toolchain_facts(root.path().to_str(), &frame), Looked::Missing);
+        assert!(!root.path().join(".blaze").exists());
     }
 
     #[test]
@@ -836,7 +843,7 @@ mod tests {
         snapshot.bins.broken = 1;
         let report = evaluate_doctor(&snapshot);
         assert_eq!(status(&report, "bins_generations"), CheckStatus::Fail);
-        assert_eq!(report.status(), Status::FAILED);
+        assert_eq!(report.status(), 1);
     }
 
     #[test]
@@ -847,7 +854,7 @@ mod tests {
         let report = evaluate_doctor(&snapshot);
         assert_eq!(status(&report, "cross_fs_exdev"), CheckStatus::Warn);
         assert_eq!(status(&report, "toolchain_manifest"), CheckStatus::Warn);
-        assert_eq!(report.status(), Status::OK);
+        assert_eq!(report.status(), 0);
         assert!(report.checks[2].remedy.expect("EXDEV guidance").contains("BLAZE_HOME"));
     }
 
@@ -864,11 +871,11 @@ mod tests {
         snapshot.store.recovered_head = true;
         let report = evaluate_doctor(&snapshot);
         assert_eq!(status(&report, "store_integrity"), CheckStatus::Warn);
-        assert_eq!(report.status(), Status::OK);
+        assert_eq!(report.status(), 0);
     }
 
     fn corrupt_store(snapshot: &mut DoctorSnapshot) {
-        let frame = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+        let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
         let record = RecordRef { key: ContentId([5; 32]), tag: plain::Tag(1) };
         let mut segment = std::vec::Vec::new_in(&frame);
         let description = plain::seal_segment(plain::Namespace(2), &[(record, b"record")], &mut segment).expect("seal fixture");
@@ -887,7 +894,7 @@ mod tests {
     }
 
     fn store_oracle(report: &DoctorReport) -> bool {
-        status(report, "store_integrity") == CheckStatus::Fail && report.status() == Status::FAILED
+        status(report, "store_integrity") == CheckStatus::Fail && report.status() == 1
     }
 
     #[test]
@@ -909,7 +916,7 @@ mod tests {
 
     #[test]
     fn json_is_structured_and_contains_no_terminal_chrome() {
-        let frame = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+        let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
         let mut snapshot = healthy();
@@ -926,7 +933,7 @@ mod tests {
 
     #[test]
     fn warning_renders_fix_box_and_blaze_remedies_parse() {
-        let frame = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+        let frame = Frame::with_reserve(1 << 20, super::Tag::Other).expect("frame");
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
         let mut snapshot = healthy();

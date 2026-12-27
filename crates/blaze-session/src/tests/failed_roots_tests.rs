@@ -9,37 +9,32 @@
 //!
 //! A child of main.rs's tests: its helpers are theirs.
 
-use super::{
-    BUDGET, Checked, Content, Durable, Io, Limits, Path, SimWorld, TASK_FRAME, View, check_each, check_view, fix,
-    stdout, write,
-};
+use super::{Checked, View, check_each, check_view, fix};
+use super::engine_check_tests::{TestWorld, write};
 
 /// The agent view of `check` (plain lines, the same bytes for the same tree), and its output.
-fn agent(io: &Io) -> (Checked, std::string::String) {
-    let before = stdout(io).len();
-    let checked = check_view::<fix::Atomic>(io, View::Agent, None);
-    (checked, stdout(io)[before..].to_owned())
+fn agent(io: &TestWorld) -> (Checked, std::string::String) {
+    let checked = check_view::<fix::Atomic>(io.root(), View::Agent, None);
+    let output = checked.rendered.clone();
+    (checked, output)
 }
 
 /// [`agent`] with `--each`: every body not checked drawn on a line of its own.
-fn agent_each(io: &Io) -> (Checked, std::string::String) {
-    let before = stdout(io).len();
-    let checked = check_each(io, View::Agent);
-    (checked, stdout(io)[before..].to_owned())
+fn agent_each(io: &TestWorld) -> (Checked, std::string::String) {
+    let checked = check_each(io.root(), View::Agent);
+    let output = checked.rendered.clone();
+    (checked, output)
 }
 
 /// A virtual workspace: `a`'s root file is not UTF-8, so its items' task fails on its own
 /// (a refusal, filed: a function of the text), `a`'s names wait on it, `b` and `c` depend on
 /// `a`, and `d`, apart, has an unresolved import, a real error.
-fn workspace(seed: u64) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn workspace() -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\", \"c\", \"d\"]\nresolver = \"2\"\n");
     write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        root.publish(&cx, &Path::new("a/src/lib.rs").expect("a path"), Content::bytes(b"#![no_core]\npub fn \xff() {}\n"), Durable::No).expect("write");
-    }
+    std::fs::create_dir_all(io.root().join("a/src")).expect("create source directory");
+    std::fs::write(io.root().join("a/src/lib.rs"), b"#![no_core]\npub fn \xff() {}\n").expect("write");
     for dep in ["b", "c"] {
         write(&io, &format!("{dep}/Cargo.toml"), &format!("[package]\nname = \"{dep}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = {{ path = \"../a\" }}\n"));
         write(&io, &format!("{dep}/src/lib.rs"), "#![no_core]\npub fn g() {}\npub fn h() {}\n");
@@ -65,7 +60,7 @@ fn workspace(seed: u64) -> Io {
 /// Prints `roots: <the output>` and `roots, each: <the output>`.
 #[test]
 fn a_failed_task_is_one_failure_with_its_crates_counted() {
-    let io = workspace(71);
+    let io = workspace();
     let (first, out) = agent(&io);
     println!("roots: {out}");
     assert!(!out.contains("which failed"), "no line a waiting task:\n{out}");
@@ -138,7 +133,7 @@ fn a_failed_task_is_one_failure_with_its_crates_counted() {
 /// Prints `refused: <the output>`.
 #[test]
 fn a_name_after_a_refused_macro_call_is_counted_under_the_call() {
-    let io = Io::simulated(SimWorld::new(73, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
     write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "a/src/lib.rs", "#![no_core]\nmacro_rules! make {\n    (fn $n:ident) => { pub fn $n() {} };\n}\nmake!(struct foo);\npub fn here() { foo(); }\npub fn there() { foo(); }\n");
@@ -182,7 +177,7 @@ fn a_name_after_a_refused_macro_call_is_counted_under_the_call() {
 /// Prints `refused include: <the output>`.
 #[test]
 fn a_refused_include_is_named_once_with_its_reason() {
-    let io = Io::simulated(SimWorld::new(79, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
     write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(

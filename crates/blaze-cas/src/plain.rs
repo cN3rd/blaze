@@ -259,37 +259,7 @@ pub(crate) fn test_root() -> blaze_mem::Frame {
     crate::must_ok(blaze_mem::Frame::new(blaze_mem::Tag::Store), "a test's frame")
 }
 
-/// Why a test of the plain store drops a must-handle error on purpose
-/// ([`bstd::error::ignored`]): one variant per reason, so `rg 'TestIgnore::'` lists each.
-#[cfg(test)]
-#[derive(Clone, Copy)]
-pub(crate) enum TestIgnore {
-    /// A crash test's read of a reopened home was refused: the refusal is printed and the home
-    /// counted broken, and that count is what the test asserts on (zero unplanted, more than
-    /// zero under a plant).
-    CountedBroken,
-    /// The error's words are the test's finding, returned by a test helper whose error is text
-    /// (`Result<_, String>`): nothing after it reads the error. Only through [`oracle_text`].
-    OracleText,
-}
-
-#[cfg(test)]
-impl bstd::error::Why for TestIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            TestIgnore::CountedBroken => "counted-broken: the refusal is printed and its home counted broken; the count is the test's assertion",
-            TestIgnore::OracleText => "oracle-text: the error's words are returned as the test's finding (a helper whose error is text)",
-        }
-    }
-}
-
-/// `doing: <error>`, the words of a must-handle error a test helper returns as its text
-/// finding (`Result<_, String>`), the error given to [`bstd::error::ignored`] as
-/// [`TestIgnore::OracleText`]. The one home for it (rule 30): a test whose oracle returns
-/// blaze-sim's typed `Broken<E>` moves the error into its `E` instead and needs none
-/// (arena_tests.rs, snapshot_tests.rs, bottom_tests.rs); porting the rest of the plain store's
-/// text-returning tests (tests.rs, index_tests.rs, reserved_tag_tests.rs) to it is the
-/// long-term fix that deletes this.
+/// Convert a test error into its oracle's text finding.
 #[cfg(test)]
 #[track_caller]
 pub(crate) fn oracle_text<E: ::core::fmt::Display>(doing: &str,  error: E) -> String {

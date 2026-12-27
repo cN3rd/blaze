@@ -20,7 +20,6 @@ blaze-engine.workspace = true
 blaze-lex.workspace = true
 blaze-own.workspace = true
 blaze-surface.workspace = true
-blaze-std = { path = "../blaze-std", default-features = false }
 edition.workspace = true
 
 [dev-dependencies]

@@ -33,21 +33,11 @@ use blaze_build_script::{
 };
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
-use blaze_core::wait::Deadline;
+use blaze_core::linked::Exit;
 use blaze_own::cap::Vec as CapVec;
-use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
-use bstd::{
-    mem::TASK_FRAME,
-    procs::{
-        Exit,
-        hermetic::{
-            Budget, Capture, ClockSpec, Hermetic, HermeticCapOpts, HermeticOpts, HermeticSpec,
-            HermeticStreams, Level, Program, ReportSpec,
-        },
-    },
-};
+use blaze_roots::Digest;
 
-use crate::guarded::{Scratch, guard};
+use crate::guarded::Scratch;
 
 use crate::{
     module::sha256_hex,
@@ -146,7 +136,7 @@ impl core::error::Error for RuntimeError {}
 pub struct ScriptRuntime {
     code_id: String,
     store: PathBuf,
-    fs_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
+    fs_root: PathBuf,
 }
 
 /// A compiled native host build-script binary ready to execute.
@@ -420,7 +410,7 @@ impl ScriptRuntime {
     /// Creates a native build-script runtime keeping staged binaries and work dirs under `store`,
     /// reusing the caller's existing filesystem-root capability `fs_root` instead of opening a
     /// fresh native world (Rule 75).
-    pub fn new(store: &Path, fs_root: bstd::fs::Dir<bstd::fs::ReadWrite>) -> Result<ScriptRuntime, RuntimeError> {
+    pub fn new(store: &Path, fs_root: PathBuf) -> Result<ScriptRuntime, RuntimeError> {
         // Resolve once, before keying any guest-visible staging path. A fresh
         // store may not exist yet when the caller supplies its directory.
         let store = fs::create_dir_all(store).and_then(|()| fs::canonicalize(store))
@@ -606,9 +596,7 @@ impl ScriptRuntime {
         // Serialize identical runs across processes. Guest-visible directories
         // must not depend on the host PID or the order jobs reached this worker.
         let failed = |why| ScriptError { package: script.package.clone(), why: ScriptWhy::Load(why) };
-        let store = self.store.to_str().ok_or_else(|| failed("non-UTF-8 build-script store".to_owned()))?;
-        let dir = crate::record::subdir_for_abs(&self.fs_root, store).map_err(|e| failed(e.to_string()))?;
-        let records = crate::record::DirStore::build_scripts(dir.world().spawner(), None, &dir);
+        let records = crate::record::DirStore::build_scripts(&self.store);
         let key = ContentId::of("blaze direct work directory", &base.0);
         let (result, unlocked) = records.with_spawn_lock(&key, || self.run_locked(loaded, &script, base, alloc))
             .map_err(|e| failed(format!("locking direct build-script directory: {e}")))?;
@@ -799,7 +787,7 @@ impl ScriptRuntime {
                 return Err(named(ScriptWhy::Load(format!("{} changed after output listing", full.display()))));
             }
             let bytes = crate::include_reads::read_bytes(file, &meta).map_err(|e| io(&full, e))?;
-            if Digest(bstd::digest::blake3(&bytes)) != *digest {
+            if Digest(*blake3::hash(&bytes).as_bytes()) != *digest {
                 return Err(named(ScriptWhy::Load(format!("{} changed after output listing", full.display()))));
             }
             outputs
@@ -939,12 +927,10 @@ struct NativeScriptOutput<'a> {
     stderr: String,
 }
 
-/// Runs a native host build-script binary directly through Blaze's cross-platform hermetic
-/// sandbox (`bstd::procs::hermetic`: macOS Seatbelt / Linux Landlock + seccomp) with
-/// deterministic clock (`SOURCE_DATE_EPOCH=0`) and explicit read/output roots.
+/// Runs a native host build script with the shared OS confinement policy and explicit roots.
 #[cfg(all(test, unix))]
 fn run_native_build_script(
-    fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    fs_root: &Path,
     binary: &Path,
     expected: Option<&[u8; 32]>,
     manifest_dir: &Path,
@@ -966,7 +952,7 @@ fn executable_path(path: &Path) -> Result<PathBuf, String> {
 }
 
 fn run_native_build_script_in<'a>(
-    fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    _fs_root: &Path,
     binary: &Path,
     expected: Option<&[u8; 32]>,
     manifest_dir: &Path,
@@ -995,7 +981,6 @@ fn run_native_build_script_in<'a>(
     if expected.map_or(false, |digest| *digest != <[u8; 32]>::from(crate::sha256(&bin_bytes))) {
         return Err(format!("{bin_str}: build script changed after load"));
     }
-    let bin_digest = Digest(bstd::digest::blake3(&bin_bytes));
 
     let blaze_tmp = canon_out.join(crate::native_script::BLAZE_TMP_DIR);
     fs::create_dir_all(&blaze_tmp).map_err(|e| format!("{}: {e}", blaze_tmp.display()))?;
@@ -1051,78 +1036,25 @@ fn run_native_build_script_in<'a>(
     let mut helper_refs = Scratch::with_capacity(helper_paths.len(), alloc);
     helper_refs.extend(helper_paths.iter().map(String::as_str));
 
-    let world = fs_root.world();
-    let spawner = world
-        .need_host()
-        .and_then(|h| h.spawner())
-        .map_err(|e| format!("missing host spawner: {}", e.capability))?;
-    let clock = world
-        .need_clock()
-        .map_err(|e| format!("missing clock: {}", e.capability))?;
-    let deadline = Deadline::after(clock.now().since_start(), deadline_dur);
-    let cx = world
-        .cx(deadline_dur.saturating_add(Duration::from_secs(60)), TASK_FRAME)
-        .map_err(|error| format!("hermetic world stopped: {error:?}"))?;
-    let tree = RootKind::Tree { tree: bin_digest };
-    let mut roots = CapVec::new();
-    let mut spellings = CapVec::new();
-    roots.push(Root { name: "manifest_dir", kind: tree });
-    spellings.push(manifest_str);
-    for extra in canon_extra.iter() {
-        if !spellings.contains(&extra.as_str()) && extra.as_str() != out_str {
-            roots.push(Root { name: "extra_read", kind: tree });
-            spellings.push(extra.as_str());
+    let epoch = dedup_env.iter().find(|(name, _)| *name == "SOURCE_DATE_EPOCH")
+        .ok_or("missing SOURCE_DATE_EPOCH in direct build-script environment")?.1;
+    epoch.parse::<u64>().map_err(|e| format!("invalid SOURCE_DATE_EPOCH {epoch:?}: {e}"))?;
+    for &(name, value) in dedup_env.iter() {
+        if name.is_empty() || name.bytes().any(|b| b == b'=' || b == 0) || value.contains('\0') {
+            return Err(format!("invalid direct build-script environment variable {name:?}"));
         }
     }
-    let roots_err = |e: blaze_roots::RootsError| format!("hermetic roots error: {e:?}");
-    let output_id = RootId::from_index(roots.len()).map_err(roots_err)?;
-    let mut mounts = CapVec::new();
-    roots.push(Root { name: "OUT_DIR", kind: RootKind::Output });
-    spellings.push(out_str);
-
-    for (idx, spelling) in spellings.iter().enumerate() {
-        let id = RootId::from_index(idx).map_err(roots_err)?;
-        mounts.push(Mount { spelling: spelling.as_bytes(), root: id });
-    }
-    let roots = Roots::new(&roots).map_err(roots_err)?;
-
-    let clock_spec = match dedup_env.iter().find(|(name, _)| *name == "SOURCE_DATE_EPOCH") {
-        Some((_, value)) => ClockSpec::Fixed {
-            unix_secs: value.parse::<u64>().map_err(|e| format!("invalid SOURCE_DATE_EPOCH {value:?}: {e}"))?,
-        },
-        None => return Err("missing SOURCE_DATE_EPOCH in direct build-script environment".to_owned()),
+    let mut command = std::process::Command::new(bin_str);
+    command.current_dir(manifest_str).env_clear().envs(dedup_env.iter().copied());
+    let mut reads = vec![manifest_str];
+    reads.extend(canon_extra.iter().map(String::as_str));
+    let policy = crate::confinement::Policy {
+        reads: &reads, list_roots: &[], writes: &[out_str], executable: bin_str, sealed: false,
+        helpers: &helper_refs, helper_folders: &[], channels: &[],
+        memory: 16 << 30, cpu: deadline_dur.saturating_mul(16),
     };
-
-    let spec = HermeticSpec::new(HermeticOpts {
-        program: Program::Stored { name: bin_str, digest: bin_digest, path: bin_str },
-        args: &[],
-        env: &dedup_env,
-        roots,
-        mounts: &mounts,
-        cwd: manifest_str,
-        helpers: &helper_refs,
-        helper_folders: &[],
-        channels: &[],
-        clock: clock_spec,
-        seed: 0,
-        budget: Budget { cpu: deadline_dur.saturating_mul(16), memory: 16 << 30, steps: None },
-        deadline,
-        streams: HermeticStreams {
-            stdout: Capture::Keep { most: 16 << 20 },
-            stderr: Capture::Keep { most: 4 << 20 },
-        },
-        level: Level::Inputs,
-        report: ReportSpec::WholeRoots,
-    })
-    .map_err(|e| format!("hermetic spec refused: {:?}", e.fault))?;
-
-    let hermetic = Hermetic::new(HermeticCapOpts { spawner, clock });
-    let out_cap = crate::record::subdir_for_abs(fs_root, out_str)
-        .map_err(|why| why.to_string())?;
-    let files = crate::native_script::OutDir { root: output_id, folder: out_str, dir: out_cap, package_root: None, alloc };
-    let ran = hermetic.run(&cx, &spec, &files, alloc);
-    let held = guard(ran.map_err(|e| format!("hermetic run failed: {:?}", e.fault))?, alloc);
-    let ran = &held.0;
+    let ran = crate::native_script::run_confined(&mut command, deadline_dur, 16 << 20, 4 << 20, &policy)
+        .map_err(|e| format!("native run failed: {e}"))?;
 
     match fs::remove_dir_all(&blaze_tmp) {
         Ok(()) => {}
@@ -1137,9 +1069,23 @@ fn run_native_build_script_in<'a>(
     };
     let tmp_prefix = format!("{}/", crate::native_script::BLAZE_TMP_DIR);
     let mut output_files = GuardedVec::new(alloc);
-    output_files.extend_from_iter(ran.outputs.entries()
-        .filter(|o| !o.path.as_str().starts_with(tmp_prefix.as_str()))
-        .map(|o| (o.path.as_str().to_owned(), o.digest, o.len)));
+    let listed = crate::native_script::listed_under_out_dir(Path::new(out_str), out_str, alloc)
+        .map_err(|e| format!("listing native outputs: {e}"))?;
+    for file in listed.iter().filter(|f| f.kind.is_file() && !f.name.starts_with(&tmp_prefix)) {
+        use std::io::Read as _;
+        let path = canon_out.join(&file.name);
+        let (opened, before) = crate::include_reads::open_artifact(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut reader = opened.take(before.len().saturating_add(1));
+        let mut hasher = blake3::Hasher::new();
+        let mut chunk = [0u8; 64 << 10];
+        loop {
+            let n = reader.read(&mut chunk).map_err(|e| format!("{}: {e}", path.display()))?;
+            if n == 0 { break; }
+            hasher.update(&chunk[..n]);
+        }
+        crate::include_reads::verify_unchanged(&reader, &before).map_err(|e| format!("{}: {e}", path.display()))?;
+        output_files.push((file.name.clone(), Digest(*hasher.finalize().as_bytes()), before.len()));
+    }
 
     #[cfg(all(test, unix))]
     let (cfgs, rustc_envs) = {
@@ -2123,7 +2069,7 @@ mod pinned_rustc_tests {
         fs::create_dir_all(&out_dir).required("create out_dir");
 
         let (_world, fs_root) = crate::record::native_fs_root_for_test(&out_dir).required("native fs root");
-        let rt = ScriptRuntime::new(&store, blaze_own::Share::share(&fs_root)).required("ScriptRuntime::new");
+        let rt = ScriptRuntime::new(&store, fs_root.clone()).required("ScriptRuntime::new");
         let script = test_script(vec![
             ("CARGO_CFG_TARGET_ARCH".to_owned(), "aarch64".to_owned()),
             ("CARGO_CFG_TARGET_OS".to_owned(), "macos".to_owned()),
@@ -2246,7 +2192,7 @@ fi
         let alloc = blaze_own::testing::heap().alloc();
         let env = blaze_build_script::Env { vars: blaze_build_script::guarded::GuardedVec::new_in(alloc) };
         let base = rt.base(&loaded, &script_no_rustc, &env, alloc);
-        let other = ScriptRuntime::new(&manifest, blaze_own::Share::share(&fs_root)).required("other store");
+        let other = ScriptRuntime::new(&manifest, fs_root.clone()).required("other store");
         assert_ne!(base, other.base(&loaded, &script_no_rustc, &env, alloc));
         let alias = super::LoadedScript { program: manifest.join("other"), sha256: loaded.sha256, compiled: false };
         assert_ne!(base, rt.base(&alias, &script_no_rustc, &env, alloc));

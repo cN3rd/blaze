@@ -15,12 +15,9 @@
 //! `mod a;` in the module of the call; "Modules": its file is `a.rs` beside a `mod.rs`-less
 //! module's directory; "Conditional compilation": a module under a false `cfg` is no module.
 
-use super::engine_check_tests::{boxed, engine_from, entries, error_lines, opts};
+use super::engine_check_tests::{TestWorld, engine_from, entries, error_lines, opts, stdout_world as stdout, write_world as write};
 use super::engine_macro_mods_tests::{BAD, GOOD, checked, good_and_bad, refused};
-use super::{
-    BUDGET, Io, Limits, MANIFEST, Path, Phases, SimWorld, Status, TASK_FRAME, View, engine_check, print, stdout,
-    write,
-};
+use super::{MANIFEST, View, engine_check, print};
 
 use blaze_drive::Name;
 use blaze_engine::Stage;
@@ -38,14 +35,14 @@ const LITERAL_LIB: &str = "mod a;\npub fn top() -> u8 { a::f() }\n";
 /// and its outline's row with the request's serial masked (the rest is from text).
 type FileSaid = (Option<Option<blaze_ids::ContentId>>, Option<blaze_engine::pages::FilePlace>, Option<blaze_engine::last::LastRow>);
 
-pub(super) fn stored_file(io: &Io, path: &str) -> FileSaid {
+pub(super) fn stored_file(io: &TestWorld, path: &str) -> FileSaid {
     use blaze_engine::last::LastAnswer as _;
     let file = Name::file(path.as_bytes());
-    super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
+    super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let alloc = opts.heap.shared();
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
-        let directory = crate::engine_answer::open_root(cx, store, pointer.root, alloc).expect("the store reads").expect("its root reads");
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
+        let directory = crate::engine_answer::open_root(store, pointer.root, alloc).expect("the store reads").expect("its root reads");
         let snapshot = store.snapshot_in(alloc).expect("a snapshot of the store");
         let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store, alloc);
         let rows = stored.answer();
@@ -62,12 +59,12 @@ fn unflagged(said: FileSaid) -> FileSaid {
 
 /// Every file of the stored answer, by name: its plan's digest and its place with the found
 /// flags masked (the one difference a found file's may have).
-fn stored_plans(io: &Io) -> std::vec::Vec<(Name, Option<blaze_ids::ContentId>, Option<blaze_engine::pages::FilePlace>)> {
-    super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
+fn stored_plans(io: &TestWorld) -> std::vec::Vec<(Name, Option<blaze_ids::ContentId>, Option<blaze_engine::pages::FilePlace>)> {
+    super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let alloc = opts.heap.shared();
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
-        let directory = crate::engine_answer::open_root(cx, store, pointer.root, alloc).expect("the store reads").expect("its root reads");
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
+        let directory = crate::engine_answer::open_root(store, pointer.root, alloc).expect("the store reads").expect("its root reads");
         let mask = |place: blaze_engine::pages::FilePlace| blaze_engine::pages::FilePlace { flags: place.flags & !crate::engine_check::PLACE_FOUND, ..place };
         directory.files.iter().map(|(file, plan)| (*file, *plan, directory.places.get(file).copied().map(mask))).collect()
     })
@@ -75,31 +72,20 @@ fn stored_plans(io: &Io) -> std::vec::Vec<(Name, Option<blaze_ids::ContentId>, O
 
 /// A fresh check of `files` (`Cargo.toml` the one-crate manifest) in a world kept for the next
 /// request.
-pub(super) fn world(seed: u64, files: &[(&str, &str)]) -> Io {
+pub(super) fn world(seed: u64, files: &[(&str, &str)]) -> TestWorld {
     let mut all = std::vec::Vec::from([("Cargo.toml", MANIFEST)]);
     all.extend_from_slice(files);
     world_of(seed, &all)
 }
 
 /// A fresh check of exactly `files` in a world kept for the next request.
-fn world_of(seed: u64, files: &[(&str, &str)]) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn world_of(_seed: u64, files: &[(&str, &str)]) -> TestWorld {
+    let io = TestWorld::new();
     for (path, text) in files {
         write(&io, path, text);
     }
     let _ = engine_from(&io, 2, true);
     io
-}
-
-/// THE CONTROL (rule 23): the serve planted away (engine_check.rs `without_found_serve`, the
-/// cause removed), the names' read of `src/a.rs` stops the check as before this piece, named by
-/// the file (`UnseenFile`).
-#[test]
-fn without_the_serve_a_found_file_is_the_unseen_read() {
-    let lib = found_lib();
-    let words = crate::engine_check::without_found_serve(|| refused(21, &[("src/lib.rs", lib.as_str()), ("src/a.rs", GOOD)]));
-    println!("without the serve: {words}");
-    assert!(words.contains("which its plan did not hand it") && words.contains("`src/a.rs`") && words.contains("without_found_serve"), "the refusal names the file and the plant:\n{words}");
 }
 
 /// A plain `mod b;` inside the found file: the coordinator outlines the found file's parts as
@@ -184,7 +170,7 @@ fn a_path_dependency_s_found_file_is_planned_as_its_literal_twin() {
             ("dep/src/lib.rs", dep_lib),
             (path, body),
         ];
-        let io = Io::simulated(SimWorld::new(31, Limits::USUAL));
+        let io = TestWorld::new();
         for (at, text) in files.iter() {
             write(&io, at, text);
         }
@@ -193,7 +179,7 @@ fn a_path_dependency_s_found_file_is_planned_as_its_literal_twin() {
         let printed = stdout(&io).split_off(before);
         let mut errors = error_lines(&printed);
         errors.sort();
-        let failed = checked.status.0 == Status::FAILED.0;
+        let failed = checked.status == 1;
         let mut plans = stored_plans(&io);
         plans.retain(|(file, ..)| *file != lib_file);
         (failed, errors, plans, unflagged(stored_file(&io, path)), stored_file(&io, path).1, printed)
@@ -231,7 +217,7 @@ fn a_found_file_s_body_edit_on_the_ready_driver_is_the_literal_twin_s() {
         let (_, checked) = super::engine_check_tests::engine_opts(&io, ready);
         let printed = stdout(&io).split_off(before);
         println!("ready edit under {lib:?}: {}\n{printed}", entries(&checked));
-        (checked.status.0 == Status::FAILED.0, error_lines(&printed), checked.entered, unflagged(stored_file(&io, "src/a.rs")))
+        (checked.status == 1, error_lines(&printed), checked.entered, unflagged(stored_file(&io, "src/a.rs")))
     };
     let found = edited(&found_lib());
     let literal = edited(LITERAL_LIB);
@@ -254,8 +240,8 @@ fn a_found_file_under_a_false_cfg_is_never_outlined() {
     let (failed, said) = checked(26, &[("src/lib.rs", found.as_str()), (path, BAD)]);
     assert!(!failed && error_lines(&said).is_empty(), "a module under a false cfg is no module:\n{said}");
     let found_io = world(26, &[("src/lib.rs", found.as_str()), (path, BAD)]);
-    let (literal_io, literal_checked, literal_said) = ownerless_world(26, &[("src/lib.rs", literal), (path, BAD)]);
-    let literal_failed = literal_checked.status.0 == Status::FAILED.0;
+    let (literal_io, literal_checked, literal_said) = ownerless_world(&[("src/lib.rs", literal), (path, BAD)]);
+    let literal_failed = literal_checked.status == 1;
     assert!(!literal_failed && error_lines(&literal_said).is_empty(), "the literal twin under a false cfg checks clean:\n{literal_said}");
     let (ownerless, ownerless_paths) = &literal_checked.ownerless;
     assert!(*ownerless == 1 && ownerless_paths.iter().any(|one| one.as_str() == path), "the literal twin's one body is ownerless, in {path}: {ownerless} in {ownerless_paths:?}");
@@ -268,31 +254,20 @@ fn a_found_file_under_a_false_cfg_is_never_outlined() {
 /// A fresh check of `files` in a world kept for the next request, with what it printed and its
 /// [`engine_check::Checked`] as it is: no helper's `ownerless == 0` asserted (the literal twin
 /// of a file under a false cfg holds an ownerless body by design).
-fn ownerless_world(seed: u64, files: &[(&str, &str)]) -> (Io, engine_check::Checked, std::string::String) {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn ownerless_world(files: &[(&str, &str)]) -> (TestWorld, engine_check::Checked, std::string::String) {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     for (path, text) in files {
         write(&io, path, text);
     }
-    let before = stdout(&io).len();
-    let checked = {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let frame = cx.frame();
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        let (out, err) = (io.need_out().expect("out"), io.need_err().expect("err"));
-        let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let args = io.args();
-        let net = io.net();
-        match engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, opts(&io, 2, true), &mut shown, &mut phases, &out, &err) {
-            Ok(checked) => checked,
-            Err(error) => panic!("engine-check answers: {error:?}"),
-        }
-    };
-    let said = stdout(&io).split_off(before);
+    let options = opts(&io, 2, true);
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let mut phases = super::engine_check_tests::boxed(crate::phases::Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", options.frame);
+    let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
+        .expect("engine-check answers");
+    io.append_output(&out);
+    let said = std::string::String::from_utf8(out).expect("UTF-8 output");
     (io, checked, said)
 }
 

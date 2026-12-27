@@ -4,14 +4,13 @@
 
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicUsize, Ordering};
-use core::time::Duration;
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
-use parking_lot::Mutex;
 use blaze_emit::{TpdeStreamStats, tpde_stream_stats};
 use blaze_own::CachePadded;
-use bstd::clock::{Clock, Instant};
+use parking_lot::Mutex;
+use std::time::Instant;
 
 /// Single-core stall duration threshold (1.0 second).
 pub const SINGLE_CORE_STALL_NS: u64 = 1_000_000_000;
@@ -76,7 +75,8 @@ impl fmt::Write for SpanLabel {
         if room == 0 {
             return Ok(());
         }
-        let prefix = bstd::safety::truncate_utf8(s, room);
+        let end = (0..=room.min(s.len())).rev().find(|&i| s.is_char_boundary(i)).unwrap_or(0);
+        let prefix = &s[..end];
         let end = start + prefix.len();
         self.bytes.get_mut(start..end).ok_or(fmt::Error)?.copy_from_slice(prefix.as_bytes());
         self.len = u8::try_from(end).map_err(|_| fmt::Error)?;
@@ -239,7 +239,8 @@ impl PhaseSnapshot {
 
     /// Returns `true` iff any phase counter recorded non-zero time or progress.
     pub fn has_activity(&self) -> bool {
-        (self.check_ns | self.opt_ns | self.codegen_ns | self.commit_ns | self.link_ns | self.total) != 0
+        (self.check_ns | self.opt_ns | self.codegen_ns | self.commit_ns | self.link_ns | self.total)
+            != 0
             || self.tpde_stream_hits != 0
             || self.tpde_stream_misses != 0
     }
@@ -326,18 +327,15 @@ impl PhaseState {
 /// Shared phase counters. Sample the live clock under the same lock as the
 /// transition so two concurrent writers cannot apply timestamps in reverse.
 pub struct BuildTelemetry {
-    clock: Clock,
     began: Instant,
     tpde_start: TpdeStreamStats,
     state: Mutex<PhaseState>,
 }
 
 impl BuildTelemetry {
-    pub fn new(clock: Clock) -> Self {
-        let began = clock.now();
+    pub fn new() -> Self {
         Self {
-            clock,
-            began,
+            began: Instant::now(),
             tpde_start: tpde_stream_stats(),
             state: Mutex::new(PhaseState::default()),
         }
@@ -345,7 +343,7 @@ impl BuildTelemetry {
 
     #[inline]
     pub fn now_ns(&self) -> u64 {
-        let dur = self.clock.now().since(self.began).unwrap_or(Duration::ZERO);
+        let dur = self.began.elapsed();
         u64::try_from(dur.as_nanos()).unwrap_or(u64::MAX)
     }
 
@@ -391,6 +389,12 @@ impl BuildTelemetry {
         };
         snapshot.rss_bytes = live_rss_bytes();
         snapshot
+    }
+}
+
+impl Default for BuildTelemetry {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -442,7 +446,8 @@ fn current_telemetry() -> Option<Arc<BuildTelemetry>> {
     let thread = thread::current().id();
     let active = ACTIVE_BUILD_TELEMETRY.lock();
     // Prefer this command's registration. Pool workers inherit the latest live build.
-    let entry = active.iter().rev().find(|entry| entry.thread == thread).or_else(|| active.last())?;
+    let entry =
+        active.iter().rev().find(|entry| entry.thread == thread).or_else(|| active.last())?;
     Some(Arc::clone(&entry.telemetry))
 }
 
@@ -520,12 +525,7 @@ fn write_compact_rss(out: &mut impl fmt::Write, bytes: u64) -> fmt::Result {
     }
 }
 
-fn write_phase_bucket(
-    out: &mut impl fmt::Write,
-    name: &str,
-    ns: u64,
-    workers: u32,
-) -> fmt::Result {
+fn write_phase_bucket(out: &mut impl fmt::Write, name: &str, ns: u64, workers: u32) -> fmt::Result {
     write!(out, "{name} ")?;
     write_compact_secs(out, ns)?;
     if workers > 0 && ns > 0 {
@@ -597,11 +597,8 @@ pub fn format_profile_phase_line(
     if snap.link_workers > 0 {
         write!(out, "({}c)", snap.link_workers)?;
     }
-    let rss_mb_tenths = snap
-        .rss_bytes
-        .saturating_mul(10)
-        .saturating_add(512 * 1024)
-        / (1024 * 1024);
+    let rss_mb_tenths =
+        snap.rss_bytes.saturating_mul(10).saturating_add(512 * 1024) / (1024 * 1024);
     write!(out, " rss_mb={}.{}", rss_mb_tenths / 10, rss_mb_tenths % 10)?;
     write!(
         out,
@@ -618,11 +615,9 @@ pub fn format_profile_phase_line(
 
 #[cfg(test)]
 mod tests {
-    use core::time::Duration;
     use std::sync::Arc;
 
     use blaze_emit::TpdeStreamStats;
-    use bstd::io::{Io, Limits, SimWorld};
 
     use super::{
         ActiveTelemetryGuard, BuildPhase, BuildTelemetry, PhaseSnapshot, SpanLabel,
@@ -630,21 +625,23 @@ mod tests {
     };
 
     #[test]
-    fn build_snapshot_observes_fast_record_stream_and_fallback() -> Result<(), Box<dyn core::error::Error>> {
+    fn build_snapshot_observes_fast_record_stream_and_fallback()
+    -> Result<(), Box<dyn core::error::Error>> {
         use blaze_emit::{Arch, Machine, OptRecordAbiOpts, RoutinePlaces, emit_opt_record_routed};
         use blaze_ladder::code_records::InstanceNames;
         use blaze_lir::builder::{Param, Variadic};
         use blaze_lir::func::Conv;
         use blaze_lir::{BlockKind, Builder, Flags, Full, Op, Ty};
 
-        let io = Io::simulated(SimWorld::new(72, Limits::USUAL));
-        let telemetry = BuildTelemetry::new(io.need_clock()?);
+        let telemetry = BuildTelemetry::new();
         let alloc = blaze_own::testing::heap().alloc();
         let machine = Machine { arch: Arch::Arm64, os: blaze_tier::Os::MacOs, features: 0 };
-        let names = InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
+        let names =
+            InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let emit = |ty, op| -> Result<(), Box<dyn core::error::Error>> {
             let mut b = Builder::<_, Full>::new_in(64, alloc);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(ty)]);
+            let sig =
+                b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(ty)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -654,8 +651,12 @@ mod tests {
             b.ret(&[result]);
             let func = b.finish_verified()?;
             let made = emit_opt_record_routed(
-                func.verified(), &names, &RoutinePlaces::NONE,
-                OptRecordAbiOpts::for_machine_fast(machine), &[], alloc,
+                func.verified(),
+                &names,
+                &RoutinePlaces::NONE,
+                OptRecordAbiOpts::for_machine_fast(machine),
+                &[],
+                alloc,
             )?;
             assert!(!made.record.code.is_empty());
             Ok(())
@@ -672,7 +673,8 @@ mod tests {
 
     #[test]
     fn tpde_attempts_exclude_prior_emissions_and_repeated_reads() -> core::fmt::Result {
-        let start = TpdeStreamStats { hits: 7, fallbacks: 4, refused: 4, ..TpdeStreamStats::default() };
+        let start =
+            TpdeStreamStats { hits: 7, fallbacks: 4, refused: 4, ..TpdeStreamStats::default() };
         let end = TpdeStreamStats {
             hits: 9,
             fallbacks: 7,
@@ -692,7 +694,8 @@ mod tests {
     }
 
     #[test]
-    fn heartbeat_formats_per_phase_buckets_and_omits_stall_for_parallel_phases() -> core::fmt::Result {
+    fn heartbeat_formats_per_phase_buckets_and_omits_stall_for_parallel_phases() -> core::fmt::Result
+    {
         let snap = PhaseSnapshot {
             done: 1234,
             total: 4000,
@@ -723,7 +726,10 @@ mod tests {
             line,
             "blaze build: 1234/4000 | check 0.4s | opt 1.2s (16c) | codegen 2.8s (16c) | commit 0.02s (1c) | link 0.0s | 1.8G"
         );
-        assert!(snap.active_1c_stall().is_none(), "16-core parallel phase must never trigger 1c-stall");
+        assert!(
+            snap.active_1c_stall().is_none(),
+            "16-core parallel phase must never trigger 1c-stall"
+        );
         Ok(())
     }
 
@@ -784,9 +790,9 @@ mod tests {
     }
 
     #[test]
-    fn same_phase_splits_only_on_worker_class_or_attribution_change() -> Result<(), Box<dyn core::error::Error>> {
-        let io = Io::simulated(SimWorld::new(73, Limits::USUAL));
-        let telemetry = BuildTelemetry::new(io.need_clock()?);
+    fn same_phase_splits_only_on_worker_class_or_attribution_change()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let telemetry = BuildTelemetry::new();
         telemetry.set_active_at(BuildPhase::Check, 16, "first", 0);
         telemetry.set_active_at(BuildPhase::Check, 4, "", 15);
         telemetry.set_active_at(BuildPhase::Check, 1, "", 20);
@@ -808,33 +814,8 @@ mod tests {
     }
 
     #[test]
-    fn nested_parallel_work_is_excluded_from_outer_stall() -> Result<(), Box<dyn core::error::Error>> {
-        let io = Io::simulated(SimWorld::new(74, Limits::USUAL));
-        let cx = io.cx(Duration::from_secs(30), 1 << 20)?;
-        let clock = io.need_clock()?;
-        let telemetry = Arc::new(BuildTelemetry::new(clock.clone()));
-        let _active = ActiveTelemetryGuard::install(Arc::clone(&telemetry));
-        {
-            let _outer = enter_active_phase(BuildPhase::Check, 1, "");
-            clock.sleep(&cx, Duration::from_millis(100))?;
-            {
-                let _inner = enter_active_phase(BuildPhase::Check, 8, "parallel");
-                clock.sleep(&cx, Duration::from_secs(2))?;
-            }
-            assert!(telemetry.snapshot_live().active_span.is_empty());
-            clock.sleep(&cx, Duration::from_millis(100))?;
-        }
-        let snap = telemetry.finish_snapshot();
-        assert!(snap.check_ns >= 2_200_000_000);
-        assert!(snap.stall_ns >= 100_000_000 && snap.stall_ns < 200_000_000);
-        assert!(snap.stall_span.is_empty());
-        Ok(())
-    }
-
-    #[test]
     fn overlapping_phases_restore_only_live_scopes() -> Result<(), Box<dyn core::error::Error>> {
-        let io = Io::simulated(SimWorld::new(76, Limits::USUAL));
-        let telemetry = Arc::new(BuildTelemetry::new(io.need_clock()?));
+        let telemetry = Arc::new(BuildTelemetry::new());
         let _active = ActiveTelemetryGuard::install(Arc::clone(&telemetry));
         telemetry.set_active(BuildPhase::Check, 1, "base");
         let outer = enter_active_phase(BuildPhase::Codegen, 8, "walk");
@@ -851,9 +832,8 @@ mod tests {
 
     #[test]
     fn repeated_installs_can_drop_out_of_order() -> Result<(), Box<dyn core::error::Error>> {
-        let io = Io::simulated(SimWorld::new(75, Limits::USUAL));
-        let first = Arc::new(BuildTelemetry::new(io.need_clock()?));
-        let second = Arc::new(BuildTelemetry::new(io.need_clock()?));
+        let first = Arc::new(BuildTelemetry::new());
+        let second = Arc::new(BuildTelemetry::new());
         let older = ActiveTelemetryGuard::install(Arc::clone(&first));
         let _middle = ActiveTelemetryGuard::install(Arc::clone(&second));
         let newer = ActiveTelemetryGuard::install(Arc::clone(&first));
@@ -865,39 +845,53 @@ mod tests {
     }
 
     #[test]
-    fn active_telemetry_accumulates_nested_phase_scopes_and_restores_outer_phase() -> Result<(), Box<dyn core::error::Error>> {
-        let io = Io::simulated(SimWorld::new(71, Limits::USUAL));
-        let cx = io.cx(Duration::from_secs(30), 1 << 20)?;
-        let clock = io.need_clock()?;
-        let telemetry = Arc::new(BuildTelemetry::new(clock.clone()));
+    fn nested_parallel_work_is_excluded_from_outer_stall() {
+        let telemetry = Arc::new(BuildTelemetry::new());
         let _active = ActiveTelemetryGuard::install(Arc::clone(&telemetry));
+        {
+            let _outer = enter_active_phase(BuildPhase::Check, 1, "");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            {
+                let _inner = enter_active_phase(BuildPhase::Check, 8, "parallel");
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            assert!(telemetry.snapshot_live().active_span.is_empty());
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let snap = telemetry.finish_snapshot();
+        assert!(snap.check_ns >= 50_000_000);
+        assert!(snap.stall_ns >= 10_000_000, "outer single-threaded work is counted: {snap:?}");
+        assert!(snap.stall_ns + 30_000_000 <= snap.check_ns, "parallel work must not count as stall: {snap:?}");
+        assert!(snap.stall_span.is_empty());
+    }
 
+    #[test]
+    fn active_telemetry_accumulates_nested_phase_scopes_and_restores_outer_phase() -> Result<(), Box<dyn core::error::Error>> {
+        let telemetry = Arc::new(BuildTelemetry::new());
+        let _active = ActiveTelemetryGuard::install(Arc::clone(&telemetry));
         {
             let _codegen = enter_active_phase(BuildPhase::Codegen, 16, "walk");
             telemetry.set_progress(100, 500);
-            clock.sleep(&cx, Duration::from_millis(500))?;
+            std::thread::sleep(std::time::Duration::from_millis(10));
             {
                 let _commit = enter_active_phase(BuildPhase::Commit, 1, "store::commit");
-                clock.sleep(&cx, Duration::from_millis(1_500))?;
+                std::thread::sleep(std::time::Duration::from_millis(30));
             }
-            clock.sleep(&cx, Duration::from_millis(500))?;
+            assert_eq!(telemetry.snapshot_live().active_span.as_str(), "walk");
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let snap = telemetry.finish_snapshot();
-        assert_eq!(snap.done, 100);
-        assert_eq!(snap.total, 500);
-        assert!(snap.codegen_ns >= 1_000_000_000, "codegen_ns={}", snap.codegen_ns);
-        assert!(snap.commit_ns >= 1_500_000_000, "commit_ns={}", snap.commit_ns);
-        assert_eq!(snap.codegen_workers, 16);
-        assert_eq!(snap.commit_workers, 1);
+        assert_eq!((snap.done, snap.total), (100, 500));
+        assert!(snap.codegen_ns >= 20_000_000);
+        assert!(snap.commit_ns >= 30_000_000);
+        assert_eq!((snap.codegen_workers, snap.commit_workers), (16, 1));
         assert_eq!(snap.stall_phase, BuildPhase::Commit);
         assert_eq!(snap.stall_span.as_str(), "store::commit");
-        assert!(snap.stall_ns >= 1_500_000_000);
-
+        assert!(snap.stall_ns >= 30_000_000);
         let mut prof = std::string::String::new();
         format_profile_phase_line(&snap, "phase ticks  ", &mut prof)?;
-        assert!(prof.contains("codegen="), "{prof}");
-        assert!(prof.contains("commit="), "{prof}");
-        assert!(prof.contains("1c_stall=commit/store::commit("), "{prof}");
+        assert!(prof.contains("codegen=") && prof.contains("commit="));
+        assert!(prof.contains("1c_stall=commit/store::commit("));
         Ok(())
     }
 }

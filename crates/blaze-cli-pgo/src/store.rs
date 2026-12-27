@@ -11,6 +11,9 @@
 
 use blaze_own::cap::VecCompat;
 use core::fmt;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Component, Path};
 
 use blaze_bpg2::{Bpg2Error, Bpg2Profile, BranchEntropyEntry, ValueProfileEntry};
 use blaze_cas::Key as CasKey;
@@ -41,10 +44,6 @@ use blaze_run::guarded::GuardedVec;
 use blaze_text::Writes as _;
 use blaze_tool_rt::guarded::{Scratch, guard};
 use blaze_tool_rt::home::HomeRoot;
-use bstd::Cx;
-use bstd::fs::{Content, Durable, Fs, FsError, FsKind, HomeError, HomeWhy};
-use bstd::mem::{Bytes, Frame};
-use bstd::path::{Path, PathError as BstdPathError};
 
 use crate::guard::{
     DEFAULT_GUARD_LAMBDA_MILLI, GuardDecision, GuardPolicy, GuardStats, PgoBodyGuard, PgoContextGuard,
@@ -382,7 +381,7 @@ pub enum PgoStoreError {
     Decode(PgoRecordError),
     Bpg2(Bpg2Error),
     Portable(&'static str),
-    Fs(FsError),
+    Fs(io::Error),
 }
 
 /// Human-readable label for a [`PortablePgoError`] (zero `core::fmt`).
@@ -1085,93 +1084,70 @@ fn portable_pgo_file_name(program_shape: ContentId) -> FixedString<80> {
     name
 }
 
-/// Reads and verifies an external `--pgo-profile <path.blzpgo>` file via `bstd::fs::Fs` (Rule 74).
-pub fn load_external_blzpgo<'f>(
-    cx: &Cx,
-    fs: &Fs,
+/// Reads and verifies an external `--pgo-profile <path.blzpgo>` file.
+pub fn load_external_blzpgo(
+    root: &Path,
     raw_path: &str,
-    frame: &'f Frame,
-) -> Result<(Bytes<'f>, [u8; 32]), FixedString<256>> {
+) -> Result<(std::vec::Vec<u8>, [u8; 32]), FixedString<256>> {
     let err_msg = |label: &str| {
         let mut msg = FixedString::<256>::new();
         let _ = msg.str("--pgo-profile `").str(raw_path).str("`: ").str(label);
         msg
     };
-    let mut bytes = Bytes::new_in(frame, "external .blzpgo profile");
-    if raw_path.starts_with('/') {
-        let Some((parent, file)) = blaze_paths::split_parent(raw_path) else {
-            return Err(err_msg("path has no parent directory"));
-        };
-        let Some((grand, leaf)) = blaze_paths::split_parent(parent) else {
-            return Err(err_msg("path must live inside a directory"));
-        };
-        let grand_root = if grand.is_empty() { "/" } else { grand };
-        let leaf_rel =
-            Path::new(leaf).map_err(|_: BstdPathError| err_msg("invalid parent directory"))?;
-        let file_rel = Path::new(file).map_err(|_: BstdPathError| err_msg("invalid filename"))?;
-        let dir = fs
-            .home(cx, grand_root, &leaf_rel)
-            .map_err(|_: HomeError| err_msg("cannot open profile directory"))?;
-        dir.read_all_confined(cx, &file_rel, &mut bytes)
-            .map_err(|_: FsError| err_msg("cannot read `.blzpgo` file"))?;
-    } else {
-        let rel = Path::new(raw_path).map_err(|_: BstdPathError| err_msg("invalid relative path"))?;
-        fs.root()
-            .read_all_confined(cx, &rel, &mut bytes)
-            .map_err(|_: FsError| err_msg("cannot read `.blzpgo` file"))?;
-    };
-    let verified = decode_blzpgo(bytes.as_slice())
+    let path = Path::new(raw_path);
+    if !path.is_absolute() && path.components().any(|part| !matches!(part, Component::Normal(_))) {
+        return Err(err_msg("invalid relative path"));
+    }
+    let file = if path.is_absolute() { path.to_path_buf() } else { root.join(path) };
+    let bytes = read_profile(&file).map_err(|_| err_msg("cannot read `.blzpgo` file"))?;
+    let verified = decode_blzpgo(&bytes)
         .map_err(|e| err_msg(portable_pgo_error_label(e)))?;
     let digest = verified.digest();
     Ok((bytes, digest))
 }
 
+fn read_profile(path: &Path) -> io::Result<std::vec::Vec<u8>> {
+    let file = fs::File::open(path)?;
+    if file.metadata()?.len() > MAX_FLAT_PROFILE_BYTES as u64 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "PGO profile exceeds size limit"));
+    }
+    let mut bytes = std::vec::Vec::new();
+    file.take(MAX_FLAT_PROFILE_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_FLAT_PROFILE_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "PGO profile exceeds size limit"));
+    }
+    Ok(bytes)
+}
+
 /// Loads an existing persisted `<blaze_home>/pgo/<64-hex>.blzpgo` profile if present.
-pub fn load_home_blzpgo<'f>(
-    cx: &Cx,
-    fs: &Fs,
+pub fn load_home_blzpgo(
     home_root: HomeRoot<'_>,
     program_shape: ContentId,
-    frame: &'f Frame,
-) -> Result<Option<Bytes<'f>>, PgoStoreError> {
-    let dir_rel_str = home_pgo_dir_rel();
-    let dir = match home_root.open_subpath(cx, fs, dir_rel_str.as_str(), frame) {
-        Ok(d) => d,
-        Err(HomeError { why: HomeWhy::Fs(e), .. }) if matches!(e.kind, FsKind::NotFound) => {
-            return Ok(None);
-        }
-        Err(_) => return Err(PgoStoreError::Portable("cannot open home `.blaze/pgo` directory")),
-    };
+) -> Result<Option<std::vec::Vec<u8>>, PgoStoreError> {
+    let dir = home_root.format_subpath(home_pgo_dir_rel().as_str()).map_err(PgoStoreError::Fs)?;
     let file_name = portable_pgo_file_name(program_shape);
-    let file_rel = Path::new(file_name.as_str())
-        .map_err(|_| PgoStoreError::Portable("invalid home pgo file path"))?;
-    let mut bytes = Bytes::new_in(frame, "persisted home .blzpgo profile");
-    match dir.read_all_confined(cx, &file_rel, &mut bytes) {
-        Ok(_) => Ok(Some(bytes)),
-        Err(e) if matches!(e.kind, FsKind::NotFound) => Ok(None),
-        Err(e) => Err(PgoStoreError::Fs(e)),
+    match read_profile(&dir.join(file_name.as_str())) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(PgoStoreError::Fs(error)),
     }
 }
 
 /// Exports canonical deterministic `BLZPGO01` profile bytes to `<blaze_home>/pgo/<64-hex>.blzpgo`.
 pub fn export_home_blzpgo(
-    cx: &Cx,
-    fs: &Fs,
     home_root: HomeRoot<'_>,
     program_shape: ContentId,
     blzpgo_bytes: &[u8],
-    frame: &Frame,
 ) -> Result<(), PgoStoreError> {
-    let dir_rel_str = home_pgo_dir_rel();
     let dir = home_root
-        .open_subpath(cx, fs, dir_rel_str.as_str(), frame)
-        .map_err(|_: HomeError| PgoStoreError::Portable("cannot open home `.blaze/pgo` directory"))?;
-    let file_name = portable_pgo_file_name(program_shape);
-    let Ok(file_rel) = Path::new(file_name.as_str()) else {
-        return Err(PgoStoreError::Portable("invalid home pgo file path"));
-    };
-    dir.publish(cx, &file_rel, Content::bytes(blzpgo_bytes), Durable::No)
+        .open_subpath(home_pgo_dir_rel().as_str())
         .map_err(PgoStoreError::Fs)?;
+    let file_name = portable_pgo_file_name(program_shape);
+    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(PgoStoreError::Fs)?;
+    temp.write_all(blzpgo_bytes).map_err(PgoStoreError::Fs)?;
+    temp.as_file().sync_all().map_err(PgoStoreError::Fs)?;
+    temp.persist(dir.join(file_name.as_str())).map_err(|error| PgoStoreError::Fs(error.error))?;
+    fs::File::open(&dir).and_then(|dir| dir.sync_all()).map_err(PgoStoreError::Fs)?;
     Ok(())
 }
 

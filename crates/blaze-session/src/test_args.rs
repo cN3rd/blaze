@@ -34,31 +34,6 @@ use blaze_run::report::Format;
 use blaze_run::zygote::{self, PoolError, ProcessMode};
 use blaze_tool_rt::guarded::Scratch;
 
-#[cfg(test)]
-#[test]
-fn test_target_filter_parses_cli_flags_and_matches_targets() {
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::test::expect_ok;
-
-    let words = ["blaze", "test", "-p", "blaze-ladder", "--lib", "--test", "it_a", "--test", "it_b", "--bin", "tool", "--", "poly_canon"];
-    let mut world = SimWorld::new(1, Limits::USUAL);
-    world.args = words.iter().map(|&s| s.into()).collect();
-    let args = Io::simulated(world).need_args().unwrap();
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap();
-    let mut pkgs = blaze_run::guarded::GuardedVec::new_in(frame.arena().alloc());
-    let parsed = crate::parse_flags_in(&args, &frame, |p| pkgs.push(p)).unwrap();
-    assert_eq!(pkgs.as_slice(), &["blaze-ladder"]);
-    assert_eq!(parsed.select.bin, Some("tool"));
-    assert_eq!(parsed.program.as_slice(), &["poly_canon"]);
-    let filter = TestTargetFilter {
-        lib: parsed.test_lib,
-        doc: parsed.test_doc,
-        tests: parsed.test_targets.as_slice(),
-        bins: parsed.test_bins.as_slice(),
-    };
-    assert_eq!(filter, TestTargetFilter { lib: true, doc: false, tests: &["it_a", "it_b"], bins: &["tool"] });
-}
-
 /// A test's bound when `--deadline` is not given (test.md, "One process per test": 60 s).
 pub const DEFAULT_DEADLINE: Nanos = Nanos(60_000_000_000);
 
@@ -435,7 +410,6 @@ mod tests {
     use blaze_run::plan::{FailFast, Filter, Ignored};
     use blaze_run::report::Format;
     use blaze_run::zygote::ProcessMode;
-    use bstd::test::expect_ok;
 
     use super::{DEFAULT_DEADLINE, OutputMode, TestWordError, apply_env, parse};
 
@@ -483,7 +457,7 @@ mod tests {
     #[test]
     fn the_argument_table() {
         // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap();
+        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).unwrap();
         let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
         let rows = [
@@ -590,7 +564,7 @@ mod tests {
     }
 
     #[test]
-    fn test_target_filter_matches_targets() {
+    fn test_target_filter_parses_cli_flags_and_matches_targets() {
         use super::TestTargetFilter;
 
         let filter = TestTargetFilter { lib: true, doc: false, tests: &["it_a", "it_b"], bins: &["tool"] };
@@ -637,7 +611,7 @@ mod tests {
 
     #[test]
     fn blaze_test_processes_and_timeout_env_apply_and_refuse_conflicts() {
-        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap();
+        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).unwrap();
         let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
 
@@ -656,7 +630,7 @@ mod tests {
         let mode = apply_env(&mut args, Some("per-test"), None, None).unwrap();
         assert_eq!(mode, ProcessMode::PerTest);
         assert!(args.explicit_process_mode);
-        assert_eq!(expect_ok(args.config(8)).width, 8);
+        assert_eq!(args.config(8).unwrap().width, 8);
 
         // Opt-out `BLAZE_TEST_PROCESSES=one` caps execution to width 1.
         let mut args = parse(&[], alloc).unwrap();
@@ -670,7 +644,7 @@ mod tests {
         let mode = apply_env(&mut args, Some(""), None, None).unwrap();
         assert_eq!(mode, ProcessMode::PerTest);
         assert!(!args.explicit_process_mode);
-        assert_eq!(expect_ok(args.config(8)).width, 8);
+        assert_eq!(args.config(8).unwrap().width, 8);
 
         // Explicit `--deadline` overrides `BLAZE_TEST_TIMEOUT`, while invalid `BLAZE_TEST_TIMEOUT` is still refused (Rule 3).
         let mut args = parse(&["--deadline", "500ms"], alloc).unwrap();

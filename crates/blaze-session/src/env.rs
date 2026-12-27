@@ -3,13 +3,11 @@
 use std::boxed::Box;
 use blaze_core::cpu_slots::MachineCpuSlots;
 use blaze_report::frame::Choice;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 use core::fmt;
 use core::num::NonZeroU32;
 
-pub use blaze_tool_rt::cli_util::{EnvReadError as EnvError, blaze_home, env_var, format_usage_text, user_home};
-pub use blaze_tool_rt::home::HomeRoot;
-pub use blaze_tool_rt::entry::telemetry_level;
+pub use blaze_tool_rt::cli_util::{EnvReadError as EnvError, env_var};
 
 /// One-line experimental notice printed on stderr when running on Windows v0.2.
 pub const WINDOWS_EXPERIMENTAL_BANNER: &str =

@@ -465,7 +465,7 @@ fn stream_package_file(
 /// for UTF-8 paths and uniquely ordered for distinct non-UTF-8 Unix filenames). Allocates the
 /// returned 64-byte hex digest in `alloc` with zero per-file heap or frame buffering.
 pub fn package_files_digest_in<A: core::alloc::Allocator>(dir: &Path, alloc: A) -> Result<blaze_own::String<A>, ModuleError> {
-    let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other)
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other)
         .map_err(|error| io_err(dir, IoError::new(ErrorKind::OutOfMemory, error)))?;
     let scratch = blaze_own::Erased::new(&frame);
     let files = { let alloc = scratch.handle(); walk_package_entries(dir, alloc)? };
@@ -1108,7 +1108,7 @@ mod lock_tests;
 
 #[cfg(test)]
 mod header_tests {
-    use bstd::cap::VecCompat;
+    use blaze_own::cap::VecCompat;
 #[cfg(feature = "runtime")]
     use blaze_unit_graph::scratch as graph_column;
     use std::{env, fs, process};

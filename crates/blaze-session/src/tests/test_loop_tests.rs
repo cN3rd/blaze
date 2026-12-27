@@ -28,7 +28,6 @@
 //! `test test_loop::tests::control_a_pass_for_a_test_not_run_is_caught ... ok`.
 
 use blaze_own::cap::VecCompat;
-use bstd::int::Int as _;
 use blaze_own::Alloc;
 
 use crate::guarded::Scratch;
@@ -275,7 +274,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         } else if world.hang == Some(i) {
                             {  running.push((i, now, None)) };
                         } else {
-                            let micros = 1_000 * (1 + tape.index(5, "duration").widen_to::<u64>());
+                            let micros = 1_000 * (1 + u64::try_from(tape.index(5, "duration")).expect("fixture duration fits u64"));
                             {  running.push((i, now, Some(now.after(Nanos(micros * 1_000))))) };
                         }
                     }

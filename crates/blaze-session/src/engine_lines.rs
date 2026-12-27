@@ -1,9 +1,9 @@
 //! Job A sets `shown.output_only` for a stdout consumer and opens [`ViewSlot::load`].
 //! After proving scope, replayability, exact owed and unchanged observations,
-//! `slot.certified(cx, lines_key, shown, frame, out)` returns the tally after one bulk
+//! `slot.certified(lines_key, shown, frame, out)` returns the tally after one bulk
 //! write, or None before writing. [`ViewSlot::standing`] also handles a different
 //! presentation or a caller needing fix data, loading the semantic blocks on demand.
-//! On an edit, `slot.render(cx, root, store, &lines, &mut rows, shown, frame, out)`
+//! On an edit, `slot.render(root, store, &lines, &mut rows, shown, frame, out)`
 //! returns the tally and the lines record to pass to engine_answer::save. It reuses
 //! drawings in current order by their inputs, including final id width and raw source
 //! bytes, and includes every placement read in the observations to seal. Stage coverage,
@@ -85,27 +85,20 @@ use blaze_drive::{Condition, Kind, Key, Name, Print};
 use blaze_engine::{SMap, SSet, SVec};
 use blaze_ids::ContentId;
 use blaze_own::{SharedAlloc, Vec};
-use bstd::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::Frame;
-use bstd::out::Out;
+use std::path::Path;
+use blaze_mem::Frame;
+use std::io::Write;
 
 use crate::print::RenderOutput;
 use crate::{CliError, print, work};
 
-/// Why engine_lines.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A `CliError::Text` whose words are carried, whole, into the [`LinesError`] returned.
-    WordsCarried,
-}
+type Out<'w> = std::sync::Mutex<&'w mut (dyn Write + Send)>;
 
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::WordsCarried => "words-carried: `place_pieces` refuses with `CliError::Text` alone, whose words are all it holds; they go whole into the LinesError that is returned, which fails the read",
-        }
-    }
+fn write_out(out: &Out<'_>, bytes: &[u8]) -> Result<(), CliError> {
+    out.lock()
+        .map_err(|_| CliError::Text { what: "the output lock was poisoned" })?
+        .write_all(bytes)
+        .map_err(CliError::Out)
 }
 
 pub(crate) use blaze_driver::line_record::{Class, LINES_MAGIC, ViewUnit};
@@ -886,7 +879,7 @@ impl Tail {
     /// so L <= R holds for a file of one edition. P is the file sections written out as stored
     /// (BER2, [`Sectioned`]): a file whose text, findings, ids' shown lengths and leading gap
     /// stand is not read.
-    pub(crate) fn lines_line<'f>(&self, frame: &'f Frame) -> bstd::mem::String<&'f Frame> {
+    pub(crate) fn lines_line<'f>(&self, frame: &'f Frame) -> blaze_own::String<&'f Frame> {
         let Self { placing, replayed, .. } = *self;
         blaze_own::text::format(
             frame,
@@ -901,11 +894,11 @@ impl Tail {
 
     /// The profile's line: "tail: peak B bytes (floor F; ratio R): one file's work W (its text
     /// T), one line L; listing B bytes for N finding(s)". Streamed, the ratio is at most 1.
-    pub(crate) fn line<'f>(&self, findings: u32, frame: &'f Frame) -> bstd::mem::String<&'f Frame> {
+    pub(crate) fn line<'f>(&self, findings: u32, frame: &'f Frame) -> blaze_own::String<&'f Frame> {
         let held = self.held;
         let floor = held.floor();
         // The ratio in hundredths: no float in a record's words.
-        use bstd::int::Int as _;
+        use blaze_int::Int as _;
         let ratio = held.peak.widen_to::<u128>().saturating_mul(100).checked_div(floor.widen_to::<u128>()).unwrap_or(0);
         let mut line = blaze_own::text::format(
             frame,
@@ -971,15 +964,14 @@ impl ViewFold for EachRow {
 /// [`print_all`] with no fold of a body's rows ([`EachRow`]): what the fold's test compares.
 #[cfg(test)]
 pub(crate) fn print_all_each_row<'f, 'b, O: print::RenderOutput>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     blocks: impl Iterator<Item = (Name, &'b [u8])>,
     shown: &mut print::Shown<'f>,
     alloc: SharedAlloc<'_>,
     frame: &'f Frame,
     out: &O,
 ) -> Result<Tally, CliError> {
-    print_with(cx, root, blocks, shown, alloc, frame, out, &mut Whole, EachRow)
+    print_with(root, blocks, shown, alloc, frame, out, &mut Whole, EachRow)
 }
 
 /// Every block printed as `check` prints (main.rs `draw`): each note as it comes, then the
@@ -989,15 +981,14 @@ pub(crate) fn print_all_each_row<'f, 'b, O: print::RenderOutput>(
 /// their chain of waits ends at, a line a cause, after the findings ([`waited_lines`]). The
 /// lists are in `alloc`, the request's arena: given back with it.
 pub(crate) fn print_all<'f, 'b, O: print::RenderOutput>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     blocks: impl Iterator<Item = (Name, &'b [u8])>,
     shown: &mut print::Shown<'f>,
     alloc: SharedAlloc<'_>,
     frame: &'f Frame,
     out: &O,
 ) -> Result<Tally, CliError> {
-    print_with(cx, root, blocks, shown, alloc, frame, out, &mut Whole, FoldViews)
+    print_with(root, blocks, shown, alloc, frame, out, &mut Whole, FoldViews)
 }
 
 /// The findings of a request's files, by file: `runs` are (path, first print, past the last),
@@ -1016,7 +1007,7 @@ trait Files<'f, O: print::RenderOutput> {
     /// Places every finding of `found` (`shown.listed` from its length now), sets the ids'
     /// shown lengths over all of them, and prints the runs in order.
     #[expect(clippy::too_many_arguments, reason = "the printer's inputs, each a different one")]
-    fn print(&mut self, cx: &Cx, root: &Dir<ReadWrite>, found: &Found<'_, '_, 'f>, scratch: &mut print::Scratch, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &O) -> Result<(), CliError>;
+    fn print(&mut self, root: &Path, found: &Found<'_, '_, 'f>, scratch: &mut print::Scratch, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &O) -> Result<(), CliError>;
 
     /// The file sections replayed, not drawn ([`Tail::replayed`]).
     fn replayed(&self) -> u32 {
@@ -1028,15 +1019,15 @@ trait Files<'f, O: print::RenderOutput> {
 struct Whole;
 
 impl<'f, O: print::RenderOutput> Files<'f, O> for Whole {
-    fn print(&mut self, cx: &Cx, root: &Dir<ReadWrite>, found: &Found<'_, '_, 'f>, scratch: &mut print::Scratch, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &O) -> Result<(), CliError> {
+    fn print(&mut self, root: &Path, found: &Found<'_, '_, 'f>, scratch: &mut print::Scratch, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &O) -> Result<(), CliError> {
         let first = shown.listed.len();
-        print::list_observing(cx, root, found.prints, found.wanted, scratch, frame, &mut shown.listed, |path, bytes| out.source(path, bytes))?;
+        print::list_observing(root, found.prints, found.wanted, scratch, frame, &mut shown.listed, |path, bytes| out.source(path, bytes))?;
         crate::fix::lengths(&mut shown.listed[first..], frame);
         for &(_, from, past) in found.runs.iter() {
             by_place(&mut shown.listed[first + from..first + past]);
         }
         for &(path, from, past) in found.runs.iter() {
-            print::file_findings(cx, root, path, first + from..first + past, shown, scratch, out)?;
+            print::file_findings(root, path, first + from..first + past, shown, scratch, out)?;
         }
         Ok(())
     }
@@ -1046,8 +1037,7 @@ impl<'f, O: print::RenderOutput> Files<'f, O> for Whole {
 /// `_fold`: whether a body's rows at its units' views fold ([`ViewFold`]).
 #[expect(clippy::too_many_arguments, reason = "print_all's inputs and the two strategies")]
 fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     blocks: impl Iterator<Item = (Name, &'b [u8])>,
     shown: &mut print::Shown<'f>,
     _alloc: SharedAlloc<'_>,
@@ -1062,7 +1052,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
     let listed_at = shown.listed.len();
     // All printing tables are function-local (dropped when `print_with` returns): hold them in a
     // short-lived scratch frame so they never inflate `RequestMem` (`Tag::Api`).
-    let scratch_frame = Frame::new(bstd::mem::Tag::Diagnostics)
+    let scratch_frame = Frame::new(blaze_mem::Tag::Diagnostics)
         .map_err(|_| CliError::Text { what: "the print scratch frame could not be reserved (engine_lines.rs `print_with`)" })?;
     let mut prints: Vec<Print<'_>, &Frame> = Vec::new_in(&scratch_frame);
     let mut wanted: Vec<print::Wanted<'f>, &Frame> = Vec::new_in(&scratch_frame);
@@ -1133,7 +1123,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                         Noted::Failure => {
                             tally.failures += 1;
                             let words = said(&finding, frame)?;
-                            print::note(cx, words, shown, frame, out)?;
+                            print::note(words, shown, frame, out)?;
                             // A task's first failure is what its waiters' line names.
                             if !failed.contains_key(&name) {
                                 failed.insert(name, words);
@@ -1151,9 +1141,9 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                             }
                             if kind == Noted::Grouped && !shown.each {
                                 // Its texts into the frame: the block's bytes are not kept.
-                                grouped.push(finding.map(&mut |text: &str| work::held_str(text, frame)).map_err(|why| CliError::Text { what: why.what })?);
+                                grouped.push(finding.map(&mut |text: &str| work::held_str(text, frame.arena())).map_err(|why| CliError::Text { what: why.what })?);
                             } else {
-                                print::note(cx, said(&finding, frame)?, shown, frame, out)?;
+                                print::note(said(&finding, frame)?, shown, frame, out)?;
                             }
                         }
                         // As a `Class::Borrows` note.
@@ -1163,7 +1153,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                                 shown.borrows_unchecked += 1;
                             }
                             if shown.each || crate::body_types::BORROWS_ARE_ERRORS {
-                                print::note(cx, said(&finding, frame)?, shown, frame, out)?;
+                                print::note(said(&finding, frame)?, shown, frame, out)?;
                             }
                         }
                         Noted::Error | Noted::Warning | Noted::Borrows | Noted::Waited | Noted::Told => {
@@ -1178,10 +1168,10 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                     match class {
                         Class::Failure => {
                             tally.failures += 1;
-                            print::note(cx, words, shown, frame, out)?;
+                            print::note(words, shown, frame, out)?;
                             // A task's first failure is what its waiters' line names.
                             if !failed.contains_key(&name) {
-                                failed.insert(name, work::held_str(words, frame));
+                                failed.insert(name, work::held_str(words, frame.arena()));
                             }
                         }
                         Class::Unchecked => {
@@ -1189,7 +1179,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                                 tally.unchecked += 1;
                             }
                             counted = true;
-                            print::note(cx, words, shown, frame, out)?;
+                            print::note(words, shown, frame, out)?;
                         }
                         // Grouped under its cause, printed after the findings.
                         Class::Waited => {
@@ -1197,15 +1187,15 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                             tally.waited += 1;
                             let (on, label) = crate::not_checked::waited::read(words.as_bytes())?;
                             { 
-                                waits.push(crate::not_checked::waited::Wait { name, on, label: work::held_str(label, frame), file: None });
+                                waits.push(crate::not_checked::waited::Wait { name, on, label: work::held_str(label, frame.arena()), file: None });
                             }
                         }
                         // Printed grouped by reason (engine_head_notes.rs `print_grouped`).
                         Class::Head => tally.heads += 1,
-                        Class::Told => print::note(cx, words, shown, frame, out)?,
+                        Class::Told => print::note(words, shown, frame, out)?,
                         Class::Outside => {
                             if shown.verbose || shown.each {
-                                print::note(cx, words, shown, frame, out)?;
+                                print::note(words, shown, frame, out)?;
                             }
                         }
                         // As the old path's `BORROWS_NOT_CHECKED` (print.rs `finding`): counted;
@@ -1216,7 +1206,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                                 shown.borrows_unchecked += 1;
                             }
                             if shown.each || crate::body_types::BORROWS_ARE_ERRORS {
-                                print::note(cx, words, shown, frame, out)?;
+                                print::note(words, shown, frame, out)?;
                             }
                         }
                     }
@@ -1224,12 +1214,12 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                 }
                 Entry::Finding { rule, start, end, path, words: message } => {
                     let (path, place, words): (Option<&'f str>, print::Place, &[u8]) = match path {
-                        Some(path) => (Some(work::held_str(core::str::from_utf8(path).map_err(|_| CliError::Text { what: "a path is not UTF-8" })?, frame)), print::Place::At(0), message),
+                        Some(path) => (Some(work::held_str(core::str::from_utf8(path).map_err(|_| CliError::Text { what: "a path is not UTF-8" })?, frame.arena())), print::Place::At(0), message),
                         None => {
                             let placed = crate::names::placed(rule) && message.contains(&0x1F);
                             match placed {
                                 true => match crate::names::place_pieces(message)? {
-                                    (Some((path, chain, edition)), words) => (Some(work::held_str(path, frame)), print::Place::Chain(chain, edition), words),
+                                    (Some((path, chain, edition)), words) => (Some(work::held_str(path, frame.arena())), print::Place::Chain(chain, edition), words),
                                     (None, words) => (None, print::Place::At(0), words),
                                 },
                                 false => (None, print::Place::At(0), message),
@@ -1239,14 +1229,14 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                     (rule, start, end, message, path, place, words)
                 }
                 // A body's finding: in its item, found by its chain in the file as it is now.
-                Entry::Placed { rule, start, end, path, chain, edition, words } => (rule, start, end, words, Some(work::held_str(path, frame)), print::Place::Chain(chain, edition), words),
+                Entry::Placed { rule, start, end, path, chain, edition, words } => (rule, start, end, words, Some(work::held_str(path, frame.arena())), print::Place::Chain(chain, edition), words),
                 // A body's finding at token places (lane K1, rule 71): its bytes are found in its
                 // item's text today (print.rs `list`), so a comment above it moves no key. Its
                 // first and last tokens stand as its range in what makes two findings one.
-                Entry::PlacedTokens { rule, at, path, chain, edition, words } => (rule, at.first, at.last, words, Some(work::held_str(path, frame)), print::Place::Tokens(chain, edition, at), words),
+                Entry::PlacedTokens { rule, at, path, chain, edition, words } => (rule, at.first, at.last, words, Some(work::held_str(path, frame.arena())), print::Place::Tokens(chain, edition, at), words),
                 // A lint unit's finding: its own range, given its children's lengths from the
                 // file as it is now (print.rs `Place::Own`), so a child that grew moves no key.
-                Entry::PlacedOwn { rule, start, end, path, chain, edition, words } => (rule, start, end, words, Some(work::held_str(path, frame)), print::Place::Own(chain, edition), words),
+                Entry::PlacedOwn { rule, start, end, path, chain, edition, words } => (rule, start, end, words, Some(work::held_str(path, frame.arena())), print::Place::Own(chain, edition), words),
             };
             let kept: &'f [u8] = frame.alloc_slice_copy(words);
             let at = prints.len();
@@ -1319,7 +1309,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
         let message = core::str::from_utf8(wanted_one.words).map_err(|_| CliError::Text { what: "a finding's message is not UTF-8" })?;
         let mut words = blaze_own::text::format(frame, core::format_args!("{message}"));
         view_words(&view, &held, &mut words);
-        wanted_one.words = work::held_str(words.as_str(), frame).as_bytes();
+        wanted_one.words = work::held_str(words.as_str(), frame.arena()).as_bytes();
     }
     // FILES IN PATH ORDER: the findings came in their tasks' name order (blocks by name), so
     // one file's findings of two bodies could be two runs with another file's between; each
@@ -1331,9 +1321,9 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
     by_file(&mut prints, &mut wanted, &mut runs, &scratch_frame);
     let mut scratch = print::Scratch::new(work::Sizes::USUAL.scratch)?;
     // Where the bodies' own notes are, before the findings.
-    grouped_lines(cx, &mut grouped, shown, frame, out)?;
-    files.print(cx, root, &Found { prints: prints.as_slice(), wanted: wanted.as_slice(), runs: runs.as_slice() }, &mut scratch, shown, frame, out)?;
-    waited_lines(cx, &mut waits, &failed, shown, &mut scratch, frame, out)?;
+    grouped_lines(&mut grouped, shown, frame, out)?;
+    files.print(root, &Found { prints: prints.as_slice(), wanted: wanted.as_slice(), runs: runs.as_slice() }, &mut scratch, shown, frame, out)?;
+    waited_lines(&mut waits, &failed, shown, &mut scratch, frame, out)?;
     tally.listed = u32::try_from(prints.len()).unwrap_or(u32::MAX);
     // What the lists reserved: their capacities, the set's entries, the listing's rows, and
     // the frame's bytes past where this call began (the words kept, the listing's growth).
@@ -1405,7 +1395,7 @@ fn by_place(run: &mut [crate::fix::Listed<'_>]) {
 fn said<'f>(finding: &blaze_report::finding::Finding<'_>, frame: &'f Frame) -> Result<&'f str, CliError> {
     let mut words = blaze_own::text::format(frame, core::format_args!(""));
     finding.words(&mut words).map_err(|_| CliError::Text { what: "a noted finding's words could not be said (engine_lines.rs `said`)" })?;
-    Ok(work::held_str(words.as_str(), frame))
+    Ok(work::held_str(words.as_str(), frame.arena()))
 }
 
 /// A body's stored refusal ([`Last::body_refusal`]), said as the check printed it under `--each`.
@@ -1435,12 +1425,12 @@ impl fmt::Display for Refusal<'_> {
 /// member's bodies (its check scope cut at a crate with no names record). On tempo one refused
 /// `sol!` leaves hundreds of readers unchecked, and one failed crate every body of the members
 /// above it: one line, not hundreds of near-equal ones. A body held by two units is named once.
-fn grouped_lines<'f>(cx: &Cx, grouped: &mut Vec<blaze_report::finding::Finding<'f>, &'f Frame>, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &impl print::RenderOutput) -> Result<(), CliError> {
+fn grouped_lines<'f>(grouped: &mut Vec<blaze_report::finding::Finding<'f>, &'f Frame>, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &impl print::RenderOutput) -> Result<(), CliError> {
     blaze_report::query::sort(&mut grouped[..]);
     for group in blaze_report::query::groups(&grouped[..]) {
         let mut words = blaze_own::text::format(frame, core::format_args!(""));
         group.line(&mut words).map_err(|_| CliError::Text { what: "a not-checked line's words (engine_lines.rs `grouped_lines`)" })?;
-        print::note(cx, words.as_str(), shown, frame, out)?;
+        print::note(words.as_str(), shown, frame, out)?;
     }
     Ok(())
 }
@@ -1450,7 +1440,6 @@ fn grouped_lines<'f>(cx: &Cx, grouped: &mut Vec<blaze_report::finding::Finding<'
 /// it, what (`waited::line`). A cause whose failure is not among these lines (its row stands
 /// with no block, or the machine's own) is named by its task. Causes in name order (rule 25).
 fn waited_lines<'f>(
-    cx: &Cx,
     waits: &mut blaze_own::cap::Vec<crate::not_checked::waited::Wait<'f>>,
     failed: &blaze_own::BTreeMap<Name, &'f str, &Frame>,
     shown: &mut print::Shown<'f>,
@@ -1462,11 +1451,10 @@ fn waited_lines<'f>(
         return Ok(());
     }
     let groups = crate::not_checked::waited::groups(waits, frame)?;
-    waited_groups_lines(cx, groups.as_slice(), failed, shown, scratch, frame, out)
+    waited_groups_lines(groups.as_slice(), failed, shown, scratch, frame, out)
 }
 
 fn waited_groups_lines<'f>(
-    cx: &Cx,
     groups: &[crate::not_checked::waited::Group<'f>],
     failed: &blaze_own::BTreeMap<Name, &'f str, &Frame>,
     shown: &mut print::Shown<'f>,
@@ -1478,7 +1466,7 @@ fn waited_groups_lines<'f>(
         let one = scratch.one();
         let reason = failed.get(&group.cause).copied();
         shown.behind.add(group.items);
-        print::note_from(cx, shown, frame, out, || {
+        print::note_from(shown, frame, out, || {
             let mut h = blaze_ids::Hasher::new("blaze-cli rendered wait group 1");
             h.update(&[group.cause.kind.wire_byte()]).update(&group.cause.subject.0)
                 .opt_part(reason.map(str::as_bytes)).update(&group.tasks.to_le_bytes())
@@ -1535,7 +1523,7 @@ impl<'f> Sources<'f> {
         if files.len() == MOST_BLOCKS {
             return Err(CliError::Text { what: "too many source paths in the rendered answer" });
         }
-        files.insert(work::held_str(path, self.frame), id);
+        files.insert(work::held_str(path, self.frame.arena()), id);
         Ok(())
     }
 
@@ -1564,7 +1552,7 @@ impl<'f> Sources<'f> {
             if let Some(stem) = crate::sweep::module_slot_stem(path) {
                 candidates.insert(stem);
                 let slot = blaze_own::text::format(self.frame, core::format_args!("{stem}.rs"));
-                candidates.insert(work::held_str(slot.as_str(), self.frame));
+                candidates.insert(work::held_str(slot.as_str(), self.frame.arena()));
             }
         }
         let mut seen = blaze_own::BTreeSet::new_in(self.frame);
@@ -1583,7 +1571,7 @@ impl<'f> Sources<'f> {
             if files.contains_key(slot) && row.flags & (ABSENT | BOTH | AT_MOD_RS | AT_BL) != 0 {
                 return Err(print::placement_unobserved(slot));
             }
-            if row.flags & (ABSENT | BOTH | crate::sweep::ROOT_MARKS) != 0 {
+            if row.flags & (ABSENT | BOTH) != 0 {
                 continue;
             }
             let path = if row.flags & (AT_MOD_RS | AT_BL) != 0 {
@@ -1608,18 +1596,18 @@ impl<'f> Sources<'f> {
     }
 }
 
-struct ListingOutput<'s, 'f> {
+struct ListingOutput<'s, 'f, 'w> {
     sources: &'s Sources<'f>,
-    out: &'s Out,
+    out: &'s Out<'w>,
 }
 
-impl print::RenderOutput for ListingOutput<'_, '_> {
+impl print::RenderOutput for ListingOutput<'_, '_, '_> {
     fn source(&self, path: &str, bytes: &[u8]) -> Result<(), CliError> {
         self.sources.observe(path, bytes)
     }
 
-    fn block<T: AsRef<str>>(&self, cx: &Cx, key: impl FnOnce() -> ContentId, draw: impl FnOnce() -> Result<T, CliError>) -> Result<(), CliError> {
-        print::RenderOutput::block(self.out, cx, key, draw)
+    fn block<T: AsRef<str>>(&self, key: impl FnOnce() -> ContentId, draw: impl FnOnce() -> Result<T, CliError>) -> Result<(), CliError> {
+        print::RenderOutput::block(self.out, key, draw)
     }
 }
 
@@ -1904,7 +1892,7 @@ impl<'m> Rendered<'m> {
         shown.behind = self.behind;
         shown.types_unchecked = self.types;
         shown.borrows_unchecked = self.borrows;
-        shown.replay_fixes.extend(self.fixes.split_ascii_whitespace().map(|id| work::held_str(id, frame)));
+        shown.replay_fixes.extend(self.fixes.split_ascii_whitespace().map(|id| work::held_str(id, frame.arena())));
         Ok(Tally { rendering: Rendering::Replayed { bytes: self.stream.len() }, ..self.tally })
     }
 }
@@ -1999,7 +1987,7 @@ impl print::RenderOutput for Capture<'_, '_, '_, '_> {
         self.sources.observe(path, bytes)
     }
 
-    fn block<T: AsRef<str>>(&self, _cx: &Cx, key: impl FnOnce() -> ContentId, draw: impl FnOnce() -> Result<T, CliError>) -> Result<(), CliError> {
+    fn block<T: AsRef<str>>(&self, key: impl FnOnce() -> ContentId, draw: impl FnOnce() -> Result<T, CliError>) -> Result<(), CliError> {
         // Inside a file's section: drawn now, its bytes the section's (the file was read).
         if self.section.borrow().is_some() {
             let drawn = draw()?;
@@ -2034,7 +2022,7 @@ impl print::RenderOutput for Capture<'_, '_, '_, '_> {
 type Texts<'f> = blaze_own::BTreeMap<&'f str, Option<ContentId>, &'f Frame>;
 
 fn texts_of<'f>(rows: &crate::sweep::Rows<'_>, frame: &'f Frame) -> Result<Texts<'f>, CliError> {
-    use crate::sweep::{ABSENT, BOTH, LeafKind, ROOT_MARKS};
+    use crate::sweep::{ABSENT, BOTH, LeafKind};
     let mut texts: Texts<'f> = blaze_own::BTreeMap::new_in(frame);
     let mut seen = blaze_own::BTreeSet::new_in(frame);
     for row in rows.rows.iter().rev() {
@@ -2049,7 +2037,7 @@ fn texts_of<'f>(rows: &crate::sweep::Rows<'_>, frame: &'f Frame) -> Result<Texts
         if seen.len() > MOST_BLOCKS {
             return Err(CliError::Text { what: "too many file slots for the rendered answer's text digests" });
         }
-        if row.flags & (ABSENT | BOTH | ROOT_MARKS) != 0 {
+        if row.flags & (ABSENT | BOTH) != 0 {
             continue;
         }
         let path = crate::sweep::real_path(slot, row.flags, frame);
@@ -2282,11 +2270,11 @@ struct Sectioned<'p, 'm, 'a, 'f> {
 impl<'p, 'm, 'a, 'f> Sectioned<'p, 'm, 'a, 'f> {
     /// The run `which` of `path` drawn as one section and stored under `key`.
     #[expect(clippy::too_many_arguments, reason = "one section's inputs, each a different one")]
-    fn draw_section(&mut self, cx: &Cx, root: &Dir<ReadWrite>, key: ContentId, path: &'f str, which: core::ops::Range<usize>, scratch: &mut print::Scratch, shown: &mut print::Shown<'f>, out: &Capture<'m, 'a, '_, 'f>) -> Result<(), CliError> {
+    fn draw_section(&mut self, root: &Path, key: ContentId, path: &'f str, which: core::ops::Range<usize>, scratch: &mut print::Scratch, shown: &mut print::Shown<'f>, out: &Capture<'m, 'a, '_, 'f>) -> Result<(), CliError> {
         let before = Before::of(shown);
         let gap = print::frame_gap(shown);
         out.open_section();
-        let drawn = print::file_findings(cx, root, Some(path), which.clone(), shown, scratch, out);
+        let drawn = print::file_findings(root, Some(path), which.clone(), shown, scratch, out);
         let bytes = out.close_section();
         drawn?;
         let deltas = Deltas::since(before, shown);
@@ -2318,7 +2306,7 @@ impl<'p, 'm, 'a, 'f> Sectioned<'p, 'm, 'a, 'f> {
 }
 
 impl<'p, 'm, 'a, 's, 'f> Files<'f, Capture<'m, 'a, 's, 'f>> for Sectioned<'p, 'm, 'a, 'f> {
-    fn print(&mut self, cx: &Cx, root: &Dir<ReadWrite>, found: &Found<'_, '_, 'f>, scratch: &mut print::Scratch, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &Capture<'m, 'a, 's, 'f>) -> Result<(), CliError> {
+    fn print(&mut self, root: &Path, found: &Found<'_, '_, 'f>, scratch: &mut print::Scratch, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &Capture<'m, 'a, 's, 'f>) -> Result<(), CliError> {
         let Found { prints, wanted, runs } = *found;
         let alloc = self.alloc;
         // Each run's plan, and the paths read now: each a file a run of which is not stored.
@@ -2355,7 +2343,7 @@ impl<'p, 'm, 'a, 's, 'f> Files<'f, Capture<'m, 'a, 's, 'f>> for Sectioned<'p, 'm
             }
         }
         let first = shown.listed.len();
-        print::list_some(cx, root, prints, wanted, scratch, frame, &mut shown.listed, |path, bytes| out.source(path, bytes), |path| path.map_or(true, |path| read.contains(path)))?;
+        print::list_some(root, prints, wanted, scratch, frame, &mut shown.listed, |path, bytes| out.source(path, bytes), |path| path.map_or(true, |path| read.contains(path)))?;
         if shown.listed.len().checked_sub(first) != Some(prints.len()) {
             return Err(CliError::Text { what: "listed finding count differs from file runs" });
         }
@@ -2388,10 +2376,10 @@ impl<'p, 'm, 'a, 's, 'f> Files<'f, Capture<'m, 'a, 's, 'f>> for Sectioned<'p, 'm
         for (&plan, &(path, from, past)) in plans.iter().zip(runs.iter()) {
             let which = first + from..first + past;
             match plan {
-                Plan::Drawn => print::file_findings(cx, root, path, which, shown, scratch, out)?,
+                Plan::Drawn => print::file_findings(root, path, which, shown, scratch, out)?,
                 Plan::Section(key) => {
                     let Some(path) = path else { return Err(CliError::Text { what: "a file section's run has no file (engine_lines.rs `Sectioned`)" }) };
-                    self.draw_section(cx, root, key, path, which, scratch, shown, out)?;
+                    self.draw_section(root, key, path, which, scratch, shown, out)?;
                 }
                 Plan::Stored { key, path, row, text, at } => {
                     let stored = ids_of(self.ids, &row)?;
@@ -2404,7 +2392,7 @@ impl<'p, 'm, 'a, 's, 'f> Files<'f, Capture<'m, 'a, 's, 'f>> for Sectioned<'p, 'm
                     // The section does not stand: its file read and placed now, once, and each
                     // stored run of it given its ids' lengths of today.
                     if !read.contains(path) {
-                        print::place_listed(cx, root, prints, wanted, scratch, frame, &mut shown.listed[first..], |path, bytes| out.source(path, bytes), |at_path| at_path == Some(path))?;
+                        print::place_listed(root, prints, wanted, scratch, frame, &mut shown.listed[first..], |path, bytes| out.source(path, bytes), |at_path| at_path == Some(path))?;
                         read.insert(path);
                         for (&plan, &(of, from, past)) in plans.iter().zip(runs.iter()) {
                             if of != Some(path) {
@@ -2416,7 +2404,7 @@ impl<'p, 'm, 'a, 's, 'f> Files<'f, Capture<'m, 'a, 's, 'f>> for Sectioned<'p, 'm
                             take_lengths(listed, ids_of(self.ids, &row)?, ids.get(at..).ok_or_else(|| print::section_key_missed(path))?, path)?;
                         }
                     }
-                    self.draw_section(cx, root, key, path, which, scratch, shown, out)?;
+                    self.draw_section(root, key, path, which, scratch, shown, out)?;
                 }
             }
         }
@@ -2486,10 +2474,10 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
 
     /// Only after scope, owed, replayability and the observation certificate have stood.
     /// A miss (including a caller requiring the listing) writes no byte.
-    pub(crate) fn certified(&self, cx: &Cx, lines: Key, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &Out) -> Result<Option<Tally>, CliError> {
+    pub(crate) fn certified(&self, lines: Key, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &Out<'_>) -> Result<Option<Tally>, CliError> {
         let hit = self.previous.filter(|old| shown.ready_to_replay() && old.matches(lines, shown.presentation(&self.tools)));
         match hit {
-            Some(old) => Ok(Some(old.replay(shown, frame, |bytes| Ok(out.write_all(cx, bytes)?))?)),
+            Some(old) => Ok(Some(old.replay(shown, frame, |bytes| write_out(out, bytes))?)),
             None => Ok(None),
         }
     }
@@ -2498,14 +2486,14 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
     /// opens the semantic lines record. A damaged semantic record takes the command's
     /// ordinary named Unreadable path before any bytes have been transferred.
     pub(crate) fn standing<D: blaze_core::Driver, S: crate::store::Sharing>(
-        &self, cx: &Cx, root: &Dir<ReadWrite>, store: &mut crate::store::CommandStore<'m, '_, D, S>,
-        lines: Key, shown: &mut print::Shown<'f>, alloc: SharedAlloc<'_>, frame: &'f Frame, out: &Out,
+        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, D, S>,
+        lines: Key, shown: &mut print::Shown<'f>, alloc: SharedAlloc<'_>, frame: &'f Frame, out: &Out<'_>,
     ) -> Result<Result<Tally, crate::engine_answer::Unreadable>, CliError> {
-        if let Some(tally) = self.certified(cx, lines, shown, frame, out)? {
+        if let Some(tally) = self.certified(lines, shown, frame, out)? {
             return Ok(Ok(tally));
         }
-        match crate::engine_answer::load_lines_in(cx, store, lines, frame, alloc)? {
-            Ok(last) => Ok(Ok(self.new_view(cx, root, store, lines, &last, shown, alloc, frame, out)?)),
+        match crate::engine_answer::load_lines_in(store, lines, frame, alloc)? {
+            Ok(last) => Ok(Ok(self.new_view(root, store, lines, &last, shown, alloc, frame, out)?)),
             Err(why) => Ok(Err(why)),
         }
     }
@@ -2513,25 +2501,25 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
     /// A new view, a listing for fixes, and a legacy BEF3 record can all be served
     /// from semantics without planning a task. A BEF3 key alone cannot certify placement.
     pub(crate) fn new_view<D: blaze_core::Driver, S: crate::store::Sharing>(
-        &self, cx: &Cx, root: &Dir<ReadWrite>, store: &mut crate::store::CommandStore<'m, '_, D, S>,
-        lines: Key, last: &Last<'_, '_>, shown: &mut print::Shown<'f>, alloc: SharedAlloc<'_>, frame: &'f Frame, out: &Out,
+        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, D, S>,
+        lines: Key, last: &Last<'_, '_>, shown: &mut print::Shown<'f>, alloc: SharedAlloc<'_>, frame: &'f Frame, out: &Out<'_>,
     ) -> Result<Tally, CliError> {
         let Some(placement) = last.placement.filter(|_| shown.ready_to_replay()) else {
-            let tally = print_all(cx, root, last.blocks(), shown, alloc, frame, out)?;
-            crate::engine_head_notes::print_grouped(cx, last.blocks(), shown, frame, out)?;
+            let tally = print_all(root, last.blocks(), shown, alloc, frame, out)?;
+            crate::engine_head_notes::print_grouped(last.blocks(), shown, frame, out)?;
             return Ok(tally);
         };
         let sources = Sources::new(frame);
-        let (tally, pending) = self.draw(cx, root, last.blocks(), &sources, shown, alloc, frame)?;
-        self.publish(cx, store, PlacedLines { key: lines, placement }, pending, out)?;
+        let (tally, pending) = self.draw(root, last.blocks(), &sources, shown, alloc, frame)?;
+        self.publish(store, PlacedLines { key: lines, placement }, pending, out)?;
         Ok(tally)
     }
 
     /// For an edit, prepare both records from the same semantic blocks and raw source
     /// witness. Publish the rendering before the answer's existing final store commit.
     pub(crate) fn render<'a, D: blaze_core::Driver, S: crate::store::Sharing>(
-        &self, cx: &Cx, root: &Dir<ReadWrite>, store: &mut crate::store::CommandStore<'m, '_, D, S>,
-        lines: &Lines<'a>, rows: &mut crate::sweep::Rows<'_>, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &Out,
+        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, D, S>,
+        lines: &Lines<'a>, rows: &mut crate::sweep::Rows<'_>, shown: &mut print::Shown<'f>, frame: &'f Frame, out: &Out<'_>,
     ) -> Result<(Tally, (Key, SVec<'a, u8>)), CliError> {
         let lines = lines.validated()?;
         let sources = Sources::new(frame);
@@ -2539,8 +2527,8 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
             let mut tally = Tally::default();
             if !lines.is_empty() {
                 let sink = ListingOutput { sources: &sources, out };
-                tally = print_all(cx, root, lines.blocks(), shown, lines.alloc, frame, &sink)?;
-                crate::engine_head_notes::print_grouped(cx, lines.blocks(), shown, frame, out)?;
+                tally = print_all(root, lines.blocks(), shown, lines.alloc, frame, &sink)?;
+                crate::engine_head_notes::print_grouped(lines.blocks(), shown, frame, out)?;
                 sources.cover(rows)?;
             }
             let (binding, bytes) = lines.record_for(sources.digest());
@@ -2549,16 +2537,16 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
         // Replay builds the text index at the first finding path. A miss can reuse it.
         // With no blocks, only a sweep above the cap can have too many distinct slots.
         let mut texts: Option<Texts<'f>> = None;
-        if let Some(replayed) = self.try_replay_standing(cx, store, &lines, &mut texts, rows, shown, frame, out)? {
+        if let Some(replayed) = self.try_replay_standing(store, &lines, &mut texts, rows, shown, frame, out)? {
             return Ok(replayed);
         }
         if texts.is_none() && (!lines.is_empty() || rows.rows.len() > MOST_BLOCKS) {
             texts = Some(texts_of(rows, frame)?);
         }
-        let (tally, pending) = self.draw_with(cx, root, lines.blocks(), &sources, shown, lines.alloc, frame, texts.as_ref())?;
+        let (tally, pending) = self.draw_with(root, lines.blocks(), &sources, shown, lines.alloc, frame, texts.as_ref())?;
         sources.cover(rows)?;
         let (binding, bytes) = lines.record_for(pending.placement);
-        self.publish(cx, store, binding, pending, out)?;
+        self.publish(store, binding, pending, out)?;
         Ok((tally, (binding.key, bytes)))
     }
 
@@ -2570,14 +2558,13 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
     #[expect(clippy::too_many_arguments, reason = "render's fast path takes the same handles as render")]
     fn try_replay_standing<'a, D: blaze_core::Driver, S: crate::store::Sharing>(
         &self,
-        cx: &Cx,
         store: &mut crate::store::CommandStore<'m, '_, D, S>,
         lines: &ValidatedLines<'_, 'a>,
         texts: &mut Option<Texts<'f>>,
         rows: &mut crate::sweep::Rows<'_>,
         shown: &mut print::Shown<'f>,
         frame: &'f Frame,
-        out: &Out,
+        out: &Out<'_>,
     ) -> Result<Option<(Tally, (Key, SVec<'a, u8>))>, CliError> {
         const RENEW_SENTINEL: blaze_toolchain::ToolchainId = blaze_toolchain::ToolchainId(*b"blaze-renew-no-toolchain-root\0\0\0");
         if !key_reads_text() {
@@ -2587,7 +2574,7 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
         let Some(old) = self.previous.filter(|old| !old.old_form && old.presentation == presentation) else {
             return Ok(None);
         };
-        let Some(held) = crate::store::Store::get(store, cx, old.lines)? else {
+        let Some(held) = crate::store::Store::get(store, old.lines)? else {
             return Ok(None);
         };
         let Ok(decoded) = crate::store::record_codec::decode_if_envelope_in(
@@ -2614,7 +2601,7 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
             return Ok(None);
         }
         fast_sources.cover(rows)?;
-        let tally = old.replay(shown, frame, |bytes| Ok(out.write_all(cx, bytes)?))?;
+        let tally = old.replay(shown, frame, |bytes| write_out(out, bytes))?;
         if !self.name.is_empty() {
             store.renew(&[self.name.as_str()], RENEW_SENTINEL)?;
         }
@@ -2624,17 +2611,17 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
     /// Prepare the current answer's immutable rendering. The fresh printer
     /// owns ordering, grouping, fix-id widths and counts, including when a drawing stands.
     fn draw<'a, 'b>(
-        &self, cx: &Cx, root: &Dir<ReadWrite>, blocks: impl Iterator<Item = (Name, &'b [u8])> + Clone,
+        &self, root: &Path, blocks: impl Iterator<Item = (Name, &'b [u8])> + Clone,
         sources: &Sources<'f>, shown: &mut print::Shown<'f>, alloc: SharedAlloc<'a>, frame: &'f Frame,
     ) -> Result<(Tally, PendingRender<'a>), CliError> {
-        self.draw_with(cx, root, blocks, sources, shown, alloc, frame, None)
+        self.draw_with(root, blocks, sources, shown, alloc, frame, None)
     }
 
     /// [`ViewSlot::draw`] with each file's text digest (`texts`, [`texts_of`]): a stored file
     /// section whose key stands is written out with its file not read ([`Sectioned`]).
     #[expect(clippy::too_many_arguments, reason = "draw's inputs and the sweep's digests")]
     fn draw_with<'a, 'b>(
-        &self, cx: &Cx, root: &Dir<ReadWrite>, blocks: impl Iterator<Item = (Name, &'b [u8])> + Clone,
+        &self, root: &Path, blocks: impl Iterator<Item = (Name, &'b [u8])> + Clone,
         sources: &Sources<'f>, shown: &mut print::Shown<'f>, alloc: SharedAlloc<'a>, frame: &'f Frame,
         texts: Option<&Texts<'f>>,
     ) -> Result<(Tally, PendingRender<'a>), CliError> {
@@ -2651,8 +2638,8 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
             let Previous { blocks: drawings, files, ids } = previous;
             let sink = Capture { previous: drawings, sources, drawn: RefCell::new(Drawn::new_in(alloc)), section: RefCell::new(None), alloc };
             let mut sections = Sectioned { files: &files, ids: ids.as_slice(), texts, presentation, alloc, replayed: 0 };
-            let tally = print_with(cx, root, blocks.clone(), shown, alloc, frame, &sink, &mut sections, FoldViews)?;
-            crate::engine_head_notes::print_grouped(cx, blocks, shown, frame, &sink)?;
+            let tally = print_with(root, blocks.clone(), shown, alloc, frame, &sink, &mut sections, FoldViews)?;
+            crate::engine_head_notes::print_grouped(blocks, shown, frame, &sink)?;
             (tally, sink.drawn.into_inner())
         };
         tally.rendering = Rendering::Published { blocks: drawn.rows, reused: drawn.reused, bytes: drawn.stream.len(), old_form };
@@ -2688,11 +2675,11 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
     }
 
     fn publish<D: blaze_core::Driver, S: crate::store::Sharing>(
-        &self, cx: &Cx, store: &mut crate::store::CommandStore<'m, '_, D, S>, lines: PlacedLines, pending: PendingRender<'_>, out: &Out,
+        &self, store: &mut crate::store::CommandStore<'m, '_, D, S>, lines: PlacedLines, pending: PendingRender<'_>, out: &Out<'_>,
     ) -> Result<(), CliError> {
         use crate::store::Store as _;
-        pending.deliver(lines, |bytes| Ok(out.write_all(cx, bytes)?), |effect| match effect {
-            RenderWrite::Put(key, parts) => store.put_parts(cx, key, parts),
+        pending.deliver(lines, |bytes| write_out(out, bytes), |effect| match effect {
+            RenderWrite::Put(key, parts) => store.put_parts(key, parts),
             RenderWrite::Pin(key) => store.pin(self.name.as_str(), &[key]),
         })
     }
@@ -2757,11 +2744,9 @@ mod section_tests {
     };
     use blaze_report::frame::Caps;
     use blaze_report::frame::plain::View;
-    use bstd::fs::{Content, Durable};
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::TASK_FRAME;
-    use bstd::path::Path;
-    use bstd::test::BUDGET;
+    use blaze_mem::Tag;
+    use std::io::Write as _;
+    use std::path::Path;
     use std::vec::Vec as Bytes;
 
     const EDITION: blaze_surface::Edition = crate::fix::ITEM_GRAMMAR;
@@ -2812,16 +2797,12 @@ mod section_tests {
     /// One request over the files `now` (the two findings made in `A_RS` and `B_RS`, as the
     /// standing bodies hold them), in the agent's view, through the edit path's renderer
     /// (`ViewSlot::render`'s `draw_with` with the sweep's digests), the last view `previous`.
-    fn pass(io: &Io, now: &[(&str, &str)], previous: Option<&[u8]>) -> Pass {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("request context");
-        let root = io.need_fs().expect("filesystem").root();
-        let out = io.need_out().expect("stdout");
-        let frame = cx.frame();
+    fn pass(root: &Path, now: &[(&str, &str)], previous: Option<&[u8]>) -> Pass {
+        let frame = &Frame::with_reserve(4 << 20, Tag::Diagnostics).expect("request frame");
         let alloc = blaze_own::testing::heap().shared();
-        let printed_before = io.script(|host| host.out.len()).expect("simulated stdout");
         let mut rows = crate::sweep::Rows::new_in(frame);
         for &(path, text) in now {
-            root.publish(&cx, &Path::new(path).unwrap(), Content::bytes(text.as_bytes()), Durable::No).unwrap();
+            std::fs::write(root.join(path), text).expect("source");
             rows.push(crate::sweep::LeafKind::Slot, 0, path, None, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()));
         }
         let mut lines = Lines::builder_in(alloc);
@@ -2835,17 +2816,17 @@ mod section_tests {
         let sources = Sources::new(frame);
         let texts = texts_of(&rows, frame).unwrap();
         let Ok(lines) = lines.validated() else { panic!("invalid placement fixture") };
-        let (tally, pending) = slot.draw_with(&cx, &root, lines.blocks(), &sources, &mut shown, alloc, frame, Some(&texts)).unwrap();
+        let (tally, pending) = slot.draw_with(root, lines.blocks(), &sources, &mut shown, alloc, frame, Some(&texts)).unwrap();
         sources.cover(&mut rows).unwrap();
         let (binding, _) = lines.record_for(pending.placement);
         let mut record = Bytes::new();
-        pending.deliver(binding, |bytes| Ok(out.write_all(&cx, bytes)?), |effect| {
+        let mut out = Bytes::new();
+        pending.deliver(binding, |bytes| out.write_all(bytes).map_err(crate::CliError::Out), |effect| {
             if let RenderWrite::Put(_, parts) = effect {
                 record = parts.concat();
             }
             Ok(())
         }).unwrap();
-        let out = io.script(|host| host.out[printed_before..].to_vec()).expect("simulated stdout");
         Pass { out, record, tally, counts: shown.counts, fixes: shown.fixes.len(), types: shown.types_unchecked, borrows: shown.borrows_unchecked }
     }
 
@@ -2854,12 +2835,13 @@ mod section_tests {
     /// fresh check of the same text in a new home prints. `blind`: the planted key without the
     /// text digest, on the edit path's requests only (the fresh oracle is never planted).
     fn edit_and_revert(blind: bool) -> Result<(), &'static str> {
-        let run = |io: &Io, now: &[(&str, &str)], previous: Option<&[u8]>| if blind { with_a_key_blind_to_text(|| pass(io, now, previous)) } else { pass(io, now, previous) };
-        let home = Io::simulated(SimWorld::new(31, Limits::USUAL));
-        let first = run(&home, &[("a.rs", A_RS), ("b.rs", B_RS)], None);
+        let run = |root: &Path, now: &[(&str, &str)], previous: Option<&[u8]>| if blind { with_a_key_blind_to_text(|| pass(root, now, previous)) } else { pass(root, now, previous) };
+        let home = tempfile::tempdir().expect("home");
+        let first = run(home.path(), &[("a.rs", A_RS), ("b.rs", B_RS)], None);
         assert_eq!((first.tally.tail.placing.placed, first.tally.tail.replayed), (2, 0), "a first request reads and draws both files");
-        let edited = run(&home, &[("a.rs", A_RS_EDITED), ("b.rs", B_RS)], Some(&first.record));
-        let fresh = pass(&Io::simulated(SimWorld::new(32, Limits::USUAL)), &[("a.rs", A_RS_EDITED), ("b.rs", B_RS)], None);
+        let edited = run(home.path(), &[("a.rs", A_RS_EDITED), ("b.rs", B_RS)], Some(&first.record));
+        let fresh_root = tempfile::tempdir().expect("fresh home");
+        let fresh = pass(fresh_root.path(), &[("a.rs", A_RS_EDITED), ("b.rs", B_RS)], None);
         let said = core::str::from_utf8(&fresh.out).unwrap();
         assert!(said.contains(&line_col("a.rs", A_RS_EDITED, "true")), "the oracle prints the error at its line today: {said}");
         assert!(said.contains(&line_col("b.rs", B_RS, "'c'")), "{said}");
@@ -2870,13 +2852,13 @@ mod section_tests {
         assert!(edited.counts == fresh.counts, "a replayed section adds the counts its drawing added");
         assert_eq!((edited.fixes, edited.types, edited.borrows), (fresh.fixes, fresh.types, fresh.borrows));
         assert_eq!(edited.record, fresh.record, "rule 26: the stored view after an edit equals a fresh one in bytes");
-        let reverted = run(&home, &[("a.rs", A_RS), ("b.rs", B_RS)], Some(&edited.record));
+        let reverted = run(home.path(), &[("a.rs", A_RS), ("b.rs", B_RS)], Some(&edited.record));
         if reverted.out != first.out {
             return Err("an old line number was replayed: the revert's lines are not the first request's");
         }
         assert_eq!((reverted.tally.tail.placing.placed, reverted.tally.tail.replayed), (1, 1), "the revert renders the reverted file alone");
         assert_eq!(reverted.record, first.record, "the revert's stored view is the first request's");
-        let unmoved = run(&home, &[("a.rs", A_RS), ("b.rs", B_RS)], Some(&reverted.record));
+        let unmoved = run(home.path(), &[("a.rs", A_RS), ("b.rs", B_RS)], Some(&reverted.record));
         assert_eq!((unmoved.tally.tail.placing.placed, unmoved.tally.tail.replayed, unmoved.tally.tail.placing.drawn), (0, 2, 0), "nothing moved: no file read, both sections replayed");
         assert_eq!(unmoved.out, first.out);
         Ok(())
@@ -2898,9 +2880,7 @@ mod section_tests {
     /// A text digest two sweep rows disagree on is uncertain: its file is drawn, never replayed.
     #[test]
     fn a_path_two_rows_disagree_on_has_no_text_digest() {
-        let io = Io::simulated(SimWorld::new(33, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
-        let frame = cx.frame();
+        let frame = &Frame::with_reserve(4 << 20, Tag::Diagnostics).expect("frame");
         let mut rows = crate::sweep::Rows::new_in(frame);
         let (one, two) = (ContentId::of(crate::sweep::FILE_DOMAIN, A_RS.as_bytes()), ContentId::of(crate::sweep::FILE_DOMAIN, B_RS.as_bytes()));
         rows.push(crate::sweep::LeafKind::Slot, 0, "a.rs", None, one);
@@ -2909,22 +2889,10 @@ mod section_tests {
         // A newer row of the same slot supersedes the older: b.rs is `two`.
         rows.push(crate::sweep::LeafKind::Slot, 0, "b.rs", None, two);
         rows.push(crate::sweep::LeafKind::Slot, crate::sweep::ABSENT, "c.rs", None, ContentId([0; 32]));
-        let gate_id = crate::units::root_marks_gate_id(A_RS.as_bytes());
-        // `ROOT_MARKS` stores `root_marks_gate_id`, not a `FILE_DOMAIN` digest: it must never
-        // collide with a `LeafKind::Slot` digest for `src/lib.rs` (in either push order), nor
-        // fabricate a `FILE_DOMAIN` digest on its own.
-        rows.push(crate::sweep::LeafKind::Manifest, crate::sweep::ROOT_MARKS, "src/lib.rs", None, gate_id);
-        rows.push(crate::sweep::LeafKind::Slot, 0, "src/lib.rs", None, one);
-        rows.push(crate::sweep::LeafKind::Slot, 0, "rev/lib.rs", None, two);
-        rows.push(crate::sweep::LeafKind::Manifest, crate::sweep::ROOT_MARKS, "rev/lib.rs", None, gate_id);
-        rows.push(crate::sweep::LeafKind::Manifest, crate::sweep::ROOT_MARKS, "only_marks.rs", None, gate_id);
         let texts = texts_of(&rows, frame).unwrap();
         assert_eq!(texts.get("a.rs").copied(), Some(None), "two kinds of row, two digests: uncertain");
         assert_eq!(texts.get("b.rs").copied(), Some(Some(two)), "the newest row of a slot is its state");
         assert_eq!(texts.get("c.rs").copied(), None, "an absent slot gives no digest");
-        assert_eq!(texts.get("src/lib.rs").copied(), Some(Some(one)), "ROOT_MARKS manifest row before slot does not clobber FILE_DOMAIN digest");
-        assert_eq!(texts.get("rev/lib.rs").copied(), Some(Some(two)), "ROOT_MARKS manifest row after slot does not clobber FILE_DOMAIN digest");
-        assert_eq!(texts.get("only_marks.rs").copied(), None, "ROOT_MARKS row alone yields no FILE_DOMAIN digest");
     }
 
     /// An older form's view (BER1) is refused as a stand-in, reported and rebuilt (rule 26).
@@ -2950,26 +2918,22 @@ mod section_tests {
     fn unchanged_findings_reuse_prior_lines_with_zero_puts_and_changes_invalidate() -> Result<(), crate::CliError> {
         use crate::store::Store as _;
         use blaze_cas::plain::Settings;
-        let io = Io::simulated(SimWorld::new(37, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("filesystem");
-        let root = fs.root();
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let clock = io.need_clock().expect("clock");
-        let out = io.need_out().expect("stdout");
-        let err = io.need_err().expect("stderr");
+        let folder = tempfile::tempdir().expect("checkout and home");
+        let root = folder.path();
+        let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(root.to_str().expect("UTF-8 root")))).expect("home");
+        let mut stdout = Bytes::new();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &Frame::with_reserve(4 << 20, Tag::Diagnostics).expect("frame");
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, heap.alloc()).expect("store");
-        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = crate::store::CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let answer_name = "engine.zero_rewrite.test";
 
         let make_rows = |files: &[(&str, &str)]| {
             let mut rows = crate::sweep::Rows::new_in(frame);
             for &(path, text) in files {
-                root.publish(&cx, &Path::new(path).unwrap(), Content::bytes(text.as_bytes()), Durable::No).unwrap();
+                std::fs::write(root.join(path), text).expect("source");
                 rows.push(crate::sweep::LeafKind::Slot, 0, path, None, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()));
             }
             rows
@@ -2993,13 +2957,13 @@ mod section_tests {
         let lines1 = make_lines(true, None);
         let mut shown1 = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
         shown1.output_only = true;
-        let out_at1 = io.script(|h| h.out.len()).unwrap();
+        let out_at1 = stdout.len();
         let slot1 = ViewSlot::load(&lent, answer_name, false, &shown1, &tools(), frame).unwrap();
-        let (tally1, (key1, bytes1)) = slot1.render(&cx, &root, &mut store, &lines1, &mut rows1, &mut shown1, frame, &out).unwrap();
-        let stdout1 = io.script(|h| h.out[out_at1..].to_vec()).unwrap();
+        let (tally1, (key1, bytes1)) = slot1.render(root, &mut store, &lines1, &mut rows1, &mut shown1, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))).unwrap();
+        let stdout1 = stdout[out_at1..].to_vec();
         assert!(!bytes1.is_empty(), "cold render encodes the BEFC lines record");
         assert!(matches!(tally1.rendering, Rendering::Published { .. }), "cold render publishes a new view");
-        store.put(&cx, key1, &bytes1).unwrap();
+        store.put(key1, &bytes1).unwrap();
         store.pin("engine.zero_rewrite.test.lines", &[key1]).unwrap();
         lent.commit().unwrap();
 
@@ -3010,10 +2974,10 @@ mod section_tests {
         let mut shown2 = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
         shown2.output_only = true;
         let copied_before = lent.put_tally().copied;
-        let out_at2 = io.script(|h| h.out.len()).unwrap();
+        let out_at2 = stdout.len();
         let slot2 = ViewSlot::load(&lent, answer_name, false, &shown2, &tools(), frame).unwrap();
-        let (tally2, (key2, bytes2)) = slot2.render(&cx, &root, &mut store, &lines2, &mut rows2, &mut shown2, frame, &out).unwrap();
-        let stdout2 = io.script(|h| h.out[out_at2..].to_vec()).unwrap();
+        let (tally2, (key2, bytes2)) = slot2.render(root, &mut store, &lines2, &mut rows2, &mut shown2, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))).unwrap();
+        let stdout2 = stdout[out_at2..].to_vec();
         assert_eq!(key2, key1, "unchanged findings reuse the exact prior lines key");
         assert!(bytes2.is_empty(), "zero-rewrite fast path returns 0 bytes to put");
         assert_eq!(lent.put_tally().copied, copied_before, "zero-rewrite fast path copies 0 records into CAS");
@@ -3028,17 +2992,17 @@ mod section_tests {
         let lines3 = make_lines(true, None);
         let mut shown3 = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
         shown3.output_only = true;
-        let out_at3 = io.script(|h| h.out.len()).unwrap();
+        let out_at3 = stdout.len();
         let slot3 = ViewSlot::load(&lent, answer_name, false, &shown3, &tools(), frame).unwrap();
-        let (tally3, (key3, bytes3)) = slot3.render(&cx, &root, &mut store, &lines3, &mut rows3, &mut shown3, frame, &out).unwrap();
-        let stdout3 = io.script(|h| h.out[out_at3..].to_vec()).unwrap();
+        let (tally3, (key3, bytes3)) = slot3.render(root, &mut store, &lines3, &mut rows3, &mut shown3, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))).unwrap();
+        let stdout3 = stdout[out_at3..].to_vec();
         let text3 = core::str::from_utf8(&stdout3).unwrap();
         assert_ne!(key3, key1, "moved line placement changes the BEFC lines key");
         assert!(!bytes3.is_empty(), "invalidated placement re-encodes lines");
         assert!(matches!(tally3.rendering, Rendering::Published { .. }), "moved placement publishes new view");
         assert!(text3.contains(&line_col("a.rs", A_RS_EDITED, "true")), "outputs updated line number: {text3}");
         assert!(!text3.contains(&line_col("a.rs", A_RS, "true")), "does not replay stale line number: {text3}");
-        store.put(&cx, key3, &bytes3).unwrap();
+        store.put(key3, &bytes3).unwrap();
         store.pin("engine.zero_rewrite.test.lines", &[key3]).unwrap();
         lent.commit().unwrap();
 
@@ -3047,16 +3011,16 @@ mod section_tests {
         let lines4 = make_lines(true, Some(b"new unchecked note"));
         let mut shown4 = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
         shown4.output_only = true;
-        let out_at4 = io.script(|h| h.out.len()).unwrap();
+        let out_at4 = stdout.len();
         let slot4 = ViewSlot::load(&lent, answer_name, false, &shown4, &tools(), frame).unwrap();
-        let (tally4, (key4, bytes4)) = slot4.render(&cx, &root, &mut store, &lines4, &mut rows4, &mut shown4, frame, &out).unwrap();
-        let stdout4 = io.script(|h| h.out[out_at4..].to_vec()).unwrap();
+        let (tally4, (key4, bytes4)) = slot4.render(root, &mut store, &lines4, &mut rows4, &mut shown4, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))).unwrap();
+        let stdout4 = stdout[out_at4..].to_vec();
         let text4 = core::str::from_utf8(&stdout4).unwrap();
         assert_ne!(key4, key3, "added note changes the lines key");
         assert!(!bytes4.is_empty(), "added note re-encodes lines");
         assert_eq!(tally4.unchecked, 1, "added note is counted");
         assert!(text4.contains("new unchecked note"), "added note is printed: {text4}");
-        store.put(&cx, key4, &bytes4).unwrap();
+        store.put(key4, &bytes4).unwrap();
         store.pin("engine.zero_rewrite.test.lines", &[key4]).unwrap();
         lent.commit().unwrap();
 
@@ -3065,16 +3029,16 @@ mod section_tests {
         let lines5 = make_lines(false, Some(b"new unchecked note"));
         let mut shown5 = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
         shown5.output_only = true;
-        let out_at5 = io.script(|h| h.out.len()).unwrap();
+        let out_at5 = stdout.len();
         let slot5 = ViewSlot::load(&lent, answer_name, false, &shown5, &tools(), frame).unwrap();
-        let (tally5, (key5, bytes5)) = slot5.render(&cx, &root, &mut store, &lines5, &mut rows5, &mut shown5, frame, &out).unwrap();
-        let stdout5 = io.script(|h| h.out[out_at5..].to_vec()).unwrap();
+        let (tally5, (key5, bytes5)) = slot5.render(root, &mut store, &lines5, &mut rows5, &mut shown5, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))).unwrap();
+        let stdout5 = stdout[out_at5..].to_vec();
         let text5 = core::str::from_utf8(&stdout5).unwrap();
         assert_ne!(key5, key4, "removed finding changes the lines key");
         assert!(!bytes5.is_empty(), "removed finding re-encodes lines");
         assert_eq!(tally5.listed, 1, "only a.rs finding remains");
         assert!(!text5.contains("b.rs"), "removed finding is no longer printed: {text5}");
-        store.put(&cx, key5, &bytes5).unwrap();
+        store.put(key5, &bytes5).unwrap();
         store.pin("engine.zero_rewrite.test.lines", &[key5]).unwrap();
         lent.commit().unwrap();
 
@@ -3082,9 +3046,9 @@ mod section_tests {
         let empty = Lines::builder_in(alloc);
         let mut shown6 = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
         shown6.output_only = true;
-        let out_at6 = io.script(|h| h.out.len()).unwrap();
+        let out_at6 = stdout.len();
         let slot6 = ViewSlot::load(&lent, answer_name, false, &shown6, &tools(), frame).unwrap();
-        let (cold, (key6, bytes6)) = slot6.render(&cx, &root, &mut store, &empty, &mut rows5, &mut shown6, frame, &out).unwrap();
+        let (cold, (key6, bytes6)) = slot6.render(root, &mut store, &empty, &mut rows5, &mut shown6, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))).unwrap();
         let validated_empty = empty.validated()?;
         let (expected_key, expected) = validated_empty.encode(Some(Sources::new(frame).digest()));
         assert_eq!(bytes6.len(), 40);
@@ -3092,7 +3056,7 @@ mod section_tests {
         assert_eq!(key6, expected_key);
         assert!(matches!(cold.rendering, Rendering::Published { blocks: 0, reused: 0, bytes: 0, old_form: false }));
         assert_eq!((cold.listed, cold.unchecked, shown6.counts.errors), (0, 0, 0));
-        store.put(&cx, key6, &bytes6).unwrap();
+        store.put(key6, &bytes6).unwrap();
         store.pin("engine.zero_rewrite.test.lines", &[key6]).unwrap();
         lent.commit().unwrap();
 
@@ -3111,20 +3075,20 @@ mod section_tests {
         shown7.output_only = true;
         let copied = lent.put_tally().copied;
         let slot7 = ViewSlot::load(&lent, answer_name, false, &shown7, &tools(), frame).unwrap();
-        let (warm, (key7, bytes7)) = slot7.render(&cx, &root, &mut store, &empty, &mut rows5, &mut shown7, frame, &out).unwrap();
+        let (warm, (key7, bytes7)) = slot7.render(root, &mut store, &empty, &mut rows5, &mut shown7, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))).unwrap();
         assert!(matches!(warm.rendering, Rendering::Replayed { bytes: 0 }));
         assert_eq!(key7, key6);
         assert!(bytes7.is_empty());
 
         // A listing must supply the semantic bytes even when the same view stands.
         let mut listing = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
-        let (listed, (key, bytes)) = slot7.render(&cx, &root, &mut store, &empty, &mut rows5, &mut listing, frame, &out).unwrap();
+        let (listed, (key, bytes)) = slot7.render(root, &mut store, &empty, &mut rows5, &mut listing, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))).unwrap();
         assert!(matches!(listed.rendering, Rendering::Semantic));
         assert!(listing.listed.is_empty());
         assert_eq!(key, expected_key);
         assert_eq!(bytes.as_slice(), expected.as_slice());
         assert_eq!(lent.put_tally().copied, copied);
-        assert_eq!(io.script(|h| h.out.len()).unwrap(), out_at6);
+        assert_eq!(stdout.len(), out_at6);
 
         // A refused entry invalidates the entire request, even if a later entry fits.
         let mut refused = Lines::builder_in(heap.shared());
@@ -3138,7 +3102,7 @@ mod section_tests {
             Err(error) => return Err(error),
             Ok(_) => return Err(crate::CliError::Text { what: "validation accepted an oversized finding path" }),
         }
-        match slot7.render(&cx, &root, &mut store, &refused, &mut rows5, &mut listing, frame, &out) {
+        match slot7.render(root, &mut store, &refused, &mut rows5, &mut listing, frame, &std::sync::Mutex::new(&mut stdout as &mut (dyn std::io::Write + Send))) {
             Err(crate::CliError::Text { what }) => assert_eq!(what, "oversized finding path"),
             Err(error) => return Err(error),
             Ok(_) => return Err(crate::CliError::Text { what: "rendering accepted an oversized finding path" }),
@@ -3162,7 +3126,7 @@ mod section_tests {
     /// and `decode`, and refuse bit-flips and truncation with typed `LinesError`.
     #[test]
     fn lines_bzr1_selective_compression_round_trips_and_refuses_bit_flips() -> Result<(), crate::CliError> {
-        let frame = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("test frame");
+        let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("test frame");
         let alloc = blaze_own::testing::heap().shared();
 
         // 1. Small record (< 4 KiB): stays raw BEFB/BEFC with zero envelope overhead.
@@ -3236,7 +3200,7 @@ mod section_tests {
 
         // Virtual reservation matching production's bump Frame: doubling Vec growth during
         // decompression of a 65 MiB payload consumes ~2.5-3x bump address space.
-        let frame = Frame::with_reserve(512 << 20, bstd::mem::Tag::Other).expect("512 MiB test frame");
+        let frame = Frame::with_reserve(512 << 20, Tag::Other).expect("512 MiB test frame");
         let alloc = blaze_own::testing::heap().shared();
 
         // Build a valid BEFC Lines record whose uncompressed size exceeds 64 MiB (~65 MiB) using

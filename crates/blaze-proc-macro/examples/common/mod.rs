@@ -12,10 +12,9 @@ use blaze_proc_macro::{
 };
 
 /// The expansion records under the folder `store`, reusing the entry's `fs_root` capability.
-pub(crate) fn expansion_records(fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>, store: &Path) -> io::Result<DirStore> {
+pub(crate) fn expansion_records(_fs_root: &Path, store: &Path) -> io::Result<DirStore> {
     let absolute = std::path::absolute(store)?;
-    let path = absolute.to_str().ok_or_else(|| io::Error::other("non-UTF-8 expansion store"))?;
-    DirStore::expansions_under(fs_root, path).map_err(|e| io::Error::other(e.to_string()))
+    Ok(DirStore::expansions(&absolute))
 }
 
 /// Typed error returned from example entry points so failures exit non-zero cleanly without

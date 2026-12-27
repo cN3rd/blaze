@@ -27,7 +27,6 @@ blaze-proc-macro	22	5	0	0	1
 blaze-remote	0	1	0	0	0
 blaze-scope	0	1	0	0	0
 blaze-shell	17	0	0	0	0
-blaze-std	28	1	0	0	0
 blaze-tokens	0	1	0	0	0
 blaze-typeck	0	1	0	0	0
 blaze-zir	0	1	0	0	0

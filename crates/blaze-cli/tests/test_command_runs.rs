@@ -207,6 +207,26 @@ fn runnable_doctest_reuses_pass_until_source_or_parent_changes() {
 }
 
 #[test]
+fn failing_compile_fail_doctest_is_never_silently_reported_green() {
+    const BAD: &str = "/// ```compile_fail\n/// let x: u32 = 1;\n/// ```\npub fn f() {}\n";
+    const GOOD: &str = "/// ```compile_fail\n/// let x: u32 = \"not a u32\";\n/// ```\n///\n/// ```no_run\n/// let sum: u32 = demo::add(1, 2);\n/// let _ = sum;\n/// ```\n///\n/// ```ignore\n/// this_is_ignored();\n/// ```\npub fn add(a: u32, b: u32) -> u32 { a + b }\n";
+    let manifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n";
+    fixture("compile-fail-doctest", &[("Cargo.toml", manifest), ("src/lib.rs", BAD)], |dir, home| {
+        let bad = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
+        assert_ne!(bad.code, Some(0), "compile_fail that compiles is not green: {}", evidence("failure", &bad));
+        assert!(bad.stdout.contains("compile_fail doctest compiled unexpectedly"), "{}", evidence("unexpectedly compiling doctest", &bad));
+        write_source(&dir.join("src/lib.rs"), GOOD, "valid doctests");
+        let good = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
+        assert_eq!(good.code, Some(0), "{}", evidence("valid compile_fail, no_run, and ignore", &good));
+        assert!(good.stdout.contains("2 passed") && good.stdout.contains("1 ignored"), "{}", evidence("good doctests", &good));
+        write_source(&dir.join("Cargo.toml"), &format!("{manifest}\n[lib]\ndoctest = false\n"), "doctest opt-out");
+        let opted_out = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
+        assert_eq!(opted_out.code, Some(0), "{}", evidence("doctest opt-out", &opted_out));
+        assert!(!opted_out.stdout.contains("compile_fail doctest compiled unexpectedly"), "{}", evidence("opt-out", &opted_out));
+    });
+}
+
+#[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn test_output_capture_modes_are_independent() {
     const SOURCE: &str = r#"

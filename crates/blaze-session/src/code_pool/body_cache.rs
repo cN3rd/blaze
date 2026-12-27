@@ -33,14 +33,14 @@ use blaze_lir::{Op, View};
 use blaze_mem::ArenaLocal;
 use blaze_own::{Alloc, Arc, CachePadded, Headed, SharedAlloc, Vec};
 use blaze_typeck::ItemKey;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 use crate::store::StoreSnapshot;
 
 pub(crate) use blaze_ladder::run::make_one::export_lto::BUILT_LIR_CACHE_MAGIC;
 
 /// Shared inputs to the pre-LTO and Tier-1 LIR cache key.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct LirKeyCtx<'a> {
     pub(crate) producer_digest: LtoProducerId,
     pub(crate) machine: ExportLtoMachine,
@@ -112,23 +112,7 @@ impl LirScratch for L1TileArena {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Ignore {
-    SnapshotProbe,
-    InvalidAirRecord,
-    OptionalInline,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Self::SnapshotProbe => "dependency-air-snapshot: read-only snapshot lookup failed during writeback",
-            Self::InvalidAirRecord => "dependency-air-record: published body failed BZAIR01 verification",
-            Self::OptionalInline => "tier1-inline: splice failed, emit the verified original body",
-        }
-    }
-}
-
+#[derive(Clone)]
 /// Newly encoded `BZAIR01` Stage A record for a `core`/`std`/dependency item, produced on
 /// a parallel worker off the coordinator thread for batched post-walk CAS persistence.
 pub(crate) struct DepBodyIrRecord {
@@ -1122,7 +1106,7 @@ mod tests {
 
         // Compile `caller` WITHOUT cache -> keeps external call to `sym_helper`, empty `inlined_callees`.
         let mut wf = L1TileArena::new();
-        let arena = Arena::new(bstd::mem::Tag::Other);
+        let arena = Arena::new(blaze_mem::Tag::Other);
         let local = arena.local();
 
         // Inject guest exit after decode. No emitter work or partial record may escape,

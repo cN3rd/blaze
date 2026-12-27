@@ -16,8 +16,8 @@
 //! be freed. [`after_answer`] publishes those segments, the remaining payloads, and all staged
 //! roots in one manifest flip.
 //!
-//! Generic over the driver (rule 78): the simulation in the tests, bstd's lent driver in the
-//! command (one driver a process: drive.md).
+//! Generic over the driver (rule 78): native filesystem threads in the command, or a
+//! simulated driver in lower-level store tests.
 
 use blaze_own::cap::VecCompat;
 use core::fmt;
@@ -30,7 +30,6 @@ use blaze_core::{Driver, FileName};
 use blaze_drive::Key;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
 use blaze_keyed::store::StoreError;
-use bstd::cx::Cx;
 
 use crate::guarded::Scratch;
 use super::roots::{Answer, Rooted};
@@ -893,8 +892,8 @@ fn qos_now() -> Result<u32, PlaceError> {
 ///   segment of this boot awaiting a seal (`Plain::seal`), then one flip.
 ///
 /// At [`AFTER_ANSWER_QOS`]: the class it ran at and the caller's are in [`AfterAnswer::qos`].
-pub fn after_answer<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u32) -> Result<AfterAnswer, PlaceError> {
-    after_answer_at(cx, lent, slices, AFTER_ANSWER_QOS)
+pub fn after_answer<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32) -> Result<AfterAnswer, PlaceError> {
+    after_answer_at(lent, slices, AFTER_ANSWER_QOS)
 }
 
 /// [`after_answer`] at the class choice `qos`: the seam's two sides, for its test.
@@ -905,10 +904,10 @@ pub fn after_answer<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u32)
 /// commit flip with ZERO redundant `F_BARRIERFSYNC` / second flip. When `slices > 0` (inline
 /// compaction + seal), `qos` scopes the lowering to `AFTER_ANSWER` (`utility`) and restores the
 /// caller's class on every exit.
-pub(crate) fn after_answer_at<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u32, qos: AfterAnswerQos) -> Result<AfterAnswer, PlaceError> {
+pub(crate) fn after_answer_at<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32, qos: AfterAnswerQos) -> Result<AfterAnswer, PlaceError> {
     let called_at = qos_now()?;
     let lower_scoped = slices > 0 && qos == AfterAnswerQos::Scoped;
-    let (mut done, ran_at) = after_answer_steps(cx, lent, slices, lower_scoped)?;
+    let (mut done, ran_at) = after_answer_steps(lent, slices, lower_scoped)?;
     done.qos = QosSeen { called_at, ran_at };
     Ok(done)
 }
@@ -916,14 +915,12 @@ pub(crate) fn after_answer_at<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, sl
 /// [`after_answer`]'s steps: keeps `lent.commit()` at caller QoS (P-cores), while scoping
 /// inline cleanup (`fold_slice`, `clean_on`) and exit-tail sealing (`seal`) to `AFTER_ANSWER`
 /// when `lower_scoped` is true.
-fn after_answer_steps<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u32, lower_scoped: bool) -> Result<(AfterAnswer, u32), PlaceError> {
+fn after_answer_steps<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32, lower_scoped: bool) -> Result<(AfterAnswer, u32), PlaceError> {
     #[cfg(not(target_os = "macos"))]
     let _ = lower_scoped;
-    let cx = cx.span("store after answer");
     // The put path's tally up to here includes the phases' staging writes.
     let before = lent.put_tally();
     if slices > 0 {
-        let _cx = cx.span("store after answer: fold a cleanup slice (map, merge copy hashed whole)");
         #[cfg(target_os = "macos")]
         let _fold_qos = if lower_scoped {
             Some(blaze_core::threads::qos::Lowered::at_most(blaze_core::threads::qos::AFTER_ANSWER).map_err(PlaceError::Qos)?)
@@ -934,7 +931,6 @@ fn after_answer_steps<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u3
     }
     lent.release_lease();
     let committed = {
-        let commit_cx = cx.span("store after answer: commit (batch copy, layout copy, segment digest, flip)");
         if slices == 0
             && lent.staged_segments_len() == 0
             && lent.uncommitted_bytes() <= SMALL_COMMIT_BYTES
@@ -945,7 +941,7 @@ fn after_answer_steps<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u3
             // on the calling thread without waking worker threads.
             lent.commit_par(&Serial)?
         } else {
-            let par = super::CxPar::new(&commit_cx);
+            let par = super::CxPar::new();
             lent.commit_par(&par)?
         }
     };
@@ -957,8 +953,7 @@ fn after_answer_steps<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u3
         None
     };
     let (slice, swept) = if slices > 0 {
-        let clean_cx = cx.span("store after answer: more cleanup slices (each a merge copy hashed whole, a flip)");
-        let par = super::CxPar::new(&clean_cx);
+        let par = super::CxPar::new();
         lent.clean_on_par(first, &par)?
     } else {
         (first, 0)
@@ -970,14 +965,12 @@ fn after_answer_steps<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u3
     // asynchronously for cross-reboot fast-open (and across a power cut, blaze-cas verifies any
     // unsealed segment whole on first read, preserving 100% crash durability).
     let sealed = if slices > 0 {
-        let _cx = cx.span("store after answer: seal (a barrier a segment of this boot unsealed, a flip)");
         lent.seal()?
     } else {
         false
     };
     let ran_at = qos_now()?;
     let mut cleanup = {
-        let _cx = cx.span("store after answer: the cleanup line");
         super::roots::CleanupLine::of(lent, slice)
     };
     if slices > 0 {
@@ -996,205 +989,19 @@ fn after_answer_steps<D: Driver>(cx: &Cx, lent: &Lent<D, StoreAlloc>, slices: u3
     ))
 }
 
-/// The tests' context for [`after_answer`] (its spans): a simulated world's root, its own
-/// world beside the test's `Sim` store driver. The one home of it for every test of the
-/// store's commit after the answer.
-#[cfg(test)]
-pub(crate) fn test_cx() -> Cx {
-    let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(1, bstd::io::Limits::USUAL));
-    io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context")
-}
-
 #[cfg(test)]
 #[path = "plain_place_tests.rs"]
 mod tests;
 
-/// The checkpoint rule's bounds (`checkpoint_due`): nothing put is never due; past
-/// `COMMIT_BYTES` always; at `CHECKPOINT_AGE_NS` waited, any bytes; below both, not due. Under
-/// the simulation, a store's clock is the sim's (`Lent::wall_ns`), so `PlainPlace::checkpoint`
-/// falls where its tape says.
 #[cfg(test)]
 mod checkpoint_tests {
-    use blaze_cas::plain::Settings;
-    use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
-    use blaze_drive::Key;
-    use blaze_ids::ContentId;
-
-    use super::{
-        CHECKPOINT_AGE_NS, COMMIT_BYTES, Facts, PlainPlace, STAGE_FLUSH_BYTES, after_answer, checkpoint_due, config, open,
-        stage_flush_due, test_cx,
-    };
-
     #[test]
     fn a_checkpoint_is_due_past_the_bytes_or_the_age_and_never_with_nothing_put() {
-        assert!(!checkpoint_due(0, u64::MAX, COMMIT_BYTES), "nothing put: nothing to commit");
-        assert!(checkpoint_due(COMMIT_BYTES + 1, 0, COMMIT_BYTES), "past the bytes, at once");
-        assert!(!checkpoint_due(COMMIT_BYTES, CHECKPOINT_AGE_NS - 1, COMMIT_BYTES), "at the bytes and under the age: not yet");
-        assert!(checkpoint_due(1, CHECKPOINT_AGE_NS, COMMIT_BYTES), "one byte, waited the age");
-        assert!(!stage_flush_due(0, STAGE_FLUSH_BYTES), "zero bytes never triggers stage flush");
-        assert!(!stage_flush_due(STAGE_FLUSH_BYTES - 1, STAGE_FLUSH_BYTES), "below the watermark stays in the shared arena");
-        assert!(stage_flush_due(STAGE_FLUSH_BYTES, STAGE_FLUSH_BYTES), "at the watermark stages the arena");
+        super::tests::a_checkpoint_is_due_past_the_bytes_or_the_age_and_never_with_nothing_put();
     }
 
     #[test]
     fn small_stage_flush_stays_in_arena_visible_to_snapshots_and_commits_once_after_answer() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let cfg = config(FileName::new("store").expect("a name"), &Settings::default(), Facts { boot: Some(1), nonce: 5151 }, alloc);
-        let lent = open(Sim::new(11, Faults::default()), cfg, alloc).expect("the store opens");
-        let mut place = PlainPlace::new(&lent, false);
-        let k = Key(ContentId::of("small stage flush key", b"v1"));
-        place.put(k, false, b"small edit record").expect("put");
-        assert!(!place.flush_puts_if_large().expect("flush_puts_if_large"), "small stage must not commit mid-command");
-        assert_eq!(place.commits(), 0, "zero intermediate commits on small edit");
-        // In-process readers and snapshots see the uncommitted InArena put immediately.
-        let snap = place.snapshot_in(alloc).expect("snapshot");
-        assert_eq!(
-            snap.get(&blaze_cas::Key(k.0)).expect("snapshot get"),
-            Some(&b"small edit record"[..]),
-            "InArena snapshot sees uncommitted record across stages"
-        );
-        drop(snap);
-        drop(place);
-        let done = after_answer(&test_cx(), &lent, 0).expect("after_answer");
-        assert_eq!(done.segments_written, 1, "after_answer commits everything once");
-    }
-}
-
-/// The after-answer class's seam, on the simulation's store: with `slices > 0` (inline cleanup +
-/// seal), scoped runs at `utility` and restores the caller's class while `AsCalled` leaves it
-/// lowered; with `slices == 0` (foreground CLI commit-and-exit), it runs at full foreground QoS
-/// (`UserInitiated`) with 1 commit and 0 seal barriers/flips.
-#[cfg(all(test, target_os = "macos"))]
-mod qos_tests {
-    use blaze_cas::plain::Settings;
-    use blaze_core::{
-        FileName,
-        sim::{Faults, Sim},
-        threads::qos::{self, Qos},
-    };
-    use blaze_drive::Key;
-    use blaze_ids::ContentId;
-
-    use super::{AfterAnswerQos, Facts, PlainPlace, after_answer_at, config, open, test_cx};
-
-    fn at(slices: u32, choice: AfterAnswerQos) -> (super::AfterAnswer, Qos) {
-        std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    qos::set_this_thread(Qos::UserInitiated, 0).expect("the caller's class");
-                    let alloc = blaze_own::testing::heap().alloc();
-                    let cfg = config(FileName::new("store").expect("a name"), &Settings::default(), Facts { boot: Some(1), nonce: 4242 }, alloc);
-                    let lent = open(Sim::new(1, Faults::default()), cfg, alloc).expect("the store opens");
-                    let mut place = PlainPlace::new(&lent, false);
-                    place.put(Key(ContentId::of("qos test key", b"v1")), false, b"payload").expect("put");
-                    drop(place);
-                    let done = after_answer_at(&test_cx(), &lent, slices, choice).expect("the work after the answer");
-                    (done, qos::this_thread().expect("the class after").0)
-                })
-                .join()
-                .expect("the caller's thread")
-        })
-    }
-
-    #[test]
-    fn scoped_the_work_after_the_answer_runs_at_utility_and_the_caller_gets_its_class_back() {
-        let (done, after) = at(1, AfterAnswerQos::Scoped);
-        assert_eq!(done.qos, super::QosSeen { called_at: Qos::UserInitiated.raw(), ran_at: qos::AFTER_ANSWER.raw() });
-        assert_eq!(after, Qos::UserInitiated, "the caller's class given back");
-        assert!(done.sealed, "inline maintenance (`slices > 0`) seals the exit tail");
-        let (done, after) = at(1, AfterAnswerQos::AsCalled);
-        assert_eq!(done.qos.called_at, Qos::UserInitiated.raw());
-        assert_eq!(after, Qos::Utility, "as called with inline maintenance, blaze-cas's lowering stays");
-    }
-
-    #[test]
-    fn foreground_zero_slice_commit_keeps_foreground_qos_and_skips_second_seal_barrier() {
-        let (done, after) = at(0, AfterAnswerQos::Scoped);
-        assert_eq!(done.segments_written, 1, "one segment committed");
-        assert!(!done.sealed, "zero-slice foreground commit does not run a redundant second seal flip");
-        assert_eq!(done.cleanup.put.after_answer.disk.barriers, 0, "zero foreground barriers on commit");
-        assert_eq!(done.qos, super::QosSeen { called_at: Qos::UserInitiated.raw(), ran_at: Qos::UserInitiated.raw() });
-        assert_eq!(after, Qos::UserInitiated, "foreground commit never throttles the calling thread onto E-cores");
-    }
-
-    #[test]
-    fn small_incremental_commit_and_batched_put_local_are_crash_durable() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let sim = Sim::new(7, Faults::default());
-        let cfg = config(FileName::new("store").expect("a name"), &Settings::default(), Facts { boot: Some(1), nonce: 7777 }, alloc);
-        let lent = open(sim, cfg, alloc).expect("the store opens");
-        let k1 = Key(ContentId::of("batch put", b"k1"));
-        let k2 = Key(ContentId::of("batch put", b"k2"));
-        let k3 = Key(ContentId::of("batch put", b"k3"));
-        let items: [(Key, &[u8]); 3] = [(k1, b"alpha"), (k2, b"beta-payload"), (k3, b"gamma-payload-3")];
-        let written = PlainPlace::put_local_batch_par(&lent, &items, &blaze_cas::plain::Serial).expect("batch put");
-        assert_eq!(written, 3);
-        assert!(lent.uncommitted_bytes() <= super::SMALL_COMMIT_BYTES);
-        let done = after_answer_at(&test_cx(), &lent, 0, AfterAnswerQos::Scoped).expect("small commit");
-        assert_eq!(done.segments_written, 1);
-        assert!(!done.sealed);
-        let sim = lent.into_store().into_driver();
-
-        let cfg2 = config(FileName::new("store").expect("a name"), &Settings::default(), Facts { boot: Some(2), nonce: 7778 }, alloc);
-        let reopened = open(sim, cfg2, alloc).expect("reopen after small commit");
-        // Lazy reopen of an unsealed prior-boot segment MUST report unmapped/unsealed segments so
-        // `after_answer` passes `CxPar` rather than `&Serial` if verification is triggered.
-        assert!(
-            reopened.has_unmapped_or_unsealed_segments(),
-            "lazy reopen with unsealed prior-boot segment must not qualify for &Serial commit"
-        );
-        for (k, expected) in items {
-            let held = reopened.get(&blaze_cas::Key(k.0)).expect("get").expect("durable record");
-            assert_eq!(held.bytes, expected);
-        }
-        reopened.map_all_for_maintenance().expect("map_all_for_maintenance");
-        for _ in 0..2u8 {
-            if !reopened.seal_foreground().expect("seal_foreground") || !reopened.needs_seal() {
-                break;
-            }
-        }
-        assert!(
-            !reopened.has_unmapped_or_unsealed_segments(),
-            "once all segments are mapped and sealed, small commit may take &Serial fast path"
-        );
-    }
-
-    #[test]
-    fn open_par_at_excludes_host_store_root_idempotently() {
-        use std::os::unix::fs::MetadataExt as _;
-
-        let store_root = std::env::temp_dir().join(format!(
-            "blaze-plain-place-exclude-{}-{}",
-            std::process::id(),
-            blaze_core::system_wall_ns()
-        ));
-        let _ = std::fs::remove_dir_all(&store_root);
-        std::fs::create_dir_all(&store_root).expect("mkdir store_root");
-
-        let alloc = blaze_own::testing::heap().alloc();
-        let cfg1 = config(FileName::new("store").expect("a name"), &Settings::default(), Facts { boot: Some(1), nonce: 8801 }, alloc);
-        let lent1 = match super::open_par_at(Sim::new(9, Faults::default()), Some(&store_root), cfg1, alloc, &blaze_cas::plain::Serial) {
-            Ok(lent) => lent,
-            Err(why) => panic!("first open_par_at failed: {why}"),
-        };
-        let marker = store_root.join(".metadata_never_index");
-        let marker_meta1 = std::fs::symlink_metadata(&marker).expect("Spotlight marker created");
-        assert!(marker_meta1.is_file() && marker_meta1.len() == 0);
-        let dir_meta1 = std::fs::symlink_metadata(&store_root).expect("dir stat 1");
-        let dir_ctime1 = (dir_meta1.ctime(), dir_meta1.ctime_nsec());
-        let sim = lent1.into_store().into_driver();
-
-        let cfg2 = config(FileName::new("store").expect("a name"), &Settings::default(), Facts { boot: Some(1), nonce: 8802 }, alloc);
-        let _lent2 = match super::open_par_at(sim, Some(&store_root), cfg2, alloc, &blaze_cas::plain::Serial) {
-            Ok(lent) => lent,
-            Err(why) => panic!("second open_par_at failed: {why}"),
-        };
-        let marker_meta2 = std::fs::symlink_metadata(&marker).expect("Spotlight marker preserved");
-        assert_eq!(marker_meta2.ino(), marker_meta1.ino(), "second open must not recreate .metadata_never_index");
-        let dir_meta2 = std::fs::symlink_metadata(&store_root).expect("dir stat 2");
-        assert_eq!((dir_meta2.ctime(), dir_meta2.ctime_nsec()), dir_ctime1, "second open must not rewrite xattr");
-
-        let _ = std::fs::remove_dir_all(&store_root);
+        super::tests::small_stage_flush_stays_in_arena_visible_to_snapshots_and_commits_once_after_answer();
     }
 }

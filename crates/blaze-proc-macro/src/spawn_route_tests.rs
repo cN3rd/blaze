@@ -19,7 +19,7 @@ use crate::TestValue;
 use crate::guarded::{Scratch, guard};
 use blaze_build_script::spawn::{Executor, Files, MACHINE_V1, NoSandbox, Personality, SpawnAnswer, SpawnRefused, SpawnRequest, Status, Tool, Written};
 
-use crate::record::{DirStore, native_world};
+use crate::record::DirStore;
 use crate::sandbox::Read;
 use crate::script::{ScriptError, ScriptWhy};
 use crate::script_sandbox::{Refusal, Script, ScriptSandbox, SpawnRefusal, Tree};
@@ -419,8 +419,7 @@ fn recorded_answers_a_second_time_without_the_inner_executor() {
     let store = std::env::temp_dir().join(format!("blaze-spawn-records-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&store);
     std::fs::create_dir_all(&store).required("a temporary folder");
-    let (io, root) = native_world(&store).unwrap_or_else(|error| panic!("the records' world: {error}"));
-    let records = DirStore::build_scripts(io.spawner(), io.boot().ok(), &root);
+    let records = DirStore::build_scripts(&store);
     let calls = AtomicU32::new(0);
     let recorded = Recorded { inner: Counting { calls: &calls }, records: &records };
     let bytes = {

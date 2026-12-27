@@ -13,8 +13,8 @@
 //! `Errors`, `Untyped` and `Typed` rows.
 
 use super::engine_answer_rows_tests::with_store;
-use super::engine_check_tests::engine_from;
-use super::{Io, Limits, MANIFEST, SimWorld, engine_check, write};
+use super::engine_check_tests::{TestWorld, engine_from, write_world as write};
+use super::{MANIFEST, engine_check};
 
 use blaze_drive::{Kind, Name};
 use blaze_engine::Stage;
@@ -51,31 +51,31 @@ fn a_class_is_one_rule_over_a_task_s_findings_rules() {
 }
 
 /// One crate: `good` clean, `bad` with a type error.
-fn one_crate(io: &Io, good: &str) {
+fn one_crate(io: &TestWorld, good: &str) {
     write(io, "Cargo.toml", MANIFEST);
     write(io, "src/lib.rs", &format!("pub fn good() -> u8 {{\n    {good}\n}}\n\npub fn bad() -> u8 {{\n    true\n}}\n"));
 }
 
 /// The facts record's payload of every `BodyCheck` name of the stored answer, by name: found
 /// through the answer's record map and the store, as a later command finds it.
-fn stored_facts(io: &Io) -> std::vec::Vec<(Name, std::vec::Vec<u8>)> {
-    with_store(io, |cx, store, opts, _| {
-        let frame = cx.frame();
+fn stored_facts(io: &TestWorld) -> std::vec::Vec<(Name, std::vec::Vec<u8>)> {
+    with_store(io, |store, opts, _| {
+        let frame = opts.frame;
         let name = crate::engine_answer::root_name(opts.place.checkout, frame);
-        let pointer = match crate::engine_answer::load_pointer(cx, store, &name) {
+        let pointer = match crate::engine_answer::load_pointer(store, &name) {
             Ok(Some(Ok(p))) => p,
             Ok(Some(Err(e))) => panic!("its pointer reads: {e:?}"),
             Ok(None) => panic!("a stored answer"),
             Err(e) => panic!("the store reads: {e:?}"),
         };
-        let (kept, _) = match crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared()) {
+        let (kept, _) = match crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()) {
             Ok(Ok(ans)) => ans,
             Ok(Err(e)) => panic!("its pages read: {e:?}"),
             Err(e) => panic!("the store reads: {e:?}"),
         };
         let mut found = std::vec::Vec::new();
         for (name, key) in kept.records.iter().filter(|(name, _)| name.kind == Kind::BodyCheck) {
-            let held = match store.get(cx, *key) {
+            let held = match store.get(*key) {
                 Ok(Some(h)) => h,
                 Ok(None) => panic!("{name:?}: the answer names a facts record the store lacks"),
                 Err(e) => panic!("the store reads: {e:?}"),
@@ -104,7 +104,7 @@ fn bodies_counts(checked: &engine_check::Checked) -> (usize, usize) {
 /// stored facts equal those of a fresh command on the edited tree (rule 26).
 #[test]
 fn a_body_s_run_facts_are_put_with_its_row_and_stand_with_it() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     one_crate(&io, "1");
     let (_, fresh) = engine_from(&io, 2, true);
     let (entered, puts) = bodies_counts(&fresh);
@@ -139,7 +139,7 @@ fn a_body_s_run_facts_are_put_with_its_row_and_stand_with_it() {
     println!("one-body edit: {entered_edit} bodies entered, {puts_edit} facts records put");
     assert_eq!((entered_edit, puts_edit), (2, 2), "one body edited: its 2 units' rows entered, a facts record put each (D191)");
     let after = stored_facts(&io);
-    let clean = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let clean = TestWorld::new();
     one_crate(&clean, "2");
     let _ = engine_from(&clean, 2, true);
     assert_eq!(after, stored_facts(&clean), "a restore equals a fresh build in bytes (rule 26)");

@@ -30,7 +30,7 @@ use parking_lot::Mutex;
 use blaze_driver::edition::FileEdition;
 use blaze_export::{
     Data, DataPlace, DataWord, Entry, ExportRunner, MaterializeRecordError, MaterializedRecord,
-    Panic as ExportPanic, Platform, RecordFunction, RecordsProgramIn, RunnerError, SequentialExportRunner, Tier,
+    Panic as ExportPanic, Platform, RecordFunction, RecordsProgramIn, RunnerError, RunnerErrorKind, SequentialExportRunner, Tier,
     TlsRuntime, materialize_record_bytes,
 };
 use blaze_tier::record::{RecordView, read as read_record};
@@ -566,21 +566,6 @@ fn atomic_stage_tmp_path(path: &Path, fallback_name: &str) -> PathBuf {
     ))
 }
 
-#[derive(Clone, Copy)]
-enum DiskCacheProbeIgnore {
-    DirUnreadable,
-    EntryUnreadable,
-}
-
-impl bstd::error::Why for DiskCacheProbeIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            Self::DirUnreadable => "native-code-v2-probe-dir: absent or unreadable cache dir falls back to cold warmup",
-            Self::EntryUnreadable => "native-code-v2-probe-entry: unreadable cache dir entry skipped during warmup hint scan",
-        }
-    }
-}
-
 /// Startup directory scan reporting whether `<store>/native-code-v2/` already holds a persisted
 /// host-toolchain shard for `[BuildScript, ProcMacro]` so `ScriptQueue` can fan out steady-state
 /// concurrent compiles immediately at `t = 0` on warm stores (still guarded by `CompileGate` if
@@ -690,14 +675,14 @@ fn native_dep_scope_cache_path(
 /// Bounded wait cap for callers queued on [`CompileGate`] (Rule 18).
 /// On 3-vCPU runners (`macos-15`) where `steady_worker_budget(3)` serializes native modules one at
 /// a time, a cold workspace wave can queue 10+ build scripts and proc-macros sequentially; 1800s
-/// bounds stalls while preventing spurious queue timeouts (always clamped by `cx.deadline()`).
+/// bounds stalls while preventing spurious queue timeouts.
 const COMPILE_GATE_WAIT: core::time::Duration = core::time::Duration::from_secs(1800);
 
-struct ModuleWaitClock<'a>(&'a bstd::clock::Clock);
+struct ModuleWaitClock(std::time::Instant);
 
-impl blaze_core::wait::Clock for ModuleWaitClock<'_> {
+impl blaze_core::wait::Clock for ModuleWaitClock {
     fn now(&self) -> core::time::Duration {
-        self.0.now().since_start()
+        self.0.elapsed()
     }
 }
 
@@ -796,24 +781,27 @@ impl CompileGate {
 
     fn acquire_capped<'a>(
         &'a self,
-        cx: &bstd::cx::Cx,
-        clock: &bstd::clock::Clock,
         total_workers: usize,
         max_budget: Option<usize>,
+    ) -> Result<CompileGateGuard<'a>, SelfCompileError> {
+        self.acquire_capped_with_wait(total_workers, max_budget, COMPILE_GATE_WAIT)
+    }
+
+    fn acquire_capped_with_wait<'a>(
+        &'a self,
+        total_workers: usize,
+        max_budget: Option<usize>,
+        wait: core::time::Duration,
     ) -> Result<CompileGateGuard<'a>, SelfCompileError> {
         let shared = self.shared;
         let total = total_workers.clamp(1, crate::code_pool::MAX_WORKERS);
         let steady = max_budget.map_or_else(|| steady_worker_budget(total), |b| b.clamp(1, total));
         let cold = max_budget.unwrap_or(total).clamp(1, total);
-        let wait_clock = ModuleWaitClock(clock);
-        let cap = blaze_core::wait::Deadline::after(
+        let wait_clock = ModuleWaitClock(std::time::Instant::now());
+        let deadline = blaze_core::wait::Deadline::after(
             blaze_core::wait::Clock::now(&wait_clock),
-            COMPILE_GATE_WAIT,
+            wait,
         );
-        let deadline = match cx.deadline().finite() {
-            Some(cx_dl) if cx_dl.get() < cap.get() => cx_dl,
-            Some(_) | None => cap,
-        };
         let mut parker: Option<OwnArc<blaze_core::wait::Parker, SharedAlloc<'static>>> = None;
         loop {
             let p = {
@@ -834,8 +822,6 @@ impl CompileGate {
                 inner.waiters.push(OwnArc::clone(p));
                 p
             };
-            let _span = cx.span("native compile: wait compile gate");
-
             let parked = p.park("native compile: wait compile gate", Some(deadline), &wait_clock);
             // Ready waiters were drained before unpark. A deadline or a kernel error
             // can instead leave our registration behind while the leader is busy.
@@ -870,7 +856,7 @@ impl CompileGate {
 ///
 /// Warm proc-macro-only commands never reach `native_module_compile` and pay zero sysroot hashing.
 /// Cold proc-macro compiles coalesce onto ONE `DepLinuxNativeRun` per active wave via
-/// `bstd::sync::Once`, revalidate the live Linux host sysroot via [`Self::verify_unchanged`] before
+/// a single-flight slot, revalidate the live Linux host sysroot via [`Self::verify_unchanged`] before
 /// publishing, and remove the jobserver FIFO cleanly on wave drop.
 struct DepLinuxNativeRun {
     shelf: blaze_own::String<SharedAlloc<'static>>,
@@ -887,7 +873,7 @@ struct DepLinuxNativeRun {
     shim: blaze_own::String<SharedAlloc<'static>>,
     deadline: core::time::Duration,
     jobs: blaze_proc_macro::jobserver::Jobserver,
-    fs_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
+    fs_root: PathBuf,
     raw_sysroot_dir: blaze_own::String<SharedAlloc<'static>>,
     raw_lib_dir: Option<blaze_own::String<SharedAlloc<'static>>>,
     raw_dynamic_linker: Option<blaze_own::String<SharedAlloc<'static>>>,
@@ -979,7 +965,7 @@ fn open_dep_linux_native_run(
     store: &Path,
     host: &str,
     workers: u32,
-    fs_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
+    fs_root: PathBuf,
     host_env: NativeHostEnv<'_>,
     heap: &'static blaze_own::Heap,
     shared: SharedAlloc<'static>,
@@ -1470,17 +1456,17 @@ struct NativeWaveCache {
     script_runtime: Mutex<Option<(PathBuf, Arc<ScriptRuntime>)>>,
     /// Lazily initialized wave-scoped Linux host native runner used ONLY when a cold proc-macro
     /// dependency build script runs on Linux and the command deferred `env.linux_sysroot` (Rule 51).
-    linux_native_run: bstd::sync::Once<
+    linux_native_run: std::sync::OnceLock<
         Result<OwnArc<DepLinuxNativeRun, SharedAlloc<'static>>, DepLinuxNativeRunError>,
     >,
     /// Lightweight clang-free Linux host native runner for pure-Rust `VerifiedSafe` dependency
     /// build scripts when the 1.83 GiB clang archive is not yet unpacked on disk (Rule 3, Rule 51).
-    safe_linux_native_run: bstd::sync::Once<
+    safe_linux_native_run: std::sync::OnceLock<
         Result<OwnArc<DepLinuxNativeRun, SharedAlloc<'static>>, DepLinuxNativeRunError>,
     >,
     /// Wave-shared scanned host stdlib `staged_api` feature rows so multiple proc-macro compiles
     /// in the same wave do not re-scan every toolchain pack (Rule 77).
-    host_feature_rows: bstd::sync::Once<
+    host_feature_rows: std::sync::OnceLock<
         Result<OwnArc<[blaze_build_script::probe::Row], SharedAlloc<'static>>, blaze_own::String<SharedAlloc<'static>>>,
     >,
 }
@@ -1507,9 +1493,9 @@ impl NativeWaveCache {
             sysroot: crate::native_sysroot::HostSysrootSingleflight::new_in(shared),
             _sysroot_lease: crate::native_sysroot::acquire_command_lease(),
             script_runtime: Mutex::new(None),
-            linux_native_run: bstd::sync::Once::new("native_compile.wave.linux_native_run"),
-            safe_linux_native_run: bstd::sync::Once::new("native_compile.wave.safe_linux_native_run"),
-            host_feature_rows: bstd::sync::Once::new("native_compile.wave.host_feature_rows"),
+            linux_native_run: std::sync::OnceLock::new(),
+            safe_linux_native_run: std::sync::OnceLock::new(),
+            host_feature_rows: std::sync::OnceLock::new(),
         }
     }
 
@@ -1541,7 +1527,7 @@ impl NativeWaveCache {
     fn script_runtime(
         &self,
         store: &Path,
-        fs_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
+        fs_root: PathBuf,
     ) -> Result<Arc<ScriptRuntime>, blaze_proc_macro::script::RuntimeError> {
         let mut guard = self.script_runtime.lock();
         if let Some((_, rt)) = guard.as_ref().filter(|(cached_store, _)| cached_store == store) {
@@ -1555,11 +1541,10 @@ impl NativeWaveCache {
     #[expect(clippy::too_many_arguments, reason = "explicit wave-scoped Linux native runner initialization")]
     fn linux_native_run_for_script(
         &self,
-        cx: &bstd::cx::Cx,
         store: &Path,
         host: &str,
         workers: u32,
-        fs_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
+        fs_root: PathBuf,
         host_env: NativeHostEnv<'_>,
         heap: &'static blaze_own::Heap,
         can_skip_clang_shelf: bool,
@@ -1577,8 +1562,8 @@ impl NativeWaveCache {
         };
         let require_shelf = !use_safe_slot;
         let slot = once
-            .get_or_make(cx, |_init_cx| {
-                Ok::<_, core::convert::Infallible>(open_dep_linux_native_run(
+            .get_or_init(|| {
+                open_dep_linux_native_run(
                     store,
                     host,
                     workers,
@@ -1587,15 +1572,8 @@ impl NativeWaveCache {
                     heap,
                     shared,
                     require_shelf,
-                ))
-            })
-            .map_err(|error| {
-                let msg = blaze_text::text_in(shared, |out| {
-                    use blaze_text::{PutDisplay as _, Writes as _};
-                    out.str("waiting for wave Linux native runner setup: ").put_display(&error)
-                });
-                SelfCompileError::TimedOut(msg)
-            })?;
+                )
+            });
         match slot {
             Ok(run) => Ok(OwnArc::clone(run)),
             Err(err) => Err(SelfCompileError::HostToolUnavailable(err.0.as_str().into())),
@@ -1607,7 +1585,6 @@ impl NativeWaveCache {
     #[expect(clippy::too_many_arguments, reason = "wave feature scan takes host toolchain inputs and separate scratch and shared allocators")]
     fn host_feature_rows_once<'a, 'tc>(
         &self,
-        cx: &bstd::cx::Cx,
         triple: &str,
         tc: &blaze_world::Toolchain<'tc, ShelfFile>,
         tc_packs: &[PackView<'a>],
@@ -1616,24 +1593,12 @@ impl NativeWaveCache {
         alloc: Alloc<'a>,
         shared: SharedAlloc<'static>,
     ) -> Result<&[blaze_build_script::probe::Row], SelfCompileError> {
-        let slot = self
-            .host_feature_rows
-            .get_or_make(cx, |_init_cx| {
-                let scanned = {
-                    scan_host_feature_rows(triple, tc, tc_packs, tc_cfg, arena, alloc)
-                };
-                Ok::<_, core::convert::Infallible>(match scanned {
-                    Ok(rows) => Ok(OwnArc::from_slice_in(rows.as_slice(), shared)),
-                    Err(e) => Err(blaze_own::String::from_str_in(e.as_str(), shared)),
-                })
-            })
-            .map_err(|error| {
-                let msg = blaze_text::text_in(shared, |out| {
-                    use blaze_text::{PutDisplay as _, Writes as _};
-                    out.str("waiting for wave host feature-row scan: ").put_display(&error)
-                });
-                SelfCompileError::TimedOut(msg)
-            })?;
+        let slot = self.host_feature_rows.get_or_init(|| {
+            match scan_host_feature_rows(triple, tc, tc_packs, tc_cfg, arena, alloc) {
+                Ok(rows) => Ok(OwnArc::from_slice_in(rows.as_slice(), shared)),
+                Err(e) => Err(blaze_own::String::from_str_in(e.as_str(), shared)),
+            }
+        });
         match slot {
             Ok(rows) => Ok(rows.as_ref()),
             Err(err) => Err(SelfCompileError::Failed(err.as_str().into())),
@@ -1887,9 +1852,8 @@ pub(crate) fn probe_error_hex(kind: crate::scripts::ProbeErrorKind) -> Hex64 {
 }
 
 /// Computes the deterministic 64-hex probe/pin identity directly from `spawn` and `c_probes`,
-/// bounding any live answerer inspection under `cx`.
+/// inspecting the live answerer before caching its identity.
 pub(crate) fn dep_probe_identity_from_setting(
-    cx: &bstd::cx::Cx,
     host: &str,
     spawn: &SpawnSetting,
     c_probes: Option<&blaze_proc_macro::probe_clang::CProbeSetting>,
@@ -1907,7 +1871,7 @@ pub(crate) fn dep_probe_identity_from_setting(
             }
         }
         Some(blaze_proc_macro::probe_clang::CProbeSetting::Ready(ready)) => {
-            let answerer_id = ready.answerer_id_in_cx(cx, alloc).map_err(|error| {
+            let answerer_id = ready.answerer_id(alloc).map_err(|error| {
                 let msg = blaze_own::text::format(shared, format_args!("computing live C-probe answerer identity: {error}"));
                 crate::scripts::ProbeSetupError::new(crate::scripts::ProbeErrorKind::AnswererIdentity, msg)
             })?;
@@ -1939,13 +1903,12 @@ fn verify_dep_probe_unchanged(
 }
 
 fn revalidate_dep_probes(
-    cx: &bstd::cx::Cx,
     probes: crate::scripts::CommandProbes<'_>,
     expected: Hex64,
     unit_name: &str,
     alloc: Alloc<'_>,
 ) -> Result<(), SelfCompileError> {
-    let current = probes.dep_probe_identity_hex(cx).map_err(|e| {
+    let current = probes.dep_probe_identity_hex().map_err(|e| {
         let msg = blaze_own::text::format(alloc, format_args!("revalidating live C-probe identity of {unit_name}: {e}"));
         SelfCompileError::HostToolUnavailable(msg.as_str().into())
     })?;
@@ -1965,7 +1928,7 @@ fn fold_dep_probes_hex(deps_hex: &str, probes_hex: &str) -> Hex64 {
 pub(crate) fn fold_dep_probes_opt<'f>(
     deps: Option<&str>,
     probes_hex: &str,
-    frame: &'f bstd::mem::Frame,
+    frame: &'f Frame,
 ) -> &'f str {
     let base = deps.unwrap_or("");
     let folded = fold_dep_probes_hex(base, probes_hex);
@@ -2104,8 +2067,6 @@ pub(crate) struct CompileInputs<'a> {
     /// Running binary's producer identities (Rule 21, Rule 52): keys `<store>/native-sysroot-v1/`
     /// and the internal LIR/native code builder.
     pub producers: Producers,
-    /// Monotonic command clock for bounded channel waits and live progress throttling (Rule 75).
-    pub clock: &'a bstd::clock::Clock,
     /// Process heap for `Maker` tables (reclaimed when `Maker` drops).
     pub heap: &'static blaze_own::Heap,
     /// Shared command-level lazy C-probe and derived-fact pin holder.
@@ -2113,7 +2074,7 @@ pub(crate) struct CompileInputs<'a> {
     /// Edge-read host executable dir, offline policy, and TLS cert locations (Rule 75).
     pub host_env: NativeHostEnv<'a>,
     /// Optional pool-slot budget reserved by `engine_scripts` (`1` coordinator thread +
-    /// `reserved.saturating_sub(1)` `CodePool` workers). `None` uses `cx.workers()`.
+    /// `reserved.saturating_sub(1)` `CodePool` workers). `None` uses available parallelism.
     pub worker_budget: Option<usize>,
 }
 
@@ -3056,7 +3017,6 @@ impl<'a, 'p> crate::code_pool::WorkerSource for NativeCompileFactory<'a, 'p> {
     fn open_epoch<'w>(
         &'w self,
         _worker: usize,
-        _wcx: &'w bstd::cx::Cx,
         frame: &'w Frame,
         shared_front: &SharedLazyFrontHandle,
         _procs: crate::job_texts::Procs<'w>,
@@ -3186,7 +3146,7 @@ pub(crate) enum SelfCompileError {
     TimedOut(blaze_own::String<SharedAlloc<'static>>),
     /// A module lease failed before compilation. Keep cancellation and wait-limit
     /// failures distinguishable from lock-file I/O without parsing diagnostics.
-    Flight(crate::single_flight::FlightError),
+    Flight(blaze_cli_store_ops::single_flight::FlightError),
     ProcMacroNamesLimit,
     ProcMacroBytesLimit,
     /// Any compilation, resolution, linking, validation, or publication failure.
@@ -3202,7 +3162,6 @@ pub(crate) fn single_flight_proc_macro<T>(
     native_module_flight(store, CompileMode::ProcMacro, key, probe, compile)
 }
 
-// OsSingleFlight probes before trying the lock and again while holding it.
 fn native_module_flight<T>(
     store: &Path,
     mode: CompileMode,
@@ -3210,7 +3169,7 @@ fn native_module_flight<T>(
     mut probe: impl FnMut() -> Result<Option<T>, SelfCompileError>,
     compile: impl FnOnce() -> Result<T, SelfCompileError>,
 ) -> Result<T, SelfCompileError> {
-    use crate::single_flight::{FlightKey, FlightKind, FlightRunError, OsSingleFlight};
+    use blaze_cli_store_ops::single_flight::{FlightKey, FlightKind, FlightRunError, OsSingleFlight};
     let (kind, domain) = match mode {
         CompileMode::BuildScript => (FlightKind::ScriptKey, "blaze-cli build script flight 1"),
         CompileMode::ProcMacro => (FlightKind::ProcMacroKey, "blaze-cli proc macro flight 1"),
@@ -3297,7 +3256,7 @@ impl SelfCompileError {
     }
 
     pub(crate) fn is_timed_out(&self) -> bool {
-        use crate::single_flight::FlightError;
+        use blaze_cli_store_ops::single_flight::FlightError;
         matches!(self, Self::TimedOut(_) | Self::Flight(FlightError::Cancelled | FlightError::WaitLimit { .. }))
     }
 
@@ -3305,9 +3264,9 @@ impl SelfCompileError {
         matches!(
             self,
             SelfCompileError::StoreError(_)
-                | SelfCompileError::Flight(_)
                 | SelfCompileError::HostToolUnavailable(_)
                 | SelfCompileError::TimedOut(_)
+                | SelfCompileError::Flight(_)
         )
     }
 }
@@ -3352,8 +3311,6 @@ impl From<std::string::String> for SelfCompileError {
 /// Command inputs shared by every recursive build script and proc macro.
 /// The expected probes and live slot belong to the individual compile.
 struct NativeCompile<'a> {
-    cx: &'a bstd::cx::Cx,
-    clock: &'a bstd::clock::Clock,
     store: &'a Path,
     graph: &'a UnitGraph<'a>,
     lock: &'a Lock<'a>,
@@ -3364,7 +3321,6 @@ struct NativeCompile<'a> {
 }
 
 fn with_native_inputs<T>(
-    cx: &bstd::cx::Cx,
     store: &Path,
     checkout: &blaze_proc_macro::script_sandbox::RealRoot,
     inputs: CompileInputs<'_>,
@@ -3379,8 +3335,6 @@ fn with_native_inputs<T>(
     let lock = Lock::read(inputs.lock, alloc)
         .map_err(|e| SelfCompileError::Failed(std::format!("Cargo.lock parse failed: {e}")))?;
     let native = NativeCompile {
-        cx,
-        clock: inputs.clock,
         store,
         graph: &decoded.graph,
         lock: &lock,
@@ -3425,9 +3379,8 @@ fn select_build_script_unit(
 /// Ensures the build-script unit `script_id` (`package version features`) has a compiled native
 /// host executable (`script.bin`) in `<store>/build-script/modules/` and returns its `bin-sha256`
 /// hex digest.
-#[expect(clippy::too_many_arguments, reason = "top-level native build-script entry takes cx, store, compile inputs, unit id, metadata, files/deps, frozen probes, and live slot")]
+#[expect(clippy::too_many_arguments, reason = "top-level native build-script entry takes store, compile inputs, unit id, metadata, files/deps, frozen probes, and live slot")]
 pub(crate) fn compile_build_script(
-    cx: &bstd::cx::Cx,
     store: &Path,
     inputs: CompileInputs<'_>,
     script_id: UnitId,
@@ -3444,7 +3397,7 @@ pub(crate) fn compile_build_script(
             "cannot self-compile build script {package} {version}: no on-disk checkout"
         )));
     };
-    with_native_inputs(cx, store, checkout, inputs, |frame, native| {
+    with_native_inputs(store, checkout, inputs, |frame, native| {
         let mut want_sorted: std::vec::Vec<&str> = features.to_vec();
         want_sorted.sort_unstable();
         let script_id = select_build_script_unit(native.graph, script_id, package, version, &want_sorted, frame)?;
@@ -3616,7 +3569,6 @@ pub(crate) fn probe_script(record: &Path, identity: &str) -> Result<Option<std::
 impl DepScriptProbes<'_> {
     fn freeze(
         self,
-        cx: &bstd::cx::Cx,
         graph: &UnitGraph<'_>,
         id: UnitId,
         mode: CompileMode,
@@ -3633,7 +3585,7 @@ impl DepScriptProbes<'_> {
         let shared = self.shared.ok_or_else(|| SelfCompileError::HostToolUnavailable(
             std::format!("{mode:?} dependency probes unavailable for {name}"),
         ))?;
-        let hex = shared.dep_probe_identity_hex(cx)
+        let hex = shared.dep_probe_identity_hex()
             .map_err(|e| SelfCompileError::HostToolUnavailable(std::format!("{mode:?} dep probe identity of {name}: {e}")))?;
         if let Some(expected) = self.expected_probes {
             verify_dep_probe_unchanged(expected, hex, name, heap.alloc())?;
@@ -3641,9 +3593,9 @@ impl DepScriptProbes<'_> {
         Ok(Some(hex))
     }
 
-    fn verify_before_publish(self, cx: &bstd::cx::Cx, name: &str, alloc: Alloc<'_>) -> Result<(), SelfCompileError> {
+    fn verify_before_publish(self, name: &str, alloc: Alloc<'_>) -> Result<(), SelfCompileError> {
         if let (Some(shared), Some(expected)) = (self.shared, self.expected_probes) {
-            revalidate_dep_probes(cx, shared, expected, name, alloc)?;
+            revalidate_dep_probes(shared, expected, name, alloc)?;
         }
         self.wave.verify_linux_native_run_unchanged(crate::graph::TRIPLE, alloc)
     }
@@ -3658,7 +3610,7 @@ fn ensure_build_script_unit(
     expected_deps: Option<&str>,
     depth: u8,
 ) -> Result<EnsuredScript, SelfCompileError> {
-    let NativeCompile { cx, store, graph, lock, checkout, members, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, lock, checkout, members, producers, heap, .. } = *native;
     if depth > 8 {
         return Err(SelfCompileError::Failed(std::string::String::from(
             "build-script self-compilation recursion limit exceeded",
@@ -3673,7 +3625,7 @@ fn ensure_build_script_unit(
     if unit.kind != UnitKind::BuildScript {
         return Err(SelfCompileError::Failed(std::format!("unit {} is not a build script", script_id.0)));
     }
-    let frozen = dep_probes.freeze(cx, graph, script_id, CompileMode::BuildScript, heap)?;
+    let frozen = dep_probes.freeze(graph, script_id, CompileMode::BuildScript, heap)?;
     if depth == 0 && frozen != dep_probes.expected_probes {
         return Err(SelfCompileError::HostToolUnavailable(std::format!(
             "dependency probe requirements changed for build script {}", unit.name.as_str()
@@ -3732,7 +3684,7 @@ fn ensure_build_script_unit(
                 "build-script inputs changed during native compilation of {}", unit.name.as_str()
             )));
         }
-        probes.verify_before_publish(cx, unit.name.as_str(), heap.alloc())
+        probes.verify_before_publish(unit.name.as_str(), heap.alloc())
     };
     let mut compiled = false;
     let bin_sha256 = ensure_script_record(store, &identity, || {
@@ -3824,7 +3776,7 @@ fn ensure_proc_macro_unit(
     ),
     SelfCompileError,
 > {
-    let NativeCompile { cx, store, graph, lock, checkout, members, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, lock, checkout, members, producers, heap, .. } = *native;
     if depth > 8 {
         return Err(SelfCompileError::Failed(std::string::String::from(
             "proc-macro self-compilation recursion limit exceeded",
@@ -3892,7 +3844,7 @@ fn ensure_proc_macro_unit(
             "proc-macro dep {} {} features not identified: {e}", unit.name.as_str(), unit.version.as_str()
         ))
     })?;
-    let frozen = dep_probes.freeze(cx, graph, pm_id, CompileMode::ProcMacro, heap)?;
+    let frozen = dep_probes.freeze(graph, pm_id, CompileMode::ProcMacro, heap)?;
     let identity = match frozen {
         Some(hex) => identity.with_dep_probes(hex.as_str()),
         None => identity,
@@ -3913,7 +3865,7 @@ fn ensure_proc_macro_unit(
             native, probes, crate::engine_status::SlotHandle::NONE, pm_id, CompileMode::ProcMacro, depth,
             ReadSet::default(),
         )?;
-        probes.verify_before_publish(cx, unit.name.as_str(), heap.alloc())?;
+        probes.verify_before_publish(unit.name.as_str(), heap.alloc())?;
         // Report the same first changed package regardless of hash-table order.
         let mut pins: std::vec::Vec<_> = checkout_digests.iter().collect();
         pins.sort_unstable_by_key(|(pkg, _)| pkg.0);
@@ -3935,7 +3887,6 @@ fn ensure_proc_macro_unit(
 /// library (`module.dylib` on macOS / `module.so` on Linux), atomically publishes
 /// `<store>/proc-macro/modules/<key>`, and returns its `module-sha256` digest.
 pub(crate) fn compile_proc_macro(
-    cx: &bstd::cx::Cx,
     store: &Path,
     inputs: CompileInputs<'_>,
     identity: &blaze_world::procs::MacroIdentity,
@@ -3948,7 +3899,7 @@ pub(crate) fn compile_proc_macro(
             identity.package, identity.version
         )));
     };
-    with_native_inputs(cx, store, checkout, inputs, |_, native| {
+    with_native_inputs(store, checkout, inputs, |_, native| {
         let NativeCompile { graph, lock, .. } = *native;
         // Equal package names, versions and features can still name different
         // sources. Never publish a different source under the caller's key.
@@ -4002,7 +3953,7 @@ pub(crate) fn compile_proc_macro(
         let pm_id = UnitId(pm_raw);
         let wave = acquire_wave_cache(wave_cache_key(blaze_toolchain::PINNED, inputs, checkout), inputs.heap);
         let probes = DepScriptProbes::from_inputs(inputs, &wave).with_expected(expected_probes);
-        if probes.freeze(cx, graph, pm_id, CompileMode::ProcMacro, inputs.heap)? != expected_probes {
+        if probes.freeze(graph, pm_id, CompileMode::ProcMacro, inputs.heap)? != expected_probes {
             return Err(SelfCompileError::HostToolUnavailable(std::format!(
                 "dependency probe requirements changed for proc-macro {}", identity.package
             )));
@@ -4022,7 +3973,7 @@ pub(crate) fn compile_proc_macro(
             }
             Ok(())
         })?;
-        probes.verify_before_publish(cx, &identity.package, inputs.heap.alloc())?;
+        probes.verify_before_publish(&identity.package, inputs.heap.alloc())?;
         let id_text = identity.with_id(blaze_proc_macro::module::identity);
         built.publish_macro(store, &sha256_hex(id_text.as_bytes()), &id_text)
     })
@@ -4275,7 +4226,7 @@ fn run_dep_build_script<'rows>(
     given: &[script_unit::GivenRun<'_>],
     depth: u8,
 ) -> Result<(std::vec::Vec<u8>, Tree, ScriptRoot), SelfCompileError> {
-    let NativeCompile { cx, store, graph, lock, checkout, members, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, lock, checkout, members, producers, heap, .. } = *native;
     let host = crate::graph::TRIPLE;
     let frame = Frame::with_reserve(128 << 20, Tag::Other)
         .map_err(|_| SelfCompileError::StoreError(std::string::String::from("failed to reserve dep build-script frame")))?;
@@ -4365,7 +4316,7 @@ fn run_dep_build_script<'rows>(
         lock, checkout, members, unit.package, unit.root.as_str(), unit.name.as_str(),
     );
     let features: &[&str] = frame.alloc_slice_fill_with(unit.features.len(), |i| unit.features[i].as_str());
-    let spawn_setting = dep_script_spawn_setting(Some(shared.spawn_setting(cx).map_err(|e| failure("spawn pins", e))?));
+    let spawn_setting = dep_script_spawn_setting(Some(shared.spawn_setting().map_err(|e| failure("spawn pins", e))?));
     let source = if dep_probes.reflect_patches == blaze_proc_macro::hook::ComptimePatch::On
         && depth < 8
         && given.is_empty()
@@ -4427,8 +4378,8 @@ fn run_dep_build_script<'rows>(
             },
             alloc,
         );
-        let fs_root = shared.fs_root(cx).map_err(|e| SelfCompileError::HostToolUnavailable(e.detail.as_str().into()))?;
-        let linux_fs_root = blaze_own::Share::share(&fs_root);
+        let fs_root = shared.fs_root().map_err(|e| SelfCompileError::HostToolUnavailable(e.detail.as_str().into()))?;
+        let linux_fs_root = fs_root.clone();
         let rt = dep_probes.wave.script_runtime(store, fs_root).map_err(|e| {
             let msg = blaze_text::text_in(&frame, |out| {
                 use blaze_text::{PutDisplay as _, Writes as _};
@@ -4436,14 +4387,14 @@ fn run_dep_build_script<'rows>(
             });
             SelfCompileError::HostToolUnavailable(msg.as_str().into())
         })?;
-        let c_probes = shared.c_probes(cx).map_err(|e| failure("C probes", e))?;
-        let rustc_probes = shared.rustc_probes(cx, Some(producers)).map_err(|e| failure("rustc probes", e))?;
-        let workers = cx.workers().max(1);
-        let (shared_native_run, wave_linux_native_run) = match shared.native_run_for_script(cx, workers, can_skip_clang_shelf) {
+        let c_probes = shared.c_probes().map_err(|e| failure("C probes", e))?;
+        let rustc_probes = shared.rustc_probes(Some(producers)).map_err(|e| failure("rustc probes", e))?;
+        let workers = u32::try_from(std::thread::available_parallelism().map_or(1, |n| n.get())).unwrap_or(1);
+        let (shared_native_run, wave_linux_native_run) = match shared.native_run_for_script(workers, can_skip_clang_shelf) {
             Ok(run) => (Some(run), None),
             Err(e) if is_deferred_linux_sysroot_error(host, &e) => {
                 let run = dep_probes.wave.linux_native_run_for_script(
-                    cx, store, host, workers, blaze_own::Share::share(&linux_fs_root), dep_probes.host_env, heap, can_skip_clang_shelf,
+                    store, host, workers, linux_fs_root, dep_probes.host_env, heap, can_skip_clang_shelf,
                 )?;
                 (None, Some(run))
             }
@@ -4462,7 +4413,7 @@ fn run_dep_build_script<'rows>(
                 Arc::new(table)
             },
             probes: rustc_probes,
-            c_probes: c_probes.map(|cp| cp.with_cx(cx)),
+            c_probes,
             c_mode: CMode::Deferred,
             mode: Mode::Check,
             native: shared_native_run
@@ -4518,7 +4469,7 @@ fn run_dep_build_script<'rows>(
         )));
     }
     if let Some(expected) = dep_probes.expected_probes {
-        revalidate_dep_probes(cx, shared, expected, unit.name.as_str(), heap.alloc())?;
+        revalidate_dep_probes(shared, expected, unit.name.as_str(), heap.alloc())?;
     }
     if let Some(ref lr) = wave_linux_native_run {
         lr.verify_unchanged(host, heap.alloc())?;
@@ -4537,7 +4488,7 @@ fn compile_unit_to_native(
     depth: u8,
     seed: ReadSet,
 ) -> Result<CompiledNative, SelfCompileError> {
-    let NativeCompile { cx, clock, store, graph, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, producers, heap, .. } = *native;
     let root = graph.units.get(root_unit.index()).ok_or_else(|| {
         SelfCompileError::Failed(std::format!("native root unit {} out of range", root_unit.0))
     })?;
@@ -4614,21 +4565,7 @@ fn compile_unit_to_native(
     let pm_dir_store = if dep_pm_records.is_empty() {
         None
     } else {
-        let shared = dep_probes.shared.ok_or_else(|| {
-            SelfCompileError::HostToolUnavailable(
-                "proc-macro expansion store lacks command fs capability".into(),
-            )
-        })?;
-        let fs_root = shared.fs_root(cx).map_err(|e| {
-            SelfCompileError::HostToolUnavailable(e.detail.as_str().into())
-        })?;
-        let expansions_path = store.join("proc-macro/expansions");
-        let expansions_str = expansions_path.to_str().ok_or_else(|| {
-            SelfCompileError::StoreError("proc-macro expansions path is not UTF-8".into())
-        })?;
-        let ds = blaze_proc_macro::record::DirStore::expansions_under(&fs_root, expansions_str)
-            .map_err(|e| SelfCompileError::StoreError(blaze_proc_macro::record::home_why_str(&e.why).into()))?;
-        Some(ds)
+        Some(blaze_proc_macro::record::DirStore::expansions(store))
     };
     let mut pm_hook = match (&pm_runtime, &pm_dir_store) {
         (Some(rt), Some(ds)) => Some(blaze_proc_macro::hook::ProcMacros::new(
@@ -4655,21 +4592,16 @@ fn compile_unit_to_native(
     // the wave-shared `OwnArc<ResolvedHostSysroot>` via bounded singleflight (no `SYSROOT_INIT_LOCK`).
     let host_triple = crate::graph::TRIPLE;
     let tc_id = blaze_toolchain::PINNED;
-    let needs_bstd = unit_closure_needs_bstd(graph, unit_order.as_slice());
     let tc = crate::native_sysroot::open_host_toolchain(
         store,
         tc_id,
         host_triple,
-        needs_bstd,
         resolve_erased.bump(),
     )?;
     let resolved_sysroot = crate::native_sysroot::resolve_or_load_host_sysroot(
-        cx,
-        clock,
         store,
         host_triple,
         tc_id,
-        needs_bstd,
         &tc,
         producers,
         Some(dep_probes.wave.sysroot()),
@@ -4727,16 +4659,6 @@ fn compile_unit_to_native(
         let _ = hook.keep_all();
     }
     Ok(result)
-}
-
-fn unit_closure_needs_bstd(graph: &UnitGraph<'_>, unit_order: &[UnitId]) -> bool {
-    unit_order.iter().any(|uid| {
-        graph.units.get(uid.index()).map_or(false, |u| {
-            u.name.as_str() == "bstd"
-                || u.crate_name.as_str() == "bstd"
-                || u.deps.iter().any(|d| d.name.as_str() == "bstd")
-        })
-    })
 }
 
 /// Canonical position-independent virtual pack prefix for a crates.io / registry package so
@@ -4976,7 +4898,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
     arena: &'a Arena,
     bump: Bump<'a>,
 ) -> Result<CompiledNative, SelfCompileError> {
-    let NativeCompile { cx, clock, store, graph, lock, members, producers, heap, .. } = *native;
+    let NativeCompile { store, graph, lock, members, producers, heap, .. } = *native;
     let alloc = bump.alloc();
     let host_triple = crate::graph::TRIPLE;
 
@@ -5005,7 +4927,6 @@ fn compile_unit_in<'a, 'tc: 'a>(
             cfg
         };
         dep_probes.wave.host_feature_rows_once(
-            cx,
             host_triple,
             tc,
             tc_packs.as_slice(),
@@ -5402,7 +5323,6 @@ fn compile_unit_in<'a, 'tc: 'a>(
         );
 
         let solved = {
-            let _resolve_span = cx.span("native compile: resolve_kept");
             let scope_sources = WorkerNativeSources::new_in(frozen_sources, &scope_frame);
             let par = CompilePar::new()?;
             let ready = Ready::serial(core::time::Duration::from_secs(120));
@@ -5433,7 +5353,6 @@ fn compile_unit_in<'a, 'tc: 'a>(
         exported_macros = MacroCatalog::encode(exports, heap.alloc())?;
 
         // Freeze records into `frame` so `scope_frame` drops cleanly before native codegen.
-        let _freeze_span = cx.span("native compile: freeze records");
         let shared_alloc = heap.shared();
         let mut keep_records = |names: &'a [u8], items: &'a [u8]| -> Result<(), SelfCompileError> {
             let krate = kept_names.len();
@@ -5766,14 +5685,11 @@ fn compile_unit_in<'a, 'tc: 'a>(
                 }
             }
             let sdk = dep_probes.shared.map(|s| s.sdk());
-            let fs = dep_probes.shared.map(|s| s.fs());
             crate::engine_native::layout_native_module_crates(
-                cx,
                 link_platform,
                 producers.get::<blaze_ids::producer::Native>(),
                 layout_crates.as_slice(),
                 sdk,
-                fs,
                 frame,
                 bump,
             )
@@ -5798,8 +5714,6 @@ fn compile_unit_in<'a, 'tc: 'a>(
     }
 
     let bytes = emit_native_from_records(
-        cx,
-        clock,
         store,
         records,
         keys_slice,
@@ -6509,17 +6423,15 @@ impl CodeStore for WaveCodeStore<'_, '_> {
     }
 }
 
-/// `Cx::scope`-backed parallel [`ExportRunner`] for self-compiled native build-script executables
+/// Scoped parallel [`ExportRunner`] for self-compiled native build-script executables
 /// (`export_par`) and proc-macro shared libraries (`export_dylib_par`): fans out fold hashing,
 /// text copy + ARM64 relocation patching, segment writes, and Mach-O ad-hoc SHA-256 page signing
 /// with zero `unsafe` and bit-for-bit deterministic output (Rule 25).
-struct NativeExportRunner<'c> {
-    cx: &'c bstd::cx::Cx,
+struct NativeExportRunner {
     workers: core::num::NonZeroU32,
-    shared: SharedAlloc<'static>,
 }
 
-impl ExportRunner for NativeExportRunner<'_> {
+impl ExportRunner for NativeExportRunner {
     // The legacy methods cannot report failed joins. Keep them entirely inline.
     fn for_each_chunk_mut<T: Send, F>(&self, out: &mut [T], min_chunk: usize, f: F)
     where
@@ -6535,7 +6447,7 @@ impl ExportRunner for NativeExportRunner<'_> {
         F: Fn(usize, &mut [T]) + Sync,
     {
         let min_chunk = min_chunk.max(1);
-        let active = usize::try_from(self.workers.get().min(self.cx.workers())).unwrap_or(1);
+        let active = usize::try_from(self.workers.get()).unwrap_or(1);
         if active <= 1 || out.len() <= min_chunk {
             if !out.is_empty() {
                 f(0, out);
@@ -6550,28 +6462,21 @@ impl ExportRunner for NativeExportRunner<'_> {
         }
         let chunk_len = out.len() / num_chunks + usize::from(out.len() % num_chunks != 0);
         let f_ref = &f;
-        let scope = self.cx.scope();
-        scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
-        let mut handles = OwnVec::with_capacity_in(num_chunks, self.shared);
-        let mut rest = out;
-        let mut start = 0usize;
-        while !rest.is_empty() {
-            let take = chunk_len.min(rest.len());
-            let (head, tail) = rest.split_at_mut(take);
-            let chunk_start = start;
-            handles.push(scope.may_overlap(
-                "native export: link chunk worker",
-                1 << 20,
-                move |_worker_cx: &bstd::cx::Cx| -> Result<(), core::convert::Infallible> {
-                    f_ref(chunk_start, head);
-                    Ok(())
-                },
-            ));
-            start = start.saturating_add(take);
-            rest = tail;
-        }
-        let joined = crate::build::join_export_workers(self.cx, handles);
-        joined.and(scope.join(self.cx)).map_err(crate::build::runner_error)
+        std::thread::scope(|scope| {
+            let mut handles = std::vec::Vec::with_capacity(num_chunks);
+            for (index, chunk) in out.chunks_mut(chunk_len).enumerate() {
+                handles.push(scope.spawn(move || f_ref(index * chunk_len, chunk)));
+            }
+            let mut panicked = false;
+            for handle in handles {
+                panicked |= handle.join().is_err();
+            }
+            if panicked {
+                Err(RunnerError { scope: "native export", task: "link chunk worker", kind: RunnerErrorKind::Panicked })
+            } else {
+                Ok(())
+            }
+        })
     }
 
     fn map_splits_mut<T: Send, R: Send, F>(
@@ -6598,56 +6503,49 @@ impl ExportRunner for NativeExportRunner<'_> {
     {
         crate::build::validate_splits(buf.len(), splits, results.len())?;
         let num_parts = splits.len().saturating_sub(1);
-        let active = usize::try_from(self.workers.get().min(self.cx.workers())).unwrap_or(1);
+        let active = usize::try_from(self.workers.get()).unwrap_or(1);
         if active <= 1 || num_parts <= 1 {
             SequentialExportRunner.map_splits_mut(buf, splits, results, f);
             return Ok(());
         }
         let num_workers = active.min(num_parts);
         let parts_per_worker = num_parts / num_workers + usize::from(num_parts % num_workers != 0);
-        let f_ref = &f;
-        let scope = self.cx.scope();
-        scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
-        let mut handles = OwnVec::with_capacity_in(num_workers, self.shared);
-        let mut rest_buf = buf;
-        let mut rest_res = results;
-        let mut w_start = 0usize;
-        while w_start < num_parts {
-            let w_end = w_start.saturating_add(parts_per_worker).min(num_parts);
-            let byte_start = splits.get(w_start).copied().unwrap_or(0);
-            let byte_end = splits.get(w_end).copied().unwrap_or(byte_start);
-            let byte_len = byte_end.saturating_sub(byte_start);
-            let res_len = w_end.saturating_sub(w_start);
-            let (buf_head, buf_tail) = rest_buf.split_at_mut(byte_len);
-            let (res_head, res_tail) = rest_res.split_at_mut(res_len);
-            // w_start < w_end <= num_parts == splits.len() - 1.
-            let part_splits = &splits[w_start..=w_end];
-            let base_part = w_start;
-            handles.push(scope.may_overlap(
-                "native export: link reloc worker",
-                1 << 20,
-                move |_worker_cx: &bstd::cx::Cx| -> Result<(), core::convert::Infallible> {
+        std::thread::scope(|scope| {
+            let mut handles = std::vec::Vec::with_capacity(num_workers);
+            let mut rest_buf = buf;
+            let mut rest_res = results;
+            let mut w_start = 0usize;
+            while w_start < num_parts {
+                let w_end = w_start.saturating_add(parts_per_worker).min(num_parts);
+                let byte_start = splits[w_start];
+                let byte_len = splits[w_end] - byte_start;
+                let (buf_head, buf_tail) = rest_buf.split_at_mut(byte_len);
+                let (res_head, res_tail) = rest_res.split_at_mut(w_end - w_start);
+                let part_splits = &splits[w_start..=w_end];
+                let base_part = w_start;
+                let f_ref = &f;
+                handles.push(scope.spawn(move || {
                     let mut cur_buf = buf_head;
-                    let mut prev = part_splits.first().copied().unwrap_or(0);
-                    for (local_i, &end) in part_splits.iter().skip(1).enumerate() {
-                        let len = end.saturating_sub(prev);
-                        let (part_slice, tail) = cur_buf.split_at_mut(len);
-                        let val = f_ref(base_part + local_i, part_slice);
-                        if let Some(slot) = res_head.get_mut(local_i) {
-                            *slot = Some(val);
-                        }
+                    for (local_i, window) in part_splits.windows(2).enumerate() {
+                        let (part_slice, tail) = cur_buf.split_at_mut(window[1] - window[0]);
+                        res_head[local_i] = Some(f_ref(base_part + local_i, part_slice));
                         cur_buf = tail;
-                        prev = end;
                     }
-                    Ok(())
-                },
-            ));
-            rest_buf = buf_tail;
-            rest_res = res_tail;
-            w_start = w_end;
-        }
-        let joined = crate::build::join_export_workers(self.cx, handles);
-        joined.and(scope.join(self.cx)).map_err(crate::build::runner_error)
+                }));
+                rest_buf = buf_tail;
+                rest_res = res_tail;
+                w_start = w_end;
+            }
+            let mut panicked = false;
+            for handle in handles {
+                panicked |= handle.join().is_err();
+            }
+            if panicked {
+                Err(RunnerError { scope: "native export", task: "link reloc worker", kind: RunnerErrorKind::Panicked })
+            } else {
+                Ok(())
+            }
+        })
     }
 }
 
@@ -6747,14 +6645,13 @@ fn compile_err_display(shared: SharedAlloc<'static>, prefix: &str, err: &dyn cor
 }
 
 type NativePosition = Result<(u32, u32), PositionError>;
-type NativePositionSlot = OwnArc<bstd::sync::Once<NativePosition>, SharedAlloc<'static>>;
+type NativePositionSlot = OwnArc<std::sync::OnceLock<NativePosition>, SharedAlloc<'static>>;
 type NativePositionKey = (Option<CrateItemKey>, ItemKey, u32);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PositionError {
     Source(blaze_ladder::seam::PositionGap),
     Records(std::string::String),
-    Wait(bstd::sync::OnceError<core::convert::Infallible>),
 }
 
 impl core::fmt::Display for PositionError {
@@ -6762,7 +6659,6 @@ impl core::fmt::Display for PositionError {
         match self {
             Self::Source(gap) => core::fmt::Display::fmt(gap, f),
             Self::Records(why) => f.write_str(why),
-            Self::Wait(why) => core::fmt::Display::fmt(why, f),
         }
     }
 }
@@ -6799,7 +6695,6 @@ impl SharedNativePosCache {
     #[inline]
     fn resolve(
         &self,
-        cx: &bstd::cx::Cx,
         toolchain: Option<CrateItemKey>,
         item: ItemKey,
         site: u32,
@@ -6809,18 +6704,19 @@ impl SharedNativePosCache {
         let slot = {
             let mut shard = self.shards[Self::shard_index(item, site)].lock();
             OwnArc::clone(shard.entry((toolchain, item, site)).or_insert_with(|| {
-                OwnArc::new_in(bstd::sync::Once::new("native_compile.assemble.position"), self.shared)
+                OwnArc::new_in(std::sync::OnceLock::new(), self.shared)
             }))
         };
         // Module-local errors deduplicate within a single assembly. A failed reader must
         // leave the wave slot empty so a different module can retry with its own reader.
-        let position = slot.get_or_make(cx, |_| {
-            if toolchain.is_some() { resolve().map(Ok) } else { Ok(resolve()) }
-        }).map_err(|why| match why {
-            bstd::sync::OnceError::Stopped(stop) => PositionError::Wait(bstd::sync::OnceError::Stopped(stop)),
-            bstd::sync::OnceError::Failed { error, .. } => error,
-        })?;
-        position.clone()
+        let position = slot.get_or_init(resolve).clone();
+        if toolchain.is_some() && position.is_err() {
+            let mut shard = self.shards[Self::shard_index(item, site)].lock();
+            if shard.get(&(toolchain, item, site)).is_some_and(|held| OwnArc::ptr_eq(held, &slot)) {
+                shard.remove(&(toolchain, item, site));
+            }
+        }
+        position
     }
 }
 
@@ -7105,13 +7001,12 @@ struct NativeAssembly<'s, 'r, 'a, P> {
     position_rows: usize,
     chunk_size: usize,
     parallel: Option<(&'s [usize], &'s SharedNativePosCache)>,
-    next: bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
+    next: blaze_own::CachePadded<core::sync::atomic::AtomicUsize>,
 }
 
 impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
     fn run_worker(
         &self,
-        cx: &bstd::cx::Cx,
         mut emit: impl FnMut(usize, NativeRowResult<'r>),
     ) -> Result<(), SelfCompileError> {
         let reserve = |size, message: &str| {
@@ -7130,15 +7025,9 @@ impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
         )?;
         let mut local = Map::with_hasher_in(FixedState::default(), self.shared);
         loop {
-            let done = with_worker_frame_batch(worker_frame.as_mut(), |wf| {
+            let done = with_worker_frame_batch(worker_frame.as_mut(), |wf| -> Result<bool, SelfCompileError> {
                 let mut worker = None;
-                while self.step_chunk(cx, wf, &mut worker, row_frame.as_mut(), &mut local, &mut emit)? {
-                    if cx.check().is_err() {
-                        return Err(SelfCompileError::TimedOut(blaze_own::String::from_str_in(
-                            "native assemble worker cancelled or timed out",
-                            self.shared,
-                        )));
-                    }
+                while self.step_chunk(wf, &mut worker, row_frame.as_mut(), &mut local, &mut emit)? {
                     if wf.map_or(false, |f| f.used() > NATIVE_ASSEMBLE_WORKER_RESET) {
                         return Ok(false);
                     }
@@ -7153,7 +7042,6 @@ impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
 
     fn step_chunk<'w>(
         &'w self,
-        cx: &bstd::cx::Cx,
         worker_frame: Option<&'w Frame>,
         worker: &mut Option<P::Worker<'w>>,
         mut row_frame: Option<&mut Frame>,
@@ -7198,8 +7086,8 @@ impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
                             result
                         };
                         let pos = match (self.pos_source.toolchain_cache(item), self.parallel) {
-                            (Some((cache, key)), _) => cache.resolve(cx, Some(key), item, site, resolve)?,
-                            (None, Some((_, l2))) => l2.resolve(cx, None, item, site, resolve)?,
+                            (Some((cache, key)), _) => cache.resolve(Some(key), item, site, resolve)?,
+                            (None, Some((_, l2))) => l2.resolve(None, item, site, resolve)?,
                             (None, None) => resolve()?,
                         };
                         local.insert((item, site), pos);
@@ -7251,12 +7139,11 @@ fn scatter_native_assembled_parts<'r>(
     Ok(out)
 }
 
-/// Assembles all walked rows in parallel across `Cx::scope` workers with lock-free work stealing,
+/// Assembles all walked rows in parallel across scoped workers with lock-free work stealing,
 /// per-worker L1 + sharded L2 source-position caching, bounded resettable frames, and exact
 /// ascending `0..N` output ordering (Rule 25, Rule 100).
 #[expect(clippy::too_many_arguments, reason = "parallel native row assembly driver over immutable inputs, worker budget, and position source")]
 fn assemble_native_rows<'r, 'a, P: NativePosSource>(
-    cx: &bstd::cx::Cx,
     workers: core::num::NonZeroU32,
     inputs: &[NativeAssembleInput<'r, 'a>],
     module_name: &str,
@@ -7265,13 +7152,12 @@ fn assemble_native_rows<'r, 'a, P: NativePosSource>(
     pos_source: &P,
     shared: SharedAlloc<'static>,
 ) -> Result<OwnVec<NativeRowResult<'r>, SharedAlloc<'static>>, SelfCompileError> {
-    let _assemble_span = cx.span("native compile: assemble records");
     let row_count = inputs.len();
     if row_count == 0 {
         return Ok(OwnVec::new_in(shared));
     }
     let position_rows = inputs.iter().filter(|i| i.has_positions).count();
-    let active = usize::try_from(workers.get().min(cx.workers()))
+    let active = usize::try_from(workers.get())
         .map_err(|_| static_compile_err("native assembly worker count exceeds usize"))?;
     let worker_count = active.min(row_count).max(1);
     let chunk_size = (row_count / worker_count).clamp(1, NATIVE_ASSEMBLE_CHUNK_SIZE);
@@ -7291,66 +7177,37 @@ fn assemble_native_rows<'r, 'a, P: NativePosSource>(
         position_rows,
         chunk_size,
         parallel: dispatch.as_ref().map(|(order, cache)| (order.as_slice(), cache)),
-        next: bstd::sync::CachePadded::new(core::sync::atomic::AtomicUsize::new(0)),
+        next: blaze_own::CachePadded::new(core::sync::atomic::AtomicUsize::new(0)),
     };
     if !parallel {
         let mut out = OwnVec::with_capacity_in(row_count, shared);
-        assembly.run_worker(cx, |_, row| out.push(row))?;
+        assembly.run_worker(|_, row| out.push(row))?;
         return Ok(out);
     }
 
     let assembly = &assembly;
     let est_per_worker = row_count / worker_count + usize::from(row_count % worker_count != 0);
-    let scope = cx.scope();
-    scope.narrow_workers(workers, bstd::task::Class::Foreground);
-    let mut handles = OwnVec::with_capacity_in(worker_count - 1, shared);
-    for _ in 1..worker_count {
-        handles.push(scope.may_overlap(
-            "native compile: assemble worker",
-            4 << 20,
-            move |wcx| {
+    std::thread::scope(|scope| {
+        let mut handles = std::vec::Vec::with_capacity(worker_count - 1);
+        for _ in 1..worker_count {
+            handles.push(scope.spawn(move || {
                 let mut part = OwnVec::with_capacity_in(est_per_worker, shared);
-                let result = assembly.run_worker(wcx, |idx, row| part.push((idx, row)));
-                Ok::<_, core::convert::Infallible>(result.map(|()| part))
-            },
-        ));
-    }
-
-    let mut parts = OwnVec::with_capacity_in(worker_count, shared);
-    // The coordinator counts toward the cap. Do useful work while the children run,
-    // and always join them, including when the coordinator's own batch fails.
-    let mut part = OwnVec::with_capacity_in(est_per_worker, shared);
-    let mut infra_err = assembly.run_worker(cx, |idx, row| part.push((idx, row))).err();
-    parts.push(part);
-    for handle in handles {
-        match handle.join(cx) {
-            Ok(Ok(part)) => parts.push(part),
-            Ok(Err(err)) => {
-                if infra_err.is_none() {
-                    infra_err = Some(err);
-                }
-            }
-            Err(err) => {
-                infra_err.get_or_insert_with(|| {
-                    SelfCompileError::StoreError(std::format!("native assemble worker task failed: {err}"))
-                });
+                assembly.run_worker(|idx, row| part.push((idx, row))).map(|()| part)
+            }));
+        }
+        let mut parts = OwnVec::with_capacity_in(worker_count, shared);
+        let mut part = OwnVec::with_capacity_in(est_per_worker, shared);
+        let mut infra_err = assembly.run_worker(|idx, row| part.push((idx, row))).err();
+        parts.push(part);
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(part)) => parts.push(part),
+                Ok(Err(err)) => { if infra_err.is_none() { infra_err = Some(err); } }
+                Err(_) => { infra_err.get_or_insert_with(|| static_compile_err("native assemble worker panicked")); }
             }
         }
-    }
-    if let Err(err) = scope.join(cx) {
-        infra_err.get_or_insert_with(|| {
-            SelfCompileError::StoreError(std::format!("native assemble worker scope join failed: {err}"))
-        });
-    }
-    if cx.check().is_err() {
-        return Err(SelfCompileError::TimedOut(blaze_own::String::from_str_in(
-            "native assembly cancelled or timed out", shared,
-        )));
-    }
-    if let Some(err) = infra_err {
-        return Err(err);
-    }
-    scatter_native_assembled_parts(row_count, parts, shared)
+        if let Some(err) = infra_err { Err(err) } else { scatter_native_assembled_parts(row_count, parts, shared) }
+    })
 }
 
 enum WalkRowResult<'a> {
@@ -7535,7 +7392,7 @@ impl crate::code_pool::BatchWalkHost<SelfCompileGrant, ()> for NativeSelfWalkHos
         SelfCompileError::StoreError(std::format!("{msg}"))
     }
 
-    fn cancelled(&self, by: bstd::procs::By) -> SelfCompileError {
+    fn cancelled(&self, by: blaze_core::run_signals::By) -> SelfCompileError {
         SelfCompileError::TimedOut(blaze_text::text_in(self.shared, |out| {
             use blaze_text::Writes as _;
             out.str("native walk interrupted by ").str(by.name())
@@ -7545,8 +7402,6 @@ impl crate::code_pool::BatchWalkHost<SelfCompileGrant, ()> for NativeSelfWalkHos
 
 #[expect(clippy::too_many_arguments, reason = "native ARM64 codegen walk and dylib/exe export over resolved records")]
 fn emit_native_from_records<'a, 'p>(
-    cx: &bstd::cx::Cx,
-    clock: &bstd::clock::Clock,
     store: &Path,
     records: &'a Records<'a>,
     keys: &'a [CrateItemKey],
@@ -7610,11 +7465,8 @@ fn emit_native_from_records<'a, 'p>(
         native_export.map_or(&[], |n| n.items.as_slice());
     let (entry, personality, maker_entry, maker_start, shim_override, dylib_exports) = match artifact {
         NativeArtifact::BuildScript => {
-            let roots = {
-                let _span = cx.span("native compile: run_roots");
-                run_roots(records, lang_crates, builder.settings.panic, native_export_items, infer_frame, heap_alloc, alloc)
-                    .map_err(|e| std::format!("build-script run_roots failed: {e}"))?
-            };
+            let roots = run_roots(records, lang_crates, builder.settings.panic, native_export_items, infer_frame, heap_alloc, alloc)
+                .map_err(|e| std::format!("build-script run_roots failed: {e}"))?;
             for i in 0..roots.len() {
                 let (tabled, name) = roots.row(i);
                 walk.root::<RunError>((tabled, name), WALK_MOST)
@@ -7758,27 +7610,18 @@ fn emit_native_from_records<'a, 'p>(
         dep_shard_paths.push((dep_key, path));
     }
 
-    let total_workers = usize::try_from(cx.workers())
-        .map_err(|_| static_compile_err("native compile worker count exceeds usize"))?
+    let total_workers = std::thread::available_parallelism().map_or(1, |count| count.get())
         .clamp(1, crate::code_pool::MAX_WORKERS);
     let mut next_row = 0usize;
     let effective_worker_budget = {
-        let mut gate_guard = wave.compile_gate().acquire_capped(
-            cx,
-            clock,
-            total_workers,
-            worker_budget_override,
-        )?;
+        let mut gate_guard = wave.compile_gate().acquire_capped(total_workers, worker_budget_override)?;
         let reserved_threads = gate_guard.worker_budget();
         // Reserve 1 thread for this outer `MacroModule` coordinator; spawn up to
         // `reserved_threads - 1` `must_overlap` walk workers on genuinely idle pool threads
         // (`1 + (reserved_threads - 1) == reserved_threads`, zero oversubscription and zero
         // `Pool::reserve` starvation back to single-threaded serial compilation).
         let walk_workers = reserved_threads.saturating_sub(1);
-        let _walk_span = cx.span("native compile: closure walk");
         crate::code_pool::CodePool::run_walk(
-            cx,
-            clock,
             &factory,
             shared_front,
             crate::job_texts::Procs::None,
@@ -7806,7 +7649,7 @@ fn emit_native_from_records<'a, 'p>(
     let results = host.results;
     drop(coord_maker);
 
-    // Assemble native `Function`s and `Data`s in parallel across `Cx::scope` workers, then merge
+    // Assemble native `Function`s and `Data`s in parallel across scoped workers, then merge
     // deterministically in exact ascending `0..N` row order (Rule 25, Rule 100).
     slot.set_label(|dst| {
         let _ = write!(dst, "{module_name} · linking");
@@ -7880,7 +7723,6 @@ fn emit_native_from_records<'a, 'p>(
         crates: ids.crates.as_slice(), toolchain_positions: &wave.toolchain_positions,
     };
     let assembled_rows = assemble_native_rows(
-        cx,
         assembly_workers,
         assemble_inputs.as_slice(),
         module_name,
@@ -7963,15 +7805,10 @@ fn emit_native_from_records<'a, 'p>(
         producer: Some(MODULE_PRODUCER),
     };
 
-    let export_runner = NativeExportRunner {
-        cx,
-        workers: export_workers,
-        shared: shared_alloc,
-    };
+    let export_runner = NativeExportRunner { workers: export_workers };
     let mut out_bytes = { let alloc = heap_alloc; crate::guarded::Scratch::new(alloc) };
     let exported = match dylib_exports {
         Some(exports) => {
-            let _link_span = cx.span("native compile: blaze_export::export_records_dylib_par");
             let install_name = std::format!("@rpath/{NATIVE_MODULE_FILE}");
             ({ let alloc = heap_alloc;
                 blaze_export::export_records_dylib_par(
@@ -7987,7 +7824,6 @@ fn emit_native_from_records<'a, 'p>(
             .map_err(|e| SelfCompileError::export(module_name, "proc-macro native dylib", e))
         }
         None => {
-            let _link_span = cx.span("native compile: blaze_export::export_records_par");
             ({ let alloc = heap_alloc;
                 blaze_export::export_records_par(
                     &program_in,
@@ -8000,16 +7836,6 @@ fn emit_native_from_records<'a, 'p>(
             .map_err(|e| SelfCompileError::export(module_name, "build-script native executable", e))
         }
     };
-    if let Err(stopped) = cx.check() {
-        return Err(SelfCompileError::TimedOut(blaze_text::text_in(shared_alloc, |out| {
-            use blaze_text::{PutDisplay as _, Writes as _};
-            out.str("native export cancelled or timed out: ").put_display(&stopped);
-            if let Err(error) = &exported {
-                out.str("; ").put_display(error);
-            }
-            out
-        })));
-    }
     exported?;
 
     Ok(out_bytes.as_slice().to_vec())
@@ -8382,7 +8208,7 @@ use crate::own_process::TestValue;
     fn exact_script_flight_separates_build_dependencies() {
         use super::{CompiledNative, ensure_script_record, script_identity, sha256_hex};
 
-        let store = tempfile::Builder::new().prefix("blaze-script-deps-").tempdir().unwrap();
+        let store = tempfile::Builder::new().prefix("blaze-script-deps-").tempdir_in(".").unwrap();
         let identity = |deps| script_identity("pkg", "1", &["feature"], super::ScriptRootSource::Checkout("files"), Some(deps), "compiler");
         let first = identity("a");
         let second = identity("b");
@@ -8408,7 +8234,6 @@ use crate::own_process::TestValue;
     #[test]
     fn script_digest_errors_preserve_transient_failures() {
         use super::{SelfCompileError, script_deps_error};
-        use crate::single_flight::FlightError;
         use blaze_proc_macro::script_unit::DepsDigestError;
 
         let frame = blaze_mem::MemError::Exhausted { tag: Tag::Other, reserved: 1, wanted: 2 };
@@ -8418,7 +8243,10 @@ use crate::own_process::TestValue;
             error: SelfCompileError::StoreError("read interrupted".into()),
         };
         assert!(script_deps_error("example", read).is_hole());
-        for flight in [FlightError::WaitLimit { polls: 1 }, FlightError::Cancelled] {
+        for flight in [
+            blaze_cli_store_ops::single_flight::FlightError::WaitLimit { polls: 1 },
+            blaze_cli_store_ops::single_flight::FlightError::Cancelled,
+        ] {
             let err = script_deps_error("example", DepsDigestError::Path {
                 package: LockId(0),
                 error: SelfCompileError::Flight(flight),
@@ -8604,7 +8432,7 @@ use crate::own_process::TestValue;
             let source = ids(first);
             let dest = ids(second);
             assert_eq!(lookup(&source), lookup(&dest));
-            let store = tempfile::Builder::new().prefix("blaze-native-shared-").tempdir().unwrap();
+            let store = tempfile::Builder::new().prefix("blaze-native-shared-").tempdir_in(".").unwrap();
             let path = super::native_code_cache_path(store.path(), &source.producers_digest, &keys, &lang);
             assert_eq!(path, super::native_code_cache_path(store.path(), &dest.producers_digest, &keys, &lang));
             let wave = NativeWaveCache::new_in(heap.shared());
@@ -8733,7 +8561,7 @@ use crate::own_process::TestValue;
     fn x86_64_native_module_bzcode10_record_and_dylib_export() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).must("frame");
+        let frame = Frame::with_reserve(1 << 20, Tag::Other).must("frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let mut emitted = Emitted::new_in(alloc);
@@ -8820,21 +8648,14 @@ use crate::own_process::TestValue;
         let heap = blaze_own::testing::heap();
         let shared = heap.shared();
         let gate = std::sync::Arc::new(CompileGate::new_in(shared));
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(7, bstd::io::Limits::USUAL));
-        let clock = io.clock().must("simulated clock");
-        let cx = io.cx(bstd::test::BUDGET, 2 << 20).must("cx");
-
-        let mut leader = gate.acquire_capped(&cx, &clock, 18, None).must("leader acquires");
+        let mut leader = gate.acquire_capped(18, None).must("leader acquires");
         assert_eq!(leader.worker_budget(), 18);
 
         let entered = std::sync::Arc::new(core::sync::atomic::AtomicBool::new(false));
         let gate_bg = std::sync::Arc::clone(&gate);
         let entered_bg = std::sync::Arc::clone(&entered);
         let worker = std::thread::spawn(move || {
-            let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(8, bstd::io::Limits::USUAL));
-            let clock = io.clock().must("simulated clock");
-            let cx = io.cx(bstd::test::BUDGET, 2 << 20).must("cx");
-            let g = gate_bg.acquire_capped(&cx, &clock, 18, None).must("follower acquires");
+            let g = gate_bg.acquire_capped(18, None).must("follower acquires");
             entered_bg.store(true, core::sync::atomic::Ordering::Release);
             g.worker_budget()
         });
@@ -8854,10 +8675,10 @@ use crate::own_process::TestValue;
         // (`4 * 2 == 8` workers, eliminating the previous `1.02x` serialization where `max == 1`).
         let gate8 = CompileGate::new_in(shared);
         gate8.mark_warmed();
-        let g1 = gate8.acquire_capped(&cx, &clock, 8, None).must("slot 1/4");
-        let g2 = gate8.acquire_capped(&cx, &clock, 8, None).must("slot 2/4");
-        let g3 = gate8.acquire_capped(&cx, &clock, 8, None).must("slot 3/4");
-        let g4 = gate8.acquire_capped(&cx, &clock, 8, None).must("slot 4/4");
+        let g1 = gate8.acquire_capped(8, None).must("slot 1/4");
+        let g2 = gate8.acquire_capped(8, None).must("slot 2/4");
+        let g3 = gate8.acquire_capped(8, None).must("slot 3/4");
+        let g4 = gate8.acquire_capped(8, None).must("slot 4/4");
         assert_eq!([g1.worker_budget(), g2.worker_budget(), g3.worker_budget(), g4.worker_budget()], [2, 2, 2, 2]);
         drop((g1, g2, g3, g4));
     }
@@ -9015,21 +8836,17 @@ use crate::own_process::TestValue;
         let shared = blaze_own::testing::heap().shared();
         let wave = super::NativeWaveCache::new_in(shared);
         let gate = wave.compile_gate();
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(9, bstd::io::Limits::USUAL));
-        let clock = io.clock().must("simulated clock");
-        let cx = io.cx(bstd::test::BUDGET, 2 << 20).must("cx");
-
-        let failed = gate.acquire_capped(&cx, &clock, 18, Some(2)).must("capped leader");
+        let failed = gate.acquire_capped(18, Some(2)).must("capped leader");
         assert_eq!(failed.worker_budget(), 2);
         drop(failed);
-        let mut retry = gate.acquire_capped(&cx, &clock, 18, None).must("retry leader");
+        let mut retry = gate.acquire_capped(18, None).must("retry leader");
         assert_eq!(retry.worker_budget(), 18);
         retry.mark_warmed();
         drop(retry);
 
         // Mode is deliberately absent from the wave gate's API.
-        let bs = gate.acquire_capped(&cx, &clock, 18, None).must("build script");
-        let pm = gate.acquire_capped(&cx, &clock, 18, None).must("proc macro");
+        let bs = gate.acquire_capped(18, None).must("build script");
+        let pm = gate.acquire_capped(18, None).must("proc macro");
         assert_eq!((bs.worker_budget(), pm.worker_budget()), (3, 3));
     }
 
@@ -9039,7 +8856,7 @@ use crate::own_process::TestValue;
 
         let heap = blaze_own::testing::heap();
         let shared = heap.shared();
-        let dir = tempfile::Builder::new().prefix("blaze-native-code-cache-").tempdir().unwrap();
+        let dir = tempfile::Builder::new().prefix("blaze-native-code-cache-").tempdir_in(".").unwrap();
         let tmp = dir.path().join("shard.bin");
 
         let key = CodeKey(ContentId::of("test native code cache key", b"ptr"));
@@ -9155,15 +8972,9 @@ use crate::own_process::TestValue;
             },
         ];
         let graph = host_graph(units, alloc);
-        let store = std::env::temp_dir().join(std::format!(
-            "blaze-issue-2988-neg-ctrl-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&store);
-        std::fs::create_dir_all(&store).must("create temp store");
-        let sim_io = bstd::io::Io::sim(1);
-        let sim_root = sim_io.need_fs().must("sim fs").root();
-        let rt = ScriptRuntime::new(&store, sim_root).must("ScriptRuntime");
+        let dir = tempfile::Builder::new().prefix("blaze-issue-2988-neg-ctrl-").tempdir_in(".").must("temp store");
+        let store = dir.path().join("store");
+        let rt = ScriptRuntime::new(&store, dir.path().to_path_buf()).must("ScriptRuntime");
         let setting = Setting {
             store: &store,
             target: crate::graph::TRIPLE,
@@ -9205,7 +9016,7 @@ use crate::own_process::TestValue;
         use blaze_proc_macro::include_reads::{ReadSet, SIDECAR, Scope, verify_sidecar};
         use std::fs;
 
-        let store = tempfile::Builder::new().prefix("blaze-script-includes-").tempdir().unwrap();
+        let store = tempfile::Builder::new().prefix("blaze-script-includes-").tempdir_in(".").unwrap();
         let root = store.path();
         let identity = "include test";
         let key = sha256_hex(identity.as_bytes());
@@ -9264,7 +9075,7 @@ use crate::own_process::TestValue;
         use blaze_proc_macro::module::{ModuleError, read_module_by_key};
         use std::fs;
 
-        let store = tempfile::Builder::new().prefix("blaze-macro-includes-").tempdir().unwrap();
+        let store = tempfile::Builder::new().prefix("blaze-macro-includes-").tempdir_in(".").unwrap();
         let dir = store.path().canonicalize().must("canonical store");
         let key = super::sha256_hex(b"identity");
         let lookup = || read_module_by_key(&dir, key.clone(), "demo", "1");
@@ -9295,7 +9106,7 @@ use crate::own_process::TestValue;
     #[test]
     fn build_script_module_cache_isolates_distinct_scripts_producers() {
         use super::{probe_script, publish_build_script_module, script_identity, sha256_hex};
-        let store = tempfile::Builder::new().prefix("blaze-script-producer-").tempdir().unwrap();
+        let store = tempfile::Builder::new().prefix("blaze-script-producer-").tempdir_in(".").unwrap();
         let producer = |seed| {
             crate::producers::proc_macro_compiler_id(
                 blaze_ids::producer::Producers::for_tests(seed).get::<blaze_ids::producer::Scripts>(),
@@ -9354,8 +9165,6 @@ use crate::own_process::TestValue;
     #[test]
     fn wave_positions_reuse_only_successful_answers_for_the_same_host_owner() {
         use super::{PositionError, SharedNativePosCache};
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(41, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 2 << 20).must("simulated cx");
         let shared = blaze_own::testing::heap().shared();
         let cache = SharedNativePosCache::new_in(shared);
         let owner = CrateItemKey(ContentId::of("host position", b"core"));
@@ -9363,14 +9172,14 @@ use crate::own_process::TestValue;
         other.0.0[31] ^= 1; // Same prefix and item, distinct full crate identity.
         let item = item_in_crate(owner, 9);
         let failure = PositionError::Records("reader failed".into());
-        assert_eq!(cache.resolve(&cx, Some(owner), item, 7, || Err(failure.clone())), Err(failure));
-        assert_eq!(cache.resolve(&cx, Some(owner), item, 7, || Ok((2, 3))), Ok((2, 3)));
-        assert_eq!(cache.resolve(&cx, Some(owner), item, 7, || panic!("recomputed host site")), Ok((2, 3)));
-        assert_eq!(cache.resolve(&cx, Some(other), item, 7, || Ok((4, 5))), Ok((4, 5)));
-        assert_eq!(cache.resolve(&cx, Some(owner), item, 8, || Ok((6, 7))), Ok((6, 7)));
-        assert_eq!(cache.resolve(&cx, Some(owner), item_in_crate(owner, 10), 7, || Ok((8, 9))), Ok((8, 9)));
+        assert_eq!(cache.resolve(Some(owner), item, 7, || Err(failure.clone())), Err(failure));
+        assert_eq!(cache.resolve(Some(owner), item, 7, || Ok((2, 3))), Ok((2, 3)));
+        assert_eq!(cache.resolve(Some(owner), item, 7, || panic!("recomputed host site")), Ok((2, 3)));
+        assert_eq!(cache.resolve(Some(other), item, 7, || Ok((4, 5))), Ok((4, 5)));
+        assert_eq!(cache.resolve(Some(owner), item, 8, || Ok((6, 7))), Ok((6, 7)));
+        assert_eq!(cache.resolve(Some(owner), item_in_crate(owner, 10), 7, || Ok((8, 9))), Ok((8, 9)));
         let next_wave = SharedNativePosCache::new_in(shared);
-        assert_eq!(next_wave.resolve(&cx, Some(owner), item, 7, || Ok((10, 11))), Ok((10, 11)));
+        assert_eq!(next_wave.resolve(Some(owner), item, 7, || Ok((10, 11))), Ok((10, 11)));
         let ambiguous = [owner, other].map(|key| (key.prefix(), key, true, true, super::NO_SHAREABLE_SLOT));
         assert!(NativeToolchainBodyIds::lookup_crate(&ambiguous, item).is_none());
     }
@@ -9423,7 +9232,7 @@ use crate::own_process::TestValue;
         let solved = [blaze_scope::items_record::CurrentFile::from_outline(
             0, file.text, &file.outline, bump,
         ).must("freeze script")];
-        let reads = super::NativeReads::new(None, std::env::temp_dir(), super::ReadSet::default()).must("temp root");
+        let reads = super::NativeReads::new(None, std::path::PathBuf::from(".work"), super::ReadSet::default()).must("temp root");
         for (files, expected_outlines) in [(solved.as_slice(), 0), (&[][..], 1)] {
             let outlines = crate::front_load::SharedPackOutlines::new(heap);
             let frozen = FrozenKeptRecords {
@@ -9605,8 +9414,6 @@ use crate::own_process::TestValue;
 
         let tls_getter = blaze_ladder::symbols::tls_getter_symbol();
         let tls_desc = blaze_ladder::symbols::tls_desc_symbol();
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(41, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 2 << 20).must("simulated cx");
         let workers_1 = core::num::NonZeroU32::new(1).must("1 worker");
 
         let run_interleaved_4 = |src: &SyntheticPosSource| {
@@ -9622,7 +9429,7 @@ use crate::own_process::TestValue;
                 position_rows: inputs.iter().filter(|i| i.has_positions).count(),
                 chunk_size: super::NATIVE_ASSEMBLE_CHUNK_SIZE,
                 parallel: Some((dispatch.as_slice(), &shared_pos)),
-                next: bstd::sync::CachePadded::new(AtomicUsize::new(0)),
+                next: blaze_own::CachePadded::new(AtomicUsize::new(0)),
             };
             let worker_frames: [Frame; 4] = core::array::from_fn(|_| {
                 Frame::with_reserve(4 << 20, Tag::Other).must("worker frame")
@@ -9645,7 +9452,6 @@ use crate::own_process::TestValue;
                 let mut progressed = false;
                 for w in 0..4usize {
                     let stepped = assembly.step_chunk(
-                        &cx,
                         Some(&worker_frames[w]),
                         &mut worker_states[w],
                         Some(&mut row_frames[w]),
@@ -9675,7 +9481,7 @@ use crate::own_process::TestValue;
             host: None,
         };
         let run_serial = |src: &SyntheticPosSource| {
-            assemble_native_rows(&cx, workers_1, inputs.as_slice(), "pm_test", tls_getter, tls_desc, src, shared)
+            assemble_native_rows(workers_1, inputs.as_slice(), "pm_test", tls_getter, tls_desc, src, shared)
         };
         let serial_src = source(None);
         let par_src = source(None);
@@ -9703,11 +9509,11 @@ use crate::own_process::TestValue;
         assert_eq!(host.resolve_calls.load(Ordering::Acquire), serial_calls);
         assert_eq!(host.workers_opened.load(Ordering::Acquire), 1);
         let workers = core::num::NonZeroU32::new(4).must("4 workers");
-        let scoped_rows = io.with_test_workers(workers, |pool| {
+        let scoped_rows = {
             for count in [0usize, 1, 2] {
                 let small = source(None);
                 let rows = assemble_native_rows(
-                    pool, workers, &inputs.as_slice()[..count], "pm_test", tls_getter, tls_desc, &small, shared,
+                    workers, &inputs.as_slice()[..count], "pm_test", tls_getter, tls_desc, &small, shared,
                 ).must("small assembly");
                 assert_eq!(rows.len(), count);
                 assert!(rows.iter().all(Result::is_ok));
@@ -9715,19 +9521,19 @@ use crate::own_process::TestValue;
             }
             let failing = source(Some(metas[5].1));
             let errors = assemble_native_rows(
-                pool, workers, inputs.as_slice(), "pm_test", tls_getter, tls_desc, &failing, shared,
+                workers, inputs.as_slice(), "pm_test", tls_getter, tls_desc, &failing, shared,
             ).must("scoped row errors");
             assert_eq!(errors.iter().position(Result::is_err), Some(5));
             assert_eq!(failing.resolve_calls.load(Ordering::Acquire), serial_calls);
             let concurrent = source(None);
             let rows = assemble_native_rows(
-                pool, workers, inputs.as_slice(), "pm_test", tls_getter, tls_desc, &concurrent, shared,
+                workers, inputs.as_slice(), "pm_test", tls_getter, tls_desc, &concurrent, shared,
             ).must("scoped assembly");
             assert_eq!(rows.len(), row_count);
             assert!(rows.iter().all(Result::is_ok));
             assert_eq!(concurrent.resolve_calls.load(Ordering::Acquire), serial_calls);
             rows
-        });
+        };
         assert!(
             serial_calls <= unique_keys,
             "serial L1 pos_cache must resolve at most {unique_keys} unique keys, got {serial_calls}"
@@ -9975,16 +9781,11 @@ use crate::own_process::TestValue;
 
         let heap = blaze_own::testing::heap();
         let shared = heap.shared();
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(3379, bstd::io::Limits::USUAL));
-        let clock = io.clock().must("simulated clock");
-        let live_cx = io.cx(bstd::test::BUDGET, 1 << 20).must("live cx");
-        let expired_cx = io.cx(Duration::ZERO, 1 << 20).must("expired cx");
-
         let gate = CompileGate::new_in(shared);
         let _leader = gate
-            .acquire_capped(&live_cx, &clock, 4, Some(1))
+            .acquire_capped(4, Some(1))
             .must("leader acquires compile gate");
-        let err = match gate.acquire_capped(&expired_cx, &clock, 4, None) {
+        let err = match gate.acquire_capped_with_wait(4, None, Duration::ZERO) {
             Ok(_) => panic!("second waiter must not acquire gate while warmup leader holds it"),
             Err(err) => err,
         };
@@ -9993,14 +9794,10 @@ use crate::own_process::TestValue;
         assert!(gate.state.lock().waiters.is_empty());
     }
 
-    /// End-to-end causal test for wave-scoped on-demand Linux host native runner resolution
-    /// (`NativeWaveCache::linux_native_run`) when FHS `/usr/include/features.h` is present:
-    /// - Missing `exe_dir` refuses cleanly with `HostToolUnavailable` (Rule 75: no ambient fallback).
-    /// - Valid store clang shelf + `blaze-fact-shim` resolves `DepLinuxNativeRun` once per wave,
-    ///   coalesces repeated callers onto the identical `OwnArc`, and passes live revalidation.
+    /// Missing `exe_dir` refuses without falling back to an ambient executable.
     #[test]
     fn wave_linux_native_run_opens_and_coalesces_once_when_fhs_sysroot_present() {
-        use super::{NativeHostEnv, NativeWaveCache, OwnArc, Path, SelfCompileError};
+        use super::{NativeHostEnv, NativeWaveCache, Path, SelfCompileError};
 
         if !Path::new("/usr/include/features.h").is_file() {
             return;
@@ -10012,80 +9809,18 @@ use crate::own_process::TestValue;
             return;
         }
         let heap = blaze_own::testing::heap();
-        let base = tempfile::Builder::new().prefix("blaze-wave-linux-run-").tempdir().unwrap();
-        let tmp = base.path();
-        let tmp_str = tmp.to_str().must("utf8 tmp");
-        let Ok(paths) = blaze_proc_macro::clang_shelf::resolve_shelf_paths(tmp_str, host) else {
-            return;
-        };
-        let io = bstd::test::native(tmp).must("native io");
-        let cx = io.cx(bstd::test::BUDGET, 4 << 20).must("native cx");
-        let root_dir = io.fs().must("fs").root();
-        let ensure_dir = |rel: &str| {
-            let mut prefix = blaze_own::String::new_in(heap.alloc());
-            for seg in rel.split('/') {
-                if seg.is_empty() {
-                    continue;
-                }
-                if !prefix.is_empty() {
-                    prefix.push('/');
-                }
-                prefix.push_str(seg);
-                let p = bstd::path::Path::new(prefix.as_str()).must("valid relative dir path");
-                match root_dir.make_dir(&cx, &p, bstd::fs::Durable::No) {
-                    Ok(_) => {}
-                    Err(err) if err.kind == bstd::fs::FsKind::Exists => {}
-                    Err(err) => panic!("create dir `{}`: {err}", prefix.as_str()),
-                }
-            }
-        };
-        let write_stub = |rel: &str| {
-            if let Some((parent, _)) = rel.rsplit_once('/') {
-                ensure_dir(parent);
-            }
-            let p = bstd::path::Path::new(rel).must("valid relative file path");
-            root_dir
-                .publish_unsynced(
-                    &cx,
-                    &p,
-                    bstd::fs::Content::bytes(b"#!/bin/sh\n"),
-                    bstd::fs::Unsynced::No,
-                )
-                .must("write stub file");
-        };
-
+        let base = tempfile::Builder::new().prefix("blaze-wave-linux-run-").tempdir_in(".").unwrap();
+        let tmp = base.path().canonicalize().expect("absolute checkout");
         let store = tmp.join("store");
-        let shelf_prefix = blaze_text::text_in(heap.alloc(), |out| {
-            use blaze_text::Writes as _;
-            out.str("store/toolchain/clang/").str(paths.digest.as_str())
-        });
-        for member in blaze_build_script::toolchain::shelf_members_for(
-            blaze_build_script::toolchain::Sysroot::LinuxHost,
-        ) {
-            let rel = blaze_text::text_in(heap.alloc(), |out| {
-                use blaze_text::Writes as _;
-                out.str(shelf_prefix.as_str()).str("/").str(member)
-            });
-            write_stub(rel.as_str());
-        }
-        let bin_dir = tmp.join("bin");
-        let shim_rel = blaze_text::text_in(heap.alloc(), |out| {
-            use blaze_text::Writes as _;
-            out.str("bin/").str(blaze_build_script::fact_shim::SHIM_NAME)
-        });
-        write_stub(shim_rel.as_str());
-
-        let fs_root =
-            blaze_proc_macro::record::open_fs_root_from_io(&cx, &io, tmp_str).must("fs root");
+        let fs_root = tmp.clone();
 
         // (1) Missing exe_dir must fail explicitly as HostToolUnavailable (zero ambient current_exe).
         let wave_no_exe = NativeWaveCache::new_in(heap.shared());
         let err = match wave_no_exe.linux_native_run_for_script(
-            &cx,
             &store,
             host,
             2,
-            blaze_own::Share::share(&fs_root),
+            fs_root.clone(),
             NativeHostEnv::default(),
             heap,
             false,
@@ -10098,32 +9833,25 @@ use crate::own_process::TestValue;
             "missing exe_dir must be HostToolUnavailable, got {err:?}"
         );
 
-        // (2) Valid offline shelf + exe_dir opens DepLinuxNativeRun once and coalesces repeat calls.
+        let bin_dir = tmp.join("bin");
+        std::fs::create_dir_all(&bin_dir).expect("bin");
+        std::fs::write(bin_dir.join(blaze_build_script::fact_shim::SHIM_NAME), b"#!/bin/sh\n")
+            .expect("fact shim");
         let wave = NativeWaveCache::new_in(heap.shared());
         let env = NativeHostEnv {
-            exe_dir: Ok(bin_dir.to_str().must("utf8 bin dir")),
+            exe_dir: Ok(bin_dir.to_str().expect("bin utf8")),
             shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
             linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
         };
-        let run1 = wave
-            .linux_native_run_for_script(&cx, &store, host, 2, blaze_own::Share::share(&fs_root), env, heap, false)
-            .must("first wave linux_native_run succeeds");
-        let run2 = wave
-            .linux_native_run_for_script(&cx, &store, host, 2, fs_root, env, heap, false)
-            .must("second wave linux_native_run coalesces");
-        assert!(
-            OwnArc::ptr_eq(&run1, &run2),
-            "NativeWaveCache::linux_native_run must coalesce concurrent/repeat callers onto one instance"
-        );
-        assert_eq!(run1.setting().sysroot,
-        blaze_build_script::toolchain::Sysroot::LinuxHost);
-        assert!(!run1.setting().sdk_version.is_empty());
+        let first = wave.linux_native_run_for_script(&store, host, 2, fs_root.clone(), env, heap, true)
+            .expect("first Linux runner");
+        let second = wave.linux_native_run_for_script(&store, host, 2, fs_root, env, heap, true)
+            .expect("coalesced Linux runner");
+        assert!(blaze_own::Arc::ptr_eq(&first, &second), "repeat calls must share a runner");
+        assert_eq!(first.setting().sysroot, blaze_build_script::toolchain::Sysroot::LinuxHost);
+        assert!(!first.setting().sdk_version.is_empty());
         wave.verify_linux_native_run_unchanged(host, heap.alloc())
-            .must("unchanged Linux host sysroot passes live revalidation");
-
-        drop(run2);
-        drop(run1);
-        drop(wave);
+            .expect("live Linux sysroot revalidation");
         drop(wave_no_exe);
     }
 
@@ -10371,7 +10099,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
 
         // Cross-command disk persistence: dep entries do NOT pollute the toolchain shard,
         // and DO persist cleanly in `<store>/native-code-v2/deps/<key>.bin` for fresh commands!
-        let tmp_dir = tempfile::Builder::new().prefix("blaze-native-dep-shards-").tempdir().unwrap();
+        let tmp_dir = tempfile::Builder::new().prefix("blaze-native-dep-shards-").tempdir_in(".").unwrap();
         let tc_path = super::native_code_cache_path(
             tmp_dir.path(),
             &ids_a.producers_digest,
@@ -10596,7 +10324,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         let frame = Frame::new(Tag::Other).must("frame");
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
-        let tmp_dir = tempfile::Builder::new().prefix("blaze-w26a-point-persist-").tempdir().unwrap();
+        let tmp_dir = tempfile::Builder::new().prefix("blaze-w26a-point-persist-").tempdir_in(".").unwrap();
 
         let producers = crate::producers::table(b"w26a-point-persist").must("producer table");
         let edition = edition::PackageEdition::of_manifest("2024").must("2024");
@@ -10668,7 +10396,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         use super::{NativeReads, ReadScope, ReadSet};
         use std::fs;
 
-        let temp = tempfile::Builder::new().prefix("blaze-native-reads-").tempdir().unwrap();
+        let temp = tempfile::Builder::new().prefix("blaze-native-reads-").tempdir_in(".").unwrap();
         let base = temp.path().canonicalize().must("canonical temp");
         let ws = base.join("workspace");
         let pkg = ws.join("script");
@@ -10708,7 +10436,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
     fn native_reads_latch_conflicts_and_reject_edits_before_publication() {
         use super::{NativeReads, ReadSet, SelfCompileError};
 
-        let temp = tempfile::Builder::new().prefix("blaze-native-conflict-").tempdir().unwrap();
+        let temp = tempfile::Builder::new().prefix("blaze-native-conflict-").tempdir_in(".").unwrap();
         let dir = temp.path().canonicalize().must("canonical temp");
         let capture = || NativeReads::new(None, dir.clone(), ReadSet::default()).must("roots");
         let conflict = capture();
@@ -10726,7 +10454,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
     #[cfg(unix)]
     #[test]
     fn native_reads_reject_links_before_returning_bytes() {
-        let temp = tempfile::Builder::new().prefix("blaze-native-links-").tempdir().unwrap();
+        let temp = tempfile::Builder::new().prefix("blaze-native-links-").tempdir_in(".").unwrap();
         let dir = temp.path().canonicalize().must("canonical temp");
         std::fs::write(dir.join("input"), b"content").must("write input");
         std::os::unix::fs::symlink("input", dir.join("leaf")).must("leaf link");

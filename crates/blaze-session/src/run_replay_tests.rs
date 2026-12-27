@@ -9,9 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use blaze_ladder::code_records::MemoryStore;
 use blaze_ladder::run::special::{EntryForm, EntryLine};
-use bstd::io::{Io, Limits, SimWorld};
-use bstd::mem::TASK_FRAME;
-use bstd::test::BUDGET;
+use blaze_mem::{Frame, Tag};
 
 use super::tests::{ECHO, HUB, LEAF, S, SHOUT, T, ToyFolder, ToyFront, builder, need, static_of, statics_before_publish, symbol_of};
 use super::{
@@ -170,7 +168,7 @@ fn encoded(lines: &[Line], alloc: Alloc<'_>) -> std::vec::Vec<u8> {
 /// Prints "run replay: the list holds 4 first answers, each datum once before its first namer; equal bytes".
 #[test]
 fn the_list_holds_every_first_answer_with_each_datum_once_before_its_namer() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let (_, lines) = first_run(alloc);
@@ -193,7 +191,7 @@ fn the_list_holds_every_first_answer_with_each_datum_once_before_its_namer() {
 /// Prints "run replay: 5 needs answered from the list, 0 resolved; Data before each namer's Publish".
 #[test]
 fn a_replay_answers_every_first_call_from_the_list_and_resolves_nothing() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let (first, lines) = first_run(alloc);
@@ -230,7 +228,7 @@ fn a_replay_answers_every_first_call_from_the_list_and_resolves_nothing() {
 /// Prints "run replay control: without the static groups 2 symbols resolved again".
 #[test]
 fn without_the_static_groups_the_replay_resolves_again() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let (_, lines) = first_run(alloc);
@@ -261,9 +259,7 @@ fn without_the_static_groups_the_replay_resolves_again() {
 /// Prints "run replay (lazy): run 2 built no front end, 4 of 4 placed; without the static groups the front end is built at echo".
 #[test]
 fn the_lazy_parent_replays_statics_with_no_front_end() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 22, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
@@ -277,7 +273,7 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     // Run 1: no list; the head from the roots.
     let mut first = std::vec::Vec::new();
     let (head, lines, built) = {
-        let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         let head = ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut first).expect("the roots");
@@ -298,7 +294,7 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     let mut second = std::vec::Vec::new();
     let tally = {
         let start_list::Held::Today(today) = start_list::read(bytes.as_slice(), alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         let entry = ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
@@ -331,7 +327,7 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     let mut third = std::vec::Vec::new();
     let tally = {
         let start_list::Held::Today(today) = start_list::read(cut_bytes.as_slice(), alloc).expect("the cut list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut third).expect("placed");

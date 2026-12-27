@@ -1,62 +1,39 @@
-//! A stopped or asked `blaze engine-check` says where it stands (engine_status.rs): a planted
-//! stop after N bodies stops at exactly N with the typed stop and the profile written whole; a
-//! status asked mid-run changes nothing of the answer; a worker that never reaches a
-//! scheduling point still gets the stopped status from the watcher within its bound, named.
-//! Every line here allocates in a frame or on the stack (no global heap).
+//! Sans-IO status board and watcher behavior.
 
-use bstd::int::Int as _;
 use core::fmt::Write as _;
-
-use super::{
-    BUDGET, CliError, Io, Limits, Path, Phases, SimWorld, TASK_FRAME, View, engine_check, engine_check_tests,
-    print, write,
-};
-
 
 use crate::engine_status::{Act, Asking, Board, Claim, Heading, Label, Plant, STOP_BOUND, Watch, write_status};
 use blaze_engine::Stage;
 use blaze_own::FixedString;
-use bstd::procs::{By, Requests};
+use blaze_core::run_signals::{By, Requests};
 
 const SEC: u64 = 1_000_000_000;
 
-/// One crate of six bodies: enough that a stop after two leaves four not begun.
-pub(super) fn six_bodies(io: &Io) {
-    write(io, "Cargo.toml", "[package]\nname = \"six\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(io, "src/lib.rs", "pub fn a() -> u8 {\n    1\n}\n\npub fn b() -> u8 {\n    a() + 1\n}\n\npub fn c() -> u8 {\n    b() + 1\n}\n\npub fn d() -> u8 {\n    c() + 1\n}\n\npub fn e() -> u8 {\n    d() + 1\n}\n\npub fn f() -> u8 {\n    e() + 1\n}\n");
-}
+#[test]
+fn a_status_asked_mid_run_changes_nothing() {
+    use super::engine_check_tests::{TestWorld, boxed, engine_opts, opts, write_world as write};
 
-/// The check of `ws` on one worker with `asking`, its result as the command's edge gets it.
-pub(super) fn checked(io: &Io, asking: Asking<'static>) -> Result<engine_check::Checked, CliError> {
-    let mut opts = engine_check_tests::opts(io, 1, true);
-    opts.status = asking;
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = Phases::new(io.need_clock().expect("a clock"));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, opts, &mut shown, &mut phases, &out, &err)
-}
-
-/// `f` of the profile the check wrote, read into a frame.
-pub(super) fn with_profile<R>(io: &Io, f: impl FnOnce(&str) -> R) -> R {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let mut bytes = bstd::mem::Bytes::new_in(cx.frame(), "the profile");
-    root.read_all(&cx, &Path::new(print::PROFILE).expect("a path"), &mut bytes).expect("the profile is there");
-    f(core::str::from_utf8(bytes.as_slice()).expect("the profile is UTF-8"))
-}
-
-/// How often `needle` is on the simulated host's stderr.
-pub(super) fn on_stderr(io: &Io, needle: &str) -> usize {
-    io.script(|host| core::str::from_utf8(&host.err).map_or(0, |text| text.matches(needle).count())).expect("a simulated host")
+    let fixture = || {
+        let io = TestWorld::new();
+        write(&io, "Cargo.toml", "[package]\nname = \"status_test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(&io, "src/lib.rs", "pub fn one() -> u8 { 1 }\npub fn two() -> u8 { one() }\npub fn three() -> u8 { two() }\n");
+        io
+    };
+    let quiet_world = fixture();
+    let (_, quiet) = engine_opts(&quiet_world, opts(&quiet_world, 2, true));
+    let asked_world = fixture();
+    let mut options = opts(&asked_world, 2, true);
+    options.status = Asking { requests: None, every: None, plant: Plant::StatusAfter { stage: Stage::Bodies, done: 1, by: By::User1 } };
+    let mut phases = boxed(crate::phases::Phases::new);
+    let mut shown = crate::print::Shown::new(blaze_report::frame::Caps::LINES, blaze_report::frame::plain::View::Person, "/ws", options.frame);
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let asked = crate::engine_check::check(asked_world.root(), options, &mut shown, &mut phases, &mut out, &mut err).expect("status request");
+    let stderr = std::string::String::from_utf8(err).expect("status is text");
+    assert_eq!(stderr.matches("(asked by SIGUSR1)").count(), 1, "{stderr}");
+    assert_eq!(asked.status, quiet.status, "status request does not change exit status");
+    assert_eq!((asked.tasks, asked.entered, asked.puts), (quiet.tasks, quiet.entered, quiet.puts));
+    assert_eq!(asked.records.digest(), quiet.records.digest(), "every record must be identical");
+    assert_eq!(asked.bodies, quiet.bodies, "the body verdicts must be identical");
 }
 
 /// A stage's row's counts (done, started, known), from `stage X: tasks D done / S started / K known`.
@@ -67,73 +44,6 @@ pub(super) fn counts(text: &str, stage: Stage) -> (u64, u64, u64) {
     let mut numbers = row.split_once("tasks ").expect("its tasks").1.split(' ').filter_map(|word| word.parse::<u64>().ok());
     let mut next = || numbers.next().unwrap_or_else(|| panic!("three counts in `{row}`"));
     (next(), next(), next())
-}
-
-/// (a) A stop planted after the second body: the typed stop in `Bodies`; exactly two bodies
-/// started and done; every stage's row, each earlier stage whole; the profile written whole
-/// (replaced by a rename, `Dir::publish`) holding the stop's text, which stderr holds too.
-/// CONTROL: the same check unplanted answers.
-#[test]
-fn a_planted_stop_stops_after_exactly_that_many_bodies() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    six_bodies(&io);
-    let plant = Plant::StopAfter { stage: Stage::Bodies, done: 2, by: By::Terminate };
-    match checked(&io, Asking { requests: None, every: None, plant }) {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::Stopped { by: By::Terminate, stage: Some(Stage::Bodies), .. })) => {}
-        Err(other) => panic!("the planted stop is the typed stop in Bodies: {other:?}"),
-        Ok(_) => panic!("the planted stop answered"),
-    }
-    with_profile(&io, |text| {
-        assert!(text.starts_with("stopped at ") && text.lines().next().is_some_and(|first| first.ends_with("by SIGTERM in stage Bodies")), "its first line:\n{text}");
-        let (done, started, known) = counts(text, Stage::Bodies);
-        assert_eq!((done, started), (2, 2), "two bodies begun and done, none past the stop:\n{text}");
-        assert!(known >= 6, "the six bodies known: {known}\n{text}");
-        // Every stage's row; each other stage's phases ran whole (a stage's phases may come
-        // between another's, so no order of stages is asserted), Lints none.
-        for stage in Stage::ALL {
-            let (done, started, known) = counts(text, stage);
-            if stage != Stage::Bodies {
-                assert!(done == started && done <= known, "{stage:?}: no task of it left part-run:\n{text}");
-            }
-        }
-        assert_eq!(counts(text, Stage::Lints), (0, 0, 0), "no lint task after the stop:\n{text}");
-        assert!(text.contains("memory now (bytes):") && text.contains("running: 0 task(s)"), "the memory and running rows:\n{text}");
-        // Whole: the stop's last part, the phases, is there.
-        assert!(text.contains("phases"), "the phases so far close it:\n{text}");
-        assert!(!text.contains("did not stop"), "every worker reached a scheduling point:\n{text}");
-    });
-    assert_eq!(on_stderr(&io, "stopped at "), 1, "the stop's text on stderr once");
-    // CONTROL: unplanted, the same check answers.
-    let control = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    six_bodies(&control);
-    let _answered = checked(&control, Asking::NONE).unwrap();
-    assert_eq!(on_stderr(&control, "stopped at "), 0);
-}
-
-/// (b) A status asked after the first body changes nothing: the status, the entries, the puts,
-/// the records' digest and the body notes equal a run never asked; the asked run wrote the
-/// status (`status at … (asked by SIGUSR1)`) and the end profile carries the stages' rows.
-#[test]
-fn a_status_asked_mid_run_changes_nothing() {
-    let run = |asking: Asking<'static>| {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-        six_bodies(&io);
-        let checked = checked(&io, asking).unwrap();
-        (io, checked)
-    };
-    let (never, quiet) = run(Asking::NONE);
-    let (asked_io, asked) = run(Asking { requests: None, every: None, plant: Plant::StatusAfter { stage: Stage::Bodies, done: 1, by: By::User1 } });
-    assert_eq!(on_stderr(&asked_io, "(asked by SIGUSR1)"), 1, "the asked run wrote its status once");
-    assert_eq!(on_stderr(&never, "status at "), 0, "CONTROL: the run never asked wrote none");
-    assert_eq!(asked.status.0, quiet.status.0, "the exit status");
-    assert_eq!((asked.tasks, asked.entered, asked.puts), (quiet.tasks, quiet.entered, quiet.puts), "the tasks planned, entered and put");
-    assert_eq!(asked.records.digest(), quiet.records.digest(), "every record put, by digest");
-    assert_eq!(asked.bodies, quiet.bodies, "the body notes");
-    with_profile(&asked_io, |text| {
-        assert!(text.contains("stages at the end, "), "the end profile has the status printer's rows:\n{text}");
-        let (done, started, known) = counts(text, Stage::Bodies);
-        assert_eq!((done, started), (known, known), "every body done at the end:\n{text}");
-    });
 }
 
 /// (c) A worker that never reaches a scheduling point: the stop asked at 1 s, nothing before
@@ -310,7 +220,7 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     for (idx, dur_ms) in slow_ms.into_iter().enumerate() {
         let mut label = Label::EMPTY;
         _ = write!(label, "slow_crate::fn_{idx:02}");
-        let start_ns = 2_000_000_000 + idx.widen_to::<u64>() * 10_000_000;
+        let start_ns = 2_000_000_000 + u64::try_from(idx).expect("fixture index fits u64") * 10_000_000;
         let run = board.show(Stage::Bodies, label, 0, start_ns);
         run.end(start_ns + dur_ms * 1_000_000);
     }

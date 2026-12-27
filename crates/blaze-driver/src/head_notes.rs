@@ -5,7 +5,7 @@
 use blaze_own::BoxCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::{Alloc, String, Vec};
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 const SEP: char = '\u{1F}';
 /// The most reasons the closing lines print.

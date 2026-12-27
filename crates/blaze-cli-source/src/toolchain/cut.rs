@@ -81,23 +81,6 @@ impl fmt::Display for CutError {
 
 impl core::error::Error for CutError {}
 
-#[derive(Clone, Copy)]
-enum CutIgnore {
-    Utf8PackFile,
-    TomlPackageScan,
-    IncludeScanRead,
-}
-
-impl bstd::error::Why for CutIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            CutIgnore::Utf8PackFile => "non-UTF-8 file inside a source pack is ignored when reading Cargo.toml",
-            CutIgnore::TomlPackageScan => "unparseable Cargo.toml outside the target package is skipped during path scan",
-            CutIgnore::IncludeScanRead => "unresolvable or comment-derived include*!() literal skipped during tree scan",
-        }
-    }
-}
-
 /// Inputs for cutting a toolchain shelf from a local Blaze repository checkout.
 pub(super) struct CutWorkspaceRequest<'a> {
     pub(super) tree: &'a Path,

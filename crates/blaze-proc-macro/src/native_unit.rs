@@ -10,7 +10,7 @@
 // #![blaze::host_glue]
 
 use blaze_own::cap::VecCompat;
-use std::{env::var_os, fs::{DirBuilder, symlink_metadata}, io::ErrorKind, path::Path, time::Duration};
+use std::{env::var_os, fs::{DirBuilder, symlink_metadata}, io::ErrorKind, path::{Path, PathBuf}, time::Duration};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, symlink as unix_symlink};
 
@@ -29,16 +29,10 @@ use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_own::Alloc;
 
 use blaze_unit_graph::{UnitGraph, UnitId};
-use bstd::{
-    fs::Durable,
-    mem::{Bytes, TASK_FRAME},
-};
-
 use crate::{
     guarded::{Scratch, format_scratch, join_parts},
     native_facts,
     native_script::{NativeScript, NativeScriptError, list_files, listed_workspace_with_dirs, run_script, walk_tree},
-    record::subdir_for_abs,
     script::ScriptRun,
     script_sandbox::{
         NOT_A_FILE, Read, Tree, TreeRead, answer_now,
@@ -71,7 +65,7 @@ pub fn placed(graph: &UnitGraph<'_>, script: UnitId, mode: Mode, alloc: Alloc<'_
 }
 
 /// Places every build script on [`Runner::Native`] (preserving [`placed`]'s `because` unit),
-/// since all build scripts run natively under `bstd::procs::hermetic`.
+/// since all build scripts run as native child processes.
 pub fn placed_in_store(
     _store: &Path,
     graph: &UnitGraph<'_>,
@@ -149,7 +143,7 @@ pub struct NativeSetting<'s> {
     pub shim: Option<&'s str>,
     /// Reusable filesystem-root capability opened once per command (`record::open_fs_root`),
     /// shared across all native build scripts so no nested `Io::native` / `io_uring` ring is made.
-    pub fs_root: &'s bstd::fs::Dir<bstd::fs::ReadWrite>,
+    pub fs_root: &'s Path,
 }
 
 /// The native part of a run key, known before the run.
@@ -307,7 +301,7 @@ pub enum BuildScriptExecTier {
     TracedConfinedChild,
     /// `NativeFfi` / C-compiling build script (e.g. `ring`, `blake3`) or build script without a
     /// comptime transport: OS-confined `OUT_DIR`-only write jail via `native_script::run_script`
-    /// (`bstd::procs::hermetic`).
+    /// (native child execution).
     HermeticNative,
 }
 
@@ -505,139 +499,56 @@ pub fn select_build_script_tier(module_dir: &str) -> Result<BuildScriptExecTier,
 
 /// Consume the frame's bytes in place before the read context expires.
 fn read_file_on<R>(
-    io: &bstd::io::Io,
-    root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    root: &Path,
     folder: &str,
     name: &str,
     consume: impl FnOnce(&[u8]) -> R,
 ) -> Result<R, NativeUnitError> {
     let failed = |why: String| NativeUnitError::Read { path: format!("{folder}/{name}"), why };
-    let cx = io.cx(Duration::from_secs(60), TASK_FRAME).map_err(|e| failed(e.to_string()))?;
-    let mut bytes = Bytes::new_in(cx.frame(), "a native build script's input");
-    let path = bstd::path::Path::new(name).map_err(|e| failed(e.to_string()))?;
-    root.read_all_confined(&cx, &path, &mut bytes).map_err(|e| failed(e.to_string()))?;
-    Ok(consume(bytes.as_slice()))
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum UnitIgnore {
-    WorkCleanup,
-    CertifyFallback,
-    SkipShelfProbe,
-}
-
-impl bstd::error::Why for UnitIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            Self::WorkCleanup => "native-unit-work-cleanup: best-effort private scratch directory removal on drop",
-            Self::CertifyFallback => "native-unit-certify-fallback: certification failure falls back to coarse whole-workspace read list",
-            Self::SkipShelfProbe => "native-unit-skip-shelf-probe: conservative false falls through to standard clang-shelf native runner",
-        }
-    }
+    let pinned = crate::include_reads::open_root(root).map_err(|e| failed(e.to_string()))?;
+    let file = crate::include_reads::open_native(&pinned, Path::new(name))
+        .map_err(|e| failed(e.to_string()))?.ok_or_else(|| failed("file does not exist".to_owned()))?;
+    let meta = file.metadata().map_err(|e| failed(e.to_string()))?;
+    let bytes = crate::include_reads::read_bytes(file, &meta).map_err(|e| failed(e.to_string()))?;
+    Ok(consume(&bytes))
 }
 
 /// A file's bytes through the caller's reusable filesystem-root capability.
 fn read_file<R>(
-    fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    _fs_root: &Path,
     folder: &str,
     name: &str,
     consume: impl FnOnce(&[u8]) -> R,
 ) -> Result<R, NativeUnitError> {
-    let failed = |why: String| NativeUnitError::Read { path: format!("{folder}/{name}"), why };
-    let root = subdir_for_abs(fs_root, folder).map_err(|e| failed(crate::record::home_why_str(&e.why).to_owned()))?;
-    read_file_on(fs_root.world(), &root, folder, name, consume)
+    read_file_on(Path::new(folder), folder, name, consume)
 }
 
-/// Deadline for staging or cleaning a native build-script work tree (`fresh_folder`,
-/// `remove_tree_under`). Large C crates like `aws-lc-sys` write thousands of source files
-/// concurrently with other workers, so 60s can trip under load; 300s remains a hard bound
-/// against hangs (rule 18).
-const WORK_TREE_DEADLINE: Duration = Duration::from_secs(300);
-
 /// Removes `<work>/<rel>` (files, then nested directories deepest-first, then `<rel>` itself)
-/// through an already-open `bstd` `(io, root)` handle.
-fn remove_tree_under_on(
-    io: &bstd::io::Io,
-    root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
-    rel: &str,
-    alloc: Alloc<'_>,
-) {
-    let cx = match io.cx(WORK_TREE_DEADLINE, TASK_FRAME) {
-        Ok(cx) => cx,
-        Err(err) => {
-            drop(err);
-            return;
-        }
-    };
-    let rel_path = match bstd::path::Path::new(rel) {
-        Ok(p) => p,
-        Err(err) => {
-            drop(err);
-            return;
-        }
-    };
-    let sub_dir = root.subdir(&rel_path);
-    let walked = match walk_tree(&sub_dir, alloc) {
-        Ok(entries) => Some(entries),
-        Err(err) => {
-            drop(err);
-            None
-        }
-    };
-    if let Some((dirs, files)) = walked {
-        for file in files.iter() {
-            let sub = format_scratch(alloc, format_args!("{rel}/{}", file.as_str()));
-            match bstd::path::Path::new(sub.as_str()) {
-                Ok(path) => {
-                    if let Err(err) = root.remove(&cx, &path, Durable::No) {
-                        drop(err);
-                    }
-                }
-                Err(err) => drop(err),
-            }
-        }
-        // `walk_tree` sorts paths lexicographically by bytes, so reverse order visits every child
-        // directory before its parent (`a/b` before `a`).
-        for dir in dirs.iter().rev() {
-            let sub = format_scratch(alloc, format_args!("{rel}/{}", dir.as_str()));
-            match bstd::path::Path::new(sub.as_str()) {
-                Ok(path) => {
-                    if let Err(err) = root.remove_dir(&cx, &path, Durable::No) {
-                        drop(err);
-                    }
-                }
-                Err(err) => drop(err),
-            }
-        }
-    }
-    if let Err(err) = root.remove_dir(&cx, &rel_path, Durable::No) {
-        drop(err);
+/// beneath the work root.
+fn remove_tree_under_on(root: &Path, rel: &str) {
+    if crate::include_reads::validate(rel).is_ok() {
+        let _ = std::fs::remove_dir_all(root.join(rel));
     }
 }
 
 /// Removes a single native build-script invocation's private work folders and lock files (each
 /// named relative to `work`) when the run ends (whether `Ok` or `Err`). Must be declared before
 /// any lock handle (`ShimRun`) so the lock fd closes before the lock file is unlinked.
-pub(crate) struct RunWorkGuard<'w, 'a> {
-    fs_root: &'w bstd::fs::Dir<bstd::fs::ReadWrite>,
-    work_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
+pub(crate) struct RunWorkGuard<'w> {
+    fs_root: &'w Path,
+    work_root: PathBuf,
     dirs: Scratch<CapString>,
     external_dirs: Scratch<(CapString, CapString)>,
     files: Scratch<CapString>,
-    alloc: Alloc<'a>,
 }
 
-impl<'w, 'a> RunWorkGuard<'w, 'a> {
+impl<'w> RunWorkGuard<'w> {
     pub(crate) fn with_world(
-        fs_root: &'w bstd::fs::Dir<bstd::fs::ReadWrite>,
-        work_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
-        alloc: Alloc<'a>,
+        fs_root: &'w Path,
+        work_root: PathBuf,
+        alloc: Alloc<'_>,
     ) -> Self {
-        Self { fs_root, work_root, dirs: Scratch::new(alloc), external_dirs: Scratch::new(alloc), files: Scratch::new(alloc), alloc }
-    }
-
-    fn world(&self) -> (&bstd::io::Io, &bstd::fs::Dir<bstd::fs::ReadWrite>) {
-        (self.fs_root.world(), &self.work_root)
+        Self { fs_root, work_root, dirs: Scratch::new(alloc), external_dirs: Scratch::new(alloc), files: Scratch::new(alloc) }
     }
 
     pub(crate) fn push_dir(&mut self, rel: &str) {
@@ -661,36 +572,22 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
     }
 }
 
-impl Drop for RunWorkGuard<'_, '_> {
+impl Drop for RunWorkGuard<'_> {
     fn drop(&mut self) {
-        let io = self.fs_root.world();
         for (base, rel) in self.external_dirs.iter() {
-            match subdir_for_abs(self.fs_root, base.as_str()) {
-                Ok(ext_root) => remove_tree_under_on(io, &ext_root, rel.as_str(), self.alloc),
-                Err(err) => drop(err),
-            }
+            remove_tree_under_on(Path::new(base.as_str()), rel.as_str());
         }
         if self.dirs.is_empty() && self.files.is_empty() {
             return;
         }
         for rel in self.dirs.iter() {
-            remove_tree_under_on(io, &self.work_root, rel.as_str(), self.alloc);
+            remove_tree_under_on(&self.work_root, rel.as_str());
         }
         if !self.files.is_empty() {
-            match io.cx(Duration::from_secs(60), TASK_FRAME) {
-                Ok(cx) => {
-                    for rel in self.files.iter() {
-                        match bstd::path::Path::new(rel.as_str()) {
-                            Ok(path) => {
-                                if let Err(err) = self.work_root.remove(&cx, &path, Durable::No) {
-                                    drop(err);
-                                }
-                            }
-                            Err(err) => drop(err),
-                        }
-                    }
+            for rel in self.files.iter() {
+                if crate::include_reads::validate(rel).is_ok() {
+                    let _ = std::fs::remove_file(self.work_root.join(rel.as_str()));
                 }
-                Err(err) => drop(err),
             }
         }
     }
@@ -828,7 +725,7 @@ fn stage_linux_clang_cfg<'a>(
     shown_maps: &[(&str, &str)],
     shelf: Shelf<'_>,
     embed_runtime_paths: bool,
-    work_guard: &mut RunWorkGuard<'_, 'a>,
+    work_guard: &mut RunWorkGuard<'_>,
     alloc: Alloc<'a>,
 ) -> Result<CapString, NativeUnitError> {
     let default_rel = join_parts(&["cfg/", run_key], alloc);
@@ -853,8 +750,7 @@ fn stage_linux_clang_cfg<'a>(
         (base, rel, full)
     } else {
         work_guard.push_dir(default_rel.as_str());
-        let (io, work_root) = work_guard.world();
-        let created = fresh_folder_on(io, work_root, native.work, default_rel.as_str(), &[], pkg_label, alloc)?;
+        let created = fresh_folder_on(&work_guard.work_root, native.work, default_rel.as_str(), &[], pkg_label, alloc)?;
         (CapString::from(native.work), default_rel, CapString::from(&created))
     };
     let failed = |why: &str| NativeUnitError::Files {
@@ -908,29 +804,15 @@ fn stage_linux_clang_cfg<'a>(
         }
     };
     let cfg_path = join_parts(&[cfg_dir.as_str(), "/clang.cfg"], alloc);
-    let cfg_rel_file = join_parts(&[stage_rel.as_str(), "/clang.cfg"], alloc);
-    let io = native.fs_root.world();
-    let stage_root = subdir_for_abs(native.fs_root, stage_base.as_str())
-        .map_err(|e| failed(crate::record::home_why_str(&e.why)))?;
-    let cx = io.cx(WORK_TREE_DEADLINE, TASK_FRAME).map_err(|e| failed(&e.to_string()))?;
-    let path = bstd::path::Path::new(cfg_rel_file.as_str()).map_err(|e| failed(&e.to_string()))?;
-    let file = stage_root.create(&cx, &path).map_err(|e| failed(format_scratch(alloc, format_args!("clang.cfg: {e}")).as_str()))?;
-    if let Err(e) = file.write_at(&cx, 0, cfg_text.as_bytes(), Durable::No) {
-        let why = match file.close(&cx, Durable::No) {
-            Ok(_) => format_scratch(alloc, format_args!("write clang.cfg: {e}")),
-            Err(close) => format_scratch(alloc, format_args!("write clang.cfg: {e}. Close also failed: {close}")),
-        };
-        return Err(failed(why.as_str()));
-    }
-    file.close(&cx, Durable::No).map_err(|e| failed(format_scratch(alloc, format_args!("clang.cfg: {e}")).as_str()))?;
+    std::fs::write(cfg_path.as_str(), cfg_text.as_bytes())
+        .map_err(|e| failed(format_scratch(alloc, format_args!("clang.cfg: {e}")).as_str()))?;
     Ok(cfg_path)
 }
 
 /// `work/<rel>/` made to hold exactly `files` (none when `files` is empty: an empty folder)
 /// reusing an already-open `(io, root)` handle on `work`.
 fn fresh_folder_on(
-    io: &bstd::io::Io,
-    root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    root: &Path,
     work: &str,
     rel: &str,
     files: &[(String, std::vec::Vec<u8>)],
@@ -939,10 +821,10 @@ fn fresh_folder_on(
 ) -> Result<String, NativeUnitError> {
     let folder = format!("{work}/{rel}");
     let failed = |why: String| NativeUnitError::Files { package: package.to_owned(), folder: folder.clone(), why };
-    bstd::path::Path::new(rel).map_err(|e| failed(e.to_string()))?;
+    crate::include_reads::validate(rel).map_err(|e| failed(e.to_string()))?;
     match symlink_metadata(&folder) {
         Ok(meta) if meta.is_dir() => {
-            remove_tree_under_on(io, root, rel, alloc);
+            remove_tree_under_on(root, rel);
             if Path::new(&folder).try_exists().map_err(|e| failed(e.to_string()))? {
                 return Err(failed("previous work folder could not be removed".to_owned()));
             }
@@ -951,35 +833,26 @@ fn fresh_folder_on(
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(failed(e.to_string())),
     }
-    let cx = io.cx(WORK_TREE_DEADLINE, TASK_FRAME).map_err(|e| failed(e.to_string()))?;
+    std::fs::create_dir_all(&folder).map_err(|e| failed(e.to_string()))?;
     let marker = ".blaze-made";
     let made: Option<(&str, &[u8])> = files.is_empty().then_some((marker, &[]));
     let all = files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).chain(made);
     for (name, bytes) in all {
-        let under = format!("{rel}/{name}");
-        let path = bstd::path::Path::new(&under).map_err(|e| failed(e.to_string()))?;
-        let file = root.create(&cx, &path).map_err(|e| failed(format!("{name}: {e}")))?;
-        // A failed write closes the file before its error is told: the handle is linear, and
-        // `?` on the write left it open, dropped.
-        if let Err(e) = file.write_at(&cx, 0, bytes, Durable::No) {
-            return Err(match file.close(&cx, Durable::No) {
-                Ok(_) => failed(format!("{name}: {e}")),
-                Err(closed) => failed(format!("{name}: {e}; and its close: {closed}")),
-            });
+        crate::include_reads::validate(name).map_err(|e| failed(e.to_string()))?;
+        let full = Path::new(&folder).join(name);
+        if let Some(parent) = full.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| failed(format!("{name}: {e}")))?;
         }
-        file.close(&cx, Durable::No).map_err(|e| failed(format!("{name}: {e}")))?;
+        std::fs::write(&full, bytes).map_err(|e| failed(format!("{name}: {e}")))?;
         #[cfg(unix)]
         if bytes.starts_with(b"#!") {
             use std::os::unix::fs::PermissionsExt as _;
-            let full = format!("{work}/{under}");
             std::fs::set_permissions(&full, std::fs::Permissions::from_mode(0o755))
                 .map_err(|e| failed(format!("{name}: {e}")))?;
         }
     }
     if files.is_empty() {
-        let under_marker = format!("{rel}/{marker}");
-        let marker_path = bstd::path::Path::new(&under_marker).map_err(|e| failed(e.to_string()))?;
-        root.remove(&cx, &marker_path, Durable::No).map_err(|e| failed(e.to_string()))?;
+        std::fs::remove_file(Path::new(&folder).join(marker)).map_err(|e| failed(e.to_string()))?;
     }
     Ok(folder)
 }
@@ -987,8 +860,8 @@ fn fresh_folder_on(
 /// `work/<rel>/` made to hold exactly `files` (none when `files` is empty: an empty folder):
 /// what an earlier run left there is removed completely (subdirectories included) first, reusing
 /// `work_root` with zero nested `Io::native` calls.
-pub(crate) fn fresh_folder(work_root: &bstd::fs::Dir<bstd::fs::ReadWrite>, work: &str, rel: &str, files: &[(String, std::vec::Vec<u8>)], package: &str, alloc: Alloc<'_>) -> Result<String, NativeUnitError> {
-    fresh_folder_on(work_root.world(), work_root, work, rel, files, package, alloc)
+pub(crate) fn fresh_folder(work_root: &Path, work: &str, rel: &str, files: &[(String, std::vec::Vec<u8>)], package: &str, alloc: Alloc<'_>) -> Result<String, NativeUnitError> {
+    fresh_folder_on(work_root, work, rel, files, package, alloc)
 }
 
 /// Content-addressed read-only cache of an immutable `Tree::Mem` package under
@@ -996,8 +869,7 @@ pub(crate) fn fresh_folder(work_root: &bstd::fs::Dir<bstd::fs::ReadWrite>, work:
 /// read-only across runs with zero repeated file writes or deletes (Seatbelt mounts `c.package`
 /// strictly read-only).
 fn cached_mem_pkg_folder(
-    io: &bstd::io::Io,
-    root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    root: &Path,
     work: &str,
     run_key: &str,
     package: &str,
@@ -1024,9 +896,8 @@ fn cached_mem_pkg_folder(
                 return Err(failed("cached package path was redirected".to_owned()));
             }
             // Recheck the complete published tree, including empty directories.
-            let path = bstd::path::Path::new(final_rel.as_str()).map_err(|e| failed(e.to_string()))?;
-            let dir = root.subdir(&path);
-            let entries = list_files(&dir, &final_dir, true, alloc, |_| true).map_err(|e| failed(e.to_string()))?;
+            let dir = Path::new(&final_dir);
+            let entries = list_files(dir, &final_dir, true, alloc, |_| true).map_err(|e| failed(e.to_string()))?;
             let mut expected = std::collections::BTreeMap::new();
             for (name, bytes) in files {
                 for (end, _) in name.match_indices('/') {
@@ -1039,31 +910,20 @@ fn cached_mem_pkg_folder(
                 return Err(failed("cached package entry count changed".to_owned()));
             }
             let matches_file = |name: &str, bytes: &[u8]| -> Result<bool, NativeUnitError> {
-                let path = bstd::path::Path::new(name).map_err(|e| failed(e.to_string()))?;
-                let cx = io.cx(WORK_TREE_DEADLINE, TASK_FRAME).map_err(|e| failed(e.to_string()))?;
-                let mut chunk = Bytes::new_in(cx.frame(), "cached package bytes");
-                let mut at = 0usize;
-                loop {
-                    chunk.clear();
-                    let n = dir.read_range_confined(&cx, &path, crate::wire_len(at), 64 << 10, &mut chunk)
-                        .map_err(|e| failed(format!("{name}: {e}")))?;
-                    if n != chunk.as_slice().len() {
-                        return Err(failed(format!("{name}: inconsistent cached read length at {at}")));
-                    }
-                    if n == 0 {
-                        return Ok(at == bytes.len());
-                    }
-                    let end = at.checked_add(n).ok_or_else(|| failed(format!("{name}: cached read offset overflow")))?;
-                    if bytes.get(at..end) != Some(chunk.as_slice()) {
-                        return Ok(false);
-                    }
-                    at = end;
+                let pinned = crate::include_reads::open_root(dir).map_err(|e| failed(e.to_string()))?;
+                let file = crate::include_reads::open_native(&pinned, Path::new(name))
+                    .map_err(|e| failed(e.to_string()))?.ok_or_else(|| failed(format!("{name}: missing file")))?;
+                let meta = file.metadata().map_err(|e| failed(e.to_string()))?;
+                if meta.len() != bytes.len() as u64 {
+                    return Ok(false);
                 }
+                let found = crate::include_reads::read_bytes(file, &meta).map_err(|e| failed(e.to_string()))?;
+                Ok(found == bytes)
             };
             for entry in entries {
                 let valid = match expected.get(entry.name.as_str()).copied() {
-                    Some(None) => entry.kind == bstd::fs::EntryKind::Dir,
-                    Some(Some(bytes)) => entry.kind == bstd::fs::EntryKind::File
+                    Some(None) => entry.kind.is_dir(),
+                    Some(Some(bytes)) => entry.kind.is_file()
                         && entry.len == crate::wire_len(bytes.len())
                         && (!cfg!(unix) || entry.executable == bytes.starts_with(b"#!"))
                         && matches_file(&entry.name, bytes)?,
@@ -1083,12 +943,9 @@ fn cached_mem_pkg_folder(
         return Ok(final_dir);
     }
     let stage_rel = format_scratch(alloc, format_args!("pkg-cache/.stage-{run_key}"));
-    let _ = fresh_folder_on(io, root, work, stage_rel.as_str(), files, package, alloc)?;
-    let cx = io.cx(WORK_TREE_DEADLINE, TASK_FRAME).map_err(|e| failed(e.to_string()))?;
-    let from = bstd::path::Path::new(stage_rel.as_str()).map_err(|e| failed(e.to_string()))?;
-    let to = bstd::path::Path::new(final_rel.as_str()).map_err(|e| failed(e.to_string()))?;
-    if let Err(error) = root.rename_replacing_unsynced(&cx, &from, &to, bstd::fs::Unsynced::No) {
-        remove_tree_under_on(io, root, stage_rel.as_str(), alloc);
+    let stage = fresh_folder_on(root, work, stage_rel.as_str(), files, package, alloc)?;
+    if let Err(error) = std::fs::rename(&stage, &final_dir) {
+        remove_tree_under_on(root, stage_rel.as_str());
         if !present()? {
             return Err(failed(format!("could not publish cached package tree: {error}")));
         }
@@ -1298,11 +1155,8 @@ pub(crate) fn native_outputs_in<'a>(
     // The key: the compiler by its shelf digest, the SDK by its version (D69), the tools.
     let sysroot_key = match native.sysroot {
         Sysroot::MacosSdk => {
-            let sdk_root = subdir_for_abs(native.fs_root, native.sdk)
-                .map_err(|e| NativeUnitError::Read { path: native.sdk.to_owned(), why: crate::record::home_why_str(&e.why).to_owned() })?;
-            let sdk_io = native.fs_root.world();
             let text = |file: &str| -> Result<String, NativeUnitError> {
-                read_file_on(sdk_io, &sdk_root, native.sdk, file, |bytes| core::str::from_utf8(bytes).map(str::to_owned))?
+                read_file_on(Path::new(native.sdk), native.sdk, file, |bytes| core::str::from_utf8(bytes).map(str::to_owned))?
                     .map_err(|e| NativeUnitError::Read { path: format!("{}/{file}", native.sdk), why: e.to_string() })
             };
             let (settings, built) = (text(blaze_apple_sdk::SETTINGS)?, text(blaze_apple_sdk::SYSTEM_VERSION)?);
@@ -1430,11 +1284,7 @@ pub(crate) fn native_outputs_in<'a>(
     let key_hex = const_hex::display(&base.0);
     let (cmd_id, run_seq) = native.jobs.next_run_id();
     let run_key = format_scratch(alloc, format_args!("{key_hex}-{cmd_id}-{run_seq}"));
-    let work_root = subdir_for_abs(native.fs_root, native.work).map_err(|e| NativeUnitError::Files {
-        package: pkg(),
-        folder: native.work.to_owned(),
-        why: crate::record::home_why_str(&e.why).to_owned(),
-    })?;
+    let work_root = Path::new(native.work).to_path_buf();
     let mut work_guard = RunWorkGuard::with_world(native.fs_root, work_root, alloc);
     // `written_root`: a fetched tree written out whose package is a folder in it (a git
     // dependency's repository, D230): granted read-only beside the package, as a member's
@@ -1470,8 +1320,7 @@ pub(crate) fn native_outputs_in<'a>(
                     why: format!("package contains unpopulated git submodule `{sub}` at commit {hex}; native build-script materialization refuses unpopulated submodules"),
                 });
             }
-            let (io, root_dir) = work_guard.world();
-            let dir = cached_mem_pkg_folder(io, root_dir, native.work, run_key.as_str(), &pkg(), files, alloc)?;
+            let dir = cached_mem_pkg_folder(&work_guard.work_root, native.work, run_key.as_str(), &pkg(), files, alloc)?;
             // The tree is cached read-only under `pkg-cache/<digest>/` and never deleted per run;
             // the package is at the root's folder in it (`""` for a registry crate, whose tree is
             // its package; a git package's dir, D230), the folder `CARGO_MANIFEST_DIR` and the cwd
@@ -1484,8 +1333,7 @@ pub(crate) fn native_outputs_in<'a>(
     };
     let out_rel = format_scratch(alloc, format_args!("out/{}", run_key.as_str()));
     let out_dir = {
-        let (io, root_dir) = work_guard.world();
-        fresh_folder_on(io, root_dir, native.work, out_rel.as_str(), &[], &pkg(), alloc)?
+        fresh_folder_on(&work_guard.work_root, native.work, out_rel.as_str(), &[], &pkg(), alloc)?
     };
     work_guard.push_dir(out_rel.as_str());
     let clang_major = toolchain::clang_major(CLANG_JSON).map_err(|e| pin(e.to_string()))?;
@@ -1525,8 +1373,7 @@ pub(crate) fn native_outputs_in<'a>(
     // this run sees it; what the script prints under them is kept in the record's form.
     let deps_rel = format_scratch(alloc, format_args!("deps/{}", run_key.as_str()));
     let laid = {
-        let (_, work_dir) = work_guard.world();
-        dep_mount::native::lay_with_area(work_dir, native.work, deps_rel.as_str(), Some(Path::new(&area)), producers, deps, alloc).map_err(dep_error)?
+        dep_mount::native::lay_with_area(&work_guard.work_root, native.work, deps_rel.as_str(), Some(Path::new(&area)), producers, deps, alloc).map_err(dep_error)?
     };
     if !laid.folders.is_empty() {
         work_guard.push_dir(deps_rel.as_str());
@@ -1660,9 +1507,7 @@ pub(crate) fn native_outputs_in<'a>(
     } else if let Some(ws_real) = ws_root_dir.as_deref() {
         // Fetched memory packages are pinned by the lock and base key. Only direct workspace
         // trees need a coarse read for each name when certification cannot narrow the set.
-        let ws_dir = subdir_for_abs(native.fs_root, ws_real)
-            .map_err(|e| NativeUnitError::Files { package: pkg(), folder: ws_real.to_owned(), why: crate::record::home_why_str(&e.why).to_owned() })?;
-        let entries = listed_workspace_with_dirs(&ws_dir, ws_real, &tree, alloc)
+        let entries = listed_workspace_with_dirs(Path::new(ws_real), ws_real, &tree, alloc)
             .map_err(|e| NativeUnitError::Files { package: pkg(), folder: ws_real.to_owned(), why: e.to_string() })?;
         // File digests alone cannot invalidate a negative lookup when a new name appears.
         reads.reserve(entries.len() + 1);
@@ -1670,7 +1515,7 @@ pub(crate) fn native_outputs_in<'a>(
             .map_err(|e| NativeUnitError::Files { package: pkg(), folder: ws_real.to_owned(), why: e.0 })?;
         reads.push(Read { subject: "dir:".to_owned(), digest: root_listing });
         for entry in entries {
-            let kind = if entry.kind == bstd::fs::EntryKind::Dir { "dir" } else { "file" };
+            let kind = if entry.kind.is_dir() { "dir" } else { "file" };
             let subject = format!("{kind}:{}", entry.name);
             let digest = match answer_now(&tree, &subject) {
                 Ok(digest) => digest,
@@ -1694,7 +1539,7 @@ enum RerunTarget {
 /// Materialize Cargo's declared dependency set as the same checked file/listing rows
 /// consumed by the script cache. An unrepresentable path falls back to the whole workspace.
 fn cargo_member_reads<'a>(
-    fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    _fs_root: &Path,
     tree: &Tree,
     ws_real: &str,
     pkg_real: &str,
@@ -1729,8 +1574,7 @@ fn cargo_member_reads<'a>(
             }
             Some(_) | None => {
                 let full = if rel.is_empty() { pkg_real.to_owned() } else { format!("{ws_real}/{rel}") };
-                let root = subdir_for_abs(fs_root, &full).ok()?;
-                let (dirs, files) = walk_tree(&root, alloc).ok()?;
+                let (dirs, files) = walk_tree(Path::new(&full), alloc).ok()?;
                 reads.push(("dir:", GuardedString::from_str(rel, alloc), TreeRead::Listing.answer(tree, rel).ok()?));
                 for (entries, prefix) in [(dirs.as_slice(), "dir:"), (files.as_slice(), "file:")] {
                     for entry in entries {
@@ -1860,7 +1704,7 @@ pub(crate) mod tests {
         let name = work.to_str().required("utf8");
         let root = crate::record::subdir_for_abs(&fs_root, name).required("work root");
         let files = [("sub/.input".to_owned(), b"abc".to_vec())];
-        let cached = || super::cached_mem_pkg_folder(&io, &root, name, "run", "pkg", &files, blaze_own::testing::heap().alloc());
+        let cached = || super::cached_mem_pkg_folder(&root, name, "run", "pkg", &files, blaze_own::testing::heap().alloc());
         let folder = cached().required("publish");
         assert_eq!(cached().required("hit"), folder);
         let nested = std::path::Path::new(&folder).join("sub/.input");
@@ -2151,7 +1995,7 @@ pub(crate) mod tests {
 
         // A supported script needs no module. Refusal must still require the
         // binary even when the script already emitted a valid instruction.
-        let runtime = crate::script::ScriptRuntime::new(&store, blaze_own::Share::share(&fs_root)).required("runtime");
+        let runtime = crate::script::ScriptRuntime::new(&store, fs_root.clone()).required("runtime");
         let side_cfg = [CfgAtom::pair("target_os", "linux", alloc)];
         let run_source = |setting: &crate::script_unit::Setting<'_>, source: &str| {
             let tree = crate::script_sandbox::mem_tree([("build.rs", source.as_bytes())], "", None);

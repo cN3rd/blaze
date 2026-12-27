@@ -146,7 +146,7 @@ pub(crate) fn changed_leaves<'h>(followed: &crate::sweep::Followed<'_>, alloc: b
 pub(crate) fn dirty_rows<'f>(
     followed: &crate::sweep::Followed<'_>,
     marked: Option<&[bool]>,
-    frame: &'f bstd::mem::Frame,
+    frame: &'f blaze_mem::Frame,
 ) -> Result<(bool, Option<blaze_run::guarded::GuardedVec<usize>>), CliError> {
     use crate::sweep::{FACT_MOUNT, LeafKind};
     let rows = &followed.now;
@@ -667,7 +667,7 @@ fn moved_given(stored: &Stored<'_>, file: Name, answer: ContentId, moved: &mut S
 #[test]
 fn sparse_feed_visits_only_supplied_questions_and_retains_always_followed_facts() -> Result<(), CliError> {
     use crate::sweep::{Followed, LeafKind, Rows};
-    let frame = bstd::mem::Frame::new(bstd::mem::Tag::Query)
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Query)
         .map_err(|_| CliError::Text { what: "could not reserve the sparse feed test frame" })?;
     let alloc = blaze_own::testing::heap().shared();
     let mut now = Rows::new_in(&frame);
@@ -951,7 +951,6 @@ fn files_of(parts: &[Part]) -> impl Iterator<Item = (Name, Locate)> + '_ {
 /// Reads the stored answer's pages in place (`page`), never a header shard, and one outline
 /// record a file from the store.
 pub(crate) fn wake<'a>(
-    cx: &bstd::Cx,
     store: &mut dyn crate::store::Store<'_>,
     stored: &Stored<'_>,
     tools: &blaze_engine::Tools,
@@ -1004,7 +1003,7 @@ pub(crate) fn wake<'a>(
         // 2. Its cells and its parts against the stored row's and record's.
         moved_cells(file, row.defines(), &today.defines, &mut moved);
         let record_key = stored.record_on(row_page, file).map_err(crate::engine_answer::page_error)?.ok_or(EngineCheckError::ReadyHost { task: file, what: "an edited file whose stored outline row names no record (engine_ready_edit.rs `wake`)" })?;
-        let held = store.get(cx, record_key)?.ok_or(EngineCheckError::OutlineBack(crate::engine_store::OutlineBack::Missing { name: file, key: record_key }))?;
+        let held = store.get(record_key)?.ok_or(EngineCheckError::OutlineBack(crate::engine_store::OutlineBack::Missing { name: file, key: record_key }))?;
         let old = crate::engine_store::outline_from(file, record_key, held.bytes, alloc).map_err(EngineCheckError::OutlineBack)?;
         if let Ok(new_record) = &outlined[at].made {
             if let (Ok(old_bytes), Ok(new_bytes)) = (old.payload_bytes(), new_record.payload_bytes()) {

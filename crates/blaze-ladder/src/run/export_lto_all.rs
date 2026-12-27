@@ -12593,11 +12593,11 @@ use super::{
             F: Fn(usize, &dyn DagOutputs<T>, Alloc<'_>) -> T + Sync,
         {
             struct PubOutputs<'a, T> {
-                slots: &'a [bstd::sync::PublishOnce<T>],
+                slots: &'a [std::sync::OnceLock<T>],
             }
             impl<T: Send + Sync> DagOutputs<T> for PubOutputs<'_, T> {
                 fn get(&self, task_idx: usize) -> Option<&T> {
-                    self.slots.get(task_idx).and_then(bstd::sync::PublishOnce::get)
+                    self.slots.get(task_idx).and_then(std::sync::OnceLock::get)
                 }
             }
             let mut rem: Vec<AtomicU32, SharedAlloc<'static>> = Vec::with_capacity_in(node_count, out_alloc);
@@ -12610,14 +12610,14 @@ use super::{
                     ready_heap.push(priorities[u], id);
                 }
             }
-            let mut slots: SharedVec<bstd::sync::PublishOnce<T>> =
+            let mut slots: SharedVec<std::sync::OnceLock<T>> =
                 SharedVec::with_capacity_in(node_count, out_alloc);
             for _ in 0..node_count {
-                slots.push_in(bstd::sync::PublishOnce::new());
+                slots.push_in(std::sync::OnceLock::new());
             }
 
             // Workers borrow only the heap. Its local teardown guard outlives the scoped join.
-            let queue = bstd::sync::Lock::new(&mut ready_heap);
+            let queue = std::sync::Mutex::new(&mut ready_heap);
             let done_count = AtomicUsize::new(0);
             let rem_ref = rem.as_slice();
             let slots_ref = slots.as_slice();
@@ -12631,7 +12631,7 @@ use super::{
                         let view = PubOutputs { slots: slots_ref };
                         let scratch = out_alloc.local();
                         while done_ref.load(Ordering::Acquire) < node_count {
-                            let popped = queue_ref.try_lock().and_then(|mut q| q.pop());
+                            let popped = queue_ref.try_lock().ok().and_then(|mut q| q.pop());
                             let Some((_, u_u32)) = popped else {
                                 std::thread::yield_now();
                                 continue;
@@ -12668,7 +12668,7 @@ use super::{
                                         probe.atomic_wakes.fetch_add(1, Ordering::Relaxed);
                                     }
                                     loop {
-                                        if let Some(mut q) = queue_ref.try_lock() {
+                                        if let Ok(mut q) = queue_ref.try_lock() {
                                             q.push(priorities[v], v_u32);
                                             break;
                                         }

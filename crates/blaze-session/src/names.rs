@@ -35,7 +35,7 @@ use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::string::String;
 
-use blaze_build::compiled_world::{ChunkItem, split_top_level_chunks};
+use blaze_build::compiled_world::ChunkItem;
 use blaze_drive::{Kind, Name, TaskFailure, Why};
 use blaze_fetch::SourceId;
 use blaze_fetch::pack::PackView;
@@ -46,11 +46,8 @@ use blaze_scope::names_cells::{Section, VerifiedAppend, VerifiedOwned, VerifiedS
 use blaze_unit_graph::{Records, StoreSources};
 use blaze_world::crate_list::{CrateGraph, CrateList};
 use blaze_world::{Fetched, Listed, Tree, World, WorldError};
-use bstd::cx::Cx;
-use bstd::int::Int;
-use bstd::fs::{Dir, ReadOnly, ReadWrite};
-use bstd::path::Path;
-use bstd::mem::{Bytes, Frame};
+use blaze_mem::Frame;
+use std::path::{Path, PathBuf};
 
 use crate::CliError;
 use crate::fetch::FetchEnv;
@@ -199,9 +196,7 @@ pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] = &[
     "alloc",
     "std",
     "proc_macro",
-    "bstd",
     "blaze_own",
-    "blaze_std",
 ];
 
 /// Anti-spoofing check: returns `true` iff `crate_name` is a blessed platform crate AND its
@@ -210,6 +205,15 @@ pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] = &[
 #[inline]
 pub(crate) fn is_blessed_platform_crate(crate_name: &str, is_trusted_origin: bool) -> bool {
     is_trusted_origin && BLESSED_PLATFORM_CRATES.contains(&crate_name)
+}
+
+#[cfg(test)]
+#[test]
+fn retired_std_aliases_are_not_trusted_platform_crates() {
+    assert!(is_blessed_platform_crate("std", true));
+    for name in ["bstd", "blaze_std"] {
+        assert!(!is_blessed_platform_crate(name, true));
+    }
 }
 
 /// A Stage-1 (crate-scope / FFI / ABI / `static mut`) violation of [`UnsafePolicy::ForbidNonBlessed`].
@@ -303,8 +307,8 @@ pub(crate) fn scan_stage1_unsafe_tokens(text: &str) -> Option<(&'static str, &'s
 /// `#[no_mangle]`, `#[export_name]`, and `#[link_section]` init statics) and the crate's source
 /// files via [`scan_stage1_unsafe_tokens`] (catching every `#[link_section]` and `static mut`).
 pub(crate) fn check_stage1_unsafe_policy(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
+    frame: &Frame,
     packs: crate::job_texts::Packs<'_>,
     crate_name: &str,
     payload: &[u8],
@@ -427,7 +431,7 @@ pub(crate) fn check_stage1_unsafe_policy(
     // 3. Token-scan every source file belonging to the crate (both `/0/` checkout files
     //    and `/<pack>/` fetched crate files) for `#[link_section]`, `static mut`,
     //    `#[no_mangle]`, `#[export_name]`, and `extern` blocks.
-    let mut file_buf = Bytes::new_in(cx.frame(), "stage1 unsafe policy scan");
+    let mut file_buf = std::vec::Vec::new();
     for i in 0..items.files() {
         let Ok(at) = u32::try_from(i) else {
             return Some(make("too many files", std::format!("crate `{crate_name}`: file {i} exceeds the record index range")));
@@ -441,14 +445,13 @@ pub(crate) fn check_stage1_unsafe_policy(
         let Ok(tree_id) = tree_str.parse::<usize>() else { continue };
         let text: Option<&str> = if tree_id == 0 {
             file_buf.clear();
-            Path::new(inner)
+            crate::sweep::read_checkout_file(root, inner, &mut file_buf)
                 .ok()
-                .and_then(|p| root.read_all(cx, &p, &mut file_buf).ok())
                 .and_then(|_| core::str::from_utf8(file_buf.as_slice()).ok())
         } else {
             packs
-                .tree(cx, cx.frame(), tree_id)
-                .and_then(|pack| pack.read_str_slice(inner, cx.frame()).ok().flatten())
+                .tree(frame, tree_id)
+                .and_then(|pack| pack.read_str_slice(inner, frame).ok().flatten())
         };
         if let Some((construct, desc)) = text.and_then(scan_stage1_unsafe_tokens) {
             return Some(make(
@@ -849,9 +852,8 @@ const NAMES_FRAME: usize = 4 << 30;
 /// `main` was given, so a simulated command reads its simulated files): each file read whole
 /// into the names frame and held to the end of the command.
 struct Reader {
-    cx: Cx,
     /// The checkout, read-only.
-    root: Dir<ReadOnly>,
+    root: PathBuf,
     frame: Frame,
 }
 
@@ -868,11 +870,8 @@ impl Reader {
         if path.split('/').any(|part| part == ".." || part == ".") {
             return None;
         }
-        let at = Path::new(path).ok()?;
-        let mut bytes = Bytes::new_in(&self.frame, "the names step's files");
-        if crate::sweep::read_active_tree(self.root.name(), path, &mut bytes).ok()?.is_none() {
-            self.root.read_all(&self.cx, &at, &mut bytes).ok()?;
-        }
+        let mut bytes = std::vec::Vec::new();
+        crate::sweep::read_checkout_file(&self.root, path, &mut bytes).ok()?;
         // Held to the end of the command, in the names frame: the bytes and their header both
         // (the header was a box of the global heap until 2026-11-21).
         let held = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(bytes, &self.frame));
@@ -894,7 +893,7 @@ impl Tree for ReadTree {
 /// pins: each MAPPED read-only in place, never read whole into a frame (it was until
 /// 2026-11-20: every command copied every fetched package's record, about 920 on tempo, into
 /// the names frame). A record there is written once and only ever renamed into place
-/// (fetch.rs `write_record`), so `Dir::map_read`'s contract holds, as for the unit graph's
+/// (fetch.rs `write_record`), so a read-only mapping stays valid, as for the unit graph's
 /// mapping of the same records (fetch.rs `Lockfile::map_source`).
 ///
 /// THE ONE PROOF A FETCHED SOURCE IS STILL THERE (rule 74): this map. Every package the world
@@ -904,8 +903,7 @@ impl Tree for ReadTree {
 /// the fetch's own stat (`fetch_stands`) finds it gone and fetches it again. No other stat of
 /// the sources store is made on a read back.
 struct Folder<'m> {
-    cx: &'static Cx,
-    store: Dir<ReadOnly>,
+    store: PathBuf,
     /// Where each mapping is held to the end of the command.
     heap: Alloc<'static>,
     opened: &'static Opened,
@@ -930,8 +928,8 @@ impl<'m> Folder<'m> {
     /// The sources store opened read only, with `checkout`'s context and any already-mapped
     /// source records from unit-graph discovery.
     fn of(checkout: &'static Reader, env: &FetchEnv<'_>, opened: &'static Opened, pre_mapped: &'m [(ContentId, &'static [u8])]) -> Result<Folder<'m>, NamesError> {
-        let sources = crate::fetch::sources_dir(&checkout.cx, env).map_err(NamesError::SourcesDir)?;
-        Ok(Folder { cx: &checkout.cx, store: sources.read_only(), heap: env.heap.alloc(), opened, pre_mapped })
+        let sources = crate::fetch::sources_dir(env).map_err(NamesError::SourcesDir)?;
+        Ok(Folder { store: sources, heap: env.heap.alloc(), opened, pre_mapped })
     }
 }
 
@@ -945,14 +943,14 @@ impl Records<'static> for Folder<'_> {
             return Some(bytes);
         }
         let hex = crate::fetch::key_hex(&key);
-        let path = Path::new(core::str::from_utf8(&hex).ok()?).ok()?;
+        let path = core::str::from_utf8(&hex).ok()?;
         // None is the package's `NotFetched` (blaze-unit-graph `SourceError`), named by its
         // package and key: no world is made, and the units stage says why (engine_units.rs).
-        let mapping = self.store.map_read(self.cx, &path).ok()?;
+        let mapping = blaze_core::Mapping::map_file(&self.store.join(path)).ok()?;
         // Held to the end of the command: the world and every reader of its packs borrow it.
         let bytes = crate::fetch::hold_mapping(mapping, self.heap);
         self.opened.records_mapped.set(self.opened.records_mapped.get().saturating_add(1));
-        self.opened.mapped_bytes.set(self.opened.mapped_bytes.get().saturating_add(bytes.len().widen_to::<u64>()));
+        self.opened.mapped_bytes.set(self.opened.mapped_bytes.get().saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX)));
         Some(bytes)
     }
 }
@@ -1129,7 +1127,6 @@ impl KeptSection {
 
 fn encode_expansions_section<'a>(
     has_surface: bool,
-    cx: &Cx,
     workers: core::num::NonZeroU32,
     names: &blaze_scope::resolve::CrateNames<'a>,
     crate_name: &str,
@@ -1138,14 +1135,13 @@ fn encode_expansions_section<'a>(
 ) -> Result<(KeptSection, crate::work::Extras, ContentId), Unwritten> {
     metered.with_scratch(|scratch| {
         { let alloc = scratch.alloc();
-            let (dir_kept, extras, digest) = encode_expansions_in(cx, workers, names, crate_name, kept, alloc)?;
+            let (dir_kept, extras, digest) = encode_expansions_in(workers, names, crate_name, kept, alloc)?;
             Ok((KeptSection::new(Section::Expansions, dir_kept, has_surface), extras, digest))
         }
     })
 }
 
 fn encode_expansions_in(
-    cx: &Cx,
     workers: core::num::NonZeroU32,
     names: &blaze_scope::resolve::CrateNames<'_>,
     crate_name: &str,
@@ -1178,36 +1174,29 @@ fn encode_expansions_in(
         result
     };
     let mut flat = blaze_own::Vec::with_capacity_in(n_rec, g);
-    let par_workers = usize::try_from(workers.get().min(cx.workers())).unwrap_or(1);
+    let par_workers = usize::try_from(workers.get()).unwrap_or(1);
     if par_workers > 1 && n_rec >= 128 {
         let chunk_size = (1 + (n_rec - 1) / par_workers).max(32);
-        let scope = cx.scope();
-        scope.narrow_workers(workers, bstd::task::Class::Foreground);
-        let mut first_err: Option<Unwritten> = None;
-        {
-            let chunks = unique.chunks(chunk_size);
-            let mut jobs = blaze_own::cap::Vec::with_capacity(chunks.len());
-            // drop_with_fn drains in reverse, so spawn in reverse to merge in input order.
-            for chunk in chunks.rev() {
-                let job = scope.may_overlap("names: compress expansion chunk", 256 << 10, move |_| {
-                    Ok::<_, core::convert::Infallible>(compress_chunk(chunk))
-                });
-                jobs.push(job);
-            }
-            jobs.into_iter().rev().for_each(|job| {
-                match job.join(cx) {
+        std::thread::scope(|scope| {
+            let jobs: std::vec::Vec<_> = unique.chunks(chunk_size)
+                .map(|chunk| {
+                    let compress_chunk = &compress_chunk;
+                    scope.spawn(move || compress_chunk(chunk))
+                })
+                .collect();
+            let mut first_err = None;
+            for job in jobs {
+                match job.join() {
                     Ok(Ok(part)) => flat.extend(part),
                     Ok(Err(err)) => { first_err.get_or_insert(err); }
-                    Err(why) => { first_err.get_or_insert(unwritten(blaze_own::text::format(alloc, core::format_args!("{why}")).as_str())); }
+                    Err(_) => { first_err.get_or_insert(unwritten("expansion worker panicked")); }
                 }
-            });
-        }
-        if let Err(why) = scope.join(cx) {
-            first_err.get_or_insert(unwritten(blaze_own::text::format(alloc, core::format_args!("{why}")).as_str()));
-        }
-        if let Some(err) = first_err {
-            return Err(err);
-        }
+            }
+            match first_err {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
+        })?;
     } else {
         flat = compress_chunk(unique)?;
     }
@@ -1299,134 +1288,63 @@ impl core::fmt::Display for Unwritten {
 /// payload. `kept` holds findings that leave the worker with the crate's record.
 /// `waits`: what in the crate waits on a failed dependency (names/scope.rs `resolve_metered`,
 /// blaze-scope waits_on.rs); such a path is counted, not found (plan row A8).
-fn scope_record<'a>(cx: &Cx, workers: core::num::NonZeroU32, done: &blaze_scope::crate_scope::CrateScope<'a>, crate_name: &str, member: bool, has_surface: bool, waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>, metered: &metered::Metered<'_>, kept: blaze_own::SharedAlloc<'static>) -> Result<ScopeRecord, Unwritten> {
-    scope_record_mode(cx, workers, done, crate_name, member, has_surface, waits, metered, kept, false)
+fn scope_record<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_scope::CrateScope<'a>, crate_name: &str, member: bool, has_surface: bool, waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>, metered: &metered::Metered<'_>, kept: blaze_own::SharedAlloc<'static>) -> Result<ScopeRecord, Unwritten> {
+    scope_record_mode(workers, done, crate_name, member, has_surface, waits, metered, kept, false)
 }
 
 #[expect(clippy::too_many_arguments, reason = "section encoder inputs, each named")]
-fn scope_record_mode<'a>(cx: &Cx, workers: core::num::NonZeroU32, done: &blaze_scope::crate_scope::CrateScope<'a>, crate_name: &str, member: bool, has_surface: bool, waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>, metered: &metered::Metered<'_>, kept: blaze_own::SharedAlloc<'static>, force_par: bool) -> Result<ScopeRecord, Unwritten> {
+fn scope_record_mode<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_scope::CrateScope<'a>, crate_name: &str, member: bool, has_surface: bool, waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>, metered: &metered::Metered<'_>, kept: blaze_own::SharedAlloc<'static>, force_par: bool) -> Result<ScopeRecord, Unwritten> {
     // Match the serial path's `CALL_SCRATCH` ceiling (4 GiB): `Frame::with_reserve` only sets a
     // logical byte limit (zero VA/RSS committed until used; outlier frames past
     // `SECTION_SCRATCH_TRIM_AT` trim excess back to `SECTION_SCRATCH_KEEP` while normal crates
     // return warm chunks to the chunk cache on drop), so giant generated crates such as
     // `aws_sdk_ec2` never hit an artificial 256 MiB cap in parallel section workers.
-    scope_record_with_scratch(cx, workers, done, crate_name, member, has_surface, waits, metered, kept, force_par, scope::CALL_SCRATCH)
+    scope_record_with_scratch(workers, done, crate_name, member, has_surface, waits, metered, kept, force_par, scope::CALL_SCRATCH)
 }
 
 /// Resolve a contiguous list of modules or outline entries. Each item id starts
 /// a subtree. A chunk owns all descendants up to the next chunk's first id.
 #[derive(Clone, Copy)]
-pub(crate) struct NamesPool<'a>(pub(crate) Option<(&'a Cx, core::num::NonZeroU32)>);
+pub(crate) struct NamesPool(pub(crate) Option<core::num::NonZeroU32>);
 
-impl<'a> NamesPool<'a> {
-    pub(crate) fn new(cx: &'a Cx, workers: core::num::NonZeroU32) -> Self {
-        let width = workers.get().min(cx.workers());
-        Self(core::num::NonZeroU32::new(width).map(|count| (cx, count)))
+impl NamesPool {
+    pub(crate) fn new(workers: core::num::NonZeroU32) -> Self {
+        Self(Some(workers))
     }
 
     pub(crate) fn map<T: Send>(
         self,
         len: usize,
-        items: impl FnOnce() -> std::vec::Vec<ChunkItem>,
+        _items: impl FnOnce() -> std::vec::Vec<ChunkItem>,
         resolve: impl Fn(core::ops::Range<usize>) -> T + Sync,
         mut merge: impl FnMut(T),
-    ) -> Result<(), bstd::task::TaskError> {
-        let Some((cx, workers)) = self.0.filter(|(_, workers)| len >= 128 && workers.get() > 1) else {
-            merge(resolve(0..len));
-            return Ok(());
-        };
-        let items = items();
-        if items.len() < 2 {
-            merge(resolve(0..len));
-            return Ok(());
-        }
-        let lanes = workers.get().saturating_mul(4);
-        let invalid = |why: &'static str| bstd::task::TaskError {
-            scope: cx.name(),
-            task: "names: resolve module items",
-            why: bstd::task::TaskWhy::Failed(String::from(why)),
-        };
-        let weight = items.iter().try_fold(0u64, |sum, item| {
-            item.byte_start.checked_add(item.byte_len).ok_or_else(|| invalid("names chunk span overflow"))?;
-            sum.checked_add(item.weight).ok_or_else(|| invalid("combined item weight overflow"))
-        })?;
-        let width = u64::from(lanes);
-        let target = weight / width + u64::from(weight % width != 0);
-        let rows = u32::try_from(items.len()).map_err(|_| invalid("too many names rows"))?;
-        let limit = (1 + (rows - 1) / lanes).max(8);
-        let chunks = split_top_level_chunks(&items, target, limit, Global);
-        let mut slots = std::vec::Vec::with_capacity(chunks.len());
-        for chunk in chunks {
-            let first = usize::try_from(chunk.first_item_idx).unwrap_or(usize::MAX);
-            let start = items.get(first).ok_or_else(|| invalid("invalid names chunk start"))?.item_id.widen_to::<usize>();
-            let next = first.checked_add(usize::try_from(chunk.item_count).unwrap_or(usize::MAX)).filter(|&n| n <= items.len())
-                .ok_or_else(|| invalid("invalid names chunk length"))?;
-            let end = items.get(next).map_or(len, |item| usize::try_from(item.item_id).unwrap_or(usize::MAX));
-            slots.push((start..end, None));
-        }
-        drop(items);
-        crate::par_split::for_each_mut::<_, bstd::task::TaskError, _>(
-            cx, workers, &mut slots, 1, "names: resolve module items", 64 << 10,
-            |_, _, part| {
-                for (range, result) in part {
-                    *result = Some(resolve(range.clone()));
-                }
-                Ok(())
-            },
-        )?;
-        for (_, result) in slots {
-            merge(result.ok_or_else(|| invalid("missing names chunk after join"))?);
-        }
-        Ok(())
+    ) {
+        merge(resolve(0..len));
     }
 }
 
-struct ItemsWorkers<'a> {
-    cx: &'a Cx,
-    workers: core::num::NonZeroU32,
-}
+struct ItemsWorkers;
 
-// ItemsPar requires every slot to be prepared before it returns. A stopped pool must
-// unwind through the encoder so it cannot consume a partially prepared table.
-struct ItemsStopped(bstd::task::TaskError);
-
-impl blaze_scope::items_record::ItemsPar for ItemsWorkers<'_> {
+impl blaze_scope::items_record::ItemsPar for ItemsWorkers {
     fn for_each<T: Send>(&self, tasks: &mut [T], run: impl Fn(&mut T) + Sync) {
-        let grain = crate::par_split::balanced_grain(tasks.len(), self.workers, 1);
-        let result = crate::par_split::for_each_mut::<_, bstd::task::TaskError, _>(
-            self.cx,
-            self.workers,
-            tasks,
-            grain,
-            "names: prepare item rows",
-            64 << 10,
-            |_, _, rows| {
-                rows.iter_mut().for_each(&run);
-                Ok(())
-            },
-        );
-        if let Err(why) = result {
-            std::panic::resume_unwind(std::boxed::Box::new(ItemsStopped(why)));
-        }
+        tasks.iter_mut().for_each(run);
     }
 }
 
 #[expect(clippy::too_many_arguments, reason = "section encoder inputs, each named")]
-fn scope_record_with_scratch<'a>(cx: &Cx, workers: core::num::NonZeroU32, done: &blaze_scope::crate_scope::CrateScope<'a>, crate_name: &str, member: bool, has_surface: bool, waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>, metered: &metered::Metered<'_>, kept: blaze_own::SharedAlloc<'static>, force_par: bool, worker_scratch: usize) -> Result<ScopeRecord, Unwritten> {
+fn scope_record_with_scratch<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_scope::CrateScope<'a>, crate_name: &str, member: bool, has_surface: bool, waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>, metered: &metered::Metered<'_>, kept: blaze_own::SharedAlloc<'static>, force_par: bool, worker_scratch: usize) -> Result<ScopeRecord, Unwritten> {
     const PLACES: usize = 16;
     let unwritten = |section: &'static str, why: std::string::String| Unwritten { crate_name: crate_name.into(), section, why };
-    let par_workers = usize::try_from(workers.get().min(cx.workers())).unwrap_or(1);
+    let par_workers = usize::try_from(workers.get()).unwrap_or(1);
     let mut findings = PathFindings::new_in(kept);
     let mut places = [(0usize, 0usize); sections::SECTIONS];
 
     let (mut payload, unresolved, tests_refused, test_marks, extras, expansions_out, names_out, items_out, pending) = if force_par || par_workers > 1 {
         let names_ref = done.names.frozen();
-        let scope = cx.scope();
-        scope.narrow_workers(workers, bstd::task::Class::Foreground);
-
+        let (sec2_res, sec3_res, sec4_res, sec5_res, sec6_res, unresolved_count) = std::thread::scope(|scope| {
         // Only the names and items encoders may access the frozen view on workers.
         // Test findings and native links need the full crate and stay on its owner.
-        let sec2_job = scope.may_overlap("names: encode section 2 (names)", 64 << 10, move |_| {
+        let sec2_job = scope.spawn(move || {
             let mut local = Frame::with_reserve(worker_scratch, blaze_mem::Tag::Nameres)
                 .map_err(|error| Unwritten { crate_name: crate_name.into(), section: "names", why: blaze_own::text::format(kept, core::format_args!("scratch frame: {error:?}")).as_str().into() })?;
             let result = {
@@ -1442,23 +1360,12 @@ fn scope_record_with_scratch<'a>(cx: &Cx, workers: core::num::NonZeroU32, done: 
             }
             result
         });
-        let sec3_job = scope.may_overlap("names: encode section 3 (items)", 64 << 10, move |cx| {
+        let sec3_job = scope.spawn(move || {
             let mut local = Frame::with_reserve(worker_scratch, blaze_mem::Tag::Nameres)
                 .map_err(|error| Unwritten { crate_name: crate_name.into(), section: "items", why: blaze_own::text::format(kept, core::format_args!("scratch frame: {error:?}")).as_str().into() })?;
             let result = {
                 let erased = blaze_own::Erased::new(&local);
-                let par = ItemsWorkers { cx, workers };
-                let encoded = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-                    names_ref.encode_items(has_surface, &par, erased.bump().alloc())
-                }));
-                let encoded = match encoded {
-                    Ok(encoded) => encoded,
-                    Err(panic) => match panic.downcast::<ItemsStopped>() {
-                        Ok(stopped) => return Err(Unwritten { crate_name: crate_name.into(), section: "items", why: stopped.0.to_string() }),
-                        Err(panic) => std::panic::resume_unwind(panic),
-                    },
-                };
-                let bytes = encoded
+                let bytes = names_ref.encode_items(has_surface, &ItemsWorkers, erased.bump().alloc())
                     .map_err(|error| Unwritten { crate_name: crate_name.into(), section: "items", why: blaze_own::text::format(kept, core::format_args!("{error:?}")).as_str().into() })?;
                 let digest = ContentId::of(ITEMS_OUT_DOMAIN, &bytes);
                 Ok::<_, Unwritten>((KeptSection::new(Section::Items, KeptBytes::from_slice_in(&bytes, kept), has_surface), digest))
@@ -1502,21 +1409,16 @@ fn scope_record_with_scratch<'a>(cx: &Cx, workers: core::num::NonZeroU32, done: 
         let unresolved_count = u32::try_from(done.names.notes.len())
             .unwrap_or(u32::MAX)
             .saturating_add(unresolved(done.names, member, waits, &mut findings));
-        let sec5_res = encode_expansions_section(has_surface, cx, workers, done.names, crate_name, metered, kept);
+        let sec5_res = encode_expansions_section(has_surface, workers, done.names, crate_name, metered, kept);
+        (sec2_job.join(), sec3_job.join(), sec4_res, sec5_res, sec6_res, unresolved_count)
+        });
 
-        let sec2_res = sec2_job.join(cx);
-        let sec3_res = sec3_job.join(cx);
-        let scope_res = scope.join(cx);
-
-        let (sec2, names_out) = sec2_res.map_err(|why| unwritten("names", blaze_own::text::format(kept, core::format_args!("{why}")).as_str().into()))?;
-        let (sec3, items_out) = sec3_res.map_err(|why| unwritten("items", blaze_own::text::format(kept, core::format_args!("{why}")).as_str().into()))?;
+        let (sec2, names_out) = sec2_res.map_err(|_| unwritten("names", "worker panicked".into()))??;
+        let (sec3, items_out) = sec3_res.map_err(|_| unwritten("items", "worker panicked".into()))??;
         let TestsSection { bytes: sec4, refused: tests_refused, marks: test_marks } =
             sec4_res.map_err(|why| unwritten("tests", std::format!("panicked: {}", why.as_str())))??;
         let (sec5, extras, expansions_out) = sec5_res?;
         let sec6 = sec6_res.map_err(|why| unwritten("link table", std::format!("panicked: {}", why.as_str())))??;
-        if let Err(why) = scope_res {
-            return Err(unwritten("scope_record", blaze_own::text::format(kept, core::format_args!("{why}")).as_str().into()));
-        }
 
         // Reserve through the aligned start of cells, initializing only the header.
         let lens = [done.record.len(), 0, sec2.bytes().len(), sec3.bytes().len(), sec4.len(), sec5.bytes().len(), sec6.len(), 0];
@@ -1571,7 +1473,7 @@ fn scope_record_with_scratch<'a>(cx: &Cx, workers: core::num::NonZeroU32, done: 
         });
         // Section 5: Expansions. As with names and items, hash the final payload
         // slice below, so the serial encoder needs no owned proof.
-        let (dir_bytes, extras, expansions_out) = encode_expansions_section(false, cx, workers, done.names, crate_name, metered, kept)?;
+        let (dir_bytes, extras, expansions_out) = encode_expansions_section(false, workers, done.names, crate_name, metered, kept)?;
         append_section(&mut payload, &mut places, 5, dir_bytes.bytes());
         drop(dir_bytes);
         // Section 6: Link table.
@@ -1976,7 +1878,7 @@ impl<'f> Maker<'f> {
     pub(crate) fn new(record: blaze_drive::Key, out: ContentId, lock: &'f Lock<'static>, members: &[crate::graph::CheckoutDir], frame: &'f Frame) -> Maker<'f> {
         let members = frame.alloc_slice_from_iter(members.iter().map(|entry| blaze_world::CheckoutPath {
             id: entry.id,
-            dir: crate::work::held_str(entry.dir.as_str(), frame),
+            dir: crate::work::held_str(entry.dir.as_str(), frame.arena()),
             kind: entry.kind,
         }));
         Maker { record, out, lock, members }
@@ -2055,9 +1957,9 @@ impl<'f> NamesWorld<'f> {
     }
 
     /// Thread-safe packs view for names workers (`SyncLazy` when built lazily, `Open` when eager).
-    pub(crate) fn packs<'a>(&'a self, fs: &'a bstd::fs::Fs) -> crate::job_texts::SyncPacks<'a> {
+    pub(crate) fn packs(&self) -> crate::job_texts::SyncPacks<'_> {
         match self.lazy_trees {
-            Some(lazy) => crate::job_texts::SyncPacks::SyncLazy(lazy, fs),
+            Some(lazy) => crate::job_texts::SyncPacks::SyncLazy(lazy),
             None => crate::job_texts::SyncPacks::Open(self.world.texts.packs()),
         }
     }
@@ -2141,19 +2043,6 @@ impl<'f> Names<'f> {
         // Fail-fast by cost order (Rule 88): validate every pure `RunIds` crate-graph invariant
         // (< 1 ms, zero IO) right after loading `CrateList`, BEFORE spawning `Names`/`Heads`/`Bodies`.
         if let Err(err) = crate::engine_start::validate_crate_list_invariants(&list, heap) {
-            #[derive(Clone, Copy)]
-            enum PreflightIgnore {
-                NonGraphRunIdsDetail,
-            }
-            impl bstd::error::Why for PreflightIgnore {
-                fn id(self) -> &'static str {
-                    match self {
-                        PreflightIgnore::NonGraphRunIdsDetail => {
-                            "preflight-non-graph-run-ids: validate_crate_list_invariants returns only graph variants; mapped to ListRefused::Fact"
-                        }
-                    }
-                }
-            }
             let (row, what) = match err {
                 crate::run_ids::RunIdsError::Unplaced { krate, why } => (
                     (0..list.len()).find(|&r| CrateGraph::name(&list, r) == krate).unwrap_or(0),
@@ -2321,8 +2210,7 @@ impl<'f> Names<'f> {
     /// store's own failure; `Ok(Err)` names why the world was not made.
     pub(crate) fn made_or_make(
         &self,
-        cx: &Cx,
-        root: &Dir<ReadWrite>,
+        root: &Path,
         store: &mut dyn Store<'_>,
         env: &FetchEnv<'_>,
         needed_by: NeededBy,
@@ -2332,15 +2220,14 @@ impl<'f> Names<'f> {
         }
         let refused = |why| Ok(Err(WorldRefused { needed_by, why }));
         let Some(maker) = self.maker.as_ref() else { return refused(WorldWhy::NoMaker) };
-        let cx = cx.span(needed_by.span());
-        let (view, sections) = match crate::engine_units::stored_graph_at(&cx, store, maker.record)? {
+        let (view, sections) = match crate::engine_units::stored_graph_at(store, maker.record)? {
             Ok(found) => found,
             Err(why) => return refused(WorldWhy::Back(why)),
         };
         if view.out != maker.out {
             return refused(WorldWhy::Back(crate::engine_units::BackRefused::Out { key: maker.record }));
         }
-        let made = match make_world(&cx, root, sections.graph, maker.lock, maker.members, &[], &[], env, Some(self.list)) {
+        let made = match make_world(root, sections.graph, maker.lock, maker.members, &[], &[], env, Some(self.list)) {
             Ok(made) => made,
             Err(why) => return refused(WorldWhy::Make(why)),
         };
@@ -2351,10 +2238,7 @@ impl<'f> Names<'f> {
         // Every answer the planners took from the list, against the world's (rule 21: two values
         // under one key are refused, never mixed): a fact of the list whose input the graph's key
         // missed (a lock entry moved under one key, say) stops the request here, by name.
-        let differs = {
-            let _cx = cx.span("names: the crate list checked against the world made");
-            self.differences_from(&made)
-        };
+        let differs = self.differences_from(&made);
         if let Some(differs) = differs {
             return refused(WorldWhy::ListDiffers(differs));
         }
@@ -2403,7 +2287,7 @@ impl Names<'_> {
     /// held to the command's end. `(0, 0)` while no world was made (none was reserved).
     pub(crate) fn frame_held(&self) -> (u64, u64) {
         self.sealed_memory.map_or_else(
-            || self.world.get().map_or((0, 0), |made| (made.reader.frame.used().widen_to::<u64>(), made.reader.frame.committed().widen_to::<u64>())),
+            || self.world.get().map_or((0, 0), |made| (u64::try_from(made.reader.frame.used()).unwrap_or(u64::MAX), u64::try_from(made.reader.frame.committed()).unwrap_or(u64::MAX))),
             |(_, frame)| frame,
         )
     }
@@ -2434,7 +2318,7 @@ impl Names<'_> {
             lists += paths + data + slots + placed_bytes + path_bytes + mark_bytes + failed;
             payloads += resolved.payload.len();
         }
-        (self.made.len().widen_to::<u64>(), lists.widen_to::<u64>(), payloads.widen_to::<u64>())
+        (u64::try_from(self.made.len()).unwrap_or(u64::MAX), u64::try_from(lists).unwrap_or(u64::MAX), u64::try_from(payloads).unwrap_or(u64::MAX))
     }
 
     /// The `Script` name the crate at world index `at` reads, if its package has a build script.
@@ -2722,14 +2606,13 @@ pub(crate) fn member_dirs<'l>(laid: Option<&'l crate::units::Laid<'_>>) -> Optio
 /// The world is made with its crate list (blaze-world crate_list.rs version 8, written from it:
 /// [`Names::list`]), which the graph's record is sealed with (engine_units.rs `discover`).
 pub(crate) fn world<'f>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     graph_record: &[u8],
     lock: Option<&'f Lock<'static>>,
     members: Option<&[crate::graph::CheckoutDir]>,
     env: &FetchEnv<'_>,
 ) -> Result<Names<'f>, NamesError> {
-    world_with_mapped(cx, root, graph_record, lock, members, &[], &[], env)
+    world_with_mapped(root, graph_record, lock, members, &[], &[], env)
 }
 
 /// As [`world`], reusing fetched source records already mapped during unit-graph discovery
@@ -2737,8 +2620,7 @@ pub(crate) fn world<'f>(
 /// source pack is mapped or laid out a second time.
 #[expect(clippy::too_many_arguments, reason = "world builder taking pre-mapped sources and git dirs from discovery")]
 pub(crate) fn world_with_mapped<'f>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     graph_record: &[u8],
     lock: Option<&'f Lock<'static>>,
     members: Option<&[crate::graph::CheckoutDir]>,
@@ -2754,9 +2636,8 @@ pub(crate) fn world_with_mapped<'f>(
         dirs.extend(members.iter().map(|entry| blaze_world::CheckoutPath { id: entry.id, dir: entry.dir.as_str(), kind: entry.kind }));
         dirs
     };
-    let made = make_world(cx, root, graph_record, lock, &dirs, pre_mapped, pre_dirs, env, None)?;
+    let made = make_world(root, graph_record, lock, &dirs, pre_mapped, pre_dirs, env, None)?;
     let list: &'static [u8] = {
-        let _cx = cx.span("names: the crate list written");
         let list = blaze_world::crate_list::encode_with(&made.world, &made, heap).map_err(NamesError::List)?;
         // Keep the owner alongside the encoded bytes borrowed by Names, without copying the list.
         blaze_own::Box::leak_static(blaze_own::Box::new_in(list, heap)).as_slice()
@@ -2793,27 +2674,13 @@ impl<'w> blaze_world::Packages<'w> for CheckoutOnly<'_, 'w> {
     }
 }
 
-#[derive(Clone, Copy)]
-enum ScriptDigestIgnore {
-    KeptAsWords,
-}
-
-impl bstd::error::Why for ScriptDigestIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            Self::KeptAsWords => "kept-as-words: the digest error is formatted into NamesError::World and returned",
-        }
-    }
-}
-
 /// The names world made from the graph record `graph_record`, the lock and the checkout path
 /// packages' directories, anchor-relative ([`world`], [`Names::made_or_make`]). When `stored_list`
 /// is `Some`, builds lazily via `open_list_light` + `world_from_list` + `SyncLazyTrees` without
 /// opening any toolchain or fetched package pack up front.
 #[expect(clippy::too_many_arguments, reason = "world builder taking pre-mapped sources, git dirs, and optional lazy list")]
 fn make_world<'f>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     graph_record: &[u8],
     lock_whole: &'f Lock<'static>,
     members: &[blaze_world::CheckoutPath<'_>],
@@ -2826,9 +2693,8 @@ fn make_world<'f>(
     let heap: Alloc<'static> = env.heap.alloc();
     let Some(home_root) = env.home_root() else { return Err(NamesError::NoHome) };
     let reader_owner = std::rc::Rc::new(Reader {
-        cx: cx.until(cx.deadline()),
-        root: root.read_only(),
-        frame: Frame::with_reserve(NAMES_FRAME, bstd::mem::Tag::Other).map_err(|_| NamesError::Frame)?,
+        root: root.to_path_buf(),
+        frame: Frame::with_reserve(NAMES_FRAME, blaze_mem::Tag::Other).map_err(|_| NamesError::Frame)?,
     });
     // SAFETY: moving the Rc never moves its allocation. No owner mutates the reader
     // or resets its frame. On error, later locals drop first and errors own their
@@ -2841,16 +2707,13 @@ fn make_world<'f>(
     let frame_alloc: Alloc<'static> = frame.alloc(blaze_own::Erased::new(frame)).handle();
     let opened: &'static Opened = frame.alloc(Opened::default());
     let decoded = {
-        let _cx = cx.span("names: the unit graph decoded");
         opened.graph_decodes.set(opened.graph_decodes.get().saturating_add(1));
         blaze_unit_graph::record::decode(graph_record, frame_alloc).map_err(NamesError::Graph)?
     };
     let decoded: &'static blaze_unit_graph::record::Decoded<'static> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(decoded, frame));
     let graph = &decoded.graph;
-    let cx = &reader.cx;
     let mut shelf = {
-        let _cx = cx.span("names: the toolchain's shelf opened");
-        crate::toolchain::HomeShelf::open_ensured(cx, env, home_root, frame).map_err(NamesError::Shelf)?
+        crate::toolchain::HomeShelf::open_ensured(env, home_root, frame).map_err(NamesError::Shelf)?
     };
     let mut by_dir = blaze_run::guarded::GuardedVec::with_capacity_in(members.len(), heap);
     for entry in members.iter() {
@@ -2915,19 +2778,16 @@ fn make_world<'f>(
     let (world, placed, lazy_trees) = if let Some(stored) = stored_list {
         let mut packages = CheckoutOnly { paths, lock: lock_whole, alloc: bump };
         let listed = {
-            let _cx = cx.span("names: the crate list and toolchain manifest opened (lazy)");
             blaze_world::open_list_light(&mut shelf, env.toolchain, env.target.as_str(), graph, lock, &mut packages, bump).map_err(&world_err)?
         };
         let listed: &'f Listed<'f, crate::toolchain::Held<'static>> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(listed, frame));
         let world = {
-            let _cx = cx.span("names: the world built from crate list (lazy)");
             blaze_world::world_from_list(graph, lock, listed, &stored, &mut packages, checkout, bump).map_err(&world_err)?
         };
         let lazy_trees = crate::body_types::SyncLazyTrees::new_in_heap(Some(home_root), env.heap, stored).map_err(|why| NamesError::World(String::from(why)))?;
         (world, blaze_run::guarded::GuardedVec::new_in(heap), Some(lazy_trees))
     } else {
         let mut sources = {
-            let _cx = cx.span("names: the lock's fetch plan and the sources store opened");
             StoreSources::new(lock_whole, Folder::of(reader, env, opened, pre_mapped)?, PackView::open_source_put, frame_alloc)
                 .map_err(|e| NamesError::Sources(std::format!("{e}")))?
         };
@@ -2937,17 +2797,14 @@ fn make_world<'f>(
         let mut fetched = Fetched { store: &mut sources, paths, lock: lock_whole, alloc: bump };
         let mut packages = blaze_cli_core::proc_callers::Placing::new(&mut fetched, heap);
         let listed = {
-            let _cx = cx.span("names: the crate list and the toolchain's packs opened");
             blaze_world::open_list(&mut shelf, env.toolchain, env.target.as_str(), graph, lock, &mut packages, bump).map_err(&world_err)?
         };
         let listed: &'f Listed<'f, crate::toolchain::Held<'static>> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(listed, frame));
         let world = {
-            let _cx = cx.span("names: the packages placed and the world made");
             blaze_world::world(graph, lock, listed, &mut packages, checkout, bump).map_err(&world_err)?
         };
         (world, packages.finish().into_places(), None)
     };
-    let span_cx = cx.span("names: the world's public crates and scripts");
     let crate_public = {
         let mut flags = crate::guarded::Scratch::with_capacity(world.crates.len(), heap);
         for (row, krate) in world.crates.iter().enumerate() {
@@ -2973,8 +2830,8 @@ fn make_world<'f>(
     let mut script_roots = std::vec::Vec::new_in(Global);
     let mut script_modules = std::vec::Vec::new_in(Global);
     let mut placements = std::vec::Vec::new_in(Global);
-    let script_scratch = Frame::new(bstd::mem::Tag::Other).map_err(|_| NamesError::Frame)?;
-    let mut io_scratch = Frame::new(bstd::mem::Tag::Other).map_err(|_| NamesError::Frame)?;
+    let script_scratch = Frame::new(blaze_mem::Tag::Other).map_err(|_| NamesError::Frame)?;
+    let mut io_scratch = Frame::new(blaze_mem::Tag::Other).map_err(|_| NamesError::Frame)?;
     let script_alloc = blaze_own::Erased::new(&script_scratch);
     let mut pkg_files_cache = blaze_scope::GuardedVec::from_iter_in(core::iter::repeat(None).take(lock.packages.len()), script_alloc.handle());
     collect_dedup_script_units(
@@ -2996,7 +2853,6 @@ fn make_world<'f>(
             io_scratch.reset();
             let files = match paths.iter().find(|p| p.id == script.package) {
                 Some(p) => match crate::macro_files::script_files_digest_in_dir(
-                    &span_cx,
                     &reader.root,
                     p.dir,
                     script.root.as_str(),
@@ -3033,7 +2889,7 @@ fn make_world<'f>(
                     }
                     let member = members.iter().find(|p| p.id == dep_pkg)
                         .ok_or_else(|| CliError::Text { what: "no checkout directory for path build dependency" })?;
-                    let digest = crate::macro_files::package_files_digest_in_dir(&span_cx, &reader.root, member.dir, &script_scratch, &io_scratch)?;
+                    let digest = crate::macro_files::package_files_digest_in_dir(&reader.root, member.dir, &script_scratch, &io_scratch)?;
                     io_scratch.reset();
                     *slot = Some(digest);
                     Ok::<_, CliError>(digest)
@@ -3156,7 +3012,7 @@ fn links_producer_run_key(run: &blaze_world::crate_list::RunRow<'_>) -> ContentI
         blaze_world::Side::Macro => 1,
     }]);
     for field in [run.name, run.version] {
-        hasher.update(&(field.len().widen_to::<u64>()).to_le_bytes());
+        hasher.update(&(u64::try_from(field.len()).unwrap_or(u64::MAX)).to_le_bytes());
         hasher.update(field.as_bytes());
     }
     for producer in run.producers() {
@@ -3313,16 +3169,11 @@ mod script_units_tests;
 #[test]
 fn names_reader_respects_virtual_files_and_absence() {
     use crate::source_tree::{ActiveSourceTreeGuard, SourceTree};
-    use bstd::fs::{Content, Durable};
-    use bstd::io::{Io, Limits, SimWorld};
     use std::sync::Arc;
 
-    let io = Io::simulated(SimWorld::new(73, Limits::USUAL));
-    let root = io.need_fs().unwrap_or_else(|e| panic!("fs: {e:?}")).root();
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).unwrap_or_else(|e| panic!("context: {e:?}"));
-    let at = Path::new("lib.rs").unwrap_or_else(|e| panic!("path: {e:?}"));
-    root.publish(&cx, &at, Content::bytes(b"disk"), Durable::No).unwrap_or_else(|e| panic!("disk file: {e:?}"));
-    let reader = Reader { cx, root: root.read_only(), frame: Frame::new(bstd::mem::Tag::Nameres).unwrap_or_else(|e| panic!("frame: {e:?}")) };
+    let root = tempfile::Builder::new().tempdir_in(".").expect("checkout");
+    std::fs::write(root.path().join("lib.rs"), b"disk").expect("disk file");
+    let reader = Reader { root: root.path().to_path_buf(), frame: Frame::new(blaze_mem::Tag::Nameres).expect("frame") };
     assert_eq!(reader.read("lib.rs"), Some(b"disk".as_slice()));
     let tree = Arc::new(SourceTree::new_virtual(blaze_own::testing::heap()));
     let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
@@ -3469,8 +3320,6 @@ mod unresolved_tests {
         };
         let kept_static = blaze_own::testing::heap().shared();
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(73, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 4 << 20).unwrap_or_else(|e| panic!("root context: {e:?}"));
         let solve_frame = Frame::new(Tag::Nameres).unwrap_or_else(|e| panic!("solve frame: {e:?}"));
         let erased = Erased::new(&solve_frame);
         let bump = erased.bump();
@@ -3494,7 +3343,6 @@ mod unresolved_tests {
             let solve_scratch = Frame::with_reserve(64 << 20, Tag::Nameres).unwrap_or_else(|e| panic!("solve scratch: {e:?}"));
             let metered = super::metered::Metered::new(&solve_frame, scratch, solve_scratch, super::metered::CallScratch::Reset);
             super::scope_record_mode(
-                &cx,
                 core::num::NonZeroU32::new(w).unwrap_or_else(|| panic!("non-zero workers")),
                 &done,
                 input.name,
@@ -3578,8 +3426,6 @@ mod unresolved_tests {
             script: None,
         };
         let kept_static = blaze_own::testing::heap().shared();
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(79, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 4 << 20).unwrap_or_else(|e| panic!("root context: {e:?}"));
         let solve_frame = Frame::new(Tag::Nameres).unwrap_or_else(|e| panic!("solve frame: {e:?}"));
         let erased = Erased::new(&solve_frame);
         let bump = erased.bump();
@@ -3606,7 +3452,6 @@ mod unresolved_tests {
             let solve_scratch = Frame::with_reserve(64 << 20, Tag::Nameres).unwrap_or_else(|e| panic!("solve scratch: {e:?}"));
             let metered = super::metered::Metered::new(&solve_frame, scratch, solve_scratch, super::metered::CallScratch::Reset);
             super::scope_record_with_scratch(
-                &cx,
                 core::num::NonZeroU32::new(4).unwrap_or_else(|| panic!("non-zero workers")),
                 &done,
                 input.name,
@@ -3640,7 +3485,6 @@ mod unresolved_tests {
                 let solve_scratch = Frame::with_reserve(64 << 20, Tag::Nameres).unwrap_or_else(|e| panic!("solve scratch: {e:?}"));
                 let metered = super::metered::Metered::new(&solve_frame, scratch, solve_scratch, super::metered::CallScratch::Reset);
                 super::scope_record_mode(
-                    &cx,
                     core::num::NonZeroU32::new(w).unwrap_or_else(|| panic!("non-zero workers")),
                     &done,
                     input.name,
@@ -3664,8 +3508,9 @@ mod unresolved_tests {
 
     #[test]
     fn collect_dedup_script_units_computes_each_script_id_once_across_shared_targets() {
+        use blaze_mem::{Frame, Tag};
         use blaze_unit_graph::UnitId;
-        let scratch = bstd::mem::Frame::new(bstd::mem::Tag::Other).unwrap_or_else(|e| panic!("scratch: {e:?}"));
+        let scratch = Frame::new(Tag::Other).unwrap_or_else(|e| panic!("scratch: {e:?}"));
         // Simulate 134 crate targets (lib + bins + tests + benches) sharing UnitId(2),
         // plus 3 targets sharing UnitId(5).
         let mut entries = std::vec::Vec::new();
@@ -3825,14 +3670,12 @@ mod unresolved_tests {
 /// crate already resolved by `native_module_compile` (zero double-resolve) and publishing newly
 /// resolved host toolchain crates back into the command-scoped host-sysroot bridge (Rule 30).
 pub(crate) fn resolve_with_prepares(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     job: &ScopeJob<'_>,
     prepares: Option<&SharedPrepares>,
     frame: &Frame,
 ) -> (Resolution, metered::ScopeBytes) {
     let lead = match crate::native_sysroot::acquire_for_stage_names(
-        cx,
         job,
         OUT_DOMAIN,
         NAMES_OUT_DOMAIN,
@@ -3844,7 +3687,7 @@ pub(crate) fn resolve_with_prepares(
         }
         crate::native_sysroot::StageNamesAcquire::Resolve(lead) => lead,
     };
-    let (resolution, scope_bytes) = scope::resolve_with_prepares(cx, root, job, prepares, frame);
+    let (resolution, scope_bytes) = scope::resolve_with_prepares(root, job, prepares, frame);
     if let Resolution::Made { ref resolved, ok: true, unresolved, .. } = resolution {
         crate::native_sysroot::publish_from_stage_names(
             job,

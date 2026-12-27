@@ -22,7 +22,6 @@
 
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_drive::{Input, Key, Name};
@@ -37,9 +36,8 @@ use papaya::HashSet as SharedSet;
 use blaze_scope::items_record::ItemsRecordError;
 use blaze_scope::tests_record::{ShouldPanic, TestRow, TestsRecord, TestsRecordError};
 use blaze_world::crate_list::{CrateGraph, CrateList};
-use bstd::cx::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::Frame;
+use blaze_mem::Frame;
+use std::path::Path;
 use core::cell::RefCell;
 use std::alloc::Global;
 
@@ -51,22 +49,6 @@ use crate::front_load::{CrateRecords, StoreLoad};
 use crate::job_texts::{JobTexts, Packs};
 use crate::proc_runner::ProcRunner;
 use crate::store::{SharedSnapshot, Store, StoreSnapshot};
-
-/// Why run_names.rs drops an error on purpose ([`bstd::error::ignored`]).
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// The snapshot's refusal of a build-script record, kept as the words of why a crate's
-    /// environment could not be made ([`RunEnvs`]).
-    EnvWords,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::EnvWords => "env-words: a crate's environment made by need keeps why it could not be made as words (`RunEnvs::made`, job_texts.rs `EnvsByNeed`), and each `env!` and include of that crate is refused by name; the snapshot's refusal is named in them",
-        }
-    }
-}
 
 #[cfg(test)]
 #[path = "run_names_tests.rs"]
@@ -118,8 +100,7 @@ pub(crate) enum NamesError {
 /// for current file ranges.
 #[expect(clippy::too_many_arguments, reason = "the names records' edge: each argument one input of them")]
 pub(crate) fn names_records_with_snapshot<'n>(
-    cx: &'n Cx,
-    root: &'n Dir<ReadWrite>,
+    root: &'n Path,
     crates: &[Crate<'n>],
     files: (impl Into<Packs<'n>>, Option<&'n [crate::engine_tasks::Outlined<'n>]>),
     corrected: &'n [(u32, &'n str, &'n str)],
@@ -131,7 +112,7 @@ pub(crate) fn names_records_with_snapshot<'n>(
     frame: &'n Frame,
     g: Alloc<'static>,
 ) -> Result<Opened<'n>, NamesError> {
-    names_records_over(cx, root, ScopeCrates::Opened(crates), files, corrected, procs, read, env, snapshot, expansion_keys, frame, g)
+    names_records_over(root, ScopeCrates::Opened(crates), files, corrected, procs, read, env, snapshot, expansion_keys, frame, g)
 }
 
 /// The crates names records are read over, in reader order (the owner at 0): THE SEAM of piece C
@@ -196,8 +177,7 @@ impl<'n> ScopeCrates<'_, 'n> {
 /// records ([`names_in`]) give every crate its own ([`RunEnvs`], through [`names_records_envs`]).
 #[expect(clippy::too_many_arguments, reason = "the names records' edge: each argument one input of them")]
 pub(crate) fn names_records_over<'n>(
-    cx: &'n Cx,
-    root: &'n Dir<ReadWrite>,
+    root: &'n Path,
     crates: ScopeCrates<'_, 'n>,
     files: (impl Into<Packs<'n>>, Option<&'n [crate::engine_tasks::Outlined<'n>]>),
     corrected: &'n [(u32, &'n str, &'n str)],
@@ -209,7 +189,7 @@ pub(crate) fn names_records_over<'n>(
     frame: &'n Frame,
     g: Alloc<'static>,
 ) -> Result<Opened<'n>, NamesError> {
-    names_records_envs(cx, root, crates, files, corrected, crate::job_texts::Procs::of(procs), read, Envs { owner: env, rest: None }, snapshot, expansion_keys, frame, g)
+    names_records_envs(root, crates, files, corrected, crate::job_texts::Procs::of(procs), read, Envs { owner: env, rest: None }, snapshot, expansion_keys, frame, g)
 }
 
 /// The environments a names records' texts serve ([`JobTexts::env`], [`JobTexts::envs`]): the
@@ -223,8 +203,7 @@ pub(crate) struct Envs<'n> {
 /// [`names_records_over`] with the environments of [`Envs`]: THE ONE BODY of the names records.
 #[expect(clippy::too_many_arguments, reason = "the names records' edge: each argument one input of them")]
 pub(crate) fn names_records_envs<'n>(
-    cx: &'n Cx,
-    root: &'n Dir<ReadWrite>,
+    root: &'n Path,
     crates: ScopeCrates<'_, 'n>,
     files: (impl Into<Packs<'n>>, Option<&'n [crate::engine_tasks::Outlined<'n>]>),
     corrected: &'n [(u32, &'n str, &'n str)],
@@ -274,7 +253,6 @@ pub(crate) fn names_records_envs<'n>(
     let callers: &'n [(usize, usize, blaze_expand::Edition)] = callers.into_bump_slice();
     let texts: &'n JobTexts<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(
         JobTexts {
-            cx,
             root,
             frame,
             packs: files.0.into(),
@@ -908,8 +886,7 @@ impl TestInventory<'_> {
 /// COST: one get; on a miss, the names world once a command and one put.
 #[expect(clippy::too_many_arguments, reason = "the start's edge: each argument one thing it holds")]
 fn unit_map<'f, 'm>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     store: &mut dyn Store<'m>,
     facts: &mut crate::work::Facts<'f, impl crate::sweep::Stamps>,
     graph: &Input,
@@ -920,15 +897,15 @@ fn unit_map<'f, 'm>(
     let mut digest = Hasher::new("blaze test: unit rows of a sealed unit graph 1");
     digest.id(&graph.out);
     let map_key = Key(digest.finish());
-    if let Some(held) = store.get(cx, map_key).map_err(stored)? {
+    if let Some(held) = store.get(map_key).map_err(stored)? {
         return Ok(frame.alloc_slice_copy(held.bytes));
     }
     let erased = blaze_own::Erased::new(frame);
-    crate::body_types::names_world(cx, root, store, facts, graph, frame, erased.handle())
+    crate::body_types::names_world(root, store, facts, graph, frame, erased.handle())
         .map_err(stored)?.map_err(|why| RunNamesError::Scope { rule: why })?;
     let names = facts.names.as_ref().ok_or_else(|| RunNamesError::WorldNotMade)?;
     let made = test_map(names, list, heap.alloc())?;
-    store.put(cx, map_key, &made).map_err(stored)?;
+    store.put(map_key, &made).map_err(stored)?;
     Ok(frame.alloc_slice_copy(&made))
 }
 
@@ -1127,8 +1104,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
 /// COST: one unit-graph payload decode, O(units + crates).
 #[expect(clippy::too_many_arguments, reason = "the start's edge: each argument one thing it holds")]
 pub(crate) fn program_row<'f, 'm>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     answered: &dyn Answered,
     store: &mut dyn Store<'m>,
     facts: &mut crate::work::Facts<'f, impl crate::sweep::Stamps>,
@@ -1136,10 +1112,9 @@ pub(crate) fn program_row<'f, 'm>(
     heap: &'static blaze_own::Heap,
     frame: &'f Frame,
 ) -> Result<usize, RunNamesError> {
-    let _cx = cx.span("run names: the program's unit");
     let graph = answered.graph().ok_or_else(|| RunNamesError::NoGraph)?;
-    let list = facts.bodies.list(cx, store, &graph, frame).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
-    let bytes = crate::work::payload(cx, store, &graph, frame).map_err(stored)?;
+    let list = facts.bodies.list(store, &graph, frame).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
+    let bytes = crate::work::payload(store, &graph).map_err(stored)?;
     let erased = blaze_own::Erased::new(frame);
     let units = blaze_unit_graph::record::scan_units(bytes.unit_graph(graph.name).map_err(stored)?.graph, erased.handle()).map_err(RunNamesError::TestGraph)?;
     let direct = MemberUnitIndex::build_scanned(units.as_slice(), &list, erased.handle());
@@ -1156,7 +1131,7 @@ pub(crate) fn program_row<'f, 'm>(
                 let map_bytes = match mapping {
                     Some(map_bytes) => map_bytes,
                     None => {
-                        let map_bytes = unit_map(cx, root, store, facts, &graph, &list, heap, frame)?;
+                        let map_bytes = unit_map(root, store, facts, &graph, &list, heap, frame)?;
                         if map_bytes.len() != units.len() * 4 {
                             return Err(RunNamesError::TestMap { unit: units.len(), why: "the number of indices differs from the unit graph" });
                         }
@@ -1246,8 +1221,7 @@ fn main_test(
 /// separate graph map binds each Cargo unit number to its row of this exact crate list.
 #[expect(clippy::too_many_arguments, reason = "the start's edge: each argument one thing it holds")]
 pub(crate) fn found_tests_answered<'s, 'f: 's, 'm: 's>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     answered: &dyn Answered,
     store: &mut dyn Store<'m>,
     facts: &mut crate::work::Facts<'f, impl crate::sweep::Stamps>,
@@ -1257,7 +1231,7 @@ pub(crate) fn found_tests_answered<'s, 'f: 's, 'm: 's>(
     heap: &'static blaze_own::Heap,
     frame: &'f Frame,
 ) -> Result<TestInventory<'s>, RunNamesError> {
-    let (inventory, _) = found_tests_answered_cached(cx, root, answered, store, facts, read, selected, bin, &[], None, heap, frame)?;
+    let (inventory, _) = found_tests_answered_cached(root, answered, store, facts, read, selected, bin, &[], None, heap, frame)?;
     Ok(inventory)
 }
 
@@ -1269,8 +1243,7 @@ pub(crate) fn found_tests_answered<'s, 'f: 's, 'm: 's>(
 /// `target_roots` are opened, so unchecked sibling targets are never queried.
 #[expect(clippy::too_many_arguments, reason = "the start's edge: each argument one thing it holds")]
 pub(crate) fn found_tests_answered_cached<'s, 'f: 's, 'm: 's, 'c: 's>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     answered: &dyn Answered,
     store: &mut dyn Store<'m>,
     facts: &mut crate::work::Facts<'f, impl crate::sweep::Stamps>,
@@ -1282,14 +1255,13 @@ pub(crate) fn found_tests_answered_cached<'s, 'f: 's, 'm: 's, 'c: 's>(
     heap: &'static blaze_own::Heap,
     frame: &'f Frame,
 ) -> Result<(TestInventory<'s>, Option<Scratch<u8>>), RunNamesError> {
-    let (answer, list) = rows_of(cx, answered, store, facts, heap, frame)?;
-    tests_of(cx, root, answer, list, store, facts, read, selected, bin, target_roots, prev_cache, heap, frame)
+    let (answer, list) = rows_of(answered, store, facts, heap, frame)?;
+    tests_of(root, answer, list, store, facts, read, selected, bin, target_roots, prev_cache, heap, frame)
 }
 
 /// The graph's row and each listed crate's row of `answered`, in [`Stood`]'s form (in `frame`),
 /// with the graph's crate list. COST: the list's read (once a command) and O(crates).
 fn rows_of<'f, 'm>(
-    cx: &Cx,
     answered: &dyn Answered,
     store: &mut dyn Store<'m>,
     facts: &mut crate::work::Facts<'f, impl crate::sweep::Stamps>,
@@ -1297,7 +1269,7 @@ fn rows_of<'f, 'm>(
     frame: &'f Frame,
 ) -> Result<(Stood<'f>, CrateList<'static>), RunNamesError> {
     let graph = answered.graph().ok_or_else(|| RunNamesError::NoGraph)?;
-    let list = facts.bodies.list(cx, store, &graph, frame).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
+    let list = facts.bodies.list(store, &graph, frame).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
     let alloc = heap.alloc();
     let mut rows = { Scratch::new(alloc) };
     // Each crate's build-script row too: what its environment joins when one of its bodies is
@@ -1326,8 +1298,7 @@ fn rows_of<'f, 'm>(
 /// (`--lib`, `--test <name>`, `--bin <name>`), only suites whose checkout-relative root is listed.
 #[expect(clippy::too_many_arguments, reason = "the start's edge: each argument one thing it holds")]
 fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     answer: Stood<'s>,
     list: CrateList<'static>,
     store: &mut dyn Store<'m>,
@@ -1341,7 +1312,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
     frame: &'f Frame,
 ) -> Result<(TestInventory<'s>, Option<Scratch<u8>>), RunNamesError> {
     let graph = answer.graph;
-    let bytes = crate::work::payload(cx, store, &graph, frame).map_err(stored)?;
+    let bytes = crate::work::payload(store, &graph).map_err(stored)?;
     let erased = blaze_own::Erased::new(frame);
     let units = blaze_unit_graph::record::scan_units(bytes.unit_graph(graph.name).map_err(stored)?.graph, erased.handle()).map_err(RunNamesError::TestGraph)?;
     let direct = MemberUnitIndex::build_scanned(units.as_slice(), &list, erased.handle());
@@ -1371,7 +1342,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
                 let map_bytes = match mapping {
                     Some(map_bytes) => map_bytes,
                     None => {
-                        let map_bytes = unit_map(cx, root, store, facts, &graph, &list, heap, frame)?;
+                        let map_bytes = unit_map(root, store, facts, &graph, &list, heap, frame)?;
                         if map_bytes.len() != units.len() * 4 {
                             return Err(RunNamesError::TestMap { unit: units.len(), why: "the number of indices differs from the unit graph" });
                         }
@@ -1407,7 +1378,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             let bytes: &'s [u8] = if let Some(cached) = delta.as_ref().and_then(|c| c.get(input.at, key)) {
                 cached
             } else {
-                let bytes = read.tests(cx, store, &input).map_err(|why| unread(name, why))?;
+                let bytes = read.tests(store, &input).map_err(|why| unread(name, why))?;
                 if bytes.is_empty() {
                     return Err(RunNamesError::TestTarget { package, crate_name: name, why: "the harnessed target's scope has no tests record" });
                 }
@@ -1423,13 +1394,13 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             }
             (TestRows::Harness(rows), crate::units::syntax_of(unit.edition.syntax))
         } else {
-            let records = read.records(cx, store, &input, key, heap.alloc()).map_err(|why| unread(name, why))?;
+            let records = read.records(store, &input, key, heap.alloc()).map_err(|why| unread(name, why))?;
             (TestRows::Main(main_test(records, package, name, heap.alloc())?), records.edition)
         };
         let target = if target_name.is_empty() {
             kind
         } else {
-            crate::work::held_str(blaze_own::text::format(frame, core::format_args!("{kind}:{target_name}")).as_str(), frame)
+            crate::work::held_str(blaze_own::text::format(frame, core::format_args!("{kind}:{target_name}")).as_str(), frame.arena())
         };
         let expose_bins = matches!(
             unit.kind,
@@ -1461,7 +1432,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
                     let map_bytes = match mapping {
                         Some(map_bytes) => map_bytes,
                         None => {
-                            let map_bytes = unit_map(cx, root, store, facts, &graph, &list, heap, frame)?;
+                            let map_bytes = unit_map(root, store, facts, &graph, &list, heap, frame)?;
                             if map_bytes.len() != units.len() * 4 {
                                 return Err(RunNamesError::TestMap { unit: units.len(), why: "the number of indices differs from the unit graph" });
                             }
@@ -1478,14 +1449,14 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             let name = CrateGraph::name(&list, at);
             let key = list.key(at);
             let input = answer.crate_input(at, blaze_drive::key::crate_scope_name(&key)).ok_or_else(|| RunNamesError::NotAnswered { crate_name: name })?;
-            let records = read.records(cx, store, &input, key, heap.alloc()).map_err(|why| unread(name, why))?;
+            let records = read.records(store, &input, key, heap.alloc()).map_err(|why| unread(name, why))?;
             let Some((package, version)) = list.env_facts(at).package else {
                 return Err(RunNamesError::TestMap { unit: index, why: "the advertised binary target's crate has no package" });
             };
             if package != unit.name || version != unit.version || name != unit.crate_name {
                 return Err(RunNamesError::TestMap { unit: index, why: "the mapped binary crate does not belong to this unit" });
             }
-            let bin_name = crate::work::held_str(bin_name, frame);
+            let bin_name = crate::work::held_str(bin_name, frame.arena());
             bins.push((
                 Found::Stood(answer, blaze_own::Share::share(&snapshot)),
                 BinUnit { at, key, package, bin_name, edition: records.edition },
@@ -1538,7 +1509,6 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
 /// engine_records.rs); the scope, O(crates + edges).
 #[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
 pub(crate) fn program_of<'m>(
-    cx: &Cx,
     answered: &dyn Answered,
     owner: Owner,
     store: &mut dyn Store<'m>,
@@ -1547,16 +1517,15 @@ pub(crate) fn program_of<'m>(
     heap: &'static blaze_own::Heap,
     scratch: &Frame,
 ) -> Result<Program, RunNamesError> {
-    let _cx = cx.span("run names: the program's crates");
     let graph = answered.graph().ok_or_else(|| RunNamesError::NoGraph)?;
-    let list = kept.list(cx, store, &graph, scratch).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
+    let list = kept.list(store, &graph, scratch).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
     let owner = match owner {
         Owner::At(at) if at < CrateGraph::len(&list) && list.member(at) => at,
         Owner::At(at) => return Err(RunNamesError::NoMemberAt { at }),
     };
     let input_of = |at: usize| answered.crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at))).ok_or_else(|| RunNamesError::NotAnswered { crate_name: CrateGraph::name(&list, at) });
     let own = input_of(owner)?;
-    let records = read.records(cx, store, &own, list.key(owner), heap.alloc()).map_err(|error| unread(CrateGraph::name(&list, owner), error))?;
+    let records = read.records(store, &own, list.key(owner), heap.alloc()).map_err(|error| unread(CrateGraph::name(&list, owner), error))?;
     // A `#![no_core]` program links no sysroot crate (body_types.rs `prepare`, the same read).
     let no_core = blaze_scope::names_record::NamesRecord::open(records.names_proof).crate_root().head().no_core;
     let scope = blaze_world::check_scope::check_scope_in(&list, owner, no_core, heap.alloc()).map_err(|refused| RunNamesError::Scope { rule: refused.rule() })?;
@@ -1624,7 +1593,7 @@ impl Found<'_> {
 /// since the next start reads the same answer. COST: as [`program_of`].
 #[expect(clippy::too_many_arguments, reason = "the start's edge: each argument one thing it holds")]
 pub(crate) fn found_answered<'m>(
-    cx: &Cx,
+
     answered: &dyn Answered,
     owner: Owner,
     store: &mut dyn Store<'m>,
@@ -1633,7 +1602,7 @@ pub(crate) fn found_answered<'m>(
     heap: &'static blaze_own::Heap,
     scratch: &Frame,
 ) -> Result<Found<'m>, RunNamesError> {
-    let program = program_of(cx, answered, owner, store, kept, read, heap, scratch)?;
+    let program = program_of(answered, owner, store, kept, read, heap, scratch)?;
     Ok(Found::Walked(program, run_snapshot(store)?))
 }
 
@@ -1641,8 +1610,7 @@ pub(crate) fn found_answered<'m>(
 /// suite's rows the program's crates are found from them first ([`program_of`] over [`Stood`]).
 #[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
 pub(crate) fn names_of<'n, 'm: 'n>(
-    cx: &'n Cx,
-    root: &'n Dir<ReadWrite>,
+    root: &'n Path,
     found: &'n Found<'_>,
     owner: Owner,
     store: &mut dyn Store<'m>,
@@ -1655,9 +1623,8 @@ pub(crate) fn names_of<'n, 'm: 'n>(
     frame: &'n Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<NamesRecords<'n>, RunNamesError> {
-    let _cx = cx.span("run names: open the names records");
-    let crates = crates_of(cx, found, owner, store, kept, read, env, dirs, frame, heap)?;
-    Ok(names_in(cx, root, crates, procs, seen, None, frame)?)
+    let crates = crates_of(found, owner, store, kept, read, env, dirs, frame, heap)?;
+    Ok(names_in(root, crates, procs, seen, None, frame)?)
 }
 
 /// [`names_of`], opening every dependency crate past the owner on demand through `by_need`
@@ -1665,8 +1632,7 @@ pub(crate) fn names_of<'n, 'm: 'n>(
 /// the check scope upfront.
 #[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
 pub(crate) fn names_of_by_need<'n, 'm: 'n>(
-    cx: &'n Cx,
-    root: &'n Dir<ReadWrite>,
+    root: &'n Path,
     found: &'n Found<'_>,
     owner: Owner,
     store: &mut dyn Store<'m>,
@@ -1680,16 +1646,14 @@ pub(crate) fn names_of_by_need<'n, 'm: 'n>(
     frame: &'n Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<NamesRecords<'n>, RunNamesError> {
-    let _cx = cx.span("run names: open the names records");
-    let crates = crates_of_by_need(cx, found, owner, store, kept, read, by_need, env, dirs, frame, heap)?;
-    Ok(names_in(cx, root, crates, procs, seen, None, frame)?)
+    let crates = crates_of_by_need(found, owner, store, kept, read, by_need, env, dirs, frame, heap)?;
+    Ok(names_in(root, crates, procs, seen, None, frame)?)
 }
 
 /// The [`RunCrates`] of `found` ([`names_of`]'s first half, on the command thread): what every
 /// names records of the program are made of, each code worker's too (test_drive.rs `CodePool`).
 #[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
 pub(crate) fn crates_of<'n, 'm: 'n>(
-    cx: &Cx,
     found: &'n Found<'_>,
     owner: Owner,
     store: &mut dyn Store<'m>,
@@ -1701,10 +1665,10 @@ pub(crate) fn crates_of<'n, 'm: 'n>(
     heap: &'static blaze_own::Heap,
 ) -> Result<RunCrates<'n>, RunNamesError> {
     match found {
-        Found::Walked(program, snapshot) => read_crates(cx, program, snapshot, store, kept, read, env, dirs, frame, heap),
+        Found::Walked(program, snapshot) => read_crates(program, snapshot, store, kept, read, env, dirs, frame, heap),
         Found::Stood(rows, snapshot) => {
-            let program = program_of(cx, rows, owner, store, kept, read, heap, frame)?;
-            read_crates(cx, &program, snapshot, store, kept, read, env, dirs, frame, heap)
+            let program = program_of(rows, owner, store, kept, read, heap, frame)?;
+            read_crates(&program, snapshot, store, kept, read, env, dirs, frame, heap)
         }
     }
 }
@@ -1715,7 +1679,6 @@ pub(crate) fn crates_of<'n, 'm: 'n>(
 /// `FileItems` is opened at most once per command; rules 74 and 77).
 #[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
 pub(crate) fn crates_of_by_need<'n, 'm: 'n>(
-    cx: &Cx,
     found: &'n Found<'_>,
     owner: Owner,
     store: &mut dyn Store<'m>,
@@ -1728,10 +1691,10 @@ pub(crate) fn crates_of_by_need<'n, 'm: 'n>(
     heap: &'static blaze_own::Heap,
 ) -> Result<RunCrates<'n>, RunNamesError> {
     match found {
-        Found::Walked(program, snapshot) => read_crates_by_need(cx, program, snapshot, store, kept, read, by_need, env, dirs, frame, heap),
+        Found::Walked(program, snapshot) => read_crates_by_need(program, snapshot, store, kept, read, by_need, env, dirs, frame, heap),
         Found::Stood(rows, snapshot) => {
-            let program = program_of(cx, rows, owner, store, kept, read, heap, frame)?;
-            read_crates_by_need(cx, &program, snapshot, store, kept, read, by_need, env, dirs, frame, heap)
+            let program = program_of(rows, owner, store, kept, read, heap, frame)?;
+            read_crates_by_need(&program, snapshot, store, kept, read, by_need, env, dirs, frame, heap)
         }
     }
 }
@@ -1913,7 +1876,6 @@ impl<'n> RunCrates<'n> {
 /// store's mapping through `read` (engine_records.rs, the one reader of `blaze check` too).
 #[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
 pub(crate) fn read_crates<'n, 'm: 'n>(
-    cx: &Cx,
     program: &Program,
     snapshot: &'n StoreSnapshot,
     store: &mut dyn Store<'m>,
@@ -1928,7 +1890,7 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
     let mut crates: Vec<Crate<'n>, &'n Frame> = Vec::with_capacity_in(program.crates.len(), frame);
     for (at, input) in program.crates.iter() {
         let crate_name = CrateGraph::name(list, *at);
-        let records: CrateRecords<'m> = read.records(cx, store, input, list.key(*at), heap.alloc()).map_err(|error| RunNamesError::Records { crate_name, error: blaze_own::Box::new_in(error, Global) })?;
+        let records: CrateRecords<'m> = read.records(store, input, list.key(*at), heap.alloc()).map_err(|error| RunNamesError::Records { crate_name, error: blaze_own::Box::new_in(error, Global) })?;
         crates.push(Crate { records, name: crate_name, package: list.shown_from(*at), world_at: *at });
     }
     let (packs, corrected) = kept.lazy_trees(env, program.graph.out, program.list).map_err(|why| RunNamesError::Trees { why })?;
@@ -1942,7 +1904,6 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
 /// from `program_of` / `tests_of`) and deferring all dependency/toolchain crates to `by_need`.
 #[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
 pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
-    cx: &Cx,
     program: &Program,
     snapshot: &'n StoreSnapshot,
     store: &mut dyn Store<'m>,
@@ -1959,7 +1920,7 @@ pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
         Some((&(own_at, own_input), rest_rows)) => {
             let own_name = CrateGraph::name(list, own_at);
             let own_records: CrateRecords<'m> = read
-                .records(cx, store, &own_input, list.key(own_at), heap.alloc())
+                .records(store, &own_input, list.key(own_at), heap.alloc())
                 .map_err(|error| unread(own_name, error))?;
             let own = Crate { records: own_records, name: own_name, package: list.shown_from(own_at), world_at: own_at };
             let rest = frame.alloc_slice_from_iter(rest_rows.iter().map(|&(at, input)| crate::front_load::Unopened {
@@ -1992,14 +1953,13 @@ pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
     })
 }
 
-/// The names records over `crates`, in `frame`, on the calling thread (`cx`'s): the list's trees
+/// The names records over `crates`, in `frame`: the list's trees
 /// each opened at the first read of a text from it (counted in `seen`), every crate's
 /// environment made at its first ask, and `procs` the proc-macro runner a body's call reads.
 /// Everything it makes is this caller's own (the doc of [`RunCrates`]); nothing in `crates` is
 /// written.
 pub(crate) fn names_in<'n>(
-    cx: &'n Cx,
-    root: &'n Dir<ReadWrite>,
+    root: &'n Path,
     crates: RunCrates<'n>,
     procs: crate::job_texts::Procs<'n>,
     seen: &'n TreesSeen,
@@ -2009,7 +1969,7 @@ pub(crate) fn names_in<'n>(
     let RunCrates { list, crates: opened, rows, scripts, lang, corrected, packs, dirs, snapshot, from, heap } = crates;
     // The trees: shared command-wide mapping cache and command-scoped pack directories, so
     // multi-suite `blaze test` never leaks per-suite drivers/FDs or duplicate pack mappings.
-    let trees = SharedTrees::new(packs, from.fs, dirs, seen);
+    let trees = SharedTrees::new(packs, dirs, seen);
     // Every crate's environment, each made at its first ask ([`RunEnvs`]): a body lowered by
     // need reads its own crate's, as `blaze check` gives a body its owner's.
     let envs: &'n RunEnvs<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(RunEnvs::new(list, rows, scripts, snapshot, from.home_root, frame), frame));
@@ -2019,7 +1979,7 @@ pub(crate) fn names_in<'n>(
         RunScope::Opened(crates) => ScopeCrates::Opened(crates),
         RunScope::ByNeed(scope) => ScopeCrates::ByNeed(scope),
     };
-    let made = names_records_envs(cx, root, scope, trees, corrected, procs, std::vec::Vec::new_in(Global), envs, Some(snapshot), None, frame, heap.alloc()).map_err(|error| match error {
+    let made = names_records_envs(root, scope, trees, corrected, procs, std::vec::Vec::new_in(Global), envs, Some(snapshot), None, frame, heap.alloc()).map_err(|error| match error {
         NamesError::Items { at, why } => NamesInError::Items { crate_name: rows.get(at).map_or("?", |&world_at| CrateGraph::name(list, world_at)), why },
     })?;
     Ok(NamesRecords { records: made.records, frame, lang_crates: lang, body_sources: Some(made.sources), impl_shelf })
@@ -2055,7 +2015,7 @@ mod delta_tests {
     fn tests_delta_cache_round_trips_aligned_and_opens_zero_copy() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other).expect("frame");
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
 
@@ -2086,7 +2046,7 @@ mod delta_tests {
     fn previous_inventory_magic_is_refused() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other).expect("frame");
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
 

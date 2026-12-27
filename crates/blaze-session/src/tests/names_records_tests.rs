@@ -7,7 +7,7 @@ use blaze_scope::names_record::{LoadNames, RecordNames, Verified};
 use blaze_scope::resolve::aligned;
 use blaze_surface::{DefKind, ItemKind, ItemKey, Namespace, PathKind};
 
-use super::{Io, Limits, SimWorld, check, stdout, write};
+use super::write;
 use crate::names::sections::{HEAD, Section, SectionsError, WATCHED, sections};
 
 /// The one crate's names record, 16-aligned.
@@ -65,14 +65,17 @@ fn a_crate_scope_record_files_its_names_and_items() {
         watched.krate = "filed";
         watched.payload.clear();
     }
-    let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"filed\", \"reader\"]\nresolver = \"2\"\n");
-    write(&io, "filed/Cargo.toml", "[package]\nname = \"filed\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "filed/src/lib.rs", "pub mod m { pub fn f() {} }\n");
-    write(&io, "reader/Cargo.toml", "[package]\nname = \"reader\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nfiled = { path = \"../filed\" }\n");
-    write(&io, "reader/src/lib.rs", "pub fn h() {\n    filed::m::f()\n}\n");
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checkout = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("test checkout");
+    let root = checkout.path();
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"filed\", \"reader\"]\nresolver = \"2\"\n");
+    write(root, "filed/Cargo.toml", "[package]\nname = \"filed\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(root, "filed/src/lib.rs", "pub mod m { pub fn f() {} }\n");
+    write(root, "reader/Cargo.toml", "[package]\nname = \"reader\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nfiled = { path = \"../filed\" }\n");
+    write(root, "reader/src/lib.rs", "pub fn h() {\n    filed::m::f()\n}\n");
+    let checked = super::engine_check_tests::with_opts_at(root, 1, true, |opts| {
+        super::check_once::<super::fix::Atomic>(root, opts, super::View::Person, None, false).0
+    });
+    let out = &checked.rendered;
     let payload: std::vec::Vec<u8> = {
         let mut watched = WATCHED.lock();
         watched.krate = "";
@@ -171,16 +174,19 @@ fn a_test_units_payload_files_its_tests_record() {
         watched.krate = "tested";
         watched.payload.clear();
     }
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"tested\"]\nresolver = \"2\"\n");
-    write(&io, "tested/Cargo.toml", "[package]\nname = \"tested\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    let checkout = tempfile::tempdir_in(".").expect("test checkout");
+    let root = checkout.path();
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"tested\"]\nresolver = \"2\"\n");
+    write(root, "tested/Cargo.toml", "[package]\nname = \"tested\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
-        &io,
+        root,
         "tested/src/lib.rs",
-        "pub fn helper() {}\n\n#[test]\n#[should_panic(expected = \"boom\")]\nfn boom() {\n    panic!(\"boom\")\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn fast() {}\n\n    #[test]\n    #[ignore = \"slow\"]\n    fn slow() {}\n}\n",
+        "pub fn helper() {}\n\n#[test]\n#[should_panic(expected = \"boom\")]\nfn boom() {\n    loop {}\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn fast() {}\n\n    #[test]\n    #[ignore = \"slow\"]\n    fn slow() {}\n}\n",
     );
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checked = super::engine_check_tests::with_opts_at(root, 1, true, |opts| {
+        super::check_once::<super::fix::Atomic>(root, opts, super::View::Person, None, false).0
+    });
+    let out = &checked.rendered;
     let payload: std::vec::Vec<u8> = {
         let mut watched = WATCHED_TESTS.lock();
         watched.krate = "";

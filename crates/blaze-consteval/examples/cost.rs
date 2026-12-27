@@ -12,9 +12,8 @@
 //! `COST_ONLY=<name>`: that row alone, run 20 times longer (for a profiler to attach).
 
 #![forbid(unsafe_code)]
-#![feature(macro_attr)]
-
 use core::time::Duration;
+use std::{io::Write, time::Instant};
 
 use blaze_build::instance_key;
 use blaze_consteval::fixture::World;
@@ -22,14 +21,8 @@ use blaze_consteval::{Answer, Codes, Intrinsic, Layouts, Limits, RecordKey, valu
 use blaze_mem::{Frame, Tag};
 use blaze_own::{Alloc, Erased, format_in};
 use blaze_typeck::{ItemKey, List, PTys, PortableTys};
-use bstd::{
-    Cx,
-    clock::{Clock, Instant},
-    entry::Error,
-    env::{Env, VarName},
-    mem::Heap,
-    out::Out,
-};
+
+type Error = Box<dyn std::error::Error>;
 
 const STEP_FLOOR_NS: f64 = 5.0;
 
@@ -59,7 +52,7 @@ fn world(alloc: Alloc<'static>) -> Result<World, Error> {
     );
     w.build().map_err(|(key, why)| {
         let message = format_in!(alloc, "fixture body {:#x}: {why:?}", key.0);
-        Error::new(message.as_str())
+        std::io::Error::other(message.as_str().to_owned())
     })?;
     Ok(w)
 }
@@ -85,8 +78,8 @@ impl Unit {
 }
 
 /// The time from `from` to now on the monotonic clock.
-fn since(clock: &Clock, from: Instant) -> Duration {
-    clock.now().since(from).expect("the monotonic clock does not go back")
+fn since(from: Instant) -> Duration {
+    from.elapsed()
 }
 
 /// One evaluation in a task's frame, rolled back after it, as the builder runs one (rule 11):
@@ -109,9 +102,10 @@ fn steps(w: &World, unit: &mut Unit, item: ItemKey) -> u64 {
     hi
 }
 
-#[bstd::main(env(COST_ONLY))]
-fn main(cx: &Cx, out: Out, clock: Clock, heap: Heap, env: Env) -> Result<(), Error> {
-    let mut w = world(heap.alloc())?;
+fn main() -> Result<(), Error> {
+    let alloc = Alloc::global();
+    let mut out = std::io::stdout().lock();
+    let mut w = world(alloc)?;
     for name in ["MAX", "MASK", "LEN", "DEFAULT", "POW", "LVL", "CRC", "Level_Off_DISC"] {
         w.eval(name).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
@@ -120,7 +114,7 @@ fn main(cx: &Cx, out: Out, clock: Clock, heap: Heap, env: Env) -> Result<(), Err
     let code = blaze_consteval::ConstWorld::code_id(&w, max);
     let n = 200_000u32;
     let mut frame = Frame::new(Tag::Mir)?;
-    let t = clock.now();
+    let t = Instant::now();
     let mut sink = 0u8;
     for _ in 0..n {
         sink ^= frame.scope(|f| {
@@ -129,35 +123,35 @@ fn main(cx: &Cx, out: Out, clock: Clock, heap: Heap, env: Env) -> Result<(), Err
             RecordKey::of(k).0.0[0]
         });
     }
-    let key_ns = since(&clock, t).as_nanos() as f64 / f64::from(n);
-    out.line(cx, format_args!("floor: one record key {key_ns:.0} ns (sink {sink})"))?;
-    out.line(cx, format_args!("{:<10} {:>8} {:>12} {:>10} {:>10} {:>8}", "constant", "steps", "evals/s", "ns/eval", "floor ns", "ratio"))?;
+    let key_ns = since(t).as_nanos() as f64 / f64::from(n);
+    writeln!(out, "floor: one record key {key_ns:.0} ns (sink {sink})")?;
+    writeln!(out, "{:<10} {:>8} {:>12} {:>10} {:>10} {:>8}", "constant", "steps", "evals/s", "ns/eval", "floor ns", "ratio")?;
     let mut total = 0.0;
     let mut count = 0;
-    let mut unit = Unit::new(heap.alloc())?;
-    let only = env.get(&VarName::new("COST_ONLY")?)?;
+    let mut unit = Unit::new(alloc)?;
+    let only = std::env::var("COST_ONLY").ok();
     for name in ["MAX", "MASK", "LEN", "DEFAULT", "POW", "LVL", "CRC"] {
-        if only.is_some_and(|o| o != name) {
+        if only.as_deref().is_some_and(|o| o != name) {
             continue;
         }
         let item = w.key(name);
         let s = steps(&w, &mut unit, item);
         let iters: u32 = (if s > 10_000 { 200 } else { 50_000 }) * if only.is_some() { 20 } else { 1 };
-        let t = clock.now();
+        let t = Instant::now();
         for _ in 0..iters {
             assert!(eval(&w, &mut unit, item, Limits::DEFAULT));
         }
-        let ns = since(&clock, t).as_nanos().max(1) as f64 / f64::from(iters);
+        let ns = since(t).as_nanos().max(1) as f64 / f64::from(iters);
         // Both are paid, one after the other: the floor is their sum (until 2026-11-16 it was
         // the larger of the two, which flattered constants of a few steps).
         let floor = key_ns + s as f64 * STEP_FLOOR_NS;
         total += 1e9 / ns;
         count += 1;
-        out.line(cx, format_args!("{name:<10} {s:>8} {:>12.0} {ns:>10.0} {floor:>10.0} {:>7.1}x", 1e9 / ns, ns / floor))?;
+        writeln!(out, "{name:<10} {s:>8} {:>12.0} {ns:>10.0} {floor:>10.0} {:>7.1}x", 1e9 / ns, ns / floor)?;
     }
     if count == 0 {
-        return Err(Error::new("COST_ONLY did not match a benchmark constant"));
+        return Err("COST_ONLY did not match a benchmark constant".into());
     }
-    out.line(cx, format_args!("mean evaluations per second {:.0}", total / f64::from(count)))?;
+    writeln!(out, "mean evaluations per second {:.0}", total / f64::from(count))?;
     Ok(())
 }

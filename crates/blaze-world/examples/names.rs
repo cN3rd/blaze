@@ -20,7 +20,7 @@ fn main() -> Result<(), &'static str> {
 }
 
 #[cfg(all(target_pointer_width = "64", any(target_os = "macos", target_os = "linux")))]
-fn main() -> blaze_proc_macro::bstd::entry::Exit {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     host::run()
 }
 
@@ -1266,10 +1266,10 @@ fn print_procs(t: usize, p: &Procs) {
 /// each proc-macro crate registered by its lock identity (registry checksum, a path package's
 /// files, a git commit and folder: the folder from the store's module identities, as the lock
 /// does not say it).
-fn procs_of<P: blaze_world::Packages<'static>>(store: &FsPath, out: &FsPath, root: &FsPath, world: &World<'static>, graph: &UnitGraph<'static>, lock: &Lock<'static>, paths: &[blaze_world::CheckoutPath<'static>], places: &mut P, heap: &'static blaze_own::Heap, fs_root: &blaze_proc_macro::bstd::fs::Dir<blaze_proc_macro::bstd::fs::ReadWrite>) -> Result<Procs, blaze_proc_macro::bstd::fs::HomeError> {
+fn procs_of<P: blaze_world::Packages<'static>>(store: &FsPath, out: &FsPath, root: &FsPath, world: &World<'static>, graph: &UnitGraph<'static>, lock: &Lock<'static>, paths: &[blaze_world::CheckoutPath<'static>], places: &mut P, heap: &'static blaze_own::Heap) -> Result<Procs, Box<dyn std::error::Error>> {
     use blaze_proc_macro::hook::ProcMacros;
     let runtime: &'static blaze_proc_macro::host::Runtime = Box::leak(Box::new(blaze_proc_macro::host::Runtime::timed(proc_clock, heap).unwrap_or_else(|e| panic!("the proc-macro runtime: {e}"))));
-    let records: &'static blaze_proc_macro::record::DirStore = Box::leak(Box::new(blaze_proc_macro::record::DirStore::expansions_under(fs_root, must_some(out.to_str(), "--procs-out came from a UTF-8 argument"))?));
+    let records: &'static blaze_proc_macro::record::DirStore = Box::leak(Box::new(blaze_proc_macro::record::DirStore::expansions(out)));
     let mut procs = ProcMacros::new(blaze_proc_macro::hook::ProcMacrosOpts {
         runtime,
         store: records,
@@ -1711,12 +1711,11 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1e3
 }
 
-pub(super) fn run() -> blaze_proc_macro::bstd::entry::Exit {
-    let heap = blaze_own::Heap::process();
-    blaze_proc_macro::bstd::entry::run_with(blaze_proc_macro::bstd::entry::Os::process(), |cx, io| run_names(cx, io, heap))
+pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
+    run_names(blaze_own::Heap::process())
 }
 
-fn run_names(cx: &blaze_proc_macro::bstd::cx::Cx, io: blaze_proc_macro::bstd::io::Io, heap: &'static blaze_own::Heap) -> Result<(), blaze_proc_macro::bstd::fs::HomeError> {
+fn run_names(heap: &'static blaze_own::Heap) -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     // The example's build identity (D105), even when invoked via PATH.
     let executable = must_ok(std::env::current_exe(), "locate names executable");
@@ -1849,8 +1848,7 @@ fn run_names(cx: &blaze_proc_macro::bstd::cx::Cx, io: blaze_proc_macro::bstd::io
     let procs: Option<&'static Procs> = match flag("--procs") {
         Some(store) => {
             let out = flag("--procs-out").unwrap_or_else(|| panic!("--procs needs --procs-out <dir>"));
-            let fs_root = blaze_proc_macro::record::open_fs_root_from_io(cx, &io, "/")?;
-            let built = procs_of(FsPath::new(&store), FsPath::new(&out), &root, &world, graph, lock, &paths, &mut packages, heap, &fs_root)?;
+            let built = procs_of(FsPath::new(&store), FsPath::new(&out), &root, &world, graph, lock, &paths, &mut packages, heap)?;
             let procs: &'static Procs = Box::leak(Box::new(built));
         // Every module compiled or loaded from its compiled record before resolution starts:
         // no worker waits on a compile. With `--records` a module is loaded by the first call

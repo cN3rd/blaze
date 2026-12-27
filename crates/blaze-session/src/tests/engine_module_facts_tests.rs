@@ -10,8 +10,7 @@
 //!
 //! NOT RUN by the writer (a write-only lane, uncompiled).
 
-use super::engine_check_tests::{engine_from, entries};
-use super::{Io, Limits, SimWorld, write};
+use super::engine_check_tests::{TestWorld, engine_from, entries, write_world as write};
 
 const DEP: &str = "pub mod m {\n    pub fn f() -> u8 {\n        7\n    }\n\n    pub struct S;\n\n    pub fn arr() -> [u8; { 4 }] {\n        [1, 2, 3, 4]\n    }\n}\n";
 
@@ -88,7 +87,7 @@ pub fn body_len() -> u8 {
 const APP_BODIES: u32 = 13;
 
 /// Three members: `dep` with `pub mod m`, `dep2` re-exporting it as `shown`, `app` naming it.
-pub(super) fn three_members(io: &Io) {
+pub(super) fn three_members(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"dep2\", \"app\"]\nresolver = \"2\"\n");
     write(io, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "dep/src/lib.rs", DEP);
@@ -107,11 +106,11 @@ pub(super) fn three_members(io: &Io) {
 /// edit is not the certificate (the edit was seen: its outline and names were entered).
 #[test]
 fn bodies_through_modules_are_checked_and_an_unrelated_item_enters_none() {
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
+    let io = TestWorld::new();
     three_members(&io);
     let (_, first) = engine_from(&io, 2, false);
     let (notes, clean) = &first.bodies;
-    println!("the first request: {}, status {}, bodies {:?}", entries(&first), first.status.0, first.bodies);
+    println!("the first request: {}, status {}, bodies {:?}", entries(&first), first.status, first.bodies);
     let finding: std::vec::Vec<_> = notes.iter().filter(|note| note.contains("no head cell holds") || note.contains("NoHead")).collect();
     assert!(finding.is_empty(), "bodies refused for a module's head cell (the find): {finding:?}");
     // This fixture's std is nearly empty (no `Copy` lang item), so a body that moves an ADT by value

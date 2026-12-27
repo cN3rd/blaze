@@ -2,7 +2,7 @@
 
 use super::super::{CheckDemand, CheckLints, stats_line};
 use super::{
-    CheckScope, Frame, Io, Limits, SimWorld, install_test_shelf, run_check_in, run_check_opts,
+    CheckScope, Frame, Fixture, install_test_shelf, run_check_in, run_check_opts,
     write_file, write_file_in,
 };
 
@@ -22,7 +22,7 @@ use super::{
 ///    while `blaze check` (`CheckScope::Whole`) catches it eagerly.
 #[test]
 fn demand_driven_dep_bodies_skips_dep_stage_bodies_catches_target_errors_and_preserves_blaze_check() {
-    let io = Io::simulated(SimWorld::new(77, Limits::USUAL));
+    let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
 
     let dep_clean = "\
@@ -120,7 +120,6 @@ fn main() { let _ = dep_lib::used(); }
     );
 
     // 4. Reachable target type error (called from `main`) caught eagerly by `CheckScope::Bin`.
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(
         &io,
         "app/src/main.rs",
@@ -134,7 +133,6 @@ fn main() { let _ = dep_lib::used(); }
     );
 
     // 5. Reachable target borrow error (called from `main`) caught eagerly by `CheckScope::Bin`.
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(
         &io,
         "app/src/main.rs",
@@ -150,7 +148,6 @@ fn main() { let _ = dep_lib::used(); }
     // 6. Causal control: restore clean `app`, plant a type error inside UNUSED `dep_lib::dead_0`.
     //    `check_for_start` (`Bin` + `skip_lints`) skips `dep_lib` bodies (`eager_dep_bodies_skipped == 11`,
     //    0 errors in `check_for_start`), while `blaze check` (`Whole`) still catches `dead_0`'s error!
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(&io, "app/src/main.rs", app_clean);
     write_file(
         &io,
@@ -190,7 +187,7 @@ fn main() { let _ = dep_lib::used(); }
 fn demand_driven_reachable_build_skips_200_unused_functions_and_shares_store_keys() {
     use core::fmt::Write as _;
 
-    let io = Io::simulated(SimWorld::new(136, Limits::USUAL));
+    let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
 
     let mut lib_src = std::string::String::from("pub fn used() -> u32 { 42 }\n");
@@ -243,7 +240,7 @@ test = false
         bin_checked.bodies_skipped_unreachable, 200,
         "all 200 unused_0..unused_199 functions must be skipped"
     );
-    let stats_frame = Frame::new(bstd::mem::Tag::Query).expect("stats frame");
+    let stats_frame = Frame::new(blaze_mem::Tag::Query).expect("stats frame");
     let stats_text = stats_line(&bin_checked, 1_500_000, &stats_frame);
     assert!(
         stats_text.as_str().contains("bodies_checked=2, bodies_skipped_unreachable=200"),
@@ -264,7 +261,7 @@ test = false
     );
 
     // Cold AllWorkspaceBodies on a fresh store must check all 202 bodies!
-    let io_cold = Io::simulated(SimWorld::new(137, Limits::USUAL));
+    let io_cold = Fixture::new();
     let tc_cold = install_test_shelf(&io_cold);
     write_file_in(&io_cold, "wt_cold", "Cargo.toml", manifest);
     write_file_in(&io_cold, "wt_cold", "Cargo.lock", lock);
@@ -287,7 +284,7 @@ test = false
 /// genuinely unreachable functions remain skipped.
 #[test]
 fn demand_driven_reachable_checks_soundness_roots_drop_glue_and_use_aliases() {
-    let io = Io::simulated(SimWorld::new(138, Limits::USUAL));
+    let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
 
     let manifest = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
@@ -330,13 +327,11 @@ fn main() {
 
     // Plant a type error in `cleanup()` (only reachable via implicit Drop glue — `"drop"` never
     // appears in `main`!): `CheckScope::Bin` MUST catch it eagerly!
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(&io, "src/lib.rs", &lib_src.replace("fn cleanup() -> u32 { 1 }", "fn cleanup() -> u32 { true }"));
     let (drop_errs, _) = run_check_opts(&io, toolchain, bin_scope, true, None);
     assert!(drop_errs > 0, "type error in helper reached via implicit Drop glue must be caught eagerly");
 
     // Plant a type error in `#[unsafe(no_mangle)] exported_symbol`: MUST be caught eagerly!
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(
         &io,
         "src/lib.rs",
@@ -346,7 +341,6 @@ fn main() {
     assert!(export_errs > 0, "type error in #[unsafe(no_mangle)] root must be caught eagerly");
 
     // Plant a type error in `#[used] static KEPT_STATIC`: MUST be caught eagerly!
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(&io, "src/lib.rs", &lib_src.replace("static KEPT_STATIC: u32 = 4;", "static KEPT_STATIC: u32 = true;"));
     let (used_errs, _) = run_check_opts(&io, toolchain, bin_scope, true, None);
     assert!(used_errs > 0, "type error in #[used] static root must be caught eagerly");
@@ -446,7 +440,7 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
     use hashbrown::HashSet;
     use blaze_surface::{Edition, FileItemsView, ItemIndex};
 
-    let frame = Frame::new(bstd::mem::Tag::Query).expect("frame");
+    let frame = Frame::new(blaze_mem::Tag::Query).expect("frame");
     let alloc = blaze_own::testing::heap().alloc();
     let outline = blaze_zir::file_items::outline(text, Edition::E2024, alloc);
     let bytes = outline.to_file_items(text, blaze_ids::ContentId::of("foreign callbacks", text.as_bytes()), alloc)
@@ -485,7 +479,7 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
 
 #[test]
 fn reachable_calls_keep_primitive_named_inherent_methods_and_imports() {
-    let io = Io::simulated(SimWorld::new(140, Limits::USUAL));
+    let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
     write_file(&io, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write_file(&io, "Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n");
@@ -519,7 +513,7 @@ fn main() {
 fn demand_driven_multifile_edit_discovers_newly_reachable_lib_fn() {
     use core::fmt::Write as _;
 
-    let io = Io::simulated(SimWorld::new(139, Limits::USUAL));
+    let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
 
     let mut lib_src = std::string::String::from(
@@ -541,7 +535,6 @@ fn demand_driven_multifile_edit_discovers_newly_reachable_lib_fn() {
 
     // Edit `src/main.rs` to call `app::later_used()` (leaving `src/lib.rs` untouched):
     // must discover and check `later_used` and report its type error!
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(&io, "src/main.rs", "fn main() { let _ = app::used(); let _ = app::later_used(); }\n");
     let (edit_errs, edited) = run_check_opts(&io, toolchain, bin_scope, true, None);
     assert!(edit_errs > 0, "newly reachable app::later_used type error must be caught on edit");
@@ -571,8 +564,8 @@ fn scope_demand_matrix_is_exhaustive() {
     }
 }
 
-fn single_bin(source: &str) -> (Io, blaze_toolchain::ToolchainId) {
-    let io = Io::simulated(SimWorld::new(141, Limits::USUAL));
+fn single_bin(source: &str) -> (Fixture, blaze_toolchain::ToolchainId) {
+    let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
     write_file(
         &io,
@@ -615,7 +608,7 @@ fn check_chain(observe: Observe) {
 fn chain_names(planned: &[blaze_engine::Planned]) -> [(blaze_drive::Name, blaze_drive::Name); 5] {
     let file = planned.iter().find(|p| p.name.kind == blaze_drive::Kind::BodyCheck).expect("chain body").file;
     let signatures = crate::signature::SignatureFile::new(b"src/main.rs");
-    let frame = Frame::new(bstd::mem::Tag::Query).expect("outline frame");
+    let frame = Frame::new(blaze_mem::Tag::Query).expect("outline frame");
     let erased = blaze_own::Erased::new(&frame);
     let outline = blaze_zir::file_items::outline(CHAIN, blaze_surface::Edition::E2024, erased.handle());
     ["main", "helper", "leaf", "unused", "other"].map(|name| {
@@ -713,7 +706,6 @@ fn reachable_reports_newly_live_error_after_edit() {
     let (io, toolchain) = single_bin(DEAD_ERROR);
     let (errors, start) = run_check_opts(&io, toolchain, BIN, true, None);
     assert_eq!((errors, start.failures, start.bodies_skipped_unreachable), (0, 0, 1));
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(&io, "src/main.rs", &DEAD_ERROR.replace("main() {}", "main() { let _ = broken(); }"));
     let (errors, edited) = run_check_opts(&io, toolchain, BIN, true, None);
     assert!(!edited.certified);
@@ -745,14 +737,12 @@ fn all_checks_deferred_bodies_in_unchanged_files_when_entry_is_edited() {
     assert_eq!((start.bodies_checked, start.bodies_skipped_unreachable), (2, 1));
 
     // The entry edit leaves the call graph intact. Only widening the demand can expose broken.
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(&io, "src/main.rs", "fn main() { let _ = app::used() + 1; }\n");
     let (errors, all) = run_check_opts(&io, toolchain, BIN, false, None);
     assert!(!all.certified);
     assert_eq!(all.bodies_skipped_unreachable, 0);
     assert!(errors > 0, "the prior reachable answer omitted broken in the unedited library");
 
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_secs(2))).expect("advance simulated clock");
     write_file(&io, "src/lib.rs", &library.replace("true", "2"));
     let (errors, repaired) = run_check_opts(&io, toolchain, BIN, false, None);
     assert_eq!((errors, repaired.failures), (0, 0), "repairing only broken must clear the error");

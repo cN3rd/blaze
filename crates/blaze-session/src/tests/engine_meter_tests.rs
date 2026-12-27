@@ -13,13 +13,13 @@
 //!
 //! A child of main.rs's tests, beside engine_check_tests.rs, whose helpers it uses.
 
-use super::{Io, Limits, SimWorld, lang_shelf, stdout, write};
-use super::engine_check_tests::{engine_opts, opts};
+use super::lang_shelf;
+use super::engine_check_tests::{TestWorld, engine_opts, opts, stdout_world as stdout, write_world as write};
 
 use blaze_mem::meter::{Count, Meter};
 
 /// Two crates, `b` over `a`, with a type error, so the run checks bodies and prints findings.
-fn workspace(io: &Io) {
+fn workspace(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "a/src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n");
@@ -38,10 +38,10 @@ struct Run {
 
 fn run(stopped: bool) -> Run {
     blaze_mem::meter::testing::stop(stopped);
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     workspace(&io);
     let mut o = opts(&io, 1, true);
-    o.toolchain = lang_shelf(&io);
+    o.toolchain = lang_shelf(io.home());
     let before = stdout(&io).len();
     let metered = Meter::now();
     let (ids, checked) = engine_opts(&io, o);
@@ -51,7 +51,7 @@ fn run(stopped: bool) -> Run {
     let said = stdout(&io).split_off(before);
     let mut lines: std::vec::Vec<std::string::String> = said.lines().map(str::to_owned).collect();
     lines.pop();
-    Run { records: checked.records.digest(), lines, ids, status: checked.status.0, used }
+    Run { records: checked.records.digest(), lines, ids, status: checked.status, used }
 }
 
 #[test]

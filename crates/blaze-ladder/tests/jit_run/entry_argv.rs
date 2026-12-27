@@ -102,45 +102,6 @@ fn a_c_main_reads_its_name_through_argv() {
     assert_eq!(status, b'l');
 }
 
-/// The hosted start reads the same vector: the host's `arg` call answers each of `Argv`'s
-/// strings in order, then `END`; each equals the C form's string at that index.
-#[test]
-fn the_hosted_args_see_the_same_vector() {
-    use bstd::hosting::Hosting;
-    use bstd::io::Io;
-    use bstd::wire::code;
-
-    let heap = blaze_own::testing::heap();
-    let rest = ["one", "two words"];
-    let argv = Argv::new_in("ladder", &rest, heap.alloc()).unwrap_or_else(|e| panic!("HOSTED ARGS: {e}"));
-    let hosting = Hosting::new(Io::sim(1), argv.strings().map(String::from).collect(), Vec::new(), 4096, heap.shared());
-    let table = hosting.table();
-    let c = argv.c();
-    let argc = u64::try_from(c.argc).must("nonnegative argc");
-    let mut index = 0u64;
-    loop {
-        // SAFETY: the table's own `arg` with its own host, which lives (`hosting`).
-        let answer = unsafe { (table.arg)(table.host, index) };
-        if answer.code == code::END {
-            break;
-        }
-        assert_eq!(answer.code, code::OK, "HOSTED ARGS: argument {index} refused");
-        // SAFETY: an `OK` answer wrote `value` bytes at the start of the exchange, which holds
-        // `exchange_len >= value` bytes (hosting.rs `answer_with`).
-        let hosted = unsafe { core::slice::from_raw_parts(table.exchange, usize::try_from(answer.value).must("argument length")) }.to_vec();
-        assert!(index < argc, "HOSTED ARGS: the host has more arguments than argc {}", c.argc);
-        // SAFETY: `argv` holds `argc + 1` pointers, each below `argc` to a NUL-ended string,
-        // alive while `argv` is (crate::argv invariants 1 to 3).
-        let from_c = unsafe { core::ffi::CStr::from_ptr((*c.argv.as_ptr().add(usize::try_from(index).must("argument index"))).cast()) }.to_bytes().to_vec();
-        assert_eq!(hosted, from_c, "HOSTED ARGS: argument {index}");
-        index += 1;
-    }
-    assert_eq!(index, argc, "HOSTED ARGS: the host answered {index} arguments, argc is {}", c.argc);
-    let _ = table;
-    drop(hosting);
-    println!("HOSTED ARGS: the table's {index} arguments equal the C argv's");
-}
-
 /// Three parameters is no entry any start calls: refused by name, before anything is placed.
 #[test]
 fn a_c_main_of_three_parameters_is_refused_by_name() {

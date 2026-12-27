@@ -3,7 +3,7 @@
 //! `mod` files found beside them as for any crate root. A child of main.rs's tests: its helpers
 //! are theirs.
 
-use super::{Io, Limits, SimWorld, check, stdout, write};
+use super::{check, write};
 
 /// One member `a` with `src/lib.rs`, an integration test `tests/a.rs` that declares `mod common;`
 /// whose file is `tests/common/mod.rs`, an example `examples/e.rs` and a bench `benches/x.rs`
@@ -26,16 +26,17 @@ use super::{Io, Limits, SimWorld, check, stdout, write};
 /// `mod a;` file looks for `tests/a/common.rs` and prints a module-file finding instead.
 #[test]
 fn tests_examples_and_benches_are_checked_with_their_modules() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
-    write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
-    write(&io, "a/tests/a.rs", "mod common;\n#[test]\nfn one() {\n    let _one: u8 = a::f();\n}\n");
-    write(&io, "a/tests/common/mod.rs", "use a::in_common;\npub fn helper() -> u8 {\n    a::f()\n}\n");
-    write(&io, "a/examples/e.rs", "use a::in_example;\nfn main() {\n    a::f();\n}\n");
-    write(&io, "a/benches/x.rs", "use a::in_bench;\nfn main() {\n    a::f();\n}\n");
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checkout = tempfile::tempdir_in(".").expect("test checkout");
+    let root = checkout.path();
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
+    write(root, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(root, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
+    write(root, "a/tests/a.rs", "mod common;\n#[test]\nfn one() {\n    let _one: u8 = a::f();\n}\n");
+    write(root, "a/tests/common/mod.rs", "use a::in_common;\npub fn helper() -> u8 {\n    a::f()\n}\n");
+    write(root, "a/examples/e.rs", "use a::in_example;\nfn main() {\n    a::f();\n}\n");
+    write(root, "a/benches/x.rs", "use a::in_bench;\nfn main() {\n    a::f();\n}\n");
+    let checked = check(root);
+    let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert!(!out.contains("NoPart"), "every root the graph makes a unit of is a part:\n{out}");
     assert!(!out.contains("error[module-file-missing]"), "`mod common;` in `tests/a.rs` is `tests/common/mod.rs`:\n{out}");

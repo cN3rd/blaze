@@ -91,7 +91,6 @@ use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::Symbol;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
-use bstd::int::{Cast, idx};
 
 /// The list's magic: the form's name; its version follows it ([`VERSION`]).
 pub(crate) const MAGIC: [u8; 8] = *b"blzstart";

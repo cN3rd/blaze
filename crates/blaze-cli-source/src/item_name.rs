@@ -93,7 +93,7 @@ mod tests {
         let item = outline.items().iter().find(|i| matches!(i.kind(), ItemKind::Function)).ok_or("the outline lists `fn same`")?;
         assert_eq!(shown_name(item, text), "same", "a finding names its fn by the whole name");
         let name = item.name.ok_or("a fn has a name")?;
-        assert_eq!(text.get(bstd::int::idx(name.start)..bstd::int::idx(name.end)), Some("Stre"), "control: the entry-relative range sliced against the file is the old `Stre`");
+        assert_eq!(text.get(name.start as usize..name.end as usize), Some("Stre"), "control: the entry-relative range sliced against the file is the old `Stre`");
         Ok(())
     }
 }

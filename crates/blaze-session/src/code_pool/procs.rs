@@ -12,12 +12,11 @@ use core::num::NonZeroUsize;
 use core::time::Duration;
 
 use blaze_own::{Arc, SharedAlloc, String, Vec};
-use bstd::Deadline;
-use bstd::clock::Clock;
-use bstd::cx::Cx;
-use bstd::mem::Frame;
-use bstd::procs::WakePipe;
-use bstd::sync::chan::SendError;
+use blaze_mem::Frame;
+use blaze_core::linked::channel::WakePipe;
+use std::time::Instant;
+
+use super::channel::SendError;
 
 use super::{PoolQueue, pool_queue};
 use crate::job_texts::{MadeProcs, Procs, ProcsByNeed};
@@ -35,25 +34,20 @@ pub(crate) const PROCS_HAND_WAIT: Duration = Duration::from_secs(5);
 /// `'static` answer transmitted from coordinator to worker over [`WorkerProcsRelay`].
 pub(crate) type ProcsAnswer = Result<&'static ProcRunner<'static>, String<SharedAlloc<'static>>>;
 
-/// Explicit clock passed into `code_pool` waits so every bounded channel deadline uses the
-/// exact `bstd::clock::Clock` epoch checked by `Cx::until(...)` with zero ambient time or
-/// clock-epoch mismatch (Rules 73, 75).
 #[derive(Clone, Copy)]
-pub(crate) enum PoolClock<'c> {
-    Bstd(&'c Clock),
-}
+pub(crate) struct PoolClock(Instant);
 
-impl PoolClock<'_> {
+impl PoolClock {
+    pub(crate) fn new() -> Self { Self(Instant::now()) }
+
     #[inline]
     pub(crate) fn since_start(self) -> Duration {
-        match self {
-            PoolClock::Bstd(clock) => clock.now().since_start(),
-        }
+        self.0.elapsed()
     }
 
     #[inline]
-    pub(crate) fn deadline_after(self, wait: Duration) -> Deadline {
-        Deadline::after(self.since_start(), wait)
+    pub(crate) fn deadline_after(self, wait: Duration) -> Instant {
+        Instant::now() + wait
     }
 
     #[inline]
@@ -81,24 +75,6 @@ impl<'p> ProcsSide<'p> {
             Procs::None => ProcsSide::None,
             Procs::Made(made) => ProcsSide::Made(made),
             Procs::ByNeed(_) => ProcsSide::ByNeed,
-        }
-    }
-}
-
-/// Why `procs.rs` intentionally drops a value via [`bstd::error::ignored`].
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// The command itself was cancelled while replying to a worker's proc-macro ask; every wait
-    /// ends on cancellation.
-    CommandStopped,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::CommandStopped => {
-                "command-stopped: the command was cancelled while sending a proc-macro runner reply to a code worker"
-            }
         }
     }
 }
@@ -175,12 +151,11 @@ impl WorkerProcsRelay {
     pub(crate) fn client<'r, 'f>(
         &'r self,
         worker: usize,
-        cx: &'r Cx,
-        clock: PoolClock<'r>,
+        clock: PoolClock,
         wait: Duration,
         frame: &'f Frame,
     ) -> WorkerProcsClient<'r, 'f> {
-        WorkerProcsClient { worker, cx, clock, wait, frame, relay: self, got: OnceCell::new() }
+        WorkerProcsClient { worker, clock, wait, frame, relay: self, got: OnceCell::new() }
     }
 
     /// Resolves `side` into the [`Procs`] handle handed to `run_names::names_in` on a worker.
@@ -204,8 +179,7 @@ impl WorkerProcsRelay {
     /// `procs`. Returns the number of asks answered.
     pub(crate) fn poll_coordinator(
         &self,
-        cx: &Cx,
-        clock: PoolClock<'_>,
+        clock: PoolClock,
         hand_wait: Duration,
         procs: Procs<'_>,
     ) -> Result<usize, ProcsRelayError> {
@@ -229,18 +203,8 @@ impl WorkerProcsRelay {
             let Some(ch) = self.answers.get(worker) else {
                 return Err(ProcsRelayError { worker, why: "answer channel slot out of range" });
             };
-            let by = cx.until(clock.deadline_after(hand_wait));
-            let handing = by.span("blaze code_pool: answer worker proc-macro runner ask");
-            match ch.send(&handing, reply) {
+            match ch.send(clock.deadline_after(hand_wait), reply) {
                 Ok(()) => answered = answered.saturating_add(1),
-                Err(SendError::Stopped {
-                    value,
-                    stopped: stopped @ bstd::Stopped::Cancelled { .. },
-                }) => {
-                    drop(value);
-                    drop(stopped);
-                    return Ok(answered);
-                }
                 Err(SendError::Stopped { value, .. }) => {
                     drop(value);
                     return Err(ProcsRelayError {
@@ -271,12 +235,11 @@ impl WorkerProcsRelay {
     #[inline]
     pub(crate) fn poll_coordinator_by_need<'p>(
         &self,
-        cx: &Cx,
-        clock: PoolClock<'_>,
+        clock: PoolClock,
         hand_wait: Duration,
         procs: &'p dyn ProcsByNeed<'p>,
     ) -> Result<usize, ProcsRelayError> {
-        self.poll_coordinator(cx, clock, hand_wait, Procs::ByNeed(procs))
+        self.poll_coordinator(clock, hand_wait, Procs::ByNeed(procs))
     }
 
     /// Closes the request channel and every per-worker answer channel so no worker remains
@@ -294,8 +257,7 @@ impl WorkerProcsRelay {
 /// Memoizes the coordinator's answer in a [`OnceCell`] so each worker epoch asks at most once.
 pub(crate) struct WorkerProcsClient<'r, 'f> {
     worker: usize,
-    cx: &'r Cx,
-    clock: PoolClock<'r>,
+    clock: PoolClock,
     wait: Duration,
     frame: &'f Frame,
     relay: &'r WorkerProcsRelay,
@@ -310,9 +272,7 @@ impl<'f> ProcsByNeed<'f> for WorkerProcsClient<'_, 'f> {
                     "no proc-macro runner: worker slot has no answer channel (code_pool/procs.rs)",
                 );
             };
-            let by = self.cx.until(self.clock.deadline_after(self.wait));
-            let waiting = by.span("blaze code_pool: wait for proc-macro runner");
-            if self.relay.asked.send(&waiting, self.worker).is_err() {
+            if self.relay.asked.send(self.clock.deadline_after(self.wait), self.worker).is_err() {
                 return Err(
                     "no proc-macro runner: worker relay channel closed or timed out before request was taken (code_pool/procs.rs)",
                 );
@@ -320,7 +280,7 @@ impl<'f> ProcsByNeed<'f> for WorkerProcsClient<'_, 'f> {
             if let Some(wake) = self.relay.wake.as_ref() {
                 wake.notify();
             }
-            match answer_ch.recv(&waiting) {
+            match answer_ch.recv(self.clock.deadline_after(self.wait)) {
                 Ok(Ok(runner)) => Ok(runner),
                 Ok(Err(why)) => Err(self.frame.alloc_str(why.as_str())),
                 Err(_) => Err(
@@ -336,9 +296,7 @@ mod tests {
     use core::cell::Cell;
 
     use blaze_own::testing::heap;
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::TASK_FRAME;
-    use bstd::test::BUDGET;
+    use blaze_mem::Tag;
 
     use super::{
         Frame, MadeProcs, PROCS_HAND_WAIT, PROCS_WAIT, PoolClock, Procs, ProcsByNeed, ProcsSide,
@@ -358,24 +316,21 @@ mod tests {
 
     #[test]
     fn procs_relay_memoizes_and_propagates_refusal_words() {
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root cx");
-        let clock = io.need_clock().expect("clock");
-        let pool_clock = PoolClock::Bstd(&clock);
+        let pool_clock = PoolClock::new();
         let shared = heap().shared();
 
         let relay = WorkerProcsRelay::new(2, shared);
         assert_eq!(relay.slots(), 2);
 
         // Pre-enqueue one ask from slot 1, service it on the coordinator, then verify memoization.
-        let frame = Frame::new(bstd::mem::Tag::Other).expect("frame");
-        let client = relay.client(1, &cx, pool_clock, PROCS_WAIT, &frame);
+        let frame = Frame::new(Tag::Other).expect("frame");
+        let client = relay.client(1, pool_clock, PROCS_WAIT, &frame);
         let counting = CountingFailProcs { calls: Cell::new(0) };
 
         // Queue ask directly and poll coordinator before client reads answer (single-threaded sim).
         relay.asked.try_send(1).expect("enqueue ask");
         let served = relay
-            .poll_coordinator_by_need(&cx, pool_clock, PROCS_HAND_WAIT, &counting)
+            .poll_coordinator_by_need(pool_clock, PROCS_HAND_WAIT, &counting)
             .expect("poll_coordinator");
         assert_eq!(served, 1);
         assert_eq!(counting.calls.get(), 1);

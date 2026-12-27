@@ -9,15 +9,17 @@
 //! The crates are `#![no_core]` and declare `include_str!` as core does, so the names step
 //! expands the calls (statement calls in a body, where tempo's are).
 
-use super::{
-    BUDGET, Checked, Checkout, Content, Durable, Io, Limits, Path, SimWorld, TASK_FRAME, View, check, check_in,
-    engine_check_tests, fix, stdout, write, write_in,
-};
+use super::{Checked, View, check_opts, fix};
+use super::engine_check_tests::{self, TestWorld, check_world as check, stdout, write};
+
+#[derive(Clone, Copy)]
+struct Checkout { dir: &'static str, shown: &'static str }
+const EXT_WS: Checkout = Checkout { dir: "a/ws", shown: "/a/ws" };
 
 /// A member at `crates/a` whose body reads `text` (statement calls), beside `other-dir/file.txt`
 /// at the workspace root and `crates/a/assets/own.json` in its package.
-fn workspace(seed: u64, body: &str) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn workspace(_seed: u64, body: &str) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"crates/a\"]\nresolver = \"2\"\n");
     write(&io, "crates/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "crates/a/src/lib.rs", &format!("#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include_str {{ () => {{}} }}\npub fn f() {{\n{body}}}\n"));
@@ -83,23 +85,30 @@ fn an_include_leaving_the_workspace_is_refused_by_name() {
     println!("refused: {line}");
 }
 
-/// Writes `bytes` at `path` relative to the simulation's top-level root (outside `ws/`).
-fn write_outside(io: &Io, path: &str, bytes: &[u8]) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    io.need_fs()
-        .expect("files")
-        .root()
-        .publish(&cx, &Path::new(path).expect("a path"), Content::bytes(bytes), Durable::No)
-        .expect("write outside");
+/// Writes `bytes` at `path` relative to the fixture's top-level root (outside `ws/`).
+fn write_outside(io: &TestWorld, path: &str, bytes: &[u8]) {
+    let destination = io.dir().join(path);
+    std::fs::create_dir_all(destination.parent().expect("a file has a parent")).expect("create outside fixture directory");
+    std::fs::write(destination, bytes).expect("write outside");
 }
 
-fn check_at(io: &Io, checkout: Checkout) -> Checked {
-    let opts = || {
-        let mut opts = engine_check_tests::opts(io, 1, false);
+fn write_in(io: &TestWorld, checkout: Checkout, path: &str, text: &str) {
+    let destination = io.dir().join(checkout.dir).join(path);
+    std::fs::create_dir_all(destination.parent().expect("a file has a parent")).expect("create checkout fixture directory");
+    std::fs::write(destination, text).expect("write checkout");
+}
+
+fn check_at(io: &TestWorld, checkout: Checkout) -> Checked {
+    let root = io.dir().join(checkout.dir);
+    let checked = engine_check_tests::with_opts_at(&root, 1, false, |mut opts| {
+        opts.toolchain = super::shelf(io.home());
+        opts.place.home = Some(opts.frame.alloc_str(io.home().to_str().expect("fixture home")));
+        opts.place.start = Some(opts.frame.alloc_str(io.dir().to_str().expect("fixture root")));
         opts.place.checkout = checkout.dir;
-        opts
-    };
-    check_in::<fix::Atomic>(io, checkout, &opts, View::Person, None)
+        super::check_with_opts(&root, opts, View::Person)
+    });
+    io.append_output(checked.rendered.as_bytes());
+    checked
 }
 
 /// Issue #1638: `include!("../../../far/code.rs")` resolving via `..` to a readable file outside
@@ -108,8 +117,7 @@ fn check_at(io: &Io, checkout: Checkout) -> Checked {
 /// newly introduced type error and recovering when fixed).
 #[test]
 fn include_outside_workspace_root_compiles_and_invalidates_on_edit() {
-    let io = Io::simulated(SimWorld::new(16381, Limits::USUAL));
-    const EXT_WS: Checkout = Checkout { dir: "a/ws", shown: "/a/ws" };
+    let io = TestWorld::new();
     write_in(&io, EXT_WS, "Cargo.toml", "[package]\nname = \"i1638\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write_in(
         &io,
@@ -152,8 +160,7 @@ fn include_outside_workspace_root_compiles_and_invalidates_on_edit() {
 /// their external files change.
 #[test]
 fn include_str_bytes_and_body_include_outside_workspace_invalidate_on_edit() {
-    let io = Io::simulated(SimWorld::new(16382, Limits::USUAL));
-    const EXT_WS: Checkout = Checkout { dir: "a/ws", shown: "/a/ws" };
+    let io = TestWorld::new();
     write_in(&io, EXT_WS, "Cargo.toml", "[package]\nname = \"i1638_all\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write_in(
         &io,
@@ -235,8 +242,7 @@ fn include_str_bytes_and_body_include_outside_workspace_invalidate_on_edit() {
 /// check pass cleanly.
 #[test]
 fn missing_external_include_errors_cleanly_and_recovers_when_created() {
-    let io = Io::simulated(SimWorld::new(16383, Limits::USUAL));
-    const EXT_WS: Checkout = Checkout { dir: "a/ws", shown: "/a/ws" };
+    let io = TestWorld::new();
     write_in(&io, EXT_WS, "Cargo.toml", "[package]\nname = \"i1638_missing\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write_in(
         &io,
@@ -265,7 +271,7 @@ fn missing_external_include_errors_cleanly_and_recovers_when_created() {
 /// content, share the exact same store records (zero re-entries on the second checkout's cold check).
 #[test]
 fn external_include_keys_have_no_machine_path_and_share_across_checkouts() {
-    let io = Io::simulated(SimWorld::new(16384, Limits::USUAL));
+    let io = TestWorld::new();
     const WS1: Checkout = Checkout { dir: "p1/a/ws", shown: "/p1/a/ws" };
     const WS2: Checkout = Checkout { dir: "p2/b/ws", shown: "/p2/b/ws" };
     let manifest = "[package]\nname = \"i1638_share\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
@@ -298,7 +304,7 @@ fn external_include_keys_have_no_machine_path_and_share_across_checkouts() {
 /// (Rule 25), and refuses escaping `#[path = "../../../../../../etc/passwd"]`.
 #[test]
 fn sibling_path_deps_and_repo_internal_path_attr_check_end_to_end_and_refuse_escape() {
-    let io = Io::simulated(SimWorld::new(15010, Limits::USUAL));
+    let io = TestWorld::new();
     const REPO_A: Checkout = Checkout { dir: "repo_a", shown: "/repo_a" };
     const REPO_B: Checkout = Checkout { dir: "repo_b", shown: "/repo_b" };
     let coord_v2_toml = "\
@@ -339,7 +345,7 @@ pub fn sum() -> u32 {
     let lifecycle_lib = "#![no_core]\npub fn val() -> u32 { leaf::BASE }\n";
     let v5_lib = "#![no_core]\npub const BASE: u32 = 32;\n";
 
-    let populate = |io: &Io, repo: Checkout| {
+    let populate = |io: &TestWorld, repo: Checkout| {
         // Multi-package silo repo (NO top-level `Cargo.toml`, disjoint from SimWorld home `/h`).
         write_in(io, repo, "coordinator/src/credentials.rs", creds_v1);
         write_in(io, repo, "coordinator-v2/Cargo.toml", coord_v2_toml);
@@ -352,7 +358,7 @@ pub fn sum() -> u32 {
     populate(&io, REPO_A);
     populate(&io, REPO_B);
 
-    let check_widened = |io: &Io, repo: Checkout, manifest: &str| -> Checked {
+    let check_widened = |io: &TestWorld, repo: Checkout, manifest: &str| -> Checked {
         let _manifest_guard = crate::units::ActiveManifestGuard::enter(
             Some(manifest),
             blaze_own::testing::heap().shared(),

@@ -19,8 +19,7 @@ use core::fmt;
 
 use blaze_own::{Alloc, Erased};
 use blaze_scope::task::{ExpandPart, Par, Scratch, Stage};
-use bstd::mem::Frame;
-use bstd::int::Int;
+use blaze_mem::Frame;
 
 use crate::phases::byte_rows::Label;
 
@@ -115,7 +114,7 @@ impl<'f> Metered<'f> {
         let was = &self.slots[self.at.get()];
         let mut charged = was.get();
         // A rollback inside a stretch lowers `used`: it grew by nothing then.
-        charged.grown += used.saturating_sub(self.used.get()).widen_to::<u64>();
+        charged.grown += u64::try_from(used.saturating_sub(self.used.get())).unwrap_or(u64::MAX);
         charged.abandoned += gone.saturating_sub(self.gone.get());
         was.set(charged);
         self.used.set(used);
@@ -153,8 +152,8 @@ impl<'f> Metered<'f> {
             *slot = cell.get();
         }
         // `finish` runs after the solve, no call open: the scratch is not borrowed.
-        let scratch_peak = self.scratch.borrow().peak().widen_to::<u64>();
-        ScopeBytes { slots, peak: self.frame.peak().widen_to::<u64>(), abandoned: self.frame.abandoned().bytes, scratch_peak, scratch_calls: self.scratch_calls.get(), of }
+        let scratch_peak = u64::try_from(self.scratch.borrow().peak()).unwrap_or(u64::MAX);
+        ScopeBytes { slots, peak: u64::try_from(self.frame.peak()).unwrap_or(u64::MAX), abandoned: self.frame.abandoned().bytes, scratch_peak, scratch_calls: self.scratch_calls.get(), of }
     }
 }
 
@@ -344,7 +343,7 @@ mod scratch_tests;
 #[cfg(test)]
 mod tests {
     use super::{CallScratch, ExpandPart, Frame, Label, Metered, Par, STAGES, Stage};
-    use bstd::mem::Tag;
+    use blaze_mem::Tag;
 
     /// Each stretch is charged what the frame grew while it was the one marked, and the row
     /// names the largest first. Prints `metered: Solve 4096, expand/RunRules 1024`.

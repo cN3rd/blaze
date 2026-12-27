@@ -15,9 +15,9 @@
 //! head task of the moved file reading which units hold it (engine_body_plan.rs
 //! `not_held_cell`, engine_heads.rs `run_items`).
 
-use super::engine_check_tests::{engine_opts, entries, opts, three_crates};
+use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, stdout_world as stdout, write_world as write, three_crates};
 use super::engine_seeds_tests::seeds_line;
-use super::{Io, Limits, MANIFEST, SimWorld, Status, engine_check, stdout, write};
+use super::{MANIFEST, engine_check};
 
 /// The ids a request listed, by the helpers' own form (engine_check_tests.rs `engine_opts`).
 type Ids = std::vec::Vec<(std::string::String, std::string::String)>;
@@ -27,7 +27,7 @@ type Ids = std::vec::Vec<(std::string::String, std::string::String)>;
 const REFUSED: [&str; 2] = ["and not under this body's unit", "a body never freezes a member's head"];
 
 /// One request on `workers`: its ids, what it printed and its counts.
-fn run(io: &Io, workers: u32, fresh: bool) -> (Ids, std::string::String, engine_check::Checked) {
+fn run(io: &TestWorld, workers: u32, fresh: bool) -> (Ids, std::string::String, engine_check::Checked) {
     let before = stdout(io).len();
     let (ids, checked) = engine_opts(io, opts(io, workers, fresh));
     (ids, stdout(io).split_off(before), checked)
@@ -36,7 +36,7 @@ fn run(io: &Io, workers: u32, fresh: bool) -> (Ids, std::string::String, engine_
 /// One fixture of the invariant: its name and how it is written.
 struct Fixture {
     name: &'static str,
-    write: fn(&Io),
+    write: fn(&TestWorld),
 }
 
 /// The words of a head task refused whole for two heads under one cell (engine_heads.rs
@@ -64,7 +64,7 @@ fn failures_declared(what: &str, text: &str, declared: &[&str]) {
 /// `edit_rows`' three-member workspace (engine_edit_rows_tests.rs `world`) with R11's file: two
 /// impls of `Measure` in `b/src/wrap.rs` (two unnamed entries of one file, as `meters`' two
 /// impls), written into `io`.
-fn edit_rows(io: &Io) {
+fn edit_rows(io: &TestWorld) {
     use super::engine_edit_rows_tests as rows;
     write(io, "Cargo.toml", rows::WORKSPACE);
     write(io, "a/Cargo.toml", rows::A_MANIFEST);
@@ -78,15 +78,15 @@ fn edit_rows(io: &Io) {
     write(io, "c/src/use_b.rs", rows::C_MODULE);
 }
 
-fn meters(io: &Io) {
+fn meters(io: &TestWorld) {
     super::engine_scope_reads_tests::meters(io, super::engine_scope_reads_tests::D);
 }
 
-fn unit_files(io: &Io) {
+fn unit_files(io: &TestWorld) {
     super::engine_unit_files_tests::units_fixture(io, false, false);
 }
 
-fn unnamed_calls(io: &Io) {
+fn unnamed_calls(io: &TestWorld) {
     write(io, "Cargo.toml", MANIFEST);
     write(io, "src/lib.rs", &super::engine_unnamed_calls_tests::two_calls(false, false));
 }
@@ -114,14 +114,14 @@ fn holds(what: &str, text: &str, checked: &engine_check::Checked) {
     // names the head, its kind, the reader's unit and the reason: `NotTheirs`' words, or the
     // head's own freeze error) and everything the request printed (each head task's notes,
     // one a head it could not freeze, with its reason: engine_head_notes.rs).
-    if seeds.bodies.refused > 0 || seeds.not_put.member != 0 || checked.status.0 == Status::FAILED.0 || REFUSED.iter().any(|words| text.contains(words)) {
+    if seeds.bodies.refused > 0 || seeds.not_put.member != 0 || checked.status == 1 || REFUSED.iter().any(|words| text.contains(words)) {
         println!("{what}: {} body note(s), {} clean:", checked.bodies.0.len(), checked.bodies.1);
         for (at, note) in checked.bodies.0.iter().enumerate() {
             println!("{what}: note {at}: {note}");
         }
         println!("{what}: printed:\n{text}");
     }
-    assert_ne!(checked.status.0, Status::FAILED.0, "{what}: the fixture checks clean, so the request does not fail:\n{text}");
+    assert_ne!(checked.status, 1, "{what}: the fixture checks clean, so the request does not fail:\n{text}");
     // A clean fixture declares no failing head (lane RU3).
     failures_declared(what, text, &[]);
     for words in REFUSED.iter() {
@@ -139,7 +139,7 @@ fn holds(what: &str, text: &str, checked: &engine_check::Checked) {
 fn engine_member_heads_counted_on_fresh_requests() {
     for fixture in FIXTURES.iter() {
         for workers in [1u32, 8] {
-            let io = Io::simulated(SimWorld::new(23, Limits::USUAL));
+            let io = TestWorld::new();
             (fixture.write)(&io);
             let (_, text, checked) = run(&io, workers, true);
             holds(&format!("{}, {workers} worker(s)", fixture.name), &text, &checked);
@@ -156,7 +156,7 @@ fn engine_member_heads_counted_on_fresh_requests() {
 #[test]
 fn engine_member_heads_failures_are_the_declared_ones() {
     for (workers, what) in [(1u32, "asked-twice, 1 worker(s)"), (8, "asked-twice, 8 worker(s)")] {
-        let io = Io::simulated(SimWorld::new(59, Limits::USUAL));
+        let io = TestWorld::new();
         super::engine_refusal_causes_tests::asked_twice(&io);
         let (_, text, checked) = run(&io, workers, true);
         println!("{what}: {}\n{text}", entries(&checked));
@@ -175,7 +175,7 @@ fn engine_member_heads_failures_are_the_declared_ones() {
 fn engine_member_heads_follow_a_cfg_off_and_back() {
     for workers in [1u32, 8] {
         for (from, to, what) in [(false, true, "cfg taken off"), (true, false, "cfg put back")] {
-            let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+            let io = TestWorld::new();
             super::engine_unit_files_tests::units_fixture(&io, false, from);
             let (_, cold_text, cold) = run(&io, workers, true);
             holds(&format!("{what}, cold, {workers} worker(s)"), &cold_text, &cold);
@@ -186,7 +186,7 @@ fn engine_member_heads_follow_a_cfg_off_and_back() {
             holds(&format!("{what}, incremental"), &moved_text, &moved);
             holds(&format!("{what}, fresh"), &fresh_text, &fresh);
             assert!(moved.stages[blaze_engine::Stage::Heads.index()].entered > 0, "{what}: the moved file's head tasks are entered again: {}", entries(&moved));
-            assert_eq!((&moved_ids, moved.status.0), (&fresh_ids, fresh.status.0), "{what}: the incremental answer is a fresh run's: {}", entries(&moved));
+            assert_eq!((&moved_ids, moved.status), (&fresh_ids, fresh.status), "{what}: the incremental answer is a fresh run's: {}", entries(&moved));
             // Without the closing line, as engine_check_tests.rs `said` compares two answers.
             let body = |text: &str| -> std::vec::Vec<std::string::String> {
                 let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();

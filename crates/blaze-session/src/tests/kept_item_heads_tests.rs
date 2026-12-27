@@ -21,7 +21,7 @@
 //! A child of signature_grain_tests.rs (main.rs's module list is not this lane's): its helpers
 //! are main.rs's tests'.
 
-use super::super::{Io, Limits, MANIFEST, SimWorld, check, write};
+use super::super::{MANIFEST, check, write};
 use super::{made_pair, unnamed};
 
 /// The crate root: the two modules and the derive `Copy` declaring the helper `show`, as
@@ -55,15 +55,16 @@ struct Seen {
 
 /// The workspace checked once a state of `a.rs`, in turn on one store; each check's [`Seen`],
 /// printed before any assertion.
-fn checks_of(seed: u64, states: &[&str]) -> std::vec::Vec<Seen> {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
-    write(&io, "Cargo.toml", MANIFEST);
-    write(&io, "src/lib.rs", ROOT);
-    write(&io, "src/b.rs", READER);
+fn checks_of(states: &[&str]) -> std::vec::Vec<Seen> {
+    let checkout = tempfile::tempdir_in(".").expect("test checkout");
+    let root = checkout.path();
+    write(root, "Cargo.toml", MANIFEST);
+    write(root, "src/lib.rs", ROOT);
+    write(root, "src/b.rs", READER);
     let mut seen = std::vec::Vec::new();
     for (i, a) in states.iter().enumerate() {
-        write(&io, "src/a.rs", a);
-        let got = check(&io);
+        write(root, "src/a.rs", a);
+        let got = check(root);
         let made_counts = made_pair(&got);
         std::println!("check {i}: failures {}; errors {}; made (Heads, Bodies) {made_counts:?}; words {:?}", got.failures, got.errors, got.words);
         assert_eq!(got.failures, 0, "check {i}: {}", got.profile);
@@ -83,7 +84,7 @@ fn checks_of(seed: u64, states: &[&str]) -> std::vec::Vec<Seen> {
 /// BodyCheck) made (S, B)`.
 #[test]
 fn a_kept_item_s_head_is_read_by_its_entry() {
-    let seen = checks_of(91, &[&kept_s("{\n    1\n}", "u8"), &kept_s("{\n    1\n}", "u16"), &kept_s("{\n    1\n}", "u8")]);
+    let seen = checks_of(&[&kept_s("{\n    1\n}", "u8"), &kept_s("{\n    1\n}", "u16"), &kept_s("{\n    1\n}", "u8")]);
     assert!(!unnamed(&seen[0].words), "a kept item's head was read at no entry: {}", seen[0].all);
     assert_eq!((seen[0].errors, seen[1].errors, seen[2].errors), (0, 1, 0), "g in b.rs must see S's new field type:\n{}", seen[1].all);
     assert!(seen[1].all.contains("\"types\""), "the error is the reader's type error:\n{}", seen[1].all);
@@ -97,7 +98,7 @@ fn a_kept_item_s_head_is_read_by_its_entry() {
 /// rule 71): `(0, 1)`, and `g` stands. Prints `body edit beside a kept item: made (0, 1)`.
 #[test]
 fn a_body_edit_beside_a_kept_item_leaves_its_reader() {
-    let seen = checks_of(92, &[&kept_s("{\n    1\n}", "u8"), &kept_s("{\n    let _y = 2u8;\n    1\n}", "u8")]);
+    let seen = checks_of(&[&kept_s("{\n    1\n}", "u8"), &kept_s("{\n    let _y = 2u8;\n    1\n}", "u8")]);
     assert!(!unnamed(&seen[0].words), "a kept item's head was read at no entry: {}", seen[0].all);
     assert_eq!((seen[0].errors, seen[1].errors), (0, 0), "{}", seen[1].all);
     assert!(!stale_words(&seen[1].words), "a body edit refused its file: {}", seen[1].all);

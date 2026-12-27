@@ -4,35 +4,14 @@
 //! The Bodies stage keeps the checked-body records used to prepare native instances.
 
 use blaze_own::BoxSliceCompat;
-use bstd::int::Int;
+use blaze_int::Int;
 use crate::guarded::Scratch;
 use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_typeck::typed_body::{self, AirBodyRecordError, AirRecordView, OpenAirBody};
 use blaze_drive::{Key, Name};
-use bstd::cx::Cx;
 
-
-/// Why engine_body_record.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A store error of persisting a dep/toolchain typed record after the first: the first is
-    /// kept ([`StoreTyped::persist_error`]) and fails the command (engine_export.rs `keep_roots`).
-    AfterTheFirst,
-    /// A [`TypedReadError`] formatted into [`ShownTypedReadError`] for `TypedGap::Read`'s boxed
-    /// `dyn core::error::Error`: its full message is preserved and returned in `TypedGap::Read`.
-    BoxedAsWords,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::AfterTheFirst => "after-the-first: the first persist error of the pass is kept and returned (engine_export.rs `keep_roots`), so the command fails by it",
-            Ignore::BoxedAsWords => "boxed-as-words: TypedReadError is formatted into ShownTypedReadError and returned inside TypedGap::Read; no error is lost",
-        }
-    }
-}
 
 /// Formatted [`TypedReadError`] carried inside `TypedGap::Read`'s `Box<dyn core::error::Error>`.
 #[derive(Debug)]
@@ -224,7 +203,6 @@ impl core::error::Error for TypedReadError {}
 /// the maker's making (run_parent.rs `CommandFront::maker`), when they exist.
 #[derive(Clone, Copy)]
 pub(crate) struct TypedFrom<'h> {
-    pub(crate) cx: &'h Cx,
     /// The command's store, read through its lent handle: this command's own puts (a check in
     /// the same command) and the committed generation alike (blaze-cas plain/lent.rs `get`).
     pub(crate) lent: &'h crate::store::CommandLent,
@@ -371,11 +349,10 @@ impl IdsLookupView for crate::run_ids::IdsLookup<'_> {
 }
 
 impl<'h> SyncTypedFrom<'h> {
-    /// Constructs a lock-free [`SnapshotTyped`] reader on a code worker over its `cx`, the
+    /// Constructs a lock-free [`SnapshotTyped`] reader on a code worker, with the
     /// suite's post-check [`StoreSnapshot`](crate::store::StoreSnapshot), and its table allocator.
     pub(crate) fn reader<'w>(
         self,
-        cx: &'w Cx,
         snapshot: &'w crate::store::StoreSnapshot,
         alloc: blaze_own::Alloc<'static>,
     ) -> SnapshotTyped<'w>
@@ -384,7 +361,7 @@ impl<'h> SyncTypedFrom<'h> {
     {
         let ids: blaze_own::Box<dyn IdsLookupView + 'w, blaze_own::Alloc<'static>> =
             blaze_own::Box::new_in(self.ids, alloc);
-        SnapshotTyped { cx, snapshot, records: self.records, ids, alloc, pending: None }
+        SnapshotTyped { snapshot, records: self.records, ids, alloc, pending: None }
     }
 
     /// Constructs a lock-free [`SnapshotTyped`] reader on a parallel export worker that also
@@ -392,7 +369,6 @@ impl<'h> SyncTypedFrom<'h> {
     /// hits in `shared` for main-thread CAS persistence and GC rooting.
     pub(crate) fn reader_persisting<'w>(
         self,
-        cx: &'w Cx,
         snapshot: &'w crate::store::StoreSnapshot,
         alloc: blaze_own::Alloc<'static>,
         shared: blaze_own::SharedAlloc<'static>,
@@ -403,7 +379,6 @@ impl<'h> SyncTypedFrom<'h> {
         let ids: blaze_own::Box<dyn IdsLookupView + 'w, blaze_own::Alloc<'static>> =
             blaze_own::Box::new_in(self.ids, alloc);
         SnapshotTyped {
-            cx,
             snapshot,
             records: self.records,
             ids,
@@ -420,7 +395,6 @@ impl<'h> SyncTypedFrom<'h> {
 /// threads. When constructed via [`SyncTypedFrom::reader_persisting`], newly checked dependency
 /// and toolchain bodies are encoded into [`WorkerTypedBatch`] for coordinator persistence.
 pub(crate) struct SnapshotTyped<'h> {
-    cx: &'h Cx,
     snapshot: &'h crate::store::StoreSnapshot,
     records: &'h dyn crate::engine_run_answer::Records,
     ids: blaze_own::Box<dyn IdsLookupView + 'h, blaze_own::Alloc<'static>>,
@@ -498,7 +472,6 @@ impl StoreTyped<'_> {
 
 /// Single shared decode path for [`StoreTyped`] and [`SnapshotTyped`] (rule 30).
 fn decode_body_source<'s>(
-    cx: &Cx,
     ids: &dyn IdsLookupView,
     records: &dyn crate::engine_run_answer::Records,
     alloc: blaze_own::Alloc<'static>,
@@ -532,7 +505,6 @@ fn decode_body_source<'s>(
                 return Ok(BodySource::Run(run_kind));
             };
             let check = Name::new(blaze_drive::Kind::BodyCheck, dep_key.0);
-            let _cx = cx.span("engine: a dep/toolchain body's typed record read");
             let Some(bytes) = get(check, dep_key).map_err(read)? else {
                 return Ok(BodySource::Run(run_kind));
             };
@@ -552,7 +524,6 @@ fn decode_body_source<'s>(
     let facts_refused = |check: Name, what: &'static str| read(TypedReadError::Facts { body: check, what });
     let Some(check) = ids.check_of(key) else { return Err(TypedGap::NoRecord { key }) };
     let Some(facts_at) = records.record(check).map_err(|why| read(TypedReadError::FactsPage { body: check, why }))? else { return Err(TypedGap::NoRecord { key }) };
-    let _cx = cx.span("engine: a body's typed record read");
     // The facts record: a plain drive record whose payload is the run facts (engine_check.rs,
     // the Bodies put), which name the typed record by its key.
     let Some(facts) = get(check, facts_at).map_err(read)? else { return Err(facts_refused(check, "the answer names a facts record the store does not hold")) };
@@ -581,7 +552,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         let kept_program = &mut self.kept_program;
         let kept_toolchain = &mut self.kept_toolchain;
         decode_body_source(
-            self.from.cx,
             &self.ids.lookup(),
             self.from.records,
             self.from.alloc,
@@ -632,7 +602,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
                 return;
             }
         }
-        let _span = self.from.cx.span("engine: persist dep/toolchain typed record");
         let Ok(raw) = blaze_typeck::checked_record::encode(checked, self.from.alloc) else {
             return;
         };
@@ -659,7 +628,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for SnapshotTyped<'_
         let snapshot = self.snapshot;
         let pending = self.pending.as_ref();
         decode_body_source(
-            self.cx,
             &*self.ids,
             self.records,
             self.alloc,
@@ -697,7 +665,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for SnapshotTyped<'_
         let Some((dep_key, class)) = self.ids.dep_typed_key(key) else {
             return;
         };
-        let _span = self.cx.span("engine: encode dep/toolchain typed record");
         let Ok(raw) = blaze_typeck::checked_record::encode(checked, self.alloc) else {
             return;
         };
@@ -892,7 +859,6 @@ pub(crate) mod tests {
     impl crate::run_ids::Answer for EmptyAnswer {
         fn open(
             &mut self,
-            _cx: &bstd::cx::Cx,
             _name: Name,
             _seen: &mut dyn FnMut(crate::run_ids::Seen<'_>) -> Result<(), crate::run_ids::RunIdsError<'static>>,
         ) -> Result<bool, crate::run_ids::RunIdsError<'static>> {
@@ -903,7 +869,6 @@ pub(crate) mod tests {
         }
         fn body(
             &mut self,
-            _cx: &bstd::cx::Cx,
             _check: Name,
             _tool: blaze_drive::Tool,
             _known: Option<(blaze_ids::ContentId, Name)>,
@@ -924,14 +889,11 @@ pub(crate) mod tests {
         use blaze_ladder::code_records::CodeClass;
         use blaze_ladder::front2::program::lazy::typed::{BodySource, RunChecked, TypedGap};
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(11, bstd::io::Limits::USUAL));
-        let Ok(cx) = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME) else { panic!("root context") };
         let alloc = blaze_own::testing::heap().alloc();
         let tools: [blaze_drive::Tool; blaze_drive::key::KINDS] =
             core::array::from_fn(|at| blaze_drive::Tool(blaze_ids::ContentId([u8::try_from(at).unwrap_or(u8::MAX); 32])));
         let mut ans = EmptyAnswer;
         let ids = crate::run_ids::RunIds::new_scoped(
-            &cx,
             blaze_toolchain::ToolchainId([0xaa; 32]),
             &TestCrates,
             None,
@@ -956,17 +918,16 @@ pub(crate) mod tests {
 
         // 1. Cache miss returns `BodySource::Run(Toolchain | Dependency)` with zero dep hits.
         let mut hits = 0usize;
-        let miss_tc = super::decode_body_source(&cx, &lookup, &EmptyRecords, alloc, tc_item, |_, _| Ok(None), |_, _| hits += 1)
+        let miss_tc = super::decode_body_source(&lookup, &EmptyRecords, alloc, tc_item, |_, _| Ok(None), |_, _| hits += 1)
             .expect("miss tc");
         assert!(matches!(miss_tc, BodySource::Run(RunChecked::Toolchain)));
-        let miss_dep = super::decode_body_source(&cx, &lookup, &EmptyRecords, alloc, dep_item, |_, _| Ok(None), |_, _| hits += 1)
+        let miss_dep = super::decode_body_source(&lookup, &EmptyRecords, alloc, dep_item, |_, _| Ok(None), |_, _| hits += 1)
             .expect("miss dep");
         assert!(matches!(miss_dep, BodySource::Run(RunChecked::Dependency)));
         assert_eq!(hits, 0);
 
         // Local fn in a dependency crate always returns `BodySource::Run(Dependency)` without probing.
         let local_dep = super::decode_body_source(
-            &cx,
             &lookup,
             &EmptyRecords,
             alloc,
@@ -988,7 +949,6 @@ pub(crate) mod tests {
         assert!(!small_enc.is_compressed());
         let mut saw_hit = None;
         let hit_tc = super::decode_body_source(
-            &cx,
             &lookup,
             &EmptyRecords,
             alloc,
@@ -1020,7 +980,6 @@ pub(crate) mod tests {
         assert!(large_enc.is_compressed(), "large checked record should use BZR1 Zstd envelope");
         saw_hit = None;
         let hit_dep = super::decode_body_source(
-            &cx,
             &lookup,
             &EmptyRecords,
             alloc,
@@ -1046,7 +1005,6 @@ pub(crate) mod tests {
         let last = bad_bzr1.len() - 1;
         bad_bzr1[last] ^= 0xff;
         let err_bzr1 = super::decode_body_source(
-            &cx,
             &lookup,
             &EmptyRecords,
             alloc,
@@ -1059,7 +1017,6 @@ pub(crate) mod tests {
         // 5. Corrupt raw Checked record fails loudly (`TypedGap::Record`), never falls back (Rule 3).
         let bad_raw = b"not a valid bzchkd07 record";
         let err_raw = super::decode_body_source(
-            &cx,
             &lookup,
             &EmptyRecords,
             alloc,

@@ -652,12 +652,15 @@ fn census(zir: ZirView<'_>, expand: &mut dyn Expand, bodies: &mut Bodies, alloc:
     Ok(stats)
 }
 
-fn main() -> bstd::entry::Exit {
+fn main() -> std::process::ExitCode {
     let heap = blaze_own::Heap::process();
-    bstd::entry::run_with(bstd::entry::Os::process(), |cx, io| run_pipeline(cx, io, heap).map_err(|e| e.0))
+    match run_pipeline(heap) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => { eprintln!("{error:?}"); std::process::ExitCode::FAILURE }
+    }
 }
 
-fn run_pipeline(cx: &bstd::cx::Cx, io: bstd::io::Io, heap: &'static blaze_own::Heap) -> Result<(), RunError> {
+fn run_pipeline(heap: &'static blaze_own::Heap) -> Result<(), RunError> {
     let args: Vec<String> = std::env::args().collect();
     // `--no-proc-macros`: register no macro crate, so every procedural macro call is left
     // unresolved: the "before" of the bodies' check.
@@ -691,9 +694,7 @@ fn run_pipeline(cx: &bstd::cx::Cx, io: bstd::io::Io, heap: &'static blaze_own::H
     let mut built = modules(store, checkout, &locked, heap.alloc())?;
     let runtime = Runtime::new(heap)
         .map_err(|e| RunError::new(heap.alloc(), format_args!("proc-macro runtime: {e}")))?;
-    let fs_root = blaze_proc_macro::record::open_fs_root_from_io(cx, &io, "/")
-        .map_err(|e| RunError::new(heap.alloc(), format_args!("fs root: {e}")))?;
-    let records = expansion_records(&fs_root, &out)
+    let records = expansion_records(Path::new("/"), &out)
         .map_err(|e| RunError::new(heap.alloc(), format_args!("expansion records: {e}")))?;
     let mut procs = ProcMacros::new(blaze_proc_macro::hook::ProcMacrosOpts {
         runtime: &runtime,

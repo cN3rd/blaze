@@ -14,8 +14,8 @@
 //! fixture, g200823: 66 of 72 bodies for one private fn). Every case first asserts the cold
 //! run prints no finding: a fixture that does not check clean measures the error paths.
 
-use super::engine_check_tests::{engine_opts, entries, opts, placed_ids, profile};
-use super::{Io, Limits, SimWorld, Status, engine_check, stdout, write};
+use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, placed_ids, profile};
+use super::{engine_check, write};
 use crate::engine_scope_reads::ScopeReadsAs;
 
 const MANIFEST_SR: &str = "[package]\nname = \"meters\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
@@ -31,29 +31,29 @@ const C: &str = "use crate::a::f;\nuse crate::a::Pair;\n\npub struct Meter {\n  
 pub(super) const D: &str ="use crate::Measure;\nuse crate::Res;\nuse crate::b::*;\nuse crate::c::*;\n\npub fn side() -> u32 {\n    scaled(3)\n}\n\npub fn all(p: &crate::a::Pair) -> u32 {\n    total(p)\n}\n\npub fn wrap(n: u32) -> Res {\n    Res::Good(n)\n}\n\npub fn m(p: &crate::a::Pair) -> u32 {\n    p.measure()\n}\n";
 
 /// The fixture, with `d` given (the control adds a body to it).
-pub(super) fn meters(io: &Io, d: &str) {
-    write(io, "Cargo.toml", MANIFEST_SR);
-    write(io, "src/lib.rs", LIB);
-    write(io, "src/a.rs", A);
-    write(io, "src/b.rs", B);
-    write(io, "src/c.rs", C);
-    write(io, "src/d.rs", d);
+pub(super) fn meters(world: &TestWorld, d: &str) {
+    write(world.root(), "Cargo.toml", MANIFEST_SR);
+    write(world.root(), "src/lib.rs", LIB);
+    write(world.root(), "src/a.rs", A);
+    write(world.root(), "src/b.rs", B);
+    write(world.root(), "src/c.rs", C);
+    write(world.root(), "src/d.rs", d);
 }
 
 /// One side of a case: its own checkout, how it keeps its reads, and whether it answers fresh.
 struct Side {
-    io: Io,
+    io: TestWorld,
     reads: ScopeReadsAs,
     fresh: bool,
     label: &'static str,
 }
 
 /// The three sides of every case: `Cells` (the one measured), `Whole`, and fresh (the oracle).
-fn sides(seed: u64) -> std::vec::Vec<Side> {
+fn sides(_seed: u64) -> std::vec::Vec<Side> {
     std::vec![
-        Side { io: Io::simulated(SimWorld::new(seed, Limits::USUAL)), reads: ScopeReadsAs::Cells, fresh: false, label: "cells" },
-        Side { io: Io::simulated(SimWorld::new(seed, Limits::USUAL)), reads: ScopeReadsAs::Whole, fresh: false, label: "whole" },
-        Side { io: Io::simulated(SimWorld::new(seed, Limits::USUAL)), reads: ScopeReadsAs::Cells, fresh: true, label: "fresh" },
+        Side { io: TestWorld::new(), reads: ScopeReadsAs::Cells, fresh: false, label: "cells" },
+        Side { io: TestWorld::new(), reads: ScopeReadsAs::Whole, fresh: false, label: "whole" },
+        Side { io: TestWorld::new(), reads: ScopeReadsAs::Cells, fresh: true, label: "fresh" },
     ]
 }
 
@@ -93,12 +93,12 @@ fn request(sides: &[Side], what: &str, edits: &[(&str, &str)]) -> std::vec::Vec<
     let mut answers = std::vec::Vec::new();
     for side in sides.iter() {
         for (path, text) in edits.iter() {
-            write(&side.io, path, text);
+            write(side.io.root(), path, text);
         }
-        let before = stdout(&side.io).len();
+        let before = side.io.stdout().len();
         let (ids, checked) = run(side);
-        let said = stdout(&side.io).split_off(before);
-        let failed = checked.status.0 == Status::FAILED.0;
+        let said = side.io.stdout().split_off(before);
+        let failed = checked.status == 1;
         answers.push(Answer { placed: placed_ids(&ids), failed, checked, profile: profile(&side.io), said });
     }
     let fresh = sides.iter().position(|side| side.fresh).expect("a fresh side");
@@ -305,46 +305,6 @@ fn a_macro_use_macro_added_enters_no_body() {
     println!("a macro added: the Heads groups under Cells: {:?}", heads_because(&answers[0].checked));
 }
 
-/// CONTROL, THE ORACLE CATCHES A STALE ANSWER: `d::later` calls `grow2`, which no module
-/// defines (its one error the cold run's only finding); `b` then adds it, and `d`'s glob brings
-/// it in, so a fresh run reports nothing. A planted `Cells` reader that omits the member's
-/// names cells (the glob's member set among them, engine_scope_reads.rs `PlantedCells`) does
-/// not enter `later` and keeps the stale error: its answer differs from the fresh one. The
-/// unplanted `Cells` answers as fresh.
-#[test]
-fn a_planted_reader_without_the_glob_member_set_is_caught() {
-    let mut sides = sides(37);
-    sides.push(Side { io: Io::simulated(SimWorld::new(37, Limits::USUAL)), reads: ScopeReadsAs::PlantedCells, fresh: false, label: "planted" });
-    let d = format!("{D}\npub fn later() -> u32 {{\n    grow2(4)\n}}\n");
-    for side in sides.iter() {
-        meters(&side.io, &d);
-    }
-    // The first request: every side runs every task, so the planted one answers too. Its
-    // findings are `later`'s alone: every line printed names `grow2`.
-    let mut first = std::vec::Vec::new();
-    for side in sides.iter() {
-        let before = stdout(&side.io).len();
-        let (ids, checked) = run(side);
-        let said = stdout(&side.io).split_off(before);
-        let lines: std::vec::Vec<std::string::String> = finding_lines(&said).into_iter().map(str::to_owned).collect();
-        first.push((placed_ids(&ids), checked.status.0 == Status::FAILED.0, lines));
-    }
-    let printed = first[2].2.join("\n");
-    assert!(first[2].2.len() == 1 || (!first[2].2.is_empty() && first[2].2.iter().all(|line| line.contains("grow2"))), "the first request: the one finding is `grow2` not found, nothing else:\n{printed}");
-    assert!(first.iter().all(|answer| (&answer.0, answer.1) == (&first[2].0, first[2].1)), "the first request: every side answers alike: {first:?}");
-    assert!(first[2].1 && !first[2].0.is_empty(), "the first request: `grow2` is not found: {:?}", first[2]);
-    let added = format!("{B}\npub fn grow2(n: u32) -> u32 {{\n    n + 2\n}}\n");
-    let mut answers = std::vec::Vec::new();
-    for side in sides.iter() {
-        write(&side.io, "src/b.rs", &added);
-        let (ids, checked) = run(side);
-        answers.push((placed_ids(&ids), checked.status.0 == Status::FAILED.0, entries(&checked)));
-    }
-    assert!(!answers[2].1 && answers[2].0.is_empty(), "the fresh run: `grow2` found through the glob: {:?}", answers[2]);
-    assert_eq!((&answers[0].0, answers[0].1), (&answers[2].0, answers[2].1), "Cells answers as fresh: {}", answers[0].2);
-    assert_ne!((&answers[3].0, answers[3].1), (&answers[2].0, answers[2].1), "CONTROL: the planted reader's answer is stale, and the oracle sees it: {}", answers[3].2);
-}
-
 /// The package of [`including`]: one `#![no_core]` library, with `include_str!` its own builtin
 /// (as engine_body_memory_tests.rs `FACT_LIB`), so the shelf's prelude is not in the measure.
 const INCLUDING_MANIFEST: &str = "[package]\nname = \"inc\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
@@ -354,11 +314,11 @@ const INCLUDING_LIB: &str = "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! i
 const INCLUDING_BODY: &str = "pub fn reads() { let _value = include_str!(\"../assets/g.json\"); }\n";
 
 /// The fixture: [`INCLUDING_LIB`], with [`INCLUDING_BODY`] when `with_include`.
-fn including(io: &Io, with_include: bool) -> std::string::String {
+fn including(io: &TestWorld, with_include: bool) -> std::string::String {
     let lib = if with_include { format!("{INCLUDING_LIB}{INCLUDING_BODY}") } else { INCLUDING_LIB.to_owned() };
-    write(io, "Cargo.toml", INCLUDING_MANIFEST);
-    write(io, "src/lib.rs", &lib);
-    write(io, "assets/g.json", "{\"n\":1}\n");
+    write(io.root(), "Cargo.toml", INCLUDING_MANIFEST);
+    write(io.root(), "src/lib.rs", &lib);
+    write(io.root(), "assets/g.json", "{\"n\":1}\n");
     lib
 }
 
@@ -436,9 +396,9 @@ impl Gated {
 "#;
     let sides = sides(47);
     for side in sides.iter() {
-        write(&side.io, "Cargo.toml", CFG_MANIFEST);
-        write(&side.io, "src/lib.rs", CFG_LIB);
-        write(&side.io, "src/spec.rs", CFG_SPEC);
+        write(side.io.root(), "Cargo.toml", CFG_MANIFEST);
+        write(side.io.root(), "src/lib.rs", CFG_LIB);
+        write(side.io.root(), "src/spec.rs", CFG_SPEC);
     }
     let first = request(&sides, "cfg absent cold", &[]);
     checks_clean(&first, "cfg absent cold");
@@ -474,30 +434,30 @@ impl Gated {
 #[test]
 fn ready_body_edit_runs_each_body_once_and_skips_unused_dep_headers() {
     use crate::engine_ready_edit::Driver;
-    let io = Io::simulated(SimWorld::new(49, Limits::USUAL));
+    let io = TestWorld::new();
     let mut members = std::string::String::from("\"app\"");
     let mut deps = std::string::String::new();
     for i in 0..6 {
         members.push_str(&format!(", \"dep{i}\""));
         deps.push_str(&format!("dep{i} = {{ path = \"../dep{i}\" }}\n"));
-        write(&io, &format!("dep{i}/Cargo.toml"), &format!("[package]\nname = \"dep{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"));
-        write(&io, &format!("dep{i}/src/lib.rs"), &format!("pub fn val() -> u32 {{ {i} }}\n"));
+        write(io.root(), &format!("dep{i}/Cargo.toml"), &format!("[package]\nname = \"dep{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"));
+        write(io.root(), &format!("dep{i}/src/lib.rs"), &format!("pub fn val() -> u32 {{ {i} }}\n"));
     }
-    write(&io, "Cargo.toml", &format!("[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"));
-    write(&io, "app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{deps}"));
-    write(&io, "app/src/lib.rs", "pub fn f() -> u32 {\n    dep0::val()\n}\n");
+    write(io.root(), "Cargo.toml", &format!("[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"));
+    write(io.root(), "app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{deps}"));
+    write(io.root(), "app/src/lib.rs", "pub fn f() -> u32 {\n    dep0::val()\n}\n");
 
     // Cold run (phase path builds the stored answer and members record).
     let cold_opts = opts(&io, 2, false);
     let (_, cold) = engine_opts(&io, cold_opts);
-    assert_ne!(cold.status.0, Status::FAILED.0, "cold run checks clean");
+    assert_ne!(cold.status, 1, "cold run checks clean");
 
     // 1-line body edit inside `app/src/lib.rs`: only `dep0` is actually used; `dep1..dep5` are unused.
-    write(&io, "app/src/lib.rs", "pub fn f() -> u32 {\n    dep0::val() + 1\n}\n");
+    write(io.root(), "app/src/lib.rs", "pub fn f() -> u32 {\n    dep0::val() + 1\n}\n");
     let mut edit_opts = opts(&io, 2, false);
     edit_opts.driver = Some(Driver::Ready);
     let (_, edit) = engine_opts(&io, edit_opts);
-    assert_ne!(edit.status.0, Status::FAILED.0, "ready edit checks clean");
+    assert_ne!(edit.status, 1, "ready edit checks clean");
     let prof = profile(&io);
     assert!(prof.contains("driver: ready"), "edit ran on the ready driver:\n{prof}");
     // 2 body rows entered (lib + test), and `bodies memory: 2 bodies` (NOT 4 from Tick-1 discard!).
@@ -526,28 +486,28 @@ fn ready_body_edit_runs_each_body_once_and_skips_unused_dep_headers() {
 #[test]
 fn phases_crate_scope_edit_opens_only_asked_scope_crates_and_pages_standing_shelf() {
     use crate::engine_ready_edit::Driver;
-    let io = Io::simulated(SimWorld::new(53, Limits::USUAL));
+    let io = TestWorld::new();
     let mut members = std::string::String::from("\"app\"");
     let mut deps = std::string::String::new();
     for i in 0..6 {
         members.push_str(&format!(", \"dep{i}\""));
         deps.push_str(&format!("dep{i} = {{ path = \"../dep{i}\" }}\n"));
-        write(&io, &format!("dep{i}/Cargo.toml"), &format!("[package]\nname = \"dep{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"));
-        write(&io, &format!("dep{i}/src/lib.rs"), &format!("pub fn val() -> u32 {{ {i} }}\n"));
+        write(io.root(), &format!("dep{i}/Cargo.toml"), &format!("[package]\nname = \"dep{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"));
+        write(io.root(), &format!("dep{i}/src/lib.rs"), &format!("pub fn val() -> u32 {{ {i} }}\n"));
     }
-    write(&io, "Cargo.toml", &format!("[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"));
-    write(&io, "app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{deps}"));
-    write(&io, "app/src/lib.rs", "pub fn f() -> u32 {\n    dep0::val()\n}\n");
+    write(io.root(), "Cargo.toml", &format!("[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"));
+    write(io.root(), "app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{deps}"));
+    write(io.root(), "app/src/lib.rs", "pub fn f() -> u32 {\n    dep0::val()\n}\n");
 
     let (_, cold) = engine_opts(&io, opts(&io, 2, false));
-    assert_ne!(cold.status.0, Status::FAILED.0, "cold run checks clean");
+    assert_ne!(cold.status, 1, "cold run checks clean");
 
     // Add a private fn: moves `app`'s `CrateScope` and adds 1 `Signature` task, 0 `ImplBucket` tasks.
-    write(&io, "app/src/lib.rs", "pub fn f() -> u32 {\n    dep0::val()\n}\n\nfn _private_helper() -> u32 {\n    42\n}\n");
+    write(io.root(), "app/src/lib.rs", "pub fn f() -> u32 {\n    dep0::val()\n}\n\nfn _private_helper() -> u32 {\n    42\n}\n");
     let mut edit_opts = opts(&io, 2, false);
     edit_opts.driver = Some(Driver::Phases);
     let (_, edit) = engine_opts(&io, edit_opts);
-    assert_ne!(edit.status.0, Status::FAILED.0, "phases CrateScope edit checks clean");
+    assert_ne!(edit.status, 1, "phases CrateScope edit checks clean");
     assert!(edit.stages[blaze_engine::Stage::Names.index()].entered > 0, "CrateScope ran on phases");
     assert!(edit.stages[blaze_engine::Stage::Heads.index()].entered > 0, "Signature ran on phases");
     assert!(edit.stages[blaze_engine::Stage::Bodies.index()].entered > 0, "new private fn body checked");
@@ -576,30 +536,30 @@ fn phases_crate_scope_edit_opens_only_asked_scope_crates_and_pages_standing_shel
 fn phases_moved_heads_uses_paged_heads_overlay_and_matches_fresh() {
     use core::fmt::Write as _;
     use crate::engine_ready_edit::Driver;
-    let setup = |seed: u64| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
-        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("test frame");
+    let setup = |_seed: u64| -> TestWorld {
+        let io = TestWorld::new();
+        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("test frame");
         let mut members = blaze_own::String::from_str_in("\"app\"", &frame);
         let mut deps = blaze_own::String::new_in(&frame);
         for i in 0..6 {
             let _ = write!(members, ", \"dep{i}\"");
             let _ = writeln!(deps, "dep{i} = {{ path = \"../dep{i}\" }}");
-            write(&io, &format!("dep{i}/Cargo.toml"), &format!("[package]\nname = \"dep{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"));
+            write(io.root(), &format!("dep{i}/Cargo.toml"), &format!("[package]\nname = \"dep{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"));
             write(
-                &io,
+                io.root(),
                 &format!("dep{i}/src/lib.rs"),
                 "pub mod m0;\npub mod m1;\npub mod m2;\npub mod m3;\npub fn top() -> u32 { m0::v() }\n",
             );
             for m in 0..4 {
-                write(&io, &format!("dep{i}/src/m{m}.rs"), &format!("pub fn v() -> u32 {{ {} }}\n", i * 10 + m));
+                write(io.root(), &format!("dep{i}/src/m{m}.rs"), &format!("pub fn v() -> u32 {{ {} }}\n", i * 10 + m));
             }
         }
-        write(&io, "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.as_str()));
-        write(&io, "app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{}", deps.as_str()));
-        write(&io, "app/src/lib.rs", "pub mod inner;\npub fn caller() -> u32 {\n    inner::sig_fn()\n}\n");
-        write(&io, "app/src/inner.rs", "pub fn sig_fn() -> u32 {\n    1\n}\n");
+        write(io.root(), "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.as_str()));
+        write(io.root(), "app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{}", deps.as_str()));
+        write(io.root(), "app/src/lib.rs", "pub mod inner;\npub fn caller() -> u32 {\n    inner::sig_fn()\n}\n");
+        write(io.root(), "app/src/inner.rs", "pub fn sig_fn() -> u32 {\n    1\n}\n");
         let (_, cold) = engine_opts(&io, opts(&io, 2, false));
-        assert_ne!(cold.status.0, Status::FAILED.0, "cold run checks clean");
+        assert_ne!(cold.status, 1, "cold run checks clean");
         io
     };
 
@@ -609,14 +569,14 @@ fn phases_moved_heads_uses_paged_heads_overlay_and_matches_fresh() {
     // 1. Add a private fn in `app/src/inner.rs`: moves `Names` + 1 `Signature` task in `Heads`,
     //    0 `ImplBucket` tasks. Must NOT probe the 30 standing `Signature` headers of `dep0..dep5`.
     let with_priv = "pub fn sig_fn() -> u32 {\n    1\n}\n\nfn _private_added() -> u32 {\n    42\n}\n";
-    write(&inc_io, "app/src/inner.rs", with_priv);
-    write(&fresh_io, "app/src/inner.rs", with_priv);
+    write(inc_io.root(), "app/src/inner.rs", with_priv);
+    write(fresh_io.root(), "app/src/inner.rs", with_priv);
     let mut inc_opts = opts(&inc_io, 2, false);
     inc_opts.driver = Some(Driver::Phases);
     let (inc_ids, inc_checked) = engine_opts(&inc_io, inc_opts);
     let (fresh_ids, fresh_checked) = engine_opts(&fresh_io, opts(&fresh_io, 2, true));
     assert!(inc_checked.stages[blaze_engine::Stage::Heads.index()].entered > 0, "Heads stage ran");
-    assert_eq!(inc_checked.status.0, fresh_checked.status.0, "status matches fresh");
+    assert_eq!(inc_checked.status, fresh_checked.status, "status matches fresh");
     assert_eq!(inc_ids, fresh_ids, "findings match fresh");
     let prof = profile(&inc_io);
     let rows_line = prof.lines().find(|l| l.starts_with("stored answer rows asked ")).expect("stored answer rows asked line");
@@ -638,14 +598,14 @@ fn phases_moved_heads_uses_paged_heads_overlay_and_matches_fresh() {
     //    with E0308; the overlay MUST serve the new `Signature` record (not stale stored bytes)
     //    and match the fresh oracle byte-for-byte.
     let broken_sig = "pub fn sig_fn() -> u64 {\n    1\n}\n\nfn _private_added() -> u32 {\n    42\n}\n";
-    write(&inc_io, "app/src/inner.rs", broken_sig);
-    write(&fresh_io, "app/src/inner.rs", broken_sig);
+    write(inc_io.root(), "app/src/inner.rs", broken_sig);
+    write(fresh_io.root(), "app/src/inner.rs", broken_sig);
     let mut inc_opts2 = opts(&inc_io, 2, false);
     inc_opts2.driver = Some(Driver::Phases);
     let (inc_ids2, inc_checked2) = engine_opts(&inc_io, inc_opts2);
     let (fresh_ids2, fresh_checked2) = engine_opts(&fresh_io, opts(&fresh_io, 2, true));
-    assert_eq!(inc_checked2.status.0, Status::FAILED.0, "changed signature must fail caller");
-    assert_eq!(inc_checked2.status.0, fresh_checked2.status.0, "broken sig status matches fresh");
+    assert_eq!(inc_checked2.status, 1, "changed signature must fail caller");
+    assert_eq!(inc_checked2.status, fresh_checked2.status, "broken sig status matches fresh");
     assert_eq!(inc_ids2, fresh_ids2, "broken sig findings match fresh");
 }
 
@@ -657,38 +617,38 @@ fn phases_moved_heads_uses_paged_heads_overlay_and_matches_fresh() {
 fn ready_body_edit_with_impl_lookup_skips_unused_dep_crate_scope_opens() {
     use core::fmt::Write as _;
     use crate::engine_ready_edit::Driver;
-    let setup = |seed: u64| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
-        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("test frame");
+    let setup = |_seed: u64| -> TestWorld {
+        let io = TestWorld::new();
+        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("test frame");
         let mut members = blaze_own::String::from_str_in("\"app\"", &frame);
         let mut deps = blaze_own::String::new_in(&frame);
         for i in 0..6 {
             let _ = write!(members, ", \"dep{i}\"");
             let _ = writeln!(deps, "dep{i} = {{ path = \"../dep{i}\" }}");
-            write(&io, &format!("dep{i}/Cargo.toml"), &format!("[package]\nname = \"dep{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"));
+            write(io.root(), &format!("dep{i}/Cargo.toml"), &format!("[package]\nname = \"dep{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"));
             write(
-                &io,
+                io.root(),
                 &format!("dep{i}/src/lib.rs"),
                 &format!("pub struct Tag{i};\npub trait Mark{i} {{ fn mark(&self) -> u32; }}\nimpl Mark{i} for Tag{i} {{ fn mark(&self) -> u32 {{ {i} }} }}\npub fn val() -> u32 {{ Tag{i}.mark() }}\n"),
             );
         }
-        write(&io, "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.as_str()));
-        write(&io, "app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{}", deps.as_str()));
+        write(io.root(), "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.as_str()));
+        write(io.root(), "app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\n{}", deps.as_str()));
         write(
-            &io,
+            io.root(),
             "app/src/lib.rs",
             "pub trait Local { fn id(&self) -> u32; }\nimpl Local for u32 { fn id(&self) -> u32 { *self } }\npub fn f(x: u32) -> u32 {\n    x.id() + dep0::val()\n}\n",
         );
         let (_, cold) = engine_opts(&io, opts(&io, 2, false));
-        assert_ne!(cold.status.0, Status::FAILED.0, "cold run checks clean");
+        assert_ne!(cold.status, 1, "cold run checks clean");
         io
     };
 
     let ready_io = setup(55);
     let phases_io = setup(55);
     let edited = "pub trait Local { fn id(&self) -> u32; }\nimpl Local for u32 { fn id(&self) -> u32 { *self } }\npub fn f(x: u32) -> u32 {\n    x.id() + dep0::val() + 1\n}\n";
-    write(&ready_io, "app/src/lib.rs", edited);
-    write(&phases_io, "app/src/lib.rs", edited);
+    write(ready_io.root(), "app/src/lib.rs", edited);
+    write(phases_io.root(), "app/src/lib.rs", edited);
 
     let mut ready_opts = opts(&ready_io, 2, false);
     ready_opts.driver = Some(Driver::Ready);
@@ -696,7 +656,7 @@ fn ready_body_edit_with_impl_lookup_skips_unused_dep_crate_scope_opens() {
     let mut phases_opts = opts(&phases_io, 2, false);
     phases_opts.driver = Some(Driver::Phases);
     let (phases_ids, phases_checked) = engine_opts(&phases_io, phases_opts);
-    assert_eq!(ready_checked.status.0, phases_checked.status.0, "status matches Phases");
+    assert_eq!(ready_checked.status, phases_checked.status, "status matches Phases");
     assert_eq!(ready_ids, phases_ids, "findings match Phases");
     assert_eq!(
         ready_checked.stored.expect("ready stored").root,

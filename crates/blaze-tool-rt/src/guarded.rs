@@ -8,9 +8,9 @@ use core::ops::{Deref, DerefMut};
 use blaze_own::cap::{String, Vec};
 use blaze_own::Alloc;
 
-/// `text` copied into `frame`, held as long as it is.
-pub fn held_str<'f>(text: &str, frame: &'f bstd::mem::Frame) -> &'f str {
-    frame.alloc_str(text)
+/// `text` copied into `arena`, held as long as it is.
+pub fn held_str<'a>(text: &str, arena: blaze_own::Arena<'a>) -> &'a str {
+    arena.put_str(text)
 }
 
 // Accept any allocator borrow in the teardown callback so the guard stays covariant in `'a`,

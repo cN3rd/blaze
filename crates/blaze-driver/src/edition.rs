@@ -49,7 +49,7 @@ pub mod source_slot {
     //! Physical module spellings and the source identities shared by layout and outlining.
 
     use blaze_ids::ContentId;
-    use bstd::mem::Frame;
+    use blaze_mem::Frame;
 
     pub const BOTH_DOMAIN: &str = "blaze-cli module at both 1";
 

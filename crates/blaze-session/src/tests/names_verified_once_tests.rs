@@ -2,7 +2,7 @@
 //! that reads it, never once per reader (rule 74; blaze-scope scope_record.rs `Verified`). A
 //! child of main.rs's tests: its helpers are theirs.
 
-use super::{Io, Limits, SimWorld, check, stdout, write};
+use super::write;
 use crate::engine_names::CHECKED;
 
 /// A virtual workspace of 21 members: `hub`, whose lib is `pub mod m { pub fn f() {} }`, and
@@ -24,18 +24,21 @@ fn a_record_read_by_twenty_crates_is_checked_once() {
         checks.krate = "hub";
         checks.count = 0;
     }
-    let io = Io::simulated(SimWorld::new(19, Limits::USUAL));
+    let checkout = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("test checkout");
+    let root = checkout.path();
     let readers: std::vec::Vec<std::string::String> = (0..READERS).map(|i| std::format!("r{i:02}")).collect();
     let members: std::vec::Vec<std::string::String> = core::iter::once(std::string::String::from("\"hub\"")).chain(readers.iter().map(|r| std::format!("\"{r}\""))).collect();
-    write(&io, "Cargo.toml", &std::format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.join(", ")));
-    write(&io, "hub/Cargo.toml", "[package]\nname = \"hub\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "hub/src/lib.rs", "pub mod m { pub fn f() {} }\n");
+    write(root, "Cargo.toml", &std::format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.join(", ")));
+    write(root, "hub/Cargo.toml", "[package]\nname = \"hub\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(root, "hub/src/lib.rs", "pub mod m { pub fn f() {} }\n");
     for r in readers.iter() {
-        write(&io, &std::format!("{r}/Cargo.toml"), &std::format!("[package]\nname = \"{r}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nhub = {{ path = \"../hub\" }}\n"));
-        write(&io, &std::format!("{r}/src/lib.rs"), "pub fn h() {\n    hub::m::f()\n}\n");
+        write(root, &std::format!("{r}/Cargo.toml"), &std::format!("[package]\nname = \"{r}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nhub = {{ path = \"../hub\" }}\n"));
+        write(root, &std::format!("{r}/src/lib.rs"), "pub fn h() {\n    hub::m::f()\n}\n");
     }
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checked = super::engine_check_tests::with_opts_at(root, 1, true, |opts| {
+        super::check_once::<super::fix::Atomic>(root, opts, super::View::Person, None, false).0
+    });
+    let out = &checked.rendered;
     let count = {
         let mut checks = CHECKED.lock();
         checks.krate = "";

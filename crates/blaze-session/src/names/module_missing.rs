@@ -16,7 +16,6 @@
 //! line (engine_lines.rs, the `seen` fold).
 
 use blaze_own::SharedAlloc;
-use bstd::safety::IntNarrowExt;
 use blaze_scope::resolve::{CrateNames, NamesNote};
 use blaze_scope::task::{Loc, LowerNoteKind, WalkNote};
 
@@ -58,7 +57,7 @@ pub(crate) fn findings(c: &CrateNames<'_>, kept: SharedAlloc<'static>) -> std::v
                         let head = entry.get(..usize::try_from(name.start).unwrap_or(usize::MAX)).map_or("", str::trim_end);
                         let start = match head.strip_suffix("mod") {
                             // The prefix cannot exceed name.start bytes.
-                            Some(before) => before.len().sat_u32(),
+                            Some(before) => u32::try_from(before.len()).unwrap_or(u32::MAX),
                             None => name.start,
                         };
                         (start, name.end)
@@ -153,7 +152,7 @@ mod tests {
             implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             script: None,
         };
-        let sb = bstd::mem::SharedBump::new(4 * 1024 * 1024, bstd::mem::Tag::Nameres).expect("bump");
+        let sb = blaze_mem::SharedBump::new(4 * 1024 * 1024, blaze_mem::Tag::Nameres).expect("bump");
         let names = resolve_crates(&[input], Sysroot::default(), &texts, &Serial, blaze_own::Bump::of(&sb)).expect("resolves");
         let kept = blaze_own::testing::heap().shared();
         let mut out = std::vec::Vec::new_in(kept);

@@ -6,8 +6,7 @@
 //! could not be made: the bodies of `clap_derive` are checked on the Macro side ..."). A child of
 //! main.rs's tests, over engine_check_tests.rs's helpers.
 
-use super::engine_check_tests::{failed_dep, said};
-use super::{Io, Limits, SimWorld};
+use super::engine_check_tests::{TestWorld, failed_dep, said};
 
 /// A REFUSED PROC MACRO HAS NO IMPL TABLES TASK: `p` (a member proc macro the test shelf cannot
 /// build) fails its names, once, by name; no heads line says its check scope was not read or
@@ -19,7 +18,7 @@ use super::{Io, Limits, SimWorld};
 /// check_scope_macro_tests.rs; no simulated home here fetches a registry package.
 #[test]
 fn a_crate_without_a_check_scope_is_planned_no_impl_tables() {
-    let io = Io::simulated(SimWorld::new(43, Limits::USUAL));
+    let io = TestWorld::new();
     failed_dep(&io);
     let (_, lines, checked) = said(&io, true);
     for line in lines.iter() {

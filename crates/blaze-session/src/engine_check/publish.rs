@@ -2,7 +2,7 @@
 //! individual CrateScope and ImplBucket keys for their existing record readers.
 //! Signatures share a constructor/semantic-dependency record within each shard.
 
-use bstd::int::idx;
+use blaze_int::idx;
 use blaze_build::compiled_world::{ItemShardView, ShardId, item_key_from_content_id, shard_count_for_items, shard_index_for_key};
 use blaze_drive::record::{Stored, WholeView};
 use blaze_drive::{Key, Kind, Locate, Name, Part};
@@ -10,7 +10,6 @@ use blaze_engine::{Answer, EngineError, SMap, SVec};
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, SharedAlloc};
 use blaze_typeck::ItemKey;
-use bstd::cx::Cx;
 
 use super::{RecordKeys, groups, shard_delta, world::World};
 use crate::CliError;
@@ -58,7 +57,6 @@ struct Standing<'a, 'm> {
 impl<'m> Standing<'_, 'm> {
     fn head(
         &mut self,
-        cx: &Cx,
         store: &mut dyn Store<'m>,
         name: Name,
         key: Key,
@@ -66,7 +64,7 @@ impl<'m> Standing<'_, 'm> {
         let record = match self.groups.get(&key) {
             Some(record) => *record,
             None => {
-                let held = store.get(cx, key)?.ok_or_else(|| super::EngineCheckError::MissingRecord { name })?;
+                let held = store.get(key)?.ok_or_else(|| super::EngineCheckError::MissingRecord { name })?;
                 let Ok(Stored::Whole(record)) = blaze_drive::record::open(held.bytes) else {
                     return Err(CliError::Text { what: "invalid standing Signature record at shard commit" });
                 };
@@ -93,7 +91,7 @@ impl<'m> Standing<'_, 'm> {
         let frame = match self.frames.get(&shard) {
             Some(frame) => *frame,
             None => {
-                let held = store.get(cx, shard)?.ok_or_else(|| super::EngineCheckError::MissingAnswerPayload {
+                let held = store.get(shard)?.ok_or_else(|| super::EngineCheckError::MissingAnswerPayload {
                     name, record: key, key: shard,
                 })?;
                 let frame = ItemShardView::from_bytes(held.bytes)
@@ -144,8 +142,7 @@ pub(super) fn unchanged<'a>(
 }
 
 pub(super) fn publish<'a>(
-    cx: &Cx,
-    store: &mut CommandStore<'_, '_, bstd::io::LentDriver>,
+    store: &mut CommandStore<'_, '_, blaze_core::Native>,
     records: &mut RecordKeys<'a>,
     answer: &Answer<'_>,
     world: &World<'_, &[u8]>,
@@ -197,7 +194,7 @@ pub(super) fn publish<'a>(
         }
         let Head { payload, part, hash, previous } = match world.head(*key) {
             Some(bytes) => Head::new(*name, bytes, world.part(*key)),
-            None => standing.head(cx, store, *name, *key)?,
+            None => standing.head(store, *name, *key)?,
         };
         if matches!(part, Some(part) if !matches!(part.locate, Locate::Source(_))) {
             return Err(CliError::Text { what: "Signature semantic dependency is not a content key" });
@@ -211,7 +208,7 @@ pub(super) fn publish<'a>(
     let mut dirty = SMap::new_in(alloc);
     let set = shard_delta::build(old, &updated, local, |id, bytes| {
         let key = frame_key(bytes);
-        store.put_local(cx, key, bytes)?;
+        store.put_local(key, bytes)?;
         dirty.insert(id, key);
         Ok(())
     })?;
@@ -228,7 +225,7 @@ pub(super) fn publish<'a>(
             Some(key) => *key,
             None => {
                 let key = frame_key(frame.as_bytes());
-                if !store.contains(cx, key)? {
+                if !store.contains(key)? {
                     return Err(CliError::Text { what: "missing clean Names/Heads shard at answer commit" });
                 }
                 key
@@ -249,7 +246,7 @@ pub(super) fn publish<'a>(
                 None => None,
             };
             if let Some(key) = base {
-                if standing.head(cx, store, name, key)?.previous == Some(shard) {
+                if standing.head(store, name, key)?.previous == Some(shard) {
                     records.changes.insert(name, Some(key));
                     continue;
                 }
@@ -257,7 +254,7 @@ pub(super) fn publish<'a>(
             rewrite = true;
         }
         if rewrite {
-            let written = groups::publish(cx, store, shard, &members, local, |name, key| {
+            let written = groups::publish(store, shard, &members, local, |name, key| {
                 if records.changes.insert(name, Some(key)).is_none() {
                     relocated.push(name);
                 }
@@ -277,8 +274,7 @@ pub(super) fn frame_index_key(root: Key) -> Key {
 /// answer or another checkout can have a different directory under the same name.
 /// The answer retains the frames independently, including when pinned by JIT.
 pub(super) fn reopen<'a, 'm>(
-    cx: &Cx,
-    store: &mut CommandStore<'m, '_, bstd::io::LentDriver>,
+    store: &mut CommandStore<'m, '_, blaze_core::Native>,
     directory: &str,
     base: Option<Key>,
     alloc: SharedAlloc<'a>,
@@ -299,7 +295,7 @@ pub(super) fn reopen<'a, 'm>(
     let index = frame_index_key(base);
     for &bytes in keys.iter().filter(|key| **key != base.0.0 && **key != index.0.0) {
         let key = Key(ContentId(bytes));
-        let held = store.get(cx, key)?.ok_or_else(|| CliError::Text { what: "workspace shard missing from the standing answer" })?;
+        let held = store.get(key)?.ok_or_else(|| CliError::Text { what: "workspace shard missing from the standing answer" })?;
         if frame_key(held.bytes) != key {
             return Err(CliError::Text { what: "workspace shard digest disagrees with the standing answer" });
         }

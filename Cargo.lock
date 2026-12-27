@@ -262,7 +262,6 @@ dependencies = [
  "blaze-mem",
  "blaze-own",
  "blaze-sim",
- "blaze-std",
  "const-hex",
  "crossbeam-queue",
  "foldhash",
@@ -317,12 +316,12 @@ dependencies = [
  "blaze-run",
  "blaze-scope",
  "blaze-session",
- "blaze-std",
  "blaze-tool-rt",
  "blaze-world",
  "clap",
  "const-hex",
  "libc",
+ "serde_json",
 ]
 
 [[package]]
@@ -333,7 +332,6 @@ dependencies = [
  "blaze-ladder",
  "blaze-launch",
  "blaze-own",
- "blaze-std",
  "blaze-tier",
  "blaze-typeck",
  "const-hex",
@@ -346,8 +344,8 @@ dependencies = [
  "blaze-drive",
  "blaze-ids",
  "blaze-lex",
+ "blaze-mem",
  "blaze-own",
- "blaze-std",
  "blaze-surface",
  "blaze-tool-rt",
  "blaze-world",
@@ -359,13 +357,16 @@ dependencies = [
 name = "blaze-cli-journal"
 version = "0.0.0"
 dependencies = [
+ "blake3",
+ "blaze-mem",
  "blaze-own",
  "blaze-paths",
  "blaze-sim",
- "blaze-std",
  "blaze-tool-rt",
  "const-hex",
  "minicbor",
+ "object",
+ "tempfile",
 ]
 
 [[package]]
@@ -376,8 +377,8 @@ dependencies = [
  "blaze-ids",
  "blaze-lex",
  "blaze-lint",
+ "blaze-mem",
  "blaze-own",
- "blaze-std",
  "blaze-surface",
  "blaze-tool-rt",
  "blaze-zir",
@@ -405,12 +406,12 @@ dependencies = [
  "blaze-profile",
  "blaze-run",
  "blaze-sim",
- "blaze-std",
  "blaze-text",
  "blaze-tool-rt",
  "const-hex",
  "foldhash",
  "hashbrown",
+ "tempfile",
 ]
 
 [[package]]
@@ -425,9 +426,9 @@ dependencies = [
  "blaze-id",
  "blaze-ids",
  "blaze-ladder",
+ "blaze-mem",
  "blaze-own",
  "blaze-scope",
- "blaze-std",
  "blaze-surface",
  "blaze-tool-rt",
  "blaze-typeck",
@@ -454,7 +455,6 @@ dependencies = [
  "blaze-proc-macro",
  "blaze-report",
  "blaze-sim",
- "blaze-std",
  "blaze-surface",
  "blaze-text",
  "blaze-tool-rt",
@@ -495,7 +495,6 @@ dependencies = [
  "blaze-report",
  "blaze-run",
  "blaze-sim",
- "blaze-std",
  "blaze-text",
  "blaze-tier",
  "blaze-tool-rt",
@@ -566,7 +565,6 @@ dependencies = [
  "blaze-mem",
  "blaze-own",
  "blaze-sim",
- "blaze-std",
 ]
 
 [[package]]
@@ -583,7 +581,6 @@ dependencies = [
  "blaze-mem",
  "blaze-own",
  "blaze-sim",
- "blaze-std",
  "blaze-surface",
  "blaze-ty",
  "blaze-typeck",
@@ -644,13 +641,14 @@ name = "blaze-driver"
 version = "0.0.0"
 dependencies = [
  "blaze-air",
+ "blaze-core",
  "blaze-effects",
  "blaze-expand",
  "blaze-ids",
  "blaze-lex",
  "blaze-lint",
+ "blaze-mem",
  "blaze-own",
- "blaze-std",
  "blaze-surface",
  "blaze-tool-rt",
  "blaze-ty",
@@ -980,7 +978,6 @@ dependencies = [
  "blaze-scope",
  "blaze-sim",
  "blaze-solve",
- "blaze-std",
  "blaze-surface",
  "blaze-tier",
  "blaze-toolchain",
@@ -1061,7 +1058,6 @@ dependencies = [
  "blaze-launch-rt",
  "blaze-own",
  "blaze-report",
- "blaze-std",
  "blaze-text",
  "blaze-tier",
  "clap",
@@ -1081,7 +1077,6 @@ dependencies = [
  "blaze-ids",
  "blaze-lex",
  "blaze-own",
- "blaze-std",
  "blaze-surface",
  "blaze-zir",
  "edition",
@@ -1114,13 +1109,13 @@ dependencies = [
 name = "blaze-lint"
 version = "0.0.0"
 dependencies = [
+ "aho-corasick",
  "blake3",
  "blaze-fnv",
  "blaze-lex",
  "blaze-lint-defs",
  "blaze-own",
  "blaze-sim",
- "blaze-std",
  "blaze-surface",
  "blaze-text",
  "blaze-zir",
@@ -1266,6 +1261,7 @@ version = "0.0.0"
 name = "blaze-proc-macro"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "blaze-apple-sdk",
  "blaze-build-script",
  "blaze-comptime-sys",
@@ -1286,7 +1282,6 @@ dependencies = [
  "blaze-record",
  "blaze-roots",
  "blaze-sim",
- "blaze-std",
  "blaze-surface",
  "blaze-toolchain",
  "blaze-typeck",
@@ -1295,9 +1290,11 @@ dependencies = [
  "blaze-zir",
  "const-hex",
  "edition",
+ "landlock",
  "libc",
  "parking_lot 0.13.0",
  "rustix",
+ "seccompiler",
  "serde_json",
  "sha2",
  "tempfile",
@@ -1466,6 +1463,7 @@ dependencies = [
  "blaze-format",
  "blaze-id",
  "blaze-ids",
+ "blaze-int",
  "blaze-json-check",
  "blaze-keyed",
  "blaze-ladder",
@@ -1485,7 +1483,6 @@ dependencies = [
  "blaze-run",
  "blaze-scope",
  "blaze-sim",
- "blaze-std",
  "blaze-surface",
  "blaze-text",
  "blaze-tier",
@@ -1501,13 +1498,16 @@ dependencies = [
  "edition",
  "flate2",
  "foldhash",
+ "glob",
  "hashbrown",
  "indexmap",
  "indicatif",
  "libc",
+ "object",
  "papaya",
  "parking_lot 0.13.0",
  "parser",
+ "rand",
  "rustix",
  "serde",
  "serde_json",
@@ -1542,68 +1542,6 @@ dependencies = [
  "foldhash",
  "hashbrown",
  "indexmap",
-]
-
-[[package]]
-name = "blaze-std"
-version = "0.0.0"
-dependencies = [
- "adler2",
- "base64 0.22.1",
- "bitflags",
- "blake3",
- "blaze-alloc-count",
- "blaze-bytes",
- "blaze-check",
- "blaze-columns",
- "blaze-comptime-sys",
- "blaze-core",
- "blaze-fnv",
- "blaze-format",
- "blaze-ids",
- "blaze-int",
- "blaze-json-check",
- "blaze-lex",
- "blaze-machine",
- "blaze-mem",
- "blaze-own",
- "blaze-paths",
- "blaze-reclaim",
- "blaze-report",
- "blaze-roots",
- "blaze-sim",
- "blaze-text",
- "bzip2",
- "const-hex",
- "crc32fast",
- "ed25519-dalek",
- "flate2",
- "foldhash",
- "glob",
- "hashbrown",
- "hmac",
- "indexmap",
- "leb128",
- "libc",
- "memchr",
- "minicbor",
- "papaya",
- "parking_lot 0.13.0",
- "rand_xoshiro",
- "regex",
- "rustix",
- "semver",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "tar",
- "toml",
- "tracing",
- "unicode-normalization",
- "unicode-width",
- "windows-sys 0.61.2",
- "zstd",
 ]
 
 [[package]]
@@ -1652,7 +1590,6 @@ dependencies = [
  "blaze-id",
  "blaze-ids",
  "blaze-own",
- "blaze-std",
  "blaze-surface",
  "foldhash",
  "hashbrown",
@@ -1667,8 +1604,8 @@ dependencies = [
  "blaze-own",
  "blaze-paths",
  "blaze-report",
- "blaze-std",
  "blaze-text",
+ "tempfile",
 ]
 
 [[package]]
@@ -2086,7 +2023,6 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
- "subtle",
 ]
 
 [[package]]
@@ -2151,6 +2087,26 @@ name = "encode_unicode"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
+
+[[package]]
+name = "enumflags2"
+version = "0.7.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef"
+dependencies = [
+ "enumflags2_derive",
+]
+
+[[package]]
+name = "enumflags2_derive"
+version = "0.7.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "equivalent"
@@ -2251,6 +2207,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi",
+ "rand_core",
 ]
 
 [[package]]
@@ -2303,15 +2260,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hmac"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
-dependencies = [
- "digest",
-]
 
 [[package]]
 name = "http"
@@ -2468,6 +2416,17 @@ checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
 dependencies = [
  "getrandom 0.4.4",
  "libc",
+]
+
+[[package]]
+name = "landlock"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
+dependencies = [
+ "enumflags2",
+ "libc",
+ "thiserror",
 ]
 
 [[package]]
@@ -2803,6 +2762,7 @@ version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
+ "getrandom 0.4.4",
  "rand_core",
 ]
 
@@ -2970,6 +2930,15 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "seccompiler"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4ae55de56877481d112a559bbc12667635fdaf5e005712fd4e2b2fa50ffc884"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "seize"
@@ -3208,6 +3177,26 @@ name = "text-size"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
+
+[[package]]
+name = "thiserror"
+version = "2.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+dependencies = [
+ "thiserror-impl",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "tinystr"

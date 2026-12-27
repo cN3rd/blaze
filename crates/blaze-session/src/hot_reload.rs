@@ -18,17 +18,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use blaze_ladder::Covariant;
 use blaze_launch::wire::run::{BYTES_PART_MOST, Down, FnSigHash, HotPatchUp, PatchBind, SlotSig};
 use blaze_launch::wire::{List, RecordId, WireError};
 use blaze_launch::{Slot, Txn};
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, Heap, LinearGuard};
+use blaze_own::{Alloc, Heap};
 use crate::fs_watch::{
     ChangedToken, DebounceOpts, FsWatcher, MAX_WATCHED_FDS, WatchDebouncer, WatchError,
     WatchEvent, WatchToken,
 };
-use blaze_zir::{Bodies, Edition, ItemBodyHash, ItemCutoff, ItemKind, ItemSigHash, ParseError, ZirFile};
+use blaze_zir::{Bodies, Edition, ItemBodyHash, ItemCutoff, ItemKind, ItemSigHash, ParseError};
 
 use crate::guarded::Scratch;
 use crate::run_parent::{Needs, WireOut};
@@ -906,9 +905,7 @@ impl LiveReloadSession {
             }
         }
 
-        let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other)
-            .map_err(|why| format!("cannot allocate reload source buffer: {why:?}"))?;
-        let mut bytes = bstd::mem::Bytes::new_in(&frame, "live source");
+        let mut bytes = std::vec::Vec::new();
         let mut texts = std::vec::Vec::new();
         let unchanged = self.source_snapshots.range(source_dir.clone()..)
             .take_while(|(path, _)| path.starts_with(&source_dir))

@@ -2,7 +2,7 @@
 
 pub(crate) use crate::seal_impl::{Plant, SEAL_MAGIC, Torn, open};
 use blaze_run::guarded::GuardedVec;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 use crate::CliError;
 

@@ -34,23 +34,16 @@ use blaze_lir::{
     lto::{ModuleBody, lto_optimize_module, lto_optimize_module_par},
     verify,
 };
+use blaze_mem::Frame;
 use blaze_own::{Alloc, Erased, SharedAlloc, String, Vec};
 use blaze_typeck::ItemKey;
-use bstd::fs::{Content, Durable};
-use bstd::io::Io;
-use bstd::mem::Frame;
-use bstd::path::Path;
+use std::path::Path;
 
-use blaze_cli_store_ops::code_store::HomeCodeStore;
 use crate::phases::Phases;
-use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+use crate::store::plain_place::{Facts, after_answer, config, open};
 use crate::{CliError, run_package};
+use blaze_cli_store_ops::code_store::HomeCodeStore;
 
-use super::{
-    BuildMode, ExportCliError, ExportPhaseTimes, TargetTriple, check_export_flags, check_for_start,
-    export_program, format_build_phases_line, format_link_phases_line, format_lto_phases_line,
-    select_build_mode,
-};
 use super::assemble::{
     AssemblePayload, AssembleRowInput, AssembledRecord, code_touches_tls, datum_to_export,
     datum_to_export_shared, emit_tls_specials_if_row_present, lpt_assemble_dispatch_order,
@@ -60,7 +53,7 @@ use super::jit::{JitRootBudget, JitRootsCommitted, plan_jit_build_pgo_warmup};
 use super::link::{
     self, CliExportRunner, DeltaLinkReport, DeltaSkipNote, IncrementalPatchAttempt, OutputTarget,
     SLOTS_SIDECAR_SUFFIX, link_export_program, parse_output_target, read_existing_output_file,
-    select_incremental_layout, try_incremental_patch_link, write_executable, write_export_outputs,
+    try_incremental_patch_link, write_executable, write_export_outputs,
     write_export_outputs_slices_send,
 };
 use super::lto::{
@@ -74,23 +67,13 @@ use super::walk_cache::{
     WalkEdgeRecorder, build_program_shape, build_program_shape_for_target, export_lto_machine,
     keep_export_roots, lir_stub_ptr_key, walk_edge_cache_ptr_key, walk_edge_cache_rec_key,
 };
-
-#[derive(Clone, Copy)]
-enum TestIgnore {
-    UnexpectedResult,
-}
-
-impl bstd::error::Why for TestIgnore {
-    fn id(self) -> &'static str {
-        "test-panic: unexpected result reported at the assertion site"
-    }
-}
+use super::{
+    BuildMode, ExportCliError, ExportPhaseTimes, TargetTriple, check_export_flags,
+    format_build_phases_line, format_link_phases_line, format_lto_phases_line, select_build_mode,
+};
 
 #[track_caller]
-fn must_ok<T, E: fmt::Debug>(
-     result: Result<T, E>,
-    context: &str,
-) -> T {
+fn must_ok<T, E: fmt::Debug>(result: Result<T, E>, context: &str) -> T {
     match result {
         Ok(value) => value,
         Err(error) => {
@@ -102,10 +85,7 @@ fn must_ok<T, E: fmt::Debug>(
 }
 
 #[track_caller]
-fn must_err<T: fmt::Debug, E>(
-     result: Result<T, E>,
-    context: &str,
-) -> E {
+fn must_err<T: fmt::Debug, E>(result: Result<T, E>, context: &str) -> E {
     match result {
         Err(error) => error,
         Ok(value) => {
@@ -129,12 +109,10 @@ fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
     let error = result.unwrap_err();
     match error {
         CliError::Usage(message) => message,
-        CliError::CpuSlots(_)
+        CliError::Env(_)
+        | CliError::CpuSlots(_)
         | CliError::UsageText(_)
         | CliError::NoSuchCommand { .. }
-        | CliError::Missing(_)
-        | CliError::EnvName(_)
-        | CliError::EnvNotAllowed(_)
         | CliError::Path(_)
         | CliError::Fs(_)
         | CliError::Out(_)
@@ -149,7 +127,6 @@ fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
         | CliError::Ran { .. }
         | CliError::OwnProcess(_)
         | CliError::RunPackage(_)
-        | CliError::HostGrant(_)
         | CliError::GrantSpec(_)
         | CliError::PgoProfile(_)
         | CliError::Store(_)
@@ -161,7 +138,6 @@ fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
         | CliError::ProcAnswers(_)
         | CliError::Clean(_)
         | CliError::Gc(_)
-        | CliError::JournalHelper(_)
         | CliError::Input { .. }
         | CliError::CrateInput { .. }
         | CliError::Shelf(_)
@@ -187,10 +163,19 @@ fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
 #[test]
 fn select_build_mode_defaults_to_jit_accepts_aot_experimental_and_refuses_conflicts() {
     let host = must_some(TargetTriple::host(), "supported host target");
-    assert_eq!(must_ok(select_build_mode(host, false, false, false), "default"), BuildMode::JitOnCall);
+    assert_eq!(
+        must_ok(select_build_mode(host, false, false, false), "default"),
+        BuildMode::JitOnCall
+    );
     assert_eq!(must_ok(select_build_mode(host, true, false, false), "--jit"), BuildMode::JitOnCall);
-    assert_eq!(must_ok(select_build_mode(host, false, true, false), "--aot-experimental"), BuildMode::StandaloneAot);
-    assert_eq!(must_ok(select_build_mode(host, false, true, true), "--aot-experimental --release"), BuildMode::StandaloneAot);
+    assert_eq!(
+        must_ok(select_build_mode(host, false, true, false), "--aot-experimental"),
+        BuildMode::StandaloneAot
+    );
+    assert_eq!(
+        must_ok(select_build_mode(host, false, true, true), "--aot-experimental --release"),
+        BuildMode::StandaloneAot
+    );
     let msg = usage_message(select_build_mode(host, true, true, false));
     assert!(msg.contains("not both"), "got {msg:?}");
     let msg = usage_message(select_build_mode(host, false, false, true));
@@ -203,8 +188,14 @@ fn select_build_mode_defaults_to_jit_accepts_aot_experimental_and_refuses_confli
         TargetTriple::Aarch64AppleDarwin
     };
     assert!(!cross.is_host());
-    assert_eq!(must_ok(select_build_mode(cross, false, false, false), "cross default"), BuildMode::StandaloneAot);
-    assert_eq!(must_ok(select_build_mode(cross, false, true, false), "cross --aot-experimental"), BuildMode::StandaloneAot);
+    assert_eq!(
+        must_ok(select_build_mode(cross, false, false, false), "cross default"),
+        BuildMode::StandaloneAot
+    );
+    assert_eq!(
+        must_ok(select_build_mode(cross, false, true, false), "cross --aot-experimental"),
+        BuildMode::StandaloneAot
+    );
     let msg = usage_message(select_build_mode(cross, true, false, false));
     assert!(msg.contains("--jit") && msg.contains("cross-compile"), "got {msg:?}");
 }
@@ -250,7 +241,8 @@ fn parse_build_target_and_shape_separate_all_five_targets() {
     };
     let ws = Some(blaze_ids::ContentId::of("test ws", b"ws"));
     let crate_key = blaze_id::CrateItemKey(blaze_ids::ContentId::of("test crate", b"app"));
-    let shapes = TargetTriple::ALL.map(|target| build_program_shape_for_target(&picked, ws, crate_key, target));
+    let shapes = TargetTriple::ALL
+        .map(|target| build_program_shape_for_target(&picked, ws, crate_key, target));
     for i in 0..shapes.len() {
         for j in (i + 1)..shapes.len() {
             assert_ne!(
@@ -279,10 +271,12 @@ fn check_export_flags_rejects_opt_all_without_aot_experimental_and_accepts_with_
     let jit_opt_all = crate::Flags { jit: true, opt_all: true, ..crate::Flags::empty() };
     let msg = usage_message(check_export_flags(&jit_opt_all));
     assert_eq!(msg, "--opt-all requires --aot-experimental");
-    let compile_all_opt_all = crate::Flags { compile_all: true, opt_all: true, ..crate::Flags::empty() };
+    let compile_all_opt_all =
+        crate::Flags { compile_all: true, opt_all: true, ..crate::Flags::empty() };
     let msg = usage_message(check_export_flags(&compile_all_opt_all));
     assert_eq!(msg, "--opt-all requires --aot-experimental");
-    let aot_opt_all = crate::Flags { aot_experimental: true, opt_all: true, ..crate::Flags::empty() };
+    let aot_opt_all =
+        crate::Flags { aot_experimental: true, opt_all: true, ..crate::Flags::empty() };
     check_export_flags(&aot_opt_all).unwrap();
 }
 
@@ -293,28 +287,34 @@ fn select_export_tier_policy_optimizes_all_when_no_pgo_and_gates_when_pgo_presen
     // Unprofiled `--aot-experimental` (no PGO, no `--opt-all`) defaults to `StaticLoopsOnly`
     // (heavy `Opt` for loop-bearing / `#[inline(always)]` functions, `EmitProfile::Fast` for
     // loop-free cold functions); explicit `--opt-all` always resolves to `OptAll`.
-    assert_eq!(select_export_tier_policy(false, false, false),
-    AotTierPolicy::PgoGated {
-        min_pgo_weight: 100,
-        promote_unprofiled_loops: true,
-        without_pgo: NoPgoBehavior::StaticLoopsOnly,
-    });
-    assert_eq!(select_export_tier_policy(false, true, false),
-    AotTierPolicy::PgoGated {
-        min_pgo_weight: 100,
-        promote_unprofiled_loops: false,
-        without_pgo: NoPgoBehavior::FastOnly,
-    });
+    assert_eq!(
+        select_export_tier_policy(false, false, false),
+        AotTierPolicy::PgoGated {
+            min_pgo_weight: 100,
+            promote_unprofiled_loops: true,
+            without_pgo: NoPgoBehavior::StaticLoopsOnly,
+        }
+    );
+    assert_eq!(
+        select_export_tier_policy(false, true, false),
+        AotTierPolicy::PgoGated {
+            min_pgo_weight: 100,
+            promote_unprofiled_loops: false,
+            without_pgo: NoPgoBehavior::FastOnly,
+        }
+    );
     assert_eq!(select_export_tier_policy(true, false, false), AotTierPolicy::OptAll);
     assert_eq!(select_export_tier_policy(true, false, true), AotTierPolicy::OptAll);
 
     // When a persisted `BPG1` PGO profile IS loaded without `--opt-all`, PGO-gated tiering stays active.
-    assert_eq!(select_export_tier_policy(false, false, true),
-    AotTierPolicy::PgoGated {
-        min_pgo_weight: 100,
-        promote_unprofiled_loops: true,
-        without_pgo: NoPgoBehavior::StaticLoopsOnly,
-    });
+    assert_eq!(
+        select_export_tier_policy(false, false, true),
+        AotTierPolicy::PgoGated {
+            min_pgo_weight: 100,
+            promote_unprofiled_loops: true,
+            without_pgo: NoPgoBehavior::StaticLoopsOnly,
+        }
+    );
 }
 
 #[test]
@@ -323,12 +323,13 @@ fn check_export_flags_accepts_compile_all_for_jit_and_rejects_with_aot_experimen
     check_export_flags(&default_compile_all).unwrap();
     let jit_compile_all = crate::Flags { jit: true, compile_all: true, ..crate::Flags::empty() };
     check_export_flags(&jit_compile_all).unwrap();
-    let aot_compile_all = crate::Flags { aot_experimental: true, compile_all: true, ..crate::Flags::empty() };
+    let aot_compile_all =
+        crate::Flags { aot_experimental: true, compile_all: true, ..crate::Flags::empty() };
     let msg = usage_message(check_export_flags(&aot_compile_all));
     assert!(msg.contains("--compile-all") && msg.contains("--aot-experimental"), "got {msg:?}");
 
     let err = ExportCliError::UnbuiltStubs { count: 3 };
-    let frame = must_ok(Frame::with_reserve(1 << 16, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 16, blaze_mem::Tag::Other), "frame");
     let rendered = blaze_own::text::format(&frame, core::format_args!("{err}"));
     assert_eq!(rendered.as_str(), "blaze build: refused 3 unbuilt stub(s)");
 }
@@ -341,12 +342,23 @@ fn plan_jit_build_pgo_warmup_selects_hot_symbols_and_refuses_corrupt_bpg1() {
     let hot_b = [0xBB; 32];
 
     // Cold-only profile (10 calls -> weight 10 < PGO_OPT_PROMOTE_THRESHOLD = 400): empty warmup plan.
-    let cold_bpg1 = must_ok(crate::pgo_store::merge_jit_call_counts(None, &[(cold_sym, 10)], &[], alloc), "encode cold BPG1");
+    let cold_bpg1 = must_ok(
+        crate::pgo_store::merge_jit_call_counts(None, &[(cold_sym, 10)], &[], alloc),
+        "encode cold BPG1",
+    );
     let cold_plan = must_ok(plan_jit_build_pgo_warmup(cold_bpg1.as_slice(), alloc), "plan cold");
     assert!(cold_plan.is_empty(), "cold-only BPG1 should not trigger build pre-warm");
 
     // Profile with hot symbols (weight 1000 >= 400): deterministic (weight DESC, symbol ASC) plan.
-    let hot_bpg1 = must_ok(crate::pgo_store::merge_jit_call_counts(None, &[(cold_sym, 10), (hot_b, 64), (hot_a, 64)], &[hot_b, hot_a], alloc), "encode hot BPG1");
+    let hot_bpg1 = must_ok(
+        crate::pgo_store::merge_jit_call_counts(
+            None,
+            &[(cold_sym, 10), (hot_b, 64), (hot_a, 64)],
+            &[hot_b, hot_a],
+            alloc,
+        ),
+        "encode hot BPG1",
+    );
     let hot_plan = must_ok(plan_jit_build_pgo_warmup(hot_bpg1.as_slice(), alloc), "plan hot");
     assert_eq!(hot_plan.len(), 2);
     assert_eq!(hot_plan[0].symbol, hot_a);
@@ -398,7 +410,7 @@ fn position_record(alloc: Alloc<'_>, item: u128, site: u32) -> blaze_tier::recor
 
 #[test]
 fn materialize_positionless_patches_line_and_column_slots() {
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let bump = erased.bump();
     let alloc = bump.alloc();
@@ -410,20 +422,23 @@ fn materialize_positionless_patches_line_and_column_slots() {
 
     let mut calls = 0usize;
     let sym = CodeSymbol::of_name("test_pos");
-    let materialized = must_ok(materialize_positionless(
-        sym,
-        encoded.as_slice(),
-        "test code record",
-        |item, site| -> Result<(u32, u32), &'static str> {
-            calls += 1;
-            assert_eq!(item, ItemKey(0x1234));
-            assert_eq!(site, 10);
-            Ok((42, 7))
-        },
-        &frame,
-        bump,
-        heap,
-    ), "materialize");
+    let materialized = must_ok(
+        materialize_positionless(
+            sym,
+            encoded.as_slice(),
+            "test code record",
+            |item, site| -> Result<(u32, u32), &'static str> {
+                calls += 1;
+                assert_eq!(item, ItemKey(0x1234));
+                assert_eq!(site, 10);
+                Ok((42, 7))
+            },
+            &frame,
+            bump,
+            heap,
+        ),
+        "materialize",
+    );
 
     assert_eq!(calls, 1, "adjacent position rows at the same site reuse the lookup");
     assert_eq!(materialized.position_slots(), 0);
@@ -433,20 +448,23 @@ fn materialize_positionless_patches_line_and_column_slots() {
     // Native `bzcode10` record with position slots also patches and strips slots cleanly.
     let enc10 = position_record(alloc, 0x5678, 30);
     let mut calls10 = 0usize;
-    let mat10 = must_ok(materialize_positionless(
-        sym,
-        enc10.as_slice(),
-        "test bzcode10 record",
-        |item, site| -> Result<(u32, u32), &'static str> {
-            calls10 += 1;
-            assert_eq!(item, ItemKey(0x5678));
-            assert_eq!(site, 30);
-            Ok((88, 9))
-        },
-        &frame,
-        bump,
-        heap,
-    ), "materialize bzcode10");
+    let mat10 = must_ok(
+        materialize_positionless(
+            sym,
+            enc10.as_slice(),
+            "test bzcode10 record",
+            |item, site| -> Result<(u32, u32), &'static str> {
+                calls10 += 1;
+                assert_eq!(item, ItemKey(0x5678));
+                assert_eq!(site, 30);
+                Ok((88, 9))
+            },
+            &frame,
+            bump,
+            heap,
+        ),
+        "materialize bzcode10",
+    );
     assert_eq!(calls10, 1);
     assert_eq!(mat10.position_slots(), 0);
     assert_eq!(&mat10.relro()[0..4], &88u32.to_le_bytes());
@@ -468,7 +486,7 @@ fn writable_datum(alloc: Alloc<'_>, fill: u8, func_target: Target) -> crate::gua
 
 #[test]
 fn datum_to_export_converts_words_and_places() {
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let bump = erased.bump();
     let alloc = bump.alloc();
@@ -493,10 +511,18 @@ struct TestBuildDeclares;
 impl RecordDeclares for TestBuildDeclares {
     fn declared(&self, t: Target) -> Option<RecordDeclare<'_>> {
         match t.space {
-            Space::Func => Some(RecordDeclare { kind: RecordDeclaredKind::Instance, item: 1, name: b"fn" }),
-            Space::Static => Some(RecordDeclare { kind: RecordDeclaredKind::Static, item: 1, name: &[] }),
-            Space::Vtable => Some(RecordDeclare { kind: RecordDeclaredKind::Vtable, item: 1, name: b"vt" }),
-            Space::Tls => Some(RecordDeclare { kind: RecordDeclaredKind::ThreadLocal, item: 1, name: &[] }),
+            Space::Func => {
+                Some(RecordDeclare { kind: RecordDeclaredKind::Instance, item: 1, name: b"fn" })
+            }
+            Space::Static => {
+                Some(RecordDeclare { kind: RecordDeclaredKind::Static, item: 1, name: &[] })
+            }
+            Space::Vtable => {
+                Some(RecordDeclare { kind: RecordDeclaredKind::Vtable, item: 1, name: b"vt" })
+            }
+            Space::Tls => {
+                Some(RecordDeclare { kind: RecordDeclaredKind::ThreadLocal, item: 1, name: &[] })
+            }
             Space::Outside | Space::WeakOutside => None,
         }
     }
@@ -504,7 +530,7 @@ impl RecordDeclares for TestBuildDeclares {
 
 #[test]
 fn code_touches_tls_detects_space_tls_and_getter() {
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
     let getter = CodeSymbol::of_name("tls_getter");
@@ -546,8 +572,13 @@ fn build_program_shape_is_disjoint_from_run_and_across_workspaces() {
     let crate_1 = blaze_id::CrateItemKey(blaze_ids::ContentId::of("crate test", b"crate-1"));
     let crate_2 = blaze_id::CrateItemKey(blaze_ids::ContentId::of("crate test", b"crate-2"));
 
-    let run_shape = blaze_ids::ContentId::of("blaze run: the start list of a program 1", app_a.root.as_bytes());
-    assert_ne!(build_program_shape(&app_a, ws_1, crate_1), run_shape, "blaze build root must not overwrite blaze run root");
+    let run_shape =
+        blaze_ids::ContentId::of("blaze run: the start list of a program 1", app_a.root.as_bytes());
+    assert_ne!(
+        build_program_shape(&app_a, ws_1, crate_1),
+        run_shape,
+        "blaze build root must not overwrite blaze run root"
+    );
     assert_ne!(
         build_program_shape(&app_a, ws_1, crate_1),
         build_program_shape(&app_a, ws_2, crate_1),
@@ -572,7 +603,7 @@ fn build_program_shape_is_disjoint_from_run_and_across_workspaces() {
 
 #[test]
 fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it() {
-    use core::time::Duration;
+    use crate::store::plain_place::{Facts, after_answer, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
@@ -580,12 +611,17 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag};
     use blaze_ladder::code_records::{CodeClass, CodeStore};
-    use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+    use core::time::Duration;
 
     let run_history = |root_program: bool| -> (usize, usize, bool) {
         let alloc = blaze_own::testing::heap().alloc();
         let open_proc = |sim: Sim, nonce: u64| {
-            let mut cfg = config(must_some(FileName::new("store"), "dir"), &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
+            let mut cfg = config(
+                must_some(FileName::new("store"), "dir"),
+                &StoreSettings::default(),
+                Facts { boot: Some(1), nonce },
+                alloc,
+            );
             cfg.liveness = Liveness::Reached;
             must_ok(open(sim, cfg, alloc), "open store")
         };
@@ -603,7 +639,8 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
             edition: "2024",
         };
         let ws_id = Some(ContentId::of("export gc test ws", b"tieline"));
-        let crate_key = blaze_id::CrateItemKey(ContentId::of("export gc test crate", b"tieline-registryd"));
+        let crate_key =
+            blaze_id::CrateItemKey(ContentId::of("export gc test crate", b"tieline-registryd"));
         let ids_table = CasKey(ContentId::of("export gc test run_ids", b"table"));
         let today = crate::start_list::Today {
             certificate: crate::start_list::Certificate::for_tests([0x42; 32]),
@@ -613,32 +650,55 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
 
         let sim = Sim::new(77, Faults::default());
         let lent = open_proc(sim, 1);
-        must_ok(lent.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"run-ids-table-bytes"), "put ids table");
+        must_ok(
+            lent.put(
+                &ids_table,
+                Namespace::LOCAL,
+                ReservedTag::Drive.tag(),
+                b"run-ids-table-bytes",
+            ),
+            "put ids table",
+        );
         let mut codes = HomeCodeStore::new(&lent);
         for i in 0..8u32 {
             let bytes = payload(i);
             let ck = content_key(&bytes);
             must_ok(codes.put(CodeClass::Program, ck, &bytes), "put prog");
-            must_ok(codes.point(CodeClass::Program, code_key("export prog key", i), ck), "point prog");
+            must_ok(
+                codes.point(CodeClass::Program, code_key("export prog key", i), ck),
+                "point prog",
+            );
         }
         for i in 100..104u32 {
             let bytes = payload(i);
             let ck = content_key(&bytes);
             must_ok(codes.put(CodeClass::Toolchain, ck, &bytes), "put tool");
-            must_ok(codes.point(CodeClass::Toolchain, code_key("export tool key", i), ck), "point tool");
+            must_ok(
+                codes.point(CodeClass::Toolchain, code_key("export tool key", i), ck),
+                "point tool",
+            );
         }
         let walked = codes.reached();
         let tool_made = codes.toolchain_made();
         drop(codes);
         if root_program {
-            let kept = keep_export_roots(&lent, &today, blaze_toolchain::PINNED, &walked, &tool_made);
+            let kept =
+                keep_export_roots(&lent, &today, blaze_toolchain::PINNED, &walked, &tool_made);
             must_ok(kept.program, "program root");
             must_ok(kept.toolchain, "toolchain root");
         } else {
             // Control (rule 23): pre-fix behavior that only called `keep_toolchain`.
-            must_ok(crate::store::roots::keep_toolchain(&lent, blaze_toolchain::PINNED, &tool_made, &[]), "toolchain root");
+            must_ok(
+                crate::store::roots::keep_toolchain(
+                    &lent,
+                    blaze_toolchain::PINNED,
+                    &tool_made,
+                    &[],
+                ),
+                "toolchain root",
+            );
         }
-        must_ok(after_answer(&test_cx(), &lent, 0), "commit export");
+        must_ok(after_answer(&lent, 0), "commit export");
         let mut sim = lent.into_store().into_driver();
 
         // Run GC compaction slices past lease + grace.
@@ -656,13 +716,17 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
         let codes = HomeCodeStore::new(&verify);
         let mut prog_hits = 0usize;
         for i in 0..8u32 {
-            if must_ok(entry_of(&codes, code_key("export prog key", i)), "read prog") == Some(payload(i).as_slice()) {
+            if must_ok(entry_of(&codes, code_key("export prog key", i)), "read prog")
+                == Some(payload(i).as_slice())
+            {
                 prog_hits += 1;
             }
         }
         let mut tool_hits = 0usize;
         for i in 100..104u32 {
-            if must_ok(entry_of(&codes, code_key("export tool key", i)), "read tool") == Some(payload(i).as_slice()) {
+            if must_ok(entry_of(&codes, code_key("export tool key", i)), "read tool")
+                == Some(payload(i).as_slice())
+            {
                 tool_hits += 1;
             }
         }
@@ -671,24 +735,34 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
     };
 
     let (prog_hits, tool_hits, has_ids_table) = run_history(true);
-    assert_eq!(prog_hits, 8, "keep_export_roots must keep all 8 non-toolchain program code entries across GC");
+    assert_eq!(
+        prog_hits, 8,
+        "keep_export_roots must keep all 8 non-toolchain program code entries across GC"
+    );
     assert_eq!(tool_hits, 4, "keep_export_roots must keep all 4 toolchain entries across GC");
     assert!(has_ids_table, "keep_export_roots must keep the RunIds table across GC");
 
     let (ctrl_prog, ctrl_tool, ctrl_ids) = run_history(false);
-    assert_eq!(ctrl_prog, 0, "control without keep_program must sweep all unrooted program code entries");
+    assert_eq!(
+        ctrl_prog, 0,
+        "control without keep_program must sweep all unrooted program code entries"
+    );
     assert_eq!(ctrl_tool, 4, "control still keeps toolchain entries");
     assert!(!ctrl_ids, "control without keep_program must sweep the unrooted RunIds table");
 }
 
 #[test]
 fn keep_store_error_formats_class_and_cause() {
-    let err = ExportCliError::KeepStore { class: "store commit", why: blaze_cas::plain::LentError::Arena { bytes: 4096 } };
+    let err = ExportCliError::KeepStore {
+        class: "store commit",
+        why: blaze_cas::plain::LentError::Arena { bytes: 4096 },
+    };
     let msg = std::format!("{err}");
     assert!(msg.contains("keeping store commit in the store failed"), "{msg}");
     assert!(msg.contains("4096"), "{msg}");
     // The store's own error is carried whole, not as words: it is matched out by variant.
-    let ExportCliError::KeepStore { why: blaze_cas::plain::LentError::Arena { bytes }, .. } = err else {
+    let ExportCliError::KeepStore { why: blaze_cas::plain::LentError::Arena { bytes }, .. } = err
+    else {
         panic!("KeepStore must carry the store's LentError: {msg}");
     };
     assert_eq!(bytes, 4096);
@@ -696,6 +770,7 @@ fn keep_store_error_formats_class_and_cause() {
 
 #[test]
 fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
+    use crate::store::plain_place::{Facts, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::Settings as StoreSettings;
     use blaze_core::FileName;
@@ -704,7 +779,6 @@ fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
     use blaze_ids::ContentId;
     use blaze_ladder::body_ids::Read;
     use blaze_ladder::code_records::{CodeClass, CodeStore};
-    use crate::store::plain_place::{Facts, config, open};
 
     let alloc = blaze_own::testing::heap().alloc();
     let sim = Sim::new(91, Faults::default());
@@ -724,8 +798,14 @@ fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
     let lir_payload = b"BLZLIR02synthetic-payload";
     let reads = [Read { fact: [0x11; 32], digest: [0x22; 32] }];
     let ctx = LirKeyCtx {
-        producer_digest: blaze_ladder::run::make_one::export_lto::LtoProducerId::for_tests(b"lir-only-store-test"),
-        machine: export_lto_machine(Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true }),
+        producer_digest: blaze_ladder::run::make_one::export_lto::LtoProducerId::for_tests(
+            b"lir-only-store-test",
+        ),
+        machine: export_lto_machine(Isa {
+            arch: blaze_emit::Arch::Arm64,
+            os: Os::MacOs,
+            lse: true,
+        }),
         symbol: CodeSymbol::of_name("stub_fn"),
         body_key: [0x44; 32],
         reads: &reads,
@@ -737,20 +817,32 @@ fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
     let real_inst = CodeKey(ContentId::of("real entry inst test", b"inst-real"));
 
     {
-        let mut wrapped = LirOnlyCodeStore::new(&mut codes, true, Some(ctx));
+        let mut wrapped = LirOnlyCodeStore::new(&mut codes, true, Some(ctx.clone()));
         wrapped.stage_lir(None, lir_payload);
-        must_ok(wrapped.put(CodeClass::Program, stub_content, &stub_bytes), "store BLZLIR02 + stub");
-        must_ok(wrapped.point(CodeClass::Program, stub_inst, stub_content), "point stub under domain-separated key");
+        must_ok(
+            wrapped.put(CodeClass::Program, stub_content, &stub_bytes),
+            "store BLZLIR02 + stub",
+        );
+        must_ok(
+            wrapped.point(CodeClass::Program, stub_inst, stub_content),
+            "point stub under domain-separated key",
+        );
         assert_eq!(wrapped.resolved_lir_key(), Some(expected_lir_key));
     }
     {
         let mut full_write = LirOnlyCodeStore::new(&mut codes, false, None);
         must_ok(full_write.put(CodeClass::Program, real_content, real_bytes), "forward real put");
-        must_ok(full_write.point(CodeClass::Program, real_inst, real_content), "forward real point");
+        must_ok(
+            full_write.point(CodeClass::Program, real_inst, real_content),
+            "forward real point",
+        );
     }
 
     // Write-before-publish invariant: paired `BLZLIR02` is in `lent` under `expected_lir_key`.
-    let stored_lir = must_some(must_ok(lent.get(&CasKey(ContentId(expected_lir_key))), "read BLZLIR02"), "BLZLIR02 present");
+    let stored_lir = must_some(
+        must_ok(lent.get(&CasKey(ContentId(expected_lir_key))), "read BLZLIR02"),
+        "BLZLIR02 present",
+    );
     assert_eq!(stored_lir.bytes, lir_payload);
 
     // Store isolation invariant (Rule 21 & Rule 51): raw HomeCodeStore (`blaze run`/`blaze test`)
@@ -760,16 +852,25 @@ fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
     {
         let full_store = LirOnlyCodeStore::new(&mut codes, false, None);
         assert_eq!(must_ok(full_store.pointed(stub_inst), "full mode pointed stub inst"), None);
-        assert_eq!(must_ok(full_store.pointed(real_inst), "full mode pointed real inst"), Some(real_content));
+        assert_eq!(
+            must_ok(full_store.pointed(real_inst), "full mode pointed real inst"),
+            Some(real_content)
+        );
     }
 
     // `EmitMode::LirOnly` (`lir_only_instance = true`) resolves `stub_inst -> stub_content` in O(1),
     // verifies & re-roots `BLZLIR02`, and strictly isolates against `BZCE` (`real_inst`).
     {
-        let lir_store = LirOnlyCodeStore::new(&mut codes, true, Some(ctx));
-        assert_eq!(must_ok(lir_store.pointed(stub_inst), "lir mode pointed stub inst"), Some(stub_content));
+        let lir_store = LirOnlyCodeStore::new(&mut codes, true, Some(ctx.clone()));
+        assert_eq!(
+            must_ok(lir_store.pointed(stub_inst), "lir mode pointed stub inst"),
+            Some(stub_content)
+        );
         assert_eq!(lir_store.resolved_lir_key(), Some(expected_lir_key));
-        assert_eq!(must_ok(lir_store.get(stub_content), "lir mode get stub content"), Some(stub_bytes.as_slice()));
+        assert_eq!(
+            must_ok(lir_store.get(stub_content), "lir mode get stub content"),
+            Some(stub_bytes.as_slice())
+        );
         assert_eq!(must_ok(lir_store.pointed(real_inst), "lir mode isolates BZCE"), None);
         assert_eq!(must_ok(lir_store.get(real_content), "lir mode isolates BZCE get"), None);
     }
@@ -781,7 +882,7 @@ fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
 
 #[test]
 fn steal_next_lpt_batch_claims_heavy_head_one_by_one_and_covers_all_indices_once() {
-    let next = bstd::sync::CachePadded::new(AtomicUsize::new(0));
+    let next = AtomicUsize::new(0);
     let count = 40usize;
     let single_prefix = 8usize;
     let tail_batch = 4usize;
@@ -797,7 +898,11 @@ fn steal_next_lpt_batch_claims_heavy_head_one_by_one_and_covers_all_indices_once
     }
     assert!(seen.iter().all(|&c| c == 1), "every index in 0..{count} must be claimed exactly once");
     for &(s, e) in ranges.as_slice().iter().take(single_prefix) {
-        assert_eq!(e - s, 1, "head LPT items 0..{single_prefix} must be stolen 1-by-1 (got {s}..{e})");
+        assert_eq!(
+            e - s,
+            1,
+            "head LPT items 0..{single_prefix} must be stolen 1-by-1 (got {s}..{e})"
+        );
     }
     assert!(
         ranges.iter().any(|&(s, e)| e - s == tail_batch),
@@ -810,7 +915,7 @@ fn steal_next_lpt_batch_claims_heavy_head_one_by_one_and_covers_all_indices_once
 
 #[test]
 fn parallel_assemble_helpers_match_serial_materialize_and_datum_bit_identically() {
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let bump = erased.bump();
     let alloc = bump.alloc();
@@ -821,23 +926,29 @@ fn parallel_assemble_helpers_match_serial_materialize_and_datum_bit_identically(
     let encoded = position_record(alloc, 0x4567, 22);
     let sym = CodeSymbol::of_name("par_assemble_pos");
 
-    let serial_view = must_ok(materialize_positionless(
-        sym,
-        encoded.as_slice(),
-        "test",
-        |_, _| -> Result<(u32, u32), &'static str> { Ok((99, 13)) },
-        &frame,
-        bump,
-        heap,
-    ), "serial");
-    let par_rec = must_ok(materialize_positionless_shared(
-        sym,
-        encoded.as_slice(),
-        "test",
-        |_, _| -> Result<(u32, u32), &'static str> { Ok((99, 13)) },
-        alloc,
-        shared,
-    ), "par");
+    let serial_view = must_ok(
+        materialize_positionless(
+            sym,
+            encoded.as_slice(),
+            "test",
+            |_, _| -> Result<(u32, u32), &'static str> { Ok((99, 13)) },
+            &frame,
+            bump,
+            heap,
+        ),
+        "serial",
+    );
+    let par_rec = must_ok(
+        materialize_positionless_shared(
+            sym,
+            encoded.as_slice(),
+            "test",
+            |_, _| -> Result<(u32, u32), &'static str> { Ok((99, 13)) },
+            alloc,
+            shared,
+        ),
+        "par",
+    );
     let AssembledRecord::Materialized(par_bytes) = par_rec else {
         panic!("position-bearing record must materialize");
     };
@@ -847,14 +958,17 @@ fn parallel_assemble_helpers_match_serial_materialize_and_datum_bit_identically(
     assert_eq!(par_view.position_slots(), 0);
 
     // Zero-position native `bzcode10` record must stay zero-copy `Borrowed`.
-    let zero_rec = must_ok(materialize_positionless_shared(
-        sym,
-        serial_view.bytes(),
-        "test",
-        |_, _| -> Result<(u32, u32), &'static str> { Ok((1, 1)) },
-        alloc,
-        shared,
-    ), "zero");
+    let zero_rec = must_ok(
+        materialize_positionless_shared(
+            sym,
+            serial_view.bytes(),
+            "test",
+            |_, _| -> Result<(u32, u32), &'static str> { Ok((1, 1)) },
+            alloc,
+            shared,
+        ),
+        "zero",
+    );
     assert!(matches!(zero_rec, AssembledRecord::Borrowed(_)));
 
     // 2. `datum_to_export_shared` matches `datum_to_export` identically.
@@ -884,14 +998,20 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
         let inject_worker_err = tape.coin("inject worker error");
         let inject_scope_err = tape.coin("inject scope error");
         let fail_worker = if inject_worker_err {
-            Some(must_ok(usize::try_from(tape.int_in(0..=must_ok(u64::try_from(worker_count - 1), "w"), "fail worker")), "fw"))
+            Some(must_ok(
+                usize::try_from(
+                    tape.int_in(0..=must_ok(u64::try_from(worker_count - 1), "w"), "fail worker"),
+                ),
+                "fw",
+            ))
         } else {
             None
         };
-        let fail_after_steps = must_ok(usize::try_from(tape.int_in(0..=4u64, "fail after steps")), "steps");
+        let fail_after_steps =
+            must_ok(usize::try_from(tape.int_in(0..=4u64, "fail after steps")), "steps");
 
         let batch = lto_batch_size(count, worker_count.min(count.max(1)));
-        let next = bstd::sync::CachePadded::new(AtomicUsize::new(0));
+        let next = AtomicUsize::new(0);
         let eval_item = |idx: usize| -> u64 {
             let x = must_ok(u64::try_from(idx), "idx");
             x.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(13) ^ x.wrapping_add(17)
@@ -912,7 +1032,8 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
             failed: Option<&'static str>,
             out: Vec<(usize, u64), SharedAlloc<'static>>,
         }
-        let mut workers: Vec<SimWorker, SharedAlloc<'static>> = Vec::with_capacity_in(worker_count, shared);
+        let mut workers: Vec<SimWorker, SharedAlloc<'static>> =
+            Vec::with_capacity_in(worker_count, shared);
         for _ in 0..worker_count {
             workers.push(SimWorker {
                 pending: None,
@@ -928,7 +1049,8 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
         }
 
         loop {
-            let mut active: Vec<usize, SharedAlloc<'static>> = Vec::with_capacity_in(worker_count, shared);
+            let mut active: Vec<usize, SharedAlloc<'static>> =
+                Vec::with_capacity_in(worker_count, shared);
             for (w_idx, w) in workers.iter().enumerate() {
                 if !w.done {
                     active.push(w_idx);
@@ -937,9 +1059,14 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
             if active.is_empty() {
                 break;
             }
-            let pick_pos = must_ok(usize::try_from(
-                tape.int_in(0..=must_ok(u64::try_from(active.len() - 1), "active"), "pick worker"),
-            ), "pick");
+            let pick_pos =
+                must_ok(
+                    usize::try_from(tape.int_in(
+                        0..=must_ok(u64::try_from(active.len() - 1), "active"),
+                        "pick worker",
+                    )),
+                    "pick",
+                );
             let w_idx = active[pick_pos];
             let w = &mut workers[w_idx];
 
@@ -966,18 +1093,24 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
         }
 
         // Shuffle worker completion order before merging through `collect_lto_worker_parts`.
-        let mut order: Vec<usize, SharedAlloc<'static>> = Vec::with_capacity_in(worker_count, shared);
+        let mut order: Vec<usize, SharedAlloc<'static>> =
+            Vec::with_capacity_in(worker_count, shared);
         for i in 0..worker_count {
             order.push(i);
         }
         for i in (1..order.len()).rev() {
-            let j = must_ok(usize::try_from(tape.int_in(0..=must_ok(u64::try_from(i), "i"), "shuffle")), "j");
+            let j = must_ok(
+                usize::try_from(tape.int_in(0..=must_ok(u64::try_from(i), "i"), "shuffle")),
+                "j",
+            );
             order.swap(i, j);
         }
 
         let mut any_failed = inject_scope_err;
-        let mut raw_parts: Vec<Option<Result<Vec<(usize, u64), SharedAlloc<'static>>, &'static str>>, SharedAlloc<'static>> =
-            Vec::with_capacity_in(worker_count, shared);
+        let mut raw_parts: Vec<
+            Option<Result<Vec<(usize, u64), SharedAlloc<'static>>, &'static str>>,
+            SharedAlloc<'static>,
+        > = Vec::with_capacity_in(worker_count, shared);
         for w in workers {
             if let Some(err) = w.failed {
                 any_failed = true;
@@ -986,8 +1119,10 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
                 raw_parts.push(Some(Ok(w.out)));
             }
         }
-        let mut shuffled_parts: Vec<Result<Vec<(usize, u64), SharedAlloc<'static>>, &'static str>, SharedAlloc<'static>> =
-            Vec::with_capacity_in(worker_count, shared);
+        let mut shuffled_parts: Vec<
+            Result<Vec<(usize, u64), SharedAlloc<'static>>, &'static str>,
+            SharedAlloc<'static>,
+        > = Vec::with_capacity_in(worker_count, shared);
         for idx in order {
             if let Some(part) = raw_parts[idx].take() {
                 shuffled_parts.push(part);
@@ -1002,7 +1137,11 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
             );
         } else {
             let got = must_ok(got, "clean concurrent schedule must succeed");
-            assert_eq!(got.as_slice(), oracle.as_slice(), "merged output must match sequential oracle");
+            assert_eq!(
+                got.as_slice(),
+                oracle.as_slice(),
+                "merged output must match sequential oracle"
+            );
             for (idx, &h) in hits.iter().enumerate() {
                 assert_eq!(h, 1, "index {idx} must be executed exactly once, got {h}");
             }
@@ -1114,40 +1253,45 @@ impl Bodies for EightBodyBank<'_> {
 fn cli_lto_runner_parallel_workers_match_sequential_lto() {
     let shared = blaze_own::testing::heap().shared();
     let alloc = Alloc::from(shared);
-    let io: Io = must_ok(bstd::test::native("/tmp".as_ref()), "native test io");
-    let clock = must_ok(io.need_clock(), "clock");
     let workers = must_some(NonZeroU32::new(4), "4 workers");
 
-    io.with_test_workers(workers, |cx| {
-        assert_eq!(cx.workers(), 4, "test pool must run with 4 real workers");
-        let runner = CliLtoRunner { cx, clock: &clock, workers };
+    {
+        let runner = CliLtoRunner { began: std::time::Instant::now(), workers };
 
         // 1. Direct `CliLtoRunner::par_map` across serial threshold (<4) and parallel (>=4)
         //    batches, exercising scratch bump allocations and verifying exact-once execution.
         for &count in &[0usize, 1, 3, 4, 15, 64, 137] {
-            let mut hit_vec: Vec<AtomicUsize, SharedAlloc<'static>> = Vec::with_capacity_in(count, shared);
+            let mut hit_vec: Vec<AtomicUsize, SharedAlloc<'static>> =
+                Vec::with_capacity_in(count, shared);
             for _ in 0..count {
                 hit_vec.push(AtomicUsize::new(0));
             }
             let hits = hit_vec.as_slice();
-            let got = must_ok(runner
-                .par_map(count, shared, |idx, scratch| {
+            let got = must_ok(
+                runner.par_map(count, shared, |idx, scratch| {
                     hits[idx].fetch_add(1, Ordering::Relaxed);
                     // Exercise per-worker scratch frame reset/allocation.
-                    { let alloc = scratch;
+                    {
+                        let alloc = scratch;
                         let mut tmp = crate::guarded::Scratch::with_capacity(16, alloc);
                         for k in 0..16u64 {
-                            tmp.push(must_ok(u64::try_from(idx), "idx").wrapping_mul(31).wrapping_add(k));
+                            tmp.push(
+                                must_ok(u64::try_from(idx), "idx").wrapping_mul(31).wrapping_add(k),
+                            );
                         }
                         tmp.iter().copied().fold(0u64, u64::wrapping_add)
                     }
-                }), "par_map succeeds");
+                }),
+                "par_map succeeds",
+            );
             assert_eq!(got.len(), count);
             for idx in 0..count {
                 assert_eq!(hits[idx].load(Ordering::Relaxed), 1, "count={count} idx={idx}");
                 let mut want = 0u64;
                 for k in 0..16u64 {
-                    want = want.wrapping_add(must_ok(u64::try_from(idx), "idx").wrapping_mul(31).wrapping_add(k));
+                    want = want.wrapping_add(
+                        must_ok(u64::try_from(idx), "idx").wrapping_mul(31).wrapping_add(k),
+                    );
                 }
                 assert_eq!(got[idx], want, "count={count} idx={idx}");
             }
@@ -1156,18 +1300,10 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
         // 2. End-to-end `lto_optimize_module_par` running on real multi-threaded `CliLtoRunner`
         //    across an 8-body multi-level DAG (forcing parallel pre-simplify AND parallel
         //    wavefront SCC inlining with >=4 SCCs in a level) vs `lto_optimize_module`.
-        let leaf_ids: [BodyId; 4] = [
-            BodyId([31u8; 32]),
-            BodyId([32u8; 32]),
-            BodyId([33u8; 32]),
-            BodyId([34u8; 32]),
-        ];
-        let root_ids: [BodyId; 4] = [
-            BodyId([41u8; 32]),
-            BodyId([42u8; 32]),
-            BodyId([43u8; 32]),
-            BodyId([44u8; 32]),
-        ];
+        let leaf_ids: [BodyId; 4] =
+            [BodyId([31u8; 32]), BodyId([32u8; 32]), BodyId([33u8; 32]), BodyId([34u8; 32])];
+        let root_ids: [BodyId; 4] =
+            [BodyId([41u8; 32]), BodyId([42u8; 32]), BodyId([43u8; 32]), BodyId([44u8; 32])];
 
         let mut leaf_funcs = Vec::with_capacity_in(4, shared);
         for i in 0..4u64 {
@@ -1216,17 +1352,29 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
         let mut seq_mod = Vec::with_capacity_in(8, alloc);
         let mut par_mod = Vec::with_capacity_in(8, shared);
         for i in 0..4 {
-            seq_mod.push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in(alloc) });
-            par_mod.push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in(shared) });
+            seq_mod
+                .push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in(alloc) });
+            par_mod.push(ModuleBody {
+                id: root_ids[i],
+                func: root_funcs[i].view().to_func_in(shared),
+            });
         }
         for i in 0..4 {
-            seq_mod.push(ModuleBody { id: leaf_ids[i], func: leaf_funcs[i].view().to_func_in(alloc) });
-            par_mod.push(ModuleBody { id: leaf_ids[i], func: leaf_funcs[i].view().to_func_in(shared) });
+            seq_mod
+                .push(ModuleBody { id: leaf_ids[i], func: leaf_funcs[i].view().to_func_in(alloc) });
+            par_mod.push(ModuleBody {
+                id: leaf_ids[i],
+                func: leaf_funcs[i].view().to_func_in(shared),
+            });
         }
 
         let policy = InlinePolicy::default();
-        let seq = must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy, alloc), "seq lto");
-        let par = must_ok(lto_optimize_module_par(par_mod, &bank, &NoWeights, policy, shared, &runner), "par lto");
+        let seq =
+            must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy, alloc), "seq lto");
+        let par = must_ok(
+            lto_optimize_module_par(par_mod, &bank, &NoWeights, policy, shared, &runner),
+            "par lto",
+        );
 
         assert_eq!(par.scc_count, seq.scc_count);
         assert_eq!(par.total_inlined_bodies, seq.total_inlined_bodies);
@@ -1243,7 +1391,7 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
             assert_eq!(p.func.view().extra, s.func.view().extra);
             must_ok(verify(p.func.view()), "verified post-LTO IR");
         }
-    });
+    }
 }
 
 #[test]
@@ -1263,13 +1411,10 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
 
     let shared = blaze_own::testing::heap().shared();
     let alloc = Alloc::from(shared);
-    let io: bstd::io::Io = must_ok(bstd::test::native("/tmp".as_ref()), "native test io");
-    let clock = must_ok(io.need_clock(), "clock");
     let workers = must_some(NonZeroU32::new(4), "4 workers");
 
-    io.with_test_workers(workers, |cx| {
-        assert_eq!(cx.workers(), 4, "test pool must run with 4 real workers");
-        let runner = CliLtoRunner { cx, clock: &clock, workers };
+    {
+        let runner = CliLtoRunner { began: std::time::Instant::now(), workers };
         assert_eq!(runner.max_workers(), 4);
 
         // 1. Direct Kahn DAG level-barrier elimination proof (Rule 23):
@@ -1498,10 +1643,16 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         }
 
         let policy = InlinePolicy::default();
-        let seq = must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy, alloc), "seq big ring");
+        let seq =
+            must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy, alloc), "seq big ring");
 
         let watch = PeakSccWatch { active: AtomicUsize::new(0), peak: AtomicUsize::new(0) };
-        let par = must_ok(lto_optimize_module_par_with_watch(par_mod, &bank, &NoWeights, policy, shared, &runner, &watch), "par big ring");
+        let par = must_ok(
+            lto_optimize_module_par_with_watch(
+                par_mod, &bank, &NoWeights, policy, shared, &runner, &watch,
+            ),
+            "par big ring",
+        );
         let peak_scc = watch.peak.load(Ordering::Acquire);
 
         assert_eq!(par.scc_count, 1 + 1 + 4, "leaf + 64-node recursive SCC + 4 roots = 6 SCCs");
@@ -1521,7 +1672,7 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
             assert_eq!(p.func.view().extra, s.func.view().extra);
             must_ok(verify(p.func.view()), "verified post-LTO IR");
         }
-    });
+    }
 }
 
 #[test]
@@ -1537,12 +1688,16 @@ fn deferred_verify_uses_shared_answers_before_dispatch() {
     log.ask_foreign_fn(item, Some("puts"));
     let mut ground = blaze_typeck::PortableTys::new_in(alloc);
     let reads = must_ok(log.seal(&mut ground, alloc), "seal reads");
-    let stub = must_ok(make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads, alloc), "encode stub");
+    let stub = must_ok(
+        make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads, alloc),
+        "encode stub",
+    );
     let (question, answer) = must_some(reads.rows().next(), "one read");
     let key = CodeKey(ContentId([1; 32]));
     let under = CodeKey(ContentId([2; 32]));
 
-    for (cached, holds) in [(None, false), (Some(ContentId([0; 32])), false), (Some(answer), true)] {
+    for (cached, holds) in [(None, false), (Some(ContentId([0; 32])), false), (Some(answer), true)]
+    {
         let shared = SharedLazyFront::new_in(heap.shared());
         if let Some(cached) = cached {
             assert!(shared.put_verify_answer(question, cached));
@@ -1554,13 +1709,17 @@ fn deferred_verify_uses_shared_answers_before_dispatch() {
             alloc: heap.shared(),
             deferred: None,
         };
-        let verdict = must_ok(maker.verify_keyed(key, under, item, b"caller", stub.as_slice()), "verify");
+        let verdict =
+            must_ok(maker.verify_keyed(key, under, item, b"caller", stub.as_slice()), "verify");
         if holds {
             assert_eq!(verdict, Some(Verdict::Holds));
             assert!(maker.deferred.is_none());
             assert!(maker.verified.contains(key, under));
             // The keyed proof answers the next lookup without reading the entry.
-            assert_eq!(must_ok(maker.verify_keyed(key, under, item, b"caller", &[]), "cached verify"), Some(Verdict::Holds));
+            assert_eq!(
+                must_ok(maker.verify_keyed(key, under, item, b"caller", &[]), "cached verify"),
+                Some(Verdict::Holds)
+            );
         } else {
             assert!(matches!(verdict, Some(Verdict::Needs { .. })));
             assert!(maker.deferred.is_some());
@@ -1580,7 +1739,7 @@ fn attribute_parallel_verify_time_by_worker_share() {
 
 #[test]
 fn format_build_phases_line_renders_expected_columns() -> fmt::Result {
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
 
     let mut phase_line = String::new_in(erased.handle());
@@ -1633,15 +1792,13 @@ fn format_build_phases_line_renders_expected_columns() -> fmt::Result {
         10_000_000,
         None,
     )?;
-    assert_eq!(
-        no_rss.as_str(),
-        "build phases: front=1ms walk=2ms lto=3ms link=4ms total=10ms"
-    );
+    assert_eq!(no_rss.as_str(), "build phases: front=1ms walk=2ms lto=3ms link=4ms total=10ms");
     Ok(())
 }
 
 #[test]
-fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_control_catches_it() {
+fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_control_catches_it()
+{
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
 
@@ -1715,7 +1872,12 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
             if busy.is_empty() {
                 break;
             }
-            let pick = must_ok(usize::try_from(tape.int_in(0..=must_ok(u64::try_from(busy.len() - 1), "b"), "done_w")), "pick");
+            let pick = must_ok(
+                usize::try_from(
+                    tape.int_in(0..=must_ok(u64::try_from(busy.len() - 1), "b"), "done_w"),
+                ),
+                "pick",
+            );
             let w = busy[pick];
             let finished = running[w].remove(0);
             completed[finished] += 1;
@@ -1797,20 +1959,32 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
     };
 
     let (steal_ticks, steal_idle) = run_giant_scenario(true);
-    assert_eq!(steal_idle, 0, "work-stealing scheduler must have 0 idle worker ticks while jobs are queued");
+    assert_eq!(
+        steal_idle, 0,
+        "work-stealing scheduler must have 0 idle worker ticks while jobs are queued"
+    );
     // At most `per_worker_cap - 1` (= 3) pre-buffered small jobs can sit in the home worker's
     // inbox behind the 40-tick giant job; all remaining 60 small jobs are stolen by the 7
     // peers and finish in parallel well before tick 40 (independent of total job count).
-    assert_eq!(steal_ticks, 43, "expected exact makespan 40 + (per_worker_cap - 1) = 43 ticks under 40-tick giant job, got {steal_ticks}");
+    assert_eq!(
+        steal_ticks, 43,
+        "expected exact makespan 40 + (per_worker_cap - 1) = 43 ticks under 40-tick giant job, got {steal_ticks}"
+    );
 
     let (ctrl_ticks, ctrl_idle) = run_giant_scenario(false);
-    assert!(ctrl_idle > 200, "Rule 23 control: disabling stealing must expose severe idle worker starvation ({ctrl_idle})");
-    assert!(ctrl_ticks > 100, "Rule 23 control: disabling stealing serializes all 64 jobs behind the giant job ({ctrl_ticks})");
+    assert!(
+        ctrl_idle > 200,
+        "Rule 23 control: disabling stealing must expose severe idle worker starvation ({ctrl_idle})"
+    );
+    assert!(
+        ctrl_ticks > 100,
+        "Rule 23 control: disabling stealing serializes all 64 jobs behind the giant job ({ctrl_ticks})"
+    );
 }
 
 #[test]
 fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
-    use core::time::Duration;
+    use crate::store::plain_place::{Facts, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
@@ -1818,13 +1992,18 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag};
     use blaze_ladder::code_records::{CodeClass, CodeStore};
-    use crate::store::plain_place::{Facts, config, open};
+    use core::time::Duration;
 
     let run_with_linker_failure = |checkpoint_before_export: bool| -> (usize, usize, usize) {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let open_proc = |sim: Sim, nonce: u64| {
-            let mut cfg = config(must_some(FileName::new("store"), "dir"), &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
+            let mut cfg = config(
+                must_some(FileName::new("store"), "dir"),
+                &StoreSettings::default(),
+                Facts { boot: Some(1), nonce },
+                alloc,
+            );
             cfg.liveness = Liveness::Reached;
             must_ok(open(sim, cfg, alloc), "open store")
         };
@@ -1832,7 +2011,8 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
         let payload = |n: u32| -> std::vec::Vec<u8> {
             (0..1024).map(|i| n.wrapping_mul(97).wrapping_add(i).to_le_bytes()[0]).collect()
         };
-        let content_key = |bytes: &[u8]| CodeKey(ContentId::of("pre-export checkpoint content", bytes));
+        let content_key =
+            |bytes: &[u8]| CodeKey(ContentId::of("pre-export checkpoint content", bytes));
 
         let picked = run_package::Program {
             package: "blaze-cli",
@@ -1852,31 +2032,43 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
 
         let sim = Sim::new(91, Faults::default());
         let lent = open_proc(sim, 1);
-        must_ok(lent.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"run-ids-table"), "put ids table");
+        must_ok(
+            lent.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"run-ids-table"),
+            "put ids table",
+        );
 
         let mut codes = HomeCodeStore::new(&lent);
         for i in 0..6u32 {
             let bytes = payload(i);
             let ck = content_key(&bytes);
             must_ok(codes.put(CodeClass::Program, ck, &bytes), "put prog");
-            must_ok(codes.point(CodeClass::Program, code_key("pre-export prog", i), ck), "point prog");
+            must_ok(
+                codes.point(CodeClass::Program, code_key("pre-export prog", i), ck),
+                "point prog",
+            );
         }
         for i in 100..104u32 {
             let bytes = payload(i);
             let ck = content_key(&bytes);
             must_ok(codes.put(CodeClass::Toolchain, ck, &bytes), "put tool");
-            must_ok(codes.point(CodeClass::Toolchain, code_key("pre-export tool", i), ck), "point tool");
+            must_ok(
+                codes.point(CodeClass::Toolchain, code_key("pre-export tool", i), ck),
+                "point tool",
+            );
         }
         let mut dep_typed_keys: std::vec::Vec<CasKey> = std::vec::Vec::new();
         for i in 200..204u32 {
             let key = blaze_drive::Key(ContentId::of("pre-export dep typed", &i.to_le_bytes()));
             let bytes = payload(i);
-            let wrote = must_ok(crate::engine_body_record::put_dep_typed_if_absent(
-                &lent,
-                key,
-                blaze_ladder::code_records::CodeClass::Program,
-                &bytes,
-            ), "put dep typed");
+            let wrote = must_ok(
+                crate::engine_body_record::put_dep_typed_if_absent(
+                    &lent,
+                    key,
+                    blaze_ladder::code_records::CodeClass::Program,
+                    &bytes,
+                ),
+                "put dep typed",
+            );
             assert!(wrote);
             dep_typed_keys.push(CasKey(key.0));
         }
@@ -1887,7 +2079,8 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
             let mut walked = codes.reached();
             walked.extend_from_slice(&dep_typed_keys);
             let tool_made = codes.toolchain_made();
-            let kept = keep_export_roots(&lent, &today, blaze_toolchain::PINNED, &walked, &tool_made);
+            let kept =
+                keep_export_roots(&lent, &today, blaze_toolchain::PINNED, &walked, &tool_made);
             must_ok(kept.program, "program root");
             must_ok(kept.toolchain, "toolchain root");
             if lent.needs_commit() {
@@ -1915,20 +2108,26 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
         let codes = HomeCodeStore::new(&verify);
         let mut prog_hits = 0usize;
         for i in 0..6u32 {
-            if must_ok(entry_of(&codes, code_key("pre-export prog", i)), "read prog") == Some(payload(i).as_slice()) {
+            if must_ok(entry_of(&codes, code_key("pre-export prog", i)), "read prog")
+                == Some(payload(i).as_slice())
+            {
                 prog_hits += 1;
             }
         }
         let mut tool_hits = 0usize;
         for i in 100..104u32 {
-            if must_ok(entry_of(&codes, code_key("pre-export tool", i)), "read tool") == Some(payload(i).as_slice()) {
+            if must_ok(entry_of(&codes, code_key("pre-export tool", i)), "read tool")
+                == Some(payload(i).as_slice())
+            {
                 tool_hits += 1;
             }
         }
         let mut typed_hits = 0usize;
         for (idx, cas_key) in dep_typed_keys.iter().enumerate() {
             let index = must_ok(u32::try_from(idx), "typed key index fits u32");
-            if must_ok(verify.get(cas_key), "read typed").is_some_and(|l| l.bytes == payload(200 + index).as_slice()) {
+            if must_ok(verify.get(cas_key), "read typed")
+                .is_some_and(|l| l.bytes == payload(200 + index).as_slice())
+            {
                 typed_hits += 1;
             }
         }
@@ -1936,19 +2135,37 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
     };
 
     let (prog, tool, typed) = run_with_linker_failure(true);
-    assert_eq!(prog, 6, "pre-export checkpoint must preserve all 6 program CodeRecords across linker failure + GC");
-    assert_eq!(tool, 4, "pre-export checkpoint must preserve all 4 toolchain CodeRecords across linker failure + GC");
-    assert_eq!(typed, 4, "pre-export checkpoint must preserve all 4 persisted dep Typed records across linker failure + GC");
+    assert_eq!(
+        prog, 6,
+        "pre-export checkpoint must preserve all 6 program CodeRecords across linker failure + GC"
+    );
+    assert_eq!(
+        tool, 4,
+        "pre-export checkpoint must preserve all 4 toolchain CodeRecords across linker failure + GC"
+    );
+    assert_eq!(
+        typed, 4,
+        "pre-export checkpoint must preserve all 4 persisted dep Typed records across linker failure + GC"
+    );
 
     let (ctrl_prog, ctrl_tool, ctrl_typed) = run_with_linker_failure(false);
-    assert_eq!(ctrl_prog, 0, "Rule 23 control: skipping pre-export checkpoint discards uncommitted program CodeRecords on linker failure");
-    assert_eq!(ctrl_tool, 0, "Rule 23 control: skipping pre-export checkpoint discards uncommitted toolchain CodeRecords on linker failure");
-    assert_eq!(ctrl_typed, 0, "Rule 23 control: skipping pre-export checkpoint discards uncommitted dep Typed records on linker failure");
+    assert_eq!(
+        ctrl_prog, 0,
+        "Rule 23 control: skipping pre-export checkpoint discards uncommitted program CodeRecords on linker failure"
+    );
+    assert_eq!(
+        ctrl_tool, 0,
+        "Rule 23 control: skipping pre-export checkpoint discards uncommitted toolchain CodeRecords on linker failure"
+    );
+    assert_eq!(
+        ctrl_typed, 0,
+        "Rule 23 control: skipping pre-export checkpoint discards uncommitted dep Typed records on linker failure"
+    );
 }
 
 #[test]
 fn format_lto_and_link_phases_lines_render_expected_fields() -> fmt::Result {
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let mut lto_line = String::new_in(erased.handle());
     format_lto_phases_line(
@@ -2045,8 +2262,20 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
             r.code.extend_from_slice(&adrp_x16.to_le_bytes());
             r.code.extend_from_slice(&ldr_x16.to_le_bytes());
             r.code.extend_from_slice(&blr_x16.to_le_bytes());
-            r.relocs.push(TierReloc { at: call_at, in_relro: false, kind: TierRelocKind::GotPage21, target: t, addend: 0 });
-            r.relocs.push(TierReloc { at: call_at + 4, in_relro: false, kind: TierRelocKind::GotPageOff12, target: t, addend: 0 });
+            r.relocs.push(TierReloc {
+                at: call_at,
+                in_relro: false,
+                kind: TierRelocKind::GotPage21,
+                target: t,
+                addend: 0,
+            });
+            r.relocs.push(TierReloc {
+                at: call_at + 4,
+                in_relro: false,
+                kind: TierRelocKind::GotPageOff12,
+                target: t,
+                addend: 0,
+            });
             if i == 0 {
                 let exit_at = must_ok(u32::try_from(r.code.len()), "code offset fits u32");
                 let exit_sym = CodeSymbol::of_name("exit");
@@ -2058,8 +2287,20 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
                 r.code.extend_from_slice(&adrp_x16.to_le_bytes());
                 r.code.extend_from_slice(&ldr_x16.to_le_bytes());
                 r.code.extend_from_slice(&blr_x16.to_le_bytes());
-                r.relocs.push(TierReloc { at: exit_at, in_relro: false, kind: TierRelocKind::GotPage21, target: te, addend: 0 });
-                r.relocs.push(TierReloc { at: exit_at + 4, in_relro: false, kind: TierRelocKind::GotPageOff12, target: te, addend: 0 });
+                r.relocs.push(TierReloc {
+                    at: exit_at,
+                    in_relro: false,
+                    kind: TierRelocKind::GotPage21,
+                    target: te,
+                    addend: 0,
+                });
+                r.relocs.push(TierReloc {
+                    at: exit_at + 4,
+                    in_relro: false,
+                    kind: TierRelocKind::GotPageOff12,
+                    target: te,
+                    addend: 0,
+                });
             }
             for _ in 0..1024 {
                 r.code.extend_from_slice(&nop.to_le_bytes());
@@ -2097,29 +2338,19 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
         producer: Some(concat!("blaze ", env!("CARGO_PKG_VERSION"))),
     };
 
-    use bstd::io::{Io, Limits, SimWorld};
-    let io = Io::simulated(SimWorld::new(202, Limits::USUAL));
     let workers_4 = must_some(core::num::NonZeroU32::new(4), "4 workers");
-    let phases = Phases::new(must_some(io.clock(), "sim clock"));
+    let phases = Phases::new();
     let began = phases.now();
-    io.with_test_workers(workers_4, |cx| {
-        assert_eq!(cx.workers(), 4);
+    {
         let runner_1 = CliExportRunner {
-            cx,
             workers: must_some(core::num::NonZeroU32::new(1), "1 worker"),
             shared,
             phases: &phases,
             began,
             progress: None,
         };
-        let runner_4 = CliExportRunner {
-            cx,
-            workers: workers_4,
-            shared,
-            phases: &phases,
-            began,
-            progress: None,
-        };
+        let runner_4 =
+            CliExportRunner { workers: workers_4, shared, phases: &phases, began, progress: None };
         for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
             let mut out_1 = { crate::guarded::Scratch::new(alloc) };
             let mut out_4 = { crate::guarded::Scratch::new(alloc) };
@@ -2132,25 +2363,18 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
                 "4-worker export_records_par",
             );
             assert_eq!(exp_1, exp_4);
-            assert_eq!(out_1.as_slice(), out_4.as_slice(), "CliExportRunner must be byte-identical across worker counts");
-        }
-    });
-}
-
-#[derive(Clone, Copy)]
-enum DstIgnore {
-    OracleWords,
-}
-impl bstd::error::Why for DstIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            DstIgnore::OracleWords => "oracle-words: DST oracle formats store error into its failure message",
+            assert_eq!(
+                out_1.as_slice(),
+                out_4.as_slice(),
+                "CliExportRunner must be byte-identical across worker counts"
+            );
         }
     }
 }
+
 fn dst_result<T, E: fmt::Display>(
     alloc: Alloc<'static>,
-     result: Result<T, E>,
+    result: Result<T, E>,
     what: &str,
 ) -> Result<T, super::error::ErrorText> {
     result.map_err(|e| {
@@ -2172,15 +2396,20 @@ fn dst_result<T, E: fmt::Display>(
 ///    split-brain immediately.
 #[test]
 fn lir_stub_write_before_publish_crash_resume_and_gc_dst() {
-    { let alloc = blaze_own::testing::heap().alloc();
+    {
+        let alloc = blaze_own::testing::heap().alloc();
         run_lir_stub_write_before_publish_dst(alloc);
     }
 }
 
 fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
-    use core::time::Duration;
+    use crate::start_list::{Certificate, ListName, Today};
+    use crate::store::plain_place::{Facts, StoreAlloc, after_answer, config, open};
+    use crate::store::roots::{keep_program, keep_toolchain};
     use blaze_cas::Key as CasKey;
-    use blaze_cas::plain::{GRACE_NS, LEASE_NS, Lent, Liveness, Namespace, Settings as StoreSettings};
+    use blaze_cas::plain::{
+        GRACE_NS, LEASE_NS, Lent, Liveness, Namespace, Settings as StoreSettings,
+    };
     use blaze_core::FileName;
     use blaze_core::sim::{Faults, Sim};
     use blaze_emit::{Isa, Os};
@@ -2188,15 +2417,18 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
     use blaze_keyed::kind::ReservedTag;
     use blaze_ladder::body_ids::Read;
     use blaze_ladder::code_records::{CodeClass, CodeStore};
-    use crate::start_list::{Certificate, ListName, Today};
-    use crate::store::plain_place::{Facts, StoreAlloc, after_answer, config, open, test_cx as root_cx};
-    use crate::store::roots::{keep_program, keep_toolchain};
+    use core::time::Duration;
 
-    let machine = export_lto_machine(Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true });
-    let producer = blaze_ladder::run::make_one::export_lto::LtoProducerId::for_tests(b"dst-lir-stub-test");
+    let machine =
+        export_lto_machine(Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true });
+    let producer =
+        blaze_ladder::run::make_one::export_lto::LtoProducerId::for_tests(b"dst-lir-stub-test");
     let reads = [Read { fact: [0x17; 32], digest: [0x29; 32] }];
 
-    let open_reached = |sim: Sim, boot: u64, nonce: u64| -> Result<Lent<Sim, StoreAlloc>, super::error::ErrorText> {
+    let open_reached = |sim: Sim,
+                        boot: u64,
+                        nonce: u64|
+     -> Result<Lent<Sim, StoreAlloc>, super::error::ErrorText> {
         let mut settings = StoreSettings::default();
         settings.durable = true;
         let mut cfg = config(
@@ -2243,7 +2475,9 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
         }
     };
 
-    let run_schedule = |seed: u64, plant_split_brain: bool| -> Result<(), super::error::ErrorText> {
+    let run_schedule = |seed: u64,
+                        plant_split_brain: bool|
+     -> Result<(), super::error::ErrorText> {
         let mut sim = Sim::new(seed, Faults::default());
         let mut boot = 1u64;
         let mut nonce = 1u64;
@@ -2257,7 +2491,16 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
             nonce += 1;
             // Seed an unreached canary record in its OWN segment so GC is guaranteed to sweep it.
             let canary_key = CasKey(ContentId::of("dst gc canary", &seed.to_le_bytes()));
-            dst_result(alloc, lent.put(&canary_key, Namespace::LOCAL, ReservedTag::Code.tag(), b"unrooted-canary"), "put canary")?;
+            dst_result(
+                alloc,
+                lent.put(
+                    &canary_key,
+                    Namespace::LOCAL,
+                    ReservedTag::Code.tag(),
+                    b"unrooted-canary",
+                ),
+                "put canary",
+            )?;
             dst_result(alloc, lent.commit(), "commit canary segment")?;
 
             let mut codes = HomeCodeStore::new(&lent);
@@ -2271,10 +2514,22 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
                 let iso_inst = inst_key_for(seed, isolated_lir_id);
                 let iso_ctx = ctx_for(seed, isolated_lir_id);
                 let iso_lir_key = CodeKey(ContentId(iso_ctx.key_for(iso_content)));
-                dst_result(alloc, codes.put_lir_payload(CodeClass::Program, iso_lir_key, iso_lir.as_slice()), "put isolated BLZLIR02")?;
+                dst_result(
+                    alloc,
+                    codes.put_lir_payload(CodeClass::Program, iso_lir_key, iso_lir.as_slice()),
+                    "put isolated BLZLIR02",
+                )?;
                 dst_result(alloc, lent.commit(), "commit isolated BLZLIR02 segment")?;
-                dst_result(alloc, codes.put(CodeClass::Program, iso_content, iso_stub.as_slice()), "put isolated stub")?;
-                dst_result(alloc, codes.point(CodeClass::Program, lir_stub_ptr_key(iso_inst), iso_content), "point isolated stub")?;
+                dst_result(
+                    alloc,
+                    codes.put(CodeClass::Program, iso_content, iso_stub.as_slice()),
+                    "put isolated stub",
+                )?;
+                dst_result(
+                    alloc,
+                    codes.point(CodeClass::Program, lir_stub_ptr_key(iso_inst), iso_content),
+                    "point isolated stub",
+                )?;
                 dst_result(alloc, lent.commit(), "commit isolated stub segment")?;
             }
 
@@ -2322,13 +2577,25 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
 
                 // Raw store oracle: ANY published `BLZLRS01` pointer on disk MUST have its
                 // paired `BLZLIR02` present under `ReservedTag::Code` with exact bytes!
-                if let Some(raw_target) = dst_result(alloc, codes.pointed(lir_stub_ptr_key(inst)), "raw pointed")? {
+                if let Some(raw_target) =
+                    dst_result(alloc, codes.pointed(lir_stub_ptr_key(inst)), "raw pointed")?
+                {
                     let lir_key = CasKey(ContentId(ctx.key_for(raw_target)));
-                    let Some(lir_rec) = dst_result(alloc, lent.get(&lir_key), "oracle read BLZLIR02")? else {
-                        return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: split-brain! published BLZLRS01 pointer without paired BLZLIR02"), alloc));
+                    let Some(lir_rec) =
+                        dst_result(alloc, lent.get(&lir_key), "oracle read BLZLIR02")?
+                    else {
+                        return Err(super::error::ErrorText::format(
+                            format_args!(
+                                "seed {seed} id {id}: split-brain! published BLZLRS01 pointer without paired BLZLIR02"
+                            ),
+                            alloc,
+                        ));
                     };
                     if !ReservedTag::Code.is(lir_rec.tag) || lir_rec.bytes != lir.as_slice() {
-                        return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: paired BLZLIR02 tag/bytes mismatch"), alloc));
+                        return Err(super::error::ErrorText::format(
+                            format_args!("seed {seed} id {id}: paired BLZLIR02 tag/bytes mismatch"),
+                            alloc,
+                        ));
                     }
                 }
 
@@ -2338,14 +2605,28 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
                 let got_target = dst_result(alloc, store.pointed(inst), "resume pointed")?;
                 if should_be_committed {
                     if got_target != Some(expected_content) {
-                        return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: expected committed BLZLRS01 hit, got {got_target:?}"), alloc));
+                        return Err(super::error::ErrorText::format(
+                            format_args!(
+                                "seed {seed} id {id}: expected committed BLZLRS01 hit, got {got_target:?}"
+                            ),
+                            alloc,
+                        ));
                     }
-                    let got_stub = dst_result(alloc, store.get(expected_content), "resume get stub")?;
+                    let got_stub =
+                        dst_result(alloc, store.get(expected_content), "resume get stub")?;
                     if got_stub != Some(stub.as_slice()) {
-                        return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: committed BLZLRS01 bytes mismatch"), alloc));
+                        return Err(super::error::ErrorText::format(
+                            format_args!("seed {seed} id {id}: committed BLZLRS01 bytes mismatch"),
+                            alloc,
+                        ));
                     }
                 } else if got_target.is_some() {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: uncommitted tail row survived crash unexpectedly"), alloc));
+                    return Err(super::error::ErrorText::format(
+                        format_args!(
+                            "seed {seed} id {id}: uncommitted tail row survived crash unexpectedly"
+                        ),
+                        alloc,
+                    ));
                 }
             }
 
@@ -2359,13 +2640,22 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
                 let ctx = ctx_for(seed, id);
                 let expected_lir_cas = CasKey(ContentId(ctx.key_for(expected_content)));
                 if !walked.contains(&expected_lir_cas) {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: warm pointed hit did not re-root BLZLIR02 in HomeCodeStore::reached"), alloc));
+                    return Err(super::error::ErrorText::format(
+                        format_args!(
+                            "seed {seed} id {id}: warm pointed hit did not re-root BLZLIR02 in HomeCodeStore::reached"
+                        ),
+                        alloc,
+                    ));
                 }
             }
             let tool_made = codes.toolchain_made();
             drop(codes);
             let ids_table = CasKey(ContentId::of("dst lir ids", &seed.to_le_bytes()));
-            dst_result(alloc, lent.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"ids"), "put ids")?;
+            dst_result(
+                alloc,
+                lent.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"ids"),
+                "put ids",
+            )?;
             let shape = ContentId::of("dst lir shape", &seed.to_le_bytes());
             let today = Today {
                 certificate: Certificate::for_tests([0x77; 32]),
@@ -2373,8 +2663,12 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
                 tables: [ids_table, ids_table],
             };
             let _ = dst_result(alloc, keep_program(&lent, &today, None, &walked), "keep_program")?;
-            let _ = dst_result(alloc, keep_toolchain(&lent, blaze_toolchain::PINNED, &tool_made, &[]), "keep_toolchain")?;
-            dst_result(alloc, after_answer(&root_cx(), &lent, 0), "after_answer warm")?;
+            let _ = dst_result(
+                alloc,
+                keep_toolchain(&lent, blaze_toolchain::PINNED, &tool_made, &[]),
+                "keep_toolchain",
+            )?;
+            dst_result(alloc, after_answer(&lent, 0), "after_answer warm")?;
             sim = lent.into_store().into_driver();
         }
 
@@ -2383,7 +2677,11 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
             let bump_lent = open_reached(sim, boot, nonce)?;
             nonce += 1;
             let k = CasKey(ContentId::of("dst lir gc bump", &g.to_le_bytes()));
-            dst_result(alloc, bump_lent.put(&k, Namespace::LOCAL, ReservedTag::Code.tag(), b"bump"), "put gc bump")?;
+            dst_result(
+                alloc,
+                bump_lent.put(&k, Namespace::LOCAL, ReservedTag::Code.tag(), b"bump"),
+                "put gc bump",
+            )?;
             dst_result(alloc, bump_lent.commit(), "commit gc bump")?;
             sim = bump_lent.into_store().into_driver();
         }
@@ -2401,7 +2699,10 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
             let lent = open_reached(sim, boot, nonce)?;
             let canary_key = CasKey(ContentId::of("dst gc canary", &seed.to_le_bytes()));
             if dst_result(alloc, lent.get(&canary_key), "check canary")?.is_some() {
-                return Err(super::error::ErrorText::format(format_args!("seed {seed}: unrooted canary was not swept by GC"), alloc));
+                return Err(super::error::ErrorText::format(
+                    format_args!("seed {seed}: unrooted canary was not swept by GC"),
+                    alloc,
+                ));
             }
             let mut codes = HomeCodeStore::new(&lent);
             for id in (0..committed_rows).chain(core::iter::once(isolated_lir_id)) {
@@ -2412,18 +2713,37 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
                 let ctx = ctx_for(seed, id);
                 let lir_key = CasKey(ContentId(ctx.key_for(expected_content)));
 
-                let Some(lir_rec) = dst_result(alloc, lent.get(&lir_key), "post-gc read BLZLIR02")? else {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: BLZLIR02 swept by GC despite warm pointed hit"), alloc));
+                let Some(lir_rec) = dst_result(alloc, lent.get(&lir_key), "post-gc read BLZLIR02")?
+                else {
+                    return Err(super::error::ErrorText::format(
+                        format_args!(
+                            "seed {seed} id {id}: BLZLIR02 swept by GC despite warm pointed hit"
+                        ),
+                        alloc,
+                    ));
                 };
                 if !ReservedTag::Code.is(lir_rec.tag) || lir_rec.bytes != lir.as_slice() {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: post-gc BLZLIR02 corrupt"), alloc));
+                    return Err(super::error::ErrorText::format(
+                        format_args!("seed {seed} id {id}: post-gc BLZLIR02 corrupt"),
+                        alloc,
+                    ));
                 }
                 let store = LirOnlyCodeStore::new(&mut codes, true, Some(ctx));
-                if dst_result(alloc, store.pointed(inst), "post-gc pointed")? != Some(expected_content) {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: BLZLRS01 lost after GC"), alloc));
+                if dst_result(alloc, store.pointed(inst), "post-gc pointed")?
+                    != Some(expected_content)
+                {
+                    return Err(super::error::ErrorText::format(
+                        format_args!("seed {seed} id {id}: BLZLRS01 lost after GC"),
+                        alloc,
+                    ));
                 }
-                if dst_result(alloc, store.get(expected_content), "post-gc get stub")? != Some(stub.as_slice()) {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed} id {id}: BLZLRS01 bytes corrupt after GC"), alloc));
+                if dst_result(alloc, store.get(expected_content), "post-gc get stub")?
+                    != Some(stub.as_slice())
+                {
+                    return Err(super::error::ErrorText::format(
+                        format_args!("seed {seed} id {id}: BLZLRS01 bytes corrupt after GC"),
+                        alloc,
+                    ));
                 }
             }
 
@@ -2433,8 +2753,16 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
             let orphan_content = blaze_ladder::code_records::content_key(orphan_stub.as_slice());
             let orphan_inst = inst_key_for(seed, 999);
             let orphan_ctx = ctx_for(seed, 999);
-            dst_result(alloc, codes.put(CodeClass::Program, orphan_content, orphan_stub.as_slice()), "put orphan stub")?;
-            dst_result(alloc, codes.point(CodeClass::Program, lir_stub_ptr_key(orphan_inst), orphan_content), "point orphan stub")?;
+            dst_result(
+                alloc,
+                codes.put(CodeClass::Program, orphan_content, orphan_stub.as_slice()),
+                "put orphan stub",
+            )?;
+            dst_result(
+                alloc,
+                codes.point(CodeClass::Program, lir_stub_ptr_key(orphan_inst), orphan_content),
+                "point orphan stub",
+            )?;
 
             // `BZCE` isolation: both pointed and direct unpointed `BZCE` records from
             // `blaze run` / `blaze test` must be invisible to `lir_only_instance = true`
@@ -2444,34 +2772,71 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
             let bzce_inst = CodeKey(ContentId::of("dst bzce inst", &seed.to_le_bytes()));
             let bzce_direct = CodeKey(ContentId::of("dst bzce direct", &seed.to_le_bytes()));
             dst_result(alloc, codes.put(CodeClass::Program, bzce_content, bzce_bytes), "put bzce")?;
-            dst_result(alloc, codes.point(CodeClass::Program, bzce_inst, bzce_content), "point bzce")?;
-            dst_result(alloc, codes.put(CodeClass::Program, bzce_direct, bzce_bytes), "put direct bzce")?;
+            dst_result(
+                alloc,
+                codes.point(CodeClass::Program, bzce_inst, bzce_content),
+                "point bzce",
+            )?;
+            dst_result(
+                alloc,
+                codes.put(CodeClass::Program, bzce_direct, bzce_bytes),
+                "put direct bzce",
+            )?;
 
             {
                 let lir_store = LirOnlyCodeStore::new(&mut codes, true, Some(orphan_ctx));
                 if dst_result(alloc, lir_store.pointed(orphan_inst), "orphan pointed")?.is_some() {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed}: legacy orphaned BLZLRS01 was not self-healed as None"), alloc));
+                    return Err(super::error::ErrorText::format(
+                        format_args!(
+                            "seed {seed}: legacy orphaned BLZLRS01 was not self-healed as None"
+                        ),
+                        alloc,
+                    ));
                 }
                 if dst_result(alloc, lir_store.pointed(bzce_inst), "bzce pointed")?.is_some() {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed}: pointed BZCE leaked into LirOnlyCodeStore"), alloc));
+                    return Err(super::error::ErrorText::format(
+                        format_args!("seed {seed}: pointed BZCE leaked into LirOnlyCodeStore"),
+                        alloc,
+                    ));
                 }
                 if dst_result(alloc, lir_store.get(bzce_content), "bzce get")?.is_some() {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed}: BZCE bytes leaked via LirOnlyCodeStore::get"), alloc));
+                    return Err(super::error::ErrorText::format(
+                        format_args!("seed {seed}: BZCE bytes leaked via LirOnlyCodeStore::get"),
+                        alloc,
+                    ));
                 }
-                if dst_result(alloc, lir_store.pointed(bzce_direct), "bzce direct pointed")?.is_some() {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed}: direct BZCE leaked via pointed"), alloc));
+                if dst_result(alloc, lir_store.pointed(bzce_direct), "bzce direct pointed")?
+                    .is_some()
+                {
+                    return Err(super::error::ErrorText::format(
+                        format_args!("seed {seed}: direct BZCE leaked via pointed"),
+                        alloc,
+                    ));
                 }
                 if dst_result(alloc, lir_store.get(bzce_direct), "bzce direct get")?.is_some() {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed}: direct BZCE leaked via get after miss"), alloc));
+                    return Err(super::error::ErrorText::format(
+                        format_args!("seed {seed}: direct BZCE leaked via get after miss"),
+                        alloc,
+                    ));
                 }
             }
-            if dst_result(alloc, codes.pointed(bzce_inst), "raw bzce pointed")? != Some(bzce_content) {
-                return Err(super::error::ErrorText::format(format_args!("seed {seed}: raw HomeCodeStore BZCE pointer corrupted"), alloc));
+            if dst_result(alloc, codes.pointed(bzce_inst), "raw bzce pointed")?
+                != Some(bzce_content)
+            {
+                return Err(super::error::ErrorText::format(
+                    format_args!("seed {seed}: raw HomeCodeStore BZCE pointer corrupted"),
+                    alloc,
+                ));
             }
             {
                 let full_store = LirOnlyCodeStore::new(&mut codes, false, None);
-                if dst_result(alloc, full_store.pointed(bzce_inst), "full bzce pointed")? != Some(bzce_content) {
-                    return Err(super::error::ErrorText::format(format_args!("seed {seed}: EmitMode::Full store failed to resolve BZCE"), alloc));
+                if dst_result(alloc, full_store.pointed(bzce_inst), "full bzce pointed")?
+                    != Some(bzce_content)
+                {
+                    return Err(super::error::ErrorText::format(
+                        format_args!("seed {seed}: EmitMode::Full store failed to resolve BZCE"),
+                        alloc,
+                    ));
                 }
             }
         }
@@ -2495,7 +2860,7 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
 #[test]
 fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt() {
     let heap = blaze_own::testing::heap();
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
 
@@ -2519,18 +2884,12 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
     let mut roots = { crate::guarded::Scratch::new(alloc) };
 
     // Cold load: empty cache.
-    let mut rec = must_ok(WalkEdgeRecorder::load_in(
-        &lent,
-        shape,
-        cert_a,
-        closed_a,
-        producer,
-        &verified,
-        &mut roots,
-        &frame,
-        alloc,
-        heap,
-    ), "cold load");
+    let mut rec = must_ok(
+        WalkEdgeRecorder::load_in(
+            &lent, shape, cert_a, closed_a, producer, &verified, &mut roots, &frame, alloc, heap,
+        ),
+        "cold load",
+    );
     assert!(rec.prev.is_empty());
     assert!(!rec.prev_closed_only);
 
@@ -2541,62 +2900,53 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
     let callee_closed: &[(ItemKey, &[u8])] = &[(ItemKey(10), b"std::io")];
     let callee_ws: &[(ItemKey, &[u8])] = &[(ItemKey(20), b"app::main")];
 
-    must_ok(rec.next_full
-        .insert(sym_closed, digest_closed, callee_closed, &[], &[], &[], alloc), "insert full closed");
-    must_ok(rec.next_full
-        .insert(sym_ws, digest_ws, callee_ws, &[], &[], &[], alloc), "insert full ws");
-    must_ok(rec.next_closed
-        .insert(sym_closed, digest_closed, callee_closed, &[], &[], &[], alloc), "insert closed only");
+    must_ok(
+        rec.next_full.insert(sym_closed, digest_closed, callee_closed, &[], &[], &[], alloc),
+        "insert full closed",
+    );
+    must_ok(
+        rec.next_full.insert(sym_ws, digest_ws, callee_ws, &[], &[], &[], alloc),
+        "insert full ws",
+    );
+    must_ok(
+        rec.next_closed.insert(sym_closed, digest_closed, callee_closed, &[], &[], &[], alloc),
+        "insert closed only",
+    );
 
-    must_ok(rec.save_into(&lent, shape, cert_a, closed_a, producer, &mut roots, &frame, heap), "save BLZCEG01");
+    must_ok(
+        rec.save_into(&lent, shape, cert_a, closed_a, producer, &mut roots, &frame, heap),
+        "save BLZCEG01",
+    );
 
     // 0-edit warm rebuild (`cert_a`, `closed_a`): hits exact-cert full cache (both rows!).
-    let warm_exact = must_ok(WalkEdgeRecorder::load_in(
-        &lent,
-        shape,
-        cert_a,
-        closed_a,
-        producer,
-        &verified,
-        &mut roots,
-        &frame,
-        alloc,
-        heap,
-    ), "exact cert load");
+    let warm_exact = must_ok(
+        WalkEdgeRecorder::load_in(
+            &lent, shape, cert_a, closed_a, producer, &verified, &mut roots, &frame, alloc, heap,
+        ),
+        "exact cert load",
+    );
     assert!(!warm_exact.prev_closed_only);
     assert!(warm_exact.prev.get(sym_closed, digest_closed).is_some());
     assert!(warm_exact.prev.get(sym_ws, digest_ws).is_some());
 
     // 1-line workspace edit (`cert_b`, `closed_a`): hits settled closed cache ONLY!
-    let warm_edit = must_ok(WalkEdgeRecorder::load_in(
-        &lent,
-        shape,
-        cert_b,
-        closed_a,
-        producer,
-        &verified,
-        &mut roots,
-        &frame,
-        alloc,
-        heap,
-    ), "closed crates load");
+    let warm_edit = must_ok(
+        WalkEdgeRecorder::load_in(
+            &lent, shape, cert_b, closed_a, producer, &verified, &mut roots, &frame, alloc, heap,
+        ),
+        "closed crates load",
+    );
     assert!(warm_edit.prev_closed_only);
     assert!(warm_edit.prev.get(sym_closed, digest_closed).is_some());
     assert!(warm_edit.prev.get(sym_ws, digest_ws).is_none());
 
     // Dependency/toolchain change (`cert_b`, `closed_b`): misses cleanly.
-    let cold_dep = must_ok(WalkEdgeRecorder::load_in(
-        &lent,
-        shape,
-        cert_b,
-        closed_b,
-        producer,
-        &verified,
-        &mut roots,
-        &frame,
-        alloc,
-        heap,
-    ), "dep change miss");
+    let cold_dep = must_ok(
+        WalkEdgeRecorder::load_in(
+            &lent, shape, cert_b, closed_b, producer, &verified, &mut roots, &frame, alloc, heap,
+        ),
+        "dep change miss",
+    );
     assert!(cold_dep.prev.is_empty());
 
     // Corrupt `BLZCEG01` payload under pointer must be refused cleanly (Rule 3).
@@ -2606,23 +2956,26 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
     let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
     must_ok(lent.put(&corrupt_rec, Namespace::LOCAL, tag, corrupt_bytes), "put corrupt");
     must_ok(lent.point(tag, &corrupt_ptr, &corrupt_rec), "point corrupt");
-    assert!((WalkEdgeRecorder::load_in(
-        &lent,
-        shape,
-        [0x99u8; 32],
-        closed_b,
-        producer,
-        &verified,
-        &mut roots,
-        &frame,
-        alloc,
-        heap,
-    )).is_err());
+    assert!(
+        (WalkEdgeRecorder::load_in(
+            &lent,
+            shape,
+            [0x99u8; 32],
+            closed_b,
+            producer,
+            &verified,
+            &mut roots,
+            &frame,
+            alloc,
+            heap,
+        ))
+        .is_err()
+    );
 }
 
 #[test]
 fn lpt_assemble_dispatch_order_places_largest_first_with_deterministic_symbol_tiebreak() {
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
 
@@ -2670,41 +3023,48 @@ fn lpt_assemble_dispatch_order_places_largest_first_with_deterministic_symbol_ti
 
 #[test]
 fn read_existing_output_file_treats_only_not_found_as_absent_and_surfaces_io_errors() {
-    use bstd::io::{Io, Limits, SimWorld};
-
     let heap = blaze_own::testing::heap();
-    let io = Io::simulated(SimWorld::new(303, Limits::USUAL));
-    let fs = must_some(io.fs(), "sim fs");
-    let workers_1 = must_some(core::num::NonZeroU32::new(1), "1 worker");
-    io.with_test_workers(workers_1, |cx| {
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let home = tempfile::tempdir_in(".").expect("output home");
+    let dir = home.path().join("out");
+    std::fs::create_dir(&dir).expect("output directory");
+    let path = dir.join("app");
+    let name = path.to_str().expect("UTF-8 path");
+    {
         // Cold path: missing file returns Ok(None).
-        let missing = must_ok(read_existing_output_file(cx, &fs, "out/app.blaze-slots", &frame, "missing", heap), "NotFound must map to Ok(None)");
+        let missing = must_ok(
+            read_existing_output_file(&std::format!("{name}.blaze-slots"), heap),
+            "NotFound must map to Ok(None)",
+        );
         assert!(missing.is_none());
 
         // Existing regular file returns Ok(Some(bytes)).
-        let file_path = must_ok(Path::new("out/app"), "path");
-        must_ok(fs.root()
-            .publish(cx, &file_path, Content::bytes(b"macho-bytes"), Durable::No), "publish file");
-        let read = read_existing_output_file(cx, &fs, "out/app", &frame, "present", heap);
+        std::fs::write(&path, b"macho-bytes").expect("publish file");
+        let read = read_existing_output_file(name, heap);
         let present = must_some(must_ok(read, "present file"), "Some(bytes)");
         assert_eq!(present.as_slice(), b"macho-bytes");
 
         // Rule 3: reading a directory path (IsADirectory) or invalid path MUST return Err, not Ok(None).
-        assert!((read_existing_output_file(cx, &fs, "out", &frame, "dir", heap)).is_err());
-        assert!((read_existing_output_file(cx, &fs, "", &frame, "bad", heap)).is_err());
-    });
+        assert!((read_existing_output_file(dir.to_str().unwrap(), heap)).is_err());
+        assert!((read_existing_output_file("", heap)).is_err());
+    }
 }
 
 #[test]
 fn make_unbuilt_stub_record_resets_row_scratch_and_returns_decodable_shared_record() {
     let heap = blaze_own::testing::heap();
-    let mut row_scratch = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "row scratch");
+    let mut row_scratch =
+        must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "row scratch");
     let sym = CodeSymbol::of_name("unbuilt_cold_callee");
     let mut first_used = 0usize;
     for i in 0..32usize {
         // A `match`, not `.expect`: the error is must-handle, and `expect` would drop it.
-        let bytes = match make_unbuilt_stub_record(blaze_emit::Arch::Arm64, sym, format_args!("blaze build: called unbuilt function #{i}"), &mut row_scratch, heap) {
+        let bytes = match make_unbuilt_stub_record(
+            blaze_emit::Arch::Arm64,
+            sym,
+            format_args!("blaze build: called unbuilt function #{i}"),
+            &mut row_scratch,
+            heap,
+        ) {
             Ok(bytes) => bytes,
             Err(e) => panic!("stub record: {e}"),
         };
@@ -2712,7 +3072,10 @@ fn make_unbuilt_stub_record_resets_row_scratch_and_returns_decodable_shared_reco
         assert_eq!(view.position_slots(), 0);
         assert_eq!(view.code().len(), 14 * 4);
         let reason = crate::unbuilt_stub::reason(bytes.as_slice());
-        let expected = blaze_own::text::format(&row_scratch, core::format_args!("blaze build: called unbuilt function #{i}"));
+        let expected = blaze_own::text::format(
+            &row_scratch,
+            core::format_args!("blaze build: called unbuilt function #{i}"),
+        );
         assert_eq!(reason, expected.as_str());
         if i == 0 {
             first_used = row_scratch.used();
@@ -2728,12 +3091,20 @@ fn make_unbuilt_stub_record_resets_row_scratch_and_returns_decodable_shared_reco
 #[test]
 fn make_unbuilt_stub_record_keeps_a_long_why_whole() {
     let heap = blaze_own::testing::heap();
-    let mut row_scratch = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "row scratch");
+    let mut row_scratch =
+        must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "row scratch");
     let sym = CodeSymbol::of_name("unbuilt_cold_callee");
-    let why = "the head of `variadics_please::AllTuplesParsed` it reads could not be frozen; ".repeat(12);
+    let why =
+        "the head of `variadics_please::AllTuplesParsed` it reads could not be frozen; ".repeat(12);
     assert!(why.len() > 512);
     for arch in [blaze_emit::Arch::Arm64, blaze_emit::Arch::X86_64] {
-        let bytes = match make_unbuilt_stub_record(arch, sym, format_args!("blaze build: called unbuilt function: {why}END"), &mut row_scratch, heap) {
+        let bytes = match make_unbuilt_stub_record(
+            arch,
+            sym,
+            format_args!("blaze build: called unbuilt function: {why}END"),
+            &mut row_scratch,
+            heap,
+        ) {
             Ok(bytes) => bytes,
             Err(e) => panic!("stub record ({arch:?}): {e}"),
         };
@@ -2744,13 +3115,13 @@ fn make_unbuilt_stub_record_keeps_a_long_why_whole() {
 
 #[test]
 fn export_put_flusher_commits_at_batch_threshold_and_flushes_remainder() {
+    use crate::store::plain_place::{Facts, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{Liveness, Namespace, Settings as StoreSettings};
     use blaze_core::FileName;
     use blaze_core::sim::{Faults, Sim};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
-    use crate::store::plain_place::{Facts, config, open};
 
     assert_eq!(EXPORT_PUT_FLUSH_BATCH, 4096);
 
@@ -2779,7 +3150,10 @@ fn export_put_flusher_commits_at_batch_threshold_and_flushes_remainder() {
 
     // Accumulating up to `EXPORT_PUT_FLUSH_BATCH - 1` must NOT trigger a commit yet.
     must_ok(lent.put(&k1, Namespace::LOCAL, tag, b"code-record-1"), "put k1");
-    assert!(!must_ok(flusher.record_and_maybe_flush(EXPORT_PUT_FLUSH_BATCH - 1, &mut codes), "below threshold"));
+    assert!(!must_ok(
+        flusher.record_and_maybe_flush(EXPORT_PUT_FLUSH_BATCH - 1, &mut codes),
+        "below threshold"
+    ));
     assert_eq!(flusher.unflushed_puts, EXPORT_PUT_FLUSH_BATCH - 1);
     assert!(lent.needs_commit());
     assert_eq!(lent.counts().commits, 0);
@@ -2858,7 +3232,10 @@ fn jit_root_budget_commits_boot_tables_once() {
         must_ok(lent.commit(), "commit canary segment");
 
         must_ok(lent.put(&ids_table, Namespace::LOCAL, tag, b"jit-run-ids-bytes"), "put ids");
-        must_ok(lent.put(&native_cas, Namespace::LOCAL, tag, b"jit-native-image-bytes"), "put native");
+        must_ok(
+            lent.put(&native_cas, Namespace::LOCAL, tag, b"jit-native-image-bytes"),
+            "put native",
+        );
         must_ok(lent.put(&pgo_ptr, Namespace::LOCAL, tag, b"jit-pgo-ptr-bytes"), "put pgo ptr");
         must_ok(lent.put(&pgo_rec, Namespace::LOCAL, tag, b"jit-pgo-rec-bytes"), "put pgo rec");
 
@@ -2874,10 +3251,12 @@ fn jit_root_budget_commits_boot_tables_once() {
         };
 
         if commit_budget {
-            let _committed: JitRootsCommitted =
-                must_ok(JitRootBudget::new(jit_today, extra_keys).commit_boot_only(&lent, heap), "commit boot roots");
+            let _committed: JitRootsCommitted = must_ok(
+                JitRootBudget::new(jit_today, extra_keys).commit_boot_only(&lent, heap),
+                "commit boot roots",
+            );
         }
-        must_ok(after_answer(&test_cx(), &lent, 0), "commit jit build");
+        must_ok(after_answer(&lent, 0), "commit jit build");
         let mut sim = lent.into_store().into_driver();
 
         // Advance past lease + grace and run two GC compaction rounds.
@@ -2891,10 +3270,14 @@ fn jit_root_budget_commits_boot_tables_once() {
         let sim = gc2.into_store().into_driver();
 
         let verify = open_proc(sim, 4);
-        let has_ids = must_ok(verify.get(&ids_table), "read ids").is_some_and(|l| l.bytes == b"jit-run-ids-bytes");
-        let has_native = must_ok(verify.get(&native_cas), "read native").is_some_and(|l| l.bytes == b"jit-native-image-bytes");
-        let has_pgo_ptr = must_ok(verify.get(&pgo_ptr), "read pgo ptr").is_some_and(|l| l.bytes == b"jit-pgo-ptr-bytes");
-        let has_pgo_rec = must_ok(verify.get(&pgo_rec), "read pgo rec").is_some_and(|l| l.bytes == b"jit-pgo-rec-bytes");
+        let has_ids = must_ok(verify.get(&ids_table), "read ids")
+            .is_some_and(|l| l.bytes == b"jit-run-ids-bytes");
+        let has_native = must_ok(verify.get(&native_cas), "read native")
+            .is_some_and(|l| l.bytes == b"jit-native-image-bytes");
+        let has_pgo_ptr = must_ok(verify.get(&pgo_ptr), "read pgo ptr")
+            .is_some_and(|l| l.bytes == b"jit-pgo-ptr-bytes");
+        let has_pgo_rec = must_ok(verify.get(&pgo_rec), "read pgo rec")
+            .is_some_and(|l| l.bytes == b"jit-pgo-rec-bytes");
         let has_canary = must_ok(verify.get(&canary), "read canary").is_some();
         (has_ids, has_native, has_pgo_ptr, has_pgo_rec, has_canary)
     };
@@ -2918,13 +3301,15 @@ fn jit_root_budget_commits_boot_tables_once() {
 /// `lent` by `HomeLtoCache` (`NoFallbackLirBuilder` never hits `ExportLtoError::MissingBuiltLir`).
 #[test]
 fn export_walk_blzlir02_survives_mid_walk_concurrent_gc_without_missing_built_lir() {
-    { let alloc = blaze_own::testing::heap().alloc();
+    {
+        let alloc = blaze_own::testing::heap().alloc();
         run_export_walk_concurrent_gc_dst(alloc);
     }
 }
 
 fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
-    use core::time::Duration;
+    use crate::start_list::{Certificate, ListName, Today};
+    use crate::store::plain_place::{Facts, StoreAlloc, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Lent, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
@@ -2934,8 +3319,7 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
     use blaze_keyed::kind::ReservedTag;
     use blaze_ladder::body_ids::Read;
     use blaze_ladder::code_records::{CodeClass, CodeStore};
-    use crate::start_list::{Certificate, ListName, Today};
-    use crate::store::plain_place::{Facts, StoreAlloc, config, open};
+    use core::time::Duration;
 
     #[derive(Clone)]
     struct SharedSim(std::rc::Rc<core::cell::RefCell<Sim>>);
@@ -2944,7 +3328,11 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
         fn submit(&mut self, effects: &mut std::vec::Vec<blaze_core::Effect>) {
             self.0.borrow_mut().submit(effects);
         }
-        fn poll(&mut self, out: &mut std::vec::Vec<blaze_core::Completion>, until: blaze_core::wait::Deadline) -> usize {
+        fn poll(
+            &mut self,
+            out: &mut std::vec::Vec<blaze_core::Completion>,
+            until: blaze_core::wait::Deadline,
+        ) -> usize {
             self.0.borrow_mut().poll(out, until)
         }
         fn in_flight(&self) -> usize {
@@ -2961,11 +3349,17 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
         }
     }
 
-    let machine = export_lto_machine(Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true });
-    let producer = blaze_ladder::run::make_one::export_lto::LtoProducerId::for_tests(b"dst-export-walk-lir-test");
+    let machine =
+        export_lto_machine(Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true });
+    let producer = blaze_ladder::run::make_one::export_lto::LtoProducerId::for_tests(
+        b"dst-export-walk-lir-test",
+    );
     let reads = [Read { fact: [0x11; 32], digest: [0x22; 32] }];
 
-    let open_reached = |sim: &std::rc::Rc<core::cell::RefCell<Sim>>, boot: u64, nonce: u64| -> Result<Lent<SharedSim, StoreAlloc>, super::error::ErrorText> {
+    let open_reached = |sim: &std::rc::Rc<core::cell::RefCell<Sim>>,
+                        boot: u64,
+                        nonce: u64|
+     -> Result<Lent<SharedSim, StoreAlloc>, super::error::ErrorText> {
         let mut settings = StoreSettings::default();
         settings.durable = true;
         let mut cfg = config(
@@ -3005,7 +3399,9 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
         }
     };
 
-    let run_scenario = |seed: u64, plant_skip_lir_pinning: bool| -> Result<(), super::error::ErrorText> {
+    let run_scenario = |seed: u64,
+                        plant_skip_lir_pinning: bool|
+     -> Result<(), super::error::ErrorText> {
         let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::new(seed, Faults::default())));
         let boot = 1u64;
         let mut nonce = 1u64;
@@ -3026,26 +3422,41 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
                 let ctx = ctx_for(id);
                 let mut store = LirOnlyCodeStore::new(&mut codes_seed, true, Some(ctx));
                 store.stage_lir(None, lir.as_slice());
-                dst_result(alloc, store.put(CodeClass::Program, content, stub.as_slice()), "seed put")?;
+                dst_result(
+                    alloc,
+                    store.put(CodeClass::Program, content, stub.as_slice()),
+                    "seed put",
+                )?;
                 dst_result(alloc, store.point(CodeClass::Program, inst, content), "seed point")?;
             }
-            dst_result(alloc, codes_seed.commit_and_pin(CodeKey(ContentId([0; 32]))), "seed commit")?;
+            dst_result(
+                alloc,
+                codes_seed.commit_and_pin(CodeKey(ContentId([0; 32]))),
+                "seed commit",
+            )?;
         }
         // Advance past lease + grace so the seeded unrooted segments become eligible for GC sweep,
         // and create enough dummy generations past young-window (`WINDOW = 16`) so compaction sweeps them.
-        sim.borrow_mut().advance(Duration::from_nanos(LEASE_NS.max(GRACE_NS)) + Duration::from_secs(60));
+        sim.borrow_mut()
+            .advance(Duration::from_nanos(LEASE_NS.max(GRACE_NS)) + Duration::from_secs(60));
         for g in 0..20u32 {
             let lent_bump = open_reached(&sim, boot, nonce)?;
             nonce += 1;
             let k = CasKey(ContentId::of("dst gen bump", &g.to_le_bytes()));
             dst_result(
                 alloc,
-                lent_bump.put(&k, blaze_cas::plain::Namespace::LOCAL, ReservedTag::Code.tag(), b"bump"),
+                lent_bump.put(
+                    &k,
+                    blaze_cas::plain::Namespace::LOCAL,
+                    ReservedTag::Code.tag(),
+                    b"bump",
+                ),
                 "bump put",
             )?;
             dst_result(alloc, lent_bump.commit(), "bump commit")?;
         }
-        sim.borrow_mut().advance(Duration::from_nanos(LEASE_NS.max(GRACE_NS)) + Duration::from_secs(60));
+        sim.borrow_mut()
+            .advance(Duration::from_nanos(LEASE_NS.max(GRACE_NS)) + Duration::from_secs(60));
 
         // Open the build process (`export_walk`).
         let lent_build = open_reached(&sim, boot, nonce)?;
@@ -3053,7 +3464,12 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
         let ids_table = CasKey(ContentId::of("dst export_walk lir ids", &seed.to_le_bytes()));
         dst_result(
             alloc,
-            lent_build.put(&ids_table, blaze_cas::plain::Namespace::LOCAL, ReservedTag::Drive.tag(), b"ids"),
+            lent_build.put(
+                &ids_table,
+                blaze_cas::plain::Namespace::LOCAL,
+                ReservedTag::Drive.tag(),
+                b"ids",
+            ),
             "put ids",
         )?;
         let mut codes = HomeCodeStore::new(&lent_build);
@@ -3072,10 +3488,16 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
             let store = LirOnlyCodeStore::new(&mut codes, true, Some(ctx));
             let got = dst_result(alloc, store.pointed(inst), "warm pointed")?;
             if got != Some(expected_content) {
-                return Err(super::error::ErrorText::format(format_args!("warm id {id}: expected hit {expected_content:?}, got {got:?}"), alloc));
+                return Err(super::error::ErrorText::format(
+                    format_args!("warm id {id}: expected hit {expected_content:?}, got {got:?}"),
+                    alloc,
+                ));
             }
             let Some(lir_key) = store.resolved_lir_key() else {
-                return Err(super::error::ErrorText::format(format_args!("warm id {id}: missing resolved lir key"), alloc));
+                return Err(super::error::ErrorText::format(
+                    format_args!("warm id {id}: missing resolved lir key"),
+                    alloc,
+                ));
             };
             expected_lir_keys.push((id, CasKey(ContentId(lir_key))));
         }
@@ -3098,10 +3520,17 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
             let lir_key = {
                 let mut store = LirOnlyCodeStore::new(&mut codes, true, Some(ctx));
                 store.stage_lir(None, lir.as_slice());
-                dst_result(alloc, store.put(CodeClass::Program, content, stub.as_slice()), "cold put")?;
+                dst_result(
+                    alloc,
+                    store.put(CodeClass::Program, content, stub.as_slice()),
+                    "cold put",
+                )?;
                 dst_result(alloc, store.point(CodeClass::Program, inst, content), "cold point")?;
                 let Some(lk) = store.resolved_lir_key() else {
-                    return Err(super::error::ErrorText::format(format_args!("cold id {id}: missing resolved lir key"), alloc));
+                    return Err(super::error::ErrorText::format(
+                        format_args!("cold id {id}: missing resolved lir key"),
+                        alloc,
+                    ));
                 };
                 lk
             };
@@ -3121,16 +3550,22 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
             name: ListName::of(&shape),
             tables: [ids_table, ids_table],
         };
-        let kept = keep_export_roots(&lent_build, &today, blaze_toolchain::PINNED, &walked, &tool_made);
+        let kept =
+            keep_export_roots(&lent_build, &today, blaze_toolchain::PINNED, &walked, &tool_made);
         let _ = dst_result(alloc, kept.program, "keep program root")?;
         let _ = dst_result(alloc, kept.toolchain, "keep toolchain root")?;
         let gen_before = lent_build.generation();
         if lent_build.needs_commit() {
             dst_result(alloc, codes.commit_and_pin(CodeKey(ContentId([0; 32]))), "closing commit")?;
             if lent_build.generation() > gen_before.saturating_add(1) {
-                let restored = dst_result(alloc, codes.ensure_persisted(), "post-commit ensure_persisted")?;
+                let restored =
+                    dst_result(alloc, codes.ensure_persisted(), "post-commit ensure_persisted")?;
                 if restored > 0 && lent_build.needs_commit() {
-                    dst_result(alloc, codes.commit_and_pin(CodeKey(ContentId([0; 32]))), "post-restore commit")?;
+                    dst_result(
+                        alloc,
+                        codes.commit_and_pin(CodeKey(ContentId([0; 32]))),
+                        "post-restore commit",
+                    )?;
                 }
             }
         }
@@ -3141,10 +3576,17 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
             let expected = lir_for(id);
             match dst_result(alloc, lent_build.get(&lir_cas_key), "lto read BLZLIR02")? {
                 Some(rec) if ReservedTag::Code.is(rec.tag) && rec.bytes == expected.as_slice() => {}
-                Some(_) => return Err(super::error::ErrorText::format(format_args!("id {id}: BLZLIR02 tag/bytes corrupt"), alloc)),
+                Some(_) => {
+                    return Err(super::error::ErrorText::format(
+                        format_args!("id {id}: BLZLIR02 tag/bytes corrupt"),
+                        alloc,
+                    ));
+                }
                 None => {
                     return Err(super::error::ErrorText::format(
-                        format_args!("id {id}: MissingBuiltLir — BLZLIR02 payload vanished across mid-walk concurrent GC"),
+                        format_args!(
+                            "id {id}: MissingBuiltLir — BLZLIR02 payload vanished across mid-walk concurrent GC"
+                        ),
                         alloc,
                     ));
                 }
@@ -3170,7 +3612,7 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
 
 #[test]
 fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let bump = erased.bump();
     let alloc = bump.alloc();
@@ -3179,7 +3621,8 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
     // 1. Positionless x86-64 `bzcode10` record (`ret` = 0xC3).
     let mut x64_clean = TierEmitted::new_in(alloc);
     x64_clean.code.push(0xC3);
-    let x64_clean_bytes = encode_record(&must_ok(seal_x86_64_record(x64_clean), "seal x86_64 clean"), alloc);
+    let x64_clean_bytes =
+        encode_record(&must_ok(seal_x86_64_record(x64_clean), "seal x86_64 clean"), alloc);
 
     assert!(
         is_positionless_opt_record(x64_clean_bytes.as_slice()),
@@ -3197,7 +3640,8 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
         item: 0x42,
         site: 1,
     });
-    let x64_pos_bytes = encode_record(&must_ok(seal_x86_64_record(x64_pos), "seal x86_64 pos"), alloc);
+    let x64_pos_bytes =
+        encode_record(&must_ok(seal_x86_64_record(x64_pos), "seal x86_64 pos"), alloc);
     assert!(
         !is_positionless_opt_record(x64_pos_bytes.as_slice()),
         "x86-64 bzcode10 record with unresolved position_slots must NOT enter public opt CAS"
@@ -3207,7 +3651,8 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
     //    corrupt/legacy payloads are rejected.
     let mut arm_clean = TierEmitted::new_in(alloc);
     arm_clean.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
-    let arm_clean_bytes = encode_record(&must_ok(seal_record(arm_clean), "seal arm64 clean"), alloc);
+    let arm_clean_bytes =
+        encode_record(&must_ok(seal_record(arm_clean), "seal arm64 clean"), alloc);
     assert!(is_positionless_opt_record(arm_clean_bytes.as_slice()));
 
     let mut arm_pos = TierEmitted::new_in(alloc);
@@ -3238,16 +3683,22 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
         heap.alloc(),
     );
     let lent = must_ok(open(sim, cfg, heap.alloc()), "open sim store");
-    let mut dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
+    let mut dep_typed_toolchain = {
+        let alloc = heap.alloc();
+        crate::guarded::Scratch::new(alloc)
+    };
 
     let clean_key = CasKey(ContentId::of("test x64 opt cas clean", b"k1"));
-    let saved = must_ok(persist_public_toolchain_opt_record(
-        &lent,
-        clean_key,
-        x64_clean_bytes.as_slice(),
-        &mut dep_typed_toolchain,
-        heap,
-    ), "persist x64 bzcode10");
+    let saved = must_ok(
+        persist_public_toolchain_opt_record(
+            &lent,
+            clean_key,
+            x64_clean_bytes.as_slice(),
+            &mut dep_typed_toolchain,
+            heap,
+        ),
+        "persist x64 bzcode10",
+    );
     assert!(saved, "positionless x86-64 bzcode10 must persist");
     assert_eq!(dep_typed_toolchain.as_slice(), &[clean_key]);
     let fetched = must_some(must_ok(lent.get(&clean_key), "read saved opt key"), "opt key present");
@@ -3258,13 +3709,16 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
     let puts_before_pos = lent.counts().puts;
     let pos_key = CasKey(ContentId::of("test x64 opt cas pos", b"k2"));
-    let saved_pos = must_ok(persist_public_toolchain_opt_record(
-        &lent,
-        pos_key,
-        x64_pos_bytes.as_slice(),
-        &mut dep_typed_toolchain,
-        heap,
-    ), "skip position-bearing x64 bzcode10");
+    let saved_pos = must_ok(
+        persist_public_toolchain_opt_record(
+            &lent,
+            pos_key,
+            x64_pos_bytes.as_slice(),
+            &mut dep_typed_toolchain,
+            heap,
+        ),
+        "skip position-bearing x64 bzcode10",
+    );
     assert!(!saved_pos, "position-bearing x86-64 bzcode10 must be skipped");
     assert_eq!(lent.counts().puts, puts_before_pos, "skipped record must perform zero store puts");
     assert_eq!(dep_typed_toolchain.as_slice(), &[clean_key]);
@@ -3273,9 +3727,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
 #[test]
 fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_read() {
-    use bstd::io::{Io, Limits, SimWorld};
-
-    let frame = must_ok(Frame::with_reserve(2 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(2 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let alloc = erased.bump().alloc();
     let heap = blaze_own::testing::heap();
@@ -3309,88 +3761,91 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
         producer: Some("blaze test"),
     };
     let mut exe_out = { crate::guarded::Scratch::new(alloc) };
-    let (_exported, slot_table) = must_ok({
-        blaze_export::export_records_with_slots(&prog_a, Platform::MacosArm64, &mut exe_out, alloc)
-    }, "export with slots");
-    let slot_bytes = must_ok({ must_some(slot_table, "slot table").encode(alloc) }, "encode BLZSLT01");
+    let (_exported, slot_table) = must_ok(
+        {
+            blaze_export::export_records_with_slots(
+                &prog_a,
+                Platform::MacosArm64,
+                &mut exe_out,
+                alloc,
+            )
+        },
+        "export with slots",
+    );
+    let slot_bytes =
+        must_ok({ must_some(slot_table, "slot table").encode(alloc) }, "encode BLZSLT01");
     let slot_bytes = slot_bytes;
 
     // `prog_b` changes `Panic::Abort` -> `Panic::Unwind` so `records_delta_inputs_digest` differs.
     let prog_b = RecordsProgramIn { panic: Panic::Unwind, ..prog_a };
 
-    let io = Io::simulated(SimWorld::new(505, Limits::USUAL));
-    let fs = must_some(io.fs(), "sim fs");
-    let phases = Phases::new(must_some(io.clock(), "sim clock"));
-    let workers_4 = must_some(core::num::NonZeroU32::new(4), "4 workers");
+    let dir = tempfile::tempdir_in(".").expect("output directory");
+    let path = dir.path().join("app_out");
+    let slot = dir.path().join("app_out.blaze-slots");
+    let trap = dir.path().join("bail_out");
+    let trap_slot = dir.path().join("bail_out.blaze-slots");
+    let phases = Phases::new();
 
-    io.with_test_workers(workers_4, |cx| {
-        assert_eq!(cx.workers(), 4);
-
-        must_ok(write_executable(cx, &fs, "app_out", exe_out.as_slice(), heap), "publish executable");
-        let _io_ns = must_ok(write_export_outputs_slices_send(
-            cx,
-            &fs,
-            ("app_out.blaze-slots", slot_bytes.as_slice()),
+    must_ok(
+        write_executable(path.to_str().unwrap(), exe_out.as_slice(), heap),
+        "publish executable",
+    );
+    let _io_ns = must_ok(
+        write_export_outputs_slices_send(
+            (slot.to_str().unwrap(), slot_bytes.as_slice()),
             &phases,
             shared,
-        ), "overlapped write_export_outputs_slices_send");
+        ),
+        "overlapped write_export_outputs_slices_send",
+    );
 
-        let mut read_exe = bstd::mem::Bytes::new_in(&frame, "read exe");
-        must_ok(fs.root()
-            .read_all(cx, &must_ok(Path::new("app_out"), "path"), &mut read_exe), "read app_out");
-        assert_eq!(read_exe.as_slice(), exe_out.as_slice());
+    assert_eq!(std::fs::read(&path).expect("read executable"), exe_out.as_slice());
+    assert_eq!(std::fs::read(&slot).expect("read slots"), slot_bytes.as_slice());
 
-        let mut read_slots = bstd::mem::Bytes::new_in(&frame, "read slots");
-        must_ok(fs.root()
-            .read_all(cx, &must_ok(Path::new("app_out.blaze-slots"), "path"), &mut read_slots), "read app_out.blaze-slots");
-        assert_eq!(read_slots.as_slice(), slot_bytes.as_slice());
-
-        // 2. Stage-1 early bailout causality test (Rule 23, Rule 100):
-        //    Write ONLY the valid `BLZSLT01` sidecar for `prog_a`, and place a DIRECTORY at
-        //    `bail_out` so any attempt to read `prev_binary` would fail with a hard I/O error.
-        //    Running `try_incremental_patch_link` on `prog_b` MUST bail out in Stage 1 with
-        //    `DeltaSkipNote::InputsChanged` without ever touching `bail_out`.
-        let _trap_dir = must_ok(fs
-            .root()
-            .make_dir(cx, &must_ok(Path::new("bail_out"), "dir"), Durable::No), "create trap directory at output_path");
-        let _ = must_ok(write_export_outputs_slices_send(
-            cx,
-            &fs,
-            ("bail_out.blaze-slots", slot_bytes.as_slice()),
+    // 2. Stage-1 early bailout causality test (Rule 23, Rule 100):
+    //    Write ONLY the valid `BLZSLT01` sidecar for `prog_a`, and place a DIRECTORY at
+    //    `bail_out` so any attempt to read `prev_binary` would fail with a hard I/O error.
+    //    Running `try_incremental_patch_link` on `prog_b` MUST bail out in Stage 1 with
+    //    `DeltaSkipNote::InputsChanged` without ever touching `bail_out`.
+    std::fs::create_dir(&trap).expect("create trap directory at output path");
+    let _ = must_ok(
+        write_export_outputs_slices_send(
+            (trap_slot.to_str().unwrap(), slot_bytes.as_slice()),
             &phases,
             shared,
-        ), "write bail_out sidecar");
+        ),
+        "write bail_out sidecar",
+    );
 
-        let runner = blaze_export::SequentialExportRunner;
-        let attempt = must_ok(try_incremental_patch_link(
-            cx,
-            &fs,
+    let runner = blaze_export::SequentialExportRunner;
+    let attempt = must_ok(
+        try_incremental_patch_link(
             Platform::MacosArm64,
-            "bail_out",
-            "bail_out.blaze-slots",
+            trap.to_str().unwrap(),
+            trap_slot.to_str().unwrap(),
             &prog_b,
             &frame,
             heap,
             &runner,
-        ), "Stage 1 must bail cleanly without reading trap directory at output_path");
-        match attempt {
-            IncrementalPatchAttempt::NeedFullLink { reason: DeltaSkipNote::InputsChanged } => {}
-            IncrementalPatchAttempt::NeedFullLink { reason } => {
-                panic!("expected InputsChanged Stage-1 bailout, got NeedFullLink({reason:?})");
-            }
-            IncrementalPatchAttempt::Patched { .. } => {
-                panic!("expected InputsChanged Stage-1 bailout, got Patched");
-            }
+        ),
+        "Stage 1 must bail cleanly without reading trap directory at output_path",
+    );
+    match attempt {
+        IncrementalPatchAttempt::NeedFullLink { reason: DeltaSkipNote::InputsChanged } => {}
+        IncrementalPatchAttempt::NeedFullLink { reason } => {
+            panic!("expected InputsChanged Stage-1 bailout, got NeedFullLink({reason:?})");
         }
-    });
+        IncrementalPatchAttempt::Patched { .. } => {
+            panic!("expected InputsChanged Stage-1 bailout, got Patched");
+        }
+    }
 }
 
 #[test]
 fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
     use blaze_export::{PatchCommitState, SlotTable, check};
-    use bstd::io::{Limits, SimWorld};
 
-    let frame = must_ok(Frame::with_reserve(8 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(8 << 20, blaze_mem::Tag::Other), "frame");
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
     let main = CodeSymbol::of_name("aot_image_main");
@@ -3407,129 +3862,154 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
     };
     let main_record = encode(0, 0);
     let helper_records = [encode(1, 0), encode(2, 0), encode(3, 128)];
-    let io = Io::simulated(SimWorld::new(506, Limits::USUAL));
-    let fs = must_some(io.fs(), "simulated filesystem");
-    let clock = must_some(io.clock(), "simulated clock");
-    let phases = Phases::new(must_some(io.clock(), "simulated clock"));
+    let dir = tempfile::tempdir_in(".").expect("linked outputs");
+    let phases = Phases::new();
     let workers = must_some(NonZeroU32::new(4), "four workers");
 
-    io.with_test_workers(workers, |cx| {
-        for (platform, output) in [
-            (Platform::MacosArm64, "out/macho"),
-            (Platform::LinuxArm64, "out/elf"),
-        ] {
-            let path = must_ok(Path::new(output), "executable path");
-            let slot_path = must_ok(Path::new(&std::format!("{output}{SLOTS_SIDECAR_SUFFIX}")), "sidecar path");
-            let root = fs.root();
-            let load_slots = || {
-                let mapped = must_ok(root.map_read(cx, &slot_path), "map published sidecar");
-                assert!(mapped.bytes().starts_with(b"BLZSLT01"));
-                assert_eq!(&mapped.bytes()[8..12], &3u32.to_le_bytes());
-                must_ok(SlotTable::decode(mapped.bytes(), alloc), "decode published sidecar")
+    for (platform, output) in
+        [(Platform::MacosArm64, "out/macho"), (Platform::LinuxArm64, "out/elf")]
+    {
+        let path = dir.path().join(output);
+        let slot_path = dir.path().join(std::format!("{output}{SLOTS_SIDECAR_SUFFIX}"));
+        let output = path.to_str().expect("UTF-8 output path");
+        let load_slots = || {
+            let bytes = std::fs::read(&slot_path).expect("read published sidecar");
+            assert!(bytes.starts_with(b"BLZSLT01"));
+            assert_eq!(&bytes[8..12], &3u32.to_le_bytes());
+            must_ok(SlotTable::decode(&bytes, alloc), "decode published sidecar")
+        };
+        let mut baseline = None;
+        // Repeat the cold input once to exercise the zero-write fast path.
+        for (step, helper_record) in
+            [&helper_records[0], &helper_records[0], &helper_records[1], &helper_records[2]]
+                .into_iter()
+                .enumerate()
+        {
+            let functions = [
+                RecordFunction {
+                    symbol: main,
+                    record: must_ok(read_record(main_record.as_slice()), "main record"),
+                    tier: Tier::Fast,
+                },
+                RecordFunction {
+                    symbol: helper,
+                    record: must_ok(read_record(helper_record.as_slice()), "helper record"),
+                    tier: Tier::Fast,
+                },
+            ];
+            let program = RecordsProgramIn {
+                name: "aot_image",
+                functions: &functions,
+                data: &[],
+                entry: Entry::CMain { main },
+                panic: Panic::Abort,
+                personality: None,
+                tls: None,
+                profile: None,
+                natives: None,
+                exports: &[],
+                inits: &[],
+                bootstrap_init: None,
+                symbol_names: &[],
+                producer: None,
             };
-            let mut baseline = None;
-            // Repeat the cold input once to exercise the zero-write fast path.
-            for (step, helper_record) in [
-                &helper_records[0], &helper_records[0], &helper_records[1], &helper_records[2],
-            ].into_iter().enumerate() {
-                let functions = [
-                    RecordFunction { symbol: main, record: must_ok(read_record(main_record.as_slice()), "main record"), tier: Tier::Fast },
-                    RecordFunction { symbol: helper, record: must_ok(read_record(helper_record.as_slice()), "helper record"), tier: Tier::Fast },
-                ];
-                let program = RecordsProgramIn {
-                    name: "aot_image",
-                    functions: &functions,
-                    data: &[],
-                    entry: Entry::CMain { main },
-                    panic: Panic::Abort,
-                    personality: None,
-                    tls: None,
-                    profile: None,
-                    natives: None,
-                    exports: &[],
-                    inits: &[],
-                    bootstrap_init: None,
-                    symbol_names: &[],
-                    producer: None,
-                };
-                let linked = must_ok(link_export_program(
-                    cx, &fs, workers, &clock, platform, output, &program,
-                    blaze_export::IncrementalLayoutConfig::PADDED, 4,
-                    phases.now(), blaze_api::LinkMode::Incremental, &phases, &blaze_cli_core::status::Unwatched, &frame, heap,
-                ), "link and publish AOT executable");
-                assert_eq!(linked.link_times.aot_full_relink_count, u64::from(step == 0));
-                if step == 0 {
-                    assert!(linked.link_times.aot_parallel_mmap_atoms > 0);
-                    assert!(matches!(linked.delta_report, DeltaLinkReport::FullLink { reason: DeltaSkipNote::NoBaseline }));
-                } else {
-                    let patched = usize::from(step >= 2);
-                    let relocated = usize::from(step == 3);
-                    assert_eq!(linked.link_times.aot_in_place_patched_atoms, u64::from(step >= 2));
-                    assert!(matches!(
-                        linked.delta_report,
-                        DeltaLinkReport::Patched { patched_fns, relocated_fns, .. }
-                            if patched_fns == patched && relocated_fns == relocated
-                    ));
-                    if step == 1 {
-                        assert!(linked.next_slot_table_bytes.is_none());
-                    }
-                    if step >= 2 && platform.is_linux() {
-                        assert_eq!(load_slots().commit_state(), PatchCommitState::InProgress);
-                    }
+            let linked = must_ok(
+                link_export_program(
+                    workers,
+                    platform,
+                    output,
+                    &program,
+                    blaze_export::IncrementalLayoutConfig::PADDED,
+                    4,
+                    phases.now(),
+                    blaze_api::LinkMode::Incremental,
+                    &phases,
+                    &blaze_cli_core::status::Unwatched,
+                    &frame,
+                    heap,
+                ),
+                "link and publish AOT executable",
+            );
+            assert_eq!(linked.link_times.aot_full_relink_count, u64::from(step == 0));
+            if step == 0 {
+                assert!(linked.link_times.aot_parallel_mmap_atoms > 0);
+                assert!(matches!(
+                    linked.delta_report,
+                    DeltaLinkReport::FullLink { reason: DeltaSkipNote::NoBaseline }
+                ));
+            } else {
+                let patched = usize::from(step >= 2);
+                let relocated = usize::from(step == 3);
+                assert_eq!(linked.link_times.aot_in_place_patched_atoms, u64::from(step >= 2));
+                assert!(matches!(
+                    linked.delta_report,
+                    DeltaLinkReport::Patched { patched_fns, relocated_fns, .. }
+                        if patched_fns == patched && relocated_fns == relocated
+                ));
+                if step == 1 {
+                    assert!(linked.next_slot_table_bytes.is_none());
                 }
-                // The executable must be present before the clean sidecar is published.
-                let mapped = must_ok(root.map_read(cx, &path), "map linked executable");
-                let image = mapped.bytes();
-                if platform.is_linux() {
-                    must_ok(check::elf(image), "valid ELF");
-                } else {
-                    must_ok(check::macho(image), "valid signed Mach-O");
-                }
-                must_ok(write_export_outputs(cx, &fs, &linked, &phases, heap), "publish clean sidecar");
-                let slots = load_slots();
-                assert_eq!(slots.platform(), platform);
-                assert_eq!(slots.commit_state(), PatchCommitState::Clean);
-                assert_eq!(slots.image_len(), must_ok(u64::try_from(image.len()), "image length fits u64"));
-                let slot = must_some(slots.slot_of(helper), "helper slot");
-                let start = must_ok(usize::try_from(slot.at), "slot offset fits usize");
-                let first_instruction = u32::from_le_bytes(must_ok(image[start..][..4].try_into(), "instruction"));
-                let value = [1, 1, 2, 3][step];
-                assert_eq!(first_instruction, 0x5280_0000 | (value << 5));
-
-                if step == 0 {
-                    baseline = Some((*slot, slots.generation()));
-                }
-                let (original, generation) = must_some(baseline, "cold baseline");
-                let edits = must_ok(u64::try_from(step.saturating_sub(1)), "edit count fits u64");
-                assert_eq!(slots.generation(), generation + edits);
-                assert_eq!(slot.home_at, original.home_at);
-                if step < 3 {
-                    assert_eq!(slot.at, original.at);
-                } else {
-                    assert!(slot.code_len > original.slot_cap);
-                    assert!(slots.overflow_range().contains(&slot.at));
-                    let home = &image[must_ok(usize::try_from(slot.home_at), "home offset fits usize")..];
-                    let adrp = u32::from_le_bytes(must_ok(home[..4].try_into(), "adrp"));
-                    let ldr = u32::from_le_bytes(must_ok(home[4..8].try_into(), "ldr"));
-                    assert_eq!(adrp & 0x9F00_001F, 0x9000_0010);
-                    assert_eq!(ldr & 0xFFC0_03FF, 0xF940_0210);
-                    assert_eq!(home[8..12], 0xD61F_0200u32.to_le_bytes()); // br x16
-                    let imm = ((adrp >> 5) & 0x7_FFFF) << 2 | ((adrp >> 29) & 3);
-                    let pages = i64::from(i32::from_le_bytes((imm << 11).to_le_bytes()) >> 11);
-                    let delta = pages * 4096 + i64::from((ldr >> 10) & 0xFFF) * 8;
-                    assert_eq!((slot.home_at & !4095).checked_add_signed(delta), Some(slot.got_at));
-                    let (at, mask) = if platform.is_linux() {
-                        (slot.rela_at + 16, u64::MAX)
-                    } else {
-                        (slot.got_at, 0x000F_FFFF_FFFF)
-                    };
-                    let offset = must_ok(usize::try_from(at), "GOT offset fits usize");
-                    let target = u64::from_le_bytes(must_ok(image[offset..][..8].try_into(), "GOT target"));
-                    assert_eq!(target & mask, slot.at);
+                if step >= 2 && platform.is_linux() {
+                    assert_eq!(load_slots().commit_state(), PatchCommitState::InProgress);
                 }
             }
+            // The executable must be present before the clean sidecar is published.
+            let image = std::fs::read(&path).expect("read linked executable");
+            if platform.is_linux() {
+                must_ok(check::elf(&image), "valid ELF");
+            } else {
+                must_ok(check::macho(&image), "valid signed Mach-O");
+            }
+            must_ok(write_export_outputs(&linked, &phases, heap), "publish clean sidecar");
+            let slots = load_slots();
+            assert_eq!(slots.platform(), platform);
+            assert_eq!(slots.commit_state(), PatchCommitState::Clean);
+            assert_eq!(
+                slots.image_len(),
+                must_ok(u64::try_from(image.len()), "image length fits u64")
+            );
+            let slot = must_some(slots.slot_of(helper), "helper slot");
+            let start = must_ok(usize::try_from(slot.at), "slot offset fits usize");
+            let first_instruction =
+                u32::from_le_bytes(must_ok(image[start..][..4].try_into(), "instruction"));
+            let value = [1, 1, 2, 3][step];
+            assert_eq!(first_instruction, 0x5280_0000 | (value << 5));
+
+            if step == 0 {
+                baseline = Some((*slot, slots.generation()));
+            }
+            let (original, generation) = must_some(baseline, "cold baseline");
+            let edits = must_ok(u64::try_from(step.saturating_sub(1)), "edit count fits u64");
+            assert_eq!(slots.generation(), generation + edits);
+            assert_eq!(slot.home_at, original.home_at);
+            if step < 3 {
+                assert_eq!(slot.at, original.at);
+            } else {
+                assert!(slot.code_len > original.slot_cap);
+                assert!(slots.overflow_range().contains(&slot.at));
+                let home =
+                    &image[must_ok(usize::try_from(slot.home_at), "home offset fits usize")..];
+                let adrp = u32::from_le_bytes(must_ok(home[..4].try_into(), "adrp"));
+                let ldr = u32::from_le_bytes(must_ok(home[4..8].try_into(), "ldr"));
+                assert_eq!(adrp & 0x9F00_001F, 0x9000_0010);
+                assert_eq!(ldr & 0xFFC0_03FF, 0xF940_0210);
+                assert_eq!(home[8..12], 0xD61F_0200u32.to_le_bytes()); // br x16
+                let imm = ((adrp >> 5) & 0x7_FFFF) << 2 | ((adrp >> 29) & 3);
+                let pages = i64::from(i32::from_le_bytes((imm << 11).to_le_bytes()) >> 11);
+                let delta = pages * 4096 + i64::from((ldr >> 10) & 0xFFF) * 8;
+                assert_eq!((slot.home_at & !4095).checked_add_signed(delta), Some(slot.got_at));
+                let (at, mask) = if platform.is_linux() {
+                    (slot.rela_at + 16, u64::MAX)
+                } else {
+                    (slot.got_at, 0x000F_FFFF_FFFF)
+                };
+                let offset = must_ok(usize::try_from(at), "GOT offset fits usize");
+                let target =
+                    u64::from_le_bytes(must_ok(image[offset..][..8].try_into(), "GOT target"));
+                assert_eq!(target & mask, slot.at);
+            }
         }
-    });
+    }
 }
 
 #[test]
@@ -3544,7 +4024,7 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
 
     use crate::store::plain_place::{Facts, config, open};
 
-    let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
+    let frame = must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "frame");
     let erased = Erased::new(&frame);
     let alloc = erased.bump().alloc();
     let heap = blaze_own::testing::heap();
@@ -3564,21 +4044,26 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     let walk = Walk::new_in(heap.alloc());
     let producer = blaze_ids::producer::Producers::for_tests(b"tls-test")
         .get::<blaze_ids::producer::CodeBuilder>();
-    let isa = blaze_emit::Isa {
-        arch: blaze_emit::Arch::X86_64,
-        os: blaze_emit::Os::Linux,
-        lse: false,
-    };
-    let builder: Builder = must_ok(crate::run_parent::builder_for(
-        "2024",
-        OverflowChecks::Off,
-        blaze_ladder::panic_strategy::of_profile(blaze_manifest::layout::panic::ProfilePanic::Abort),
-        producer,
-        isa,
-    ), "x86_64 builder");
+    let isa =
+        blaze_emit::Isa { arch: blaze_emit::Arch::X86_64, os: blaze_emit::Os::Linux, lse: false };
+    let builder: Builder = must_ok(
+        crate::run_parent::builder_for(
+            "2024",
+            OverflowChecks::Off,
+            blaze_ladder::panic_strategy::of_profile(
+                blaze_manifest::layout::panic::ProfilePanic::Abort,
+            ),
+            producer,
+            isa,
+        ),
+        "x86_64 builder",
+    );
 
     let gets_before = lent.counts().gets;
-    let res = must_ok(emit_tls_specials_if_row_present(&walk, 0, &mut codes, &builder, &frame, heap), "emit_tls_specials_if_row_present");
+    let res = must_ok(
+        emit_tls_specials_if_row_present(&walk, 0, &mut codes, &builder, &frame, heap),
+        "emit_tls_specials_if_row_present",
+    );
     assert!(res.is_none(), "empty walk without ThreadLocal rows must defer TLS special emission");
     assert_eq!(lent.counts().gets, gets_before, "fast TLS row check must perform zero CAS reads");
 
@@ -3589,14 +4074,16 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
 
     let mut plain_x64 = TierEmitted::new_in(alloc);
     plain_x64.code.push(0xC3);
-    let plain_bytes = encode_record(&must_ok(seal_x86_64_record(plain_x64), "seal plain x64"), alloc);
+    let plain_bytes =
+        encode_record(&must_ok(seal_x86_64_record(plain_x64), "seal plain x64"), alloc);
     assert!(!code_touches_tls(&must_ok(read_record(plain_bytes.as_slice()), "view"), getter, desc));
 
     let mut getter_x64 = TierEmitted::new_in(alloc);
     getter_x64.code.push(0xC3);
     getter_x64.targets.push(Target { space: Space::Func, symbol: getter });
     must_ok(declare_record(&mut getter_x64, &TestBuildDeclares), "declare");
-    let getter_bytes = encode_record(&must_ok(seal_x86_64_record(getter_x64), "seal getter x64"), alloc);
+    let getter_bytes =
+        encode_record(&must_ok(seal_x86_64_record(getter_x64), "seal getter x64"), alloc);
     assert!(code_touches_tls(&must_ok(read_record(getter_bytes.as_slice()), "view"), getter, desc));
 
     let mut desc_x64 = TierEmitted::new_in(alloc);
@@ -3605,216 +4092,4 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     must_ok(declare_record(&mut desc_x64, &TestBuildDeclares), "declare");
     let desc_bytes = encode_record(&must_ok(seal_x86_64_record(desc_x64), "seal desc x64"), alloc);
     assert!(code_touches_tls(&must_ok(read_record(desc_bytes.as_slice()), "view"), getter, desc));
-}
-#[test]
-fn export_target_completeness_reuses_typing_and_checks_dead_bodies() {
-    let output = export_completeness_fixture(
-        "fn unreachable() -> u32 { 99 }",
-        true,
-        Some(crate::engine_check::CheckDemand::AllWorkspaceBodies),
-    );
-    assert!(!output.is_empty(), "export did not publish an executable");
-
-    #[cfg(unix)]
-    {
-        use bstd::procs::{ParentDeath, RunSpec, Streams};
-        let dir = tempfile::Builder::new().prefix("blaze-completeness-").tempdir().unwrap();
-        let io = must_ok(bstd::test::native(dir.path()), "native executable test world");
-        let cx = must_ok(io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME), "execution cx");
-        let fs = must_ok(io.need_fs(), "execution fs");
-        let at = must_ok(Path::new("app"), "executable path");
-        must_ok(fs.root().publish(&cx, &at, Content::bytes(&output), Durable::No), "write linked executable");
-        must_ok(fs.root().set_mode(&cx, &at, bstd::fs::FileMode::EXECUTABLE, Durable::No), "mark executable");
-        let program = dir.path().join("app");
-        let host = must_ok(io.need_host(), "execution host");
-        let spawner = must_ok(host.spawner(), "spawner");
-        let spec = RunSpec {
-            program: must_some(program.to_str(), "executable path UTF-8"),
-            arg0: None,
-            args: &[],
-            env: &[],
-            dir: must_some(dir.path().to_str(), "test directory UTF-8"),
-            streams: Streams::INHERIT,
-            own_group: true,
-            parent_death: ParentDeath::STRONGEST,
-        };
-        let started = must_ok(spawner.start(&cx, &spec), "execute linked binary");
-        match must_ok(started.child.wait(cx.deadline()), "wait for linked binary") {
-            bstd::procs::Waited::Ended(exit) => assert_eq!(exit, bstd::procs::Exit::Exited(37)),
-            bstd::procs::Waited::Running(child) => {
-                drop(child);
-                panic!("linked executable exceeded the test deadline");
-            }
-        }
-    }
-
-    for bad_body in [
-        "fn bad_type() { let _: u32 = \"nope\"; }",
-        "struct Owned(u32); fn bad_borrow() { let s = Owned(0); let a = s; let b = s; let _ = (a, b); }",
-        "fn outer() { fn bad_type() { let _: u32 = \"nope\"; } }",
-        "const BAD: u32 = \"nope\";",
-    ] {
-        assert!(
-            export_completeness_fixture(
-                bad_body,
-                false,
-                Some(crate::engine_check::CheckDemand::AllWorkspaceBodies),
-            )
-            .is_empty()
-        );
-    }
-
-    // Default `CheckDemand::ReachableFromEntry` for `blaze build`: dead uncalled functions are
-    // skipped without draining the whole crate, while the reachable executable builds cleanly.
-    let reachable_only = export_completeness_fixture(
-        "fn dead_unreachable() { let _: u32 = \"nope\"; }",
-        true,
-        None,
-    );
-    assert!(
-        !reachable_only.is_empty(),
-        "default ReachableFromEntry export must skip unreachable dead bodies"
-    );
-}
-
-fn export_completeness_fixture(
-    extra: &str,
-    succeeds: bool,
-    demand_override: Option<crate::engine_check::CheckDemand<'static>>,
-) -> bstd::test::List<u8> {
-    use bstd::fs::{Content, Durable};
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::{Bytes, TASK_FRAME};
-    use bstd::path::Path;
-    use bstd::test::BUDGET;
-
-    // Supply the SDK identity through Standing's existing seam: the host SDK resolver
-    // reads real files, while this export's stubs belong to the simulated filesystem.
-    let sdk = must_ok(blaze_apple_sdk::resolve(
-        Some("/sdk"),
-        || -> Result<&'static str, blaze_apple_sdk::XcrunFailed<'static>> { panic!("fixture supplies SDKROOT") },
-        |_| -> Result<&'static str, blaze_apple_sdk::Unread<'static>> { Ok(r#"{"Version": "15.2"}"#) },
-        |_| -> Result<&'static str, blaze_apple_sdk::Unread<'static>> {
-            Ok("<plist><dict><key>ProductBuildVersion</key><string>24C101</string></dict></plist>")
-        },
-    ), "fixture SDK identity");
-    let tbd = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n...\n";
-    let mut world = SimWorld::new(89, Limits::USUAL);
-    world.env.push(("HOME".into(), "/h".into()));
-    world.env.push(("SDKROOT".into(), "/sdk".into()));
-    let io = Io::simulated(world);
-    let heap = blaze_own::testing::heap();
-    let cx = must_ok(io.cx(BUDGET, TASK_FRAME), "cx");
-    let fs = must_ok(io.need_fs(), "fs");
-    const CFG: &[(&str, Option<&str>)] = if cfg!(target_os = "macos") {
-        &[("panic", Some("abort")), ("target_os", Some("macos")), ("unix", None)]
-    } else if cfg!(target_os = "windows") {
-        &[("panic", Some("abort")), ("target_os", Some("windows")), ("windows", None)]
-    } else {
-        &[("panic", Some("abort")), ("target_os", Some("linux")), ("unix", None)]
-    };
-    let (toolchain, shelf) = blaze_world::fixture::shelf(
-        crate::graph::TRIPLE, blaze_world::fixture::STD, CFG, heap.alloc(),
-    );
-    let write = |path: &str, bytes: &[u8]| {
-        let path = must_ok(Path::new(path), "path");
-        must_ok(fs.root().publish(&cx, &path, Content::bytes(bytes), Durable::No), "publish fixture");
-    };
-    for name in ["libSystem.tbd", "libSystem.B.tbd", "libc.tbd", "libm.tbd", "libiconv.tbd"] {
-        let path = blaze_own::text::format(heap.alloc(), format_args!("sdk/usr/lib/{name}"));
-        write(path.as_str(), tbd);
-    }
-    for (name, bytes) in shelf {
-        let path = blaze_own::text::format(
-            heap.alloc(),
-            format_args!("h/{}/{}", crate::toolchain::SHELF, name.as_str()),
-        );
-        write(path.as_str(), &bytes);
-    }
-    write("ws/Cargo.toml", b"[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[profile.release]\npanic = \"abort\"\n");
-    write("ws/Cargo.lock", b"version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n");
-    let mut source = String::from_str_in(
-        "#![no_main]\n#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { reached() }\nfn reached() -> i32 { 37 }\n",
-        heap.alloc(),
-    );
-    source.push_str(extra);
-    source.push_str("\n");
-    write("ws/src/main.rs", source.as_bytes());
-    let mut rng = must_ok(io.need_rng(), "rng");
-    let out = must_ok(io.need_out(), "out");
-    let err = must_ok(io.need_err(), "err");
-    let host = must_ok(io.need_host(), "host");
-    let env = io.env();
-    let mut phases = crate::phases::Phases::new(must_ok(io.need_clock(), "clock"));
-    let mut flags = crate::Flags::empty();
-    flags.dir = Some("ws");
-    flags.offline = true;
-    let started = phases.now();
-    let result = crate::engine_check::with_test_toolchain(toolchain, || {
-        check_for_start(
-            &cx, None, &fs, env.as_ref(), None, &host, &mut rng, &out, &err,
-            &mut phases, heap, &flags, true, crate::engine_check::StartScope::Export(flags.select), None, None,
-            |mut standing, phases, _| {
-                assert!(standing.defer_target_bodies);
-                assert_eq!(standing.eager_target_bodies_skipped, 3);
-                assert_eq!(standing.bodies_skipped_unreachable, 0);
-                assert!(standing.demand.is_reachable_only());
-                if let Some(demand) = demand_override {
-                    standing.demand = demand;
-                }
-                let expect_full_drain =
-                    matches!(standing.demand, crate::engine_check::CheckDemand::AllWorkspaceBodies);
-                assert_eq!(standing.errors, 0);
-                assert_eq!(standing.failures, 0);
-                let picked = must_some(standing.picked, "export target");
-                standing.place.sdk = Ok(sdk);
-                let summary = must_some(export_program(
-                    &cx,
-                    standing,
-                    &picked,
-                    &fs,
-                    Some("export-app"),
-                    must_some(TargetTriple::host(), "supported host"),
-                    false,
-                    false,
-                    crate::code_pool::FailurePolicy::KeepGoing,
-                    select_incremental_layout(false, true),
-                    blaze_api::LinkMode::Incremental,
-                    blaze_api::LtoMode::Thin,
-                    None,
-                    started,
-                    phases,
-                    &blaze_cli_core::status::Unwatched,
-                )?, "export with replay disabled");
-                if expect_full_drain {
-                    assert_eq!(summary.completeness.target_bodies_total, 3);
-                    assert_eq!(summary.completeness.errors, 0);
-                    assert_eq!(summary.completeness.timed_out, 0);
-                    assert_eq!(summary.completeness.claimed_and_typed + summary.completeness.reused, 3);
-                    assert!(summary.shared_front_stats.typed_hits > 0);
-                    assert_eq!(summary.bodies_checked, 3);
-                    assert_eq!(summary.bodies_skipped_unreachable, 0);
-                } else {
-                    assert_eq!(summary.completeness.target_bodies_total, 0);
-                    assert_eq!(summary.bodies_checked, 2);
-                    assert_eq!(summary.bodies_skipped_unreachable, 1);
-                }
-                Ok(())
-            },
-        )
-    });
-    let mut bytes = Bytes::new_in(cx.frame(), "linked executable");
-    let read = fs.root().read_all(&cx, &must_ok(Path::new("export-app"), "output path"), &mut bytes);
-    if succeeds {
-        must_ok(result, "export succeeded");
-        must_ok(read, "published binary");
-    } else {
-        let why = must_err(result, "bad unreachable body must fail export");
-        let text = blaze_own::text::format(heap.alloc(), format_args!("{why}"));
-        drop(why);
-        assert!(text.contains("target completeness check failed"), "{}", text.as_str());
-        let read_err = must_err(read, "failed export published a binary");
-        drop(read_err);
-    }
-    bstd::test::collect(bytes.as_slice().iter().copied())
 }

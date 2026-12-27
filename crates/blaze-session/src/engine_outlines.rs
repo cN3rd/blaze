@@ -18,7 +18,6 @@
 
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
-use core::convert::Infallible;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::alloc::Global;
 
@@ -29,11 +28,9 @@ use blaze_scope::resolve::SharedOutline;
 use blaze_surface::Edition;
 use blaze_zir::Extensions;
 use blaze_zir::file_items::Outline;
-use bstd::clock::Clock;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::{Bytes, Frame, Tag};
-use bstd::task::Class;
+use std::time::Instant as Clock;
+use blaze_mem::{Frame, Tag};
+use std::path::Path;
 
 use crate::engine_tasks::Outlined;
 use crate::job_texts::SyncPacks;
@@ -211,7 +208,6 @@ struct PreparseWorkItem {
 
 #[expect(clippy::too_many_arguments, reason = "pack discovery worker helper")]
 fn discover_one_tree(
-    worker_cx: &Cx,
     tree: usize,
     packs: SyncPacks<'_>,
     pack_targets_slice: &[CrateTarget<'_>],
@@ -222,7 +218,7 @@ fn discover_one_tree(
 ) {
     let view = match packs {
         SyncPacks::Open(views) => views.get(tree.checked_sub(1).unwrap_or(usize::MAX)).copied(),
-        SyncPacks::SyncLazy(lazy, fs) => lazy.tree(worker_cx, fs, scratch, tree),
+        SyncPacks::SyncLazy(lazy) => lazy.tree(scratch, tree),
     };
     let Some(view) = view else { return };
     let lo = pack_targets_slice.partition_point(|t| t.tree < tree);
@@ -252,11 +248,10 @@ fn discover_one_tree(
 
 #[expect(clippy::too_many_arguments, reason = "wave-0 outline worker helper")]
 fn parse_one_work_item(
-    worker_cx: &Cx,
     item: &PreparseWorkItem,
     packs: SyncPacks<'_>,
     corrected: &[(u32, &str, &str)],
-    root: &Dir<ReadWrite>,
+    root: &Path,
     scratch: &Frame,
     cache: &PreparsedOutlines,
     heap: SharedAlloc<'static>,
@@ -272,20 +267,16 @@ fn parse_one_work_item(
         Some(text)
     } else if item.tree == 0 {
         match packs {
-            SyncPacks::SyncLazy(lazy, _) => lazy
-                .read_checkout(worker_cx, root, inner)
-                .ok()
-                .and_then(|(_, entry)| entry.as_str()),
+            SyncPacks::SyncLazy(lazy) => lazy.read_checkout(root, inner).1.as_str(),
             SyncPacks::Open(_) => {
                 if crate::sweep::split_above(inner).is_none()
                     && inner.split('/').any(|part| part == ".." || part == ".")
                 {
                     None
                 } else {
-                    let mut bytes = Bytes::new_in(scratch, "names wave-0 checkout preparse");
-                    if crate::sweep::read_checkout_file(worker_cx, root, inner, &mut bytes).is_ok() {
-                        let held = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(bytes, scratch));
-                        core::str::from_utf8(held.as_slice()).ok()
+                    let mut bytes = std::vec::Vec::new();
+                    if crate::sweep::read_checkout_file(root, inner, &mut bytes).is_ok() {
+                        core::str::from_utf8(scratch.alloc_slice_copy(&bytes)).ok()
                     } else {
                         None
                     }
@@ -294,7 +285,7 @@ fn parse_one_work_item(
         }
     } else {
         match packs {
-            SyncPacks::SyncLazy(lazy, fs) => lazy.read_str(worker_cx, fs, scratch, item.tree, inner),
+            SyncPacks::SyncLazy(lazy) => lazy.read_str(scratch, item.tree, inner),
             SyncPacks::Open(views) => views
                 .get(item.tree.checked_sub(1).unwrap_or(usize::MAX))
                 .and_then(|view| view.read_str_slice(inner, scratch).ok().flatten()),
@@ -328,7 +319,7 @@ fn parse_one_work_item(
     }
 }
 
-/// Output of the Wave-0 parallel all-crate pre-pass: per-crate discovered source byte weights
+/// Output of the Wave-0 all-crate pre-pass: per-crate discovered source byte weights
 /// (feeding Graham/Hu Critical-Path + LPT priority scheduling) plus pre-pass telemetry.
 pub(crate) struct PreparseOutcome {
     /// Total discovered `.rs` source bytes per crate index (`0..crates.len()`).
@@ -336,22 +327,21 @@ pub(crate) struct PreparseOutcome {
     pub(crate) stats: PreparseStats,
 }
 
-/// Wave-0 speculative parallel source + ZIR outline pre-pass across all `target_crates` at $t = 0$.
+/// Wave-0 speculative source + ZIR outline pre-pass across all `target_crates` at $t = 0$.
 ///
-/// Opens source packs in parallel across all workers, enumerates `.rs` files per crate, sums
-/// per-crate LPT source bytes, sorts files LPT heaviest-first, and parses ZIR [`SharedOutline`]s
-/// concurrently into `cache` (content-keyed by `(ContentId, Edition, Extensions)`).
+/// Opens source packs, enumerates `.rs` files per crate, sums per-crate LPT source bytes,
+/// sorts files LPT heaviest-first, and parses ZIR [`SharedOutline`]s into `cache`
+/// (content-keyed by `(ContentId, Edition, Extensions)`).
 #[expect(clippy::too_many_arguments, reason = "Wave-0 pre-pass handles, each explicitly named")]
 pub(crate) fn preparse_world_outlines(
-    cx: &Cx,
     crates: &[blaze_world::Crate<'_>],
     target_crates: &[usize],
     packs: SyncPacks<'_>,
     corrected: &[(u32, &str, &str)],
-    root: &Dir<ReadWrite>,
+    root: &Path,
     outlined: &[Outlined<'_>],
-    workers: core::num::NonZeroU32,
-    clock: &Clock,
+    _workers: core::num::NonZeroU32,
+    _clock: &Clock,
     cache: &PreparsedOutlines,
     heap: SharedAlloc<'static>,
 ) -> Result<PreparseOutcome, crate::CliError> {
@@ -359,9 +349,7 @@ pub(crate) fn preparse_world_outlines(
     if target_crates.is_empty() || crates.is_empty() {
         return Ok(PreparseOutcome { crate_source_bytes, stats: cache.stats() });
     }
-    let span = cx.span("engine: names wave-0 parallel outline pre-pass");
-    let started = clock.now();
-    let par_workers = usize::try_from(workers.get().min(span.workers())).unwrap_or(1);
+    let started = Clock::now();
 
     // 1. Collect crate targets and group pack trees for parallel pack open + entry discovery.
     let mut pack_targets: Vec<CrateTarget<'_>, Global> = Vec::with_capacity_in(target_crates.len(), Global);
@@ -389,82 +377,19 @@ pub(crate) fn preparse_world_outlines(
     unique_trees.dedup();
     pack_targets.sort_unstable_by_key(|t| (t.tree, t.crate_idx));
 
-    // 2. Phase 0a: Open packs and discover `.rs` entries in parallel across all workers
-    //    (zero serial pack-open loop: `Max`, never `Sum`).
+    // 2. Phase 0a: Open packs and discover `.rs` entries.
     let mut work: Vec<PreparseWorkItem, Global> = Vec::new_in(Global);
     if !unique_trees.is_empty() {
-        let trees_slice = unique_trees.as_slice();
-        let pack_targets_slice = pack_targets.as_slice();
-        let next_tree = AtomicUsize::new(0);
-        let next_tree_ref = &next_tree;
-
-        if par_workers > 1 && trees_slice.len() > 1 {
-            let scope = span.scope();
-            scope.narrow_workers(workers, Class::Foreground);
-            let helpers = par_workers.saturating_sub(1).min(trees_slice.len().saturating_sub(1));
-            let mut jobs = Vec::with_capacity_in(helpers, Global);
-            for _ in 0..helpers {
-                jobs.push(scope.may_overlap("names: wave-0 discover pack outlines", 1 << 20, move |worker_cx: &Cx| {
-                    let mut local_work = Vec::new_in(Global);
-                    let mut local_bytes = Vec::new_in(Global);
-                    let mut scratch = Frame::new(Tag::Nameres).ok();
-                    loop {
-                        let idx = next_tree_ref.fetch_add(1, Ordering::Relaxed);
-                        let Some(&tree) = trees_slice.get(idx) else { break };
-                        let frame_ref = scratch.as_ref().unwrap_or_else(|| worker_cx.frame());
-                        discover_one_tree(worker_cx, tree, packs, pack_targets_slice, frame_ref, heap, &mut local_work, &mut local_bytes);
-                        if let Some(frame) = scratch.as_mut() {
-                            frame.reset();
-                        }
-                    }
-                    Ok::<_, Infallible>((local_work, local_bytes))
-                }));
-            }
-            let mut caller_bytes = Vec::new_in(Global);
-            let mut caller_scratch = Frame::new(Tag::Nameres).ok();
-            loop {
-                let idx = next_tree_ref.fetch_add(1, Ordering::Relaxed);
-                let Some(&tree) = trees_slice.get(idx) else { break };
-                let frame_ref = caller_scratch.as_ref().unwrap_or_else(|| span.frame());
-                discover_one_tree(&span, tree, packs, pack_targets_slice, frame_ref, heap, &mut work, &mut caller_bytes);
-                if let Some(frame) = caller_scratch.as_mut() {
-                    frame.reset();
-                }
-            }
-            for (crate_idx, bytes) in caller_bytes {
-                if let Some(slot) = crate_source_bytes.get_mut(crate_idx) {
-                    *slot = slot.saturating_add(bytes);
-                }
-            }
-            let mut joined = Ok(());
-            for job in jobs {
-                let result = job.join(&span).map(|(local_work, local_bytes)| {
-                    for item in local_work {
-                        work.push(item);
-                    }
-                    for (crate_idx, bytes) in local_bytes {
-                        if let Some(slot) = crate_source_bytes.get_mut(crate_idx) {
-                            *slot = slot.saturating_add(bytes);
-                        }
-                    }
-                });
-                joined = crate::engine_names::join_stop(joined, result.map_err(crate::CliError::Pool));
-            }
-            crate::engine_names::join_stop(joined, scope.join(&span).map_err(crate::CliError::Pool))?;
-        } else {
-            let mut local_bytes = Vec::new_in(Global);
-            let mut scratch = Frame::new(Tag::Nameres).ok();
-            for &tree in trees_slice {
-                let frame_ref = scratch.as_ref().unwrap_or_else(|| span.frame());
-                discover_one_tree(&span, tree, packs, pack_targets_slice, frame_ref, heap, &mut work, &mut local_bytes);
-                if let Some(frame) = scratch.as_mut() {
-                    frame.reset();
-                }
-            }
-            for (crate_idx, bytes) in local_bytes {
-                if let Some(slot) = crate_source_bytes.get_mut(crate_idx) {
-                    *slot = slot.saturating_add(bytes);
-                }
+        let mut local_bytes = Vec::new_in(Global);
+        let mut scratch = Frame::new(Tag::Nameres)
+            .map_err(|_| crate::CliError::Text { what: "names preparse frame could not be reserved" })?;
+        for &tree in unique_trees.iter() {
+            discover_one_tree(tree, packs, &pack_targets, &scratch, heap, &mut work, &mut local_bytes);
+            let _ = scratch.reset();
+        }
+        for (crate_idx, bytes) in local_bytes {
+            if let Some(slot) = crate_source_bytes.get_mut(crate_idx) {
+                *slot = slot.saturating_add(bytes);
             }
         }
     }
@@ -543,70 +468,19 @@ pub(crate) fn preparse_world_outlines(
     }
     work.truncate(capped_len);
 
-    // 3. Phase 0b: Parallel read + ZIR outline across all workers with atomic work-stealing.
+    // 3. Phase 0b: read and ZIR outline bounded source files.
     let parsed_files = AtomicU64::new(0);
     let parsed_bytes = AtomicU64::new(0);
-    let work_slice = work.as_slice();
-    let next_item = AtomicUsize::new(0);
-    let next_item_ref = &next_item;
-    let parsed_files_ref = &parsed_files;
-    let parsed_bytes_ref = &parsed_bytes;
-
-    if !work_slice.is_empty() {
-        if par_workers > 1 && work_slice.len() > 1 {
-            let scope = span.scope();
-            scope.narrow_workers(workers, Class::Foreground);
-            let helpers = par_workers.saturating_sub(1).min(work_slice.len().saturating_sub(1));
-            let mut jobs = Vec::with_capacity_in(helpers, Global);
-            // A stolen checkout read must see the same virtual files as the caller.
-            let checkout = crate::source_tree::CheckoutBinding::capture();
-            for _ in 0..helpers {
-                let worker_checkout = checkout.clone();
-                // The lazy checkout cache reads a whole file into worker_cx.frame(), separate
-                // from parser scratch. A short frame caches the read failure for later stages.
-                jobs.push(scope.may_overlap("names: wave-0 preparse outline", bstd::mem::TASK_FRAME, move |worker_cx: &Cx| {
-                    let _checkout = worker_checkout.enter();
-                    let mut scratch = Frame::new(Tag::Nameres).ok();
-                    loop {
-                        let idx = next_item_ref.fetch_add(1, Ordering::Relaxed);
-                        let Some(item) = work_slice.get(idx) else { break };
-                        let frame_ref = scratch.as_ref().unwrap_or_else(|| worker_cx.frame());
-                        parse_one_work_item(worker_cx, item, packs, corrected, root, frame_ref, cache, heap, parsed_files_ref, parsed_bytes_ref);
-                        if let Some(frame) = scratch.as_mut() {
-                            frame.reset();
-                        }
-                    }
-                    Ok::<_, Infallible>(())
-                }));
-            }
-            let mut caller_scratch = Frame::new(Tag::Nameres).ok();
-            loop {
-                let idx = next_item_ref.fetch_add(1, Ordering::Relaxed);
-                let Some(item) = work_slice.get(idx) else { break };
-                let frame_ref = caller_scratch.as_ref().unwrap_or_else(|| span.frame());
-                parse_one_work_item(&span, item, packs, corrected, root, frame_ref, cache, heap, parsed_files_ref, parsed_bytes_ref);
-                if let Some(frame) = caller_scratch.as_mut() {
-                    frame.reset();
-                }
-            }
-            let mut joined = Ok(());
-            for job in jobs {
-                joined = crate::engine_names::join_stop(joined, job.join(&span).map_err(crate::CliError::Pool));
-            }
-            crate::engine_names::join_stop(joined, scope.join(&span).map_err(crate::CliError::Pool))?;
-        } else {
-            let mut scratch = Frame::new(Tag::Nameres).ok();
-            for item in work_slice {
-                let frame_ref = scratch.as_ref().unwrap_or_else(|| span.frame());
-                parse_one_work_item(&span, item, packs, corrected, root, frame_ref, cache, heap, parsed_files_ref, parsed_bytes_ref);
-                if let Some(frame) = scratch.as_mut() {
-                    frame.reset();
-                }
-            }
+    if !work.is_empty() {
+        let mut scratch = Frame::new(Tag::Nameres)
+            .map_err(|_| crate::CliError::Text { what: "names preparse frame could not be reserved" })?;
+        for item in work.iter() {
+            parse_one_work_item(item, packs, corrected, root, &scratch, cache, heap, &parsed_files, &parsed_bytes);
+            let _ = scratch.reset();
         }
     }
 
-    let elapsed_ns = clock.now().since(started).map_or(0, crate::engine_times::ns);
+    let elapsed_ns = crate::engine_times::ns(started.elapsed());
     cache.record_preparse(
         parsed_files.load(Ordering::Relaxed),
         parsed_bytes.load(Ordering::Relaxed),

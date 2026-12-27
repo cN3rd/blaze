@@ -117,7 +117,26 @@ const REFUSED: u64 = 3;
 
 /// A blaze binary's version: its build id (the Mach-O `LC_UUID`, the ELF build-id note), at
 /// most 32 bytes.
-pub use bstd::host::BuildId as Version;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Version {
+    bytes: [u8; 32],
+    len: u8,
+}
+
+impl Version {
+    pub fn of(bytes: &[u8]) -> Option<Self> {
+        if bytes.is_empty() || bytes.len() > 32 {
+            return None;
+        }
+        let mut stored = [0; 32];
+        stored[..bytes.len()].copy_from_slice(bytes);
+        Some(Self { bytes: stored, len: bytes.len() as u8 })
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..usize::from(self.len)]
+    }
+}
 
 /// A place in the system's journal of changes as the driver's cursor encodes it (bstd
 /// `Cursor::to_bytes`, 25 bytes), carried opaque: the place of the flush that issued a helper's
@@ -848,7 +867,7 @@ pub fn encode_answer<'n, A: Allocator>(out: &mut Vec<u8, A>, answer: Answer, jou
 }
 
 /// Read an answer and borrow its names directly from the frame body.
-pub fn decode_answer<'b>(body: &'b [u8], frame: &'b bstd::mem::Frame) -> Result<(AskAnswer, &'b [&'b str]), WireError> {
+pub fn decode_answer<'b>(body: &'b [u8], frame: &'b blaze_mem::Frame) -> Result<(AskAnswer, &'b [&'b str]), WireError> {
     let mut reader = Fields::new(body)?;
     let items = reader.array(8, "an answer's fields")?;
     let form = reader.uint()?;
@@ -1638,7 +1657,7 @@ mod tests {
     #[test]
     fn the_frames_round_trip_and_another_form_is_refused() -> Result<(), helper::WireError> {
         let heap = Heap::new();
-        let Ok(frame) = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other) else { panic!("reserve frame") };
+        let Ok(frame) = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other) else { panic!("reserve frame") };
         // A refusal with no place must omit both the instance and journal.
         let malformed: [&[u8]; 2] = [&[0x88, 1, 3, 1, 0, 0, 9, 0, 0x40], &[0x88, 1, 3, 1, 0, 0, 0, 0, 0x41, 7]];
         for body in malformed {

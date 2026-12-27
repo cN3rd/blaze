@@ -11,9 +11,8 @@ pub(crate) use blaze_cas::lthash::LtHash;
 use blaze_ids::ContentId;
 use blaze_own::{DropWith, Heap, LinearGuard};
 use blaze_zir::Edition;
-use bstd::fs::{Dir, Meta, ReadWrite};
-use bstd::mem::{Bytes, Frame};
-use bstd::sync::RwLock;
+use blaze_mem::Frame;
+use parking_lot::RwLock;
 
 use crate::sweep;
 
@@ -25,7 +24,7 @@ const VIRTUAL_DEV: u64 = 0x424c_5a53_5243_0001; // "BLZSRC\x00\x01"
 pub(crate) enum Lookup<T> {
     /// Answered authoritatively by `BaseTree` or `DirtyOverlay` with zero disk syscalls.
     Hit(T),
-    /// Not authoritatively cached; caller should query the underlying `Dir<ReadWrite>`.
+    /// Not authoritatively cached; caller should query the underlying checkout.
     Miss,
 }
 
@@ -438,7 +437,7 @@ impl SourceTree {
     }
 
     /// Opens a disk-backed checkout. Disk reads do not populate the live edit overlay.
-    pub(crate) fn open_local(_root: &Dir<ReadWrite>, heap: &'static Heap) -> Self {
+    pub(crate) fn open_local(_root: &std::path::Path, heap: &'static Heap) -> Self {
         Self::from_base(BaseTree::from_files(BTreeMap::new()), true, heap)
     }
 
@@ -576,7 +575,7 @@ impl SourceTree {
     }
 
     /// Answers `stat_checkout_entry` from the live workspace before falling back to disk.
-    pub(crate) fn stat(&self, path: &str) -> Lookup<Option<Meta>> {
+    pub(crate) fn stat(&self, path: &str) -> Lookup<Option<sweep::Stat>> {
         if sweep::split_above(path).is_some() {
             self.stats.disk_fallbacks.fetch_add(1, Ordering::Relaxed);
             return Lookup::Miss;
@@ -601,7 +600,7 @@ impl SourceTree {
     }
 
     /// Answers `read_checkout_file` from `DirtyOverlay` -> `BaseTree` before falling back to disk.
-    pub(crate) fn read_file(&self, path: &str, into: &mut Bytes<'_>) -> Result<Lookup<Option<usize>>, bstd::Stopped> {
+    pub(crate) fn read_file(&self, path: &str, into: &mut Vec<u8>) -> std::io::Result<Lookup<Option<usize>>> {
         if sweep::split_above(path).is_some() {
             self.stats.disk_fallbacks.fetch_add(1, Ordering::Relaxed);
             return Ok(Lookup::Miss);
@@ -611,9 +610,10 @@ impl SourceTree {
 
         Ok(match self.lookup_visible_file(&guard, norm) {
             Lookup::Hit(Some((bytes, _))) => {
-                into.try_reserve(bytes.len().saturating_sub(into.len()))?;
-                into.truncate(0);
-                into.try_extend(bytes)?;
+                into.try_reserve(bytes.len().saturating_sub(into.len()))
+                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::OutOfMemory, error))?;
+                into.clear();
+                into.extend_from_slice(bytes);
                 Lookup::Hit(Some(bytes.len()))
             }
             Lookup::Hit(None) => Lookup::Hit(None),
@@ -774,27 +774,6 @@ impl SourceTree {
             }
             sweep::LeafKind::Manifest | sweep::LeafKind::MacroFile => {
                 let post_graph = old_flags & sweep::POST_GRAPH_MACRO;
-                let root_marks = old_flags & sweep::ROOT_MARKS;
-                if root_marks != 0 {
-                    // Need file bytes to compute `root_marks_gate_id`.
-                    let guard = self.overlay.read();
-                    return match self.lookup_visible_file(&guard, normalize_rel(path)) {
-                        Lookup::Hit(Some((bytes, meta))) => {
-                            let id = crate::units::root_marks_gate_id(bytes);
-                            Lookup::Hit((
-                                post_graph | root_marks,
-                                Some(meta.stamp.unwrap_or_else(|| virtual_stamp((bytes.len() as u64), &meta.content_id))),
-                                id,
-                            ))
-                        }
-                        Lookup::Hit(None) => Lookup::Hit((
-                            sweep::ABSENT | post_graph | root_marks,
-                            None,
-                            ContentId([0; 32]),
-                        )),
-                        Lookup::Miss => Lookup::Miss,
-                    };
-                }
                 match self.lookup_file_digest(path) {
                     Lookup::Hit(Some((stamp, id))) => Lookup::Hit((post_graph, stamp, id)),
                     Lookup::Hit(None) => {
@@ -966,46 +945,32 @@ fn virtual_stamp(len: u64, id: &ContentId) -> sweep::Stamp {
     sweep::Stamp { len, mtime_ns: 1, ctime_ns: 1, ino: synthetic_ino(id), dev: VIRTUAL_DEV }
 }
 
-fn virtual_file_meta(len: u64, id: &ContentId, stamp: Option<sweep::Stamp>) -> Meta {
+fn virtual_file_meta(len: u64, id: &ContentId, stamp: Option<sweep::Stamp>) -> sweep::Stat {
     let st = stamp.unwrap_or_else(|| virtual_stamp(len, id));
-    Meta {
+    sweep::Stat {
         dir: false,
         len,
-        stamp: bstd::fs::Stamp {
-            len: st.len,
-            modified_ns: st.mtime_ns,
-            changed_ns: st.ctime_ns,
-            ino: st.ino,
-            dev: st.dev,
-        },
+        stamp: Some(st),
     }
 }
 
-fn virtual_dir_meta(dir: &str) -> Meta {
+fn virtual_dir_meta(dir: &str) -> sweep::Stat {
     let id = ContentId::of("blaze-cli source_tree virtual dir 1", dir.as_bytes());
-    Meta {
+    sweep::Stat {
         dir: true,
         len: 0,
-        stamp: bstd::fs::Stamp {
-            len: 0,
-            modified_ns: 1,
-            changed_ns: 1,
-            ino: synthetic_ino(&id),
-            dev: VIRTUAL_DEV,
-        },
+        stamp: Some(virtual_stamp(0, &id)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        ActiveSourceTreeGuard, Arc, BTreeMap, BTreeSet, BaseTree, Bytes, CheckoutBinding,
+        ActiveSourceTreeGuard, Arc, BTreeMap, BTreeSet, BaseTree, CheckoutBinding,
         ContentId, Edition, ItemDelta, Lookup, LtHash, RustFile, SourceTree,
         active_source_tree, file_contribution, sweep,
     };
     use blaze_own::testing::heap as test_heap;
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::path::Path;
 
     #[test]
     fn live_edits_match_cold_lthash_with_constant_delta_work() {
@@ -1114,28 +1079,24 @@ mod tests {
         tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 99 }\n", None).expect("edit helper");
         tree.apply_workspace_edit("src/extra.rs", b"pub fn extra() -> u32 { 7 }\n", None).expect("add file");
 
-        // Simulated filesystem with ZERO files on disk — any disk read/stat would fail or see absent!
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let root = io.need_fs().expect("fs").root();
-        let clock = io.need_clock().expect("clock");
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("root cx");
-        let frame = cx.frame();
-        let stamps = sweep::FromMeta::now(&clock);
+        // An empty real checkout ensures every read comes from the virtual tree.
+        let root = tempfile::Builder::new().tempdir_in(".").unwrap();
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).unwrap();
+        let stamps = sweep::FromMeta::now();
         let heap = test_heap();
-        let erased = blaze_own::Erased::new(frame);
+        let erased = blaze_own::Erased::new(&frame);
 
         let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
 
         // 1. `units::lay` reads Cargo.toml & lists src/ purely through `SourceTree`!
-        let mut rows = sweep::Rows::new_in(frame);
+        let mut rows = sweep::Rows::new_in(&frame);
         let laid = crate::units::lay(
-            &cx,
-            &root,
+            root.path(),
             &stamps,
             &mut rows,
             blaze_toolchain::PINNED,
             heap,
-            frame,
+            &frame,
             erased.handle(),
         )
         .expect("units::lay over virtual BaseTree + DirtyOverlay");
@@ -1153,7 +1114,7 @@ mod tests {
                 && expected_lib_text.contains("helper::value()"),
             "BaseTree src/lib.rs must preserve semantic items: {expected_lib_text:?}"
         );
-        let Ok(lib_probed) = sweep::probe_slot(&cx, &root, &stamps, "src/lib.rs", false, frame)
+        let Ok(lib_probed) = sweep::probe_slot(root.path(), &stamps, "src/lib.rs", false, &frame)
         else {
             panic!("probe clean src/lib.rs failed");
         };
@@ -1162,7 +1123,7 @@ mod tests {
         assert_eq!(lib_id, ContentId::of(sweep::FILE_DOMAIN, expected_lib));
 
         let Ok(helper_probed) =
-            sweep::probe_slot(&cx, &root, &stamps, "src/helper.rs", true, frame)
+            sweep::probe_slot(root.path(), &stamps, "src/helper.rs", true, &frame)
         else {
             panic!("probe dirty src/helper.rs failed");
         };
@@ -1174,27 +1135,27 @@ mod tests {
             "DirtyOverlay must override BaseTree for modified src/helper.rs"
         );
 
-        let mut extra_buf = Bytes::new_in(frame, "extra");
+        let mut extra_buf = Vec::new();
         assert!(
-            sweep::read_checkout_file(&cx, &root, "src/extra.rs", &mut extra_buf).is_ok(),
+            sweep::read_checkout_file(root.path(), "src/extra.rs", &mut extra_buf).is_ok(),
             "read untracked src/extra.rs from DirtyOverlay"
         );
         assert_eq!(extra_buf.as_slice(), b"pub fn extra() -> u32 { 7 }\n");
 
         // 3. `sweep::Follow` hits BaseTree + DirtyOverlay fast path and detects subsequent edit!
-        let leaves_bytes = sweep::Leaves::bytes_in(&rows, frame).expect("encode leaves");
+        let leaves_bytes = sweep::Leaves::bytes_in(&rows, &frame).expect("encode leaves");
         let (leaves, older) = sweep::Leaves::of(&leaves_bytes).expect("decode leaves");
         assert!(older.is_none());
 
         let follow = sweep::Follow { stamps, plant: sweep::Plant::None };
-        let followed_clean = follow.follow(&cx, &root, None, &leaves, frame).expect("follow 1");
+        let followed_clean = follow.follow(root.path(), None, &leaves, &frame).expect("follow 1");
         for i in 0..leaves.len() {
             assert!(!followed_clean.changed(i), "row {i} ({}) should be unchanged", leaves.path(i));
         }
 
         // Now mutate `src/helper.rs` in DirtyOverlay and re-run `Follow`: ONLY `src/helper.rs` moves!
         tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 123 }\n", None).expect("edit helper");
-        let followed_edited = follow.follow(&cx, &root, None, &leaves, frame).expect("follow 2");
+        let followed_edited = follow.follow(root.path(), None, &leaves, &frame).expect("follow 2");
         let mut changed_paths = Vec::new();
         for i in 0..leaves.len() {
             if followed_edited.changed(i) {
@@ -1213,32 +1174,23 @@ mod tests {
 
     #[test]
     fn local_disk_reads_do_not_index_source() {
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let root = io.need_fs().expect("fs").root();
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("root cx");
-        let frame = cx.frame();
-        root.publish(
-            &cx,
-            &Path::new("Cargo.toml").expect("valid manifest path"),
-            bstd::fs::Content::bytes(b"[package]\nname = \"plain\"\nversion = \"0.1.0\"\n"),
-            bstd::fs::Durable::No,
-        )
-        .expect("publish manifest");
+        let root = tempfile::Builder::new().tempdir_in(".").unwrap();
+        std::fs::write(root.path().join("Cargo.toml"), b"[package]\nname = \"plain\"\nversion = \"0.1.0\"\n").unwrap();
 
-        let tree = Arc::new(SourceTree::open_local(&root, test_heap()));
+        let tree = Arc::new(SourceTree::open_local(root.path(), test_heap()));
         assert_eq!(tree.base_file_count(), 0);
 
         let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
-        let mut buf = Bytes::new_in(frame, "manifest");
+        let mut buf = Vec::new();
         assert!(
-            sweep::read_checkout_file(&cx, &root, "Cargo.toml", &mut buf).is_ok(),
+            sweep::read_checkout_file(root.path(), "Cargo.toml", &mut buf).is_ok(),
             "first read from disk"
         );
         assert!(buf.as_slice().starts_with(b"[package]"));
         let before = tree.stats_snapshot();
         buf.truncate(0);
         assert!(
-            sweep::read_checkout_file(&cx, &root, "Cargo.toml", &mut buf).is_ok(),
+            sweep::read_checkout_file(root.path(), "Cargo.toml", &mut buf).is_ok(),
             "second read from disk"
         );
         let after = tree.stats_snapshot();

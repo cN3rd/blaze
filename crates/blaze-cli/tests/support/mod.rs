@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 /// Claim a new directory without deleting another invocation's files, even on PID reuse.
 pub(crate) fn fresh_dir(parent: &Path, test: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    std::fs::create_dir_all(parent).unwrap_or_else(|error| panic!("making {}: {error}", parent.display()));
+    std::fs::create_dir_all(parent)
+        .unwrap_or_else(|error| panic!("making {}: {error}", parent.display()));
     loop {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let base = parent.join(format!("blaze-cli-{test}-{}-{id}", std::process::id()));
@@ -42,35 +43,42 @@ fn owner_blaze_home() -> Option<PathBuf> {
 /// read-only toolchain shelf, when available, is linked into `<home>/.blaze/toolchain`.
 pub(crate) fn fresh_home_guard(test: &str, with_shelf: bool) -> TempDir {
     let real = if with_shelf {
-        owner_blaze_home().map(|root| root.join(blaze_paths::home::names::TOOLCHAIN)).filter(|shelf| shelf.is_dir())
+        owner_blaze_home()
+            .map(|root| root.join(blaze_paths::home::names::TOOLCHAIN))
+            .filter(|shelf| shelf.is_dir())
     } else {
         None
     };
     let parent = std::env::temp_dir();
     #[cfg(unix)]
     let parent = if let Some(shelf) = &real {
-        let source = shelf.metadata().unwrap_or_else(|error| panic!("stat {}: {error}", shelf.display()));
-        let tmp = parent.metadata().unwrap_or_else(|error| panic!("stat {}: {error}", parent.display()));
-        if source.dev() == tmp.dev() {
-            parent
-        } else {
-            shelf.with_file_name("test-tmp")
-        }
+        let source =
+            shelf.metadata().unwrap_or_else(|error| panic!("stat {}: {error}", shelf.display()));
+        let tmp =
+            parent.metadata().unwrap_or_else(|error| panic!("stat {}: {error}", parent.display()));
+        if source.dev() == tmp.dev() { parent } else { shelf.with_file_name("test-tmp") }
     } else {
         parent
     };
     let base = TempDir(fresh_dir(&parent, test));
     let home = base.path().join("home");
-    std::fs::create_dir_all(&home).unwrap_or_else(|error| panic!("making {}: {error}", home.display()));
+    std::fs::create_dir_all(&home)
+        .unwrap_or_else(|error| panic!("making {}: {error}", home.display()));
     if let Some(real) = real {
         let shelf = home.join(blaze_paths::home::TOOLCHAIN);
         // A work list of folders, not recursion: each folder made, its files linked.
         let mut folders = vec![(real, shelf)];
         while let Some((from, to)) = folders.pop() {
-            std::fs::create_dir_all(&to).unwrap_or_else(|error| panic!("making {}: {error}", to.display()));
-            for entry in std::fs::read_dir(&from).unwrap_or_else(|error| panic!("listing the shelf's {}: {error}", from.display())) {
-                let entry = entry.unwrap_or_else(|error| panic!("listing {}: {error}", from.display()));
-                let kind = entry.file_type().unwrap_or_else(|error| panic!("stat {}: {error}", entry.path().display()));
+            std::fs::create_dir_all(&to)
+                .unwrap_or_else(|error| panic!("making {}: {error}", to.display()));
+            for entry in std::fs::read_dir(&from)
+                .unwrap_or_else(|error| panic!("listing the shelf's {}: {error}", from.display()))
+            {
+                let entry =
+                    entry.unwrap_or_else(|error| panic!("listing {}: {error}", from.display()));
+                let kind = entry
+                    .file_type()
+                    .unwrap_or_else(|error| panic!("stat {}: {error}", entry.path().display()));
                 let (path, at) = (entry.path(), to.join(entry.file_name()));
                 if kind.is_dir() {
                     folders.push((path, at));
@@ -78,17 +86,27 @@ pub(crate) fn fresh_home_guard(test: &str, with_shelf: bool) -> TempDir {
                 }
                 #[cfg(unix)]
                 if kind.is_symlink() {
-                    let target = std::fs::read_link(&path).unwrap_or_else(|error| panic!("reading link {}: {error}", path.display()));
-                    std::os::unix::fs::symlink(&target, &at).unwrap_or_else(|error| panic!("linking {}: {error}", at.display()));
+                    let target = std::fs::read_link(&path)
+                        .unwrap_or_else(|error| panic!("reading link {}: {error}", path.display()));
+                    std::os::unix::fs::symlink(&target, &at)
+                        .unwrap_or_else(|error| panic!("linking {}: {error}", at.display()));
                     continue;
                 }
                 if let Err(error) = std::fs::hard_link(&path, &at) {
                     #[cfg(unix)]
                     if error.raw_os_error() != Some(libc::EXDEV) {
-                        panic!("hard-linking the shelf's {} at {}: {error}", path.display(), at.display());
+                        panic!(
+                            "hard-linking the shelf's {} at {}: {error}",
+                            path.display(),
+                            at.display()
+                        );
                     }
                     std::fs::copy(&path, &at).unwrap_or_else(|copy_err| {
-                        panic!("copying {} to {} after hard-link failure ({error}): {copy_err}", path.display(), at.display())
+                        panic!(
+                            "copying {} to {} after hard-link failure ({error}): {copy_err}",
+                            path.display(),
+                            at.display()
+                        )
                     });
                 }
             }
@@ -139,7 +157,10 @@ pub(crate) fn assert_exited_ok(code: Option<i32>, detail: &str) {
 
 #[track_caller]
 pub(crate) fn assert_exited_nonzero(code: Option<i32>, detail: &str) {
-    assert!(code.is_some_and(|value| value != 0), "expected a nonzero exit code, got {code:?}: {detail}");
+    assert!(
+        code.is_some_and(|value| value != 0),
+        "expected a nonzero exit code, got {code:?}: {detail}"
+    );
 }
 
 /// A child can fill either pipe while the parent polls. Give each stream a file
@@ -151,7 +172,10 @@ pub(crate) fn run_with_deadline(mut command: Command, label: &str, deadline: Dur
     let logs = TempDir(fresh_dir(&std::env::temp_dir(), "output"));
     let stdout = logs.path().join("stdout");
     let stderr = logs.path().join("stderr");
-    let create = |path: &Path| std::fs::File::create(path).unwrap_or_else(|error| panic!("{label}: creating {}: {error}", path.display()));
+    let create = |path: &Path| {
+        std::fs::File::create(path)
+            .unwrap_or_else(|error| panic!("{label}: creating {}: {error}", path.display()))
+    };
     command.stdin(Stdio::null()).stdout(create(&stdout)).stderr(create(&stderr));
     let mut child = command.spawn().unwrap_or_else(|error| panic!("{label}: spawning: {error}"));
     drop(command);
@@ -207,6 +231,9 @@ pub(crate) fn run_with_deadline(mut command: Command, label: &str, deadline: Dur
         let reaped = child.wait();
         panic!("{label}: {failure}, kill: {killed:?}, wait: {reaped:?}");
     };
-    let read = |path: &Path| std::fs::read(path).unwrap_or_else(|error| panic!("{label}: reading {}: {error}", path.display()));
+    let read = |path: &Path| {
+        std::fs::read(path)
+            .unwrap_or_else(|error| panic!("{label}: reading {}: {error}", path.display()))
+    };
     Output { status, stdout: read(&stdout), stderr: read(&stderr) }
 }

@@ -19,7 +19,6 @@ const-hex.workspace = true
 blaze-ladder.workspace = true
 blaze-launch.workspace = true
 blaze-own.workspace = true
-blaze-std = { path = "../blaze-std", default-features = false }
 blaze-tier.workspace = true
 blaze-typeck.workspace = true
 

@@ -276,7 +276,7 @@ pub(crate) fn module_for_setting(
 /// Dependency keys require a digest for every checkout package in the build closure.
 #[derive(Debug)]
 pub enum DepsDigestError<E = &'static str> {
-    Frame(bstd::mem::MemError),
+    Frame(blaze_mem::MemError),
     Path { package: LockId, error: E },
     InvalidPackage(LockId),
 }
@@ -314,7 +314,7 @@ pub fn script_deps_digest(
     script: UnitId,
     mut path_files: impl FnMut(blaze_manifest::lock::LockId) -> Option<String>,
 ) -> Result<Option<String>, DepsDigestError> {
-    let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other).map_err(DepsDigestError::Frame)?;
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(DepsDigestError::Frame)?;
     Ok(script_deps_digest_with(graph, wasm_graph, lock, script, |id| path_files(id).ok_or("missing required path digest"), &frame)?.map(|s| s.as_str().to_owned()))
 }
 
@@ -405,7 +405,7 @@ pub fn script_deps_digest_with<S: AsRef<str>, E, A: core::alloc::Allocator>(
     alloc: A,
 ) -> Result<Option<blaze_own::String<A>>, DepsDigestError<E>> {
     let Some(root) = graph.units.get(script.index()) else { return Ok(None) };
-    let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other).map_err(DepsDigestError::Frame)?;
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(DepsDigestError::Frame)?;
     let scratch = blaze_own::Erased::new(&frame);
     let scratch_alloc = scratch.handle();
     let Some(digest) = ({ let alloc = scratch_alloc;
@@ -447,8 +447,8 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                 let mut superset_uid: Option<UnitId> = None;
                 let mut superset_count: usize = 0;
                 for (i, u) in wg.units.iter().enumerate() {
-                    let uid_raw = u32::try_from(i).map_err(|_| DepsDigestError::Frame(bstd::mem::MemError::TooLarge {
-                        tag: bstd::mem::Tag::Other, what: "wasm build-script unit index", wanted: i,
+                    let uid_raw = u32::try_from(i).map_err(|_| DepsDigestError::Frame(blaze_mem::MemError::TooLarge {
+                        tag: blaze_mem::Tag::Other, what: "wasm build-script unit index", wanted: i,
                     }))?;
                     let uid = UnitId(uid_raw);
                     if u.package != root.package
@@ -1882,7 +1882,7 @@ pub fn outputs_by_served<'a>(
 
 #[cfg(test)]
 mod tests {
-    use bstd::cap::VecCompat;
+    use blaze_own::cap::VecCompat;
 use crate::TestValue as _;
     use std::{env, fs, process};
 

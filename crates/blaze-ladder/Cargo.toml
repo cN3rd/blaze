@@ -112,7 +112,6 @@ windows-sys.workspace = true
 [dev-dependencies]
 # Integration tests (`tests/hosted.rs`, `tests/jit_run/entry_argv.rs`, `tests/toolchain_store`)
 # and unit tests use `bstd` (`hosting`, `mem::Frame`, `sync::PublishOnce`, `test::assert_eq!`).
-blaze-std.workspace = true
 # `tests/witness_generics.rs`: `blaze_run::SlotId` for thunk dispatch checks.
 blaze-run.workspace = true
 # Itself with `testing`, so integration tests in `tests/` can construct `Fixture` / `Maker::new` / `walk_records`.

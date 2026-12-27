@@ -5,7 +5,7 @@
 use core::fmt;
 use blaze_own::cap::{BTreeSet, String};
 use blaze_own::Alloc;
-use bstd::vfs::MAX_NAME_LEN;
+const MAX_NAME_LEN: usize = 255;
 
 use crate::guarded::{Scratch, format_scratch};
 

@@ -24,19 +24,6 @@ impl fmt::Display for StdImageError {
 
 impl core::error::Error for StdImageError {}
 
-#[derive(Clone, Copy)]
-enum StdImageIgnore {
-    CleanupPartFile,
-}
-
-impl bstd::error::Why for StdImageIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            Self::CleanupPartFile => "best-effort removal of a failed std shard .part file; the publish error is returned",
-        }
-    }
-}
-
 pub(crate) struct StdPaths {
     local: Option<PathBuf>,
     scope: ContentId,
@@ -170,9 +157,8 @@ fn publish_file(
 #[cfg(test)]
 #[test]
 fn std_publication_ignores_interrupted_writes_and_preserves_the_winner() {
-    let dir = std::env::temp_dir().join(format!("blaze-std-race-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    let paths = StdPaths::new(Some(&dir), "test-target", ContentId([7; 32])).unwrap();
+    let dir = tempfile::Builder::new().tempdir_in(".").unwrap();
+    let paths = StdPaths::new(Some(dir.path().canonicalize().unwrap().as_path()), "test-target", ContentId([7; 32])).unwrap();
     let path = paths.local.as_ref().unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let part = path.with_extension(format!("bzex01.{}.0.part", std::process::id()));
@@ -201,5 +187,4 @@ fn std_publication_ignores_interrupted_writes_and_preserves_the_winner() {
     drop(error);
     let Err(error) = paths.persist(&[(id, id, b"replacement")]) else { panic!("replaced corrupt std shard") };
     drop(error);
-    std::fs::remove_dir_all(dir).unwrap();
 }

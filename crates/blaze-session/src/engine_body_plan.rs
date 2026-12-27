@@ -43,7 +43,7 @@
 
 use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
-use bstd::int::idx;
+use blaze_int::idx;
 use core::fmt;
 
 use blaze_drive::cells::Cell;
@@ -57,7 +57,7 @@ use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use blaze_scope::names_cells::{NameCell, Section};
 use blaze_world::crate_list::{CrateGraph, CrateList};
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 use std::alloc::Global;
 
 use crate::engine_plan_cfg::{Cut, PlanCuts, file_cuts, part_cut};
@@ -1777,7 +1777,7 @@ mod tests {
         }
 
         let src = "#![no_core]\npub fn outer() { struct Local; let _ = Local; }\n";
-        let frame = bstd::mem::Frame::with_reserve(16 << 20, bstd::mem::Tag::Nameres).unwrap_or_else(|e| panic!("test frame: {e:?}"));
+        let frame = blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).unwrap_or_else(|e| panic!("test frame: {e:?}"));
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let alloc = bump.alloc();

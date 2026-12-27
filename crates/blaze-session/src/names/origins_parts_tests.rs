@@ -19,7 +19,7 @@ use blaze_ladder::front2::source::Load;
 use blaze_own::testing::Counting;
 use blaze_own::Erased;
 use blaze_scope::expansion_origins::OriginsView;
-use bstd::mem::{Frame, Tag};
+use blaze_mem::{Frame, Tag};
 
 use super::tests::{Files, kept, payloads, scope_name, solved};
 use super::{StoreLoad, crate_records};
@@ -53,7 +53,7 @@ fn a_store_loads_origins_are_two_parts_and_no_copy() {
 
     // Control: a block made in the counter is counted.
     let before = counting.inner().allocations();
-    let probe = { let alloc = counting.handle(); Scratch::<u8>::with_capacity(1, alloc) };
+    let probe = std::vec::Vec::<u8, _>::with_capacity_in(1, counting.handle());
     drop(probe);
     assert_eq!(counting.inner().allocations(), before + 1, "control: the counter does not count");
 

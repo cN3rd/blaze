@@ -141,13 +141,13 @@ impl<G, B> WalkInbox<'_, G, B> {
     /// can take an already-buffered job without waiting for another dispatch.
     pub(super) fn next_tile_job(
         &mut self,
-        wait: Option<&bstd::cx::Cx>,
+        wait: Option<std::time::Instant>,
         world: Option<&WorldImage<'_>>,
         names: NamesRecords<'_>,
     ) -> Result<CompileRequest<G>, TileError> {
         if self.batch.is_empty() {
             let first = match wait {
-                Some(cx) => self.jobs.recv(cx),
+                Some(deadline) => self.jobs.recv(deadline),
                 None => self.jobs.try_recv(),
             }.map_err(TileError::Receive)?;
             self.batch.push(first).map_err(|_| TileError::BatchCapacity)?;

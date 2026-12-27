@@ -12,17 +12,14 @@
 //! - [`host`]: the direct in-process native driver: `dlopen`/`dlsym` once per module key,
 //!   [`host::BlazePmHostCallbacks`] trampolines with `catch_unwind` at every FFI boundary, and
 //!   the sandbox (`sandbox.rs`) serving environment variables and recording every read.
-//! - [`script`] & [`native_script`]: confined native build-script execution under
-//!   `bstd::procs::hermetic` (macOS Seatbelt / Linux Landlock + seccomp).
+//! - [`script`] & [`native_script`]: confined native build-script execution using
+//!   macOS Seatbelt or Linux Landlock and seccomp.
 //! - [`record`]: the expansion record keyed by the module's digest, the macro, the kind and
 //!   the input, with the reads as its read-list.
 
 #![feature(box_into_inner)]
 #![feature(btreemap_alloc)]
 #![feature(allocator_ext)]
-
-#[doc(hidden)]
-pub use bstd;
 
 #[cfg(target_os = "macos")]
 mod macos_host;
@@ -97,7 +94,6 @@ pub(crate) fn wire_len(value: usize) -> u64 {
 // record's key and lookup.
 pub mod comptime_patch;
 pub mod include_reads;
-pub mod machine;
 pub mod module;
 pub mod package_env;
 pub mod parts;
@@ -182,3 +178,5 @@ mod script_tests;
 mod spawn_route_tests;
 #[cfg(all(test, feature = "runtime"))]
 mod tests;
+#[cfg(feature = "runtime")]
+mod confinement;

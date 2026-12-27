@@ -14,17 +14,13 @@ use blaze_cli_core::telemetry::{ActiveTelemetryGuard, BuildPhase, BuildTelemetry
 use blaze_report::frame::Choice;
 use blaze_report::frame::plain::View;
 use blaze_report::terminal::{self, Color, Config, Terminal};
-use bstd::Cx;
-use bstd::clock::{Clock, Instant};
-use bstd::env::Env;
-use bstd::out::{Out, OutError};
-use bstd::safety::truncate_utf8;
+use std::time::Instant;
 use crossterm::style::Stylize;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 
 #[derive(Debug)]
 pub enum RunLineError {
-    Out(OutError),
+    Out(std::io::ErrorKind),
     Terminal(std::io::ErrorKind),
 }
 
@@ -49,8 +45,7 @@ pub struct LineOpts {
 
 impl LineOpts {
     pub fn from_env(
-        env: Option<&Env>,
-        err: &Out,
+        is_terminal: bool,
         color: Choice,
         command: Command,
         view: View,
@@ -61,15 +56,15 @@ impl LineOpts {
             if refused.borrow().is_some() {
                 return None;
             }
-            match env_var(env, name) {
-                Ok(value) => value.map(String::from),
+            match env_var(name) {
+                Ok(value) => value,
                 Err(error) => {
                     *refused.borrow_mut() = Some(error);
                     None
                 }
             }
         };
-        let line = Self::new(&var, err, color, command, view, status_every);
+        let line = Self::new(&var, is_terminal, color, command, view, status_every);
         match refused.into_inner() {
             Some(error) => Err(error),
             None => Ok(line),
@@ -78,13 +73,12 @@ impl LineOpts {
 
     pub fn new(
         var: &dyn Fn(&str) -> Option<String>,
-        err: &Out,
+        tty: bool,
         color: Choice,
         command: Command,
         view: View,
         status_every: bool,
     ) -> Self {
-        let tty = err.is_terminal();
         let plain_ui = var("BLAZE_UI").is_some_and(|v| v == "plain");
         let live = tty
             && matches!(view, View::Person)
@@ -92,14 +86,7 @@ impl LineOpts {
             && !var("TERM").is_some_and(|v| v == "dumb")
             && !blaze_report::terminal::in_ci(var("CI").as_deref(), var("TF_BUILD").as_deref())
             && !plain_ui;
-        let cols = if tty {
-            err.size().map_or_else(
-                || crossterm::terminal::size().map_or(80, |(cols, _)| cols),
-                |size| size.cols,
-            )
-        } else {
-            80
-        };
+        let cols = if tty { crossterm::terminal::size().map_or(80, |(cols, _)| cols) } else { 80 };
         let config = Config {
             color: match color {
                 Choice::Auto => Color::Auto,
@@ -227,10 +214,8 @@ struct State {
     last_plain_ms: u64,
 }
 
-struct StatusRenderer<'a> {
-    cx: &'a Cx,
-    err: &'a Out,
-    clock: &'a Clock,
+struct StatusRenderer {
+    err: Mutex<std::vec::Vec<u8>>,
     began: Instant,
     opts: StatusOpts,
     indicator: Option<Indicators>,
@@ -377,9 +362,9 @@ impl Watch for Indicators {
     }
 }
 
-impl StatusRenderer<'_> {
+impl StatusRenderer {
     fn now_ms(&self) -> u64 {
-        let elapsed = self.clock.now().since(self.began).unwrap_or(Duration::ZERO);
+        let elapsed = self.began.elapsed();
         u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
     }
 
@@ -387,11 +372,7 @@ impl StatusRenderer<'_> {
         if state.failed.is_some() {
             return;
         }
-        if let Err(error) =
-            self.err.write_all(self.cx, text.as_bytes()).and_then(|()| self.err.flush(self.cx))
-        {
-            state.failed = Some(RunLineError::Out(error));
-        }
+        self.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend_from_slice(text.as_bytes());
     }
 
     fn checking(&self, target: &str) {
@@ -402,7 +383,7 @@ impl StatusRenderer<'_> {
             indicator.clear();
         }
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let text = status_line("Checking", truncate_utf8(target, 512), self.opts.terminal);
+        let text = status_line("Checking", &target[..target.floor_char_boundary(target.len().min(512))], self.opts.terminal);
         self.write(&mut state, &text);
     }
 
@@ -503,7 +484,7 @@ impl Watch for Background<'_> {
     }
 }
 
-impl Watch for StatusRenderer<'_> {
+impl Watch for StatusRenderer {
     fn see(&self, step: Step<'_>) {
         if let Some(telemetry) = &self.telemetry {
             update_telemetry(telemetry, step);
@@ -557,17 +538,17 @@ impl Watch for StatusRenderer<'_> {
     }
 }
 
-enum StatusTarget<'l, 'a> {
+enum StatusTarget<'l> {
     Off,
-    Renderer(&'l StatusRenderer<'a>),
+    Renderer(&'l StatusRenderer),
 }
 
-pub struct RunStatusOut<'l, 'a> {
-    target: StatusTarget<'l, 'a>,
+pub struct RunStatusOut<'l> {
+    target: StatusTarget<'l>,
 }
 
-impl RunStatusOut<'_, '_> {
-    pub const NONE: RunStatusOut<'static, 'static> = RunStatusOut { target: StatusTarget::Off };
+impl RunStatusOut<'_> {
+    pub const NONE: RunStatusOut<'static> = RunStatusOut { target: StatusTarget::Off };
 
     pub fn remote_phase(&self, label: &str, active: bool) {
         if let StatusTarget::Renderer(renderer) = self.target {
@@ -595,8 +576,8 @@ impl RunStatusOut<'_, '_> {
                 let mut state =
                     renderer.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 state.launch = Some(LaunchInfo {
-                    package: truncate_utf8(package, 128).to_string(),
-                    command: truncate_utf8(&command_line(bin, args), 1024).to_string(),
+                    package: package[..package.floor_char_boundary(package.len().min(128))].to_string(),
+                    command: { let command = command_line(bin, args); command[..command.floor_char_boundary(command.len().min(1024))].to_string() },
                 });
             }
         }
@@ -604,27 +585,22 @@ impl RunStatusOut<'_, '_> {
 }
 
 pub fn watched_build<R>(
-    cx: &Cx,
-    err: &Out,
-    clock: &Clock,
     opts: LineOpts,
     every: Option<Duration>,
     quiet: bool,
     work: impl FnOnce(&dyn Watch, &(dyn Watch + Sync)) -> R,
-) -> Result<R, RunLineError> {
-    let telemetry = std::sync::Arc::new(BuildTelemetry::new(clock.clone()));
+) -> Result<(R, std::vec::Vec<u8>), RunLineError> {
+    let telemetry = std::sync::Arc::new(BuildTelemetry::new());
     let _guard = ActiveTelemetryGuard::install(std::sync::Arc::clone(&telemetry));
     if quiet || !matches!(opts.view, View::Person) {
-        return Ok(work(&Unwatched, &Unwatched));
+        return Ok((work(&Unwatched, &Unwatched), std::vec::Vec::new()));
     }
     let every_ms = u64::try_from(every.unwrap_or(Duration::from_secs(2)).as_millis())
         .unwrap_or(u64::MAX)
         .max(1);
     let renderer = StatusRenderer {
-        cx,
-        err,
-        clock,
-        began: clock.now(),
+        err: Mutex::new(std::vec::Vec::new()),
+        began: Instant::now(),
         opts: StatusOpts::OFF,
         indicator: opts.live.then(Indicators::new),
         telemetry: Some(std::sync::Arc::clone(&telemetry)),
@@ -641,35 +617,27 @@ pub fn watched_build<R>(
     };
     let result = work(&renderer, &background);
     let _ = telemetry.finish_snapshot();
-    renderer.finish().map(|()| result)
+    renderer.finish().map(|()| (result, renderer.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()))
 }
 
 pub fn watched<R>(
-    cx: &Cx,
-    err: &Out,
-    clock: &Clock,
     opts: LineOpts,
     work: impl FnOnce(&dyn Watch, &(dyn Watch + Sync)) -> R,
-) -> Result<R, RunLineError> {
-    watched_run(cx, err, clock, opts, StatusOpts::OFF, |watch, bg, _| work(watch, bg))
+) -> Result<(R, std::vec::Vec<u8>), RunLineError> {
+    watched_run(opts, StatusOpts::OFF, |watch, bg, _| work(watch, bg))
 }
 
 pub fn watched_run<R>(
-    cx: &Cx,
-    err: &Out,
-    clock: &Clock,
     opts: LineOpts,
     status: StatusOpts,
-    work: impl FnOnce(&dyn Watch, &(dyn Watch + Sync), &RunStatusOut<'_, '_>) -> R,
-) -> Result<R, RunLineError> {
+    work: impl FnOnce(&dyn Watch, &(dyn Watch + Sync), &RunStatusOut<'_>) -> R,
+) -> Result<(R, std::vec::Vec<u8>), RunLineError> {
     if !opts.live && !status.enabled {
-        return Ok(work(&Unwatched, &Unwatched, &RunStatusOut::NONE));
+        return Ok((work(&Unwatched, &Unwatched, &RunStatusOut::NONE), std::vec::Vec::new()));
     }
     let renderer = StatusRenderer {
-        cx,
-        err,
-        clock,
-        began: clock.now(),
+        err: Mutex::new(std::vec::Vec::new()),
+        began: Instant::now(),
         opts: status,
         indicator: opts.live.then(Indicators::new),
         telemetry: None,
@@ -683,7 +651,7 @@ pub fn watched_run<R>(
     let status_out = RunStatusOut { target: StatusTarget::Renderer(&renderer) };
     let background = Background { indicator: renderer.indicator.as_ref(), telemetry: None };
     let result = work(&renderer, &background, &status_out);
-    renderer.finish().map(|()| result)
+    renderer.finish().map(|()| (result, renderer.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()))
 }
 
 #[cfg(test)]
@@ -701,11 +669,9 @@ mod tests {
 
     #[test]
     fn explicit_color_never_adds_escapes_to_piped_status() {
-        let io = bstd::io::Io::sim(17);
-        let err = io.need_err().expect("simulated stderr");
         let opts = LineOpts::new(
             &|_| None::<String>,
-            &err,
+            false,
             Choice::Always,
             Command::Run,
             View::Person,

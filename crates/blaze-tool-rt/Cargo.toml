@@ -1,6 +1,6 @@
 [package]
 name = "blaze-tool-rt"
-description = "Shared no_std runtime for blaze and sibling commands, including argument normalization, capability handling and binary lookup"
+description = "Shared runtime for blaze and sibling commands, including argument normalization and binary lookup"
 publish = false
 
 version.workspace = true
@@ -15,7 +15,6 @@ doctest = false
 
 [features]
 auth = ["dep:blaze-fetch", "dep:blaze-text"]
-host-path = ["blaze-std/std-bridge"]
 pkg-index = ["dep:blaze-fetch"]
 
 [dependencies]
@@ -24,7 +23,7 @@ blaze-text = { workspace = true, optional = true }
 blaze-own.workspace = true
 blaze-paths.workspace = true
 blaze-report.workspace = true
-blaze-std = { path = "../blaze-std", default-features = false }
+tempfile.workspace = true
 
 [dev-dependencies]
 blaze-own = { workspace = true, features = ["std", "testing"] }

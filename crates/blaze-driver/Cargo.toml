@@ -15,18 +15,19 @@ doctest = false
 
 [dependencies]
 blaze-air.workspace = true
+blaze-core.workspace = true
 blaze-effects.workspace = true
 blaze-expand.workspace = true
 blaze-ids.workspace = true
 blaze-lex.workspace = true
 blaze-lint.workspace = true
+blaze-mem.workspace = true
 blaze-own.workspace = true
 blaze-surface.workspace = true
 blaze-tool-rt.workspace = true
 blaze-ty.workspace = true
 blaze-typeck.workspace = true
 blaze-zir.workspace = true
-blaze-std = { path = "../blaze-std", default-features = false }
 blaze-world = { path = "../blaze-world", default-features = false }
 toml_edit.workspace = true
 edition.workspace = true

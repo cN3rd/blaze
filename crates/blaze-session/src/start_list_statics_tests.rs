@@ -74,7 +74,7 @@ fn groups_bytes(alloc: Alloc<'_>) -> std::vec::Vec<u8> {
 /// Prints "start list v4: 9 rows (4 code, 2 data, 3 names) round trip, equal bytes; another certificate yields 4 symbols".
 #[test]
 fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let model = model();
@@ -114,7 +114,7 @@ fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
 /// Prints "start list v4: a group past the cap refused whole by its row's symbol".
 #[test]
 fn a_group_past_the_cap_is_refused_whole() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 24, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 24, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut rows = Rows::new_in(alloc);
@@ -141,7 +141,7 @@ fn a_group_past_the_cap_is_refused_whole() {
 /// Prints "start list v4: cuts, the cap, an unknown kind, padding, order, a dangling group and a datum twice each refused by name".
 #[test]
 fn a_malformed_group_is_a_typed_error() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let whole = bytes_of(&model(), alloc);
@@ -180,7 +180,7 @@ fn a_malformed_group_is_a_typed_error() {
 /// Prints "start list v4: a version 3 list reported as an older form, not read".
 #[test]
 fn a_version_3_list_is_an_older_form_and_not_read() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     // A version 3 list of one row as that form wrote it: the head, then symbol, key, record.

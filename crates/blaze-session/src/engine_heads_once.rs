@@ -83,9 +83,7 @@
 //! floor: 0 with the job sources), signatures lowered, cells found in the table, freezes made
 //! twice by a race, and constants evaluated against distinct constants.
 
-use blaze_own::cap::VecCompat;
 use crate::guarded::Scratch;
-use blaze_ladder::Covariant;
 use core::cell::{Cell as LocalCell, RefCell};
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
@@ -115,10 +113,8 @@ use blaze_ladder::front2::receiver::Pointers;
 use blaze_own::pod::bytes_of_slice;
 use blaze_own::{Alloc, SharedAlloc, Vec};
 use blaze_scope::expansion_records::StretchBump;
-#[cfg(test)]
-use bstd::cx::Cx;
-use bstd::mem::Frame;
-use bstd::sync::CachePadded;
+use blaze_mem::Frame;
+use blaze_own::CachePadded;
 
 use crate::CliError;
 use crate::engine_check::global::Globals;
@@ -469,7 +465,7 @@ impl ReadSink for TeeSink<'_, '_> {
 pub(crate) struct TrackedOwners<'a> {
     inner: BothOwners<'a, 'static>,
     once: &'a HeadsOnce,
-    clock: &'a bstd::clock::Clock,
+    clock: &'a std::time::Instant,
     /// Project reads relative to the frozen cell's crate, including recursive requests.
     interface_reads: bool,
     stack: RefCell<blaze_own::cap::Vec<(Want, bool)>>,
@@ -477,7 +473,7 @@ pub(crate) struct TrackedOwners<'a> {
     /// Absolute data-file indices read by constant evaluations in this ask.
     data_owners: RefCell<blaze_own::cap::Vec<(usize, Option<Want>)>>,
     closed_depth: LocalCell<u32>,
-    closed_started: LocalCell<Option<bstd::clock::Instant>>,
+    closed_started: LocalCell<Option<std::time::Instant>>,
     dep_freeze_ns: LocalCell<u64>,
 }
 
@@ -485,7 +481,7 @@ impl<'a> TrackedOwners<'a> {
     pub(crate) fn new(
         inner: BothOwners<'a, 'static>,
         once: &'a HeadsOnce,
-        clock: &'a bstd::clock::Clock,
+        clock: &'a std::time::Instant,
         alloc: Alloc<'static>,
         interface_reads: bool,
     ) -> TrackedOwners<'a> {
@@ -535,7 +531,7 @@ impl ReadOwners for TrackedOwners<'_> {
         if is_closed {
             let depth = self.closed_depth.get();
             if depth == 0 {
-                self.closed_started.set(Some(self.clock.now()));
+                self.closed_started.set(Some(std::time::Instant::now()));
             }
             self.closed_depth.set(depth.saturating_add(1));
         }
@@ -556,7 +552,7 @@ impl ReadOwners for TrackedOwners<'_> {
             self.closed_depth.set(next);
             if next == 0 {
                 if let Some(began) = self.closed_started.take() {
-                    let elapsed = self.clock.now().since(began).map_or(0, crate::engine_times::ns);
+                    let elapsed = crate::engine_times::ns(began.elapsed());
                     self.dep_freeze_ns.set(self.dep_freeze_ns.get().saturating_add(elapsed));
                 }
             }
@@ -567,7 +563,7 @@ impl ReadOwners for TrackedOwners<'_> {
 impl Drop for TrackedOwners<'_> {
     fn drop(&mut self) {
         if let Some(began) = self.closed_started.take() {
-            let elapsed = self.clock.now().since(began).map_or(0, crate::engine_times::ns);
+            let elapsed = crate::engine_times::ns(began.elapsed());
             self.dep_freeze_ns.set(self.dep_freeze_ns.get().saturating_add(elapsed));
         }
         let ns = self.dep_freeze_ns.get();
@@ -1417,6 +1413,11 @@ impl<R: HeadRecords> HeadsOnce<R> {
             drop(guard);
             return Err(());
         }
+        if self.look_const(flight_key.0, flight_key.1).is_some()
+            || (flight_key.0 == [0; 8] && self.look_closed_const(flight_key.1).is_some())
+        {
+            return Err(());
+        }
         if guard.len() >= MOST_IN_FLIGHT_PER_SHARD {
             drop(guard);
             return Ok(None);
@@ -1927,7 +1928,7 @@ pub(crate) struct OnceConsts<'r, 'n> {
     sources: Option<&'n dyn blaze_ladder::front2::body_host::BodySources>,
     texts: Option<&'n crate::job_texts::JobTexts<'n>>,
     owners: Option<&'r TrackedOwners<'r>>,
-    clock: Option<&'r bstd::clock::Clock>,
+    clock: Option<&'r std::time::Instant>,
     frame: &'n Frame,
     named: Option<(blaze_own::Box<Store<'n>, Alloc<'static>>, Keys)>,
     bucket_scratch: Option<FreezeScratch>,
@@ -2003,7 +2004,7 @@ impl<'r, 'n> OnceConsts<'r, 'n> {
         mut self,
         texts: &'n crate::job_texts::JobTexts<'n>,
         owners: &'r TrackedOwners<'r>,
-        clock: &'r bstd::clock::Clock,
+        clock: &'r std::time::Instant,
     ) -> OnceConsts<'r, 'n> {
         self.texts = Some(texts);
         self.owners = Some(owners);
@@ -2075,7 +2076,7 @@ impl<'n> ConstValues<'n> for OnceConsts<'_, 'n> {
             }
         }
 
-        let began = self.clock.map(|clock| clock.now());
+        let began = self.clock.map(|_| std::time::Instant::now());
         self.once.evaluated_one(c, unit);
 
         if unit == self.unit && !self.tables_checked {
@@ -2201,7 +2202,7 @@ impl<'n> ConstValues<'n> for OnceConsts<'_, 'n> {
         };
 
         if let (Some(clock), Some(began)) = (self.clock, began) {
-            let elapsed = clock.now().since(began).map_or(0, crate::engine_times::ns);
+            let elapsed = crate::engine_times::ns(began.elapsed());
             self.once.add_const_eval_ns(elapsed);
         }
 
@@ -3280,7 +3281,7 @@ pub(crate) fn job_refusal(names: &OwnedRecorder<'_>, evals: &OwnedRecorder<'_>, 
 #[cfg(test)]
 mod slab_tests {
     use super::{
-        AtomicU32, Cause, CellId, CliError, Conflict, ConstAnswer, ContentId, Cover, CrateItemKey, Cx,
+        AtomicU32, Cause, CellId, CliError, Conflict, ConstAnswer, ContentId, Cover, CrateItemKey,
         DependencyFinder, Difference, Entry, FailedEntry, Frame, Globals, HeadRecords, HeadsOnce,
         KEY_BYTES, Key, Keyed, Known, KnownClaim, KnownHeads, LibKey, LocalHeads, MOST_CELLS, Name,
         OnceConsts, OnceError, OncePlant, Ordering, Pointers, PreparedStretch, Put, Recorder,
@@ -3288,9 +3289,6 @@ mod slab_tests {
         TableRead, Tables, Vec, WHOLE, Want, eval_unit, project_head_interface_cell, publish_head,
         want_bytes,
     };
-    use core::convert::Infallible;
-    use core::num::NonZeroU32;
-    use bstd::task::Class;
 
     #[test]
     fn once_consts_prepares_once_per_stretch() {
@@ -3349,16 +3347,12 @@ mod slab_tests {
             assert!(slab_ref.get(empty_ref).is_empty());
         }
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(29, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 8 << 20).expect("root context");
-        let scope = cx.scope();
-        scope.narrow_workers(NonZeroU32::new(8).expect("nonzero"), Class::Foreground);
-
         const WORKERS: usize = 8;
         const ITEMS_PER_WORKER: usize = 320;
-        let mut handles = Vec::with_capacity_in(WORKERS, cx.frame());
-        for w in 0..WORKERS {
-            handles.push(scope.may_overlap("slice slab test worker", 64 << 10, move |_cx: &Cx| {
+        let all_pairs = std::thread::scope(|scope| {
+            let mut handles = std::vec::Vec::with_capacity(WORKERS);
+            for w in 0..WORKERS {
+                handles.push(scope.spawn(move || {
                 let mut pairs: Vec<(SliceRef, u32, usize), SharedAlloc<'static>> = Vec::with_capacity_in(ITEMS_PER_WORKER, alloc);
                 let mut buf = [0u32; 8];
                 for i in 0..ITEMS_PER_WORKER {
@@ -3373,15 +3367,13 @@ mod slab_tests {
                     assert_ne!(r, SliceRef(0), "non-empty slice must produce non-zero SliceRef");
                     pairs.push((r, seed, len));
                 }
-                Ok::<_, Infallible>(pairs)
-            }));
-        }
-
-        let mut all_pairs: Vec<(SliceRef, u32, usize), SharedAlloc<'static>> = Vec::with_capacity_in(WORKERS * ITEMS_PER_WORKER, alloc);
-        for h in handles.into_iter() {
-            all_pairs.extend(h.join(&cx).expect("join slab worker"));
-        }
-        scope.join(&cx).expect("join slab scope");
+                    pairs
+                }));
+            }
+            let mut all_pairs: Vec<(SliceRef, u32, usize), SharedAlloc<'static>> = Vec::with_capacity_in(WORKERS * ITEMS_PER_WORKER, alloc);
+            for h in handles { all_pairs.extend(h.join().expect("join slab worker")); }
+            all_pairs
+        });
 
         assert_eq!(all_pairs.len(), WORKERS * ITEMS_PER_WORKER);
         for &(r, seed, len) in all_pairs.iter() {
@@ -3490,15 +3482,12 @@ mod slab_tests {
     #[test]
     fn concurrent_borrowed_hits_open_and_decode_once_per_snapshot() {
         let (mut table, _, cell) = counted_dependency();
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(42, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 8 << 20).expect("root context");
         for generation in 1..=2 {
-            let scope = cx.scope();
-            scope.narrow_workers(NonZeroU32::new(4).expect("nonzero"), Class::Foreground);
-            let shared = &table;
-            let mut handles = Vec::new_in(cx.frame());
-            for _ in 0..4 {
-                handles.push(scope.may_overlap("dependency reader", 64 << 10, move |_cx: &Cx| {
+            std::thread::scope(|scope| {
+                let shared = &table;
+                let mut handles = std::vec::Vec::new();
+                for _ in 0..4 {
+                    handles.push(scope.spawn(move || {
                     let first = shared.found_by_key(cell).expect("stored dependency");
                     let raw = &shared.deps.as_ref().expect("finder").records.record[KEY_BYTES..];
                     assert_eq!(first, raw);
@@ -3506,13 +3495,10 @@ mod slab_tests {
                     for _ in 0..16 {
                         assert!(core::ptr::eq(first, shared.found_by_key(cell).expect("cached dependency")));
                     }
-                    Ok::<_, Infallible>(())
-                }));
-            }
-            for handle in handles {
-                handle.join(&cx).expect("join reader");
-            }
-            scope.join(&cx).expect("join readers");
+                    }));
+                }
+                for handle in handles { handle.join().expect("join reader"); }
+            });
             let records = &table.deps.as_ref().expect("finder").records;
             assert_eq!(records.opens.load(Ordering::Relaxed), 1);
             assert_eq!(records.decodes.load(Ordering::Relaxed), 1);
@@ -3626,14 +3612,11 @@ mod slab_tests {
         let dep = Want::Fn(make_lib_key(*b"member03", 2));
         let bytes = b"BZFZ-worker";
         let out = ContentId::of("test worker head", bytes);
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(41, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 8 << 20).expect("root context");
-        let scope = cx.scope();
-        scope.narrow_workers(NonZeroU32::new(8).expect("nonzero"), Class::Foreground);
         let table_ref = &table;
-        let mut handles = Vec::with_capacity_in(8, cx.frame());
-        for _ in 0..8 {
-            handles.push(scope.may_overlap("head shard", 64 << 10, move |_cx: &Cx| {
+        let mut results = std::thread::scope(|scope| {
+            let mut handles = std::vec::Vec::with_capacity(8);
+            for _ in 0..8 {
+                handles.push(scope.spawn(move || {
                 let outcomes = ShardOutcomes::new(heap.shared());
                 {
                     let memo = outcomes.memo().expect("exclusive shard writer");
@@ -3646,14 +3629,11 @@ mod slab_tests {
                     assert!(matches!(memo.known(table_ref, want), Known::Bytes(got) if got == bytes));
                     assert!(table_ref.look(want).is_none());
                 }
-                Ok::<_, Infallible>(outcomes)
-            }));
-        }
-        let mut results = Vec::with_capacity_in(handles.len(), cx.frame());
-        for handle in handles.into_iter() {
-            results.push(handle.join(&cx).expect("join shard"));
-        }
-        scope.join(&cx).expect("join scope");
+                    outcomes
+                }));
+            }
+            handles.into_iter().map(|handle| handle.join().expect("join shard")).collect::<std::vec::Vec<_>>()
+        });
         assert!(table.look(want).is_none());
         results.reverse();
         for shard in results.into_iter() {
@@ -3882,20 +3862,16 @@ mod slab_tests {
             TableRead::Signature { key: c },
         ];
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(43, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 8 << 20).expect("root context");
-        let scope = cx.scope();
-        scope.narrow_workers(NonZeroU32::new(6).expect("nonzero"), Class::Foreground);
-
         let eval_count = AtomicU32::new(0);
         let table_ref = &table;
         let eval_ref = &eval_count;
         let reads_ref = &expected_reads;
 
         const WORKERS: usize = 6;
-        let mut handles = Vec::with_capacity_in(WORKERS, cx.frame());
-        for _ in 0..WORKERS {
-            handles.push(scope.may_overlap("const singleflight worker", 64 << 10, move |_cx: &Cx| {
+        std::thread::scope(|scope| {
+            let mut handles = std::vec::Vec::with_capacity(WORKERS);
+            for _ in 0..WORKERS {
+                handles.push(scope.spawn(move || {
                 let mut waited = false;
                 let (bits, replayed) = loop {
                     if let Some((bits, reads)) = table_ref.look_const(mem_p, c) {
@@ -3923,15 +3899,15 @@ mod slab_tests {
                         }
                     }
                 };
-                Ok::<_, Infallible>((bits, replayed))
-            }));
-        }
-        for h in handles.into_iter() {
-            let (bits, reads) = h.join(&cx).expect("join const worker");
-            assert_eq!(bits, expected);
-            assert_eq!(reads.as_slice(), &expected_reads, "cached constant must replay exact TableReads (rule 21)");
-        }
-        scope.join(&cx).expect("join const scope");
+                    (bits, replayed)
+                }));
+            }
+            for h in handles {
+                let (bits, reads) = h.join().expect("join const worker");
+                assert_eq!(bits, expected);
+                assert_eq!(reads.as_slice(), &expected_reads, "cached constant must replay exact TableReads (rule 21)");
+            }
+        });
 
         assert_eq!(eval_count.load(Ordering::Relaxed), 1, "constant must be evaluated exactly once across concurrent workers");
         assert_eq!(table.look_closed_const(c), Some(expected), "closed-dep constant must be cached cross-unit");
@@ -3949,15 +3925,11 @@ mod slab_tests {
         let c = make_lib_key(dep_p, 11);
         let expected = ConstAnswer { bits: 99, ty: None };
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(47, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 8 << 20).expect("root context");
-        let scope = cx.scope();
-        scope.narrow_workers(NonZeroU32::new(4).expect("nonzero"), Class::Foreground);
-
         let table_ref = &table;
         let const_claimed = AtomicU32::new(0);
         let const_claimed_ref = &const_claimed;
-        let c_panic = scope.may_overlap("panicking const claimer", 64 << 10, move |_cx: &Cx| {
+        std::thread::scope(|scope| {
+        let c_panic = scope.spawn(move || {
             let Ok(Some(guard)) = table_ref.acquire_const_flight((mem_p, c)) else {
                 panic!("first caller must acquire const claim");
             };
@@ -3970,9 +3942,8 @@ mod slab_tests {
                 panic!("simulated panic while evaluating constant");
             });
             assert!(res.is_err(), "panic must be caught by work::unwinding");
-            Ok::<_, Infallible>(())
         });
-        let c_peer = scope.may_overlap("waiting const peer", 64 << 10, move |_cx: &Cx| {
+        let c_peer = scope.spawn(move || {
             while const_claimed_ref.load(Ordering::Acquire) == 0 {
                 core::hint::spin_loop();
             }
@@ -3990,11 +3961,10 @@ mod slab_tests {
                     drop(guard);
                 }
             }
-            Ok::<_, Infallible>(())
         });
-        c_panic.join(&cx).expect("join panicking const worker");
-        c_peer.join(&cx).expect("join waiting const peer");
-        scope.join(&cx).expect("join panic recovery scope");
+        c_panic.join().expect("join panicking const worker");
+        c_peer.join().expect("join waiting const peer");
+        });
 
         assert_eq!(table.counts().flight_timeouts, 0, "panic unwind must wake peers immediately without timeout");
         assert_eq!(table.look_closed_const(c), Some(expected));

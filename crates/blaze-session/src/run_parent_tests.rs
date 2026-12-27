@@ -24,9 +24,7 @@ use blaze_ladder::run::special::EntryLine;
 use blaze_ladder::{Covariant, format_covariant};
 use blaze_own::cap::String as CapString;
 use blaze_tier::record::{self, BasicDeclares, Emitted, Reloc, RelocKind};
-use bstd::io::{Io, Limits, SimWorld};
-use bstd::mem::TASK_FRAME;
-use bstd::test::BUDGET;
+use blaze_mem::{Frame, Tag};
 
 use super::{
     Alloc, BodyIds, Builder, Built, ByHash, COLD_DEPTH2_MAX_TEXT_BYTES, COLD_PREFETCH_FANOUT,
@@ -135,7 +133,7 @@ impl Resolve for Fixed {
 /// an unknown symbol with a record fails it.
 #[test]
 fn a_symbol_is_declared_once_and_an_unknown_one_refused() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut needs = Needs::new(alloc);
@@ -187,7 +185,7 @@ impl Resolve for Counting {
 /// Prints "run_parent resolve: 1, 2 and 9 asked once each; Declare before Publish; ahead rows ask nothing".
 #[test]
 fn a_symbol_is_resolved_once_and_declared_before_published() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut counting = Counting { asks: CapVec::new(), one: [Symbol([2; 32]), Symbol([3; 32])], two: [Symbol([1; 32])] };
@@ -629,11 +627,13 @@ impl Folder for &mut ToyFolder {
         Sent::NONE
     }
 
-    fn read<F: Front>(&self, record: &RecordId, _front: &F, _store: &dyn CodeStore, into: &mut bstd::mem::Bytes<'_>) -> Result<(), ParentError> {
+    fn read<F: Front>(&self, record: &RecordId, _front: &F, _store: &dyn CodeStore, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
         let Some(bytes) = self.bytes.get(&record.0) else {
             return Err(ParentError::Sent { record: record.0, why: crate::run_bytes::SentWhy::NotKept });
         };
-        into.try_extend(bytes).map_err(|_| ParentError::Sent { record: record.0, why: crate::run_bytes::SentWhy::NoRoom { len: bytes.len() } })
+        into.try_reserve(bytes.len()).map_err(|_| ParentError::Sent { record: record.0, why: crate::run_bytes::SentWhy::NoRoom { len: bytes.len() } })?;
+        into.extend_from_slice(bytes);
+        Ok(())
     }
 }
 
@@ -660,16 +660,14 @@ fn symbols(declares: &[Symbol]) -> std::vec::Vec<Symbol> {
 /// Prints "lazy parent: first run made 1 of 4 reached-or-declared, second run found 1 made 0".
 #[test]
 fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     assert!(lazy.is_cold(), "the front end was made before any need");
     let (record, declares) = match lazy.resolve(&symbol_of(MAIN)).expect("main resolves") {
         Resolved::Record { record, declares, .. } => (record, symbols(declares)),
@@ -684,7 +682,7 @@ fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
     assert!(folder.held.contains(&record.0), "main's record was published without its file");
     assert_eq!(store.puts, 1, "main's entry was not put, or another was");
 
-    let mut again = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut again = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let second = match again.resolve(&symbol_of(MAIN)).expect("main resolves") {
         Resolved::Record { record: same, declares, .. } => {
             assert_eq!(same, record, "the found record is another than the made one");
@@ -705,15 +703,13 @@ fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
 /// Prints "lazy parent: an unchecked body refused by name, an unknown symbol Unknown".
 #[test]
 fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     match lazy.resolve(&symbol_of(MAIN)) {
         Err(ParentError::NotChecked { function, path: None, symbol, why }) => {
             assert_eq!((function, symbol, why), (ItemKey(MAIN), symbol_of(MAIN).0, NotRunnable::Checked(Checked::Absent(Missing::NoRecord))));
@@ -723,7 +719,7 @@ fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
     assert_eq!(calls.get(), 0, "an unchecked body was built");
     drop(lazy);
     // Unknown only once the walk from the roots has stepped every row and no record declares it.
-    let mut clean = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut clean = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     match clean.resolve(&Symbol([9; 32])) {
         Ok(Resolved::Unknown) => {}
         other => panic!("an unknown symbol was answered with a record: {other:?}"),
@@ -741,15 +737,13 @@ fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
 /// Prints "lazy parent: a body with no typed record is refused by the gate before the reader".
 #[test]
 fn a_body_with_no_typed_record_is_refused_by_the_gate_first() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     match lazy.resolve(&symbol_of(MAIN)) {
         Err(ParentError::NotChecked { function, why, .. }) => assert_eq!((function, why), (ItemKey(MAIN), NotRunnable::Checked(Checked::Absent(Missing::NoRecord)))),
         other => panic!("a body with no typed record was not refused by the gate: {other:?}"),
@@ -775,15 +769,13 @@ fn a_body_with_no_typed_record_is_refused_by_the_gate_first() {
 /// Prints "lazy parent: the personality named before the first publish; none for abort".
 #[test]
 fn the_personality_is_named_before_the_first_publish() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
     let mut kept = { CapScratch::new(alloc) };
     let mut out = wire_out(alloc);
@@ -811,16 +803,14 @@ fn the_personality_is_named_before_the_first_publish() {
 /// Prints "lazy parent: today's list placed cold; a row without its file resolved; a placed row's callee made alone".
 #[test]
 fn a_list_under_todays_certificate_starts_cold() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     // A first run: main resolved, its row the list's.
-    let mut first = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut first = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let line = first.head().expect("the roots");
     let mut needs = Needs::new(alloc);
     let mut out = wire_out(alloc);
@@ -836,7 +826,7 @@ fn a_list_under_todays_certificate_starts_cold() {
 
     starts.set(0);
     calls.set(0);
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
     let mut kept = { CapScratch::new(alloc) };
     let mut out = wire_out(alloc);
@@ -874,15 +864,13 @@ fn a_list_under_todays_certificate_starts_cold() {
 /// Prints "lazy parent: an unreached callee walked to from the roots; rows stepped ahead served once".
 #[test]
 fn an_unreached_callee_is_walked_to_from_the_roots() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     match lazy.resolve(&symbol_of(LEAF)).expect("leaf resolves") {
         Resolved::Record { declares, .. } => assert!(declares.is_empty(), "leaf declares nothing"),
         Resolved::Unknown => panic!("an unreached callee was answered Unknown"),
@@ -923,16 +911,14 @@ fn an_unreached_callee_is_walked_to_from_the_roots() {
 /// Prints "lazy parent: statics told once with the first record, Declare Data Publish; second run found 3".
 #[test]
 fn a_records_statics_are_told_once_before_its_publish() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder(), alloc);
     let (declares, data) = match lazy.resolve(&symbol_of(SHOUT)).expect("shout resolves") {
         Resolved::Record { declares, data, .. } => (symbols(declares), data.to_vec()),
         Resolved::Unknown => panic!("shout is unknown"),
@@ -958,7 +944,7 @@ fn a_records_statics_are_told_once_before_its_publish() {
         assert!(folder.held.contains(&d.record.0), "a static's datum was told without its file");
     }
 
-    let mut again = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder(), alloc);
+    let mut again = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
     let mut out = wire_out(alloc);
     needs.serve(&mut again, &need(Needed::Symbol(symbol_of(SHOUT))), &mut out).expect("served");
@@ -1015,7 +1001,7 @@ impl Resolve for TwoNamers {
 /// Prints "run_parent: a record naming a static sent before is a group after the datum's; one never sent is refused".
 #[test]
 fn a_record_naming_a_static_told_before_is_a_group_after_its_datum() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut namers = TwoNamers { told: [Datum { symbol: Symbol([0x51; 32]), record: RecordId([0x52; 32]) }], s: [Symbol([0x51; 32])], rogue: [Symbol([0x77; 32])] };
@@ -1113,7 +1099,7 @@ pub(super) fn statics_before_publish(bytes: &[u8], folder: &ToyFolder) -> Result
 /// Prints "wire checker: a Publish before its Data is caught".
 #[test]
 fn the_wire_checker_catches_a_publish_before_its_data() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut folder = ToyFolder::default();
@@ -1155,9 +1141,7 @@ fn the_wire_checker_catches_a_publish_before_its_data() {
 /// Prints "wire: every Publish stands on its statics; 5 + 7 + 1 publishes checked; the descriptor told once, before its first namer".
 #[test]
 fn every_publish_stands_on_its_statics_on_the_wire() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
@@ -1167,7 +1151,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     let mut out = wire_out(alloc);
     let mut needs = Needs::new(alloc);
     let first = {
-        let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
         let head = lazy.head().expect("the head");
         needs.name_personality(head.personality, &mut out).expect("the personality named");
         let mut inbox = need(Needed::Symbol(symbol_of(HUB)));
@@ -1189,7 +1173,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     {
         let groups = today_groups(&list, alloc);
         let mut needs = Needs::new(alloc);
-        let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
         needs.place_ahead(&groups, &mut again).expect("placed");
         lazy.placed(&groups);
         let mut inbox = need(Needed::Symbol(symbol_of(HUB)));
@@ -1204,7 +1188,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     let mut thready = wire_out(alloc);
     {
         let mut needs = Needs::new(alloc);
-        let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: THREADY }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: THREADY }, &mut folder, &mut store, builder(), alloc);
         needs.serve(&mut lazy, &need(Needed::Symbol(symbol_of(THREADY))), &mut thready).expect("a record touching a thread-local served");
     }
     let said = frames(&thready);
@@ -1236,9 +1220,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
 /// Prints "wire: a vtable's datum is sent before its first namer, once; a cut `Data` is caught".
 #[test]
 fn a_record_naming_a_vtable_stands_on_its_datum() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
@@ -1247,7 +1229,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
     let mut out = wire_out(alloc);
     let first = {
         let mut needs = Needs::new(alloc);
-        let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN }, &mut folder, &mut store, builder(), alloc);
         let mut inbox = need(Needed::Symbol(symbol_of(DYN)));
         inbox.extend_from_slice(&need(Needed::Symbol(symbol_of(DYN))));
         needs.serve(&mut lazy, &inbox, &mut out).expect("a record naming a vtable served");
@@ -1393,9 +1375,7 @@ impl<'t> Front for Landing<'t> {
 /// Prints "lazy parent: no routine, `main` runs and `a` is refused: <error>".
 #[test]
 fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
@@ -1403,7 +1383,7 @@ fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
 
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
-    let mut lazy = Lazy::new(&cx, Landing { toy: toy(), routine: false }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(Landing { toy: toy(), routine: false }, &mut folder, &mut store, builder(), alloc);
     match lazy.resolve(&symbol_of(MAIN)) {
         Ok(Resolved::Record { .. }) => {}
         Ok(Resolved::Unknown) => panic!("`main` lands nowhere and was answered Unknown"),
@@ -1424,7 +1404,7 @@ fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
 
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
-    let mut named = Lazy::new(&cx, Landing { toy: toy(), routine: true }, &mut folder, &mut store, builder(), alloc);
+    let mut named = Lazy::new(Landing { toy: toy(), routine: true }, &mut folder, &mut store, builder(), alloc);
     named.resolve(&symbol_of(MAIN)).expect("`main` resolves with a routine");
     match named.resolve(&symbol_of(A)) {
         Ok(Resolved::Record { .. }) => {}
@@ -1523,9 +1503,7 @@ impl<'t> Front for Watched<'t> {
 /// Prints "run events: first run [..]; second run [..]".
 #[test]
 fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
@@ -1535,7 +1513,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     let resolving = |item: u128| format_covariant(alloc, format_args!("Resolving {{ path: Some({:?}) }}", toy_path(item, alloc).as_str()));
 
     let first = Recorder { seen: core::cell::RefCell::new(CapVec::new()), paths: true };
-    let mut lazy = Lazy::new(&cx, Watched { toy: toy(), watch: &first, named: &named }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(Watched { toy: toy(), watch: &first, named: &named }, &mut folder, &mut store, builder(), alloc);
     if let Some(event) = first.seen.borrow().first() {
         panic!("an event before any need: {:?}", event.as_str());
     }
@@ -1552,7 +1530,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     assert_eq!(named.get(), 2, "each fn stepped is named once");
 
     let second = Recorder { seen: core::cell::RefCell::new(CapVec::new()), paths: false };
-    let mut again = Lazy::new(&cx, Watched { toy: toy(), watch: &second, named: &named }, &mut folder, &mut store, builder(), alloc);
+    let mut again = Lazy::new(Watched { toy: toy(), watch: &second, named: &named }, &mut folder, &mut store, builder(), alloc);
     again.resolve(&symbol_of(MAIN)).expect("main resolves on the second run");
     drop(again);
     let second_seen = second.seen.borrow();
@@ -1570,7 +1548,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
 /// Prints "native: the library told first, its words slots 0 and 1; told late refused".
 #[test]
 fn the_native_library_is_the_first_frame() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let words = [Symbol([7; 32]), Symbol([8; 32])];
@@ -1604,7 +1582,7 @@ fn the_native_library_is_the_first_frame() {
 /// sends `Down::Native` at most once even if multiple foreign publications follow.
 #[test]
 fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let word_a = Symbol([1; 32]);
@@ -1687,7 +1665,7 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
 
 #[test]
 fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_without_resolving() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 18, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 18, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut needs = Needs::new(alloc);
@@ -1776,9 +1754,7 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
 /// `closed_crates_digest` moved), places ZERO groups.
 #[test]
 fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
-    let io = Io::simulated(SimWorld::new(5, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
@@ -1786,7 +1762,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
     // Run 1 under LISTED: resolve MAIN (workspace) and A (closed callee).
-    let mut first = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut first = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let old_head = StartHead { line: EntryLine { form: blaze_ladder::run::special::EntryForm::Unit, symbol: CodeSymbol([0xee; 32]) }, personality: None };
     let mut needs = Needs::new(alloc);
     let mut out = wire_out(alloc);
@@ -1812,7 +1788,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     let closed = crate::test_cache::VerifiedClosedContents::for_tests(&[a_row.key.0.0], alloc);
     starts.set(0);
     calls.set(0);
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs2 = Needs::new(alloc);
     let mut kept = { CapScratch::new(alloc) };
     let mut out2 = wire_out(alloc);
@@ -1832,7 +1808,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     // Control 2 (invalidation): when VerifiedClosedContents is empty (closed_crates_digest moved),
     // ZERO groups are placed from Held::Other.
     let empty_closed = crate::test_cache::VerifiedClosedContents::empty(alloc);
-    let mut lazy3 = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy3 = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs3 = Needs::new(alloc);
     let mut kept3 = { CapScratch::new(alloc) };
     let mut out3 = wire_out(alloc);
@@ -1842,18 +1818,16 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
 
 #[test]
 fn multi_demand_lazy_supports_concurrent_in_flight_pgo_ranking_and_held_speculative_errors() {
-    let io = Io::simulated(SimWorld::new(7, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
     let heap = blaze_own::testing::heap();
     let shared = heap.shared();
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
 
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     lazy.make_by(Codes::Pooled);
 
     // 1. Begin MAIN on demand, verify duplicate demand returns AlreadyInFlight with 0 duplicate makes.
@@ -1955,14 +1929,9 @@ fn multi_demand_lazy_supports_concurrent_in_flight_pgo_ranking_and_held_speculat
 /// the in-flight window drains instead of re-chaining indefinitely onto unrelated speculative work.
 #[test]
 fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_drains() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    let cx = match io.cx(BUDGET, TASK_FRAME) {
-        Ok(c) => c,
-        Err(err) => panic!("cx: {err:?}"),
-    };
     let heap = blaze_own::testing::heap();
     let shared = heap.shared();
-    let frame = match bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other) {
+    let frame = match Frame::with_reserve(1 << 20, Tag::Other) {
         Ok(f) => f,
         Err(err) => panic!("frame: {err:?}"),
     };
@@ -1972,7 +1941,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     lazy.make_by(Codes::Pooled);
 
     // 1. Begin and finish MAIN so B and A are both speculatively in_flight.
@@ -2104,7 +2073,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
 
 #[test]
 fn needs_o1_symbol_slot_key_try_answer_settled_and_fail_overran() {
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 16, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut needs = Needs::new(alloc);
@@ -2143,11 +2112,9 @@ fn needs_o1_symbol_slot_key_try_answer_settled_and_fail_overran() {
 
 #[test]
 fn prewarm_pgo_frontier_cold_start_bfs_and_publish_unsolicited() {
-    let io = Io::simulated(SimWorld::new(19, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
     let heap = blaze_own::testing::heap();
     let shared = heap.shared();
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
 
@@ -2157,7 +2124,7 @@ fn prewarm_pgo_frontier_cold_start_bfs_and_publish_unsolicited() {
     {
         let mut folder = ToyFolder::default();
         let (calls, starts) = (Cell::new(0), Cell::new(0));
-        let mut seed_lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+        let mut seed_lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
         let mut seed_needs = Needs::new(alloc);
         let mut seed_out = wire_out(alloc);
         assert!(seed_needs.answer(Needed::Symbol(symbol_of(MAIN)), &mut seed_lazy, &mut seed_out).expect("seed MAIN"));
@@ -2166,7 +2133,7 @@ fn prewarm_pgo_frontier_cold_start_bfs_and_publish_unsolicited() {
 
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     lazy.make_by(Codes::Pooled);
 
     let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
@@ -2365,11 +2332,9 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         }
     }
 
-    let io = Io::simulated(SimWorld::new(23, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
     let heap = blaze_own::testing::heap();
     let shared = heap.shared();
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
 
@@ -2377,7 +2342,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
     // 1. Test `finish_pooled_symbol` prefetching > 16 PGO-weighted direct callees (24 callees with `spec_limit = 24`).
     {
         let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(&cx, FanFront, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(FanFront, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
         let root_sym = fan_sym(FAN_ROOT);
         let PooledLookup::Begun(root_job) = lazy.begin_pooled_demand(&root_sym, shared).expect("begin root") else {
@@ -2434,7 +2399,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
     // and `spec_limit = 20` (> 16, < 24) picks the top 20 callees in strict descending PGO weight order.
     {
         let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(&cx, FanFront, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(FanFront, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
         let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         pgo.insert(fan_sym(FAN_ROOT).0, 5000);
@@ -2448,8 +2413,8 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         assert_eq!(cached_ready[0].0, fan_sym(FAN_ROOT).0);
         assert_eq!(enqueued, 20, "spec_limit=20 must enqueue 20 speculative jobs (> 16)");
         assert_eq!(jobs.len(), 20);
-        assert_eq!(jobs[0].1, (bstd::int::Cast::<usize, u64>::widen(FAN_COUNT) - 1) + 10, "highest-weight callee must be scheduled first");
-        assert_eq!(jobs[19].1, (bstd::int::Cast::<usize, u64>::widen(FAN_COUNT) - 20) + 10, "20th callee must match exact top-20 cutoff");
+        assert_eq!(jobs[0].1, (FAN_COUNT as u64 - 1) + 10, "highest-weight callee must be scheduled first");
+        assert_eq!(jobs[19].1, (FAN_COUNT as u64 - 20) + 10, "20th callee must match exact top-20 cutoff");
         for pair in jobs.as_slice().windows(2) {
             assert!(pair[0].1 >= pair[1].1, "enqueued jobs must be in non-increasing weight order");
         }
@@ -2465,11 +2430,9 @@ fn must_ok<T>(r: Result<T, ParentError>, msg: &str) -> T {
 
 #[test]
 fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees() {
-    let io = Io::simulated(SimWorld::new(29, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
     let heap = blaze_own::testing::heap();
     let shared = heap.shared();
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
 
@@ -2583,7 +2546,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
         let mut store = MemoryStore::new_in(alloc);
         let mut folder = ToyFolder::default();
         {
-            let mut lazy = Lazy::new(&cx, ChainFront, &mut folder, &mut store, builder(), alloc);
+            let mut lazy = Lazy::new(ChainFront, &mut folder, &mut store, builder(), alloc);
             lazy.make_by(Codes::Pooled);
 
             let mut worker = ChainMaker;
@@ -2645,7 +2608,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
         // Second fresh Lazy over the same store where D1 and D2 are now cached, D3 is uncached:
         // finishing D0 must pass through cached D1 & D2 into `cached_ready` AND discover uncached D3!
         {
-            let mut lazy2 = Lazy::new(&cx, ChainFront, &mut folder, &mut store, builder(), alloc);
+            let mut lazy2 = Lazy::new(ChainFront, &mut folder, &mut store, builder(), alloc);
             lazy2.make_by(Codes::Pooled);
             let mut out_jobs = CapVec::new();
             let mut out_cached = CapVec::new();
@@ -2670,7 +2633,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
         let mut store = MemoryStore::new_in(alloc);
         let mut folder = ToyFolder::default();
         let (calls, starts) = (Cell::new(0), Cell::new(0));
-        let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
 
         let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
@@ -2878,11 +2841,9 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         }
     }
 
-    let io = Io::simulated(SimWorld::new(31, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
     let heap = blaze_own::testing::heap();
     let shared = heap.shared();
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
 
@@ -2892,7 +2853,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
     {
         let mut store = MemoryStore::new_in(alloc);
         let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(&cx, SizedFront, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
 
         let root_sym = symbol_of(ROOT);
@@ -2943,7 +2904,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
     {
         let mut store = MemoryStore::new_in(alloc);
         let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(&cx, SizedFront, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
 
         let root_sym = symbol_of(ROOT);
@@ -2970,7 +2931,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
     {
         let mut store = MemoryStore::new_in(alloc);
         let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(&cx, SizedFront, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
 
         let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
@@ -3110,8 +3071,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
 
     const C: u128 = 0xA010;
     const D: u128 = 0xA011;
-    let io = Io::simulated(SimWorld::new(51, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
+    let frame = Frame::new(Tag::Other).expect("frame");
     let alloc = blaze_own::testing::heap().alloc();
     let settings = StoreSettings { trusted_writer: crate::store::TRUSTED_BUILDER, ..StoreSettings::default() };
     let mut cfg = config(FileName::new("store").expect("dir"), &settings, Facts { boot: Some(1), nonce: 19 }, alloc);
@@ -3185,10 +3145,10 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
             }
         }
         let folder = crate::run_bytes::Chosen::Inline(crate::run_bytes::RunBytes::new(alloc));
-        let mut lazy = Lazy::new(&cx, front(producer), folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(front(producer), folder, &mut store, builder(), alloc);
         let mut selected = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         assert!(crate::own_process::scan_exit_image(
-            &mut lazy, &mut needs, cx.frame(), &mut roots, &mut selected,
+            &mut lazy, &mut needs, &frame, &mut roots, &mut selected,
         ).expect("close inline and cold edges"));
         assert_eq!(selected.len(), 3);
         assert_eq!(selected.get(&a.symbol.0).expect("caller").inlined, &[(b.symbol.0, b.key.0.0)]);
@@ -3208,7 +3168,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     // B's new key has its own valid override. Only A's dependency check should fail.
     for (current, id, preloaded) in [(rows, producer, 2), ([a, changed_b, c], producer, 1), (rows, other_producer, 0)] {
         let list = encode(&current.map(Line::Code));
-        let mut lazy = Lazy::new(&cx, front(id), crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(front(id), crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         let mut out = wire_out(alloc);
@@ -3294,9 +3254,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
 
 #[test]
 fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
-    let io = Io::simulated(SimWorld::new(37, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
@@ -3323,7 +3281,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     };
     let mut out = wire_out(alloc);
     let lines = {
-        let mut lazy = Lazy::new(&cx, front(), &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         for item in [HUB, ECHO, LEAF] {
             assert!(needs.answer(Needed::Symbol(symbol_of(item)), &mut lazy, &mut out).expect("answer"));
@@ -3353,7 +3311,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     let list = listed(&lines, alloc);
     let mut replay = wire_out(alloc);
     {
-        let mut lazy = Lazy::new(&cx, front(), &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
         let mut kept = { CapScratch::new(alloc) };
         ahead_of(Some(today_rows(&list, alloc)), &mut lazy, &mut needs, &mut kept, &mut replay).expect("replay");
@@ -3366,9 +3324,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
 
 #[test]
 fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_start_list() {
-    let io = Io::simulated(SimWorld::new(37, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("frame");
+    let frame = Frame::with_reserve(1 << 20, Tag::Other).expect("frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
@@ -3377,7 +3333,6 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     let (main_row, a_row, b_row) = {
         let (calls, starts) = (Cell::new(0), Cell::new(0));
         let mut lazy = Lazy::new(
-            &cx,
             ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN },
             crate::run_bytes::RunBytes::new(alloc),
             &mut store,
@@ -3447,7 +3402,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
         hits: Cell::new(0),
         probed: RefCell::new(std::vec::Vec::new()),
     };
-    let mut lazy = Lazy::new(&cx, front, crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(front, crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
     let mut kept = { CapScratch::new(alloc) };
     let mut out = wire_out(alloc);
@@ -3676,8 +3631,6 @@ impl Front for SnowFront {
 ///   4. Per-run total speculative compiles remain bounded by `<= spec_limit + 2 * need_rpcs`.
 #[test]
 fn speculative_prefetch_does_not_snowball_start_list_or_bpg1_across_five_runs() {
-    let io = Io::simulated(SimWorld::new(77, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
     let heap = blaze_own::testing::heap();
     let shared = heap.shared();
     let alloc = heap.alloc();
@@ -3702,7 +3655,7 @@ fn speculative_prefetch_does_not_snowball_start_list_or_bpg1_across_five_runs() 
     let spec_limit = 8usize;
 
     for run_idx in 0..5usize {
-        let mut lazy = Lazy::new(&cx, SnowFront, &mut folder, &mut code_store, builder(), alloc);
+        let mut lazy = Lazy::new(SnowFront, &mut folder, &mut code_store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
 
         // Load persisted BPG1 weights from previous runs.

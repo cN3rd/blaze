@@ -2,7 +2,6 @@
 //! normalizes direct and forwarded arguments, invokes the common CLI parser, and
 //! carries each tool's own error type. [`sibling`] plans binary lookup without IO.
 
-#![no_std]
 #![forbid(unsafe_code)]
 // #![deny(blaze::std_use)]
 

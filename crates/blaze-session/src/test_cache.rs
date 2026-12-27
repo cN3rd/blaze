@@ -48,7 +48,6 @@ use blaze_scope::tests_record::{ShouldPanic, TestRow};
 use blaze_typeck::ItemKey;
 
 use crate::engine_listing_record::dedup_sorted_by_key;
-use bstd::int::Int as _;
 use crate::guarded::{Scratch, dedup_sorted};
 use crate::run_ids::RunIds;
 use crate::run_names::TestUnit;
@@ -1240,7 +1239,7 @@ fn decode_pass_output(bytes: &[u8]) -> Option<result::Captured<'_>> {
     let total = u64::from_le_bytes(header[4..12].try_into().ok()?);
     let digest = header[12..].try_into().ok()?;
     let tail = &bytes[PASS_OUTPUT_HEADER..];
-    (total != 0 && tail.len().widen_to::<u64>() == total.min(result::OUTPUT_CAP.widen_to::<u64>()))
+    (total != 0 && u64::try_from(tail.len()).unwrap_or(u64::MAX) == total.min(u64::try_from(result::OUTPUT_CAP).unwrap_or(u64::MAX)))
         .then_some(result::Captured { digest, total, tail })
 }
 
@@ -1372,32 +1371,42 @@ impl ReadSource for EmptyReadSource {
 
 pub(crate) static EMPTY_READ_SOURCE: EmptyReadSource = EmptyReadSource;
 
-/// Production [`ReadSource`] backed by the command's checkout [`bstd::fs::Dir`],
-/// [`bstd::env::Env`], and workspace binary digests (never reads mtime/inode).
-#[cfg_attr(not(test), allow(dead_code, reason = "wired when checkout Dir and Env are passed into OpenOpts"))]
+/// Production [`ReadSource`] backed by the checkout, process environment, and workspace
+/// binary digests (never reads mtime/inode).
 pub(crate) struct FsEnvReadSource<'a> {
-    pub(crate) cx: &'a bstd::Cx,
-    pub(crate) checkout: Option<&'a bstd::fs::Dir<bstd::fs::ReadWrite>>,
-    pub(crate) env: Option<&'a bstd::env::Env>,
+    pub(crate) checkout: Option<&'a std::path::Path>,
     pub(crate) env_secret: &'a crate::store::env_secret::EnvSecret,
     pub(crate) bins: &'a [(&'a str, [u8; 32])],
-    pub(crate) frame: &'a bstd::mem::Frame,
     pub(crate) alloc: Alloc<'a>,
 }
 
 impl ReadSource for FsEnvReadSource<'_> {
     fn eval(&self, kind: ReadKind, target: &str) -> Option<ReadDigest> {
+        let checked = || {
+            let root = self.checkout?;
+            let path = root.join(target);
+            let canonical_root = root.canonicalize().ok()?;
+            match path.canonicalize() {
+                Ok(canonical) if canonical.starts_with(&canonical_root) => Some(path),
+                Err(why) if why.kind() == std::io::ErrorKind::NotFound => Some(path),
+                _ => None,
+            }
+        };
         match kind {
             ReadKind::FileBytes => {
+                use std::io::Read as _;
+                const MAX_READ_BYTES: u64 = 256 << 20;
                 if !is_valid_checkout_rel_path(target) || target.is_empty() {
                     return None;
                 }
-                let dir = self.checkout?;
-                let path = bstd::path::Path::new(target).ok()?;
-                let mut bytes = bstd::mem::Bytes::new_in(self.frame, "blaze test read file bytes");
-                match dir.read_all(self.cx, &path, &mut bytes) {
-                    Ok(_) => Some(digest_file_bytes(Some(bytes.as_slice()))),
-                    Err(err) if err.kind == bstd::fs::FsKind::NotFound => Some(digest_file_bytes(None)),
+                let path = checked()?;
+                match std::fs::File::open(path) {
+                    Ok(file) => {
+                        let mut bytes = std::vec::Vec::new();
+                        file.take(MAX_READ_BYTES + 1).read_to_end(&mut bytes).ok()?;
+                        (bytes.len() as u64 <= MAX_READ_BYTES).then(|| digest_file_bytes(Some(&bytes)))
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(digest_file_bytes(None)),
                     Err(_) => None,
                 }
             }
@@ -1405,20 +1414,26 @@ impl ReadSource for FsEnvReadSource<'_> {
                 if !is_valid_checkout_rel_path(target) {
                     return None;
                 }
-                let dir = self.checkout?;
+                let path = checked()?;
                 if target.is_empty() {
                     return Some(digest_file_stat(Some((StatKind::Dir, 0, true))));
                 }
-                let path = bstd::path::Path::new(target).ok()?;
-                let looks = dir.looks(self.cx, [&path]).ok()?;
-                let look = looks.get(0)?;
-                let stat = match look.kind {
-                    bstd::fs::EntryKind::Gone => None,
-                    bstd::fs::EntryKind::File => Some((StatKind::File, look.len, looks.executable(0))),
-                    bstd::fs::EntryKind::Dir => Some((StatKind::Dir, look.len, looks.executable(0))),
-                    bstd::fs::EntryKind::Link => Some((StatKind::Symlink, look.len, looks.executable(0))),
-                    bstd::fs::EntryKind::Other => Some((StatKind::Other, look.len, looks.executable(0))),
-                    bstd::fs::EntryKind::Unknown => return None,
+                let stat = match std::fs::symlink_metadata(path) {
+                    Ok(meta) => {
+                        let kind = if meta.is_file() { StatKind::File } else if meta.is_dir() {
+                            StatKind::Dir
+                        } else if meta.file_type().is_symlink() { StatKind::Symlink } else { StatKind::Other };
+                        #[cfg(unix)]
+                        let executable = {
+                            use std::os::unix::fs::PermissionsExt;
+                            meta.permissions().mode() & 0o111 != 0
+                        };
+                        #[cfg(not(unix))]
+                        let executable = !meta.permissions().readonly();
+                        Some((kind, meta.len(), executable))
+                    }
+                    Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(_) => return None,
                 };
                 Some(digest_file_stat(stat))
             }
@@ -1426,37 +1441,32 @@ impl ReadSource for FsEnvReadSource<'_> {
                 if !is_valid_checkout_rel_path(target) {
                     return None;
                 }
-                let dir = self.checkout?;
-                let entries = if target.is_empty() {
-                    match dir.own_entries(self.cx) {
-                        Ok(entries) => Some(entries),
-                        Err(err) if err.kind == bstd::fs::FsKind::NotFound => None,
-                        Err(_) => return None,
-                    }
-                } else {
-                    let path = bstd::path::Path::new(target).ok()?;
-                    match dir.entries(self.cx, &path) {
-                        Ok(entries) => entries,
-                        Err(err) if err.kind == bstd::fs::FsKind::NotFound => None,
-                        Err(_) => return None,
-                    }
+                let path = checked()?;
+                let entries = match std::fs::read_dir(path) {
+                    Ok(entries) => Some(entries),
+                    Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(_) => return None,
                 };
                 match entries {
                     Some(entries) => {
-                        let mut names: Scratch<&str> = { let alloc = self.alloc; Scratch::with_capacity(entries.len(), alloc) };
-                        for i in 0..entries.len() {
-                            {  names.push(entries.name(i)); }
-                        }
-                        Some(digest_dir_listing(Some(names.as_slice()), self.alloc))
+                        let names = entries.map(|entry| entry.ok()?.file_name().into_string().ok())
+                            .collect::<Option<std::vec::Vec<_>>>()?;
+                        let names = names.iter().map(|name| name.as_str()).collect::<std::vec::Vec<_>>();
+                        Some(digest_dir_listing(Some(&names), self.alloc))
                     }
                     None => Some(digest_dir_listing(None, self.alloc)),
                 }
             }
             ReadKind::EnvVar => {
-                let env = self.env?;
-                let var = bstd::env::VarName::new(target).ok()?;
-                let val = env.get(&var).ok()?;
-                Some(digest_env_var(self.env_secret, val))
+                if target.is_empty() || target.contains(['=', '\0']) {
+                    return None;
+                }
+                let value = std::env::var(target);
+                match value {
+                    Ok(ref value) => Some(digest_env_var(self.env_secret, Some(value))),
+                    Err(std::env::VarError::NotPresent) => Some(digest_env_var(self.env_secret, None)),
+                    Err(std::env::VarError::NotUnicode(_)) => None,
+                }
             }
             ReadKind::WorkspaceBin => {
                 let found = self.bins.iter().find(|(name, _)| *name == target).map(|(_, d)| *d);
@@ -3856,6 +3866,30 @@ mod tests {
     use blaze_keyed::kind::Kind as _;
 
     #[test]
+    fn checkout_reads_are_relative_and_do_not_follow_links_outside() {
+        let root = tempfile::Builder::new().tempdir_in(".").unwrap();
+        std::fs::write(root.path().join("data.txt"), b"hello").unwrap();
+        let secret = crate::store::env_secret::EnvSecret::from_bytes([4; 32]);
+        let source = super::FsEnvReadSource {
+            checkout: Some(root.path()),
+            env_secret: &secret,
+            bins: &[],
+            alloc: blaze_own::testing::heap().alloc(),
+        };
+        assert_eq!(source.eval(ReadKind::FileBytes, "data.txt"), Some(digest_file_bytes(Some(b"hello"))));
+        assert_eq!(source.eval(ReadKind::FileBytes, "missing.txt"), Some(digest_file_bytes(None)));
+        assert_eq!(source.eval(ReadKind::FileBytes, "../data.txt"), None);
+        assert_eq!(source.eval(ReadKind::DirListing, ""), Some(digest_dir_listing(Some(&["data.txt"]), source.alloc)));
+        #[cfg(unix)]
+        {
+            let outside = tempfile::Builder::new().tempdir_in(".").unwrap();
+            std::fs::write(outside.path().join("secret"), b"outside").unwrap();
+            std::os::unix::fs::symlink(outside.path().canonicalize().unwrap(), root.path().join("escape")).unwrap();
+            assert_eq!(source.eval(ReadKind::FileBytes, "escape/secret"), None);
+        }
+    }
+
+    #[test]
     fn outside_symbol_classification_separates_pure_and_impure() {
         for pure in [
             "memcpy",
@@ -4476,11 +4510,11 @@ mod tests {
         let lent = open(Sim::new(42, Faults::default()), cfg, alloc).unwrap();
         let test = TestId([7; 32]);
         let address = Address([1; 32]);
-        assert_eq!(bstd::test::expect_ok(read_pass(&lent, test, address)), None);
+        assert_eq!(read_pass(&lent, test, address).unwrap(), None);
         let bytes = Verdict::Pass(Passed::KEPT).encode(alloc).unwrap();
         let key = result_slot_key(address, Slot::Pass);
         let _put = lent.put(&key, Namespace::LOCAL, TestRun::TAG, bytes.as_slice()).unwrap();
-        assert_eq!(bstd::test::expect_ok(read_pass(&lent, test, address)), Some(Passed::KEPT));
+        assert_eq!(read_pass(&lent, test, address).unwrap(), Some(Passed::KEPT));
 
         let broken = Address([2; 32]);
         let key = result_slot_key(broken, Slot::Pass);
@@ -4730,7 +4764,7 @@ mod tests {
         use blaze_core::sim::{Faults, Sim};
         use blaze_ladder::code_records::{CodeClass, CodeStore, entry_of};
         use blaze_cli_store_ops::code_store::HomeCodeStore;
-        use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let run_case = |pin_code: bool| -> (usize, usize, usize) {
             let alloc = blaze_own::testing::heap().alloc();
@@ -4844,7 +4878,7 @@ mod tests {
                 roots::keep_test_suite(&lent, &suite_id, &[vptr_key, vstate_key]).expect("pre-fix root");
             }
 
-            after_answer(&test_cx(), &lent, 0).expect("commit lent");
+            after_answer(&lent, 0).expect("commit lent");
             let mut sim = lent.into_store().into_driver();
 
             // Run two full GC compaction rounds past lease + grace.
@@ -4964,7 +4998,7 @@ mod tests {
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
-        use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = blaze_own::testing::heap().alloc();
         let open_store = |sim: Sim, nonce: u64| {
@@ -5068,7 +5102,7 @@ mod tests {
 
         commit_head(wt_a, head_a.as_slice());
         commit_head(wt_b, head_b.as_slice());
-        after_answer(&test_cx(), &lent, 0).unwrap();
+        after_answer(&lent, 0).unwrap();
 
         // Reopen and prove BOTH worktrees kept their own independent heads (`micros` preserved!)
         // while reading the exact same shared pass record.
@@ -5099,7 +5133,7 @@ mod tests {
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::{FileError, Passed};
         use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = blaze_own::testing::heap().alloc();
         let open_store = |sim: Sim, nonce: u64| {
@@ -5240,7 +5274,7 @@ mod tests {
         cache1.head(SuiteId(0), head_bytes.as_slice()).unwrap();
         cache1.postings(SuiteId(0), post_bytes.as_slice()).unwrap();
         cache1.commit(&empty_ids).unwrap();
-        after_answer(&test_cx(), &lent, 0).unwrap();
+        after_answer(&lent, 0).unwrap();
 
         // 2. Cold reboot + edit `tests/data.json` (even with `same_cert`!): ONLY `r_file` moves ->
         //    `test_reader` misses `look`, `test_pure` stays cached, `test_clock` is NotKept(Clock).
@@ -5267,8 +5301,8 @@ mod tests {
         let mut affected = blaze_run::guarded::GuardedVec::new_in(alloc);
         postings2[0].tests_of(Ask::Read(r_file), &mut affected);
         assert_eq!(affected.as_slice(), &[test_reader], "only reading test is affected by fixture edit");
-        assert!(!bstd::test::expect_ok(cache2.look(SuiteId(0), test_reader)), "edited fixture misses BZTR cache");
-        assert!(bstd::test::expect_ok(cache2.look(SuiteId(0), test_pure)), "pure sibling stays cached");
+        assert!(!cache2.look(SuiteId(0), test_reader).unwrap(), "edited fixture misses BZTR cache");
+        assert!(cache2.look(SuiteId(0), test_pure).unwrap(), "pure sibling stays cached");
         assert_eq!(heads2[0].row(test_clock).map(|r| r.kept.last), Some(Last::NotKept(NotKept::Clock)));
 
         // 3. Edit `FIXTURE_MODE` env var -> ONLY `r_env` moves -> `test_reader` misses.
@@ -5291,8 +5325,8 @@ mod tests {
         )
         .expect("open_with env_v2");
         assert_eq!(moved_env.as_slice(), &[Ask::Read(r_env)]);
-        assert!(!bstd::test::expect_ok(cache_env.look(SuiteId(0), test_reader)));
-        assert!(bstd::test::expect_ok(cache_env.look(SuiteId(0), test_pure)));
+        assert!(!cache_env.look(SuiteId(0), test_reader).unwrap());
+        assert!(cache_env.look(SuiteId(0), test_pure).unwrap());
 
         // 4. Undo fixture & env back to v1 -> `TestCache::look` recomputes exact Address and HITS!
         let (cache_undo, _, _, moved_undo) = TestCache::open_with(
@@ -5306,7 +5340,7 @@ mod tests {
         )
         .expect("open_with undo");
         assert!(moved_undo.is_empty());
-        assert!(bstd::test::expect_ok(cache_undo.look(SuiteId(0), test_reader)));
+        assert!(cache_undo.look(SuiteId(0), test_reader).unwrap());
 
         // 5. Planted-bug control (`IgnoreReadDigest`): when read digests are dropped from
         //    `compute_address`, editing `tests/data.json` falsely produces the SAME address!
@@ -5326,7 +5360,7 @@ mod tests {
         )
         .expect("open_with planted");
         assert!(
-            bstd::test::expect_ok(cache_planted.look(SuiteId(0), test_reader)),
+            cache_planted.look(SuiteId(0), test_reader).unwrap(),
             "planted bug control: ignoring read digest falsely hits stale pass after fixture edit",
         );
     }
@@ -5351,7 +5385,7 @@ mod tests {
             WorkspaceBody,
         };
         use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         const S0: u8 = 0x51;
         const N_FNS: usize = 64;
@@ -5397,7 +5431,6 @@ mod tests {
         impl IdsAnswer for CleanAns {
             fn open(
                 &mut self,
-                _cx: &bstd::Cx,
                 _name: Name,
                 _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
             ) -> Result<bool, RunIdsError<'static>> {
@@ -5408,7 +5441,6 @@ mod tests {
             }
             fn body(
                 &mut self,
-                _cx: &bstd::Cx,
                 _check: Name,
                 _tool: Tool,
                 known: Option<(ContentId, Name)>,
@@ -5421,7 +5453,6 @@ mod tests {
         }
 
         let alloc = blaze_own::testing::heap().alloc();
-        let cx = test_cx();
         let tools: [Tool; blaze_drive::key::KINDS] = core::array::from_fn(|i| Tool(ContentId([u8::try_from(i).unwrap_or(0); 32])));
         let td = tools_digest(&tools);
         let builder = test_builder_for_cache();
@@ -5430,7 +5461,6 @@ mod tests {
         let asked2 = IdsAsked::default();
 
         fn mk_ids<'a>(
-            cx: &bstd::Cx,
             tools: &[Tool; blaze_drive::key::KINDS],
             edited_idx: Option<usize>,
             proofs: &'a StandingProofs,
@@ -5458,15 +5488,15 @@ mod tests {
                 }
             }
             let mut ans = CleanAns;
-            let Ok(raw) = RunIds::new(cx, ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, bump) else {
+            let Ok(raw) = RunIds::new(ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, bump) else {
                 panic!("RunIds::new");
             };
             let Ok(ids) = raw.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)) else { panic!("reading") };
             ids
         }
 
-        let ids1 = mk_ids(&cx, &tools, None, &proofs, &asked1, alloc, blaze_own::testing::bump());
-        let ids2 = mk_ids(&cx, &tools, Some(17), &proofs, &asked2, alloc, blaze_own::testing::bump());
+        let ids1 = mk_ids(&tools, None, &proofs, &asked1, alloc, blaze_own::testing::bump());
+        let ids2 = mk_ids(&tools, Some(17), &proofs, &asked2, alloc, blaze_own::testing::bump());
 
         let open_store = |sim: Sim, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store") };
@@ -5560,7 +5590,7 @@ mod tests {
         cache1.head(SuiteId(0), hbytes.as_slice()).unwrap();
         cache1.postings(SuiteId(0), pbytes.as_slice()).unwrap();
         cache1.commit(&ids1).unwrap();
-        after_answer(&cx, &lent1, 0).unwrap();
+        after_answer(&lent1, 0).unwrap();
 
         // 2. The edited tree's RunIds are already available. Get the baseline from the stored
         // suite and apply its delta, so only fn 17 is re-hashed and reported as moved.
@@ -5633,7 +5663,7 @@ mod tests {
             Today, Unread, WorkspaceBody,
         };
         use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         const S0: u8 = 0x62;
         const N_FNS: usize = 32;
@@ -5675,11 +5705,11 @@ mod tests {
             fn cell(&self, _name: Name, _cell: DriveCell) -> Option<ContentId> { None }
         }
         impl IdsAnswer for CleanAns {
-            fn open(&mut self, _cx: &bstd::Cx, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+            fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
                 Ok(false)
             }
             fn skipped(&self, _file: Name) -> bool { false }
-            fn body(&mut self, _cx: &bstd::Cx, _check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+            fn body(&mut self, _check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
                 out.clear();
                 let Some((text, file)) = known else { return Ok(None) };
                 Ok(Some(BodyFacts { key: text, checked: Checked::Clean, text, file }))
@@ -5695,7 +5725,6 @@ mod tests {
         }
 
         let alloc = blaze_own::testing::heap().alloc();
-        let cx = test_cx();
         let tools: [Tool; blaze_drive::key::KINDS] = core::array::from_fn(|i| Tool(ContentId([u8::try_from(i).unwrap_or(0); 32])));
         let td = tools_digest(&tools);
         let builder = test_builder_for_cache();
@@ -5705,7 +5734,6 @@ mod tests {
         let asked3 = IdsAsked::default();
 
         fn mk_ids<'a>(
-            cx: &bstd::Cx,
             tools: &[Tool; blaze_drive::key::KINDS],
             edited_idx: Option<usize>,
             proofs: &'a StandingProofs,
@@ -5733,16 +5761,16 @@ mod tests {
                 }
             }
             let mut ans = CleanAns;
-            let Ok(raw) = RunIds::new(cx, ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, bump) else {
+            let Ok(raw) = RunIds::new(ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, bump) else {
                 panic!("RunIds::new");
             };
             let Ok(ids) = raw.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)) else { panic!("reading") };
             ids
         }
 
-        let ids1 = mk_ids(&cx, &tools, None, &proofs, &asked1, alloc, blaze_own::testing::bump());
-        let ids2 = mk_ids(&cx, &tools, Some(9), &proofs, &asked2, alloc, blaze_own::testing::bump());
-        let ids3 = mk_ids(&cx, &tools, None, &proofs, &asked3, alloc, blaze_own::testing::bump());
+        let ids1 = mk_ids(&tools, None, &proofs, &asked1, alloc, blaze_own::testing::bump());
+        let ids2 = mk_ids(&tools, Some(9), &proofs, &asked2, alloc, blaze_own::testing::bump());
+        let ids3 = mk_ids(&tools, None, &proofs, &asked3, alloc, blaze_own::testing::bump());
 
         let mut chk9 = [0x45u8; 32];
         chk9[0] = 9;
@@ -5832,7 +5860,7 @@ mod tests {
         cache1.head(SuiteId(0), h1.as_slice()).unwrap();
         cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
         cache1.commit(&ids1).unwrap();
-        after_answer(&cx, &lent1, 0).unwrap();
+        after_answer(&lent1, 0).unwrap();
 
         // 2. Simulated reboot + 1-item edit -> rehashed_fns == 1, file v2 pass & commit.
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);
@@ -5854,7 +5882,7 @@ mod tests {
         let Ok(h2) = encode_head(head_rows.as_slice(), &[], alloc) else { panic!("h2") };
         cache2.head(SuiteId(0), h2.as_slice()).unwrap();
         cache2.commit(&ids2).unwrap();
-        after_answer(&cx, &lent2, 0).unwrap();
+        after_answer(&lent2, 0).unwrap();
 
         // 3. Simulated second reboot + revert item 9 back to v1 -> rehashed_fns == 1 AND BZTR hits v1 pass!
         let lent3 = open_store(lent2.into_store().into_driver(), 3, 3);
@@ -5887,10 +5915,9 @@ mod tests {
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
         use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = blaze_own::testing::heap().alloc();
-        let cx = test_cx();
         let open_store = |sim: Sim, boot: u64, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store") };
             let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(boot), nonce }, alloc);
@@ -5943,7 +5970,7 @@ mod tests {
         cache1.head(SuiteId(0), h1.as_slice()).unwrap();
         cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
         cache1.commit(&empty_ids).unwrap();
-        after_answer(&cx, &lent1, 0).unwrap();
+        after_answer(&lent1, 0).unwrap();
 
         // 2. Reboot + binary closure digest changes to v2 -> `r_bin` moves and misses v1 BZTR.
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);
@@ -5963,7 +5990,7 @@ mod tests {
         let Ok(h2) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v2 }, micros: 1, asks: &asks }], digs2.as_slice(), alloc) else { panic!("h2") };
         cache2.head(SuiteId(0), h2.as_slice()).unwrap();
         cache2.commit(&empty_ids).unwrap();
-        after_answer(&cx, &lent2, 0).unwrap();
+        after_answer(&lent2, 0).unwrap();
 
         // 3. Reboot + revert binary back to v1 -> `BZTR` hits v1 pass!
         let lent3 = open_store(lent2.into_store().into_driver(), 3, 3);
@@ -6044,10 +6071,9 @@ mod tests {
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
         use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open, test_cx};
+        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = blaze_own::testing::heap().alloc();
-        let cx = test_cx();
         let builder = test_builder_for_cache();
         let unit = TestUnit {
             at: 0,
@@ -6106,7 +6132,7 @@ mod tests {
         cache1.head(SuiteId(0), h1.as_slice()).unwrap();
         cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
         cache1.commit(&empty_ids).unwrap();
-        after_answer(&cx, &lent1, 0).unwrap();
+        after_answer(&lent1, 0).unwrap();
 
         // Reopen with `--grant net:tcp`: MUST NOT reuse the `grants=None` head!
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);

@@ -7,7 +7,7 @@ use blaze_own::Alloc;
 
 use crate::TestValue;
 use super::{open, produced_of, row_bytes};
-use crate::record::{DirStore, native_world};
+use crate::record::DirStore;
 
 const EDITION: Edition = Edition::E2024;
 
@@ -33,11 +33,8 @@ fn produced(alloc: Alloc<'static>) -> Produced<'static> {
 fn table_once_a_row_round_trips_its_encoding() {
     let alloc = blaze_own::testing::heap().alloc();
     let produced = produced(alloc);
-    let dir = std::env::temp_dir().join(std::format!("blaze-proc-macro-table-once-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).required("a temporary folder");
-    let (io, root) = native_world(&dir).unwrap_or_else(|error| panic!("the world over {}: {error}", dir.display()));
-    let store = DirStore::expansions(io.spawner(), io.boot().ok(), &root);
+    let dir = tempfile::Builder::new().prefix("blaze-pm-table-once-").tempdir_in(".").required("fixture");
+    let store = DirStore::expansions(dir.path());
     let krate = ContentId::of("table once test crate", b"one");
     let base = ContentId::of("table once test base", b"one");
     let results = open(&store, krate, blaze_own::testing::heap().shared()).unwrap_or_else(|error| panic!("opened: {error}"));
@@ -52,5 +49,4 @@ fn table_once_a_row_round_trips_its_encoding() {
     let back = produced_of(row.list.as_slice(), row.answer.as_slice(), EDITION, alloc).required("the row decodes");
     assert_eq!(row_bytes(&back).required("keepable"), whole, "the row decoded and encoded again is other bytes");
     drop(pending);
-    let _ = std::fs::remove_dir_all(&dir);
 }

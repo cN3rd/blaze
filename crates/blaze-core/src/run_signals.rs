@@ -503,6 +503,7 @@ mod native {
     /// handler can reach (a handler takes no argument). Read only through [`Asked::requests`],
     /// which hands it to the command's driver.
     static ASKED: Requests = Requests::new();
+    static ASKED_ACTIVE: AtomicBool = AtomicBool::new(false);
 
     /// The stop signals' handler while asked: notes the request, nothing else (signal-safety(7):
     /// a lock-free atomic compare-exchange is async-signal-safe; the match is pure).
@@ -569,7 +570,13 @@ mod native {
             {
                 asked.info = catch(sig::SIGINFO, on_status, false)?;
             }
+            ASKED_ACTIVE.store(true, Ordering::Release);
             Ok(asked)
+        }
+
+        /// The process-wide requests only while an `Asked` owns the signal dispositions.
+        pub fn current_requests() -> Option<&'static Requests> {
+            ASKED_ACTIVE.load(Ordering::Acquire).then_some(&ASKED)
         }
 
         /// What the signals asked: handed to the command's driver, which reads it at its
@@ -581,6 +588,7 @@ mod native {
 
     impl Drop for Asked {
         fn drop(&mut self) {
+            ASKED_ACTIVE.store(false, Ordering::Release);
             if let Some(old) = &self.info {
                 #[cfg(target_os = "macos")]
                 put_back(sig::SIGINFO, old);
@@ -670,8 +678,10 @@ mod native {
             // A command's own signals (`Asked`), in this one function for the same reason:
             // SIGINT and SIGTERM are a stop (the first kept), SIGUSR1 a status taken once.
             let first_usr1 = ok(sigaction(sig::SIGUSR1, None));
+            assert!(Asked::current_requests().is_none());
             {
                 let asked = ok(Asked::hold());
+                assert!(Asked::current_requests().is_some());
                 assert_eq!(Held::hold().map(drop), Err(SignalError::AlreadyHeld), "one holder of the dispositions: Held beside Asked");
                 assert_eq!(Asked::hold().map(drop), Err(SignalError::AlreadyHeld), "one Asked");
                 let requests = asked.requests();
@@ -683,6 +693,7 @@ mod native {
                 assert_eq!(unsafe { sig::raise(sig::SIGINT) }, 0);
                 assert_eq!(requests.stop(), Some(By::Terminate), "the first stop is kept");
             }
+            assert!(Asked::current_requests().is_none(), "a past request must not cancel later commands");
             assert_eq!(handler(sig::SIGINT), mine, "SIGINT back after an asked hold");
             assert_eq!(handler(sig::SIGTERM), first_term.sa_sigaction, "SIGTERM back after an asked hold");
             assert_eq!(handler(sig::SIGUSR1), first_usr1.sa_sigaction, "SIGUSR1 back after an asked hold");

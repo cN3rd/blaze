@@ -6,7 +6,7 @@ pub(crate) use blaze_cli_pgo::store::{
     build_local_portable_pgo, export_home_blzpgo, hot_symbols_in, load_bpg2, load_home_blzpgo,
     load_pgo, load_pgo_record, merge_bpg1_with_blzpgo, merge_portable_pgo_bytes, pgo_ptr_key,
     portable_pgo_error_label, project_blzpgo_body_weights, record_jit_pgo_observations,
-    resolve_bpg1_with_stale, verify_pgo_record,
+    resolve_bpg1_with_stale,
 };
 #[cfg(test)]
 pub(crate) use blaze_cli_pgo::store::{
@@ -20,12 +20,10 @@ impl blaze_cli_pgo::store::PgoStartListTarget for crate::start_list::Today {
     }
 }
 
-pub(crate) fn load_external_blzpgo<'f>(
-    cx: &bstd::Cx,
-    fs: &bstd::fs::Fs,
+pub(crate) fn load_external_blzpgo(
+    root: &std::path::Path,
     raw_path: &str,
-    frame: &'f bstd::mem::Frame,
-) -> Result<(bstd::mem::Bytes<'f>, [u8; 32]), crate::CliError> {
-    blaze_cli_pgo::store::load_external_blzpgo(cx, fs, raw_path, frame)
+) -> Result<(std::vec::Vec<u8>, [u8; 32]), crate::CliError> {
+    blaze_cli_pgo::store::load_external_blzpgo(root, raw_path)
         .map_err(crate::CliError::PgoProfile)
 }

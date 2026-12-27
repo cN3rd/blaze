@@ -22,9 +22,7 @@
 //!   of their two tables, never a mix; the other's new rows are run again by a later command.
 //!   A row whose reads were found stale is left out.
 //!
-//! DEBT: the bytes are read whole through the effect layer (one copy a crate a command), not
-//! mapped: bstd has no map effect, and the simulation could not tear one. The rows are laid
-//! out for a mapping as they are.
+//! The rows are laid out for a mapping, but currently read whole into memory.
 
 use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
@@ -34,13 +32,13 @@ use blaze_expand::{Ctx, Edition, Produced, ReadAnswer, ReadKind, Reads, TokenOri
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, SharedAlloc};
 use blaze_own::cap::Vec as CapVec;
-use bstd::sync::Lock;
+use parking_lot::Mutex as Lock;
 use crate::guarded::Scratch;
 #[cfg(test)]
 use super::answer_into;
 
 use super::{
-    Corrupt, Cursor, DirStore, FilesError, Held, RecordError, RecordName, RecordPlant, RecordStop, SEAL_LEN, answer_len, answer_of, answer_pieces,
+    Corrupt, Cursor, DirStore, FilesError, Held, RecordError, RecordName, RecordStop, SEAL_LEN, answer_len, answer_of, answer_pieces,
     origin_piece, origin_of, tail_of, token_bytes, token_of,
 };
 
@@ -95,10 +93,6 @@ pub fn crate_name(package: &Package) -> ContentId {
 
 fn table_file(krate: &ContentId) -> RecordName {
     DirStore::named(b"crate/", krate)
-}
-
-fn whole_file(krate: &ContentId) -> RecordName {
-    DirStore::named(b"whole/", krate)
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> usize {
@@ -823,11 +817,10 @@ fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows
 /// [`DirStore::replaced`]: this command runs the crate's calls again, as the loser of two
 /// commands' keeps does).
 fn read_whole(store: &DirStore, krate: &ContentId) -> Result<Option<Whole>, FilesError> {
-    let (mut bytes, single) = match store.files.read(&table_file(krate), super::MAX_TABLE)? {
+    let mut bytes = match store.files.read(&table_file(krate), super::MAX_TABLE)? {
         Held::Oversized => return Err(FilesError::Stopped { name: table_file(krate), cause: RecordStop::Limit }),
         Held::Absent => return Ok(None),
-        Held::Whole(bytes) => (bytes, true),
-        Held::Split(bytes) => (bytes, false),
+        Held::Whole(bytes) | Held::Split(bytes) => bytes,
         Held::Replaced => {
             store.replaced.fetch_add(1, Ordering::Relaxed);
             return Ok(None);
@@ -838,59 +831,20 @@ fn read_whole(store: &DirStore, krate: &ContentId) -> Result<Option<Whole>, File
         return Ok(None);
     };
     let (body, seal) = bytes.split_at(body_len);
-    // A host with no boot fact vouches for nothing: the body is hashed at every open.
-    let boot = store.files.boot;
-    let mut vouched = false;
-    if let (true, Some(boot)) = (single, &boot) {
-        if let Held::Whole(said) = store.files.read(&whole_file(krate), crate::wire_len(boot.0.len() + SEAL_LEN))? {
-            vouched = said.strip_prefix(boot.0.as_slice()) == Some(seal);
-        }
+    if ContentId::of(TABLE_SEAL, body).0.as_slice() != seal {
+        store.torn.fetch_add(1, Ordering::Relaxed);
+        return Ok(None);
     }
-    if !vouched && store.plant != RecordPlant::SealSkipped {
-        if ContentId::of(TABLE_SEAL, body).0.as_slice() != seal {
-            store.torn.fetch_add(1, Ordering::Relaxed);
-            return Ok(None);
-        }
-        store.hashed.fetch_add(1, Ordering::Relaxed);
-        if let Some(boot) = &boot {
-            store.files.publish(&whole_file(krate), &voucher(&boot.0, seal, table_file(krate))?)?;
-        }
-    }
+    store.hashed.fetch_add(1, Ordering::Relaxed);
     bytes.truncate(body_len);
     Ok(Some(Whole { body: bytes }))
-}
-
-/// What `whole/<name>` holds: the boot a table was written or checked in, then its seal.
-fn voucher(boot: &[u8; 16], seal: &[u8], name: RecordName) -> Result<[u8; 16 + SEAL_LEN], FilesError> {
-    let seal: &[u8; SEAL_LEN] = seal.try_into().map_err(|_| FilesError::Stopped { name, cause: RecordStop::Limit })?;
-    let mut out = [0; 16 + SEAL_LEN];
-    let (prefix, suffix) = out.split_at_mut(16);
-    prefix.copy_from_slice(boot);
-    suffix.copy_from_slice(seal);
-    Ok(out)
 }
 
 /// `file` ([`file_of`]'s: a body, then its seal) filed as `krate`'s table: whole under its
 /// name or not there (a publish of the slice as it lies), then vouched for in this boot, as
 /// bytes this process wrote.
 fn write_whole(store: &DirStore, krate: &ContentId, file: &[u8]) -> Result<(), FilesError> {
-    let seal = file.len().checked_sub(SEAL_LEN).and_then(|start| file.get(start..))
-        .ok_or(FilesError::Stopped { name: table_file(krate), cause: RecordStop::Limit })?;
-    match store.plant {
-        RecordPlant::RenameFirst => store.files.write_in_place(&table_file(krate), file)?,
-        RecordPlant::FramedPublish => store.files.publish_framed(&table_file(krate), file)?,
-        RecordPlant::None
-        | RecordPlant::SealSkipped
-        | RecordPlant::BlindOverwrite
-        | RecordPlant::UnserializedRepair
-        | RecordPlant::SingleReadCProbe => {
-            store.files.publish(&table_file(krate), file)?
-        }
-    }
-    if let Some(boot) = store.files.boot {
-        store.files.publish(&whole_file(krate), &voucher(&boot.0, seal, table_file(krate))?)?;
-    }
-    Ok(())
+    store.files.publish(&table_file(krate), file)
 }
 
 /// The results filed for the crate named `krate`, read and proved once for this command; the
@@ -959,8 +913,7 @@ impl CrateResults {
 
     fn pending(&self, store: &DirStore) -> Result<parking_lot::MutexGuard<'_, Pending>, RecordError> {
         let name = table_file(&self.krate);
-        let cx = store.files.cx(&name).map_err(RecordError::Files)?;
-        self.pending.lock(&cx).map_err(|cause| RecordError::Files(FilesError::Stopped { name, cause: RecordStop::Task(cause) }))
+        Ok(self.pending.lock())
     }
 
     /// The answer of `base` under what its reads are in `package` now, for a call in `file`

@@ -13,13 +13,13 @@
 //!
 //! NOT RUN by the writer (a write-only lane, uncompiled).
 
-use super::engine_check_tests::{engine_from, entries, profile, three_crates};
-use super::{Io, Limits, SimWorld, engine_check};
+use super::engine_check_tests::{TestWorld, engine_from, entries, profile, three_crates};
+use super::engine_check;
 use blaze_engine::Stage;
 
-/// The chain checked fresh in a world of `seed`: the command's counts and its profile.
-fn chain(seed: u64) -> (engine_check::Checked, std::string::String) {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+/// The chain checked fresh in a real temporary checkout: the command's counts and profile.
+fn chain() -> (engine_check::Checked, std::string::String) {
+    let io = TestWorld::new();
     three_crates(&io);
     let (_, checked) = engine_from(&io, 2, true);
     let text = profile(&io);
@@ -46,8 +46,8 @@ fn after<'l>(line: &'l str, label: &str) -> &'l str {
 /// count, not a counter that counts nothing.
 #[test]
 fn engine_memory_names_reads_exports_in_place() {
-    let (in_place, _) = chain(31);
-    let (copying, _) = crate::engine_memory::with_copying_route(|| chain(31));
+    let (in_place, _) = chain();
+    let (copying, _) = crate::engine_memory::with_copying_route(chain);
     let names = Stage::Names.index();
     let read = in_place.records.reads[names];
     let control = copying.records.reads[names];
@@ -61,7 +61,7 @@ fn engine_memory_names_reads_exports_in_place() {
     assert_eq!(control.sections, read.sections, "both routes read the same sections: in place {read}, copying {control}");
     assert_eq!(control.copied, 2 * control.sections, "the copying route copies each exports section twice (the record out, then aligned): {control}");
     assert_eq!(in_place.records.digest(), copying.records.digest(), "the records put are the copying route's, byte for byte");
-    assert_eq!(in_place.status.0, copying.status.0, "the status is the copying route's");
+    assert_eq!(in_place.status, copying.status, "the status is the copying route's");
     assert_eq!(in_place.bodies.0, copying.bodies.0, "the body notes are the copying route's");
 }
 
@@ -71,7 +71,7 @@ fn engine_memory_names_reads_exports_in_place() {
 /// committing scratch in its own frame).
 #[test]
 fn engine_memory_prints_a_line_for_every_stage() {
-    let (checked, text) = chain(33);
+    let (checked, text) = chain();
     let lines: std::vec::Vec<&str> = text.lines().filter(|line| line.starts_with("memory (")).collect();
     for line in lines.iter() {
         println!("{line}");
@@ -111,7 +111,7 @@ fn engine_memory_prints_a_line_for_every_stage() {
 /// `Lent::shared_lent`.
 #[test]
 fn engine_memory_cold_check_frees_shared_arenas_at_stage_boundaries() {
-    let (checked, text) = chain(37);
+    let (checked, text) = chain();
     let heads = checked.records.lines[Stage::Heads.index()];
     let store_held = heads.held.saturating_sub(heads.results_held);
     assert_eq!(heads.kept_arenas, 0, "no shared arenas pinned past commit after Names & Heads: {heads}\n{text}");
@@ -131,7 +131,7 @@ fn names_and_heads_release_construction_at_the_seal_with_bodies_pending() {
     let run = |keep| {
         UPSTREAM_RELEASE.set(None);
         let previous = PLANT_KEEP_UPSTREAM.replace(keep);
-        let (checked, _) = chain(39);
+        let (checked, _) = chain();
         PLANT_KEEP_UPSTREAM.set(previous);
         (checked, UPSTREAM_RELEASE.take().expect("the phase driver reached the upstream seal"))
     };
@@ -179,6 +179,6 @@ fn names_and_heads_release_construction_at_the_seal_with_bodies_pending() {
         retained.records.digest(),
         "retaining construction must leave the published records byte-identical"
     );
-    assert_eq!(released.status.0, retained.status.0);
+    assert_eq!(released.status, retained.status);
     assert_eq!(released.bodies, retained.bodies);
 }

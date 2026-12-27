@@ -202,7 +202,7 @@ pub fn base(inputs: &KeyInputs<'_>, scratch: &mut crate::guarded::GuardedVec<'_,
         .update(&l.output.to_le_bytes())
         .update(&l.line.to_le_bytes());
     let RunnerKey::Native { compiler, target, sysroot, host_tools } = inputs.runner;
-    hasher.part(b"native").part(&compiler).part(target.as_bytes()).part(sysroot.as_bytes());
+    hasher.part(b"native-confined-v2").part(&compiler).part(target.as_bytes()).part(sysroot.as_bytes());
     hash_host_tools(&mut hasher, host_tools);
     for (name, value) in crate::toolchain::DETERMINISTIC_SCRIPT_ENV {
         hasher.part(name.as_bytes()).part(value.as_bytes());

@@ -249,7 +249,7 @@ impl PhaseMem<'_> {
         };
         drop(self);
         // Trigger trim when either the phase arena or the warm chunk cache crossed its threshold:
-        // worker tasks run inside `bstd::mem::Frame` (Tag::Chunks) rather than `PhaseMem::root`,
+        // worker tasks run inside `blaze_mem::Frame` (Tag::Chunks) rather than `PhaseMem::root`,
         // so heavy cold `Names`/`Heads` phases accumulate warm chunks even when `root` stays small.
         // Cool spans (decommit pages to one granule without `munmap`) so virtual reservations stay
         // reusable across phases without cross-core TLB shootdowns.

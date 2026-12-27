@@ -12,8 +12,7 @@ use blaze_ids::ContentId;
 use blaze_ladder::native_links::Platform;
 use blaze_world::Side;
 use blaze_world::crate_list::{CrateGraph, CrateList};
-use bstd::cx::Cx;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 use crate::CliError;
 use crate::graph::{ObjectFormat, TargetTriple};
@@ -127,8 +126,8 @@ pub(crate) fn platform() -> Option<Platform> {
 
 /// The payload of the record `input` names, read in place from `store` (the lent's bytes for the
 /// whole command): nothing is copied. Absent, a shape or not a record: the input's typed error.
-pub(crate) fn payload_in_place<'m>(cx: &Cx, store: &mut dyn Store<'m>, input: &Input) -> Result<&'m [u8], CliError> {
-    let Some(held) = store.get(cx, input.at)? else {
+pub(crate) fn payload_in_place<'m>(store: &mut dyn Store<'m>, input: &Input) -> Result<&'m [u8], CliError> {
+    let Some(held) = store.get(input.at)? else {
         return Err(CliError::Input { name: input.name, why: InputWhy::Absent });
     };
     match blaze_drive::record::open(held.bytes) {

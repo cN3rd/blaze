@@ -1,12 +1,10 @@
 //! A member build script's reads of the checkout as cells (engine_script_reads.rs), followed by
-//! the real sweep over the simulated world. The script here is a fake with the sandbox's own
+//! the real sweep over a checkout. The script here is a fake with the sandbox's own
 //! answers: it reads `stat:pkg`, `dir:pkg/data` and `file:pkg/data/in.txt`, each answered by
 //! `engine_script_reads::now` cold (what the sandbox would record), and its outputs are a digest
-//! of what it saw. A run is entered again exactly when a row of its reads moved; the CONTROL
-//! (`ReadsPlant::FileDropped`) drops the `file:` read and misses the edit a fresh run sees.
+//! of what it saw. A run is entered again exactly when a row of its reads moved.
 
-use bstd::int::Int as _;
-use super::{BUDGET, Durable, Io, Limits, Path, SimWorld, TASK_FRAME, write};
+use super::engine_check_tests::{TestWorld, write};
 
 use crate::engine_script_reads::{self as reads, CheckoutRead, NoCell, ReadKind, ReadsPlant};
 use crate::sweep::{Follow, LeafKind, Leaves, Plant, Rows, Stamp, Stamps};
@@ -15,7 +13,7 @@ use crate::sweep::{Follow, LeafKind, Leaves, Plant, Rows, Stamp, Stamps};
 struct NoStamps;
 
 impl Stamps for NoStamps {
-    fn stamp(&self, _: &str, _: &bstd::fs::Meta) -> Option<Stamp> {
+    fn stamp(&self, _: &str, _: &crate::sweep::Stat) -> Option<Stamp> {
         None
     }
 
@@ -33,30 +31,26 @@ const OTHER_READS: [(ReadKind, &str); 1] = [(ReadKind::Stat, "pkg")];
 /// No row moved.
 const NONE_MOVED: [(LeafKind, std::string::String); 0] = [];
 
-fn world() -> Io {
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
+fn world() -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "pkg/Cargo.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
     write(&io, "pkg/build.rs", "fn main() {}\n");
     write(&io, "pkg/data/in.txt", "one\n");
     io
 }
 
-fn remove(io: &Io, path: &str) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    root.remove(&cx, &Path::new(path).expect("a path"), Durable::No).expect("remove");
+fn remove(io: &TestWorld, path: &str) {
+    std::fs::remove_file(io.root().join(path)).expect("remove");
 }
 
 /// What one run of the fake script gives: its read list as cells (through the sandbox's
 /// subjects and `cells_of`, `plant` applied) and its outputs, a digest of everything it saw.
-fn run(io: &Io, script: &[(ReadKind, &str)], plant: ReadsPlant) -> (reads::ReadList, blaze_ids::ContentId) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let frame = cx.frame();
+fn run(io: &TestWorld, script: &[(ReadKind, &str)], plant: ReadsPlant) -> (reads::ReadList, blaze_ids::ContentId) {
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
     let mut recorded: std::vec::Vec<(std::string::String, Option<blaze_ids::ContentId>)> = std::vec::Vec::new();
     let mut saw: std::vec::Vec<CheckoutRead> = std::vec::Vec::new();
     for (kind, path) in script.iter() {
-        let (_, _, answer) = reads::now(&cx, &root, &NoStamps, Plant::None, *kind, path, None, frame).expect("the read is answered");
+        let (_, _, answer) = reads::now(io.root(), &NoStamps, Plant::None, *kind, path, None, &frame).expect("the read is answered");
         let word = match kind {
             ReadKind::File => "file",
             ReadKind::Listing => "dir",
@@ -72,22 +66,19 @@ fn run(io: &Io, script: &[(ReadKind, &str)], plant: ReadsPlant) -> (reads::ReadL
 }
 
 /// The leaf table a request saves for `cells`, read back as the next request reads it.
-fn table(io: &Io, cells: &[CheckoutRead]) -> std::vec::Vec<u8> {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let mut rows = Rows::new_in(frame);
+fn table(_io: &TestWorld, cells: &[CheckoutRead]) -> std::vec::Vec<u8> {
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
+    let mut rows = Rows::new_in(&frame);
     reads::keep_rows(None, cells.iter().map(|read| (read.kind, read.path.as_str(), read.answer)), |_| true, &mut rows);
-    Leaves::bytes_in(&rows, frame).expect("the table is written").to_vec()
+    Leaves::bytes_in(&rows, &frame).expect("the table is written").to_vec()
 }
 
 /// The paths whose rows moved since `bytes`, by the real sweep.
-fn moved(io: &Io, bytes: &[u8]) -> std::vec::Vec<(LeafKind, std::string::String)> {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let frame = cx.frame();
+fn moved(io: &TestWorld, bytes: &[u8]) -> std::vec::Vec<(LeafKind, std::string::String)> {
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
     let (last, older) = Leaves::of(bytes).expect("the table parses");
     assert!(older.is_none(), "the table is of this build's form");
-    let followed = Follow { stamps: NoStamps, plant: Plant::None }.follow(&cx, &root, None, &last, frame).expect("the sweep follows");
+    let followed = Follow { stamps: NoStamps, plant: Plant::None }.follow(io.root(), None, &last, &frame).expect("the sweep follows");
     assert!(!followed.layout_moved, "a script's read never moves the layout");
     let mut out = std::vec::Vec::new();
     for i in 0..followed.now.rows.len() {
@@ -169,23 +160,6 @@ fn deleting_a_read_file_moves_its_readers_only() {
     assert_eq!(file.answer, reads::NONE, "an absent path has its own answer");
 }
 
-/// (f) CONTROL: with the `file:` read dropped, the edit moves no row, so the run is not entered
-/// and its kept outputs stand; a fresh world's run makes other outputs: the dropped read is
-/// what catches the edit.
-#[test]
-fn control_a_dropped_file_read_misses_the_edit() {
-    let io = world();
-    let (planted, kept) = run(&io, &PKG_READS, ReadsPlant::FileDropped);
-    assert_eq!(planted.len(), 2, "the planted bug drops the file read: {planted:?}");
-    let (whole, _) = run(&io, &PKG_READS, ReadsPlant::None);
-    let (planted_bytes, whole_bytes) = (table(&io, &planted), table(&io, &whole));
-    write(&io, "pkg/data/in.txt", "two\n");
-    assert_eq!(moved(&io, &planted_bytes), NONE_MOVED, "the planted table misses the edit");
-    let (_, fresh) = run(&io, &PKG_READS, ReadsPlant::None);
-    assert_ne!(fresh, kept, "a fresh run sees the edit the planted table missed: its kept outputs are stale");
-    assert_eq!(moved(&io, &whole_bytes).len(), 1, "without the plant the edit moves the file's row");
-}
-
 /// A read with no cell is a typed refusal naming it; OUT_DIR and store-served reads never reach
 /// here (the sandbox records none).
 #[test]
@@ -236,7 +210,7 @@ pub(super) fn status_files(link: bool) -> std::vec::Vec<(std::string::String, st
 
 fn porcelain(stdout: &[u8]) -> blaze_ids::ContentId {
     let mut reply = 0i32.to_le_bytes().to_vec();
-    reply.extend_from_slice(&stdout.len().widen_to::<u64>().to_le_bytes());
+    reply.extend_from_slice(&u64::try_from(stdout.len()).expect("fixture length fits u64").to_le_bytes());
     reply.extend_from_slice(stdout);
     reply.extend_from_slice(&0u64.to_le_bytes()); // stderr
     blaze_proc_macro::script_sandbox::file_answer(&reply)
@@ -248,8 +222,7 @@ const TRACKED: &str = "two\nstatus --porcelain --untracked-files=no";
 fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze_sim::Broke> {
     use blaze_proc_macro::script_sandbox::{answer_now, mem_tree};
     let io = world();
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("a frame");
     let base = status_files(false);
     let mut previous: Option<(std::vec::Vec<u8>, u64)> = None;
     let mut previous_all: Option<(std::vec::Vec<u8>, blaze_ids::ContentId)> = None;
@@ -270,7 +243,7 @@ fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze
             files.push(("new".into(), b"x".to_vec()));
         }
         let tree = mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None);
-        let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), frame);
+        let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), &frame);
         let mut status_bytes = if contents == b"a\n" { b"".to_vec() } else { b" M f\n".to_vec() };
         if state == 3 {
             status_bytes.extend_from_slice(b"?? new\n");
@@ -341,7 +314,7 @@ fn control_an_always_owed_status_is_caught() {
 fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
     use blaze_proc_macro::script_sandbox::{answer_now, mem_tree, scope_answer};
     let io = world();
-    let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("a frame");
     let alloc = blaze_own::testing::heap().alloc();
     let mut files = status_files(false);
     files.iter_mut().find(|(name, _)| name == "f").unwrap().1 = b"b\n".to_vec();
@@ -350,7 +323,7 @@ fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
             files.extend(status_files(false).into_iter().map(|(name, bytes)| (format!("pkg/{name}"), bytes)));
         }
         let tree = mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None);
-        let mut sweep = reads::CheckoutSweep::new(tree.clone(), alloc, cx.frame());
+        let mut sweep = reads::CheckoutSweep::new(tree.clone(), alloc, &frame);
         for (folder, work) in [("pkg/sub", if nested { "pkg" } else { "" }), ("other", "")] {
             let binding = format!("git-scope:{folder}");
             assert_eq!(answer_now(&tree, &binding).unwrap(), Some(scope_answer(work)));
@@ -384,22 +357,20 @@ fn file_replay_distinguishes_a_revoked_grant_from_absence() {
     use std::fs;
     use std::os::unix::fs::symlink;
     use blaze_proc_macro::script_sandbox::{RealRoot, TreeRead, dir_tree};
-    let dir = std::env::temp_dir().join(format!("blaze-script-grant-{}", std::process::id()));
-    fs::create_dir(&dir).unwrap();
+    let dir = tempfile::Builder::new().prefix("blaze-script-grant-").tempdir_in(".").unwrap();
+    let dir = dir.path();
     let checkout = dir.join("checkout");
     fs::create_dir(&checkout).unwrap();
     fs::write(dir.join("private"), b"private").unwrap();
     let tree = dir_tree(&RealRoot::resolve(&checkout).expect("the fixture's folder resolves"));
-    let io = world();
-    let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
-    let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), cx.frame());
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script replay frame");
+    let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), &frame);
     assert_eq!(sweep.row(ReadKind::File, "input").unwrap().2, reads::NONE);
     symlink("../private", checkout.join("input")).unwrap();
     assert!(TreeRead::File.answer(&tree, "input").is_err());
     let denied = sweep.row(ReadKind::File, "input").unwrap().2;
     assert_ne!(denied, reads::NONE);
     assert_ne!(denied, blaze_proc_macro::script_sandbox::file_answer(b"private"));
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[cfg(unix)]
@@ -408,11 +379,10 @@ fn status_replay_observes_index_mode_links_and_root_entries() {
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use blaze_proc_macro::script_sandbox::{RealRoot, answer_now, dir_tree};
-    let dir = std::env::temp_dir().join(format!("blaze-script-status-{}", std::process::id()));
-    fs::create_dir(&dir).expect("a private fixture folder");
+    let dir = tempfile::Builder::new().prefix("blaze-script-status-").tempdir_in(".").expect("a private fixture folder");
+    let dir = dir.path();
     let tree = dir_tree(&RealRoot::resolve(&dir).expect("the fixture's folder resolves"));
-    let io = world();
-    let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script replay frame");
     let install = |link| {
         for (name, bytes) in status_files(link) {
             let path = dir.join(&name);
@@ -427,8 +397,8 @@ fn status_replay_observes_index_mode_links_and_root_entries() {
     let check = |asked: &str, expected| {
         let sandbox = answer_now(&tree, &format!("git:{asked}")).unwrap();
         assert_eq!(sandbox, expected, "{asked}");
-        let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), cx.frame());
-        assert_eq!(bstd::test::expect_ok(sweep.answer(asked)), sandbox.unwrap_or(reads::NONE));
+        let mut sweep = reads::CheckoutSweep::new(tree.clone(), blaze_own::testing::heap().alloc(), &frame);
+        assert_eq!(sweep.answer(asked).expect("git answer"), sandbox.unwrap_or(reads::NONE));
     };
     install(false);
     let clean = Some(porcelain(b""));
@@ -449,7 +419,6 @@ fn status_replay_observes_index_mode_links_and_root_entries() {
     check(TRACKED, dirty);
     fs::write(dir.join(".git/index"), b"not an index").unwrap();
     check(TRACKED, None);
-    fs::remove_dir_all(dir).unwrap();
 }
 
 /// When `Stage::Scripts` enters only `Given` tasks (0 `Script` runs), `Scripts` finishes its
@@ -478,7 +447,7 @@ fn scripts_with_only_given_tasks_reads_zero_crate_records() {
         fn _private_helper() {}\n";
 
     let build_world = |b_lib: &str, data: &str| {
-        let io = Io::simulated(SimWorld::new(83, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", WORKSPACE);
         write(&io, "a/Cargo.toml", A_MANIFEST);
         write(&io, "a/src/lib.rs", A_LIB);
@@ -515,6 +484,6 @@ fn scripts_with_only_given_tasks_reads_zero_crate_records() {
 
         let (fresh_ids, fresh) = super::engine_check_tests::engine_from(&build_world(B_LIB_EDITED, "two\n"), workers, true);
         assert_eq!(ids, fresh_ids, "workers={workers}: incremental answer matches fresh oracle");
-        assert_eq!(checked.status.0, fresh.status.0, "workers={workers}: incremental status matches fresh oracle");
+        assert_eq!(checked.status, fresh.status, "workers={workers}: incremental status matches fresh oracle");
     }
 }

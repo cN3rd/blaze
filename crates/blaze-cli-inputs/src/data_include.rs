@@ -48,7 +48,7 @@ use blaze_drive::record::DATA_FILE;
 use blaze_ids::ContentId;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_tool_rt::guarded::Scratch;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 /// One literal data include of a file's text: the literal as written (`"../a.json"`,
 /// `r#"x.bin"#`) and the byte where the call's macro name starts (the part's place).
@@ -157,7 +157,7 @@ pub fn is_data(edition: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use bstd::mem::{Frame, Tag};
+    use blaze_mem::{Frame, Tag};
 
     use super::{DATA_FILE, absent_out, data_includes, data_out, is_data};
 

@@ -8,8 +8,8 @@
 //! blaze-proc-macro's, and the bootstrap builder computes the same one for a path package
 //! (scripts/src/bin/proc_macro_modules.rs `Origin::Path`).
 //!
-//! The command reads it here, through the effect layer (the checkout's `Dir` and the command's
-//! `Cx`), and keeps it as a [`LeafKind::MacroFiles`] row: the row's id IS the digest. The layout
+//! The command reads it here from the checkout and keeps it as a [`LeafKind::MacroFiles`] row:
+//! the row's id IS the digest. The layout
 //! reads one such row per member macro crate (units.rs `lay`), so the digest is in the units'
 //! source, hence in the dependency graph's source and in every `MacroModule` part's source: an
 //! edit of any file of the crate moves the module lookup's key, and a module found for the old
@@ -30,16 +30,15 @@ use std::string::String;
 
 use blaze_build_script::served::{InPackage, in_package};
 use blaze_ids::ContentId;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, EntryKind, ReadWrite};
-use bstd::mem::{Bytes, Frame};
-use bstd::path::Path;
+use blaze_mem::Frame;
+use std::path::Path;
 
 use blaze_build_script::guarded::GuardedVec;
 
-
 use crate::CliError;
-use crate::sweep::{ABSENT, Leaf, LeafKind, Listing, Plant, Rows, Stamp, Stamps, dir_stamp, listing_id, look};
+use crate::sweep::{
+    ABSENT, Leaf, LeafKind, Listing, Plant, Rows, Stamp, Stamps, dir_stamp, listing_id, look,
+};
 
 /// Why a member macro crate's files could not be read whole: each names the path, relative to
 /// the checkout.
@@ -52,8 +51,8 @@ pub enum MacroFilesError {
     Gone { at: String },
     /// A required digest input is absent from the verified checkout.
     MissingInput { at: String },
-    /// A virtual checkout read stopped before returning all bytes.
-    ReadStopped { at: String, why: bstd::Stopped },
+    /// A checkout read failed before returning all bytes.
+    ReadStopped { at: String, why: std::io::Error },
     /// The digest blaze-proc-macro made is not 64 hex digits (its form changed).
     Digest { dir: String },
 }
@@ -61,11 +60,24 @@ pub enum MacroFilesError {
 impl core::fmt::Display for MacroFilesError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            MacroFilesError::Kind { at } => write!(f, "`{at}`, a file of a member proc-macro crate, is neither a file nor a folder as listed (it changed while read, or the file system does not say): the crate's module key covers every file (macro_files.rs)"),
-            MacroFilesError::Gone { at } => write!(f, "the folder `{at}` of a member proc-macro crate went while the crate was read (macro_files.rs)"),
-            MacroFilesError::MissingInput { at } => write!(f, "required module digest input `{at}` is missing"),
-            MacroFilesError::ReadStopped { at, why } => write!(f, "reading module digest input `{at}`: {why}"),
-            MacroFilesError::Digest { dir } => write!(f, "the files digest of the member proc-macro crate at `{dir}` is not 64 hex digits (macro_files.rs)"),
+            MacroFilesError::Kind { at } => write!(
+                f,
+                "`{at}`, a file of a member proc-macro crate, is neither a file nor a folder as listed (it changed while read, or the file system does not say): the crate's module key covers every file (macro_files.rs)"
+            ),
+            MacroFilesError::Gone { at } => write!(
+                f,
+                "the folder `{at}` of a member proc-macro crate went while the crate was read (macro_files.rs)"
+            ),
+            MacroFilesError::MissingInput { at } => {
+                write!(f, "required module digest input `{at}` is missing")
+            }
+            MacroFilesError::ReadStopped { at, why } => {
+                write!(f, "reading module digest input `{at}`: {why}")
+            }
+            MacroFilesError::Digest { dir } => write!(
+                f,
+                "the files digest of the member proc-macro crate at `{dir}` is not 64 hex digits (macro_files.rs)"
+            ),
         }
     }
 }
@@ -81,14 +93,21 @@ fn under(dir: &str, rel: &str) -> String {
 
 /// The entries of the folder `at` (relative to the checkout, "" for its root; `place`: the
 /// macro crate's own folder or one beneath it) that the files digest walks, in name order
-/// (bstd's `Dir::entries` sorts them): each folder and regular file the one package rule takes
+/// (sorted before processing): each folder and regular file the one package rule takes
 /// (blaze-build-script `served::in_package`, as `blaze_proc_macro::module::package_files`
 /// walks). A link and a device are left out, as `package_files` leaves them out; an entry
 /// whose kind the listing cannot tell is refused by name. `None` when no folder is there.
-pub(crate) fn walked<'f, P: bstd::fs::Rights>(cx: &Cx, root: &Dir<P>, at: &str, place: InPackage, frame: &'f Frame) -> Result<Option<Listing<'f>>, CliError> {
+pub(crate) fn walked<'f>(
+    root: &Path,
+    at: &str,
+    place: InPackage,
+    frame: &'f Frame,
+) -> Result<Option<Listing<'f>>, CliError> {
     let arena = frame.arena();
     let mut listing = Listing::new(&arena);
-    if let Some(tree) = crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing()) {
+    if let Some(tree) =
+        crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing())
+    {
         match tree.list_dir(at) {
             crate::source_tree::Lookup::Hit(Some(entries)) => {
                 for (name, is_dir) in entries {
@@ -99,23 +118,37 @@ pub(crate) fn walked<'f, P: bstd::fs::Rights>(cx: &Cx, root: &Dir<P>, at: &str, 
                 return Ok(Some(listing));
             }
             crate::source_tree::Lookup::Hit(None) => return Ok(None),
-            crate::source_tree::Lookup::Miss => return Err(CliError::MacroFiles(MacroFilesError::Gone { at: String::from(at) })),
+            crate::source_tree::Lookup::Miss => {
+                return Err(CliError::MacroFiles(MacroFilesError::Gone { at: String::from(at) }));
+            }
         }
     }
-    let listed = match at.is_empty() {
-        true => root.own_entries(cx)?,
-        false => match root.entries(cx, &Path::new(at)?)? {
-            Some(listed) => listed,
-            None => return Ok(None),
-        },
+    if Path::new(at)
+        .components()
+        .any(|part| !matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir))
+    {
+        return Err(CliError::MacroFiles(MacroFilesError::Kind { at: at.to_owned() }));
+    }
+    let entries = match std::fs::read_dir(root.join(at)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(CliError::Fs(error)),
     };
-    for i in 0..listed.len() {
-        let name = listed.name(i);
-        let is_dir = match listed.kind(i) {
-            EntryKind::Dir => true,
-            EntryKind::File => false,
-            EntryKind::Link | EntryKind::Other => continue,
-            EntryKind::Unknown | EntryKind::Gone => return Err(CliError::MacroFiles(MacroFilesError::Kind { at: under(at, name) })),
+    let mut listed = std::vec::Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let Some(name) = entry.file_name().into_string().ok() else {
+            return Err(CliError::MacroFiles(MacroFilesError::Kind { at: at.to_owned() }));
+        };
+        listed.push((name, entry.file_type()?));
+    }
+    listed.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    for (name, kind) in &listed {
+        let is_dir = match kind {
+            kind if kind.is_dir() => true,
+            kind if kind.is_file() => false,
+            kind if kind.is_symlink() => continue,
+            _ => return Err(CliError::MacroFiles(MacroFilesError::Kind { at: under(at, name) })),
         };
         if !in_package(name.as_bytes(), is_dir, place) {
             continue;
@@ -130,10 +163,12 @@ pub(crate) fn walked<'f, P: bstd::fs::Rights>(cx: &Cx, root: &Dir<P>, at: &str, 
 /// folder, whose row's path is its `MacroFiles` row's, or one beneath it); absent when no folder
 /// is there. The stat comes before the listing: an entry made after it moves the stamp the next
 /// sweep sees.
-#[expect(clippy::too_many_arguments, reason = "the sweep's handles, the row and where it is in its crate")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the sweep's handles, the row and where it is in its crate"
+)]
 pub(crate) fn folder_now(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     stamps: &impl Stamps,
     plant: Plant,
     dir: &str,
@@ -141,7 +176,7 @@ pub(crate) fn folder_now(
     old: Option<&Leaf>,
     frame: &Frame,
 ) -> Result<(u8, Option<Stamp>, ContentId), CliError> {
-    let Some(stamp) = dir_stamp(cx, root, stamps, plant, dir)? else {
+    let Some(stamp) = dir_stamp(root, stamps, plant, dir)? else {
         return Ok((ABSENT, None, ContentId([0; 32])));
     };
     let kept = old.filter(|old| !old.absent()).and_then(|old| old.stamp.map(|was| (was, old.id)));
@@ -150,14 +185,16 @@ pub(crate) fn folder_now(
             return Ok((0, Some(now), id));
         }
     }
-    let entries = walked(cx, root, dir, place, frame)?;
+    let entries = walked(root, dir, place, frame)?;
     let (flags, id) = listing_id(entries.as_ref().map(Listing::entries));
     Ok((flags, stamp.filter(|_| flags & ABSENT == 0), id))
 }
 
 /// Whether `path` is the folder `dir` or beneath it ("" is the checkout's root: everything).
 fn beneath(dir: &str, path: &str) -> bool {
-    dir.is_empty() || path == dir || path.strip_prefix(dir).map_or(false, |rest| rest.starts_with('/'))
+    dir.is_empty()
+        || path == dir
+        || path.strip_prefix(dir).map_or(false, |rest| rest.starts_with('/'))
 }
 
 /// Whether the [`LeafKind::MacroFiles`] row of the crate at `dir` stands today, with no file of
@@ -219,8 +256,14 @@ pub(crate) fn files_hex(id: &ContentId) -> String {
 /// the [`LeafKind::MacroFiles`] row whose id is `blaze_proc_macro::module::files_digest` of the
 /// very bytes those ids are of; an absent folder row and an absent digest row when no folder is
 /// there. Walked with a work list of folders, by the rules `package_files` walks by.
-pub(crate) fn read_row(cx: &Cx, root: &Dir<ReadWrite>, stamps: &impl Stamps, dir: &str, rows: &mut Rows<'_>, frame: &Frame) -> Result<(), CliError> {
-    read_row_with_flags(cx, root, stamps, dir, 0, rows, frame)
+pub(crate) fn read_row(
+    root: &Path,
+    stamps: &impl Stamps,
+    dir: &str,
+    rows: &mut Rows<'_>,
+    frame: &Frame,
+) -> Result<(), CliError> {
+    read_row_with_flags(root, stamps, dir, 0, rows, frame)
 }
 
 /// Like [`read_row`], tagging every emitted `MacroFolder`, `MacroFile`, and `MacroFiles` row
@@ -229,32 +272,51 @@ pub(crate) fn read_row(cx: &Cx, root: &Dir<ReadWrite>, stamps: &impl Stamps, dir
 /// sorted path order through a single reused frame buffer into [`blaze_proc_macro::module::FilesHasher`]
 /// with zero global-heap copies of file contents.
 pub(crate) fn read_row_with_flags(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     stamps: &impl Stamps,
     dir: &str,
     extra_flags: u8,
     rows: &mut Rows<'_>,
     frame: &Frame,
 ) -> Result<(), CliError> {
-    let cx = cx.span("macro files: read a member proc-macro crate's files whole, each with its stamp");
-    let mut folders: GuardedVec<'_, blaze_own::String<&Frame>> = GuardedVec::new_in(blaze_own::Alloc::of(frame));
-    let mut rel_paths: GuardedVec<'_, blaze_own::String<&Frame>> = GuardedVec::new_in(blaze_own::Alloc::of(frame));
+    let mut folders: GuardedVec<'_, blaze_own::String<&Frame>> =
+        GuardedVec::new_in(blaze_own::Alloc::of(frame));
+    let mut rel_paths: GuardedVec<'_, blaze_own::String<&Frame>> =
+        GuardedVec::new_in(blaze_own::Alloc::of(frame));
     folders.push(blaze_own::String::new_in(frame));
     while let Some(rel) = folders.pop() {
         let at = under_in(dir, rel.as_str(), frame);
-        let stamp = dir_stamp(&cx, root, stamps, Plant::None, at.as_str())?;
+        let stamp = dir_stamp(root, stamps, Plant::None, at.as_str())?;
         let listed = match stamp {
-            Some(_) => walked(&cx, root, at.as_str(), if rel.is_empty() { InPackage::Root } else { InPackage::Beneath }, frame)?,
+            Some(_) => walked(
+                root,
+                at.as_str(),
+                if rel.is_empty() { InPackage::Root } else { InPackage::Beneath },
+                frame,
+            )?,
             None => None,
         };
         let Some(listed) = listed else {
             if rel.is_empty() {
-                rows.push(LeafKind::MacroFolder, ABSENT | extra_flags, dir, None, ContentId([0; 32]));
-                rows.push(LeafKind::MacroFiles, ABSENT | extra_flags, dir, None, ContentId([0; 32]));
+                rows.push(
+                    LeafKind::MacroFolder,
+                    ABSENT | extra_flags,
+                    dir,
+                    None,
+                    ContentId([0; 32]),
+                );
+                rows.push(
+                    LeafKind::MacroFiles,
+                    ABSENT | extra_flags,
+                    dir,
+                    None,
+                    ContentId([0; 32]),
+                );
                 return Ok(());
             }
-            return Err(CliError::MacroFiles(MacroFilesError::Gone { at: String::from(at.as_str()) }));
+            return Err(CliError::MacroFiles(MacroFilesError::Gone {
+                at: String::from(at.as_str()),
+            }));
         };
         let (flags, id) = listing_id(Some(listed.entries()));
         rows.push(LeafKind::MacroFolder, flags | extra_flags, at.as_str(), stamp.flatten(), id);
@@ -277,12 +339,15 @@ pub(crate) fn read_row_with_flags(
     }
     rel_paths.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     let mut hasher = blaze_proc_macro::module::FilesHasher::new();
-    let mut bytes = Bytes::new_in(frame, "a member proc-macro crate's file");
+    let mut bytes = std::vec::Vec::new();
     for entry in rel_paths.iter() {
         let path = under_in(dir, entry.as_str(), frame);
         bytes.clear();
-        let Some((stamp, id)) = look(&cx, root, stamps, Plant::None, path.as_str(), None, &mut bytes)? else {
-            return Err(CliError::MacroFiles(MacroFilesError::Kind { at: String::from(path.as_str()) }));
+        let Some((stamp, id)) = look(root, stamps, Plant::None, path.as_str(), None, &mut bytes)?
+        else {
+            return Err(CliError::MacroFiles(MacroFilesError::Kind {
+                at: String::from(path.as_str()),
+            }));
         };
         rows.push(LeafKind::MacroFile, extra_flags, path.as_str(), stamp, id);
         hasher.update_file(entry.as_str(), bytes.as_slice());
@@ -298,7 +363,9 @@ pub(crate) fn read_row_with_flags(
 /// The digest of the member at `dir` as this command's rows hold it, in hex; `None` when no
 /// present row names it.
 pub(crate) fn member_hex(rows: &Rows<'_>, dir: &str) -> Option<String> {
-    rows.of(LeafKind::MacroFiles).find(|leaf| !leaf.absent() && rows.path(leaf) == dir).map(|leaf| files_hex(&leaf.id))
+    rows.of(LeafKind::MacroFiles)
+        .find(|leaf| !leaf.absent() && rows.path(leaf) == dir)
+        .map(|leaf| files_hex(&leaf.id))
 }
 
 const MACRO_FILES_DIGEST_DOMAIN: &str = "blaze-cli macro files digest 2";
@@ -307,17 +374,24 @@ const MACRO_FILES_DIGEST_DOMAIN: &str = "blaze-cli macro files digest 2";
 /// `followed` into `to` (tagged with [`crate::sweep::POST_GRAPH_MACRO`]) with zero filesystem
 /// I/O (rules 74 & 77). Returns `false` when `followed` holds no present, unchanged `MacroFiles`
 /// row for `dir` (so edited post-graph dirs are re-read fresh even under `Stood` graph read-back).
-pub(crate) fn copy_standing_rows(followed: &crate::sweep::Followed<'_>, dir: &str, to: &mut Rows<'_>, frame: &Frame) -> bool {
+pub(crate) fn copy_standing_rows(
+    followed: &crate::sweep::Followed<'_>,
+    dir: &str,
+    to: &mut Rows<'_>,
+    frame: &Frame,
+) -> bool {
     let from = &followed.now;
-    let stands = from
-        .rows
-        .iter()
-        .enumerate()
-        .any(|(i, leaf)| leaf.kind == LeafKind::MacroFiles && !leaf.absent() && !followed.changed(i) && from.path(leaf) == dir);
+    let stands = from.rows.iter().enumerate().any(|(i, leaf)| {
+        leaf.kind == LeafKind::MacroFiles
+            && !leaf.absent()
+            && !followed.changed(i)
+            && from.path(leaf) == dir
+    });
     if !stands {
         return false;
     }
-    let mut existing: blaze_own::BTreeSet<(LeafKind, &str), &Frame> = blaze_own::BTreeSet::new_in(frame);
+    let mut existing: blaze_own::BTreeSet<(LeafKind, &str), &Frame> =
+        blaze_own::BTreeSet::new_in(frame);
     for leaf in to.rows.iter() {
         if matches!(leaf.kind, LeafKind::MacroFiles | LeafKind::MacroFile | LeafKind::MacroFolder) {
             existing.insert((leaf.kind, to.path(leaf)));
@@ -329,13 +403,27 @@ pub(crate) fn copy_standing_rows(followed: &crate::sweep::Followed<'_>, dir: &st
         let included = match leaf.kind {
             LeafKind::MacroFiles => path == dir,
             LeafKind::MacroFile | LeafKind::MacroFolder => beneath(dir, path),
-            LeafKind::Slot | LeafKind::Manifest | LeafKind::Listing | LeafKind::HomeListing
-            | LeafKind::ScriptFile | LeafKind::ScriptListing | LeafKind::ScriptStat
-            | LeafKind::ScriptGit | LeafKind::DepProbes => false,
+            LeafKind::Slot
+            | LeafKind::Manifest
+            | LeafKind::Listing
+            | LeafKind::HomeListing
+            | LeafKind::ScriptFile
+            | LeafKind::ScriptListing
+            | LeafKind::ScriptStat
+            | LeafKind::ScriptGit
+            | LeafKind::DepProbes => false,
         };
-        if !included { continue; }
+        if !included {
+            continue;
+        }
         if existing.insert((leaf.kind, path)) {
-            pending.push((leaf.kind, leaf.flags | crate::sweep::POST_GRAPH_MACRO, path, leaf.stamp, leaf.id));
+            pending.push((
+                leaf.kind,
+                leaf.flags | crate::sweep::POST_GRAPH_MACRO,
+                path,
+                leaf.stamp,
+                leaf.id,
+            ));
         }
     }
     for (kind, flags, path, stamp, id) in pending.iter().copied() {
@@ -346,7 +434,10 @@ pub(crate) fn copy_standing_rows(followed: &crate::sweep::Followed<'_>, dir: &st
 
 /// All present `LeafKind::MacroFiles` rows in `rows`, sorted and deduplicated by path, for
 /// O(log N) per-closure digests ([`closure_digest`]).
-pub(crate) fn present_macro_files<'r, 'f>(rows: &'r Rows<'_>, frame: &'f Frame) -> GuardedVec<'f, (&'r str, ContentId)> {
+pub(crate) fn present_macro_files<'r, 'f>(
+    rows: &'r Rows<'_>,
+    frame: &'f Frame,
+) -> GuardedVec<'f, (&'r str, ContentId)> {
     let mut entries = GuardedVec::new_in(frame.arena().alloc());
     for leaf in rows.of(LeafKind::MacroFiles) {
         if !leaf.absent() {
@@ -385,16 +476,14 @@ pub(crate) fn closure_digest(present: &[(&str, ContentId)], dirs: &[&str]) -> Co
 /// does not move `units_source` (rule 60), while editing `build.rs` moves `units_source` and
 /// invalidates the build-script module key (rule 21).
 pub(crate) fn read_script_files(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     stamps: &impl Stamps,
     dir: &str,
     script_root: &str,
     rows: &mut Rows<'_>,
     frame: &Frame,
 ) -> Result<(), CliError> {
-    let cx = cx.span("macro files: read a member build script's files with their stamps");
-    let mut bytes = Bytes::new_in(frame, "a member build script's file");
+    let mut bytes = std::vec::Vec::new();
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut record_file = |rel: &str, rows: &mut Rows<'_>| -> Result<(), CliError> {
         let norm = rel.trim_start_matches("./");
@@ -402,13 +491,13 @@ pub(crate) fn read_script_files(
             return Ok(());
         }
         let path = under(dir, norm);
-        if let Some((stamp, id)) = look(&cx, root, stamps, Plant::None, &path, None, &mut bytes)? {
+        if let Some((stamp, id)) = look(root, stamps, Plant::None, &path, None, &mut bytes)? {
             rows.push(LeafKind::MacroFile, 0, &path, stamp, id);
         }
         Ok(())
     };
     record_file(script_root, rows)?;
-    if let Some(listed) = walked(&cx, root, dir, InPackage::Root, frame)? {
+    if let Some(listed) = walked(root, dir, InPackage::Root, frame)? {
         for (name, is_dir) in listed.entries() {
             if !is_dir && edition::is_source_path(name) {
                 record_file(name, rows)?;
@@ -416,16 +505,17 @@ pub(crate) fn read_script_files(
         }
     }
     let script_rel = script_root.trim_start_matches("./");
-    if let Some((parent, _)) = script_rel.rsplit_once('/').filter(|(parent, _)| {
-        !parent.is_empty() && *parent != "src" && !parent.starts_with("src/")
-    }) {
+    if let Some((parent, _)) = script_rel
+        .rsplit_once('/')
+        .filter(|(parent, _)| !parent.is_empty() && *parent != "src" && !parent.starts_with("src/"))
+    {
         let mut stack: std::vec::Vec<String, Global> = std::vec::Vec::new_in(Global);
         stack.push(String::from(parent));
         while let Some(dir_rel) = stack.pop() {
             let at = under(dir, &dir_rel);
-            let stamp = dir_stamp(&cx, root, stamps, Plant::None, &at)?;
+            let stamp = dir_stamp(root, stamps, Plant::None, &at)?;
             let Some(listed) = (match stamp {
-                Some(_) => walked(&cx, root, &at, InPackage::Beneath, frame)?,
+                Some(_) => walked(root, &at, InPackage::Beneath, frame)?,
                 None => None,
             }) else {
                 continue;
@@ -462,31 +552,32 @@ fn under_in<'f>(dir: &str, rel: &str, frame: &'f Frame) -> blaze_own::String<&'f
 
 /// Read a digest input from the same checkout view as the folder walk. On a remote checkout
 /// the anchor contains only metadata. Missing inputs must never produce a partial digest.
-fn digest_input(cx: &Cx, root: &Dir<bstd::fs::ReadOnly>, path: &str, bytes: &mut Bytes<'_>) -> Result<(), CliError> {
-    let path = Path::new(path)?;
+fn digest_input(root: &Path, path: &str, bytes: &mut std::vec::Vec<u8>) -> Result<(), CliError> {
     bytes.clear();
-    if let Some(tree) = crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing()) {
-        let read = tree.read_file(path.as_str(), bytes)
-            .map_err(|why| CliError::MacroFiles(MacroFilesError::ReadStopped { at: String::from(path.as_str()), why }))?;
+    if let Some(tree) =
+        crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing())
+    {
+        let read = tree.read_file(path, bytes).map_err(|why| {
+            CliError::MacroFiles(MacroFilesError::ReadStopped { at: String::from(path), why })
+        })?;
         return match read {
             crate::source_tree::Lookup::Hit(Some(_)) => Ok(()),
             crate::source_tree::Lookup::Hit(None) | crate::source_tree::Lookup::Miss => {
-                Err(CliError::MacroFiles(MacroFilesError::MissingInput { at: String::from(path.as_str()) }))
+                Err(CliError::MacroFiles(MacroFilesError::MissingInput { at: String::from(path) }))
             }
         };
     }
-    root.read_all(cx, &path, bytes)?;
+    crate::sweep::read_checkout_file(root, path, bytes)?;
     Ok(())
 }
 
 fn digest_listing<'f>(
-    cx: &Cx,
-    root: &Dir<bstd::fs::ReadOnly>,
+    root: &Path,
     at: &str,
     place: InPackage,
     scratch: &'f Frame,
 ) -> Result<Listing<'f>, CliError> {
-    walked(cx, root, at, place, scratch)?
+    walked(root, at, place, scratch)?
         .ok_or_else(|| CliError::MacroFiles(MacroFilesError::MissingInput { at: String::from(at) }))
 }
 
@@ -495,14 +586,14 @@ fn digest_listing<'f>(
 /// produce identical digests). Streams one file at a time through a single reused frame buffer into
 /// [`blaze_proc_macro::module::FilesHasher`], allocating zero bytes of file data on the global heap.
 pub(crate) fn script_files_digest_in_dir<'f>(
-    cx: &Cx,
-    root: &Dir<bstd::fs::ReadOnly>,
+    root: &Path,
     dir: &str,
     script_root: &str,
     out_frame: &'f Frame,
     scratch: &Frame,
 ) -> Result<&'f str, CliError> {
-    let mut rel_paths: GuardedVec<'_, blaze_own::String<&Frame>> = GuardedVec::new_in(blaze_own::Alloc::of(scratch));
+    let mut rel_paths: GuardedVec<'_, blaze_own::String<&Frame>> =
+        GuardedVec::new_in(blaze_own::Alloc::of(scratch));
     let mut add_path = |rel: &str| {
         let norm = rel.trim_start_matches("./");
         if !norm.is_empty() {
@@ -511,23 +602,26 @@ pub(crate) fn script_files_digest_in_dir<'f>(
     };
     add_path("Cargo.toml");
     add_path(script_root);
-    let listed = digest_listing(cx, root, dir, InPackage::Root, scratch)?;
+    let listed = digest_listing(root, dir, InPackage::Root, scratch)?;
     for (name, is_dir) in listed.entries() {
         if !is_dir && edition::is_source_path(name) {
             add_path(name);
         }
     }
     let script_rel = script_root.trim_start_matches("./");
-    if let Some((parent, _)) = script_rel.rsplit_once('/').filter(|(parent, _)| {
-        !parent.is_empty() && *parent != "src" && !parent.starts_with("src/")
-    }) {
-        let mut stack: GuardedVec<'_, blaze_own::String<&Frame>> = GuardedVec::new_in(blaze_own::Alloc::of(scratch));
+    if let Some((parent, _)) = script_rel
+        .rsplit_once('/')
+        .filter(|(parent, _)| !parent.is_empty() && *parent != "src" && !parent.starts_with("src/"))
+    {
+        let mut stack: GuardedVec<'_, blaze_own::String<&Frame>> =
+            GuardedVec::new_in(blaze_own::Alloc::of(scratch));
         stack.push(blaze_own::String::from_str_in(parent, scratch));
         while let Some(dir_rel) = stack.pop() {
             let at = under_in(dir, dir_rel.as_str(), scratch);
-            let listed = digest_listing(cx, root, at.as_str(), InPackage::Beneath, scratch)?;
+            let listed = digest_listing(root, at.as_str(), InPackage::Beneath, scratch)?;
             for (name, is_dir) in listed.entries() {
-                let mut child = blaze_own::String::with_capacity_in(dir_rel.len() + 1 + name.len(), scratch);
+                let mut child =
+                    blaze_own::String::with_capacity_in(dir_rel.len() + 1 + name.len(), scratch);
                 child.push_str(dir_rel.as_str());
                 child.push('/');
                 child.push_str(name);
@@ -542,10 +636,10 @@ pub(crate) fn script_files_digest_in_dir<'f>(
     rel_paths.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     rel_paths.dedup_by(|a, b| a.as_str() == b.as_str());
     let mut hasher = blaze_proc_macro::module::FilesHasher::new();
-    let mut bytes = Bytes::new_in(scratch, "script files digest read");
+    let mut bytes = std::vec::Vec::new();
     for norm in rel_paths.iter() {
         let path = under_in(dir, norm.as_str(), scratch);
-        digest_input(cx, root, path.as_str(), &mut bytes)?;
+        digest_input(root, path.as_str(), &mut bytes)?;
         hasher.update_file(norm.as_str(), bytes.as_slice());
     }
     let hex = hasher.finish_hex_in(scratch);
@@ -558,24 +652,26 @@ pub(crate) fn script_files_digest_in_dir<'f>(
 /// one file at a time into a single reused frame buffer feeding [`blaze_proc_macro::module::FilesHasher`]
 /// with zero bytes of file data allocated on the global heap.
 pub(crate) fn package_files_digest_in_dir<'f>(
-    cx: &Cx,
-    root: &Dir<bstd::fs::ReadOnly>,
+    root: &Path,
     dir: &str,
     out_frame: &'f Frame,
     scratch: &Frame,
 ) -> Result<&'f str, CliError> {
-    let mut rel_paths: GuardedVec<'_, blaze_own::String<&Frame>> = GuardedVec::new_in(blaze_own::Alloc::of(scratch));
-    let mut folders: GuardedVec<'_, blaze_own::String<&Frame>> = GuardedVec::new_in(blaze_own::Alloc::of(scratch));
+    let mut rel_paths: GuardedVec<'_, blaze_own::String<&Frame>> =
+        GuardedVec::new_in(blaze_own::Alloc::of(scratch));
+    let mut folders: GuardedVec<'_, blaze_own::String<&Frame>> =
+        GuardedVec::new_in(blaze_own::Alloc::of(scratch));
     folders.push(blaze_own::String::new_in(scratch));
     while let Some(rel) = folders.pop() {
         let at = under_in(dir, rel.as_str(), scratch);
         let place = if rel.is_empty() { InPackage::Root } else { InPackage::Beneath };
-        let listed = digest_listing(cx, root, at.as_str(), place, scratch)?;
+        let listed = digest_listing(root, at.as_str(), place, scratch)?;
         for (name, is_dir) in listed.entries() {
             let entry = if rel.is_empty() {
                 blaze_own::String::from_str_in(name, scratch)
             } else {
-                let mut s = blaze_own::String::with_capacity_in(rel.len() + 1 + name.len(), scratch);
+                let mut s =
+                    blaze_own::String::with_capacity_in(rel.len() + 1 + name.len(), scratch);
                 s.push_str(rel.as_str());
                 s.push('/');
                 s.push_str(name);
@@ -590,10 +686,10 @@ pub(crate) fn package_files_digest_in_dir<'f>(
     }
     rel_paths.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     let mut hasher = blaze_proc_macro::module::FilesHasher::new();
-    let mut bytes = Bytes::new_in(scratch, "package files digest read");
+    let mut bytes = std::vec::Vec::new();
     for entry in rel_paths.iter() {
         let path = under_in(dir, entry.as_str(), scratch);
-        digest_input(cx, root, path.as_str(), &mut bytes)?;
+        digest_input(root, path.as_str(), &mut bytes)?;
         hasher.update_file(entry.as_str(), bytes.as_slice());
     }
     let hex = hasher.finish_hex_in(scratch);
@@ -606,7 +702,7 @@ mod stamp_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        CliError, ContentId, Frame, Global, GuardedVec, MacroFilesError, Path, Rows, String,
+        CliError, ContentId, Frame, Global, GuardedVec, MacroFilesError, Rows, String,
         digest_bytes, files_hex, member_hex, package_files_digest_in_dir, read_row,
         script_files_digest_in_dir,
     };
@@ -616,9 +712,12 @@ mod tests {
     /// Prints nothing; passes as `.. macro_files::tests::the_row_id_is_the_files_digest ... ok`.
     #[test]
     fn the_row_id_is_the_files_digest() {
-        let mut files: std::vec::Vec<(String, std::vec::Vec<u8, Global>), Global> = std::vec::Vec::new_in(Global);
+        let mut files: std::vec::Vec<(String, std::vec::Vec<u8, Global>), Global> =
+            std::vec::Vec::new_in(Global);
         let mut lib = std::vec::Vec::new_in(Global);
-        lib.extend_from_slice(b"#[proc_macro]\npub fn same(input: TokenStream) -> TokenStream { input }\n");
+        lib.extend_from_slice(
+            b"#[proc_macro]\npub fn same(input: TokenStream) -> TokenStream { input }\n",
+        );
         files.push((String::from("src/lib.rs"), lib));
         let hex = blaze_proc_macro::module::files_digest(&mut files);
         let id = ContentId(digest_bytes(&hex).expect("64 hex digits"));
@@ -628,14 +727,12 @@ mod tests {
 
     #[test]
     fn streaming_in_dir_digests_match_exact_wire_format() {
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(42, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 4 << 20).expect("cx");
-        let fs = io.need_fs().expect("fs");
-        let root_rw = fs.open_dir(&cx, &Path::new("ws").expect("ws")).expect("open ws");
+        let dir = tempfile::tempdir_in(".").expect("workspace");
+        let root = dir.path();
         let write = |rel: &str, data: &[u8]| {
-            root_rw
-                .publish(&cx, &Path::new(rel).expect("path"), bstd::fs::Content::bytes(data), bstd::fs::Durable::No)
-                .expect("write");
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+            std::fs::write(path, data).expect("write");
         };
         write("pkg/Cargo.toml", b"[package]\nname = \"pkg\"\n");
         write("pkg/build/main.rs", b"mod aux; fn main() {}\n");
@@ -659,11 +756,11 @@ mod tests {
             blaze_proc_macro::module::sha256_hex(wire.as_slice())
         };
 
-        let out_frame = Frame::new(bstd::mem::Tag::Other).expect("out_frame");
-        let scratch = Frame::new(bstd::mem::Tag::Other).expect("scratch");
-        let root_ro = root_rw.read_only();
+        let out_frame = Frame::new(blaze_mem::Tag::Other).expect("out_frame");
+        let scratch = Frame::new(blaze_mem::Tag::Other).expect("scratch");
 
-        let pkg_got = package_files_digest_in_dir(&cx, &root_ro, "pkg", &out_frame, &scratch).expect("pkg digest");
+        let pkg_got =
+            package_files_digest_in_dir(root, "pkg", &out_frame, &scratch).expect("pkg digest");
         let pkg_want = wire_oracle(&[
             ("Cargo.toml", b"[package]\nname = \"pkg\"\n"),
             ("build/aux.rs", b"pub const N: usize = 7;\n"),
@@ -671,71 +768,103 @@ mod tests {
             ("extra.rs", b"// top-level rs\n"),
             ("src/lib.rs", b"pub fn lib() {}\n"),
         ]);
-        assert_eq!(pkg_got, pkg_want, "streaming package_files_digest_in_dir must match exact wire digest");
+        assert_eq!(
+            pkg_got, pkg_want,
+            "streaming package_files_digest_in_dir must match exact wire digest"
+        );
 
-        let script_got = script_files_digest_in_dir(&cx, &root_ro, "pkg", "./build/main.rs", &out_frame, &scratch).expect("script digest");
+        let script_got =
+            script_files_digest_in_dir(root, "pkg", "./build/main.rs", &out_frame, &scratch)
+                .expect("script digest");
         let script_want = wire_oracle(&[
             ("Cargo.toml", b"[package]\nname = \"pkg\"\n"),
             ("build/aux.rs", b"pub const N: usize = 7;\n"),
             ("build/main.rs", b"mod aux; fn main() {}\n"),
             ("extra.rs", b"// top-level rs\n"),
         ]);
-        assert_eq!(script_got, script_want, "streaming script_files_digest_in_dir must match exact wire digest");
+        assert_eq!(
+            script_got, script_want,
+            "streaming script_files_digest_in_dir must match exact wire digest"
+        );
 
         // A GitHub checkout has only an anchor on disk. Its virtual checkout must give the
         // same module key, including sibling sources discovered by the directory walk.
         let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual(h));
-        tree.apply_workspace_edit("Cargo.toml", b"[package]\nname = \"pkg\"\n", None).expect("manifest");
-        tree.apply_workspace_edit("build/main.rs", b"mod aux; fn main() {}\n", None).expect("script");
-        tree.apply_workspace_edit("build/aux.rs", b"pub const N: usize = 7;\n", None).expect("helper");
+        tree.apply_workspace_edit("Cargo.toml", b"[package]\nname = \"pkg\"\n", None)
+            .expect("manifest");
+        tree.apply_workspace_edit("build/main.rs", b"mod aux; fn main() {}\n", None)
+            .expect("script");
+        tree.apply_workspace_edit("build/aux.rs", b"pub const N: usize = 7;\n", None)
+            .expect("helper");
         tree.apply_workspace_edit("extra.rs", b"// top-level rs\n", None).expect("extra");
         tree.apply_workspace_edit("src/lib.rs", b"pub fn lib() {}\n", None).expect("library");
         let _guard = crate::source_tree::ActiveSourceTreeGuard::enter(Some(tree));
-        assert_eq!(script_files_digest_in_dir(&cx, &root_ro, "", "./build/main.rs", &out_frame, &scratch).expect("virtual script"), script_got);
-        assert_eq!(package_files_digest_in_dir(&cx, &root_ro, "", &out_frame, &scratch).expect("virtual package"), pkg_got);
+        assert_eq!(
+            script_files_digest_in_dir(root, "", "./build/main.rs", &out_frame, &scratch)
+                .expect("virtual script"),
+            script_got
+        );
+        assert_eq!(
+            package_files_digest_in_dir(root, "", &out_frame, &scratch).expect("virtual package"),
+            pkg_got
+        );
         fn assert_missing(expected: &str, digest: Result<&str, CliError>) {
             match digest {
-                Err(CliError::MacroFiles(MacroFilesError::MissingInput { at })) => assert_eq!(at, expected),
+                Err(CliError::MacroFiles(MacroFilesError::MissingInput { at })) => {
+                    assert_eq!(at, expected)
+                }
                 Err(error) => panic!("unexpected digest error for {expected}: {error}"),
                 Ok(_) => panic!("computed digest for missing input {expected}"),
             }
         }
-        assert_missing("missing.rs", script_files_digest_in_dir(&cx, &root_ro, "", "missing.rs", &out_frame, &scratch));
-        assert_missing("missing", package_files_digest_in_dir(&cx, &root_ro, "missing", &out_frame, &scratch));
+        assert_missing(
+            "missing.rs",
+            script_files_digest_in_dir(root, "", "missing.rs", &out_frame, &scratch),
+        );
+        assert_missing(
+            "missing",
+            package_files_digest_in_dir(root, "missing", &out_frame, &scratch),
+        );
     }
 
     #[test]
     fn resettable_io_scratch_reclaims_traversal_and_file_buffers_across_packages() {
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(43, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 4 << 20).expect("cx");
-        let fs = io.need_fs().expect("fs");
-        let root_rw = fs.open_dir(&cx, &Path::new("ws").expect("ws")).expect("open ws");
+        let dir = tempfile::tempdir_in(".").expect("workspace");
+        let root = dir.path();
         let big = std::vec![b'x'; 64 * 1024];
         for i in 0..8usize {
             let p = std::format!("pkg{i}/src/blob.rs");
-            root_rw
-                .publish(&cx, &Path::new(&p).expect("path"), bstd::fs::Content::bytes(&big), bstd::fs::Durable::No)
-                .expect("write");
+            let path = root.join(&p);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+            std::fs::write(path, &big).expect("write");
         }
-        let out_frame = Frame::new(bstd::mem::Tag::Other).expect("out_frame");
-        let mut io_scratch = Frame::new(bstd::mem::Tag::Other).expect("io_scratch");
-        let root_ro = root_rw.read_only();
+        let out_frame = Frame::new(blaze_mem::Tag::Other).expect("out_frame");
+        let mut io_scratch = Frame::new(blaze_mem::Tag::Other).expect("io_scratch");
         let h = blaze_own::testing::heap();
         let mut digests = GuardedVec::new_in(h.alloc());
         for i in 0..8usize {
             let dir = std::format!("pkg{i}");
-            let hex = package_files_digest_in_dir(&cx, &root_ro, &dir, &out_frame, &io_scratch).expect("digest");
+            let hex =
+                package_files_digest_in_dir(root, &dir, &out_frame, &io_scratch).expect("digest");
             digests.push(hex);
-            assert!(io_scratch.used() > 0, "io_scratch should hold traversal/digest scratch before reset");
+            assert!(
+                io_scratch.used() > 0,
+                "io_scratch should hold traversal/digest scratch before reset"
+            );
             io_scratch.reset();
-            assert_eq!(io_scratch.used(), 0, "io_scratch must reclaim traversal and file buffers on reset");
+            assert_eq!(
+                io_scratch.used(),
+                0,
+                "io_scratch must reclaim traversal and file buffers on reset"
+            );
         }
         // Control: sharing one non-reset frame for both output and scratch retains far more bytes
         // across packages than separating a resettable `io_scratch`.
-        let shared_frame = Frame::new(bstd::mem::Tag::Other).expect("shared_frame");
+        let shared_frame = Frame::new(blaze_mem::Tag::Other).expect("shared_frame");
         for i in 0..8usize {
             let dir = std::format!("pkg{i}");
-            let hex = package_files_digest_in_dir(&cx, &root_ro, &dir, &shared_frame, &shared_frame).expect("digest");
+            let hex = package_files_digest_in_dir(root, &dir, &shared_frame, &shared_frame)
+                .expect("digest");
             assert_eq!(hex, digests[i]);
         }
         assert!(
@@ -749,27 +878,26 @@ mod tests {
 
     #[test]
     fn streaming_read_row_matches_files_digest_across_nested_dirs() {
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(44, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 4 << 20).expect("cx");
-        let fs = io.need_fs().expect("fs");
-        let root = fs.open_dir(&cx, &Path::new("ws").expect("ws")).expect("open ws");
+        let dir = tempfile::tempdir_in(".").expect("workspace");
+        let root = dir.path();
         let entries: &[(&str, &[u8])] = &[
             ("Cargo.toml", b"[package]\nname = \"mac\"\nversion = \"0.1.0\"\n"),
             ("src/a-b/x.rs", b"pub const DASH: u8 = 1;\n"),
             ("src/a/x.rs", b"pub const SLASH: u8 = 2;\n"),
             ("src/lib.rs", b"pub mod a;\n"),
         ];
-        let frame = Frame::new(bstd::mem::Tag::Other).expect("frame");
+        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
         for &(rel, body) in entries {
             let p = blaze_own::text::format(&frame, core::format_args!("mac/{rel}"));
-            root.publish(&cx, &Path::new(p.as_str()).expect("path"), bstd::fs::Content::bytes(body), bstd::fs::Durable::No)
-                .expect("write");
+            let path = root.join(p.as_str());
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+            std::fs::write(path, body).expect("write");
         }
-        root.publish(&cx, &Path::new("mac/target/ignored.rs").expect("path"), bstd::fs::Content::bytes(b"ignored"), bstd::fs::Durable::No)
-            .expect("write ignored");
+        std::fs::create_dir_all(root.join("mac/target")).expect("target");
+        std::fs::write(root.join("mac/target/ignored.rs"), b"ignored").expect("write ignored");
 
         let mut rows = Rows::new_in(&frame);
-        read_row(&cx, &root, &crate::sweep::FromMeta { swept_at_ns: 0 }, "mac", &mut rows, &frame).expect("read_row");
+        read_row(root, &crate::sweep::FromMeta::now(), "mac", &mut rows, &frame).expect("read_row");
         let got = member_hex(&rows, "mac").expect("mac MacroFiles row");
 
         let mut hasher = blaze_proc_macro::module::FilesHasher::new();

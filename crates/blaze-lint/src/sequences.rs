@@ -7,11 +7,10 @@
 //! - Sequence-participating words occupy `WORDS[0..SEQ_WORD_COUNT]` so `SEQ_DFA`'s `u8` alphabet
 //!   stays compact (`<= 130` symbols) while `WORDS` uses nine-bit IDs packed
 //!   with seven lex-time context flag bits inside the same 12-byte `Tok`.
-//! - The sequences compile at `const` time via [`bstd::automaton::compile_token_dfa`] into one
-//!   L1-resident equivalence-class + comb-compressed Aho-Corasick [`bstd::automaton::TokenDfa`]
-//!   (`<= 16 KB`), stepped inside the single streaming walk pass.
+//! - The sequences compile into an Aho-Corasick DFA, stepped inside the streaming walk pass.
 
-use bstd::automaton::{TokenDfa, TokenDfaDims, TokenPattern, compile_token_dfa, token_dfa_dims};
+use std::sync::LazyLock;
+use aho_corasick::{MatchKind, dfa::{Builder, DFA}};
 
 use crate::{RENAMES, Template};
 
@@ -1095,9 +1094,36 @@ pub(crate) const SEQS: &[Seq] = &[
 ];
 
 /// The symbols of `seq`.
-const fn pattern(seq: &Seq) -> TokenPattern {
+#[derive(Clone, Copy)]
+pub(crate) struct Pattern {
+    pub(crate) syms: [u8; LIVE],
+    pub(crate) len: u8,
+}
+
+impl Pattern {
+    const EMPTY: Self = Self { syms: [0; LIVE], len: 0 };
+
+    #[cfg(test)]
+    pub(crate) const fn of(syms: &[u8]) -> Self {
+        assert!(!syms.is_empty() && syms.len() <= LIVE);
+        let mut pattern = Self::EMPTY;
+        let mut i = 0;
+        while i < syms.len() {
+            pattern.syms[i] = syms[i];
+            i += 1;
+        }
+        pattern.len = syms.len() as u8;
+        pattern
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        &self.syms[..usize::from(self.len)]
+    }
+}
+
+const fn pattern(seq: &Seq) -> Pattern {
     assert!(!seq.elems.is_empty() && seq.elems.len() <= LIVE, "a sequence of 1 to LIVE symbols");
-    let mut out = TokenPattern::EMPTY;
+    let mut out = Pattern::EMPTY;
     let mut at = 0;
     // Bounded: one turn per element, LIVE at most.
     while at < seq.elems.len() {
@@ -1121,8 +1147,8 @@ const fn pattern(seq: &Seq) -> TokenPattern {
 pub(crate) const N_SEQS: usize = SEQS.len();
 
 /// [`SEQS`] as symbols, row for row.
-pub(crate) const PATTERNS: [TokenPattern; N_SEQS] = {
-    let mut out = [TokenPattern::EMPTY; N_SEQS];
+pub(crate) const PATTERNS: [Pattern; N_SEQS] = {
+    let mut out = [Pattern::EMPTY; N_SEQS];
     let mut at = 0;
     // Bounded: one turn per row.
     while at < N_SEQS {
@@ -1156,16 +1182,10 @@ pub(crate) const SEQ_TOK_LEN: [u8; N_SEQS] = {
     out
 };
 
-const DFA_DIMS: TokenDfaDims = token_dfa_dims::<SYMS>(&PATTERNS);
-pub(crate) const DFA_CLASSES: usize = DFA_DIMS.classes;
-pub(crate) const DFA_STATES: usize = DFA_DIMS.states;
-pub(crate) const DFA_INTERIOR: usize = DFA_DIMS.interior;
-pub(crate) const DFA_COMB: usize = DFA_DIMS.comb;
-
-/// The one L1-resident equivalence-class + Tarjan-Yao comb-compressed Aho-Corasick DFA of every
-/// sequence rule, compiled at `const` time via `bstd::automaton::compile_token_dfa`.
-pub(crate) static SEQ_DFA: TokenDfa<SYMS, DFA_CLASSES, DFA_STATES, DFA_INTERIOR, DFA_COMB, N_SEQS> =
-    compile_token_dfa(&PATTERNS);
+pub(crate) static SEQ_DFA: LazyLock<DFA> = LazyLock::new(|| {
+    Builder::new().match_kind(MatchKind::Standard).build(PATTERNS.iter().map(Pattern::as_slice))
+        .expect("lint sequence patterns are nonempty")
+});
 
 pub(crate) const WAVE1_SEQUENCE_MASK: [u128; N_SEQS] = {
     let mut masks = [0; N_SEQS];
@@ -1179,10 +1199,6 @@ pub(crate) const WAVE1_SEQUENCE_MASK: [u128; N_SEQS] = {
     masks
 };
 
-const _: () = assert!(
-    core::mem::size_of::<TokenDfa<SYMS, DFA_CLASSES, DFA_STATES, DFA_INTERIOR, DFA_COMB, N_SEQS>>() <= 16_384,
-    "SEQ_DFA must fit within the 16 KB L1 cache budget"
-);
 
 /// Compile-time proof that `Pass::sequences` and `Pass::lex_run` only need to treat `K::Ident`
 /// words and `K::P(b'.')` as sequence starters when no match is live.

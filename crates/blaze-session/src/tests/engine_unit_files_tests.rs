@@ -7,10 +7,8 @@
 //! its crate's records is at this entry" (inline `#[cfg(test)]` items), each with an empty name.
 //! A child of main.rs's tests: its helpers are theirs, and engine_check_tests.rs's.
 
-use super::{
-    CliError, Io, Limits, MANIFEST, Path, Phases, SimWorld, View, engine_check, engine_store, home, lints, print,
-    stdout, work, write,
-};
+use super::{CliError, MANIFEST, Phases, View, engine_check, engine_store, home, lints, print, work};
+use super::engine_check_tests::{TestWorld, stdout, write};
 
 use blaze_drive::{Kind, Name};
 use blaze_engine::{CellId, Stage};
@@ -127,7 +125,7 @@ fn engine_unit_files_decide_by_what_each_unit_holds() {
 /// module, `src/orphan.rs` no `mod` names, a statement-level `#[cfg(test)]` item, a gated `fn`,
 /// and an inline `#[cfg(test)]` module. `two` is the body of `src/tests.rs`'s second test, a
 /// type error when `wrong`. `cut`: `mod tests;` without its `#[cfg(test)]`.
-pub(super) fn units_fixture(io: &Io, wrong: bool, cut: bool) {
+pub(super) fn units_fixture(io: &TestWorld, wrong: bool, cut: bool) {
     write(io, "Cargo.toml", &format!("{MANIFEST}\n[features]\nx = []\n"));
     let tests_mod = if cut { "mod tests;\n" } else { "#[cfg(test)]\nmod tests;\n" };
     write(
@@ -155,24 +153,20 @@ fn file_notes(notes: &[std::string::String]) -> std::vec::Vec<&std::string::Stri
 }
 
 /// Like [`said`], but with `shown.verbose = true` so cfg-excluded per-file plan notes print.
-fn said_verbose(io: &Io, fresh: bool) -> (std::vec::Vec<std::string::String>, engine_check::Checked) {
+fn said_verbose(io: &TestWorld, fresh: bool) -> (std::vec::Vec<std::string::String>, engine_check::Checked) {
     let before = stdout(io).len();
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", cx.frame());
+    let options = opts(io, 2, fresh);
+    let frame = options.frame;
+    let mut out = std::vec::Vec::new();
+    let mut err = std::vec::Vec::new();
+    let mut phases = boxed(Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
     shown.verbose = true;
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    let checked = match engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, opts(io, 2, fresh), &mut shown, &mut phases, &out, &err) {
+    let checked = match engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err) {
         Ok(checked) => checked,
         Err(error) => panic!("verbose engine-check (fresh {fresh}) answers: {error:?}"),
     };
+    io.append_output(&out);
     let text = stdout(io).split_off(before);
     let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
     lines.pop();
@@ -189,7 +183,7 @@ fn said_verbose(io: &Io, fresh: bool) -> (std::vec::Vec<std::string::String>, en
 /// `src/tests.rs` and `src/gated.rs`, and "no body ... at this entry" for `inline`.
 #[test]
 fn engine_unit_files_refuse_nothing_and_check_each_body_once() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     units_fixture(&io, false, false);
     let (_, first, checked) = said(&io, true);
     let notes = &checked.bodies.0;
@@ -245,7 +239,7 @@ fn engine_unit_files_refuse_nothing_and_check_each_body_once() {
 /// lib's refusal won and no `error[` line was printed for `src/tests.rs`.
 #[test]
 fn engine_unit_files_check_what_the_test_unit_holds() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     units_fixture(&io, true, false);
     let (_, lines, checked) = said(&io, true);
     let text = lines.join("\n");
@@ -261,7 +255,7 @@ fn engine_unit_files_check_what_the_test_unit_holds() {
 /// nothing changed, none was entered (`engine_unit_files_refuse_nothing_and_check_each_body_once`).
 #[test]
 fn engine_unit_files_follow_a_cfg_taken_off() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     units_fixture(&io, false, false);
     let _ = said(&io, true);
     units_fixture(&io, false, true);
@@ -278,7 +272,7 @@ fn engine_unit_files_follow_a_cfg_taken_off() {
 /// One package `wide`: `src/lib.rs` (the lib and its test build reach it) with `shared`, whose
 /// body holds `stmt`, and `tests/it.rs` (its integration test alone reaches it) with `alone`,
 /// whose body returns `alone`.
-fn shared_fixture(io: &Io, stmt: &str, alone: u8) {
+fn shared_fixture(io: &TestWorld, stmt: &str, alone: u8) {
     write(io, "Cargo.toml", MANIFEST);
     write(io, "src/lib.rs", &format!("pub fn shared() -> u8 {{\n{stmt}    1\n}}\n"));
     write(io, "tests/it.rs", &format!("fn alone() -> u8 {{\n    {alone}\n}}\n\n#[test]\nfn it() {{\n    let _ = alone();\n}}\n"));
@@ -297,7 +291,7 @@ fn bodies_entered(checked: &engine_check::Checked) -> u32 {
 /// plan `engine_unit_files_first_only_plans_no_view_row`.
 #[test]
 fn engine_unit_files_a_test_only_error_names_the_test_build() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     shared_fixture(&io, "    #[cfg(test)]\n    let _only: u8 = true;\n", 1);
     let (_, said_lines, checked) = said(&io, true);
     let text = said_lines.join("\n");
@@ -346,7 +340,7 @@ fn engine_unit_files_first_only_plans_no_view_row() {
 /// `a_finding_every_row_holds_prints_once`, over the blocks of the same shape).
 #[test]
 fn engine_unit_files_an_error_both_views_hold_prints_once() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     shared_fixture(&io, "    let _both: u8 = true;\n", 1);
     let (_, said_lines, checked) = said(&io, true);
     let text = said_lines.join("\n");
@@ -359,7 +353,7 @@ fn engine_unit_files_an_error_both_views_hold_prints_once() {
 /// reaches, its one row; a rerun with nothing changed enters none and prints the same.
 #[test]
 fn engine_unit_files_an_edit_enters_a_row_a_unit() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     shared_fixture(&io, "", 1);
     let _ = said(&io, true);
     shared_fixture(&io, "    let _x = 0u8;\n", 1);
@@ -379,8 +373,8 @@ fn engine_unit_files_an_edit_enters_a_row_a_unit() {
 /// its edit enters more rows than an edit of a body only the lib and its test build reach.
 #[test]
 fn engine_unit_files_a_file_a_lib_and_a_bin_mod_has_the_bins_row() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    let files = |io: &Io, common: u8, own: u8| {
+    let io = TestWorld::new();
+    let files = |io: &TestWorld, common: u8, own: u8| {
         write(io, "Cargo.toml", MANIFEST);
         write(io, "src/lib.rs", &format!("pub mod common;\n\npub fn own() -> u8 {{\n    {own}\n}}\n"));
         write(io, "src/main.rs", "mod common;\n\nfn main() {\n    let _ = common::both();\n}\n");
@@ -407,7 +401,7 @@ fn engine_unit_files_a_file_a_lib_and_a_bin_mod_has_the_bins_row() {
 #[test]
 fn engine_unit_files_a_test_only_item_is_the_test_builds_row() {
     let lib = |gate: &str| std::format!("pub fn top() -> u8 {{\n    {gate}fn only_in_tests() -> u8 {{\n        true\n    }}\n    1\n}}\n");
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", &lib("#[cfg(test)]\n    "));
     let (_, gated, checked) = said(&io, true);
@@ -415,7 +409,7 @@ fn engine_unit_files_a_test_only_item_is_the_test_builds_row() {
     println!("gated:\n{text}\n{}", entries(&checked));
     assert_eq!(error_lines(&text).len(), 1, "the test build's row alone checks it:\n{text}");
     assert!(text.contains("(in the test build of `wide`)"), "named the test build:\n{text}");
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", &lib(""));
     let (_, both, _) = said(&io, true);
@@ -427,7 +421,7 @@ fn engine_unit_files_a_test_only_item_is_the_test_builds_row() {
 // ---- The plan's reach on a request whose Units stage runs (D191, engine_bodies.rs `plan_reach`) ----
 
 /// What the check under `opts` printed (as [`said`] cuts it) and its counts.
-fn said_under(io: &Io, opts: engine_check::Opts<'static>) -> (std::vec::Vec<std::string::String>, engine_check::Checked) {
+fn said_under(io: &TestWorld, opts: engine_check::Opts<'_>) -> (std::vec::Vec<std::string::String>, engine_check::Checked) {
     let before = stdout(io).len();
     let (_, checked) = engine_opts(io, opts);
     let text = stdout(io).split_off(before);
@@ -437,23 +431,17 @@ fn said_under(io: &Io, opts: engine_check::Opts<'static>) -> (std::vec::Vec<std:
 }
 
 /// The check under `opts`, its error kept (not a panic): the control's stop.
-fn check_result(io: &Io, opts: engine_check::Opts<'static>) -> Result<engine_check::Checked, CliError> {
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", cx.frame());
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, opts, &mut shown, &mut phases, &out, &err)
+fn check_result(io: &TestWorld, opts: engine_check::Opts<'_>) -> Result<engine_check::Checked, CliError> {
+    let frame = opts.frame;
+    let mut out = std::vec::Vec::new();
+    let mut err = std::vec::Vec::new();
+    let mut phases = boxed(Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
+    engine_check::check(io.root(), opts, &mut shown, &mut phases, &mut out, &mut err)
 }
 
 /// The profile's count of the rows checked at a unit's view ("view rows N checked").
-fn view_rows(io: &Io) -> u32 {
+fn view_rows(io: &TestWorld) -> u32 {
     let text = profile(io);
     let line = text.lines().find(|line| line.contains("; view rows ")).expect("the plan's line is in the profile");
     let after = line.split("; view rows ").nth(1).expect("its view rows");
@@ -462,7 +450,7 @@ fn view_rows(io: &Io) -> u32 {
 
 /// The command's options with another blaze's tools: every record's key moves, so no stored
 /// row stands (the first command after a new blaze reads the stored answer and enters every row).
-fn new_blaze(io: &Io) -> engine_check::Opts<'static> {
+fn new_blaze(io: &TestWorld) -> engine_check::Opts<'_> {
     let mut opts = opts(io, 2, false);
     let producers = blaze_ids::producer::Producers::for_tests(b"a new blaze");
     opts.tools = engine_store::tools(&home::tools(&producers, lints::Lints::NONE.rules));
@@ -478,7 +466,7 @@ fn new_blaze(io: &Io) -> engine_check::Opts<'static> {
 /// `UnitGraph` at the plan (the engine files it when it merges the Units stage).
 #[test]
 fn engine_unit_files_reach_on_a_first_check_and_after_a_new_blaze() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     units_fixture(&io, true, false);
     let (_, first, checked) = said(&io, true);
     println!("first:\n{}\n{}", first.join("\n"), entries(&checked));
@@ -496,7 +484,7 @@ fn engine_unit_files_reach_on_a_first_check_and_after_a_new_blaze() {
     assert_eq!(renewed, first, "a new blaze answers as the first check did");
     assert_eq!(view_rows(&io), rows, "the same rows at the test build's view");
 
-    let control = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let control = TestWorld::new();
     units_fixture(&control, true, false);
     crate::engine_units::PLAN_PLANT.with(|cell| cell.set(crate::engine_units::PlanPlant::ReachFromStore));
     let stopped = check_result(&control, opts(&control, 2, true));
@@ -510,7 +498,7 @@ fn engine_unit_files_reach_on_a_first_check_and_after_a_new_blaze() {
 
 /// Two members: `a` with `#[cfg(test)] mod tests;` (its test build's file, one type error) and
 /// `b`; `edge`: `b` depends on `a` (another unit graph).
-fn two_members(io: &Io, edge: bool) {
+fn two_members(io: &TestWorld, edge: bool) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "a/src/lib.rs", "#[cfg(test)]\nmod tests;\n\npub fn f() -> u8 {\n    1\n}\n");
@@ -527,7 +515,7 @@ fn two_members(io: &Io, edge: bool) {
 /// `engine_unit_files_reach_on_a_first_check_and_after_a_new_blaze`'s control.
 #[test]
 fn engine_unit_files_reach_after_a_manifest_edit() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     two_members(&io, false);
     let (_, first, checked) = said(&io, true);
     println!("first:\n{}\n{}", first.join("\n"), entries(&checked));
@@ -550,7 +538,7 @@ fn count_after(line: &str, marker: &str) -> u32 {
 
 /// The plan's counts of the last request: (rows entered, rows that checked their body, rows
 /// that checked nothing, undecided at plan time, distinct bodies held).
-fn plan_counts(io: &Io) -> (u32, u32, u32, u32, u32) {
+fn plan_counts(io: &TestWorld) -> (u32, u32, u32, u32, u32) {
     let text = profile(io);
     let line = text.lines().find(|line| line.contains(" rows entered; ")).expect("the plan's line is in the profile");
     let entered = line.split(" rows entered; ").next().and_then(|head| head.rsplit(' ').next()).and_then(|count| count.parse().ok()).unwrap_or_else(|| panic!("a count of rows entered: {line}"));
@@ -572,7 +560,7 @@ fn plan_counts(io: &Io) -> (u32, u32, u32, u32, u32) {
 #[test]
 fn engine_unit_files_a_unit_has_no_row_of_a_body_its_test_cuts() {
     const CUT_LIB: &str = "pub fn both() -> u8 {\n    1\n}\n\n#[cfg(not(test))]\npub fn only_lib() -> u8 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        let _ = super::both();\n    }\n}\n";
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"cuts\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nx = []\n");
     write(&io, "src/lib.rs", CUT_LIB);
     let (_, lines, checked) = said(&io, true);
@@ -583,7 +571,7 @@ fn engine_unit_files_a_unit_has_no_row_of_a_body_its_test_cuts() {
     assert_eq!((entered, held_rows, held), (4, 4, 3), "D191 cfg-aware holders: every row entered checks its body (`both` twice, `only_lib` at the lib, `t` at the test build)");
     assert_eq!((nothing, undecided), (0, 0), "D191 cfg-aware holders: no row checks nothing, and plan time decided every row");
 
-    let control = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let control = TestWorld::new();
     write(&control, "Cargo.toml", "[package]\nname = \"cuts\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nx = []\n");
     write(&control, "src/lib.rs", &format!("{CUT_LIB}\n#[cfg(feature = \"x\")]\npub fn gated() -> u8 {{\n    3\n}}\n"));
     let (_, control_lines, _) = said(&control, true);
@@ -606,7 +594,7 @@ const GATED: &str = "#[cfg(feature = \"x\")]\n";
 
 /// Members `a` and `p` (each with a feature `x`, off), `a/src/lib.rs` and `p/src/lib.rs` the
 /// given texts, and the one file `a/src/config/mod.rs` whose one body is a type error.
-fn named_twice(io: &Io, a_lib: &str, p_lib: &str) {
+fn named_twice(io: &TestWorld, a_lib: &str, p_lib: &str) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"p\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nx = []\n");
     write(io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nx = []\n");
@@ -629,7 +617,7 @@ fn named_twice(io: &Io, a_lib: &str, p_lib: &str) {
 /// cut, `a` checks the file and nothing is noted (the file is not outside the build).
 #[test]
 fn engine_unit_files_a_file_named_twice_is_checked_by_each_holder() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     named_twice(&io, A_SLOT, P_PATH);
     let (_, lines, checked) = said(&io, true);
     let text = lines.join("\n");
@@ -641,14 +629,14 @@ fn engine_unit_files_a_file_named_twice_is_checked_by_each_holder() {
     assert_eq!((entered, held_rows, nothing, undecided, held), (4, 4, 0, 0, 2), "each unit checks the outline its tree reaches");
     assert!(profile(&io).contains("; 0 file(s) no unit holds"), "the profile counts no file");
 
-    let twin = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let twin = TestWorld::new();
     named_twice(&twin, A_PATH, P_PATH);
     let (_, twin_lines, _) = said(&twin, true);
     assert!(!twin_lines.join("\n").contains(FILE_NOTE), "TWIN: no note:\n{}", twin_lines.join("\n"));
     assert!(!error_lines(&twin_lines.join("\n")).is_empty(), "TWIN: the error is printed");
     assert_eq!(plan_counts(&twin), (4, 4, 0, 0, 1), "TWIN: one outline, its body's 4 rows each checked");
 
-    let cut = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let cut = TestWorld::new();
     named_twice(&cut, &format!("{GATED}{A_SLOT}"), &format!("{GATED}{P_PATH}"));
     let (_, cut_lines, cut_checked) = said(&cut, true);
     let cut_text = cut_lines.join("\n");
@@ -664,7 +652,7 @@ fn engine_unit_files_a_file_named_twice_is_checked_by_each_holder() {
     assert!(cut_v_cert.certified && cut_v_cert.entered == 0, "CONTROL: verbose rerun is certified");
     assert_eq!(cut_verbose.iter().filter(|line| line.contains(FILE_NOTE)).count(), 1, "CONTROL: printed once under --verbose:\n{}", cut_verbose.join("\n"));
 
-    let half = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let half = TestWorld::new();
     named_twice(&half, A_SLOT, &format!("{GATED}{P_PATH}"));
     let (_, half_lines, _) = said(&half, true);
     let half_text = half_lines.join("\n");

@@ -401,7 +401,7 @@ impl CrateRung {
             Self::C2 => (
                 "C2",
                 "Standard library",
-                &[WorkspaceTarget { workspace_rel: "", packages: &["blaze-std", "blaze-own"] }],
+                &[WorkspaceTarget { workspace_rel: "", packages: &["blaze-own"] }],
                 "blaze-own",
             ),
             Self::C3 => (

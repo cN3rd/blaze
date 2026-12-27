@@ -11,7 +11,8 @@
 //! body for it" for each fn of an inline test module and "the owner's items record no longer
 //! lists this file" for each item of a test-only file, and the check closed incomplete.
 
-use super::{Io, Limits, MANIFEST, SimWorld, check, stdout, write};
+use super::MANIFEST;
+use super::engine_check_tests::{TestWorld, check_world as check, stdout_world as stdout, write_world as write};
 
 /// A library whose test code holds one type error in each place test code is written: an inline
 /// `#[cfg(test)]` module, a `#[cfg(test)]` module of its own file, a top-level `#[test]` fn.
@@ -30,7 +31,7 @@ const IN_FILE: &str = "#[test]\nfn in_file() {\n    let _z: u8 = true;\n}\n";
 /// Prints `test code: errors 3, notes 0`.
 #[test]
 fn test_code_is_checked_by_its_test_unit_alone() {
-    let io = Io::simulated(SimWorld::new(61, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", LIB);
     write(&io, "src/in_file.rs", IN_FILE);
@@ -64,7 +65,7 @@ const VALUES: &str = "pub const C: u8 = true;\npub static S: u8 = true;\npub str
 /// Prints `initializers: errors 4 at [1, 2, 5, 9]`.
 #[test]
 fn a_wrong_typed_initializer_is_an_error_at_its_item() {
-    let io = Io::simulated(SimWorld::new(62, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", VALUES);
     let seen = check(&io);
@@ -92,7 +93,7 @@ fn a_wrong_typed_initializer_is_an_error_at_its_item() {
 /// in tempo. Prints `block use: errors 1`.
 #[test]
 fn a_block_use_a_macro_wrote_names_the_macros_crate() {
-    let io = Io::simulated(SimWorld::new(64, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"d\"]\nresolver = \"2\"\n");
     write(&io, "d/Cargo.toml", "[package]\nname = \"d\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
@@ -119,7 +120,7 @@ fn a_block_use_a_macro_wrote_names_the_macros_crate() {
 /// made <cold> then <edit>`, expected 3 then 1.
 #[test]
 fn an_initializer_edit_rechecks_that_initializer_alone() {
-    let io = Io::simulated(SimWorld::new(63, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\npub const C: u8 = 1;\npub static S: u8 = 3;\n");
     let cold = check(&io);

@@ -71,8 +71,7 @@ use blaze_ladder::front2::tables::seeds::{BodyLocals, MOST_CELLS, RequestHeads, 
 pub(crate) use blaze_ladder::front2::tables::seeds::RequestSeed as BodySeed;
 use blaze_own::{Alloc, SharedAlloc};
 use blaze_world::crate_list::{CrateGraph, CrateList};
-use bstd::cx::Cx;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 use crate::CliError;
 use crate::engine_head_notes::Failed;
@@ -80,22 +79,6 @@ use crate::engine_heads::{HeadAt, Owners};
 use crate::store::{CommandStore, Sharing};
 use crate::engine_check::global::Globals;
 use blaze_build::compiled_world::{ItemShardView, item_key_from_content_id};
-
-/// Why engine_seeds.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// The snapshot's refusal of a dependency head's key, answered as [`Unreadable`]: the finder
-    /// (engine_heads_once.rs `look_up`) fails the head as unreadable, naming the record.
-    SaidAsUnreadable,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::SaidAsUnreadable => "said-as-unreadable: the snapshot refused a dependency head's key; the read fails as Unreadable, which the finder (engine_heads_once.rs `look_up`) says as the head's unreadable record",
-        }
-    }
-}
 
 /// Where a request's bodies take their heads from: the one seam (rule 78), each tested equal
 /// (engine_check_tests.rs `engine_check_checks_bodies_from_frozen_heads`).
@@ -240,7 +223,7 @@ pub(crate) struct StandingFrozenHeads {
     snapshot: crate::store::SharedSnapshot,
     crates: std::vec::Vec<CrateAt, SharedAlloc<'static>>,
     tool: Tool,
-    fault: bstd::sync::PublishOnce<HeadReadFault>,
+    fault: std::sync::OnceLock<HeadReadFault>,
 }
 
 /// Canonical poly code read from the command's immutable store view. Pointer and entry reads
@@ -300,7 +283,7 @@ impl StandingFrozenHeads {
         tool: Tool,
         globals: Globals,
     ) -> Self {
-        Self { snapshot, crates, tool, globals, fault: bstd::sync::PublishOnce::new() }
+        Self { snapshot, crates, tool, globals, fault: std::sync::OnceLock::new() }
     }
 }
 
@@ -833,7 +816,7 @@ pub(crate) struct PagedHeads<'p> {
     overlay: std::vec::Vec<(Name, HeadEntry), SharedAlloc<'static>>,
     found: papaya::HashMap<Name, HeadEntry, foldhash::fast::FixedState>,
     records: AtomicU32,
-    fault: bstd::sync::PublishOnce<&'static str>,
+    fault: std::sync::OnceLock<&'static str>,
     plant: PagedPlant,
 }
 
@@ -857,7 +840,7 @@ impl<'p> PagedHeads<'p> {
             overlay,
             found: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             records: AtomicU32::new(0),
-            fault: bstd::sync::PublishOnce::new(),
+            fault: std::sync::OnceLock::new(),
             plant,
         }
     }
@@ -989,7 +972,6 @@ pub(crate) struct RequestTable<'p> {
 impl<'p> RequestTable<'p> {
     #[cfg(test)]
     pub(crate) fn probe_stored_member<D: Driver, S: Sharing>(
-        cx: &Cx,
         store: &mut CommandStore<'_, '_, D, S>,
         pages: &'p dyn blaze_engine::StoredPages,
         entry: Option<HeadEntry>,
@@ -1003,7 +985,7 @@ impl<'p> RequestTable<'p> {
         let heads = PagedHeads::with_overlay(pages, &[], overlay, PagedPlant::None, heap);
         let table = Self::of(store, HeadEntries::Paged(heads), (std::vec::Vec::new_in(Global), CrateNames::Listed), root, tool, heap)?;
         let _ = table.member(CellId { of: name, cell: crate::engine_tasks::WHOLE }, [0; 8]);
-        table.merge(cx, store, root, &mut crate::engine_store::Ledger::new(), SeedTally::default())
+        table.merge(store, root, &mut crate::engine_store::Ledger::new(), SeedTally::default())
     }
 
     /// The ready path's table: its head entries found on their first ask on the stored
@@ -1012,7 +994,6 @@ impl<'p> RequestTable<'p> {
     /// ([`CrateNames::ByNeed`]).
     #[expect(clippy::too_many_arguments, reason = "the stage's edge: each argument one handle of it")]
     pub(crate) fn paged<'m, D: Driver, S: Sharing>(
-        cx: &Cx,
         store: &mut CommandStore<'m, '_, D, S>,
         heads: PagedHeads<'p>,
         (crates, names): (std::vec::Vec<CrateAt, Global>, crate::engine_names::NamesKeys<'p>),
@@ -1020,7 +1001,6 @@ impl<'p> RequestTable<'p> {
         tool: Tool,
         heap: &'static blaze_own::Heap,
     ) -> Result<RequestTable<'p>, CliError> {
-        let _cx = cx.span("engine: the request's frozen heads, paged");
         Self::of(store, HeadEntries::Paged(heads), (crates, CrateNames::ByNeed(names)), root, tool, heap)
     }
 
@@ -1042,7 +1022,6 @@ impl<'p> RequestTable<'p> {
     /// a live payload or a standing record when a worker asks for its first cell.
     #[expect(clippy::too_many_arguments, reason = "the stage's edge: each argument one handle of it")]
     pub(crate) fn build<'m, D: Driver, S: Sharing>(
-        cx: &Cx,
         store: &mut CommandStore<'m, '_, D, S>,
         planned: &[Planned],
         view: View<'_, '_>,
@@ -1052,7 +1031,6 @@ impl<'p> RequestTable<'p> {
         tool: Tool,
         heap: &'static blaze_own::Heap,
     ) -> Result<RequestTable<'p>, CliError> {
-        let _cx = cx.span("engine: the request's frozen heads");
         let shared = heap.shared();
         let mut entries = std::vec::Vec::new_in(shared);
         let mut failed: std::vec::Vec<Name, SharedAlloc<'static>> = std::vec::Vec::new_in(shared);
@@ -1373,7 +1351,6 @@ impl<'p> RequestTable<'p> {
     /// edit only needs the names of closed crates, never every workspace scope.
     pub(crate) fn mount<D: Driver, S: Sharing>(
         &mut self,
-        cx: &Cx,
         store: &mut CommandStore<'_, '_, D, S>,
         globals: &mut Globals,
     ) -> Result<(), CliError> {
@@ -1383,7 +1360,7 @@ impl<'p> RequestTable<'p> {
             }
             self.names = CrateNames::Listed;
         }
-        globals.probe(cx, store, &self.crates)?;
+        globals.probe(store, &self.crates)?;
         self.globals = Some(globals.clone());
         Ok(())
     }
@@ -1428,13 +1405,11 @@ impl<'p> RequestTable<'p> {
     /// cache entries still used by the snapshot.
     pub(crate) fn merge<'m, D: Driver, S: Sharing>(
         &self,
-        cx: &Cx,
         store: &mut CommandStore<'m, '_, D, S>,
         root: &str,
         _ledger: &mut crate::engine_store::Ledger,
         bodies: SeedTally,
     ) -> Result<SeedCounts, CliError> {
-        let _cx = cx.span("engine: validate dependency heads before sealing");
         // Keep the lowest key in each failure class. Shard iteration and
         // insertion order can change with the workers' arrival order.
         use crate::engine_check::EngineCheckError;
@@ -2071,20 +2046,17 @@ mod renew_tests {
         head_cell_id, unit_of,
     };
     use blaze_cas::plain::Settings;
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::TASK_FRAME;
-    use bstd::test::BUDGET;
+    use blaze_mem::{Frame, Tag};
 
     #[test]
     fn racing_member_asks_share_one_read_and_merge_reports_the_lowest_bad_key() {
-        let io = Io::simulated(SimWorld::new(48, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let home = crate::store::Home::of(&cx, &io.need_fs().expect("filesystem"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+        let folder = tempfile::tempdir().expect("store root");
+        let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(folder.path().to_str().expect("UTF-8 path")))).expect("home");
         let heap = blaze_own::testing::heap();
-        let erased = blaze_own::Erased::new(cx.frame());
-        let err = io.need_err().expect("stderr");
+        let frame = Frame::with_reserve(4 << 20, Tag::Query).expect("frame");
+        let erased = blaze_own::Erased::new(&frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock").clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let root = "engine-dependency-heads.race";
         let table = RequestTable::of(
             &mut store,
@@ -2109,7 +2081,7 @@ mod renew_tests {
             let slot = dependencies.get_or_insert(Key(ContentId([byte; 32])), OnceLock::new());
             slot.set(DependencyRead::Bad(HeadReadFault::Form(message))).expect("plant dependency error");
         }
-        let result = table.merge(&cx, &mut store, root, &mut crate::engine_store::Ledger::new(), SeedTally::default());
+        let result = table.merge(&mut store, root, &mut crate::engine_store::Ledger::new(), SeedTally::default());
         match result {
             Err(CliError::EngineCheck(crate::engine_check::EngineCheckError::HeadRecord(HeadReadFault::Form(message)))) => {
                 assert_eq!(message, "first");
@@ -2123,16 +2095,13 @@ mod renew_tests {
     /// dependency-heads root in O(1) with 0 CAS root probes instead of probing every listed key.
     #[test]
     fn merge_with_no_new_heads_renews_root_with_zero_probes() {
-        let io = Io::simulated(SimWorld::new(47, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let home = crate::store::Home::of(&cx, &io.need_fs().expect("filesystem"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+        let folder = tempfile::tempdir().expect("store root");
+        let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(folder.path().to_str().expect("UTF-8 path")))).expect("home");
         let heap = blaze_own::testing::heap();
-        let frame = cx.frame();
-        let erased = blaze_own::Erased::new(frame);
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("stderr");
+        let frame = Frame::with_reserve(4 << 20, Tag::Query).expect("frame");
+        let erased = blaze_own::Erased::new(&frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let root = "engine-dependency-heads.test";
 
         // Seed 500 committed dependency head records under `root`.
@@ -2140,7 +2109,7 @@ mod renew_tests {
         for i in 0..500u32 {
             let bytes = i.to_le_bytes();
             let key = Key(ContentId::of(DEPENDENCY_DOMAIN, &bytes));
-            store.put(&cx, key, &bytes).expect("put head");
+            store.put(key, &bytes).expect("put head");
             initial_keys.push(key);
         }
         store.pin(root, &initial_keys).expect("pin initial root");
@@ -2158,7 +2127,7 @@ mod renew_tests {
         table.list_too(&[]);
         let probes_before = lent.put_tally().disk.root_probes;
         let mut ledger = crate::engine_store::Ledger::new();
-        let counts = table.merge(&cx, &mut store, root, &mut ledger, SeedTally::default()).expect("merge warm");
+        let counts = table.merge(&mut store, root, &mut ledger, SeedTally::default()).expect("merge warm");
         let probes_after = lent.put_tally().disk.root_probes;
         assert_eq!(counts.listed, 500, "reports all 500 listed heads");
         assert_eq!(counts.put, 0);
@@ -2166,7 +2135,7 @@ mod renew_tests {
 
         // Adding 1 new key via `list_too` pins the updated 501-key root.
         let extra = Key(ContentId::of(DEPENDENCY_DOMAIN, b"extra-head"));
-        store.put(&cx, extra, b"extra-head").expect("put extra head");
+        store.put(extra, b"extra-head").expect("put extra head");
         let mut table2 = RequestTable::of(
             &mut store,
             HeadEntries::Built { entries: std::vec::Vec::new_in(heap.shared()), failed: std::vec::Vec::new_in(heap.shared()) },
@@ -2176,7 +2145,7 @@ mod renew_tests {
             heap,
         ).expect("open request table 2");
         table2.list_too(&[extra]);
-        let counts2 = table2.merge(&cx, &mut store, root, &mut ledger, SeedTally::default()).expect("merge with extra");
+        let counts2 = table2.merge(&mut store, root, &mut ledger, SeedTally::default()).expect("merge with extra");
         lent.commit().expect("commit updated root");
         assert_eq!(counts2.listed, 501);
         let stored = store.named(root).expect("read updated root").expect("root live");

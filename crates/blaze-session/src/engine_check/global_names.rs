@@ -16,7 +16,6 @@ use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
 use blaze_own::{SharedAlloc, Vec};
 use blaze_scope::expansion_records::Directory;
-use bstd::Cx;
 
 use crate::{CliError, names::Resolved, store::Store};
 
@@ -57,9 +56,9 @@ fn children(directory: &Directory<'_>, alloc: SharedAlloc<'static>) -> Result<Gu
 }
 
 pub(crate) fn probe(
-    cx: &Cx, store: &mut dyn Store<'_>, key: Key, task: &Task, kept: SharedAlloc<'static>,
+    store: &mut dyn Store<'_>, key: Key, task: &Task, kept: SharedAlloc<'static>,
 ) -> Result<Option<Resolved>, CliError> {
-    let Some(held) = store.get(cx, key)? else { return Ok(None) };
+    let Some(held) = store.get(key)? else { return Ok(None) };
     let view = SealedShardView::from_bytes(held.bytes)
         .map_err(|_| CliError::Text { what: "cannot open sealed global Names shard" })?;
     let mut mounts = ShardMountSet::new_in(kept);

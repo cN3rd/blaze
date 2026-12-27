@@ -54,45 +54,27 @@
 //! its leaf row is kept by the request (engine_bodies.rs `BodiesStage::data_files`). A leaf
 //! stays while a row reads its cell ([`keep_rows`]).
 
-use blaze_own::BoxCompat;
-use blaze_own::cap::VecCompat;
 use blaze_build_script::git::{self, GitFiles};
 use blaze_build_script::guarded::GuardedString;
 use blaze_drive::key::Kind;
 use blaze_drive::{Key, Name, Tool};
 use blaze_engine::{Done, Made, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::ContentId;
+use blaze_mem::Frame;
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, SharedAlloc};
 use blaze_proc_macro::script_sandbox;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, EntryKind, ReadWrite};
-use bstd::mem::{Bytes, Frame};
-use bstd::path::Path;
+use std::path::Path;
 
 use blaze_core::Driver;
 
 use crate::CliError;
 use crate::engine_tasks::WHOLE;
 use crate::guarded::{Guarded, Scratch, guard};
-use crate::journal_sweep::Taken;
 use crate::store::{CommandStore, Sharing, Store as _};
 use crate::sweep::{LeafKind, Plant, Rows, Stamp, Stamps};
-
-/// Why engine_script_reads.rs drops an error on purpose ([`bstd::error::ignored`]).
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A later read fault of the checkout's git view, met after the first was kept (`DirGit::keep`).
-    AfterFirstFault,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::AfterFirstFault => "after-first-fault: the git view's first read fault is kept and returned when the view ends; a later one comes after its answer is already refused",
-        }
-    }
-}
 
 const NAME_DOMAIN: &str = "blaze-cli script read cell 1";
 const SOURCE_DOMAIN: &str = "blaze-cli script read source 1";
@@ -185,18 +167,33 @@ impl CheckoutRead {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum NoCell {
     /// Malformed question or a command the sandbox cannot answer.
-    Git { subject: Subject },
+    Git {
+        subject: Subject,
+    },
     /// No answer was observed for a derived fact. Unlike a missing file, a failed
     /// probe cannot certify a successful git invocation.
-    Unobserved { subject: Subject },
-    NoStatusView { subject: Subject },
-    Conflicting { subject: Subject },
+    Unobserved {
+        subject: Subject,
+    },
+    NoStatusView {
+        subject: Subject,
+    },
+    Conflicting {
+        subject: Subject,
+    },
     /// A subject of a kind no cell is made for.
-    Kind { subject: Subject },
+    Kind {
+        subject: Subject,
+    },
     /// A path that is not checkout-relative (absolute, or with a `.` or `..` part).
-    Path { subject: Subject },
+    Path {
+        subject: Subject,
+    },
     /// More reads than [`READS_CAP`].
-    TooMany { reads: usize, subject: Subject },
+    TooMany {
+        reads: usize,
+        subject: Subject,
+    },
 }
 
 impl NoCell {
@@ -226,12 +223,27 @@ impl core::fmt::Display for NoCell {
                 }
                 f.write_str("`: malformed or unsupported git observation (engine_script_reads.rs `observed`)")
             }
-            NoCell::Unobserved { subject } => write!(f, "the sandbox supplied no answer for {subject:?}"),
-            NoCell::NoStatusView { subject } => write!(f, "{subject:?} requires the granted checkout's git status reader"),
-            NoCell::Conflicting { subject } => write!(f, "the sandbox observed two answers for {subject:?} during this run"),
-            NoCell::Kind { subject } => write!(f, "it read `{subject}`, a kind of read no cell is made for (engine_script_reads.rs `observed`)"),
-            NoCell::Path { subject } => write!(f, "it read `{subject}`, a path that is not relative to the checkout (engine_script_reads.rs `observed`)"),
-            NoCell::TooMany { reads, subject } => write!(f, "observation {reads}, {subject:?}, exceeds the {READS_CAP} one run's record keeps"),
+            NoCell::Unobserved { subject } => {
+                write!(f, "the sandbox supplied no answer for {subject:?}")
+            }
+            NoCell::NoStatusView { subject } => {
+                write!(f, "{subject:?} requires the granted checkout's git status reader")
+            }
+            NoCell::Conflicting { subject } => {
+                write!(f, "the sandbox observed two answers for {subject:?} during this run")
+            }
+            NoCell::Kind { subject } => write!(
+                f,
+                "it read `{subject}`, a kind of read no cell is made for (engine_script_reads.rs `observed`)"
+            ),
+            NoCell::Path { subject } => write!(
+                f,
+                "it read `{subject}`, a path that is not relative to the checkout (engine_script_reads.rs `observed`)"
+            ),
+            NoCell::TooMany { reads, subject } => write!(
+                f,
+                "observation {reads}, {subject:?}, exceeds the {READS_CAP} one run's record keeps"
+            ),
         }
     }
 }
@@ -251,12 +263,18 @@ pub(crate) enum ReadsPlant {
 }
 
 /// One recorded read as its cell: `digest` is the sandbox's answer, `None` for nothing there.
-fn observed<'s>(subject: &'s str, digest: Option<ContentId>, alloc: SharedAlloc<'static>) -> Result<(ReadKind, &'s str), NoCell> {
+fn observed<'s>(
+    subject: &'s str,
+    digest: Option<ContentId>,
+    alloc: SharedAlloc<'static>,
+) -> Result<(ReadKind, &'s str), NoCell> {
     if let Some(changed) = subject.strip_prefix("changed-during-run:") {
         return Err(NoCell::Conflicting { subject: Subject::from_str_in(changed, alloc) });
     }
     let owned = || Subject::from_str_in(subject, alloc);
-    let Some((kind, path)) = subject.split_once(':') else { return Err(NoCell::Kind { subject: owned() }) };
+    let Some((kind, path)) = subject.split_once(':') else {
+        return Err(NoCell::Kind { subject: owned() });
+    };
     let kind = match kind {
         "file" => ReadKind::File,
         "dir" => ReadKind::Listing,
@@ -272,13 +290,20 @@ fn observed<'s>(subject: &'s str, digest: Option<ContentId>, alloc: SharedAlloc<
         }
         "git" => {
             // `<folder>\n<words>` (script_sandbox.rs `git_subject`), the folder checkout-relative.
-            let Some((folder, command)) = path.split_once('\n') else { return Err(NoCell::Git { subject: owned() }) };
+            let Some((folder, command)) = path.split_once('\n') else {
+                return Err(NoCell::Git { subject: owned() });
+            };
             if !relative(folder) {
                 return Err(NoCell::Path { subject: owned() });
             }
             let mut words = [""; MOST_GIT_WORDS];
-            let Some(count) = git_words(command, &mut words) else { return Err(NoCell::Git { subject: owned() }) };
-            if matches!(git::question(&words[..count]), git::Question::Other | git::Question::Dirty | git::Question::Log(Err(_))) {
+            let Some(count) = git_words(command, &mut words) else {
+                return Err(NoCell::Git { subject: owned() });
+            };
+            if matches!(
+                git::question(&words[..count]),
+                git::Question::Other | git::Question::Dirty | git::Question::Log(Err(_))
+            ) {
                 return Err(NoCell::Git { subject: owned() });
             }
             if digest.is_none() {
@@ -299,12 +324,19 @@ fn observed<'s>(subject: &'s str, digest: Option<ContentId>, alloc: SharedAlloc<
 pub(crate) fn parse(subject: &str, digest: Option<ContentId>) -> Result<CheckoutRead, NoCell> {
     let alloc = blaze_own::testing::heap().shared();
     let (kind, path) = observed(subject, digest, alloc)?;
-    Ok(CheckoutRead { kind, path: Subject::from_str_in(path, alloc), answer: digest.unwrap_or(NONE) })
+    Ok(CheckoutRead {
+        kind,
+        path: Subject::from_str_in(path, alloc),
+        answer: digest.unwrap_or(NONE),
+    })
 }
 
 /// Whether `path` is checkout-relative: `/`-separated, no empty, `.` or `..` part ("" the root).
 pub(crate) fn relative(path: &str) -> bool {
-    !path.contains('\0') && !path.starts_with('/') && (path.is_empty() || path.split('/').all(|part| !part.is_empty() && part != "." && part != ".."))
+    !path.contains('\0')
+        && !path.starts_with('/')
+        && (path.is_empty()
+            || path.split('/').all(|part| !part.is_empty() && part != "." && part != ".."))
 }
 
 /// The most words of a git question a cell holds (`log -1 --pretty=format:..` is three); past it
@@ -328,7 +360,10 @@ fn git_words<'s>(command: &'s str, into: &mut [&'s str; MOST_GIT_WORDS]) -> Opti
 /// A run's recorded reads as cells, each once at its first read (the sandbox records each
 /// subject once already); the first that has none refuses the whole list.
 #[cfg(test)]
-pub(crate) fn cells_of<'s>(reads: impl Iterator<Item = (&'s str, Option<ContentId>)>, plant: ReadsPlant) -> Result<ReadList, NoCell> {
+pub(crate) fn cells_of<'s>(
+    reads: impl Iterator<Item = (&'s str, Option<ContentId>)>,
+    plant: ReadsPlant,
+) -> Result<ReadList, NoCell> {
     let mut cells = ReadList::new_in(blaze_own::testing::heap().shared());
     collect_reads(reads, plant, None, &mut cells)?;
     Ok(cells)
@@ -336,12 +371,19 @@ pub(crate) fn cells_of<'s>(reads: impl Iterator<Item = (&'s str, Option<ContentI
 
 /// Append to the worker's result buffer. The caller discards the whole list on
 /// a refusal, including any prefix collected before the rejected observation.
-pub(crate) fn collect_reads<'s>(reads: impl Iterator<Item = (&'s str, Option<ContentId>)>, plant: ReadsPlant, view: Option<StatusView>, cells: &mut ReadList) -> Result<(), NoCell> {
+pub(crate) fn collect_reads<'s>(
+    reads: impl Iterator<Item = (&'s str, Option<ContentId>)>,
+    plant: ReadsPlant,
+    view: Option<StatusView>,
+    cells: &mut ReadList,
+) -> Result<(), NoCell> {
     let alloc = *cells.allocator();
     for (at, (subject, digest)) in reads.enumerate() {
         check_count(at, subject, alloc)?;
         let (kind, path) = observed(subject, digest, alloc)?;
-        if kind == ReadKind::Git && path.split_once('\n').map_or(true, |(_, command)| reads_status(command)) {
+        if kind == ReadKind::Git
+            && path.split_once('\n').map_or(true, |(_, command)| reads_status(command))
+        {
             #[cfg(test)]
             if plant == ReadsPlant::StatusAlwaysOwed && path.contains('\n') {
                 return Err(NoCell::NoStatusView { subject: Subject::from_str_in(subject, alloc) });
@@ -353,7 +395,11 @@ pub(crate) fn collect_reads<'s>(reads: impl Iterator<Item = (&'s str, Option<Con
         if plant == ReadsPlant::FileDropped && kind == ReadKind::File {
             continue;
         }
-        cells.push(CheckoutRead { kind, path: Subject::from_str_in(path, alloc), answer: digest.unwrap_or(NONE) });
+        cells.push(CheckoutRead {
+            kind,
+            path: Subject::from_str_in(path, alloc),
+            answer: digest.unwrap_or(NONE),
+        });
     }
     Ok(())
 }
@@ -362,12 +408,20 @@ pub(crate) fn collect_reads<'s>(reads: impl Iterator<Item = (&'s str, Option<Con
 /// `describe --dirty`, whose mark is the tracked status's): only the served checkout's sweep
 /// replays it ([`StatusView`]).
 pub(crate) fn reads_status(command: &str) -> bool {
-    command.starts_with("status ") || (command.starts_with("describe ") && command.split(' ').any(|word| word == "--dirty" || word == "--dirty=-dirty"))
+    command.starts_with("status ")
+        || (command.starts_with("describe ")
+            && command.split(' ').any(|word| word == "--dirty" || word == "--dirty=-dirty"))
 }
 
 fn check_count(at: usize, subject: &str, alloc: SharedAlloc<'static>) -> Result<(), NoCell> {
     if at == READS_CAP {
-        return Err(NoCell::TooMany { reads: at + 1, subject: Subject::from_str_in(subject.strip_prefix("read-limit:").unwrap_or(subject), alloc) });
+        return Err(NoCell::TooMany {
+            reads: at + 1,
+            subject: Subject::from_str_in(
+                subject.strip_prefix("read-limit:").unwrap_or(subject),
+                alloc,
+            ),
+        });
     }
     Ok(())
 }
@@ -375,7 +429,10 @@ fn check_count(at: usize, subject: &str, alloc: SharedAlloc<'static>) -> Result<
 /// A fetched reader's own tree is pinned. Its dependency mounts either stand
 /// on their producer records or are refused at grant time. An unknown subject
 /// still refuses the run: only validated tree reads are covered by the pin.
-pub(crate) fn pinned_reads<'s>(reads: impl Iterator<Item = (&'s str, Option<ContentId>)>, alloc: SharedAlloc<'static>) -> Result<(), NoCell> {
+pub(crate) fn pinned_reads<'s>(
+    reads: impl Iterator<Item = (&'s str, Option<ContentId>)>,
+    alloc: SharedAlloc<'static>,
+) -> Result<(), NoCell> {
     for (at, (subject, digest)) in reads.enumerate() {
         check_count(at, subject, alloc)?;
         observed(subject, digest, alloc)?;
@@ -394,7 +451,10 @@ pub(crate) fn cell_name(kind: ReadKind, path: &str) -> Name {
 /// moves exactly when the answer does (rule 21).
 pub(crate) fn source(kind: ReadKind, path: &str, answer: ContentId) -> ContentId {
     let mut h = blaze_ids::Hasher::new(SOURCE_DOMAIN);
-    h.update(&[kind.byte()]).update(&(path.len() as u64).to_le_bytes()).update(path.as_bytes()).update(&answer.0);
+    h.update(&[kind.byte()])
+        .update(&(path.len() as u64).to_le_bytes())
+        .update(path.as_bytes())
+        .update(&answer.0);
     h.finish()
 }
 
@@ -403,13 +463,20 @@ pub(crate) const PHASE: Phase = Phase::new(Stage::Scripts, 0);
 
 /// One `Given` task a script-read row of today's leaf rows, each its own file (a row that goes
 /// retires its task, and the cell moves to absent for its readers), with today's answer.
-pub(crate) fn plan<'h>(rows: &Rows<'_>, alloc: SharedAlloc<'h>) -> SVec<'h, (Planned, ContentId, ReadKind)> {
+pub(crate) fn plan<'h>(
+    rows: &Rows<'_>,
+    alloc: SharedAlloc<'h>,
+) -> SVec<'h, (Planned, ContentId, ReadKind)> {
     let mut planned = SVec::new_in(alloc);
     for leaf in rows.rows.iter() {
         let Some(kind) = ReadKind::of_leaf(leaf.kind) else { continue };
         let path = rows.path(leaf);
         let name = cell_name(kind, path);
-        planned.push((Planned { name, phase: PHASE, source: source(kind, path, leaf.id), file: name }, leaf.id, kind));
+        planned.push((
+            Planned { name, phase: PHASE, source: source(kind, path, leaf.id), file: name },
+            leaf.id,
+            kind,
+        ));
     }
     planned.sort_unstable_by_key(|(one, _, _)| one.name);
     planned.dedup_by_key(|(one, _, _)| one.name);
@@ -420,18 +487,41 @@ pub(crate) fn plan<'h>(rows: &Rows<'_>, alloc: SharedAlloc<'h>) -> SVec<'h, (Pla
 pub(crate) fn given_done<'a>(task: &Task, answer: ContentId, alloc: SharedAlloc<'a>) -> Done<'a> {
     let mut defines = SVec::new_in(alloc);
     defines.push((WHOLE, answer));
-    Done { name: task.planned.name, key: task.key, out: answer, defines, reads: SVec::new_in(alloc), findings: 0, failed: false }
+    Done {
+        name: task.planned.name,
+        key: task.key,
+        out: answer,
+        defines,
+        reads: SVec::new_in(alloc),
+        findings: 0,
+        failed: false,
+    }
 }
 
 /// The record a script makes of a read no task of today's plan defines (new this request): wave
 /// 0, keyed as the planned task of the next request will be, so that task stands by it.
-pub(crate) fn made<'a>(kind: ReadKind, path: &str, answer: ContentId, by: Name, tool: Tool, alloc: SharedAlloc<'a>) -> Made<'a> {
+pub(crate) fn made<'a>(
+    kind: ReadKind,
+    path: &str,
+    answer: ContentId,
+    by: Name,
+    tool: Tool,
+    alloc: SharedAlloc<'a>,
+) -> Made<'a> {
     let name = cell_name(kind, path);
     let source = source(kind, path, answer);
     let key: Key = blaze_drive::key::task_key(tool, name, &source);
     let mut defines = SVec::new_in(alloc);
     defines.push((WHOLE, answer));
-    let done = Done { name, key, out: answer, defines, reads: SVec::new_in(alloc), findings: 0, failed: false };
+    let done = Done {
+        name,
+        key,
+        out: answer,
+        defines,
+        reads: SVec::new_in(alloc),
+        findings: 0,
+        failed: false,
+    };
     Made { planned: Planned { name, phase: PHASE, source, file: name }, done, by }
 }
 
@@ -452,8 +542,22 @@ pub(crate) fn file_read(path: &str, bytes: Option<&[u8]>) -> Option<(Name, Conte
 /// its scripts' runs and its bodies' computed data includes, [`file_read`]) not among them. A
 /// read no row reads any more leaves the table, so its task is no longer planned and is retired
 /// (rule 18: the followed set is bounded by the reads the answer holds).
-pub(crate) fn keep_rows<'r>(followed: Option<&Rows<'_>>, fresh: impl Iterator<Item = (ReadKind, &'r str, ContentId)>, kept_cells: impl Fn(Name) -> bool, out: &mut Rows<'_>) {
-    keep_rows_with(followed, core::iter::empty(), fresh, false, |name, _| kept_cells(name), |_, _| false, |_, _, _| None, out);
+pub(crate) fn keep_rows<'r>(
+    followed: Option<&Rows<'_>>,
+    fresh: impl Iterator<Item = (ReadKind, &'r str, ContentId)>,
+    kept_cells: impl Fn(Name) -> bool,
+    out: &mut Rows<'_>,
+) {
+    keep_rows_with(
+        followed,
+        core::iter::empty(),
+        fresh,
+        false,
+        |name, _| kept_cells(name),
+        |_, _| false,
+        |_, _, _| None,
+        out,
+    );
 }
 
 /// Faster [`keep_rows`] for the command tail: `fresh_scripts` are reads recorded by kept,
@@ -462,7 +566,10 @@ pub(crate) fn keep_rows<'r>(followed: Option<&Rows<'_>>, fresh: impl Iterator<It
 /// before hashing. Preserves [`crate::sweep::DIRECT_PATH`] on followed rows and marks newly
 /// observed direct non-symlink paths via `is_direct`; stamps freshly recorded meta-only rows
 /// via `stamp_of`.
-#[expect(clippy::too_many_arguments, reason = "the tail's script-row merger takes its inputs by name")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the tail's script-row merger takes its inputs by name"
+)]
 pub(crate) fn keep_rows_with<'r>(
     followed: Option<&Rows<'_>>,
     fresh_scripts: impl Iterator<Item = (ReadKind, &'r str, ContentId)>,
@@ -474,7 +581,8 @@ pub(crate) fn keep_rows_with<'r>(
     out: &mut Rows<'_>,
 ) {
     let alloc = *out.rows.allocator();
-    let mut fresh_unique: blaze_own::BTreeMap<(ReadKind, &'r str), ContentId, _> = blaze_own::BTreeMap::new_in(alloc);
+    let mut fresh_unique: blaze_own::BTreeMap<(ReadKind, &'r str), ContentId, _> =
+        blaze_own::BTreeMap::new_in(alloc);
     for (kind, path, answer) in fresh_scripts {
         fresh_unique.entry((kind, path)).or_insert(answer);
     }
@@ -535,8 +643,7 @@ pub(crate) fn keep_rows_with<'r>(
 /// file's or a folder's settled stamp equal to `old`'s keeps `old`'s answer unread; a stat needs
 /// the stat alone.
 pub(crate) fn now(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     stamps: &impl Stamps,
     plant: Plant,
     kind: ReadKind,
@@ -546,11 +653,11 @@ pub(crate) fn now(
 ) -> Result<(u8, Option<Stamp>, ContentId), CliError> {
     // No stamp proves a git answer: a commit moves `.git` files no row of it follows.
     if kind == ReadKind::Git {
-        return Ok((0, None, git_now(cx, root, path, frame)?));
+        return Ok((0, None, git_now(root, path, frame)?));
     }
     let meta = match path.is_empty() {
         true => None,
-        false => crate::sweep::stat_checkout_entry(cx, root, path)?,
+        false => crate::sweep::stat_checkout_entry(root, path)?,
     };
     let is_dir = path.is_empty() || meta.as_ref().map_or(false, |meta| meta.dir);
     if !path.is_empty() && meta.is_none() {
@@ -558,42 +665,62 @@ pub(crate) fn now(
     }
     let stamp = meta.as_ref().and_then(|meta| match plant {
         Plant::RacyTrusted => stamps.stamp(path, meta),
-        Plant::None | Plant::AbsentForgotten => stamps.stamp(path, meta).filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
+        Plant::None | Plant::AbsentForgotten => stamps
+            .stamp(path, meta)
+            .filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
     });
     let proven = match (stamp, old) {
-        (Some(now), Some((Some(was), id))) if now == was && id != NONE && id != NOT_A_FILE && id != NOT_A_FOLDER => Some(id),
+        (Some(now), Some((Some(was), id)))
+            if now == was && id != NONE && id != NOT_A_FILE && id != NOT_A_FOLDER =>
+        {
+            Some(id)
+        }
         (None, _) | (Some(_), None) | (Some(_), Some(_)) => None,
     };
     match (kind, proven) {
         // Answered above, before any stat of its rest (which is no path).
-        (ReadKind::Git, _) => Ok((0, None, git_now(cx, root, path, frame)?)),
-        (ReadKind::Stat, _) => Ok((0, stamp, script_sandbox::stat_answer(is_dir, meta.as_ref().map_or(0, |meta| meta.len)))),
+        (ReadKind::Git, _) => Ok((0, None, git_now(root, path, frame)?)),
+        (ReadKind::Stat, _) => Ok((
+            0,
+            stamp,
+            script_sandbox::stat_answer(is_dir, meta.as_ref().map_or(0, |meta| meta.len)),
+        )),
         (ReadKind::File, _) if is_dir => Ok((0, stamp, NOT_A_FILE)),
         (ReadKind::Listing, _) if !is_dir => Ok((0, stamp, NOT_A_FOLDER)),
         (_, Some(id)) => Ok((0, stamp, id)),
         (ReadKind::File, None) => {
-            let mut bytes = Bytes::new_in(frame, "a file a build script read");
-            match crate::sweep::read_checkout_file(cx, root, path, &mut bytes) {
-                Ok(_) => Ok((0, stamp, script_sandbox::file_answer(bytes.as_slice()))),
-                Err(crate::work::Unread::Fs(error)) if error.kind == bstd::fs::FsKind::NotFound => Ok((0, None, NONE)),
+            let mut bytes = std::vec::Vec::new();
+            match crate::sweep::read_checkout_file(root, path, &mut bytes) {
+                Ok(_) => Ok((0, stamp, script_sandbox::file_answer(&bytes))),
+                Err(crate::work::Unread::Fs(error))
+                    if error.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    Ok((0, None, NONE))
+                }
                 Err(error) => Err(error.into()),
             }
         }
-        (ReadKind::Listing, None) => Ok((0, stamp, listing(cx, root, path, frame)?)),
+        (ReadKind::Listing, None) => Ok((0, stamp, listing(root, path, frame)?)),
     }
 }
 
 /// The settled stamp of `path` under `root`, when `path` is a non-empty relative path that
 /// currently exists and its stat is settled under `stamps` and `plant`.
-pub(crate) fn settled_path_stamp(cx: &Cx, root: &Dir<ReadWrite>, stamps: &impl Stamps, plant: Plant, path: &str) -> Option<Stamp> {
+pub(crate) fn settled_path_stamp(
+    root: &Path,
+    stamps: &impl Stamps,
+    plant: Plant,
+    path: &str,
+) -> Option<Stamp> {
     if path.is_empty() || !relative(path) {
         return None;
     }
-    let path_obj = Path::new(path).ok()?;
-    let meta = root.stat(cx, &path_obj).ok()??;
+    let meta = crate::sweep::stat_checkout_entry(root, path).ok()??;
     match plant {
         Plant::RacyTrusted => stamps.stamp(path, &meta),
-        Plant::None | Plant::AbsentForgotten => stamps.stamp(path, &meta).filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
+        Plant::None | Plant::AbsentForgotten => stamps
+            .stamp(path, &meta)
+            .filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
     }
 }
 
@@ -608,19 +735,22 @@ pub(crate) fn settled_path_stamp(cx: &Cx, root: &Dir<ReadWrite>, stamps: &impl S
 /// re-verified on the next sweep. Returns `None` if `path` is empty, non-relative, missing,
 /// unsettled, or disagrees with `answer`'s kind.
 pub(crate) fn settled_meta_stamp(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     stamps: &impl Stamps,
     plant: Plant,
     kind: ReadKind,
     path: &str,
     answer: ContentId,
 ) -> Option<Stamp> {
-    if path.is_empty() || !relative(path) || answer == NONE || answer == DENIED || kind == ReadKind::Git {
+    if path.is_empty()
+        || !relative(path)
+        || answer == NONE
+        || answer == DENIED
+        || kind == ReadKind::Git
+    {
         return None;
     }
-    let path_obj = Path::new(path).ok()?;
-    let meta = root.stat(cx, &path_obj).ok()??;
+    let meta = crate::sweep::stat_checkout_entry(root, path).ok()??;
     let matches = match kind {
         ReadKind::Stat => script_sandbox::stat_answer(meta.dir, meta.len) == answer,
         ReadKind::File => (answer == NOT_A_FILE) == meta.dir,
@@ -632,52 +762,48 @@ pub(crate) fn settled_meta_stamp(
     }
     match plant {
         Plant::RacyTrusted => stamps.stamp(path, &meta),
-        Plant::None | Plant::AbsentForgotten => stamps.stamp(path, &meta).filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
+        Plant::None | Plant::AbsentForgotten => stamps
+            .stamp(path, &meta)
+            .filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
     }
 }
 
 /// The `dir:` listing digest of the checkout root `""`, for post-`EV_ADD` verification of root
 /// `ScriptListing` leaves in `daemon_watch`.
 #[cfg(target_os = "macos")]
-pub(crate) fn root_listing_id(cx: &Cx, root: &Dir<ReadWrite>, frame: &Frame) -> Result<ContentId, CliError> {
-    listing(cx, root, "", frame)
+pub(crate) fn root_listing_id(root: &Path, frame: &Frame) -> Result<ContentId, CliError> {
+    listing(root, "", frame)
 }
 
 /// The `dir:` answer of the folder at `path` ("" the checkout's root): every entry, in name order
-/// (bstd sorts them), a folder through any link counted a folder and anything else a file, as
+/// (sorted below), a folder through any link counted a folder and anything else a file, as
 /// the sandbox lists it (script_sandbox.rs `Tree::node`); an entry gone since the listing is left
 /// out, as the sandbox's `read_dir` leaves it out.
-fn listing(cx: &Cx, root: &Dir<ReadWrite>, path: &str, frame: &Frame) -> Result<ContentId, CliError> {
-    let listed = match path.is_empty() {
-        true => root.own_entries(cx)?,
-        false => match root.entries(cx, &Path::new(path)?)? {
-            Some(listed) => listed,
-            None => return Ok(NONE),
-        },
+fn listing(root: &Path, path: &str, frame: &Frame) -> Result<ContentId, CliError> {
+    let dir = if path.is_empty() { root.to_path_buf() } else { root.join(path) };
+    let listed = match std::fs::read_dir(dir) {
+        Ok(listed) => listed,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(NONE),
+        Err(error) => return Err(CliError::Fs(error)),
     };
     let erased = blaze_own::Erased::new(frame);
-    let mut entries = { let alloc = erased.handle(); Scratch::with_capacity(listed.len(), alloc) };
-    let mut joined = blaze_own::String::new_in(frame);
-    for i in 0..listed.len() {
-        let name = listed.name(i);
-        let is_dir = match listed.kind(i) {
-            EntryKind::Dir => true,
-            EntryKind::File | EntryKind::Other => false,
-            EntryKind::Gone => continue,
-            // A link, or a kind the listing cannot tell: what it leads to, as `is_dir` follows it.
-            EntryKind::Link | EntryKind::Unknown => {
-                joined.clear();
-                if !path.is_empty() {
-                    joined.push_str(path);
-                    joined.push('/');
-                }
-                joined.push_str(name);
-                root.stat(cx, &Path::new(joined.as_str())?)?.map_or(false, |meta| meta.dir)
-            }
-        };
-        {  entries.push((name, is_dir)); }
+    let mut entries = {
+        let alloc = erased.handle();
+        Scratch::new(alloc)
+    };
+    for item in listed {
+        let item = item.map_err(CliError::Fs)?;
+        let name = item.file_name();
+        let name = name
+            .to_str()
+            .ok_or(CliError::Text { what: "a checkout listing has a non-UTF-8 entry" })?;
+        let is_dir = item.metadata().map_err(CliError::Fs)?.is_dir();
+        entries.push((blaze_own::String::from_str_in(name, frame), is_dir));
     }
-    Ok(script_sandbox::listing_answer(entries.iter().map(|(name, is_dir)| (name.as_bytes(), *is_dir))))
+    entries.sort_unstable_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    Ok(script_sandbox::listing_answer(
+        entries.iter().map(|(name, is_dir)| (name.as_bytes(), *is_dir)),
+    ))
 }
 
 /// The checkout the command's build scripts are served from, as its edge made it: a value
@@ -695,11 +821,11 @@ impl<'f> Served<'f> {
     /// relative to the folder the process was started in, resolved by one `realpath`
     /// ([`script_sandbox::RealRoot::of_start`]). No environment variable is read (`PWD` is
     /// ambient and may be stale or unset, rule 75). `Err` names the path and the OS's error.
-    pub(crate) fn at_edge(simulated: bool, checkout: &str, frame: &'f Frame) -> Result<Served<'f>, script_sandbox::RootUnresolved> {
-        if simulated {
-            return Ok(Served::Simulated);
-        }
-        let root = script_sandbox::RealRoot::of_start(crate::scripts::checkout_path(checkout), blaze_own::planted::NoPlant)?;
+    pub(crate) fn at_edge(
+        checkout: &std::path::Path,
+        frame: &'f Frame,
+    ) -> Result<Served<'f>, script_sandbox::RootUnresolved> {
+        let root = script_sandbox::RealRoot::of_start(checkout, blaze_own::planted::NoPlant)?;
         Ok(Served::Root(blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(root, frame))))
     }
 
@@ -716,7 +842,9 @@ impl<'f> Served<'f> {
     /// resolved path, never a second resolution.
     pub(crate) fn within<'g>(self, frame: &'g Frame) -> Served<'g> {
         match self {
-            Served::Root(root) => Served::Root(blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(root.clone(), frame))),
+            Served::Root(root) => Served::Root(blaze_own::Box::into_bump_ref(
+                blaze_own::Box::new_in(root.clone(), frame),
+            )),
             Served::Simulated => Served::Simulated,
         }
     }
@@ -844,7 +972,10 @@ pub(crate) fn status_root<'f>(answer_root: &str, frame: &'f Frame) -> blaze_own:
 /// The root naming the answer records the coverage under [`status_root`] lists: it keeps them
 /// in the store; it is never read for which record is which (the coverage names each by its
 /// digest).
-pub(crate) fn answers_root<'f>(answer_root: &str, frame: &'f Frame) -> blaze_own::String<&'f Frame> {
+pub(crate) fn answers_root<'f>(
+    answer_root: &str,
+    frame: &'f Frame,
+) -> blaze_own::String<&'f Frame> {
     let mut name = status_root(answer_root, frame);
     name.push_str(".answers");
     name
@@ -910,7 +1041,9 @@ impl core::fmt::Display for NoCoverage {
             NoCoverage::Missing { key } => write!(f, "the record {key:?} it names is gone"),
             NoCoverage::OtherForm => f.write_str("a record of another form"),
             NoCoverage::Malformed { bytes } => write!(f, "{bytes} bytes, not its form's length"),
-            NoCoverage::AnswerDiffers { key } => write!(f, "the answer record {key:?} is not its digest's bytes"),
+            NoCoverage::AnswerDiffers { key } => {
+                write!(f, "the answer record {key:?} is not its digest's bytes")
+            }
         }
     }
 }
@@ -932,7 +1065,9 @@ impl core::fmt::Display for NotKept {
         match self {
             NotKept::NotAsked => f.write_str("no commit asked"),
             NotKept::NoPlace => f.write_str("the checkout's journal gave no place"),
-            NotKept::TooMany { questions } => write!(f, "{questions} status questions, over {MOST_KEPT}"),
+            NotKept::TooMany { questions } => {
+                write!(f, "{questions} status questions, over {MOST_KEPT}")
+            }
         }
     }
 }
@@ -987,11 +1122,19 @@ impl StatusCounts {
 impl core::fmt::Display for StatusCounts {
     /// `status: Q question(s): I from the previous answer (R region(s)), W whole (first: why), ...`
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "status: {} question(s): {} from the previous answer and the journal's names ({} region(s) recomputed), {} whole", self.questions, self.incremental, self.regions, self.whole)?;
+        write!(
+            f,
+            "status: {} question(s): {} from the previous answer and the journal's names ({} region(s) recomputed), {} whole",
+            self.questions, self.incremental, self.regions, self.whole
+        )?;
         if let Some(why) = self.first_whole {
             write!(f, " (first: {why})")?;
         }
-        write!(f, ", {} with no journal place, {} refused; {} folder(s) listed, {} ignore file(s) read (floor after an edit of tracked files: 0, 0); previous answers ", self.unplaced, self.refused, self.lists, self.ignore_reads)?;
+        write!(
+            f,
+            ", {} with no journal place, {} refused; {} folder(s) listed, {} ignore file(s) read (floor after an edit of tracked files: 0, 0); previous answers ",
+            self.unplaced, self.refused, self.lists, self.ignore_reads
+        )?;
         match self.coverage {
             Ok(read) => write!(f, "read: {read}")?,
             Err(why) => write!(f, "none: {why}")?,
@@ -1016,21 +1159,30 @@ impl blaze_own::planted::Plants for CoveragePlant {}
 
 /// The answers the last command kept ([`CheckoutSweep::keep`]), by question key, copied into
 /// `scratch`; or why none is started from (never an error: a store failure alone is one).
-fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_, '_, D, S>, answer_root: &str, scratch: Alloc<'t>, frame: &Frame) -> Result<Result<Scratch<(ContentId, git::StatusAnswer<'t>)>, NoCoverage>, CliError> {
+fn read_coverage<'t, D: Driver, S: Sharing>(
+    store: &mut CommandStore<'_, '_, D, S>,
+    answer_root: &str,
+    scratch: Alloc<'t>,
+    frame: &Frame,
+) -> Result<Result<Scratch<(ContentId, git::StatusAnswer<'t>)>, NoCoverage>, CliError> {
     let root = status_root(answer_root, frame);
     let Some(keys) = store.named(root.as_str())? else { return Ok(Err(NoCoverage::NoRoot)) };
     // One key: the coverage alone (the struct's doc). A root of several keys is the form before
     // 2026-11-21 (the coverage beside its answers, sorted): another form, computed whole once.
-    let Ok(one) = <[u8; 32]>::try_from(keys) else { return Ok(Err(NoCoverage::Malformed { bytes: keys.len() })) };
+    let Ok(one) = <[u8; 32]>::try_from(keys) else {
+        return Ok(Err(NoCoverage::Malformed { bytes: keys.len() }));
+    };
     let key = Key(ContentId(one));
-    let Some(held) = store.get(cx, key)? else { return Ok(Err(NoCoverage::Missing { key })) };
+    let Some(held) = store.get(key)? else { return Ok(Err(NoCoverage::Missing { key })) };
     let bytes = held.bytes;
     if bytes.get(..4) != Some(COVERAGE_MAGIC.as_slice()) {
         return Ok(Err(NoCoverage::OtherForm));
     }
     let malformed = NoCoverage::Malformed { bytes: bytes.len() };
     let Some(header) = bytes.get(..COVERAGE_HEADER) else { return Ok(Err(malformed)) };
-    let (Ok(journal), Ok(at), Ok(count)) = (header[4..28].try_into(), header[28..36].try_into(), header[36..40].try_into()) else {
+    let (Ok(journal), Ok(at), Ok(count)) =
+        (header[4..28].try_into(), header[28..36].try_into(), header[36..40].try_into())
+    else {
         return Ok(Err(malformed));
     };
     let at = u64::from_le_bytes(at);
@@ -1039,36 +1191,59 @@ fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_
         return Ok(Err(malformed));
     }
     let place = git::Gen { journal, at };
-    let mut kept: Scratch<(ContentId, git::StatusAnswer<'t>)> = { let alloc = scratch; Scratch::with_capacity(count, alloc) };
+    let mut kept: Scratch<(ContentId, git::StatusAnswer<'t>)> = {
+        let alloc = scratch;
+        Scratch::with_capacity(count, alloc)
+    };
     for entry in bytes[COVERAGE_HEADER..].chunks_exact(COVERAGE_ENTRY) {
-        let (Ok(question), Ok(digest), Ok(tree)) = (entry[..32].try_into(), entry[32..64].try_into(), entry[64..84].try_into()) else {
+        let (Ok(question), Ok(digest), Ok(tree)) =
+            (entry[..32].try_into(), entry[32..64].try_into(), entry[64..84].try_into())
+        else {
             return Ok(Err(malformed));
         };
         let (question, digest, tree) = (ContentId(question), ContentId(digest), git::Oid(tree));
         let flags = entry[84];
         // Sorted, each once (as `keep` writes them): read by binary search.
-        if flags & !(UNTRACKED | ALL | TEXT_AUTO) != 0 || kept.last().map_or(false, |(last, _)| *last >= question) {
+        if flags & !(UNTRACKED | ALL | TEXT_AUTO) != 0
+            || kept.last().map_or(false, |(last, _)| *last >= question)
+        {
             return Ok(Err(malformed));
         }
         let record = status_answer_key(digest);
-        let Some(held) = store.get(cx, record)? else { return Ok(Err(NoCoverage::Missing { key: record })) };
-        let Some(text) = status_text(held.bytes, digest) else { return Ok(Err(NoCoverage::AnswerDiffers { key: record })) };
+        let Some(held) = store.get(record)? else {
+            return Ok(Err(NoCoverage::Missing { key: record }));
+        };
+        let Some(text) = status_text(held.bytes, digest) else {
+            return Ok(Err(NoCoverage::AnswerDiffers { key: record }));
+        };
         let answer = git::StatusAnswer {
-            text: { let alloc = scratch; GuardedString::from_str(text, alloc) },
+            text: {
+                let alloc = scratch;
+                GuardedString::from_str(text, alloc)
+            },
             untracked: flags & UNTRACKED != 0,
             all: flags & ALL != 0,
             text_auto: flags & TEXT_AUTO != 0,
             tree,
             place,
         };
-        {  kept.push((question, answer)); }
+        {
+            kept.push((question, answer));
+        }
     }
     Ok(Ok(kept))
 }
 
 /// Names the coverage record alone under [`status_root`] and its answer records under
 /// [`answers_root`], unless the plant drops them.
-fn pin_coverage<D: Driver, S: Sharing>(store: &mut CommandStore<'_, '_, D, S>, answer_root: &str, coverage: Key, answers: &[Key], plant: impl blaze_own::planted::Planted<CoveragePlant>, frame: &Frame) -> Result<(), CliError> {
+fn pin_coverage<D: Driver, S: Sharing>(
+    store: &mut CommandStore<'_, '_, D, S>,
+    answer_root: &str,
+    coverage: Key,
+    answers: &[Key],
+    plant: impl blaze_own::planted::Planted<CoveragePlant>,
+    frame: &Frame,
+) -> Result<(), CliError> {
     if plant.has(CoveragePlant::Dropped) {
         return Ok(());
     }
@@ -1092,10 +1267,17 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
 
     /// The command's served checkout, at the root its edge resolved once ([`Served::at_edge`]);
     /// a simulated world has none.
-    pub(crate) fn for_command(served: Served<'_>, scratch: Alloc<'t>, frame: &'f Frame) -> Option<Self> {
+    pub(crate) fn for_command(
+        served: Served<'_>,
+        scratch: Alloc<'t>,
+        frame: &'f Frame,
+    ) -> Option<Self> {
         #[cfg(test)]
         if let Some(tree) = crate::engine_scripts::runner_tree() {
-            return Some(Self { plant: crate::engine_scripts::runner_coverage_plant(), ..Self::new(tree, scratch, frame) });
+            return Some(Self {
+                plant: crate::engine_scripts::runner_coverage_plant(),
+                ..Self::new(tree, scratch, frame)
+            });
         }
         match served {
             Served::Root(root) => {
@@ -1110,34 +1292,34 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
     /// since the stored answer's (journal_sweep.rs `checkout_place`, `checkout_changes`), and
     /// the answers the last command kept (`<answer root>.status`). Every command calls it, the
     /// first too: its answers are kept at its place, and the next starts from them.
-    pub(crate) fn prepare<D: Driver, S: Sharing>(&mut self, cx: &Cx, store: &mut CommandStore<'_, '_, D, S>, answer_root: &str, journal: &Taken<'_>, frame: &Frame) -> Result<(), CliError> {
-        let scratch = self.scratch;
-        self.journal = journal.checkout_place().map(|now| {
-            let mut ignored = None;
-            let covered = journal.checkout_changes(frame).filter(|changes| changes.now == now).map(|changes| {
-                let changed = { 
-                    let mut changed = guard(ChangedPaths { paths: Vec::with_capacity(changes.changed.len()) }, scratch);
-                    for path in changes.changed.iter() {
-                        changed.0.paths.push(str::to_owned(path));
-                    }
-                    changed
-                };
-                ignored = changes.ignored_whole;
-                (changes.since.gen_of(), changed)
-            });
-            JournalNow { now: now.gen_of(), covered, ignored }
+    pub(crate) fn prepare<D: Driver, S: Sharing>(
+        &mut self,
+        store: &mut CommandStore<'_, '_, D, S>,
+        answer_root: &str,
+        frame: &Frame,
+    ) -> Result<(), CliError> {
+        self.previous = read_coverage(store, answer_root, self.scratch, frame)?;
+        self.counts.coverage = self
+            .previous
+            .as_ref()
+            .map(|kept| u32::try_from(kept.len()).unwrap_or(u32::MAX))
+            .map_err(|why| *why);
+        // A full filesystem scan gives no journal proof. Keep previous status answers for
+        // stable lookup, but recompute them whole rather than claiming an uncovered delta.
+        self.journal = Some(JournalNow {
+            now: git::Gen { journal: [0; 24], at: 0 },
+            covered: None,
+            ignored: None,
         });
-        self.previous = read_coverage(cx, store, answer_root, scratch, frame)?;
-        self.counts.coverage = match &self.previous {
-            Ok(kept) => Ok(u32::try_from(kept.len()).unwrap_or(u32::MAX)),
-            Err(why) => Err(*why),
-        };
         Ok(())
     }
 
     /// How this command's status answers were made and kept (the profile's line).
     pub(crate) fn counts(&self) -> StatusCounts {
-        StatusCounts { questions: u32::try_from(self.status.len()).unwrap_or(u32::MAX), ..self.counts }
+        StatusCounts {
+            questions: u32::try_from(self.status.len()).unwrap_or(u32::MAX),
+            ..self.counts
+        }
     }
 
     /// After the answer: each status question the answer's rows read (`rows`, its leaf table),
@@ -1147,7 +1329,13 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
     /// `save_changes`, then this), and where a certificate stood, before it is renewed: the
     /// place moves with every command that answers, so a no-op between two edits does not leave
     /// the next one uncovered.
-    pub(crate) fn keep<D: Driver, S: Sharing>(&mut self, cx: &Cx, store: &mut CommandStore<'_, '_, D, S>, answer_root: &str, rows: &Rows<'_>, frame: &Frame) -> Result<(), CliError> {
+    pub(crate) fn keep<D: Driver, S: Sharing>(
+        &mut self,
+        store: &mut CommandStore<'_, '_, D, S>,
+        answer_root: &str,
+        rows: &Rows<'_>,
+        frame: &Frame,
+    ) -> Result<(), CliError> {
         let erased = blaze_own::Erased::new(frame);
         let alloc = erased.handle();
         let mut asked = { Scratch::new(alloc) };
@@ -1156,17 +1344,30 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             // A discovery row (no newline) asks no status.
             let Some((folder, command)) = path.split_once('\n') else { continue };
             let mut words = [""; MOST_GIT_WORDS];
-            let count = git_words(command, &mut words).ok_or_else(|| CliError::Text { what: "a kept git row's command is malformed or exceeds MOST_GIT_WORDS" })?;
+            let count = git_words(command, &mut words).ok_or_else(|| CliError::Text {
+                what: "a kept git row's command is malformed or exceeds MOST_GIT_WORDS",
+            })?;
             let (untracked, all) = match git::question(&words[..count]) {
                 git::Question::Status { untracked, all } => (untracked, all),
                 git::Question::Describe { dirty: true, .. } => (false, false),
-                git::Question::Version | git::Question::InsideWorkTree | git::Question::Head | git::Question::GitDir
-                | git::Question::CommonDir | git::Question::Branch | git::Question::ShowCurrent | git::Question::SymbolicRef
-                | git::Question::Short { .. } | git::Question::Dirty | git::Question::Log(_) | git::Question::Other
+                git::Question::Version
+                | git::Question::InsideWorkTree
+                | git::Question::Head
+                | git::Question::GitDir
+                | git::Question::CommonDir
+                | git::Question::Branch
+                | git::Question::ShowCurrent
+                | git::Question::SymbolicRef
+                | git::Question::Short { .. }
+                | git::Question::Dirty
+                | git::Question::Log(_)
+                | git::Question::Other
                 | git::Question::Describe { dirty: false, .. } => continue,
             };
             if !relative(folder) {
-                return Err(CliError::Text { what: "a kept git row's folder is not relative to the granted tree" });
+                return Err(CliError::Text {
+                    what: "a kept git row's folder is not relative to the granted tree",
+                });
             }
             let work = script_sandbox::status_scope(&self.tree, folder, self.scratch);
             let key = self.status(work, untracked, all)?;
@@ -1193,34 +1394,45 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             return Ok(());
         }
         if placed.len() > MOST_KEPT {
-            self.counts.kept = Err(NotKept::TooMany { questions: u32::try_from(placed.len()).unwrap_or(u32::MAX) });
+            self.counts.kept = Err(NotKept::TooMany {
+                questions: u32::try_from(placed.len()).unwrap_or(u32::MAX),
+            });
             return Ok(());
         }
         let (mut coverage, mut keys) = {
-            let mut coverage = Scratch::with_capacity(COVERAGE_HEADER + placed.len() * COVERAGE_ENTRY, alloc);
+            let mut coverage =
+                Scratch::with_capacity(COVERAGE_HEADER + placed.len() * COVERAGE_ENTRY, alloc);
             coverage.extend_from_slice(COVERAGE_MAGIC);
             coverage.extend_from_slice(&now.journal);
             coverage.extend_from_slice(&now.at.to_le_bytes());
-            coverage.extend_from_slice(&u32::try_from(placed.len()).unwrap_or(u32::MAX).to_le_bytes());
+            coverage
+                .extend_from_slice(&u32::try_from(placed.len()).unwrap_or(u32::MAX).to_le_bytes());
             (coverage, Scratch::with_capacity(placed.len(), alloc))
         };
-        let mut bytes = { let alloc = self.scratch; Scratch::new(alloc) };
+        let mut bytes = {
+            let alloc = self.scratch;
+            Scratch::new(alloc)
+        };
         for (key, digest, answer) in placed.iter() {
-            let flags = (if answer.untracked { UNTRACKED } else { 0 }) | (if answer.all { ALL } else { 0 }) | (if answer.text_auto { TEXT_AUTO } else { 0 });
+            let flags = (if answer.untracked { UNTRACKED } else { 0 })
+                | (if answer.all { ALL } else { 0 })
+                | (if answer.text_auto { TEXT_AUTO } else { 0 });
             coverage.extend_from_slice(&key.0);
             coverage.extend_from_slice(&digest.0);
             coverage.extend_from_slice(&answer.tree.0);
             coverage.push(flags);
-            { let alloc = self.scratch;
+            {
+                let alloc = self.scratch;
                 bytes.clear();
-                status_answer(GuardedString::from_str(answer.text.as_str(), alloc)).digest_bytes(&mut bytes);
+                status_answer(GuardedString::from_str(answer.text.as_str(), alloc))
+                    .digest_bytes(&mut bytes);
             }
             let record = status_answer_key(*digest);
-            store.put(cx, record, &bytes)?;
+            store.put(record, &bytes)?;
             keys.push(record);
         }
         let key = Key(ContentId::of(COVERAGE_DOMAIN, &coverage));
-        store.put(cx, key, &coverage)?;
+        store.put(key, &coverage)?;
         pin_coverage(store, answer_root, key, &keys, self.plant, frame)?;
         self.counts.kept = Ok(u32::try_from(placed.len()).unwrap_or(u32::MAX));
         Ok(())
@@ -1234,11 +1446,16 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             return Ok(key);
         }
         if self.status.len() == READS_CAP {
-            return Err(CliError::Text { what: "more than 65536 distinct repository status questions in a script-read sweep" });
+            return Err(CliError::Text {
+                what: "more than 65536 distinct repository status questions in a script-read sweep",
+            });
         }
         let alloc = self.scratch;
         let previous = match &self.previous {
-            Ok(kept) => kept.binary_search_by_key(&key, |(question, _)| *question).ok().map(|at| &kept[at].1),
+            Ok(kept) => kept
+                .binary_search_by_key(&key, |(question, _)| *question)
+                .ok()
+                .map(|at| &kept[at].1),
             Err(_) => None,
         };
         let answered = match &self.journal {
@@ -1255,7 +1472,17 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
                         None => proof,
                     }
                 });
-                match script_sandbox::status_after(&self.tree, work, untracked, all, previous, proof.as_ref(), journal.now, alloc, blaze_own::planted::NoPlant) {
+                match script_sandbox::status_after(
+                    &self.tree,
+                    work,
+                    untracked,
+                    all,
+                    previous,
+                    proof.as_ref(),
+                    journal.now,
+                    alloc,
+                    blaze_own::planted::NoPlant,
+                ) {
                     Ok((after, counts)) => {
                         self.counts.asked(counts);
                         match after.made {
@@ -1282,7 +1509,12 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
                     }
                 }
             }
-            None => match script_sandbox::git_question(&self.tree, work, git::Question::Status { untracked, all }, alloc) {
+            None => match script_sandbox::git_question(
+                &self.tree,
+                work,
+                git::Question::Status { untracked, all },
+                alloc,
+            ) {
                 Ok((answer, counts)) => {
                     self.counts.asked(counts);
                     self.counts.unplaced = self.counts.unplaced.saturating_add(1);
@@ -1303,7 +1535,12 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
     /// answered as any status question is ([`CheckoutSweep::status`]). Byte-equal to git.rs
     /// `answer`'s, which composes the same two.
     fn describe_dirty(&mut self, folder: &str, always: bool) -> Result<ContentId, CliError> {
-        let plain = script_sandbox::git_question(&self.tree, folder, git::Question::Describe { always, dirty: false }, self.scratch);
+        let plain = script_sandbox::git_question(
+            &self.tree,
+            folder,
+            git::Question::Describe { always, dirty: false },
+            self.scratch,
+        );
         let Ok((answer, counts)) = plain else { return Ok(NONE) };
         self.counts.asked(counts);
         // A failed describe (no names) is never marked, and git.rs asks no status for it.
@@ -1329,7 +1566,11 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         self.tree.is_direct(path) || self.root_abs.map_or(false, |root| absent_direct(root, path))
     }
 
-    pub(crate) fn row(&mut self, kind: ReadKind, path: &str) -> Result<(u8, Option<Stamp>, ContentId), CliError> {
+    pub(crate) fn row(
+        &mut self,
+        kind: ReadKind,
+        path: &str,
+    ) -> Result<(u8, Option<Stamp>, ContentId), CliError> {
         use script_sandbox::TreeRead;
         let op = match kind {
             ReadKind::File => TreeRead::File,
@@ -1338,7 +1579,9 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             ReadKind::Git => return Ok((0, None, self.answer(path)?)),
         };
         if !relative(path) {
-            return Err(CliError::Text { what: "a saved script read is outside the granted checkout" });
+            return Err(CliError::Text {
+                what: "a saved script read is outside the granted checkout",
+            });
         }
         let answer = match op.answer(&self.tree, path) {
             Ok(answer) => answer.unwrap_or(NONE),
@@ -1358,7 +1601,11 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             if !relative(asked) {
                 return Err(CliError::Text { what: "a git discovery row is outside the checkout" });
             }
-            return Ok(script_sandbox::scope_answer(script_sandbox::status_scope(&self.tree, asked, self.scratch)));
+            return Ok(script_sandbox::scope_answer(script_sandbox::status_scope(
+                &self.tree,
+                asked,
+                self.scratch,
+            )));
         }
         let mut words = [""; MOST_GIT_WORDS];
         let (folder, count) = git_parts(asked, &mut words)?;
@@ -1371,10 +1618,21 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
                 Ok(self.status.get(&key).map_or(NONE, |(digest, _)| *digest))
             }
             git::Question::Describe { always, dirty: true } => self.describe_dirty(folder, always),
-            git::Question::Version | git::Question::InsideWorkTree | git::Question::Head | git::Question::GitDir
-            | git::Question::CommonDir | git::Question::Branch | git::Question::ShowCurrent | git::Question::SymbolicRef
-            | git::Question::Short { .. } | git::Question::Dirty | git::Question::Log(_) | git::Question::Other
-            | git::Question::Describe { dirty: false, .. } => Ok(script_sandbox::git_answer(&self.tree, folder, words, alloc).unwrap_or(NONE)),
+            git::Question::Version
+            | git::Question::InsideWorkTree
+            | git::Question::Head
+            | git::Question::GitDir
+            | git::Question::CommonDir
+            | git::Question::Branch
+            | git::Question::ShowCurrent
+            | git::Question::SymbolicRef
+            | git::Question::Short { .. }
+            | git::Question::Dirty
+            | git::Question::Log(_)
+            | git::Question::Other
+            | git::Question::Describe { dirty: false, .. } => {
+                Ok(script_sandbox::git_answer(&self.tree, folder, words, alloc).unwrap_or(NONE))
+            }
         }
     }
 }
@@ -1388,7 +1646,8 @@ fn absent_direct(root_abs: &str, path: &str) -> bool {
     use rustix::fs::{self, AtFlags};
     use rustix::io::Errno;
 
-    if path.is_empty() || path.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+    if path.is_empty() || path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+    {
         return false;
     }
     let root_b = root_abs.trim_end_matches('/').as_bytes();
@@ -1458,31 +1717,45 @@ fn absent_direct(_root_abs: &str, _path: &str) -> bool {
     false
 }
 
-fn git_parts<'s>(asked: &'s str, words: &mut [&'s str; MOST_GIT_WORDS]) -> Result<(&'s str, usize), CliError> {
+fn git_parts<'s>(
+    asked: &'s str,
+    words: &mut [&'s str; MOST_GIT_WORDS],
+) -> Result<(&'s str, usize), CliError> {
     let Some((folder, command)) = asked.split_once('\n') else {
-        return Err(CliError::Text { what: "a git read's leaf row is not `<folder>\\n<words>` (engine_script_reads.rs `git_now`)" });
+        return Err(CliError::Text {
+            what: "a git read's leaf row is not `<folder>\\n<words>` (engine_script_reads.rs `git_now`)",
+        });
     };
     if !relative(folder) {
-        return Err(CliError::Text { what: "a git read's folder is not relative to the granted tree" });
+        return Err(CliError::Text {
+            what: "a git read's folder is not relative to the granted tree",
+        });
     }
     let Some(count) = git_words(command, words) else {
-        return Err(CliError::Text { what: "a git read's command is malformed or exceeds MOST_GIT_WORDS" });
+        return Err(CliError::Text {
+            what: "a git read's command is malformed or exceeds MOST_GIT_WORDS",
+        });
     };
     Ok((folder, count))
 }
 
 /// The simulated filesystem's reader for ref/object questions. Status requires
 /// the actual served tree: this adapter cannot observe link text or executable mode.
-fn git_now(cx: &Cx, root: &Dir<ReadWrite>, asked: &str, frame: &Frame) -> Result<ContentId, CliError> {
+fn git_now(root: &Path, asked: &str, frame: &Frame) -> Result<ContentId, CliError> {
     let mut words = [""; MOST_GIT_WORDS];
     let (folder, count) = git_parts(asked, &mut words)?;
     let question = git::question(&words[..count]);
-    if matches!(question, git::Question::Status { .. } | git::Question::Describe { dirty: true, .. }) {
-        return Err(CliError::Text { what: "git status replay requires the build script's granted tree (engine_script_reads.rs CheckoutSweep)" });
+    if matches!(
+        question,
+        git::Question::Status { .. } | git::Question::Describe { dirty: true, .. }
+    ) {
+        return Err(CliError::Text {
+            what: "git status replay requires the build script's granted tree (engine_script_reads.rs CheckoutSweep)",
+        });
     }
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
-    let mut files = DirGit { cx, root, frame, fault: None };
+    let mut files = DirGit { root, fault: None };
     let answered = { git::answer(question, folder, git::Vcs::Served, &mut files, alloc) };
     // A fault of the file system is the command's error, never an absent file (rule 3).
     if let Some(fault) = files.fault {
@@ -1492,38 +1765,36 @@ fn git_now(cx: &Cx, root: &Dir<ReadWrite>, asked: &str, frame: &Frame) -> Result
     Ok(script_sandbox::answer_digest(&answer))
 }
 
-/// The checkout's `.git` as `git::answer` reads it, through bstd: what the sandbox's `GitView`
+/// The checkout's `.git` as `git::answer` reads it, through the filesystem: what the sandbox's `GitView`
 /// serves a member's run over the same files. A fault of the file system is kept and returned by
 /// [`git_now`] (rule 3), never read as an absent file.
 ///
 /// Where it serves otherwise than `GitView` (each only makes the answer differ, so the script
 /// runs again): a stat holds the kind and size alone (no times, inode or mode: `status`, which
-/// compares them with the index, requires [`CheckoutSweep`]); a link is whatever bstd's stat says it
+/// compares them with the index, requires [`CheckoutSweep`]); a link is whatever the filesystem's stat says it
 /// leads to, where `GitView` refuses to pass through one; and an absolute path a worktree's
 /// `.git` file names is outside ([`GitFiles::within`] is `None`), as this reader is not told
 /// where the checkout is.
 struct DirGit<'c> {
-    cx: &'c Cx,
-    root: &'c Dir<ReadWrite>,
-    frame: &'c Frame,
+    root: &'c Path,
     fault: Option<CliError>,
 }
 
 impl DirGit<'_> {
     /// `rel` as a path under the checkout; `None` (absent) when it is not plain, as `GitView`
     /// reads such a path.
-    fn plain(rel: &str) -> Option<Path> {
+    fn plain(rel: &str) -> Option<&str> {
         if rel.is_empty() || rel.split('/').any(|part| matches!(part, "" | "." | "..")) {
             return None;
         }
-        Path::new(rel).ok()
+        Some(rel)
     }
 
     /// `rel` and what is there; `None` when absent, or on a fault, which is kept.
-    fn meta(&mut self, rel: &str) -> Option<(Path, bstd::fs::Meta)> {
+    fn meta(&mut self, rel: &str) -> Option<(std::path::PathBuf, crate::sweep::Stat)> {
         let path = Self::plain(rel)?;
-        match self.root.stat(self.cx, &path) {
-            Ok(Some(meta)) => Some((path, meta)),
+        match crate::sweep::stat_checkout_entry(self.root, path) {
+            Ok(Some(meta)) => Some((self.root.join(path), meta)),
             Ok(None) => None,
             Err(error) => {
                 self.keep(error);
@@ -1534,9 +1805,9 @@ impl DirGit<'_> {
 
     /// Keeps `error` as the view's fault: the first one kept, a later one ignored by name
     /// ([`Ignore::AfterFirstFault`]), never written over the first.
-    fn keep(&mut self, error: bstd::fs::FsError) {
+    fn keep(&mut self, error: impl Into<CliError>) {
         match self.fault {
-            None => self.fault = Some(CliError::from(error)),
+            None => self.fault = Some(error.into()),
             Some(_) => drop(error),
         }
     }
@@ -1544,18 +1815,17 @@ impl DirGit<'_> {
 
 // The caller owns these buffers. Their concrete types come from blaze_build_script::git.
 impl GitFiles for DirGit<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
         let Some((path, meta)) = self.meta(rel) else { return false };
         if meta.dir {
             return false;
         }
-        let mut bytes = Bytes::new_in(self.frame, "a `.git` file a build script's git fact reads");
-        match self.root.read_all(self.cx, &path, &mut bytes) {
-            Ok(_) => {
-                into.extend_from_slice(bytes.as_slice());
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                into.extend_from_slice(&bytes);
                 true
             }
-            Err(error) if error.kind == bstd::fs::FsKind::NotFound => false,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
             Err(error) => {
                 self.keep(error);
                 false
@@ -1563,28 +1833,39 @@ impl GitFiles for DirGit<'_> {
         }
     }
 
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read_range(
+        &mut self,
+        rel: &str,
+        at: u64,
+        len: u64,
+        into: &mut Vec<u8>,
+        _alloc: Alloc<'_>,
+    ) -> bool {
         let Ok(count) = usize::try_from(len) else { return false };
         let Some((path, meta)) = self.meta(rel) else { return false };
         if meta.dir || at.checked_add(len).map_or(true, |end| end > meta.len) {
             return false;
         }
-        let file = match self.root.open_read(self.cx, &path) {
+        let mut file = match std::fs::File::open(&path) {
             Ok(file) => file,
-            Err(error) if error.kind == bstd::fs::FsKind::NotFound => return false,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
             Err(error) => {
                 self.keep(error);
                 return false;
             }
         };
-        let mut bytes = Bytes::new_in(self.frame, "a range of a `.git` pack a build script's git fact reads");
-        match file.read_at(self.cx, at, count, &mut bytes) {
-            Ok(read) if read == count => {
-                into.extend_from_slice(bytes.as_slice());
+        use std::io::{Read, Seek};
+        if let Err(error) = file.seek(std::io::SeekFrom::Start(at)) {
+            self.keep(error);
+            return false;
+        }
+        let mut bytes = std::vec![0; count];
+        match file.read_exact(&mut bytes) {
+            Ok(()) => {
+                into.extend_from_slice(&bytes);
                 true
             }
-            // Shorter than its stat said: it changed while read, which this answer cannot use.
-            Ok(_) => false,
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => false,
             Err(error) => {
                 self.keep(error);
                 false
@@ -1595,21 +1876,41 @@ impl GitFiles for DirGit<'_> {
     fn stat(&mut self, rel: &str) -> Option<git::FileStat> {
         let (_, meta) = self.meta(rel)?;
         let kind = if meta.dir { git::FileKind::Dir } else { git::FileKind::File };
-        Some(git::FileStat { kind, size: meta.len, mtime: (0, 0), ctime: (0, 0), ino: 0, uid: 0, gid: 0, executable: false })
+        Some(git::FileStat {
+            kind,
+            size: meta.len,
+            mtime: (0, 0),
+            ctime: (0, 0),
+            ino: 0,
+            uid: 0,
+            gid: 0,
+            executable: false,
+        })
     }
 
     fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
         let Some(path) = Self::plain(rel) else { return };
-        match self.root.entries(self.cx, &path) {
-            // Sorted by name (bstd), as `GitView` sorts its names by bytes.
-            Ok(Some(listed)) => {
-                for i in 0..listed.len() {
-                    if !matches!(listed.kind(i), EntryKind::Gone) {
-                        into.push(GuardedString::from_str(listed.name(i), alloc));
+        match std::fs::read_dir(self.root.join(path)) {
+            // Sorted by name below, as `GitView` sorts its names by bytes.
+            Ok(listed) => {
+                let mut names = std::vec::Vec::new();
+                for item in listed {
+                    match item {
+                        Ok(item) => match item.file_name().into_string() {
+                            Ok(name) => names.push(name),
+                            Err(_) => self.keep(CliError::Text {
+                                what: "a git listing has a non-UTF-8 entry",
+                            }),
+                        },
+                        Err(error) => self.keep(error),
                     }
                 }
+                names.sort_unstable();
+                for name in names {
+                    into.push(GuardedString::from_str(&name, alloc));
+                }
             }
-            Ok(None) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => self.keep(error),
         }
     }
@@ -1625,7 +1926,10 @@ impl GitFiles for DirGit<'_> {
 pub(crate) fn outputs_of(reads: &[CheckoutRead]) -> ContentId {
     let mut h = blaze_ids::Hasher::new(ANSWER_DOMAIN);
     for read in reads.iter() {
-        h.update(&[read.kind.byte()]).update(read.path.as_bytes()).update(&[0]).update(&read.answer.0);
+        h.update(&[read.kind.byte()])
+            .update(read.path.as_bytes())
+            .update(&[0])
+            .update(&read.answer.0);
     }
     h.finish()
 }

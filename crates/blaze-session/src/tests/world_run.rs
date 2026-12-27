@@ -1,4 +1,4 @@
-//! A program in a simulated world, checked and run in this process (the owner's ask of
+//! A program in a temporary checkout, checked and run in this process (the owner's ask of
 //! 2026-11-20: "a World, add files to it, compile, then run where Out is some fake thing,
 //! and assert, with fuel as Wasmtime has it"). A child of main.rs's tests: its helpers are
 //! theirs.
@@ -9,8 +9,8 @@
 //! ```
 //!
 //! WHAT IS REAL TODAY:
-//! - [`World`]: the simulated machine (`Io::simulated`), the fixture toolchain on its home's
-//!   shelf, the files a test writes; nothing reaches the disk, the real stdout or a process.
+//! - [`World`]: a private filesystem checkout, the fixture toolchain on its home's
+//!   shelf, and the files a test writes; nothing reaches the real stdout or a process.
 //! - [`World::check`]: the engine's check in-process, as engine_check_tests.rs runs it.
 //! - [`World::gate`]: THE GATE (D151, run_ids.rs `Checked::runs`) of one fn, read from the
 //!   engine's stored answer as the run path reads it (engine_run_answer.rs `EngineAnswer`).
@@ -47,7 +47,8 @@ use blaze_lir::{Builder, Flags, Full, Func, Ty, VerifyError, View};
 use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
 
-use super::{BUDGET, Content, Durable, Io, Limits, Path, SimWorld, TASK_FRAME, lang_shelf, stdout, write};
+use super::lang_shelf;
+use super::engine_check_tests::{TestWorld, stdout, write};
 
 use crate::engine_run_answer::EngineAnswer;
 use crate::run_ids::{Answer, BodyScratch, Checked as Verdict, NotRunnable};
@@ -69,10 +70,9 @@ pub(super) enum Shelf {
     Langs,
 }
 
-/// A simulated machine with a checkout `ws` and a home `/h`: what a test writes, the engine
-/// checks and the program runs in. Its standard output and error are the simulated host's.
+/// A private checkout `ws` and home `h`: what a test writes and the engine checks.
 pub(super) struct World {
-    io: Io,
+    io: TestWorld,
     shelf: Shelf,
     /// Each file written, `(checkout path, text)`: what [`World::gate`] finds a fn in.
     files: std::vec::Vec<(std::string::String, std::string::String)>,
@@ -112,11 +112,11 @@ pub(super) struct Noted {
 /// Every noted finding of the answer the last check of `io`'s checkout stored, block by block
 /// in name order: a query over the stored lines record (engine_lines.rs `noted`), so a
 /// certificate's answer gives the findings of the request that wrote it.
-pub(super) fn noted(io: &Io) -> std::vec::Vec<Noted> {
-    super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-        let lines = crate::engine_answer::load_lines(cx, store, pointer.lines, opts.heap.shared()).expect("the store reads").expect("its lines record reads");
+pub(super) fn noted(io: &TestWorld) -> std::vec::Vec<Noted> {
+    super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
+        let lines = crate::engine_answer::load_lines(store, pointer.lines, opts.heap.shared()).expect("the store reads").expect("its lines record reads");
         let mut all = std::vec::Vec::new();
         for (_, block) in lines.blocks() {
             crate::engine_lines::noted(block, &mut |finding: blaze_report::finding::Finding<'_>| {
@@ -294,9 +294,9 @@ impl fmt::Display for Gap {
 }
 
 impl World {
-    /// A fresh simulated machine of seed `seed`, its home's shelf the fixture's.
-    pub(super) fn new(seed: u64) -> World {
-        World { io: Io::simulated(SimWorld::new(seed, Limits::USUAL)), shelf: Shelf::Fixture, files: std::vec::Vec::new() }
+    /// A fresh temporary checkout, its home's shelf the fixture's.
+    pub(super) fn new(_seed: u64) -> World {
+        World { io: TestWorld::new(), shelf: Shelf::Fixture, files: std::vec::Vec::new() }
     }
 
     /// This world with the fixture whose core declares the borrow check's lang items.
@@ -321,31 +321,28 @@ impl World {
     /// The engine's check of the checkout, in this process, from its stored answer (the
     /// command's own start): its status, findings and words.
     pub(super) fn check(&self) -> CheckSaid {
-        let cx = self.io.cx(BUDGET, TASK_FRAME).expect("a root context");
         let mut opts = super::engine_check_tests::opts(&self.io, 1, false);
         if self.shelf == Shelf::Langs {
-            opts.toolchain = lang_shelf(&self.io);
+            opts.toolchain = lang_shelf(self.io.home());
         }
         let before = stdout(&self.io).len();
-        let (findings, checked) = super::engine_check_tests::engine_view(&cx, &self.io, opts, blaze_report::frame::plain::View::Person);
+        let (findings, checked) = super::engine_check_tests::engine_view(&self.io, opts, blaze_report::frame::plain::View::Person);
         let words = stdout(&self.io).split_off(before);
-        CheckSaid { status: checked.status.0, findings, words, noted: noted(&self.io) }
+        CheckSaid { status: checked.status, findings, words, noted: noted(&self.io) }
     }
 
     /// This world with the bytes `bytes` written at `path` of the checkout (a file that is not
     /// text, which [`World::file`] cannot write).
     pub(super) fn bytes(self, path: &str, bytes: &[u8]) -> World {
-        {
-            let cx = self.io.cx(BUDGET, TASK_FRAME).expect("a root context");
-            let root = self.io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-            root.publish(&cx, &Path::new(path).expect("a path"), Content::bytes(bytes), Durable::No).expect("write");
-        }
+        let destination = self.io.root().join(path);
+        std::fs::create_dir_all(destination.parent().expect("a file has a parent")).expect("create fixture directory");
+        std::fs::write(destination, bytes).expect("write fixture bytes");
         self
     }
 
     /// The world's machine: for a test that drives the command itself (the views a person or
     /// an agent reads) and asks the records with [`noted`].
-    pub(super) fn io(&self) -> &Io {
+    pub(super) fn io(&self) -> &TestWorld {
         &self.io
     }
 
@@ -354,14 +351,14 @@ impl World {
     /// it (`EngineAnswer::body`), and the key the check covered.
     pub(super) fn gate(&self, path: &str, function: &str) -> Gated {
         let check = body_of(path, self.text(path), function);
-        super::engine_answer_rows_tests::with_store(&self.io, |cx, store, opts, _| {
-            let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-            let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-            let (kept, _) = crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared()).expect("the store reads").expect("its pages read");
+        super::engine_answer_rows_tests::with_store(&self.io, |store, opts, _| {
+            let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+            let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("the store reads").expect("its pages read");
             let mut answer = EngineAnswer::new(&kept.answer, &kept, store);
             let mut scratch = BodyScratch::new(blaze_own::testing::heap().alloc());
             let facts = answer
-                .body(cx, check, TOOL, None, &mut scratch)
+                .body(check, TOOL, None, &mut scratch)
                 .unwrap_or_else(|e| panic!("the answer's row of `{function}` in {path}: {e}"))
                 .unwrap_or_else(|| panic!("the engine's answer holds no body row of `{function}` in {path}"));
             Gated { verdict: facts.checked, key: scratch.covers.first().copied().unwrap_or(ItemKey(0)) }
@@ -377,14 +374,8 @@ impl World {
             Mode::Native => Gap::LauncherOwnsTheProcess,
         };
         // No program ran, so its output is empty; the check's words stay in `CheckSaid`.
-        Ran { out: std::string::String::new(), err: stderr(&self.io), exit: Exit::NotRun(gap), fuel_used: 0, findings: said.findings }
+        Ran { out: std::string::String::new(), err: std::string::String::new(), exit: Exit::NotRun(gap), fuel_used: 0, findings: said.findings }
     }
-}
-
-/// What the simulated host's standard error holds.
-fn stderr(io: &Io) -> std::string::String {
-    let err = io.script(|host| host.err.clone()).expect("a simulated host");
-    std::string::String::from_utf8(err).expect("UTF-8")
 }
 
 /// The `BodyCheck` name of top-level fn `name` of `source` at checkout path `path`, as

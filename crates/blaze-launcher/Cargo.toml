@@ -27,9 +27,6 @@ clap.workspace = true
 blaze-own = { workspace = true, features = ["std"] }
 sha2.workspace = true
 
-# The launcher's own start is on `std`; a hosted program's host is bstd's (`Hosting` over the
-# process's world, run.md "Every program runs in the child"). The old reason for keeping bstd
-# out, that cargo could not build it, no longer holds: blaze-cli links blaze-std under cargo.
 # On Windows (experimental v0.2), `blaze-launcher.exe` prints a typed refusal naming #1389 and
 # exits 127 without pulling Unix-only runtime dependencies.
 [target.'cfg(unix)'.dependencies]
@@ -38,8 +35,6 @@ blaze-launch-rt.workspace = true
 blaze-report.workspace = true
 # The bundle trailer is also read by the CLI that writes it.
 blaze-export.workspace = true
-# A hosted entry's host table: `bstd::hosting::Hosting` over a native `Io`, made only for one.
-blaze-std.workspace = true
 # Fixed-stack bundle diagnostics.
 blaze-text.workspace = true
 # The process's wait driver, chosen first in `main` (direct system calls: THREADS.md D6).

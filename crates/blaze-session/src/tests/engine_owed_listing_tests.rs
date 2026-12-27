@@ -8,8 +8,7 @@
 //! Each member is a library with no test harness (`test = false`), so each member is one unit
 //! and the file counts are files.
 
-use super::{Io, Limits, SimWorld, write};
-use super::engine_check_tests::{error_lines, profile, said};
+use super::engine_check_tests::{TestWorld, error_lines, profile, said, write_world as write};
 
 const WORKSPACE: &str = "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n";
 const A_LIB: &str = "pub mod m;\n\npub fn f() -> u8 {\n    1\n}\n";
@@ -20,7 +19,7 @@ const A_M_WRONG: &str = "pub fn k() -> u8 {\n    true\n}\n";
 const B_LIB: &str = "pub fn h() -> u8 {\n    3\n}\n";
 
 /// Two members: `a` of two files (`src/lib.rs`, `src/m.rs`), `b` of one.
-fn workspace(io: &Io) {
+fn workspace(io: &TestWorld) {
     write(io, "Cargo.toml", WORKSPACE);
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\ntest = false\n");
     write(io, "a/src/lib.rs", A_LIB);
@@ -51,7 +50,7 @@ fn uncovered_note(lines: &[std::string::String]) -> std::vec::Vec<std::string::S
     lines.iter().filter(|line| line.contains("{bodies a macro wrote that no entry covers}")).cloned().collect()
 }
 
-fn counters(io: &Io) -> Counters {
+fn counters(io: &TestWorld) -> Counters {
     let profile = profile(io);
     let line = profile
         .lines()
@@ -72,7 +71,7 @@ fn counters(io: &Io) -> Counters {
 /// made again because its file's text is in the key.
 #[test]
 fn a_one_body_edit_lists_only_its_file() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     workspace(&io);
 
     let (fresh_ids, fresh_lines, _) = said(&io, true);

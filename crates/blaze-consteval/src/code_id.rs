@@ -223,9 +223,7 @@ impl MacroNesting {
             }
             self.segment = if matches!(path, Path::Root) && matches!(text, "core" | "std") {
                 Path::Standard
-            } else if (matches!(path, Path::Bare) && !variable && matches!(text, "core" | "std" | "bstd"))
-                || (matches!(path, Path::Root) && text == "bstd")
-            {
+            } else if matches!(path, Path::Bare) && !variable && matches!(text, "core" | "std") {
                 Path::Relative
             } else if macro_name(text) || matches!(text, "self" | "crate" | "super") {
                 Path::Other
@@ -837,7 +835,6 @@ mod tests {
             "std :: cfg ! ( test )",
             ": : core : : cfg ! ( not ( test ) )",
             ":: std :: cfg ! [ test ]",
-            "bstd :: cfg ! { test }",
             "# [ cfg ( test ) ] # ! [ cfg ( not ( test ) ) ]",
             "# [ cfg_attr ( test , inline ) ]",
             "# ! [ cfg_attr ( not ( test ) , inline ) ]",
@@ -886,6 +883,7 @@ mod tests {
             "core :: stringify ! ( include_str ! ( \"secret\" ) )",
             "std : : stringify ! ( include_str ! ( \"secret\" ) )",
             "bstd :: stringify ! ( include_str ! ( \"secret\" ) )",
+            "bstd :: cfg ! ( include_str ! ( \"secret\" ) )",
             "user :: core :: stringify ! ( include_str ! ( \"secret\" ) )",
             "core :: cfg ! ( include_str ! ( \"secret\" ) )",
             "mod core { macro_rules ! cfg { ( $ x : expr ) => { $ x } } } core :: cfg ! ( include_str ! ( \"secret\" ) )",

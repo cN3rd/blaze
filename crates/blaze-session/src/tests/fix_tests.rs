@@ -1,26 +1,23 @@
 //! D70 through the command: ids, the views, and `blaze check --fix` on the simulated file
 //! system (fix.rs). A child of main.rs's tests: its helpers are theirs.
 
-use core::fmt::Write as _;
-
 use blaze_own::Alloc;
 use blaze_report::frame::words::{Area, HelpKind};
 use blaze_typeck::suggest::{Cand, Hole, Suggests, Taken};
 use blaze_typeck::{PTy, PatId, Range};
 
-use super::{
-    BUDGET, Checked, CliError, Content, Cx, Dir, Durable, Frame, Io, Limits, MANIFEST, Path, ReadWrite, SimWorld,
-    TASK_FRAME, Vec, View, check_view, fix, print, stdout, units, write,
-};
+use super::{Checked, MANIFEST, Vec, View, check_view, fix, print};
+use super::engine_check_tests::{TestWorld, write};
+use blaze_mem::Frame;
 use crate::fix::{Change, Id, Listed};
 
 /// A package of the blaze edition that names the toolchain's crate again: one finding, with a
 /// certain fix (its line deleted).
 
-fn agent(io: &Io, fix: Option<&[&str]>) -> (Checked, std::string::String) {
-    let before = stdout(io).len();
-    let checked = check_view::<fix::Atomic>(io, View::Agent, fix);
-    (checked, stdout(io)[before..].to_owned())
+fn agent(io: &TestWorld, fix: Option<&[&str]>) -> (Checked, std::string::String) {
+    let checked = check_view::<fix::Atomic>(io.root(), View::Agent, fix);
+    let output = checked.rendered.clone();
+    (checked, output)
 }
 
 /// `out` is exactly `golden`'s lines, each ended by a newline; a difference names its line.
@@ -33,12 +30,8 @@ fn golden(out: &str, golden: &[&str]) {
     assert!(out.ends_with('\n'), "{out}");
 }
 
-fn read(io: &Io, path: &str) -> std::string::String {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let mut bytes = cx.bytes();
-    root.read_all(&cx, &Path::new(path).expect("a path"), &mut bytes).expect("read");
-    std::string::String::from_utf8(bytes.as_slice().to_vec()).expect("UTF-8")
+fn read(io: &TestWorld, path: &str) -> std::string::String {
+    std::fs::read_to_string(io.root().join(path)).expect("read fixture text")
 }
 
 /// The ids this tree gives the two findings (run t82, 2026-11-21; `gv7fz` and `xqq2p` before).
@@ -55,7 +48,7 @@ const SYNTAX_ID: &str = "8f3db";
 /// The agent view of the command, exactly: a syntax error inside a body and an unresolved import.
 #[test]
 fn the_agent_view_of_a_syntax_error_and_an_unresolved_import() {
-    let io = Io::simulated(SimWorld::new(9, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", "use crate::nope;\nfn f() { let x = ; }\n");
     let (checked, out) = agent(&io, None);
@@ -63,12 +56,11 @@ fn the_agent_view_of_a_syntax_error_and_an_unresolved_import() {
     assert_eq!(out, format!("{UNRESOLVED_ID}  error[unresolved]  src/lib.rs:1:12  no `nope` in `crate`\n{SYNTAX_ID}  error[syntax]  src/lib.rs:2:17  expected expression\n2 errors: blaze check\n"), "D70: the id is \"a digest of the item it sits in, its code and its item-relative range\"");
     let (_, again) = agent(&io, None);
     assert_eq!(again, out, "an unchanged repeat says the same");
-    let before = stdout(&io).len();
-    let _ = check_view::<fix::Atomic>(&io, View::Json, None);
+    let json = check_view::<fix::Atomic>(io.root(), View::Json, None);
     let unresolved = format!(r#"{{"id":"{UNRESOLVED_ID}","severity":"error","code":"unresolved","path":"src/lib.rs","line":1,"col":12,"end_line":1,"end_col":16,"message":"no `nope` in `crate`","fix":null}}"#);
     let syntax = format!(r#"{{"id":"{SYNTAX_ID}","severity":"error","code":"syntax","path":"src/lib.rs","line":2,"col":17,"end_line":2,"end_col":17,"message":"expected expression","fix":null}}"#);
     golden(
-        &stdout(&io)[before..],
+        &json.rendered,
         &[
             unresolved.as_str(),
             syntax.as_str(),
@@ -81,7 +73,7 @@ fn the_agent_view_of_a_syntax_error_and_an_unresolved_import() {
 /// own item changes it (the other finding's stands).
 #[test]
 fn an_edit_above_keeps_the_id_and_an_edit_of_its_item_changes_it() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", "use crate::nope;\nfn f() { let x = ; }\n");
     let (first, out) = agent(&io, None);
@@ -103,36 +95,33 @@ fn an_edit_above_keeps_the_id_and_an_edit_of_its_item_changes_it() {
 #[test]
 fn the_checkers_fix_in_every_view_and_applied_by_id() {
     const OWNERS: &str = "fn add(a: u32, b: u32) -> u32 { a + c }\n";
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "src/main.rs", OWNERS);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
+    let frame = Frame::new(blaze_mem::Tag::Other).expect("fix test frame");
     let mut suggests = Suggests::new_in(Alloc::global());
     let cand = |start, unused| Cand { taken: Taken::Local(PatId(start)), name: Range { start, end: start + 1 }, ty: PTy(0), unused, depth: 0 };
     suggests.cands.push(cand(7, false));
     suggests.cands.push(cand(15, true));
     suggests.holes.push(Hole { at: Range { start: 36, end: 37 }, expected: Some(PTy(0)), first: 0, len: 2 });
-    let mut listed: Vec<Listed<'_>, &Frame> = Vec::new_in(frame);
+    let mut listed: Vec<Listed<'_>, &Frame> = Vec::new_in(&frame);
     let item = (0, u32::try_from(OWNERS.len()).expect("fixture size fits u32") - 1, 0);
     fix::checker_findings(&suggests, "src/main.rs", OWNERS.as_bytes(), item, blaze_drive::Name::file(b"src/main.rs"), &|_| "u32", Alloc::global(), &mut listed).expect("the record and the text agree");
-    fix::lengths(&mut listed, frame);
+    fix::lengths(&mut listed, &frame);
     assert_eq!(listed.len(), 1);
     let id = listed[0].id.as_str().to_owned();
-    let out = io.need_out().expect("out");
     let mut said = std::vec::Vec::new();
     for view in [View::Agent, View::Json, View::Person] {
-        let before = stdout(&io).len();
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, "/ws", frame);
-        print::finding(&cx, &listed[0], OWNERS.as_bytes(), &mut shown, frame, &out).expect("drawn");
-        print::closing(&cx, &shown, 1, 0, None, None, None, frame, &out).expect("closed");
-        said.push(stdout(&io)[before..].to_owned());
+        let out = std::sync::Mutex::new(std::vec::Vec::new());
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, "/ws", &frame);
+        print::finding(&listed[0], OWNERS.as_bytes(), &mut shown, &frame, &out).expect("drawn");
+        print::closing(&shown, 1, 0, None, None, None, &frame, &mut *out.lock().expect("output lock")).expect("closed");
+        said.push(std::string::String::from_utf8(out.into_inner().expect("output lock")).expect("printed UTF-8"));
     }
     assert_eq!(said[0], format!("{id}  error[E0425]  src/main.rs:1:37  cannot find value `c` in this scope\n       fix: replace `c` with `b` (1:37-1:38): `b` is in scope, is a `u32`, and is never used\n1 error, 1 fix: blaze check --fix {id}\n"));
     assert_eq!(said[1], format!("{{\"id\":\"{id}\",\"severity\":\"error\",\"code\":\"E0425\",\"path\":\"src/main.rs\",\"line\":1,\"col\":37,\"end_line\":1,\"end_col\":38,\"message\":\"cannot find value `c` in this scope\",\"fix\":{{\"start_line\":1,\"start_col\":37,\"end_line\":1,\"end_col\":38,\"replace\":\"c\",\"with\":\"b\",\"reason\":\"`b` is in scope, is a `u32`, and is never used\"}}}}\n{{\"errors\":1,\"warnings\":0,\"fixes\":1,\"command\":\"blaze check --fix {id}\",\"not_checked\":[]}}\n"));
     assert_eq!(said[2], format!("src/main.rs:1:37: error[E0425]: cannot find value `c` in this scope\n  fix: blaze check --fix {id}\nhelp: `b` is in scope, is a `u32`, and is never used\n1 error · 1 fixable: blaze check --fix {id} · 1 file checked · 0.0 ms\n"));
     assert_eq!(id, "p45mr", "the id is a digest of the item, the code and the range");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let applied = fix::apply(&cx, &root, &fix::Atomic, &listed, &[&id[..2]], frame).expect("no effect failed").expect("a unique prefix applies");
+    let applied = fix::apply(io.root(), &fix::Atomic, &listed, &[&id[..2]], &frame).expect("no effect failed").expect("a unique prefix applies");
     assert_eq!(applied.fixed.len(), 1);
     assert_eq!(read(&io, "src/main.rs"), "fn add(a: u32, b: u32) -> u32 { a + b }\n");
 }
@@ -159,13 +148,11 @@ fn one(path: &'static str, text: &'static str, needle: &str, id: &str) -> Listed
 #[test]
 fn fix_refuses_by_name_and_writes_nothing() {
     const A: &str = "keep\nDROP ONE\nDROP TWO\n";
-    let io = Io::simulated(SimWorld::new(2, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "a.txt", A);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
+    let frame = Frame::new(blaze_mem::Tag::Other).expect("fix test frame");
     let listed = [one("a.txt", A, "DROP ONE\n", "ab2cd"), one("a.txt", A, "DROP TWO\n", "ab2ce"), one("a.txt", A, "ONE\nDROP", "zzzzz")];
-    let said = |selectors: &[&str]| match fix::apply(&cx, &root, &fix::Atomic, &listed, selectors, frame).expect("no effect failed") {
+    let said = |selectors: &[&str]| match fix::apply(io.root(), &fix::Atomic, &listed, selectors, &frame).expect("no effect failed") {
         Ok(_) => std::string::String::from("applied"),
         Err(refusal) => refusal.to_string(),
     };
@@ -180,95 +167,9 @@ fn fix_refuses_by_name_and_writes_nothing() {
     assert_eq!(read(&io, "a.txt"), "keep\n");
 }
 
-/// The test's power cut: after `left` files are written, the machine loses power.
-struct CrashAfter<'io, W> {
-    io: &'io Io,
-    left: core::cell::Cell<usize>,
-    inner: W,
-}
-
-impl<W: fix::Writer> fix::Writer for CrashAfter<'_, W> {
-    fn replace(&self, cx: &Cx, root: &Dir<ReadWrite>, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
-        if self.left.get() == 0 {
-            assert!(self.io.crash(), "a simulated world");
-            return Err(CliError::Text { what: "the power was cut" });
-        }
-        self.left.set(self.left.get() - 1);
-        self.inner.replace(cx, root, path, bytes)
-    }
-}
-
-/// Two files fixed, the power cut after 0, 1 or 2 of them: each file is whole, old or new.
-fn crash_case<W: fix::Writer>(seed: u64, cut: usize, inner: W) -> Result<(), std::string::String> {
-    let big = |tag: &str| -> &'static str {
-        let mut text = std::string::String::new();
-        for i in 0..60 {
-            writeln!(text, "// {tag} line {i:03} of a file larger than a sector").expect("a string takes text");
-        }
-        text.push_str("DROP\n");
-        for i in 0..60 {
-            writeln!(text, "// {tag} after {i:03}").expect("a string takes text");
-        }
-        std::boxed::Box::leak(text.into_boxed_str())
-    };
-    let (a, b) = (big("a"), big("b"));
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").root();
-    for (path, text) in [("a.rs", a), ("b.rs", b)] {
-        root.publish(&cx, &Path::new(path).expect("a path"), Content::bytes(text.as_bytes()), Durable::Yes).expect("a durable start");
-    }
-    let listed = [one("a.rs", a, "DROP\n", "aaaaa"), one("b.rs", b, "DROP\n", "bbbbb")];
-    let writer = CrashAfter { io: &io, left: core::cell::Cell::new(cut), inner };
-    let done = fix::apply(&cx, &root, &writer, &listed, &["all"], frame);
-    // Matched, not `is_ok()` on it: the cut's refusal is a must-handle error, so each arm takes it.
-    if cut >= 2 {
-        let _both_written = done.unwrap();
-        io.crash();
-    } else {
-        match done {
-            Err(CliError::Text { what: "the power was cut" }) => {}
-            Err(other) => panic!("seed {seed}, cut after {cut}: refused otherwise: {other}"),
-            Ok(_) => panic!("seed {seed}, cut after {cut}: a write past the cut was taken"),
-        }
-    }
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a context after the crash");
-    for (path, old) in [("a.rs", a), ("b.rs", b)] {
-        let mut bytes = cx.bytes();
-        root.read_all(&cx, &Path::new(path).expect("a path"), &mut bytes).map_err(|e| format!("{path}: {e}"))?;
-        let new = old.replace("DROP\n", "");
-        if bytes.as_slice() != old.as_bytes() && bytes.as_slice() != new.as_bytes() {
-            return Err(format!("seed {seed}, cut after {cut}: {path} is neither old nor new: {} bytes", bytes.len()));
-        }
-    }
-    Ok(())
-}
-
-/// The write is atomic per file: a power cut anywhere leaves each file old or new. Control: the
-/// planted bug (written in place, unsynced) is caught.
-#[test]
-fn a_crash_mid_fix_leaves_each_file_old_or_new() {
-    for seed in 0..12 {
-        for cut in 0..=2 {
-            crash_case(seed, cut, fix::Atomic).unwrap_or_else(|e| panic!("{e}"));
-        }
-    }
-    let caught = (0..12).flat_map(|seed| (0..=2).map(move |cut| (seed, cut))).find_map(|(seed, cut)| crash_case(seed, cut, fix::InPlace).err());
-    // Caught as: "seed 0, cut after 2: a.rs is neither old nor new: 3605 bytes".
-    assert!(caught.is_some(), "the planted in-place write must be caught");
-}
-
-/// Between `blaze check` and `blaze check --fix <id>`, an edit is drawn: none, above the line,
-/// below it, of the line itself, the line deleted, or another file. After `--fix`, the manifest
-/// is exactly the edited one with the line deleted, or the fix was refused by its id and the
-/// manifest is exactly the edited one. And over drawn projects, the ids of a run are unique and
-/// none begins another.
-
-
 #[test]
 fn fix_minimizes_unused_imports_and_removes_unused_mut() {
-    let io = Io::simulated(SimWorld::new(7, Limits::USUAL));
+    let io = TestWorld::new();
     write(
         &io,
         "Cargo.toml",

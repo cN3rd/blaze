@@ -33,25 +33,7 @@ use blaze_tool_rt::guarded::{Guarded, Scratch, format_scratch};
 use blaze_own::cap::String;
 use blaze_keyed::kind::ReservedTag;
 
-/// Why these tests drop an error on purpose ([`bstd::error::ignored`]).
-#[derive(Clone, Copy)]
-enum TestIgnore {
-    /// A store's error put in the words of a DST schedule's failure ([`told`]).
-    OracleWords,
-    /// The commit a planted failed sync refuses: the refusal is what the schedule asks for.
-    PlantedSync,
-}
-
-impl bstd::error::Why for TestIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            TestIgnore::OracleWords => "oracle-words: a DST schedule fails with words by design (each seed's are printed, never matched); the store's error is in them",
-            TestIgnore::PlantedSync => "planted-sync: the store was told to fail its syncs, and the commit's refusal is the outcome the schedule checks for; a commit that passes fails the schedule",
-        }
-    }
-}
-
-/// The DST oracle's words `what: e`, `e` ended once said ([`TestIgnore::OracleWords`]).
+/// Render an error into the simulation oracle's failure words.
 fn told<E: core::fmt::Display>(alloc: blaze_own::Alloc<'static>, what: &str,  e: E) -> String {
     let words = format_scratch(alloc, format_args!("{what}: {e}"));
     drop(e);

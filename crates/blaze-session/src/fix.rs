@@ -20,14 +20,12 @@
 //! renamed over the old, the directory synced): a crash leaves each file old or new, never a part.
 
 use blaze_drive::Name;
-use bstd::int::Cast;
 use blaze_own::{Alloc, Vec};
 use blaze_run::guarded::GuardedVec;
 use blaze_report::frame::words::{Area, HelpKind};
-use bstd::cx::Cx;
-use bstd::fs::{Content, Dir, Durable, ReadWrite};
-use bstd::mem::{Bytes, Frame};
-use bstd::path::Path;
+use blaze_mem::Frame;
+use std::path::{Component, Path};
+use std::io::Write;
 
 use crate::CliError;
 
@@ -63,9 +61,9 @@ impl Id {
             n = n << 8 | u128::from(byte);
         }
         let mut full = [0u8; FULL];
-        let radix = (ALPHABET.len() as u128);
+        let radix = ALPHABET.len() as u128;
         for c in full.iter_mut() {
-            *c = ALPHABET[((n % radix) as usize)];
+            *c = ALPHABET[(n % radix) as usize];
             n /= radix;
         }
         Ok(Id { full, shown: (SHORT as u8) })
@@ -130,13 +128,13 @@ pub(crate) fn lengths(listed: &mut [Listed<'_>], frame: &Frame) {
     order.sort_unstable_by_key(|id| id.full);
     // Both neighbours constrain the whole run of identical ids.
     let mut rest = order.as_mut_slice();
-    let mut left = (SHORT as u8);
+    let mut left = SHORT as u8;
     while let Some((first, tail)) = rest.split_first_mut() {
         let n = tail.iter().take_while(|id| first.same(id)).count();
         let (same, later) = tail.split_at_mut(n);
-        let right = later.first().map_or((SHORT as u8), |next| {
+        let right = later.first().map_or(SHORT as u8, |next| {
             let shared = first.full.iter().zip(next.full.iter()).take_while(|(x, y)| x == y).count();
-            u8::try_from(shared + 1).unwrap_or((FULL as u8))
+            u8::try_from(shared + 1).unwrap_or(FULL as u8)
         });
         let shown = same.iter().fold(first.shown.max(left).max(right), |len, id| len.max(id.shown));
         first.shown = shown;
@@ -231,7 +229,7 @@ pub(crate) fn item_in(outline: Option<&blaze_zir::file_items::Outline>, text: &s
     let at = usize::try_from(at).unwrap_or(usize::MAX).min(bytes.len());
     let start = bytes[..at].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
     let end = bytes[at..].iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| at + i + 1);
-    (Cast::<usize, u32>::saturate(start), Cast::<usize, u32>::saturate(end), 0)
+    (u32::try_from(start).unwrap_or(u32::MAX), u32::try_from(end).unwrap_or(u32::MAX), 0)
 }
 
 /// Why `--fix` wrote nothing: each names what it is about (rule 19).
@@ -273,19 +271,58 @@ impl core::fmt::Display for Refusal<'_> {
 
 /// How a fixed file is written: a strategy at one seam (rule 78).
 pub(crate) trait Writer {
-    fn replace(&self, cx: &Cx, root: &Dir<ReadWrite>, path: &Path, bytes: &[u8]) -> Result<(), CliError>;
+    fn replace(&self, root: &Path, path: &Path, bytes: &[u8]) -> Result<(), CliError>;
 }
 
-/// The file replaced whole and durably: bstd's synced publish (a new file flushed, renamed over
-/// the old, the directory synced). A crash leaves the old file or the new one.
+/// The file replaced whole and durably: a new file is synced, renamed over
+/// the old, and its directory synced. A crash leaves the old file or the new one.
 #[derive(Default)]
 pub(crate) struct Atomic;
 
+fn checked_fix_path(root: &Path, path: &Path) -> Result<std::path::PathBuf, CliError> {
+    let mut full = root.to_path_buf();
+    let parts: std::vec::Vec<_> = path.components().collect();
+    if parts.is_empty() || !parts.iter().all(|part| matches!(part, Component::Normal(_))) {
+        return Err(CliError::Fs(std::io::Error::new(std::io::ErrorKind::InvalidInput, "fix path must stay inside checkout")));
+    }
+    for (at, part) in parts.iter().enumerate() {
+        full.push(part.as_os_str());
+        let meta = std::fs::symlink_metadata(&full).map_err(CliError::Fs)?;
+        let expected = if at + 1 == parts.len() { meta.file_type().is_file() } else { meta.file_type().is_dir() };
+        if !expected {
+            return Err(CliError::Fs(std::io::Error::new(std::io::ErrorKind::InvalidInput, "fix path contains a symlink or unexpected file type")));
+        }
+    }
+    Ok(full)
+}
+
 impl Writer for Atomic {
-    fn replace(&self, cx: &Cx, root: &Dir<ReadWrite>, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
-        root.publish(cx, path, Content::bytes(bytes), Durable::Yes)?;
+    fn replace(&self, root: &Path, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
+        let target = checked_fix_path(root, path)?;
+        let dir = target.parent().ok_or_else(|| CliError::Fs(std::io::Error::other("fix has no parent directory")))?;
+        let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(CliError::Fs)?;
+        temp.write_all(bytes).map_err(CliError::Fs)?;
+        temp.as_file().sync_all().map_err(CliError::Fs)?;
+        temp.persist(&target).map_err(|error| CliError::Fs(error.error))?;
+        std::fs::File::open(dir).and_then(|dir| dir.sync_all()).map_err(CliError::Fs)?;
         Ok(())
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn atomic_fix_refuses_symlinked_parent() {
+    use std::os::unix::fs::symlink;
+
+    let fixture = tempfile::Builder::new().prefix("blaze-fix-").tempdir_in(".").expect("fixture");
+    let root = fixture.path().join("checkout");
+    let outside = fixture.path().join("outside");
+    std::fs::create_dir(&root).expect("checkout");
+    std::fs::create_dir(&outside).expect("outside");
+    std::fs::write(outside.join("source.rs"), b"unchanged").expect("source");
+    symlink(&outside, root.join("linked")).expect("link");
+    assert!(Atomic.replace(&root, Path::new("linked/source.rs"), b"changed").is_err());
+    assert_eq!(std::fs::read(outside.join("source.rs")).expect("source"), b"unchanged");
 }
 
 /// THE PLANTED BUG of the crash test: the file truncated and written in place, never synced.
@@ -295,13 +332,8 @@ pub(crate) struct InPlace;
 
 #[cfg(test)]
 impl Writer for InPlace {
-    fn replace(&self, cx: &Cx, root: &Dir<ReadWrite>, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
-        let file = root.create(cx, path)?;
-        // The file is linear: closed before the append's refusal is returned.
-        let appended = file.append(cx, bytes, Durable::No);
-        let closed = file.close(cx, Durable::No);
-        appended?;
-        closed?;
+    fn replace(&self, root: &Path, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
+        std::fs::write(root.join(path), bytes).map_err(CliError::Fs)?;
         Ok(())
     }
 }
@@ -381,7 +413,7 @@ fn choose<'s, 'a, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str], frame
 
 /// `blaze check --fix <selector>...` on the findings this command's check listed: every refusal
 /// decided first, then each file replaced through `W`. `Ok(Err(..))` wrote nothing.
-pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &W, listed: &[Listed<'f>], selectors: &[&'s str], frame: &'f Frame) -> Result<Result<Applied, Refusal<'s>>, CliError> {
+pub(crate) fn apply<'f, 's, W: Writer>(root: &Path, writer: &W, listed: &[Listed<'f>], selectors: &[&'s str], frame: &'f Frame) -> Result<Result<Applied, Refusal<'s>>, CliError> {
     let mut chosen = match choose(listed, selectors, frame) {
         Ok(chosen) => chosen,
         Err(refusal) => return Ok(Err(refusal)),
@@ -402,10 +434,10 @@ pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &
     for group in groups() {
         let first = group.first().ok_or_else(|| CliError::Text { what: "empty file fix group" })?;
         let Some(path) = first.path else { return Ok(Err(Refusal::NoFix { id: first.id, code: first.code() })) };
-        let mut now = Bytes::new_in(frame, "a file to fix");
-        root.read_all(cx, &Path::new(path)?, &mut now)?;
-        let read = text_id(now.as_slice());
-        let source = core::str::from_utf8(now.as_slice());
+        let target = checked_fix_path(root, Path::new(path))?;
+        let now = std::fs::read(target).map_err(CliError::Fs)?;
+        let read = text_id(&now);
+        let source = core::str::from_utf8(&now);
         for finding in group {
             if finding.read != read {
                 return Ok(Err(Refusal::Changed { id: finding.id }));
@@ -418,7 +450,7 @@ pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &
                 return Err(CliError::Text { what: "a fix's range is outside its file or splits a UTF-8 character" });
             }
         }
-        texts.push(frame.alloc_slice_copy(now.as_slice()));
+        texts.push(frame.alloc_slice_copy(&now));
     }
     let mut fixed = GuardedVec::with_capacity_in(chosen.len(), frame.arena().alloc());
     let files = u32::try_from(texts.len()).map_err(|_| CliError::Text { what: "too many files to fix" })?;
@@ -441,7 +473,7 @@ pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &
         }
         bytes.extend_from_slice(text.get(from..).ok_or_else(|| CliError::Text { what: "a fix's range is outside its file" })?);
         let path = first.path.ok_or_else(|| CliError::Text { what: "missing validated path for a fix" })?;
-        writer.replace(cx, root, &Path::new(path)?, &bytes)?;
+        writer.replace(root, Path::new(path), &bytes)?;
     }
     Ok(Ok(Applied { fixed, files }))
 }

@@ -771,7 +771,6 @@ fn survived_on_disk(sim: &Sim) -> u64 {
 /// An intact tip alone proves nothing if a write to an earlier part of its log was lost.
 fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
     use blaze_int::Int;
-    use bstd::error::Absent;
 
     let torn = |why: &StoreError| matches!(why, StoreError::Manifest { .. } | StoreError::Row { .. } | StoreError::Format { .. });
     { 
@@ -787,16 +786,25 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
                 return None;
             }
             if !bytes.starts_with(b"BLPD") {
-                let mut manifest = must_ok(format::Manifest::decode(bytes, SEGMENT_MOST).absent_if(torn), "checkpoint decode")?;
+                let mut manifest = format::Manifest::decode(bytes, SEGMENT_MOST).map(Some).unwrap_or_else(|e| {
+                    assert!(torn(&e), "unexpected checkpoint error: {e}");
+                    None
+                })?;
                 if manifest.generation != slot.generation || checkpoint.is_some_and(|base| base != slot) {
                     return None;
                 }
                 while let Some(delta) = pending.pop() {
-                    must_ok(manifest.apply_delta(delta).absent_if(torn), "delta replay")?;
+                    manifest.apply_delta(delta).map(Some).unwrap_or_else(|e| {
+                        assert!(torn(&e), "unexpected delta error: {e}");
+                        None
+                    })?;
                 }
                 return Some(manifest);
             }
-            let delta = must_ok(format::ManifestDelta::decode(bytes, slot, SEGMENT_MOST).absent_if(torn), "delta decode")?;
+            let delta = format::ManifestDelta::decode(bytes, slot, SEGMENT_MOST).map(Some).unwrap_or_else(|e| {
+                assert!(torn(&e), "unexpected delta error: {e}");
+                None
+            })?;
             if pending.len() >= usize::from(format::DELTA_CHAIN_MAX)
                 || checkpoint.replace(delta.chain.checkpoint).is_some_and(|base| base != delta.chain.checkpoint)
                 || delta.prev.manifest_at >= slot.manifest_at

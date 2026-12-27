@@ -9,7 +9,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use bstd::procs::CancelToken;
+use blaze_core::interrupt::CancelToken;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -444,7 +444,7 @@ impl<P: FnMut() -> Option<T>, T> FlightBackend for OsBackend<P, T> {
     }
 
     fn now_ms(&self) -> u64 {
-        bstd::int::Cast::<u128, u64>::saturate(self.started.elapsed().as_millis())
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     fn sleep_step(&mut self, ms: u64) {

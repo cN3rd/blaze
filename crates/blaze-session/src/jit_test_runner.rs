@@ -704,7 +704,7 @@ impl<Z: Zygotes, P: RowSfiProbe> Zygotes for HybridJitZygotes<'_, '_, Z, P> {
         self.inner.terminated()
     }
 
-    fn stopped_by(&self) -> Option<bstd::procs::By> {
+    fn stopped_by(&self) -> Option<blaze_core::run_signals::By> {
         self.inner.stopped_by()
     }
 }

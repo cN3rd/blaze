@@ -4,8 +4,8 @@
 //! lacks is refused by name (names/expansion_texts.rs `Missing`), never re-expanded. A child of
 //! main.rs's tests, beside engine_check_tests.rs, whose helpers it uses.
 
-use super::{Io, Limits, MANIFEST, SimWorld, stdout, write};
-use super::engine_check_tests::{engine, engine_from, entries, error_lines, profile_lines};
+use super::MANIFEST;
+use super::engine_check_tests::{TestWorld, engine, engine_from, entries, error_lines, profile_lines, stdout_world as stdout, write_world as write};
 
 /// `three_crates`'s chain with one exported macro, `make!`, defined in `a`; ten inline modules
 /// a crate, each holding `make!(one)` when `calls` (`a` by the textual scope, `b` and `c` by
@@ -13,7 +13,7 @@ use super::engine_check_tests::{engine, engine_from, entries, error_lines, profi
 /// fn it writes by hand (the CONTROL: the same modules and fns, so a difference is the calls'
 /// own); `edited` the module of `b` whose call is `make!(two)` instead. Each call writes `pub
 /// fn one` in its own module: nothing collides.
-fn macro_chain(io: &Io, calls: bool, edited: Option<usize>) {
+fn macro_chain(io: &TestWorld, calls: bool, edited: Option<usize>) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\nresolver = \"2\"\n");
     let modules = |path: &str, edited: Option<usize>| -> std::string::String {
         (0..10)
@@ -53,10 +53,10 @@ fn macro_chain(io: &Io, calls: bool, edited: Option<usize>) {
 /// text and column again.
 #[test]
 fn engine_check_puts_an_equal_expansion_once() {
-    let base = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let base = TestWorld::new();
     macro_chain(&base, false, None);
     let (_, baseline) = engine(&base, 2);
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     macro_chain(&io, true, None);
     let (ids, checked) = engine(&io, 2);
     let at = blaze_engine::Stage::Names.index();
@@ -106,7 +106,7 @@ fn engine_check_refuses_a_body_whose_expansion_record_is_missing() {
     let mut cleans = std::vec::Vec::new();
     let mut puts = std::vec::Vec::new();
     for planted in [false, true] {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", MANIFEST);
         write(&io, "src/lib.rs", text);
         crate::engine_store::plant_missing_expansion(planted.then_some("planted_p"));

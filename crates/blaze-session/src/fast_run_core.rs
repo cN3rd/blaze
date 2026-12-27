@@ -41,38 +41,14 @@ use blaze_own::cap::Box as CapBox;
 use blaze_own::{Alloc, DropWith, LinearGuard, SharedAlloc};
 use blaze_tier::record::RecordView;
 use blaze_tool_rt::guarded::Scratch;
-use bstd::env::Env;
-
 use crate::env::{EnvError, env_var};
 
 /// Environment override controlling in-process fast-run execution (`auto` | `1`/`inproc` | `0`/`native`).
 pub const BLAZE_INPROC_ENV: &str = "BLAZE_INPROC";
 
-#[derive(Clone, Copy)]
-enum Ignore {
-    EnvReadOptional,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::EnvReadOptional => {
-                "fast-run-env-optional: BLAZE_INPROC is an optional tuning override and defaults to Auto when an Env grant narrows it out"
-            }
-        }
-    }
-}
-
-/// Reads `BLAZE_INPROC` without aborting capability-narrowed runs that omit that env grant.
-pub fn read_opt_inproc_env(env: Option<&Env>) -> Result<Option<&str>, EnvError> {
-    match env_var(env, BLAZE_INPROC_ENV) {
-        Ok(val) => Ok(val),
-        Err(err @ EnvError::NotAllowed(_)) => {
-            drop(err);
-            Ok(None)
-        }
-        Err(other) => Err(other),
-    }
+/// Reads the optional in-process execution override.
+pub fn read_opt_inproc_env() -> Result<Option<String>, EnvError> {
+    env_var(BLAZE_INPROC_ENV)
 }
 /// Default Stage-B interpreter step budget before seamlessly handing off hot runs to native code.
 pub const DEFAULT_INPROC_MAX_STEPS: u64 = 250_000;

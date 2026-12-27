@@ -16,6 +16,7 @@
 //! (`crates/blaze-cli/src/code_pool/worker.rs`).
 
 pub(crate) mod body_cache;
+mod channel;
 pub(crate) mod permit;
 pub(crate) mod procs;
 pub(crate) mod progress;
@@ -71,23 +72,21 @@ use blaze_mem::Arena;
 use blaze_own::{Alloc, Heap, SharedAlloc};
 use blaze_run::jit_sched::JitConfig;
 use blaze_typeck::ItemKey;
-use bstd::clock::Clock;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::task::Scope;
+use std::path::Path;
+use std::thread::Scope;
 
 use crate::engine_body_record::SyncTypedFrom;
 use crate::job_texts::Procs;
 
 /// Keep adjacent worker queues independent, including their parking state.
-type PoolQueue<T> = blaze_own::CachePadded<bstd::sync::chan::OwnedChan<T, SharedAlloc<'static>>>;
+type PoolQueue<T> = blaze_own::CachePadded<channel::Channel<T>>;
 
 fn pool_queue<T>(
     name: &'static str,
     capacity: core::num::NonZeroUsize,
-    shared: SharedAlloc<'static>,
+    _shared: SharedAlloc<'static>,
 ) -> PoolQueue<T> {
-    blaze_own::CachePadded::new(bstd::sync::chan::owned(name, capacity, shared))
+    blaze_own::CachePadded::new(channel::Channel::new(name, capacity.get()))
 }
 
 /// Narrow public facade for every codegen / JIT worker pool and serial maker in `blaze-cli`.
@@ -101,8 +100,6 @@ impl CodePool {
         reason = "entry point for batch closure walks forwarding directly to BatchWalkDriver::run"
     )]
     pub(crate) fn run_walk<S, H>(
-        cx: &Cx,
-        clock: &Clock,
         source: &S,
         shared_front: &SharedLazyFrontHandle,
         procs: Procs<'_>,
@@ -118,8 +115,6 @@ impl CodePool {
         H: BatchWalkHost<S::Grant, S::PendingBatch>,
     {
         BatchWalkDriver::run(
-            cx,
-            clock,
             source,
             shared_front,
             procs,
@@ -139,9 +134,8 @@ impl CodePool {
         reason = "entry point for tiered JIT worker pool forwarding directly to TieredJitDriver::start"
     )]
     pub(crate) fn start_tiered_jit<'s, 'p, 'n, 't, S>(
-        cx: &'s Cx,
-        scope: &'s Scope<'p>,
-        clock: PoolClock<'s>,
+        scope: &'s Scope<'s, 'p>,
+        clock: PoolClock,
         source: &'s S,
         shared_front: &'s SharedLazyFrontHandle,
         procs: Procs<'n>,
@@ -150,7 +144,7 @@ impl CodePool {
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
         collect_sizes: bool,
-        wake_override: Option<blaze_own::Arc<bstd::procs::WakePipe, SharedAlloc<'static>>>,
+        wake_override: Option<blaze_own::Arc<blaze_core::linked::channel::WakePipe, SharedAlloc<'static>>>,
         heap: &'static Heap,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
@@ -159,7 +153,6 @@ impl CodePool {
         't: 's,
     {
         TieredJitDriver::start(
-            cx,
             scope,
             clock,
             source,
@@ -182,21 +175,19 @@ impl CodePool {
         reason = "entry point for zero-frontend cached-LIR Tier-1 pool forwarding directly to CachedLirTierDriver::start"
     )]
     pub(crate) fn start_cached_lir_tier<'s, 'p, 't>(
-        cx: &'s Cx,
-        scope: &'s Scope<'p>,
-        clock: PoolClock<'s>,
+        scope: &'s Scope<'s, 'p>,
+        clock: PoolClock,
         worker_want: usize,
         tier_arena: &'t Arena,
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
-        wake: blaze_own::Arc<bstd::procs::WakePipe, SharedAlloc<'static>>,
+        wake: blaze_own::Arc<blaze_core::linked::channel::WakePipe, SharedAlloc<'static>>,
         heap: &'static Heap,
     ) -> Result<CachedLirTierPool<'s, 't>, TieredJitError>
     where
         't: 's,
     {
         CachedLirTierDriver::start(
-            cx,
             scope,
             clock,
             worker_want,
@@ -215,10 +206,9 @@ impl CodePool {
         reason = "entry point for multi-suite pool forwarding directly to MultiSuiteDriver::start"
     )]
     pub(crate) fn start_multi_suite<'s, 'p, 'n, 't>(
-        cx: &'s Cx,
-        scope: &'s Scope<'p>,
-        clock: PoolClock<'s>,
-        root: &'s Dir<ReadWrite>,
+        scope: &'s Scope<'s, 'p>,
+        clock: PoolClock,
+        root: &'s Path,
         suites: &'s [Option<SuiteSource<'s>>],
         typed: SyncTypedFrom<'t>,
         procs: Procs<'n>,
@@ -229,7 +219,7 @@ impl CodePool {
         'n: 's,
         't: 's,
     {
-        MultiSuiteDriver::start(cx, scope, clock, root, suites, typed, procs, config, heap)
+        MultiSuiteDriver::start(scope, clock, root, suites, typed, procs, config, heap)
     }
 
     /// Constructs a sealed single-threaded [`SerialMaker`] from an explicit [`MakerStart`]

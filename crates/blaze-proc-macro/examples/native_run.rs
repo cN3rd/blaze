@@ -22,37 +22,35 @@ use blaze_build_script::guarded::GuardedVec;
 use blaze_own::Alloc;
 use blaze_proc_macro::{
     native_script::{NativeScript, run_script},
-    record::subdir_for_abs,
 };
-use bstd::{mem::Bytes, mem::TASK_FRAME, path::Path as BPath};
 
 const TARGET: &str = "aarch64-apple-darwin";
 
 /// A file's bytes through the effect layer.
-fn read(fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>, folder: &str, name: &str) -> Result<std::vec::Vec<u8>, String> {
-    let io = fs_root.world();
-    let root = subdir_for_abs(fs_root, folder).map_err(|e| format!("{folder}: {e}"))?;
-    let cx = io.cx(Duration::from_secs(60), TASK_FRAME).map_err(|_| format!("{folder}: the world stopped"))?;
-    let mut bytes = Bytes::new_in(cx.frame(), "native_run's input");
-    let path = BPath::new(name).map_err(|_| format!("{name}: expected a relative path"))?;
-    root.read_all(&cx, &path, &mut bytes).map_err(|e| format!("{folder}/{name}: {e}"))?;
-    Ok(bytes.as_slice().to_vec())
+fn read(_fs_root: &std::path::Path, folder: &str, name: &str) -> Result<std::vec::Vec<u8>, String> {
+    if name.is_empty() || name == ".." || name.contains('/') {
+        return Err(format!("{name}: expected a file name"));
+    }
+    std::fs::read(std::path::Path::new(folder).join(name)).map_err(|e| format!("{folder}/{name}: {e}"))
 }
 
-fn main() -> bstd::entry::Exit {
-    bstd::entry::run_with(bstd::entry::Os::process(), run_native)
+fn main() -> std::process::ExitCode {
+    match run_native() {
+        Ok(code) => std::process::ExitCode::from(code),
+        Err(error) => { eprintln!("{error}"); std::process::ExitCode::FAILURE }
+    }
 }
 
-fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status, String> {
+fn run_native() -> Result<u8, String> {
     let args: std::vec::Vec<std::string::String> = std::env::args().collect();
     let [_, script, pkg_a, out_a, pkg_b, out_b, shelf, sdk, name, version, rest @ ..] = args.as_slice() else {
         eprintln!("usage: native_run <script> <package A> <out A> <package B> <out B> <shelf> <sdk> <name> <version> [links]");
-        return Ok(bstd::entry::Status(2));
+        return Ok(2);
     };
     if rest.len() > 1 || ![script, pkg_a, out_a, pkg_b, out_b, shelf, sdk].iter().all(|path| path.starts_with('/')) {
         return Err("expected absolute paths and at most one links argument".into());
     }
-    let fs_root = blaze_proc_macro::record::open_fs_root_from_io(cx, &io, "/").map_err(|e| e.to_string())?;
+    let fs_root = std::path::Path::new("/");
     let frame = blaze_mem::Frame::with_reserve(1 << 36, blaze_mem::Tag::Usercode).map_err(|e| format!("entry frame: {e}"))?;
     let erased = blaze_own::Erased::new(&frame);
     let alloc: Alloc<'_> = erased.handle();
@@ -169,7 +167,7 @@ fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status
             Err(error) => {
                 // Standard output: the runner keeps standard error for its timing.
                 println!("run {pass}: {error}");
-                return Ok(bstd::entry::Status::FAILED);
+                return Ok(1);
             }
         };
         let o = &ran.outputs;
@@ -202,5 +200,5 @@ fn run_native(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status
     }
     let equal = records[0] == records[1];
     println!("two runs from two folders: records {}", if equal { "byte-equal" } else { "DIFFER" });
-    Ok(if equal { bstd::entry::Status::OK } else { bstd::entry::Status::FAILED })
+    Ok(if equal { 0 } else { 1 })
 }

@@ -7,9 +7,7 @@ use blaze_cas::plain::Settings;
 use blaze_drive::{Kind, Tool};
 use blaze_engine::{Buffer, Cause, CellId, Done, Edit, Engine, Everything, Gen, Phase, Planned, Plant, Row, Stage};
 use blaze_own::{BTreeMap, Vec};
-use bstd::io::{Io, Limits, SimWorld};
-use bstd::mem::TASK_FRAME;
-use bstd::test::BUDGET;
+use crate::tests::engine_check_tests::TestWorld;
 
 const ROWS: u32 = 50_000;
 const MEMBERS: u32 = 256;
@@ -33,19 +31,13 @@ fn file(group: u32) -> Name {
 
 #[test]
 fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
-    let io = Io::simulated(SimWorld::new(31, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-    let fs = io.need_fs().expect("filesystem");
-    let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+    let io = TestWorld::new();
+    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     let heap = blaze_own::testing::heap();
     let alloc = heap.shared();
-    let frame = cx.frame();
-    let erased = blaze_own::Erased::new(frame);
-    let clock = io.need_clock().expect("clock");
-    let err = io.need_err().expect("stderr");
-    let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 31 }, heap.alloc()).expect("store");
-    let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
-    let journal = crate::journal_sweep::take(&cx, &fs, home.dir(), home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
+    let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let lent = home.open_store_par(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 31 }, heap.alloc()).expect("store");
+    let mut store = CommandStore::new(&lent, false, 0, frame.arena().alloc()).expect("command store");
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let leaves = Rows::new_in(frame);
     let tools = Tools([Tool(ContentId([3; 32])); blaze_drive::key::KINDS]);
@@ -54,7 +46,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let first = Gen(1);
     let old_source = ContentId([1; 32]);
     let old_payload = blaze_drive::key::content_key(b"before");
-    store.put(&cx, old_payload, b"before").expect("old task payload");
+    store.put(old_payload, b"before").expect("old task payload");
     let mut cold = Kept::new_in(alloc);
     cold.answer.serial = first;
     let page_of = blaze_engine::pages::content_page_of;
@@ -86,15 +78,15 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
         names.sort_unstable();
     }
     let target = crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin);
-    let saved = save_edit(&cx, &mut store, &lent, "answer", toolchain, target, &tools, &cold, Printed::default(), (lines.0, &lines.1),
-        None, &leaves, &journal, alloc, frame, &[], (None, core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("save all rows");
+    let saved = save_edit(&mut store, &lent, "answer", toolchain, target, &tools, &cold, Printed::default(), (lines.0, &lines.1),
+        None, &leaves, alloc, frame, &[], (None, core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("save all rows");
     assert_eq!(saved.rekeyed.whole, Some(WhyWhole::NoLast), "a first commit keys every page");
     assert!(saved.new_pages > 1, "the answer spans multiple pages");
     lent.commit().expect("commit original answer");
     drop(cold);
 
-    let pointer = load_pointer(&cx, &mut store, "answer").expect("store reads").expect("pointer").expect("valid pointer");
-    let directory = open_root(&cx, &mut store, pointer.root, alloc).expect("store reads").expect("valid directory");
+    let pointer = load_pointer(&mut store, "answer").expect("store reads").expect("pointer").expect("valid pointer");
+    let directory = open_root(&mut store, pointer.root, alloc).expect("store reads").expect("valid directory");
     let snapshot = store.snapshot_in(alloc).expect("snapshot");
     let stored = Stored::new(&directory, &snapshot, &pointer.headers, pages::Check::Store, alloc);
     assert_eq!(stored.pages_read(), 0, "opening the directory reads no task pages");
@@ -112,7 +104,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let run = engine.tasks()[0];
     assert_eq!(run.planned, plan);
     let after = blaze_drive::key::content_key(b"after");
-    store.put(&cx, after, b"after").expect("changed task payload");
+    store.put(after, b"after").expect("changed task payload");
     let mut batch = Buffer::new_in(alloc);
     batch.done.push(Done {
         name: plan.name, key: run.key, out: after.0, defines: Vec::new_in(alloc), reads: Vec::new_in(alloc), findings: 0, failed: false,
@@ -123,14 +115,14 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let mut payloads = BTreeMap::new_in(alloc);
     payloads.insert(plan.name, after);
     let changed = Kept::after(BTreeMap::new_in(alloc), finished.answer, &finished.causes, payloads);
-    let saved = save_edit(&cx, &mut store, &lent, "answer", toolchain, target, &tools, &changed, Printed::default(), (lines.0, &lines.1),
-        Some(&stored), &leaves, &journal, alloc, frame, &[], (Some(pointer.root), core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("publish edit");
+    let saved = save_edit(&mut store, &lent, "answer", toolchain, target, &tools, &changed, Printed::default(), (lines.0, &lines.1),
+        Some(&stored), &leaves, alloc, frame, &[], (Some(pointer.root), core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("publish edit");
     assert_eq!(stored.pages_read(), 2, "planning, merging and publication read the file plan and the changed row");
     assert!((1..=2).contains(&saved.new_pages), "only the edited row and file plan can require a new page");
     lent.commit().expect("commit edited answer");
 
-    let pointer = load_pointer(&cx, &mut store, "answer").expect("store reads").expect("updated pointer").expect("valid pointer");
-    let next = open_root(&cx, &mut store, pointer.root, alloc).expect("store reads").expect("updated directory");
+    let pointer = load_pointer(&mut store, "answer").expect("store reads").expect("updated pointer").expect("valid pointer");
+    let next = open_root(&mut store, pointer.root, alloc).expect("store reads").expect("updated directory");
     let load_pages = |dir: &pages::Root<'_>, st: &mut CommandStore<'_, '_, _>| -> std::vec::Vec<Key> {
         if !dir.is_radix() {
             return dir.pages.iter().copied().collect();
@@ -140,7 +132,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
             if shard_key == Key::default() {
                 out.extend(core::iter::repeat(Key::default()).take(pages::RADIX_LEAF_PAGES));
             } else {
-                let bytes = st.get(&cx, shard_key).expect("read shard").expect("shard exists");
+                let bytes = st.get(shard_key).expect("read shard").expect("shard exists");
                 let shard = pages::decode_radix_shard(
                     pages::Sealed::hashed(shard_key, &bytes.bytes).expect("sealed shard"),
                     u32::try_from(shard_idx).expect("shard index"),
@@ -248,10 +240,10 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let checked = verified.pages_read_line();
     assert_eq!(checked.hashed, checked.bytes, "the verify path hashes every page byte it reads: {checked}");
     // PLANTED: the same edit keying every page (never committed): the count names it.
-    let planted = save_edit_rekeying_all(&cx, &mut store, &lent, "answer", toolchain, target, &tools, &changed, Printed::default(), (lines.0, &lines.1),
-        Some(&stored), &leaves, &journal, alloc, frame, None).expect("publish edit, every page keyed");
+    let planted = save_edit_rekeying_all(&mut store, &lent, "answer", toolchain, target, &tools, &changed, Printed::default(), (lines.0, &lines.1),
+        Some(&stored), &leaves, alloc, frame, None).expect("publish edit, every page keyed");
     assert_eq!(planted.rekeyed.whole, Some(WhyWhole::Planted));
-    assert_ne!(bstd::int::idx(planted.rekeyed.pages), moved, "CONTROL: a commit keying every page is caught by the count");
+    assert_ne!(planted.rekeyed.pages as usize, moved, "CONTROL: a commit keying every page is caught by the count");
     println!("50,000 rows, one edited in a 256-task file: zero pages at open, two read through publication");
 }
 
@@ -269,19 +261,13 @@ fn the_stored_answer_handle_keeps_its_header_slots_off_the_stack() {
 
 #[test]
 fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_count() {
-    let io = Io::simulated(SimWorld::new(37, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-    let fs = io.need_fs().expect("filesystem");
-    let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+    let io = TestWorld::new();
+    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     let heap = blaze_own::testing::heap();
     let alloc = heap.shared();
-    let frame = cx.frame();
-    let erased = blaze_own::Erased::new(frame);
-    let clock = io.need_clock().expect("clock");
-    let err = io.need_err().expect("stderr");
-    let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, heap.alloc()).expect("store");
-    let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
-    let journal = crate::journal_sweep::take(&cx, &fs, home.dir(), home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
+    let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let lent = home.open_store_par(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, heap.alloc()).expect("store");
+    let mut store = CommandStore::new(&lent, false, 0, frame.arena().alloc()).expect("command store");
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let leaves = Rows::new_in(frame);
     let tools = Tools([Tool(ContentId([3; 32])); blaze_drive::key::KINDS]);
@@ -294,7 +280,7 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     let lint_phase = Phase::new(Stage::Lints, 0);
     let old_source = ContentId([1; 32]);
     let old_payload = blaze_drive::key::content_key(b"small-before");
-    store.put(&cx, old_payload, b"small-before").expect("old payload");
+    store.put(old_payload, b"small-before").expect("old payload");
 
     let mut cold = Kept::new_in(alloc);
     cold.answer.serial = Gen(1);
@@ -323,14 +309,14 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     }
 
     let target = crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin);
-    let _ = save_edit(&cx, &mut store, &lent, "small-answer", toolchain, target, &tools, &cold, Printed::default(), (lines.0, &lines.1),
-        None, &leaves, &journal, alloc, frame, &[], (None, core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("save cold");
+    let _ = save_edit(&mut store, &lent, "small-answer", toolchain, target, &tools, &cold, Printed::default(), (lines.0, &lines.1),
+        None, &leaves, alloc, frame, &[], (None, core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("save cold");
     lent.commit().expect("commit cold");
     drop(cold);
 
-    let pointer = load_pointer(&cx, &mut store, "small-answer").expect("store reads").expect("pointer").expect("valid pointer");
+    let pointer = load_pointer(&mut store, "small-answer").expect("store reads").expect("pointer").expect("valid pointer");
     assert!(matches!(pointer.headers, pages::Headers::Current(_)), "cold save creates Current headers");
-    let directory = open_root(&cx, &mut store, pointer.root, alloc).expect("store reads").expect("valid root");
+    let directory = open_root(&mut store, pointer.root, alloc).expect("store reads").expect("valid root");
     assert!(directory.is_compact() && directory.task_chunks.len() == 1, "small workspace fits in 1 compact task chunk");
     let snapshot = store.snapshot_in(alloc).expect("snapshot");
     let stored = Stored::new(&directory, &snapshot, &pointer.headers, pages::Check::Store, alloc);
@@ -344,7 +330,7 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     assert_eq!(engine.tasks().len(), 1);
     let run = engine.tasks()[0];
     let after = blaze_drive::key::content_key(b"small-after");
-    store.put(&cx, after, b"small-after").expect("new payload");
+    store.put(after, b"small-after").expect("new payload");
     let mut batch = Buffer::new_in(alloc);
     batch.done.push(Done {
         name: graph, key: run.key, out: after.0, defines: Vec::new_in(alloc), reads: Vec::new_in(alloc), findings: 0, failed: false,
@@ -356,16 +342,16 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     payloads.insert(graph, after);
     let changed = Kept::after(BTreeMap::new_in(alloc), finished.answer, &finished.causes, payloads);
 
-    let _ = save_edit(&cx, &mut store, &lent, "small-answer", toolchain, target, &tools, &changed, Printed::default(), (lines.0, &lines.1),
-        Some(&stored), &leaves, &journal, alloc, frame, &[], (Some(pointer.root), core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("publish edit");
+    let _ = save_edit(&mut store, &lent, "small-answer", toolchain, target, &tools, &changed, Printed::default(), (lines.0, &lines.1),
+        Some(&stored), &leaves, alloc, frame, &[], (Some(pointer.root), core::num::NonZeroU32::MIN), crate::engine_answer::SaveBase::Keep).expect("publish edit");
     lent.commit().expect("commit edit");
 
-    let pointer2 = load_pointer(&cx, &mut store, "small-answer").expect("store reads").expect("updated pointer").expect("valid pointer");
+    let pointer2 = load_pointer(&mut store, "small-answer").expect("store reads").expect("updated pointer").expect("valid pointer");
     assert!(
         matches!(pointer2.headers, pages::Headers::Current(_)),
         "editing 1 producer row in a 10-task 1-chunk workspace must keep Headers::Current (not inflate total_tasks to 4096)",
     );
-    let next = open_root(&cx, &mut store, pointer2.root, alloc).expect("store reads").expect("updated root");
+    let next = open_root(&mut store, pointer2.root, alloc).expect("store reads").expect("updated root");
     let reopened = store.snapshot_in(alloc).expect("snapshot after commit");
     let answer = Stored::new(&next, &reopened, &pointer2.headers, pages::Check::Store, alloc);
     let header = answer.header(graph).expect("read producer header").expect("updated graph stands");

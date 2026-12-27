@@ -55,8 +55,6 @@ blaze-id.workspace = true
 blaze-surface.workspace = true
 blaze-zir.workspace = true
 blaze-typeck = { path = "../blaze-typeck", default-features = false }
-# The examples are bstd programs: their output, clock, arguments, folder and heap are grants.
-blaze-std.workspace = true
 
 [lints]
 workspace = true

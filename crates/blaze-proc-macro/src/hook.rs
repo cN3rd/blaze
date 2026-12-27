@@ -34,7 +34,7 @@ use blaze_expand::{
 };
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_own::{Alloc, SharedAlloc};
-use bstd::sync::PublishOnce;
+use std::sync::OnceLock as PublishOnce;
 
 use crate::{
     guarded::Scratch,
@@ -1015,9 +1015,8 @@ mod exports_tests {
 
         let heap = blaze_own::testing::heap();
         let runtime = Runtime::new(heap).required("runtime");
-        let sim_io = bstd::io::Io::sim(1);
-        let sim_root = sim_io.need_fs().required("sim fs").root();
-        let store = DirStore::expansions(sim_io.spawner(), sim_io.boot().ok(), &sim_root);
+        let home = std::env::temp_dir().join(format!("blaze-hook-{}", std::process::id()));
+        let store = DirStore::expansions(&home);
         let mut procs = super::ProcMacros::new(super::ProcMacrosOpts { runtime: &runtime, store: &store, limits: Limits::STANDARD, comptime_patch: super::ComptimePatch::Off });
 
         let key_with = CrateItemKey(ContentId([1; 32]));

@@ -2,7 +2,7 @@
 //! until the join. No frame packing, store lookup or drive-record decoding on this path.
 
 use blaze_own::cap::VecInCompat;
-use bstd::int::idx;
+use blaze_int::idx;
 use blaze_build::compiled_world::{
     CompiledWorldBuf, CompiledWorldBuilder, CompiledWorldView, HeadRow, NameRow, OutlineRow,
     item_key_from_content_id,
@@ -10,13 +10,13 @@ use blaze_build::compiled_world::{
 use blaze_drive::{Key, Kind, Name, Part};
 use blaze_engine::{SMap, SVec, Stage, Task};
 use blaze_own::{Heap, SharedAlloc, Vec};
-use bstd::{Cx, mem::Frame};
+use blaze_mem::Frame;
 
 use super::{EngineCheckError, RecordKeys};
 use crate::{CliError, engine_heads::HeadsStage, engine_store::Ledger, store::CommandStore};
 
 type Shared = SharedAlloc<'static>;
-type Store<'m, 'r> = CommandStore<'m, 'r, bstd::io::LentDriver>;
+type Store<'m, 'r> = CommandStore<'m, 'r, blaze_core::Native>;
 
 pub(super) struct Builder<'f> {
     columns: CompiledWorldBuilder<Shared>,
@@ -135,7 +135,7 @@ impl<'f> Builder<'f> {
     }
 
     pub(super) fn commit(
-        &self, cx: &Cx, store: &mut Store<'_, '_>, names: Option<&crate::engine_names::NamesStage<'_>>,
+        &self, store: &mut Store<'_, '_>, names: Option<&crate::engine_names::NamesStage<'_>>,
         ledger: &mut Ledger,
     ) -> Result<u32, CliError> {
         use crate::store::Store as _;
@@ -154,9 +154,9 @@ impl<'f> Builder<'f> {
         if let Some(names) = names {
             let before = store.kept();
             for (_, key, bytes) in names.live_records() {
-                store.put_head_parts(cx, key, &[bytes])?;
+                store.put_head_parts(key, &[bytes])?;
                 if let Some(children) = self.children.get(&key).filter(|children| !children.is_empty()) {
-                    store.index_beside(cx, key, children)?;
+                    store.index_beside(key, children)?;
                 }
                 ledger.put(Stage::Names, key, &[bytes], 0);
                 count = count.saturating_add(1);
@@ -165,7 +165,7 @@ impl<'f> Builder<'f> {
         }
         let before = store.kept();
         for (&key, &bytes) in self.buckets.iter() {
-            store.put_head_parts(cx, key, &[bytes])?;
+            store.put_head_parts(key, &[bytes])?;
             ledger.put(Stage::Heads, key, &[bytes], 0);
             count = count.saturating_add(1);
         }

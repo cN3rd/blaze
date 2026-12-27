@@ -19,7 +19,7 @@ use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 use core::time::Duration;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
@@ -30,7 +30,7 @@ use blaze_build_script::probe_check::{
 use parking_lot::Mutex;
 use blaze_fetch::{FileBytes, PackView};
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
-use blaze_ids::{ContentId, Hasher, producer::Producers};
+use blaze_ids::{Hasher, producer::Producers};
 use blaze_ladder::crates::DirShelf;
 use blaze_ladder::front2::body_host::BodySources;
 use blaze_ladder::front2::by_origin;
@@ -58,9 +58,6 @@ use blaze_surface::lang_features::{self, Lang};
 use blaze_surface::{Edition as SurfaceEdition, ItemKind, Namespace, RefusedWhy, ScopeError};
 use blaze_toolchain::{ToolchainId, ToolchainView};
 use blaze_unit_graph::{UnitKind, implicit};
-use bstd::clock::Clock;
-use bstd::cx::{Cx, CxSpawn};
-use bstd::fs::Fs;
 
 const PROBE_FRONT_DOMAIN: &str = "blaze-cli probe checker front end 1";
 const PROBE_TARGETS_DOMAIN: &str = "blaze-cli probe checker targets 1";
@@ -71,32 +68,23 @@ const PROBE_FOLDER: &str = "/virtual/probe/";
 
 /// Virtual reservation for per-probe scope & type-check scratch frames (unmapped on drop).
 const PROBE_FRAME_RESERVE: usize = 1 << 30;
-/// Bounded wall-clock budget for cold sysroot opening inside `BlazeProbeChecker` (Rule 18).
-const PROBE_SYSROOT_BUDGET: Duration = Duration::from_secs(90);
-
 /// Opens the command's front-end `rustc` probe checker and its CAS `<store>/probes/` record store.
 pub(crate) fn open_command_rustc_probes(
-    cx: &Cx,
-    fs: &Fs,
-    clock: &Clock,
     home_root: crate::store::HomeRoot<'_>,
     tc_id: ToolchainId,
     producers: &Producers,
     heap: &'static Heap,
 ) -> Result<ScriptProbes, std::string::String> {
     let blaze_dir = home_root
-        .open_dir(cx, fs)
+        .open_dir()
         .map_err(|e| std::format!("probe store home capability under `{}`: {e}", home_root.anchor_for_fs()))?;
-    let io = blaze_dir.world();
     let records: Arc<dyn ProbeStore + Send + Sync> =
-        Arc::new(DirStore::probes(io.spawner(), io.boot().ok(), &blaze_dir));
+        Arc::new(DirStore::probes(&blaze_dir));
     let store = home_root.store_dir();
     let checker: Arc<dyn ProbeChecker + Send + Sync> = Arc::new(BlazeProbeChecker::new(
         store,
         tc_id,
         producers.clone(),
-        cx.spawner(),
-        clock.clone(),
         heap,
     ));
     Ok(ScriptProbes { checker, records })
@@ -107,8 +95,6 @@ pub(crate) struct BlazeProbeChecker {
     store: PathBuf,
     tc_id: ToolchainId,
     producers: Producers,
-    spawner: CxSpawn,
-    clock: Clock,
     heap: &'static Heap,
     id: CheckerId,
     sysroots: Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot, SharedAlloc<'static>>>>,
@@ -150,8 +136,6 @@ impl BlazeProbeChecker {
         store: PathBuf,
         tc_id: ToolchainId,
         producers: Producers,
-        spawner: CxSpawn,
-        clock: Clock,
         heap: &'static Heap,
     ) -> Self {
         let id = make_checker_id(&producers, tc_id);
@@ -159,8 +143,6 @@ impl BlazeProbeChecker {
             store,
             tc_id,
             producers,
-            spawner,
-            clock,
             heap,
             id,
             sysroots: Mutex::new(BTreeMap::new()),
@@ -179,17 +161,10 @@ impl BlazeProbeChecker {
                 return Ok(OwnArc::clone(hit));
             }
         }
-        let cx = self
-            .spawner
-            .cx(PROBE_SYSROOT_BUDGET, bstd::mem::TASK_FRAME)
-            .map_err(|e| std::format!("opening probe sysroot context: {e:?}"))?;
         let resolved = crate::native_sysroot::resolve_or_load_host_sysroot(
-            &cx,
-            &self.clock,
             &self.store,
             target,
             self.tc_id,
-            false,
             tc,
             &self.producers,
             None,
@@ -348,7 +323,6 @@ impl BlazeProbeChecker {
             &self.store,
             self.tc_id,
             target_in_tc,
-            false,
             tc_bump,
         ) {
             Ok(tc) => tc,
@@ -1720,18 +1694,14 @@ mod tests {
         PathBuf::from(home).join(blaze_paths::home::ROOT)
     }
 
-    fn make_real_checker() -> (Arc<CountingChecker>, bstd::io::Io) {
+    fn make_real_checker() -> Arc<CountingChecker> {
         let store = real_home_dir();
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(1, bstd::io::Limits::USUAL));
-        let clock = io.need_clock().expect("clock");
         let producers = crate::producers::table(&crate::producers::scripts_source().expect("scripts source")).expect("producer table");
         let heap = blaze_own::testing::heap();
         let inner = BlazeProbeChecker::new(
             store.clone(),
             blaze_toolchain::PINNED,
             producers,
-            io.spawner(),
-            clock,
             heap,
         );
         // Preload verified real pinned sysroot (`core`/`alloc`/`std`) from `<store>/native-sysroot-v1/`
@@ -1745,7 +1715,6 @@ mod tests {
                 &store,
                 blaze_toolchain::PINNED,
                 triple,
-                false,
                 tc_bump,
             ) && let Some(preloaded) = crate::native_sysroot::load_verified_sysroot_from_store(
                 &store,
@@ -1760,7 +1729,7 @@ mod tests {
                     .insert(crate::graph::TRIPLE.to_owned(), preloaded);
             }
         }
-        (Arc::new(CountingChecker { inner, calls: AtomicU32::new(0) }), io)
+        Arc::new(CountingChecker { inner, calls: AtomicU32::new(0) })
     }
 
     fn run_autocfg_snippet_with(
@@ -1796,7 +1765,7 @@ mod tests {
 
     #[test]
     fn probe_expression_1u8_and_type_error_answer_accurately() {
-        let (checker, _io) = make_real_checker();
+        let checker = make_real_checker();
         let store = Arc::new(MemProbeStore::default());
         let probes = ScriptProbes {
             checker: Arc::clone(&checker) as _,
@@ -1824,7 +1793,7 @@ mod tests {
 
     #[test]
     fn probe_type_global_nonzero_unstable_and_bogus() {
-        let (checker, _io) = make_real_checker();
+        let checker = make_real_checker();
         let store = Arc::new(MemProbeStore::default());
         let probes = ScriptProbes {
             checker: Arc::clone(&checker) as _,
@@ -1890,7 +1859,7 @@ mod tests {
 
     #[test]
     fn probe_trait_fnonce_allocator_and_bogus() {
-        let (checker, _io) = make_real_checker();
+        let checker = make_real_checker();
         let store = Arc::new(MemProbeStore::default());
         let probes = ScriptProbes {
             checker: Arc::clone(&checker) as _,
@@ -1934,11 +1903,10 @@ mod tests {
 
     #[test]
     fn second_identical_probe_hits_cas_probe_records_deterministically() {
-        let (checker, _io) = make_real_checker();
-        let sim_io = bstd::io::Io::simulated(bstd::io::SimWorld::new(1, bstd::io::Limits::USUAL));
-        let sim_root = sim_io.need_fs().expect("sim fs").root();
+        let checker = make_real_checker();
+        let temp = tempfile::Builder::new().tempdir_in(".").expect("probe store");
         let dir_store: Arc<dyn ProbeStore + Send + Sync> =
-            Arc::new(DirStore::probes(sim_io.spawner(), sim_io.boot().ok(), &sim_root));
+            Arc::new(DirStore::probes(temp.path()));
         let probes = ScriptProbes {
             checker: Arc::clone(&checker) as _,
             records: Arc::clone(&dir_store),
@@ -1955,9 +1923,9 @@ mod tests {
         assert_eq!(checker.calls(), 1, "second identical probe must hit CAS ProbeRecords (0 extra checker calls)");
 
         // Even a fresh `ScriptProbes` over the same CAS directory hits the stored record directly.
-        let (checker2, _io2) = make_real_checker();
+        let checker2 = make_real_checker();
         let dir_store2: Arc<dyn ProbeStore + Send + Sync> =
-            Arc::new(DirStore::probes(sim_io.spawner(), sim_io.boot().ok(), &sim_root));
+            Arc::new(DirStore::probes(temp.path()));
         let probes2 = ScriptProbes {
             checker: Arc::clone(&checker2) as _,
             records: dir_store2,

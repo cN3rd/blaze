@@ -47,7 +47,11 @@ impl Label {
 
 impl fmt::Write for Label {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let prefix = bstd::safety::truncate_utf8(s, LABEL - self.len);
+        let mut end = (LABEL - self.len).min(s.len());
+        while !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        let prefix = &s[..end];
         let end = self.len + prefix.len();
         self.bytes.get_mut(self.len..end).ok_or(fmt::Error)?.copy_from_slice(prefix.as_bytes());
         self.len = end;
@@ -98,7 +102,7 @@ impl Records {
     /// the record is its kind's largest so far.
     pub(crate) fn made(&mut self, kind: Kind, payload: usize, name: impl FnOnce() -> Label) {
         let row = &mut self.kinds[kind.index()];
-        let payload = (payload as u64);
+        let payload = payload as u64;
         row.records += 1;
         row.bytes += payload;
         if row.records == 1 || payload > row.largest {
@@ -111,8 +115,8 @@ impl Records {
     /// [`Section::ALL`]'s order); `name` names its crate, asked only when it is the largest so far.
     pub(crate) fn scope(&mut self, parts: [usize; SECTIONS], payload: usize, name: impl FnOnce() -> Label) {
         let s = &mut self.scope;
-        let payload = (payload as u64);
-        let parts = parts.map(bstd::int::Cast::<usize, u64>::widen);
+        let payload = payload as u64;
+        let parts = parts.map(|part| part as u64);
         s.records += 1;
         for (sum, part) in s.summed.iter_mut().zip(parts) {
             *sum += part;

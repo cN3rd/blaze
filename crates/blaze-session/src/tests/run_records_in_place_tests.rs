@@ -7,7 +7,6 @@
 //! segment, and read back through the one reader `blaze check` reads through.
 
 
-use bstd::int::Int as _;
 use blaze_cas::plain::{Lent, NotInPlace, Settings as StoreSettings};
 use blaze_core::FileName;
 use blaze_core::sim::{Faults, Sim};
@@ -21,9 +20,7 @@ use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts};
 use blaze_surface::Edition;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
-use bstd::cx::Cx;
-use bstd::io::{Io, Limits, SimWorld};
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 use crate::CliError;
 use crate::body_types::{LazyTrees, OpenTree, TreesSeen};
@@ -151,24 +148,24 @@ struct Placed<'m> {
 }
 
 impl<'m> Store<'m> for Placed<'m> {
-    fn get(&mut self, _cx: &Cx, key: Key) -> Result<Option<Held<'m>>, CliError> {
+    fn get(&mut self, key: Key) -> Result<Option<Held<'m>>, CliError> {
         self.gets += 1;
         Ok(self.place.get(key)?)
     }
-    fn put(&mut self, _cx: &Cx, key: Key, bytes: &[u8]) -> Result<(), CliError> {
+    fn put(&mut self, key: Key, bytes: &[u8]) -> Result<(), CliError> {
         Ok(self.place.put(key, false, bytes)?)
     }
-    fn put_parts(&mut self, _cx: &Cx, key: Key, parts: &[&[u8]]) -> Result<(), CliError> {
+    fn put_parts(&mut self, key: Key, parts: &[&[u8]]) -> Result<(), CliError> {
         Ok(self.place.put_parts(key, false, parts)?)
     }
-    fn put_record(&mut self, _cx: &Cx, key: Key, tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+    fn put_record(&mut self, key: Key, tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
         // Every put here is local (`put` and `put_parts` above), so the owner's namespace is too.
         Ok(self.place.put_record(key, false, tag, bytes)?)
     }
-    fn map_all_for_maintenance(&mut self, _cx: &Cx) -> Result<(), CliError> {
+    fn map_all_for_maintenance(&mut self) -> Result<(), CliError> {
         Ok(())
     }
-    fn after_answer(&mut self, _cx: &Cx, _profile: &mut blaze_drive::profile::Profile) -> Result<(), CliError> {
+    fn after_answer(&mut self, _profile: &mut blaze_drive::profile::Profile) -> Result<(), CliError> {
         Ok(())
     }
     fn public_crates(&mut self, _subjects: &[ContentId]) {}
@@ -176,19 +173,13 @@ impl<'m> Store<'m> for Placed<'m> {
     fn keep_with_toolchain(&mut self, _key: Key) -> Result<(), CliError> {
         Ok(())
     }
-    fn index_beside(&mut self, _cx: &Cx, owner: Key, keys: &[Key]) -> Result<(), CliError> {
+    fn index_beside(&mut self, owner: Key, keys: &[Key]) -> Result<(), CliError> {
         self.place.index_beside(owner, keys)?;
         Ok(())
     }
     fn kept(&self) -> StoreKept {
         StoreKept::default()
     }
-}
-
-fn root_cx(seed: u64) -> (Io, Cx) {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
-    (io, cx)
 }
 
 /// (a) and (b): THE RUN'S READER COPIES NOTHING. Three crates' records put and committed into a
@@ -202,17 +193,16 @@ fn root_cx(seed: u64) -> (Io, Cx) {
 /// Prints `run records: 3 crates read in place (B section bytes, 0 copied), a second ask a hit`.
 #[test]
 fn the_runs_reader_reads_each_crates_sections_in_place() {
-    let (_io, cx) = root_cx(41);
     let g: Alloc<'static> = blaze_own::testing::heap().alloc();
     let crates = stored();
     let lent = process(Sim::new(41, Faults::default()), 1);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
     for one in crates.iter() {
-        if let Err(e) = store.put(&cx, one.input.at, &one.whole) {
+        if let Err(e) = store.put(one.input.at, &one.whole) {
             panic!("the put of {:?}: {e}", one.input.name);
         }
         for (key, bytes) in one.extras.iter() {
-            if let Err(e) = store.put_record(&cx, *key, blaze_keyed::kind::ReservedTag::Expansion.tag(), &[&one.whole], bytes) {
+            if let Err(e) = store.put_record(*key, blaze_keyed::kind::ReservedTag::Expansion.tag(), &[&one.whole], bytes) {
                 panic!("the expansion record {key:?} of {:?}: {e}", one.input.name);
             }
         }
@@ -223,7 +213,7 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
     let mut read = EngineRecords::new(g);
     let mut sections_read = 0u64;
     for one in crates.iter() {
-        let records = match read.records(&cx, &mut store, &one.input, one.key, g) {
+        let records = match read.records(&mut store, &one.input, one.key, g) {
             Ok(value) => value,
             Err(e) => panic!("in place: {e}"),
         };
@@ -239,7 +229,7 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
         let mapped = held.bytes.as_ptr_range();
         assert!(mapped.contains(&records.names.as_ptr()), "the names section is not borrowed from the segment's mapping");
         assert!(mapped.contains(&records.items.as_ptr()), "the items section is not borrowed from the segment's mapping");
-        sections_read += (one.names.len() + one.items.len() + one.expansions.len()).widen_to::<u64>();
+        sections_read += u64::try_from(one.names.len() + one.items.len() + one.expansions.len()).expect("fixture length fits u64");
     }
     let first = read.counts();
     assert_eq!(first.records, 3, "each crate's record opened once: {first:?}");
@@ -247,11 +237,11 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
     assert_eq!(first.sections, sections_read, "the sections' bytes are not counted read: {first:?}");
     assert_eq!(store.gets, 3, "one store get a crate");
     // (b) The same crate asked again: a hit, no get, the same bytes where they lie.
-    let again = match read.records(&cx, &mut store, &crates[1].input, crates[1].key, g) {
+    let again = match read.records(&mut store, &crates[1].input, crates[1].key, g) {
         Ok(value) => value,
         Err(e) => panic!("the second ask: {e}"),
     };
-    let once = match read.records(&cx, &mut store, &crates[1].input, crates[1].key, g) {
+    let once = match read.records(&mut store, &crates[1].input, crates[1].key, g) {
         Ok(value) => value,
         Err(e) => panic!("the third ask: {e}"),
     };
@@ -271,7 +261,6 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
 /// CONTROL: the same record after the commit reads (the test above).
 #[test]
 fn a_record_still_in_the_arena_is_refused_by_name() {
-    let (_io, cx) = root_cx(43);
     let g: Alloc<'static> = blaze_own::testing::heap().alloc();
     let crates = stored();
     let cfg = config(FileName::new("store").expect("a name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 9101 }, g);
@@ -279,11 +268,11 @@ fn a_record_still_in_the_arena_is_refused_by_name() {
     let lent = Lent::with_visibility(driven, g, blaze_cas::plain::Visibility::AfterCommit);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
     let one = &crates[2];
-    if let Err(e) = store.put(&cx, one.input.at, &one.whole) {
+    if let Err(e) = store.put(one.input.at, &one.whole) {
         panic!("the put: {e}");
     }
     let mut read = EngineRecords::new(g);
-    match read.records(&cx, &mut store, &one.input, one.key, g) {
+    match read.records(&mut store, &one.input, one.key, g) {
         Err(error @ ReadError::NotInPlace { why: NotInPlace::Arena { .. }, .. }) => {
             let ReadError::NotInPlace { name, .. } = &error else { unreachable!() };
             assert_eq!(*name, one.input.name, "the refusal names another record");
@@ -298,11 +287,11 @@ fn a_record_still_in_the_arena_is_refused_by_name() {
     // directly from the 16-byte-aligned shared arena with zero copies.
     let live = process(Sim::new(43, Faults::default()), 2);
     let mut live_store = Placed { place: PlainPlace::new(&live, false), gets: 0 };
-    if let Err(e) = live_store.put(&cx, one.input.at, &one.whole) {
+    if let Err(e) = live_store.put(one.input.at, &one.whole) {
         panic!("the put: {e}");
     }
     let mut live_read = EngineRecords::new(g);
-    let _records = match live_read.records(&cx, &mut live_store, &one.input, one.key, g) {
+    let _records = match live_read.records(&mut live_store, &one.input, one.key, g) {
         Ok(value) => value,
         Err(e) => panic!("InArena read: {e}"),
     };
@@ -369,39 +358,37 @@ impl OpenTree for Counted {
 /// job_texts.rs `Packs`, the one interface a job reads trees by.
 #[test]
 fn a_tree_opens_at_the_first_read_of_a_text_from_it() {
-    let (_io, cx) = root_cx(46);
-    let frame = Frame::new(bstd::mem::Tag::Other).expect("a frame");
+    let frame = Frame::new(blaze_mem::Tag::Other).expect("a frame");
     let opener = Counted { packs: [pack(1), pack(2)], opens: core::cell::Cell::new(0) };
     let seen = TreesSeen::default();
     let lazy = LazyTrees::new(&opener, 3, &seen, &frame);
     let packs: Packs<'_> = Packs::from(&lazy);
     assert_eq!(seen.opened(), (0, 3), "a tree was opened before any read");
-    let text = packs.tree(&cx, &frame, 1).and_then(|view| view.read_slice("src/lib.rs", &frame).ok().flatten());
+    let text = packs.tree(&frame, 1).and_then(|view| view.read_slice("src/lib.rs", &frame).ok().flatten());
     assert_eq!(text, Some(&b"pub fn tree_1() {}\n"[..]), "tree 1's text");
     assert_eq!(seen.opened(), (1, 3), "one read of tree 1 opened other trees");
-    assert!(packs.tree(&cx, &frame, 1).is_some() && packs.tree(&cx, &frame, 0).is_none(), "tree 1 again, and tree 0 is the checkout");
+    assert!(packs.tree(&frame, 1).is_some() && packs.tree(&frame, 0).is_none(), "tree 1 again, and tree 0 is the checkout");
     assert_eq!((opener.opens.get(), seen.opened()), (1, (1, 3)), "a second read of tree 1 opened it again");
     assert!(seen.refused().is_none(), "a refusal before any failed open");
-    assert!(packs.tree(&cx, &frame, 3).is_none() && packs.tree(&cx, &frame, 3).is_none(), "a tree that could not be opened was served");
+    assert!(packs.tree(&frame, 3).is_none() && packs.tree(&frame, 3).is_none(), "a tree that could not be opened was served");
     assert_eq!(opener.opens.get(), 2, "a refused tree was opened again at its second read");
     assert!(seen.refused().is_some_and(|why| why.starts_with("tree 3 of the crate list")), "the refusal was not kept: {:?}", seen.refused());
-    assert!(packs.tree(&cx, &frame, 4).is_none(), "a tree past the list's");
+    assert!(packs.tree(&frame, 4).is_none(), "a tree past the list's");
     assert_eq!(seen.opened(), (2, 3));
     // CONTROL: the opened slice, every tree before any read, serves the same text.
     let views = [pack(1), pack(2)];
     let open: Packs<'_> = Packs::from(&views[..]);
-    assert_eq!(open.tree(&cx, &frame, 1).and_then(|view| view.read_slice("src/lib.rs", &frame).ok().flatten()), text, "the two schedules serve other texts");
+    assert_eq!(open.tree(&frame, 1).and_then(|view| view.read_slice("src/lib.rs", &frame).ok().flatten()), text, "the two schedules serve other texts");
 }
 
 #[test]
 fn exports_cache_serves_repeat_reads_without_store_gets() {
-    let (_io, cx) = root_cx(47);
     let g: Alloc<'static> = blaze_own::testing::heap().alloc();
     let crates = stored();
     let lent = process(Sim::new(47, Faults::default()), 1);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
     for one in crates.iter() {
-        if let Err(e) = store.put(&cx, one.input.at, &one.whole) {
+        if let Err(e) = store.put(one.input.at, &one.whole) {
             panic!("put: {e}");
         }
     }
@@ -409,10 +396,10 @@ fn exports_cache_serves_repeat_reads_without_store_gets() {
         panic!("commit: {e:?}");
     }
     let mut read = EngineRecords::new(g);
-    let first = read.exports::<crate::engine_records::InPlace>(&cx, &mut store, &crates[0].input).expect("first exports read");
+    let first = read.exports::<crate::engine_records::InPlace>(&mut store, &crates[0].input).expect("first exports read");
     assert_eq!(store.gets, 1, "first read hits the store once");
     for _ in 0..10 {
-        let again = read.exports::<crate::engine_records::InPlace>(&cx, &mut store, &crates[0].input).expect("cached exports read");
+        let again = read.exports::<crate::engine_records::InPlace>(&mut store, &crates[0].input).expect("cached exports read");
         assert_eq!(again.exports.as_ptr(), first.exports.as_ptr(), "cached borrow points to same mapping");
     }
     assert_eq!(store.gets, 1, "repeat exports reads never hit the store again");

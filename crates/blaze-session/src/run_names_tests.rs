@@ -3,7 +3,7 @@
 
 use blaze_drive::{Input, Key, Kind, Name};
 use blaze_ids::ContentId;
-use bstd::mem::{Frame, Tag};
+use blaze_mem::{Frame, Tag};
 
 use super::{Answered, FormError, MAGIC, RunNamesError, Stood, encode};
 
@@ -88,7 +88,6 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
     use blaze_scope::resolve::{CrateInput, SourceTexts};
     use blaze_surface::Edition;
     use blaze_unit_graph::{Implicit, Prelude, StdIs};
-    use bstd::io::{Io, Limits, SimWorld};
 
     const APP_SRC: &str = "#![no_core]\npub fn entry() -> u32 { 1 }\n";
     const DEP_A_SRC: &str = "#![no_core]\npub struct Alpha;\npub fn alpha() -> Alpha { Alpha }\n";
@@ -167,11 +166,10 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         }
     }
 
-    let io = Io::simulated(SimWorld::new(73, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("root cx");
-    let fs = io.need_fs().expect("fs");
-    let root = fs.root();
-    let frame = cx.frame();
+    let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
+    let root = temp.path();
+    let owned_frame = Frame::new(Tag::Other).expect("frame");
+    let frame = &owned_frame;
     let heap = blaze_own::testing::heap();
 
     let own = super::Crate { records: crate_recs[0], name: "app", package: "/", world_at: 0 };
@@ -208,8 +206,7 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         records: &counter,
     });
     let opened_by_need = super::names_records_envs(
-        &cx,
-        &root,
+        root,
         by_need_scope,
         (empty_packs, None),
         &[],
@@ -241,8 +238,7 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
 
     // Compare against ScopeCrates::Opened oracle: answers must match identically.
     let opened_eager = super::names_records_envs(
-        &cx,
-        &root,
+        root,
         super::ScopeCrates::Opened(&opened_slice),
         (empty_packs, None),
         &[],

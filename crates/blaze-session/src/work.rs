@@ -5,25 +5,22 @@
 //! and chain names of an outline's items, the closing note's failures ([`Failures`]) and the
 //! stages `check` runs ([`CHECK_STAGES`]).
 
-use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
-pub(crate) use blaze_tool_rt::guarded::held_str;
+use crate::store::Store;
 pub(crate) use blaze_cli_inputs::signature::parser_edition;
 use blaze_drive::{Input, Kind, Locate, Name, Part, TaskFailure, Want, Why};
-use crate::store::Store;
 use blaze_ids::ContentId;
+use blaze_mem::Frame;
 use blaze_own::Vec;
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_run::guarded::GuardedVec;
-use core::alloc::Allocator;
-use std::alloc::Global;
-use blaze_surface::{ItemDetail, ItemKind};
 #[cfg(test)]
 use blaze_surface::Edition;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::{Bytes, Frame, TASK_FRAME};
-use bstd::path::Path;
-use bstd::safety::IntNarrowExt;
+use blaze_surface::{ItemDetail, ItemKind};
+pub(crate) use blaze_tool_rt::guarded::held_str;
+use core::alloc::Allocator;
+use std::alloc::Global;
+use std::path::Path;
 
 use crate::CliError;
 
@@ -78,9 +75,9 @@ fn not_text<A: Allocator + Copy>(name: Name, held: A, what: &str) -> Record<A> {
 /// backing allocation, while every copy starts unverified.
 mod payload_owner {
     use super::{Allocator, Vec};
+    use crate::front_load::FileItemsCheck;
     use blaze_format::FormatError;
     use blaze_surface::FileItemsView;
-    use crate::front_load::FileItemsCheck;
 
     pub(crate) struct Payload<A: Allocator + Copy> {
         file_items: FileItemsCheck,
@@ -92,7 +89,10 @@ mod payload_owner {
             Self { bytes, file_items: FileItemsCheck::default() }
         }
 
-        #[expect(unsafe_code, reason = "the payload invalidates validation before any mutable access")]
+        #[expect(
+            unsafe_code,
+            reason = "the payload invalidates validation before any mutable access"
+        )]
         pub(super) fn file_items(&self) -> Result<FileItemsView<'_>, FormatError> {
             // SAFETY: this check only ever sees the entire initialized byte range.
             // The Vec keeps the same address on move and every mutable borrow clears
@@ -219,7 +219,9 @@ impl core::fmt::Display for PayloadHeld {
 
 impl From<PayloadHeld> for CliError {
     fn from(PayloadHeld: PayloadHeld) -> CliError {
-        CliError::Text { what: "a record handed a payload already has one (rule 3, work.rs `Record::hand`)" }
+        CliError::Text {
+            what: "a record handed a payload already has one (rule 3, work.rs `Record::hand`)",
+        }
     }
 }
 
@@ -288,7 +290,10 @@ impl<A: Allocator + Copy> Record<A> {
     /// which is reset once the machine has taken the batch; a pool worker's record is moved
     /// into its answer ([`Record::into_held`]) and a handed payload goes to its batch as it is.
     /// A frame that refuses a copy is a typed failure ([`HELD_REFUSED`]), never a panic.
-    pub(crate) fn clone_in<'g>(&self, frame: &'g Frame) -> Result<Made<'g>, blaze_own::AllocFailure> {
+    pub(crate) fn clone_in<'g>(
+        &self,
+        frame: &'g Frame,
+    ) -> Result<Made<'g>, blaze_own::AllocFailure> {
         Ok(Record {
             name: self.name,
             out: self.out,
@@ -332,7 +337,10 @@ impl<A: Allocator + Copy> Record<A> {
     }
 
     /// A checkout outline, distinguishing a released payload from invalid FileItems.
-    pub(crate) fn file_items(&self) -> Result<Result<blaze_surface::FileItemsView<'_>, blaze_format::FormatError>, PayloadReleased> {
+    pub(crate) fn file_items(
+        &self,
+    ) -> Result<Result<blaze_surface::FileItemsView<'_>, blaze_format::FormatError>, PayloadReleased>
+    {
         match &self.handed {
             Handed::Kept(handed) => Ok(handed.file_items()),
             Handed::None => Ok(self.payload.file_items()),
@@ -377,8 +385,13 @@ impl<A: Allocator + Copy> Record<A> {
     /// The task's records beside its own ([`Record::extras`]) handed to it, moved: refused when it
     /// already has some (rule 3), as [`Record::hand`].
     pub(crate) fn hand_extras(&mut self, extras: Extras) -> Result<(), CliError> {
-        if !self.extras.records.is_empty() || self.extras.calls != 0 || self.extras.released.is_some() {
-            return Err(CliError::Text { what: "a record handed its extra records already has some (rule 3, work.rs `Record::hand_extras`)" });
+        if !self.extras.records.is_empty()
+            || self.extras.calls != 0
+            || self.extras.released.is_some()
+        {
+            return Err(CliError::Text {
+                what: "a record handed its extra records already has some (rule 3, work.rs `Record::hand_extras`)",
+            });
         }
         self.extras = extras;
         Ok(())
@@ -406,7 +419,12 @@ impl<A: Allocator + Copy> Record<A> {
     }
 
     /// The part `name`'s file is at `path`.
-    pub(crate) fn path(&mut self, name: Name, path: &[u8], module: bool) -> Result<(), &'static str> {
+    pub(crate) fn path(
+        &mut self,
+        name: Name,
+        path: &[u8],
+        module: bool,
+    ) -> Result<(), &'static str> {
         let (at, end) = append_path(&mut self.path_bytes, path)?;
         self.paths.push((name, at, end, module));
         Ok(())
@@ -414,10 +432,13 @@ impl<A: Allocator + Copy> Record<A> {
 }
 
 /// Check both offsets before extending the record so a refused path leaves it intact.
-fn append_path<A: Allocator>(bytes: &mut Vec<u8, A>, path: &[u8]) -> Result<(u32, u32), &'static str> {
+fn append_path<A: Allocator>(
+    bytes: &mut Vec<u8, A>,
+    path: &[u8],
+) -> Result<(u32, u32), &'static str> {
     const TOO_LONG: &str = "record paths exceed the 32-bit offset range";
-    let at = bytes.len().try_u32().ok_or(TOO_LONG)?;
-    let len = path.len().try_u32().ok_or(TOO_LONG)?;
+    let at = u32::try_from(bytes.len()).map_err(|_| TOO_LONG)?;
+    let len = u32::try_from(path.len()).map_err(|_| TOO_LONG)?;
     let end = at.checked_add(len).ok_or(TOO_LONG)?;
     bytes.try_extend_from_slice(path).map_err(|why| match why {
         blaze_own::AllocFailure::CapacityOverflow { .. } => "record paths exceed the address space",
@@ -434,7 +455,10 @@ impl Record<Global> {
     /// and 51), never copied into the batch's frame, which would bound the record by that
     /// frame; its lists (parts, findings, paths, reads) are copied, the size of the record's
     /// head, not its body. A frame that refuses a copy is a typed failure ([`HELD_REFUSED`]).
-    pub(crate) fn into_held<'g>(self, frame: &'g Frame) -> Result<Made<'g>, blaze_own::AllocFailure> {
+    pub(crate) fn into_held<'g>(
+        self,
+        frame: &'g Frame,
+    ) -> Result<Made<'g>, blaze_own::AllocFailure> {
         let handed = match self.handed {
             Handed::None if self.payload.is_empty() => Handed::None,
             Handed::None => Handed::Kept(self.payload),
@@ -463,7 +487,10 @@ impl Record<Global> {
 
 /// `values` copied into `frame`, or the frame's refusal: reserved whole first, so the copy
 /// itself allocates nothing more (rule 18: a full frame is a typed failure, never a panic).
-fn copied_in<'g, T: Copy>(values: &[T], frame: &'g Frame) -> Result<Vec<T, &'g Frame>, blaze_own::AllocFailure> {
+fn copied_in<'g, T: Copy>(
+    values: &[T],
+    frame: &'g Frame,
+) -> Result<Vec<T, &'g Frame>, blaze_own::AllocFailure> {
     let mut copy = Vec::try_with_capacity_in(values.len(), frame)?;
     copy.extend_from_slice(values);
     Ok(copy)
@@ -471,19 +498,26 @@ fn copied_in<'g, T: Copy>(values: &[T], frame: &'g Frame) -> Result<Vec<T, &'g F
 
 /// Why a task whose record did not fit its batch's frame fails: a hole, never filed (the frame's
 /// size is no function of the task's inputs), so the next command runs it again.
-pub(crate) const HELD_REFUSED: &str = "its record's lists did not fit the batch's frame (work.rs `into_held`)";
+pub(crate) const HELD_REFUSED: &str =
+    "its record's lists did not fit the batch's frame (work.rs `into_held`)";
 
 /// A task whose record the batch's frame refused ([`HELD_REFUSED`]), as its answer: a hole. The
 /// batch's frame is full, so the words are static; its peak is the profile's batch row.
 pub(crate) fn held_refused<'f>(name: Name) -> Did<'f> {
-    Did::Hole(TaskFailure { name, why: Why::Refused { what: HELD_REFUSED, rule: "blaze-cli work.rs" } }, HELD_REFUSED)
+    Did::Hole(
+        TaskFailure { name, why: Why::Refused { what: HELD_REFUSED, rule: "blaze-cli work.rs" } },
+        HELD_REFUSED,
+    )
 }
 
 /// Seals the `UnitGraph` record's payload with the crate `list` (graph_payload.rs `seal`), in
 /// place where it is: the graph's record is handed to its task's record on the heap (graph.rs
 /// `hand_graph`), so the list and trailer are appended there, never to an empty built payload
 /// beside it. Returns the record's out.
-pub(crate) fn seal_graph<A: Allocator + Copy>(record: &mut Record<A>, list: &[u8]) -> Result<ContentId, Why> {
+pub(crate) fn seal_graph<A: Allocator + Copy>(
+    record: &mut Record<A>,
+    list: &[u8],
+) -> Result<ContentId, Why> {
     match &mut record.handed {
         Handed::Kept(payload) => crate::graph_payload::seal(payload, list),
         Handed::None => crate::graph_payload::seal(&mut record.payload, list),
@@ -541,12 +575,12 @@ pub(crate) enum Did<'f> {
 
 /// A record an input names, read whole into a task's frame: [`Input::payload`] its kind's own
 /// bytes. The record stays in the frame until the task ends.
-pub(crate) struct Read<'f> {
-    bytes: Bytes<'f>,
+pub(crate) struct Read {
+    bytes: std::vec::Vec<u8>,
     payload: core::ops::Range<usize>,
 }
 
-impl Read<'_> {
+impl Read {
     /// The record's payload (blaze-surface's or the kind's own form).
     pub(crate) fn payload(&self) -> &[u8] {
         &self.bytes.as_slice()[self.payload.clone()]
@@ -554,8 +588,12 @@ impl Read<'_> {
 
     /// A `UnitGraph` record's two sections (graph_payload.rs): its graph record, then its crate
     /// list. `name` is the input's, for the error.
-    pub(crate) fn unit_graph(&self, name: Name) -> Result<crate::graph_payload::Sections<'_>, CliError> {
-        crate::graph_payload::sections(self.payload()).map_err(|error| CliError::Input { name, why: InputWhy::Graph(error) })
+    pub(crate) fn unit_graph(
+        &self,
+        name: Name,
+    ) -> Result<crate::graph_payload::Sections<'_>, CliError> {
+        crate::graph_payload::sections(self.payload())
+            .map_err(|error| CliError::Input { name, why: InputWhy::Graph(error) })
     }
 }
 
@@ -563,14 +601,15 @@ impl Read<'_> {
 /// what a task entered again with its needs reads of each. A record that is absent, not a
 /// record, or a shape (a name, not a body) is a typed error naming the input: the machine
 /// gave it as settled, so any of these is the tool's fault, never a miss to recompute.
-pub(crate) fn payload<'f>(cx: &Cx, store: &mut dyn Store<'_>, input: &Input, into: &'f Frame) -> Result<Read<'f>, CliError> {
-    let cx = cx.span("read an input");
-    let mut bytes = Bytes::new_in(into, "an input's record");
+pub(crate) fn payload(store: &mut dyn Store<'_>, input: &Input) -> Result<Read, CliError> {
+    let mut bytes = std::vec::Vec::new();
     // A store's refusal here (most often a frame too small for the record) names the input
     // (rule 19); the caller names the task (`CliError::TaskInput`).
-    let found = match store.get_into(&cx, input.at, &mut bytes) {
+    let found = match store.get_into(input.at, &mut bytes) {
         Ok(found) => found,
-        Err(CliError::Store(failure)) => return Err(CliError::Input { name: input.name, why: InputWhy::Store(failure) }),
+        Err(CliError::Store(failure)) => {
+            return Err(CliError::Input { name: input.name, why: InputWhy::Store(failure) });
+        }
         Err(other) => return Err(other),
     };
     if !found {
@@ -579,20 +618,36 @@ pub(crate) fn payload<'f>(cx: &Cx, store: &mut dyn Store<'_>, input: &Input, int
     let payload = match blaze_drive::record::open(bytes.as_slice()) {
         Ok(blaze_drive::record::Stored::Whole(view)) => {
             let invalid = || CliError::Text { what: "record payload lies outside its store bytes" };
-            let at = view.payload.as_ptr().addr().checked_sub(bytes.as_slice().as_ptr().addr()).ok_or_else(invalid)?;
-            let end = at.checked_add(view.payload.len()).filter(|end| *end <= bytes.len()).ok_or_else(invalid)?;
+            let at = view
+                .payload
+                .as_ptr()
+                .addr()
+                .checked_sub(bytes.as_slice().as_ptr().addr())
+                .ok_or_else(invalid)?;
+            let end = at
+                .checked_add(view.payload.len())
+                .filter(|end| *end <= bytes.len())
+                .ok_or_else(invalid)?;
             at..end
         }
-        Ok(blaze_drive::record::Stored::Shape(_)) => return Err(CliError::Input { name: input.name, why: InputWhy::Shape }),
-        Err(error) => return Err(CliError::Input { name: input.name, why: InputWhy::Malformed(error) }),
+        Ok(blaze_drive::record::Stored::Shape(_)) => {
+            return Err(CliError::Input { name: input.name, why: InputWhy::Shape });
+        }
+        Err(error) => {
+            return Err(CliError::Input { name: input.name, why: InputWhy::Malformed(error) });
+        }
     };
     Ok(Read { bytes, payload })
 }
 
 /// [`payload`] of an input read for the crate `krate`: its refusal names the crate beside the
 /// input ([`CliError::CrateInput`]), so "the input Script(..) could not be read" says whose.
-pub(crate) fn crate_payload<'f>(cx: &Cx, store: &mut dyn Store<'_>, input: &Input, krate: &'static str, into: &'f Frame) -> Result<Read<'f>, CliError> {
-    payload(cx, store, input, into).map_err(|error| match error {
+pub(crate) fn crate_payload(
+    store: &mut dyn Store<'_>,
+    input: &Input,
+    krate: &'static str,
+) -> Result<Read, CliError> {
+    payload(store, input).map_err(|error| match error {
         CliError::Input { name, why } => CliError::CrateInput { krate, name, why },
         other => other,
     })
@@ -617,7 +672,7 @@ pub enum InputWhy {
     Released { bytes: usize },
     /// A Rust outline record's payload is not a `FileItems` outline
     /// (engine_tasks.rs `data_digest_of`).
-    Outline(bstd::record::FormatError),
+    Outline(blaze_format::FormatError),
 }
 
 impl core::fmt::Display for InputWhy {
@@ -654,7 +709,7 @@ pub enum Plant {
 
 impl Sizes {
     /// What a command runs with: a task's frame for each.
-    pub const USUAL: Sizes = Sizes { scratch: TASK_FRAME, batch: TASK_FRAME, plant: Plant::None };
+    pub const USUAL: Sizes = Sizes { scratch: 16 << 20, batch: 16 << 20, plant: Plant::None };
 }
 
 /// A task that failed, with the file it is about or in (`None` for a manifest's or a crate's),
@@ -688,19 +743,30 @@ pub struct Failures<'h> {
 }
 
 /// Why a failed task could not be kept for the closing note: the heap refused the table's growth.
-pub(crate) const FAILURES_REFUSED: &str = "the command's table of failed tasks could not grow: the heap refused (work.rs `Failures`)";
+pub(crate) const FAILURES_REFUSED: &str =
+    "the command's table of failed tasks could not grow: the heap refused (work.rs `Failures`)";
 
 impl<'h> Failures<'h> {
     /// An empty table on `heap`: nothing is taken until the first failure.
     pub fn new_in(heap: blaze_own::Alloc<'h>) -> Failures<'h> {
-        { let alloc = heap;
-            Failures { rows: crate::guarded::Scratch::new(alloc), text: crate::guarded::Scratch::new(alloc), heap }
+        {
+            let alloc = heap;
+            Failures {
+                rows: crate::guarded::Scratch::new(alloc),
+                text: crate::guarded::Scratch::new(alloc),
+                heap,
+            }
         }
     }
 
     /// Keeps `failure` with its file's `path` and its own `detail` words, both copied into the
     /// table's text.
-    pub(crate) fn keep(&mut self, failure: TaskFailure, path: Option<&[u8]>, detail: Option<&str>) -> Result<(), CliError> {
+    pub(crate) fn keep(
+        &mut self,
+        failure: TaskFailure,
+        path: Option<&[u8]>,
+        detail: Option<&str>,
+    ) -> Result<(), CliError> {
         let path = match path {
             Some(path) => Some(self.text_of(path)?),
             None => None,
@@ -709,11 +775,15 @@ impl<'h> Failures<'h> {
             Some(detail) => Some(self.text_of(detail.as_bytes())?),
             None => None,
         };
-        { 
-            self.rows.try_reserve(1).map_err(|why| CliError::Text { what: match blaze_own::AllocFailure::from(why) {
-                blaze_own::AllocFailure::CapacityOverflow { .. } => "the failed tasks' rows exceed the address space",
-                blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,
-            } })?;
+        {
+            self.rows.try_reserve(1).map_err(|why| CliError::Text {
+                what: match blaze_own::AllocFailure::from(why) {
+                    blaze_own::AllocFailure::CapacityOverflow { .. } => {
+                        "the failed tasks' rows exceed the address space"
+                    }
+                    blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,
+                },
+            })?;
             self.rows.push(FailedRow { failure, path, detail });
         }
         Ok(())
@@ -722,15 +792,23 @@ impl<'h> Failures<'h> {
     /// `bytes` appended to the text, as their range there.
     fn text_of(&mut self, bytes: &[u8]) -> Result<(u32, u32), CliError> {
         let at = self.text.len();
-        let end = at.checked_add(bytes.len()).ok_or_else(|| CliError::Text { what: "the failed tasks' words exceed the address space" })?;
+        let end = at.checked_add(bytes.len()).ok_or_else(|| CliError::Text {
+            what: "the failed tasks' words exceed the address space",
+        })?;
         let (Ok(from), Ok(to)) = (u32::try_from(at), u32::try_from(end)) else {
-            return Err(CliError::Text { what: "the failed tasks' paths and words passed 4 GiB (work.rs `Failures`)" });
+            return Err(CliError::Text {
+                what: "the failed tasks' paths and words passed 4 GiB (work.rs `Failures`)",
+            });
         };
-        { 
-            self.text.try_extend_from_slice(bytes).map_err(|why| CliError::Text { what: match why {
-                blaze_own::AllocFailure::CapacityOverflow { .. } => "the failed tasks' words exceed the address space",
-                blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,
-            } })?;
+        {
+            self.text.try_extend_from_slice(bytes).map_err(|why| CliError::Text {
+                what: match why {
+                    blaze_own::AllocFailure::CapacityOverflow { .. } => {
+                        "the failed tasks' words exceed the address space"
+                    }
+                    blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,
+                },
+            })?;
         }
         Ok((from, to))
     }
@@ -740,7 +818,10 @@ impl<'h> Failures<'h> {
         let row = self.rows.get(at)?;
         let text = |range: Option<(u32, u32)>| {
             let Some((at, to)) = range else { return Some(None) };
-            let bytes = self.text.get(usize::try_from(at).unwrap_or(usize::MAX)..usize::try_from(to).unwrap_or(usize::MAX))?;
+            let bytes = self.text.get(
+                usize::try_from(at).unwrap_or(usize::MAX)
+                    ..usize::try_from(to).unwrap_or(usize::MAX),
+            )?;
             // Paths arrive as arbitrary bytes. Only omit the unprintable field,
             // since failed_notes groups failures by their original row index.
             let Ok(value) = core::str::from_utf8(bytes) else { return Some(None) };
@@ -802,7 +883,11 @@ pub(crate) const SAME_SHOWN: usize = 4;
 /// needed failed (`Waited`) prints nothing of its own: not_checked.rs names it by cause. Each
 /// line is built in `lines` (the drawing's scratch, never the command's frame), so what this
 /// takes is in proportion to the lines printed, not to the failures kept.
-pub(crate) fn failed_notes(failed: &Failures<'_>, lines: &Frame, each: &mut dyn FnMut(&str) -> Result<(), CliError>) -> Result<(), CliError> {
+pub(crate) fn failed_notes(
+    failed: &Failures<'_>,
+    lines: &Frame,
+    each: &mut dyn FnMut(&str) -> Result<(), CliError>,
+) -> Result<(), CliError> {
     let kind = |at: usize| failed.get(at).map(|entry| (entry.failure.name.kind, entry.failure.why));
     let mut same = 0usize;
     for (i, failure) in failed.iter().enumerate() {
@@ -815,18 +900,28 @@ pub(crate) fn failed_notes(failed: &Failures<'_>, lines: &Frame, each: &mut dyn 
             if last_of_run {
                 let words = blaze_own::text::format(
                     lines,
-                    core::format_args!("and {} more task(s) failed the same way", same + 1 - SAME_SHOWN),
+                    core::format_args!(
+                        "and {} more task(s) failed the same way",
+                        same + 1 - SAME_SHOWN
+                    ),
                 );
                 each(words.as_str())?;
             }
             continue;
         }
-        let mut words = bstd::mem::String::new_in(lines);
+        let mut words = blaze_own::text::String::new_in(lines);
         let written = match failure.path {
-            Some(path) => core::fmt::write(&mut words, format_args!("a task failed in {path}: {}", failure.failure)),
-            None => core::fmt::write(&mut words, format_args!("a task failed: {}", failure.failure)),
+            Some(path) => core::fmt::write(
+                &mut words,
+                format_args!("a task failed in {path}: {}", failure.failure),
+            ),
+            None => {
+                core::fmt::write(&mut words, format_args!("a task failed: {}", failure.failure))
+            }
         };
-        written.map_err(|core::fmt::Error| CliError::Text { what: "could not format a failed task's words" })?;
+        written.map_err(|core::fmt::Error| CliError::Text {
+            what: "could not format a failed task's words",
+        })?;
         if let Some(detail) = failure.detail {
             words.push_str(": ");
             words.push_str(detail);
@@ -836,7 +931,7 @@ pub(crate) fn failed_notes(failed: &Failures<'_>, lines: &Frame, each: &mut dyn 
     Ok(())
 }
 
-/// A collection outside bstd's (std's `Vec` over a frame, as blaze-format's writer uses) meets
+/// A collection outside the frame (std's `Vec`, as blaze-format's writer uses) meets
 /// a full frame through `handle_alloc_error`, which aborts the process by default: the whole
 /// command, not the one task. The hook cannot return an error. Transfer the refused layout
 /// to the task boundary without formatting or invoking a panic hook in the exhausted frame.
@@ -865,7 +960,12 @@ pub(crate) fn unwinding<T>(work: impl FnOnce() -> T) -> Result<T, Panicked> {
     std::panic::catch_unwind(core::panic::AssertUnwindSafe(work)).map_err(|payload| {
         if let Some(layout) = payload.downcast_ref::<core::alloc::Layout>() {
             // This boundary has only a status channel. A closed stderr must still fail the task.
-            if std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("a task's frame refused {} bytes\n", layout.size())).is_err() {
+            if std::io::Write::write_fmt(
+                &mut std::io::stderr(),
+                format_args!("a task's frame refused {} bytes\n", layout.size()),
+            )
+            .is_err()
+            {
                 return Panicked;
             }
         }
@@ -883,7 +983,12 @@ pub(crate) fn unwinding_msg<T>(
     std::panic::catch_unwind(core::panic::AssertUnwindSafe(work)).map_err(|payload| {
         if let Some(layout) = payload.downcast_ref::<core::alloc::Layout>() {
             let mut owned = blaze_own::String::new_in(alloc);
-            if core::fmt::write(&mut owned, format_args!("a task's frame refused {} bytes", layout.size())).is_err() {
+            if core::fmt::write(
+                &mut owned,
+                format_args!("a task's frame refused {} bytes", layout.size()),
+            )
+            .is_err()
+            {
                 owned.clear();
                 owned.push_str("a task's frame refused an allocation");
             }
@@ -963,7 +1068,8 @@ pub(crate) const CHECK_STAGES: [(&str, bool, &str); 6] = [
 ];
 
 /// [`CHECK_STAGES`]'s reason for a stage whose task this worker does not build.
-const NOT_BUILT: &str = "this build of blaze does not build the task that runs it (work.rs `builds`)";
+const NOT_BUILT: &str =
+    "this build of blaze does not build the task that runs it (work.rs `builds`)";
 
 /// What a `FileItems` task needs, apart from the checkout: all of it `Send`, so the task runs
 /// on any worker of the pool.
@@ -988,7 +1094,12 @@ pub(crate) use blaze_driver::edition::FileEdition;
 
 /// A file's outline as its `FileItems` record, worked in `scratch` and built in `into`: the
 /// record, or why the task fails (an input this build refuses).
-pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, job: &Job<'_>, scratch: &Frame, into: A) -> Result<Result<Record<A>, Why>, Unread> {
+pub(crate) fn outline_file<A: Allocator + Copy>(
+    root: &Path,
+    job: &Job<'_>,
+    scratch: &Frame,
+    into: A,
+) -> Result<Result<Record<A>, Why>, Unread> {
     let (slot, flags, held) = (job.slot, job.flags, into);
     // A file read as data (`include_str!`, `include_bytes!`; data_include.rs): no Rust, no
     // outline; its record is its bytes' content id, so it moves exactly when they do and every
@@ -1002,8 +1113,8 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
             made.out = crate::data_include::absent_out();
             return Ok(Ok(made));
         }
-        let mut bytes = Bytes::new_in(scratch, "an included data file");
-        crate::sweep::read_checkout_file(cx, root, slot, &mut bytes)?;
+        let mut bytes = std::vec::Vec::new();
+        crate::sweep::read_checkout_file(root, slot, &mut bytes)?;
         made.out = crate::data_include::data_out(bytes.as_slice());
         if made.out != job.expect {
             return Err(Unread::Changed);
@@ -1015,14 +1126,14 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
             if flags & crate::sweep::BOTH != 0 {
                 // rustc's E0761 / dual `.bl`+`.rs`: the module is at two places; nothing of it is read.
                 let mut made = Record::new_in(job.name, held);
-                let (first, second) = crate::sweep::both_paths(cx, root, slot, scratch)?;
+                let (first, second) = crate::sweep::both_paths(root, slot, scratch)?;
                 made.find(MODULE_AT_BOTH, (0, 0), &[first, "\x1f", second]);
                 made.out = parts_out(&made.parts);
                 return Ok(Ok(made));
             }
             let path = crate::sweep::real_path(slot, flags, scratch);
-            let mut bytes = Bytes::new_in(scratch, "a source file");
-            crate::sweep::read_checkout_file(cx, root, path, &mut bytes)?;
+            let mut bytes = std::vec::Vec::new();
+            crate::sweep::read_checkout_file(root, path, &mut bytes)?;
             let text = match verified_text(job, bytes.as_slice()) {
                 Ok(text) if u32::try_from(text.len()).is_ok() => text,
                 Ok(_) => return Ok(Ok(not_text(job.name, held, "a source file past 4 GiB"))),
@@ -1049,8 +1160,24 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
                     ItemDetail::Mod { inline: false, path: attr } => {
                         let Some(name) = item.name else { continue };
                         let child = match attr {
-                            None => module_file(path, owns_dir, text, &outline, item, Segment::Slot(item.text(text, name)), scratch),
-                            Some(attr) => module_file(path, owns_dir, text, &outline, item, Segment::Attr(item.text(text, attr)), scratch),
+                            None => module_file(
+                                path,
+                                owns_dir,
+                                text,
+                                &outline,
+                                item,
+                                Segment::Slot(item.text(text, name)),
+                                scratch,
+                            ),
+                            Some(attr) => module_file(
+                                path,
+                                owns_dir,
+                                text,
+                                &outline,
+                                item,
+                                Segment::Attr(item.text(text, attr)),
+                                scratch,
+                            ),
                         };
                         // A `#[path]` names its file: it alone is opened, with no `x/mod.rs` beside it.
                         (child, attr.is_none())
@@ -1059,27 +1186,55 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
                     // the file is a part like a module's, opened as the one file it names. (The
                     // names step reads it; unlisted, its read had no record to stand on:
                     // blaze-diff's `mod rules_gen { include!("rules_gen.rs"); }`, 2026-11-16.)
-                    ItemDetail::MacroCall { path: Some(call), input: Some(input) } if in_modules(&outline, item) => {
-                        match included_file(path, item.text(text, call), item.text(text, input), scratch) {
+                    ItemDetail::MacroCall { path: Some(call), input: Some(input) }
+                        if in_modules(&outline, item) =>
+                    {
+                        match included_file(
+                            path,
+                            item.text(text, call),
+                            item.text(text, input),
+                            scratch,
+                        ) {
                             Some(child) => (child, false),
                             None => continue,
                         }
                     }
-                    ItemDetail::Mod { inline: true, .. } | ItemDetail::MacroCall { .. }
-                    | ItemDetail::Fn { .. } | ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union
-                    | ItemDetail::Trait | ItemDetail::TraitAlias | ItemDetail::Impl | ItemDetail::Const { .. }
-                    | ItemDetail::Static { .. } | ItemDetail::TypeAlias | ItemDetail::Use { .. }
-                    | ItemDetail::ExternCrate { .. } | ItemDetail::ExternBlock { .. }
-                    | ItemDetail::MacroRules { .. } | ItemDetail::MacroDef | ItemDetail::Variant { .. }
-                    | ItemDetail::Field { .. } | ItemDetail::Error | ItemDetail::Unhandled { .. } => continue,
+                    ItemDetail::Mod { inline: true, .. }
+                    | ItemDetail::MacroCall { .. }
+                    | ItemDetail::Fn { .. }
+                    | ItemDetail::Struct
+                    | ItemDetail::Enum
+                    | ItemDetail::Union
+                    | ItemDetail::Trait
+                    | ItemDetail::TraitAlias
+                    | ItemDetail::Impl
+                    | ItemDetail::Const { .. }
+                    | ItemDetail::Static { .. }
+                    | ItemDetail::TypeAlias
+                    | ItemDetail::Use { .. }
+                    | ItemDetail::ExternCrate { .. }
+                    | ItemDetail::ExternBlock { .. }
+                    | ItemDetail::MacroRules { .. }
+                    | ItemDetail::MacroDef
+                    | ItemDetail::Variant { .. }
+                    | ItemDetail::Field { .. }
+                    | ItemDetail::Error
+                    | ItemDetail::Unhandled { .. } => continue,
                 };
                 let child = match child {
                     Ok(child) => child,
                     Err(what) => {
-                        return Ok(Err(Why::Refused { what, rule: "blaze-cli work.rs, module_file" }));
+                        return Ok(Err(Why::Refused {
+                            what,
+                            rule: "blaze-cli work.rs, module_file",
+                        }));
                     }
                 };
-                parts.push(Part { name: Name::file(&child), locate: Locate::File { edition: job.edition }, place: item.range.start });
+                parts.push(Part {
+                    name: Name::file(&child),
+                    locate: Locate::File { edition: job.edition },
+                    place: item.range.start,
+                });
                 let (at, end) = match append_path(&mut path_bytes, &child) {
                     Ok(range) => range,
                     Err(what) => return Ok(Err(Why::Refused { what, rule: "blaze-cli work.rs" })),
@@ -1100,7 +1255,9 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
             let dir = path.rfind('/').map_or("", |at| &path[..at]);
             let includes = match crate::data_include::data_includes(text, scratch) {
                 Ok(includes) => includes,
-                Err(what) => return Ok(Err(Why::Refused { what, rule: "blaze-cli data_include.rs" })),
+                Err(what) => {
+                    return Ok(Err(Why::Refused { what, rule: "blaze-cli data_include.rs" }));
+                }
             };
             let mut part_names = blaze_own::BTreeSet::new_in(scratch);
             if !includes.is_empty() {
@@ -1117,7 +1274,11 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
                 if !part_names.insert(name) {
                     continue;
                 }
-                parts.push(Part { name, locate: Locate::File { edition: blaze_drive::record::DATA_FILE }, place: found.place });
+                parts.push(Part {
+                    name,
+                    locate: Locate::File { edition: blaze_drive::record::DATA_FILE },
+                    place: found.place,
+                });
                 let (at, end) = match append_path(&mut path_bytes, &child) {
                     Ok(range) => range,
                     Err(what) => return Ok(Err(Why::Refused { what, rule: "blaze-cli work.rs" })),
@@ -1129,8 +1290,15 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
             // Name resolution records physical file paths. Its read of this slot's surface
             // must move when the same text is found at the other module path.
             let file = crate::signature::SignatureFile::new(path.as_bytes());
-            let surface = blaze_ids::Hasher::new(FILE_SURFACE_PHYSICAL_DOMAIN).id(&file.subject()).id(&outline.surface()).finish();
-            parts.push(Part { name: Name::new(Kind::Surface, job.name.subject), locate: Locate::Source(surface), place: 0 });
+            let surface = blaze_ids::Hasher::new(FILE_SURFACE_PHYSICAL_DOMAIN)
+                .id(&file.subject())
+                .id(&outline.surface())
+                .finish();
+            parts.push(Part {
+                name: Name::new(Kind::Surface, job.name.subject),
+                locate: Locate::Source(surface),
+                place: 0,
+            });
             // Each body its own part, keyed by its item's text alone (body_types.rs
             // `body_source`): an edit of one body re-parses and re-checks that one.
             // Its syntax errors are its record's alone. What it reads of its
@@ -1140,14 +1308,22 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
             for item in outline.items() {
                 if let Some(body) = checked_body(&outline, item) {
                     let name = body_name(job.name, &outline, item, text);
-                    parts.push(Part { name, locate: Locate::Source(crate::body_types::body_source(item.hash)), place: item.range.start });
+                    parts.push(Part {
+                        name,
+                        locate: Locate::Source(crate::body_types::body_source(item.hash)),
+                        place: item.range.start,
+                    });
                     bodies.push((item.range.start + body.start, item.range.start + body.end));
                 } else if expansion_entry(&outline, item, text) {
                     // An entry a macro takes, with no body of its own: its check covers the
                     // bodies its expansions write ([`expansion_entry`]), keyed by its text as
                     // a body is; what the expansion reads besides is in its read list.
                     let name = body_name(job.name, &outline, item, text);
-                    parts.push(Part { name, locate: Locate::Source(crate::body_types::body_source(item.hash)), place: item.range.start });
+                    parts.push(Part {
+                        name,
+                        locate: Locate::Source(crate::body_types::body_source(item.hash)),
+                        place: item.range.start,
+                    });
                 }
             }
             bodies.sort_unstable();
@@ -1163,11 +1339,20 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
             for (index, item) in outline.items().iter().enumerate() {
                 if crate::signature::is_signature_entry(&outline, item) {
                     let Ok(index) = u32::try_from(index) else {
-                        return Ok(Err(Why::Refused { what: "item index exceeds u32", rule: "blaze-cli work.rs" }));
+                        return Ok(Err(Why::Refused {
+                            what: "item index exceeds u32",
+                            rule: "blaze-cli work.rs",
+                        }));
                     };
                     let at = blaze_surface::ItemIndex(index);
                     let name = file.entry(&outline, item, text);
-                    parts.push(Part { name, locate: Locate::Source(crate::engine_heads::outline_head_source(&outline, at, text)), place: item.range.start });
+                    parts.push(Part {
+                        name,
+                        locate: Locate::Source(crate::engine_heads::outline_head_source(
+                            &outline, at, text,
+                        )),
+                        place: item.range.start,
+                    });
                 }
             }
             // Each lint unit its own part (lints.rs), when the command lints: keyed by its
@@ -1185,7 +1370,10 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
                     &outline,
                     text,
                     path,
-                    blaze_cli_lint::lints::LintFile::Verified { subject: file.subject(), digest: job.expect },
+                    blaze_cli_lint::lints::LintFile::Verified {
+                        subject: file.subject(),
+                        digest: job.expect,
+                    },
                     crate::lints::marks_for_file(text),
                     rules,
                     erased.handle(),
@@ -1206,23 +1394,48 @@ pub(crate) fn outline_file<A: Allocator + Copy>(cx: &Cx, root: &Dir<ReadWrite>, 
                 messages.extend_from_slice(outline.message(error).as_bytes());
                 findings.push((SYNTAX, error.range.start, error.range.end, at, messages.len()));
             }
-            let record = outline
-                .to_file_items(text, job.expect, erased.handle())
-                .map_err(|why| Unread::Text(match why {
-                    blaze_surface::BuildError::TooLarge { .. } => "an outline table exceeds its record limits",
-                    blaze_surface::BuildError::BadIndex { .. } => "an outline row refers to an invalid index",
-                    blaze_surface::BuildError::PastItem { .. } => "an outline byte range exceeds its item",
-                    blaze_surface::BuildError::Twice { .. } => "an outline has duplicate rows for a slot",
-                    blaze_surface::BuildError::Unknown { .. } => "an outline refers to a crate outside its graph",
-                    blaze_surface::BuildError::Disagrees { what, .. } => what,
-                }))?;
+            let record =
+                outline.to_file_items(text, job.expect, erased.handle()).map_err(|why| {
+                    Unread::Text(match why {
+                        blaze_surface::BuildError::TooLarge { .. } => {
+                            "an outline table exceeds its record limits"
+                        }
+                        blaze_surface::BuildError::BadIndex { .. } => {
+                            "an outline row refers to an invalid index"
+                        }
+                        blaze_surface::BuildError::PastItem { .. } => {
+                            "an outline byte range exceeds its item"
+                        }
+                        blaze_surface::BuildError::Twice { .. } => {
+                            "an outline has duplicate rows for a slot"
+                        }
+                        blaze_surface::BuildError::Unknown { .. } => {
+                            "an outline refers to a crate outside its graph"
+                        }
+                        blaze_surface::BuildError::Disagrees { what, .. } => what,
+                    })
+                })?;
             let payload = Payload::new(Vec::from_slice_in(&record, held));
             let out = parts_out(&parts);
             Ok(Ok(Record {
-                name: job.name, out, parts, findings, messages, payload, handed: Handed::None, paths, path_bytes,
-                outlined_text: std::sync::OnceLock::from(Some(crate::sweep::SourceSnapshot::verified(path, job.expect, text))),
-                reads: Vec::new_in(held), cells: Vec::new_in(held), body_facts: Vec::new_in(held),
-                covered: Vec::new_in(held), extras: Extras::none(), sidecars: std::vec::Vec::new(),
+                name: job.name,
+                out,
+                parts,
+                findings,
+                messages,
+                payload,
+                handed: Handed::None,
+                paths,
+                path_bytes,
+                outlined_text: std::sync::OnceLock::from(Some(
+                    crate::sweep::SourceSnapshot::verified(path, job.expect, text),
+                )),
+                reads: Vec::new_in(held),
+                cells: Vec::new_in(held),
+                body_facts: Vec::new_in(held),
+                covered: Vec::new_in(held),
+                extras: Extras::none(),
+                sidecars: std::vec::Vec::new(),
             }))
         }
     }
@@ -1233,8 +1446,12 @@ const BODY_DOMAIN: &str = "blaze-cli body check name 2";
 
 /// Whether `item` is a body's own entry: a `fn`, `const` or `static` with a body, under none:
 /// an item written inside a body is parsed with it, never twice. Its body range, entry-relative.
-pub(crate) fn checked_body(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item) -> Option<blaze_surface::Range> {
-    let holds = |kind: ItemKind| matches!(kind, ItemKind::Function | ItemKind::Const | ItemKind::Static);
+pub(crate) fn checked_body(
+    outline: &blaze_zir::file_items::Outline,
+    item: &blaze_surface::Item,
+) -> Option<blaze_surface::Range> {
+    let holds =
+        |kind: ItemKind| matches!(kind, ItemKind::Function | ItemKind::Const | ItemKind::Static);
     if !holds(item.kind()) {
         return None;
     }
@@ -1251,8 +1468,12 @@ pub(crate) fn checked_body(outline: &blaze_zir::file_items::Outline, item: &blaz
 }
 
 /// [`checked_body`] over an already-serialized [`blaze_surface::FileItemsView`].
-pub(crate) fn checked_body_view(view: blaze_surface::FileItemsView<'_>, item: &blaze_surface::Item) -> Option<blaze_surface::Range> {
-    let holds = |kind: ItemKind| matches!(kind, ItemKind::Function | ItemKind::Const | ItemKind::Static);
+pub(crate) fn checked_body_view(
+    view: blaze_surface::FileItemsView<'_>,
+    item: &blaze_surface::Item,
+) -> Option<blaze_surface::Range> {
+    let holds =
+        |kind: ItemKind| matches!(kind, ItemKind::Function | ItemKind::Const | ItemKind::Static);
     if !holds(item.kind()) {
         return None;
     }
@@ -1274,22 +1495,37 @@ pub(crate) fn checked_body_view(view: blaze_surface::FileItemsView<'_>, item: &b
 /// macro); a top-level `fn main`, which a blaze edition's root gives `std::main` unasked
 /// (D104; covered.rs `Root::Replaced`). A filter, never the answer: an entry it lets through
 /// whose expansions wrote nothing covers nothing more.
-pub(crate) fn may_expand(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> bool {
+pub(crate) fn may_expand(
+    outline: &blaze_zir::file_items::Outline,
+    item: &blaze_surface::Item,
+    text: &str,
+) -> bool {
     may_expand_attrs(outline.attrs(item).iter().copied(), item, text)
 }
 
 /// [`may_expand`] over an already-serialized [`blaze_surface::FileItemsView`].
-pub(crate) fn may_expand_view(view: blaze_surface::FileItemsView<'_>, item: &blaze_surface::Item, text: &str) -> bool {
+pub(crate) fn may_expand_view(
+    view: blaze_surface::FileItemsView<'_>,
+    item: &blaze_surface::Item,
+    text: &str,
+) -> bool {
     may_expand_attrs(view.attrs(item), item, text)
 }
 
-fn may_expand_attrs(mut attrs: impl Iterator<Item = blaze_surface::Attr>, item: &blaze_surface::Item, text: &str) -> bool {
+fn may_expand_attrs(
+    mut attrs: impl Iterator<Item = blaze_surface::Attr>,
+    item: &blaze_surface::Item,
+    text: &str,
+) -> bool {
     if let ItemDetail::MacroCall { path, .. } = item.detail {
         // An `include!`'s items are a file's, which is a part with its own bodies' parts
         // (`outline_file`'s `MacroCall` arm): its expansion writes no body this entry covers.
         return path.map_or(true, |call| !is_include(item.text(text, call)));
     }
-    if item.parent.is_none() && item.kind() == ItemKind::Function && item.name.map_or(false, |name| item.text(text, name) == "main") {
+    if item.parent.is_none()
+        && item.kind() == ItemKind::Function
+        && item.name.map_or(false, |name| item.text(text, name) == "main")
+    {
         return true;
     }
     // A `cfg_attr` may give a derive (`#[cfg_attr(feature = "serde", derive(Serialize))]`):
@@ -1299,8 +1535,10 @@ fn may_expand_attrs(mut attrs: impl Iterator<Item = blaze_surface::Attr>, item: 
             && match attr.kind {
                 blaze_surface::AttrKind::CfgAttr => true,
                 blaze_surface::AttrKind::Other => !inert_attribute(item.text(text, attr.range)),
-                blaze_surface::AttrKind::Doc | blaze_surface::AttrKind::Cfg
-                | blaze_surface::AttrKind::Path { .. } | blaze_surface::AttrKind::MacroExport => false,
+                blaze_surface::AttrKind::Doc
+                | blaze_surface::AttrKind::Cfg
+                | blaze_surface::AttrKind::Path { .. }
+                | blaze_surface::AttrKind::MacroExport => false,
             }
     })
 }
@@ -1310,21 +1548,56 @@ fn may_expand_attrs(mut attrs: impl Iterator<Item = blaze_surface::Attr>, item: 
 /// writes no item. `derive`, `test` and every path the crate resolves to a macro are not.
 fn inert_attribute(attr: &str) -> bool {
     const INERT: [&str; 30] = [
-        "allow", "warn", "deny", "forbid", "expect", "deprecated", "must_use", "inline", "cold", "track_caller", "no_mangle", "export_name", "link_section", "link_name", "link",
-        "used", "repr", "non_exhaustive", "automatically_derived", "macro_use", "doc", "path", "ignore", "should_panic", "target_feature", "naked", "no_link", "unsafe", "coverage",
+        "allow",
+        "warn",
+        "deny",
+        "forbid",
+        "expect",
+        "deprecated",
+        "must_use",
+        "inline",
+        "cold",
+        "track_caller",
+        "no_mangle",
+        "export_name",
+        "link_section",
+        "link_name",
+        "link",
+        "used",
+        "repr",
+        "non_exhaustive",
+        "automatically_derived",
+        "macro_use",
+        "doc",
+        "path",
+        "ignore",
+        "should_panic",
+        "target_feature",
+        "naked",
+        "no_link",
+        "unsafe",
+        "coverage",
         "debugger_visualizer",
     ];
     let inside = attr.trim_start_matches('#').trim_start().trim_start_matches('[').trim_start();
-    let end = inside.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).unwrap_or(inside.len());
+    let end = inside
+        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+        .unwrap_or(inside.len());
     let path = &inside[..end];
-    INERT.contains(&path) || ["rustfmt::", "clippy::", "diagnostic::", "rustc_"].iter().any(|tool| path.starts_with(tool))
+    INERT.contains(&path)
+        || ["rustfmt::", "clippy::", "diagnostic::", "rustc_"]
+            .iter()
+            .any(|tool| path.starts_with(tool))
 }
 
 /// Whether `item` is a macro call written directly inside an `impl` or `trait` block (which itself
 /// stands in modules only): its `BodyCheck` covers the methods/consts that macro call writes into
 /// the container (`body_types/covered.rs` `written_by`), while the container's `Signature` still
 /// owns their heads (`signature.rs` `covering_entry`).
-fn is_member_macro_call(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item) -> bool {
+fn is_member_macro_call(
+    outline: &blaze_zir::file_items::Outline,
+    item: &blaze_surface::Item,
+) -> bool {
     if item.kind() != ItemKind::MacroCall {
         return false;
     }
@@ -1349,14 +1622,23 @@ fn is_member_macro_call(outline: &blaze_zir::file_items::Outline, item: &blaze_s
 /// module-level macro call, a macro call directly inside a module-level `impl` or `trait` block,
 /// or an item a derive or an attribute takes ([`may_expand`]), where its `Signature` (or its
 /// container's `Signature`) covers the heads they write (signature.rs `is_signature_entry`).
-pub(crate) fn expansion_entry(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> bool {
+pub(crate) fn expansion_entry(
+    outline: &blaze_zir::file_items::Outline,
+    item: &blaze_surface::Item,
+    text: &str,
+) -> bool {
     checked_body(outline, item).is_none()
-        && (crate::signature::is_signature_entry(outline, item) || is_member_macro_call(outline, item))
+        && (crate::signature::is_signature_entry(outline, item)
+            || is_member_macro_call(outline, item))
         && may_expand(outline, item, text)
 }
 
 /// [`expansion_entry`] over an already-serialized [`blaze_surface::FileItemsView`].
-pub(crate) fn expansion_entry_view(view: blaze_surface::FileItemsView<'_>, item: &blaze_surface::Item, text: &str) -> bool {
+pub(crate) fn expansion_entry_view(
+    view: blaze_surface::FileItemsView<'_>,
+    item: &blaze_surface::Item,
+    text: &str,
+) -> bool {
     let in_modules_only = |mut parent: Option<blaze_surface::ItemIndex>| {
         while let Some(at) = parent {
             let Some(up) = view.item(at) else { return false };
@@ -1369,7 +1651,8 @@ pub(crate) fn expansion_entry_view(view: blaze_surface::FileItemsView<'_>, item:
     };
     let is_sig = if let Some(up) = item.parent.and_then(|parent| view.item(parent)).filter(|up| {
         (item.kind() == ItemKind::Function && up.item.kind() == ItemKind::Impl)
-            || (item.kind() == ItemKind::MacroCall && matches!(up.item.kind(), ItemKind::Impl | ItemKind::Trait))
+            || (item.kind() == ItemKind::MacroCall
+                && matches!(up.item.kind(), ItemKind::Impl | ItemKind::Trait))
     }) {
         in_modules_only(up.item.parent)
     } else {
@@ -1400,7 +1683,12 @@ pub(crate) fn expansion_entry_view(view: blaze_surface::FileItemsView<'_>, item:
 /// 2026-11-17, so two unnamed siblings with different heads (`write_p!();` beside `write_q!();`,
 /// each with disambiguator 0) had ONE name, and the bodies stage kept one of the two calls'
 /// tasks and dropped the other without a word (`two_macro_calls_side_by_side_are_two_bodies`).
-pub(crate) fn body_name(file: Name, outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> Name {
+pub(crate) fn body_name(
+    file: Name,
+    outline: &blaze_zir::file_items::Outline,
+    item: &blaze_surface::Item,
+    text: &str,
+) -> Name {
     body_name_from_chain(file, blaze_zir::item_chain(outline, item, text))
 }
 
@@ -1418,7 +1706,11 @@ const CHAIN_DOMAIN: &str = "blaze-cli item chain 2";
 /// chain up to the file (each kind, name as written and disambiguator), as [`body_name`] names
 /// a body. A record that places a finding in an item holds this and the range from the item's
 /// start; the printer finds the item's start in the file as it is today ([`item_by_chain`]).
-pub(crate) fn item_chain(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> u64 {
+pub(crate) fn item_chain(
+    outline: &blaze_zir::file_items::Outline,
+    item: &blaze_surface::Item,
+    text: &str,
+) -> u64 {
     // The one chain (blaze-zir chain.rs, with an unnamed entry's head), under this
     // record's own domain and cut to the 64 bits a placed finding holds.
     chain_word(blaze_zir::item_chain(outline, item, text))
@@ -1427,7 +1719,10 @@ pub(crate) fn item_chain(outline: &blaze_zir::file_items::Outline, item: &blaze_
 /// [`item_chain`] of a STORED outline's entry `at` (signature.rs `stored_chain`: the same chain
 /// over the record's columns): what a lint job reads, handed its planner's outline record and
 /// never outlining the file again (engine_lints.rs `lint_text`).
-pub(crate) fn stored_item_chain(view: blaze_surface::FileItemsView<'_>, at: blaze_surface::ItemIndex) -> u64 {
+pub(crate) fn stored_item_chain(
+    view: blaze_surface::FileItemsView<'_>,
+    at: blaze_surface::ItemIndex,
+) -> u64 {
     chain_word(crate::signature::stored_chain(view, at))
 }
 
@@ -1446,13 +1741,28 @@ fn chain_word(chain: blaze_ids::ContentId) -> u64 {
 }
 
 /// The range today of the first item of `outline` whose [`item_chain`] is `chain`.
-pub(crate) fn item_by_chain(outline: &blaze_zir::file_items::Outline, text: &str, chain: u64) -> Option<blaze_surface::Range> {
-    outline.items().iter().find(|item| item_chain(outline, item, text) == chain).map(|item| item.range)
+pub(crate) fn item_by_chain(
+    outline: &blaze_zir::file_items::Outline,
+    text: &str,
+    chain: u64,
+) -> Option<blaze_surface::Range> {
+    outline
+        .items()
+        .iter()
+        .find(|item| item_chain(outline, item, text) == chain)
+        .map(|item| item.range)
 }
 
 /// The innermost item of `outline` whose range holds `offset`.
-pub(crate) fn item_holding<'o>(outline: &'o blaze_zir::file_items::Outline, offset: u32) -> Option<&'o blaze_surface::Item> {
-    outline.items().iter().filter(|item| item.range.start <= offset && offset < item.range.end).min_by_key(|item| item.range.end - item.range.start)
+pub(crate) fn item_holding<'o>(
+    outline: &'o blaze_zir::file_items::Outline,
+    offset: u32,
+) -> Option<&'o blaze_surface::Item> {
+    outline
+        .items()
+        .iter()
+        .filter(|item| item.range.start <= offset && offset < item.range.end)
+        .min_by_key(|item| item.range.end - item.range.start)
 }
 
 /// Why an outline did not come: a file it could not take as text (its task fails), or a path
@@ -1460,8 +1770,7 @@ pub(crate) fn item_holding<'o>(outline: &'o blaze_zir::file_items::Outline, offs
 /// `CliError`, so it crosses back from a pool worker.
 pub(crate) enum Unread {
     Text(&'static str),
-    Path(bstd::path::PathError),
-    Fs(bstd::fs::FsError),
+    Fs(std::io::Error),
     /// The bytes read are not the content id the task's key holds (`verified_text`): the task
     /// fails `Why::Changed`, puts nothing, and the command's answer is refused naming the file.
     Changed,
@@ -1473,32 +1782,36 @@ pub(crate) enum Unread {
 /// no retry (rule 3).
 fn verified_text<'b>(job: &Job<'_>, bytes: &'b [u8]) -> Result<&'b str, Unread> {
     let id = |read: &[u8]| ContentId::of(crate::sweep::FILE_DOMAIN, read);
-    let verified = blaze_drive::verified::verify(job.name, bytes, job.expect, id, blaze_drive::verified::Plant::None).map_err(|_| Unread::Changed)?;
-    core::str::from_utf8(verified.bytes()).map_err(|why| Unread::Text(match why.error_len() {
-        None => "a source file ends in an incomplete UTF-8 sequence",
-        Some(_) => "a source file contains an invalid UTF-8 sequence",
-    }))
+    let verified = blaze_drive::verified::verify(
+        job.name,
+        bytes,
+        job.expect,
+        id,
+        blaze_drive::verified::Plant::None,
+    )
+    .map_err(|_| Unread::Changed)?;
+    core::str::from_utf8(verified.bytes()).map_err(|why| {
+        Unread::Text(match why.error_len() {
+            None => "a source file ends in an incomplete UTF-8 sequence",
+            Some(_) => "a source file contains an invalid UTF-8 sequence",
+        })
+    })
 }
 
 impl From<Unread> for CliError {
     fn from(error: Unread) -> CliError {
         match error {
-            Unread::Path(error) => CliError::Path(error),
             Unread::Fs(error) => CliError::Fs(error),
             Unread::Text(what) => CliError::Text { what },
-            Unread::Changed => CliError::Text { what: "a file changed while the command ran; run again" },
+            Unread::Changed => {
+                CliError::Text { what: "a file changed while the command ran; run again" }
+            }
         }
     }
 }
 
-impl From<bstd::path::PathError> for Unread {
-    fn from(error: bstd::path::PathError) -> Unread {
-        Unread::Path(error)
-    }
-}
-
-impl From<bstd::fs::FsError> for Unread {
-    fn from(error: bstd::fs::FsError) -> Unread {
+impl From<std::io::Error> for Unread {
+    fn from(error: std::io::Error) -> Unread {
         Unread::Fs(error)
     }
 }
@@ -1507,7 +1820,8 @@ impl From<bstd::fs::FsError> for Unread {
 pub(crate) fn parts_out(parts: &[Part]) -> ContentId {
     let mut h = blaze_ids::Hasher::new(OUT_DOMAIN);
     for part in parts {
-        h.update(&[u8::try_from(part.name.kind.index()).unwrap_or(u8::MAX)]).update(&part.name.subject.0);
+        h.update(&[u8::try_from(part.name.kind.index()).unwrap_or(u8::MAX)])
+            .update(&part.name.subject.0);
         match part.locate {
             Locate::Source(id) => h.update(&[0]).update(&id.0),
             Locate::File { edition } => h.update(&[1, edition]),
@@ -1614,12 +1928,19 @@ fn is_include(call: &str) -> bool {
 /// `Unlisted`). Debt: the part is opened as a `#[path]` file is, so a `mod x;` line INSIDE an
 /// included file is looked for beside it, where rustc looks from the including module's
 /// directory; the names step's read of the other place is then `Unlisted`, never quiet.
-fn included_file<'f>(path: &str, call: &str, input: &str, frame: &'f Frame) -> Option<Result<GuardedVec<u8>, &'static str>> {
+fn included_file<'f>(
+    path: &str,
+    call: &str,
+    input: &str,
+    frame: &'f Frame,
+) -> Option<Result<GuardedVec<u8>, &'static str>> {
     if !is_include(call) {
         return None;
     }
     let input = input.trim();
-    let inner = [('(', ')'), ('[', ']'), ('{', '}')].iter().find_map(|(open, close)| input.strip_prefix(*open)?.strip_suffix(*close));
+    let inner = [('(', ')'), ('[', ']'), ('{', '}')]
+        .iter()
+        .find_map(|(open, close)| input.strip_prefix(*open)?.strip_suffix(*close));
     let literal = inner.unwrap_or(input).trim();
     let literal = literal.strip_suffix(',').unwrap_or(literal).trim_end();
     if !(literal.starts_with('"') || literal.starts_with("r\"") || literal.starts_with("r#")) {
@@ -1642,11 +1963,17 @@ fn path_literal<'f>(literal: &str, frame: &'f Frame) -> Result<GuardedVec<u8>, &
     if let Some(raw) = literal.strip_prefix('r') {
         let hashes = raw.len() - raw.trim_start_matches('#').len();
         let body = raw[hashes..].strip_prefix('"').ok_or("a `#[path]` that is no string")?;
-        let body = body.strip_suffix(&raw[..hashes]).and_then(|b| b.strip_suffix('"')).ok_or("a `#[path]` that is no string")?;
+        let body = body
+            .strip_suffix(&raw[..hashes])
+            .and_then(|b| b.strip_suffix('"'))
+            .ok_or("a `#[path]` that is no string")?;
         out.extend_from_slice(body.as_bytes());
         return Ok(out);
     }
-    let body = literal.strip_prefix('"').and_then(|b| b.strip_suffix('"')).ok_or("a `#[path]` that is no string")?;
+    let body = literal
+        .strip_prefix('"')
+        .and_then(|b| b.strip_suffix('"'))
+        .ok_or("a `#[path]` that is no string")?;
     let mut chars = body.chars();
     while let Some(c) = chars.next() {
         let c = match c {
@@ -1658,7 +1985,11 @@ fn path_literal<'f>(literal: &str, frame: &'f Frame) -> Result<GuardedVec<u8>, &
                 Some('r') => '\r',
                 Some('t') => '\t',
                 Some('0') => '\0',
-                Some(_) | None => return Err("a `#[path]` with a `\\x`, `\\u` or line-continuing escape, which blaze does not read yet"),
+                Some(_) | None => {
+                    return Err(
+                        "a `#[path]` with a `\\x`, `\\u` or line-continuing escape, which blaze does not read yet",
+                    );
+                }
             },
             c => c,
         };
@@ -1702,7 +2033,11 @@ fn join(out: &mut GuardedVec<u8>, rel: &[u8]) -> Result<(), &'static str> {
 /// included file above the checkout root), normalizing `.` and `..` lexically and preserving
 /// leading `..` segments that climb above the checkout root (issue #1638). Refuses absolute
 /// paths and paths that leave no filename beneath the reached ancestor.
-fn join_allow_above<'f>(dir: &[u8], literal: &str, frame: &'f Frame) -> Result<GuardedVec<u8>, &'static str> {
+fn join_allow_above<'f>(
+    dir: &[u8],
+    literal: &str,
+    frame: &'f Frame,
+) -> Result<GuardedVec<u8>, &'static str> {
     let rel = path_literal(literal, frame)?;
     if rel.first() == Some(&b'/') {
         return Err("an absolute include path");
@@ -1748,33 +2083,33 @@ fn push_segment(out: &mut GuardedVec<u8>, segment: &str) {
 
 #[cfg(test)]
 mod tests {
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::{TASK_FRAME, Tag};
-    use bstd::test::BUDGET;
+    use blaze_mem::Tag;
 
     use super::{
-        ContentId, Edition, Failures, Frame, Global, Handed, ItemDetail, Job, Kind, Name, Path, Record,
-        SAME_SHOWN, Segment, TaskFailure, Unread, Why, failed_notes, module_file, outline_file,
+        ContentId, Edition, Failures, Frame, Global, Handed, ItemDetail, Job, Kind, Name, Path,
+        Record, SAME_SHOWN, Segment, TaskFailure, Unread, Why, failed_notes, module_file,
+        outline_file,
     };
 
     #[test]
     fn changed_binary_include_cannot_publish_under_the_swept_digest() {
-        use bstd::fs::{Content, Durable};
-        let io = Io::simulated(SimWorld::new(198, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).unwrap_or_else(|e| panic!("root context: {e:?}"));
-        let fs = io.need_fs().unwrap_or_else(|e| panic!("files: {e:?}"));
-        let workspace = Path::new("ws").unwrap_or_else(|e| panic!("path: {e:?}"));
-        let root = fs.open_dir(&cx, &workspace).unwrap_or_else(|e| panic!("workspace: {e:?}"));
+        let dir = tempfile::tempdir_in(".").expect("workspace");
+        let root = dir.path();
         let slot = "asset.bin";
-        let path = Path::new(slot).unwrap_or_else(|e| panic!("file path: {e:?}"));
-        root.publish(&cx, &path, Content::bytes(b"\xff"), Durable::No).unwrap_or_else(|e| panic!("write binary: {e:?}"));
+        let path = root.join(slot);
+        std::fs::write(&path, b"\xff").expect("write binary");
         let job = Job {
-            name: Name::file(slot.as_bytes()), slot, flags: 0, edition: blaze_drive::record::DATA_FILE,
-            expect: crate::data_include::data_out(b"\xff"), lints: None,
+            name: Name::file(slot.as_bytes()),
+            slot,
+            flags: 0,
+            edition: blaze_drive::record::DATA_FILE,
+            expect: crate::data_include::data_out(b"\xff"),
+            lints: None,
         };
-        assert!(matches!(outline_file(&cx, &root, &job, cx.frame(), Global), Ok(Ok(_))));
-        root.publish(&cx, &path, Content::bytes(b"\xfe"), Durable::No).unwrap_or_else(|e| panic!("change binary: {e:?}"));
-        assert!(matches!(outline_file(&cx, &root, &job, cx.frame(), Global), Err(Unread::Changed)));
+        let frame = Frame::new(Tag::Other).expect("scratch frame");
+        assert!(matches!(outline_file(root, &job, &frame, Global), Ok(Ok(_))));
+        std::fs::write(&path, b"\xfe").expect("change binary");
+        assert!(matches!(outline_file(root, &job, &frame, Global), Err(Unread::Changed)));
     }
 
     #[test]
@@ -1783,7 +2118,9 @@ mod tests {
         let text = "pub fn answer() -> u32 { 42 }";
         let digest = ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
         let outline = blaze_zir::file_items::outline(text, Edition::E2021, heap.alloc());
-        let encoded = outline.to_file_items(text, digest, heap.alloc()).unwrap_or_else(|e| panic!("encode FileItems: {e:?}"));
+        let encoded = outline
+            .to_file_items(text, digest, heap.alloc())
+            .unwrap_or_else(|e| panic!("encode FileItems: {e:?}"));
         let mut record = Record::new_in(Name::file(b"src/lib.rs"), Global);
         record.payload.extend_from_slice(&encoded);
         for _ in 0..3 {
@@ -1791,7 +2128,8 @@ mod tests {
         }
         assert_eq!(record.payload.validations(), 1);
 
-        let frame = Frame::with_reserve(1 << 20, Tag::Other).unwrap_or_else(|e| panic!("copy frame: {e:?}"));
+        let frame = Frame::with_reserve(1 << 20, Tag::Other)
+            .unwrap_or_else(|e| panic!("copy frame: {e:?}"));
         let mut copy = record.clone_in(&frame).unwrap_or_else(|e| panic!("copy record: {e:?}"));
         assert_eq!(copy.payload.validations(), 0);
         assert!(matches!(copy.file_items(), Ok(Ok(view)) if view.file() == digest));
@@ -1822,7 +2160,11 @@ mod tests {
     /// The `at`th generated id: distinct for each `at`.
     fn id(at: usize, salt: u8) -> ContentId {
         let mut id = [salt; 32];
-        id[..8].copy_from_slice(&u64::try_from(at).unwrap_or_else(|e| panic!("generated id fits u64: {e:?}")).to_le_bytes());
+        id[..8].copy_from_slice(
+            &u64::try_from(at)
+                .unwrap_or_else(|e| panic!("generated id fits u64: {e:?}"))
+                .to_le_bytes(),
+        );
         ContentId(id)
     }
 
@@ -1836,17 +2178,27 @@ mod tests {
     /// its mark grows past zero; drop the count in `failed_notes` and 1,000 lines come out.
     #[test]
     fn failed_tasks_keep_their_words_on_the_heap() {
-        let command = Frame::with_reserve(TASK_FRAME, Tag::Other).unwrap_or_else(|e| panic!("the command's frame: {e:?}"));
+        let command =
+            Frame::new(Tag::Other).unwrap_or_else(|e| panic!("the command's frame: {e:?}"));
         let mut failed = Failures::new_in(blaze_own::testing::heap().alloc());
-        let words: std::vec::Vec<std::string::String> = (0..1_000).map(|at| format!("its words {at}")).collect();
+        let words: std::vec::Vec<std::string::String> =
+            (0..1_000).map(|at| format!("its words {at}")).collect();
         for (at, words) in words.iter().enumerate() {
-            let failure = TaskFailure { name: Name::new(Kind::BodyCheck, id(at, 1)), why: Why::NotBuilt };
-            failed.keep(failure, Some(b"src/lib.rs"), Some(words.as_str())).unwrap_or_else(|e| panic!("the heap takes a failure: {e:?}"));
+            let failure =
+                TaskFailure { name: Name::new(Kind::BodyCheck, id(at, 1)), why: Why::NotBuilt };
+            failed
+                .keep(failure, Some(b"src/lib.rs"), Some(words.as_str()))
+                .unwrap_or_else(|e| panic!("the heap takes a failure: {e:?}"));
         }
         drop(words);
         assert_eq!(failed.len(), 1_000);
-        assert_eq!(failed.get(999).and_then(|kept| kept.detail), Some("its words 999"), "the words outlive the task's own");
-        let lines = Frame::with_reserve(1 << 20, Tag::Other).unwrap_or_else(|e| panic!("the drawing's frame: {e:?}"));
+        assert_eq!(
+            failed.get(999).and_then(|kept| kept.detail),
+            Some("its words 999"),
+            "the words outlive the task's own"
+        );
+        let lines = Frame::with_reserve(1 << 20, Tag::Other)
+            .unwrap_or_else(|e| panic!("the drawing's frame: {e:?}"));
         let mut said = std::vec::Vec::new();
         failed_notes(&failed, &lines, &mut |line| {
             said.push(std::string::String::from(line));
@@ -1855,22 +2207,33 @@ mod tests {
         .unwrap_or_else(|e| panic!("the notes: {e:?}"));
         assert_eq!(said.len(), SAME_SHOWN + 1, "{said:#?}");
         for (at, line) in said.iter().take(SAME_SHOWN).enumerate() {
-            assert!(line.starts_with("a task failed in src/lib.rs: ") && line.ends_with(&format!(": its words {at}")), "{line}");
+            assert!(
+                line.starts_with("a task failed in src/lib.rs: ")
+                    && line.ends_with(&format!(": its words {at}")),
+                "{line}"
+            );
         }
         assert_eq!(said[SAME_SHOWN], "and 996 more task(s) failed the same way");
-        let failure = TaskFailure { name: Name::new(Kind::BodyCheck, id(1_000, 1)), why: Why::NotBuilt };
-        failed.keep(failure, Some(b"src/\xff.rs"), Some("still visible")).unwrap_or_else(|e| panic!("keep a byte path: {e:?}"));
-        let Some(last) = failed.iter().last() else { panic!("missing failure with unprintable path") };
+        let failure =
+            TaskFailure { name: Name::new(Kind::BodyCheck, id(1_000, 1)), why: Why::NotBuilt };
+        failed
+            .keep(failure, Some(b"src/\xff.rs"), Some("still visible"))
+            .unwrap_or_else(|e| panic!("keep a byte path: {e:?}"));
+        let Some(last) = failed.iter().last() else {
+            panic!("missing failure with unprintable path")
+        };
         assert_eq!(last.path, None);
         assert_eq!(last.detail, Some("still visible"));
         assert_eq!(command.peak(), 0, "the command's frame took a failed task's bytes");
     }
 
     /// Each `mod x;` of `text`, at `path`, to the file it names or the refusal.
-    fn named(path: &str, owns_dir: bool, text: &str) -> std::vec::Vec<Result<std::string::String, &'static str>> {
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).unwrap_or_else(|e| panic!("a root context: {e:?}"));
-        let frame = cx.frame();
+    fn named(
+        path: &str,
+        owns_dir: bool,
+        text: &str,
+    ) -> std::vec::Vec<Result<std::string::String, &'static str>> {
+        let frame = &Frame::new(Tag::Other).expect("frame");
         let erased = blaze_own::Erased::new(frame);
         let outline = blaze_zir::file_items::outline(text, Edition::E2024, erased.handle());
         let mut out = std::vec::Vec::new();
@@ -1882,7 +2245,10 @@ mod tests {
                 Some(attr) => Segment::Attr(item.text(text, attr)),
             };
             let file = module_file(path, owns_dir, text, &outline, item, segment, frame);
-            out.push(file.map(|file| std::string::String::from_utf8(file.as_slice().to_vec()).unwrap_or_else(|e| panic!("UTF-8: {e:?}"))));
+            out.push(file.map(|file| {
+                std::string::String::from_utf8(file.as_slice().to_vec())
+                    .unwrap_or_else(|e| panic!("UTF-8: {e:?}"))
+            }));
         }
         out
     }
@@ -1896,19 +2262,41 @@ mod tests {
         let root = "mod a;\n#[path = \"b_file.rs\"] mod b;\nmod inl { mod c; #[path = \"d.rs\"] mod d; }\n\
                     #[path = \"x\"] mod px { mod e; }\n#[path = r\"../top.rs\"] mod f;\n#[path = \"sub\\\\g.rs\"] mod g;\n";
         let found = named("src/lib.rs", true, root);
-        let want: [Result<&str, &str>; 7] =
-            [Ok("src/a.rs"), Ok("src/b_file.rs"), Ok("src/inl/c.rs"), Ok("src/inl/d.rs"), Ok("src/x/e.rs"), Ok("top.rs"), Ok("src/sub\\g.rs")];
-        assert_eq!(found.iter().map(|r| r.as_deref().map_err(|e| *e)).collect::<std::vec::Vec<_>>(), want);
+        let want: [Result<&str, &str>; 7] = [
+            Ok("src/a.rs"),
+            Ok("src/b_file.rs"),
+            Ok("src/inl/c.rs"),
+            Ok("src/inl/d.rs"),
+            Ok("src/x/e.rs"),
+            Ok("top.rs"),
+            Ok("src/sub\\g.rs"),
+        ];
+        assert_eq!(
+            found.iter().map(|r| r.as_deref().map_err(|e| *e)).collect::<std::vec::Vec<_>>(),
+            want
+        );
 
-        let module = "mod a;\n#[path = \"p.rs\"] mod b;\nmod i { #[path = \"q.rs\"] mod c; mod d; }\n";
+        let module =
+            "mod a;\n#[path = \"p.rs\"] mod b;\nmod i { #[path = \"q.rs\"] mod c; mod d; }\n";
         let found = named("src/x.rs", false, module);
-        let want: [Result<&str, &str>; 4] = [Ok("src/x/a.rs"), Ok("src/p.rs"), Ok("src/x/i/q.rs"), Ok("src/x/i/d.rs")];
-        assert_eq!(found.iter().map(|r| r.as_deref().map_err(|e| *e)).collect::<std::vec::Vec<_>>(), want);
+        let want: [Result<&str, &str>; 4] =
+            [Ok("src/x/a.rs"), Ok("src/p.rs"), Ok("src/x/i/q.rs"), Ok("src/x/i/d.rs")];
+        assert_eq!(
+            found.iter().map(|r| r.as_deref().map_err(|e| *e)).collect::<std::vec::Vec<_>>(),
+            want
+        );
 
         let found = named("src/y/mod.rs", true, "mod a;\n");
-        assert_eq!(found.iter().map(|r| r.as_deref().map_err(|e| *e)).collect::<std::vec::Vec<_>>(), [Ok("src/y/a.rs")]);
+        assert_eq!(
+            found.iter().map(|r| r.as_deref().map_err(|e| *e)).collect::<std::vec::Vec<_>>(),
+            [Ok("src/y/a.rs")]
+        );
 
-        let found = named("src/lib.rs", true, "#[path = \"../../z.rs\"] mod z;\n#[path = \"/etc/z.rs\"] mod w;\n");
+        let found = named(
+            "src/lib.rs",
+            true,
+            "#[path = \"../../z.rs\"] mod z;\n#[path = \"/etc/z.rs\"] mod w;\n",
+        );
         assert!(found[0].as_ref().is_err_and(|e| e.contains("climbs out")), "{found:?}");
         assert!(found[1].as_ref().is_err_and(|e| e.contains("absolute")), "{found:?}");
     }

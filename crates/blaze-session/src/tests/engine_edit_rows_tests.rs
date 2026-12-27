@@ -13,12 +13,9 @@
 //! A child of main.rs's tests: its helpers are theirs, and engine_check_tests.rs's are named from
 //! there. Every fixture text is a `&'static str` (made by `concat!`), so no line here allocates.
 
-use super::{
-    BUDGET, Content, Durable, Io, Limits, MANIFEST, Path, Phases, SHELF_CFG, SimWorld, TASK_FRAME, engine_check,
-    graph, stdout, toolchain, write,
-};
+use super::{MANIFEST, SHELF_CFG, engine_check, graph, toolchain};
 
-use super::engine_check_tests::{entries, engine_opts, opts};
+use super::engine_check_tests::{TestWorld, entries, engine_opts, opts, stdout_world as stdout, write_world as write};
 use blaze_engine::Stage;
 
 /// What one request listed, printed (its closing line dropped) and counted.
@@ -29,7 +26,7 @@ pub(super) struct Answer {
 }
 
 /// One `engine-check` request on 2 workers, from the stored answer unless `fresh`.
-pub(super) fn request(io: &Io, fresh: bool) -> Answer {
+pub(super) fn request(io: &TestWorld, fresh: bool) -> Answer {
     let before = stdout(io).len();
     let (ids, checked) = engine_opts(io, lang_opts(io, fresh));
     let text = stdout(io).split_off(before);
@@ -40,7 +37,7 @@ pub(super) fn request(io: &Io, fresh: bool) -> Answer {
 
 /// One engine-check request with a head read plant, for a row's causal control: on the same
 /// lang-item shelf as [`request`], so the control differs from its row by the plant alone.
-fn request_with_head_plant(io: &Io, fresh: bool, plant: crate::engine_heads::ListingsPlant) -> Answer {
+fn request_with_head_plant(io: &TestWorld, fresh: bool, plant: crate::engine_heads::ListingsPlant) -> Answer {
     let mut options = lang_opts(io, fresh);
     options.head_jobs.listings = plant;
     let before = stdout(io).len();
@@ -52,33 +49,26 @@ fn request_with_head_plant(io: &Io, fresh: bool, plant: crate::engine_heads::Lis
 }
 
 /// The edit-rows fixture's toolchain, with the lang items needed to check borrows of its ADTs.
-fn lang_opts(io: &Io, fresh: bool) -> engine_check::Opts<'static> {
+fn lang_opts<'a>(io: &'a TestWorld, fresh: bool) -> engine_check::Opts<'a> {
     let mut options = opts(io, 2, fresh);
     let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, options.heap.alloc());
     for (name, bytes) in files {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("fixture shelf write context");
-        let path = Path::new(&format!("h/{}/{name}", toolchain::SHELF)).expect("fixture shelf path");
-        io.need_fs().expect("files").root().publish(&cx, &path, Content::bytes(&bytes), Durable::No).expect("write fixture shelf");
+        let path = io.home().join(toolchain::SHELF).join(name);
+        std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
+        std::fs::write(path, bytes).expect("write fixture shelf");
     }
     options.toolchain = id;
     options
 }
 
 /// `blaze why <target>` using the same lang-item shelf as [`request`].
-pub(super) fn why(io: &Io, target: &str) -> std::string::String {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("open checkout")).expect("open checkout");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = Phases::new(io.need_clock().expect("clock"));
-    let before = stdout(io).len();
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    if let Err(error) = crate::engine_kept_tests::explain(&cx, &fs, &host, &mut rng, &root, &lang_opts(io, false), target, &mut phases, &out, &err) {
+pub(super) fn why(io: &TestWorld, target: &str) -> std::string::String {
+    let mut out = std::vec::Vec::new();
+    let mut err = std::vec::Vec::new();
+    if let Err(error) = crate::engine_kept_tests::explain(io.root(), &lang_opts(io, false), target, &mut out, &mut err) {
         panic!("why {target} answers: {error:?}");
     }
-    stdout(io).split_off(before)
+    std::string::String::from_utf8(out).expect("why prints UTF-8")
 }
 
 /// The tasks of `stage` entered by one request.
@@ -122,7 +112,7 @@ fn same_lines(one: &[std::string::String], other: &[std::string::String]) -> boo
 /// The oracle: two requests gave one answer (findings listed, printed finding and note lines,
 /// status).
 fn same_answer(now: &Answer, fresh: &Answer) -> bool {
-    now.ids == fresh.ids && same_lines(&now.lines, &fresh.lines) && now.checked.status.0 == fresh.checked.status.0
+    now.ids == fresh.ids && same_lines(&now.lines, &fresh.lines) && now.checked.status == fresh.checked.status
 }
 
 /// At most 300 characters of `line`, for a message.
@@ -145,9 +135,9 @@ impl core::fmt::Display for Difference<'_> {
             "parts that differ: ids {}, lines {}, status {} (incremental {}, fresh {})",
             now.ids != fresh.ids,
             !same_lines(&now.lines, &fresh.lines),
-            now.checked.status.0 != fresh.checked.status.0,
-            now.checked.status.0,
-            fresh.checked.status.0
+            now.checked.status != fresh.checked.status,
+            now.checked.status,
+            fresh.checked.status
         )?;
         writeln!(f, "answer lines: incremental {}, fresh {}; ids: incremental {}, fresh {}", answer_lines(&now.lines).count(), answer_lines(&fresh.lines).count(), now.ids.len(), fresh.ids.len())?;
         for (at, id) in now.ids.iter().enumerate() {
@@ -199,7 +189,7 @@ const COVERAGE_NOTE: &str = "note: NOT checked: ";
 /// Whether `now` is `fresh` but for [`COVERAGE_NOTE`] lines only `fresh` printed (one at least).
 fn missing_coverage_only(now: &Answer, fresh: &Answer) -> bool {
     now.ids == fresh.ids
-        && now.checked.status.0 == fresh.checked.status.0
+        && now.checked.status == fresh.checked.status
         && only_in(&now.lines, &fresh.lines).next().is_none()
         && only_in(&fresh.lines, &now.lines).next().is_some()
         && only_in(&fresh.lines, &now.lines).all(|line| line.starts_with(COVERAGE_NOTE))
@@ -207,7 +197,7 @@ fn missing_coverage_only(now: &Answer, fresh: &Answer) -> bool {
 
 /// The row after an edit: runs a FRESH request on the edited files (call it after every `why`
 /// probe: the fresh request writes a new stored answer), prints the row, and asserts `oracle`.
-pub(super) fn settle(io: &Io, name: &str, now: &Answer, oracle: Oracle) -> Row {
+pub(super) fn settle(io: &TestWorld, name: &str, now: &Answer, oracle: Oracle) -> Row {
     let fresh = request(io, true);
     let c = &now.checked;
     let row = Row { outlines: entered(c, Stage::Outlines), names: entered(c, Stage::Names), heads: entered(c, Stage::Heads), bodies: entered(c, Stage::Bodies) };
@@ -248,7 +238,7 @@ pub(super) enum Seen {
 }
 
 /// [`Seen`] of the body `target` (`<file>::<item chain>`), printed with `why`'s first line.
-pub(super) fn seen(io: &Io, row: &str, target: &str) -> Seen {
+pub(super) fn seen(io: &TestWorld, row: &str, target: &str) -> Seen {
     let said = why(io, target);
     let first = said.lines().next().unwrap_or("");
     println!("row {row}: why {target}: {first}");
@@ -360,8 +350,8 @@ fn c_lib_moved() -> std::string::String {
 pub(super) const C_MODULE: &str ="pub struct Count {\n    pub n: u32,\n}\n\npub trait Bump {\n    fn bump(&self) -> u32;\n}\n\nimpl Bump for Count {\n    fn bump(&self) -> u32 {\n        self.n + 1\n    }\n}\n\npub fn start() -> u32 {\n    0\n}\n\npub fn measured() -> u32 {\n    b::wrap::Measure::measure(&b::wrap::Boxed { inner: 2 })\n}\n";
 
 /// The fixture's world, with `a/src/lib.rs` as `a_lib`.
-pub(super) fn world(a_lib: &str) -> Io {
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
+pub(super) fn world(a_lib: &str) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "a/Cargo.toml", A_MANIFEST);
     write(&io, "a/src/lib.rs", a_lib);
@@ -375,15 +365,13 @@ pub(super) fn world(a_lib: &str) -> Io {
     io
 }
 
-fn remove(io: &Io, path: &str) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    root.remove(&cx, &Path::new(path).expect("a path"), Durable::No).expect("remove");
+fn remove(io: &TestWorld, path: &str) {
+    std::fs::remove_file(io.root().join(path)).expect("remove fixture file");
 }
 
 /// The cold request: no stored answer, every task planned is entered. Printed, for the rows'
 /// context (which bodies the fixture checks clean, which carry a note).
-pub(super) fn cold(io: &Io, name: &str) -> Answer {
+pub(super) fn cold(io: &TestWorld, name: &str) -> Answer {
     let first = request(io, false);
     let c = &first.checked;
     println!(
@@ -395,7 +383,7 @@ pub(super) fn cold(io: &Io, name: &str) -> Answer {
         entries(c),
         c.bodies.0,
         c.bodies.1,
-        c.status.0
+        c.status
     );
     assert!(!c.certified && c.entered == c.tasks && c.entered > 0, "row {name}: the cold request enters every task: {}", entries(c));
     first
@@ -501,8 +489,8 @@ fn r5_a_literal_edited_enters_its_body_alone() {
     assert_eq!((row.outlines, row.names, row.heads, row.bodies), (1, 0, 0, 2), "R5: 1 outline, 0 names, 0 heads, 1 body in its 2 units' rows (D191): {FLOOR}");
 }
 
-fn head_body_world(text: &str) -> Io {
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
+fn head_body_world(text: &str) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", text);
     io
@@ -820,7 +808,7 @@ fn identical_bytes_moved_between_module_forms_equal_fresh() {
     const DIR: &str = "a/src/storage/mod.rs";
     const SOURCE: &str = "pub fn value() -> u8 { 7 }\n";
     let workspace = |path: &str| {
-        let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
         write(&io, "a/Cargo.toml", A_MANIFEST);
         write(&io, "b/Cargo.toml", B_MANIFEST);
@@ -834,13 +822,13 @@ fn identical_bytes_moved_between_module_forms_equal_fresh() {
     assert_ne!(signature(FLAT), signature(DIR));
 
     // Read the signature part out of the current logical slot's actual stored outline.
-    let stored_signature = |io: &Io| super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (kept, _) = crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared()).expect("open pages").expect("read rows");
+    let stored_signature = |io: &TestWorld| super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open pages").expect("read rows");
         let slot = Name::file(FLAT.as_bytes());
         let key = kept.records[&slot];
-        let held = store.get(cx, key).expect("open outline").expect("the slot has a record");
+        let held = store.get(key).expect("open outline").expect("the slot has a record");
         let record = crate::engine_store::outline_from(slot, key, held.bytes, opts.heap.shared()).expect("decode storage's outline");
         let mut heads = record.parts.iter().filter(|part| part.name.kind == Kind::Signature);
         let name = heads.next().expect("value has a signature").name;
@@ -933,11 +921,11 @@ fn edit_rows_fixture_edits_differ() {
 }
 
 /// The persisted caller row. Every observation must agree with its own world's committed cell.
-fn directory_caller_row(io: &Io, caller: blaze_drive::Name) -> blaze_engine::Row<'static> {
-    super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (mut kept, _) = crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared()).expect("open answer").expect("read rows");
+fn directory_caller_row(io: &TestWorld, caller: blaze_drive::Name) -> blaze_engine::Row<'static> {
+    super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
+        let (mut kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("open answer").expect("read rows");
         let row = kept.answer.rows.remove(&caller).expect("stored caller");
         for (id, digest) in &row.reads {
             assert_eq!(*digest, kept.answer.cell(id), "caller saw {id:?} at {digest:?}");
@@ -951,7 +939,7 @@ fn directory_caller_row(io: &Io, caller: blaze_drive::Name) -> blaze_engine::Row
 }
 
 /// Find the frozen signature the caller imported, and verify it also looked up that function.
-fn directory_value_head(io: &Io, value: blaze_drive::Name, caller: &blaze_engine::Row<'_>) -> blaze_engine::CellId {
+fn directory_value_head(io: &TestWorld, value: blaze_drive::Name, caller: &blaze_engine::Row<'_>) -> blaze_engine::CellId {
     use blaze_drive::cells::Cell;
     use blaze_engine::CellId;
     use blaze_ladder::front2::heads::Want;
@@ -995,7 +983,7 @@ fn directory_module_head_edit_rechecks_dependents() {
     const VALUE_U8_BODY: &str = "pub fn value() -> u8 {\n    2\n}\n";
 
     let make = |value: &str| {
-        let io = Io::simulated(SimWorld::new(113, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
         write(&io, "a/Cargo.toml", A_MANIFEST);
         write(&io, "a/src/lib.rs", A_ROOT);

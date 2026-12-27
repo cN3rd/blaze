@@ -15,7 +15,6 @@ use blaze_drive::{Kind, Name, Task, TaskFailure, Why};
 use blaze_ids::ContentId;
 use blaze_keyed::proof::{Snapshot, scope};
 use blaze_keyed::tracked::{CoarseDigest, KeyProof, MacroGrain, Tracked};
-use bstd::cx::Cx;
 
 use crate::CliError;
 use crate::work::{Did, Made, held_str};
@@ -175,9 +174,9 @@ pub(crate) struct Wanted<'w> {
 impl ScriptModule<'_> {
     pub(crate) fn wanted<'j>(
         &self, deps: Option<&str>, expected_probes: Option<crate::native_module_compile::Hex64>,
-        jobs: &'j bstd::mem::Frame,
+        jobs: &'j blaze_mem::Frame,
     ) -> Wanted<'j> {
-        let keep = |text| held_str(text, jobs);
+        let keep = |text| held_str(text, jobs.arena());
         let features = jobs.alloc_slice_fill_with(self.features.len(), |i| keep(self.features[i]));
         Wanted {
             script_unit: self.script_unit, ran_as: self.ran_as,
@@ -236,9 +235,8 @@ pub(crate) enum LookupPlan {
 /// `<home>/.blaze/build-script/modules/<key>` matching `wanted`, and on a cache miss
 /// self-compiles the build script directly to a signed native host executable (`script.bin`)
 /// via `blaze-ladder -> blaze-emit -> blaze-export` (zero `rustc`).
-#[expect(clippy::too_many_arguments, reason = "build-script module lookup takes cx, home, wanted, lookup plan, scripts_producer, compile inputs, live slot handle, task, and frame")]
+#[expect(clippy::too_many_arguments, reason = "build-script module lookup takes home, wanted, lookup plan, scripts producer, compile inputs, live slot, task, and frame")]
 pub(crate) fn run<'b>(
-    cx: &Cx,
     home_root: Option<crate::store::HomeRoot<'_>>,
     wanted: Wanted<'_>,
     plan: LookupPlan,
@@ -246,7 +244,7 @@ pub(crate) fn run<'b>(
     compile: Option<crate::native_module_compile::CompileInputs<'_>>,
     slot: crate::engine_status::SlotHandle<'_>,
     task: &Task<'_>,
-    held: &'b bstd::mem::Frame,
+    held: &'b blaze_mem::Frame,
 ) -> Result<Did<'b>, CliError> {
     let name = task.name;
     let refused = |what: &'static str| TaskFailure { name, why: Why::Refused { what, rule: RULE } };
@@ -258,12 +256,11 @@ pub(crate) fn run<'b>(
     let host = crate::graph::TRIPLE;
     let unread = |error: &dyn core::fmt::Display| {
         let words = blaze_own::text::format(held, core::format_args!("the build script of {package} {version}: {error}"));
-        Did::Hole(refused("the module store could not be read"), held_str(words.as_str(), held))
+        Did::Hole(refused("the module store could not be read"), held_str(words.as_str(), held.arena()))
     };
     let producer_id = crate::producers::proc_macro_compiler_id(scripts_producer);
     let lookup = || lookup_digest(&store, &wanted, producer_id.as_str());
     let found = if plan == LookupPlan::CheckStore && wanted.allows_files_lookup() {
-        let _lookup = cx.span("script module: look the module up");
         match lookup() {
             Ok(found) => found,
             Err(error) => return Ok(unread(&error)),
@@ -273,8 +270,7 @@ pub(crate) fn run<'b>(
     };
     let Some(digest) = found else {
         if let Some(inputs) = compile {
-            let _compile_cx = cx.span("script module: self-compile build.rs to native binary");
-            match crate::native_module_compile::compile_build_script(cx, &store, inputs, script_unit, package, version, features, files, deps, expected_probes, slot) {
+            match crate::native_module_compile::compile_build_script(&store, inputs, script_unit, package, version, features, files, deps, expected_probes, slot) {
                 Ok(bin_sha256) => {
                     // Check what the runner would select after publication.
                     match lookup() {
@@ -296,7 +292,7 @@ pub(crate) fn run<'b>(
                     if why.is_hole() {
                         return Ok(Did::Hole(
                             refused("the host sysroot/module store could not be read"),
-                            held_str(words.as_str(), held),
+                            held_str(words.as_str(), held.arena()),
                         ));
                     }
                     let what = if why.is_tier2() {
@@ -306,7 +302,7 @@ pub(crate) fn run<'b>(
                     };
                     return Ok(Did::FailedSaying(
                         refused(what),
-                        held_str(words.as_str(), held),
+                        held_str(words.as_str(), held.arena()),
                     ));
                 }
             }
@@ -343,7 +339,7 @@ pub(crate) fn run<'b>(
         );
         // Filed: the store's listing is in this part's source, so the failure stands until a
         // module comes or goes.
-        return Ok(Did::FailedSaying(refused(what), held_str(words.as_str(), held)));
+        return Ok(Did::FailedSaying(refused(what), held_str(words.as_str(), held.arena())));
     };
     let mut made = Made::new_in(name, held);
     made.out = module_out(&digest);
@@ -479,15 +475,9 @@ mod tests {
         use blaze_proc_macro::script_unit::{
             NATIVE_BOOTSTRAP_HEADER, NATIVE_SELF_LINE, PRODUCED_ID_PREFIX,
         };
-        use bstd::io::{Io, Limits, SimWorld};
 
-        let home = std::env::temp_dir().join(std::format!(
-            "blaze-script-modules-producer-test-{}",
-            std::process::id()
-        ));
-        if home.try_exists().expect("inspect test home") {
-            std::fs::remove_dir_all(&home).expect("clear previous test home");
-        }
+        let home_dir = tempfile::Builder::new().tempdir_in(".").unwrap();
+        let home = home_dir.path().canonicalize().unwrap();
         let modules = home.join(blaze_paths::home::ROOT).join("build-script/modules");
         let host = crate::graph::TRIPLE;
 
@@ -523,10 +513,8 @@ mod tests {
         std::fs::write(dir_a.join("script.bin"), binary).expect("dir_a binary");
         std::fs::write(dir_a.join("bin-sha256"), &sha).expect("dir_a sha");
 
-        let io = Io::simulated(SimWorld::new(3075, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let frame = cx.frame();
-        let erased = blaze_own::Erased::new(frame);
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).unwrap();
+        let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
         let subj = subject(RanAs::Native, "demo", "0.1.0", &["default"]);
         let task = crate::engine_units::drive_task(
@@ -551,7 +539,6 @@ mod tests {
 
         // `prod_a` hits its exact record and returns its `bin-sha256` output digest.
         let res_a = run(
-            &cx,
             Some(crate::store::HomeRoot::UserHome(home_s)),
             make_wanted(),
             LookupPlan::CheckStore,
@@ -559,7 +546,7 @@ mod tests {
             None,
             crate::engine_status::SlotHandle::NONE,
             &task,
-            frame,
+            &frame,
         )
         .expect("run prod_a");
         match res_a {
@@ -577,7 +564,6 @@ mod tests {
             (LookupPlan::CheckStore, Some(digest.as_str()), Some(digest)),
         ] {
             let result = run(
-                &cx,
                 Some(crate::store::HomeRoot::UserHome(home_s)),
                 Wanted { deps, expected_probes, ..make_wanted() },
                 plan,
@@ -585,7 +571,7 @@ mod tests {
                 None,
                 crate::engine_status::SlotHandle::NONE,
                 &task,
-                frame,
+                &frame,
             )
             .expect("exact lookup without a checkout");
             assert!(
@@ -597,7 +583,6 @@ mod tests {
         // `prod_b` MUST NOT reuse `prod_a` or the stale untagged record; with `compile: None` it
         // misses and reports the differing `producer` line.
         let res_b = run(
-            &cx,
             Some(crate::store::HomeRoot::UserHome(home_s)),
             make_wanted(),
             LookupPlan::CheckStore,
@@ -605,7 +590,7 @@ mod tests {
             None,
             crate::engine_status::SlotHandle::NONE,
             &task,
-            frame,
+            &frame,
         )
         .expect("run prod_b");
         match res_b {
@@ -651,7 +636,6 @@ mod tests {
         std::fs::write(dir_a.join("identity"), std::format!("{tagged}build-deps other\n")).expect("duplicate tag");
         assert!(lookup(&wanted).is_err(), "conflicting dependency identities");
 
-        std::fs::remove_dir_all(&home).expect("clear test home");
     }
 
     /// Causal regression for Wave 24A `$BLAZE_HOME` isolation (Rule 23, Rule 30):
@@ -669,11 +653,10 @@ mod tests {
         use blaze_proc_macro::script_unit::{
             NATIVE_BOOTSTRAP_HEADER, NATIVE_SELF_LINE, PRODUCED_ID_PREFIX,
         };
-        use bstd::io::{Io, Limits, SimWorld};
 
-        let base = tempfile::Builder::new().prefix("blaze-script-modules-blaze-home-").tempdir().unwrap();
-        let user_home = base.path().join("user-home");
-        let blaze_home = base.path().join("isolated-blaze-home");
+        let base = tempfile::Builder::new().prefix("blaze-script-modules-blaze-home-").tempdir_in(".").unwrap();
+        let user_home = base.path().canonicalize().unwrap().join("user-home");
+        let blaze_home = base.path().canonicalize().unwrap().join("isolated-blaze-home");
         let decoy_dir = user_home
             .join(blaze_paths::home::ROOT)
             .join("build-script/modules/decoy-record");
@@ -682,21 +665,19 @@ mod tests {
         let prod = Producers::for_tests(b"script-modules-blaze-home-prod").get::<Scripts>();
         let prod_hex = crate::producers::proc_macro_compiler_id(prod);
 
-        let io = Io::simulated(SimWorld::new(2401, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let frame = cx.frame();
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).unwrap();
 
         // Seed a valid record ONLY under `$HOME/.blaze` first (decoy).
         std::fs::create_dir_all(&decoy_dir).expect("decoy dir");
         let identity = blaze_own::text::format(
-            frame,
+            &frame,
             core::format_args!(
                 "{NATIVE_BOOTSTRAP_HEADER}\nname demo\nversion 0.1.0\nfeatures default\ntarget {host}\n{PRODUCED_ID_PREFIX}{prod_hex}\n{NATIVE_SELF_LINE}\n"
             ),
         );
         std::fs::write(decoy_dir.join("identity"), identity.as_str()).expect("decoy identity");
         std::fs::write(decoy_dir.join("bin-sha256"), "decoy_from_user_home\n").expect("decoy sha");
-        let erased = blaze_own::Erased::new(frame);
+        let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
         let subj = subject(RanAs::Native, "demo", "0.1.0", &["default"]);
         let task = crate::engine_units::drive_task(
@@ -727,7 +708,6 @@ mod tests {
         // 1. With `$BLAZE_HOME` empty and `$HOME/.blaze` populated, lookup MUST MISS (zero reads
         //    from `$HOME/.blaze`) and report `$BLAZE_HOME/build-script/modules` in the refusal.
         let miss = run(
-            &cx,
             resolved,
             make_wanted(),
             LookupPlan::CheckStore,
@@ -735,7 +715,7 @@ mod tests {
             None,
             crate::engine_status::SlotHandle::NONE,
             &task,
-            frame,
+            &frame,
         )
         .expect("run miss");
         match miss {
@@ -763,7 +743,6 @@ mod tests {
         std::fs::write(bhome_dir.join("bin-sha256"), &sha).expect("bhome sha");
 
         let hit = run(
-            &cx,
             resolved,
             make_wanted(),
             LookupPlan::CheckStore,
@@ -771,7 +750,7 @@ mod tests {
             None,
             crate::engine_status::SlotHandle::NONE,
             &task,
-            frame,
+            &frame,
         )
         .expect("run hit");
         match hit {

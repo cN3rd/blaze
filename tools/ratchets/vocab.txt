@@ -24,7 +24,6 @@ blaze-screen	1
 blaze-sh	6
 blaze-shell	34
 blaze-sim	4
-blaze-std	5
 blaze-sys	5
 blaze-unit-graph	2
 blaze-world	6

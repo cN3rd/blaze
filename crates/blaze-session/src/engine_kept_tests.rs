@@ -3,71 +3,62 @@
 use blaze_drive::{Kind, Name};
 use blaze_engine::pages::Kept;
 use blaze_engine::{Cause, CellId};
-use bstd::entry::Status;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::{Bytes, Frame};
-use bstd::out::Out;
-use bstd::path::Path;
-use bstd::Cx;
+use blaze_mem::{Frame, Tag};
+use std::io::Write as _;
+use std::path::Path;
 
 use crate::engine_check::Opts;
-use crate::phases::Phases;
 use crate::sweep::Leaves;
 use crate::{CliError, work};
 
 /// The explanation of `target` from the checkout's stored answer, printed to `out`.
 #[expect(clippy::too_many_arguments, reason = "the command's edge: each argument one handle of it")]
 pub(crate) fn explain(
-    cx: &Cx,
-    fs: &bstd::fs::Fs,
-    host: &bstd::host::Host,
-    rng: &mut bstd::rng::Rng,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     opts: &Opts<'_>,
     target: &str,
-    phases: &mut Phases,
-    out: &Out,
-    err: &Out,
-) -> Result<Status, CliError> {
-    let frame = cx.frame();
+    out: &mut dyn std::io::Write,
+    err: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    let frame = &Frame::new(Tag::Query).map_err(|_| CliError::Text { what: "cannot reserve why inspection frame" })?;
     let erased = blaze_own::Erased::new(frame);
     let place = &opts.place;
-    let opened = crate::store::open_for_command(cx, fs, host, rng, place.home_root(), place.max_store_bytes, root, place.checkout, phases.clock(), err, opts.heap)?;
-    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), err, erased.handle())?;
+    let opened = crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err, opts.heap)?;
+    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, erased.handle())?;
     let answer_root = crate::engine_answer::root_name(place.checkout, frame);
     let mut text = blaze_own::String::new_in(frame);
-    let status = match crate::engine_answer::load_pointer(cx, &mut store, &answer_root)? {
+    let status = match crate::engine_answer::load_pointer(&mut store, &answer_root)? {
         None => {
             line(&mut text, format_args!("no stored answer here: run `blaze engine-check` first"));
-            Status::FAILED
+            1
         }
         Some(Err(why)) => {
             line(&mut text, format_args!("{why}"));
-            Status::FAILED
+            1
         }
-        Some(Ok(pointer)) => match crate::engine_answer::load_answer(cx, &mut store, pointer.root, opts.heap.shared())? {
+        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root, opts.heap.shared())? {
             Err(why) => {
                 line(&mut text, format_args!("{why}"));
-                Status::FAILED
+                1
             }
             // A file is outlined under its crate's edition, from the stored unit graph (plan row
             // D2): a graph that does not read is said where an edition is needed, never an
             // edition chosen in its place.
             Ok((kept, _)) => {
-                let editions = crate::engine_units::stored_editions(cx, &mut store, &kept.records, frame)?;
+                let editions = crate::engine_units::stored_editions(&mut store, &kept.records, frame)?;
                 let mut names = Names {
-                    cx, root, leaves: &pointer.leaves, kept: &kept, editions, frame,
+                    root, leaves: &pointer.leaves, kept: &kept, editions, frame,
                     paths: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame), next_leaf: 0,
                     outlined: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame), chains: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
                 };
-                walk(&mut names, target, &mut text, || crate::engine_answer::load_lines(cx, &mut store, pointer.lines, opts.heap.shared()))?
+                walk(&mut names, target, &mut text, || crate::engine_answer::load_lines(&mut store, pointer.lines, opts.heap.shared()))?
             }
         },
     };
-    out.write_all(cx, text.as_bytes())?;
-    crate::store::Store::after_answer(&mut store, cx, &mut blaze_drive::profile::Profile::default())?;
+    out.write_all(text.as_bytes()).map_err(CliError::Out)?;
+    crate::store::Store::after_answer(&mut store, &mut blaze_drive::profile::Profile::default())?;
     drop(store);
-    crate::store::after_answer_printed(cx, opened.lent, &opened.home, false, phases.clock(), err)?;
+    crate::store::after_answer_printed(opened.lent, &opened.home, false, err)?;
     Ok(status)
 }
 
@@ -80,8 +71,7 @@ fn line(text: &mut blaze_own::String<&Frame>, args: core::fmt::Arguments<'_>) {
 
 /// What names a task as a path: the leaf table's paths, the answer's rows, the checkout's files.
 struct Names<'n, 'm, 'a> {
-    cx: &'n Cx,
-    root: &'n Dir<ReadWrite>,
+    root: &'n Path,
     leaves: &'n Leaves<'m>,
     paths: hashbrown::HashMap<Name, &'m str, foldhash::fast::FixedState, &'n Frame>,
     next_leaf: usize,
@@ -132,8 +122,8 @@ impl<'n, 'm> Names<'n, 'm, '_> {
         if target.is_none() && self.outlined.contains(&file) {
             return Ok(None);
         }
-        let mut bytes = Bytes::new_in(self.frame, "a source file `blaze why` names an item in");
-        self.root.read_all_confined(self.cx, &Path::new(path)?, &mut bytes)?;
+        let mut bytes = std::vec::Vec::new();
+        crate::sweep::read_checkout_file(self.root, path, &mut bytes)?;
         let text = core::str::from_utf8(bytes.as_slice()).map_err(|_| CliError::Text { what: "a source file is not UTF-8" })?;
         let erased = blaze_own::Erased::new(self.frame);
         let outline = blaze_zir::file_items::outline(text, edition, erased.handle());
@@ -222,7 +212,7 @@ fn walk<'m, 'a>(
     target: &str,
     text: &mut blaze_own::String<&Frame>,
     load_lines: impl FnOnce() -> Result<Result<crate::engine_lines::Last<'m, 'a>, crate::engine_answer::Unreadable>, CliError>,
-) -> Result<Status, CliError> {
+) -> Result<u8, CliError> {
     let target = target.strip_prefix("./").unwrap_or(target);
     let (path, item) = match target.split_once("::") {
         Some((path, item)) => (path, Some(item)),
@@ -236,14 +226,14 @@ fn walk<'m, 'a>(
                 Ok(edition) => edition,
                 Err(why) => {
                     line(text, format_args!("{why}"));
-                    return Ok(Status::FAILED);
+                    return Ok(1);
                 }
             };
             match names.index_bodies(path, edition, Some(item))? {
                 Some(body) => body,
                 None => {
                     line(text, format_args!("`{path}` has no item `{item}` with a body today"));
-                    return Ok(Status::FAILED);
+                    return Ok(1);
                 }
             }
         }
@@ -251,7 +241,7 @@ fn walk<'m, 'a>(
     let kept = names.kept;
     let Some(row) = kept.answer.rows.get(&start) else {
         line(text, format_args!("{} is no task of the stored answer (request {})", names.label(start)?, kept.answer.serial.0));
-        return Ok(Status::FAILED);
+        return Ok(1);
     };
     // A refused body that stands on its reads (FR1): its stored refusal, and the first read
     // whose move would enter it again. A failed body whose refusal is not stored is an error.
@@ -273,12 +263,12 @@ fn walk<'m, 'a>(
             }
             Ok(None) if row.failed => {
                 line(text, format_args!("{}: the failed body's stored refusal is missing", names.label(start)?));
-                return Ok(Status::FAILED);
+                return Ok(1);
             }
             Ok(None) => {}
             Err(why) => {
                 line(text, format_args!("{why}"));
-                return Ok(Status::FAILED);
+                return Ok(1);
             }
         }
     }
@@ -311,7 +301,7 @@ fn walk<'m, 'a>(
             Cause::ReadMoved { .. } | Cause::New | Cause::KeyMoved | Cause::Owed | Cause::Inline => break,
         }
     }
-    Ok(Status::OK)
+    Ok(0)
 }
 
 /// The checkout's stored answer handed to `with`, opened as [`explain`] opens it (`None`: none
@@ -320,31 +310,26 @@ fn walk<'m, 'a>(
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "the test's edge: each argument one specific capability or handle")]
 pub(crate) fn with_kept<R>(
-    cx: &Cx,
-    fs: &bstd::fs::Fs,
-    host: &bstd::host::Host,
-    rng: &mut bstd::rng::Rng,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     opts: &Opts<'_>,
-    phases: &mut Phases,
-    err: &Out,
+    err: &mut dyn std::io::Write,
     with: impl FnOnce(&Kept<'_>) -> R,
 ) -> Result<Option<R>, CliError> {
-    let frame = cx.frame();
+    let frame = &Frame::new(Tag::Query).map_err(|_| CliError::Text { what: "cannot reserve stored-answer inspection frame" })?;
     let erased = blaze_own::Erased::new(frame);
     let place = &opts.place;
-    let opened = crate::store::open_for_command(cx, fs, host, rng, place.home_root(), place.max_store_bytes, root, place.checkout, phases.clock(), err, opts.heap)?;
-    let mut store = crate::store::CommandStore::new(cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), err, erased.handle())?;
+    let opened = crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err, opts.heap)?;
+    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, erased.handle())?;
     let answer_root = crate::engine_answer::root_name(place.checkout, frame);
-    let got = match crate::engine_answer::load_pointer(cx, &mut store, &answer_root)? {
-        Some(Ok(pointer)) => match crate::engine_answer::load_answer(cx, &mut store, pointer.root, opts.heap.shared())? {
+    let got = match crate::engine_answer::load_pointer(&mut store, &answer_root)? {
+        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root, opts.heap.shared())? {
             Ok((kept, _)) => Some(with(&kept)),
             Err(_) => None,
         },
         Some(Err(_)) | None => None,
     };
-    crate::store::Store::after_answer(&mut store, cx, &mut blaze_drive::profile::Profile::default())?;
+    crate::store::Store::after_answer(&mut store, &mut blaze_drive::profile::Profile::default())?;
     drop(store);
-    crate::store::after_answer_printed(cx, opened.lent, &opened.home, false, phases.clock(), err)?;
+    crate::store::after_answer_printed(opened.lent, &opened.home, false, err)?;
     Ok(got)
 }

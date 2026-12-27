@@ -2,13 +2,11 @@
 
 use crate::fast_run_core::FastRunError;
 pub(crate) use crate::fast_run_core::{
-    BLAZE_INPROC_ENV, DirtySlotPatchOutcome, DirtySlotPatchStatus, FastRunEligibility,
+    DirtySlotPatchOutcome, DirtySlotPatchStatus, FastRunEligibility,
     FastRunExecution, FastRunGate, FastRunMode, FastRunPolicy, FastRunProgramFacts,
     InprocIneligibleReason, StageBProgram, is_pure_or_sandboxed_inproc_eligible,
     try_patch_dirty_code_records,
 };
-use bstd::env::Env;
-
 use crate::CliError;
 
 impl From<FastRunError> for CliError {
@@ -17,6 +15,6 @@ impl From<FastRunError> for CliError {
     }
 }
 
-pub(crate) fn read_opt_inproc_env(env: Option<&Env>) -> Result<Option<&str>, CliError> {
-    crate::fast_run_core::read_opt_inproc_env(env).map_err(CliError::from)
+pub(crate) fn read_opt_inproc_env() -> Result<Option<String>, CliError> {
+    crate::fast_run_core::read_opt_inproc_env().map_err(CliError::from)
 }

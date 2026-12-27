@@ -229,7 +229,7 @@ impl Plants for BottomPlant {}
 /// Why an [`OverBlock`] could not be opened or could not do what was asked. Each names the
 /// device, and the file where there is one.
 #[derive(Clone, PartialEq, Eq, Debug)]
-// An error of this type is propagated, matched by variant, or given to bstd::error::ignored (errors-must-be-handled.md).
+// An error of this type is propagated or matched by variant.
 // #[blaze::must_handle]
 pub enum BottomError {
     /// Another holder has the device's lock.

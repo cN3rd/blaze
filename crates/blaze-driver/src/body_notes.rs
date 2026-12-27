@@ -1,6 +1,6 @@
 //! Stable diagnostic text for grouping refused and unchecked bodies.
 
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 /// `words` (a verdict's not-checked words, front2 said.rs `refused_words`, which print the
 /// refusal's `Debug`) onto `into`, each `ItemKey(<hex>)` replaced by `ItemKey(_)`. An item key is

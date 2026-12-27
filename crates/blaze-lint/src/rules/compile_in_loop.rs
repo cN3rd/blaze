@@ -1,7 +1,7 @@
 //! `compile-in-loop` (`blaze::compile_in_loop`): warns by default on pattern/automaton
 //! compilation (`Pattern::new`, `Pattern::new_in`, `Regex::new`, `RegexSet::new`, `Glob::new`,
 //! `Finder::new`, `AhoCorasick::new`) inside `for`/`while`/`loop` bodies, recommending hoisting
-//! compilation outside the loop (or into a compile-time `bstd::automaton` DFA).
+//! compilation outside the loop.
 //!
 //! Dispatched directly from `Pass::on_word` on `WC_MOD_COMPILE_PAT` when `tok.in_loop()`
 //! (`saw_in_loop & SAW_COMPILE_PAT`), paying 0 ns on units without pattern compilation in loops.
@@ -26,8 +26,7 @@ pub(crate) const RULE: Module = Module {
     kinds: &[Kind {
         name: "compile-in-loop",
         message: "compiling a pattern/automaton inside a loop rebuilds the state machine every \
-                  iteration: hoist pattern compilation outside the loop (or use a compile-time \
-                  `bstd::automaton` DFA)",
+                  iteration: hoist pattern compilation outside the loop",
     }],
 };
 
@@ -123,7 +122,7 @@ mod tests {
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("hoist"), "msg: {}", msg.as_str());
-        assert!(msg.as_str().contains("bstd::automaton"), "msg: {}", msg.as_str());
+        assert!(!msg.as_str().contains("bstd::automaton"), "msg: {}", msg.as_str());
     }
 
     #[test]

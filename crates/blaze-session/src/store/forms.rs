@@ -19,14 +19,13 @@
 //! A store of THIS form that does not read stays the store's typed refusal (blaze-cas): it is
 //! never taken for empty, never rebuilt quietly, and never listed here.
 
-use bstd::cx::Cx;
-use bstd::fs::{Content, Dir, Durable, EntryKind, FsError, ReadWrite};
-use bstd::out::Out;
-use bstd::path::Path;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use blaze_cas::plain::{CACHEDIR_SIGNATURE, CACHEDIR_TAG, FORMS, Lent, PlaceName, store_leaf};
 use blaze_core::Driver;
-use blaze_own::CollectIn as _;
 
 use super::{STORE_DIR, STORE_ROOT, StoreAlloc};
 use crate::CliError;
@@ -90,12 +89,6 @@ impl OtherForms {
         self.len
     }
 
-    /// `forms` and `one` more (clean.rs's planted sweep that takes its own folder).
-    pub(crate) fn with(mut forms: OtherForms, one: OtherForm) -> Result<OtherForms, CliError> {
-        forms.push(one)?;
-        Ok(forms)
-    }
-
     fn push(&mut self, form: OtherForm) -> Result<(), CliError> {
         if self.len == OTHER_FORMS_MOST {
             return Err(CliError::Store(StoreFailure::OtherForms { most: OTHER_FORMS_MOST }));
@@ -107,70 +100,70 @@ impl OtherForms {
 }
 
 /// The store root's path beneath blaze's folder in the home.
-pub(crate) fn root() -> Result<Path, CliError> {
-    Ok(Path::new(STORE_ROOT)?)
+pub(crate) fn root(home: &Path) -> PathBuf {
+    home.join(STORE_ROOT)
 }
 
-fn look(error: FsError) -> CliError {
+fn look(error: io::Error) -> CliError {
     CliError::Store(StoreFailure::Look { folder: STORE_ROOT, error })
 }
 
 /// Every store of another form in the store root `root` beneath `blaze`: [`STORE_ROOT`] beneath
 /// the home's `.blaze` (store.rs), or `.blaze/store` beneath the home (clean.rs).
-pub(crate) fn list(cx: &Cx, blaze: &Dir<ReadWrite>, root: &Path) -> Result<OtherForms, CliError> {
+pub(crate) fn list(home: &Path) -> Result<OtherForms, CliError> {
+    let root = root(home);
     let mut out = OtherForms { found: [None; OTHER_FORMS_MOST], len: 0 };
-    let Some(entries) = blaze.entries(cx, root).map_err(look)? else { return Ok(out) };
+    let entries = match fs::read_dir(&root) {
+        Ok(entries) => entries.collect::<io::Result<std::vec::Vec<_>>>().map_err(look)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(out),
+        Err(error) => return Err(look(error)),
+    };
+    let mut entries = entries;
+    entries.sort_unstable_by_key(|entry| entry.file_name());
     let mut legacy = OtherForm { kind: FormKind::Legacy, files: 0, bytes: 0, used_ns: 0 };
-    for i in 0..entries.len() {
-        if entries.kind(i) == EntryKind::File && store_leaf(entries.name(i)) {
+    for entry in &entries {
+        let meta = fs::symlink_metadata(entry.path()).map_err(look)?;
+        if meta.is_file() && entry.file_name().to_str().is_some_and(store_leaf) {
             legacy.files += 1;
-            legacy.bytes += entries.len_of(i);
+            legacy.bytes += meta.len();
         }
     }
     if legacy.files > 0 {
-        legacy.used_ns = used_ns(cx, blaze, root, None, Some(&entries))?;
+        legacy.used_ns = used_ns(&root)?;
         out.push(legacy)?;
     }
-    for i in 0..entries.len() {
-        if entries.kind(i) != EntryKind::Dir {
+    for entry in &entries {
+        if !entry.file_type().map_err(look)?.is_dir() {
             continue;
         }
-        let Some(forms) = PlaceName::parse(entries.name(i)) else { continue };
+        let name = entry.file_name();
+        let Some(forms) = name.to_str().and_then(PlaceName::parse) else { continue };
         if forms == FORMS {
             continue;
         }
-        let folder_look = entries.look(i);
-        let path = entries.path(i)?;
+        let path = entry.path();
         let mut form = OtherForm { kind: FormKind::Folder(PlaceName::of(forms)), files: 0, bytes: 0, used_ns: 0 };
-        let inside = blaze.entries(cx, &path).map_err(look)?;
-        if let Some(ref inside) = inside {
-            for j in 0..inside.len() {
-                if matches!(inside.kind(j), EntryKind::File | EntryKind::Link) {
-                    form.files += 1;
-                    form.bytes += inside.len_of(j);
-                }
+        for file in fs::read_dir(&path).map_err(look)? {
+            let file = file.map_err(look)?;
+            let ty = file.file_type().map_err(look)?;
+            if ty.is_file() || ty.is_symlink() {
+                form.files += 1;
+                form.bytes += fs::symlink_metadata(file.path()).map_err(look)?.len();
             }
         }
-        form.used_ns = used_ns(cx, blaze, &path, Some(folder_look), inside.as_ref())?;
+        form.used_ns = used_ns(&path)?;
         out.push(form)?;
     }
     Ok(out)
 }
 
-fn look_modified_ns(
-    cx: &Cx,
-    blaze: &Dir<ReadWrite>,
-    look_opt: Option<bstd::fs::Look>,
-    path: &Path,
-) -> Result<u64, CliError> {
-    if let Some(got) = look_opt {
-        match got.kind {
-            EntryKind::File | EntryKind::Dir | EntryKind::Link | EntryKind::Other => return Ok(got.modified_ns),
-            EntryKind::Gone => return Ok(0),
-            EntryKind::Unknown => {}
-        }
-    }
-    Ok(blaze.stat(cx, path).map_err(look)?.map_or(0, |it| it.stamp.modified_ns))
+fn modified_ns(path: &Path) -> Result<u64, CliError> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(look(error)),
+    };
+    Ok(meta.modified().map_err(look)?.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().min(u128::from(u64::MAX)) as u64)
 }
 
 /// The latest change of the folder `at` and of the head in it.
@@ -192,22 +185,8 @@ fn look_modified_ns(
 /// head) on each of that blaze's commits, so it stays younger than the period while that blaze
 /// runs; and one removed too early costs that blaze a rebuild of its own records, never a
 /// wrong answer.
-fn used_ns(
-    cx: &Cx,
-    blaze: &Dir<ReadWrite>,
-    at: &Path,
-    folder_look: Option<bstd::fs::Look>,
-    inside: Option<&bstd::fs::Entries>,
-) -> Result<u64, CliError> {
-    let folder = look_modified_ns(cx, blaze, folder_look, at)?;
-    let head = match inside {
-        Some(entries) => match entries.find("head") {
-            Some(idx) => look_modified_ns(cx, blaze, Some(entries.look(idx)), &at.join(&Path::new("head")?))?,
-            None => 0,
-        },
-        None => blaze.stat(cx, &at.join(&Path::new("head")?)).map_err(look)?.map_or(0, |it| it.stamp.modified_ns),
-    };
-    Ok(folder.max(head))
+fn used_ns(at: &Path) -> Result<u64, CliError> {
+    Ok(modified_ns(at)?.max(modified_ns(&at.join("head"))?))
 }
 
 /// THE RULE OF EXPIRY: a store of another form is removed by the sweep once `now_ns` is past
@@ -241,60 +220,51 @@ impl core::fmt::Display for Note<'_> {
 /// said, committed after the answer with the command's records. The store root's cache
 /// directory tag is written then too when it is missing (a home whose first store is of this
 /// form: the tag stays at `v2/store`, clean.rs checks it there). The stores found, said.
-pub(crate) fn note_once<D: Driver>(cx: &Cx, blaze: &Dir<ReadWrite>, lent: &Lent<D, StoreAlloc>, err: &Out) -> Result<u32, CliError> {
+pub(crate) fn note_once<D: Driver>(home: &Path, lent: &Lent<D, StoreAlloc>, err: &mut dyn Write) -> Result<u32, CliError> {
     if lent.has_root(OTHER_FORMS_LOOKED) {
         return Ok(0);
     }
-    let tag = root()?.join(&Path::new(CACHEDIR_TAG)?);
-    if blaze.stat(cx, &tag).map_err(look)?.is_none() {
-        blaze.publish(cx, &tag, Content::bytes(CACHEDIR_SIGNATURE), Durable::No).map_err(look)?;
+    let tag = root(home).join(CACHEDIR_TAG);
+    if !tag.exists() {
+        fs::create_dir_all(root(home)).map_err(look)?;
+        fs::write(&tag, CACHEDIR_SIGNATURE).map_err(look)?;
     }
     #[cfg(target_os = "macos")]
     {
-        let no_index = root()?.join(&Path::new(SPOTLIGHT_NO_INDEX)?);
-        if blaze.stat(cx, &no_index).map_err(look)?.is_none() {
-            blaze.publish(cx, &no_index, Content::bytes(b""), Durable::No).map_err(look)?;
+        let no_index = root(home).join(SPOTLIGHT_NO_INDEX);
+        if !no_index.exists() {
+            fs::write(&no_index, b"").map_err(look)?;
         }
     }
-    let found = list(cx, blaze, &root()?)?;
+    let found = list(home)?;
     if found.len() > 0 {
         let total_bytes = found.iter().try_fold(0u64, |total, it| total.checked_add(it.bytes))
             .ok_or_else(|| CliError::Text { what: "old store byte count overflow" })?;
         let noun = if found.len() == 1 { "store" } else { "stores" };
-        let frame = cx.frame();
-        let headline = blaze_own::text::format(
-            frame,
-            core::format_args!(
-                "{} other-version {noun} ({}) — active: ~/.blaze/{STORE_DIR}",
-                found.len(),
-                blaze_report::ui::fmt_bytes(total_bytes),
-            ),
-        );
+        let headline = std::format!("{} other-version {noun} ({}) — active: ~/.blaze/{STORE_DIR}",
+            found.len(), blaze_report::ui::fmt_bytes(total_bytes));
         let owned_rows = found
             .iter()
             .map(|form| {
                 let path = match &form.kind {
-                    FormKind::Legacy => blaze_own::text::format(frame, core::format_args!("~/.blaze/{STORE_ROOT}")),
-                    FormKind::Folder(name) => blaze_own::text::format(frame, core::format_args!("~/.blaze/{STORE_ROOT}/{}", name.as_str())),
+                    FormKind::Legacy => std::format!("~/.blaze/{STORE_ROOT}"),
+                    FormKind::Folder(name) => std::format!("~/.blaze/{STORE_ROOT}/{}", name.as_str()),
                 };
                 let label = match &form.kind {
                     FormKind::Legacy => "format <=4",
                     FormKind::Folder(_) => "other version",
                 };
                 let fnoun = if form.files == 1 { "file" } else { "files" };
-                let detail = blaze_own::text::format(
-                    frame,
-                    core::format_args!(
+                let detail = std::format!(
                         "{label} · {} {fnoun} · {}",
                         blaze_report::ui::fmt_count(form.files),
                         blaze_report::ui::fmt_bytes(form.bytes),
-                    ),
                 );
                 (path, detail)
             })
-            .collect_in(frame);
-        let rows = owned_rows.iter().map(|(l, r)| (l.as_str(), r.as_str())).collect_in(frame);
-        let action = blaze_own::text::format(frame, core::format_args!("run `blaze clean` to remove (auto-expires after {EXPIRY_DAYS} days)"));
+            .collect::<std::vec::Vec<_>>();
+        let rows = owned_rows.iter().map(|(l, r)| (l.as_str(), r.as_str())).collect::<std::vec::Vec<_>>();
+        let action = std::format!("run `blaze clean` to remove (auto-expires after {EXPIRY_DAYS} days)");
         let rendered = blaze_report::ui::Theme::PLAIN.notice_group(
             "note",
             blaze_report::palette::Token::Warning,
@@ -303,7 +273,7 @@ pub(crate) fn note_once<D: Driver>(cx: &Cx, blaze: &Dir<ReadWrite>, lent: &Lent<
             Some(&action),
         );
         for line in rendered.lines() {
-            err.line(cx, format_args!("{line}"))?;
+            writeln!(err, "{line}").map_err(CliError::Out)?;
         }
     }
     let count = u32::try_from(found.len()).map_err(|_| CliError::Text { what: "too many old store forms" })?;

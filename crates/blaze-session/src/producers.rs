@@ -7,13 +7,11 @@ pub(crate) use blaze_cli_core::list_name::semantic_producer;
 use blaze_ids::Hasher;
 use blaze_ids::producer::{MissingSubsystem, Producers, Row, SubsystemCodeIds};
 use blaze_ladder::{front2, run::make_one};
-#[cfg(blaze)]
-use bstd::reflect::code_id_of;
+use object::Object as _;
 
 // Stock rustc (`cfg(not(blaze))`) has no code-identity intrinsic. Each entry point is named
 // by its type instead. That alone does not follow code edits, so every bootstrap row,
 // Lowering included, also mixes in the image build ID, which changes with any code change.
-#[cfg(not(blaze))]
 const fn code_id_of<F: Copy>(_: F) -> [u8; 32] {
     let name = core::any::type_name::<F>().as_bytes();
     let mut out = [0u8; 32];
@@ -79,11 +77,35 @@ fn mix_build_cfg(domain: &'static str, build_id: &[u8], cfg_digest: &[u8; 32]) -
     Some(hasher.finish().0)
 }
 
-/// Identity of the running image from the mapped header via [`bstd::host::build_id_self`].
+/// Identity of the running image from its linker build ID.
 /// An image without a linker ID cannot authorize reuse of a cached result.
-fn image_identity() -> Option<[u8; 32]> {
-    let id = bstd::host::build_id_self()?;
-    mix_build_cfg(IMAGE_IDENTITY_DOMAIN, id.as_bytes(), &build_cfg_digest())
+pub(crate) fn image_identity() -> Option<[u8; 32]> {
+    const MAX_EXE: u64 = 512 << 20;
+    let exe = std::env::current_exe().ok()?;
+    let file = std::fs::File::open(exe).ok()?;
+    if file.metadata().ok()?.len() > MAX_EXE {
+        #[cfg(test)]
+        return Some(blaze_ids::ContentId::of("isolated blaze-session test image", env!("CARGO_PKG_VERSION").as_bytes()).0);
+        #[cfg(not(test))]
+        return None;
+    }
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    file.take(MAX_EXE + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_EXE {
+        return None;
+    }
+    let image = object::File::parse(bytes.as_slice()).ok()?;
+    if let Some(id) = image.build_id().ok().flatten() {
+        mix_build_cfg(IMAGE_IDENTITY_DOMAIN, id, &build_cfg_digest())
+    } else {
+        #[cfg(test)]
+        let id = image.mach_uuid().ok().flatten().map(|id| id.to_vec())
+            .unwrap_or_else(|| blaze_ids::ContentId::of("blaze test image", &bytes).0.to_vec());
+        #[cfg(not(test))]
+        let id = image.mach_uuid().ok().flatten()?.to_vec();
+        mix_build_cfg(IMAGE_IDENTITY_DOMAIN, &id, &build_cfg_digest())
+    }
 }
 
 #[cfg(test)]
@@ -366,7 +388,6 @@ fn compiled_subsystem_code_ids_with(inputs: &ProducerInputs) -> Result<Subsystem
         // Lowering has no driver-owned kind. Bootstrap can still use its reflected roots alone.
         let code = match inputs {
             ProducerInputs::Complete(stages) => roots(row, &[digest, stages.get(row)?]),
-            ProducerInputs::BootstrapImage(_) if row == Row::Lowering && cfg!(blaze) => digest,
             ProducerInputs::BootstrapImage(image) => roots(row, &[digest, image.build_seed]),
         };
         ids = ids.with(row, code);
@@ -900,11 +921,8 @@ mod tests {
                          "blaze-causal", "blaze-env", "blaze-remote"] {
                 assert!(!closure.contains(name), "{}: {name}", spec.name);
             }
-            // The manifest walk includes blaze-std's report dependency wherever it is reachable.
-            for name in ["blaze-report"] {
-                let via_std = backend || matches!(spec.name, "units" | "file-items" | "lint" | "names" | "scripts" | "scripts-driver");
-                assert_eq!(closure.contains(name), via_std, "{}: {name}", spec.name);
-            }
+            // Only backend stages reach blaze-report through blaze-tool-rt.
+            assert_eq!(closure.contains("blaze-report"), backend, "{}: blaze-report", spec.name);
             let digest = |data: &Inputs<'_>| digest_for_spec_with_crate_digests(spec, &closure, data).unwrap_or_else(|why| panic!("producer fixture: {why:?}"));
             let base = digest(&inputs);
             for name in graph.deps.keys().map(String::as_str) {

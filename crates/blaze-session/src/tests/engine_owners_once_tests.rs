@@ -8,8 +8,7 @@
 //! CONTROL (rule 23): `ListingsPlant::PerAsk` takes the table away, each head task lists its
 //! crate for itself, and the count rises to at least one a task.
 
-use super::engine_check_tests::{engine_opts, opts};
-use super::{Io, Limits, SimWorld, write};
+use super::engine_check_tests::{TestWorld, engine_opts, opts, write_world as write};
 
 use crate::engine_heads::{HeadJobs, ListingsPlant, UnitCounts};
 
@@ -19,8 +18,8 @@ const MANIFEST: &str = "[package]\nname = \"one\"\nversion = \"0.1.0\"\nedition 
 /// four fns over them.
 const LIB: &str = "pub struct P {\n    pub x: u32,\n}\n\npub struct Q {\n    pub p: P,\n}\n\npub enum E {\n    A(P),\n    B(Q),\n}\n\npub trait Size {\n    fn size(&self) -> u32;\n}\n\nimpl Size for P {\n    fn size(&self) -> u32 {\n        self.x\n    }\n}\n\npub const ONE: u32 = 1;\n\npub fn make(x: u32) -> P {\n    P { x }\n}\n\npub fn wrap(p: P) -> Q {\n    Q { p }\n}\n\npub fn get(q: &Q) -> u32 {\n    q.p.size() + ONE\n}\n\npub fn pick(e: E) -> u32 {\n    match e {\n        E::A(p) => p.x,\n        E::B(q) => get(&q),\n    }\n}\n";
 
-fn one_crate(seed: u64) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn one_crate() -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "one/Cargo.toml", MANIFEST);
     write(&io, "one/src/lib.rs", LIB);
@@ -28,7 +27,7 @@ fn one_crate(seed: u64) -> Io {
 }
 
 /// One cold request on one worker (no race), its head jobs as `jobs` say: the head counts.
-fn request(io: &Io, jobs: HeadJobs) -> UnitCounts {
+fn request(io: &TestWorld, jobs: HeadJobs) -> UnitCounts {
     let mut o = opts(io, 1, false);
     o.head_jobs = jobs;
     let (_, checked) = engine_opts(io, o);
@@ -39,7 +38,7 @@ fn request(io: &Io, jobs: HeadJobs) -> UnitCounts {
 /// then `listings M for T tasks (control: ...)` with M >= T.
 #[test]
 fn a_crate_is_listed_once_a_request() {
-    let rule = request(&one_crate(31), HeadJobs::RULE);
+    let rule = request(&one_crate(), HeadJobs::RULE);
     let l = rule.listings;
     println!("listings {} for {} tasks (rule: {} crates, {} twice, {} asks)", l.made, rule.tasks, l.crates, l.twice, l.asks);
     assert!(rule.tasks >= 10, "the fixture's head tasks ran: {} (expected at least its ten heads)", rule.tasks);
@@ -50,7 +49,7 @@ fn a_crate_is_listed_once_a_request() {
     assert_eq!(l.unequal + l.full, 0, "no listing refused: {l:?}");
 
     // CONTROL: the table taken away, each head task lists its crate itself.
-    let planted = request(&one_crate(31), HeadJobs { listings: ListingsPlant::PerAsk, ..HeadJobs::RULE });
+    let planted = request(&one_crate(), HeadJobs { listings: ListingsPlant::PerAsk, ..HeadJobs::RULE });
     let p = planted.listings;
     println!("listings {} for {} tasks (control: {} crates, {} asks)", p.made, planted.tasks, p.crates, p.asks);
     assert_eq!(planted.tasks, rule.tasks, "the plant changes no task: {} against {}", planted.tasks, rule.tasks);

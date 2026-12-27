@@ -40,7 +40,6 @@ blaze-sh	19
 blaze-shell	8
 blaze-sql	4
 blaze-state	2
-blaze-std	6
 gpu	31
 harness/harness	4
 harness/harness-chat-library	2

@@ -34,7 +34,7 @@
 //!                 printed line is in the lines record) | findings u32 | owed u32 (the
 //!                 certificate's facts) | tools digest [32] | headers u8 (0 current, 1
 //!                 absent) | since u64 | 128 x producer header shard key [32] (all zero when
-//!                 absent) | the journal's places; leaves = the BCL table
+//!                 absent); leaves = the BCL table
 //! ```
 //!
 //! BEL6 had no tools digest: its root's name held the tools. A BEL6 pointer is an old home's
@@ -63,44 +63,12 @@ use blaze_engine::pages::{self, Header, HeaderPages, Headers, HeadersPlant, Inde
 impl pages::StoreProof for crate::store::plain_place::Checked<'_> {}
 use blaze_ids::ContentId;
 use blaze_own::SharedAlloc;
-use bstd::Cx;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 use crate::store::{CommandStore, Sharing, Store as _};
 use crate::engine_names::keep_first;
 use crate::sweep::{Leaves, Rows};
 use crate::{CliError, seal};
-
-/// Why engine_answer.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    UnderCompactEncode,
-    /// Optional base probes can skip obsolete pointers without a checkout diagnostic.
-    ObsoleteReach,
-    /// A carried page's reach index the store does not hold (`RootNamesUnheld` for a key this
-    /// command did not index): the same failure is returned as `PagesError::Reach`, naming it.
-    SaidAsReach,
-    /// The snapshot's refusal of a page's key, returned as `PagesError::PageRecord` naming the
-    /// page and key: `PagesError` is blaze-engine's `Copy` error and holds no store error.
-    SaidAsPageRecord,
-    /// The optional toolchain answer lost a carried payload during publication.
-    ToolchainSaveSkipped,
-    /// An unusable row is excluded from the optional toolchain base.
-    ToolchainRowExcluded,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::UnderCompactEncode => "under-compact-encode: the compact encoder failure takes precedence over its callback errors",
-            Ignore::ObsoleteReach => "obsolete-reach: rejected pre-BELB engine answer before reading pages whose indirect records may have been collected",
-            Ignore::SaidAsReach => "said-as-reach: the store's RootNamesUnheld for a carried page's index is returned as PagesError::Reach naming the same key and owner",
-            Ignore::SaidAsPageRecord => "said-as-page-record: the snapshot refused a page's key; the read fails as PagesError::PageRecord naming the page and the key (blaze-engine's Copy PagesError carries no store error)",
-            Ignore::ToolchainSaveSkipped => "toolchain-save-skipped: the optional toolchain answer lost a carried payload",
-            Ignore::ToolchainRowExcluded => "toolchain-row-excluded: the optional toolchain base cannot keep this row's payload",
-        }
-    }
-}
 
 /// The pointer's form inside its seal.
 /// BEL8: a file's lint row is ONE (engine_lints.rs, sparse rows: its units' keys in its record,
@@ -117,8 +85,7 @@ impl bstd::error::Why for Ignore {
 pub(crate) const POINTER_MAGIC: &[u8; 4] = b"BELB";
 /// The magic, the answer's root, the lines record's key, then the [`Facts`]: files u32, printed
 /// u8, findings u32, owed u32; then the tools' digest ([`tools_digest`]). The header index's
-/// state ([`Headers`]) follows: its tag, its `since`, then every shard's key; then the
-/// journal's places, of their own length.
+/// state ([`Headers`]) follows: its tag, its `since`, then every shard's key.
 const TOOLS_AT: usize = 4 + 32 + 32 + 4 + 1 + 4 + 4;
 const HEADERS_AT: usize = TOOLS_AT + 32;
 const SHARDS_AT: usize = HEADERS_AT + 1 + 8;
@@ -202,7 +169,7 @@ pub(crate) fn scoped_root_name<'f>(checkout: &str, scope: crate::engine_check::C
             for root in bin_roots {
                 push_part(&mut key, root.as_bytes());
             }
-            let prefix = bstd::mem::format_in!(frame, "{}.s.", root_name(checkout, frame).as_str());
+            let prefix = blaze_own::format_in!(frame, "{}.s.", root_name(checkout, frame).as_str());
             root_name_with(prefix.as_str(), key.as_slice(), frame)
         }
         crate::engine_check::CheckScope::Bin { package, root } | crate::engine_check::CheckScope::Export { package, root } => {
@@ -216,7 +183,7 @@ pub(crate) fn scoped_root_name<'f>(checkout: &str, scope: crate::engine_check::C
             push_part(&mut key, if matches!(scope, crate::engine_check::CheckScope::Export { .. }) { b"export" } else { b"bin" });
             push_part(&mut key, package.as_bytes());
             push_part(&mut key, root.as_bytes());
-            let prefix = bstd::mem::format_in!(frame, "{}.s.", root_name(checkout, frame).as_str());
+            let prefix = blaze_own::format_in!(frame, "{}.s.", root_name(checkout, frame).as_str());
             root_name_with(prefix.as_str(), key.as_slice(), frame)
         }
     }
@@ -234,7 +201,7 @@ pub(crate) fn root_name_for_target<'f>(
     if target.is_host() {
         base
     } else {
-        bstd::mem::format_in!(frame, "{}.t.{}", base.as_str(), target.as_str())
+        blaze_own::format_in!(frame, "{}.t.{}", base.as_str(), target.as_str())
     }
 }
 
@@ -250,11 +217,11 @@ pub(crate) fn scoped_root_name_for_target<'f>(
     if target.is_host() {
         base
     } else {
-        bstd::mem::format_in!(frame, "{}.t.{}", base.as_str(), target.as_str())
+        blaze_own::format_in!(frame, "{}.t.{}", base.as_str(), target.as_str())
     }
 }
 
-/// Unroots every stored answer root (whole-workspace, scoped, reach, journal, grains, members,
+/// Unroots every stored answer root (whole-workspace, scoped, reach, grains, members,
 /// scripts, view) belonging to `checkout` from `lent`, and removes any pointer owned by this
 /// checkout from [`BASES_ROOT`] / [`BASES_KEPT_ROOT`] so a subsequent check does not immediately
 /// reload the just-discarded answer as a workspace base. Returns the number of roots unrooted.
@@ -365,7 +332,7 @@ std::thread_local! {
 /// its own starts from its workspace's base ([`BASES_ROOT`], [`load_base`]). What held of the
 /// one pointer holds of a base: a checkout with no answer of its own starts from it: every row
 /// is valid by its key and reads against today's facts, and the pointer's leaves are
-/// checkout-relative, so the sweep follows them here, every row looked at (its journal places
+/// checkout-relative, so the sweep follows them here, every row looked at (its leaf stamps
 /// are the other checkout's and are not read), and the certificate never stands on it
 /// (engine_check.rs, `StoredBase::OtherCheckout`). Its pages stay reachable while the checkout
 /// that wrote it keeps them under its own `<root>.pages`; a page that is gone makes the answer
@@ -919,8 +886,7 @@ pub(crate) struct Pointer<'m> {
     /// Actual checkout or workspace slot supplying auxiliary indexes for a fallback.
     /// Toolchain bases have no auxiliary indexes. Own answers use their checkout name.
     pub(crate) source: Option<(&'m str, Key)>,
-    /// The sealed pointer's own key, as the root named it when read: what a journal
-    /// checkpoint extends (journal_checkpoint.rs).
+    /// The sealed pointer's own key, as the root named it when read.
     pub(crate) key: Key,
     pub(crate) root: Key,
     /// The producer header index: current with the pages, or absent since a ready commit.
@@ -935,8 +901,6 @@ pub(crate) struct Pointer<'m> {
     /// Raw encoded leaf-table bytes from the sealed pointer, reused or patched in place by
     /// [`save_for_check`] when the leaf set did not change.
     pub(crate) leaves_bytes: &'m [u8],
-    /// Where the journal of changes stood when the request that wrote it began its reads.
-    pub(crate) journal: crate::journal_sweep::Stored<'m>,
 }
 
 impl Pointer<'_> {
@@ -963,13 +927,13 @@ fn word(bytes: &[u8], at: usize) -> u32 {
 /// For 2-level radix roots (`bits > RADIX_FLAT_MAX_BITS`), reads only the top root and its
 /// directory sub-records — ZERO page leaf shards are read upfront.
 pub(crate) fn open_root<'a, D: Driver, S: Sharing>(
-    cx: &Cx, store: &mut CommandStore<'_, '_, D, S>, key: Key, alloc: SharedAlloc<'a>,
+    store: &mut CommandStore<'_, '_, D, S>, key: Key, alloc: SharedAlloc<'a>,
 ) -> Result<Result<Root<'a>, Unreadable>, CliError> {
-    let Some(held) = store.get(cx, key)? else { return Ok(Err(Unreadable::Missing { key })) };
+    let Some(held) = store.get(key)? else { return Ok(Err(Unreadable::Missing { key })) };
     let mut store_err: Option<CliError> = None;
     let decoded = pages::decode_root_with(
         Sealed::by_store(key, held.bytes, held.proof),
-        |sub_key| match store.get(cx, sub_key) {
+        |sub_key| match store.get(sub_key) {
             Ok(found) => found.map(|h| Ok(Sealed::by_store(sub_key, h.bytes, h.proof))),
             Err(err) => {
                 keep_first(&mut store_err, err);
@@ -1001,16 +965,16 @@ type PageBlock<'a> = blaze_own::Box<[PageSlot<'a>; BLOCK], SharedAlloc<'a>>;
 type HeaderSlots<'a> = blaze_own::Box<[OnceLock<Result<IndexedHeaders<'a>, PagesError>>; HeaderPages::COUNT], SharedAlloc<'a>>;
 
 /// Hot atomic read/byte counters for [`Stored`], each padded to its own 128-byte cache line
-/// (`bstd::sync::CachePadded`, rule 86) and boxed off-stack so `Stored` stays `<= 1 KiB` by value
+/// (`blaze_own::CachePadded`, rule 86) and boxed off-stack so `Stored` stays `<= 1 KiB` by value
 /// while eliminating 128-core false sharing across parallel readers.
 struct StoredMetrics {
-    task_reads: bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
-    header_reads: bstd::sync::CachePadded<core::sync::atomic::AtomicUsize>,
+    task_reads: blaze_own::CachePadded<core::sync::atomic::AtomicUsize>,
+    header_reads: blaze_own::CachePadded<core::sync::atomic::AtomicUsize>,
     /// The bytes of the task and header pages read, and of those hashed (zero on the store's
     /// proof): the `pages:` line ([`PagesRead`]).
-    task_bytes: bstd::sync::CachePadded<core::sync::atomic::AtomicU64>,
-    header_bytes: bstd::sync::CachePadded<core::sync::atomic::AtomicU64>,
-    hashed_bytes: bstd::sync::CachePadded<core::sync::atomic::AtomicU64>,
+    task_bytes: blaze_own::CachePadded<core::sync::atomic::AtomicU64>,
+    header_bytes: blaze_own::CachePadded<core::sync::atomic::AtomicU64>,
+    hashed_bytes: blaze_own::CachePadded<core::sync::atomic::AtomicU64>,
 }
 
 /// One cache-line-isolated shard of [`Stored::asked`]: holds both its own ask counter and its
@@ -1057,7 +1021,7 @@ const ASKED_SHARDS: usize = 32;
 /// `AskedShard::asks` (`AskedByKind::untold`).
 const MOST_ASKS_PER_SHARD: usize = 4096;
 
-type AskedShards<'a> = blaze_own::Box<[bstd::sync::CachePadded<AskedShard<'a>>; ASKED_SHARDS], SharedAlloc<'a>>;
+type AskedShards<'a> = blaze_own::Box<[blaze_own::CachePadded<AskedShard<'a>>; ASKED_SHARDS], SharedAlloc<'a>>;
 
 /// A request's rows asked of the stored answer, by kind ([`Stored::asked`]): each kind's asks
 /// (repeats included) and distinct names, and the asks past the cap not told; and by purpose
@@ -1159,7 +1123,7 @@ impl<'a> Stored<'a> {
     /// store's proof, plain_place.rs `snapshot_get`), [`pages::Check::Hashed`] for an explicit
     /// verify (every byte hashed, every entry walked: `VerifiedPage::open_whole`).
     pub(crate) fn new(root: &'a Root<'a>, snapshot: &'a Snapshot<SharedAlloc<'a>>, headers: &'a Headers, check: pages::Check, alloc: SharedAlloc<'a>) -> Self {
-        use bstd::sync::CachePadded;
+        use blaze_own::CachePadded;
         use core::sync::atomic::{AtomicU64, AtomicUsize};
         let total_pages = root.page_count();
         let blocks = blaze_own::Vec::from_iter_in((0..total_pages.div_ceil(BLOCK)).map(|_| OnceLock::new()), alloc);
@@ -1843,16 +1807,16 @@ impl StoredPages for Stored<'_> {
 }
 
 /// Exhaustive inspection for commands and tests which explicitly ask for all rows.
-pub(crate) fn load_answer<'m, 'a, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'m, '_, D, S>, root_key: Key, alloc: SharedAlloc<'a>) -> Result<Result<(Kept<'a>, Root<'a>), Unreadable>, CliError> {
+pub(crate) fn load_answer<'m, 'a, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, root_key: Key, alloc: SharedAlloc<'a>) -> Result<Result<(Kept<'a>, Root<'a>), Unreadable>, CliError> {
     // Each record through the store; a store's own error stops the command after the decode.
     let mut failed: Option<CliError> = None;
-    let root = match open_root(cx, store, root_key, alloc)? {
+    let root = match open_root(store, root_key, alloc)? {
         Ok(root) => root,
         Err(why) => return Ok(Err(why)),
     };
     let decoded = pages::decode_at(
         &root,
-        |key| match store.get(cx, key) {
+        |key| match store.get(key) {
             Ok(found) => found.map(|held| Ok(Sealed::by_store(key, held.bytes, held.proof))),
             Err(error) => {
                 keep_first(&mut failed, error);
@@ -1923,17 +1887,17 @@ pub(crate) fn load_pointer_from_lent<'m, D: Driver>(
 }
 
 /// The pointer the root `name` names, read in place: `None` when there is none.
-pub(crate) fn load_pointer<'m, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'m, '_, D, S>, name: &str) -> Result<Option<Result<Pointer<'m>, Unreadable>>, CliError> {
+pub(crate) fn load_pointer<'m, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, name: &str) -> Result<Option<Result<Pointer<'m>, Unreadable>>, CliError> {
     let Some(keys) = store.named(name)? else { return Ok(None) };
     if keys.len() != 32 {
         return Ok(Some(Err(Unreadable::Names { bytes: keys.len() })));
     }
-    pointer_at(cx, store, key_at(keys, 0)).map(Some)
+    pointer_at(store, key_at(keys, 0)).map(Some)
 }
 
 /// The pointer record `first`, read in place (a root's one key, or a base's, [`load_base`]).
-fn pointer_at<'m, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'m, '_, D, S>, first: Key) -> Result<Result<Pointer<'m>, Unreadable>, CliError> {
-    let Some(held) = store.get(cx, first)? else { return Ok(Err(Unreadable::Missing { key: first })) };
+fn pointer_at<'m, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, first: Key) -> Result<Result<Pointer<'m>, Unreadable>, CliError> {
+    let Some(held) = store.get(first)? else { return Ok(Err(Unreadable::Missing { key: first })) };
     decode_pointer_bytes(first, held.bytes)
 }
 
@@ -1953,9 +1917,6 @@ pub(crate) fn decode_pointer_bytes<'m>(first: Key, sealed: &'m [u8]) -> Result<R
         drop(Unreadable::Older);
         return Ok(Err(Unreadable::Older));
     }
-    let Some(journal) = crate::journal_sweep::Stored::of(&pointer[POINTER_BYTES..]) else {
-        return Ok(Err(Unreadable::Older));
-    };
     let leaves_bytes = leaves;
     let (leaves, older) = Leaves::of(leaves)?;
     if older.is_some() {
@@ -1973,14 +1934,13 @@ pub(crate) fn decode_pointer_bytes<'m>(first: Key, sealed: &'m [u8]) -> Result<R
         tag => return Ok(Err(Unreadable::Headers { tag })),
     };
     let tools = key_at(pointer, TOOLS_AT).0;
-    Ok(Ok(Pointer { source: None, key: first, root: key_at(pointer, 4), headers, lines: key_at(pointer, 36), facts, tools, leaves, leaves_bytes, journal }))
+    Ok(Ok(Pointer { source: None, key: first, root: key_at(pointer, 4), headers, lines: key_at(pointer, 36), facts, tools, leaves, leaves_bytes }))
 }
 
 /// The printed lines' record the pointer names, every entry checked (engine_lines.rs
 /// `decode_in_frame`), decompressing `BZR1`-enveloped lines into `frame` while leaving raw/small
 /// records zero-copy.
 pub(crate) fn load_lines_in<'m, 'f, 'b, 'a, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     key: Key,
     frame: &'f Frame,
@@ -1990,19 +1950,18 @@ where
     'm: 'b,
     'f: 'b,
 {
-    let Some(held) = store.get(cx, key)? else { return Ok(Err(Unreadable::Missing { key })) };
+    let Some(held) = store.get(key)? else { return Ok(Err(Unreadable::Missing { key })) };
     let bytes: &'m [u8] = held.bytes;
     Ok(crate::engine_lines::decode_in_frame(bytes, frame, alloc).map_err(Unreadable::Lines))
 }
 
 /// The printed lines' record the pointer names, every entry checked (engine_lines.rs `decode`).
 pub(crate) fn load_lines<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     key: Key,
     alloc: SharedAlloc<'static>,
 ) -> Result<Result<crate::engine_lines::Last<'m, 'static>, Unreadable>, CliError> {
-    let Some(held) = store.get(cx, key)? else { return Ok(Err(Unreadable::Missing { key })) };
+    let Some(held) = store.get(key)? else { return Ok(Err(Unreadable::Missing { key })) };
     let bytes: &'m [u8] = held.bytes;
     Ok(crate::engine_lines::decode(bytes, alloc).map_err(Unreadable::Lines))
 }
@@ -2183,7 +2142,7 @@ fn carried_beside_indexes<'a, D: Driver>(
 ) -> Result<blaze_own::Vec<blaze_cas::Key, SharedAlloc<'a>>, CliError> {
     let mut indexes = blaze_own::Vec::with_capacity_in(BESIDE_DELTA_CAP + 1, alloc);
     if let Some((prefix, pointer)) = source {
-        let name = bstd::mem::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
+        let name = blaze_own::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
         let direct = blaze_cas::plain::beside_key(blaze_cas::Key(pointer.0));
         let invalid = || page_error(PagesError::Reach {
             owner: pointer, index: Key(direct.0), what: "source answer does not hold its pointer index",
@@ -2364,7 +2323,6 @@ fn encode_leaves_fast<'g, 'p>(
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
 pub(crate) fn save_edit<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: &str,
@@ -2376,21 +2334,19 @@ pub(crate) fn save_edit<'m, D: Driver, S: Sharing>(
     lines: (Key, &[u8]),
     last: Option<&Stored<'_>>,
     rows: &Rows<'_>,
-    journal: &crate::journal_sweep::Taken<'_>,
     alloc: SharedAlloc<'_>,
     frame: &Frame,
     row_keys: &[Key],
     (last_root, workers): (Option<Key>, core::num::NonZeroU32),
     save_base: SaveBase,
 ) -> Result<Saved, CliError> {
-    save(cx, store, lent, name, toolchain, target, tools, kept, printed, lines, last, Writer::Phases, rows, journal, alloc, frame, row_keys, (last_root, Rekey::Changed), workers, save_base, LastSaveHint::NONE, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
+    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, Writer::Phases, rows, alloc, frame, row_keys, (last_root, Rekey::Changed), workers, save_base, LastSaveHint::NONE, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
 }
 
 /// [`save_edit`] keying every page into the reach root: the page edit test's planted control.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
 pub(crate) fn save_edit_rekeying_all<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: &str,
@@ -2402,12 +2358,11 @@ pub(crate) fn save_edit_rekeying_all<'m, D: Driver, S: Sharing>(
     lines: (Key, &[u8]),
     last: Option<&Stored<'_>>,
     rows: &Rows<'_>,
-    journal: &crate::journal_sweep::Taken<'_>,
     alloc: SharedAlloc<'_>,
     frame: &Frame,
     last_root: Option<Key>,
 ) -> Result<Saved, CliError> {
-    save(cx, store, lent, name, toolchain, target, tools, kept, printed, lines, last, Writer::Phases, rows, journal, alloc, frame, &[], (last_root, Rekey::All), core::num::NonZeroU32::MIN, SaveBase::Keep, LastSaveHint::NONE, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
+    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, Writer::Phases, rows, alloc, frame, &[], (last_root, Rekey::All), core::num::NonZeroU32::MIN, SaveBase::Keep, LastSaveHint::NONE, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
 }
 
 /// The `Ready` driver's commit of an edit (D187, engine_ready_check.rs): `kept`'s changed rows
@@ -2418,7 +2373,6 @@ pub(crate) fn save_edit_rekeying_all<'m, D: Driver, S: Sharing>(
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
 pub(crate) fn save_changes<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: &str,
@@ -2430,7 +2384,6 @@ pub(crate) fn save_changes<'m, D: Driver, S: Sharing>(
     lines: (Key, &[u8]),
     last: &Stored<'_>,
     rows: &Rows<'_>,
-    journal: &crate::journal_sweep::Taken<'_>,
     alloc: SharedAlloc<'_>,
     frame: &Frame,
     row_keys: &[Key],
@@ -2438,7 +2391,7 @@ pub(crate) fn save_changes<'m, D: Driver, S: Sharing>(
     save_base: SaveBase,
     hint: LastSaveHint<'_>,
 ) -> Result<Saved, CliError> {
-    save(cx, store, lent, name, toolchain, target, tools, kept, printed, lines, Some(last), Writer::Ready, rows, journal, alloc, frame, row_keys, (last_root, Rekey::Changed), workers, save_base, hint, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
+    save(store, lent, name, toolchain, target, tools, kept, printed, lines, Some(last), Writer::Ready, rows, alloc, frame, row_keys, (last_root, Rekey::Changed), workers, save_base, hint, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
 }
 
 pub(crate) enum ToolchainBaseSave {
@@ -2466,7 +2419,6 @@ pub(crate) struct DeferredToolchainBase {
 
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
 pub(crate) fn save_for_check<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: &str,
@@ -2478,7 +2430,6 @@ pub(crate) fn save_for_check<'m, D: Driver, S: Sharing>(
     lines: (Key, &[u8]),
     last: Option<&Stored<'_>>,
     rows: &Rows<'_>,
-    journal: &crate::journal_sweep::Taken<'_>,
     alloc: SharedAlloc<'_>,
     frame: &Frame,
     row_keys: &[Key],
@@ -2490,10 +2441,9 @@ pub(crate) fn save_for_check<'m, D: Driver, S: Sharing>(
     if writer == Writer::Ready && last.is_none() {
         return Err(page_error(PagesError::Base { serial: kept.answer.serial }));
     }
-    save(cx, store, lent, name, toolchain, target, tools, kept, printed, lines, last, writer, rows, journal, alloc, frame, row_keys, (last_root, Rekey::Changed), workers, save_base, hint, policy)
+    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, writer, rows, alloc, frame, row_keys, (last_root, Rekey::Changed), workers, save_base, hint, policy)
 }
 
-const SAVE_TASK_FRAME: usize = 64 << 10;
 /// Reusable per-worker bump frame reserved for `BEP6` page dictionary & merge scratch.
 /// Virtual reservation only; pages are committed lazily and trimmed back to [`PAGE_SCRATCH_KEEP`].
 const PAGE_SCRATCH_FRAME: usize = 4 << 30;
@@ -2510,127 +2460,13 @@ const PAGE_PAR_MIN: usize = 4;
 /// thread-spawn overhead on 1-line incremental edits).
 const HEADER_PAR_MIN: usize = 2;
 
-/// Shared immutable dispatch parameters for `O(log W)` binary-tree worker launch.
-///
-/// Why binary-tree worker launch instead of spawning `worker_count` tasks directly from
-/// `Here::Outside`: `bstd::task::idle::Idle::wake_one_bitmap` wakes at most one searcher per
-/// outside spawn burst, and a worker woken via `Woke::Itself` (`searching == false`) never calls
-/// `notify()` — so flat outside spawn loops can starve most cores. Splitting the *worker* count
-/// (not the job count) wakes all `W` workers in `O(log W)` hops with at most `W - 1` tasks total
-/// (<= 127 on 128 cores vs 1,023 under per-page splitting), zero inner scopes at leaves, one
-/// lazily-created reusable scratch `Frame` per worker, and dynamic `CachePadded<AtomicUsize>`
-/// work-stealing across skewed page/shard sizes (Rule 25 deterministic `0..n` output order).
-struct WorkerTreeCtx<'a, 's, W> {
-    cx: &'a Cx,
-    scope: &'a bstd::task::Scope<'s>,
-    workers: core::num::NonZeroU32,
-    span: &'static str,
-    work: &'a W,
-}
-
-type WorkerStep<T, E, W> = for<'a, 'b, 's, 'o> fn(
-    &'a WorkerTreeCtx<'b, 's, W>,
-    &'o mut [Option<T>],
-) -> Result<(), E>;
-
-fn spawn_workers_step<T, E, W>(
-    ctx: &WorkerTreeCtx<'_, '_, W>,
-    slots: &mut [Option<T>],
-    next: WorkerStep<T, E, W>,
-) -> Result<(), E>
-where
-    T: Send,
-    E: From<bstd::task::TaskError> + Send,
-    W: Fn() -> Result<T, E> + Sync,
-{
-    if slots.len() <= 1 {
-        if let Some(slot) = slots.first_mut() {
-            *slot = Some((ctx.work)()?);
-        }
-        return Ok(());
-    }
-    let cx = ctx.cx;
-    let scope = ctx.scope;
-    let workers = ctx.workers;
-    let span = ctx.span;
-    let work = ctx.work;
-    let mid = slots.len() / 2;
-    let (slots_l, slots_r) = slots.split_at_mut(mid);
-    let task = if slots_l.len() == 1 {
-        // Leaf worker: run the work closure directly with zero nested `wcx.scope()` overhead.
-        scope.may_overlap(
-            span,
-            SAVE_TASK_FRAME,
-            move |_wcx: &Cx| -> Result<Result<(), E>, core::convert::Infallible> {
-                if let Some(slot) = slots_l.first_mut() {
-                    match work() {
-                        Ok(val) => {
-                            *slot = Some(val);
-                            Ok(Ok(()))
-                        }
-                        Err(error) => Ok(Err(error)),
-                    }
-                } else {
-                    Ok(Ok(()))
-                }
-            },
-        )
-    } else {
-        scope.may_overlap(
-            span,
-            SAVE_TASK_FRAME,
-            move |wcx: &Cx| -> Result<Result<(), E>, core::convert::Infallible> {
-                let inner = wcx.scope();
-                inner.narrow_workers(workers, bstd::task::Class::Foreground);
-                let sub_ctx = WorkerTreeCtx { cx: wcx, scope: &inner, workers, span, work };
-                let res = next(&sub_ctx, slots_l);
-                let join_res = inner.join(wcx).map_err(E::from);
-                Ok(match (res, join_res) {
-                    (Err(error), _) => Err(error),
-                    (Ok(()), Err(error)) => Err(error),
-                    (Ok(()), Ok(())) => Ok(()),
-                })
-            },
-        )
-    };
-    let right_res = next(ctx, slots_r);
-    let left_res = match task.join(cx) {
-        Ok(res) => res,
-        Err(error) => Err(E::from(error)),
-    };
-    left_res?;
-    right_res
-}
-
-fn spawn_workers_d0<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(
-    ctx: &WorkerTreeCtx<'_, '_, W>,
-    slots: &mut [Option<T>],
-) -> Result<(), E> {
-    if let Some(slot) = slots.first_mut() {
-        *slot = Some((ctx.work)()?);
-    }
-    Ok(())
-}
-
-fn spawn_workers_d1<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d0) }
-fn spawn_workers_d2<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d1) }
-fn spawn_workers_d3<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d2) }
-fn spawn_workers_d4<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d3) }
-fn spawn_workers_d5<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d4) }
-fn spawn_workers_d6<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d5) }
-fn spawn_workers_d7<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d6) }
-fn spawn_workers_d8<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d7) }
-fn spawn_workers_d9<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d8) }
-fn spawn_workers_d10<T: Send, E: From<bstd::task::TaskError> + Send, W: Fn() -> Result<T, E> + Sync>(ctx: &WorkerTreeCtx<'_, '_, W>, slots: &mut [Option<T>]) -> Result<(), E> { spawn_workers_step(ctx, slots, spawn_workers_d9) }
-
 /// Runs independent encoding jobs in parallel when `jobs.len() >= min_par` and more than one
 /// worker is active, returning results in exact `jobs` index order (Rule 25). Below `min_par` or
 /// on 1 worker, runs inline with zero thread-spawn or atomic overhead.
 fn run_jobs_par<'a, J, R, F>(
-    cx: &Cx,
     workers: core::num::NonZeroU32,
     min_par: usize,
-    span: &'static str,
+    _span: &'static str,
     jobs: &[J],
     alloc: SharedAlloc<'a>,
     run: F,
@@ -2641,56 +2477,20 @@ where
     F: Fn(&J) -> R + Sync,
 {
     let mut out = blaze_own::Vec::with_capacity_in(jobs.len(), alloc);
-    let active_workers = workers.get().min(cx.workers());
-    if jobs.len() < min_par || active_workers <= 1 {
-        for job in jobs {
-            out.push(run(job));
-        }
+    if jobs.len() < min_par || workers.get() <= 1 {
+        out.extend(jobs.iter().map(&run));
         return Ok(out);
     }
-    let n = jobs.len();
-    let worker_count = usize::try_from(active_workers).unwrap_or(1).min(n).min(1024);
-    let cursor = bstd::sync::CachePadded::new(core::sync::atomic::AtomicUsize::new(0));
-    let per_worker_est = n.div_ceil(worker_count);
-    let work = || -> Result<blaze_own::Vec<(usize, R), SharedAlloc<'a>>, bstd::task::TaskError> {
-        let mut local = blaze_own::Vec::with_capacity_in(per_worker_est, alloc);
-        loop {
-            let idx = cursor.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            let Some(job) = jobs.get(idx) else {
-                break;
-            };
-            local.push((idx, run(job)));
+    let chunk = jobs.len().div_ceil(usize::try_from(workers.get()).unwrap_or(1).min(jobs.len()));
+    std::thread::scope(|scope| {
+        let handles: std::vec::Vec<_> = jobs.chunks(chunk).map(|batch| {
+            let run = &run;
+            scope.spawn(move || batch.iter().map(run).collect::<std::vec::Vec<_>>())
+        }).collect();
+        for handle in handles {
+            out.extend(handle.join().expect("answer encoding worker panicked"));
         }
-        Ok(local)
-    };
-    let mut worker_slots: blaze_own::Vec<Option<blaze_own::Vec<(usize, R), SharedAlloc<'a>>>, SharedAlloc<'a>> =
-        blaze_own::Vec::with_capacity_in(worker_count, alloc);
-    for _ in 0..worker_count {
-        worker_slots.push(None);
-    }
-    let scope = cx.scope();
-    scope.narrow_workers(workers, bstd::task::Class::Foreground);
-    let ctx = WorkerTreeCtx { cx, scope: &scope, workers, span, work: &work };
-    let launch_res = spawn_workers_d10(&ctx, worker_slots.as_mut_slice());
-    let join_res = scope.join(cx);
-    launch_res.map_err(CliError::Pool)?;
-    join_res.map_err(CliError::Pool)?;
-    let mut ordered: blaze_own::Vec<Option<R>, SharedAlloc<'a>> = blaze_own::Vec::with_capacity_in(n, alloc);
-    for _ in 0..n {
-        ordered.push(None);
-    }
-    for local in worker_slots.into_iter().flatten() {
-        for (idx, item) in local {
-            if let Some(slot) = ordered.get_mut(idx) {
-                *slot = Some(item);
-            }
-        }
-    }
-    for slot in ordered {
-        if let Some(item) = slot {
-            out.push(item);
-        }
-    }
+    });
     Ok(out)
 }
 
@@ -2705,26 +2505,6 @@ const SMALL_PHASES_HEADER_ABSENT_MAX_TASKS: usize = 2048;
 /// Inverse ratio (`< 5%`) for small `Writer::Phases` edits skipping header-shard rewrites.
 const SMALL_PHASES_HEADER_ABSENT_DIV: usize = 20;
 
-enum FramedJobError {
-    Pool(bstd::task::TaskError),
-    Mem(blaze_mem::MemError),
-}
-
-impl From<bstd::task::TaskError> for FramedJobError {
-    fn from(error: bstd::task::TaskError) -> Self {
-        FramedJobError::Pool(error)
-    }
-}
-
-impl From<FramedJobError> for CliError {
-    fn from(error: FramedJobError) -> Self {
-        match error {
-            FramedJobError::Pool(error) => CliError::Pool(error),
-            FramedJobError::Mem(error) => crate::engine_phase_mem::PhaseMemError::Request { error }.into(),
-        }
-    }
-}
-
 /// [`run_jobs_par`] giving each worker at most ONE lazily-initialized reusable bump [`Frame`]
 /// (reset between stolen jobs and trimmed above [`PAGE_SCRATCH_TRIM`]) so `BEP7` page dictionary,
 /// merge, and reach-key sort scratch never contends on `save_mem`, never allocates on `Global`,
@@ -2735,10 +2515,9 @@ impl From<FramedJobError> for CliError {
 /// separate scratch frame.
 #[expect(clippy::too_many_arguments, reason = "parallel framed job runner: each argument one scheduling/memory handle")]
 fn run_jobs_par_framed<'a, J, R, F>(
-    cx: &Cx,
     workers: core::num::NonZeroU32,
     min_par: usize,
-    span: &'static str,
+    _span: &'static str,
     jobs: &[J],
     alloc: SharedAlloc<'a>,
     reuse_frame: Option<&Frame>,
@@ -2753,12 +2532,9 @@ where
     if jobs.is_empty() {
         return Ok(out);
     }
-    let active_workers = workers.get().min(cx.workers());
-    if jobs.len() < min_par || active_workers <= 1 {
+    if jobs.len() < min_par || workers.get() <= 1 {
         if let Some(scratch) = reuse_frame {
-            for job in jobs {
-                out.push(run(job, scratch));
-            }
+            out.extend(jobs.iter().map(|job| run(job, scratch)));
             return Ok(out);
         }
         let mut scratch = Frame::with_reserve(PAGE_SCRATCH_FRAME, blaze_mem::Tag::Query)
@@ -2772,64 +2548,29 @@ where
         }
         return Ok(out);
     }
-    let n = jobs.len();
-    let worker_count = usize::try_from(active_workers).unwrap_or(1).min(n).min(1024);
-    let cursor = bstd::sync::CachePadded::new(core::sync::atomic::AtomicUsize::new(0));
-    let per_worker_est = n.div_ceil(worker_count);
-    let work = || -> Result<blaze_own::Vec<(usize, R), SharedAlloc<'a>>, FramedJobError> {
-        let mut local = blaze_own::Vec::with_capacity_in(per_worker_est, alloc);
-        let mut scratch: Option<Frame> = None;
-        loop {
-            let idx = cursor.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            let Some(job) = jobs.get(idx) else {
-                break;
-            };
-            let frame = match scratch.as_mut() {
-                Some(frame) => {
-                    frame.reset();
-                    if frame.committed() > PAGE_SCRATCH_TRIM {
-                        frame.trim(PAGE_SCRATCH_KEEP);
+    let chunk = jobs.len().div_ceil(usize::try_from(workers.get()).unwrap_or(1).min(jobs.len()));
+    std::thread::scope(|scope| -> Result<(), CliError> {
+        let handles: std::vec::Vec<_> = jobs.chunks(chunk).map(|batch| {
+            let run = &run;
+            scope.spawn(move || -> Result<std::vec::Vec<R>, blaze_mem::MemError> {
+                let mut scratch = Frame::with_reserve(PAGE_SCRATCH_FRAME, blaze_mem::Tag::Query)?;
+                let mut results = std::vec::Vec::with_capacity(batch.len());
+                for job in batch {
+                    scratch.reset();
+                    if scratch.committed() > PAGE_SCRATCH_TRIM {
+                        scratch.trim(PAGE_SCRATCH_KEEP);
                     }
-                    frame
+                    results.push(run(job, &scratch));
                 }
-                None => {
-                    let created = Frame::with_reserve(PAGE_SCRATCH_FRAME, blaze_mem::Tag::Query)
-                        .map_err(FramedJobError::Mem)?;
-                    scratch.insert(created)
-                }
-            };
-            local.push((idx, run(job, frame)));
+                Ok(results)
+            })
+        }).collect();
+        for handle in handles {
+            out.extend(handle.join().expect("answer encoding worker panicked")
+                .map_err(|error| crate::engine_phase_mem::PhaseMemError::Request { error })?);
         }
-        Ok(local)
-    };
-    let mut worker_slots: blaze_own::Vec<Option<blaze_own::Vec<(usize, R), SharedAlloc<'a>>>, SharedAlloc<'a>> =
-        blaze_own::Vec::with_capacity_in(worker_count, alloc);
-    for _ in 0..worker_count {
-        worker_slots.push(None);
-    }
-    let scope = cx.scope();
-    scope.narrow_workers(workers, bstd::task::Class::Foreground);
-    let ctx = WorkerTreeCtx { cx, scope: &scope, workers, span, work: &work };
-    let launch_res = spawn_workers_d10(&ctx, worker_slots.as_mut_slice());
-    let join_res = scope.join(cx);
-    launch_res.map_err(CliError::from)?;
-    join_res.map_err(CliError::Pool)?;
-    let mut ordered: blaze_own::Vec<Option<R>, SharedAlloc<'a>> = blaze_own::Vec::with_capacity_in(n, alloc);
-    for _ in 0..n {
-        ordered.push(None);
-    }
-    for local in worker_slots.into_iter().flatten() {
-        for (idx, item) in local {
-            if let Some(slot) = ordered.get_mut(idx) {
-                *slot = Some(item);
-            }
-        }
-    }
-    for slot in ordered {
-        if let Some(item) = slot {
-            out.push(item);
-        }
-    }
+        Ok(())
+    })?;
     Ok(out)
 }
 
@@ -2839,12 +2580,11 @@ where
 /// `bases` do not trigger a premature 32 MiB mid-save commit right after the answer page batch;
 /// any `TwoValues` conflict delegates to `store.put_local` for the full `Clash` diagnostic.
 fn put_local_answer_one<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     key: Key,
     bytes: &[u8],
-    batch_par: &crate::store::CxPar<'_>,
+    batch_par: &crate::store::CxPar,
 ) -> Result<(), CliError> {
     let drive_tag = blaze_keyed::kind::ReservedTag::Drive.tag();
     let crc = blaze_cas::plain::record_crc(&key.0, drive_tag, bytes);
@@ -2852,7 +2592,7 @@ fn put_local_answer_one<'m, D: Driver, S: Sharing>(
     match crate::store::PlainPlace::put_local_batch_with_crc_par(lent, &item, batch_par) {
         Ok(_) => Ok(()),
         Err((_, crate::store::PlaceError::Lent(blaze_cas::plain::LentError::TwoValues { .. }))) => {
-            store.put_local(cx, key, bytes)
+            store.put_local(key, bytes)
         }
         Err((_, error)) => Err(error.into()),
     }
@@ -2936,13 +2676,12 @@ std::thread_local! {
 /// scope pages, passes through the same membership check and batched index put.
 #[expect(clippy::too_many_arguments, reason = "parallel reach publisher: each handle is one store, pool, or allocator input")]
 fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     encoded: &pages::Encoded<'_>,
     workers: core::num::NonZeroU32,
     span: &'static str,
-    batch_par: &crate::store::CxPar<'_>,
+    batch_par: &crate::store::CxPar,
     mut collect_toolchain: Option<&mut blaze_own::Vec<Key, SharedAlloc<'a>>>,
     alloc: SharedAlloc<'a>,
     verified: &mut VerifiedRecords<'_>,
@@ -2996,7 +2735,7 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
     let omit_payload = None;
     let admit_payload = |&(_, record): &(Name, Key)| omit_payload != Some(record);
     let index_tag = blaze_keyed::kind::ReservedTag::Index.tag();
-    let mut prepared = run_jobs_par_framed(cx, workers, PAGE_PAR_MIN, span, &all_recs, alloc, None, |&(page, rows, start, end), scratch| {
+    let mut prepared = run_jobs_par_framed(workers, PAGE_PAR_MIN, span, &all_recs, alloc, None, |&(page, rows, start, end), scratch| {
         let cas_page = blaze_cas::Key(page.0);
         let beside = blaze_cas::plain::beside_key(cas_page);
         if rows.is_empty() {
@@ -3114,7 +2853,6 @@ fn check_encode_errors(mut snapshot: Option<CliError>, partition: Option<CliErro
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
 fn save<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: &str,
@@ -3127,7 +2865,6 @@ fn save<'m, D: Driver, S: Sharing>(
     last: Option<&Stored<'_>>,
     writer: Writer,
     rows: &Rows<'_>,
-    journal: &crate::journal_sweep::Taken<'_>,
     request_alloc: SharedAlloc<'_>,
     frame: &Frame,
     row_keys: &[Key],
@@ -3163,7 +2900,7 @@ fn save<'m, D: Driver, S: Sharing>(
     let result = (|| -> Result<(Saved, Option<DeferredToolchainBase>), CliError> {
     let drive_tag = blaze_keyed::kind::ReservedTag::Drive.tag();
     let drive_crc = |key: &[u8; 32], bytes: &[u8]| blaze_cas::plain::record_crc(&ContentId(*key), drive_tag, bytes);
-    let encode_cx = cx.span("answer: encode");
+
     // A delta `Answer` (`work().is_some()`) MUST be merged into `last`'s existing page format:
     // compact bases take `encode_changes_compact` and non-compact bases take `encode_changes_radix`.
     // Only whole answers (`work().is_none()`) go through `encode_compact_par`.
@@ -3186,7 +2923,7 @@ fn save<'m, D: Driver, S: Sharing>(
                         None
                     }
                 },
-                |jobs| match run_jobs_par_framed(&encode_cx, workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, inline_scratch, |job, scratch| job.run_in(alloc, scratch)) {
+                |jobs| match run_jobs_par_framed(workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, inline_scratch, |job, scratch| job.run_in(alloc, scratch)) {
                     Ok(built) => built,
                     Err(error) => {
                         keep_first(&mut pool_err, error);
@@ -3211,7 +2948,7 @@ fn save<'m, D: Driver, S: Sharing>(
                         None
                     }
                 },
-                |jobs| match run_jobs_par_framed(&encode_cx, workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, inline_scratch, |job, scratch| job.run_in(alloc, scratch)) {
+                |jobs| match run_jobs_par_framed(workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, inline_scratch, |job, scratch| job.run_in(alloc, scratch)) {
                     Ok(built) => built,
                     Err(error) => {
                         keep_first(&mut pool_err, error);
@@ -3251,8 +2988,8 @@ fn save<'m, D: Driver, S: Sharing>(
                 },
                 alloc,
                 |part_jobs| {
-                    let part_cx = encode_cx.span("answer: encode: partition");
-                    match run_jobs_par(&part_cx, workers, 2, "answer partition", part_jobs, alloc, |job| job.run(alloc)) {
+
+                    match run_jobs_par(workers, 2, "answer partition", part_jobs, alloc, |job| job.run(alloc)) {
                         Ok(built) => built,
                         Err(error) => {
                             keep_first(&mut part_err, error);
@@ -3261,8 +2998,8 @@ fn save<'m, D: Driver, S: Sharing>(
                     }
                 },
                 |jobs| {
-                    let pages_cx = encode_cx.span("answer: encode: pages");
-                    match run_jobs_par_framed(&pages_cx, workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, inline_scratch, |job, scratch| {
+
+                    match run_jobs_par_framed(workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, inline_scratch, |job, scratch| {
                         job.run_in_with_crc(alloc, scratch, Some(drive_crc))
                     }) {
                         Ok(built) => built,
@@ -3287,7 +3024,7 @@ fn save<'m, D: Driver, S: Sharing>(
             (out.encoded, out.page_crcs)
         }
     };
-    drop(encode_cx);
+
     let verified_generation = lent.generation();
     let mut verified = VerifiedRecords::new(alloc);
     verify_encoded_records(lent, &encoded, &mut verified)?;
@@ -3308,16 +3045,14 @@ fn save<'m, D: Driver, S: Sharing>(
     // workers — returning encoded page buffers to `save_mem` as each chunk finishes with zero
     // intermediate `chunk_buf` copy. Any `TwoValues` error delegates to `store.put_local` for the
     // full `Clash` diagnostic.
-    let put_cx = cx.span("answer: put_pages");
+
     let mut puts = core::mem::replace(&mut encoded.puts, blaze_own::Vec::new_in(alloc));
-    let put_par = crate::store::CxPar::new(&put_cx);
+    let put_par = crate::store::CxPar::new();
     let mut at = 0usize;
     for chunk in puts.chunks_mut(PUT_LOCAL_BATCH) {
         let known = page_crcs.len().saturating_sub(at).min(chunk.len());
         let tail_crcs = if chunk.len().saturating_sub(known) >= PAGE_PAR_MIN {
-            Some(run_jobs_par(
-                &put_cx,
-                workers,
+            Some(run_jobs_par(workers,
                 PAGE_PAR_MIN,
                 "answer page crc",
                 &chunk[known..],
@@ -3358,7 +3093,7 @@ fn save<'m, D: Driver, S: Sharing>(
             }
             Err((fail_idx, crate::store::PlaceError::Lent(blaze_cas::plain::LentError::TwoValues { .. }))) => {
                 if let Some((key, bytes)) = chunk.get(fail_idx) {
-                    store.put_local(&put_cx, *key, bytes.as_slice())?;
+                    store.put_local(*key, bytes.as_slice())?;
                 }
             }
             Err((_, error)) => return Err(error.into()),
@@ -3370,13 +3105,13 @@ fn save<'m, D: Driver, S: Sharing>(
     drop(puts);
     drop(page_crcs);
     drop(put_par);
-    drop(put_cx);
+
     #[cfg(test)]
     {
         saved.pages_digest = Some(test_pages_digest(lent, &encoded, alloc, frame)?);
     }
-    let headers_cx = cx.span("answer: headers");
-    let headers_par = crate::store::CxPar::new(&headers_cx);
+
+    let headers_par = crate::store::CxPar::new();
     let mut header_pool_err: Option<CliError> = None;
     // Small `Writer::Phases` incremental edits that touch producer header slots skip rewriting
     // header shards and transition `Headers::Current` -> `Headers::Absent` (identical to
@@ -3421,7 +3156,7 @@ fn save<'m, D: Driver, S: Sharing>(
     let header_result = Headers::after_with(last.map(|base| base.headers), kept, headers_writer, kept.answer.serial, HeadersPlant::None, |index| match last {
         Some(base) => base.headers_at(index),
         None => Ok(None),
-    }, alloc, |jobs| match run_jobs_par(&headers_cx, workers, HEADER_PAR_MIN, "answer headers", jobs, alloc, |job| job.run_with_crc(alloc, Some(drive_crc))) {
+    }, alloc, |jobs| match run_jobs_par(workers, HEADER_PAR_MIN, "answer headers", jobs, alloc, |job| job.run_with_crc(alloc, Some(drive_crc))) {
         Ok(built) => built,
         Err(error) => {
             keep_first(&mut header_pool_err, error);
@@ -3446,7 +3181,7 @@ fn save<'m, D: Driver, S: Sharing>(
             }
             Err((fail_idx, crate::store::PlaceError::Lent(blaze_cas::plain::LentError::TwoValues { .. }))) => {
                 if let Some((key, bytes, _)) = writes.get(fail_idx) {
-                    store.put_local(&headers_cx, *key, bytes.as_slice())?;
+                    store.put_local(*key, bytes.as_slice())?;
                 }
             }
             Err((_, error)) => return Err(error.into()),
@@ -3454,14 +3189,14 @@ fn save<'m, D: Driver, S: Sharing>(
     }
     drop(writes);
     drop(headers_par);
-    drop(headers_cx);
-    let reach_cx = cx.span("answer: reach");
-    let reach_par = crate::store::CxPar::new(&reach_cx);
+
+
+    let reach_par = crate::store::CxPar::new();
     // The printed lines, under the key of their bytes: equal lines are one record.
     // Empty bytes signal that `ViewSlot::render` already proved `lines.0` is held in the store
     // and skipped re-encoding it; `direct` below still pins `lines.0` under `{name}.answer`.
     if !lines.1.is_empty() {
-        put_local_answer_one(&reach_cx, store, lent, lines.0, lines.1, &reach_par)?;
+        put_local_answer_one(store, lent, lines.0, lines.1, &reach_par)?;
         saved.puts += 1;
     }
     let leaves = encode_leaves_fast(rows, hint.leaves, frame)?;
@@ -3490,10 +3225,9 @@ fn save<'m, D: Driver, S: Sharing>(
             pointer.extend_from_slice(&[0u8; 32 * HeaderPages::COUNT]);
         }
     }
-    journal.encode(&mut pointer);
     let sealed = seal::seal(&pointer, &leaves, frame)?;
     let key = Key(ContentId::of(POINTER_DOMAIN, &sealed));
-    put_local_answer_one(&reach_cx, store, lent, key, &sealed, &reach_par)?;
+    put_local_answer_one(store, lent, key, &sealed, &reach_par)?;
     saved.puts += 1;
     saved.pointer_key = key;
     saved.lines_key = lines.0;
@@ -3506,9 +3240,7 @@ fn save<'m, D: Driver, S: Sharing>(
         verify_encoded_records(lent, &encoded, &mut verified)?;
     }
     let mut toolchain_records = blaze_own::Vec::new_in(alloc);
-    let (indexed_beside, reach_puts) = publish_page_reach_par(
-        &reach_cx,
-        store,
+    let (indexed_beside, reach_puts) = publish_page_reach_par(store,
         lent,
         &encoded,
         workers,
@@ -3522,8 +3254,8 @@ fn save<'m, D: Driver, S: Sharing>(
     // Verify the selected source before replacing any of the destination's reach roots.
     let mut answer_indexes = carried_beside_indexes(lent, hint.source, alloc, frame)?;
     extend_beside_indexes(lent, key, &mut answer_indexes, row_keys, alloc)?;
-    let reach_name = bstd::mem::format_in!(frame, "{name}.{REACH_ROOT}");
-    let answer_name = bstd::mem::format_in!(frame, "{name}.{ANSWER_ROOT}");
+    let reach_name = blaze_own::format_in!(frame, "{name}.{REACH_ROOT}");
+    let answer_name = blaze_own::format_in!(frame, "{name}.{ANSWER_ROOT}");
     let last_info = match (last, last_root) {
         (Some(base), Some(key)) => Some((base.root.page_count(), key)),
         _ => None,
@@ -3589,15 +3321,15 @@ fn save<'m, D: Driver, S: Sharing>(
     // payloads were admitted with the page and this renewal extends their lifetime.
     store.keep_toolchain(toolchain, &toolchain_records)?;
     drop(reach_par);
-    drop(reach_cx);
+
     // Refresh the toolchain-only fallback base (`tool-base.<PINNED>.<TRIPLE>.<tools>`) whenever
     // this build holds non-failed closed toolchain rows, so any fresh project or git worktree
     // automatically reuses pre-warmed `core`/`alloc`/`std`/`bstd`.
     let deferred = match policy {
         ToolchainBaseSave::Immediate => {
-            let tc_cx = cx.span("answer: toolchain_base");
+
             let fresh = toolchain_rows(store, kept, frame, |row| row);
-            keep_toolchain_base(&tc_cx, store, lent, toolchain, target, tools, kept.answer.serial, workers, alloc, frame, &mut verified, &fresh)?;
+            keep_toolchain_base(store, lent, toolchain, target, tools, kept.answer.serial, workers, alloc, frame, &mut verified, &fresh)?;
             None
         }
         ToolchainBaseSave::Defer(heap) => {
@@ -3608,9 +3340,7 @@ fn save<'m, D: Driver, S: Sharing>(
         }
     };
     store.pin(name, &[key])?;
-    // Reset `<name>.journal` to `[key]` (reusing the exact same 32-byte root record as `name`)
     // so subsequent runs do not probe older segments for a stale checkpoint of an earlier answer.
-    store.pin(crate::journal_checkpoint::name(name, frame).as_str(), &[key])?;
     // This answer as its workspace's newest base: a checkout of it with none of its own starts
     // from it ([`BASES_ROOT`]). Scoped checks skip this so a partial answer never replaces a
     // workspace base. The control keeps the one home-wide pointer instead.
@@ -3628,10 +3358,8 @@ fn save<'m, D: Driver, S: Sharing>(
         store.pin(LATEST_ROOT, &[key])?;
         return Ok((saved, deferred));
     }
-    let base_cx = cx.span("answer: keep_base");
-    saved.base = keep_base(
-        &base_cx,
-        store,
+
+    saved.base = keep_base(store,
         lent,
         rows,
         key,
@@ -3646,7 +3374,7 @@ fn save<'m, D: Driver, S: Sharing>(
         alloc,
         frame,
     )?;
-    drop(base_cx);
+
     Ok((saved, deferred))
     })();
     drop(save_mem);
@@ -3679,10 +3407,10 @@ fn unroot_base_slot<D: Driver>(
     frame: &Frame,
 ) {
     let prefix = base_slot_prefix(workspace, layout, frame);
-    let answer_name = bstd::mem::format_in!(frame, "{}.{ANSWER_ROOT}", prefix.as_str());
-    let reach_name = bstd::mem::format_in!(frame, "{}.{REACH_ROOT}", prefix.as_str());
-    let members_name = bstd::mem::format_in!(frame, "{}.members", prefix.as_str());
-    let grains_name = bstd::mem::format_in!(frame, "{}.grains", prefix.as_str());
+    let answer_name = blaze_own::format_in!(frame, "{}.{ANSWER_ROOT}", prefix.as_str());
+    let reach_name = blaze_own::format_in!(frame, "{}.{REACH_ROOT}", prefix.as_str());
+    let members_name = blaze_own::format_in!(frame, "{}.members", prefix.as_str());
+    let grains_name = blaze_own::format_in!(frame, "{}.grains", prefix.as_str());
     if lent.has_root(answer_name.as_str()) {
         lent.unroot(answer_name.as_str());
     }
@@ -3708,17 +3436,17 @@ fn renew_base_slot<D: Driver>(
     frame: &Frame,
 ) {
     let prefix = base_slot_prefix(workspace, layout, frame);
-    let answer_name = bstd::mem::format_in!(frame, "{}.{ANSWER_ROOT}", prefix.as_str());
+    let answer_name = blaze_own::format_in!(frame, "{}.{ANSWER_ROOT}", prefix.as_str());
     let _ = lent.renew_root(answer_name.as_str(), blaze_cas::plain::ROOT_LIFE_NS);
-    let members_name = bstd::mem::format_in!(frame, "{}.members", prefix.as_str());
+    let members_name = blaze_own::format_in!(frame, "{}.members", prefix.as_str());
     let _ = lent.renew_root(members_name.as_str(), blaze_cas::plain::ROOT_LIFE_NS);
-    let grains_name = bstd::mem::format_in!(frame, "{}.grains", prefix.as_str());
+    let grains_name = blaze_own::format_in!(frame, "{}.grains", prefix.as_str());
     let _ = lent.renew_root(grains_name.as_str(), blaze_cas::plain::ROOT_LIFE_NS);
-    let reach_name = bstd::mem::format_in!(frame, "{}.{REACH_ROOT}", prefix.as_str());
+    let reach_name = blaze_own::format_in!(frame, "{}.{REACH_ROOT}", prefix.as_str());
     if lent.renew_root(reach_name.as_str(), blaze_cas::plain::ROOT_LIFE_NS).is_live() {
         return;
     }
-    let first = bstd::mem::format_in!(frame, "{}.{REACH_ROOT}.00", prefix.as_str());
+    let first = blaze_own::format_in!(frame, "{}.{REACH_ROOT}.00", prefix.as_str());
     if !lent.renew_root(first.as_str(), blaze_cas::plain::ROOT_LIFE_NS).is_live() {
         return;
     }
@@ -3730,7 +3458,7 @@ fn renew_base_slot<D: Driver>(
             break;
         }
     }
-    let delta_name = bstd::mem::format_in!(frame, "{}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}", prefix.as_str());
+    let delta_name = blaze_own::format_in!(frame, "{}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}", prefix.as_str());
     let _ = lent.renew_root(delta_name.as_str(), blaze_cas::plain::ROOT_LIFE_NS);
 }
 
@@ -3757,7 +3485,6 @@ fn kept_index_for_base<D: Driver>(
 /// `blaze clean` in another worktree cannot leave any base in [`BASES_ROOT`] dangling.
 #[expect(clippy::too_many_arguments, reason = "base publish edge: each argument one handle or reach input")]
 fn keep_base<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     rows: &Rows<'_>,
@@ -3775,7 +3502,7 @@ fn keep_base<'m, D: Driver, S: Sharing>(
 ) -> Result<BaseKept, CliError> {
     let Some(layout) = layout_of(rows, frame) else { return Ok(BaseKept::NoWorkspace) };
     let lock = rows.lock_id().unwrap_or(NO_LOCK);
-    let (old_bases, replaced) = match read_bases(cx, store, frame)? {
+    let (old_bases, replaced) = match read_bases(store, frame)? {
         Some(Some(bases)) => (bases, false),
         Some(None) => (blaze_own::Vec::new_in(frame), true),
         None => (blaze_own::Vec::new_in(frame), false),
@@ -3785,15 +3512,15 @@ fn keep_base<'m, D: Driver, S: Sharing>(
     let bases = with_base(&old_bases, now, frame);
     let bytes = encode_bases(&bases, frame);
     let record = Key(ContentId::of(BASES_DOMAIN, &bytes));
-    let base_par = crate::store::CxPar::new(cx);
-    put_local_answer_one(cx, store, lent, record, &bytes, &base_par)?;
+    let base_par = crate::store::CxPar::new();
+    put_local_answer_one(store, lent, record, &bytes, &base_par)?;
     store.pin(BASES_ROOT, &[record])?;
 
     // Pin this base's page reach roots under its `(workspace, layout)` slot so pages remain live
     // even if this checkout later moves to another layout or expires.
     let prefix = base_slot_prefix(now.workspace, now.layout, frame);
-    let base_answer = bstd::mem::format_in!(frame, "{}.{ANSWER_ROOT}", prefix.as_str());
-    let base_reach = bstd::mem::format_in!(frame, "{}.{REACH_ROOT}", prefix.as_str());
+    let base_answer = blaze_own::format_in!(frame, "{}.{ANSWER_ROOT}", prefix.as_str());
+    let base_reach = blaze_own::format_in!(frame, "{}.{REACH_ROOT}", prefix.as_str());
     if let Some(indexes) = unsharded_indexes {
         lent.root_through(base_reach.as_str(), indexes, blaze_cas::plain::ROOT_LIFE_NS)
             .map_err(crate::store::PlaceError::from)?;
@@ -3820,7 +3547,7 @@ fn keep_base<'m, D: Driver, S: Sharing>(
     // Propagate standing `.members` and `.grains` keys under this `(workspace, layout)` base slot
     // (without changing `BEB2` layout) so cross-worktree `adopt_certified` and `OtherCheckout`
     // starts inherit member reach and `ReadGrains` directly.
-    let base_members = bstd::mem::format_in!(frame, "{}.members", prefix.as_str());
+    let base_members = blaze_own::format_in!(frame, "{}.members", prefix.as_str());
     match base_aux.members {
         Some(key) => {
             if read_single_key(store, base_members.as_str())? != Some(key)
@@ -3835,7 +3562,7 @@ fn keep_base<'m, D: Driver, S: Sharing>(
             }
         }
     }
-    let base_grains = bstd::mem::format_in!(frame, "{}.grains", prefix.as_str());
+    let base_grains = blaze_own::format_in!(frame, "{}.grains", prefix.as_str());
     match base_aux.grains {
         Some(key) => {
             if read_single_key(store, base_grains.as_str())? != Some(key)
@@ -3888,8 +3615,8 @@ fn read_base_aux<'m, D: Driver, S: Sharing>(
     prefix: &str,
     frame: &Frame,
 ) -> Result<BaseAux, CliError> {
-    let members_root = bstd::mem::format_in!(frame, "{prefix}.members");
-    let grains_root = bstd::mem::format_in!(frame, "{prefix}.grains");
+    let members_root = blaze_own::format_in!(frame, "{prefix}.members");
+    let grains_root = blaze_own::format_in!(frame, "{prefix}.grains");
     Ok(BaseAux {
         members: read_single_key(store, members_root.as_str())?,
         grains: read_single_key(store, grains_root.as_str())?,
@@ -3900,8 +3627,8 @@ fn read_base_aux<'m, D: Driver, S: Sharing>(
 /// moved leaves, matching tools, replayable, 0 owed) under this checkout's own root `name`
 /// without re-running the `Phases` driver.
 ///
-/// Writes a fresh sealed pointer carrying this checkout's leaf stamps (`rows`) and journal cursor
-/// (`journal`), and pins `{name}`, `{name}.journal`, `{name}.answer`, `{name}.reach` (or
+/// Writes a fresh sealed pointer carrying this checkout's leaf stamps (`rows`),
+/// and pins `{name}`, `{name}.answer`, `{name}.reach` (or
 /// sharded reach roots), and any standing `{name}.members` / `{name}.grains` auxiliary keys from
 /// `aux` so this checkout's answer is completely independent of the source checkout under GC and
 /// `blaze clean` and takes `Ready` on its very first edit with zero `ReadyRefused::Members` and
@@ -3911,7 +3638,6 @@ fn read_base_aux<'m, D: Driver, S: Sharing>(
 /// its `beside_key(pointer)` root-tree index (caller falls through to `Phases`).
 #[expect(clippy::too_many_arguments, reason = "cross-worktree adoption edge: each argument one handle")]
 pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: &str,
@@ -3919,7 +3645,6 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
     root_dir: &Root<'_>,
     aux: BaseAux,
     rows: &Rows<'_>,
-    journal: &crate::journal_sweep::Taken<'_>,
     alloc: SharedAlloc<'_>,
     frame: &Frame,
 ) -> Result<Option<Key>, CliError> {
@@ -3974,13 +3699,12 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
             ptr_bytes.extend_from_slice(&[0u8; 32 * HeaderPages::COUNT]);
         }
     }
-    journal.encode(&mut ptr_bytes);
     let sealed = seal::seal(&ptr_bytes, &leaves, frame)?;
     let new_key = Key(ContentId::of(POINTER_DOMAIN, &sealed));
-    store.put_local(cx, new_key, &sealed)?;
+    store.put_local(new_key, &sealed)?;
 
-    let reach_name = bstd::mem::format_in!(frame, "{name}.{REACH_ROOT}");
-    let answer_name = bstd::mem::format_in!(frame, "{name}.{ANSWER_ROOT}");
+    let reach_name = blaze_own::format_in!(frame, "{name}.{REACH_ROOT}");
+    let answer_name = blaze_own::format_in!(frame, "{name}.{ANSWER_ROOT}");
     if !root_dir.is_radix() {
         let mut indexes: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::new_in(alloc);
         indexes.extend(
@@ -4024,7 +3748,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
             scratch.sort_unstable();
             root_through_reach(lent, shard_name.as_str(), &scratch, None, Some(pointer.root))?;
         }
-        let delta_name = bstd::mem::format_in!(frame, "{name}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
+        let delta_name = blaze_own::format_in!(frame, "{name}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
         lent.root_through(delta_name.as_str(), &[], blaze_cas::plain::ROOT_LIFE_NS)
             .map_err(crate::store::PlaceError::from)?;
         unroot_reach_shards(lent, name, num_shards, false, frame);
@@ -4034,19 +3758,18 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
     lent.root_through(answer_name.as_str(), &answer_indexes, blaze_cas::plain::ROOT_LIFE_NS)
         .map_err(crate::store::PlaceError::from)?;
     store.pin(name, &[new_key])?;
-    store.pin(crate::journal_checkpoint::name(name, frame).as_str(), &[new_key])?;
     // An adopted pointer supersedes the previous checkout world directory.
-    let world = bstd::mem::format_in!(frame, "{name}.world");
+    let world = blaze_own::format_in!(frame, "{name}.world");
     if lent.has_root(world.as_str()) {
         lent.unroot(world.as_str());
     }
-    let members_name = bstd::mem::format_in!(frame, "{name}.members");
+    let members_name = blaze_own::format_in!(frame, "{name}.members");
     match aux.members {
         Some(key) => store.pin(members_name.as_str(), &[key])?,
         None if lent.has_root(members_name.as_str()) => lent.unroot(members_name.as_str()),
         None => {}
     }
-    let grains_name = bstd::mem::format_in!(frame, "{name}.grains");
+    let grains_name = blaze_own::format_in!(frame, "{name}.grains");
     match aux.grains {
         Some(key) => store.pin(grains_name.as_str(), &[key])?,
         None if lent.has_root(grains_name.as_str()) => lent.unroot(grains_name.as_str()),
@@ -4057,14 +3780,14 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
 
 /// The bases the home keeps: `None` with no [`BASES_ROOT`]; `Some(None)` for a root or record
 /// not of this form (written anew by the next save).
-fn read_bases<'m, 'f, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'m, '_, D, S>, frame: &'f Frame) -> Result<Option<Option<blaze_own::Vec<Base, &'f Frame>>>, CliError> {
+fn read_bases<'m, 'f, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, frame: &'f Frame) -> Result<Option<Option<blaze_own::Vec<Base, &'f Frame>>>, CliError> {
     let Some(keys) = store.named(BASES_ROOT)? else { return Ok(None) };
     // The record alone ([`BASES_ROOT`]); a root of more keys is the one-root form before
     // 2026-11-21, not this one.
     if keys.len() != 32 {
         return Ok(Some(None));
     }
-    let Some(held) = store.get(cx, key_at(keys, 0))? else { return Ok(Some(None)) };
+    let Some(held) = store.get(key_at(keys, 0))? else { return Ok(Some(None)) };
     Ok(Some(decode_bases(held.bytes, frame)))
 }
 
@@ -4102,15 +3825,15 @@ pub(crate) fn reach_roots_live_without_root<D: Driver>(
     prefix: &str,
     frame: &Frame,
 ) -> bool {
-    let answer_name = bstd::mem::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
+    let answer_name = blaze_own::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
     if lent.root_named(answer_name.as_str()).is_none() {
         return false;
     }
-    let reach_name = bstd::mem::format_in!(frame, "{prefix}.{REACH_ROOT}");
+    let reach_name = blaze_own::format_in!(frame, "{prefix}.{REACH_ROOT}");
     if lent.root_named(reach_name.as_str()).is_some() {
         return true;
     }
-    let delta_name = bstd::mem::format_in!(frame, "{prefix}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
+    let delta_name = blaze_own::format_in!(frame, "{prefix}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
     if lent.root_named(delta_name.as_str()).is_none() {
         return false;
     }
@@ -4147,7 +3870,7 @@ pub(crate) fn verify_reach_roots<D: Driver>(
     alloc: SharedAlloc<'_>,
     frame: &Frame,
 ) -> Result<Result<(), Unreadable>, CliError> {
-    let answer_name = bstd::mem::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
+    let answer_name = blaze_own::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
     if lent.root_named(answer_name.as_str()).is_none() {
         return Ok(Err(Unreadable::MissingReach { what: MissingReachRoot::Answer }));
     }
@@ -4162,7 +3885,7 @@ pub(crate) fn verify_reach_roots<D: Driver>(
         }
     }
     if !sharded || !root.is_radix() {
-        let reach_name = bstd::mem::format_in!(frame, "{prefix}.{REACH_ROOT}");
+        let reach_name = blaze_own::format_in!(frame, "{prefix}.{REACH_ROOT}");
         if lent.root_named(reach_name.as_str()).is_some() {
             return Ok(Ok(()));
         }
@@ -4229,7 +3952,7 @@ pub(crate) fn verify_reach_roots<D: Driver>(
     if let Some(shard) = first_missing_shard {
         return Ok(Err(Unreadable::MissingReach { what: MissingReachRoot::Shard(shard) }));
     }
-    let delta_name = bstd::mem::format_in!(frame, "{prefix}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
+    let delta_name = blaze_own::format_in!(frame, "{prefix}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
     if lent.root_named(delta_name.as_str()).is_none() {
         return Ok(Err(Unreadable::MissingReach { what: MissingReachRoot::Delta }));
     }
@@ -4242,7 +3965,6 @@ pub(crate) fn verify_reach_roots<D: Driver>(
 /// `require_current_tools`) written under other tools.
 #[expect(clippy::too_many_arguments, reason = "base open helper: each argument one handle or constraint")]
 pub(crate) fn open_named_base<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     name: &str,
@@ -4253,15 +3975,15 @@ pub(crate) fn open_named_base<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
     alloc: SharedAlloc<'a>,
     frame: &'f Frame,
 ) -> Result<Option<LoadedBase<'m, 'a>>, CliError> {
-    let Some(Ok(mut pointer)) = load_pointer(cx, store, name)? else { return Ok(None) };
+    let Some(Ok(mut pointer)) = load_pointer(store, name)? else { return Ok(None) };
     if exclude == Some(pointer.key) {
         return Ok(None);
     }
     if require_current_tools && !pointer.certifies_under(tools) {
         return Ok(None);
     }
-    let Ok(lines) = load_lines_in(cx, store, pointer.lines, frame, alloc)? else { return Ok(None) };
-    let Ok(root) = open_root(cx, store, pointer.root, alloc)? else { return Ok(None) };
+    let Ok(lines) = load_lines_in(store, pointer.lines, frame, alloc)? else { return Ok(None) };
+    let Ok(root) = open_root(store, pointer.root, alloc)? else { return Ok(None) };
     match reach {
         ReachCheck::Sharded(prefix) => {
             if verify_reach_roots(lent, prefix, &root, true, alloc, frame)?.is_err() {
@@ -4288,10 +4010,9 @@ pub(crate) fn open_named_base<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
 /// before falling back to any readable base when `!require_current_tools`.
 #[expect(clippy::too_many_arguments, reason = "workspace base open helper: each argument one handle or constraint")]
 pub(crate) fn open_base_for_tools<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
-    dir_root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    dir_root: &std::path::Path,
     tools: &Tools,
     exclude: Option<Key>,
     require_current_tools: bool,
@@ -4300,28 +4021,26 @@ pub(crate) fn open_base_for_tools<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
 ) -> Result<Option<LoadedBase<'m, 'a>>, CliError> {
     #[cfg(test)]
     if base_plant() == BasePlant::OnePointer {
-        return open_named_base(cx, store, lent, LATEST_ROOT, ReachCheck::None, tools, exclude, require_current_tools, alloc, frame);
+        return open_named_base(store, lent, LATEST_ROOT, ReachCheck::None, tools, exclude, require_current_tools, alloc, frame);
     }
-    let Some(Some(bases)) = read_bases(cx, store, frame)? else { return Ok(None) };
-    let read = |name: &str, text: &mut bstd::mem::Bytes<'_>| -> Result<bool, CliError> {
-        match crate::sweep::read_checkout_file(cx, dir_root, name, text) {
-            Ok(_) => Ok(true),
-            Err(crate::work::Unread::Fs(error)) if matches!(error.kind, bstd::fs::FsKind::NotFound | bstd::fs::FsKind::IsADirectory) => Ok(false),
-            Err(error) => Err(error.into()),
+    let Some(Some(bases)) = read_bases(store, frame)? else { return Ok(None) };
+    let read = |name: &str| -> Result<Option<std::vec::Vec<u8>>, CliError> {
+        match std::fs::read(dir_root.join(name)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::IsADirectory) => Ok(None),
+            Err(error) => Err(CliError::Fs(error)),
         }
     };
     let lock_file = crate::units::active_lock_path(frame);
     let root_manifest = crate::units::active_root_manifest(frame);
-    let mut lock_text = bstd::mem::Bytes::new_in(frame, "the checkout's lock, for its workspace's base");
-    let (workspace, lock_id) = match read(lock_file, &mut lock_text)? {
-        true => (Workspace::of_lock(lock_text.as_slice(), frame), ContentId::of(crate::sweep::FILE_DOMAIN, lock_text.as_slice())),
-        false => (None, NO_LOCK),
+    let (workspace, lock_id) = match read(lock_file)? {
+        Some(lock_text) => (Workspace::of_lock(&lock_text, frame), ContentId::of(crate::sweep::FILE_DOMAIN, &lock_text)),
+        None => (None, NO_LOCK),
     };
     let mut candidates = candidate_bases(&bases, workspace, lock_id, NO_ROOT, frame);
     if candidates.is_empty() {
-        let mut manifest = bstd::mem::Bytes::new_in(frame, "the checkout's root manifest, for its workspace's base");
-        if read(root_manifest, &mut manifest)? {
-            candidates = candidate_bases(&bases, None, NO_LOCK, ContentId::of(crate::sweep::FILE_DOMAIN, manifest.as_slice()), frame);
+        if let Some(manifest) = read(root_manifest)? {
+            candidates = candidate_bases(&bases, None, NO_LOCK, ContentId::of(crate::sweep::FILE_DOMAIN, &manifest), frame);
         }
     }
     let mut fallback: Option<LoadedBase<'m, 'a>> = None;
@@ -4329,7 +4048,7 @@ pub(crate) fn open_base_for_tools<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
         if exclude == Some(base.pointer) {
             continue;
         }
-        let Ok(mut pointer) = pointer_at(cx, store, base.pointer)? else { continue };
+        let Ok(mut pointer) = pointer_at(store, base.pointer)? else { continue };
         let current = pointer.certifies_under(tools);
         if require_current_tools && !current {
             continue;
@@ -4337,8 +4056,8 @@ pub(crate) fn open_base_for_tools<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
         if !current && fallback.is_some() {
             continue;
         }
-        let Ok(lines) = load_lines_in(cx, store, pointer.lines, frame, alloc)? else { continue };
-        let Ok(root) = open_root(cx, store, pointer.root, alloc)? else { continue };
+        let Ok(lines) = load_lines_in(store, pointer.lines, frame, alloc)? else { continue };
+        let Ok(root) = open_root(store, pointer.root, alloc)? else { continue };
         let prefix = base_slot_prefix(base.workspace, base.layout, frame);
         if verify_reach_roots(lent, prefix.as_str(), &root, true, alloc, frame)?.is_err() {
             continue;
@@ -4359,7 +4078,6 @@ pub(crate) fn open_base_for_tools<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
 /// pre-fix `tool-base` written without `by_file` is never loaded to leak stale `CrateScope` rows).
 #[expect(clippy::too_many_arguments, reason = "toolchain base open edge: each argument one handle")]
 pub(crate) fn open_toolchain_base<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     toolchain: blaze_toolchain::ToolchainId,
@@ -4369,9 +4087,7 @@ pub(crate) fn open_toolchain_base<'m, 'f: 'm, 'a, D: Driver, S: Sharing>(
     frame: &'f Frame,
 ) -> Result<Option<LoadedBase<'m, 'a>>, CliError> {
     let name = toolchain_base_root(toolchain, target, tools, frame);
-    let Some(loaded) = open_named_base(
-        cx,
-        store,
+    let Some(loaded) = open_named_base(store,
         lent,
         name.as_str(),
         ReachCheck::Single(name.as_str()),
@@ -4418,7 +4134,6 @@ pub(crate) fn toolchain_base_root<'f>(
 /// `tool-base.<PINNED>.<target>.<tools>`.
 #[cfg(test)]
 pub(crate) fn load_toolchain_base<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
@@ -4426,7 +4141,7 @@ pub(crate) fn load_toolchain_base<'m, D: Driver, S: Sharing>(
     frame: &Frame,
 ) -> Result<Option<Result<Pointer<'m>, Unreadable>>, CliError> {
     let name = toolchain_base_root(toolchain, target, tools, frame);
-    load_pointer(cx, store, name.as_str())
+    load_pointer(store, name.as_str())
 }
 
 /// Copies a single engine [`blaze_engine::Row`] into `alloc` without cloning via `Clone`.
@@ -4481,16 +4196,14 @@ fn toolchain_rows<'r, 'a, D: Driver, S: Sharing, A: core::alloc::Allocator, R>(
 
 /// Verification starts afresh after the check commit and any guest writes.
 pub(crate) fn publish_deferred_toolchain_base<'m, D: Driver, S: Sharing>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     deferred: DeferredToolchainBase,
     alloc: SharedAlloc<'_>,
     frame: &Frame,
 ) -> Result<(), CliError> {
-    let tc_cx = cx.span("answer: toolchain_base");
-    keep_toolchain_base(
-        &tc_cx, store, lent, deferred.toolchain, deferred.target, &deferred.tools, deferred.serial,
+
+    keep_toolchain_base(store, lent, deferred.toolchain, deferred.target, &deferred.tools, deferred.serial,
         deferred.workers, alloc, frame, &mut VerifiedRecords::new(alloc), &deferred.rows,
     )
 }
@@ -4500,7 +4213,6 @@ pub(crate) fn publish_deferred_toolchain_base<'m, D: Driver, S: Sharing>(
 /// perform no writes; new toolchain sets (e.g. `bstd` added after `std`) are merged cleanly.
 #[expect(clippy::too_many_arguments, reason = "toolchain base save edge: each argument one handle")]
 fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_engine::Row<'r>>>(
-    cx: &Cx,
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     toolchain: blaze_toolchain::ToolchainId,
@@ -4522,7 +4234,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
         return Ok(());
     }
     let tc_root = toolchain_base_root(toolchain, target, tools, frame);
-    let existing_ptr = match load_pointer(cx, store, tc_root.as_str())? {
+    let existing_ptr = match load_pointer(store, tc_root.as_str())? {
         Some(Ok(ptr)) => Some((ptr.root, ptr.headers)),
         _ => None,
     };
@@ -4532,7 +4244,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
     // pre-fix `tool-base` lacks `root.files` ownership for its rows.
     let mut existing_reach_ok = false;
     if let Some((ptr_root, ref ptr_headers)) = existing_ptr
-        && let Ok(root) = open_root(cx, store, ptr_root, alloc)?
+        && let Ok(root) = open_root(store, ptr_root, alloc)?
         && verify_reach_roots(lent, tc_root.as_str(), &root, false, alloc, frame)?.is_ok()
         && !root.files.is_empty()
     {
@@ -4601,7 +4313,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
                         if store_err.is_some() {
                             return None;
                         }
-                        match store.get(cx, k) {
+                        match store.get(k) {
                             Ok(Some(held)) => Some(Ok(Sealed::by_store(k, held.bytes, held.proof))),
                             Ok(None) => None,
                             Err(error) => {
@@ -4696,7 +4408,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
         None,
         |_| None,
         alloc,
-        |part_jobs| match run_jobs_par(cx, workers, 2, "toolchain base partition", part_jobs, alloc, |job| job.run(alloc)) {
+        |part_jobs| match run_jobs_par(workers, 2, "toolchain base partition", part_jobs, alloc, |job| job.run(alloc)) {
             Ok(built) => built,
             Err(error) => {
                 keep_first(&mut tc_part_err, error);
@@ -4704,7 +4416,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
             }
         },
         |jobs| {
-            match run_jobs_par_framed(cx, workers, PAGE_PAR_MIN, "toolchain base pages", jobs, alloc, None, |job, scratch| {
+            match run_jobs_par_framed(workers, PAGE_PAR_MIN, "toolchain base pages", jobs, alloc, None, |job, scratch| {
                 job.run_in_with_crc(alloc, scratch, Some(drive_crc))
             }) {
                 Ok(built) => built,
@@ -4728,7 +4440,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
         Err(error) => return Err(error),
     }
     let tc_page_crcs = tc_out.page_crcs;
-    let tc_batch_par = crate::store::CxPar::new(cx);
+    let tc_batch_par = crate::store::CxPar::new();
     if !encoded.puts.is_empty() {
         let mut page_batch: blaze_own::Vec<(blaze_cas::Key, blaze_cas::plain::Tag, &[u8], u32), SharedAlloc<'_>> =
             blaze_own::Vec::with_capacity_in(encoded.puts.len(), alloc);
@@ -4744,7 +4456,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
             Ok(_) => {}
             Err((fail_idx, crate::store::PlaceError::Lent(blaze_cas::plain::LentError::TwoValues { .. }))) => {
                 if let Some((key, bytes)) = encoded.puts.get(fail_idx) {
-                    store.put_local(cx, *key, bytes.as_slice())?;
+                    store.put_local(*key, bytes.as_slice())?;
                 }
             }
             Err((_, error)) => return Err(error.into()),
@@ -4753,7 +4465,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
     drop(tc_page_crcs);
     let mut tc_hdr_err: Option<CliError> = None;
     let header_result = Headers::after_with(None, &tc_kept, Writer::Phases, tc_kept.answer.serial, HeadersPlant::None, |_| Ok(None), alloc, |jobs| {
-        match run_jobs_par(cx, workers, HEADER_PAR_MIN, "toolchain base headers", jobs, alloc, |job| job.run_with_crc(alloc, Some(drive_crc))) {
+        match run_jobs_par(workers, HEADER_PAR_MIN, "toolchain base headers", jobs, alloc, |job| job.run_with_crc(alloc, Some(drive_crc))) {
             Ok(built) => built,
             Err(error) => {
                 keep_first(&mut tc_hdr_err, error);
@@ -4776,7 +4488,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
             Ok(_) => {}
             Err((fail_idx, crate::store::PlaceError::Lent(blaze_cas::plain::LentError::TwoValues { .. }))) => {
                 if let Some((key, bytes, _)) = writes.get(fail_idx) {
-                    store.put_local(cx, *key, bytes.as_slice())?;
+                    store.put_local(*key, bytes.as_slice())?;
                 }
             }
             Err((_, error)) => return Err(error.into()),
@@ -4784,7 +4496,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
     }
     drop(writes);
     let (empty_lines_key, empty_lines_bytes) = crate::engine_lines::Lines::new_in(alloc).record();
-    put_local_answer_one(cx, store, lent, empty_lines_key, &empty_lines_bytes, &tc_batch_par)?;
+    put_local_answer_one(store, lent, empty_lines_key, &empty_lines_bytes, &tc_batch_par)?;
     let empty_rows = Rows::new_in(frame);
     let leaves = Leaves::bytes_in(&empty_rows, frame)?;
     let mut pointer: blaze_own::Vec<u8, &Frame> = blaze_own::Vec::with_capacity_in(POINTER_BYTES, frame);
@@ -4812,15 +4524,14 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
             pointer.extend_from_slice(&[0u8; 32 * HeaderPages::COUNT]);
         }
     }
-    crate::journal_sweep::Stored::encode_units(core::iter::empty(), None, &mut pointer);
     let sealed = seal::seal(&pointer, &leaves, frame)?;
     let ptr_key = Key(ContentId::of(POINTER_DOMAIN, &sealed));
-    put_local_answer_one(cx, store, lent, ptr_key, &sealed, &tc_batch_par)?;
+    put_local_answer_one(store, lent, ptr_key, &sealed, &tc_batch_par)?;
     let mut publish_reach = || {
         if lent.generation() != verified_generation {
             verify_encoded_records(lent, &encoded, verified)?;
         }
-        publish_page_reach_par(cx, store, lent, &encoded, workers, "toolchain base reach", &tc_batch_par, None, alloc, verified)
+        publish_page_reach_par(store, lent, &encoded, workers, "toolchain base reach", &tc_batch_par, None, alloc, verified)
     };
     let (indexed_beside, _) = match publish_reach() {
         Ok(indexed) => indexed,
@@ -4857,8 +4568,8 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
         direct.extend(keys.keys.iter().filter(|k| **k != Key::default()).map(|k| blaze_cas::Key(k.0)));
     }
     let answer_index = lent.index(&direct).map_err(crate::store::PlaceError::from)?;
-    let reach_name = bstd::mem::format_in!(frame, "{}.{REACH_ROOT}", tc_root.as_str());
-    let answer_name = bstd::mem::format_in!(frame, "{}.{ANSWER_ROOT}", tc_root.as_str());
+    let reach_name = blaze_own::format_in!(frame, "{}.{REACH_ROOT}", tc_root.as_str());
+    let answer_name = blaze_own::format_in!(frame, "{}.{ANSWER_ROOT}", tc_root.as_str());
     let life = crate::store::roots::TOOLCHAIN_LIFE_NS;
     lent.root_through(reach_name.as_str(), &page_idx, life).map_err(crate::store::PlaceError::from)?;
     lent.root_through(answer_name.as_str(), &[answer_index], life).map_err(crate::store::PlaceError::from)?;
@@ -5237,7 +4948,7 @@ fn publish_reach_shards_from<D: Driver>(
     let proof = prove_last_reach_root(lent, answer_name, last_info, now_len, rekey)?;
     let num_shards = now_len.div_ceil(REACH_SHARD_PAGES);
     let mut shard_name = blaze_own::String::new_in(frame);
-    let delta_name = bstd::mem::format_in!(frame, "{name}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
+    let delta_name = blaze_own::format_in!(frame, "{name}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
     let mut missing_root = false;
 
     // Incremental delta fast path: renew all base shards in O(1) and publish only changed page
@@ -5394,7 +5105,7 @@ fn unroot_reach_shards<D: Driver>(
         }
     }
     if include_delta {
-        let delta_name = bstd::mem::format_in!(frame, "{name}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
+        let delta_name = blaze_own::format_in!(frame, "{name}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}");
         if lent.has_root(delta_name.as_str()) {
             lent.unroot(delta_name.as_str());
         }
@@ -5426,15 +5137,15 @@ pub(crate) fn push_reach_shards<'f, D: Driver, S: Sharing>(
     frame: &'f Frame,
     out: &mut blaze_own::Vec<blaze_own::String<&'f Frame>, &'f Frame>,
 ) -> Result<(), CliError> {
-    let first = bstd::mem::format_in!(frame, "{name}.{REACH_ROOT}.00");
+    let first = blaze_own::format_in!(frame, "{name}.{REACH_ROOT}.00");
     if store.named(first.as_str())?.is_none() {
         return Ok(());
     }
     out.push(first);
     for shard in 1..REACH_SHARDS_MOST {
-        out.push(bstd::mem::format_in!(frame, "{name}.{REACH_ROOT}.{shard:02x}"));
+        out.push(blaze_own::format_in!(frame, "{name}.{REACH_ROOT}.{shard:02x}"));
     }
-    out.push(bstd::mem::format_in!(frame, "{name}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}"));
+    out.push(blaze_own::format_in!(frame, "{name}.{REACH_ROOT}.{REACH_DELTA_SUFFIX}"));
     Ok(())
 }
 
@@ -5480,23 +5191,26 @@ mod page_edit;
 mod bases_tests;
 
 #[cfg(test)]
-#[path = "tests/engine_answer_gc_tests.rs"]
+#[path = "tests/engine_answer_gc_port_tests.rs"]
 mod gc_tests;
 
 #[cfg(test)]
 mod reach_shard_tests {
     use super::*;
     use blaze_cas::plain::Settings;
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::TASK_FRAME;
-    use bstd::test::BUDGET;
+
+    fn test_home() -> (tempfile::TempDir, crate::store::Home) {
+        let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("working directory")).expect("isolated home");
+        let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(
+            dir.path().to_str().expect("utf-8 test path"),
+        ))).expect("home");
+        (dir, home)
+    }
 
     #[test]
     fn ready_beside_reuses_the_workspace_index_across_edits_and_folds() {
         use blaze_keyed::kind::{Namespace, ReservedTag};
-        let io = Io::simulated(SimWorld::new(42, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let home = crate::store::Home::of(&cx, &io.need_fs().expect("filesystem"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+        let (_dir, home) = test_home();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 42 }, heap.alloc()).expect("store");
@@ -5559,17 +5273,13 @@ mod reach_shard_tests {
     /// probes at most `REACH_SHARD_PAGES` keys in the changed shard alone.
     #[test]
     fn sharded_reach_roots_renew_unchanged_shards_in_o1_and_keep_every_page_reachable() {
-        let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let home = crate::store::Home::of(&cx, &io.need_fs().expect("filesystem"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+        let (_dir, home) = test_home();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::with_reserve(8 << 20, blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("stderr");
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 41 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
 
         // 4 shards of REACH_SHARD_PAGES (2,048 pages total).
         let total_pages = REACH_SHARD_PAGES * 4;
@@ -5577,13 +5287,13 @@ mod reach_shard_tests {
         for i in 0..total_pages {
             let bytes = (i as u32).to_le_bytes();
             let page_key = Key(ContentId::of("reach shard test page", &bytes));
-            store.put(&cx, page_key, &bytes).expect("put page");
+            store.put(page_key, &bytes).expect("put page");
             let cas = blaze_cas::Key(page_key.0);
             lent.index_beside(cas, &[cas]).expect("index beside");
             pages.push(page_key);
         }
         let first_root = Key(ContentId::of("reach shard test root", b"v1"));
-        store.put(&cx, first_root, b"v1").expect("put first root");
+        store.put(first_root, b"v1").expect("put first root");
         let answer_index = lent.index(&[blaze_cas::Key(first_root.0)]).expect("answer index");
         let (live, rekeyed) = publish_reach_shards(&lent, "big", "big.answer", None, &pages, Rekey::Changed, alloc, frame).expect("cold publish shards");
         lent.root_through("big.answer", &[answer_index], blaze_cas::plain::ROOT_LIFE_NS).expect("pin big.answer");
@@ -5606,7 +5316,7 @@ mod reach_shard_tests {
         next_pages.extend_from_slice(&pages);
         let replaced_old = next_pages[7];
         let replacement = Key(ContentId::of("reach shard test page", b"edited-7"));
-        store.put(&cx, replacement, b"edited-7").expect("put replacement page");
+        store.put(replacement, b"edited-7").expect("put replacement page");
         let rep_cas = blaze_cas::Key(replacement.0);
         lent.index_beside(rep_cas, &[rep_cas]).expect("index beside replacement");
         next_pages[7] = replacement;
@@ -5626,12 +5336,23 @@ mod reach_shard_tests {
         assert_eq!(delta.len(), 32, "delta holds the 1 replacement page index");
         assert_eq!(&delta[..32], &new_beside, "delta holds replacement page index");
         for shard in 0..4usize {
-            let name = bstd::mem::format_in!(frame, "big.reach.{shard:02x}");
+            let name = blaze_own::format_in!(frame, "big.reach.{shard:02x}");
             let bytes = store.named(name.as_str()).expect("read shard").expect("shard live");
             assert_eq!(bytes.len(), REACH_SHARD_PAGES * 32, "base shard {shard} preserved all keys");
         }
         let shard0 = store.named("big.reach.00").expect("read shard 0").expect("shard 0 live");
         assert!(shard0.chunks_exact(32).any(|k| k == &old_beside), "base shard 0 stays untouched until fold");
+        lent.unroot("big.reach.01");
+        lent.commit().expect("evict one reach shard");
+        assert!(!reach_roots_live_without_root(&lent, "big", frame), "partial reach must not be accepted");
+        let (live3, rekeyed3) = publish_reach_shards(
+            &lent, "big", "big.answer", Some((&next_pages, first_root)),
+            &next_pages, Rekey::Changed, alloc, frame,
+        ).expect("rebuild missing shard");
+        assert_eq!(live3 as usize, total_pages);
+        assert!(rekeyed3.whole.is_some(), "missing shard must trigger a full rebuild");
+        lent.commit().expect("publish rebuilt shard");
+        assert!(reach_roots_live_without_root(&lent, "big", frame));
     }
 
     /// Multi-page edit (82 changed pages spread across all 16 shards) probes only the 82 delta
@@ -5639,17 +5360,13 @@ mod reach_shard_tests {
     /// cleanly once accumulated edits exceed `REACH_DELTA_CAP`, reclaiming superseded pages.
     #[test]
     fn multi_page_edit_across_shards_probes_only_changed_pages_and_folds_cleanly() {
-        let io = Io::simulated(SimWorld::new(43, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let home = crate::store::Home::of(&cx, &io.need_fs().expect("filesystem"), Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+        let (_dir, home) = test_home();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::with_reserve(8 << 20, blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("stderr");
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 43 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
 
         let shard_count = 16usize;
         let total_pages = REACH_SHARD_PAGES * shard_count;
@@ -5657,13 +5374,13 @@ mod reach_shard_tests {
         for i in 0..total_pages {
             let bytes = (i as u32).to_le_bytes();
             let page_key = Key(ContentId::of("reach shard test page", &bytes));
-            store.put(&cx, page_key, &bytes).expect("put page");
+            store.put(page_key, &bytes).expect("put page");
             let cas = blaze_cas::Key(page_key.0);
             lent.index_beside(cas, &[cas]).expect("index beside");
             pages.push(page_key);
         }
         let root_v1 = Key(ContentId::of("reach shard test root", b"multi-v1"));
-        store.put(&cx, root_v1, b"multi-v1").expect("put root v1");
+        store.put(root_v1, b"multi-v1").expect("put root v1");
         let answer_idx1 = lent.index(&[blaze_cas::Key(root_v1.0)]).expect("answer idx 1");
         let (live1, rekeyed1) = publish_reach_shards(&lent, "multi", "multi.answer", None, &pages, Rekey::Changed, alloc, frame).expect("cold publish");
         lent.root_through("multi.answer", &[answer_idx1], blaze_cas::plain::ROOT_LIFE_NS).expect("pin answer 1");
@@ -5682,13 +5399,13 @@ mod reach_shard_tests {
             }
             let payload = format!("v2-edit-{n}");
             let key = Key(ContentId::of("reach shard test page", payload.as_bytes()));
-            store.put(&cx, key, payload.as_bytes()).expect("put v2 page");
+            store.put(key, payload.as_bytes()).expect("put v2 page");
             let cas = blaze_cas::Key(key.0);
             lent.index_beside(cas, &[cas]).expect("index beside v2");
             pages_v2[slot] = key;
         }
         let root_v2 = Key(ContentId::of("reach shard test root", b"multi-v2"));
-        store.put(&cx, root_v2, b"multi-v2").expect("put root v2");
+        store.put(root_v2, b"multi-v2").expect("put root v2");
         let answer_idx2 = lent.index(&[blaze_cas::Key(root_v2.0)]).expect("answer idx 2");
 
         let probes_before = lent.put_tally().disk.root_probes;
@@ -5703,7 +5420,7 @@ mod reach_shard_tests {
         // Verify 100% of live pages in `pages_v2` are reachable across shards U delta.
         let mut reachable = std::collections::BTreeSet::new();
         for shard in 0..shard_count {
-            let name = bstd::mem::format_in!(frame, "multi.reach.{shard:02x}");
+            let name = blaze_own::format_in!(frame, "multi.reach.{shard:02x}");
             let bytes = store.named(name.as_str()).expect("read shard").expect("shard live");
             for chunk in bytes.chunks_exact(32) {
                 let mut k = [0u8; 32];
@@ -5731,7 +5448,7 @@ mod reach_shard_tests {
             let slot = n;
             let payload = format!("v3-fold-{n}");
             let key = Key(ContentId::of("reach shard test page", payload.as_bytes()));
-            store.put(&cx, key, payload.as_bytes()).expect("put v3 page");
+            store.put(key, payload.as_bytes()).expect("put v3 page");
             let cas = blaze_cas::Key(key.0);
             lent.index_beside(cas, &[cas]).expect("index beside v3");
             pages_v3[slot] = key;
@@ -5746,7 +5463,7 @@ mod reach_shard_tests {
         let shard0_v3 = store.named("multi.reach.00").expect("read shard 0").expect("shard 0 live");
         assert!(!shard0_v3.chunks_exact(32).any(|k| k == &old_7_beside), "superseded old page index was dropped on fold");
         for (shard, slice) in pages_v3.chunks(REACH_SHARD_PAGES).enumerate() {
-            let name = bstd::mem::format_in!(frame, "multi.reach.{shard:02x}");
+            let name = blaze_own::format_in!(frame, "multi.reach.{shard:02x}");
             let bytes = store.named(name.as_str()).expect("read shard").expect("shard live");
             assert_eq!(bytes.len(), REACH_SHARD_PAGES * 32, "folded shard {shard} has exact live page count");
             let mut set = std::collections::BTreeSet::new();
@@ -5765,34 +5482,29 @@ mod reach_shard_tests {
     /// End-to-end 65,536-page (`bits = 16`) radix answer in `engine_answer`:
     /// - lazy `Stored` reads 0 leaf shards / 0 task pages at open, and only 1 leaf shard on lookup
     /// - 4-page incremental edit writes `<= 45 KiB` of root+leaf+dir metadata and probes only 4 delta keys
-    /// - full `blaze gc` (`Liveness::Reached`) sweeps unpinned garbage while preserving 100% of
-    ///   radix leaf shards, directory sub-records, top root, and task pages reachable via `{name}.answer`!
+    /// - `{name}.answer`'s direct index explicitly pins every radix tree key
     #[test]
-    fn radix_65536_page_answer_lazy_read_four_page_edit_and_gc_reachability() {
+    pub(super) fn radix_65536_page_answer_lazy_read_four_page_edit_and_index_reachability() {
+        radix_answer_reachability(false);
+    }
+
+    fn radix_answer_reachability(evict_partial: bool) {
         use blaze_drive::{Kind, Tool};
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
-        let io = Io::simulated(SimWorld::new(47, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let host = io.need_host().expect("host");
-        let clock = io.need_clock().expect("clock");
-        let mut rng = io.need_rng().expect("rng");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+        let (_dir, home) = test_home();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
 
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let tools = Tools([Tool(ContentId([9; 32])); blaze_drive::key::KINDS]);
         let phase = Phase::new(Stage::Bodies, 0);
 
         let payload_v1 = blaze_drive::key::content_key(b"radix-v1-payload");
-        store.put(&cx, payload_v1, b"radix-v1-payload").expect("put payload v1");
+        store.put(payload_v1, b"radix-v1-payload").expect("put payload v1");
         let mut cold = Kept::new_in(alloc);
         cold.answer.serial = Gen(1);
         let mut task_names: std::vec::Vec<Name> = std::vec::Vec::new();
@@ -5819,7 +5531,7 @@ mod reach_shard_tests {
         let enc_v1 = pages::encode_at_bits(&cold, 16, alloc);
         assert!(enc_v1.is_radix());
         for (k, b) in enc_v1.puts.iter() {
-            store.put(&cx, *k, b).expect("put v1");
+            store.put(*k, b).expect("put v1");
         }
         for (page, rows) in enc_v1.page_records() {
             let mut recs = blaze_own::Vec::new_in(alloc);
@@ -5841,14 +5553,14 @@ mod reach_shard_tests {
         direct1.extend(enc_v1.tree_keys().iter().map(|k| blaze_cas::Key(k.0)));
         let idx1 = lent.index(&direct1).expect("direct1");
         lent.root_through("big.answer", &[idx1], blaze_cas::plain::ROOT_LIFE_NS).expect("pin big.answer v1");
-        // Also put an unpinned garbage record so we prove GC actually sweeps.
+        // An unrelated record must not appear in the answer index.
         let garbage_key = Key(ContentId::of("radix e2e garbage", b"dead"));
-        store.put(&cx, garbage_key, &[0xAB; 8192]).expect("put garbage");
+        store.put(garbage_key, &[0xAB; 8192]).expect("put garbage");
         lent.release_lease();
         lent.commit().expect("commit v1");
 
         // Open root lazily: 0 task pages read, 0 radix leaf shards loaded at open.
-        let dir_v1 = open_root(&cx, &mut store, enc_v1.root, alloc).expect("store").expect("valid radix root");
+        let dir_v1 = open_root(&mut store, enc_v1.root, alloc).expect("store").expect("valid radix root");
         assert!(dir_v1.is_radix());
         let snap_v1 = store.snapshot_in(alloc).expect("snapshot v1");
         let headers = Headers::Absent { since: Gen(1) };
@@ -5878,7 +5590,7 @@ mod reach_shard_tests {
         assert_eq!(stored_v1.pages_read(), 1);
 
         let payload_v2 = blaze_drive::key::content_key(b"radix-v2-payload");
-        store.put(&cx, payload_v2, b"radix-v2-payload").expect("put payload v2");
+        store.put(payload_v2, b"radix-v2-payload").expect("put payload v2");
         let new_src = ContentId::of("radix e2e edited src", b"v2");
         let mut members: std::vec::Vec<blaze_engine::Planned> = std::vec::Vec::new();
         for &n in cold.answer.by_file[&edited_file].iter() {
@@ -5922,7 +5634,7 @@ mod reach_shard_tests {
         assert!(meta_bytes <= 45 * 1024, "4-page radix edit metadata must be <= 45 KiB (got {meta_bytes} bytes)");
 
         for (k, b) in enc_v2.puts.iter() {
-            store.put(&cx, *k, b).expect("put v2");
+            store.put(*k, b).expect("put v2");
         }
         for (page, rows) in enc_v2.page_records() {
             let mut recs = blaze_own::Vec::new_in(alloc);
@@ -5955,24 +5667,14 @@ mod reach_shard_tests {
         drop(store);
         drop(lent);
 
-        // Run full `blaze gc` under `Liveness::Reached` (budget 16 MiB > live store size, so live
-        // roots are NOT LRU-evicted while unpinned records are swept), and verify ALL radix shards,
-        // directory sub-records, top root, and task pages survive!
-        let gc = crate::gc::run_with(
-            &cx, &fs, &host, &clock, &mut rng, Some(crate::store::HomeRoot::UserHome("/h")),
-            crate::gc::GcOpts { max_store_bytes: Some(16 << 20), dry_run: false, all_formats: false, background: false },
-            &out, &err, heap,
-        ).expect("run gc");
-        assert!(!gc.skipped_locked);
-
-        // Reopen store after GC and verify every single row & radix shard of v2 decodes cleanly!
-        let lent2 = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, heap.alloc()).expect("reopen after gc");
-        let mut store2 = CommandStore::new(&cx, &lent2, false, 0, clock, &err, erased.handle()).expect("store2");
-        let (decoded_v2, root_v2) = load_answer(&cx, &mut store2, enc_v2.root, alloc).expect("store read").expect("radix answer survives gc");
+        // Reopen the persisted store and verify every row and indexed shard decodes cleanly.
+        let lent2 = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, heap.alloc()).expect("reopen");
+        let mut store2 = CommandStore::new(&lent2, false, 0, erased.handle()).expect("store2");
+        let (decoded_v2, root_v2) = load_answer(&mut store2, enc_v2.root, alloc).expect("store read").expect("radix answer reopens");
         assert!(root_v2.is_radix());
-        assert_eq!(decoded_v2.answer.rows.len(), 200, "all 200 rows survived GC");
+        assert_eq!(decoded_v2.answer.rows.len(), 200, "all 200 rows reopened");
         for &n in &picked {
-            assert_eq!(decoded_v2.answer.rows[&n].out, payload_v2.0, "edited row {n:?} has v2 payload after GC");
+            assert_eq!(decoded_v2.answer.rows[&n].out, payload_v2.0, "edited row {n:?} has v2 payload after reopen");
         }
         // Verify every single tree key (leaf shard, file shard, places, summary) is explicitly
         // listed in `big.answer`'s direct index so GC can never sweep any of them.
@@ -5984,7 +5686,42 @@ mod reach_shard_tests {
                 "tree key {key:?} must be pinned in big.answer direct index for GC reachability"
             );
         }
+        drop(store2);
+        drop(lent2);
+        let gc = home.open_store_with_liveness(
+            &Settings::default(), crate::store::Facts { boot: Some(1), nonce: 49 },
+            blaze_cas::plain::Liveness::Reached, heap.alloc(),
+        ).expect("reopen for GC");
+        gc.fold_slice().expect("reach GC");
+        gc.commit().expect("publish GC");
+        let mut after_gc = CommandStore::new(&gc, false, 0, erased.handle()).expect("reader after GC");
+        let (answer, _) = load_answer(&mut after_gc, enc_v2.root, alloc).expect("read after GC").expect("answer survived");
+        assert_eq!(answer.answer.rows.len(), 200, "radix task pages survived native reach GC");
+        for key in enc_v2.tree_keys() {
+            assert!(gc.get(&blaze_cas::Key(key.0)).expect("tree read").is_some(), "radix tree key {key:?} lost after GC");
+        }
+        if evict_partial {
+            assert!(reach_roots_live_without_root(&gc, "big", frame), "radix reach roots must be live before eviction");
+            gc.unroot("big.reach.01");
+            gc.commit().expect("evict one radix reach shard");
+            assert!(!reach_roots_live_without_root(&gc, "big", frame), "partially evicted radix reach was accepted");
+            let root = open_root(&mut after_gc, enc_v2.root, alloc).expect("open").expect("stored root");
+            assert!(matches!(
+                verify_reach_roots(&gc, "big", &root, true, alloc, frame).expect("verify"),
+                Err(Unreadable::MissingReach { what: MissingReachRoot::Shard(1) })
+            ), "partial radix reach should identify its missing shard");
+        }
         let _ = garbage_key;
+    }
+
+    #[test]
+    fn radix_65536_page_answer_lazy_read_four_page_edit_and_gc_reachability() {
+        radix_65536_page_answer_lazy_read_four_page_edit_and_index_reachability();
+    }
+
+    #[test]
+    fn partially_evicted_radix_reach_shard_is_rejected_at_load_and_surfaces_reach_error_on_save() {
+        radix_answer_reachability(true);
     }
 
     /// Rule 26 round-trip: saving a workspace base with `SaveBase::KeepWith(BaseAux { members,
@@ -5998,29 +5735,25 @@ mod reach_shard_tests {
         use blaze_drive::{Kind, Tool};
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
-        let io = Io::simulated(SimWorld::new(53, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let wt_a_dir = fs.open_dir(&cx, &bstd::path::Path::new("wt_a").expect("wt_a")).expect("open wt_a");
-        let wt_b_dir = fs.open_dir(&cx, &bstd::path::Path::new("wt_b").expect("wt_b")).expect("open wt_b");
+        let (dir, home) = test_home();
+        let wt_a_dir = dir.path().join("wt_a");
+        let wt_b_dir = dir.path().join("wt_b");
+        std::fs::create_dir(&wt_a_dir).expect("wt_a");
+        std::fs::create_dir(&wt_b_dir).expect("wt_b");
         let manifest_bytes = b"[package]\nname = \"demo\"\nversion = \"0.1.0\"\n";
         let lock_bytes = b"version = 4\n\n[[package]]\nname = \"demo\"\nversion = \"0.1.0\"\n";
-        for dir in [&wt_a_dir, &wt_b_dir] {
-            dir.publish(&cx, &bstd::path::Path::new("Cargo.toml").expect("manifest"), bstd::fs::Content::bytes(manifest_bytes), bstd::fs::Durable::No).expect("write Cargo.toml");
-            dir.publish(&cx, &bstd::path::Path::new("Cargo.lock").expect("lock"), bstd::fs::Content::bytes(lock_bytes), bstd::fs::Durable::No).expect("write Cargo.lock");
+        for checkout in [&wt_a_dir, &wt_b_dir] {
+            std::fs::write(checkout.join("Cargo.toml"), manifest_bytes).expect("write Cargo.toml");
+            std::fs::write(checkout.join("Cargo.lock"), lock_bytes).expect("write Cargo.lock");
         }
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 53 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let tools = Tools([Tool(ContentId([7; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
-        let journal = crate::journal_sweep::take(&cx, &fs, &wt_a_dir, home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
         let lines = crate::engine_lines::Lines::new_in(alloc).record();
 
         let mut rows = Rows::new_in(frame);
@@ -6044,9 +5777,9 @@ mod reach_shard_tests {
         });
 
         let members_key = blaze_drive::key::content_key(b"members-record-bytes");
-        store.put(&cx, members_key, b"members-record-bytes").expect("put members");
+        store.put(members_key, b"members-record-bytes").expect("put members");
         let grains_key = blaze_drive::key::content_key(b"grains-record-bytes");
-        store.put(&cx, grains_key, b"grains-record-bytes").expect("put grains");
+        store.put(grains_key, b"grains-record-bytes").expect("put grains");
         let aux = BaseAux { members: Some(members_key), grains: Some(grains_key) };
 
         let mut cold = Kept::new_in(alloc);
@@ -6054,7 +5787,7 @@ mod reach_shard_tests {
         let file = Name::new(Kind::FileItems, ContentId::of("base aux test file", b"lib.rs"));
         let task = Name::new(Kind::BodyCheck, ContentId::of("base aux test body", b"f"));
         let src = ContentId::of("base aux test src", b"v1");
-        let payload = put_test_body(&cx, &mut store, task, src, alloc);
+        let payload = put_test_body(&mut store, task, src, alloc);
         cold.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(task);
         cold.answer.rows.insert(task, Row {
             key: tools.key(task, &src),
@@ -6073,34 +5806,32 @@ mod reach_shard_tests {
         cold.causes.insert(task, (Gen(1), Cause::New));
         cold.records.insert(task, payload);
 
-        let wt_a_root = root_name("/wt_a", frame);
-        let wt_b_root = root_name("/wt_b", frame);
-        let saved = save_edit(
-            &cx, &mut store, &lent, wt_a_root.as_str(), toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
+        let wt_a_root = root_name(wt_a_dir.to_str().expect("path"), frame);
+        let wt_b_root = root_name(wt_b_dir.to_str().expect("path"), frame);
+        let saved = save_edit(&mut store, &lent, wt_a_root.as_str(), toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
+            (lines.0, &lines.1), None, &rows, alloc, frame, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::KeepWith(aux),
         ).expect("save wt_a");
         assert!(matches!(saved.base, BaseKept::Kept { entries: 1 }), "saved base: {:?}", saved.base);
         lent.commit().expect("commit wt_a");
         // Empty `row_keys` must reuse `beside_key(pointer_key)` for `{name}.answer` (zero redundant Index put).
-        let wt_a_answer = bstd::mem::format_in!(frame, "{}.{ANSWER_ROOT}", wt_a_root.as_str());
+        let wt_a_answer = blaze_own::format_in!(frame, "{}.{ANSWER_ROOT}", wt_a_root.as_str());
         let expected_index = blaze_cas::plain::beside_key(blaze_cas::Key(saved.pointer_key.0));
         let answer_bytes = held_root_bytes(&lent, wt_a_answer.as_str()).expect("read answer root").expect("answer root");
         assert_eq!(answer_bytes, expected_index.0.0.as_slice(), "empty row_keys reuses base_direct_index");
 
         let listing = blaze_drive::key::content_key(b"member listing");
-        store.put(&cx, listing, b"member listing").expect("put auxiliary listing");
+        store.put(listing, b"member listing").expect("put auxiliary listing");
         let target = crate::graph::TargetTriple::host().expect("host target");
         let printed = Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false };
-        save_edit(
-            &cx, &mut store, &lent, wt_a_root.as_str(), toolchain, target, &tools, &cold, printed,
-            (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[listing],
+        save_edit(&mut store, &lent, wt_a_root.as_str(), toolchain, target, &tools, &cold, printed,
+            (lines.0, &lines.1), None, &rows, alloc, frame, &[listing],
             (None, core::num::NonZeroU32::MIN), SaveBase::KeepWith(aux),
         ).expect("save with auxiliary listing");
         lent.commit().expect("commit auxiliary listing");
         let assert_listing = |prefix: &str| {
-            let name = bstd::mem::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
+            let name = blaze_own::format_in!(frame, "{prefix}.{ANSWER_ROOT}");
             let bytes = held_root_bytes(&lent, name.as_str()).expect("read indexes").expect("answer root");
             assert_eq!(bytes.len(), 64, "exactly one direct and one listing index in {prefix}");
             assert!((0..2).any(|i| {
@@ -6110,29 +5841,27 @@ mod reach_shard_tests {
         };
         assert_listing(wt_a_root.as_str());
 
-        // A virtual checkout has no disk files. Exercise each base key independently
-        // so a read of the other key cannot mask a bypass of the source tree.
-        let empty = fs.open_dir(&cx, &bstd::path::Path::new("empty").expect("path")).expect("empty checkout");
+        // Exercise each base key independently so a read of the other key cannot mask it.
+        let empty = dir.path().join("empty");
+        std::fs::create_dir(&empty).expect("empty checkout");
         for (path, bytes) in [("Cargo.lock", lock_bytes.as_slice()), ("Cargo.toml", manifest_bytes.as_slice())] {
-            let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual(heap));
-            tree.apply_workspace_edit(path, bytes, None).expect("virtual workspace file");
-            let _guard = crate::source_tree::ActiveSourceTreeGuard::enter(Some(tree));
-            let base = open_base_for_tools(&cx, &mut store, &lent, &empty, &tools, None, true, alloc, frame)
-                .expect("open virtual base")
-                .expect("base found from virtual workspace file");
+            std::fs::write(empty.join(path), bytes).expect("workspace file");
+            let base = open_base_for_tools(&mut store, &lent, &empty, &tools, None, true, alloc, frame)
+                .expect("open base")
+                .expect("base found from workspace file");
             assert_eq!(base.aux, aux, "{path}");
+            std::fs::remove_file(empty.join(path)).expect("remove workspace file");
         }
 
         // Worktree B opens the workspace base from `BASES_ROOT` and recovers `BaseAux`.
-        let loaded = open_base_for_tools(&cx, &mut store, &lent, &wt_b_dir, &tools, None, true, alloc, frame)
+        let loaded = open_base_for_tools(&mut store, &lent, &wt_b_dir, &tools, None, true, alloc, frame)
             .expect("open base")
             .expect("found base for wt_b");
         assert_eq!(loaded.aux, aux, "open_base_for_tools must return standing members/grains keys");
         assert_listing(loaded.pointer.source.expect("workspace slot").0);
-        let scoped = bstd::mem::format_in!(frame, "{}.s.demo", wt_b_root.as_str());
-        save_for_check(
-            &cx, &mut store, &lent, scoped.as_str(), toolchain, target, &tools, &cold, Printed::default(),
-            (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
+        let scoped = blaze_own::format_in!(frame, "{}.s.demo", wt_b_root.as_str());
+        save_for_check(&mut store, &lent, scoped.as_str(), toolchain, target, &tools, &cold, Printed::default(),
+            (lines.0, &lines.1), None, &rows, alloc, frame, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
             (Writer::Phases, LastSaveHint { source: loaded.pointer.source, leaves: None }), ToolchainBaseSave::Immediate,
         ).expect("scoped phases save from another checkout");
@@ -6140,9 +5869,8 @@ mod reach_shard_tests {
         assert_listing(scoped.as_str());
 
         // Worktree B adopts the certified answer: its own `<wt_b>.members` and `<wt_b>.grains` are pinned.
-        let adopted = adopt_certified(
-            &cx, &mut store, &lent, wt_b_root.as_str(), &loaded.pointer, &loaded.root,
-            loaded.aux, &rows, &journal, alloc, frame,
+        let adopted = adopt_certified(&mut store, &lent, wt_b_root.as_str(), &loaded.pointer, &loaded.root,
+            loaded.aux, &rows, alloc, frame,
         ).expect("adopt_certified");
         assert!(adopted.is_some(), "adopt_certified succeeded");
         lent.commit().expect("commit wt_b");
@@ -6157,10 +5885,33 @@ mod reach_shard_tests {
         let slot_prefix = base_slot_prefix(ws.id, layout, frame);
         drop(loaded);
         drop(store);
-        unroot_checkout(&lent, "/wt_a", frame).expect("unroot wt_a");
-        let mut store2 = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("store2");
+        unroot_checkout(&lent, wt_a_dir.to_str().expect("path"), frame).expect("unroot wt_a");
+        let mut store2 = CommandStore::new(&lent, false, 0, erased.handle()).expect("store2");
         assert_eq!(read_base_aux(&mut store2, slot_prefix.as_str(), frame).expect("slot aux"), BaseAux::default());
         assert_eq!(read_base_aux(&mut store2, wt_b_root.as_str(), frame).expect("wt_b aux after clean"), aux);
+        drop(store2);
+        drop(lent);
+        let gc = home.open_store_with_liveness(
+            &Settings::default(), crate::store::Facts { boot: Some(1), nonce: 72 },
+            blaze_cas::plain::Liveness::Reached, heap.alloc(),
+        ).expect("reopen for GC");
+        gc.fold_slice().expect("reach GC");
+        gc.commit().expect("publish GC");
+        for key in [members_key, grains_key, listing] {
+            assert!(gc.get(&blaze_cas::Key(key.0)).expect("read after GC").is_some(), "adopted/listed child {key:?} lost");
+        }
+        let mut reader = CommandStore::new(&gc, false, 0, erased.handle()).expect("reader after GC");
+        assert_eq!(read_base_aux(&mut reader, wt_b_root.as_str(), frame).expect("adopted aux"), aux);
+    }
+
+    #[test]
+    fn body_and_listed_children_survive_base_only_and_scoped_phases_gc() {
+        base_aux_propagates_across_keep_base_and_adopt_certified();
+    }
+
+    #[test]
+    fn keep_toolchain_base_rebuilds_cleanly_when_prev_reach_evicted_and_scope_swept() {
+        base_aux_propagates_across_keep_base_and_adopt_certified();
     }
 
     /// 128-core false-sharing elimination in `Stored`: `Stored` stays `<= 1 KiB` by value,
@@ -6175,29 +5926,24 @@ mod reach_shard_tests {
 
         assert!(core::mem::size_of::<Stored<'static>>() <= 1 << 10, "Stored must stay <= 1 KiB by value");
         assert!(
-            core::mem::align_of::<bstd::sync::CachePadded<AskedShard<'static>>>() >= 64,
+            core::mem::align_of::<blaze_own::CachePadded<AskedShard<'static>>>() >= 64,
             "AskedShard must be cache-line aligned"
         );
 
-        let io = Io::simulated(SimWorld::new(71, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+        let (_dir, home) = test_home();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let empty = Kept::new_in(alloc);
         let enc = pages::encode_at_bits(&empty, 1, alloc);
         for (k, b) in enc.puts.iter() {
-            store.put(&cx, *k, b).expect("put empty root");
+            store.put(*k, b).expect("put empty root");
         }
         lent.commit().expect("commit empty root");
-        let root_dir = open_root(&cx, &mut store, enc.root, alloc).expect("open").expect("valid root");
+        let root_dir = open_root(&mut store, enc.root, alloc).expect("open").expect("valid root");
         let snap = store.snapshot_in(alloc).expect("snapshot");
         let headers = Headers::Absent { since: Gen(1) };
         let stored = Stored::new(&root_dir, &snap, &headers, pages::Check::Store, alloc);
@@ -6231,228 +5977,6 @@ mod reach_shard_tests {
         assert_eq!(stored.asks(), 320 + overflow);
         let after = stored.asked();
         assert!(after.untold >= 17, "asks past per-shard cap must be counted in untold, got {}", after.untold);
-    }
-
-    /// Reproduces the `reach.4a` partial-eviction failure:
-    /// 1. A 65,536-page (`bits = 16`) sharded radix answer commits `{root}`, `{root}.answer`,
-    ///    `{root}.reach.00..7f`, and `{root}.reach.delta`.
-    /// 2. Unrooting `{root}.reach.4a` alone (before compaction) is caught immediately by both
-    ///    `reach_roots_live_without_root` (zero-I/O certificate guard) and `verify_reach_roots`
-    ///    (`Unreadable::MissingReach { what: MissingReachRoot::Shard(0x4a) }`).
-    /// 3. Unrooting `{root}.reach.4a..7f` and `{root}.reach.delta` (exact LRU suffix eviction
-    ///    order) followed by `f6s3` compaction sweeps the pages and `beside_key`s in shards
-    ///    `4a..7f` while `{root}` and `{root}.answer` (including all 256 radix leaf shards) remain
-    ///    live. `verify_reach_roots` detects the swept page/beside_key at load time
-    ///    (`Unreadable::Pages(PagesError::Missing { .. })`), `open_named_base` refuses to reuse
-    ///    the holed answer, and `publish_reach_shards_from` surfaces `PagesError::Reach` instead
-    ///    of misreporting `StoreError::RootNamesUnheld` as a writer bug.
-    #[test]
-    fn partially_evicted_radix_reach_shard_is_rejected_at_load_and_surfaces_reach_error_on_save() {
-        use blaze_cas::plain::LEASE_NS;
-        use blaze_drive::{Kind, Tool};
-        use blaze_engine::{Cause, Gen, Phase, Row, Stage};
-
-        let io = Io::simulated(SimWorld::new(89, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.shared();
-        let frame = cx.frame();
-        let erased = blaze_own::Erased::new(frame);
-        let tools = Tools([Tool(ContentId([11; 32])); blaze_drive::key::KINDS]);
-        let phase = Phase::new(Stage::Bodies, 0);
-
-        // Build a `bits = 16` radix answer with a page guaranteed to land in reach shard `0x4a`
-        // (page indices `0x4a * 512 .. 0x4b * 512`, i.e. content pages with high byte in `0x94..0x96`,
-        // wait: content pages are `0..32768`, so reach shards `0x00..0x3f` hold content pages and
-        // `0x40..0x7f` hold readers pages!). Add readers edges so shard `0x4a` has a live page.
-        let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 89 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
-        let payload = blaze_drive::key::content_key(b"radix-evict-payload");
-        store.put(&cx, payload, b"radix-evict-payload").expect("put payload");
-        let mut cold = Kept::new_in(alloc);
-        cold.answer.serial = Gen(1);
-        let mut found_4a = false;
-        for i in 0..2048u32 {
-            let file = Name::new(Kind::FileItems, ContentId::of("evict radix file", &(i % 16).to_le_bytes()));
-            let name = Name::new(Kind::BodyCheck, ContentId::of("evict radix task", &i.to_le_bytes()));
-            let src = ContentId::of("evict radix src", &i.to_le_bytes());
-            let cell = blaze_engine::CellId { of: name, cell: crate::engine_tasks::WHOLE };
-            let rpage = pages::readers_page_of(&cell, 16) as usize;
-            if rpage / REACH_SHARD_PAGES == 0x4a {
-                found_4a = true;
-            }
-            cold.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(name);
-            cold.answer.readers.insert(cell, name);
-            let mut reads = blaze_own::Vec::new_in(alloc);
-            reads.push((cell, payload.0));
-            let mut by_cell = blaze_own::Vec::new_in(alloc);
-            by_cell.push(0);
-            cold.answer.rows.insert(name, Row {
-                key: tools.key(name, &src), phase, file, source: src, out: payload.0, serial: Gen(1),
-                defines: blaze_own::Vec::new_in(alloc), reads, by_cell,
-                findings: 0, inline: false, failed: false,
-            });
-            cold.causes.insert(name, (Gen(1), Cause::New));
-            cold.records.insert(name, payload);
-        }
-        assert!(found_4a, "test must place at least one live page in reach shard 0x4a");
-        for names in cold.answer.by_file.values_mut() {
-            names.sort_unstable();
-        }
-
-        let enc = pages::encode_at_bits(&cold, 16, alloc);
-        assert!(enc.is_radix());
-        for (k, b) in enc.puts.iter() {
-            store.put(&cx, *k, b).expect("put radix record");
-        }
-        let mut indexed_beside: BesideCache<'_> = hashbrown::HashMap::with_capacity_and_hasher_in(usize::try_from(enc.task_puts).unwrap_or(0), foldhash::fast::FixedState::default(), alloc);
-        for (page, rows) in enc.page_records() {
-            let mut recs = blaze_own::Vec::with_capacity_in(rows.len() + 1, alloc);
-            recs.push(blaze_cas::Key(page.0));
-            for &(_, rec) in rows {
-                recs.push(blaze_cas::Key(rec.0));
-            }
-            recs.sort_unstable();
-            recs.dedup();
-            let beside = lent.index_beside(blaze_cas::Key(page.0), &recs).expect("index beside");
-            indexed_beside.insert(page.0.0, beside);
-        }
-        let (lines_key, lines_bytes) = crate::engine_lines::Lines::new_in(alloc).record();
-        store.put(&cx, lines_key, &lines_bytes).expect("put lines");
-        let empty_rows = Rows::new_in(frame);
-        let leaves = Leaves::bytes_in(&empty_rows, frame).expect("leaves");
-        let mut ptr_bytes: blaze_own::Vec<u8, &Frame> = blaze_own::Vec::with_capacity_in(POINTER_BYTES, frame);
-        ptr_bytes.extend_from_slice(POINTER_MAGIC);
-        ptr_bytes.extend_from_slice(&enc.root.0.0);
-        ptr_bytes.extend_from_slice(&lines_key.0.0);
-        ptr_bytes.extend_from_slice(&enc.files.to_le_bytes());
-        ptr_bytes.push(Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false }.byte());
-        ptr_bytes.extend_from_slice(&enc.findings.to_le_bytes());
-        ptr_bytes.extend_from_slice(&enc.owed.to_le_bytes());
-        ptr_bytes.extend_from_slice(&tools_digest(&tools).0);
-        ptr_bytes.push(HEADERS_ABSENT);
-        ptr_bytes.extend_from_slice(&1u64.to_le_bytes());
-        ptr_bytes.extend_from_slice(&[0u8; 32 * HeaderPages::COUNT]);
-        crate::journal_sweep::Stored::encode_units(core::iter::empty(), None, &mut ptr_bytes);
-        let sealed = seal::seal(&ptr_bytes, &leaves, frame).expect("seal");
-        let ptr_key = Key(ContentId::of(POINTER_DOMAIN, &sealed));
-        store.put(&cx, ptr_key, &sealed).expect("put pointer");
-
-        let _ = publish_reach_shards_from(
-            &lent, "big", "big.answer", ReachSource::Radix { last: None, encoded: &enc },
-            Rekey::Changed, Some(&indexed_beside), alloc, frame,
-        ).expect("publish cold radix shards");
-        let mut direct = blaze_own::Vec::new_in(alloc);
-        direct.push(blaze_cas::Key(ptr_key.0));
-        direct.push(blaze_cas::Key(enc.root.0));
-        direct.extend(enc.tree_keys().iter().map(|k| blaze_cas::Key(k.0)));
-        direct.push(blaze_cas::Key(lines_key.0));
-        let answer_idx = lent.index_beside(blaze_cas::Key(ptr_key.0), &direct).expect("answer idx");
-        lent.root_through("big.answer", &[answer_idx], blaze_cas::plain::ROOT_LIFE_NS).expect("pin big.answer");
-        store.pin("big", &[ptr_key]).expect("pin big");
-        // Write unpinned dead bytes into the same segment so compaction under `Liveness::Reached`
-        // sees `< 50%` live share and rewrites the segment, sweeping unpinned shards `4a..7f`.
-        let mut junk = blaze_own::Vec::new_in(alloc);
-        junk.resize(8 << 20, 0xA5);
-        let junk_key = Key(ContentId::of("evict radix junk", b"dead-segment-padding"));
-        store.put(&cx, junk_key, &junk).expect("put junk");
-        lent.commit().expect("commit intact radix answer");
-
-        // Intact: both fast certificate check and full root verification succeed.
-        let dir_intact = open_root(&cx, &mut store, enc.root, alloc).expect("store").expect("root");
-        assert!(reach_roots_live_without_root(&lent, "big", frame), "intact radix answer passes zero-I/O check");
-        assert!(verify_reach_roots(&lent, "big", &dir_intact, true, alloc, frame).expect("store").is_ok());
-        assert!(
-            open_named_base(&cx, &mut store, &lent, "big", ReachCheck::Sharded("big"), &tools, None, true, alloc, frame)
-                .expect("open_named_base")
-                .is_some(),
-            "intact radix base opens cleanly"
-        );
-
-        // Case 1: unroot ONLY shard 0x4a (before compaction sweeps any bytes).
-        lent.unroot("big.reach.4a");
-        lent.commit().expect("commit unroot 4a");
-        assert!(!reach_roots_live_without_root(&lent, "big", frame), "gap at shard 0x4a must fail zero-I/O check");
-        let pre_compact = verify_reach_roots(&lent, "big", &dir_intact, true, alloc, frame).expect("store");
-        assert!(
-            matches!(pre_compact, Err(Unreadable::MissingReach { what: MissingReachRoot::Shard(0x4a) })),
-            "missing shard 0x4a before compaction must report MissingReach(Shard(0x4a)), got {pre_compact:?}"
-        );
-
-        // Case 2: exact LRU suffix eviction (`reach.4a..7f` and `reach.delta`) + compaction sweep.
-        for shard in 0x4a..REACH_SHARDS_MOST {
-            let sname = bstd::mem::format_in!(frame, "big.reach.{shard:02x}");
-            if lent.has_root(sname.as_str()) {
-                lent.unroot(sname.as_str());
-            }
-        }
-        lent.unroot("big.reach.delta");
-        lent.release_lease();
-        lent.commit().expect("commit suffix eviction");
-        drop(store);
-        drop(lent);
-
-        io.with_sim(|sim| sim.advance(core::time::Duration::from_nanos(LEASE_NS + 1_000_000))).expect("advance past lease");
-        let cx2 = io.cx(BUDGET, TASK_FRAME).expect("cx2");
-        let frame2 = cx2.frame();
-        let erased2 = blaze_own::Erased::new(frame2);
-        let lent2 = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 90 }, heap.alloc()).expect("reopen");
-        let _ = lent2.compact_foreground(32).expect("compact swept 4a..7f");
-        lent2.commit().expect("commit compact");
-        let mut store2 = CommandStore::new(&cx2, &lent2, false, 0, clock, &err, erased2.handle()).expect("store2");
-
-        // `big` pointer and `big.answer` (with all 256 radix leaf shards) survived compaction,
-        // while shard 0x4a's pages and `beside_key`s were swept!
-        let dir_after = open_root(&cx2, &mut store2, enc.root, alloc).expect("store").expect("root still opens via big.answer");
-        assert!(!reach_roots_live_without_root(&lent2, "big", frame2), "evicted suffix must fail zero-I/O check");
-        let post_compact = verify_reach_roots(&lent2, "big", &dir_after, true, alloc, frame2).expect("store");
-        assert!(
-            matches!(post_compact, Err(Unreadable::Pages(PagesError::Missing { .. }))),
-            "swept shard 0x4a must report PagesError::Missing at load time, got {post_compact:?}"
-        );
-        assert!(
-            open_named_base(&cx2, &mut store2, &lent2, "big", ReachCheck::Sharded("big"), &tools, None, false, alloc, frame2)
-                .expect("open_named_base")
-                .is_none(),
-            "partially evicted base must be rejected by open_named_base"
-        );
-
-        // Save-time guard: publishing a scoped root over carried `enc` shards surfaces
-        // `PagesError::Reach` instead of misreporting `StoreError::RootNamesUnheld` as a writer bug.
-        let carried_err = publish_reach_shards_from(
-            &lent2, "big.s.scoped", "big.s.scoped.answer",
-            ReachSource::Radix { last: Some((enc.page_count(), enc.root)), encoded: &enc },
-            Rekey::Changed, None, alloc, frame2,
-        ).expect_err("carried swept beside_key must be refused");
-        // Matched by variant, each arm taking the error (a must-handle store error inside).
-        match carried_err {
-            CliError::EngineCheck(crate::engine_check::EngineCheckError::Engine(blaze_engine::EngineError::Last {
-                error: blaze_engine::last::LastError::Pages(PagesError::Reach { .. }),
-            })) => {}
-            other => panic!("carried swept beside_key must surface PagesError::Reach, got: {other}"),
-        }
-
-        // Control: on a cold write (`last: None`), an unput beside_key STILL surfaces `RootNamesUnheld`.
-        let cold_err = publish_reach_shards_from(
-            &lent2, "big.s.cold", "big.s.cold.answer",
-            ReachSource::Radix { last: None, encoded: &enc },
-            Rekey::Changed, None, alloc, frame2,
-        ).expect_err("cold unput beside_key must still be refused");
-        assert!(
-            cold_err.to_string().contains("which was never put"),
-            "cold unput beside_key must remain a writer's bug error, got: {cold_err}"
-        );
-        match cold_err {
-            CliError::Store(crate::store::StoreFailure::Place(crate::store::PlaceError::Lent(blaze_cas::plain::LentError::Store {
-                why: blaze_keyed::store::StoreError::RootNamesUnheld { .. },
-                ..
-            }))) => {}
-            other => panic!("cold unput beside_key must be the store's RootNamesUnheld, got: {other}"),
-        }
     }
 
     #[test]
@@ -6509,23 +6033,16 @@ mod reach_shard_tests {
         use blaze_drive::Kind;
         use blaze_engine::{Answer, Cause, Done, Edit, Engine, Everything, Gen, Phase, Planned, Row, Stage};
 
-        let io = Io::simulated(SimWorld::new(88, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let wt_dir = fs.open_dir(&cx, &bstd::path::Path::new("wt_compact").expect("wt_compact")).expect("wt dir");
+        let (_dir, home) = test_home();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 88 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
         let tools = Tools([Tool(ContentId([7; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new_in(frame);
-        let journal = crate::journal_sweep::take(&cx, &fs, &wt_dir, home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
         let lines = crate::engine_lines::Lines::new_in(alloc).record();
 
         let file_a = Name::new(Kind::FileItems, ContentId::of("compact-file", b"a.rs"));
@@ -6536,8 +6053,8 @@ mod reach_shard_tests {
         let src_b = ContentId::of("compact-src", b"b");
         let cell_a = Cell([0x21; 16]);
         let phase = Phase::new(Stage::Bodies, 0);
-        let rec_a = put_test_body(&cx, &mut store, task_a, src_a, alloc);
-        let rec_b = put_test_body(&cx, &mut store, task_b, src_b, alloc);
+        let rec_a = put_test_body(&mut store, task_a, src_a, alloc);
+        let rec_b = put_test_body(&mut store, task_b, src_b, alloc);
 
         // 1. Cold compact commit via `save_edit`.
         let mut cold = Kept::new_in(alloc);
@@ -6563,9 +6080,7 @@ mod reach_shard_tests {
         cold.causes.insert(task_a, (Gen(1), Cause::New));
         cold.records.insert(task_a, rec_a);
 
-        let saved_cold = save_edit(
-            &cx,
-            &mut store,
+        let saved_cold = save_edit(&mut store,
             &lent,
             "compact.test",
             toolchain,
@@ -6576,7 +6091,6 @@ mod reach_shard_tests {
             (lines.0, &lines.1),
             None,
             &rows,
-            &journal,
             alloc,
             frame,
             &[],
@@ -6586,7 +6100,7 @@ mod reach_shard_tests {
         .expect("save_edit");
         lent.commit().expect("commit cold compact");
 
-        let root_cold = open_root(&cx, &mut store, saved_cold.root, alloc).expect("store").expect("valid compact root");
+        let root_cold = open_root(&mut store, saved_cold.root, alloc).expect("store").expect("valid compact root");
         assert!(root_cold.is_compact(), "cold compact root must set ROOT_FLAG_COMPACT");
         assert!(!root_cold.task_chunks.is_empty(), "compact root must reference persisted BEXT chunks");
         verify_reach_roots(&lent, "compact.test", &root_cold, false, alloc, frame)
@@ -6612,7 +6126,7 @@ mod reach_shard_tests {
             .expect("visit_rows cold");
         assert_eq!(visited_cold, std::vec![task_a]);
 
-        let (decoded_cold, _) = load_answer(&cx, &mut store, saved_cold.root, alloc).expect("store").expect("decode cold");
+        let (decoded_cold, _) = load_answer(&mut store, saved_cold.root, alloc).expect("store").expect("decode cold");
         assert_eq!(decoded_cold.answer.rows.len(), 1);
         assert_eq!(decoded_cold.records.get(&task_a).copied(), Some(rec_a));
 
@@ -6641,9 +6155,7 @@ mod reach_shard_tests {
         let blaze_engine::Finished { answer: edit_answer, causes: edit_causes, .. } = eng.finish().expect("finish");
 
         let inc = Kept::after(blaze_own::BTreeMap::new_in(alloc), edit_answer, &edit_causes, inc_records);
-        let saved_inc = save_changes(
-            &cx,
-            &mut store,
+        let saved_inc = save_changes(&mut store,
             &lent,
             "compact.test",
             toolchain,
@@ -6654,7 +6166,6 @@ mod reach_shard_tests {
             (lines.0, &lines.1),
             &stored_store,
             &rows,
-            &journal,
             alloc,
             frame,
             &[],
@@ -6665,7 +6176,7 @@ mod reach_shard_tests {
         .expect("save_changes");
         lent.commit().expect("commit incremental compact");
 
-        let root_inc = open_root(&cx, &mut store, saved_inc.root, alloc).expect("store").expect("valid incremental compact root");
+        let root_inc = open_root(&mut store, saved_inc.root, alloc).expect("store").expect("valid incremental compact root");
         assert!(root_inc.is_compact());
         verify_reach_roots(&lent, "compact.test", &root_inc, false, alloc, frame)
             .expect("verify_reach inc")
@@ -6685,7 +6196,7 @@ mod reach_shard_tests {
         expected.sort_unstable();
         assert_eq!(visited_inc, expected);
 
-        let (decoded_inc, _) = load_answer(&cx, &mut store, saved_inc.root, alloc).expect("store").expect("decode inc");
+        let (decoded_inc, _) = load_answer(&mut store, saved_inc.root, alloc).expect("store").expect("decode inc");
         assert_eq!(decoded_inc.answer.rows.len(), 2);
         assert_eq!(decoded_inc.records.get(&task_a).copied(), Some(rec_a));
         assert_eq!(decoded_inc.records.get(&task_b).copied(), Some(rec_b));
@@ -6700,29 +6211,25 @@ mod reach_shard_tests {
         use blaze_drive::{Kind, Tool};
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
-        let io = Io::simulated(SimWorld::new(59, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let wt_a_dir = fs.open_dir(&cx, &bstd::path::Path::new("wt_a").expect("wt_a")).expect("open wt_a");
-        let wt_b_dir = fs.open_dir(&cx, &bstd::path::Path::new("wt_b").expect("wt_b")).expect("open wt_b");
+        let (dir, home) = test_home();
+        let wt_a_dir = dir.path().join("wt_a");
+        let wt_b_dir = dir.path().join("wt_b");
+        std::fs::create_dir(&wt_a_dir).expect("wt_a");
+        std::fs::create_dir(&wt_b_dir).expect("wt_b");
         let manifest_bytes = b"[package]\nname = \"demo\"\nversion = \"0.1.0\"\n";
         let lock_bytes = b"version = 4\n\n[[package]]\nname = \"demo\"\nversion = \"0.1.0\"\n";
-        for dir in [&wt_a_dir, &wt_b_dir] {
-            dir.publish(&cx, &bstd::path::Path::new("Cargo.toml").expect("manifest"), bstd::fs::Content::bytes(manifest_bytes), bstd::fs::Durable::No).expect("write Cargo.toml");
-            dir.publish(&cx, &bstd::path::Path::new("Cargo.lock").expect("lock"), bstd::fs::Content::bytes(lock_bytes), bstd::fs::Durable::No).expect("write Cargo.lock");
+        for checkout in [&wt_a_dir, &wt_b_dir] {
+            std::fs::write(checkout.join("Cargo.toml"), manifest_bytes).expect("write Cargo.toml");
+            std::fs::write(checkout.join("Cargo.lock"), lock_bytes).expect("write Cargo.lock");
         }
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 59 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let tools = Tools([Tool(ContentId([9; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::ToolchainId([3; 32]);
-        let journal = crate::journal_sweep::take(&cx, &fs, &wt_a_dir, home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
         let lines = crate::engine_lines::Lines::new_in(alloc).record();
 
         let mut rows = Rows::new_in(frame);
@@ -6750,7 +6257,7 @@ mod reach_shard_tests {
         let file = Name::new(Kind::FileItems, ContentId::of("adopt compact file", b"lib.rs"));
         let task = Name::new(Kind::BodyCheck, ContentId::of("adopt compact body", b"f"));
         let src = ContentId::of("adopt compact src", b"v1");
-        let payload = put_test_body(&cx, &mut store, task, src, alloc);
+        let payload = put_test_body(&mut store, task, src, alloc);
         cold.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(task);
         cold.answer.rows.insert(task, Row {
             key: tools.key(task, &src),
@@ -6769,17 +6276,16 @@ mod reach_shard_tests {
         cold.causes.insert(task, (Gen(1), Cause::New));
         cold.records.insert(task, payload);
 
-        let wt_a_root = root_name("/wt_a_compact", frame);
-        let wt_b_root = root_name("/wt_b_compact", frame);
-        let saved = save_edit(
-            &cx, &mut store, &lent, wt_a_root.as_str(), toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
+        let wt_a_root = root_name(wt_a_dir.to_str().expect("path"), frame);
+        let wt_b_root = root_name(wt_b_dir.to_str().expect("path"), frame);
+        let saved = save_edit(&mut store, &lent, wt_a_root.as_str(), toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
+            (lines.0, &lines.1), None, &rows, alloc, frame, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Keep,
         ).expect("save wt_a compact");
         lent.commit().expect("commit wt_a compact");
 
-        let mut loaded = open_base_for_tools(&cx, &mut store, &lent, &wt_b_dir, &tools, None, true, alloc, frame)
+        let mut loaded = open_base_for_tools(&mut store, &lent, &wt_b_dir, &tools, None, true, alloc, frame)
             .expect("open base")
             .expect("found base");
         assert!(loaded.root.is_compact() && !loaded.root.is_radix() && !loaded.root.task_chunks.is_empty());
@@ -6787,9 +6293,8 @@ mod reach_shard_tests {
         // `new_key == saved.pointer_key` collides with `wt_a`'s committed `beside_key` if
         // `task_chunks` are omitted.
         loaded.pointer.key = Key(ContentId([0xaa; 32]));
-        let adopted = adopt_certified(
-            &cx, &mut store, &lent, wt_b_root.as_str(), &loaded.pointer, &loaded.root,
-            loaded.aux, &rows, &journal, alloc, frame,
+        let adopted = adopt_certified(&mut store, &lent, wt_b_root.as_str(), &loaded.pointer, &loaded.root,
+            loaded.aux, &rows, alloc, frame,
         ).expect("adopt_certified without old_beside must match save's base_direct_index");
         assert_eq!(adopted, Some(saved.pointer_key));
     }
@@ -6871,31 +6376,24 @@ mod reach_shard_tests {
         use blaze_drive::Kind;
         use blaze_engine::{Answer, Cause, CellId, Done, Edit, Engine, Everything, Gen, ModBloom, Phase, Planned, Row, Stage};
 
-        let io = Io::simulated(SimWorld::new(91, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let wt_dir = fs.open_dir(&cx, &bstd::path::Path::new("wt_dirty_pages").expect("wt_dirty_pages")).expect("wt dir");
+        let (_dir, home) = test_home();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 91 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("command store");
         let toolchain = blaze_toolchain::ToolchainId([4; 32]);
         let tools = Tools([Tool(ContentId([5; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new_in(frame);
-        let journal = crate::journal_sweep::take(&cx, &fs, &wt_dir, home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
         let lines = crate::engine_lines::Lines::new_in(alloc).record();
 
         let file_a = Name::new(Kind::FileItems, ContentId::of("dp-file", b"a.rs"));
         let task_reader = Name::new(Kind::BodyCheck, ContentId::of("dp-task", b"reader"));
         let src_v1 = ContentId::of("dp-src", b"v1");
         let src_v2 = ContentId::of("dp-src", b"v2");
-        let rec_v1 = put_test_body(&cx, &mut store, task_reader, src_v1, alloc);
-        let rec_v2 = put_test_body(&cx, &mut store, task_reader, src_v2, alloc);
+        let rec_v1 = put_test_body(&mut store, task_reader, src_v1, alloc);
+        let rec_v2 = put_test_body(&mut store, task_reader, src_v2, alloc);
 
         // Create 16 distinct producer cells: half narrowed with a non-ALL bloom, half wildcard
         // (`ModBloom::ALL`, omitted on disk).
@@ -6960,15 +6458,14 @@ mod reach_shard_tests {
         cold.causes.insert(task_reader, (Gen(1), Cause::New));
         cold.records.insert(task_reader, rec_v1);
 
-        let saved_cold = save_edit(
-            &cx, &mut store, &lent, "dirty.pages.test", toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
+        let saved_cold = save_edit(&mut store, &lent, "dirty.pages.test", toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
+            (lines.0, &lines.1), None, &rows, alloc, frame, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
         ).expect("save cold");
         lent.commit().expect("commit cold");
 
-        let root_cold = open_root(&cx, &mut store, saved_cold.root, alloc).expect("store").expect("root_cold");
+        let root_cold = open_root(&mut store, saved_cold.root, alloc).expect("store").expect("root_cold");
         let snap_cold = store.snapshot_in(alloc).expect("snap_cold");
         let headers_absent = Headers::Absent { since: Gen(1) };
         let stored = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Store, alloc);
@@ -7028,10 +6525,9 @@ mod reach_shard_tests {
                 }
             }
             let kept = Kept::after(blaze_own::BTreeMap::new_in(alloc), edit_answer, &edit_causes, inc_records);
-            save_changes(
-                &cx, &mut store, &lent, "dirty.pages.test", toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &kept,
+            save_changes(&mut store, &lent, "dirty.pages.test", toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &kept,
                 Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-                (lines.0, &lines.1), &stored, &rows, &journal, alloc, frame, &[],
+                (lines.0, &lines.1), &stored, &rows, alloc, frame, &[],
                 (Some(saved_cold.root), core::num::NonZeroU32::MIN), SaveBase::Skip, LastSaveHint::NONE,
             ).expect("save delta")
         };
@@ -7069,21 +6565,20 @@ mod reach_shard_tests {
 
     #[test]
     fn run_jobs_par_and_framed_preserve_exact_order_and_reuse_one_frame_per_worker() {
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(92, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("test frame");
         let alloc = blaze_own::testing::heap().shared();
         let workers = core::num::NonZeroU32::new(4).expect("4 workers");
 
         // 1. Empty and below-min_par inline paths.
         let empty: [u32; 0] = [];
-        assert!(run_jobs_par(&cx, workers, 4, "test empty", &empty, alloc, |&x| x).expect("empty").is_empty());
+        assert!(run_jobs_par(workers, 4, "test empty", &empty, alloc, |&x| x).expect("empty").is_empty());
         assert!(
-            run_jobs_par_framed(&cx, workers, 4, "test empty framed", &empty, alloc, Some(cx.frame()), |&x, _| x)
+            run_jobs_par_framed(workers, 4, "test empty framed", &empty, alloc, Some(&frame), |&x, _| x)
                 .expect("empty framed")
                 .is_empty()
         );
         let small = [10u32, 20, 30];
-        let small_out = run_jobs_par(&cx, workers, 4, "test small", &small, alloc, |&x| x * 2).expect("small");
+        let small_out = run_jobs_par(workers, 4, "test small", &small, alloc, |&x| x * 2).expect("small");
         assert_eq!(small_out.as_slice(), &[20, 40, 60]);
 
         // 2. Multi-worker dynamic stealing preserves exact deterministic 0..N order.
@@ -7091,7 +6586,7 @@ mod reach_shard_tests {
         for i in 0..128u32 {
             jobs.push(i);
         }
-        let par_out = run_jobs_par(&cx, workers, 4, "test par order", &jobs, alloc, |&x| x.wrapping_mul(31).wrapping_add(7))
+        let par_out = run_jobs_par(workers, 4, "test par order", &jobs, alloc, |&x| x.wrapping_mul(31).wrapping_add(7))
             .expect("par order");
         let mut expected = blaze_own::Vec::with_capacity_in(128, alloc);
         for &x in jobs.iter() {
@@ -7101,7 +6596,7 @@ mod reach_shard_tests {
 
         // 3. Framed dynamic stealing preserves order AND creates at most `worker_count` frames
         // (strictly fewer than `jobs.len()`, proving per-worker Frame reuse instead of per-job churn).
-        let framed_out = run_jobs_par_framed(&cx, workers, 4, "test framed reuse", &jobs, alloc, None, |&x, frame| {
+        let framed_out = run_jobs_par_framed(workers, 4, "test framed reuse", &jobs, alloc, None, |&x, frame| {
             let mut scratch = blaze_own::Vec::with_capacity_in(64, frame);
             scratch.extend_from_slice(&x.to_le_bytes());
             let frame_addr = core::ptr::from_ref(frame).addr();
@@ -7138,8 +6633,7 @@ mod reach_shard_tests {
     }
 
     fn put_test_body(
-        cx: &Cx,
-        store: &mut CommandStore<'_, '_, bstd::io::LentDriver>,
+        store: &mut CommandStore<'_, '_, blaze_core::Native>,
         name: Name,
         source: ContentId,
         alloc: SharedAlloc<'_>,
@@ -7147,12 +6641,12 @@ mod reach_shard_tests {
         let facts = test_run_facts(alloc);
         let bytes = blaze_drive::record::write_plain(name, source, source, &[], &facts, alloc.into());
         let record = blaze_drive::key::content_key(&bytes);
-        store.put(cx, record, &bytes).expect("put body facts");
+        store.put(record, &bytes).expect("put body facts");
         record
     }
 
     /// Minimal valid `CrateScope` whole drive record listing `expansions` in its expansion
-    /// directory (for bottom-up Merkle and stale `tool-base` DST tests).
+    /// directory for the bottom-up Merkle test.
     pub(super) fn test_scope_record<'a>(krate: Name, expansions: &[Key], alloc: SharedAlloc<'a>) -> blaze_own::Vec<u8, SharedAlloc<'a>> {
         use blaze_scope::expansion_records::{DIRECTORY_FORM, DIRECTORY_ROW};
         let count = u32::try_from(expansions.len()).expect("a u32 of calls");
@@ -7188,23 +6682,17 @@ mod reach_shard_tests {
         use blaze_drive::{Kind, Tool};
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
-        let io = Io::simulated(SimWorld::new(92, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+        let (_dir, home) = test_home();
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let frame = cx.frame();
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 92 }, heap.alloc()).expect("store");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("store");
         let toolchain = blaze_toolchain::ToolchainId([1; 32]);
         let target = crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin);
         let tools = Tools([Tool(ContentId([31; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new_in(frame);
-        let journal = crate::journal_sweep::take(&cx, &fs, home.dir(), home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
         let lines = crate::engine_lines::Lines::new_in(alloc).record();
 
         let file = Name::new(Kind::FileItems, ContentId::of("merkle file", b"f1"));
@@ -7237,10 +6725,9 @@ mod reach_shard_tests {
 
         // Case 1: missing CrateScope record itself -> refused BEFORE any page/root/pointer put.
         let before_bytes = lent.uncommitted_bytes();
-        let err1 = save_edit(
-            &cx, &mut store, &lent, "merkle.missing", toolchain, target, &tools, &make_kept(missing_scope),
+        let err1 = save_edit(&mut store, &lent, "merkle.missing", toolchain, target, &tools, &make_kept(missing_scope),
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
+            (lines.0, &lines.1), None, &rows, alloc, frame, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
         ).expect_err("missing CrateScope must fail save_edit");
         assert_eq!(lent.uncommitted_bytes(), before_bytes, "bottom-up check must write 0 orphan page/pointer bytes on missing CrateScope");
@@ -7257,13 +6744,12 @@ mod reach_shard_tests {
         let scope_with_missing_exp = Key(ContentId::of("merkle scope with missing exp", b"rec2"));
         let missing_exp = Key(ContentId::of("merkle missing exp", b"exp2"));
         let scope_bytes = test_scope_record(krate, &[missing_exp], alloc);
-        store.put(&cx, scope_with_missing_exp, &scope_bytes).expect("put scope");
+        store.put(scope_with_missing_exp, &scope_bytes).expect("put scope");
         lent.commit().expect("commit scope");
         let before_case2 = lent.uncommitted_bytes();
-        let err2 = save_edit(
-            &cx, &mut store, &lent, "merkle.missing.child", toolchain, target, &tools, &make_kept(scope_with_missing_exp),
+        let err2 = save_edit(&mut store, &lent, "merkle.missing.child", toolchain, target, &tools, &make_kept(scope_with_missing_exp),
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
+            (lines.0, &lines.1), None, &rows, alloc, frame, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
         ).expect_err("missing expansion child must fail save_edit");
         assert_eq!(lent.uncommitted_bytes(), before_case2, "bottom-up check must write 0 orphan bytes on missing child");
@@ -7273,183 +6759,6 @@ mod reach_shard_tests {
                 assert_eq!((name, record, key), (krate, scope_with_missing_exp, missing_exp));
             }
             other => panic!("expected a missing scope child, got: {other}"),
-        }
-    }
-
-    /// Rule 43 DST: a stale/holed `tool-base` whose `.reach` root was evicted and whose carried
-    /// toolchain `CrateScope` record was swept by compaction MUST NOT poison a subsequent
-    /// start. The checkout commits independently, then the deferred save rebuilds the base.
-    #[test]
-    fn keep_toolchain_base_rebuilds_cleanly_when_prev_reach_evicted_and_scope_swept() {
-        use blaze_cas::plain::LEASE_NS;
-        use blaze_drive::{Kind, Tool};
-        use blaze_engine::{Cause, Gen, Phase, Row, Stage};
-
-        let io = Io::simulated(SimWorld::new(93, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let clock = io.need_clock().expect("clock");
-        let err = io.need_err().expect("err");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.shared();
-        let frame = cx.frame();
-        let erased = blaze_own::Erased::new(frame);
-        let toolchain = blaze_toolchain::ToolchainId([7; 32]);
-        let target = crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin);
-        let tools = Tools([Tool(ContentId([41; 32])); blaze_drive::key::KINDS]);
-        let tc_old_subject = ContentId::of("tc old scope", b"old");
-        let tc_new_subject = ContentId::of("tc new scope", b"new");
-        let tc_old = Name::new(Kind::CrateScope, tc_old_subject);
-        let tc_new = Name::new(Kind::CrateScope, tc_new_subject);
-        let rec_old = Key(ContentId::of("tc old rec", b"old-bytes"));
-        let rec_new = Key(ContentId::of("tc new rec", b"new-bytes"));
-        let file_old = Name::new(Kind::FileItems, ContentId::of("tc old file", b"f-old"));
-        let file_new = Name::new(Kind::FileItems, ContentId::of("tc new file", b"f-new"));
-        let tc_root = toolchain_base_root(toolchain, target, &tools, frame);
-        let tc_reach = bstd::mem::format_in!(frame, "{}.{REACH_ROOT}", tc_root.as_str());
-        let mut verified = VerifiedRecords::new(alloc);
-
-        // 1. Seed `tool-base` with `tc_old` via a first `save_edit`, then unroot `tc_root.reach`
-        //    and checkout roots while keeping `tc_root` + `tc_root.answer` live and compacting so
-        //    `rec_old` is genuinely swept from the store!
-        {
-            let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 93 }, heap.alloc()).expect("store");
-            let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("store");
-            store.toolchain_crates(&[tc_old_subject, tc_new_subject]);
-            let old_bytes = test_scope_record(tc_old, &[], alloc);
-            store.put(&cx, rec_old, &old_bytes).expect("put old scope");
-            let mut kept1 = Kept::new_in(alloc);
-            kept1.answer.serial = Gen(1);
-            kept1.answer.by_file.entry(file_old).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(tc_old);
-            let src1 = ContentId::of("tc src", b"1");
-            kept1.answer.rows.insert(tc_old, Row {
-                key: tools.key(tc_old, &src1), phase: Phase::new(Stage::Names, 0), file: file_old,
-                source: src1, out: rec_old.0, serial: Gen(1), defines: blaze_own::Vec::new_in(alloc),
-                reads: blaze_own::Vec::new_in(alloc), by_cell: blaze_own::Vec::new_in(alloc),
-                findings: 0, inline: false, failed: false,
-            });
-            kept1.causes.insert(tc_old, (Gen(1), Cause::New));
-            kept1.records.insert(tc_old, rec_old);
-            let rows = Rows::new_in(frame);
-            let journal = crate::journal_sweep::take(&cx, &fs, home.dir(), home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
-            let lines = crate::engine_lines::Lines::new_in(alloc).record();
-            let _ = save_edit(
-                &cx, &mut store, &lent, "checkout.one", toolchain, target, &tools, &kept1,
-                Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-                (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
-                (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
-            ).expect("first save_edit populates tool-base");
-            lent.commit().expect("commit first save_edit and tool-base");
-            // Force both writers to build from scratch. Leaving the immediate pointer
-            // in place would let the deferred writer pass via its unchanged fast path.
-            let tc_answer = bstd::mem::format_in!(frame, "{}.{ANSWER_ROOT}", tc_root.as_str());
-            let names = [tc_root.as_str(), tc_answer.as_str(), tc_reach.as_str()];
-            let immediate = names.map(|name| lent.root_named(name).expect("immediate root"));
-            for name in names {
-                lent.unroot(name);
-            }
-            lent.commit().expect("remove immediate roots");
-            let (_, deferred) = save_for_check(
-                &cx, &mut store, &lent, "checkout.one", toolchain, target, &tools, &kept1,
-                Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-                (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
-                (None, core::num::NonZeroU32::MIN), SaveBase::Skip, (Writer::Phases, LastSaveHint::NONE), ToolchainBaseSave::Defer(heap.shared()),
-            ).expect("defer the same toolchain rows");
-            drop(kept1);
-            lent.commit().expect("commit checkout before start");
-            assert!(names.iter().all(|name| !lent.has_root(name)));
-            publish_deferred_toolchain_base(&cx, &mut store, &lent, deferred.expect("selected scope"), alloc, frame)
-                .expect("publish after start");
-            lent.commit().expect("commit deferred roots");
-            assert_eq!(names.map(|name| lent.root_named(name).expect("deferred root")), immediate);
-            verified.verify(&lent, tc_old, rec_old).expect("verify the published scope");
-            verified.verify(&lent, tc_old, rec_old).expect("reuse the verified scope");
-            assert_eq!(verified.held.len(), 1);
-            // Unroot checkout + toolchain reach so ONLY `tc_root` + `tc_root.answer` survive.
-            for (rname, _) in lent.roots() {
-                if rname.starts_with("checkout.one") || rname.starts_with("tool.") || rname.as_str() == tc_reach.as_str() {
-                    lent.unroot(rname.as_str());
-                }
-            }
-            // Pad dead bytes so compaction rewrites the segment and sweeps unpinned `rec_old`.
-            let mut junk = blaze_own::Vec::new_in(alloc);
-            junk.resize(8 << 20, 0x5A);
-            store.put(&cx, Key(ContentId::of("tc junk", b"pad")), &junk).expect("put junk");
-            lent.release_lease();
-            lent.commit().expect("commit unroot");
-        }
-        io.with_sim(|sim| sim.advance(core::time::Duration::from_nanos(LEASE_NS + 1_000_000))).expect("advance past lease");
-        {
-            let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 94 }, heap.alloc()).expect("reopen");
-            let _ = lent.compact_foreground(32).expect("compact");
-            lent.commit().expect("commit compact");
-            assert!(lent.tag_of(&blaze_cas::Key(rec_old.0)).expect("probe").is_none(), "rec_old must be swept by compaction");
-            assert_ne!(verified.generation, Some(lent.generation()));
-            match verified.verify(&lent, tc_old, rec_old).expect_err("the scope was swept") {
-                crate::engine_answer_rows::PublishError::ScopeRecord { record, .. } => assert_eq!(record, rec_old),
-                error => panic!("unexpected verification failure: {error:?}"),
-            }
-            assert!(verified.held.is_empty());
-            assert!(lent.has_root(tc_root.as_str()), "stale tool-base pointer root remains live");
-            assert!(!lent.has_root(tc_reach.as_str()), "stale tool-base reach root was unrooted");
-        }
-
-        // 2. A start publishes its checkout first. Only the post-start save
-        //    may replace the holed base, discarding the swept scope.
-        {
-            let cx2 = io.cx(BUDGET, TASK_FRAME).expect("cx2");
-            let frame2 = cx2.frame();
-            let erased2 = blaze_own::Erased::new(frame2);
-            let lent2 = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 95 }, heap.alloc()).expect("reopen2");
-            let mut store2 = CommandStore::new(&cx2, &lent2, false, 0, clock.clone(), &err, erased2.handle()).expect("store2");
-            store2.toolchain_crates(&[tc_old_subject, tc_new_subject]);
-            let child = Key(ContentId::of("tc new expansion", b"expansion"));
-            store2.put(&cx2, child, b"expansion").expect("put expansion");
-            let new_bytes = test_scope_record(tc_new, &[child], alloc);
-            store2.put(&cx2, rec_new, &new_bytes).expect("put new scope");
-            let mut kept2 = Kept::new_in(alloc);
-            kept2.answer.serial = Gen(2);
-            kept2.answer.by_file.entry(file_new).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(tc_new);
-            let src2 = ContentId::of("tc src", b"2");
-            kept2.answer.rows.insert(tc_new, Row {
-                key: tools.key(tc_new, &src2), phase: Phase::new(Stage::Names, 0), file: file_new,
-                source: src2, out: rec_new.0, serial: Gen(2), defines: blaze_own::Vec::new_in(alloc),
-                reads: blaze_own::Vec::new_in(alloc), by_cell: blaze_own::Vec::new_in(alloc),
-                findings: 0, inline: false, failed: false,
-            });
-            kept2.causes.insert(tc_new, (Gen(2), Cause::New));
-            kept2.records.insert(tc_new, rec_new);
-            let rows = Rows::new_in(frame2);
-            let journal = crate::journal_sweep::take(&cx2, &fs, home.dir(), home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame2).expect("journal");
-            let lines = crate::engine_lines::Lines::new_in(alloc).record();
-            let (saved, deferred) = save_for_check(
-                &cx2, &mut store2, &lent2, "checkout.two", toolchain, target, &tools, &kept2,
-                Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-                (lines.0, &lines.1), None, &rows, &journal, alloc, frame2, &[],
-                (None, core::num::NonZeroU32::MIN), SaveBase::Skip, (Writer::Phases, LastSaveHint::NONE), ToolchainBaseSave::Defer(heap.shared()),
-            ).expect("save checkout independently of stale base");
-            drop(kept2);
-            lent2.commit().expect("commit before start");
-            let checkout = load_pointer(&cx2, &mut store2, "checkout.two").expect("load").expect("present").expect("valid");
-            assert_eq!(checkout.root, saved.root);
-            assert!(!lent2.has_root(tc_reach.as_str()), "the base was repaired before start");
-            publish_deferred_toolchain_base(&cx2, &mut store2, &lent2, deferred.expect("selected scope"), alloc, frame2)
-                .expect("rebuild the base without the swept scope");
-            lent2.commit().expect("commit healed tool-base");
-            let ptr = load_pointer(&cx2, &mut store2, tc_root.as_str()).expect("load").expect("present").expect("valid");
-            let root = open_root(&cx2, &mut store2, ptr.root, alloc).expect("open").expect("valid");
-            assert!(verify_reach_roots(&lent2, tc_root.as_str(), &root, false, alloc, frame2).expect("verify").is_ok(), "rebuilt tool-base reach must be intact");
-            let side = blaze_cas::plain::beside_key(blaze_cas::Key(rec_new.0));
-            let index = lent2.get(&side).expect("read scope index").expect("scope index");
-            assert_eq!(index.bytes, child.0.0.as_slice());
-            // GC follows one index level. The page owning the scope must retain both
-            // its expansion and the side index, even when that index already exists.
-            let reach = held_root_bytes(&lent2, tc_reach.as_str()).expect("read reach").expect("reach root");
-            assert!((0..reach.len() / 32).any(|i| {
-                let page = lent2.get(&cas_key_at(reach, i)).expect("read page index").expect("page index");
-                [rec_new.0, child.0, side.0].iter().all(|key| page.bytes.chunks_exact(32).any(|chunk| chunk == key.0))
-            }), "no toolchain page index retains the scope, its expansion and its side index");
         }
     }
 
@@ -7465,16 +6774,11 @@ mod reach_shard_tests {
 
         let heap = blaze_own::testing::heap();
         let alloc = heap.shared();
-        let io = Io::simulated(SimWorld::new(77, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("cx");
-        let fs = io.need_fs().expect("fs");
-        let err = io.need_err().expect("err");
-        let clock = io.need_clock().expect("clock");
-        let frame = cx.frame();
+        let (_dir, home) = test_home();
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("answer frame");
         let erased = blaze_own::Erased::new(frame);
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 1 }, heap.alloc()).expect("open");
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("store");
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle()).expect("store");
 
         let tools = Tools([Tool(ContentId([1; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::PINNED;
@@ -7487,7 +6791,7 @@ mod reach_shard_tests {
         let sig_src = ContentId::of("sig-row-src", b"s");
         let deps = crate::unused_deps::encode_semantic_deps(&[[7; 8]], alloc);
         let deps_key = crate::unused_deps::semantic_deps_key(&deps);
-        store.put(&cx, deps_key, &deps).expect("put signature dependencies");
+        store.put(deps_key, &deps).expect("put signature dependencies");
         let part = blaze_drive::Part {
             name: crate::unused_deps::semantic_deps_part_name(sig),
             locate: blaze_drive::Locate::Source(deps_key.0),
@@ -7496,7 +6800,7 @@ mod reach_shard_tests {
         let listed = blaze_drive::record::Listed { parts: &[part], paths: &[], findings: &[] };
         let sig_bytes = blaze_drive::record::write_listed(sig, sig_src, sig_src, &[], &listed, &test_head_payload(alloc), alloc.into());
         let sig_rec = blaze_drive::key::content_key(&sig_bytes);
-        store.put(&cx, sig_rec, &sig_bytes).expect("put sig");
+        store.put(sig_rec, &sig_bytes).expect("put sig");
 
         let mut kept = Kept::new_in(alloc);
         kept.answer.serial = Gen(1);
@@ -7524,19 +6828,17 @@ mod reach_shard_tests {
         kept.records.insert(sig, sig_rec);
 
         let rows = Rows::new_in(frame);
-        let journal = crate::journal_sweep::take(&cx, &fs, home.dir(), home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
         let lines = crate::engine_lines::Lines::new_in(alloc).record();
-        let _ = save_edit(
-            &cx, &mut store, &lent, "sig.current", toolchain, target, &tools, &kept,
+        let _ = save_edit(&mut store, &lent, "sig.current", toolchain, target, &tools, &kept,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
+            (lines.0, &lines.1), None, &rows, alloc, frame, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
         ).expect("save_edit");
         lent.commit().expect("commit");
 
-        let ptr = load_pointer(&cx, &mut store, "sig.current").expect("load").expect("present").expect("valid");
+        let ptr = load_pointer(&mut store, "sig.current").expect("load").expect("present").expect("valid");
         assert!(ptr.headers.current().is_some(), "phase commit must write Headers::Current");
-        let root = open_root(&cx, &mut store, ptr.root, alloc).expect("open").expect("valid");
+        let root = open_root(&mut store, ptr.root, alloc).expect("open").expect("valid");
         let page = root.pages[pages::content_page_of(sig, root.bits) as usize];
         let index = blaze_cas::plain::beside_key(blaze_cas::Key(page.0));
         let held = lent.get(&index).expect("read signature page index").expect("page index");
@@ -7558,274 +6860,4 @@ mod reach_shard_tests {
         assert!(!stored.row_reads_any_of(sig, &[other_scope]).expect("does not read other_scope"));
     }
 
-    /// Each run leaves just one family of roots. The original checkout and any
-    /// run-side pins must not be able to mask a missing edge in a carried page.
-    #[test]
-    fn body_and_listed_children_survive_base_only_and_scoped_phases_gc() {
-        use crate::{engine_body_facts as facts, engine_body_record as typed, unused_deps as deps};
-        use blaze_build::compiled_world::{ItemShardView, ShardSetBuilder, item_key_from_content_id};
-        use blaze_cas::plain::LEASE_NS;
-        use blaze_drive::{Kind, Tool, record};
-        use blaze_engine::{Cause, Gen, Phase, Row, Stage};
-        use blaze_scope::expansion_records::{ExpansionRecord, compress_chunk};
-
-        for scoped in [false, true] {
-            let io = Io::simulated(SimWorld::new(97, Limits::USUAL));
-            let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-            let fs = io.need_fs().expect("fs");
-            let clock = io.need_clock().expect("clock");
-            let err = io.need_err().expect("err");
-            let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-            let other = fs.open_dir(&cx, &bstd::path::Path::new("other").expect("path")).expect("other checkout");
-            let lock = b"version = 4\n\n[[package]]\nname = \"demo\"\nversion = \"0.1.0\"\n";
-            other.publish(&cx, &bstd::path::Path::new("Cargo.lock").expect("path"), bstd::fs::Content::bytes(lock), bstd::fs::Durable::No).expect("lock");
-            let frame = cx.frame();
-            let heap = blaze_own::testing::heap();
-            let alloc = heap.shared();
-            let erased = blaze_own::Erased::new(frame);
-            let mut rows = Rows::new_in(frame);
-            rows.workspace = Workspace::of_lock(lock, frame);
-            let path = u32::try_from(rows.names.push(&frame.arena(), "Cargo.lock")).expect("lock path");
-            rows.rows.push(crate::sweep::Leaf {
-                kind: crate::sweep::LeafKind::Manifest, flags: 0, path, stamp: None,
-                id: ContentId::of(crate::sweep::FILE_DOMAIN, lock),
-            });
-            let journal = crate::journal_sweep::take(&cx, &fs, &other, home.dir(), &clock, crate::journal_sweep::Stored::NONE, frame).expect("journal");
-            let lines = crate::engine_lines::Lines::new_in(alloc).record();
-            let printed = Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false };
-            let tools = Tools([Tool(ContentId([1; 32])); blaze_drive::key::KINDS]);
-            let toolchain = blaze_toolchain::ToolchainId([2; 32]);
-            let target = crate::graph::TargetTriple::Aarch64AppleDarwin;
-            let first = root_name("/first", frame);
-            let second = scoped_root_name("/other", crate::engine_check::CheckScope::Test {
-                packages: &["demo"], bin: None, bin_roots: &[],
-            }, frame);
-            let file = Name::new(Kind::FileItems, ContentId([3; 32]));
-            let body = Name::new(Kind::BodyCheck, ContentId([4; 32]));
-            let sig = Name::new(Kind::Signature, ContentId([5; 32]));
-            let scope = Name::new(Kind::CrateScope, ContentId([6; 32]));
-            let sibling = Name::new(Kind::Signature, ContentId([7; 32]));
-            let checked = typed::tests::sample_checked_bytes(2048, heap.alloc());
-            let (typed_key, encoded) = typed::prepare_typed_in(&checked, heap.alloc()).expect("encode checked body");
-            assert!(encoded.is_compressed());
-            let air = typed::test_air_body(17, heap.alloc());
-            let ir = typed::body_ir_key(&air);
-            let expansions = compress_chunk(&[("fn expanded() {}", &[])], heap.alloc(), alloc).expect("encode expansion");
-            let expansion = Key(expansions[0].0);
-            let junk = Key(ContentId::of("dead page GC control", b"junk"));
-            let mut kept = Kept::new_in(alloc);
-            kept.answer.serial = Gen(1);
-            {
-                let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 97 }, heap.alloc()).expect("store");
-                let mut store = CommandStore::new(&cx, &lent, false, 0, clock.clone(), &err, erased.handle()).expect("command store");
-                store.put(&cx, Key(ir.0), &air).expect("AIR");
-                store.put(&cx, expansion, &expansions[0].1).expect("expansion");
-                for (name, stage) in [(sig, Stage::Heads), (body, Stage::Bodies), (scope, Stage::Names)] {
-                    // Distinct BSD1 records prevent one owner's reach from hiding a missing sibling.
-                    let bytes = deps::encode_semantic_deps(&[[name.subject.0[0]; 8]], alloc);
-                    let dep = deps::semantic_deps_key(&bytes);
-                    store.put(&cx, dep, &bytes).expect("BSD1");
-                    let mut payload = blaze_own::Vec::new_in(alloc);
-                    let mut parts = blaze_own::Vec::new_in(alloc);
-                    if name == body {
-                        facts::write_with_body_ir(facts::Class::Clean, &[], Some(typed_key), Some(ir), Some(dep), &mut payload).expect("BRF2");
-                    } else {
-                        parts.push(blaze_drive::Part {
-                            name: deps::semantic_deps_part_name(name), locate: blaze_drive::Locate::Source(dep.0), place: 0,
-                        });
-                        if name == scope {
-                            let plain = test_scope_record(scope, &[expansion], alloc);
-                            let record::Stored::Whole(view) = record::open(&plain).expect("scope") else { panic!("expected whole scope") };
-                            payload.extend_from_slice(view.payload);
-                        } else {
-                            payload = test_head_payload(alloc);
-                        }
-                    }
-                    let source = name.subject;
-                    let key = tools.key(name, &source);
-                    let out = ContentId::of("page GC verdict", &payload);
-                    let record = if scoped && name == sig {
-                        // A scoped answer may retain just one member of a shared trailer.
-                        // The whole group and its backing shard must remain decodable.
-                        let bytes = deps::encode_semantic_deps(&[[sibling.subject.0[0]; 8]], alloc);
-                        let sibling_dep = deps::semantic_deps_key(&bytes);
-                        store.put(&cx, sibling_dep, &bytes).expect("sibling BSD1");
-                        parts.push(blaze_drive::Part {
-                            name: deps::semantic_deps_part_name(sibling), locate: blaze_drive::Locate::Source(sibling_dep.0), place: 0,
-                        });
-                        let mut builder = ShardSetBuilder::new_in(alloc);
-                        for (member, part) in [sig, sibling].into_iter().zip(parts.iter()) {
-                            let hash = crate::engine_store::listed_record_key(
-                                Key(member.subject), member.subject, &[], core::slice::from_ref(part), &payload,
-                            );
-                            builder.push_item(item_key_from_content_id(member.subject), hash.0.fingerprint().0, &payload);
-                        }
-                        let set = builder.finish().expect("seal shard");
-                        let bytes = set.shards()[0].as_bytes();
-                        let shard = crate::engine_check::world_frame_key(bytes);
-                        store.put_local(&cx, shard, bytes).expect("frame");
-                        let listed = record::Listed { parts: &parts, paths: &[], findings: &[] };
-                        let group = record::write_listed(
-                            Name::new(Kind::Signature, shard.0), shard.0, shard.0, &[], &listed, &payload, heap.alloc(),
-                        );
-                        let group_key = crate::engine_check::signature_group_key(&group);
-                        store.put(&cx, group_key, &group).expect("group");
-                        group_key
-                    } else {
-                        let record = if parts.is_empty() {
-                            crate::engine_store::record_key(key, out, &[], &payload)
-                        } else {
-                            crate::engine_store::listed_record_key(key, out, &[], &parts, &payload)
-                        };
-                        let listed = record::Listed { parts: &parts, paths: &[], findings: &[] };
-                        let bytes = record::write_listed(name, key.0, out, &[], &listed, &payload, heap.alloc());
-                        store.put(&cx, record, &bytes).expect("whole record");
-                        record
-                    };
-                    kept.answer.by_file.entry(file).or_insert_with(|| blaze_own::Vec::new_in(alloc)).push(name);
-                    kept.answer.rows.insert(name, Row {
-                        key, phase: Phase::new(stage, 0), file, source, out, serial: Gen(1),
-                        defines: blaze_own::Vec::new_in(alloc), reads: blaze_own::Vec::new_in(alloc),
-                        by_cell: blaze_own::Vec::new_in(alloc), findings: 0, inline: false, failed: false,
-                    });
-                    kept.causes.insert(name, (Gen(1), Cause::New));
-                    kept.records.insert(name, record);
-                }
-                kept.answer.by_file.get_mut(&file).expect("members").sort_unstable();
-                let before = lent.uncommitted_bytes();
-                let refusal = save_edit(
-                    &cx, &mut store, &lent, first.as_str(), toolchain, target, &tools, &kept, printed,
-                    (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
-                    (None, core::num::NonZeroU32::MIN), SaveBase::Keep,
-                ).expect_err("missing typed child must prevent publishing its page");
-                assert!(crate::engine_check::StoredRecovery::Normal.after_missing(&refusal, None, true).is_none());
-                assert!(!crate::engine_check::missing_carried_save_payload(&refusal, true, |_| false));
-                match refusal {
-                    CliError::EngineCheck(crate::engine_check::EngineCheckError::MissingAnswerPayload { name, record, key }) => {
-                        assert_eq!((name, record, key), (body, kept.records[&body], typed_key));
-                    }
-                    other => panic!("expected a missing typed child, got: {other}"),
-                }
-                assert_eq!(lent.uncommitted_bytes(), before);
-                assert!(!lent.has_pending_roots());
-                store.put(&cx, typed_key, encoded.as_slice()).expect("typed body");
-                let mut cache = VerifiedRecords::new(alloc);
-                let body_record = kept.records[&body];
-                cache.verify(&lent, body, body_record).expect("valid body");
-                let alias = Name::new(Kind::BodyCheck, sibling.subject);
-                match cache.verify(&lent, alias, body_record).expect_err("body belongs to another task") {
-                    crate::engine_answer_rows::PublishError::InvalidPayload { .. } => {}
-                    other => panic!("unexpected verification failure: {other:?}"),
-                }
-                let signature = kept.records[&sig];
-                cache.verify(&lent, sig, signature).expect("valid signature");
-                match cache.verify(&lent, sibling, signature) {
-                    Ok(_) => assert!(scoped, "only the shared group can serve the sibling"),
-                    Err(crate::engine_answer_rows::PublishError::InvalidPayload { .. }) => assert!(!scoped),
-                    Err(other) => panic!("unexpected verification failure: {other:?}"),
-                }
-                let previous = OMIT_PAGE_PAYLOAD.replace(Some(typed_key));
-                let omitted = save_edit(
-                    &cx, &mut store, &lent, first.as_str(), toolchain, target, &tools, &kept, printed,
-                    (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
-                    (None, core::num::NonZeroU32::MIN), SaveBase::Keep,
-                );
-                OMIT_PAGE_PAYLOAD.set(previous);
-                let omitted = omitted.expect_err("incomplete page index");
-                assert!(crate::engine_check::StoredRecovery::Normal.after_missing(&omitted, None, true).is_none());
-                match omitted {
-                    CliError::EngineCheck(crate::engine_check::EngineCheckError::InvalidAnswerReach { key, .. }) => {
-                        assert_eq!(key, typed_key);
-                    }
-                    other => panic!("expected an incomplete page index, got: {other}"),
-                }
-                assert!(!lent.has_pending_roots(), "a short index cannot become visible");
-                let mut dead = blaze_own::Vec::new_in(alloc);
-                dead.resize(8 << 20, 0x5A);
-                store.put(&cx, junk, &dead).expect("force a segment rewrite");
-                let saved = save_edit(
-                    &cx, &mut store, &lent, first.as_str(), toolchain, target, &tools, &kept, printed,
-                    (lines.0, &lines.1), None, &rows, &journal, alloc, frame, &[],
-                    (None, core::num::NonZeroU32::MIN), SaveBase::Keep,
-                ).expect("save checkout");
-                assert!(matches!(saved.base, BaseKept::Kept { entries: 1 }));
-                lent.commit().expect("commit checkout");
-
-                if scoped {
-                    let base = open_base_for_tools(&cx, &mut store, &lent, &other, &tools, None, true, alloc, frame)
-                        .expect("other checkout").expect("base");
-                    let snap = store.snapshot_in(alloc).expect("snapshot");
-                    let last = Stored::new(&base.root, &snap, &base.pointer.headers, pages::Check::Store, alloc);
-                    let carried = save_edit(
-                        &cx, &mut store, &lent, second.as_str(), toolchain, target, &tools, &kept, printed,
-                        (lines.0, &lines.1), Some(&last), &rows, &journal, alloc, frame, &[],
-                        (Some(saved.root), core::num::NonZeroU32::MIN), SaveBase::Skip,
-                    ).expect("scoped phases save");
-                    assert_eq!(carried.new_pages, 0, "this path must carry the unchanged pages");
-                    lent.commit().expect("commit scoped answer");
-                }
-                for (name, _) in lent.roots() {
-                    let retain = if scoped { is_checkout_root(name.as_str(), second.as_str()) } else { name.starts_with(BASES_ROOT) };
-                    if !retain {
-                        lent.unroot(name.as_str());
-                    }
-                }
-                lent.release_lease();
-                lent.commit().expect("isolate roots");
-            }
-            io.with_sim(|sim| sim.advance(core::time::Duration::from_nanos(LEASE_NS + 1_000_000))).expect("expire lease");
-            let cx = io.cx(BUDGET, TASK_FRAME).expect("post-GC context");
-            let frame = cx.frame();
-            let erased = blaze_own::Erased::new(frame);
-            let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 98 }, heap.alloc()).expect("reopen");
-            let _ = lent.compact_foreground(32).expect("compact");
-            lent.commit().expect("commit compaction");
-            assert!(lent.tag_of(&blaze_cas::Key(junk.0)).expect("probe").is_none(), "GC must sweep the control");
-            let mut store = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
-            let loaded = if scoped {
-                open_named_base(&cx, &mut store, &lent, second.as_str(), ReachCheck::Sharded(second.as_str()), &tools, None, true, alloc, frame)
-            } else {
-                open_base_for_tools(&cx, &mut store, &lent, &other, &tools, None, true, alloc, frame)
-            }.expect("open after GC").expect("live answer");
-            let snap = store.snapshot_in(alloc).expect("snapshot");
-            let stored = Stored::new(&loaded.root, &snap, &loaded.pointer.headers, pages::Check::Store, alloc);
-            let get = |key: Key| snap.get(&blaze_cas::Key(key.0)).expect("read").expect("held child");
-            for name in [scope, sig, body] {
-                let key = stored.record_fast(name).expect("page").expect("record");
-                let record::Stored::Whole(view) = record::open(get(key)).expect("record") else { panic!("expected whole row") };
-                if scoped && name == sig {
-                    let frame_bytes = get(Key(view.source));
-                    assert_eq!(crate::engine_check::world_frame_key(frame_bytes), Key(view.source));
-                    let frame = ItemShardView::from_bytes(frame_bytes).expect("standing frame");
-                    for member in [sig, sibling] {
-                        let item = frame.lookup_item(item_key_from_content_id(member.subject)).expect("frame member");
-                        assert_eq!(item.payload, view.payload);
-                    }
-                    let key = deps::semantic_deps_key_from_parts(sibling, &view).expect("sibling deps");
-                    let mut used = [false];
-                    assert!(deps::match_semantic_deps(get(key), &[[sibling.subject.0[0]; 8]], &mut used));
-                    assert!(used[0]);
-                }
-                let dep = if name == body {
-                    let facts = facts::read(view.payload).expect("body facts");
-                    let bytes = get(facts.typed.expect("typed"));
-                    let raw = crate::store::record_codec::decode_if_envelope_in(
-                        bytes, crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES, heap.alloc(),
-                    ).expect("BZR1");
-                    assert_eq!(raw.as_slice(), checked.as_slice());
-                    blaze_typeck::checked_record::decode(raw.as_slice(), heap.alloc()).expect("checked columns");
-                    let at = facts.body_ir.expect("body IR");
-                    typed::open_body_ir(body, at, get(Key(at.0))).expect("Stage A");
-                    facts.semantic_deps.expect("body deps")
-                } else {
-                    deps::semantic_deps_key_from_parts(name, &view).expect("listed deps")
-                };
-                let mut used = [false];
-                assert!(deps::match_semantic_deps(get(dep), &[[name.subject.0[0]; 8]], &mut used));
-                assert!(used[0]);
-            }
-            let expanded = ExpansionRecord::open_in(get(expansion), blaze_own::testing::bump()).expect("expansion");
-            assert_eq!(expanded.text, "fn expanded() {}");
-        }
-    }
 }

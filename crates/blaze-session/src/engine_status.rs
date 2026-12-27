@@ -27,14 +27,11 @@ use core::time::Duration;
 use parking_lot::{Mutex, Condvar};
 use blaze_engine::{STAGES, Stage};
 use blaze_own::FixedString;
-use bstd::clock::Clock;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::host::Host;
-use bstd::out::Out;
-use bstd::path::Path;
-use bstd::procs::{By, Requests};
-use bstd::sync::CachePadded;
-use bstd::Cx;
+use std::time::Instant as Clock;
+use std::io::Write as _;
+use std::path::Path;
+use blaze_core::run_signals::{By, Requests};
+use blaze_own::CachePadded;
 
 use blaze_driver::phase_memory::Gb;
 use blaze_driver::status::ns;
@@ -43,22 +40,6 @@ pub(crate) use blaze_driver::status::STOP_BOUND;
 pub(crate) use blaze_driver::status::{Act, CoordinatorOp, Label, Watch};
 
 use crate::engine_memory::AtEnd;
-
-/// Why engine_status.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// The status file not written: a status is asked by a signal and answered on the watcher's
-    /// thread, which has no caller to return to; the failure is said on stderr by name.
-    SaidOnStderr,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::SaidOnStderr => "said-on-stderr: a status asked by signal is answered on the watcher's thread with no caller to return to; the failure is said on stderr by name and the check goes on",
-        }
-    }
-}
 
 /// Running tasks the board names at once: past it a task is counted, never named.
 pub(crate) const SLOTS: usize = 256;
@@ -72,8 +53,6 @@ pub(crate) const SLOW_ITEM_MIN_NS: u64 = 200_000_000;
 const TICK: Duration = Duration::from_millis(25);
 /// The status text's most bytes, on the watcher's stack.
 const TEXT: usize = 32 << 10;
-/// The watcher's context's scratch.
-const WATCH_SCRATCH: usize = 1 << 20;
 
 /// A test's plant (rule 23): a request made by the board itself when `stage` has done `done`
 /// tasks, deterministic on one worker.
@@ -101,6 +80,7 @@ impl Asking<'_> {
 /// One stage's counts. Hot per-task atomics (`started`, `done`, `cpu_ns`, `refused`, `known`)
 /// are isolated onto separate 128-byte cache lines ([`CachePadded`], rule 86) so 128 workers
 /// starting and ending tasks never false-share with each other or with adjacent stages.
+#[repr(align(128))]
 #[derive(Default)]
 struct Counts {
     known: CachePadded<AtomicU64>,
@@ -485,7 +465,11 @@ impl<'r> Board<'r> {
 
     /// Now on `clock`, in ns since the command began.
     pub(crate) fn now(&self, clock: &Clock) -> u64 {
-        ns(clock.now().since_start().saturating_sub(self.began))
+        ns(clock.elapsed().saturating_sub(self.began))
+    }
+
+    pub(crate) fn now_monotonic(&self, clock: &blaze_core::wait::Monotonic) -> u64 {
+        ns(blaze_core::wait::Clock::now(clock).saturating_sub(self.began))
     }
 
     /// The stop asked, if one was.
@@ -930,27 +914,29 @@ pub(crate) fn line(board: &Board<'_>, now: u64, into: &mut impl fmt::Write) -> f
 pub(crate) enum StatusError {
     /// Its thread was not started.
     Watcher { kind: std::io::ErrorKind },
-    /// Its context was not made.
-    Context(bstd::Stopped),
 }
 
 impl fmt::Display for StatusError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             StatusError::Watcher { kind } => write!(f, "the status watcher's thread did not start: {kind:?} (engine_status.rs `watched`)"),
-            StatusError::Context(why) => write!(f, "the status watcher's context: {why:?} (engine_status.rs `watched`)"),
         }
     }
 }
 
 impl core::error::Error for StatusError {}
 
-/// `text` to stderr and to the profile, replaced whole by a rename (bstd `Dir::publish`).
-pub(crate) fn put(cx: &Cx, root: &Dir<ReadWrite>, err: &Out, text: &[u8]) -> Result<(), crate::CliError> {
-    crate::print::ensure_checkout_ignore(cx, root)?;
-    err.write_all(cx, text)?;
-    err.flush(cx)?;
-    root.publish(cx, &Path::new(crate::print::PROFILE)?, bstd::fs::Content::bytes(text), bstd::fs::Durable::No)?;
+/// `text` to stderr and to the profile, replaced whole by a rename.
+pub(crate) fn put(root: &Path, err: &mut dyn std::io::Write, text: &[u8]) -> Result<(), crate::CliError> {
+    crate::print::ensure_checkout_ignore(root)?;
+    err.write_all(text).map_err(crate::CliError::Fs)?;
+    err.flush().map_err(crate::CliError::Fs)?;
+    let path = root.join(crate::print::PROFILE);
+    let parent = path.parent().ok_or(crate::CliError::Text { what: "profile has no parent directory" })?;
+    let mut pending = tempfile::NamedTempFile::new_in(parent).map_err(crate::CliError::Fs)?;
+    pending.write_all(text).map_err(crate::CliError::Fs)?;
+    pending.as_file().sync_all().map_err(crate::CliError::Fs)?;
+    pending.persist(path).map_err(|why| crate::CliError::Fs(why.error))?;
     Ok(())
 }
 
@@ -1234,22 +1220,19 @@ impl Drop for SlotsActiveGuard<'_, '_> {
 /// planted run stays one deterministic thread on one worker.
 #[expect(clippy::too_many_arguments, reason = "the watcher's edge: each argument one specific capability or sink")]
 pub(crate) fn watched<R>(
-    cx: &Cx,
-    host: Option<&Host>,
-    root: &Dir<ReadWrite>,
-    err: &Out,
+    root: &Path,
     clock: &Clock,
     board: &Board<'_>,
     every: Option<Duration>,
     live: Option<&(dyn blaze_cli_core::status::Watch + Sync)>,
     work: impl FnOnce() -> R,
-) -> Result<R, StatusError> {
+) -> Result<(R, std::vec::Vec<u8>), StatusError> {
     if every.is_none() && live.is_none() {
         let _guard = SlotsActiveGuard::new(board, false);
-        return Ok(work());
+        return Ok((work(), std::vec::Vec::new()));
     }
     let _guard = SlotsActiveGuard::new(board, true);
-    run_watched(cx, host, root, err, clock, board, every, live, work)
+    run_watched(root, clock, board, every, live, work)
 }
 
 /// Watches held process signals (`SIGINFO`/`SIGUSR1` mid-phase and [`blaze_driver::status::STOP_BOUND`] on stuck
@@ -1259,49 +1242,33 @@ pub(crate) fn watched<R>(
 /// `board.asked` is `None`.
 #[expect(clippy::too_many_arguments, reason = "the watcher's edge: each argument one specific capability")]
 pub(crate) fn watch_signals<R>(
-    cx: &Cx,
-    host: Option<&Host>,
-    root: &Dir<ReadWrite>,
-    err: &Out,
+    root: &Path,
     clock: &Clock,
     board: &Board<'_>,
     work: impl FnOnce() -> R,
-) -> Result<R, StatusError> {
+) -> Result<(R, std::vec::Vec<u8>), StatusError> {
     let _guard = SlotsActiveGuard::new(board, false);
     if board.asked.is_none() {
-        return Ok(work());
+        return Ok((work(), std::vec::Vec::new()));
     }
-    run_watched(cx, host, root, err, clock, board, None, None, work)
+    run_watched(root, clock, board, None, None, work)
 }
 
 #[expect(clippy::too_many_arguments, reason = "the watcher's edge: each argument one specific capability or sink")]
 fn run_watched<R>(
-    cx: &Cx,
-    host: Option<&Host>,
-    root: &Dir<ReadWrite>,
-    err: &Out,
+    root: &Path,
     clock: &Clock,
     board: &Board<'_>,
     every: Option<Duration>,
     live: Option<&(dyn blaze_cli_core::status::Watch + Sync)>,
     work: impl FnOnce() -> R,
-) -> Result<R, StatusError> {
-    let spawner = cx.spawner();
+) -> Result<(R, std::vec::Vec<u8>), StatusError> {
     let woken = Condvar::new();
     let parked = Mutex::new(());
-    // The watcher's context is made on its thread (as run_line.rs's ticker's); its failure is
-    // the command's after the work (rule 3: never a quiet missing watcher).
-    let failed: Mutex<Option<bstd::Stopped>> = Mutex::new(None);
+    let output = Mutex::new(std::vec::Vec::new());
     let got = std::thread::scope(|scope| {
-        std::thread::Builder::new()
+        let watcher = std::thread::Builder::new()
             .spawn_scoped(scope, || {
-                let cx = match spawner.cx(Duration::MAX, WATCH_SCRATCH) {
-                    Ok(cx) => cx,
-                    Err(why) => {
-                        *failed.lock() = Some(why);
-                        return;
-                    }
-                };
                 let mut watch = Watch::new(every);
                 let mut guard = parked.lock();
                 while !board.over.load(Ordering::Acquire) {
@@ -1310,36 +1277,35 @@ fn run_watched<R>(
                         report_live(board, now, sink);
                     }
                     let act = watch.look(now, board.stopping(), board.take_status(), board.claimed.load(Ordering::Acquire) != 0);
-                    act_on(&cx, host, root, err, board, act, now);
+                    act_on(root, &mut output.lock(), board, act, now);
                     // A bounded wait (rule 15, 18): the next look in a tick, or at the work's end.
-                    let _span = cx.span("engine status: the next look");
                     woken.wait_for(&mut guard, TICK);
                 }
             })
             .map_err(|why| StatusError::Watcher { kind: why.kind() })?;
-        let over = bstd::safety::ScopeGuard::new(board, |board| {
-            board.finish();
-            woken.notify_all();
-        });
-        let got = work();
-        drop(over);
-        Ok(got)
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+        board.finish();
+        woken.notify_all();
+        if let Err(why) = watcher.join() {
+            std::panic::resume_unwind(why);
+        }
+        match got {
+            Ok(value) => Ok(value),
+            Err(why) => std::panic::resume_unwind(why),
+        }
     })?;
-    match failed.lock().take() {
-        Some(why) => Err(StatusError::Context(why)),
-        None => Ok(got),
-    }
+    Ok((got, output.into_inner()))
 }
 
 /// One act's writes. A write that fails is said on stderr once and the check goes on (the
 /// status is a report; the check's own result is the command's).
-fn act_on(cx: &Cx, host: Option<&Host>, root: &Dir<ReadWrite>, err: &Out, board: &Board<'_>, act: Act, now: u64) {
+fn act_on(root: &Path, err: &mut std::vec::Vec<u8>, board: &Board<'_>, act: Act, now: u64) {
     let mut text = FixedString::<TEXT>::new();
     let heading = match act {
         Act::Nothing => return,
         Act::Line => {
             let _ = line(board, now, &mut text);
-            let _ = err.write_all(cx, text.as_str().as_bytes()).and_then(|()| err.flush(cx));
+            let _ = err.write_all(text.as_str().as_bytes());
             return;
         }
         Act::Status(by) => Heading::Asked { by },
@@ -1354,21 +1320,15 @@ fn act_on(cx: &Cx, host: Option<&Host>, root: &Dir<ReadWrite>, err: &Out, board:
     if text.is_refused() {
         let _ = writeln!(text, "(the status passed {TEXT} bytes: cut here)");
     }
-    if let Err(why) = put(cx, root, err, text.as_str().as_bytes()) {
+    if let Err(why) = put(root, err, text.as_str().as_bytes()) {
         let mut said = FixedString::<512>::new();
         let _ = writeln!(said, "engine-check: the status was not written: {why}");
         drop(why);
-        let _ = err.write_all(cx, said.as_str().as_bytes());
+        let _ = err.write_all(said.as_str().as_bytes());
     }
     if let Heading::Stopped { .. } = heading {
-        match host {
-            Some(host) => host.exit(blaze_core::exit::Exit::StopStalled.code()),
-            None => {
-                let mut said = FixedString::<512>::new();
-                let _ = writeln!(said, "engine-check: stopped, and the process could not be ended: missing host capability");
-                let _ = err.write_all(cx, said.as_str().as_bytes());
-            }
-        }
+        let _ = std::io::stderr().write_all(err);
+        std::process::exit(blaze_core::exit::Exit::StopStalled.code().into());
     }
 }
 

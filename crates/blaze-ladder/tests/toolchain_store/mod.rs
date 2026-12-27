@@ -131,7 +131,7 @@ pub enum TestStoreError {
     /// refused here, never keyed without them.
     Script { krate: &'static str },
     /// The running test binary has no linker build id to key its records by.
-    BuildId(bstd::host::NoBuildId),
+    BuildId(std::io::Error),
     /// The test store at `root` refused.
     Store { root: PathBuf, why: LentError },
     /// The by-records solve of the toolchain stopped at crate `krate`.
@@ -539,6 +539,12 @@ fn leak(s: &str) -> &'static str {
     Box::leak(s.to_owned().into_boxed_str())
 }
 
+/// A stable identity for the test executable across its record-producing calls.
+pub fn build_id_self() -> std::io::Result<[u8; 32]> {
+    let binary = std::fs::read(std::env::current_exe()?)?;
+    Ok(ContentId::of("blaze ladder test executable 1", &binary).0)
+}
+
 /// front2 over `user` and the toolchain on the shelf at `shelf_dir` (id [`PINNED`]), its
 /// toolchain crates' records from the test store, made there first if absent. Everything is
 /// leaked: a `Records` borrows its loader and log for its whole life, as in front2_records.rs.
@@ -553,10 +559,8 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, al
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());
     let sysroot = without_program(sysroot_of(crates));
     let toolchain = toolchain_only(crates)?;
-    let Some(build_id) = bstd::host::build_id_self() else {
-        return Err(TestStoreError::BuildId(bstd::host::NoBuildId));
-    };
-    let world = world_key(PINNED, build_id.as_bytes(), toolchain);
+    let build_id = build_id_self().map_err(TestStoreError::BuildId)?;
+    let world = world_key(PINNED, &build_id, toolchain);
     let root = store_root(world)?;
 
     let reads: &'static AtomicUsize = Box::leak(Box::new(AtomicUsize::new(0)));

@@ -6,7 +6,7 @@
 
 use core::fmt;
 
-use bstd::clock::{Clock, Instant};
+use std::time::Instant;
 
 pub(crate) mod byte_rows;
 
@@ -39,18 +39,17 @@ pub(crate) struct ExportProfile {
 }
 
 pub struct Phases {
-    clock: Clock,
     began: Instant,
     last: Instant,
     /// From the process's start (its exec) to the driver's: the loader, the runtime's
-    /// initialisers, Rust std's start, bstd's reading of the start; `None` where the system
+    /// initialisers, and Rust std's start; `None` where the system
     /// would not say when the process began.
     before_runtime: Option<u64>,
     /// From the driver's start to `main`'s first line.
     before_main: u64,
     /// What the process used from its start to `main`'s first line (`proc_pid_rusage` and
     /// `getrusage` of the whole process, read at [`Phases::new`]): the CPU, instructions and
-    /// page faults of the kernel's exec, dyld, Rust std's start and bstd's runtime start, all
+    /// page faults of the kernel's exec, dyld, and Rust std's start, all
     /// threads. It says which of `before_runtime` and `before_main` was work (user or system
     /// time), page-ins (major faults: read from disk; minor: mapped from the page cache, each
     /// also validated against the code signature on its first map), or a wait (wall less CPU).
@@ -103,8 +102,6 @@ pub struct Phases {
     /// The command's own worker cell's waits at the last [`Phases::mark_cx`] (`ZERO` before
     /// the first: the cell is the command's, so the first phase marked this way takes every
     /// wait since the command began), and at the start of the last row once it began.
-    waits_at: blaze_mem::meter::Waited,
-    last_row_waits_from: blaze_mem::meter::Waited,
     /// Stretches on other threads, by what ran them ([`Phases::worked_used`]): the tasks'
     /// spread, counted beside the phases in the reconciliation.
     beside: [(&'static str, blaze_mem::meter::Spread); MOST_BESIDE],
@@ -183,16 +180,18 @@ pub struct PrintParts {
 }
 
 impl Phases {
-    pub fn new(clock: Clock) -> Phases {
-        let now = clock.now();
-        let since_process = clock.since_process_start(now).ok();
+    pub fn began(&self) -> Instant {
+        self.began
+    }
+
+    pub fn new() -> Phases {
+        let now = Instant::now();
         Phases {
             began: now,
             last: now,
-            before_runtime: since_process.map(|it| nanos(it.saturating_sub(now.since_start()))),
-            before_main: nanos(now.since_start()),
+            before_runtime: None,
+            before_main: 0,
             before_main_used: blaze_mem::meter::Process::now().system,
-            clock,
             rows: [("", 0); MOST],
             len: 0,
             request: Effects::default(),
@@ -212,16 +211,14 @@ impl Phases {
             held: Held { phase_at: 0, kind_at: 0, kind_since: None, phases: [0; MOST], kinds: [("", 0, 0, 0); MOST_KINDS], len: 0, seen: (0, 0) },
             used: [Ok(blaze_mem::meter::Used::ZERO); MOST],
             meter: blaze_mem::meter::Meter::now(),
-            waits_at: blaze_mem::meter::Waited::ZERO,
-            last_row_waits_from: blaze_mem::meter::Waited::ZERO,
             beside: [("", blaze_mem::meter::Spread::NONE); MOST_BESIDE],
             beside_len: 0,
         }
     }
 
-    /// Resets the phase ledger for the next request in a resident daemon without cloning `Clock`.
+    /// Resets the phase ledger for the next request in a resident daemon.
     pub fn reset(&mut self) {
-        let now = self.clock.now();
+        let now = Instant::now();
         self.began = now;
         self.last = now;
         self.before_runtime = None;
@@ -244,8 +241,6 @@ impl Phases {
         self.multi_target = None;
         self.held = Held { phase_at: 0, kind_at: 0, kind_since: None, phases: [0; MOST], kinds: [("", 0, 0, 0); MOST_KINDS], len: 0, seen: (0, 0) };
         self.meter = blaze_mem::meter::Meter::now();
-        self.waits_at = blaze_mem::meter::Waited::ZERO;
-        self.last_row_waits_from = blaze_mem::meter::Waited::ZERO;
         self.beside = [("", blaze_mem::meter::Spread::NONE); MOST_BESIDE];
         self.beside_len = 0;
     }
@@ -270,7 +265,7 @@ impl Phases {
 
     /// [`Phases::mark`], and the bytes of the command's `frame` taken since the last phase
     /// marked so are the phase's.
-    pub fn mark_in(&mut self, name: &'static str, frame: &bstd::mem::Frame) {
+    pub fn mark_in(&mut self, name: &'static str, frame: &blaze_mem::Frame) {
         let row = self.len.min(MOST - 1);
         self.mark(name);
         let used = frame.used();
@@ -279,39 +274,12 @@ impl Phases {
         self.held.seen = (used, frame.reserved());
     }
 
-    /// [`Phases::mark_in`], with the waits the command's own worker cell was charged since the
-    /// last such mark put in the phase's use. [`Phases::mark`] reads the meter of the thread
-    /// alone (`Meter::now`), whose `waited` is zero by construction (`blaze_mem::meter::Meter::read`),
-    /// and its "N waits" are the thread's lock waits and parks: a bstd wait (`Cx::wait`,
-    /// charged to the worker's tally on its way out, D171, bstd workers.rs `charge_wait_at`)
-    /// is in neither, so a 177 ms journal replay printed "0 waits" (tempo, score-c0230wave85).
-    /// Here the cell's waits are read through `cx`, the command's root, on the thread that
-    /// marks.
-    pub fn mark_cx(&mut self, cx: &bstd::Cx, name: &'static str, frame: &bstd::mem::Frame) {
-        let row = self.len.min(MOST - 1);
-        let merged = self.len >= MOST;
-        if self.len == MOST - 1 {
-            self.last_row_waits_from = self.waits_at;
-        }
-        self.mark_in(name, frame);
-        let now = cx.on_worker(|w| *w.meter().waits());
-        // Past MOST the last row is a sum ([`Phases::mark`]): its waits are those since it began.
-        let from = match merged {
-            true => self.last_row_waits_from,
-            false => self.waits_at,
-        };
-        self.waits_at = now;
-        if let Ok(used) = &mut self.used[row] {
-            used.waited = now.since(&from);
-        }
-    }
-
     /// The bytes of the command's `frame` taken since the last call, and the main thread's time
     /// since it, are `kind`'s: an effect performed, a task run here, the machine's step. Called
     /// at every boundary inside the request, so the kinds' rows sum to the request's.
-    pub fn took(&mut self, kind: &'static str, frame: &bstd::mem::Frame) {
-        let now = self.clock.now();
-        let ns = self.held.kind_since.and_then(|since| now.since(since)).map_or(0, nanos);
+    pub fn took(&mut self, kind: &'static str, frame: &blaze_mem::Frame) {
+        let now = Instant::now();
+        let ns = self.held.kind_since.map_or(0, |since| nanos(now.duration_since(since)));
         self.held.kind_since = Some(now);
         let used = frame.used();
         let bytes = (used.saturating_sub(self.held.kind_at) as u64);
@@ -355,24 +323,19 @@ impl Phases {
     }
 
     pub fn now(&self) -> Instant {
-        self.clock.now()
-    }
-
-    /// The clock `main` was handed: the sweep reads its wall time from it.
-    pub fn clock(&self) -> &Clock {
-        &self.clock
+        Instant::now()
     }
 
     /// Nanoseconds since `from`.
     pub fn since(&self, from: Instant) -> u64 {
-        self.clock.now().since(from).map_or(0, nanos)
+        nanos(from.elapsed())
     }
 
     /// The phase `name` ended now: it took the time since the last mark. Past [`MOST`] the
     /// phase is added to the last row (named by a bound, never dropped).
     pub fn mark(&mut self, name: &'static str) {
-        let now = self.clock.now();
-        let ns = now.since(self.last).map_or(0, nanos);
+        let now = Instant::now();
+        let ns = nanos(now.duration_since(self.last));
         self.last = now;
         // The meter after the clock: the clock's read is the phase's, the meter's own read the
         // next one's (its cost, stated in blaze-meter's docs, is in some phase either way).
@@ -423,14 +386,13 @@ impl Phases {
 
     /// Prints `blaze run` / `blaze jit-exec` runtime JIT statistics and bounded top-10 compiled
     /// function tables to `err` when `--stats` is active.
-    pub(crate) fn write_run_stats(&self, cx: &bstd::Cx, err: &bstd::out::Out) -> Result<(), crate::CliError> {
+    pub(crate) fn write_run_stats(&self, err: &mut dyn std::io::Write) -> Result<(), crate::CliError> {
         if let Some(stats) = self.test_stats {
-            err.line(cx, format_args!("{stats}"))?;
+            writeln!(err, "{stats}").map_err(crate::CliError::Out)?;
         }
         if let Some(tally) = self.code_records {
-            err.line(
-                cx,
-                format_args!(
+            writeln!(
+                err,
                     "run jit: need_rpcs={} placed={} found={} made={} unkeyed={} make={}ms verify={}ms serve={}ms {}",
                     tally.codes.need_rpcs,
                     tally.start.placed,
@@ -441,24 +403,23 @@ impl Phases {
                     tally.codes.verify_ns / 1_000_000,
                     tally.codes.need_serve_ns / 1_000_000,
                     run_cache_stats(&tally),
-                ),
-            )?;
-            err.line(cx, format_args!("blaze: {}", tally.lowerings))?;
+            ).map_err(crate::CliError::Out)?;
+            writeln!(err, "blaze: {}", tally.lowerings).map_err(crate::CliError::Out)?;
         }
         if let Some(top) = self.top_compile.as_ref().filter(|top| !top.is_empty()) {
             let mut tables = blaze_own::cap::String::new();
             crate::compile_stats::format_top_fn_tables(&mut tables, top)
                 .map_err(|_| crate::CliError::Text { what: "formatting the top functions by compile time" })?;
             for line in tables.as_str().lines() {
-                err.line(cx, format_args!("{line}"))?;
+                writeln!(err, "{line}").map_err(crate::CliError::Out)?;
             }
         }
         Ok(())
     }
 
-    pub(crate) fn write_multi_target_stats(&self, cx: &bstd::Cx, err: &bstd::out::Out) -> Result<(), crate::CliError> {
+    pub(crate) fn write_multi_target_stats(&self, err: &mut dyn std::io::Write) -> Result<(), crate::CliError> {
         if let Some(stats) = self.multi_target.filter(|stats| stats.multi_target_count > 1) {
-            err.line(cx, format_args!("{stats}"))?;
+            writeln!(err, "{stats}").map_err(crate::CliError::Out)?;
         }
         Ok(())
     }
@@ -503,11 +464,8 @@ pub(crate) struct SwarmStats;
 
 impl fmt::Display for SwarmStats {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let flight = crate::single_flight::snapshot_telemetry();
         let cc = crate::native_cc_cache::snapshot_telemetry();
         for (name, count) in [
-            ("single_flight_waited", flight.single_flight_waited),
-            ("single_flight_saved_compiles", flight.single_flight_saved_compiles),
             ("native_cc_cache_hits", cc.hits),
             ("native_cc_cache_misses", cc.misses),
             ("native_cc_cache_bypasses", cc.bypasses),
@@ -855,12 +813,10 @@ mod tests {
     use crate::boot_image::{BootImageMissReason, BootImageOutcome, BootImagePublishOutcome};
     use crate::run_parent::{Built, ListHeld, RunTally, StartTally, Tally};
     use blaze_ladder::run::make_one::LoweringCounts;
-    use bstd::io::{Io, Limits, SimWorld};
 
     #[test]
     fn run_stats_and_profile_print_lowerings_and_cache_outcomes() {
-        let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-        let mut phases = Phases::new(io.need_clock().expect("the simulated clock"));
+        let mut phases = Phases::new();
         let start = StartTally { placed: 5, answered: 7, data: 0, positioned: 0, resolved: 2, built: Built::Head, held: ListHeld::None };
         let lowerings = LoweringCounts { bodies_lowered: 7, lower_again: 2, forks: 1, typing: None };
         let mut codes = Tally::default();
@@ -946,11 +902,9 @@ mod tests {
         assert!(profile.contains("aot_io_backend=linux-pwrite-fallback aot_parallel_mmap_atoms=12 aot_in_place_patched_atoms=0 aot_full_relink_count=1"), "{profile}");
         assert!(profile.contains("demo::hot_fn"), "{profile}");
 
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("the simulated context");
-        let err = io.need_err().expect("stderr");
-        phases.write_run_stats(&cx, &err).unwrap();
-        err.flush(&cx).unwrap();
-        let stderr = io.script(|host| std::string::String::from_utf8_lossy(&host.err).into_owned()).expect("the simulated host");
+        let mut output = std::vec::Vec::new();
+        phases.write_run_stats(&mut output).unwrap();
+        let stderr = std::string::String::from_utf8(output).expect("UTF-8 stats");
         let stats_line = std::format!("run jit: need_rpcs=4 placed=5 found=5 made=2 unkeyed=0 make=12ms verify=3ms serve=15ms {reused}");
         assert!(stderr.lines().any(|line| line == stats_line.as_str()), "{stderr}");
         assert!(stderr.contains("blaze: bodies lowered 7, lower_again calls 2, forks 1\n"), "{stderr}");
@@ -980,35 +934,9 @@ mod tests {
         );
     }
 
-    /// A bstd wait in a phase is in that phase's use when it is marked through the command's
-    /// `cx` ([`Phases::mark_cx`]); CONTROL (rule 23): marked as before ([`Phases::mark_in`]),
-    /// the same wait is in no phase ("0 waits" on tempo's 177 ms replay).
-    #[test]
-    fn a_wait_in_a_phase_is_in_its_use_when_marked_through_cx() {
-        let io = Io::simulated(SimWorld::new(5, Limits::USUAL));
-        let clock = io.need_clock().expect("the simulated clock");
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("the simulated context");
-        let frame = cx.frame();
-        let mut phases = Phases::new(io.need_clock().expect("the simulated clock"));
-        phases.mark_cx(&cx, "before", frame);
-        clock.sleep(&cx, core::time::Duration::from_millis(5)).expect("the sleep");
-        phases.mark_cx(&cx, "slept", frame);
-        phases.mark_cx(&cx, "nothing", frame);
-        let waited = |row: usize| phases.used[row].as_ref().map(|used| used.waited.total()).expect("one thread's marks pair");
-        let (count, ns) = waited(1);
-        assert!(count >= 1 && ns >= 5_000_000, "the sleep is in the phase it ran in: {count} waits {ns} ns");
-        assert_eq!(waited(2), (0, 0), "and in no later phase");
-        clock.sleep(&cx, core::time::Duration::from_millis(5)).expect("the sleep");
-        phases.mark_in("slept, marked without cx", frame);
-        // A fresh reader: the first one's borrow of `phases` ended at its last call, before the mark.
-        let waited = |row: usize| phases.used[row].as_ref().map(|used| used.waited.total()).expect("one thread's marks pair");
-        assert_eq!(waited(3), (0, 0), "the control: the thread's meter alone cannot see a worker's wait");
-    }
-
     #[test]
     fn reset_clears_beside_slots() {
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let mut p = Phases::new(io.need_clock().expect("clock"));
+        let mut p = Phases::new();
         let mut spread = blaze_mem::meter::Spread::NONE;
         spread.n = 1;
         p.worked_used("bodies", &spread);
@@ -1024,16 +952,13 @@ mod tests {
 
     #[test]
     fn start_phases_past_twenty_four_are_recorded_individually() {
-        let io = Io::simulated(SimWorld::new(9, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("the simulated context");
-        let frame = cx.frame();
-        let mut phases = Phases::new(io.need_clock().expect("clock"));
+        let mut phases = Phases::new();
         for _ in 0..23 {
-            phases.mark_cx(&cx, "check_phase", frame);
+            phases.mark("check_phase");
         }
-        phases.mark_cx(&cx, "test_open_suites", frame);
-        phases.mark_cx(&cx, "test_run", frame);
-        phases.mark_cx(&cx, "program_run", frame);
+        phases.mark("test_open_suites");
+        phases.mark("test_run");
+        phases.mark("program_run");
         assert_eq!(phases.len, 26);
         assert_eq!(phases.rows[23].0, "test_open_suites");
         assert_eq!(phases.rows[24].0, "test_run");
@@ -1046,12 +971,9 @@ mod tests {
 
     #[test]
     fn in_main_tracks_elapsed_time() {
-        let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
-        let clock = io.need_clock().expect("clock");
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let phases = Phases::new(io.need_clock().expect("clock"));
+        let phases = Phases::new();
         let before = phases.in_main();
-        clock.sleep(&cx, core::time::Duration::from_millis(5)).expect("sleep");
+        std::thread::sleep(core::time::Duration::from_millis(5));
         let after = phases.in_main();
         assert!(after >= before.saturating_add(5_000_000), "expected >= 5ms elapsed, got {before} -> {after}");
     }

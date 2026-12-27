@@ -111,9 +111,7 @@ fn library_harness(
         "apps" => (project.command_cwd.join(&name), "../../crates"),
         label => return Err(format!("unsupported harness workspace {label}")),
     };
-    // Blaze editions drop explicit blaze-std edges and use the sysroot's std.
-    let local_std = project.packages.iter().any(|pkg| pkg == "blaze-std");
-    let edition = if local_std { "2024" } else { "2024" };
+    let edition = "2024";
     let identity = format!("name = \"{name}\"\nversion = \"0.1.0\"\n");
     let mut manifest = format!("[package]\n{identity}edition = \"{edition}\"\n\n[dependencies]\n");
     let lock_path = project.command_cwd.join("Cargo.lock");
@@ -148,7 +146,6 @@ fn library_harness(
                 "blaze_fmt::span::edition::Edition::Edition2024",
                 "",
             ),
-            "blaze-std" => ("bstd", "ansi::has_ansi", r#""plain""#, ""),
             "blaze-own" => ("blaze_own", "soa::bit_words_for", "65usize", " == 2"),
             "blaze-lir" => (
                 "blaze_lir",
@@ -178,9 +175,6 @@ fn library_harness(
     let workspace = project.command_cwd.join("Cargo.toml");
     if project.label == "apps" {
         register_harness(&workspace, &["members"], &name)?;
-    }
-    if local_std {
-        register_harness(&workspace, &["metadata", "blaze", "std-allow-rust"], &name)?;
     }
     lock.push_str("]\n");
     atomic::write(&lock_path, lock.as_bytes())
@@ -690,7 +684,7 @@ mod tests {
         let mut apps_lock = String::from("version = 4\n# apps\n");
         fs::write(checkout.join("Cargo.lock"), &root_lock).map_err(|e| e.to_string())?;
         fs::write(checkout.join("apps/Cargo.lock"), &apps_lock).map_err(|e| e.to_string())?;
-        let mut expected_root = root_text.to_owned();
+        let expected_root = root_text.to_owned();
         for rung in [CrateRung::C0, CrateRung::C1, CrateRung::C2, CrateRung::C3] {
             assert!(rung.library_only());
             let spec = rung.spec();
@@ -748,7 +742,7 @@ mod tests {
                 assert_eq!(package.get("version").and_then(toml::Value::as_str), Some("0.1.0"));
                 assert_eq!(
                     package.get("edition").and_then(toml::Value::as_str),
-                    Some(if rung == CrateRung::C2 { "2024" } else { "2024" })
+                    Some("2024")
                 );
                 let deps = doc.get("dependencies").ok_or("missing harness dependencies")?;
                 let cold =
@@ -757,10 +751,6 @@ mod tests {
                     "#[inline(never)]\nfn __perfladder_sink(v: u64) -> u64 { core::hint::black_box(v) }\n\nfn main() {\n    let mut acc = 0u64;\n",
                 );
                 let finish = "    if __perfladder_sink(acc) == 0xDEAD_BEEF_CAFE_BABE_u64 {\n        core::hint::black_box(());\n    }\n}\n";
-                if rung == CrateRung::C2 {
-                    expected_root = root_text
-                        .replace("[\"existing\",]", &format!("[\"existing\",\n    \"{name}\",]"));
-                }
                 for &pkg in group.packages {
                     let dep = deps.get(pkg).ok_or_else(|| format!("missing {pkg}"))?;
                     assert!(dep.get("package").is_none());
@@ -793,7 +783,6 @@ mod tests {
                         "blaze-fmt" => {
                             "blaze_fmt::span::edition::Edition::at_least_rust_2024(core::hint::black_box(blaze_fmt::span::edition::Edition::Edition2024))"
                         }
-                        "blaze-std" => r#"bstd::ansi::has_ansi(core::hint::black_box("plain"))"#,
                         "blaze-own" => {
                             "blaze_own::soa::bit_words_for(core::hint::black_box(65usize)) == 2"
                         }

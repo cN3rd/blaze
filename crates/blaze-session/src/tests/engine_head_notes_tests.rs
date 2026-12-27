@@ -2,14 +2,14 @@
 //! always printed (engine_head_consts.rs, engine_head_notes.rs). A child of main.rs's tests,
 //! over engine_check_tests.rs's helpers.
 
-use super::engine_check_tests::{engine_opts, entries, opts, said};
+use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, said, write_world as write};
 use super::engine_heads_once_tests::{fixture_signature, frozen_runs, module_members};
-use super::{Io, Limits, SimWorld, engine_check, write};
+use super::engine_check;
 use crate::engine_heads::ListingsPlant;
 
 /// One package `heads`: `takes` holds an array of `LEN` in its signature, `uses` calls it, and
 /// `LEN` is alone in `src/len.rs` (so its edit moves no other file).
-fn constant_crate(io: &Io, len: &str) {
+fn constant_crate(io: &TestWorld, len: &str) {
     write(io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "src/lib.rs", "mod len;\n\nuse len::LEN;\n\npub fn takes(x: [u8; LEN]) -> u8 {\n    x[0]\n}\n\npub fn uses() -> u8 {\n    takes([1; LEN])\n}\n");
     write(io, "src/len.rs", &format!("pub const LEN: usize = {len};\n"));
@@ -24,7 +24,7 @@ fn constant_crate(io: &Io, len: &str) {
 /// has no constant evaluator" and `uses` was refused by that read.
 #[test]
 fn a_head_holding_a_constant_is_frozen_and_moves_with_its_value() {
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
+    let io = TestWorld::new();
     constant_crate(&io, "2 + 2");
     let (_, first_lines, first) = said(&io, false);
     let first_text = first_lines.join("\n");
@@ -44,7 +44,7 @@ fn a_head_holding_a_constant_is_frozen_and_moves_with_its_value() {
     // The incremental answer is a fresh run's.
     let (_, fresh_lines, fresh) = said(&io, true);
     assert_eq!(now.bodies.0, fresh.bodies.0, "the incremental body notes are a fresh run's");
-    assert_eq!(now.status.0, fresh.status.0, "the incremental status is a fresh run's:\n{}", fresh_lines.join("\n"));
+    assert_eq!(now.status, fresh.status, "the incremental status is a fresh run's:\n{}", fresh_lines.join("\n"));
 }
 
 const WIDTH_FILE: &str = "a/src/width.rs";
@@ -56,11 +56,11 @@ fn width_file(offset: u8, width: u8, comparison: &str) -> std::string::String {
     format!("pub const fn width() -> usize {{ {width} }}\npub const LEN: usize = width() + {offset};\npub struct Book;\nimpl Book {{ pub fn is_empty(a: usize, b: usize) -> bool {{ {comparison} }} }}\n{LOCAL}\n")
 }
 
-fn length_workspace(source: &str) -> Io {
+fn length_workspace(source: &str) -> TestWorld {
     module_members(WIDTH_FILE, source, "pub mod width;\n", &format!("{REMOTE}\n{OTHER}\n"))
 }
 
-fn check_lengths(io: &Io, plant: ListingsPlant) -> engine_check::Checked {
+fn check_lengths(io: &TestWorld, plant: ListingsPlant) -> engine_check::Checked {
     let mut options = opts(io, 2, false);
     options.head_jobs.listings = plant;
     let (ids, checked) = engine_opts(io, options);
@@ -70,7 +70,7 @@ fn check_lengths(io: &Io, plant: ListingsPlant) -> engine_check::Checked {
 
 /// Read each unit's actual frozen array type. Bytes from a stale warm and a stale cold
 /// evaluator could agree, so the declared length is an independent oracle as well.
-fn length_heads(io: &Io, width_source: &str, expected: u64) -> (bool, std::vec::Vec<std::vec::Vec<u8>>) {
+fn length_heads(io: &TestWorld, width_source: &str, expected: u64) -> (bool, std::vec::Vec<std::vec::Vec<u8>>) {
     use blaze_ladder::front2::head_record::{self, Head};
     use blaze_ladder::front2::tables::head::FrozenHead;
     use blaze_typeck::PNode;
@@ -200,7 +200,7 @@ fn restored_array_heads_match_fresh_after_reordered_edits() {
 /// cannot be evaluated (its initializer calls a fn that does not exist), and a caller of each.
 /// `calls_bad` names no `BAD` of its own (its argument is a parameter): a `[0; BAD]` in its body
 /// was its own lowering's refusal, before it read `bad`'s head, so its note was not `bad`'s.
-fn member_crate(io: &Io) {
+fn member_crate(io: &TestWorld) {
     write(io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
         io,
@@ -219,7 +219,7 @@ fn member_crate(io: &Io) {
 /// and no reason, and the failed head task's row was among the "not printed" tasks.
 #[test]
 fn one_member_fails_alone_and_its_reason_is_printed() {
-    let io = Io::simulated(SimWorld::new(19, Limits::USUAL));
+    let io = TestWorld::new();
     member_crate(&io);
     let quoted = "the value of a constant its type holds";
     let mut answers = std::vec::Vec::new();
@@ -254,7 +254,7 @@ fn one_member_fails_alone_and_its_reason_is_printed() {
 /// the note say "(Path)" alone and this test fail.
 #[test]
 fn a_head_stopped_by_an_unresolved_path_names_the_path_and_its_module() {
-    let io = Io::simulated(SimWorld::new(23, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "src/lib.rs", "pub mod inner {\n    pub struct There;\n}\n\npub struct Held {\n    pub f: inner::Missing,\n}\n\npub fn reads(h: &Held) {\n    let _ = &h.f;\n}\n");
     let (_, lines, checked) = said(&io, false);

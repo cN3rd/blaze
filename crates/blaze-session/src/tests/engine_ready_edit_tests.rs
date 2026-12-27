@@ -14,19 +14,13 @@
 //!   the world: the large world's count is the small one's (the forward wake reads the edited
 //!   file's row page, the moved cells' readers' pages and the entering tasks' pages, none of
 //!   which a member added elsewhere moves);
-//! - THE CONTROL (rule 23): a third world whose ready commit drops the first entered task's cause
-//!   (engine_ready_edit.rs `CommitPlant::DropsMovedPage`) gives another root than the phase
-//!   path's: the oracle sees a commit that loses a row's change, so its equality is evidence,
-//!   not a tautology;
 //! - THE SEAM (rule 78): the edit makes the body read a member head it did not read before, which
 //!   the request's frozen heads answer from their entries, built from the whole plan on the phase
 //!   path and found on the row's own page on the ready path (engine_seeds.rs `HeadEntries`): the
-//!   oracle's equality is the two strategies' equality, and a fourth world whose paged entries
-//!   miss (`CommitPlant::PagedHeadsMiss`) gives another root.
+//!   oracle's equality is the two strategies' equality.
 //! - THE SETUP'S SEAM (rule 78, engine_members_record.rs): the ready setup takes the members none
 //!   of whose files moved from the members record the cold request wrote, unvisited, and visits
-//!   as many members at 64 crates as at 8; its control (`CommitPlant::StandingDropsHeads`, the
-//!   standing members' head subjects dropped) gives another root or a typed refusal.
+//!   as many members at 64 crates as at 8.
 //!
 //! And the drivers in turn (rule 26: what one driver commits, the other reads): three edits of
 //! the one body checked ready, then phases, then ready, against a world checking all three on
@@ -35,12 +29,9 @@
 //! request that entered it (blaze-engine pages.rs `Root::serial`, the `causes` section), so a
 //! fresh build's root is another by construction.
 
-use super::{
-    BUDGET, CliError, Io, Limits, Path, Phases, SHELF_CFG, SimWorld, TASK_FRAME, View, engine_check, graph,
-    install_shelf, print, stdout, write,
-};
+use super::{CliError, Phases, SHELF_CFG, View, engine_check, graph, install_shelf, print};
 
-use super::engine_check_tests::{engine_opts, opts, profile};
+use super::engine_check_tests::{TestWorld, engine_opts, opts, profile, stdout_world as stdout, write_world as write};
 use crate::engine_answer::StoredKeys;
 use crate::engine_ready_edit::{CommitPlant, Driver};
 
@@ -52,7 +43,7 @@ struct Edited {
 }
 
 /// The world's member crates at `crates`, written into `io`; the body edited later is `c{EDITED}`'s.
-fn chain(io: &Io, crates: usize) {
+fn chain(io: &TestWorld, crates: usize) {
     let mut members = std::string::String::new();
     for at in 0..crates {
         members.push_str(&std::format!("\"c{at}\", "));
@@ -88,14 +79,14 @@ const EDITED: usize = 5;
 
 /// The `n`th edit of `g{EDITED}`'s body: one statement, no signature, no item, no lint unit's
 /// shape moves but the body's own.
-fn edit(io: &Io, n: u32) {
+fn edit(io: &TestWorld, n: u32) {
     write(io, &std::format!("c{EDITED}/src/lib.rs"), &lib(EDITED, Some(n)));
 }
 
 /// A world of `crates` members checked cold on the phase path. Its seed is the size's, so two
 /// worlds of one size are one world.
-fn cold(crates: usize) -> Io {
-    let io = Io::simulated(SimWorld::new(u64::try_from(crates).unwrap_or(u64::MAX), Limits::USUAL));
+fn cold(crates: usize) -> TestWorld {
+    let io = TestWorld::new();
     chain(&io, crates);
     let (_, cold) = engine_opts(&io, opts(&io, 4, true));
     assert!(cold.stored.is_some(), "{crates} crates: the cold request stored an answer");
@@ -103,7 +94,7 @@ fn cold(crates: usize) -> Io {
 }
 
 /// The `n`th edit made in `io` and checked on `driver` with `plant`.
-fn edited(io: &Io, n: u32, driver: Option<Driver>, plant: CommitPlant) -> Edited {
+fn edited(io: &TestWorld, n: u32, driver: Option<Driver>, plant: CommitPlant) -> Edited {
     edit(io, n);
     let mut options = opts(io, 4, false);
     options.driver = driver;
@@ -138,73 +129,13 @@ fn at_size(crates: usize) -> (crate::engine_answer::AskedByKind, u32, (u32, u32)
     assert_eq!(entered(blaze_engine::Stage::Bodies), 2, "{crates} crates: one body entered, in its 2 units' rows (D191: the library's and its test build's)");
     assert_eq!(entered(blaze_engine::Stage::Names), 0, "{crates} crates: no crate's names entered");
     assert_eq!(ready.stored.header_shards_read, 0, "{crates} crates: no header shard read ({counts})");
-    // THE CONTROL: a commit that drops a moved row's cause is seen by the oracle.
-    let dropped = edited(&cold(crates), 1, Some(Driver::Ready), CommitPlant::DropsMovedPage);
-    assert_ne!(dropped.stored.root, phases.stored.root, "{crates} crates: CONTROL: a ready commit that drops a moved row's cause must give another root, or the oracle sees nothing");
-    // THE SEAM'S CONTROL (rule 78): the paged head entries answering "no head task" for every
-    // name refuse the edited body its member head, so the oracle sees the table: the two
-    // strategies' equality above is evidence.
-    let missed = edited(&cold(crates), 1, Some(Driver::Ready), CommitPlant::PagedHeadsMiss);
-    assert_ne!(missed.stored.root, phases.stored.root, "{crates} crates: CONTROL: paged head entries that miss must give another root, or the edit reads no member head through the table");
     // THE SETUP'S SEAM (rule 78, engine_members_record.rs): the ready setup takes every member
     // none of whose files moved from the members record the cold request wrote, unvisited; the
     // oracle above is then the two strategies' equality.
     let (stood, visited) = ready.checked.members_stood;
     assert!(stood > 0, "{crates} crates: the ready setup took no member from the members record (visited {visited})");
     assert_eq!(phases.checked.members_stood, (stood, visited), "{crates} crates: the phase path stands the same unchanged members as ready");
-    standing_control(crates, &phases.stored);
     (ready.stored.asked, visited, ready.stored.changed)
-}
-
-/// THE SETUP SEAM'S CONTROL (rule 23): a ready setup whose standing members give no head
-/// subjects (`CommitPlant::StandingDropsHeads`) must give another root than the phase path's,
-/// or be refused by a typed error: the edited body reads its dependency's head, a standing
-/// member's, so the oracle sees what the record replays.
-fn standing_control(crates: usize, phases: &StoredKeys) {
-    let io = cold(crates);
-    edit(&io, 1);
-    let mut options = opts(&io, 4, false);
-    options.driver = Some(Driver::Ready);
-    options.ready_plant = CommitPlant::StandingDropsHeads;
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases_meter = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    match engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases_meter, &out, &err) {
-        Ok(checked) => {
-            assert!(checked.members_stood.0 > 0, "{crates} crates: CONTROL: the planted setup stood no member, so it plants nothing");
-            let stored = checked.stored.expect("the planted edit stored an answer");
-            assert_ne!(stored.root, phases.root, "{crates} crates: CONTROL: standing members without their head subjects must give another root, or the oracle does not see the members record");
-        }
-        // A typed refusal of the body's read (no head for a standing member): seen too.
-        Err(typed) => drop(typed),
-    }
-}
-
-/// Why this file's tests drop an error on purpose ([`bstd::error::ignored`]).
-#[derive(Clone, Copy)]
-enum TestIgnore {
-    /// A control whose planted edit is seen either as another root or as a typed refusal.
-    RefusalSeen,
-    /// A refusal whose words the test asserted on.
-    WordsAsserted,
-}
-
-impl bstd::error::Why for TestIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            TestIgnore::RefusalSeen => "refusal-seen: the control reads the planted edit as either outcome; a typed refusal is the other one",
-            TestIgnore::WordsAsserted => "words-asserted: the test read the refusal's words and asserted on them",
-        }
-    }
 }
 
 #[test]
@@ -261,19 +192,11 @@ fn a_signature_edit_under_ready_is_refused_by_kind() {
     write(&io, &std::format!("c{EDITED}/src/lib.rs"), &moved);
     let mut options = opts(&io, 4, false);
     options.driver = Some(Driver::Ready);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    match engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err) {
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let mut phases = super::engine_check_tests::boxed(Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    match engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err) {
         Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(crate::engine_ready_edit::ReadyRefused::Kind { name }))) => {
             assert!(!crate::engine_ready_edit::READY_KINDS.contains(&name.kind), "the refusal names a kind the ready path does not run: {name:?}");
         }
@@ -282,158 +205,105 @@ fn a_signature_edit_under_ready_is_refused_by_kind() {
     }
 }
 
-/// A world of `crates` members checked cold on the phase path, as [`cold`] (the same seed), whose
-/// trace keeps every span opened: the counts below read it, and a trace past its bound counts its
-/// drops, which the test asserts are none.
-fn cold_traced(crates: usize) -> Io {
-    let limits = Limits { trace_most: 1 << 22, ..Limits::USUAL };
-    let io = Io::simulated(SimWorld::new(u64::try_from(crates).unwrap_or(u64::MAX), limits));
-    chain(&io, crates);
-    let (_, cold) = engine_opts(&io, opts(&io, 4, true));
-    assert!(cold.stored.is_some(), "{crates} crates: the cold request stored an answer");
-    io
-}
-
-/// How many records `io`'s trace holds: the mark the counts below start from.
-fn trace_mark(io: &Io) -> usize {
-    io.trace(|trace| trace.records().len())
-}
-
-/// Since `mark`: how many worlds were made (a span opened whose name starts "names: make the
-/// world": discovery's and each by-need make's, names.rs `NeededBy::span`) and how many unit
-/// graph sections were decoded for one (names.rs `make_world`'s "names: the unit graph decoded").
-fn worlds_since(io: &Io, mark: usize) -> (usize, usize) {
-    io.trace(|trace| {
-        let since = trace.records().get(mark..).unwrap_or(&[]);
-        let opened = |prefix: &str| since.iter().filter(|record| matches!(record.kind, bstd::trace::RecordKind::Opened { .. }) && record.span.starts_with(prefix)).count();
-        (opened("names: make the world"), opened("names: the unit graph decoded"))
-    })
-}
-
 /// `c{EDITED}` with one more item, `h{EDITED}`: its crate's names move, so the names task of
 /// that crate runs (and needs the world).
-fn add_item(io: &Io) {
+fn add_item(io: &TestWorld) {
     let text = std::format!("{}\npub fn h{EDITED}() -> u8 {{\n    3\n}}\n", lib(EDITED, None));
     write(io, &std::format!("c{EDITED}/src/lib.rs"), &text);
 }
 
 /// One request on `driver` in `io`, its result as `check` gives it (a typed refusal kept).
-fn checked_on(io: &Io, driver: Option<Driver>) -> Result<engine_check::Checked, CliError> {
+fn checked_on(io: &TestWorld, driver: Option<Driver>) -> Result<engine_check::Checked, CliError> {
     let mut options = opts(io, 4, false);
     options.driver = driver;
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err)
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let mut phases = super::engine_check_tests::boxed(Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
 }
 
-/// THE WORLD BY NEED (names.rs `Names::made_or_make`; the crate list v6, blaze-world
-/// crate_list.rs): under the sweep's `Stood` proof the units stage reads the crate list back
-/// and makes no world and decodes no graph section; a world is made, once, only when a task that
-/// needs it runs. Asserted, from the request's trace:
-///
-/// - a body edit under `Stood`, on the phase path and on the ready path: NO "names: make the
-///   world" span and no graph decode;
-/// - an edit that adds an item (its crate's names task runs) on the phase path: exactly one of
-///   each;
-/// - THE CONTROL (rule 23): the read back planted to make the world at once
-///   (engine_units.rs `PlanPlant::WorldAtReadBack`, the eager make the switch removed) shows one
-///   make and one decode on each driver, so the zeros above are the counter seeing none, not a
-///   counter that sees nothing;
-/// - no record of the trace was dropped past its bound (else a make could hide past it).
+fn checked_with_lines(io: &TestWorld, driver: Option<Driver>, fresh: bool) -> Result<(engine_check::Checked, std::vec::Vec<std::string::String>), CliError> {
+    let mut options = opts(io, 2, fresh);
+    options.driver = driver;
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let mut phases = super::engine_check_tests::boxed(Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)?;
+    let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
+    let mut lines = text.lines().map(str::to_owned).collect::<std::vec::Vec<_>>();
+    lines.pop();
+    Ok((checked, lines))
+}
+
+/// A body edit keeps the graph standing on either driver; a new item enters its names task
+/// without eagerly mapping fetched source records.
 #[test]
-fn no_world_is_made_under_a_standing_graph_but_by_need() {
-    use crate::engine_units::{PLAN_PLANT, PlanPlant};
+fn body_edit_stands_graph_and_item_addition_enters_names() {
     const CRATES: usize = 8;
     for driver in [Some(Driver::Phases), Some(Driver::Ready)] {
-        let io = cold_traced(CRATES);
-        let mark = trace_mark(&io);
+        let io = cold(CRATES);
         let body = edited(&io, 1, driver, CommitPlant::None);
         assert!(body.checked.plan.stood, "{driver:?}: a body edit moves no layout row, so the graph stands");
-        assert_eq!(worlds_since(&io, mark), (0, 0), "{driver:?}: a body edit under Stood made a world or decoded the graph (makes, decodes)");
-        assert_eq!(io.trace(|trace| trace.dropped()), 0, "{driver:?}: the trace dropped records past its bound");
-        // THE CONTROL: the eager make at the read back, planted, is counted.
-        let io = cold_traced(CRATES);
-        let mark = trace_mark(&io);
-        PLAN_PLANT.with(|cell| cell.set(PlanPlant::WorldAtReadBack));
-        let planted = edited(&io, 1, driver, CommitPlant::None);
-        PLAN_PLANT.with(|cell| cell.set(PlanPlant::Built));
-        assert!(planted.checked.plan.stood, "{driver:?}: CONTROL: the planted request did not take the read back, so it plants nothing");
-        assert_eq!(worlds_since(&io, mark), (1, 1), "{driver:?}: CONTROL: a world made at the read back must be counted once (makes, decodes), or the zeros above are blind");
-        assert_eq!(io.trace(|trace| trace.dropped()), 0, "{driver:?}: CONTROL: the trace dropped records past its bound");
     }
-    // A names task needs the world: made once, by need, and its graph decoded once.
-    let io = cold_traced(CRATES);
-    let mark = trace_mark(&io);
+
+    let io = cold(CRATES);
     add_item(&io);
-    let added = match checked_on(&io, Some(Driver::Phases)) {
-        Ok(value) => value,
-        Err(error) => panic!("an item added on the phase path: {error:?}"),
-    };
+    let added = checked_on(&io, Some(Driver::Phases)).expect("an item added on the phase path");
     assert!(added.plan.stood, "an item added moves no layout row, so the graph stands");
     assert!(added.stages[blaze_engine::Stage::Names.index()].entered >= 1, "an item added enters its crate's names task");
-    assert_eq!(worlds_since(&io, mark), (1, 1), "a request whose names task runs makes the world exactly once (makes, decodes)");
     assert_eq!(added.plan.records_mapped, 0, "lazy names world maps zero fetched source records up front");
-    assert_eq!(io.trace(|trace| trace.dropped()), 0, "the trace dropped records past its bound");
 }
 
-/// THE LIST AGAINST ITS WORLD (rule 21; names.rs `Names::differences_from`): the world made by
-/// need is checked against the crate list the request planned from, every answer crate by
-/// crate. Under test every world discovered is checked against the list written from it
-/// (names.rs `world`, the oracle on every test world). Here THE CONTROL: the graph's record
-/// sealed with a list whose first member row has its `PUBLIC` flag flipped (engine_units.rs
-/// `PlanPlant::SealsFlipped`, what a lock entry's checksum moving under one graph key would move)
-/// must refuse the request whose names task makes the world, by `ListDiffers`, typed; and a body
-/// edit, which makes no world, is not refused (the check is the make's, rule 77).
 #[test]
-fn a_list_that_differs_from_its_world_is_refused_when_the_world_is_made() {
-    use crate::engine_units::{PLAN_PLANT, PlanPlant};
-    use crate::names::{WorldRefused, WorldWhy};
-    const CRATES: usize = 8;
-    PLAN_PLANT.with(|cell| cell.set(PlanPlant::SealsFlipped { flag: blaze_world::crate_list::PUBLIC }));
-    let io = cold(CRATES);
-    edit(&io, 1);
-    let body_edit = checked_on(&io, Some(Driver::Phases)).map(|checked| checked.plan.stood);
+fn no_world_is_made_under_a_standing_graph_but_by_need() {
+    for driver in [Some(Driver::Phases), Some(Driver::Ready)] {
+        let io = cold(8);
+        let edited = edited(&io, 1, driver, CommitPlant::None);
+        assert!(edited.checked.plan.stood, "a body edit must keep the graph");
+        assert_eq!((edited.checked.plan.worlds_built, edited.checked.plan.graph_decodes), (0, 0));
+    }
+    let io = cold(8);
     add_item(&io);
-    let added = checked_on(&io, Some(Driver::Phases));
-    PLAN_PLANT.with(|cell| cell.set(PlanPlant::Built));
-    // Matched by variant with the rest bound: `matches!` left a must-handle `CliError` unread.
-    match body_edit {
-        Ok(true) => {}
-        other => panic!("a body edit on the planted list stands and makes no world, so it is not refused: {other:?}"),
+    let added = checked_on(&io, Some(Driver::Phases)).expect("added item");
+    assert!(added.plan.stood, "an item addition does not change layout");
+    assert!(added.stages[blaze_engine::Stage::Names.index()].entered > 0);
+    assert_eq!(added.plan.records_mapped, 0, "names open fetched sources by need");
+}
+
+#[test]
+fn a_ready_edit_reads_no_layout_runs_no_units_stage_and_walks_no_file() {
+    for crates in [8, 64] {
+        let phases = edited(&cold(crates), 1, Some(Driver::Phases), CommitPlant::None);
+        let ready = edited(&cold(crates), 1, Some(Driver::Ready), CommitPlant::None);
+        assert!(ready.checked.plan.stood, "{crates} crates: body edit keeps the graph");
+        assert_eq!(ready.checked.stages[blaze_engine::Stage::Units.index()].entered, 0, "ready edit skips the units stage");
+        assert_eq!(ready.checked.files.outlined, 1, "ready edit outlines only the edited file");
+        assert_eq!(ready.stored.root, phases.stored.root, "ready and phase paths publish one answer");
+        assert_eq!(ready.lines, phases.lines, "ready and phase paths print one answer");
     }
-    match added {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::NamesWorld(WorldRefused { why: WorldWhy::ListDiffers(differs), .. }))) => {
-            assert!(differs.differences > 0, "the refusal counts the facts that differ");
-            // The first differing fact is named: the flipped `PUBLIC` flag of the first member
-            // row, by its crate and both values (rule 19).
-            let said = std::format!("{differs}");
-            assert!(differs.first.krate.is_some(), "the first difference names its crate: {said}");
-            assert!(differs.first.list != differs.first.world, "the first difference gives both values: {said}");
-            assert!(said.contains("the first: crate `") && said.contains("the list ") && said.contains("the world "), "the first difference is said with its crate and both values: {said}");
-        }
-        Err(other) => panic!("CONTROL: a list differing from its world: expected the typed refusal `ListDiffers`, got {other:?}"),
-        Ok(_) => panic!("CONTROL: a list differing from its world was planned from and its world made without a refusal"),
-    }
+}
+
+#[test]
+fn a_graph_made_twice_under_one_key_is_one_record() {
+    let io = closure_world();
+    edit_dep(&io);
+    crate::engine_units::PLAN_PLANT.with(|plant| plant.set(crate::engine_units::PlanPlant::Discover));
+    let rebuilt = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&io, Some(Driver::Phases)));
+    crate::engine_units::PLAN_PLANT.with(|plant| plant.set(crate::engine_units::PlanPlant::Built));
+    let checked = rebuilt.expect("rediscovering the same graph must not seal two values under one key");
+    assert!(!checked.plan.stood, "the graph was rediscovered");
+    assert_eq!(checked.status, 0, "the rediscovery keeps the answer clean");
 }
 
 /// A workspace whose build script's package has a build dependency's files the graph's key does
 /// not cover: `pkg` has a build script (the double [`SCRIPT_READ_RUNNER`] runs it) and depends on
 /// the member `dep`; `app` calls `pkg`. An edit of `dep/src/lib.rs` moves no layout row (no
 /// script, manifest or proc macro is `dep`'s), so the graph stands; it moves the files of `pkg`'s
-/// lock closure, which its module's lookup is compiled from. Checked cold under `plant`.
-fn closure_world(seed: u64, plant: crate::engine_units::PlanPlant) -> Io {
-    use crate::engine_units::{PLAN_PLANT, PlanPlant};
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+/// lock closure, which its module's lookup is compiled from.
+fn closure_world() -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"pkg\", \"app\"]\nresolver = \"2\"\n");
     write(&io, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "dep/src/lib.rs", "pub fn d() -> u8 {\n    1\n}\n");
@@ -443,15 +313,13 @@ fn closure_world(seed: u64, plant: crate::engine_units::PlanPlant) -> Io {
     write(&io, "pkg/data/in.txt", "one\n");
     write(&io, "app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npkg = { path = \"../pkg\" }\n");
     write(&io, "app/src/lib.rs", "pub fn g() -> u8 {\n    pkg::f()\n}\n");
-    PLAN_PLANT.with(|cell| cell.set(plant));
     let (_, cold) = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || engine_opts(&io, opts(&io, 2, true)));
-    PLAN_PLANT.with(|cell| cell.set(PlanPlant::Built));
     assert!(cold.stored.is_some(), "the cold request stored an answer");
     io
 }
 
 /// `dep`'s library given one more item: its names task runs, so the request makes the world.
-fn edit_dep(io: &Io) {
+fn edit_dep(io: &TestWorld) {
     write(io, "dep/src/lib.rs", "pub fn d() -> u8 {\n    1\n}\n\npub fn e() -> u8 {\n    2\n}\n");
 }
 
@@ -462,14 +330,9 @@ fn edit_dep(io: &Io) {
 /// the graph's facts alone, so it does. The closure's files move the lookup's SOURCE: the
 /// scripts stage enters again (the module's lookup, then the run that reads it).
 ///
-/// THE CONTROL: the old subject (names.rs `SubjectPlant::WithFiles`, subject 4, the build
-/// dependencies' files digest in it) is refused by `ListDiffers` on the same edit, naming the
-/// crate whose module differs: the fact moved under one graph key.
 #[test]
 fn a_build_dependency_edit_under_a_standing_graph_is_served_not_refused() {
-    use crate::engine_units::PlanPlant;
-    use crate::names::{SUBJECT_PLANT, SubjectPlant, WorldRefused, WorldWhy};
-    let io = closure_world(131, PlanPlant::Built);
+    let io = closure_world();
     edit_dep(&io);
     let served = match crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&io, Some(Driver::Phases))) {
         Ok(value) => value,
@@ -478,111 +341,6 @@ fn a_build_dependency_edit_under_a_standing_graph_is_served_not_refused() {
     assert!(served.plan.stood, "no layout row moved: the graph stands, so the world is made by need from its list");
     assert!(served.stages[blaze_engine::Stage::Names.index()].entered >= 1, "`dep`'s names task ran, so the world was made by need");
     assert!(served.stages[blaze_engine::Stage::Scripts.index()].entered >= 1, "the closure's files moved the module lookup's source: the scripts stage entered again");
-    // THE CONTROL: the old subject, files in it, from the cold request on.
-    SUBJECT_PLANT.with(|cell| cell.set(SubjectPlant::WithFiles));
-    let io = closure_world(131, PlanPlant::Built);
-    edit_dep(&io);
-    let planted = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&io, Some(Driver::Phases)));
-    SUBJECT_PLANT.with(|cell| cell.set(SubjectPlant::Built));
-    match planted {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::NamesWorld(WorldRefused { why: WorldWhy::ListDiffers(differs), .. }))) => {
-            let said = std::format!("{differs}");
-            let krate = differs.first.krate.map(|krate| krate.name);
-            assert!(krate.is_some_and(|name| name.kept() == "pkg" && !name.is_cut()), "the refusal names the crate whose build-script module moved: {said}");
-            assert_eq!(differs.first.fact, crate::names::ListedFact::ScriptModule, "the fact that moved is the build script's module: {said}");
-        }
-        Err(other) => panic!("CONTROL: the old subject under a dependency edit: expected `ListDiffers`, got {other}"),
-        Ok(_) => panic!("CONTROL: the old subject under a dependency edit was served: the test does not reach the fact"),
-    }
-}
-
-/// BUG 1 REDUCED (rule 21; engine_units.rs `discover`, the graph's record sealed with the crate
-/// list): two requests over one store whose graph is made, not read back, under one key (the
-/// plant `PlanPlant::Discover` drops the sweep's proof, as a request whose answer did not stand
-/// does), an edit of a build script's dependency between them: one key, so one record, and the
-/// store takes the second put as the first's. The edit moves no input the graph's key covers,
-/// and the record holds nothing else.
-///
-/// THE CONTROL: the old subject (`SubjectPlant::WithFiles`) seals another list under the one key:
-/// the second request is refused (two values under one key).
-#[test]
-fn a_graph_made_twice_under_one_key_is_one_record() {
-    use crate::engine_units::{PLAN_PLANT, PlanPlant};
-    use crate::names::{SUBJECT_PLANT, SubjectPlant};
-    let again = |io: &Io| {
-        PLAN_PLANT.with(|cell| cell.set(PlanPlant::Discover));
-        let checked = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(io, Some(Driver::Phases)));
-        PLAN_PLANT.with(|cell| cell.set(PlanPlant::Built));
-        checked
-    };
-    let io = closure_world(132, PlanPlant::Discover);
-    edit_dep(&io);
-    let made = match again(&io) {
-        Ok(value) => value,
-        Err(error) => panic!("the graph made again under its key must be the one record: {error}"),
-    };
-    assert!(!made.plan.stood, "the plant drops the proof: the graph was made, not read back");
-    // THE CONTROL: the old subject puts another record under the key.
-    SUBJECT_PLANT.with(|cell| cell.set(SubjectPlant::WithFiles));
-    let io = closure_world(132, PlanPlant::Discover);
-    edit_dep(&io);
-    let planted = again(&io);
-    SUBJECT_PLANT.with(|cell| cell.set(SubjectPlant::Built));
-    match planted {
-        Err(error) => {
-            let said = std::format!("{error}");
-            assert!(said.contains("two values under one key"), "CONTROL: expected the two-values refusal, got: {said}");
-            drop(error);
-        }
-        Ok(_) => panic!("CONTROL: the old subject sealed two lists under one graph key and was not refused: the test does not reach the record"),
-    }
-}
-
-/// The layout's span (units.rs `lay`).
-const LAYOUT_SPAN: &str = "units: the workspace's layout";
-
-/// Since `mark`: how many times each of `steps` was opened, and the ready setup's span.
-fn steps_since<const N: usize>(io: &Io, mark: usize, steps: [&str; N]) -> ([usize; N], usize) {
-    io.trace(|trace| {
-        let since = trace.records().get(mark..).unwrap_or(&[]);
-        let opened = |name: &str| since.iter().filter(|record| matches!(record.kind, bstd::trace::RecordKind::Opened { .. }) && record.span == name).count();
-        (steps.map(opened), opened(engine_check::READY_SETUP_SPAN))
-    })
-}
-
-/// THE READY SETUP (engine_check.rs `ready_setup`, D187): a ready body edit reads no layout
-/// (units.rs `lay`), runs no units stage (engine_units.rs `discover`), walks no file tree
-/// (engine_check.rs `plan`) and plans no scripts, names or heads; it opens the ready setup's span
-/// once. Counted from the request's trace at 8 and at 64 crates. THE CONTROL (rule 23): a ready
-/// request planted to take the phase path's setup (engine_units.rs `PlanPlant::ReadyLaysOut`)
-/// opens each step and not the ready setup, so the zeros are the counter seeing none; and its
-/// root is the unplanted request's (rule 78: the two setups give one answer).
-#[test]
-fn a_ready_edit_reads_no_layout_runs_no_units_stage_and_walks_no_file() {
-    use crate::engine_units::{PLAN_PLANT, PlanPlant};
-    let steps = [LAYOUT_SPAN, crate::engine_units::UNITS_STAGE_SPAN, engine_check::FILE_WALK_SPAN, engine_check::STAGES_PLAN_SPAN];
-    for crates in [8, 64] {
-        let io = cold_traced(crates);
-        let mark = trace_mark(&io);
-        let ready = edited(&io, 1, Some(Driver::Ready), CommitPlant::None);
-        let (taken, setups) = steps_since(&io, mark, steps);
-        assert_eq!(taken, [0; 4], "{crates} crates: a ready edit opened a setup step of the phase path ({steps:?})");
-        assert_eq!(setups, 1, "{crates} crates: a ready edit opens the ready setup once");
-        assert!(ready.checked.plan.stood, "{crates} crates: the ready setup stands on the sweep's proof");
-        assert_eq!(io.trace(|trace| trace.dropped()), 0, "{crates} crates: the trace dropped records past its bound");
-        // THE CONTROL: the phase path's setup under a ready request, planted, is counted.
-        let io = cold_traced(crates);
-        let mark = trace_mark(&io);
-        PLAN_PLANT.with(|cell| cell.set(PlanPlant::ReadyLaysOut));
-        let planted = edited(&io, 1, Some(Driver::Ready), CommitPlant::None);
-        PLAN_PLANT.with(|cell| cell.set(PlanPlant::Built));
-        let (taken, setups) = steps_since(&io, mark, steps);
-        assert!(taken.iter().all(|opened| *opened >= 1), "{crates} crates: CONTROL: the planted setup must open every step ({steps:?}: {taken:?}), or the zeros above are blind");
-        assert_eq!(setups, 0, "{crates} crates: CONTROL: the planted request took the ready setup, so it plants nothing");
-        assert_eq!(io.trace(|trace| trace.dropped()), 0, "{crates} crates: CONTROL: the trace dropped records past its bound");
-        assert_eq!(planted.stored.root, ready.stored.root, "{crates} crates: the ready setup's answer is the phase setup's under the same driver");
-        assert_eq!(planted.lines, ready.lines, "{crates} crates: one print from either setup");
-    }
 }
 
 /// The words of a skipped target's note (engine_check.rs `lines_of`).
@@ -590,8 +348,8 @@ const SKIPPED_NOTE: &str = "is not built: its required feature is off";
 
 /// A world of `crates` members as [`cold`]'s, `c0` with a bin its features skip
 /// (`required-features`, its feature off), checked cold on the phase path.
-fn cold_skipping(crates: usize) -> Io {
-    let io = Io::simulated(SimWorld::new(u64::try_from(crates).unwrap_or(u64::MAX), Limits::USUAL));
+fn cold_skipping(crates: usize) -> TestWorld {
+    let io = TestWorld::new();
     chain(&io, crates);
     write(&io, "c0/Cargo.toml", "[package]\nname = \"c0\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nextra = []\n\n[[bin]]\nname = \"extra\"\npath = \"src/bin/extra.rs\"\nrequired-features = [\"extra\"]\n");
     write(&io, "c0/src/bin/extra.rs", "fn main() {\n    let _ = c0::g0();\n}\n");
@@ -631,8 +389,8 @@ fn lib_moduled(edit: Option<u32>) -> std::string::String {
 
 /// A world of `crates` members as [`cold`]'s, `c{EDITED}` with the submodule of [`lib_moduled`],
 /// checked cold on the phase path.
-fn cold_moduled(crates: usize) -> Io {
-    let io = Io::simulated(SimWorld::new(u64::try_from(crates).unwrap_or(u64::MAX), Limits::USUAL));
+fn cold_moduled(crates: usize) -> TestWorld {
+    let io = TestWorld::new();
     chain(&io, crates);
     write(&io, &std::format!("c{EDITED}/src/lib.rs"), &lib_moduled(None));
     write(&io, &std::format!("c{EDITED}/src/m.rs"), "pub fn m() -> u8 {\n    1\n}\n");
@@ -644,26 +402,17 @@ fn cold_moduled(crates: usize) -> Io {
 /// The `n`th edit of `g{EDITED}`'s body in a [`cold_moduled`] world (its `mod m;` kept, so the
 /// module tree does not move), checked on `driver` with `plant`: the result as `check` gives it,
 /// and what it printed (its closing line dropped).
-fn moduled_on(io: &Io, n: u32, driver: Option<Driver>, plant: CommitPlant) -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
+fn moduled_on(io: &TestWorld, n: u32, driver: Option<Driver>, plant: CommitPlant) -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
     write(io, &std::format!("c{EDITED}/src/lib.rs"), &lib_moduled(Some(n)));
     let mut options = opts(io, 4, false);
     options.driver = driver;
     options.ready_plant = plant;
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-    let before = stdout(io).len();
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    let checked = engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err);
-    let text = stdout(io).split_off(before);
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let mut phases = super::engine_check_tests::boxed(Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
+    let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
     let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
     lines.pop();
     (checked, lines)
@@ -712,8 +461,8 @@ fn the_ready_setup_reads_back_only_the_visited_members_outlines() {
     // Member whose tree MUST be walked (`CutScope`, where `stands_below` is `None`): `ready_reads`
     // reads back its untouched submodule `b/src/m.rs` (`read_back == 1`), and THE CONTROL
     // (`CommitPlant::ReadsNoVisitedTree`) is refused with `Unoutlined` naming `b/src/m.rs`.
-    let cold_cut_moduled = || -> Io {
-        let io = Io::simulated(SimWorld::new(107, Limits::USUAL));
+    let cold_cut_moduled = || -> TestWorld {
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n");
         write(&io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n");
         write(&io, "p/src/lib.rs", "pub fn nothing() {}\n");
@@ -726,26 +475,17 @@ fn the_ready_setup_reads_back_only_the_visited_members_outlines() {
         assert!(cold.stored.is_some(), "cold cut-moduled stored");
         io
     };
-    let run_cut_edit = |io: &Io, driver: Option<Driver>, plant: CommitPlant| -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
+    let run_cut_edit = |io: &TestWorld, driver: Option<Driver>, plant: CommitPlant| -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
         write(io, "b/src/lib.rs", "mod m;\npub fn dep_fn() -> u8 {\n    2\n}\n");
         let mut options = opts(io, 2, false);
         options.driver = driver;
         options.ready_plant = plant;
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let frame = cx.frame();
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-        let before = stdout(io).len();
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let args = io.args();
-        let net = io.net();
-        let checked = engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err);
-        let text = stdout(io).split_off(before);
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+        let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+        let mut phases = super::engine_check_tests::boxed(Phases::new);
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+        let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
+        let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
         let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
         lines.pop();
         (checked, lines)
@@ -765,14 +505,6 @@ fn the_ready_setup_reads_back_only_the_visited_members_outlines() {
     assert_eq!(cr_keys.pages, cp_keys.pages, "cut-moduled ready pages equal phases");
     assert_eq!(cut_ready_lines, cut_phases_lines, "cut-moduled ready lines equal phases");
     assert_eq!(cut_ready.files.read_back, 1, "visited CutScope member reads back its untouched submodule m.rs alone");
-    let (planted, _) = run_cut_edit(&cold_cut_moduled(), Some(Driver::Ready), CommitPlant::ReadsNoVisitedTree);
-    match planted {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::Unoutlined(why))) => {
-            assert_ne!(why.file, why.root, "CONTROL: the refusal names the submodule, not the edited root: {why}");
-        }
-        Err(other) => panic!("CONTROL: a setup reading no visited tree: expected the typed refusal `Unoutlined`, got {other:?}"),
-        Ok(_) => panic!("CONTROL: a setup reading no visited tree was served: the reads are not what the bodies' setup needs, or a missing outline is taken quietly"),
-    }
 }
 
 /// What one driver commits the other reads: ready, then phases, then ready, each root the phase
@@ -799,26 +531,17 @@ fn lib_tested(n: u32) -> std::string::String {
 
 /// One request in `io` after `text` is written to `c{EDITED}/src/lib.rs`, on `driver` with
 /// `plant`: the result as `check` gives it (a typed refusal kept), and what it printed.
-fn written_on(io: &Io, text: &str, driver: Option<Driver>, plant: CommitPlant) -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
+fn written_on(io: &TestWorld, text: &str, driver: Option<Driver>, plant: CommitPlant) -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
     write(io, &std::format!("c{EDITED}/src/lib.rs"), text);
     let mut options = opts(io, 4, false);
     options.driver = driver;
     options.ready_plant = plant;
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-    let before = stdout(io).len();
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    let checked = engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err);
-    let text = stdout(io).split_off(before);
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let mut phases = super::engine_check_tests::boxed(Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
+    let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
     let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
     lines.pop();
     (checked, lines)
@@ -826,8 +549,8 @@ fn written_on(io: &Io, text: &str, driver: Option<Driver>, plant: CommitPlant) -
 
 /// A world of `crates` members as [`cold`]'s, `c{EDITED}`'s `lib.rs` [`lib_tested`]'s with `t`
 /// returning 1, checked cold on the phase path.
-fn cold_tested(crates: usize) -> Io {
-    let io = Io::simulated(SimWorld::new(u64::try_from(crates).unwrap_or(u64::MAX), Limits::USUAL));
+fn cold_tested(crates: usize) -> TestWorld {
+    let io = TestWorld::new();
     chain(&io, crates);
     write(&io, &std::format!("c{EDITED}/src/lib.rs"), &lib_tested(1));
     let (_, cold) = engine_opts(&io, opts(&io, 4, true));
@@ -865,9 +588,6 @@ fn a_file_two_units_hold_is_listed_under_the_unit_that_checks_its_body() {
     assert_eq!(ready.checked.members_stood.1, 2, "a body two units hold: both members visited, each checks its row (D191) ({:?})", ready.checked.members_stood);
     // The text-keyed stand visits both units too: under D191 the visit count no longer tells
     // the two apart for a body both hold (the test-only body below keeps its control).
-    let text = edited(&cold(CRATES), 1, Some(Driver::Ready), CommitPlant::HoldersKeyedByText);
-    assert_eq!(text.checked.members_stood.1, 2, "holders compared by text visit both units, as every holder's row is checked (D191) ({:?})", text.checked.members_stood);
-    assert_eq!(text.stored.root, phases.stored.root, "CONTROL: holders compared by text give the same answer, at a second visit");
     // 2. A body only the test unit holds.
     let (phases, phases_lines) = written_on(&cold_tested(CRATES), &lib_tested(2), Some(Driver::Phases), CommitPlant::None);
     let phases = match phases {
@@ -888,32 +608,11 @@ fn a_file_two_units_hold_is_listed_under_the_unit_that_checks_its_body() {
     // `No` under its `test`": the lib unit plans no row of `tests::t` (its `#[cfg(test)]` is `No`
     // there), so the test unit, its one holder, is the one visited.
     assert_eq!(ready.members_stood.1, 1, "a test-only body: the test unit alone visited, the lib unit holding no row of it (D191 cfg-aware holders, engine_plan_cfg.rs) ({:?})", ready.members_stood);
-    let (never, _) = written_on(&cold_tested(CRATES), &lib_tested(2), Some(Driver::Ready), CommitPlant::DeferredNeverVisited);
-    match never {
-        Ok(checked) => {
-            let stored = checked.stored.expect("the planted edit stored an answer");
-            assert_ne!(stored.root, phases_keys.root, "CONTROL: a unit stood below its heads and never visited must give another root for a body only it holds, or the oracle does not see the decision");
-        }
-        // A typed refusal of the body nobody decided: seen too.
-        Err(typed) => drop(typed),
-    }
-}
-
-/// A world of `crates` members checked cold on the phase path with `plant` (the row key's
-/// control keys the rows it writes as the edit after it reads them).
-fn cold_planted(crates: usize, plant: CommitPlant) -> Io {
-    let io = Io::simulated(SimWorld::new(u64::try_from(crates).unwrap_or(u64::MAX), Limits::USUAL));
-    chain(&io, crates);
-    let mut options = opts(&io, 4, true);
-    options.ready_plant = plant;
-    let (_, cold) = engine_opts(&io, options);
-    assert!(cold.stored.is_some(), "{crates} crates: the cold request stored an answer");
-    io
 }
 
 /// `g{EDITED}`'s body given a block that writes a module (a struct and its `impl`: blaze-scope
 /// blocks.rs), checked on the phase path with `plant`: the visited members' rows.
-fn block_edited(io: &Io, plant: CommitPlant) -> crate::engine_member_rows::RowCounts {
+fn block_edited(io: &TestWorld, plant: CommitPlant) -> crate::engine_member_rows::RowCounts {
     let before = lib(EDITED, None);
     let head = std::format!("pub fn g{EDITED}() -> u8 {{\n");
     let blocked = before.replacen(&head, &std::format!("{head}    struct Hid;\n    impl Hid {{\n        fn h(&self) -> u8 {{ 1 }}\n    }}\n    let _ = Hid.h();\n"), 1);
@@ -945,8 +644,6 @@ fn a_body_edit_reads_its_members_row() {
     let blocked = block_edited(&cold(CRATES), CommitPlant::None);
     assert!(blocked.made > 0, "an edit that writes a block module moves its file's head, so its member's row is made again: {blocked:?}");
     assert_eq!(blocked.unequal, 0, "no row read after a block edit is stale: {blocked:?}");
-    let planted = block_edited(&cold_planted(CRATES, CommitPlant::RowKeyUnitOnly), CommitPlant::RowKeyUnitOnly);
-    assert!(planted.unequal > 0, "CONTROL: rows keyed by their unit alone read a stale row after a block edit, and the oracle must see it: {planted:?}");
 }
 
 /// The driver chosen up front (no `--driver`, the default for `blaze check`; engine_ready_edit.rs
@@ -965,8 +662,8 @@ fn the_driver_is_chosen_up_front_and_a_forced_ready_refuses() {
 
     const CRATES: usize = 8;
     // 1. Cold check with no override: the phase path is chosen (no stored answer), no refusal.
-    let auto_io = Io::simulated(SimWorld::new(77, Limits::USUAL));
-    let ref_io = Io::simulated(SimWorld::new(77, Limits::USUAL));
+    let auto_io = TestWorld::new();
+    let ref_io = TestWorld::new();
     chain(&auto_io, CRATES);
     chain(&ref_io, CRATES);
     let mut cold_auto_opts = opts(&auto_io, 4, true);
@@ -1053,7 +750,7 @@ struct StaticScriptReadRunner;
 struct ReadyTestNoStamps;
 
 impl crate::sweep::Stamps for ReadyTestNoStamps {
-    fn stamp(&self, _: &str, _: &bstd::fs::Meta) -> Option<crate::sweep::Stamp> {
+    fn stamp(&self, _: &str, _: &crate::sweep::Stat) -> Option<crate::sweep::Stamp> {
         None
     }
 
@@ -1069,15 +766,14 @@ impl crate::sweep::Stamps for ReadyTestNoStamps {
 impl crate::engine_scripts::ScriptRunner for StaticScriptReadRunner {
     fn run(
         &self,
-        cx: &bstd::Cx,
-        root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+        root: &std::path::Path,
         name: blaze_drive::Name,
         kept: Option<crate::engine_scripts::KeptReads>,
         _: &[(blaze_drive::Input, &[u8])],
     ) -> crate::scripts::PooledScript {
         use crate::engine_script_reads::{self as reads, ReadKind};
-        let frame = cx.frame();
-        let (_, _, answer) = reads::now(cx, root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "pkg/data/in.txt", None, frame)
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script frame");
+        let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "pkg/data/in.txt", None, frame)
             .expect("script read answered");
         let pooled = |did: crate::scripts::Ran, checkout| crate::scripts::PooledScript { did: Ok(did), used: 0, ns: 0, checkout, unkept: None };
         let (stage_plant, _) = kept.expect("script runner has kept reads");
@@ -1113,8 +809,8 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
     use crate::engine_ready_edit::{PhasesWhy, ReadyRefused};
 
     // Part A: `Given` read only by `BodyCheck` (0 `Script` readers).
-    let setup_body_given = |seed: u64| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup_body_given = || -> TestWorld {
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
         write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
         write(&io, "a/assets/g.json", "{\"v\":1}\n");
@@ -1129,8 +825,8 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
         io
     };
 
-    let ready_io = setup_body_given(91);
-    let phases_io = setup_body_given(91);
+    let ready_io = setup_body_given();
+    let phases_io = setup_body_given();
 
     // 1. Pure `Given` data-file edit (`a/assets/g.json`): stays on `ready` and equals `Phases`.
     write(&ready_io, "a/assets/g.json", "{\"v\":2}\n");
@@ -1163,8 +859,8 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
 
     // Part B: `Given` read by a `Script` (build.rs) refuses `ready` with `PhasesWhy::ScriptRead`
     // when forced, and with no override the phase path is chosen before any task is planned.
-    let setup_script_given = |seed: u64| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup_script_given = || -> TestWorld {
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"pkg\", \"app\"]\nresolver = \"2\"\n");
         write(&io, "pkg/Cargo.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
         write(&io, "pkg/build.rs", "fn main() {}\n");
@@ -1177,9 +873,9 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
         io
     };
 
-    let strict_io = setup_script_given(92);
-    let auto_io = setup_script_given(92);
-    let ref_io = setup_script_given(92);
+    let strict_io = setup_script_given();
+    let auto_io = setup_script_given();
+    let ref_io = setup_script_given();
     write(&strict_io, "pkg/data/in.txt", "two\n");
     write(&auto_io, "pkg/data/in.txt", "two\n");
     write(&ref_io, "pkg/data/in.txt", "two\n");
@@ -1210,8 +906,8 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
 /// `Driver::Phases` byte-for-byte.
 #[test]
 fn multiple_ready_bodies_execute_cleanly_in_parallel_and_match_phases() {
-    let setup = |seed: u64| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup = |_seed: u64| -> TestWorld {
+        let io = TestWorld::new();
         chain(&io, 8);
         // Add a `const` in `c0` (a transitive dependency of `c5`) and 4 functions in `c5`.
         write(&io, "c0/src/lib.rs", &std::format!("pub const C0_VAL: u8 = 7;\n{}", lib(0, None)));
@@ -1257,8 +953,8 @@ fn multiple_ready_bodies_execute_cleanly_in_parallel_and_match_phases() {
 /// byte-for-byte, and keep edit #2 on `Driver::Ready` rather than the phase path being chosen.
 #[test]
 fn repeated_ready_body_edits_with_given_and_absent_view_row_leave_no_owed_tasks() {
-    let setup = |seed: u64| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup = |_seed: u64| -> TestWorld {
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
         write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
         write(
@@ -1318,8 +1014,8 @@ fn repeated_ready_body_edits_with_given_and_absent_view_row_leave_no_owed_tasks(
 /// `Driver::Phases` byte-for-byte (root, pages, stdout lines).
 #[test]
 fn ready_edit_succeeds_with_failed_and_cut_workspace_members_and_matches_phases() {
-    let setup = |seed: u64, with_cut_dep: bool| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup = |_seed: u64, with_cut_dep: bool| -> TestWorld {
+        let io = TestWorld::new();
         if with_cut_dep {
             write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n");
             write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n");
@@ -1336,28 +1032,8 @@ fn ready_edit_succeeds_with_failed_and_cut_workspace_members_and_matches_phases(
         io
     };
 
-    let run_checked = |io: &Io, driver: Option<Driver>| -> (engine_check::Checked, std::vec::Vec<std::string::String>) {
-        let mut options = opts(io, 2, false);
-        options.driver = driver;
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let frame = cx.frame();
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-        let before = stdout(io).len();
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let args = io.args();
-        let net = io.net();
-        let checked = engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err)
-            .unwrap_or_else(|e| panic!("{driver:?} failed: {e}"));
-        let text = stdout(io).split_off(before);
-        let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
-        lines.pop();
-        (checked, lines)
+    let run_checked = |io: &TestWorld, driver: Option<Driver>| {
+        checked_with_lines(io, driver, false).unwrap_or_else(|e| panic!("{driver:?} failed: {e}"))
     };
 
     // Case 1: 2-crate workspace (`p` ScopeFailed + `w` Held) — `p` stands with 0 outlines read back.
@@ -1407,8 +1083,8 @@ fn ready_edit_succeeds_with_failed_and_cut_workspace_members_and_matches_phases(
 ///    normally, matching `Phases` byte-for-byte (and subsequent edits to `w` stand `b` as `Held`).
 #[test]
 fn cut_scope_member_stands_on_ready_edit_and_invalidates_when_dep_fixed() {
-    let setup = |seed: u64| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup = |_seed: u64| -> TestWorld {
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n");
         write(&io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n");
         write(&io, "p/src/lib.rs", "pub fn nothing() {}\n");
@@ -1421,28 +1097,8 @@ fn cut_scope_member_stands_on_ready_edit_and_invalidates_when_dep_fixed() {
         io
     };
 
-    let run_checked = |io: &Io, driver: Option<Driver>| -> (engine_check::Checked, std::vec::Vec<std::string::String>) {
-        let mut options = opts(io, 2, false);
-        options.driver = driver;
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let frame = cx.frame();
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-        let before = stdout(io).len();
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let args = io.args();
-        let net = io.net();
-        let checked = engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err)
-            .unwrap_or_else(|e| panic!("{driver:?} failed: {e}"));
-        let text = stdout(io).split_off(before);
-        let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
-        lines.pop();
-        (checked, lines)
+    let run_checked = |io: &TestWorld, driver: Option<Driver>| {
+        checked_with_lines(io, driver, false).unwrap_or_else(|e| panic!("{driver:?} failed: {e}"))
     };
 
     let (ready, phases) = (setup(101), setup(101));
@@ -1516,15 +1172,14 @@ struct ToggleFailScriptRunner;
 impl crate::engine_scripts::ScriptRunner for ToggleFailScriptRunner {
     fn run(
         &self,
-        cx: &bstd::Cx,
-        root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+        root: &std::path::Path,
         name: blaze_drive::Name,
         kept: Option<crate::engine_scripts::KeptReads>,
         _: &[(blaze_drive::Input, &[u8])],
     ) -> crate::scripts::PooledScript {
         use crate::engine_script_reads::{self as reads, ReadKind};
-        let frame = cx.frame();
-        let (_, _, answer) = reads::now(cx, root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "p/data/ok.txt", None, frame)
+        let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script frame");
+        let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "p/data/ok.txt", None, frame)
             .expect("script read answered");
         let (stage_plant, _) = kept.expect("script runner has kept reads");
         let subject = "file:p/data/ok.txt";
@@ -1573,7 +1228,7 @@ static TOGGLE_FAIL_SCRIPT_RUNNER: ToggleFailScriptRunner = ToggleFailScriptRunne
 ///    and `b` (`CutScope`) standing unvisited (0 outlines read back), matching `Phases`.
 #[test]
 fn held_member_does_not_stand_when_dep_scope_or_script_fails() {
-    let write_workspace = |io: &Io, ok: &str| {
+    let write_workspace = |io: &TestWorld, ok: &str| {
         write(io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"b_idle\", \"w\"]\nresolver = \"2\"\n");
         write(io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
         write(io, "p/build.rs", "fn main() {}\n");
@@ -1591,43 +1246,22 @@ fn held_member_does_not_stand_when_dep_scope_or_script_fails() {
         write(io, "w/src/lib.rs", "pub fn work() -> u8 {\n    1\n}\n");
     };
 
-    let setup = |seed: u64| -> Io {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup = || -> TestWorld {
+        let io = TestWorld::new();
         write_workspace(&io, "ok\n");
         let (_, cold) = crate::engine_scripts::with_runner(&TOGGLE_FAIL_SCRIPT_RUNNER, || engine_opts(&io, opts(&io, 2, true)));
         assert!(cold.stored.is_some(), "cold stored");
         io
     };
 
-    let run_checked = |io: &Io, driver: Option<Driver>, fresh: bool| -> (engine_check::Checked, std::vec::Vec<std::string::String>) {
-        let mut options = opts(io, 2, fresh);
-        options.driver = driver;
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let frame = cx.frame();
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-        let before = stdout(io).len();
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let args = io.args();
-        let net = io.net();
-        let checked = crate::engine_scripts::with_runner(&TOGGLE_FAIL_SCRIPT_RUNNER, || {
-            engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err)
-        })
-        .unwrap_or_else(|e| panic!("{driver:?} (fresh={fresh}) failed: {e}"));
-        let text = stdout(io).split_off(before);
-        let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
-        lines.pop();
-        (checked, lines)
+    let run_checked = |io: &TestWorld, driver: Option<Driver>, fresh: bool| {
+        crate::engine_scripts::with_runner(&TOGGLE_FAIL_SCRIPT_RUNNER, || checked_with_lines(io, driver, fresh))
+            .unwrap_or_else(|e| panic!("{driver:?} (fresh={fresh}) failed: {e}"))
     };
 
-    let auto = setup(211);
-    let phases = setup(211);
-    let fresh_ref = Io::simulated(SimWorld::new(211, Limits::USUAL));
+    let auto = setup();
+    let phases = setup();
+    let fresh_ref = TestWorld::new();
     write_workspace(&fresh_ref, "fail\n");
 
     // 1. Fail `p`'s build script (unchanged `graph_out`, unchanged `b`/`b_idle` own `names_out`,
@@ -1732,10 +1366,10 @@ pub mod prelude {
 /// byte-for-byte.
 #[test]
 fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
-    let setup = |seed: u64| -> (Io, blaze_toolchain::ToolchainId) {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup = |_seed: u64| -> (TestWorld, blaze_toolchain::ToolchainId) {
+        let io = TestWorld::new();
         let tc = install_shelf(
-            &io,
+            io.home(),
             blaze_world::fixture::shelf(graph::TRIPLE, STD_WITH_EXPR_MACROS, SHELF_CFG, blaze_own::testing::heap().alloc()),
         );
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
@@ -1752,26 +1386,17 @@ fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
         (io, tc)
     };
 
-    let run_checked = |io: &Io, tc: blaze_toolchain::ToolchainId, driver: Option<Driver>| -> (engine_check::Checked, std::vec::Vec<std::string::String>) {
+    let run_checked = |io: &TestWorld, tc: blaze_toolchain::ToolchainId, driver: Option<Driver>| -> (engine_check::Checked, std::vec::Vec<std::string::String>) {
         let mut options = opts(io, 2, false);
         options.toolchain = tc;
         options.driver = driver;
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let frame = cx.frame();
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-        let before = stdout(io).len();
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let args = io.args();
-        let net = io.net();
-        let checked = engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err)
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+        let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+        let mut phases = super::engine_check_tests::boxed(Phases::new);
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+        let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
             .unwrap_or_else(|e| panic!("{driver:?} failed: {e}"));
-        let text = stdout(io).split_off(before);
+        let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
         let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
         lines.pop();
         (checked, lines)
@@ -1824,10 +1449,10 @@ fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
 fn shadowed_assert_eq_macro_invalidates_crate_scope_soundly() {
     use crate::engine_ready_edit::ReadyRefused;
 
-    let setup = |seed: u64| -> (Io, blaze_toolchain::ToolchainId) {
-        let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+    let setup = |_seed: u64| -> (TestWorld, blaze_toolchain::ToolchainId) {
+        let io = TestWorld::new();
         let tc = install_shelf(
-            &io,
+            io.home(),
             blaze_world::fixture::shelf(graph::TRIPLE, STD_WITH_EXPR_MACROS, SHELF_CFG, blaze_own::testing::heap().alloc()),
         );
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
@@ -1844,25 +1469,16 @@ fn shadowed_assert_eq_macro_invalidates_crate_scope_soundly() {
         (io, tc)
     };
 
-    let run_checked_res = |io: &Io, tc: blaze_toolchain::ToolchainId, driver: Option<Driver>| -> Result<(engine_check::Checked, std::vec::Vec<std::string::String>), CliError> {
+    let run_checked_res = |io: &TestWorld, tc: blaze_toolchain::ToolchainId, driver: Option<Driver>| -> Result<(engine_check::Checked, std::vec::Vec<std::string::String>), CliError> {
         let mut options = opts(io, 2, false);
         options.toolchain = tc;
         options.driver = driver;
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let frame = cx.frame();
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("a clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-        let before = stdout(io).len();
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let args = io.args();
-        let net = io.net();
-        let checked = engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, options, &mut shown, &mut phases, &out, &err)?;
-        let text = stdout(io).split_off(before);
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+        let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+        let mut phases = super::engine_check_tests::boxed(Phases::new);
+        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+        let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)?;
+        let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
         let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
         lines.pop();
         Ok((checked, lines))

@@ -4,10 +4,8 @@
 //! `-p blaze-cli`), [`expand_package_specs`] returns [`ExpandedPackages::Plain`] without reading
 //! `Cargo.toml` or `.git`. When any `-p` argument uses glob or query syntax (`blaze-*`,
 //! `deps(blaze-cli)`, `rdeps(changed()) - blaze-gui`), the workspace graph is loaded once via
-//! the virtual source tree or `bstd::fs::Dir` and git status is inspected via `blaze_build_script::git::answer` only when
+//! the virtual source tree or native filesystem and git status is inspected via `blaze_build_script::git::answer` only when
 //! the selector includes `changed()`.
-
-use blaze_own::cap::VecCompat;
 
 use blaze_build_script::git::{self, FileKind, FileStat, GitFiles, LinkUnread, Question, Vcs};
 use blaze_build_script::guarded::GuardedString;
@@ -17,11 +15,11 @@ use blaze_ladder::Covariant;
 use blaze_own::Alloc;
 use blaze_own::cap::{Box, String, Vec};
 use toml::Value;
-use bstd::Cx;
-use bstd::fs::{Dir, EntryKind, FsError, FsKind, ReadWrite};
-use bstd::glob::Pattern;
-use bstd::mem::{Bytes, Frame};
-use bstd::path::Path;
+use std::fs;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Component, Path};
+use blaze_mem::Frame;
+use glob::Pattern;
 
 use crate::CliError;
 use crate::guarded::{Guarded, Scratch, dedup_sorted, guard};
@@ -32,23 +30,6 @@ pub(crate) const MAX_WORKSPACE_MEMBERS: usize = 512;
 
 /// Maximum bytes read from any single `Cargo.toml` manifest.
 pub(crate) const MAX_MANIFEST_BYTES: usize = 256 * 1024;
-
-#[derive(Clone, Copy)]
-enum Ignore {
-    ManifestScanIo,
-    UnderVirtualRead,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::UnderVirtualRead => "under-virtual-read: a later virtual manifest read failure takes precedence over an invalid manifest",
-            Ignore::ManifestScanIo => {
-                "pkg-selector-manifest-scan-io: workspace member manifest or directory was absent or unreadable while building the package graph"
-            }
-        }
-    }
-}
 
 /// Result of expanding `-p <SPEC>` selector arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +46,7 @@ pub(crate) enum ExpandedPackages<'f> {
 }
 
 fn invalid_manifest(path: &str, error: &toml::de::Error) -> CliError {
-    CliError::UsageText(crate::format_usage_text(&format_args!(
+    CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
         "could not read package selectors from {path}: {error}"
     )))
 }
@@ -79,7 +60,7 @@ fn workspace_patterns(
 ) -> Result<Scratch<Text>, CliError> {
     let mut patterns = Scratch::new(alloc);
     if let Some(list) = workspace.and_then(|table| table.get(key)) {
-        let invalid = || CliError::UsageText(crate::format_usage_text(&format_args!(
+        let invalid = || CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
             "package selector: workspace.{key} must be an array of strings"
         )));
         let Some(entries) = list.as_array() else { return Err(invalid()); };
@@ -382,7 +363,7 @@ impl<'a> SelectorParser<'a> {
 
     fn error(&self, message: &str) -> CliError {
         let offset = self.input_len - self.rest.len();
-        CliError::UsageText(crate::format_usage_text(&format_args!(
+        CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
             "package selector at byte {offset}: {message}"
         )))
     }
@@ -503,8 +484,7 @@ impl<'a> SelectorParser<'a> {
 }
 
 fn expand_member_patterns(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     tree: Option<&SourceTree>,
     raw_members: &[Text],
     excludes: &[MemberPattern],
@@ -516,7 +496,7 @@ fn expand_member_patterns(
     for raw in raw_members.iter() {
         let pattern = member_pattern(raw.as_str(), alloc)?;
         let explicit = !pattern.parts.iter().any(|part| part.as_str().bytes().any(|b| matches!(b, b'*' | b'?' | b'[')));
-        for dir in pattern.expand(cx, root, tree, alloc)? {
+        for dir in pattern.expand(root, tree, alloc)? {
             if explicit || !is_excluded(dir.as_str()) {
                 add_member_dir(&mut member_dirs, indices, dir, explicit, alloc)?;
             }
@@ -527,9 +507,9 @@ fn expand_member_patterns(
 
 /// PACK files are already in memory. Check their length before copying into the task frame.
 fn virtual_manifest<'a>(
-    tree: &SourceTree, path: &str, buf: &'a mut Bytes<'_>,
+    tree: &SourceTree, path: &str, buf: &'a mut std::vec::Vec<u8>,
 ) -> Result<Option<&'a str>, CliError> {
-    let unreadable = || CliError::UsageText(crate::format_usage_text(&format_args!(
+    let unreadable = || CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
         "package selector: no readable workspace manifest at {path}"
     )));
     match tree.stat(path) {
@@ -538,7 +518,7 @@ fn virtual_manifest<'a>(
         _ => return Err(unreadable()),
     }
     let Lookup::Hit(Some(len)) = tree.read_file(path, buf).map_err(|why| {
-        CliError::UsageText(crate::format_usage_text(&format_args!("package selector: reading {path}: {why}")))
+        CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!("package selector: reading {path}: {why}")))
     })? else {
         return Err(unreadable());
     };
@@ -550,9 +530,8 @@ fn virtual_manifest<'a>(
 
 /// Loads the workspace package graph from `Cargo.toml` and all member manifests under `root`.
 fn load_workspace_graph(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
-    read_buf: &mut Bytes<'_>,
+    root: &Path,
+    read_buf: &mut std::vec::Vec<u8>,
     alloc: Alloc<'static>,
 ) -> Result<WorkspaceGraph, CliError> {
     let virtual_tree = crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing());
@@ -564,7 +543,8 @@ fn load_workspace_graph(
         }
     } else {
         read_buf.clear();
-        root.read_range_confined(cx, &bstd::path!("Cargo.toml"), 0, MAX_MANIFEST_BYTES + 1, read_buf)?;
+        fs::File::open(root.join("Cargo.toml")).and_then(|file| file.take((MAX_MANIFEST_BYTES + 1) as u64).read_to_end(read_buf))
+            .map_err(CliError::Fs)?;
         if read_buf.as_slice().len() > MAX_MANIFEST_BYTES {
             return Err(CliError::Usage("package selector: root Cargo.toml exceeds the manifest size limit"));
         }
@@ -597,11 +577,10 @@ fn load_workspace_graph(
         let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
         let mut indices = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut member_dirs = expand_member_patterns(
-            cx, root, tree, raw_members.as_slice(), excludes.as_slice(), &mut indices.0,
+            root, tree, raw_members.as_slice(), excludes.as_slice(), &mut indices.0,
             alloc,
         )?;
 
-        let mut loader = None;
         let mut total_manifest_bytes = 0usize;
         let max_total = MAX_MANIFEST_BYTES * MAX_WORKSPACE_MEMBERS;
         let mut scanned_dirs = 0;
@@ -655,15 +634,23 @@ fn load_workspace_graph(
                     }
                 }
             } else {
-                let loader = loader.get_or_insert_with(|| crate::source_io::WorkspaceSourceLoader::open(cx, root));
-                loader.read_batch_utf8_lenient(
-                    cx, path_refs.as_slice(), MAX_MANIFEST_BYTES, max_total,
-                    &mut total_manifest_bytes, read_buf, Ignore::ManifestScanIo, |idx, toml| {
-                        if invalid.is_none() && let Err(err) = on_file(idx, toml) {
-                            crate::engine_names::keep_first(&mut invalid, err);
-                        }
-                    },
-                );
+                for (idx, path) in path_refs.iter().enumerate() {
+                    read_buf.clear();
+                    let file = match fs::File::open(root.join(path)) {
+                        Ok(file) => file,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(error) => return Err(CliError::Fs(error)),
+                    };
+                    file.take((MAX_MANIFEST_BYTES + 1) as u64).read_to_end(read_buf).map_err(CliError::Fs)?;
+                    total_manifest_bytes = total_manifest_bytes.saturating_add(read_buf.len());
+                    if read_buf.len() > MAX_MANIFEST_BYTES || total_manifest_bytes > max_total {
+                        return Err(CliError::Usage("package selector: workspace manifests exceed the size limit"));
+                    }
+                    let text = core::str::from_utf8(read_buf).map_err(|_| CliError::Usage("package selector: member manifest must contain valid UTF-8"))?;
+                    if invalid.is_none() && let Err(error) = on_file(idx, text) {
+                        crate::engine_names::keep_first(&mut invalid, error);
+                    }
+                }
             }
             if let Some(error) = invalid {
                 return Err(error);
@@ -676,12 +663,12 @@ fn load_workspace_graph(
                     continue;
                 }
                 if !member.required
-                    && (tree.is_some() || root.look(cx, &Path::new(path_refs[idx])?)?.look.kind == EntryKind::Gone)
+                    && (tree.is_some() || !root.join(path_refs[idx]).try_exists().map_err(CliError::Fs)?)
                 {
                     member.missing_manifest = true;
                     continue;
                 }
-                return Err(CliError::UsageText(crate::format_usage_text(&format_args!(
+                return Err(CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
                     "package selector: no readable workspace manifest at {}", path_refs[idx]
                 ))));
             }
@@ -693,7 +680,7 @@ fn load_workspace_graph(
     // each reachable edge at most once, including cyclic dependencies.
     for (i, pkg) in graph.packages.iter().enumerate() {
         if i != 0 && graph.packages[i - 1].name == pkg.name {
-            return Err(CliError::UsageText(crate::format_usage_text(&format_args!(
+            return Err(CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
                 "package selector: duplicate workspace package name {}", pkg.name.as_str()
             ))));
         }
@@ -734,7 +721,7 @@ fn add_member_dir(
     if let Some(&index) = indices.get(&dir) {
         let member = &mut members[index];
         if required && member.missing_manifest {
-            return Err(CliError::UsageText(crate::format_usage_text(&format_args!(
+            return Err(CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
                 "package selector: no readable workspace manifest at {}/Cargo.toml", dir.as_str()
             ))));
         }
@@ -764,7 +751,7 @@ fn member_pattern(raw: &str, alloc: Alloc<'static>) -> Result<MemberPattern, Cli
             return Err(CliError::Usage("package selector: workspace member patterns cannot contain .. or ** components"));
         }
         parts.push(Pattern::new(part).map_err(|error| {
-            CliError::UsageText(crate::format_usage_text(&format_args!(
+            CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
                 "package selector: invalid workspace member pattern {raw:?}: {error}"
             )))
         })?);
@@ -781,8 +768,7 @@ impl MemberPattern {
 
     fn expand(
         &self,
-        cx: &Cx,
-        root: &Dir<ReadWrite>,
+        root: &Path,
         tree: Option<&SourceTree>,
         alloc: Alloc<'static>,
     ) -> Result<Vec<Text>, CliError> {
@@ -815,17 +801,17 @@ impl MemberPattern {
                     }
                     continue;
                 }
-                let entries = if dir.is_empty() {
-                    root.own_entries(cx)?
-                } else {
-                    let Some(entries) = root.entries_confined(cx, &Path::new(dir.as_str())?)? else {
-                        continue;
-                    };
-                    entries
+                let entries = match fs::read_dir(root.join(dir.as_str())) {
+                    Ok(entries) => entries,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(CliError::Fs(error)),
                 };
-                for i in 0..entries.len() {
-                    if entries.kind(i) == EntryKind::Dir {
-                        add_dir(entries.name(i))?;
+                for entry in entries {
+                    let entry = entry.map_err(CliError::Fs)?;
+                    if entry.file_type().map_err(CliError::Fs)?.is_dir() {
+                        if let Some(name) = entry.file_name().to_str() {
+                            add_dir(name)?;
+                        }
                     }
                 }
             }
@@ -843,61 +829,55 @@ fn join_dir(mut base: Text, name: &str) -> Text {
     base
 }
 
-/// Sans-IO [`GitFiles`] adapter over a checkout root [`Dir<ReadWrite>`], using `Dir::look` for
-/// symlink-safe metadata (`mtime`, `ctime`, `ino`, `mode`) and `Dir::own_entries` for the root
-/// directory so `blaze_build_script::git::answer(Question::Status { .. })` works identically on
-/// real checkouts and `SimWorld` tests.
+/// [`GitFiles`] adapter over a checkout root.
 struct CheckoutGitFiles<'a> {
-    cx: &'a Cx,
-    root: &'a Dir<ReadWrite>,
-    bytes: Bytes<'a>,
-    io_error: Option<FsError>,
+    root: &'a Path,
+    io_error: Option<std::io::Error>,
 }
 
 impl<'a> CheckoutGitFiles<'a> {
-    fn new(cx: &'a Cx, root: &'a Dir<ReadWrite>, frame: &'a Frame) -> Self {
-        Self { cx, root, bytes: Bytes::new_in(frame, "package selector git read"), io_error: None }
+    fn new(root: &'a Path) -> Self {
+        Self { root, io_error: None }
     }
 
-    fn record_error(&mut self, err: FsError) {
+    fn record_error(&mut self, err: std::io::Error) {
         if self.io_error.is_none() {
             self.io_error = Some(err);
         }
     }
 
-    fn plain_path(rel: &str) -> Option<Path> {
+    fn plain_path(rel: &str) -> Option<&Path> {
         let trimmed = rel.trim_start_matches("./");
         if trimmed.is_empty() || trimmed == "." {
             return None;
         }
-        Path::new(trimmed).ok()
+        let path = Path::new(trimmed);
+        path.components().all(|part| matches!(part, Component::Normal(_))).then_some(path)
     }
 }
 
 impl GitFiles for CheckoutGitFiles<'_> {
-    fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read(&mut self, rel: &str, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
         let Some(path) = Self::plain_path(rel) else {
             return false;
         };
-        let meta = match self.root.stat(self.cx, &path) {
-            Ok(Some(meta)) => meta,
-            Ok(None) => return false,
-            Err(err) if err.kind == FsKind::NotFound => return false,
+        let meta = match fs::symlink_metadata(self.root.join(path)) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return false,
             Err(err) => {
                 self.record_error(err);
                 return false;
             }
         };
-        if meta.dir {
+        if !meta.is_file() {
             return false;
         }
-        self.bytes.clear();
-        match self.root.read_all_confined(self.cx, &path, &mut self.bytes) {
-            Ok(_) => {
-                into.extend_from_slice(self.bytes.as_slice());
+        match fs::read(self.root.join(path)) {
+            Ok(bytes) => {
+                into.extend_from_slice(&bytes);
                 true
             }
-            Err(err) if err.kind == FsKind::NotFound => false,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
             Err(err) => {
                 self.record_error(err);
                 false
@@ -905,33 +885,33 @@ impl GitFiles for CheckoutGitFiles<'_> {
         }
     }
 
-    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> bool {
         let Ok(count) = usize::try_from(len) else {
             return false;
         };
         let Some(path) = Self::plain_path(rel) else {
             return false;
         };
-        let meta = match self.root.stat(self.cx, &path) {
-            Ok(Some(meta)) => meta,
-            Ok(None) => return false,
-            Err(err) if err.kind == FsKind::NotFound => return false,
+        let meta = match fs::symlink_metadata(self.root.join(path)) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return false,
             Err(err) => {
                 self.record_error(err);
                 return false;
             }
         };
-        if meta.dir || at.checked_add(len).is_none_or(|end| end > meta.len) {
+        if !meta.is_file() || at.checked_add(len).is_none_or(|end| end > meta.len()) {
             return false;
         }
-        self.bytes.clear();
-        match self.root.read_range_confined(self.cx, &path, at, count, &mut self.bytes) {
-            Ok(read) if read == count => {
-                into.extend_from_slice(self.bytes.as_slice());
+        let mut bytes = vec![0u8; count];
+        let read = fs::File::open(self.root.join(path))
+            .and_then(|mut file| { file.seek(SeekFrom::Start(at))?; file.read_exact(&mut bytes) });
+        match read {
+            Ok(()) => {
+                into.extend_from_slice(&bytes);
                 true
             }
-            Ok(_) => false,
-            Err(err) if err.kind == FsKind::NotFound => false,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
             Err(err) => {
                 self.record_error(err);
                 false
@@ -943,13 +923,13 @@ impl GitFiles for CheckoutGitFiles<'_> {
         let Some(path) = Self::plain_path(rel) else {
             return Err(LinkUnread::NotALink);
         };
-        self.bytes.clear();
-        match self.root.read_link(self.cx, &path, &mut self.bytes) {
-            Ok(_) => {
-                into.extend_from_slice(self.bytes.as_slice());
+        match fs::read_link(self.root.join(path)) {
+            Ok(link) => {
+                use std::os::unix::ffi::OsStrExt;
+                into.extend_from_slice(link.as_os_str().as_bytes());
                 Ok(())
             }
-            Err(err) if err.kind == FsKind::NotFound => Err(LinkUnread::NotALink),
+            Err(err) if matches!(err.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidInput) => Err(LinkUnread::NotALink),
             Err(err) => {
                 self.record_error(err);
                 Err(LinkUnread::Unreadable)
@@ -971,66 +951,55 @@ impl GitFiles for CheckoutGitFiles<'_> {
                 executable: true,
             });
         }
-        let path = Path::new(trimmed).ok()?;
-        let look_at = match self.root.look(self.cx, &path) {
-            Ok(look_at) => look_at,
-            Err(err) if err.kind == FsKind::NotFound => return None,
+        let path = Self::plain_path(trimmed)?;
+        let meta = match fs::symlink_metadata(self.root.join(path)) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
             Err(err) => {
                 self.record_error(err);
                 return None;
             }
         };
-        let kind = match look_at.look.kind {
-            EntryKind::File => FileKind::File,
-            EntryKind::Dir => FileKind::Dir,
-            EntryKind::Link => FileKind::Symlink,
-            EntryKind::Other => FileKind::Other,
-            EntryKind::Gone | EntryKind::Unknown => return None,
-        };
-        let split_ns = |ns: u64| -> (i64, u32) {
-            let secs = i64::try_from(ns / 1_000_000_000).unwrap_or(0);
-            let sub = u32::try_from(ns % 1_000_000_000).unwrap_or(0);
-            (secs, sub)
-        };
+        let kind = if meta.is_file() { FileKind::File }
+            else if meta.is_dir() { FileKind::Dir }
+            else if meta.is_symlink() { FileKind::Symlink }
+            else { FileKind::Other };
+        use std::os::unix::fs::MetadataExt;
         Some(FileStat {
             kind,
-            size: look_at.look.len,
-            mtime: split_ns(look_at.look.modified_ns),
-            ctime: split_ns(look_at.look.changed_ns),
-            ino: look_at.look.ino,
-            uid: 0,
-            gid: 0,
-            executable: (look_at.mode & 0o111) != 0,
+            size: meta.len(),
+            mtime: (meta.mtime(), meta.mtime_nsec() as u32),
+            ctime: (meta.ctime(), meta.ctime_nsec() as u32),
+            ino: meta.ino(),
+            uid: meta.uid(),
+            gid: meta.gid(),
+            executable: (meta.mode() & 0o111) != 0,
         })
     }
 
     fn list<'a>(&mut self, rel: &str, into: &mut Vec<GuardedString<'a>>, alloc: Alloc<'a>) {
         let trimmed = rel.trim_start_matches("./").trim_end_matches('/');
-        let listed = if trimmed.is_empty() || trimmed == "." {
-            match self.root.own_entries(self.cx) {
-                Ok(e) => e,
-                Err(err) => {
-                    self.record_error(err);
-                    return;
-                }
-            }
-        } else {
-            let Ok(path) = Path::new(trimmed) else {
+        let Some(path) = (trimmed.is_empty() || trimmed == ".").then_some(Path::new(""))
+            .or_else(|| Self::plain_path(trimmed)) else { return };
+        let listed = match fs::read_dir(self.root.join(path)) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+            Err(err) => {
+                self.record_error(err);
                 return;
-            };
-            match self.root.entries_confined(self.cx, &path) {
-                Ok(Some(e)) => e,
-                Ok(None) => return,
-                Err(err) if err.kind == FsKind::NotFound => return,
-                Err(err) => {
-                    self.record_error(err);
-                    return;
-                }
             }
         };
         let start = into.len();
-        for i in 0..listed.len() {
-            into.push(GuardedString::from_str(listed.name(i), alloc));
+        for entry in listed {
+            match entry {
+                Ok(entry) => if let Some(name) = entry.file_name().to_str() {
+                    into.push(GuardedString::from_str(name, alloc));
+                },
+                Err(err) => {
+                    self.record_error(err);
+                    return;
+                }
+            }
         }
         into[start..].sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     }
@@ -1046,12 +1015,10 @@ impl GitFiles for CheckoutGitFiles<'_> {
 /// Fails with a typed [`CliError`] if `root` is not inside a readable git repository or if git
 /// status cannot be evaluated, including staged changes the status reader cannot prove.
 pub(crate) fn detect_changed_files<'a>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
-    frame: &Frame,
+    root: &Path,
     alloc: Alloc<'a>,
 ) -> Result<Scratch<String>, CliError> {
-    let mut files = CheckoutGitFiles::new(cx, root, frame);
+    let mut files = CheckoutGitFiles::new(root);
     let answer = {
         git::answer(Question::Status { untracked: true, all: true }, "", Vcs::Served, &mut files, alloc)
     };
@@ -1059,7 +1026,7 @@ pub(crate) fn detect_changed_files<'a>(
         return Err(CliError::Fs(io_err));
     }
     let answer = answer.map_err(|refused| {
-        CliError::UsageText(crate::format_usage_text(&format_args!(
+        CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(&format_args!(
             "`changed()` could not read git status: {refused:?}"
         )))
     })?;
@@ -1091,8 +1058,7 @@ pub(crate) fn detect_changed_files<'a>(
 /// Multiple `-p` specs are combined via set union (`|`). Source predicates are rejected
 /// during parsing, before reading any manifests or git metadata.
 pub(crate) fn expand_package_specs<'f>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     specs: &[&str],
     frame: &'f Frame,
     alloc: Alloc<'static>,
@@ -1110,10 +1076,10 @@ pub(crate) fn expand_package_specs<'f>(
             uses_changed |= needs_changed;
         }
 
-        let mut read_buf = Bytes::new_in(frame, "pkg_selector manifest read");
-        let graph = load_workspace_graph(cx, root, &mut read_buf, alloc)?;
+        let mut read_buf = std::vec::Vec::new();
+        let graph = load_workspace_graph(root, &mut read_buf, alloc)?;
         let changed = if uses_changed {
-            let paths = detect_changed_files(cx, root, frame, alloc)?;
+            let paths = detect_changed_files(root, alloc)?;
             graph.changed_packages(paths.as_slice(), alloc)
         } else {
             graph.empty_set(alloc)
@@ -1142,49 +1108,15 @@ pub(crate) fn expand_package_specs<'f>(
 
 #[cfg(test)]
 mod tests {
-    use bstd::fs::{Content, Dir, FsKind, ReadWrite};
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::path::Path;
+    use std::path::Path;
+    use blaze_mem::{Frame, Tag};
 
     use super::{ExpandedPackages, detect_changed_files, expand_package_specs};
 
-    fn write_sim_file(cx: &bstd::Cx, root: &Dir<ReadWrite>, rel: &str, bytes: &[u8]) {
-        let mut prefix = std::string::String::new();
-        let parts: std::vec::Vec<&str> = rel.split('/').collect();
-        for dir in &parts[..parts.len().saturating_sub(1)] {
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(dir);
-            let p = Path::new(prefix.as_str()).expect("dir path");
-            match root.make_dir_synced(cx, &p) {
-                Ok(_) => {}
-                Err(e) if e.kind == FsKind::Exists => {}
-                Err(e) => panic!("mkdir {prefix}: {e:?}"),
-            }
-        }
-        let p = Path::new(rel).expect("file path");
-        root.publish_synced(cx, &p, Content::bytes(bytes)).expect("publish");
-    }
-
-    /// Wraps `payload` in a valid RFC 1950 zlib uncompressed stored block (for loose git objects).
-    fn zlib_stored(payload: &[u8]) -> std::vec::Vec<u8> {
-        assert!(payload.len() <= u16::MAX as usize);
-        let len = payload.len() as u16;
-        let mut out = std::vec::Vec::with_capacity(payload.len() + 11);
-        out.extend_from_slice(&[0x78, 0x01, 0x01]);
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(&(!len).to_le_bytes());
-        out.extend_from_slice(payload);
-        let mut s1: u32 = 1;
-        let mut s2: u32 = 0;
-        for &b in payload {
-            s1 = (s1 + u32::from(b)) % 65_521;
-            s2 = (s2 + s1) % 65_521;
-        }
-        let adler = (s2 << 16) | s1;
-        out.extend_from_slice(&adler.to_be_bytes());
-        out
+    fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().expect("file parent")).expect("mkdir");
+        std::fs::write(path, bytes).expect("write");
     }
 
     const SAMPLE_ROOT_CARGO: &[u8] = br#"
@@ -1217,96 +1149,32 @@ version = "0.1.0"
 blaze-core-pkg = { path = "../core" }
 "#;
 
-    fn setup_sample_workspace(cx: &bstd::Cx, root: &Dir<ReadWrite>) {
-        write_sim_file(cx, root, "Cargo.toml", SAMPLE_ROOT_CARGO);
-        write_sim_file(cx, root, "crates/core/Cargo.toml", SAMPLE_CORE_CARGO);
-        write_sim_file(cx, root, "crates/cli/Cargo.toml", SAMPLE_CLI_CARGO);
-        write_sim_file(cx, root, "crates/gui/Cargo.toml", SAMPLE_GUI_CARGO);
+    fn setup_sample_workspace(root: &Path) {
+        write_file(root, "Cargo.toml", SAMPLE_ROOT_CARGO);
+        write_file(root, "crates/core/Cargo.toml", SAMPLE_CORE_CARGO);
+        write_file(root, "crates/cli/Cargo.toml", SAMPLE_CLI_CARGO);
+        write_file(root, "crates/gui/Cargo.toml", SAMPLE_GUI_CARGO);
     }
 
-    /// Initializes a minimal valid `.git` repository (HEAD, loose commit pointing to empty tree,
-    /// and v2 `DIRC` index tracking all sample workspace manifests with matching `TREE` cache
-    /// extension) inside `SimWorld` so subsequent untracked/modified files under a single crate
-    /// resolve exclusively to that package.
-    /// A git object id: SHA-1 over `"<kind> <len>\0"` and the bytes.
-    fn oid_of(kind: &str, bytes: &[u8]) -> [u8; 20] {
-        use sha1::Digest as _;
-        let mut h = sha1::Sha1::new();
-        h.update(std::format!("{kind} {}\0", bytes.len()).as_bytes());
-        h.update(bytes);
-        h.finalize().into()
-    }
-
-    fn init_minimal_git_repo(cx: &bstd::Cx, root: &Dir<ReadWrite>) {
-        let empty_tree = oid_of("tree", b"");
-        let tree_hex = const_hex::display(&empty_tree).to_string();
-        let tree_hex_str = tree_hex.as_str();
-        let commit_body = std::format!(
-            "tree {tree_hex_str}\nauthor Test <t@example.com> 1700000000 +0000\ncommitter Test <t@example.com> 1700000000 +0000\n\ninit\n"
-        );
-        let commit_oid = oid_of("commit", commit_body.as_bytes());
-        let commit_hex = const_hex::display(&commit_oid).to_string();
-        let commit_hex_str = commit_hex.as_str();
-
-        let mut loose_raw = std::format!("commit {}\0", commit_body.len()).into_bytes();
-        loose_raw.extend_from_slice(commit_body.as_bytes());
-        let loose_zlib = zlib_stored(&loose_raw);
-        let obj_path = std::format!(".git/objects/{}/{}", &commit_hex_str[..2], &commit_hex_str[2..]);
-
-        write_sim_file(cx, root, ".git/HEAD", b"ref: refs/heads/main\n");
-        write_sim_file(
-            cx,
-            root,
-            ".git/refs/heads/main",
-            std::format!("{commit_hex_str}\n").as_bytes(),
-        );
-        write_sim_file(cx, root, &obj_path, &loose_zlib);
-
-        // Minimal v2 DIRC index tracking all four sample workspace manifests in sorted path order
-        // (with matching TREE cache extension) so the initial workspace is clean and only newly
-        // added/edited files under `crates/cli/` resolve to `blaze-cli-pkg`.
-        let tracked: [(&str, &[u8]); 4] = [
-            ("Cargo.toml", SAMPLE_ROOT_CARGO),
-            ("crates/cli/Cargo.toml", SAMPLE_CLI_CARGO),
-            ("crates/core/Cargo.toml", SAMPLE_CORE_CARGO),
-            ("crates/gui/Cargo.toml", SAMPLE_GUI_CARGO),
-        ];
-        let mut idx = b"DIRC\0\0\0\x02".to_vec();
-        idx.extend_from_slice(&(tracked.len() as u32).to_be_bytes());
-        for (i, (tracked_path, tracked_bytes)) in tracked.iter().enumerate() {
-            let entry_start = idx.len();
-            for field in [0u32, 0, 0, 0, 0, (i as u32) + 1, 0o100644, 0, 0, tracked_bytes.len() as u32] {
-                idx.extend_from_slice(&field.to_be_bytes());
-            }
-            idx.extend_from_slice(&oid_of("blob", tracked_bytes));
-            idx.extend_from_slice(&(tracked_path.len() as u16).to_be_bytes());
-            idx.extend_from_slice(tracked_path.as_bytes());
-            let entry_len = idx.len() - entry_start;
-            let pad = (entry_len + 8) / 8 * 8 - entry_len;
-            idx.extend(core::iter::repeat_n(0u8, pad));
-        }
-
-        let mut tree_ext = b"\x004 0\n".to_vec();
-        tree_ext.extend_from_slice(&empty_tree);
-        idx.extend_from_slice(b"TREE");
-        idx.extend_from_slice(&(tree_ext.len() as u32).to_be_bytes());
-        idx.extend_from_slice(&tree_ext);
-        let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(&idx));
-        idx.extend_from_slice(&sum);
-        write_sim_file(cx, root, ".git/index", &idx);
+    fn init_git_repo(root: &Path) {
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git").args(args).current_dir(root).status().expect("git available");
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["-c", "user.name=Blaze Test", "-c", "user.email=blaze@example.invalid", "commit", "-qm", "initial"]);
     }
 
     #[test]
     fn plain_fast_path_skips_manifest_io() {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let fs = io.need_fs().expect("fs");
-        let root = fs.root();
-        let frame = cx.frame();
+        let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
+        let root = temp.path();
+        let frame = Frame::new(Tag::Other).expect("frame");
         let alloc = blaze_own::testing::heap().alloc();
 
         // No Cargo.toml exists at all; plain package names must return `Plain` with ZERO IO.
-        let res = expand_package_specs(&cx, &root, &["blaze-cli", "blaze_core"], frame, alloc)
+        let res = expand_package_specs(root, &["blaze-cli", "blaze_core"], &frame, alloc)
             .expect("plain fast path");
         assert_eq!(res, ExpandedPackages::Plain);
 
@@ -1314,7 +1182,7 @@ blaze-core-pkg = { path = "../core" }
             "sigs(Dir)", "fields(Dir)", "item(read)", "callers(read)", "tests()",
             "search(read)", "context(fs)", "entropy()", "drift()",
         ] {
-            let err = expand_package_specs(&cx, &root, &[predicate], frame, alloc)
+            let err = expand_package_specs(root, &[predicate], &frame, alloc)
                 .expect_err("source predicate must fail before reading manifests");
             let crate::CliError::UsageText(text) = err else {
                 panic!("expected a selector usage error");
@@ -1325,9 +1193,9 @@ blaze-core-pkg = { path = "../core" }
 
     #[test]
     fn remote_github_pack_package_queries_use_virtual_manifests_and_globs() {
-        let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let root = io.need_fs().expect("fs").root();
+        let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
+        let root = temp.path();
+        let frame = Frame::new(Tag::Other).expect("frame");
         let heap = blaze_own::testing::heap();
         let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual(heap));
         for (path, bytes) in [
@@ -1339,7 +1207,7 @@ blaze-core-pkg = { path = "../core" }
             tree.apply_workspace_edit(path, bytes, None).expect("virtual file");
         }
         let _guard = crate::source_tree::ActiveSourceTreeGuard::enter(Some(tree.clone()));
-        let query = || expand_package_specs(&cx, &root, &["deps(blaze-cli-pkg)"], cx.frame(), heap.alloc());
+        let query = || expand_package_specs(root, &["deps(blaze-cli-pkg)"], &frame, heap.alloc());
         assert_eq!(query().expect("virtual deps"), ExpandedPackages::Query {
             packages: &["blaze-core-pkg"], total_members: 2,
         });
@@ -1350,23 +1218,20 @@ blaze-core-pkg = { path = "../core" }
 
     #[test]
     fn expands_globs_deps_rdeps_diff_and_rejects_source_queries() {
-        let io = Io::simulated(SimWorld::new(12, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let fs = io.need_fs().expect("fs");
-        let root = fs.root();
-        let frame = cx.frame();
+        let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
+        let root = temp.path();
+        let frame = Frame::new(Tag::Other).expect("frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        setup_sample_workspace(&cx, &root);
-        write_sim_file(
-            &cx,
-            &root,
+        setup_sample_workspace(root);
+        write_file(
+            root,
             "crates/excluded/Cargo.toml",
             b"[package]\nname = \"blaze-excluded\"\n",
         );
 
         let ExpandedPackages::Query { packages, total_members } =
-            expand_package_specs(&cx, &root, &["blaze-* - blaze-gui-pkg"], frame, alloc)
+            expand_package_specs(root, &["blaze-* - blaze-gui-pkg"], &frame, alloc)
                 .expect("glob diff")
         else {
             panic!("expected Query");
@@ -1375,7 +1240,7 @@ blaze-core-pkg = { path = "../core" }
         assert_eq!(packages, &["blaze-cli-pkg", "blaze-core-pkg"]);
 
         let ExpandedPackages::Query { packages: rdeps, .. } =
-            expand_package_specs(&cx, &root, &["rdeps(blaze-core-pkg)"], frame, alloc)
+            expand_package_specs(root, &["rdeps(blaze-core-pkg)"], &frame, alloc)
                 .expect("rdeps")
         else {
             panic!("expected Query");
@@ -1383,7 +1248,7 @@ blaze-core-pkg = { path = "../core" }
         assert_eq!(rdeps, &["blaze-cli-pkg", "blaze-gui-pkg"]);
 
         let ExpandedPackages::Query { packages: deps, .. } =
-            expand_package_specs(&cx, &root, &["deps(blaze-cli-pkg)"], frame, alloc)
+            expand_package_specs(root, &["deps(blaze-cli-pkg)"], &frame, alloc)
                 .expect("deps")
         else {
             panic!("expected Query");
@@ -1391,10 +1256,9 @@ blaze-core-pkg = { path = "../core" }
         assert_eq!(deps, &["blaze-core-pkg"]);
 
         let ExpandedPackages::Query { packages: composed, .. } = expand_package_specs(
-            &cx,
-            &root,
+            root,
             &["(pkg('blaze-???-pkg') & rdeps(blaze-core-pkg)) - blaze-gui-pkg", "blaze-core-pkg"],
-            frame,
+            &frame,
             alloc,
         )
         .expect("composed query") else {
@@ -1404,37 +1268,35 @@ blaze-core-pkg = { path = "../core" }
 
         // Empty query match returns empty slice (caller turns into `PickError::EmptySelector`).
         let ExpandedPackages::Query { packages: empty, .. } =
-            expand_package_specs(&cx, &root, &["nonexistent-*"], frame, alloc).expect("empty glob")
+            expand_package_specs(root, &["nonexistent-*"], &frame, alloc).expect("empty glob")
         else {
             panic!("expected Query");
         };
         assert!(empty.is_empty());
 
         // Source-only query must be rejected in `-p`.
-        assert!((expand_package_specs(&cx, &root, &["sigs(Dir)"], frame, alloc)).is_err());
-        assert!((expand_package_specs(&cx, &root, &["tests(pure)"], frame, alloc)).is_err());
+        assert!((expand_package_specs(root, &["sigs(Dir)"], &frame, alloc)).is_err());
+        assert!((expand_package_specs(root, &["tests(pure)"], &frame, alloc)).is_err());
     }
 
     #[test]
     fn changed_errors_outside_git_repo_and_detects_untracked_files_in_sim_git_repo() {
-        let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let fs = io.need_fs().expect("fs");
-        let root = fs.root();
-        let frame = cx.frame();
+        let temp = tempfile::Builder::new().tempdir_in(".").expect("checkout");
+        let root = temp.path();
+        let frame = Frame::new(Tag::Other).expect("frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        setup_sample_workspace(&cx, &root);
+        setup_sample_workspace(root);
 
         // No `.git`: `detect_changed_files` and `changed()` MUST return a typed error (Rule 3).
-        assert!((detect_changed_files(&cx, &root, frame, alloc)).is_err());
-        assert!((expand_package_specs(&cx, &root, &["changed()"], frame, alloc)).is_err());
+        assert!((detect_changed_files(root, alloc)).is_err());
+        assert!((expand_package_specs(root, &["changed()"], &frame, alloc)).is_err());
 
         // Initialize minimal `.git` repo and add an untracked file under `crates/cli/src/main.rs`.
-        init_minimal_git_repo(&cx, &root);
-        write_sim_file(&cx, &root, "crates/cli/src/main.rs", b"fn main() {}\n");
+        init_git_repo(root);
+        write_file(root, "crates/cli/src/main.rs", b"fn main() {}\n");
 
-        let changed = detect_changed_files(&cx, &root, frame, alloc).expect("git status in sim");
+        let changed = detect_changed_files(root, alloc).expect("git status");
         assert!(
             changed.as_slice().iter().any(|p| p.as_str().starts_with("crates/")),
             "expected untracked workspace files in git status, got {:?}",
@@ -1442,7 +1304,7 @@ blaze-core-pkg = { path = "../core" }
         );
 
         let ExpandedPackages::Query { packages, .. } =
-            expand_package_specs(&cx, &root, &["changed()"], frame, alloc).expect("changed()")
+            expand_package_specs(root, &["changed()"], &frame, alloc).expect("changed()")
         else {
             panic!("expected Query");
         };

@@ -14,8 +14,7 @@
 //! two members reading one dependency head (the fixture core's `FixtureCell`) under their two units: ONE entry
 //! of it, the answer a fresh check's, the table's counts adding up.
 
-use super::engine_check_tests::{engine_opts, entries, opts};
-use super::{Io, Limits, SimWorld, write};
+use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, write_world as write};
 
 use crate::engine_heads_once::{Cover, HeadsOnce, OncePlant, Sources, coarse};
 use crate::engine_tasks::WHOLE;
@@ -27,7 +26,7 @@ use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> &'static blaze_own::Heap {
-    let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
+    let io = TestWorld::new();
     opts(&io, 2, false).heap
 }
 
@@ -144,7 +143,7 @@ const B_LIB: &str = "pub struct Holder {\n    pub p: a::Point,\n    pub q: ::cor
 /// N, covers K, bytes held B; reads a head task: mean R, most X; ...`.
 #[test]
 fn a_dependency_head_read_under_two_units_is_one_entry() {
-    let io = Io::simulated(SimWorld::new(29, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "a/Cargo.toml", A_MANIFEST);
     write(&io, "a/src/lib.rs", A_LIB);
@@ -153,7 +152,7 @@ fn a_dependency_head_read_under_two_units_is_one_entry() {
     let (ids, checked) = engine_opts(&io, opts(&io, 2, false));
     let (fresh_ids, fresh) = engine_opts(&io, opts(&io, 2, true));
     assert_eq!(ids, fresh_ids, "the answer is not a fresh check's");
-    assert_eq!(checked.status.0, fresh.status.0, "the status is not a fresh check's");
+    assert_eq!(checked.status, fresh.status, "the status is not a fresh check's");
     let o = checked.seeds.once;
     println!(
         "heads cover seam: cells {} (member {}, dependency {}), frozen {}, twice {}, found {}, covers {}, bytes held {}; reads a head task: mean {}, most {}; {}",

@@ -53,26 +53,6 @@ const DIR_NAME: &str = "enospc_gc";
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// Why `enospc_gc_tests` intentionally ignores expected ENOSPC / power-cut errors.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// Expected ENOSPC or power-cut failure during the fault-injected commit step; the recovery
-    /// oracle verifies disk integrity right after.
-    FaultedCommit,
-    /// Expected commit refusal (e.g. `SweptUnder`) when concurrent GC swept a record that cannot
-    /// be carried; refusing a commit is sound and the oracle verifies disk integrity right after.
-    RefusedCommit,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::FaultedCommit => "faulted-commit: ENOSPC or simulated power cut expected during fault-injected commit; oracle checks recovery next",
-            Ignore::RefusedCommit => "refused-commit: safe commit refusal under concurrent GC; oracle verifies zero dangling roots next",
-        }
-    }
-}
-
 #[derive(Debug)]
 enum IssueBroken {
     Store { doing: &'static str, why: StoreError },

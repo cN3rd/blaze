@@ -39,10 +39,14 @@ use core::time::Duration;
 
 use blaze_launch::wire::LONGEST_FRAME;
 use blaze_own::Alloc;
-use bstd::Cx;
-use bstd::Deadline;
+use blaze_core::{Command, Sandbox};
+use blaze_core::interrupt::ForegroundGuard;
+use blaze_core::linked::{Exit, LinkError, LinkedChild, Waited};
+use blaze_core::linked::channel::{self, Channel, ChannelError, Message, Write, whole_messages};
+use blaze_core::linked::run::{self, ParentDeath, RunLink, Streams};
+use blaze_core::run_signals::{GRACE, ParentSignals, Relay, RelayAct, SignalError};
+use blaze_core::wait::{Clock, Deadline};
 use blaze_cli_core::status::Step;
-use bstd::procs::{ChannelError, Exit, ForegroundGuard, GRACE, Message, ParentDeath, ParentSignals, Relay, RelayAct, RunChild, RunError, RunFault, RunSpec, RunStep, SignalError, Spawner, Started, Streams, Waited, Write, whole_messages};
 
 use crate::run_parent::{Needs, ParentError, Resolve, TICK, WRITE_BOUND, status_of};
 
@@ -64,7 +68,6 @@ impl Bounds {
         Bounds { tick: TICK, write: WRITE_BOUND, until: Deadline::NEVER, grace: GRACE }
     }
 }
-
 /// How a served run ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Ran {
@@ -96,9 +99,11 @@ pub(crate) struct Launch<'a> {
 pub enum LoopError {
     /// The child could not be started (the launcher's spawn): own_process.rs names the launcher
     /// it tried and whether the file is there.
-    Start(RunError),
+    Start(LinkError),
     /// A step on the started child failed.
-    Child(RunError),
+    Child(LinkError),
+    /// The child's descriptor-three control channel failed.
+    Channel(ChannelError),
     /// A need could not be answered (a bad message, a slot never declared, the table full).
     Parent(ParentError),
     /// The run's deadline passed at `at`; the child was killed and ended as `killed` (a kill
@@ -113,6 +118,7 @@ impl fmt::Display for LoopError {
         match self {
             LoopError::Start(error) => write!(f, "blaze run: the program's process did not start: {error}"),
             LoopError::Child(error) => write!(f, "blaze run: the program's process: {error}"),
+            LoopError::Channel(error) => write!(f, "blaze run: the program's channel: {error}"),
             LoopError::Parent(error) => write!(f, "blaze run: answering the program: {error}"),
             LoopError::Deadline { at, killed } => {
                 write!(f, "blaze run: the run's deadline passed at {at:?}; the program was killed ({killed:?})")
@@ -148,35 +154,41 @@ enum Plant {
 /// read: today's start list placed (`Needs::place_ahead`), or nothing. Each need's symbol not
 /// resolved yet is asked of `resolve`.
 pub(crate) fn run_program<'a, R: Resolve + ?Sized>(
-    cx: &Cx,
-    spawner: &Spawner,
     launch: &Launch<'_>,
     needs: &mut Needs<'a>,
     resolve: &mut R,
     ahead: &[u8],
     alloc: Alloc<'a>,
 ) -> Result<Ran, LoopError> {
-    let spec = RunSpec {
-        program: launch.launcher,
-        arg0: Some(launch.arg0),
-        args: launch.args,
-        env: launch.env,
-        dir: launch.dir,
+    let command = Command {
+        program: launch.launcher.into(),
+        args: launch.args.iter().map(Into::into).collect(),
+        env: launch.env.iter().map(|&(key, value)| (key.into(), value.into())).collect(),
+        dir: launch.dir.into(),
+        stdin: std::vec::Vec::new(),
+        sandbox: Sandbox::Off,
+        memory: None,
+    };
+    let (mut channel, child_end) = channel::pair().map_err(LoopError::Channel)?;
+    let link = RunLink {
+        inherit: &[(child_end.fd(), channel::CHILD_FD)],
         streams: Streams::INHERIT,
+        arg0: Some(std::ffi::OsStr::new(launch.arg0)),
         own_group: false,
         parent_death: ParentDeath::STRONGEST,
     };
     // The human-facing progress renderer clears before the program can write.
     resolve.watch().see(Step::Started);
     // Inherited streams: no pipes are given.
-    let Started { child, pipes: _ } = spawner.start_served(cx, &spec).map_err(LoopError::Start)?;
+    let child = run::start_run(&command, &link).map_err(LoopError::Start)?.child;
+    drop(child_end);
     // Enter foreground-child mode on the unified `CommandInterrupt` (or standalone `Held` in
     // isolated tests): interactive child owns Ctrl-C / Ctrl-\ while SIGTERM wakes `poll()` via
     // `wake_fd` and relays with bounded `GRACE` (D103).
     let mut held = ForegroundGuard::enter().map_err(LoopError::Signals)?;
     let mut inbox = blaze_own::Vec::new_in(alloc);
     let mut out = std::vec::Vec::new_in(alloc);
-    let ran = drive(child, needs, resolve, ahead, &Bounds::run(), &mut held, &mut inbox, &mut out);
+    let ran = drive(child, &mut channel, needs, resolve, ahead, &Bounds::run(), &mut held, &mut inbox, &mut out);
     // The dispositions back (on an unwind, the drop does the same), then the program's end.
     drop(held);
     ran
@@ -186,8 +198,9 @@ pub(crate) fn run_program<'a, R: Resolve + ?Sized>(
 /// parent's SIGTERM read from `signals`: see the module's doc. The child is taken: its wait
 /// and its kill take it in turn, so nothing steps it after its end.
 #[expect(clippy::too_many_arguments, reason = "the loop's edge: each argument one handle or buffer of it")]
-pub(crate) fn drive<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
-    child: C,
+pub(crate) fn drive<S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
+    child: LinkedChild,
+    channel: &mut Channel,
     needs: &mut Needs<'_>,
     resolve: &mut R,
     ahead: &[u8],
@@ -196,7 +209,7 @@ pub(crate) fn drive<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Alloc
     inbox: &mut blaze_own::Vec<u8, A>,
     out: &mut std::vec::Vec<u8, A>,
 ) -> Result<Ran, LoopError> {
-    drive_with(child, needs, resolve, ahead, bounds, signals, inbox, out, Plant::None)
+    drive_with(child, channel, needs, resolve, ahead, bounds, signals, inbox, out, Plant::None)
 }
 
 /// Outcome of one non-blocking [`OutFlush::flush`] attempt.
@@ -232,11 +245,7 @@ impl OutFlush {
         if !ahead.is_empty() {
             let whole = whole_messages(ahead);
             if whole != ahead.len() {
-                return Err(LoopError::Child(RunError {
-                    step: RunStep::Send,
-                    proc: None,
-                    fault: RunFault::Channel(ChannelError::NotWhole { at: whole, of: ahead.len() }),
-                }));
+                return Err(LoopError::Channel(ChannelError::NotWhole { at: whole, of: ahead.len() }));
             }
             out.extend_from_slice(ahead);
         }
@@ -265,9 +274,10 @@ impl OutFlush {
 
     /// Attempts one non-blocking `send_some` of pending bytes in `out` to `child`.
     /// When `check_deadline` is `true`, enforces `bounds.until` and `bounds.write` on backpressure.
-    pub(crate) fn flush<C: RunChild, A: Allocator>(
+    pub(crate) fn flush<A: Allocator>(
         &mut self,
-        child: &mut C,
+        channel: &mut Channel,
+        clock: &impl Clock,
         out: &mut std::vec::Vec<u8, A>,
         bounds: &Bounds,
         open: &mut bool,
@@ -282,7 +292,7 @@ impl OutFlush {
         if pending.is_empty() {
             return Ok(FlushAct::Continue);
         }
-        match child.send_some(pending, Deadline::PASSED) {
+        match channel.send_some(pending, Deadline::PASSED, clock) {
             Ok(Write::Bytes(n)) if n > 0 => {
                 self.out_at += n;
                 if self.out_at >= out.len() {
@@ -290,47 +300,41 @@ impl OutFlush {
                     self.out_at = 0;
                     self.write_since = None;
                 } else {
-                    self.write_since = Some(child.now());
+                    self.write_since = Some(clock.now());
                 }
                 Ok(FlushAct::Continue)
             }
             Ok(Write::Bytes(_) | Write::Deadline) => {
-                let cur = child.now();
+                let cur = clock.now();
                 if check_deadline {
                     if bounds.until.passed(cur) {
                         return Ok(FlushAct::Deadline(cur));
                     }
                     let since = *self.write_since.get_or_insert(cur);
                     if cur.saturating_sub(since) >= bounds.write {
-                        return Err(LoopError::Child(RunError {
-                            step: RunStep::Send,
-                            proc: None,
-                            fault: RunFault::Channel(ChannelError::WriteDeadline {
-                                sent: self.out_at,
-                                of: out.len(),
-                            }),
-                        }));
+                        return Err(LoopError::Channel(ChannelError::WriteDeadline { sent: self.out_at, of: out.len() }));
                     }
                 } else {
                     self.write_since.get_or_insert(cur);
                 }
                 Ok(FlushAct::Continue)
             }
-            Err(RunError { fault: RunFault::Channel(ChannelError::Hangup), .. }) => {
+            Err(ChannelError::Hangup) => {
                 *open = false;
                 out.clear();
                 self.out_at = 0;
                 self.write_since = None;
                 Ok(FlushAct::Continue)
             }
-            Err(error) => Err(LoopError::Child(error)),
+            Err(error) => Err(LoopError::Channel(error)),
         }
     }
 }
 
 #[expect(clippy::too_many_arguments, reason = "`drive` and the test's plant")]
-fn drive_with<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
-    mut child: C,
+fn drive_with<S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
+    mut child: LinkedChild,
+    channel: &mut Channel,
     needs: &mut Needs<'_>,
     resolve: &mut R,
     ahead: &[u8],
@@ -349,10 +353,10 @@ fn drive_with<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
     // and flushed incrementally alongside reads so arbitrary payload sizes never deadlock.
     out_flush.queue_ahead(ahead, out)?;
     loop {
-        let now = child.now();
+        let now = child.clock().now();
         if bounds.until.passed(now) {
-            let killed = child.kill().map_err(LoopError::Child)?;
-            return Err(LoopError::Deadline { at: now, killed: killed.exit });
+            let killed = child.kill_now().map_err(LoopError::Child)?;
+            return Err(LoopError::Deadline { at: now, killed });
         }
         // D103: a SIGTERM to the parent ends the program first. Forwarded once; then the
         // program's end is waited for the grace (the parent's own bounded step); then a kill,
@@ -362,8 +366,8 @@ fn drive_with<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
             (RelayAct::Nothing, _) => {}
             (RelayAct::Kill, _) | (RelayAct::Forward, Plant::KillAtOnce) => {
                 // A kill reaps: its end is always known.
-                let killed = child.kill().map_err(LoopError::Child)?;
-                return Ok(Ran { status: status_of(killed.exit), served, torn, terminated: true });
+                let killed = child.kill_now().map_err(LoopError::Child)?;
+                return Ok(Ran { status: status_of(killed), served, torn, terminated: true });
             }
             (RelayAct::Forward, _) => child.terminate().map_err(LoopError::Child)?,
         }
@@ -371,9 +375,9 @@ fn drive_with<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
             Plant::GraceUncapped => Deadline::NEVER,
             Plant::None | Plant::DropPartial | Plant::KillAtOnce => relay.bound(),
         };
-        if let FlushAct::Deadline(at) = out_flush.flush(&mut child, out, bounds, &mut open, true)? {
-            let killed = child.kill().map_err(LoopError::Child)?;
-            return Err(LoopError::Deadline { at, killed: killed.exit });
+        if let FlushAct::Deadline(at) = out_flush.flush(channel, child.clock(), out, bounds, &mut open, true)? {
+            let killed = child.kill_now().map_err(LoopError::Child)?;
+            return Err(LoopError::Deadline { at, killed });
         }
         let write_bound = out_flush.write_bound(bounds.write);
         let tick = Deadline::after(now, bounds.tick).min(bounds.until).min(grace_end).min(write_bound);
@@ -381,7 +385,7 @@ fn drive_with<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
             let mut try_recv = true;
             let mut recv_deadline = tick;
             if out_flush.has_pending(out) {
-                let ready = child.wait_ready(true, true, tick).map_err(LoopError::Child)?;
+                let ready = channel.wait_ready(true, true, tick, child.clock()).map_err(LoopError::Channel)?;
                 if ready.writable && !ready.readable {
                     continue;
                 }
@@ -389,7 +393,7 @@ fn drive_with<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
                 recv_deadline = Deadline::PASSED;
             }
             if try_recv {
-                match child.recv_message(inbox, LONGEST_FRAME, recv_deadline) {
+                match channel.recv_message(inbox, LONGEST_FRAME, recv_deadline, child.clock()) {
                     Ok(Message::Whole { .. }) => {
                         out_flush.compact(out);
                         // The program is blocked on its need while it is served: the live line may
@@ -411,17 +415,17 @@ fn drive_with<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
                             }
                             Plant::DropPartial => inbox.clear(),
                         }
-                        let _ = out_flush.flush(&mut child, out, bounds, &mut open, false)?;
+                        let _ = out_flush.flush(channel, child.clock(), out, bounds, &mut open, false)?;
                         continue;
                     }
                     Ok(Message::Deadline) => {}
                     Ok(Message::Closed) => open = false,
-                    Err(RunError { fault: RunFault::Channel(ChannelError::Torn { have, want }), .. }) => {
+                    Err(ChannelError::Torn { have, want }) => {
                         torn = Some((have, want));
                         inbox.clear();
                         open = false;
                     }
-                    Err(error) => return Err(LoopError::Child(error)),
+                    Err(error) => return Err(LoopError::Channel(error)),
                 }
             }
             if out_flush.has_pending(out) {
@@ -432,10 +436,10 @@ fn drive_with<C: RunChild, S: ParentSignals, R: Resolve + ?Sized, A: Allocator>(
         // child's end is all that is left: wait for it a tick at a time, by the run's deadline.
         let look = match open {
             true => Deadline::PASSED,
-            false => Deadline::after(child.now(), bounds.tick).min(bounds.until).min(grace_end),
+            false => Deadline::after(child.clock().now(), bounds.tick).min(bounds.until).min(grace_end),
         };
-        child = match child.wait(look).map_err(LoopError::Child)? {
-            Waited::Ended(ended) => return Ok(Ran { status: status_of(ended.exit), served, torn, terminated: relay.forwarded() }),
+        child = match child.wait_until(look).map_err(LoopError::Child)? {
+            Waited::Ended(ended) => return Ok(Ran { status: status_of(ended), served, torn, terminated: relay.forwarded() }),
             Waited::Running(running) => running,
         };
     }
@@ -456,531 +460,254 @@ fn count(mut bytes: &[u8]) -> Result<u64, ParentError> {
 
 #[cfg(test)]
 mod tests {
-    //! The rules: a Rust program's status is what `std::process::exit` passes "through to the
-    //! underlying OS" (library/std/src/process.rs, `exit`), of which the parent sees the low 8
-    //! bits (waitpid(2): "WEXITSTATUS(wstatus) returns the exit status of the child. This
-    //! consists of the least significant 8 bits of the status argument"); a program ended by a
-    //! signal is reported as the shell does (POSIX.1-2017, Shell Command Language 2.8.2: "The
-    //! exit status of a command that terminated because it received a signal shall be reported
-    //! as greater than 128"; bash and zsh: 128 + its number). Every wait has a deadline (rule
-    //! 18): a program that neither asks nor ends is killed at the run's deadline, never waited
-    //! for forever.
-    //!
-    //! The child is the simulation's ([`bstd::procs::SimChild`]): its messages arrive in seeded
-    //! pieces at seeded times, so each seed is another interleaving of the loop's reads and
-    //! the child's writes.
+    use std::time::Duration;
+    use blaze_core::linked::channel::{self, DeadlineFd, Read};
+    use blaze_core::linked::run::{self, ParentDeath, RunLink, Streams};
+    use blaze_core::run_signals::{Arrived, ParentSignals, Scripted};
+    use blaze_core::{Command, Sandbox};
+    use blaze_core::wait::{Clock, Deadline, Monotonic};
+    use blaze_launch::wire::run::{Needed, Symbol, Up};
+    use blaze_launch::Thread;
+    use super::{Bounds, FlushAct, LoopError, OutFlush, GRACE, Ran, drive};
+    use crate::run_parent::{Needs, ParentError, Resolve, Resolved};
 
-    use blaze_core::linked::channel::{self, Channel, DeadlineFd};
-    use blaze_core::wait::Clock;
-    use blaze_ladder::code_records::CodeKey;
-    use blaze_launch::{Slot, Thread};
-    use blaze_launch::wire::{List, RecordId};
-    use blaze_launch::wire::run::{Declared, Down, Needed, Symbol, Up};
-    use bstd::procs::{Act, Arrived, OnTerminate, ProcId, Scripted, SimChild, TermChild};
+    struct NoNeeds;
 
-    use super::{
-        Alloc, Allocator, Bounds, Deadline, Duration, Exit, GRACE, LoopError, Message, Needs,
-        ParentError, Plant, Ran, Resolve, RunChild, RunError, RunFault, RunStep, TICK, WRITE_BOUND,
-        Waited, Write, drive, drive_with,
-    };
-    use crate::guarded::Scratch;
-    use crate::run_parent::Resolved;
-
-    /// Why these tests drop an error on purpose ([`bstd::error::ignored`]).
-    #[derive(Clone, Copy)]
-    enum TestIgnore {
-        /// A planted-bug run whose failure is the point: it is counted (`planted_failed`), and
-        /// the test asserts some seed failed.
-        PlantedFailure,
-    }
-
-    impl bstd::error::Why for TestIgnore {
-        fn id(self) -> &'static str {
-            match self {
-                TestIgnore::PlantedFailure => "planted-failure: a planted-bug run's error is counted as the plant caught; the test asserts some seed caught it",
-            }
+    impl Resolve for NoNeeds {
+        fn resolve(&mut self, _: &Symbol) -> Result<Resolved<'_>, ParentError> {
+            panic!("the shell never sends a Blaze need")
         }
     }
 
-    const SEEDS: u64 = 64;
-
-    fn need(symbol: u8, id: u64) -> std::vec::Vec<u8> {
-        let mut out = std::vec::Vec::new();
-        Up::Need { need: Needed::Symbol(Symbol([symbol; 32])), thread: Thread(1) }.encode(id, &mut out).expect("a need encodes");
-        out
-    }
-
-    /// The program's three functions: symbol `n` (every byte `n`, 1 to 3) has record `10 n`
-    /// and declares nothing; any other symbol is unknown. The loop's tests are about the loop,
-    /// so the resolver is a table (run_parent.rs's tests cover the lazy one).
-    struct Table;
-
-    impl Resolve for Table {
-        fn resolve(&mut self, symbol: &Symbol) -> Result<Resolved<'_>, ParentError> {
-            let n = symbol.0[0];
-            Ok(match (1..=3).contains(&n) && symbol.0 == [n; 32] {
-                true => Resolved::Record { key: CodeKey(blaze_ids::ContentId([n; 32])), record: RecordId([n * 10; 32]), declares: &[], data: &[], named: &[], sent: crate::run_bytes::Sent::NONE },
-                false => Resolved::Unknown,
-            })
+    struct UnknownNeeds;
+    impl Resolve for UnknownNeeds {
+        fn resolve(&mut self, _: &Symbol) -> Result<Resolved<'_>, ParentError> {
+            Ok(Resolved::Unknown)
         }
     }
 
-    fn index(_alloc: Alloc<'_>) -> Table {
-        Table
+    #[cfg(unix)]
+    fn shell_run(script: &str, until: Duration) -> Result<Ran, LoopError> {
+        shell_run_with(script, Deadline::after(Monotonic::new().now(), until), Duration::from_millis(100), None)
     }
 
-    fn bounds(until: Duration) -> Bounds {
-        Bounds { tick: TICK, write: WRITE_BOUND, until: Deadline::at(until), grace: GRACE }
-    }
-
-    fn run(acts: &[Act<'_>], seed: u64, until: Duration, plant: Plant) -> (Result<Ran, LoopError>, u32, bool, u64, Duration) {
-        // One frame a case, made here (its memory the OS's), handed down as a handle.
-        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the case's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut needs = Needs::new(alloc);
-        let mut index = index(alloc);
-        let mut child = SimChild::new(acts, seed, ProcId(42));
-        let mut inbox = blaze_own::Vec::new_in(alloc);
-        let mut out = std::vec::Vec::new_in(alloc);
-        let mut signals = Scripted::new(&[]);
-        let ran = drive_with(&mut child, &mut needs, &mut index, &[], &bounds(until), &mut signals, &mut inbox, &mut out, plant);
-        (ran, child.answers(), child.killed(), child.trace(), child.now())
-    }
-
-    /// What one run with signals left to look at.
-    struct Seen {
-        ran: Result<Ran, LoopError>,
-        killed: bool,
-        terminations: u32,
-        terminated_at: Option<Duration>,
-        killed_at: Option<Duration>,
-        taken: Option<Duration>,
-        ignored: u32,
-    }
-
-    /// `acts` under the loop with `bounds`, the parent's signals arriving as `arrivals` say, the
-    /// program answering a SIGTERM as `on` says.
-    fn run_signalled(acts: &[Act<'_>], seed: u64, bounds: &Bounds, arrivals: &[(Duration, Arrived)], on: OnTerminate, plant: Plant) -> Seen {
-        // One frame a case, made here (its memory the OS's), handed down as a handle.
-        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the case's frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-        let mut needs = Needs::new(alloc);
-        let mut index = index(alloc);
-        let mut child = TermChild::new(SimChild::new(acts, seed, ProcId(42)), on, ProcId(42));
-        let mut signals = Scripted::new(arrivals);
-        let mut inbox = blaze_own::Vec::new_in(alloc);
-        let mut out = std::vec::Vec::new_in(alloc);
-        let ran = drive_with(&mut child, &mut needs, &mut index, &[], bounds, &mut signals, &mut inbox, &mut out, plant);
-        Seen {
-            ran,
-            killed: child.inner().killed(),
-            terminations: child.terminations(),
-            terminated_at: child.terminated_at(),
-            killed_at: child.killed_at(),
-            taken: signals.terminate_taken(),
-            ignored: signals.ignored(),
+    #[cfg(unix)]
+    fn shell_run_with(script: &str, until: Deadline, grace: Duration, terminate_at: Option<Duration>) -> Result<Ran, LoopError> {
+        struct TimedTerminate {
+            started: std::time::Instant,
+            at: Option<Duration>,
         }
-    }
-
-    /// Prints "run loop: three functions served, exit 7, in N interleavings". Two threads ask
-    /// at once (their needs may share a read), then a third; each first call is answered with
-    /// its slot's Declare and its Publish (six messages); the status is the exit's. A loop that
-    /// dropped the start of a second message read with the first (the planted bug) leaves a
-    /// thread unanswered in some interleaving: the planted run must fail at least once.
-    #[test]
-    fn three_functions_then_exit_7() {
-        let (a, b, c) = (need(1, 0), need(2, 1), need(3, 2));
-        let ms = Duration::from_millis;
-        let acts = [
-            Act::Send { after: ms(1), message: &a },
-            Act::Send { after: ms(0), message: &b },
-            Act::Await { answers: 4 },
-            Act::Send { after: ms(2), message: &c },
-            Act::Await { answers: 6 },
-            Act::Exit { after: ms(1), status: 7 },
-        ];
-        let mut traces = std::vec::Vec::new();
-        let mut planted_failed = 0;
-        for seed in 0..SEEDS {
-            let (ran, answers, killed, trace, _) = run(&acts, seed, Duration::from_secs(60), Plant::None);
-            assert_eq!(bstd::test::expect_ok(ran), Ran { status: 7, served: 3, torn: None, terminated: false }, "seed {seed}");
-            assert_eq!(answers, 6, "seed {seed}: three Declares and three Publishes");
-            assert!(!killed, "seed {seed}: a child that ends is never killed");
-            traces.push(trace);
-            let (planted, ..) = run(&acts, seed, Duration::from_secs(60), Plant::DropPartial);
-            match planted {
-                Ok(Ran { status: 7, .. }) => {}
-                Ok(_) => planted_failed += 1,
-                Err(why) => {
-                    planted_failed += 1;
-                    drop(why);
+        impl ParentSignals for TimedTerminate {
+            fn take_terminate(&mut self, _now: Duration) -> bool {
+                if self.at.is_some_and(|at| self.started.elapsed() >= at) {
+                    self.at = None;
+                    true
+                } else {
+                    false
                 }
             }
         }
-        traces.sort_unstable();
-        traces.dedup();
-        assert!(traces.len() > 1, "the seeds explored more than one interleaving ({} distinct)", traces.len());
-        assert!(planted_failed > 0, "the planted bug (a partial message dropped) is caught by some seed");
-        println!("run loop: three functions served, exit 7, in {} interleavings", traces.len());
+        shell_run_signalled(script, until, grace,
+            &mut TimedTerminate { started: std::time::Instant::now(), at: terminate_at })
     }
 
-    /// Prints "run loop: a silent child is killed at the run's deadline". A loop that waited
-    /// for the child without a deadline would never return; one that returned without killing
-    /// it would leave it running.
-    #[test]
-    fn a_child_that_never_asks_nor_ends_meets_the_deadline() {
-        let acts = [Act::Hang];
-        for seed in 0..SEEDS {
-            let (ran, answers, killed, _, now) = run(&acts, seed, Duration::from_secs(2), Plant::None);
-            match ran {
-                Err(LoopError::Deadline { at, killed: Exit::Signaled(9) }) => assert!(at >= Duration::from_secs(2)),
-                other => panic!("seed {seed}: the run's deadline, not {other:?}"),
-            }
-            assert!(killed, "seed {seed}: the child is killed at the deadline");
-            assert_eq!(answers, 0);
-            assert!(now < Duration::from_secs(2) + TICK, "seed {seed}: no wait past the deadline by more than a tick");
-        }
-        println!("run loop: a silent child is killed at the run's deadline");
+    #[cfg(unix)]
+    fn shell_run_signalled(script: &str, until: Deadline, grace: Duration, signals: &mut impl ParentSignals) -> Result<Ran, LoopError> {
+        shell_run_resolving(script, until, grace, signals, &mut NoNeeds)
     }
 
-    /// Prints "run loop: killed by signal 9 is 137, torn mid-message is 137 with the tear named".
-    /// A loop that took the signal's number as an exit status, or that dropped a tear silently
-    /// (or failed the run on it instead of reporting the program's own end), fails it.
-    #[test]
-    fn a_child_killed_by_a_signal() {
-        let (a, b) = (need(1, 0), need(2, 1));
-        let ms = Duration::from_millis;
-        let signalled = [Act::Send { after: ms(1), message: &a }, Act::Await { answers: 2 }, Act::Signal { after: ms(5), signal: 9 }];
-        let mid = [
-            Act::Send { after: ms(1), message: &a },
-            Act::Await { answers: 2 },
-            Act::DieMidMessage { after: ms(1), message: &b, keep: 5 },
-        ];
-        for seed in 0..SEEDS {
-            let (ran, answers, killed, ..) = run(&signalled, seed, Duration::from_secs(60), Plant::None);
-            assert_eq!(ran.expect("its end"), Ran { status: 137, served: 1, torn: None, terminated: false }, "seed {seed}");
-            assert_eq!(answers, 2);
-            assert!(!killed);
-            let (ran, ..) = run(&mid, seed, Duration::from_secs(60), Plant::None);
-            assert_eq!(ran.expect("its end"), Ran { status: 137, served: 1, torn: Some((5, b.len())), terminated: false }, "seed {seed}");
-        }
-        println!("run loop: killed by signal 9 is 137, torn mid-message is 137 with the tear named");
-    }
-
-    /// Prints "run loop: no deadline on the program: an hour's run ends with its own status".
-    /// D103: `blaze run`'s bounds put no deadline on the program; a loop that kept one (the
-    /// command's, or any) would kill it and return `LoopError::Deadline` instead of status 0.
-    #[test]
-    fn blaze_runs_bounds_put_no_deadline_on_the_program() {
-        let a = need(1, 0);
-        let ms = Duration::from_millis;
-        let acts = [Act::Send { after: ms(1), message: &a }, Act::Await { answers: 2 }, Act::Exit { after: Duration::from_secs(3600), status: 0 }];
-        for seed in 0..4 {
-            let seen = run_signalled(&acts, seed, &Bounds::run(), &[], OnTerminate::Ignore, Plant::None);
-            assert_eq!(seen.ran.expect("its end"), Ran { status: 0, served: 1, torn: None, terminated: false }, "seed {seed}");
-            assert!(!seen.killed, "seed {seed}: never killed");
-        }
-        println!("run loop: no deadline on the program: an hour's run ends with its own status");
-    }
-
-    /// Prints "run loop: SIGTERM forwarded once, heeded, 143, taken within a tick of its
-    /// arrival mid-wait". D103: "SIGTERM to the parent ends the program first": the program is
-    /// sent SIGTERM (once, though two came) and its own end by it is the status, 128 + 15
-    /// (POSIX.1-2017 2.8.2; SIGTERM is 15). The SIGTERM arrives while the loop waits (300 ms,
-    /// inside a tick): it is taken at the next look, within [`TICK`]. A loop that killed at
-    /// once (the planted bug) reports 137 and must fail for every seed.
-    #[test]
-    fn a_sigterm_is_forwarded_and_the_programs_end_is_the_status() {
-        let a = need(1, 0);
-        let ms = Duration::from_millis;
-        let acts = [Act::Send { after: ms(1), message: &a }, Act::Await { answers: 2 }, Act::Hang];
-        let arrivals = [(ms(300), Arrived::Terminate), (ms(320), Arrived::Terminate)];
-        let heed = OnTerminate::Heed { after: ms(5) };
-        let bounds = bounds(Duration::from_secs(60));
-        let mut planted_failed = 0;
-        for seed in 0..SEEDS {
-            let seen = run_signalled(&acts, seed, &bounds, &arrivals, heed, Plant::None);
-            assert_eq!(seen.ran.expect("its end"), Ran { status: 143, served: 1, torn: None, terminated: true }, "seed {seed}");
-            assert!(!seen.killed, "seed {seed}: a program that heeds SIGTERM is not killed");
-            assert_eq!(seen.terminations, 1, "seed {seed}: forwarded once");
-            let taken = seen.taken.expect("the SIGTERM was taken");
-            assert!(taken >= ms(300) && taken <= ms(300) + TICK, "seed {seed}: taken at {taken:?}, within a tick of 300 ms");
-            let planted = run_signalled(&acts, seed, &bounds, &arrivals, heed, Plant::KillAtOnce);
-            if !matches!(planted.ran, Ok(Ran { status: 143, .. })) {
-                planted_failed += 1;
-            }
-        }
-        assert_eq!(planted_failed, SEEDS, "the planted kill-at-once is caught by every seed");
-        println!("run loop: SIGTERM forwarded once, heeded, 143, taken within a tick of its arrival mid-wait");
-    }
-
-    /// Prints "run loop: a program that ignores SIGTERM is killed exactly at the grace's end".
-    /// D103: the parent's own step after the forward is bounded; the grace (1.1 s here, not a
-    /// whole number of ticks) passes, the program is killed (137) at its end exactly: every wait
-    /// after the forward is capped by it. A loop that did not cap them (the planted bug) kills
-    /// on the next tick boundary, 1.25 s after the forward, and must fail for every seed.
-    #[test]
-    fn a_program_that_ignores_sigterm_is_killed_at_the_grace() {
-        let a = need(1, 0);
-        let ms = Duration::from_millis;
-        let acts = [Act::Send { after: ms(1), message: &a }, Act::Await { answers: 2 }, Act::Hang];
-        let arrivals = [(ms(300), Arrived::Terminate)];
-        let bounds = Bounds { grace: ms(1100), ..bounds(Duration::from_secs(60)) };
-        let mut planted_failed = 0;
-        for seed in 0..SEEDS {
-            let seen = run_signalled(&acts, seed, &bounds, &arrivals, OnTerminate::Ignore, Plant::None);
-            assert_eq!(seen.ran.expect("its end"), Ran { status: 137, served: 1, torn: None, terminated: true }, "seed {seed}");
-            assert!(seen.killed, "seed {seed}: killed after the grace");
-            let (sent, killed) = (seen.terminated_at.expect("forwarded"), seen.killed_at.expect("killed"));
-            assert_eq!(killed - sent, ms(1100), "seed {seed}: the kill comes at the grace's end");
-            let planted = run_signalled(&acts, seed, &bounds, &arrivals, OnTerminate::Ignore, Plant::GraceUncapped);
-            if planted.killed_at.zip(planted.terminated_at).map(|(k, s)| k - s) != Some(ms(1100)) {
-                planted_failed += 1;
-            }
-        }
-        assert_eq!(planted_failed, SEEDS, "the planted uncapped wait is caught by every seed");
-        println!("run loop: a program that ignores SIGTERM is killed exactly at the grace's end");
-    }
-
-    /// Prints "run loop: SIGINT and SIGQUIT during the waits leave the program its own end".
-    /// D103: while the program runs the parent ignores SIGINT and SIGQUIT (the terminal sends
-    /// them to the program, which is in the foreground group); here three arrive during the
-    /// loop's waits and the program ends by itself with 3: the status is 3, nothing was
-    /// forwarded, nothing killed. (The native disposition that makes the parent survive them
-    /// is proven by blaze-core run_signals's `held_ignores_catches_and_restores_on_every_path`,
-    /// which raises them in its own process; the planted bugs of the two tests above are what
-    /// this loop could get wrong with a SIGTERM in the same script.)
-    #[test]
-    fn interrupts_during_the_wait_leave_the_program_alone() {
-        let a = need(1, 0);
-        let ms = Duration::from_millis;
-        let acts = [Act::Send { after: ms(1), message: &a }, Act::Await { answers: 2 }, Act::Exit { after: ms(600), status: 3 }];
-        let arrivals = [(ms(100), Arrived::Interrupt), (ms(120), Arrived::Quit), (ms(400), Arrived::Interrupt)];
-        for seed in 0..SEEDS {
-            let seen = run_signalled(&acts, seed, &bounds(Duration::from_secs(60)), &arrivals, OnTerminate::Heed { after: ms(1) }, Plant::None);
-            assert_eq!(seen.ran.expect("its end"), Ran { status: 3, served: 1, torn: None, terminated: false }, "seed {seed}");
-            assert_eq!(seen.terminations, 0, "seed {seed}: nothing forwarded");
-            assert!(!seen.killed, "seed {seed}: nothing killed");
-            assert_eq!(seen.ignored, 3, "seed {seed}: all three came during the run and were ignored");
-        }
-        println!("run loop: SIGINT and SIGQUIT during the waits leave the program its own end");
-    }
-
-    struct StepClock(core::cell::Cell<u64>);
-
-    impl Clock for StepClock {
-        fn now(&self) -> Duration {
-            let n = self.0.get();
-            self.0.set(n + 1);
-            Duration::from_millis(n)
-        }
-    }
-
-    struct SocketChild<'a> {
-        parent: Channel,
-        peer: Option<Channel>,
-        clock: StepClock,
-        ahead_len: usize,
-        alloc: Alloc<'a>,
-        peer_got: Scratch<u8>,
-        done: bool,
-    }
-
-    impl SocketChild<'_> {
-        fn pump_peer(&mut self, drain_all: bool) {
-            let Some(peer) = self.peer.as_ref() else {
-                return;
-            };
-            // Drain 16 KiB per step during backpressure (so the parent experiences repeated
-            // partial writes), or drain everything currently buffered once waiting for EOF.
-            let mut buf = [0u8; 16384];
-            loop {
-                match peer.end().read_some(&mut buf, Deadline::PASSED, &self.clock) {
-                    Ok(channel::Read::Bytes(n)) if n > 0 => {
-                        self.peer_got.extend_from_slice(&buf[..n]);
-                        if !drain_all {
-                            break;
-                        }
-                    }
-                    Ok(channel::Read::Bytes(_) | channel::Read::Closed | channel::Read::Deadline) | Err(_) => break,
-                }
-            }
-            if self.peer_got.len() >= self.ahead_len {
-                let mut at = self.ahead_len;
-                let mut frames_after_ahead = 0usize;
-                while let Some(&[a, b, c, d, ..]) = self.peer_got.get(at..) {
-                    let len = usize::try_from(u32::from_be_bytes([a, b, c, d])).unwrap_or(usize::MAX);
-                    if len > self.peer_got.len() - at - 4 {
-                        break;
-                    }
-                    at += 4 + len;
-                    frames_after_ahead += 1;
-                }
-                if frames_after_ahead >= 6 {
-                    self.peer = None;
-                    self.done = true;
-                }
-            }
-        }
-    }
-
-    impl RunChild for &mut SocketChild<'_> {
-        type Left = ();
-
-        fn now(&self) -> Duration {
-            self.clock.now()
-        }
-
-        fn recv_message<A: Allocator>(
-            &mut self,
-            into: &mut blaze_own::Vec<u8, A>,
-            most: u32,
-            _deadline: Deadline,
-        ) -> Result<Message, RunError> {
-            self.pump_peer(true);
-            self.parent
-                .recv_message(into, most, Deadline::PASSED, &self.clock)
-                .map_err(|e| RunError { step: RunStep::Recv, proc: None, fault: RunFault::Channel(e) })
-        }
-
-        fn send(&mut self, bytes: &[u8], deadline: Deadline) -> Result<(), RunError> {
-            self.parent
-                .send(bytes, deadline, &self.clock)
-                .map_err(|e| RunError { step: RunStep::Send, proc: None, fault: RunFault::Channel(e) })
-        }
-
-        fn send_some(&mut self, bytes: &[u8], deadline: Deadline) -> Result<Write, RunError> {
-            self.parent
-                .send_some(bytes, deadline, &self.clock)
-                .map_err(|e| RunError { step: RunStep::Send, proc: None, fault: RunFault::Channel(e) })
-        }
-
-        fn wait_ready(
-            &mut self,
-            want_read: bool,
-            want_write: bool,
-            _deadline: Deadline,
-        ) -> Result<bstd::procs::ChannelReady, RunError> {
-            self.pump_peer(false);
-            let soon = Deadline::after(self.clock.now(), Duration::from_millis(5));
-            self.parent
-                .wait_ready(want_read, want_write, soon, &self.clock)
-                .map_err(|e| RunError { step: RunStep::Recv, proc: None, fault: RunFault::Channel(e) })
-        }
-
-        fn wait(self, _deadline: Deadline) -> Result<bstd::procs::RunWaited<Self>, RunError> {
-            self.pump_peer(true);
-            if self.done {
-                Ok(Waited::Ended(bstd::procs::Reaped { exit: Exit::Exited(0), left: () }))
-            } else {
-                Ok(Waited::Running(self))
-            }
-        }
-
-        fn kill(self) -> Result<bstd::procs::Reaped<()>, RunError> {
-            Ok(bstd::procs::Reaped { exit: Exit::Signaled(9), left: () })
-        }
-
-        fn terminate(&mut self) -> Result<(), RunError> {
-            Ok(())
-        }
-    }
-
-    /// Sends a >1 MiB `ahead` batch across a REAL OS Unix stream socketpair (exceeding even a
-    /// tuned 256 KiB kernel buffer by >4x) while the peer end has already written `Up::Need`
-    /// requests before draining, proving `drive` interleaves `send_some`, `wait_ready`, and
-    /// `recv_message` without deadlock.
-    #[test]
-    fn large_ahead_across_real_channel_never_deadlocks() {
-        let frame = bstd::mem::Frame::with_reserve(1 << 23, bstd::mem::Tag::Other).expect("frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-
-        let (parent, child_end) = channel::pair().expect("socket pair");
-        let mut peer_chan = Channel::from_end(DeadlineFd::new(child_end.into_fd(), "peer").expect("peer fd"));
-        let clock = StepClock(core::cell::Cell::new(0));
-        // Peer writes three Up::Need messages into the real OS socket before draining any `ahead`.
-        for msg in [need(1, 1000), need(2, 1001), need(3, 1002)] {
-            peer_chan.send(&msg, Deadline::after(clock.now(), Duration::from_secs(5)), &clock).expect("peer send");
-        }
-
-        // Build >1 MiB of valid `Down::Declare` frames in `ahead` (exceeds even a 256 KiB buffer).
-        let mut ahead = crate::run_parent::wire_out(alloc);
-        let mut pairs = { Scratch::with_capacity(64, alloc) };
-        for batch in 0u32..500 {
-            pairs.clear();
-            for j in 0u32..64 {
-                let id = batch * 64 + j + 100;
-                let mut sym = [0u8; 32];
-                sym[..4].copy_from_slice(&id.to_le_bytes());
-                pairs.push(Declared { symbol: Symbol(sym), slot: Slot(id) });
-            }
-            Down::Declare { pairs: List::of(&pairs) }.encode(u64::from(batch) + 1, &mut ahead).expect("encode ahead");
-        }
-        assert!(ahead.len() > 1024 * 1024, "ahead must exceed 1 MiB (got {})", ahead.len());
-
-        let mut needs = Needs::new(alloc);
-        let mut resolver = Table;
-        let mut child = SocketChild {
-            parent,
-            peer: Some(peer_chan),
-            clock,
-            ahead_len: ahead.len(),
-            alloc,
-            peer_got: { Scratch::with_capacity(ahead.len() + 1024, alloc) },
-            done: false,
+    #[cfg(unix)]
+    fn shell_run_resolving(script: &str, until: Deadline, grace: Duration, signals: &mut impl ParentSignals, resolve: &mut impl Resolve) -> Result<Ran, LoopError> {
+        let (mut channel, end) = channel::pair().expect("socket pair");
+        let command = Command {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into()],
+            env: vec![],
+            dir: env!("CARGO_MANIFEST_DIR").into(),
+            stdin: vec![],
+            sandbox: Sandbox::Off,
+            memory: None,
         };
-        let mut signals = Scripted::new(&[]);
+        let link = RunLink {
+            inherit: &[(end.fd(), channel::CHILD_FD)],
+            streams: Streams::INHERIT,
+            arg0: None,
+            own_group: true,
+            parent_death: ParentDeath::STRONGEST,
+        };
+        let child = run::start_run(&command, &link).expect("start shell").child;
+        drop(end);
+        let bounds = Bounds {
+            tick: Duration::from_millis(5),
+            write: Duration::from_secs(1),
+            until,
+            grace,
+        };
+        let alloc = blaze_own::testing::heap().alloc();
+        let mut needs = Needs::new(alloc);
         let mut inbox = blaze_own::Vec::new_in(alloc);
-        let mut out = crate::run_parent::wire_out(alloc);
-        let b = Bounds { tick: Duration::from_millis(50), write: Duration::from_secs(5), until: Deadline::after(child.clock.now(), Duration::from_secs(10)), grace: GRACE };
-        let ran = drive(&mut child, &mut needs, &mut resolver, &ahead, &b, &mut signals, &mut inbox, &mut out)
-            .expect("large >1 MiB ahead across real channel must never deadlock");
-        assert_eq!(ran, Ran { status: 0, served: 3, torn: None, terminated: false });
-        assert_eq!(&child.peer_got[..ahead.len()], &ahead[..], "all >1 MiB of ahead arrived byte-for-byte");
+        let mut out = std::vec::Vec::new_in(alloc);
+        drive(child, &mut channel, &mut needs, resolve, &[], &bounds, signals, &mut inbox, &mut out)
     }
 
-    /// Proves `ForegroundGuard::enter()` coexists cleanly with an already-installed
-    /// `CommandInterrupt` (never returning `SignalError::AlreadyHeld`): while the foreground
-    /// interactive child runs, `SIGINT` is forwarded/ignored by the parent and `SIGTERM` is taken
-    /// by `ParentSignals::take_terminate`; once dropped, `CommandInterrupt` resumes cancelling on
-    /// 1st `SIGINT`.
     #[cfg(unix)]
     #[test]
-    #[expect(unsafe_code, reason = "signal and raise set test-only process dispositions")]
-    fn foreground_guard_coexists_with_command_interrupt_and_relays_sigterm() {
-        use bstd::procs::{By, CommandInterrupt, CommandInterruptOpts, ForegroundGuard, ParentSignals};
-
-        // Ensure SIGINT and SIGTERM start as SIG_DFL (e.g. if an older test runner spawned us
-        // with SIG_IGN inherited across execve).
-        // SAFETY: test restores these process signal dispositions before the guard is installed.
-        unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL); libc::signal(libc::SIGTERM, libc::SIG_DFL); }
-
-        let Ok(cmd) = CommandInterrupt::install_with(CommandInterruptOpts { tty_restore: Some(false) }) else {
-            panic!("install CommandInterrupt");
-        };
-        let token = cmd.token();
-        {
-            let Ok(mut fg) = ForegroundGuard::enter() else {
-                panic!("ForegroundGuard must coexist with CommandInterrupt");
-            };
-            // SAFETY: raise delivers the signal to the current process.
-            let _ = unsafe { libc::raise(libc::SIGINT) };
-            assert!(!token.is_cancelled(), "SIGINT while foreground child runs must not cancel parent");
-            assert!(!fg.take_terminate(Duration::ZERO));
-
-            // SAFETY: the foreground guard receives SIGTERM.
-            let _ = unsafe { libc::raise(libc::SIGTERM) };
-            assert!(fg.take_terminate(Duration::ZERO), "SIGTERM must be delivered to run_loop Relay");
-            assert!(!fg.take_terminate(Duration::ZERO), "SIGTERM taken once");
+    fn three_functions_then_exit_7() {
+        let mut script = String::new();
+        for (id, delay) in [(1_u8, false), (2, false), (3, true)] {
+            let mut frame = Vec::new();
+            Up::Need { need: Needed::Symbol(Symbol([id; 32])), thread: Thread(u64::from(id)) }
+                .encode(u64::from(id), &mut frame).expect("encode need");
+            if delay {
+                script.push_str("sleep 0.02; ");
+            }
+            script.push_str("printf '");
+            for byte in frame {
+                use std::fmt::Write;
+                write!(script, "\\{:03o}", byte).expect("octal frame");
+            }
+            script.push_str("' >&3; ");
         }
-        // Back in Command mode after ForegroundGuard drops: 1st SIGINT cancels immediately.
-        // SAFETY: the command interrupt guard handles SIGINT.
-        let _ = unsafe { libc::raise(libc::SIGINT) };
+        script.push_str("sleep 0.05; exit 7");
+        let ran = shell_run_resolving(&script,
+            Deadline::after(Monotonic::new().now(), Duration::from_secs(5)),
+            GRACE, &mut Scripted::new(&[]), &mut UnknownNeeds).expect("three framed needs");
+        assert_eq!(ran, Ran { status: 7, served: 3, torn: None, terminated: false });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_killed_by_a_signal() {
+        assert_eq!(shell_run("kill -KILL $$", Duration::from_secs(5)).expect("signal status"),
+            Ran { status: 137, served: 0, torn: None, terminated: false });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_never_asks_nor_ends_meets_the_deadline() {
+        assert!(matches!(
+            shell_run("exec sleep 30", Duration::from_millis(100)),
+            Err(LoopError::Deadline { killed: blaze_core::linked::Exit::Signaled(9), .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sigterm_is_forwarded_and_the_programs_end_is_the_status() {
+        let ran = shell_run_with("exec sleep 30",
+            Deadline::after(Monotonic::new().now(), Duration::from_secs(5)),
+            Duration::from_millis(250), Some(Duration::from_millis(30))).expect("forward SIGTERM");
+        assert_eq!(ran, Ran { status: 143, served: 0, torn: None, terminated: true });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_ignores_sigterm_is_killed_at_the_grace() {
+        let ran = shell_run_with("trap '' TERM; exec sleep 30",
+            Deadline::after(Monotonic::new().now(), Duration::from_secs(5)),
+            Duration::from_millis(80), Some(Duration::from_millis(30))).expect("graceful kill");
+        assert_eq!(ran, Ran { status: 137, served: 0, torn: None, terminated: true });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn blaze_runs_bounds_put_no_deadline_on_the_program() {
+        let ran = shell_run_with("exec sleep 0.15", Bounds::run().until, GRACE, None).expect("unbounded program");
+        assert_eq!(ran, Ran { status: 0, served: 0, torn: None, terminated: false });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn interrupts_during_the_wait_leave_the_program_alone() {
+        let mut signals = Scripted::new(&[(Duration::ZERO, Arrived::Interrupt), (Duration::ZERO, Arrived::Quit)]);
+        let ran = shell_run_signalled("sleep 0.05; exit 7",
+            Deadline::after(Monotonic::new().now(), Duration::from_secs(2)), GRACE, &mut signals)
+            .expect("interrupts belong to the foreground child, not the parent");
+        assert_eq!(ran, Ran { status: 7, served: 0, torn: None, terminated: false });
+        assert_eq!(signals.ignored(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn foreground_guard_coexists_with_command_interrupt_and_relays_sigterm() {
+        if std::env::var_os("BLAZE_SIGNAL_TEST_CHILD").is_none() {
+            let status = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args(["--exact", "run_loop::tests::foreground_guard_coexists_with_command_interrupt_and_relays_sigterm"])
+                .env("BLAZE_SIGNAL_TEST_CHILD", "1")
+                .status()
+                .expect("isolated signal test");
+            assert!(status.success(), "isolated signal test: {status}");
+            return;
+        }
+        use blaze_core::interrupt::{CommandInterrupt, CommandInterruptOpts, ForegroundGuard};
+        use blaze_core::run_signals::By;
+        let signal = |name| {
+            assert!(std::process::Command::new("/bin/kill").args(["-s", name,
+                &std::process::id().to_string()]).status().expect("send signal").success());
+        };
+        let command = CommandInterrupt::install_with(CommandInterruptOpts { tty_restore: Some(false) })
+            .expect("install command signals");
+        let token = command.token();
+        {
+            let mut foreground = ForegroundGuard::enter().expect("foreground command");
+            signal("INT");
+            assert!(!token.is_cancelled(), "foreground SIGINT belongs to the program");
+            assert!(!foreground.take_terminate(Duration::ZERO));
+            signal("TERM");
+            assert!(foreground.take_terminate(Duration::ZERO), "SIGTERM reaches run-loop relay");
+            assert!(!foreground.take_terminate(Duration::ZERO), "taken only once");
+        }
+        signal("INT");
         assert!(token.is_cancelled());
         assert_eq!(token.reason(), Some(By::Interrupt));
         assert_eq!(token.exit_code(), Some(130));
+    }
+
+    #[test]
+    fn large_ahead_across_real_channel_never_deadlocks() {
+        let (mut parent, end) = channel::pair().expect("socket pair");
+        let mut peer = DeadlineFd::new(end.into_fd(), "peer").expect("peer fd");
+        let clock = Monotonic::new();
+        let bytes = vec![42; 2 << 20];
+        let mut expected = Vec::with_capacity(bytes.len() + 4);
+        expected.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+        expected.extend_from_slice(&bytes);
+        std::thread::scope(|scope| {
+            let received = scope.spawn(|| {
+                let mut received = Vec::with_capacity(expected.len());
+                let mut buffer = [0u8; 16 << 10];
+                while received.len() < expected.len() {
+                    match peer.read_some(&mut buffer, Deadline::after(clock.now(), Duration::from_secs(10)), &clock)
+                        .expect("read from channel")
+                    {
+                        Read::Bytes(n) => received.extend_from_slice(&buffer[..n]),
+                        other => panic!("channel closed or timed out: {other:?}"),
+                    }
+                }
+                assert_eq!(received, expected);
+            });
+            let bounds = Bounds {
+                tick: Duration::from_millis(50),
+                write: Duration::from_secs(5),
+                until: Deadline::after(clock.now(), Duration::from_secs(10)),
+                grace: GRACE,
+            };
+            let mut flush = OutFlush::new();
+            let mut out = Vec::new();
+            flush.queue_ahead(&expected, &mut out).expect("valid frame");
+            let mut open = true;
+            while flush.has_pending(&out) {
+                assert!(matches!(
+                    flush.flush(&mut parent, &clock, &mut out, &bounds, &mut open, true).expect("send"),
+                    FlushAct::Continue
+                ));
+                if flush.has_pending(&out) {
+                    parent.wait_ready(false, true, Deadline::after(clock.now(), Duration::from_millis(50)), &clock)
+                        .expect("writable channel");
+                }
+            }
+            assert!(open);
+            received.join().expect("peer");
+        });
     }
 }

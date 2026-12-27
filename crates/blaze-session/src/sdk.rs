@@ -8,7 +8,7 @@ pub(crate) use blaze_cli_source::sdk::{
     record_name, resolve_darwin_sdk_for_target, resolve_darwin_sdk_on, resolve_linux_host_sysroot,
     resolve_linux_host_sysroot_on, resolve_on, resolve_on_in_home,
 };
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 pub(crate) fn linux_host_with_id<'f>(
     resolved: Result<Option<LinuxHostSysroot<'f>>, LinuxSysrootError<'f>>,
@@ -25,3 +25,7 @@ use blaze_apple_sdk::{Sdk, SdkRefused, XcrunFailed};
 #[cfg(test)]
 pub(crate) const NONE_IN_TESTS: Result<Sdk<'static>, SdkRefused<'static>> =
     Err(SdkRefused::Neither { xcrun: XcrunFailed::Failed { why: "a test gives no macOS SDK" } });
+
+#[cfg(test)]
+#[path = "tests/sdk_tests.rs"]
+mod sdk_tests;

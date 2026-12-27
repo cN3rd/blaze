@@ -12,7 +12,8 @@
 //! `engine_from`, `entries` and `error_lines`.
 
 use super::engine_check_tests::{engine_from, entries, error_lines};
-use super::{Io, Limits, MANIFEST, SimWorld, stdout, write};
+use super::MANIFEST;
+use super::engine_check_tests::TestWorld;
 
 /// Two macros, each writing one fn, called side by side. `p_wrong` and `q_wrong` choose which
 /// written fn returns its `u8` argument as a `u16` (one type error each).
@@ -33,12 +34,11 @@ pub(super) fn two_calls(p_wrong: bool, q_wrong: bool) -> std::string::String {
 #[test]
 fn two_macro_calls_side_by_side_are_two_bodies() {
     for (p_wrong, q_wrong) in [(false, false), (true, false), (false, true), (true, true)] {
-        let io = Io::simulated(SimWorld::new(29, Limits::USUAL));
-        write(&io, "Cargo.toml", MANIFEST);
-        write(&io, "src/lib.rs", &two_calls(p_wrong, q_wrong));
-        let before = stdout(&io).len();
-        let (_, checked) = engine_from(&io, 1, false);
-        let said = stdout(&io).split_off(before);
+        let world = TestWorld::new();
+        world.write("Cargo.toml", MANIFEST);
+        world.write("src/lib.rs", &two_calls(p_wrong, q_wrong));
+        let (_, checked) = engine_from(&world, 1, false);
+        let said = world.stdout();
         let (notes, clean) = &checked.bodies;
         let wrong = usize::from(p_wrong) + usize::from(q_wrong);
         println!("two calls (p wrong {p_wrong}, q wrong {q_wrong}): {clean} clean, notes {notes:?}; {}\n{said}", entries(&checked));

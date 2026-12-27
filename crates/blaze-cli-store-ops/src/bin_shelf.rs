@@ -20,23 +20,6 @@ pub const DEFAULT_KEEP_RECENT: usize = 5;
 const SNAPSHOT_HASH_HEX_LEN: usize = 16;
 type ShortHash = [u8; SNAPSHOT_HASH_HEX_LEN];
 
-#[derive(Clone, Copy)]
-pub enum BinShelfIgnore {
-    TempCleanup,
-    HelpFormat,
-    LauncherUnavailable,
-}
-
-impl bstd::error::Why for BinShelfIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            BinShelfIgnore::TempCleanup => "bin-shelf-temp-cleanup: best-effort cleanup of failed temp staging path; original error is returned",
-            BinShelfIgnore::HelpFormat => "bin-shelf-help-format: formatting help text into infallible frame string",
-            BinShelfIgnore::LauncherUnavailable => "bin-shelf-launcher-unavailable: a self upgrade can run without the optional sibling launcher",
-        }
-    }
-}
-
 pub struct ShelfRoot {
     blaze_dir: PathBuf,
 }
@@ -986,10 +969,10 @@ impl UpgradeStage {
     }
 }
 
-pub fn sibling_launcher(host: &bstd::host::Host) -> Option<PathBuf> {
-    match host.exe() {
+pub fn sibling_launcher() -> Option<PathBuf> {
+    match std::env::current_exe() {
         Ok(exe) => {
-            let sibling = Path::new(&*exe).with_file_name(LAUNCHER_BIN);
+            let sibling = exe.with_file_name(LAUNCHER_BIN);
             match fs::metadata(&sibling) {
                 Ok(meta) => meta.is_file().then_some(sibling),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -1025,26 +1008,25 @@ impl PromoteOutcome {
 }
 
 pub fn print_listing(
-    cx: &bstd::Cx,
-    out: &bstd::out::Out,
+    out: &mut impl io::Write,
     gens: &[GenerationRecord],
     current: Option<&ShortHash>,
-) -> Result<(), bstd::out::OutError> {
+) -> io::Result<()> {
     let active = current.and_then(|hash| latest_for_hash(gens, hash));
     let version_width = gens.iter().map(|generation| generation.version.len()).max().unwrap_or(0).max(7);
     let rev_width = gens.iter().map(|generation| generation.src_rev.len()).max().unwrap_or(0).max(7);
     let id_width = gens.last().map_or(3, |generation| generation.gen_id.to_string().len().max(3));
-    out.line(cx, format_args!(
+    writeln!(out,
         "{:<id_width$}  {:<16}  {:<version_width$}  {:<rev_width$}  {:<8}  CURRENT",
         "GEN", "HASH", "VERSION", "SRC_REV", "VERIFIED"
-    ))?;
+    )?;
     for generation in gens {
         let marker = if active.map_or(false, |a| a.gen_id == generation.gen_id) { "*" } else { "" };
         let verified = if generation.verified { "yes" } else { "no" };
-        out.line(cx, format_args!(
+        writeln!(out,
             "{:<id_width$}  {}  {:<version_width$}  {:<rev_width$}  {:<8}  {marker}",
             generation.gen_id, generation.hash(), generation.version, generation.src_rev, verified
-        ))?;
+        )?;
     }
     Ok(())
 }
@@ -1063,13 +1045,13 @@ pub fn listing_json(
 }
 
 impl GcOutcome {
-    pub fn print(&self, cx: &bstd::Cx, out: &bstd::out::Out, dry_run: bool) -> Result<(), bstd::out::OutError> {
+    pub fn print(&self, out: &mut impl io::Write, dry_run: bool) -> io::Result<()> {
         let verb = if dry_run { "Would remove" } else { "Removed" };
-        out.line(cx, format_args!("{verb} {} snapshots and {} generation records. {} snapshots retained.",
-            self.evicted_hashes.len(), self.evicted_generations, self.retained_hashes.len()))?;
+        writeln!(out, "{verb} {} snapshots and {} generation records. {} snapshots retained.",
+            self.evicted_hashes.len(), self.evicted_generations, self.retained_hashes.len())?;
         if dry_run {
             for hash in &self.evicted_hashes {
-                out.line(cx, format_args!("  {hash}"))?;
+                writeln!(out, "  {hash}")?;
             }
         }
         Ok(())

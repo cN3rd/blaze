@@ -32,7 +32,7 @@ fn sharing_for(crate_public: bool, ran_as: RanAs, crate_subject: ContentId, scri
 #[test]
 fn a_native_script_record_and_its_reader_stay_local() -> Result<(), EncodeError> {
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let script_subject = ContentId([1; 32]);
@@ -80,7 +80,7 @@ fn native_placement_with_different_sdk_ids_are_two_keys() {
 
 #[test]
 fn public_impl_bucket_record_is_publishable_and_private_stays_local() -> Result<(), EncodeError> {
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let scope_subject = ContentId([10; 32]);

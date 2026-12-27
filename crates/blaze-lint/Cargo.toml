@@ -14,6 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+aho-corasick = "1.1.5"
 blaze-fnv.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
@@ -32,8 +33,7 @@ memchr.workspace = true
 blaze-surface.workspace = true
 # The item topology and prelexed source tokens of `Units::plan_zir` and `Units::lint_all_zir`.
 blaze-zir.workspace = true
-# `bstd::automaton`: L1-resident equivalence-class + comb-compressed `const fn` DFA (`TokenDfa`).
-blaze-std = { path = "../blaze-std", default-features = false }
+# Byte-pattern automaton for the token-sequence rules.
 # Single declarative battery replacement registry (`batteries::BATTERY_REPLACEMENTS`).
 blaze-lint-defs.workspace = true
 # Recognizes source opt-ins to the same editions as package manifests.

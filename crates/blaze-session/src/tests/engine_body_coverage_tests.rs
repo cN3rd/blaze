@@ -13,8 +13,8 @@
 //! is not part of the crate; `unix` is true on the fixture shelf (main.rs `SHELF_CFG`), `windows`
 //! false. And "Type coercions": `fn f(x: u8) -> u16 { x }` is one E0308.
 
-use super::engine_check_tests::said;
-use super::{Io, Limits, MANIFEST, SimWorld, write};
+use super::engine_check_tests::{TestWorld, said, write_world as write};
+use super::MANIFEST;
 
 const ON_AND_OFF: &str = "#[cfg(unix)]\npub fn on(x: u8) -> u16 { x }\n\n#[cfg(windows)]\npub fn off(x: u8) -> u16 { x }\n";
 /// The control: the cause of `off`'s absence (its false predicate) removed.
@@ -22,8 +22,8 @@ const BOTH_ON: &str = "#[cfg(unix)]\npub fn on(x: u8) -> u16 { x }\n\n#[cfg(unix
 
 /// What one fresh check of `lib` prints: its error lines, and its lines that say a body was
 /// not checked.
-fn checked(seed: u64, lib: &str) -> (usize, std::vec::Vec<std::string::String>) {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn checked(lib: &str) -> (usize, std::vec::Vec<std::string::String>) {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", lib);
     let (_, lines, checked) = said(&io, true);
@@ -39,10 +39,10 @@ fn checked(seed: u64, lib: &str) -> (usize, std::vec::Vec<std::string::String>) 
 /// cfg's doing, not a body left out. Prints `CFG BODIES: 1 error (cfg false absent), 2 with it true; 0 unchecked notes`.
 #[test]
 fn a_cfg_false_body_is_absent_and_a_cfg_true_one_checked() {
-    let (errors, unchecked) = checked(51, ON_AND_OFF);
+    let (errors, unchecked) = checked(ON_AND_OFF);
     assert_eq!(errors, 1, "only the cfg-true body's E0308 prints; unchecked lines: {unchecked:?}");
     assert!(unchecked.is_empty(), "a body noted unchecked: {unchecked:?}");
-    let (control, control_unchecked) = checked(53, BOTH_ON);
+    let (control, control_unchecked) = checked(BOTH_ON);
     assert_eq!(control, 2, "control: with both predicates true both E0308 print; unchecked lines: {control_unchecked:?}");
     assert!(control_unchecked.is_empty(), "control: a body noted unchecked: {control_unchecked:?}");
     println!("CFG BODIES: {errors} error (cfg false absent), {control} with it true; {} unchecked notes", unchecked.len());
@@ -53,7 +53,7 @@ fn a_cfg_false_body_is_absent_and_a_cfg_true_one_checked() {
 /// must treat its items as `ENTRY_ABSENT`, never `ENTRY_UNLISTED`.
 #[test]
 fn a_file_level_inner_cfg_false_module_is_absent_not_unlisted() {
-    let io = Io::simulated(SimWorld::new(59, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", "pub mod off;\npub fn on(x: u8) -> u16 { x }\n");
     write(&io, "src/off.rs", "#![cfg(windows)]\npub const C: u8 = 1;\npub fn dead(x: u8) -> u16 { x }\n");
@@ -70,7 +70,7 @@ fn a_file_level_inner_cfg_false_module_is_absent_not_unlisted() {
 /// `test`-cut submodule rather than leaving its bodies `ownerless` (`NOT checked: types`).
 #[test]
 fn a_cfg_test_submodule_of_a_non_test_example_is_not_ownerless() {
-    let io = Io::simulated(SimWorld::new(61, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", "pub fn lib_ok() -> u8 { 1 }\n");
     write(&io, "examples/demo.rs", "#[cfg(test)]\n#[path = \"demo/sub.rs\"]\nmod sub;\nfn main() {}\n");

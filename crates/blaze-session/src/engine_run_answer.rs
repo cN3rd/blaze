@@ -26,7 +26,6 @@ use blaze_engine::last::{LastAnswer, LastError};
 use blaze_engine::pages::{Kept, PagesError};
 use blaze_engine::CellId;
 use blaze_ids::ContentId;
-use bstd::cx::Cx;
 
 use crate::engine_answer::Stored;
 use crate::engine_body_facts::Class;
@@ -202,7 +201,7 @@ impl Today for EngineAnswer<'_, '_, '_, '_> {
 }
 
 impl Answer for EngineAnswer<'_, '_, '_, '_> {
-    fn open(&mut self, cx: &Cx, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
         let record = self.records.record(name).map_err(|why| RunIdsError::EngineAnswer { name, why: LastError::Pages(why) })?;
         let Some(at) = record else {
             // No record: no row, or a row that keeps none; a refused page is told, not skipped.
@@ -214,7 +213,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
             let (key, units) = match self.units {
                 Some(cached) => cached,
                 None => {
-                    let held = match self.store.get(cx, at) {
+                    let held = match self.store.get(at) {
                         Ok(Some(held)) => held,
                         Ok(None) => return Err(RunIdsError::AnswerGone { name }),
                         Err(why) => return Err(RunIdsError::AnswerStore { name, why }),
@@ -229,7 +228,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
             }
             return units.visit(name, seen, refused);
         }
-        open_record(cx, &mut *self.store, name, at, seen)
+        open_record(&mut *self.store, name, at, seen)
     }
 
     fn skipped(&self, file: Name) -> bool {
@@ -238,7 +237,6 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
 
     fn body(
         &mut self,
-        cx: &Cx,
         check: Name,
         _tool: Tool,
         _known: Option<(ContentId, Name)>,
@@ -259,7 +257,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
         let record = self.records.record(check).map_err(|why| RunIdsError::EngineAnswer { name: check, why: LastError::Pages(why) })?;
         // A row with no facts record: never `Clean`.
         let Some(at) = record else { return Ok(Some(held)) };
-        let bytes = self.store.get(cx, at).map_err(|why| RunIdsError::AnswerStore { name: check, why })?;
+        let bytes = self.store.get(at).map_err(|why| RunIdsError::AnswerStore { name: check, why })?;
         let Some(bytes) = bytes else { return Err(RunIdsError::AnswerGone { name: check }) };
         // The facts are the record's PAYLOAD (the Bodies stage puts a plain drive record: its
         // head, then the facts bytes; engine_check.rs).

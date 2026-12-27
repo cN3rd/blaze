@@ -11,7 +11,7 @@ use blaze_own::Alloc;
 use blaze_own::cap::String;
 use blaze_tool_rt::guarded::format_into;
 use blaze_tool_rt::home::HomeRoot;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 pub use crate::source_io::ReadFileError;
 pub use crate::source_io::read_host_file_bytes as read_file_bytes;
@@ -681,17 +681,6 @@ fn sidecar_temp<'a>(sidecar_path: &str, pid: u32, alloc: Alloc<'a>) -> String {
     tmp
 }
 
-#[derive(Clone, Copy)]
-enum Ignore {
-    CleanupAfterFailure,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        "launcher-temp-cleanup: keep the staging failure when removing the failed temporary file also fails"
-    }
-}
-
 #[cfg(unix)]
 fn remove_staged(path: &str) -> Result<(), ReadFileError> {
     use rustix::fs::{self, AtFlags};
@@ -1344,7 +1333,7 @@ mod tests {
     #[test]
     fn jit_manifest_round_trips_and_refuses_corrupt_or_wrong_version() -> Result<(), std::string::String> {
         let alloc = blaze_own::testing::heap().alloc();
-        let frame = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other)
+        let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other)
             .map_err(|err| std::format!("frame: {err:?}"))?;
         let original = JitBuildManifest {
             blaze: "/opt/blaze/bin/blaze",

@@ -9,10 +9,10 @@
 //! the lines `tail: streamed peak P floor F; kept peak K` and `waiters: <a cause line>` (two).
 //! A child of main.rs's tests: its helpers are theirs. Every text here is made in a frame.
 
-use super::{
-    BUDGET, Frame, Io, Limits, MANIFEST, Path, SimWorld, TASK_FRAME, View, engine_lines, not_checked, print,
-    stdout, work, write,
-};
+use super::{MANIFEST, View, print, work};
+use crate::{engine_lines, not_checked};
+use super::engine_check_tests::{TestWorld, write};
+use blaze_mem::{Frame, Tag};
 
 /// Files, and findings a file: 4,000 findings, each at its own function.
 const FILES: usize = 40;
@@ -22,27 +22,27 @@ const FIXTURE: usize = 1 << 20;
 
 /// The fixture's frame.
 fn fixture() -> Frame {
-    Frame::with_reserve(FIXTURE, bstd::mem::Tag::Other).expect("the fixture's frame")
+    Frame::with_reserve(FIXTURE, Tag::Other).expect("the fixture's frame")
 }
 
 /// File `f`'s path.
-fn path_of(f: usize, frame: &Frame) -> bstd::mem::String<&Frame> {
+fn path_of(f: usize, frame: &Frame) -> blaze_own::String<&Frame> {
     blaze_own::text::format(frame, core::format_args!("src/f{f:02}.rs"))
 }
 
 /// One line of a file: a function, 15 bytes.
-fn function(k: usize, frame: &Frame) -> bstd::mem::String<&Frame> {
+fn function(k: usize, frame: &Frame) -> blaze_own::String<&Frame> {
     blaze_own::text::format(frame, core::format_args!("fn g{k:03}() {{}}\n"))
 }
 
 /// The [`FILES`] files of [`FINDINGS`] functions each, written in a fresh world.
-fn files() -> Io {
-    let io = Io::simulated(SimWorld::new(21, Limits::USUAL));
+fn files() -> TestWorld {
+    let io = TestWorld::new();
     let mut made = fixture();
     write(&io, "Cargo.toml", MANIFEST);
     for f in 0..FILES {
         made.reset();
-        let mut text = bstd::mem::String::new_in(&made);
+        let mut text = blaze_own::String::new_in(&made);
         for k in 0..FINDINGS {
             text.push_str(function(k, &made).as_str());
         }
@@ -56,10 +56,8 @@ fn files() -> Io {
 /// or `kept`: what it printed and what it counted.
 fn printed(kept: bool) -> (std::string::String, engine_lines::Tally) {
     let io = files();
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
+    let frame = Frame::new(Tag::Other).expect("the print frame");
+    let out = std::sync::Mutex::new(std::vec::Vec::new());
     let request = crate::engine_phase_mem::RequestMem::new().expect("the request's arena");
     let made = fixture();
     let mut lines = engine_lines::Lines::builder_in(request.shared());
@@ -73,14 +71,14 @@ fn printed(kept: bool) -> (std::string::String, engine_lines::Tally) {
             at += len;
         }
     }
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
     let Ok(lines) = lines.validated() else { panic!("invalid diagnostic fixture") };
     let tally = if kept {
-        print::with_frames_kept(|| engine_lines::print_all(&cx, &root, lines.blocks(), &mut shown, request.shared(), frame, &out))
+        print::with_frames_kept(|| engine_lines::print_all(io.root(), lines.blocks(), &mut shown, request.shared(), &frame, &out))
     } else {
-        engine_lines::print_all(&cx, &root, lines.blocks(), &mut shown, request.shared(), frame, &out)
+        engine_lines::print_all(io.root(), lines.blocks(), &mut shown, request.shared(), &frame, &out)
     };
-    (stdout(&io), tally.expect("printed"))
+    (std::string::String::from_utf8(out.into_inner().expect("output lock")).expect("printed UTF-8"), tally.expect("printed"))
 }
 
 /// STREAMED: 4,000 findings in 40 files are printed holding at most one file's work and one
@@ -91,7 +89,7 @@ fn printed(kept: bool) -> (std::string::String, engine_lines::Tally) {
 fn the_tail_holds_one_file_and_one_line() {
     let (streamed, tally) = printed(false);
     let held = tally.tail.held;
-    assert_eq!(bstd::int::idx(tally.listed), FILES * FINDINGS, "every finding listed once");
+    assert_eq!(usize::try_from(tally.listed).expect("fixture count fits usize"), FILES * FINDINGS, "every finding listed once");
     assert_eq!(streamed.matches("error[").count(), FILES * FINDINGS, "every finding drawn:\n{}", &streamed[..streamed.len().min(600)]);
     assert!(held.text > 0 && held.line > 0 && held.file >= held.text, "the floor is measured: {held:?}");
     assert!(held.peak <= held.floor(), "streamed, the frames hold at most one file's work and one line: {held:?}");
@@ -110,12 +108,10 @@ fn the_tail_holds_one_file_and_one_line() {
 /// (the old "4 task(s) not run: each waits on a task that failed").
 #[test]
 fn waiters_are_grouped_under_their_cause() -> Result<(), crate::CliError> {
-    let io = Io::simulated(SimWorld::new(22, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
+    let frame = Frame::new(Tag::Other).expect("the print frame");
+    let out = std::sync::Mutex::new(std::vec::Vec::new());
     let request = crate::engine_phase_mem::RequestMem::new().expect("the request's arena");
     let mut lines = engine_lines::Lines::builder_in(request.shared());
     let id = |n: u8| blaze_ids::ContentId([n; 32]);
@@ -124,14 +120,14 @@ fn waiters_are_grouped_under_their_cause() -> Result<(), crate::CliError> {
     let scope = |n: u8| blaze_drive::Name::new(blaze_drive::Kind::CrateScope, id(n));
     let body = blaze_drive::Name::new(blaze_drive::Kind::BodyCheck, id(3));
     lines.note(script, engine_lines::Class::Failure, b"the build script of a failed: no module");
-    lines.note(scope(1), engine_lines::Class::Waited, not_checked::waited::words(script, Some(("a", false)), frame).as_bytes());
-    lines.note(scope(2), engine_lines::Class::Waited, not_checked::waited::words(script, Some(("b", false)), frame).as_bytes());
-    lines.note(body, engine_lines::Class::Waited, not_checked::waited::words(scope(1), None, frame).as_bytes());
-    lines.note(scope(4), engine_lines::Class::Waited, not_checked::waited::words(lost, Some(("c", false)), frame).as_bytes());
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
+    lines.note(scope(1), engine_lines::Class::Waited, not_checked::waited::words(script, Some(("a", false)), &frame).as_bytes());
+    lines.note(scope(2), engine_lines::Class::Waited, not_checked::waited::words(script, Some(("b", false)), &frame).as_bytes());
+    lines.note(body, engine_lines::Class::Waited, not_checked::waited::words(scope(1), None, &frame).as_bytes());
+    lines.note(scope(4), engine_lines::Class::Waited, not_checked::waited::words(lost, Some(("c", false)), &frame).as_bytes());
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
     let lines = lines.validated()?;
-    let tally = engine_lines::print_all(&cx, &root, lines.blocks(), &mut shown, request.shared(), frame, &out).expect("printed");
-    let said = stdout(&io);
+    let tally = engine_lines::print_all(io.root(), lines.blocks(), &mut shown, request.shared(), &frame, &out).expect("printed");
+    let said = std::string::String::from_utf8(out.into_inner().expect("output lock")).expect("printed UTF-8");
     let grouped = "3 task(s) not run: each waits on a task that failed: the build script of a failed: no module; 2 crates not checked because of it (3 tasks in all): `a`, `b`";
     let unfiled = "which failed (its failure is not among these lines); 1 crate not checked because of it (1 task in all): `c`";
     assert!(said.contains(grouped), "the three under the script's failure, its reason once:\n{said}");

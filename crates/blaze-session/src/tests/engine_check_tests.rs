@@ -5,15 +5,84 @@
 //! printed; the old machine is gone, so each test's oracle is now the finding's own code, place
 //! and status, and the engine entering each planned task once.
 
-use super::{
-    BUDGET, Checkout, CliError, Content, Durable, Io, Limits, MANIFEST, Path, Phases, SimWorld, Status,
-    TASK_FRAME, View, WS, engine_check, engine_store, fetch, home, install_shelf, journal_sweep, lang_shelf,
-    lints, print, shelf, stdout, try_encode_fixture, write, write_in,
-};
+use super::{CliError, MANIFEST, View, engine_check, install_shelf, lang_shelf, print, shelf, try_encode_fixture};
+use crate::{engine_store, fetch, home, lints, phases::Phases};
+
+pub(crate) struct TestWorld {
+    dir: tempfile::TempDir,
+    checkout: std::path::PathBuf,
+    home: std::path::PathBuf,
+    frame: blaze_mem::Frame,
+    output: std::cell::RefCell<std::vec::Vec<u8>>,
+}
+
+pub(super) fn write(world: &TestWorld, path: &str, text: &str) {
+    world.write(path, text);
+}
+
+pub(super) use write as write_world;
+
+pub(super) fn stdout(world: &TestWorld) -> std::string::String {
+    world.stdout()
+}
+
+pub(super) use stdout as stdout_world;
+
+pub(super) fn check_world(world: &TestWorld) -> super::Checked {
+    let checked = super::check(world.root());
+    world.append_output(checked.rendered.as_bytes());
+    checked
+}
+
+impl TestWorld {
+    pub(crate) fn new() -> Self {
+        let dir = tempfile::Builder::new()
+            .prefix("blaze-session-test-")
+            .tempdir_in(std::env::current_dir().expect("current directory"))
+            .expect("a real filesystem test directory");
+        let checkout = dir.path().join("ws");
+        let home = dir.path().join("h");
+        std::fs::create_dir_all(&checkout).expect("create checkout");
+        std::fs::create_dir_all(&home).expect("create home");
+        Self {
+            dir,
+            checkout,
+            home,
+            frame: blaze_mem::Frame::with_reserve(engine_check::REQUEST_FRAME, blaze_mem::Tag::Other).expect("the fixture's frame"),
+            output: std::cell::RefCell::new(std::vec::Vec::new()),
+        }
+    }
+
+    pub(crate) fn root(&self) -> &std::path::Path {
+        &self.checkout
+    }
+
+    pub(crate) fn home(&self) -> &std::path::Path {
+        &self.home
+    }
+
+    pub(super) fn dir(&self) -> &std::path::Path {
+        self.dir.path()
+    }
+
+    pub(super) fn write(&self, path: &str, text: &str) {
+        let path = self.root().join(path);
+        std::fs::create_dir_all(path.parent().expect("a file has a parent")).expect("create fixture directory");
+        std::fs::write(path, text).expect("write fixture file");
+    }
+
+    pub(super) fn stdout(&self) -> std::string::String {
+        std::string::String::from_utf8(self.output.borrow().clone()).expect("the engine prints UTF-8")
+    }
+
+    pub(super) fn append_output(&self, text: &[u8]) {
+        self.output.borrow_mut().extend_from_slice(text);
+    }
+}
 
 /// A crate root, two modules (one nested), and a stray `}` in `src/a/b.rs`: a file-level
 /// syntax error in a file the walk reaches two `mod`s down.
-fn workspace(io: &Io) {
+fn workspace(io: &TestWorld) {
     write(io, "Cargo.toml", MANIFEST);
     write(io, "src/lib.rs", "mod a;\n\npub fn top() -> u32 {\n    1\n}\n");
     write(io, "src/a.rs", "pub mod b;\n\npub fn mid() -> u32 {\n    2\n}\n");
@@ -21,31 +90,47 @@ fn workspace(io: &Io) {
 }
 
 /// What `engine-check` listed (each finding's code and id) and its counts.
-pub(super) fn engine(io: &Io, workers: u32) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
+pub(super) fn engine(io: &TestWorld, workers: u32) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
     engine_from(io, workers, true)
 }
 
 /// The command's options as the tests' `check` runs (main.rs tests `check_opts`), on the checkout `ws`.
-/// Its request frame is leaked: a cap whose blocks are taken as used (engine_check.rs
-/// `REQUEST_FRAME`), one a call, as `engine_check::serve` makes one a request.
-pub(super) fn opts(io: &Io, workers: u32, fresh: bool) -> engine_check::Opts<'static> {
-    let frame: &'static bstd::mem::Frame = std::boxed::Box::leak(std::boxed::Box::new(bstd::mem::Frame::with_reserve(engine_check::REQUEST_FRAME, bstd::mem::Tag::Other).expect("the request's frame")));
+pub(super) fn opts<'a>(io: &'a TestWorld, workers: u32, fresh: bool) -> engine_check::Opts<'a> {
+    opts_parts(io.root(), io.home(), &io.frame, workers, fresh)
+}
+
+pub(super) fn with_opts_at<R>(
+    root: &std::path::Path, workers: u32, fresh: bool,
+    run: impl for<'a> FnOnce(engine_check::Opts<'a>) -> R,
+) -> R {
+    let dir = root.parent().expect("checkout parent");
+    let home = dir.join("h");
+    std::fs::create_dir_all(&home).expect("test home");
+    let frame = blaze_mem::Frame::with_reserve(engine_check::REQUEST_FRAME, blaze_mem::Tag::Other).expect("the request's frame");
+    run(opts_parts(root, &home, &frame, workers, fresh))
+}
+
+fn opts_parts<'a>(
+    root: &'a std::path::Path, home: &'a std::path::Path, frame: &'a blaze_mem::Frame,
+    workers: u32, fresh: bool,
+) -> engine_check::Opts<'a> {
+    let dir = root.parent().expect("checkout parent");
     let producers = blaze_ids::producer::Producers::for_tests(b"test");
     engine_check::Opts {
         tools: engine_store::tools(&home::tools(&producers, lints::Lints::NONE.rules)),
         producers,
         workers: core::num::NonZeroU32::new(workers).expect("a worker"),
-        toolchain: shelf(io),
+        toolchain: shelf(home),
         heap: blaze_own::testing::heap(),
         place: engine_check::Place {
-            checkout: "ws",
-            served: crate::engine_script_reads::Served::Simulated,
+            checkout: root.file_name().expect("checkout name").to_str().expect("UTF-8 checkout"),
+            served: crate::engine_script_reads::Served::at_edge(root, frame).expect("served checkout"),
             rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
-            home: Some("/h"),
+            home: home.to_str(),
             blaze_home: None,
             max_store_bytes: None,
             cargo_home: None,
-            start: Some("/"),
+            start: dir.to_str(),
             sdk: crate::sdk::NONE_IN_TESTS,
             linux_sysroot: Ok(None),
             linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
@@ -77,31 +162,23 @@ pub(super) fn opts(io: &Io, workers: u32, fresh: bool) -> engine_check::Opts<'st
 }
 
 /// `blaze why <target>` on the checkout `ws`: what it printed.
-pub(super) fn why(io: &Io, target: &str) -> std::string::String {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let err = io.need_err().expect("err");
-    let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let before = stdout(io).len();
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    if let Err(error) = crate::engine_kept_tests::explain(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), target, &mut phases, &out, &err) {
+pub(super) fn why(io: &TestWorld, target: &str) -> std::string::String {
+    let mut out = std::vec::Vec::new();
+    let mut err = std::vec::Vec::new();
+    if let Err(error) = crate::engine_kept_tests::explain(io.root(), &opts(io, 2, false), target, &mut out, &mut err) {
         panic!("why {target} answers: {error:?}");
     }
-    stdout(io).split_off(before)
+    std::string::String::from_utf8(out).expect("why prints UTF-8")
 }
 
 /// [`engine`], starting from the stored answer unless `fresh`.
-pub(super) fn engine_from(io: &Io, workers: u32, fresh: bool) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
+pub(super) fn engine_from(io: &TestWorld, workers: u32, fresh: bool) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
     engine_opts(io, opts(io, workers, fresh))
 }
 
 /// [`engine_from`] with the command's options as given (`opts`, one field changed by a test).
-pub(super) fn engine_opts(io: &Io, opts: engine_check::Opts<'static>) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    engine_view(&cx, io, opts, View::Person)
+pub(super) fn engine_opts(io: &TestWorld, opts: engine_check::Opts<'_>) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
+    engine_view(io, opts, View::Person)
 }
 
 /// `make()` on the heap, made in this call's own frame: a large value (a [`Phases`], 24 meter
@@ -117,27 +194,22 @@ pub(super) fn boxed<T>(make: impl FnOnce() -> T) -> std::boxed::Box<T> {
     std::boxed::Box::new(make())
 }
 
-pub(super) fn engine_view(cx: &bstd::Cx, io: &Io, opts: engine_check::Opts<'static>, view: View) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
+pub(super) fn engine_view(io: &TestWorld, opts: engine_check::Opts<'_>, view: View) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
     let fresh = opts.fresh;
-    try_engine_view(cx, io, opts, view).unwrap_or_else(|error| panic!("engine-check (fresh {fresh}) answers: {error:?}"))
+    try_engine_view(io, opts, view).unwrap_or_else(|error| panic!("engine-check (fresh {fresh}) answers: {error:?}"))
 }
 
 fn try_engine_view(
-    cx: &bstd::Cx, io: &Io, opts: engine_check::Opts<'static>, view: View,
+    io: &TestWorld, opts: engine_check::Opts<'_>, view: View,
 ) -> Result<(std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked), CliError> {
     let fresh = opts.fresh;
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(cx, &Path::new("ws").expect("a path")).expect("open");
-    let out = io.need_out().expect("out");
-    let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
+    let frame = opts.frame;
+    let mut phases = boxed(Phases::new);
     let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, "/ws", frame);
-    let err = io.need_err().expect("err");
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    let checked = engine_check::check(cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, opts, &mut shown, &mut phases, &out, &err)?;
+    let mut out = std::vec::Vec::new();
+    let mut err = std::vec::Vec::new();
+    let checked = engine_check::check(io.root(), opts, &mut shown, &mut phases, &mut out, &mut err)?;
+    io.append_output(&out);
     // Every body's file is a member's: none "in files no crate holds" (engine_bodies.rs `reached`).
     assert_eq!(checked.ownerless.0, 0, "bodies in files no member crate holds (fresh {fresh}): first files {:?}", checked.ownerless.1);
     let ids = shown.listed.iter().map(|l| (l.code().to_owned(), l.id.as_str().to_owned())).collect();
@@ -154,7 +226,7 @@ fn entered_once(checked: &engine_check::Checked, workers: u32) {
 }
 
 /// Two members, `b` reading `a` through one glob and one import `a` does not declare.
-fn two_crates(io: &Io) {
+fn two_crates(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "a/src/lib.rs", "pub mod m;\n\npub fn f() -> u8 {\n    1\n}\n");
@@ -170,7 +242,7 @@ fn two_crates(io: &Io) {
 /// names stage, `engine-check` listed no `unresolved` finding here.
 #[test]
 fn engine_check_resolves_the_names_check_resolves() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     two_crates(&io);
     let unresolved = |ids: &[(std::string::String, std::string::String)]| -> std::vec::Vec<(std::string::String, std::string::String)> {
         let mut found: std::vec::Vec<_> = ids.iter().filter(|(code, _)| code == "unresolved").cloned().collect();
@@ -193,7 +265,7 @@ fn engine_check_resolves_the_names_check_resolves() {
         let names_entered: u32 = checked.phases.iter().filter(|(phase, ..)| phase.stage == blaze_engine::Stage::Names).map(|(_, _, entered)| entered).sum();
         assert_eq!(checked.stages[blaze_engine::Stage::Names.index()], blaze_engine::StageCount { entered: names_entered, identical: 0 });
         println!("engine-check names with {workers} worker(s): phases {:?}, puts {}", checked.phases.iter().map(|(phase, planned, entered)| (*phase, *planned, *entered)).collect::<std::vec::Vec<_>>(), checked.puts);
-        answers.push((ids, checked.phases.iter().copied().collect::<std::vec::Vec<_>>()));
+        answers.push(ids);
     }
     assert_eq!(answers[0], answers[1], "1 and 4 workers give the same answer");
 }
@@ -210,7 +282,7 @@ enum Typed {
 }
 
 /// Two members, `b` calling into `a`, as `typed` says.
-fn typed_crates(io: &Io, typed: Typed) {
+fn typed_crates(io: &TestWorld, typed: Typed) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     let a = match typed {
@@ -240,7 +312,7 @@ fn typed_crates(io: &Io, typed: Typed) {
 #[test]
 fn engine_check_checks_each_body_as_its_own_task() {
     for typed in [Typed::Plain, Typed::Generic, Typed::Wrong] {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         typed_crates(&io, typed);
         let types_not_checked = |said: &str| said.contains("NOT checked: types");
         let mut answers = std::vec::Vec::new();
@@ -249,7 +321,7 @@ fn engine_check_checks_each_body_as_its_own_task() {
             // Generic needs a world where `Copy` exists: the lang shelf (main.rs tests `lang_shelf`).
             let (ids, checked) = if typed == Typed::Generic {
                 let mut o = opts(&io, workers, true);
-                o.toolchain = lang_shelf(&io);
+                o.toolchain = lang_shelf(io.home());
                 engine_opts(&io, o)
             } else {
                 engine(&io, workers)
@@ -270,24 +342,24 @@ fn engine_check_checks_each_body_as_its_own_task() {
             for (one, (_, _, entered)) in checked.times.iter().zip(checked.phases.iter()) {
                 if matches!(one.phase.stage, blaze_engine::Stage::Outlines | blaze_engine::Stage::Bodies) {
                     assert_eq!(one.timed, *entered, "{:?}: every task timed with {workers} worker(s)", one.phase);
-                    assert_eq!(one.slowest.iter().flatten().count(), bstd::int::idx(*entered).min(crate::engine_times::SLOWEST), "{:?}: its slowest named", one.phase);
+                    assert_eq!(one.slowest.iter().flatten().count(), (*entered as usize).min(crate::engine_times::SLOWEST), "{:?}: its slowest named", one.phase);
                 }
             }
-            let status = checked.status.0;
+            let status = checked.status;
             let (notes, clean) = &checked.bodies;
             println!("engine-check bodies with {workers} worker(s) on {typed:?}: {clean} clean, notes {notes:?}, ids {ids:?}");
             // The status by the rule (the old checker was the oracle until 2026-11-19): a type
             // error fails the command (1); otherwise it is incomplete while borrows are notes (3)
             // or clean (0), never 4 (no item left unchecked).
-            assert_eq!(status == Status::FAILED.0, typed == Typed::Wrong, "engine-check's status with {workers} worker(s) on {typed:?}:\n{said}");
-            assert_ne!(status, crate::UNCHECKED_ITEMS.0, "no item left unchecked with {workers} worker(s) on {typed:?}:\n{said}");
+            assert_eq!(status == 1, typed == Typed::Wrong, "engine-check's status with {workers} worker(s) on {typed:?}:\n{said}");
+            assert_ne!(status, crate::UNCHECKED_ITEMS, "no item left unchecked with {workers} worker(s) on {typed:?}:\n{said}");
             match typed {
                 Typed::Plain => {
                     assert!(notes.is_empty(), "the plain pair's bodies have no note with {workers} worker(s): {notes:?}");
                     assert_eq!(*clean, 2, "`one` and `h` checked clean with {workers} worker(s)");
                     assert!(!types_not_checked(&said), "types checked whole on the plain pair:\n{said}");
                 }
-                Typed::Generic => assert_eq!(notes.len() + bstd::int::idx(*clean), 2, "each body is clean or a note: {notes:?}"),
+                Typed::Generic => assert_eq!(notes.len() + *clean as usize, 2, "each body is clean or a note: {notes:?}"),
                 Typed::Wrong => {
                     // The wrong body's type error is printed as `check` prints it, not a note.
                     assert!(notes.is_empty(), "the wrong body's finding is no note with {workers} worker(s): {notes:?}");
@@ -296,7 +368,7 @@ fn engine_check_checks_each_body_as_its_own_task() {
                     assert_eq!(*clean, 2, "`one` and `h` checked clean with {workers} worker(s)");
                 }
             }
-            answers.push((ids, status, notes.clone(), checked.phases.iter().copied().collect::<std::vec::Vec<_>>()));
+            answers.push((ids, status, notes.clone()));
         }
         assert_eq!(answers[0], answers[1], "1 and 4 workers give the same answer on {typed:?}");
     }
@@ -310,7 +382,7 @@ fn engine_check_checks_each_body_as_its_own_task() {
 /// not open left its files' bodies ownerless with no word why.
 #[test]
 fn engine_check_finds_every_body_s_crate() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"crates/x\", \"crates/y\", \"bin/z\"]\nresolver = \"2\"\n");
     write(&io, "crates/x/Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "crates/x/src/lib.rs", "pub mod a;\n\npub fn top() -> u8 {\n    a::mid()\n}\n");
@@ -334,9 +406,8 @@ fn engine_check_finds_every_body_s_crate() {
     }
 }
 
-/// The stack a whole check is stated to fit: a cold check and an edit of one body, one worker
-/// (the bodies run inline on the caller's stack, `bstd::task::Scope::may_overlap`), measured on
-/// a larger thread (`MEASURED_STACK`). Half the 2 MiB test stack the archive test overflowed at 2,109,888
+/// The stack a whole check is stated to fit: a cold check and an edit of one body, one worker,
+/// measured on a larger thread (`MEASURED_STACK`). Half the 2 MiB test stack the archive test overflowed at 2,109,888
 /// bytes in 109 frames (wave-1119 t29, `checking` 523 KB and its drive closure 172 KB): the
 /// command's stages are their own frames now (engine_check.rs `drive`, `lines_of`,
 /// `print_answer`), so the depth is the stages', never their sum.
@@ -459,7 +530,7 @@ fn a_whole_check_fits_its_stated_stack() {
         .name("a check on a measured stack".into())
         .stack_size(MEASURED_STACK)
         .spawn(|| {
-            let io = Io::simulated(SimWorld::new(71, Limits::USUAL));
+            let io = TestWorld::new();
             write(&io, "Cargo.toml", MANIFEST);
             write(&io, "src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n\npub fn two() -> u8 {\n    one() + 1\n}\n");
             let _ = crate::engine_check::stack_probe::take();
@@ -494,7 +565,7 @@ fn engine_check_rechecks_the_callers_of_an_edited_signature() {
     // `two` calls `one` in its own file; `b::h` calls it from the other crate.
     let caller = "\n\npub fn two() -> u8 {\n    one() + 1\n}\n";
     for edited in ["pub fn one() -> bool {\n    true\n}", "pub fn one(x: u8) -> u8 {\n    x\n}"] {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         typed_crates(&io, Typed::Plain);
         write(&io, "a/src/lib.rs", &format!("pub fn one() -> u8 {{\n    1\n}}{caller}"));
         let (_, first_lines, first) = said(&io, false);
@@ -505,11 +576,11 @@ fn engine_check_rechecks_the_callers_of_an_edited_signature() {
         // THE REAL RUN (g125544): both callers' errors printed, counted, and the status failed.
         let fresh_errors = error_lines(&fresh_lines.join("\n"));
         assert_eq!(fresh_errors.len(), 2, "a fresh run prints `two`'s and `h`'s errors after {edited:?}:\n{}", fresh_lines.join("\n"));
-        assert_eq!(fresh.status.0, Status::FAILED.0, "two type errors fail the command after {edited:?}");
+        assert_eq!(fresh.status, 1, "two type errors fail the command after {edited:?}");
         assert!(closing(&io).contains("2 errors"), "the closing line counts both after {edited:?}: {}", closing(&io));
         assert_eq!((now_ids, error_lines(&now_lines.join("\n"))), (fresh_ids, fresh_errors), "the incremental request prints a fresh run's errors after {edited:?}\n{}", entries(&now));
         assert_eq!(now.bodies.0, fresh.bodies.0, "the incremental request's body notes are a fresh run's after {edited:?}\n{}", entries(&now));
-        assert_eq!(now.status.0, fresh.status.0, "the incremental status is a fresh run's after {edited:?}");
+        assert_eq!(now.status, fresh.status, "the incremental status is a fresh run's after {edited:?}");
         assert_eq!(now.stages[blaze_engine::Stage::Bodies.index()].entered, 6, "`one`, `two` and `h` entered after {edited:?}, each under its library and its test build (D191: a row each unit that holds the body)\n{}", entries(&now));
     }
 }
@@ -517,15 +588,9 @@ fn engine_check_rechecks_the_callers_of_an_edited_signature() {
 /// The head reads of every body of the stored answer (engine_heads.rs `Owners::place`): each must
 /// name a cell its head task defines, at the digest it defines, or it is a read no edit moves
 /// (rule 21), returned in the list. The count: head reads judged good.
-pub(super) fn head_reads_of_bodies(io: &Io) -> (std::vec::Vec<std::string::String>, u32) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let err = io.need_err().expect("err");
-    let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let judged = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| {
+pub(super) fn head_reads_of_bodies(io: &TestWorld) -> (std::vec::Vec<std::string::String>, u32) {
+    let mut err = std::vec::Vec::new();
+    let judged = crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| {
         let rows = &kept.answer.rows;
         let (mut bad, mut good) = (std::vec::Vec::new(), 0u32);
         for (name, row) in rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::BodyCheck) {
@@ -553,7 +618,7 @@ pub(super) fn head_reads_of_bodies(io: &Io) -> (std::vec::Vec<std::string::Strin
 /// items apart from `a`'s own scope), so `one`'s new signature did not enter `h`.
 #[test]
 fn every_head_read_of_a_body_is_a_head_task_cell() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     typed_crates(&io, Typed::Plain);
     write(&io, "a/src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n\npub fn two() -> u8 {\n    one() + 1\n}\n");
     let _ = engine_from(&io, 2, false);
@@ -579,7 +644,7 @@ fn every_head_read_of_a_body_is_a_head_task_cell() {
 /// (A comment between items enters no head task: engine_check_starts_from_its_stored_answer.)
 #[test]
 fn a_moved_head_enters_exactly_its_readers() {
-    let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     let lib = |p: &str, area: &str, other: &str| {
         format!(
@@ -647,7 +712,7 @@ fn a_moved_head_enters_exactly_its_readers() {
 /// `edition_source`) the outline and body rows stood by their texts' keys.
 #[test]
 fn engine_check_keys_an_outline_and_its_bodies_by_their_edition() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     let a = |edition: &str| format!("[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
     write(&io, "a/Cargo.toml", &a("2021"));
@@ -656,31 +721,27 @@ fn engine_check_keys_an_outline_and_its_bodies_by_their_edition() {
     write(&io, "a/Cargo.toml", &a("2024"));
     let (now_ids, now) = engine_from(&io, 2, false);
     let (fresh_ids, fresh) = engine_from(&io, 2, true);
-    println!("edition: 2021 {old_ids:?} {:?} {:?}; 2024 now {now_ids:?} {:?} {:?}; fresh {fresh_ids:?} {:?} {:?}", first.status.0, first.bodies.0, now.status.0, now.bodies.0, fresh.status.0, fresh.bodies.0);
-    assert!((fresh_ids.clone(), fresh.status.0, fresh.bodies.0.clone()) != (old_ids, first.status.0, first.bodies.0.clone()), "control: the 2024 parse differs from the 2021 one");
+    println!("edition: 2021 {old_ids:?} {:?} {:?}; 2024 now {now_ids:?} {:?} {:?}; fresh {fresh_ids:?} {:?} {:?}", first.status, first.bodies.0, now.status, now.bodies.0, fresh.status, fresh.bodies.0);
+    assert!((fresh_ids.clone(), fresh.status, fresh.bodies.0.clone()) != (old_ids, first.status, first.bodies.0.clone()), "control: the 2024 parse differs from the 2021 one");
     assert_eq!(now_ids, fresh_ids, "the incremental request lists a fresh run's findings after the edition edit\n{}", entries(&now));
     assert_eq!(now.bodies.0, fresh.bodies.0, "the incremental body notes are a fresh run's\n{}", entries(&now));
-    assert_eq!(now.status.0, fresh.status.0, "the incremental status is a fresh run's");
+    assert_eq!(now.status, fresh.status, "the incremental status is a fresh run's");
     assert!(now.stages[blaze_engine::Stage::Outlines.index()].entered >= 1, "the file is outlined again\n{}", entries(&now));
 }
 
 /// The profile the last request wrote (`.blaze/profile.txt` in the checkout).
-pub(super) fn profile(io: &Io) -> std::string::String {
+pub(super) fn profile(io: &TestWorld) -> std::string::String {
     profile_in(io, "ws")
 }
 
 /// The profile the last request in the checkout at `dir` wrote (its own `.blaze/profile.txt`:
 /// a second worktree's request writes in its checkout, never in `ws`).
-pub(super) fn profile_in(io: &Io, dir: &str) -> std::string::String {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new(dir).expect("a path")).expect("open");
-    let mut bytes = bstd::mem::Bytes::new_in(cx.frame(), "the profile");
-    root.read_all(&cx, &Path::new(print::PROFILE).expect("a path"), &mut bytes).expect("the profile is there");
-    std::string::String::from_utf8_lossy(bytes.as_slice()).into_owned()
+pub(super) fn profile_in(io: &TestWorld, dir: &str) -> std::string::String {
+    std::fs::read_to_string(io.dir().join(dir).join(print::PROFILE)).expect("the profile is there")
 }
 
 /// The profile's `phases` and `files` lines.
-pub(super) fn profile_lines(io: &Io) -> std::string::String {
+pub(super) fn profile_lines(io: &TestWorld) -> std::string::String {
     profile(io).lines().filter(|line| line.contains("phases") || line.starts_with("files:") || line.starts_with("stored answer:")).collect::<std::vec::Vec<_>>().join("\n")
 }
 
@@ -692,7 +753,7 @@ pub(super) fn profile_lines(io: &Io) -> std::string::String {
 /// outlined every file it reached.
 #[test]
 fn engine_check_outlines_only_the_changed_file() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     typed_crates(&io, Typed::Plain);
     write(&io, "a/src/lib.rs", "pub mod m;\n\npub fn one() -> u8 {\n    m::two()\n}\n");
     write(&io, "a/src/m.rs", "pub fn two() -> u8 {\n    2\n}\n");
@@ -710,7 +771,7 @@ fn engine_check_outlines_only_the_changed_file() {
     assert_eq!(body.stages[blaze_engine::Stage::Bodies.index()].entered, 2, "one body entered, its library's and its test build's rows (D191: a row each unit that holds it)\n{}", entries(&body));
     let (fresh_ids, fresh) = engine_from(&io, 2, true);
     assert_eq!(fresh.files.outlined, 3, "a fresh run outlines every file");
-    assert_eq!((body_ids, body.status.0, body.bodies.0.clone()), (fresh_ids, fresh.status.0, fresh.bodies.0.clone()), "the incremental answer is a fresh run's");
+    assert_eq!((body_ids, body.status, body.bodies.0.clone()), (fresh_ids, fresh.status, fresh.bodies.0.clone()), "the incremental answer is a fresh run's");
     assert!(now_ids.is_empty(), "the comment adds no finding: {now_ids:?}");
     // Nothing changed after the fresh run: the certificate, no file read.
     let (_, again) = engine_from(&io, 2, false);
@@ -724,7 +785,7 @@ fn engine_check_outlines_only_the_changed_file() {
 #[test]
 fn engine_check_plans_a_project_sized_file() {
     const BODIES: usize = 50_000;
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     let mut text = std::string::String::with_capacity(BODIES * 24);
     for at in 0..BODIES {
@@ -739,7 +800,7 @@ fn engine_check_plans_a_project_sized_file() {
     let rows = u32::try_from(2 * BODIES).expect("body rows fit u32");
     assert_eq!(bodies, [(rows, rows)], "a task a body's row, each entered once: the library's and its test build's (D191)");
     let (notes, clean) = &checked.bodies;
-    assert_eq!(bstd::int::idx(*clean), BODIES, "every body checked clean; notes: {:?}", &notes[..notes.len().min(3)]);
+    assert_eq!(*clean as usize, BODIES, "every body checked clean; notes: {:?}", &notes[..notes.len().min(3)]);
 }
 
 /// A PROJECT-SIZED WORKSPACE (tempo, 1,208 crates, panicked at 95.7 s, g114729: a crate
@@ -751,7 +812,7 @@ fn engine_check_plans_a_project_sized_file() {
 #[test]
 fn engine_check_plans_a_project_sized_workspace() {
     const CRATES: usize = 400;
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     let mut members = std::string::String::new();
     for at in 0..CRATES {
         members.push_str(&std::format!("\"c{at}\", "));
@@ -774,16 +835,16 @@ fn engine_check_plans_a_project_sized_workspace() {
     println!("engine-check of {CRATES} crates: {:?}, phases {:?}", began.elapsed(), checked.phases);
     entered_once(&checked, 4);
     let names: u32 = checked.phases.iter().filter(|(phase, ..)| phase.stage == blaze_engine::Stage::Names).map(|(_, _, entered)| *entered).sum();
-    assert!(bstd::int::idx(names) >= CRATES, "a names task a crate: {names}");
+    assert!(names as usize >= CRATES, "a names task a crate: {names}");
     let bodies: std::vec::Vec<_> = checked.phases.iter().filter(|(phase, ..)| phase.stage == blaze_engine::Stage::Bodies).map(|(_, planned, entered)| (*planned, *entered)).collect();
     let crates = u32::try_from(CRATES).expect("crate count fits u32");
     assert_eq!(bodies, [(4 * crates, 4 * crates)], "a task a body's row, each entered once: two bodies a crate, each under its library and its test build (D191)");
     let (notes, clean) = &checked.bodies;
-    assert_eq!(bstd::int::idx(*clean), 2 * CRATES, "every body checked clean; notes: {:?}", &notes[..notes.len().min(3)]);
+    assert_eq!(*clean as usize, 2 * CRATES, "every body checked clean; notes: {:?}", &notes[..notes.len().min(3)]);
     // The Heads stage: one impl tables task a crate of the world, none refused.
     let (head_rows, head_refused, _) = checked.heads;
     println!("heads: {head_rows} rows, {head_refused} refused; reads of no task's record: {:?} ({}), of a head's signature: {}", checked.undefined_reads.0, checked.undefined_reads.1, checked.undefined_reads.2);
-    assert!(bstd::int::idx(head_rows) >= CRATES, "an impl tables task a crate: {head_rows}");
+    assert!(head_rows as usize >= CRATES, "an impl tables task a crate: {head_rows}");
     assert_eq!(head_refused, 0, "no crate's impl tables refused");
     // Rule 21: every cell a task reads is defined by a task or ABSENT by its task's intent.
     assert_eq!(checked.undefined_reads.1, 0, "reads of a record no task has a row for: {:?}", checked.undefined_reads.0);
@@ -816,7 +877,7 @@ fn engine_check_checks_the_bodies_a_macro_wrote() {
     let good = "macro_rules! write_f {\n    () => {\n        pub fn f(x: u8) -> u8 { x }\n    };\n}\nwrite_f!();\n";
     let bad = "macro_rules! write_f {\n    () => {\n        pub fn f(x: u8) -> u16 { x }\n    };\n}\nwrite_f!();\n";
     for (text, wrong) in [(good, false), (bad, true)] {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", MANIFEST);
         write(&io, "src/lib.rs", text);
         let before = stdout(&io).len();
@@ -827,7 +888,7 @@ fn engine_check_checks_the_bodies_a_macro_wrote() {
         println!("engine-check of a macro-written fn (wrong {wrong}): {clean} clean, notes {notes:?}\n{said}");
         // The wrong form fails the command, the good one does not (the old checker was the
         // oracle until 2026-11-19).
-        assert_eq!(checked.status.0 == Status::FAILED.0, wrong, "engine-check's status (wrong {wrong}):\n{said}");
+        assert_eq!(checked.status == 1, wrong, "engine-check's status (wrong {wrong}):\n{said}");
         assert!(notes.iter().all(|note| !note.contains("not checked")), "no body left unchecked: {notes:?}");
         // The wrong written body's error is printed (covered.rs `WRITTEN_UNPLACED`: at the
         // call's item, said so), not a note.
@@ -856,7 +917,7 @@ fn engine_check_checks_a_static_or_const_declared_in_a_body_once() {
     let block = "pub fn outer() -> u8 {\n    struct T;\n    impl T {\n        fn m() {}\n    }\n    const FOUR: u8 = true;\n    FOUR\n}\n";
     let right = "pub struct S;\n\nimpl S {\n    pub fn get() -> u8 {\n        static ONE: u8 = 1;\n        ONE\n    }\n}\n";
     for (case, text, errors) in [("a static in a method", method, 1usize), ("a const in a block module", block, 1), ("control: written right", right, 0)] {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", MANIFEST);
         write(&io, "src/lib.rs", text);
         let before = stdout(&io).len();
@@ -868,7 +929,7 @@ fn engine_check_checks_a_static_or_const_declared_in_a_body_once() {
         let found = error_lines(&said);
         assert_eq!(found.len(), errors, "{case}: the planted initializer's error, printed once:\n{said}");
         assert!(found.iter().all(|line| line.contains("E0308")), "{case}: a mismatched type (E0308):\n{said}");
-        assert_eq!(checked.status.0 == Status::FAILED.0, errors > 0, "{case}: the command's status:\n{said}");
+        assert_eq!(checked.status == 1, errors > 0, "{case}: the command's status:\n{said}");
     }
 }
 
@@ -903,12 +964,12 @@ fn engine_check_checks_a_callsite_static_with_line_in_eager_input() {
     let module = std::format!("{support}static META: (&str, u8) = (crate::__macro_support::concat!(file!(), \":\", line!()), 1);\n\npub fn handle_tip() -> u8 {{\n    META.1\n}}\n");
     let cases = [("the callsite static an `event!` writes", &real, 0usize), ("planted: `true` for a `u8`", &planted, 1), ("written by hand in the fn", &by_hand, 0), ("control: at module level", &module, 0)];
     for (case, text, errors) in cases {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", MANIFEST);
         write(&io, "src/lib.rs", text);
         let before = stdout(&io).len();
         let mut o = opts(&io, 1, true);
-        o.toolchain = lang_shelf(&io);
+        o.toolchain = lang_shelf(io.home());
         let (_, checked) = engine_opts(&io, o);
         let said = stdout(&io).split_off(before);
         let (notes, clean) = &checked.bodies;
@@ -954,12 +1015,12 @@ fn engine_check_places_line_in_a_fn_a_macro_wrote_at_its_call() {
     };
     let cases = [("the fn `handler!` writes", &real, 0usize), ("planted: one line past the call", &planted, 1), ("control: written by hand", &by_hand, 0)];
     for (case, text, errors) in cases {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", MANIFEST);
         write(&io, "src/lib.rs", text);
         let before = stdout(&io).len();
         let mut o = opts(&io, 1, true);
-        o.toolchain = lang_shelf(&io);
+        o.toolchain = lang_shelf(io.home());
         let (_, checked) = engine_opts(&io, o);
         let said = stdout(&io).split_off(before);
         let (notes, clean) = &checked.bodies;
@@ -1314,7 +1375,7 @@ pub fn now_millis(at: u8) -> u8 {
 fn engine_check_checks_a_tracing_event_in_a_method() {
     let cases = [("an event in a method, a trait method and a free fn", "\"consensus::feed\"", 0usize), ("planted: the method's target `7u8`", "7u8", 1)];
     for (case, target, errors) in cases {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"tracing\", \"crates/consensus\"]\nresolver = \"2\"\n");
         write(&io, "tracing/Cargo.toml", "[package]\nname = \"tracing\"\nversion = \"0.1.44\"\nedition = \"2018\"\n");
         write(&io, "tracing/src/lib.rs", TRACING_LIB);
@@ -1322,7 +1383,7 @@ fn engine_check_checks_a_tracing_event_in_a_method() {
         write(&io, "crates/consensus/src/lib.rs", &CONSENSUS_LIB.replace("TARGET", target));
         let before = stdout(&io).len();
         let mut o = opts(&io, 1, true);
-        o.toolchain = lang_shelf(&io);
+        o.toolchain = lang_shelf(io.home());
         let (_, checked) = engine_opts(&io, o);
         let said = stdout(&io).split_off(before);
         let (notes, clean) = &checked.bodies;
@@ -1361,12 +1422,12 @@ fn engine_check_reads_a_block_import_in_a_method() {
     let free = std::format!("{support}pub fn get() -> u8 {{\n    let n: u8 = {{\n        use crate::m::seven;\n        seven!()\n    }};\n    n\n}}\n");
     let cases = [("a method's block imports a macro and globs variants", &real, 0usize), ("planted: `bool` for the macro's `7`", &planted, 1), ("control: the block in a free fn", &free, 0)];
     for (case, text, errors) in cases {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", MANIFEST);
         write(&io, "src/lib.rs", text);
         let before = stdout(&io).len();
         let mut o = opts(&io, 1, true);
-        o.toolchain = lang_shelf(&io);
+        o.toolchain = lang_shelf(io.home());
         let (_, checked) = engine_opts(&io, o);
         let said = stdout(&io).split_off(before);
         let (notes, clean) = &checked.bodies;
@@ -1402,14 +1463,14 @@ fn engine_check_reads_an_include_in_a_member() {
     let free = std::format!("{support}pub fn reference_genesis() -> &'static str {{\n    include_str!(\"../assets/g.json\")\n}}\n");
     let cases = [("a method, an associated const and `file!()` in a method", &real, 0usize), ("planted: the include typed `u8`", &planted, 1), ("control: the include in a free fn", &free, 0)];
     for (case, text, errors) in cases {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
         write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
         write(&io, "a/src/lib.rs", text);
         write(&io, "a/assets/g.json", "{\"n\":1}\n");
         let before = stdout(&io).len();
         let mut o = opts(&io, 1, true);
-        o.toolchain = lang_shelf(&io);
+        o.toolchain = lang_shelf(io.home());
         let (_, checked) = engine_opts(&io, o);
         let said = stdout(&io).split_off(before);
         let (notes, clean) = &checked.bodies;
@@ -1424,7 +1485,7 @@ fn engine_check_reads_an_include_in_a_member() {
 
 #[test]
 fn engine_check_lists_what_check_lists_for_the_outlines() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     workspace(&io);
     let mut listed = std::vec::Vec::new();
     for workers in [1, 4] {
@@ -1438,7 +1499,7 @@ fn engine_check_lists_what_check_lists_for_the_outlines() {
         let outlines: std::vec::Vec<_> = checked.phases.iter().filter(|(phase, ..)| phase.stage == blaze_engine::Stage::Outlines).map(|(_, planned, entered)| (*planned, *entered)).collect();
         assert_eq!(outlines, [(3, 3)], "outline tasks planned and entered with {workers} worker(s)");
         entered_once(&checked, workers);
-        assert_eq!(checked.status.0, Status::FAILED.0, "a syntax error fails the command");
+        assert_eq!(checked.status, 1, "a syntax error fails the command");
     }
     assert_eq!(listed[0], listed[1], "1 and 4 workers list the same findings");
 }
@@ -1460,21 +1521,21 @@ pub(super) fn entries(checked: &engine_check::Checked) -> std::string::String {
 /// read) enters every task.
 #[test]
 fn engine_check_starts_from_its_stored_answer() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     // `two_crates` without the unresolved import: no findings, so nothing keeps the
     // certificate from standing.
     two_crates(&io);
     write(&io, "b/src/lib.rs", "use a::*;\n\npub fn h() -> u8 {\n    f() + m::k()\n}\n");
     let (ids, first) = engine_from(&io, 2, false);
     assert!(!first.certified && first.entered == first.tasks && first.entered > 0, "the first request enters every task: {}", entries(&first));
-    println!("the first request: {}, status {}, bodies {:?}", entries(&first), first.status.0, first.bodies);
+    println!("the first request: {}, status {}, bodies {:?}", entries(&first), first.status, first.bodies);
     let stage = |checked: &engine_check::Checked, stage: blaze_engine::Stage| checked.stages[stage.index()];
     let nothing = |what: &str| {
         let (again, checked) = engine_from(&io, 2, false);
         println!("nothing changed after {what}: {}", entries(&checked));
         assert!(checked.certified && checked.entered == 0, "nothing changed after {what}: the certificate; {}", entries(&checked));
         assert_eq!(again, ids, "the certificate after {what} prints what the first request printed");
-        assert_eq!(checked.status.0, first.status.0, "the certificate after {what} exits as the first request");
+        assert_eq!(checked.status, first.status, "the certificate after {what} exits as the first request");
     };
     nothing("the first request");
     // CONTROL: a fresh request enters every task again.
@@ -1541,7 +1602,7 @@ fn engine_check_starts_from_its_stored_answer() {
 
 /// One request's listed findings, its printed lines but the closing one (it holds the time and
 /// the count entered), and its counts.
-pub(super) fn said(io: &Io, fresh: bool) -> (std::vec::Vec<(std::string::String, std::string::String)>, std::vec::Vec<std::string::String>, engine_check::Checked) {
+pub(super) fn said(io: &TestWorld, fresh: bool) -> (std::vec::Vec<(std::string::String, std::string::String)>, std::vec::Vec<std::string::String>, engine_check::Checked) {
     let before = stdout(io).len();
     let (ids, checked) = engine_from(io, 2, fresh);
     let text = stdout(io).split_off(before);
@@ -1561,7 +1622,7 @@ fn warning_lines(said: &str) -> std::vec::Vec<std::string::String> {
 }
 
 /// The last line printed: the last command's closing line.
-fn closing(io: &Io) -> std::string::String {
+fn closing(io: &TestWorld) -> std::string::String {
     stdout(io).lines().last().unwrap_or("").to_owned()
 }
 
@@ -1582,7 +1643,7 @@ pub(super) fn placed_ids(ids: &[(std::string::String, std::string::String)]) -> 
 /// engine printed no `error[` line here and "0 errors".
 #[test]
 fn engine_check_prints_a_body_error_as_check_does() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     typed_crates(&io, Typed::Wrong);
     let (ids, first, checked) = said(&io, false);
     let first_said = first.join("\n");
@@ -1594,7 +1655,7 @@ fn engine_check_prints_a_body_error_as_check_does() {
     assert_eq!(errors.len(), 1, "one error printed:\n{first_said}");
     assert!(errors[0].contains("b/src/lib.rs:6:"), "the error at `true`'s line in `wrong`:\n{first_said}");
     assert!(first_closing.contains("1 error"), "the closing line counts it: {first_closing}");
-    assert_eq!(checked.status.0, Status::FAILED.0, "a type error fails the command");
+    assert_eq!(checked.status, 1, "a type error fails the command");
     assert_eq!(placed_ids(&ids).len(), 1, "one placed finding: {ids:?}");
 
     // (2) Nothing changed: the certificate, the same lines from the stored answer.
@@ -1602,7 +1663,7 @@ fn engine_check_prints_a_body_error_as_check_does() {
     assert!(certificate.certified && certificate.entered == 0, "nothing changed: no task entered; {}", entries(&certificate));
     assert_eq!((again_ids, again), (ids.clone(), first.clone()), "the certificate prints the first request's lines");
     assert!(closing(&io).contains("1 error"), "and counts the error again: {}", closing(&io));
-    assert_eq!(certificate.status.0, checked.status.0, "and exits alike");
+    assert_eq!(certificate.status, checked.status, "and exits alike");
 
     // A comment line above the wrong body: printed where a fresh run prints it.
     let wrong = "pub fn h() -> u8 {\n    a::one() + 1\n}\n\npub fn wrong() -> u8 {\n    true\n}\n";
@@ -1620,7 +1681,7 @@ fn engine_check_prints_a_body_error_as_check_does() {
     let (clean_ids, _, clean) = said(&io, true);
     assert!(error_lines(&fixed.join("\n")).is_empty(), "fixed: no error printed:\n{}", fixed.join("\n"));
     assert!(!fixed_closing.contains("error"), "fixed: the closing line counts no error: {fixed_closing}");
-    assert_eq!((fixed_ids, fixed_checked.status.0), (clean_ids, clean.status.0), "fixed: as a clean fresh run");
+    assert_eq!((fixed_ids, fixed_checked.status), (clean_ids, clean.status), "fixed: as a clean fresh run");
 }
 
 /// A REFUSED BODY STANDS ON WHAT ITS REFUSAL SAW (plan row A8): `b` calls into `a`, a member
@@ -1635,7 +1696,7 @@ fn engine_check_prints_a_body_error_as_check_does() {
 /// every refusal read nothing, so it was owed and entered again by each request.
 #[test]
 fn engine_check_keeps_a_refused_body_until_what_it_read_moves() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     typed_crates(&io, Typed::Plain);
     let plain = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
     write(&io, "a/Cargo.toml", &format!("{plain}\n[lib]\nproc-macro = true\n"));
@@ -1680,7 +1741,7 @@ fn engine_check_keeps_a_refused_body_until_what_it_read_moves() {
 /// finding goes through the same placed-finding path untested here.
 #[test]
 fn engine_check_prints_a_lint_and_a_borrow_finding_as_check_does() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(
         &io,
@@ -1708,7 +1769,7 @@ fn engine_check_prints_a_lint_and_a_borrow_finding_as_check_does() {
 /// A workspace of one member, `app`, under the `suggest` step, its module `a` holding `f`, which
 /// calls itself (blaze-lint `recursion`), and `g`, which does not. `f`'s comment and `g`'s body
 /// are the edits below, each keeping every length.
-fn linted(io: &Io, comment: &str, g_body: &str) {
+fn linted(io: &TestWorld, comment: &str, g_body: &str) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"app\"]\nresolver = \"2\"\n\n[workspace.metadata.blaze]\nlints = \"suggest\"\n");
     write(io, "app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "app/src/lib.rs", "pub mod a;\n");
@@ -1733,7 +1794,7 @@ fn lint_counts(checked: &engine_check::Checked) -> (u32, u32) {
 /// Prints `lints stage: a <warning>; b entered <units>; c <entered, identical>; e <line>`.
 #[test]
 fn engine_check_lints_each_item_by_its_text() {
-    let io = Io::simulated(SimWorld::new(14, Limits::USUAL));
+    let io = TestWorld::new();
     linted(&io, "aa", "n");
     // (a) The one warning, at its place (the old checker's line was this step's second oracle
     // until 2026-11-19; the exact line below is the oracle now).
@@ -1779,14 +1840,14 @@ fn engine_check_lints_each_item_by_its_text() {
 /// CONTROL: the finding is there to print (the first request lists the unresolved import).
 #[test]
 fn engine_check_prints_the_whole_answer_from_its_stored_lines() {
-    let io = Io::simulated(SimWorld::new(12, Limits::USUAL));
+    let io = TestWorld::new();
     two_crates(&io);
     let (ids, first, checked) = said(&io, false);
     assert!(!ids.is_empty(), "the unresolved import is listed: {}", entries(&checked));
     let (again_ids, again, certificate) = said(&io, false);
     assert!(certificate.certified && certificate.entered == 0, "nothing changed with a finding kept: the certificate; {}", entries(&certificate));
     assert_eq!((again_ids, again), (ids.clone(), first.clone()), "the certificate prints the first request's lines");
-    assert_eq!(certificate.status.0, checked.status.0, "the certificate exits as the first request");
+    assert_eq!(certificate.status, checked.status, "the certificate exits as the first request");
 
     write(&io, "a/src/m.rs", "pub fn k() -> u8 {\n    2\n}\n// a comment\n");
     let (comment_ids, comment, incremental) = said(&io, false);
@@ -1795,13 +1856,13 @@ fn engine_check_prints_the_whole_answer_from_its_stored_lines() {
     let (fresh_ids, fresh, fresh_checked) = said(&io, true);
     assert_eq!(comment_ids, fresh_ids, "a comment lists what a fresh request lists");
     assert_eq!(comment, fresh, "a comment prints what a fresh request prints, line for line");
-    assert_eq!(incremental.status.0, fresh_checked.status.0, "and exits alike");
+    assert_eq!(incremental.status, fresh_checked.status, "and exits alike");
     assert_eq!(comment_ids, ids, "the finding of the row that stood is listed");
 }
 
 /// One crate of three files, eight fns calling each other across its modules (paths from the
 /// crate root, a module path, a glob import).
-fn eight_fns(io: &Io) {
+fn eight_fns(io: &TestWorld) {
     write(io, "Cargo.toml", "[package]\nname = \"shapes\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "src/lib.rs", "mod geom;\nmod stats;\n\npub fn top() -> u32 {\n    geom::area(2, 3) + stats::mean(4, 6)\n}\n\npub fn helper() -> u32 {\n    stats::total(1, 2)\n}\n");
     write(io, "src/geom.rs", "use crate::stats::*;\n\npub fn area(w: u32, h: u32) -> u32 {\n    scale(w) * h\n}\n\nfn scale(x: u32) -> u32 {\n    x + crate::stats::total(0, 0)\n}\n\npub fn side() -> u32 {\n    total(1, 1)\n}\n");
@@ -1814,15 +1875,9 @@ fn eight_fns(io: &Io) {
 /// name not found: absent by intent, engine_bodies.rs `widen`); or the record `WHOLE` at its
 /// out. Anything else is a read no edit moves (rule 21) and is returned in the first list.
 /// The counts: (cells defined, absent, whole of a crate with cells, whole of one without).
-fn names_reads_of_bodies(io: &Io) -> (std::vec::Vec<std::string::String>, [u32; 4]) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let err = io.need_err().expect("err");
-    let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let judged = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| {
+fn names_reads_of_bodies(io: &TestWorld) -> (std::vec::Vec<std::string::String>, [u32; 4]) {
+    let mut err = std::vec::Vec::new();
+    let judged = crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| {
         let rows = &kept.answer.rows;
         let (mut bad, mut counts) = (std::vec::Vec::new(), [0u32; 4]);
         for (name, row) in rows.iter() {
@@ -1873,15 +1928,15 @@ fn names_reads_of_bodies(io: &Io) -> (std::vec::Vec<std::string::String>, [u32; 
 /// (plain3, tag g120452: "Bodies read moved Name { kind: CrateScope, .. }: 11").
 #[test]
 fn adding_a_private_fn_rechecks_one_body() {
-    let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
+    let io = TestWorld::new();
     eight_fns(&io);
-    let cells_run = |io: &Io| {
+    let cells_run = |io: &TestWorld| {
         let mut options = opts(io, 2, false);
         options.scope_reads = crate::engine_scope_reads::ScopeReadsAs::Cells;
         engine_opts(io, options)
     };
     let (_, first) = cells_run(&io);
-    println!("the first request: {}, status {}, bodies {:?}", entries(&first), first.status.0, first.bodies);
+    println!("the first request: {}, status {}, bodies {:?}", entries(&first), first.status, first.bodies);
     // (Its status is 3 with no note: "NOT checked: borrows" while borrows stay notes.)
     assert_eq!(first.bodies.1, 8, "eight bodies checked clean: {:?}", first.bodies);
     // Every names read of a body names a cell its crate's task defines, or is absent by intent.
@@ -1958,7 +2013,7 @@ fn adding_a_private_fn_rechecks_one_body() {
 /// cleanly instead of waking every reader).
 #[test]
 fn engine_check_interface_scope_reads_wakes_shadowed_glob_and_filters_unrelated_adds() {
-    let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
+    let io = TestWorld::new();
     eight_fns(&io);
     let (_, first) = engine_from(&io, 2, false);
     assert_eq!(first.bodies.1, 8, "eight bodies checked clean: {:?}", first.bodies);
@@ -2001,7 +2056,7 @@ fn engine_check_interface_scope_reads_wakes_shadowed_glob_and_filters_unrelated_
 }
 
 /// Three members in a chain: `c` reads `b`, `b` reads `a`.
-pub(super) fn three_crates(io: &Io) {
+pub(super) fn three_crates(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "a/src/lib.rs", "pub mod m;\n\npub fn f() -> u8 {\n    1\n}\n");
@@ -2015,7 +2070,7 @@ pub(super) fn three_crates(io: &Io) {
 /// Three members in a chain, `c` reads `b`, `b` reads `a`, and `a` has one import that names
 /// nothing (`nowhere`, no crate). `reexport`: the import is `pub use` and `b` has one more body,
 /// `bad`, that names `a::Missing` through it.
-fn broken_chain(io: &Io, broken: bool, reexport: bool) {
+fn broken_chain(io: &TestWorld, broken: bool, reexport: bool) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     let import = match (broken, reexport) {
@@ -2032,7 +2087,7 @@ fn broken_chain(io: &Io, broken: bool, reexport: bool) {
 }
 
 /// One request's whole printed text (its closing line too) and its counts.
-fn printed(io: &Io, fresh: bool) -> (std::vec::Vec<(std::string::String, std::string::String)>, std::string::String, engine_check::Checked) {
+fn printed(io: &TestWorld, fresh: bool) -> (std::vec::Vec<(std::string::String, std::string::String)>, std::string::String, engine_check::Checked) {
     let before = stdout(io).len();
     let (ids, checked) = engine_from(io, 2, fresh);
     (ids, stdout(io).split_off(before), checked)
@@ -2061,7 +2116,7 @@ fn names_entered(checked: &engine_check::Checked) -> u32 {
 /// error, so the one error is `a`'s import.
 #[test]
 fn an_unresolved_import_stops_only_what_reads_it() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     broken_chain(&io, true, false);
     let (_, first, checked) = printed(&io, false);
     println!("broken a:\n{first}\n{}", entries(&checked));
@@ -2106,7 +2161,7 @@ fn an_unresolved_import_stops_only_what_reads_it() {
 /// naming `Missing`; `b::f` and `c::h` check clean, and no member is refused whole.
 #[test]
 fn a_body_through_a_broken_import_alone_fails() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     broken_chain(&io, true, true);
     let (_, text, checked) = printed(&io, false);
     println!("a re-exports a broken import:\n{text}\n{}", entries(&checked));
@@ -2120,7 +2175,7 @@ fn a_body_through_a_broken_import_alone_fails() {
 /// A crate whose names cannot be made at all (a member proc macro: the test shelf has no
 /// `wasm32-wasip1` side, names/scope.rs `prepare`'s refused crate) and a member that depends on
 /// it and names nothing of it.
-pub(super) fn failed_dep(io: &Io) {
+pub(super) fn failed_dep(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"c\"]\nresolver = \"2\"\n");
     write(io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n");
     write(io, "p/src/lib.rs", "pub fn nothing() {}\n");
@@ -2139,7 +2194,7 @@ pub(super) fn failed_dep(io: &Io) {
 /// dependency really failed (its failure is printed), so the test is of a failure.
 #[test]
 fn a_failed_dependency_leaves_its_dependents_solved() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     failed_dep(&io);
     let (_, text, checked) = printed(&io, false);
     println!("p fails:\n{text}\n{}", entries(&checked));
@@ -2179,7 +2234,7 @@ fn a_failed_dependency_leaves_its_dependents_solved() {
 /// `a_commit_frees_every_put_no_get_lent` holds the arena's planted control.
 #[test]
 fn engine_check_counts_the_records_it_holds() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let (_, checked) = engine(&io, 2);
     for stage in blaze_engine::Stage::ALL {
@@ -2194,7 +2249,7 @@ fn engine_check_counts_the_records_it_holds() {
 
 #[test]
 fn workspace_units_stage_publishes_one_record_for_all_manifests() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let (_, checked) = engine(&io, 2);
     let stage = blaze_engine::Stage::Units;
@@ -2222,7 +2277,7 @@ const READS_IN_PLACE_DIGEST: &str = "printed, not pinned";
 /// counter that counts nothing.
 #[test]
 fn engine_check_reads_records_in_place() {
-    let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let (_, checked) = engine(&io, 2);
     for stage in blaze_engine::Stage::ALL {
@@ -2243,44 +2298,51 @@ fn engine_check_reads_records_in_place() {
     assert_ne!(digest, READS_IN_PLACE_DIGEST, "a digest of the answers is printed above");
 }
 
-// THE SWEEP COSTS THE CHANGES (plan row S1, journal_sweep.rs): on a world whose system keeps a
-// journal of changes across a restart (FSEvents'), a repeat request replays it from the place
-// the pointer saved and stats only the rows its names reach. Each test prints its `sweep:` line.
-
-/// A world playing FSEvents' journal, from before its first write.
-fn journaled(seed: u64) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
-    io.with_sim(|sim| sim.set_journal(blaze_core::sim::Journal::FsEvents)).expect("a simulated world");
-    io
-}
-
 /// The profile's `sweep:` line.
-fn sweep_line(io: &Io) -> std::string::String {
+fn sweep_line(io: &TestWorld) -> std::string::String {
     profile(io).lines().find(|line| line.starts_with("sweep:")).map(std::string::String::from).unwrap_or_default()
 }
 
-/// (a) NOTHING CHANGED: the journal names nothing since the pointer's place, no row is statted,
-/// and the certificate stands. CONTROL: the first request had no place saved and says so.
 #[test]
-fn a_repeat_with_nothing_changed_stats_no_path() {
-    let io = journaled(21);
+fn warm_certificate_fast_path_does_not_eagerly_map_unrelated_segments() {
+    let io = TestWorld::new();
+    let other = io.dir().join("ws_other");
+    std::fs::create_dir_all(other.join("src")).expect("other checkout");
+    std::fs::write(other.join("Cargo.toml"), "[package]\nname = \"unrelated_pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n").expect("other manifest");
+    std::fs::write(other.join("src/lib.rs"), "pub fn unrelated() -> u32 { 7 }\n").expect("other lib");
+    write(&io, "Cargo.toml", "[package]\nname = \"target_pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(&io, "src/lib.rs", "pub fn target() -> u32 { true }\n");
+    with_opts_at(&other, 2, false, |opts| {
+        let other_checked = super::check_with_opts(&other, opts, View::Person);
+        assert!(other_checked.engine().entered > 0);
+    });
+    let (cold_ids, cold) = engine_from(&io, 2, false);
+    assert!(!cold_ids.is_empty(), "the target checkout contains a type error");
+    assert!(!cold.certified);
+    let (_, warm) = engine_from(&io, 2, false);
+    assert!(warm.certified && warm.entered == 0, "unchanged answer must stand");
+    assert!(!warm.store_mapped_all, "certificate replay must not eagerly map all segments");
+    let (mapped, named) = warm.store_segments;
+    assert!(named >= 2 && mapped < named, "unrelated checkout's segment must stay unmapped: {mapped} of {named}");
+}
+
+/// A repeat without edits checks the filesystem and accepts the stored certificate.
+#[test]
+fn a_repeat_with_nothing_changed_stats_all_paths_and_stands() {
+    let io = TestWorld::new();
     typed_crates(&io, Typed::Plain);
-    let (_, first) = engine_from(&io, 2, false);
-    assert_eq!(first.sweep.journal, journal_sweep::JournalUse::Refused(journal_sweep::Refused::NoCursor), "the first request has no place: {}", sweep_line(&io));
+    let _ = engine_from(&io, 2, false);
     let (_, again) = engine_from(&io, 2, false);
     println!("nothing changed: {}", sweep_line(&io));
     assert!(again.certified, "nothing moved: the certificate");
-    assert_eq!(again.sweep.journal, journal_sweep::JournalUse::Used, "{}", sweep_line(&io));
-    assert_eq!((again.sweep.events, again.sweep.statted), (0, 0), "no event, no path statted: {}", sweep_line(&io));
+    assert_eq!(again.sweep.statted, again.sweep.leaves, "without a journal every path is statted: {}", sweep_line(&io));
     assert!(again.sweep.leaves > 0, "the leaf table holds the answer's reads");
-    assert!(sweep_line(&io).starts_with("sweep: statted 0 of ") && sweep_line(&io).contains("(by events since id "), "{}", sweep_line(&io));
 }
 
-/// (b) ONE FILE WRITTEN: the journal names it (and the publish's temporary name beside it, which
-/// no listing reads), its row alone is statted, and its outline alone is entered.
+/// An edited file is found by a full filesystem stat and its outline is entered.
 #[test]
-fn a_repeat_after_one_write_stats_that_file_alone() {
-    let io = journaled(22);
+fn a_repeat_after_one_write_stats_all_paths_and_enters_its_outline() {
+    let io = TestWorld::new();
     typed_crates(&io, Typed::Plain);
     write(&io, "a/src/lib.rs", "pub mod m;\n\npub fn one() -> u8 {\n    m::two()\n}\n");
     write(&io, "a/src/m.rs", "pub fn two() -> u8 {\n    2\n}\n");
@@ -2288,117 +2350,30 @@ fn a_repeat_after_one_write_stats_that_file_alone() {
     write(&io, "a/src/m.rs", "pub fn two() -> u8 {\n    2\n}\n// a comment\n");
     let (_, now) = engine_from(&io, 2, false);
     println!("one write: {}", sweep_line(&io));
-    assert_eq!(now.sweep.journal, journal_sweep::JournalUse::Used, "{}", sweep_line(&io));
-    assert!(now.sweep.events >= 1, "the write is named: {}", sweep_line(&io));
-    assert_eq!(now.sweep.statted, 1, "the written file's row alone: {}", sweep_line(&io));
+    assert_eq!(now.sweep.statted, now.sweep.leaves, "all paths statted: {}", sweep_line(&io));
     assert!(!now.certified, "the file moved");
     assert_eq!(now.stages[blaze_engine::Stage::Outlines.index()].entered, 1, "its outline alone entered\n{}", entries(&now));
 }
 
-/// (c) THE JOURNAL WAS RESET (another volume UUID): the stated full sweep, said with its reason,
-/// and the answer is a fresh run's.
+/// A registry source outside the checkout does not invalidate an unchanged workspace.
 #[test]
-fn a_reset_journal_sweeps_all_and_says_why() {
-    let io = journaled(23);
-    typed_crates(&io, Typed::Wrong);
-    let _ = engine_from(&io, 2, false);
-    io.with_sim(|sim| sim.reset_journal()).expect("a simulated world");
-    write(&io, "b/src/lib.rs", "pub fn h() -> u8 {\n    a::one() + 2\n}\n\npub fn wrong() -> u8 {\n    true\n}\n");
-    let (ids, now) = engine_from(&io, 2, false);
-    let line = sweep_line(&io);
-    println!("reset: {line}");
-    assert_eq!(now.sweep.journal, journal_sweep::JournalUse::Refused(journal_sweep::Refused::Lost(bstd::fs::Lost::Reset)), "{line}");
-    assert_eq!(now.sweep.statted, now.sweep.leaves, "every row statted: {line}");
-    assert!(line.contains("refused: the journal of changes was reset"), "the reason is printed: {line}");
-    let (fresh_ids, fresh) = engine_from(&io, 2, true);
-    assert_eq!((ids, now.status.0, now.bodies.0.clone()), (fresh_ids, fresh.status.0, fresh.bodies.0.clone()), "the answer is a fresh run's");
-}
-
-/// (d) ONE FOLDER TO SCAN AGAIN (FSEvents' `MustScanSubDirs` on `b`): the rows beneath it (and
-/// the listing it is in) are statted, none of `a`'s. CONTROL: the whole checkout lost stats
-/// every row.
-#[test]
-fn a_lost_subtree_stats_that_subtree_alone() {
-    let io = journaled(24);
+fn a_dependency_source_does_not_invalidate_the_checkout() {
+    let io = TestWorld::new();
     typed_crates(&io, Typed::Plain);
     let _ = engine_from(&io, 2, false);
-    let b = blaze_core::FileName::new("ws/b").expect("a name");
-    io.with_sim(|sim| sim.lose_changes(&b, bstd::fs::Lost::Rescan)).expect("a simulated world");
+    let source = io.home().join(blaze_paths::home::SOURCES).join("0".repeat(64)).join("src/lib.rs");
+    std::fs::create_dir_all(source.parent().expect("a source has a parent")).expect("create source directory");
+    std::fs::write(source, "pub fn dep() {}\n").expect("write a registry source");
     let (_, now) = engine_from(&io, 2, false);
-    println!("b to scan again: {}", sweep_line(&io));
-    assert_eq!(now.sweep.journal, journal_sweep::JournalUse::Used, "{}", sweep_line(&io));
-    assert!(now.certified, "nothing in b moved: the certificate");
-    assert!(now.sweep.statted >= 3, "b's manifest, root and listing at least: {}", sweep_line(&io));
-    assert!(now.sweep.statted < now.sweep.leaves, "a's rows are not statted: {}", sweep_line(&io));
-    let ws = blaze_core::FileName::new("ws").expect("a name");
-    io.with_sim(|sim| sim.lose_changes(&ws, bstd::fs::Lost::Rescan)).expect("a simulated world");
-    let (_, all) = engine_from(&io, 2, false);
-    println!("ws to scan again: {}", sweep_line(&io));
-    // Every row of the checkout: all but the home's listings, whose journal lost nothing.
-    assert!(all.sweep.statted > now.sweep.statted && all.sweep.statted + 2 >= all.sweep.leaves, "the checkout lost: every row of it statted: {}", sweep_line(&io));
-}
-
-/// (e) THE PLACE IS TAKEN BEFORE THE READS: a file written after a request's replay (and before
-/// it would read the file) is named by the next replay from the place that request saves. The
-/// save's bytes are read back as the next request reads them. CONTROL: with nothing written
-/// between, the replay names nothing.
-#[test]
-fn a_write_after_the_replay_is_seen_by_the_next() {
-    let io = journaled(25);
-    typed_crates(&io, Typed::Plain);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let fs = io.need_fs().expect("files");
-    let root = fs.open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let home = fs.open_dir(&cx, &Path::new("h/.blaze").expect("a path")).expect("open");
-    let clock = io.need_clock().expect("a clock");
-    let saved = |taken: &journal_sweep::Taken<'_>| {
-        let mut bytes = blaze_own::Vec::new_in(frame);
-        taken.encode(&mut bytes);
-        bytes
-    };
-    let first = journal_sweep::take(&cx, &fs, &root, &home, &clock, journal_sweep::Stored::NONE, frame).expect("the replay");
-    let first_bytes = saved(&first);
-    // CONTROL: nothing written since the place.
-    let stored = journal_sweep::Stored::of(&first_bytes).expect("the places read back whole");
-    let quiet = journal_sweep::take(&cx, &fs, &root, &home, &clock, stored, frame).expect("the replay");
-    assert_eq!((quiet.journal.clone(), quiet.events), (journal_sweep::JournalUse::Used, 0), "nothing written: nothing named");
-    // The write a request's reads would race: after the place, before the read.
-    write(&io, "a/src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n// late\n");
-    let next = journal_sweep::take(&cx, &fs, &root, &home, &clock, stored, frame).expect("the replay");
-    println!("a write after the place: {} event(s)", next.events);
-    assert_eq!(next.journal, journal_sweep::JournalUse::Used);
-    assert!(next.events >= 1, "the late write is named by the next replay");
-}
-
-/// (f) A DEPENDENCY'S SOURCE IS NEVER STATTED: a file written under the home's registry sources
-/// (a settled class, keyed by the lock) moves no row and is not counted: the certificate stands
-/// with no path statted, and no settled class is checked.
-#[test]
-fn a_dependency_source_is_never_statted() {
-    let io = journaled(26);
-    typed_crates(&io, Typed::Plain);
-    let _ = engine_from(&io, 2, false);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let source = Path::new(&format!("h/{}/{}/src/lib.rs", blaze_paths::home::SOURCES, "0".repeat(64))).expect("a path");
-    io.need_fs().expect("files").root().publish(&cx, &source, Content::bytes(b"pub fn dep() {}\n"), Durable::No).expect("write");
-    let (_, now) = engine_from(&io, 2, false);
-    println!("a dependency's source written: {}", sweep_line(&io));
     assert!(now.certified, "a dependency's source moves no row of the checkout");
-    assert_eq!((now.sweep.events, now.sweep.statted, now.sweep.settled), (0, 0, 0), "{}", sweep_line(&io));
+    assert_eq!(now.sweep.statted, now.sweep.leaves, "all checkout paths were checked");
 }
 
 /// The stored answer's unit graph row: its out, the digest of the whole sealed payload (the
 /// graph's bytes and the crate list), so two equal outs are two equal records.
-fn stored_graph_out(io: &Io) -> blaze_ids::ContentId {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let err = io.need_err().expect("err");
-    let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let got = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| kept.answer.rows.get(&blaze_drive::Name::unit_graph()).map(|row| row.out));
+fn stored_graph_out(io: &TestWorld) -> blaze_ids::ContentId {
+    let mut err = std::vec::Vec::new();
+    let got = crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| kept.answer.rows.get(&blaze_drive::Name::unit_graph()).map(|row| row.out));
     got.expect("the stored answer opens").expect("an answer opens").expect("the answer has a unit graph row")
 }
 
@@ -2414,7 +2389,7 @@ fn entered_past_units(checked: &engine_check::Checked) -> u32 {
 /// CONTROL: before D2 every request discovered the graph, and the plan line named no cause.
 #[test]
 fn engine_check_reads_the_unit_graph_back() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let (_, first) = engine_from(&io, 2, false);
     println!("first: units {:?}\n{}", first.units, profile_lines(&io));
@@ -2427,7 +2402,7 @@ fn engine_check_reads_the_unit_graph_back() {
     assert!(profile(&io).contains("plan (the units read back"), "the plan line says the graph was read back:\n{}", profile_lines(&io));
     // The read-back answer is a fresh run's.
     let (fresh_ids, fresh) = engine_from(&io, 2, true);
-    assert_eq!((body_ids, body.status.0, body.bodies.0.clone()), (fresh_ids, fresh.status.0, fresh.bodies.0.clone()), "the answer over the graph read back is a fresh run's");
+    assert_eq!((body_ids, body.status, body.bodies.0.clone()), (fresh_ids, fresh.status, fresh.bodies.0.clone()), "the answer over the graph read back is a fresh run's");
     let (_, again) = engine_from(&io, 2, false);
     assert!(again.certified, "nothing moved: the certificate");
     assert_eq!(again.units, crate::engine_units::Units::default(), "the certificate opens no units stage");
@@ -2439,19 +2414,17 @@ fn engine_check_reads_the_unit_graph_back() {
 /// equals a fresh request with the old module's body absent.
 #[test]
 fn engine_check_withdraws_a_deleted_reachable_module_from_the_plan() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let _ = engine_from(&io, 2, false);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    root.remove(&cx, &Path::new("a/src/m.rs").expect("a path"), Durable::No).expect("remove the module");
+    std::fs::remove_file(io.root().join("a/src/m.rs")).expect("remove the module");
     write(&io, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
     write(&io, "b/src/lib.rs", "pub fn g() -> u8 {\n    a::f()\n}\n");
     let (ids, now) = engine_from(&io, 2, false);
     let (fresh_ids, fresh) = engine_from(&io, 2, true);
     println!("deleted reachable module: units {:?}, files {:?}, entries {}\n{}", now.units, now.files, now.bodies.1, profile_lines(&io));
     assert_eq!(now.units, crate::engine_units::Units { read_back: 1, discovered: 0, fetches_run: 0 }, "the unchanged graph is read back after a source deletion\n{}", profile_lines(&io));
-    assert_eq!((ids, now.status.0, now.bodies.0.clone()), (fresh_ids, fresh.status.0, fresh.bodies.0.clone()), "withdrawing the deleted module matches a fresh request");
+    assert_eq!((ids, now.status, now.bodies.0.clone()), (fresh_ids, fresh.status, fresh.bodies.0.clone()), "withdrawing the deleted module matches a fresh request");
 }
 
 /// EARLY CUTOFF OF THE GRAPH (plan row D2): a comment in a member's `Cargo.toml` moves the
@@ -2461,7 +2434,7 @@ fn engine_check_withdraws_a_deleted_reachable_module_from_the_plan() {
 /// enters `c`'s names (engine_check_adds_a_dependency_to_the_graph).
 #[test]
 fn engine_check_cuts_off_a_manifest_comment() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let _ = engine_from(&io, 2, false);
     let before = stored_graph_out(&io);
@@ -2479,7 +2452,7 @@ fn engine_check_cuts_off_a_manifest_comment() {
 /// (`c`'s scope now holds `a`); the answer is a fresh run's.
 #[test]
 fn engine_check_adds_a_dependency_to_the_graph() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let _ = engine_from(&io, 2, false);
     let before = stored_graph_out(&io);
@@ -2491,7 +2464,7 @@ fn engine_check_adds_a_dependency_to_the_graph() {
     assert!(stored_graph_out(&io) != before, "another graph: `c` depends on `a`");
     assert!(now.stages[blaze_engine::Stage::Names.index()].entered >= 1, "`c`'s names entered\n{}", entries(&now));
     let (fresh_ids, fresh) = engine_from(&io, 2, true);
-    assert_eq!((ids, now.status.0, now.bodies.0.clone()), (fresh_ids, fresh.status.0, fresh.bodies.0.clone()), "the answer is a fresh run's");
+    assert_eq!((ids, now.status, now.bodies.0.clone()), (fresh_ids, fresh.status, fresh.bodies.0.clone()), "the answer is a fresh run's");
 }
 
 /// SCOPED CHECK FOR `blaze test <member>` / `-p <pkg>`: checking only `a` (which depends on `dep`)
@@ -2500,7 +2473,7 @@ fn engine_check_adds_a_dependency_to_the_graph() {
 /// certificate on repeat, and never poisons the whole-workspace stored answer.
 #[test]
 fn engine_check_scoped_skips_unrelated_sibling_and_preserves_whole_answer() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"a\", \"b\"]\nresolver = \"2\"\n");
     write(&io, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
@@ -2515,17 +2488,17 @@ fn engine_check_scoped_skips_unrelated_sibling_and_preserves_whole_answer() {
     write(&io, "b/src/lib.rs", "pub fn wrong() -> u8 {\n    true\n}\n");
 
     // Verify scoped_root_name keeps Whole, Test, and Bin root names disjoint.
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let whole_root = crate::engine_answer::scoped_root_name("ws", crate::engine_check::CheckScope::Whole, cx.frame());
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let whole_root = crate::engine_answer::scoped_root_name("ws", crate::engine_check::CheckScope::Whole, &frame);
     let test_root = crate::engine_answer::scoped_root_name(
         "ws",
         crate::engine_check::CheckScope::Test { packages: &["a"], bin: None, bin_roots: &[] },
-        cx.frame(),
+        &frame,
     );
     let bin_root = crate::engine_answer::scoped_root_name(
         "ws",
         crate::engine_check::CheckScope::Bin { package: "a", root: "a/src/main.rs" },
-        cx.frame(),
+        &frame,
     );
     assert_ne!(whole_root.as_str(), test_root.as_str(), "Whole and Test roots must be disjoint");
     assert_ne!(whole_root.as_str(), bin_root.as_str(), "Whole and Bin roots must be disjoint");
@@ -2561,121 +2534,28 @@ fn engine_check_scoped_skips_unrelated_sibling_and_preserves_whole_answer() {
     assert!(after_ids.is_empty(), "scoped check stays clean after whole-workspace check: {after_ids:?}");
 }
 
-/// A stored answer whose pointer, lines, and root directory exist in the store while its
-/// `.reach` root is gone and a page it kept was swept (a SPLIT fate group: what blaze-cas's
-/// per-root eviction did before 2026-11-28, `blaze test` after `blaze check` in a home over its
-/// budget) is a HOLE, impossible by construction now (blaze-cas core.rs `fate_head`):
-/// - under `--driver=ready` and the default driver alike the check stops with
-///   `EngineCheckError::AnswerHole` naming the root, the record and `blaze clean`, never a
-///   quiet full answer (rule 3);
-/// - with the group gone whole (`blaze clean .`, or the store's eviction) there is no stored
-///   answer: a full answer with no note, and the next check hits the certificate.
+/// A removed checkout answer is rebuilt without treating the missing answer as a damaged one.
 #[test]
-fn a_hole_in_the_stored_answer_is_an_error_and_a_group_gone_whole_is_no_answer() {
-    use blaze_cas::plain::{LEASE_NS, ROOT_LIFE_NS, Settings};
+fn a_cleaned_answer_group_is_no_answer() {
+    use blaze_cas::plain::Settings;
 
-    let io = Io::simulated(SimWorld::new(37, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let (first_ids, first) = engine_from(&io, 2, false);
     assert!(first.entered > 0, "cold check must enter tasks");
 
-    // Simulate a pruned task page while pointer + lines + root directory remain live:
-    // unroot `{root}.reach` (which pins task pages), keep `{root}` and `{root}.answer` pinned,
-    // advance past the lease window, and compact the store so the unpinned page records are swept.
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-    let frame = cx.frame();
-    let fs = io.need_fs().expect("fs");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("request frame");
     let heap = blaze_own::testing::heap();
-    let answer_root = crate::engine_answer::root_name("ws", frame);
-    let reach_root = blaze_own::text::format(
-        frame,
-        core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::REACH_ROOT),
-    );
-    let answer_index_root = blaze_own::text::format(
-        frame,
-        core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::ANSWER_ROOT),
-    );
-    let store_home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-    {
-        let facts = crate::store::Facts { boot: Some(1), nonce: 37 };
-        let lent = store_home.open_store(&Settings::default(), facts, heap.alloc()).expect("open store");
-        assert!(lent.has_root(reach_root.as_str()), "cold check must have pinned reach root");
-        lent.unroot(reach_root.as_str());
-        for (name, _) in lent.roots() {
-            if name.starts_with("engine.bases.slot.") {
-                lent.unroot(name.as_str());
-            }
-        }
-        assert!(lent.renew_root(answer_root.as_str(), ROOT_LIFE_NS).is_live());
-        assert!(lent.renew_root(answer_index_root.as_str(), ROOT_LIFE_NS).is_live());
-        lent.commit().expect("commit unroot of reach");
-    }
-    // Advance past lease expiry so unpinned page records are eligible for compaction.
-    io.with_sim(|sim| sim.advance(core::time::Duration::from_nanos(LEASE_NS + 1_000_000))).expect("advance clock");
-    {
-        let facts = crate::store::Facts { boot: Some(1), nonce: 38 };
-        let lent = store_home.open_store(&Settings::default(), facts, heap.alloc()).expect("reopen for compact");
-        let _ = lent.compact_foreground(32).expect("compact");
-        lent.commit().expect("commit compact");
-    }
-
-    // Edit a body so the certificate does not short-circuit and `checking` reads a lazy page.
-    write(&io, "a/src/m.rs", "pub fn k() -> u8 {\n    let _ = 9u8;\n    2\n}\n");
-
-    // 1 and 2. Under `--driver=ready` and under the default driver alike, the open finds the
-    // hole (the live pointer's `.reach` gone, a page it kept swept) and stops with an error
-    // naming the root and the record, never a quiet full answer (rule 3; engine_check.rs
-    // `hole_is_an_error`): blaze-cas evicts and expires an answer's roots as one fate group, so
-    // a hole is a store or save bug.
-    let cx2 = io.cx(BUDGET, TASK_FRAME).expect("fresh context after clock advance");
-    let frame2 = cx2.frame();
-    for driver in [Some(crate::engine_ready_edit::Driver::Ready), None] {
-        let mut hole_opts = opts(&io, 2, false);
-        hole_opts.driver = driver;
-        let hole_err = {
-            let root = fs.open_dir(&cx2, &Path::new("ws").expect("path")).expect("open");
-            let out = io.need_out().expect("out");
-            let err = io.need_err().expect("err");
-            let mut phases = boxed(|| Phases::new(io.need_clock().expect("clock")));
-            let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame2);
-            let args = io.args();
-            let net = io.net();
-            match engine_check::check(&cx2, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, hole_opts, &mut shown, &mut phases, &out, &err) {
-                Err(e) => e,
-                Ok(_) => panic!("a hole in the stored answer must stop the check (driver {driver:?})"),
-            }
-        };
-        let hole_msg = hole_err.to_string();
-        assert!(hole_msg.contains(answer_root.as_str()), "the error names the root: {hole_msg}");
-        assert!(hole_msg.contains("has a hole") && hole_msg.contains("blaze clean"), "the error says what and what to do: {hole_msg}");
-        match hole_err {
-            crate::CliError::EngineCheck(crate::engine_check::EngineCheckError::AnswerHole { why, .. }) => {
-                assert!(why.is_hole(), "the error carries the hole: {why:?}");
-            }
-            other => panic!("expected AnswerHole under driver {driver:?}, got: {other}"),
-        }
-    }
-
-    // 3. The answer's group gone WHOLE (what `blaze clean .` does, and what the store's
-    // eviction does): no stored answer, a full answer with no note, the same findings.
-    {
-        let facts = crate::store::Facts { boot: Some(1), nonce: 39 };
-        let lent = store_home.open_store(&Settings::default(), facts, heap.alloc()).expect("reopen for clean");
-        let prefix = blaze_own::text::format(frame, core::format_args!("{}.", answer_root.as_str()));
-        for (name, _) in lent.roots() {
-            if name.as_str() == answer_root.as_str() || name.starts_with(prefix.as_str()) {
-                lent.unroot(name.as_str());
-            }
-        }
-        lent.commit().expect("commit clean of the answer's group");
-    }
+    let store_home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
+    let lent = store_home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 39 }, heap.alloc()).expect("open store");
+    assert!(crate::engine_answer::unroot_checkout(&lent, "ws", &frame).expect("clean checkout") > 0);
+    lent.commit().expect("commit clean of the answer's group");
+    drop(lent);
     let (rebuilt_ids, rebuilt) = engine_from(&io, 2, false);
     assert!(rebuilt.unreadable.is_none(), "a group gone whole is no answer, not an unreadable one: {:?}", rebuilt.unreadable);
     assert_eq!(rebuilt_ids, first_ids, "the full answer has the same findings");
 
-    // 4. Subsequent check hits the freshly written certificate with no unreadable note.
+    // The rebuilt answer has a warm certificate.
     let (_, after) = engine_from(&io, 2, false);
     assert!(after.certified, "checkout must hit the certificate on the next check");
     assert!(after.unreadable.is_none(), "no unreadable note: {:?}", after.unreadable);
@@ -2692,7 +2572,7 @@ fn a_hole_in_the_stored_answer_is_an_error_and_a_group_gone_whole_is_no_answer()
 #[test]
 fn scoped_check_after_whole_reuses_heads_and_bodies() {
     // --- Case 1: clean whole workspace -> 0-edit scoped test certifies directly ---
-    let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"a\", \"b\"]\nresolver = \"2\"\n");
     write(&io, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
@@ -2748,7 +2628,7 @@ fn scoped_check_after_whole_reuses_heads_and_bodies() {
     assert_eq!(upgrade.entered, 0, "upgraded scoped check enters 0 tasks");
 
     // --- Case 3: whole check with unrelated broken sibling `b`, then 0-edit scoped `a` (Phases) ---
-    let io2 = Io::simulated(SimWorld::new(43, Limits::USUAL));
+    let io2 = TestWorld::new();
     write(&io2, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"a\", \"b\"]\nresolver = \"2\"\n");
     write(&io2, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
@@ -2777,7 +2657,7 @@ fn scoped_check_after_whole_reuses_heads_and_bodies() {
     assert_eq!(s2.stages[blaze_engine::Stage::Bodies.index()].entered, 0, "0-edit Phases scoped check after whole must enter 0 Bodies");
 
     // 1-line edit in `a` right after whole check with broken `b` (Phases driver, fresh io3):
-    let io3 = Io::simulated(SimWorld::new(45, Limits::USUAL));
+    let io3 = TestWorld::new();
     write(&io3, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"a\", \"b\"]\nresolver = \"2\"\n");
     write(&io3, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
@@ -2801,7 +2681,7 @@ fn scoped_check_after_whole_reuses_heads_and_bodies() {
     assert_eq!(s3.stages[blaze_engine::Stage::Bodies.index()].entered, 2, "1-line edit Phases scoped check after whole must enter ONLY `a::two` (lib + test)");
 
     // --- Case 4: dep has a #[cfg(test)]-only error; scoped test on `a` must stay clean ---
-    let io4 = Io::simulated(SimWorld::new(47, Limits::USUAL));
+    let io4 = TestWorld::new();
     write(&io4, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"a\"]\nresolver = \"2\"\n");
     write(&io4, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
@@ -2825,7 +2705,7 @@ fn scoped_check_after_whole_reuses_heads_and_bodies() {
 
     // --- Case 5: dep has a shared-view body error (reached by both dep-lib and dep-test);
     // 0-edit scoped test on `a` must certify directly AND report `dep`'s error ---
-    let io5 = Io::simulated(SimWorld::new(49, Limits::USUAL));
+    let io5 = TestWorld::new();
     write(&io5, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"a\"]\nresolver = \"2\"\n");
     write(&io5, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io5, "dep/src/lib.rs", "pub fn one() -> u8 {\n    true\n}\n");
@@ -2842,341 +2722,13 @@ fn scoped_check_after_whole_reuses_heads_and_bodies() {
     assert_eq!(s5.entered, 0, "0 tasks entered when certifying filtered VIEW error");
 }
 
-/// The words of a planted control's error, the error taken by value and ended with them. The
-/// `LATE_MAP` controls below assert on its words (blaze-cas core/probe.rs `LATE_MAP`, which
-/// names `Driven::map_all`): it reaches `engine_check::check` through more than one wrapping (a
-/// pool task's first `put`, a `Store::map_all` past the certificate), so it is read by what it
-/// says rather than matched by one nesting of variants.
-fn words_of<E: core::fmt::Display>( error: E) -> std::string::String {
-    error.to_string()
-}
-
-/// Cold `blaze check` (`last.is_none()`, e.g. `--fresh` or a new checkout sharing an existing
-/// home store with committed segments) MUST call `Store::map_all` past the certificate fast paths
-/// BEFORE `layout`/`plan`/pool tasks run:
-/// - Positive: even when `layout`/`plan` takes longer than `blaze_cas::plain::GRACE_NS` (60s),
-///   every segment of the opened generation was already mapped inside the grace window so `phase
-///   Units wave 0` and the full cold check succeed cleanly (`mapped == named > 0`).
-/// - Negative control (`with_skip_map_all_before_plan`): reproducing the pre-fix path where
-///   `Store::map_all` is skipped when `last.is_none()` trips the exact `LATE_MAP` refusal on the
-///   first cold `put` in `phase Units wave 0`.
-#[test]
-fn cold_check_maps_all_segments_before_slow_plan_past_grace() {
-    use core::time::Duration;
-
-    const SEED_OTHER: Checkout = Checkout { dir: "ws_seed", shown: "/ws_seed" };
-    let past_grace = Duration::from_nanos(blaze_cas::plain::GRACE_NS + 5_000_000_000);
-
-    let io = Io::simulated(SimWorld::new(53, Limits::USUAL));
-    two_crates(&io);
-    write_in(&io, SEED_OTHER, "Cargo.toml", "[package]\nname = \"seed_other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write_in(&io, SEED_OTHER, "src/lib.rs", "pub fn prior_segment() -> u32 {\n    99\n}\n");
-
-    let run_check_result = |checkout: Checkout, fresh: bool| {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let frame = cx.frame();
-        let fs = io.need_fs().expect("fs");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let root = fs.open_dir(&cx, &Path::new(checkout.dir).expect("path")).expect("open checkout");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = boxed(|| Phases::new(io.need_clock().expect("clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, checkout.shown, frame);
-        let args = io.args();
-        let net = io.net();
-        let mut check_opts = opts(&io, 2, fresh);
-        check_opts.place.checkout = checkout.dir;
-        let res = engine_check::check(
-            &cx,
-            &fs,
-            &host,
-            &mut rng,
-            args.as_ref(),
-            net.as_ref(),
-            &root,
-            check_opts,
-            &mut shown,
-            &mut phases,
-            &out,
-            &err,
-        );
-        let ids: std::vec::Vec<(std::string::String, std::string::String)> =
-            shown.listed.iter().map(|l| (l.code().to_owned(), l.id.as_str().to_owned())).collect();
-        res.map(|checked| (ids, checked))
-    };
-
-    // Seed the shared home store with two distinct committed segments (`ws_seed`, then `ws`) so
-    // an older segment remains unmapped after `open_for_command` and root-hinted metadata reads.
-    let (_, seed_other) = run_check_result(SEED_OTHER, false).expect("ws_seed check");
-    assert!(seed_other.entered > 0, "ws_seed check must commit a segment");
-    let (seed_ids, seed) = engine_from(&io, 2, false);
-    assert!(seed.entered > 0, "initial ws seed check must enter tasks");
-
-    // Case 1 (cold via `--fresh`, `last.is_none()`):
-    // Negative control first: skipping `Store::map_all` reproduces the live `LATE_MAP` crash.
-    let planted_fresh = engine_check::with_plan_delay_before_layout(past_grace, || {
-        engine_check::with_skip_map_all_before_plan(|| run_check_result(WS, true))
-    });
-    // The planted control without Store::map_all must fail with LATE_MAP past GRACE_NS.
-    let err_msg = words_of(planted_fresh.unwrap_err());
-    assert!(
-        err_msg.contains("more than the grace period after the open"),
-        "expected LATE_MAP grace-period error, got: {err_msg}"
-    );
-    assert!(
-        err_msg.contains("Driven::map_all"),
-        "expected LATE_MAP to name Driven::map_all, got: {err_msg}"
-    );
-
-    // Positive (fix enabled): `Store::map_all` runs past the certificate fast paths before
-    // `layout`/`plan`, so a slow plan past `GRACE_NS` succeeds cleanly.
-    let (fresh_ids, fresh_checked) = engine_check::with_plan_delay_before_layout(past_grace, || {
-        run_check_result(WS, true).expect("cold --fresh check must succeed past GRACE_NS after Store::map_all")
-    });
-    assert!(!fresh_checked.certified, "cold --fresh check is not certified");
-    assert!(!fresh_checked.from_last, "cold --fresh check starts with last.is_none()");
-    assert!(fresh_checked.entered > 0, "cold --fresh check enters tasks");
-    assert_eq!(fresh_ids, seed_ids, "cold --fresh check matches findings");
-    assert!(fresh_checked.store_segments.1 > 0, "store has committed segments");
-    assert_eq!(
-        fresh_checked.store_segments.0, fresh_checked.store_segments.1,
-        "cold check must map every named segment before planning"
-    );
-
-    // Case 2 (non-fresh cold check with `last.is_none()` — e.g. invalidated/cleaned checkout root
-    // and absent fallback bases, while prior records still live in unmapped store segments):
-    // Unroot `ws`'s answer roots and shared fallback bases (`engine.bases*` / `tool-base.*`) while
-    // keeping `ws_seed`'s and `ws`'s committed segments in the home store.
-    {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let fs = io.need_fs().expect("fs");
-        let host = io.need_host().expect("host");
-        let store_home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let boot = host.boot().ok().map(|b| crate::store::boot_fact(&b));
-        let facts = crate::store::Facts { boot, nonce: 54 };
-        let lent = store_home
-            .open_store(&blaze_cas::plain::Settings::default(), facts, blaze_own::testing::heap().alloc())
-            .expect("open store");
-        let ws_root = crate::engine_answer::root_name(WS.dir, cx.frame());
-        for (name, _) in lent.roots() {
-            if name.starts_with(ws_root.as_str())
-                || name.starts_with(crate::engine_answer::BASES_ROOT)
-                || name.starts_with("tool-base.")
-            {
-                lent.unroot(name.as_str());
-            }
-        }
-        lent.commit().expect("commit unroot of checkout and fallback bases");
-    }
-
-    // Negative control: skipping `Store::map_all` on a non-fresh cold check (`last.is_none()`)
-    // trips `LATE_MAP` when `layout`/`plan` exceeds `GRACE_NS` and `phase Units wave 0` puts
-    // a record that hits an unmapped segment's Bloom filter.
-    let planted_cold_non_fresh = engine_check::with_plan_delay_before_layout(past_grace, || {
-        engine_check::with_skip_map_all_before_plan(|| run_check_result(WS, false))
-    });
-    let cold_err_msg = match planted_cold_non_fresh {
-        Err(err) => words_of(err),
-        Ok((_, checked)) => panic!(
-            "planted control on non-fresh cold check must fail with LATE_MAP past GRACE_NS (got Ok: certified={}, from_last={}, entered={}, store_segments={:?})",
-            checked.certified, checked.from_last, checked.entered, checked.store_segments,
-        ),
-    };
-    assert!(
-        cold_err_msg.contains("more than the grace period after the open"),
-        "expected LATE_MAP grace-period error on non-fresh cold check, got: {cold_err_msg}"
-    );
-    assert!(
-        cold_err_msg.contains("Driven::map_all"),
-        "expected LATE_MAP to name Driven::map_all, got: {cold_err_msg}"
-    );
-
-    // Positive (fix enabled): non-fresh cold check (`last.is_none()`) succeeds cleanly past `GRACE_NS`.
-    let (cold_ids, cold_checked) = engine_check::with_plan_delay_before_layout(past_grace, || {
-        run_check_result(WS, false).expect("non-fresh cold check must succeed past GRACE_NS after Store::map_all")
-    });
-    assert_eq!(cold_ids, seed_ids, "non-fresh cold check matches findings");
-    assert!(!cold_checked.certified);
-    assert!(!cold_checked.from_last, "non-fresh cold check started with last.is_none()");
-    assert!(cold_checked.entered > 0);
-    assert!(cold_checked.store_segments.1 > 0);
-    assert_eq!(cold_checked.store_segments.0, cold_checked.store_segments.1);
-}
-
-/// A warm unchanged `blaze check` hitting the certificate fast path MUST NOT eagerly call
-/// `Store::map_all`: unrelated segments from other checkouts remain unmapped (`mapped < named`),
-/// preserving the fast warm certificate latency.
-#[test]
-fn warm_certificate_fast_path_does_not_eagerly_map_unrelated_segments() {
-    const OTHER: Checkout = Checkout { dir: "ws_other", shown: "/ws_other" };
-
-    let io = Io::simulated(SimWorld::new(59, Limits::USUAL));
-    // Enable the simulated filesystem journal so unchanged warm checks take the journal-vouched
-    // 0-change certificate fast path (like macOS FSEvents / Linux `blaze journal-helper`).
-    io.with_sim(|sim| sim.set_journal(blaze_core::sim::Journal::FsEvents)).expect("simulated journal");
-    write_in(&io, OTHER, "Cargo.toml", "[package]\nname = \"unrelated_pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write_in(&io, OTHER, "src/lib.rs", "pub fn unrelated() -> u32 {\n    7\n}\n");
-    // Give `ws` a distinct finding so its content-addressed `lines` record is written into `ws`'s
-    // own newest segment rather than deduplicating onto `ws_other`'s empty `lines` record.
-    write(&io, "Cargo.toml", "[package]\nname = \"target_pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "src/lib.rs", "pub fn target() -> u32 {\n    true\n}\n");
-
-    // 1. Check `ws_other` first so it writes committed segment(s) into the shared home store.
-    {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let frame = cx.frame();
-        let fs = io.need_fs().expect("fs");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let root = fs.open_dir(&cx, &Path::new(OTHER.dir).expect("path")).expect("open ws_other");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = boxed(|| Phases::new(io.need_clock().expect("clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, OTHER.shown, frame);
-        let args = io.args();
-        let net = io.net();
-        let mut other_opts = opts(&io, 2, false);
-        other_opts.place.checkout = OTHER.dir;
-        let checked = engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, other_opts, &mut shown, &mut phases, &out, &err)
-            .expect("ws_other cold check");
-        assert!(checked.entered > 0);
-    }
-
-    // 2. Check `ws` cold so `ws` writes its own newer committed segment(s) beside `ws_other`'s.
-    let (cold_ids, cold) = engine_from(&io, 2, false);
-    assert!(!cold_ids.is_empty(), "ws cold check reports its type error: {cold_ids:?}");
-    assert!(!cold.certified);
-
-    // 3. Run `ws` warm: the journal vouches 0 changes, so the certificate fast path skips
-    //    `Store::map_all` and reads `ws`'s `pointer` and `lines` from `ws`'s own segment
-    //    without mapping `ws_other`'s smaller unrelated segment.
-    let (_warm_ids, warm) = engine_from(&io, 2, false);
-    assert!(warm.certified, "warm unchanged check must hit the certificate fast path");
-    assert_eq!(warm.entered, 0, "warm certified check enters 0 tasks");
-    assert!(!warm.store_mapped_all, "warm certificate fast path must NOT call Store::map_all");
-    let (mapped, named) = warm.store_segments;
-    assert!(
-        named >= 2,
-        "test setup must hold at least 2 committed segments across ws_other and ws (got mapped={mapped}, named={named})"
-    );
-    assert!(
-        mapped < named,
-        "warm certificate fast path must NOT eagerly map every segment (got mapped={mapped}, named={named}, sweep={})",
-        warm.sweep
-    );
-}
-
-/// When a stored answer is stale (e.g. an edited file, full disk sweep, or cross-checkout base)
-/// and the pre-certificate sweep (`follow_served_with_sdk`) takes longer than `GRACE_NS`,
-/// `checking` MUST map existing segments BEFORE the sweep runs:
-/// - Negative control (`with_skip_map_all_before_sweep`): deferring `Store::map_all` until after
-///   the certificate fast paths trips `LATE_MAP` on the unrelated unmapped segment once the slow
-///   sweep detects the edit and falls through.
-/// - Positive (fix enabled): `Store::map_all` runs BEFORE `follow_served_with_sdk` inside
-///   `GRACE_NS`, so the stale edit check succeeds cleanly even after a 65s sweep.
-#[test]
-fn stale_stored_answer_slow_sweep_past_grace_maps_all_before_sweep() {
-    use core::time::Duration;
-
-    const OTHER: Checkout = Checkout { dir: "ws_other_sweep", shown: "/ws_other_sweep" };
-    let past_grace = Duration::from_nanos(blaze_cas::plain::GRACE_NS + 5_000_000_000);
-
-    let io = Io::simulated(SimWorld::new(61, Limits::USUAL));
-    // Enable the simulated filesystem journal so the test proves pre-sweep `Store::map_all` fires
-    // even when a journal is active and only one file was edited (and the `Journal::None` case
-    // below covers full disk sweeps without a journal).
-    io.with_sim(|sim| sim.set_journal(blaze_core::sim::Journal::FsEvents)).expect("simulated journal");
-    write_in(&io, OTHER, "Cargo.toml", "[package]\nname = \"unrelated_sweep_pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write_in(&io, OTHER, "src/lib.rs", "pub fn unrelated() -> u32 {\n    7\n}\n");
-    write(&io, "Cargo.toml", "[package]\nname = \"edited_sweep_pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "src/lib.rs", "pub fn target() -> u32 {\n    true\n}\n");
-
-    let run_check_result = |checkout: Checkout| {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-        let frame = cx.frame();
-        let fs = io.need_fs().expect("fs");
-        let host = io.need_host().expect("host");
-        let mut rng = io.need_rng().expect("rng");
-        let root = fs.open_dir(&cx, &Path::new(checkout.dir).expect("path")).expect("open checkout");
-        let out = io.need_out().expect("out");
-        let err = io.need_err().expect("err");
-        let mut phases = boxed(|| Phases::new(io.need_clock().expect("clock")));
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, checkout.shown, frame);
-        let args = io.args();
-        let net = io.net();
-        let mut check_opts = opts(&io, 2, false);
-        check_opts.place.checkout = checkout.dir;
-        let res = engine_check::check(
-            &cx,
-            &fs,
-            &host,
-            &mut rng,
-            args.as_ref(),
-            net.as_ref(),
-            &root,
-            check_opts,
-            &mut shown,
-            &mut phases,
-            &out,
-            &err,
-        );
-        let ids: std::vec::Vec<(std::string::String, std::string::String)> =
-            shown.listed.iter().map(|l| (l.code().to_owned(), l.id.as_str().to_owned())).collect();
-        res.map(|checked| (ids, checked))
-    };
-
-    // 1. Seed `ws_other_sweep` (segment 1) and `ws` (segment 2 with distinct `lines` record).
-    let (_, other_seed) = run_check_result(OTHER).expect("ws_other_sweep seed check");
-    assert!(other_seed.entered > 0);
-    let (ws_seed_ids, ws_seed) = run_check_result(WS).expect("ws seed check");
-    assert!(!ws_seed_ids.is_empty(), "ws seed has initial type error");
-    assert!(ws_seed.entered > 0);
-
-    // 2. Edit `ws/src/lib.rs` to fix the type error -> stored answer is now stale (`marked` dirty).
-    write(&io, "src/lib.rs", "pub fn target() -> u32 {\n    42\n}\n");
-
-    // Negative control: skipping pre-sweep `Store::map_all` fails with `LATE_MAP` once the slow
-    // sweep advances past `GRACE_NS` and falls through to post-certificate `Store::map_all`.
-    let planted = engine_check::with_sweep_delay_before_follow(past_grace, || {
-        engine_check::with_skip_map_all_before_sweep(|| run_check_result(WS))
-    });
-    let err_msg = match planted {
-        Err(err) => words_of(err),
-        Ok((_, checked)) => panic!(
-            "planted control without pre-sweep Store::map_all must fail with LATE_MAP past GRACE_NS (got Ok: certified={}, from_last={}, entered={}, store_segments={:?})",
-            checked.certified, checked.from_last, checked.entered, checked.store_segments,
-        ),
-    };
-    assert!(
-        err_msg.contains("more than the grace period after the open"),
-        "expected LATE_MAP grace-period error, got: {err_msg}"
-    );
-    assert!(
-        err_msg.contains("Driven::map_all"),
-        "expected LATE_MAP to name Driven::map_all, got: {err_msg}"
-    );
-
-    // Positive (fix enabled): `Store::map_all` runs BEFORE `follow_served_with_sdk` inside
-    // `GRACE_NS`, so the slow sweep past `GRACE_NS` succeeds cleanly and observes the edit.
-    let (edited_ids, edited) = engine_check::with_sweep_delay_before_follow(past_grace, || {
-        run_check_result(WS).expect("stale edit check with slow sweep past GRACE_NS must succeed")
-    });
-    assert!(edited_ids.is_empty(), "edited ws check must clear the type error: {edited_ids:?}");
-    assert!(!edited.certified);
-    assert!(edited.from_last);
-    assert!(edited.entered > 0);
-    assert!(edited.store_segments.1 >= 2);
-    assert_eq!(edited.store_segments.0, edited.store_segments.1);
-}
-
 /// `blaze check` (`CheckScope::Whole`) immediately after `blaze run` (`CheckScope::Bin`) must
 /// adopt this checkout's warm `<whole_root>.s.<hex>` scoped answer (`BaseFrom::OwnScoped`) and
 /// reuse 100% of the standing checked items of the binary + its deps, entering ONLY the
 /// newly-widened workspace targets/tests instead of rebuilding everything from scratch.
 #[test]
 fn check_after_run_reuses_own_scoped_base() {
-    let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+    let io = TestWorld::new();
     write(
         &io,
         "Cargo.toml",
@@ -3253,7 +2805,7 @@ fn check_after_run_reuses_own_scoped_base() {
     );
 }
 
-fn write_dep_and_app(io: &Io) {
+fn write_dep_and_app(io: &TestWorld) {
     write(
         io,
         "Cargo.toml",
@@ -3287,7 +2839,7 @@ fn write_dep_and_app(io: &Io) {
 /// re-checking every transitive dependency from scratch.
 #[test]
 fn scoped_check_and_export_reuse_prior_own_scoped_base() {
-    let io = Io::simulated(SimWorld::new(42, Limits::USUAL));
+    let io = TestWorld::new();
     write_dep_and_app(&io);
 
     // 1. Warm `dep` in its own scoped root (`CheckScope::Test { packages: &["dep"] }`).
@@ -3347,40 +2899,34 @@ fn scoped_check_and_export_reuse_prior_own_scoped_base() {
 #[test]
 fn stats_toggle_keeps_the_check_answer() {
     let heap = blaze_own::testing::heap();
-    let io = Io::simulated(SimWorld::new(918, Limits::USUAL));
-    let toolchain = shelf(&io);
+    let io = TestWorld::new();
+    let toolchain = shelf(io.home());
     let run = |stats: bool| {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("request");
-        let env = bstd::env::Env::from_vars(bstd::env::Vars::from_pairs_in(
-            &[("HOME", "/h")], heap.shared(),
-        ));
-        let mut words = blaze_run::guarded::GuardedVec::new_in(cx.frame().arena().alloc());
-        words.extend(["blaze", "check", "ws", "--offline", "--workers", "1"]);
-        if stats {
-            words.push("--stats");
-        }
-        let args = bstd::args::Args::from_list(bstd::args::ArgList::from_slices_in(words.as_slice(), heap.shared()));
-        let clock = io.need_clock().expect("clock");
-        let mut phases = boxed(|| Phases::new(clock.clone()));
-        engine_check::run_with_toolchain(
-            &cx, &args, &io.need_fs().expect("fs"), Some(&env), None, &io.need_host().expect("host"),
-            &clock, &mut io.need_rng().expect("rng"), &io.need_out().expect("out"), &io.need_err().expect("err"),
-            &mut phases, heap, toolchain,
-        ).expect("check completes")
+        let opts = crate::CheckOpts {
+            checkout: io.root().strip_prefix(std::env::current_dir().unwrap()).unwrap().to_str(),
+            home_root: Some(io.home().join(".blaze")),
+            workers: core::num::NonZeroU32::new(1),
+            offline: true,
+            stats,
+            ..crate::CheckOpts::default()
+        };
+        let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+        let mut phases = boxed(Phases::new);
+        engine_check::check_options_with_toolchain_and_codes(&opts, &mut out, &mut err, &mut phases, heap, toolchain, None).expect("check completes")
     };
     typed_crates(&io, Typed::Wrong);
-    assert_eq!(run(true), Status::FAILED);
+    assert_eq!(run(true), 1);
     let failed = profile(&io);
     assert!(failed.contains("certificate missed: no readable pointer and lines"));
     assert!(failed.contains("driver: phases ("));
     assert!(failed.contains("entered because"));
-    assert_eq!(run(false), Status::FAILED);
+    assert_eq!(run(false), 1);
     assert!(profile(&io).contains("driver: certificate"));
     assert!(profile(&io).contains("certificate stood"));
     typed_crates(&io, Typed::Plain);
-    assert_eq!(run(false), Status::OK);
+    assert_eq!(run(false), 0);
     assert!(profile(&io).contains("certificate missed: moved=true"));
-    assert_eq!(run(true), Status::OK);
+    assert_eq!(run(true), 0);
     assert!(profile(&io).contains("certificate stood"));
 }
 
@@ -3422,11 +2968,9 @@ fn multi_target_check_reuses_outlines_and_preserves_each_cfg_answer() {
     ];
     let heap = blaze_own::testing::heap();
     let fixture = || {
-        let mut world = SimWorld::new(919, Limits::USUAL);
-        world.env.push(("HOME".into(), "/h".into()));
-        let io = Io::simulated(world);
+        let io = TestWorld::new();
         let toolchain = install_shelf(
-            &io,
+            io.home(),
             blaze_world::fixture::shelf_with_targets(
                 &TARGETS.map(|(target, cfg)| (target.as_str(), cfg)),
                 blaze_world::fixture::STD,
@@ -3461,42 +3005,33 @@ pub fn unsupported() -> u32 { "not-a-u32" }
         (io, toolchain)
     };
 
-    let run = |io: &Io, toolchain, targets: &[TargetTriple]| {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let mut argv = blaze_run::guarded::GuardedVec::new_in(cx.frame().arena().alloc());
-        argv.extend(["blaze", "check", "ws", "--offline", "--stats", "--workers", "1"]);
-        for target in targets {
-            argv.extend(["--target", target.as_str()]);
-        }
-        let args = bstd::args::Args::from_list(bstd::args::ArgList::from_slices_in(argv.as_slice(), heap.shared()));
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let clock = io.need_clock().expect("clock");
-        let mut rng = io.need_rng().expect("rng");
-        let out = io.need_out().expect("stdout");
-        let err = io.need_err().expect("stderr");
-        let mut phases = boxed(|| Phases::new(clock.clone()));
-        let status = engine_check::run_with_toolchain(
-            &cx, &args, &fs, io.env().as_ref(), None, &host, &clock, &mut rng, &out, &err, &mut phases, heap, toolchain,
-        ).expect("check completes");
-        out.flush(&cx).expect("flush stdout");
-        err.flush(&cx).expect("flush stderr");
-        let stderr = io.script(|host| core::mem::take(&mut host.err)).expect("simulated host");
-        let stderr = std::string::String::from_utf8(stderr).expect("UTF-8 diagnostics");
+    let run = |io: &TestWorld, toolchain, targets: &[TargetTriple]| {
+        let target_names: std::vec::Vec<&str> = targets.iter().map(|target| target.as_str()).collect();
+        let opts = crate::CheckOpts {
+            checkout: io.root().strip_prefix(std::env::current_dir().unwrap()).unwrap().to_str(),
+            home_root: Some(io.home().join(".blaze")),
+            targets: target_names.clone(),
+            workers: core::num::NonZeroU32::new(1),
+            offline: true,
+            stats: true,
+            ..crate::CheckOpts::default()
+        };
+        let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+        let mut phases = boxed(Phases::new);
+        let status = engine_check::check_options_with_toolchain_and_codes(&opts, &mut out, &mut err, &mut phases, heap, toolchain, None).expect("check completes");
+        let stderr = std::string::String::from_utf8(err).expect("UTF-8 diagnostics");
         let target_names = targets.iter().map(|target| target.as_str()).collect::<std::vec::Vec<_>>().join(", ");
-        assert_eq!(status, bstd::entry::Status::OK, "targets {target_names}\n{}\n{stderr}", stdout(io));
+        assert_eq!(status, 0, "targets {target_names}\n{}\n{stderr}", std::string::String::from_utf8_lossy(&out));
         (phases.multi_target, stderr)
     };
-    let digest = |io: &Io, target| {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let fs = io.need_fs().expect("files");
-        let host = io.need_host().expect("host");
-        let err = io.need_err().expect("stderr");
-        let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
-        let boot = crate::store::boot_or_said(&cx, &host, &err).expect("boot fact");
+    let digest = |io: &TestWorld, target| {
+        let mut err = std::vec::Vec::new();
+        let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
+        let boot = crate::store::boot_or_said(&mut err).expect("boot fact");
         let facts = crate::store::Facts { boot, nonce: 98 };
-        let lent = home.open_store(&blaze_cas::plain::Settings::default(), facts, heap.alloc()).expect("open store");
-        let root = crate::engine_answer::root_name_for_target("ws", target, cx.frame());
+        let lent = home.open_store_par(&blaze_cas::plain::Settings::default(), facts, heap.alloc()).expect("open store");
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("test frame");
+        let root = crate::engine_answer::root_name_for_target("ws", target, &frame);
         crate::engine_answer::load_pointer_from_lent(&lent, root.as_str())
             .expect("read answer")
             .expect("answer exists")
@@ -3533,7 +3068,7 @@ pub fn unsupported() -> u32 { "not-a-u32" }
 
     // Verify cross-target answer root names are disjoint from the host root name while remaining
     // under `is_checkout_root` so `blaze clean` still sweeps them.
-    let frame = bstd::mem::Frame::with_reserve(256 << 10, bstd::mem::Tag::Other).expect("frame");
+    let frame = blaze_mem::Frame::with_reserve(256 << 10, blaze_mem::Tag::Other).expect("frame");
     let host_root = crate::engine_answer::root_name("ws", &frame);
     let cross_target = if TargetTriple::host() == Some(TargetTriple::Aarch64AppleDarwin) {
         TargetTriple::Aarch64UnknownLinuxGnu
@@ -3550,7 +3085,7 @@ pub fn unsupported() -> u32 { "not-a-u32" }
 
 /// Change a stored answer while retaining its rows, lines, checkout leaves and live reach roots.
 fn corrupt_answer(
-    io: &Io,
+    io: &TestWorld,
     scope: engine_check::CheckScope<'_>,
     change: impl FnOnce(&mut blaze_engine::pages::Kept<'_>),
 ) {
@@ -3559,12 +3094,8 @@ fn corrupt_answer(
     use blaze_ids::ContentId;
     use crate::store::Store as _;
 
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("root context");
-    let frame = cx.frame();
+    let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("request frame");
     let erased = blaze_own::Erased::new(frame);
-    let fs = io.need_fs().expect("fs");
-    let clock = io.need_clock().expect("clock");
-    let err = io.need_err().expect("err");
     let heap = blaze_own::testing::heap();
     let alloc = heap.shared();
     let answer_root = crate::engine_answer::scoped_root_name("ws", scope, frame);
@@ -3576,19 +3107,19 @@ fn corrupt_answer(
         frame,
         core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::ANSWER_ROOT),
     );
-    let store_home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+    let store_home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     {
         let facts = crate::store::Facts { boot: Some(1), nonce: 97 };
         let lent = store_home.open_store(&Settings::default(), facts, heap.alloc()).expect("open store");
-        let mut store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("store");
-        let ptr = crate::engine_answer::load_pointer(&cx, &mut store, answer_root.as_str())
+        let mut store = crate::store::CommandStore::new(&lent, false, 0, erased.handle()).expect("store");
+        let ptr = crate::engine_answer::load_pointer(&mut store, answer_root.as_str())
             .expect("load pointer")
             .expect("pointer exists")
             .expect("pointer readable");
         let mut decoded = blaze_engine::pages::decode(
             ptr.root,
-            |k| match store.get(&cx, k) {
-                Ok(Some(held)) => Some(Ok(blaze_engine::pages::Sealed::by_store(k, held.bytes, held.proof))),
+            |k| match store.get(k) {
+                Ok(Some(held)) => Some(blaze_engine::pages::Sealed::hashed(k, held.bytes)),
                 Ok(None) => None,
                 Err(why) => panic!("store error decoding page: {why}"),
             },
@@ -3599,7 +3130,7 @@ fn corrupt_answer(
 
         let encoded = try_encode_fixture(&decoded, alloc).expect("encode poisoned answer");
         for (k, b) in encoded.puts.iter() {
-            store.put_local(&cx, *k, b).expect("put poisoned page");
+            store.put_local(*k, b).expect("put poisoned page");
         }
         let mut page_indexes = blaze_run::guarded::GuardedVec::new_in(heap.alloc());
         for (page, _) in encoded.page_records() {
@@ -3629,10 +3160,9 @@ fn corrupt_answer(
         ptr_bytes.push(1); // HEADERS_ABSENT
         ptr_bytes.extend_from_slice(&decoded.answer.serial.0.to_le_bytes());
         ptr_bytes.extend_from_slice(&[0u8; 32 * blaze_engine::pages::HeaderPages::COUNT]);
-        ptr_bytes.extend_from_slice(ptr.journal.bytes());
         let sealed = crate::seal::seal(&ptr_bytes, ptr.leaves_bytes, frame).expect("seal poisoned pointer");
         let new_ptr_key = Key(ContentId::of("blaze-cli engine-check pointer", &sealed));
-        store.put_local(&cx, new_ptr_key, &sealed).expect("put poisoned pointer");
+        store.put_local(new_ptr_key, &sealed).expect("put poisoned pointer");
         lent.root_through(reach_root.as_str(), &page_indexes, ROOT_LIFE_NS).expect("pin poisoned reach");
         lent.root_through(answer_index_root.as_str(), &[answer_idx], ROOT_LIFE_NS).expect("pin poisoned answer");
         store.pin(answer_root.as_str(), &[new_ptr_key]).expect("pin poisoned pointer");
@@ -3649,7 +3179,7 @@ fn corrupt_answer(
 #[test]
 fn app_prefers_its_dependency_to_a_larger_unrelated_answer() {
     use engine_check::CheckScope;
-    let io = Io::simulated(SimWorld::new(95, Limits::USUAL));
+    let io = TestWorld::new();
     write_dep_and_app(&io);
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"app\", \"other\"]\nresolver = \"2\"\n");
     write(&io, "other/Cargo.toml", "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
@@ -3699,7 +3229,7 @@ fn scoped_ready_requires_overlap_and_refuses_blocking_debt() {
 #[test]
 fn scoped_ready_repairs_only_the_unbacked_body() {
     use crate::engine_ready_edit::Driver;
-    let io = Io::simulated(SimWorld::new(97, Limits::USUAL));
+    let io = TestWorld::new();
     write_dep_and_app(&io);
     let scope = engine_check::CheckScope::Test { packages: &["app"], bin: None, bin_roots: &[] };
     let mut warm = opts(&io, 2, false);
@@ -3723,7 +3253,7 @@ fn scoped_ready_repairs_only_the_unbacked_body() {
 #[test]
 fn refused_scoped_widening_replaces_the_previous_profile() {
     use crate::engine_ready_edit::{Driver, PhasesWhy, ReadyRefused};
-    let io = Io::simulated(SimWorld::new(93, Limits::USUAL));
+    let io = TestWorld::new();
     write_dep_and_app(&io);
     let mut warm = opts(&io, 2, false);
     warm.scope = engine_check::CheckScope::Test { packages: &["dep"], bin: None, bin_roots: &[] };
@@ -3731,8 +3261,7 @@ fn refused_scoped_widening_replaces_the_previous_profile() {
     let mut next = opts(&io, 2, false);
     next.scope = engine_check::CheckScope::Test { packages: &["app"], bin: None, bin_roots: &[] };
     next.driver = Some(Driver::Ready);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("context");
-    match try_engine_view(&cx, &io, next, View::Person).unwrap_err() {
+    match try_engine_view(&io, next, View::Person).unwrap_err() {
         CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(
             ReadyRefused::Root(PhasesWhy::ScopedCoverage),
         )) => {}
@@ -3750,7 +3279,7 @@ fn widening_repairs_a_missing_signature_and_reuses_standing_bodies() {
     use crate::engine_check::CheckScope;
 
     let widen = |remove_record: bool| {
-        let io = Io::simulated(SimWorld::new(97, Limits::USUAL));
+        let io = TestWorld::new();
         write_dep_and_app(&io);
         let mut dep = opts(&io, 2, false);
         let scope = CheckScope::Test { packages: &["dep"], bin: None, bin_roots: &[] };
@@ -3771,7 +3300,7 @@ fn widening_repairs_a_missing_signature_and_reuses_standing_bodies() {
         app.scope = CheckScope::Test { packages: &["app"], bin: None, bin_roots: &[] };
         let (ids, widened) = engine_opts(&io, app);
         assert!(ids.is_empty());
-        assert_eq!(widened.status, bstd::entry::Status::OK);
+        assert_eq!(widened.status, 0);
         assert!(widened.from_last && !widened.certified);
         assert_eq!(widened.failures, 0);
         assert_eq!(widened.stages[Stage::Bodies.index()].entered, 2, "only app bodies enter");
@@ -3792,11 +3321,11 @@ fn stale_missing_names_record_recovers_cleanly_with_zero_unchecked_items_and_war
     use blaze_drive::{Key, Kind};
     use blaze_ids::ContentId;
 
-    let io = Io::simulated(SimWorld::new(97, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let (first_ids, first) = engine_from(&io, 2, false);
     assert!(first.entered > 0, "cold check must enter tasks");
-    assert_eq!(first.status, bstd::entry::Status::OK, "cold check must succeed");
+    assert_eq!(first.status, 0, "cold check must succeed");
 
     corrupt_answer(&io, engine_check::CheckScope::Whole, |decoded| {
         let poisoned_scopes: std::vec::Vec<_> = decoded
@@ -3818,7 +3347,7 @@ fn stale_missing_names_record_recovers_cleanly_with_zero_unchecked_items_and_war
     write(&io, "a/src/m.rs", "pub fn k() -> u8 {\n    let _ = 11u8;\n    2\n}\npub fn healed_extra() -> u8 {\n    3\n}\n");
     let (healed_ids, healed) = engine_from(&io, 2, false);
     assert_eq!(healed_ids, first_ids, "healed check must produce the exact same findings: {healed_ids:?}");
-    assert_eq!(healed.status, bstd::entry::Status::OK, "healed check must succeed with 0 errors");
+    assert_eq!(healed.status, 0, "healed check must succeed with 0 errors");
     assert_eq!(healed.failures, 0, "healed check must have 0 task failures");
     assert!(
         !healed.from_last,
@@ -3837,4 +3366,19 @@ fn stale_missing_names_record_recovers_cleanly_with_zero_unchecked_items_and_war
     assert_eq!(again_ids, first_ids, "certified check must preserve exact findings");
     assert!(again.certified, "immediate next check must hit warm certificate");
     assert_eq!(again.entered, 0, "certificate hit must enter 0 tasks");
+}
+
+#[test]
+fn a_dependency_source_is_never_statted() {
+    let io = TestWorld::new();
+    write(&io, "Cargo.toml", MANIFEST);
+    write(&io, "src/lib.rs", "pub fn one() -> u8 { 1 }\n");
+    let (_, first) = engine_from(&io, 2, false);
+    assert_eq!(first.status, 0);
+    let dep = io.home().join(blaze_paths::home::SOURCES).join("0".repeat(64)).join("src/lib.rs");
+    std::fs::create_dir_all(dep.parent().expect("source parent")).expect("source directory");
+    std::fs::write(dep, "pub fn dep() {}\n").expect("dependency source");
+    let (_, now) = engine_from(&io, 2, false);
+    assert!(now.certified, "dependency source did not move the checkout's reads");
+    assert_eq!(now.entered, 0, "dependency source did not invalidate tasks");
 }

@@ -24,7 +24,9 @@ impl fmt::Debug for StageGraphError {
             Self::InvalidPath(path) => f.debug_tuple("InvalidPath").field(path).finish(),
             Self::MissingCrate(name) => f.debug_tuple("MissingCrate").field(name).finish(),
             Self::MissingDriver(path) => f.debug_tuple("MissingDriver").field(path).finish(),
-            Self::Source(path, error) => f.debug_tuple("ReadSource").field(path).field(error).finish(),
+            Self::Source(path, error) => {
+                f.debug_tuple("ReadSource").field(path).field(error).finish()
+            }
         }
     }
 }
@@ -73,7 +75,16 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "units",
         env_var: "BLAZE_STAGE_UNITS_DIGEST",
         domain_tag: "blaze-cli stage units",
-        root_crates: &["blaze-manifest", "blaze-unit-graph", "blaze-fetch", "blaze-run", "blaze-drive", "blaze-paths", "blaze-toolchain", "blaze-world"],
+        root_crates: &[
+            "blaze-manifest",
+            "blaze-unit-graph",
+            "blaze-fetch",
+            "blaze-run",
+            "blaze-drive",
+            "blaze-paths",
+            "blaze-toolchain",
+            "blaze-world",
+        ],
         cli_driver_files: &[
             "crates/blaze-cli/src/units.rs",
             "crates/blaze-cli/src/engine_units.rs",
@@ -118,7 +129,14 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "file-items",
         env_var: "BLAZE_STAGE_FILE_ITEMS_DIGEST",
         domain_tag: "blaze-cli stage file-items",
-        root_crates: &["blaze-zir", "blaze-lex", "blaze-surface", "blaze-scope", "blaze-drive", "blaze-lint"],
+        root_crates: &[
+            "blaze-zir",
+            "blaze-lex",
+            "blaze-surface",
+            "blaze-scope",
+            "blaze-drive",
+            "blaze-lint",
+        ],
         cli_driver_files: &[
             "crates/blaze-cli/src/front_load.rs",
             "crates/blaze-cli-inputs/src/data_include.rs",
@@ -148,7 +166,14 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "names",
         env_var: "BLAZE_STAGE_NAMES_DIGEST",
         domain_tag: "blaze-cli stage names",
-        root_crates: &["blaze-scope", "blaze-world", "blaze-expand", "blaze-drive", "blaze-native", "blaze-build-script"],
+        root_crates: &[
+            "blaze-scope",
+            "blaze-world",
+            "blaze-expand",
+            "blaze-drive",
+            "blaze-native",
+            "blaze-build-script",
+        ],
         cli_driver_files: &[
             "crates/blaze-cli/src/names.rs",
             "crates/blaze-cli/src/names/scope.rs",
@@ -168,7 +193,14 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "heads",
         env_var: "BLAZE_STAGE_HEADS_DIGEST",
         domain_tag: "blaze-cli stage heads",
-        root_crates: &["blaze-ladder", "blaze-surface", "blaze-impls", "blaze-ty", "blaze-effects", "blaze-drive"],
+        root_crates: &[
+            "blaze-ladder",
+            "blaze-surface",
+            "blaze-impls",
+            "blaze-ty",
+            "blaze-effects",
+            "blaze-drive",
+        ],
         cli_driver_files: &[
             "crates/blaze-cli/src/engine_heads.rs",
             "crates/blaze-cli/src/engine_heads_once.rs",
@@ -185,7 +217,16 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "body-checker",
         env_var: "BLAZE_STAGE_BODY_CHECKER_DIGEST",
         domain_tag: "blaze-cli stage body-checker",
-        root_crates: &["blaze-ladder", "blaze-typeck", "blaze-borrow", "blaze-flow", "blaze-solve", "blaze-consteval", "blaze-effects", "blaze-drive"],
+        root_crates: &[
+            "blaze-ladder",
+            "blaze-typeck",
+            "blaze-borrow",
+            "blaze-flow",
+            "blaze-solve",
+            "blaze-consteval",
+            "blaze-effects",
+            "blaze-drive",
+        ],
         cli_driver_files: &[
             "crates/blaze-cli/src/engine_bodies.rs",
             "crates/blaze-cli/src/engine_body_plan.rs",
@@ -212,7 +253,15 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "code-builder",
         env_var: "BLAZE_STAGE_CODE_BUILDER_DIGEST",
         domain_tag: "blaze-cli stage code-builder",
-        root_crates: &["blaze-ladder", "blaze-build", "blaze-lir", "blaze-emit", "blaze-tier", "blaze-code", "blaze-drive"],
+        root_crates: &[
+            "blaze-ladder",
+            "blaze-build",
+            "blaze-lir",
+            "blaze-emit",
+            "blaze-tier",
+            "blaze-code",
+            "blaze-drive",
+        ],
         cli_driver_files: &[
             "crates/blaze-cli/src/build/mod.rs",
             "crates/blaze-cli/src/build/jit.rs",
@@ -237,7 +286,13 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "native",
         env_var: "BLAZE_STAGE_NATIVE_DIGEST",
         domain_tag: "blaze-cli stage native",
-        root_crates: &["blaze-native", "blaze-export", "blaze-build-script", "blaze-apple-sdk", "blaze-drive"],
+        root_crates: &[
+            "blaze-native",
+            "blaze-export",
+            "blaze-build-script",
+            "blaze-apple-sdk",
+            "blaze-drive",
+        ],
         cli_driver_files: &[
             "crates/blaze-cli/src/engine_native.rs",
             "crates/blaze-cli/src/native_module_compile.rs",
@@ -277,7 +332,14 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "lto-driver",
         env_var: "BLAZE_STAGE_LTO_DRIVER_DIGEST",
         domain_tag: "blaze-cli stage lto-driver",
-        root_crates: &["blaze-ladder", "blaze-build", "blaze-lir", "blaze-emit", "blaze-tier", "blaze-code"],
+        root_crates: &[
+            "blaze-ladder",
+            "blaze-build",
+            "blaze-lir",
+            "blaze-emit",
+            "blaze-tier",
+            "blaze-code",
+        ],
         cli_driver_files: &[
             "crates/blaze-cli/src/build/mod.rs",
             "crates/blaze-cli/src/build/lto.rs",
@@ -327,15 +389,21 @@ fn statement<'a>(input: &mut &'a str, mut push: impl FnMut(&'a str)) -> Option<u
                 let len = loop {
                     let byte = *source.as_bytes().get(end)?;
                     if byte == first {
-                        if !multiline { break end + 1; }
+                        if !multiline {
+                            break end + 1;
+                        }
                         // One or two quotes are content, including immediately
                         // before the closing delimiter of a multiline string.
                         let start = end;
                         while source.as_bytes().get(end) == Some(&first) {
                             end += 1;
                         }
-                        if end - start > 5 { return None; }
-                        if end - start >= 3 { break end; }
+                        if end - start > 5 {
+                            return None;
+                        }
+                        if end - start >= 3 {
+                            break end;
+                        }
                         continue;
                     }
                     if first == b'"' && byte == b'\\' {
@@ -369,7 +437,9 @@ fn statement<'a>(input: &mut &'a str, mut push: impl FnMut(&'a str)) -> Option<u
                 }
                 let mut end: usize = 1;
                 while let Some(byte) = source.as_bytes().get(end) {
-                    if b" \r\t\n#[]{}.=,".contains(byte) { break; }
+                    if b" \r\t\n#[]{}.=,".contains(byte) {
+                        break;
+                    }
                     end += 1;
                 }
                 end
@@ -388,7 +458,9 @@ fn statement<'a>(input: &mut &'a str, mut push: impl FnMut(&'a str)) -> Option<u
 }
 
 fn bare(token: &str) -> &str {
-    token.strip_prefix('"').and_then(|text| text.strip_suffix('"'))
+    token
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'))
         .or_else(|| token.strip_prefix('\'').and_then(|text| text.strip_suffix('\'')))
         .unwrap_or(token)
 }
@@ -433,12 +505,7 @@ impl<'a> Dependency<'a> {
     }
 
     // Dotted fields can arrive in separate statements in either order.
-    fn update(
-        &mut self,
-        key: &str,
-        value: &'a str,
-        inherited: Option<&Self>,
-    ) -> Option<()> {
+    fn update(&mut self, key: &str, value: &'a str, inherited: Option<&Self>) -> Option<()> {
         if key == "workspace" && value == "true" {
             if matches!(self.source, DependencySource::Explicit) {
                 return None;
@@ -521,13 +588,19 @@ fn parse_manifest<'a>(
         let values = line.get(value_start..)?;
         // Inline tables are supported at an alias, never at a container
         // above it. Skipping a container would silently drop all its edges.
-        if values.first() == Some(&"{") && matches!(
-            keys.as_slice(),
-            ["workspace" | "target" | "dependencies" | "build-dependencies" | "build_dependencies"]
-            | ["workspace", "dependencies" | "build-dependencies" | "build_dependencies"]
-            | ["target", _]
-            | ["target", _, "dependencies" | "build-dependencies" | "build_dependencies"]
-        ) {
+        if values.first() == Some(&"{")
+            && matches!(
+                keys.as_slice(),
+                ["workspace"
+                    | "target"
+                    | "dependencies"
+                    | "build-dependencies"
+                    | "build_dependencies"]
+                    | ["workspace", "dependencies" | "build-dependencies" | "build_dependencies"]
+                    | ["target", _]
+                    | ["target", _, "dependencies" | "build-dependencies" | "build_dependencies"]
+            )
+        {
             return None;
         }
         let (target, kind, alias, fields) = match keys.as_slice() {
@@ -535,13 +608,18 @@ fn parse_manifest<'a>(
                 name = Some(manifest_string(*values.first()?)?);
                 continue;
             }
-            ["workspace", "dependencies", alias, fields @ ..] => (None, "workspace.dependencies", *alias, fields),
+            ["workspace", "dependencies", alias, fields @ ..] => {
+                (None, "workspace.dependencies", *alias, fields)
+            }
             ["workspace", ..] => continue,
             ["target", cfg, kind, alias, fields @ ..] => (Some(*cfg), *kind, *alias, fields),
             [kind, alias, fields @ ..] => (None, *kind, *alias, fields),
             [..] => continue,
         };
-        if !matches!(kind, "dependencies" | "build-dependencies" | "build_dependencies" | "workspace.dependencies") {
+        if !matches!(
+            kind,
+            "dependencies" | "build-dependencies" | "build_dependencies" | "workspace.dependencies"
+        ) {
             continue;
         }
         let dep = packages.entry(((target, kind), alias)).or_insert(Dependency::new(alias));
@@ -605,8 +683,12 @@ fn embedded_directory(name: &str) -> Option<&'static str> {
 fn embedded_files(name: &str) -> &'static [&'static str] {
     if name == "blaze-pins" {
         &[
-            "pins/toolchain", "pins/rust.txt", "pins/llvm.json", "pins/clang.json",
-            "pins/answers/clang.json", "pins/answers/rustc.json",
+            "pins/toolchain",
+            "pins/rust.txt",
+            "pins/llvm.json",
+            "pins/clang.json",
+            "pins/answers/clang.json",
+            "pins/answers/rustc.json",
         ]
     } else if name == "blaze-build-script" {
         &["pins/answers/rustc.json", "pins/answers/own_targets.json"]
@@ -729,11 +811,8 @@ impl StageHasher {
             let [a, b, c, d, e, f, g, h] = v;
             let sigma1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ (!e & g);
-            let temp1 = h
-                .wrapping_add(sigma1)
-                .wrapping_add(ch)
-                .wrapping_add(constant)
-                .wrapping_add(word);
+            let temp1 =
+                h.wrapping_add(sigma1).wrapping_add(ch).wrapping_add(constant).wrapping_add(word);
             let sigma0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = sigma0.wrapping_add(maj);
@@ -766,12 +845,14 @@ fn sha256_two_block_padding() {
     let mut hash = StageHasher::new();
     hash.push_bytes(b"abcdbcdecdefdefgefghfghighij");
     hash.push_bytes(b"hijkijkljklmklmnlmnomnopnopq");
-    assert_eq!(hash.finalize().0, [
-        0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8,
-        0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e, 0x60, 0x39,
-        0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67,
-        0xf6, 0xec, 0xed, 0xd4, 0x19, 0xdb, 0x06, 0xc1,
-    ]);
+    assert_eq!(
+        hash.finalize().0,
+        [
+            0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8, 0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e,
+            0x60, 0x39, 0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67, 0xf6, 0xec, 0xed, 0xd4,
+            0x19, 0xdb, 0x06, 0xc1,
+        ]
+    );
 }
 // END SHARED STAGE_INPUTS
 
@@ -784,7 +865,10 @@ pub(crate) struct WorkspaceGraph {
     member_manifests: BTreeMap<PathBuf, Vec<u8>>,
 }
 
-fn manifest<'a>(input: &'a str, inherited: &BTreeMap<&'a str, Dependency<'a>>) -> Option<Manifest<'a>> {
+fn manifest<'a>(
+    input: &'a str,
+    inherited: &BTreeMap<&'a str, Dependency<'a>>,
+) -> Option<Manifest<'a>> {
     parse_manifest(input, inherited, BTreeMap::new(), Vec::new(), Vec::new())
 }
 
@@ -794,10 +878,14 @@ impl WorkspaceGraph {
         Self::load_for_specs(root, SPECS)
     }
 
-    pub(crate) fn load_for_specs(root: &Path, specs: &[StageSpec]) -> Result<Self, StageGraphError> {
+    pub(crate) fn load_for_specs(
+        root: &Path,
+        specs: &[StageSpec],
+    ) -> Result<Self, StageGraphError> {
         let path = root.join("Cargo.toml");
         let workspace_text = fs::read_to_string(&path)?;
-        let workspace = manifest(&workspace_text, &BTreeMap::new()).ok_or(StageGraphError::Manifest(path))?;
+        let workspace =
+            manifest(&workspace_text, &BTreeMap::new()).ok_or(StageGraphError::Manifest(path))?;
         // A path dependency contributes even if it is excluded from membership
         // or outside the members glob. Never enumerate unrelated members.
         let mut indexed = BTreeMap::new();
@@ -816,7 +904,8 @@ impl WorkspaceGraph {
         }
         let mut pending = BTreeSet::new();
         for name in specs.iter().flat_map(|spec| spec.root_crates.iter().copied()) {
-            let dir = indexed.get(name).ok_or_else(|| StageGraphError::MissingCrate(name.into()))?;
+            let dir =
+                indexed.get(name).ok_or_else(|| StageGraphError::MissingCrate(name.into()))?;
             pending.insert((String::from(name), dir.clone()));
         }
         let mut dirs: BTreeMap<String, PathBuf> = BTreeMap::new();
@@ -830,11 +919,8 @@ impl WorkspaceGraph {
             if member_manifests.contains_key(Path::new(&dir)) {
                 return Err(StageGraphError::Manifest(path));
             }
-            let text = if dir.is_empty() {
-                workspace_text.clone()
-            } else {
-                fs::read_to_string(&path)?
-            };
+            let text =
+                if dir.is_empty() { workspace_text.clone() } else { fs::read_to_string(&path)? };
             let invalid = || StageGraphError::Manifest(root.join(&dir).join("Cargo.toml"));
             let member = manifest(&text, &inherited).ok_or_else(invalid)?;
             let name = member.name.ok_or_else(invalid)?;
@@ -848,7 +934,8 @@ impl WorkspaceGraph {
                     Location::Workspace(local) => normalize_path(String::new(), local),
                     Location::Relative(local) => normalize_path(dir.clone(), local),
                     Location::External => continue,
-                }.ok_or_else(invalid)?;
+                }
+                .ok_or_else(invalid)?;
                 edges.insert(String::from(dependency));
                 pending.insert((String::from(dependency), next));
             }
@@ -948,13 +1035,14 @@ fn split_workspace_overrides_are_rejected_in_either_order() {
 #[cfg(test)]
 #[test]
 fn dotted_dependencies_use_the_whole_logical_key() {
-    let inherited = BTreeMap::from([
-        ("foo", Dependency {
+    let inherited = BTreeMap::from([(
+        "foo",
+        Dependency {
             name: "other",
             location: Location::Relative("crates/other"),
             source: DependencySource::Explicit,
-        }),
-    ]);
+        },
+    )]);
     let source = r#"
         dependencies.foo.path = "../foo"
         target.'cfg(windows)'.dependencies.foo.path = "../win"
@@ -967,14 +1055,20 @@ fn dotted_dependencies_use_the_whole_logical_key() {
     "#;
     let parsed = manifest(source, &inherited);
     assert_eq!(
-        parsed.map(|m| m.packages.into_values().filter_map(|dep| match dep.location {
-            Location::Relative(path) => Some((dep.name, path, false)),
-            Location::Workspace(path) => Some((dep.name, path, true)),
-            Location::External => None,
-        }).collect::<BTreeSet<_>>()),
+        parsed.map(|m| m
+            .packages
+            .into_values()
+            .filter_map(|dep| match dep.location {
+                Location::Relative(path) => Some((dep.name, path, false)),
+                Location::Workspace(path) => Some((dep.name, path, true)),
+                Location::External => None,
+            })
+            .collect::<BTreeSet<_>>()),
         Some(BTreeSet::from([
-            ("foo", "../foo", false), ("win", "../win", false),
-            ("other", "crates/other", true), ("builder", "../builder", false),
+            ("foo", "../foo", false),
+            ("win", "../win", false),
+            ("other", "crates/other", true),
+            ("builder", "../builder", false),
             ("legacy", "../legacy", false),
         ])),
     );
@@ -1016,11 +1110,14 @@ fn workspace_and_member_paths_have_one_source_identity() {
 #[test]
 fn manifest_edges_resolve_inheritance_and_target_aliases() {
     let inherited = BTreeMap::from([
-        ("short", Dependency {
-            name: "actual",
-            location: Location::Relative("crates/actual"),
-            source: DependencySource::Explicit,
-        }),
+        (
+            "short",
+            Dependency {
+                name: "actual",
+                location: Location::Relative("crates/actual"),
+                source: DependencySource::Explicit,
+            },
+        ),
         ("common", Dependency::new("common")),
     ]);
     let source = r#"
@@ -1062,23 +1159,42 @@ fn manifest_edges_resolve_inheritance_and_target_aliases() {
         *key == "registry" && dep.name == "actual" && matches!(dep.location, Location::External)
     })));
     assert!(parsed.as_ref().is_some_and(|m| m.packages.iter().any(|((_, key), dep)| {
-        *key == "short" && dep.name == "actual" && matches!(dep.location, Location::Workspace("crates/actual"))
+        *key == "short"
+            && dep.name == "actual"
+            && matches!(dep.location, Location::Workspace("crates/actual"))
     })));
     assert_eq!(
-        parsed.as_ref().map(|m| m.packages.values().filter_map(|dep| match dep.location {
-            Location::Relative(path) => Some((dep.name, path)),
-            Location::Workspace(_) | Location::External => None,
-        }).collect::<BTreeSet<_>>()),
+        parsed.as_ref().map(|m| m
+            .packages
+            .values()
+            .filter_map(|dep| match dep.location {
+                Location::Relative(path) => Some((dep.name, path)),
+                Location::Workspace(_) | Location::External => None,
+            })
+            .collect::<BTreeSet<_>>()),
         Some(BTreeSet::from([
-            ("build", "../build"), ("generator", "../gen"), ("local", "../local"),
-            ("renamed", "../renamed"), ("unix", "../unix"),
+            ("build", "../build"),
+            ("generator", "../gen"),
+            ("local", "../local"),
+            ("renamed", "../renamed"),
+            ("unix", "../unix"),
         ])),
     );
     assert_eq!(
         parsed.map(|m| m.packages.into_values().map(|dep| dep.name).collect::<BTreeSet<_>>()),
         Some(BTreeSet::from([
-            "actual", "build", "builder", "checker", "common", "generator", "local", "renamed", "real",
-            "target-only", "tools", "unix",
+            "actual",
+            "build",
+            "builder",
+            "checker",
+            "common",
+            "generator",
+            "local",
+            "renamed",
+            "real",
+            "target-only",
+            "tools",
+            "unix",
         ])),
     );
 }
@@ -1121,12 +1237,18 @@ fn stage_manifests_are_confined_to_the_watched_closures() -> Result<(), StageGra
 }
 
 impl WorkspaceGraph {
-    pub(crate) fn closure<'a>(&'a self, spec: &StageSpec) -> Result<BTreeSet<&'a str>, StageGraphError> {
+    pub(crate) fn closure<'a>(
+        &'a self,
+        spec: &StageSpec,
+    ) -> Result<BTreeSet<&'a str>, StageGraphError> {
         let mut pending: BTreeSet<&str> = spec.root_crates.iter().copied().collect();
         let mut seen = BTreeSet::new();
         while let Some(name) = pending.pop_first() {
             if seen.insert(name) {
-                let edges = self.deps.get(name).ok_or_else(|| StageGraphError::MissingCrate(name.into()))?;
+                let edges = self
+                    .deps
+                    .get(name)
+                    .ok_or_else(|| StageGraphError::MissingCrate(name.into()))?;
                 pending.extend(edges.iter().map(String::as_str));
             }
         }
@@ -1155,7 +1277,8 @@ pub(crate) fn digest_for_spec_with_crate_digests(
 ) -> Result<Digest, StageGraphError> {
     let mut hash = StageHasher::stage(spec.domain_tag, spec.name, &inputs.manifests);
     for &name in closure {
-        let digest = inputs.crates.get(name).ok_or_else(|| StageGraphError::MissingCrate(name.into()))?;
+        let digest =
+            inputs.crates.get(name).ok_or_else(|| StageGraphError::MissingCrate(name.into()))?;
         hash.crate_part(name, digest);
     }
     for &file in spec.cli_driver_files {
@@ -1256,8 +1379,13 @@ fn stage_digests(
         let closure = graph.closure(spec)?;
         for &name in &closure {
             if !inputs.crates.contains_key(name) {
-                let dir = graph.dirs.get(name).ok_or_else(|| StageGraphError::MissingCrate(name.into()))?;
-                let bytes = graph.member_manifests.get(dir)
+                let dir = graph
+                    .dirs
+                    .get(name)
+                    .ok_or_else(|| StageGraphError::MissingCrate(name.into()))?;
+                let bytes = graph
+                    .member_manifests
+                    .get(dir)
                     .ok_or_else(|| StageGraphError::Manifest(root.join(dir).join("Cargo.toml")))?;
                 inputs.crates.insert(name, crate_digest(root, name, dir, bytes, &mut watches)?);
             }
@@ -1286,7 +1414,7 @@ fn stage_digest_uses_the_manifests_that_resolved_the_edges() -> Result<(), Stage
         root_crates: &["app"],
         cli_driver_files: &[],
     }];
-    let temp = tempfile::Builder::new().prefix("blaze-manifest-snapshot-").tempdir()?;
+    let temp = tempfile::Builder::new().prefix("blaze-manifest-snapshot-").tempdir_in(".")?;
     let root = temp.path();
     fs::create_dir_all(root.join("app/src"))?;
     fs::create_dir_all(root.join("crates/blaze-session"))?;

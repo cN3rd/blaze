@@ -165,8 +165,8 @@ fn a_changed_key_makes_the_world_again() {
         Ok(tc) => tc,
         Err(e) => panic!("the toolchain's crates: {e}"),
     };
-    let build_id = bstd::host::build_id_self().must("the test binary's linker build id");
-    let build_id = build_id.as_bytes();
+    let build_id = crate::toolchain_store::build_id_self().must("the test binary's identity");
+    let build_id = build_id.as_slice();
 
     let key = world_key(PINNED, build_id, toolchain);
     assert_eq!(key, world_key(PINNED, build_id, toolchain), "one set of inputs, two keys: the key holds something not of its inputs");

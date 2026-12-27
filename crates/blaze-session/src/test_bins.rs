@@ -53,10 +53,8 @@ use rustix::event::PollFlags as PollEvents;
 use rustix::io::Errno;
 #[cfg(unix)]
 use std::os::fd::{AsFd, AsRawFd};
-use bstd::Cx;
-use bstd::fs::{Content, Dir, Durable, FsError, ReadWrite};
-use bstd::mem::Frame;
-use bstd::path::{Path, PathError};
+use blaze_mem::Frame;
+use std::path::{Path, PathBuf};
 
 use crate::code_pool::{MultiSuiteError, MultiSuitePool, PoolClock, SuiteAsker, SuiteFront};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
@@ -163,9 +161,8 @@ pub(crate) enum BinStubError {
     Roots { package: String, bin: String, why: blaze_ladder::run::special::RootsError },
     Parent { package: String, bin: String, why: ParentError },
     Cache(Covariant<'static, Box<DriveError>>),
-    Path(PathError),
-    Fs(FsError),
-    Home(bstd::fs::HomeError),
+    Fs(std::io::Error),
+    Home(std::io::Error),
     Socket { path: String, errno: Errno },
     Stub { path: String, errno: Errno },
     StubUnlisted { path: String, errno: i32 },
@@ -287,7 +284,6 @@ impl fmt::Display for BinStubError {
                 write!(f, "CARGO_BIN_EXE stub for `{package}/{bin}`: {why}")
             }
             BinStubError::Cache(why) => write!(f, "CARGO_BIN_EXE stub verified cache: {}", &***why),
-            BinStubError::Path(why) => write!(f, "CARGO_BIN_EXE stub path: {why}"),
             BinStubError::Fs(why) => write!(f, "CARGO_BIN_EXE stub folder/file: {why}"),
             BinStubError::Home(why) => write!(f, "CARGO_BIN_EXE stub folder: {why}"),
             BinStubError::Socket { path, errno } => {
@@ -330,29 +326,6 @@ impl Drop for PrivateSocketDir {
 
         remove_in_cleanup(self.socket.as_str(), rustix::fs::AtFlags::empty(), self.tables);
         remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
-    }
-}
-
-/// Why test_bins.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A private `/tmp/bzb-<nonce>` path held by a cleanup guard could not be made a C string:
-    /// the guard's drop has no caller to give it to, and the path was made by this file and
-    /// opened through the same conversion, so it cannot fail here unless it already failed there.
-    CleanupPath,
-    CleanupUnlink,
-    /// A `BootImageError` whose full formatted display message was captured into
-    /// `BinServeWhy::BootImage` for propagation to the caller.
-    BootImageReported,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::CleanupUnlink => "cleanup-unlink: a drop guard could not unlink its nonce-specific path",
-            Ignore::CleanupPath => "cleanup-path: a cleanup guard's own /tmp/bzb path could not be made a C string in its drop, which has no caller; the same conversion made the path",
-            Ignore::BootImageReported => "boot-image-reported: BootImageError was formatted into BinServeWhy::BootImage and propagated to the caller",
-        }
     }
 }
 
@@ -430,7 +403,6 @@ impl Drop for PrivateSharedStubsDir {
 #[cfg(unix)]
 struct SharedStubsPool {
     dir_guard: Option<PrivateSharedStubsDir>,
-    dir_handle: Option<Dir<ReadWrite>>,
     stubs: Scratch<Option<String>>,
     signed_count: usize,
 }
@@ -444,7 +416,6 @@ impl<'a> SharedStubsPool {
         }
         Self {
             dir_guard: None,
-            dir_handle: None,
             stubs,
             signed_count: 0,
         }
@@ -487,7 +458,7 @@ struct BinRuntime<'a, 'h, 'm> {
     /// pointers pinned across frames/spawns and flushes `ensure_persisted()` + `record_code_keys()`
     /// ONCE in [`BinServer::save_verified`] instead of per `Up::Need` frame (avoids O(frames)
     /// `stat`+`pread` head generation probes).
-    codes: RefCell<HomeCodeStore<'m, bstd::io::LentDriver>>,
+    codes: RefCell<HomeCodeStore<'m, blaze_core::Native>>,
     boot_key: Option<crate::boot_image::ImageKey>,
     boot_geom: Option<crate::boot_image::Geometry>,
     boot_images: RefCell<Scratch<BinBootImage>>,
@@ -1157,9 +1128,8 @@ fn release_session_parked(
 
 struct RealBackend<'r, 'a, 'h, 'm, 'p, 's, 'n> {
     bins: &'r [BinRuntime<'a, 'h, 'm>],
-    cx: &'r Cx,
     lent: &'m CommandLent,
-    clock: PoolClock<'r>,
+    clock: PoolClock,
     ids: &'r ReadableRunIds<'h>,
     watch: &'r dyn Watch,
     pool: Option<BinPool<'p, 's, 'n>>,
@@ -1353,7 +1323,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                 code_mode,
                 self.ids,
                 &mut *codes,
-                self.cx,
                 self.watch,
                 &mut session.tally,
                 keep,
@@ -1454,8 +1423,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
 /// Active binary stub server owned by `run_dirty` for the duration of one `blaze test` command.
 #[cfg(unix)]
 pub(crate) struct BinServer<'a, 'h, 'm, 'p, 's, 'n> {
-    fs: &'a bstd::fs::Fs,
-    records_dir: Dir<ReadWrite>,
+    records_dir: PathBuf,
     sock_nonce: u64,
     launcher_abs: String,
     store_dir: String,
@@ -1500,8 +1468,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// `BZEX01` coordinates) are materialized on demand by [`Self::prepare_row_stubs`].
     #[expect(clippy::too_many_arguments, reason = "prepares the command's binary stub server from run_dirty's capabilities")]
     pub(crate) fn start(
-        cx: &Cx,
-        fs: &'a bstd::fs::Fs,
         home_root: crate::store::HomeRoot<'_>,
         sock_nonce: u64,
         launcher: &str,
@@ -1520,10 +1486,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         alloc: Alloc<'a>,
     ) -> Result<BinServer<'a, 'h, 'm, 'p, 's, 'n>, BinStubError> {
         let records_dir = home_root
-            .open_subpath(cx, fs, blaze_paths::home::EXTENTS, frame)
+            .open_subpath(blaze_paths::home::EXTENTS)
             .map_err(BinStubError::Home)?;
-        let extents_path = home_root.format_subpath(blaze_paths::home::EXTENTS, frame);
-        let extent_dir = { str::to_owned(extents_path.as_str()) };
+        let extent_dir = records_dir.to_str().ok_or_else(|| BinStubError::PathInvalid {
+            path: owned_text("home extents", tables),
+        })?.to_owned();
         let sock_dir_guard = create_private_socket_dir(sock_nonce, tables)?;
         let listener = listen_socket(sock_dir_guard.socket.as_bytes()).map_err(|errno| {
             BinStubError::Socket { path: owned_text(sock_dir_guard.socket.as_str(), tables), errno }
@@ -1609,7 +1576,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             let mut boot_from_cas = false;
             if let (Some(key), Some(geom)) = (boot_key, boot_geom) {
                 match load_cached_bin_boot_image(
-                    cx,
                     &records_dir,
                     lent,
                     key,
@@ -1684,7 +1650,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
         let bin_count = runtimes.len();
         Ok(BinServer {
-            fs,
             records_dir,
             sock_nonce,
             launcher_abs: { str::to_owned(launcher) },
@@ -1813,7 +1778,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// - every stub path contains strictly `[a-zA-Z0-9/_.-]` (shell-token safe regardless of `$HOME`).
     pub(crate) fn prepare_row_stubs<'f>(
         &self,
-        cx: &Cx,
         package: &str,
         suite: u32,
         row: u32,
@@ -1854,10 +1818,10 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             let active_boot = {
                 let imgs = bin.boot_images.borrow();
                 imgs.last().map(|img| {
-                    let p = crate::work::held_str(img.path.as_str(), frame);
-                    let h = crate::work::held_str(img.path_hex.as_str(), frame);
+                    let p = crate::work::held_str(img.path.as_str(), frame.arena());
+                    let h = crate::work::held_str(img.path_hex.as_str(), frame.arena());
                     let d = blaze_own::text::format(frame, core::format_args!("{}", const_hex::display(&img.rec_key.0.0)));
-                    let d = crate::work::held_str(d.as_str(), frame);
+                    let d = crate::work::held_str(d.as_str(), frame.arena());
                     (p, h, d, img.generation)
                 })
             };
@@ -1867,8 +1831,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 }
             }
             let host_path = prepare_shared_row_stub_files(
-                cx,
-                self.fs,
                 self.sock_nonce,
                 self.launcher_abs.as_str(),
                 id,
@@ -1887,17 +1849,17 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 self.alloc,
             )?;
 
-            let env_k = crate::work::held_str(bin.env_name.as_str(), frame);
+            let env_k = crate::work::held_str(bin.env_name.as_str(), frame.arena());
             #[cfg(target_os = "linux")]
             {
-                let env_v = crate::work::held_str(bin.guest_path.as_str(), frame);
+                let env_v = crate::work::held_str(bin.guest_path.as_str(), frame.arena());
                 {
                     env_pairs.push((env_k, env_v));
                 }
             }
             #[cfg(not(target_os = "linux"))]
             {
-                let env_v = crate::work::held_str(host_path.as_str(), frame);
+                let env_v = crate::work::held_str(host_path.as_str(), frame.arena());
                 { let alloc = row_alloc;
                     env_pairs.push((env_k, env_v));
                 }
@@ -1917,7 +1879,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// and >= 50%), so every subsequent spawn mmaps the warm slab in <1 ms with ~0 RPCs.
     fn maybe_build_boot_image(
         &self,
-        cx: &Cx,
         bin_id: usize,
         lent: &CommandLent,
     ) -> Result<(), BinServeError> {
@@ -1953,7 +1914,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             return Ok(());
         }
         let (rec, root) = crate::boot_image::save_warm_image(
-            cx, &self.records_dir, lent, boot_key, img_buf.as_slice(), frontier_buf.as_slice(),
+            &self.records_dir, lent, boot_key, img_buf.as_slice(), frontier_buf.as_slice(),
         ).map_err(make_err)?;
         let name_buf = crate::boot_image::record_file_name(rec);
         let file_name = core::str::from_utf8(&name_buf).map_err(|_| {
@@ -1992,11 +1953,13 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         // to be accepted; retry transient `EINTR` up to a small bound and propagate any real
         // kernel error via `interpret_listener_poll` (rule 3, rule 18).
         let mut pfd = libc::pollfd { fd: self.listener.as_raw_fd(), events: PollEvents::IN.bits() as _, revents: 0 };
-        let result = bstd::safety::eintr_retry(
-            8,
-            || poll_raw(core::slice::from_mut(&mut pfd)),
-            |errno| *errno == Errno::INTR,
-        );
+        let mut result = poll_raw(core::slice::from_mut(&mut pfd));
+        for _ in 1..8 {
+            if result != Err(Errno::INTR) {
+                break;
+            }
+            result = poll_raw(core::slice::from_mut(&mut pfd));
+        }
         let listener = interpret_listener_poll(result, poll_found(&pfd));
         self.proto.drain_owner_evidence(suite, row, listener, entered_fns, keep, keep_detail)
     }
@@ -2007,8 +1970,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     #[expect(clippy::too_many_arguments, reason = "pumps parked helper-binary peers against the shared MultiSuitePool")]
     fn pump_parked(
         &mut self,
-        cx: &Cx,
-        clock: PoolClock<'_>,
+        clock: PoolClock,
         ids: &ReadableRunIds<'h>,
         watch: &dyn Watch,
         serve_err: &mut Option<BinServeError>,
@@ -2025,7 +1987,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
         let mut backend = RealBackend {
             bins: self.bins.as_slice(),
-            cx,
             lent: self.lent,
             clock,
             ids,
@@ -2100,7 +2061,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             }
                             let mut codes = bin.codes.borrow_mut();
                             let finished = sc.finish_in_flight(
-                                park.row, park.epoch, entry, made.poly_artifact.as_ref(), ids, &mut *codes, cx, watch,
+                                park.row, park.epoch, entry, made.poly_artifact.as_ref(), ids, &mut *codes, watch,
                             );
                             match finished {
                                 Ok(()) => BinCame::Made,
@@ -2280,8 +2241,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// progress, or `Err(BinServeError)` if host-side code serving failed.
     pub(crate) fn pump(
         &mut self,
-        cx: &Cx,
-        clock: PoolClock<'_>,
+        clock: PoolClock,
         ids: &ReadableRunIds<'h>,
         watch: &dyn Watch,
     ) -> Result<bool, BinServeError> {
@@ -2291,7 +2251,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             let mut serve_err: Option<BinServeError> = None;
             let mut burst_progress = false;
             if self.pool.is_some() {
-                if self.pump_parked(cx, clock, ids, watch, &mut serve_err)? {
+                if self.pump_parked(clock, ids, watch, &mut serve_err)? {
                     burst_progress = true;
                 }
                 if let Some(err) = serve_err {
@@ -2332,7 +2292,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             }
             let mut backend = RealBackend {
                 bins: self.bins.as_slice(),
-                cx,
                 lent: self.lent,
                 clock,
                 ids,
@@ -2471,7 +2430,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             }
             for &reaped_id in reaped_bins.iter() {
                 if !self.proto.is_unservable(reaped_id) {
-                    self.maybe_build_boot_image(cx, reaped_id, self.lent)?;
+                    self.maybe_build_boot_image(reaped_id, self.lent)?;
                 }
             }
             if burst_progress {
@@ -2501,8 +2460,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// lands (issue `#1389`).
     #[expect(clippy::too_many_arguments, reason = "matches Unix BinServer::start signature")]
     pub(crate) fn start(
-        _cx: &Cx,
-        _fs: &'a bstd::fs::Fs,
         _home_root: crate::store::HomeRoot<'_>,
         _sock_nonce: u64,
         launcher: &str,
@@ -2540,7 +2497,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
     pub(crate) fn prepare_row_stubs<'f>(
         &self,
-        _cx: &Cx,
         _package: &str,
         _suite: u32,
         _row: u32,
@@ -2563,7 +2519,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
     pub(crate) fn pump(
         &mut self,
-        _cx: &Cx,
         _clock: PoolClock<'_>,
         _ids: &ReadableRunIds<'h>,
         _watch: &dyn Watch,
@@ -2588,8 +2543,7 @@ fn should_build_warm_boot_image(warm_len: usize, prev_warm: usize) -> bool {
 
 #[expect(clippy::too_many_arguments, reason = "loads and validates one cached BZEX01 + BZBF01 pair from CAS")]
 fn load_cached_bin_boot_image<'a, 'm>(
-    cx: &Cx,
-    records_dir: &Dir<ReadWrite>,
+    records_dir: &Path,
     lent: &'m CommandLent,
     boot_key: crate::boot_image::ImageKey,
     head: blaze_ladder::run::special::StartHead,
@@ -2597,7 +2551,7 @@ fn load_cached_bin_boot_image<'a, 'm>(
     store: &str,
     alloc: Alloc<'a>,
 ) -> Result<Option<(BinBootImage, crate::boot_image::WarmRoot, &'m [u8])>, crate::boot_image::BootImageError> {
-    let Some(image) = crate::boot_image::load_warm_image(cx, records_dir, lent, boot_key, head, geom)? else {
+    let Some(image) = crate::boot_image::load_warm_image(records_dir, lent, boot_key, head, geom)? else {
         return Ok(None);
     };
     let rec = image.record;
@@ -2762,8 +2716,6 @@ fn write_small_file_posix(
 #[cfg(unix)]
 #[expect(clippy::too_many_arguments, reason = "places one row's hardlinked shared stub and sidecar without copying or re-signing")]
 fn prepare_shared_row_stub_files<'a, 'f>(
-    cx: &Cx,
-    fs: &bstd::fs::Fs,
     sock_nonce: u64,
     launcher_abs: &str,
     bin_id: usize,
@@ -2786,23 +2738,18 @@ fn prepare_shared_row_stub_files<'a, 'f>(
     if !shared_path_existing {
         if shared_stubs.dir_guard.is_none() {
             let sguard = create_private_shared_stubs_dir(sock_nonce, tables)?;
-            let srel_name = blaze_own::text::format(frame, core::format_args!("bzb-{sock_nonce:016x}-s"));
-            let srel = Path::new(srel_name.as_str()).map_err(BinStubError::Path)?;
-            let shandle = fs.home(cx, "/tmp", &srel).map_err(BinStubError::Home)?;
             shared_stubs.dir_guard = Some(sguard);
-            shared_stubs.dir_handle = Some(shandle);
         }
         let shared_name = blaze_own::text::format(frame, core::format_args!("b{bin_id}"));
-        let shared_rel = Path::new(shared_name.as_str()).map_err(BinStubError::Path)?;
-        let (shared_abs, dir_handle) = match (shared_stubs.dir_guard.as_mut(), shared_stubs.dir_handle.as_ref()) {
-            (Some(sguard), Some(shandle)) => {
+        let shared_abs = match shared_stubs.dir_guard.as_mut() {
+            Some(sguard) => {
                 let abs = format_covariant(alloc, format_args!("{}/{}", sguard.dir.as_str(), shared_name.as_str()));
                 {
                     sguard.files.push(owned_text(abs.as_str(), tables));
                 }
-                (abs, shandle)
+                abs
             }
-            (None, None) | (None, Some(_)) | (Some(_), None) => {
+            None => {
                 return Err(BinStubError::StubSlot {
                     path: owned_text(launcher_abs, tables),
                     why: "shared stub directory uninitialized",
@@ -2810,9 +2757,6 @@ fn prepare_shared_row_stub_files<'a, 'f>(
             }
         };
         place_self_describing_stub(
-            cx,
-            dir_handle,
-            &shared_rel,
             launcher_abs,
             shared_abs.as_str(),
             base_config,
@@ -2891,9 +2835,6 @@ fn with_cstr<T>(
 #[cfg(unix)]
 #[expect(clippy::too_many_arguments, reason = "places one self-describing launcher stub using the command's directory, template cache, and allocators")]
 fn place_self_describing_stub<'a>(
-    cx: &Cx,
-    pkg_dir: &Dir<ReadWrite>,
-    bin_rel: &Path,
     launcher_abs: &str,
     stub_abs: &str,
     config: &[u8],
@@ -2919,9 +2860,7 @@ fn place_self_describing_stub<'a>(
     { resign_macho_after_patch(&mut template.bytes, template.slot_offset, STUB_SLOT_SIZE, alloc) }.map_err(|why| {
         BinStubError::MachoSignature { path: owned_text(stub_abs, tables), why }
     })?;
-    pkg_dir
-        .publish(cx, bin_rel, Content::bytes(template.bytes.as_slice()), Durable::No)
-        .map_err(BinStubError::Fs)?;
+    std::fs::write(stub_abs, template.bytes.as_slice()).map_err(BinStubError::Fs)?;
     chmod_path(stub_abs, 0o755, tables)?;
     Ok(())
 }
@@ -3989,7 +3928,7 @@ use hashbrown::HashSet as Set;
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(init_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&blaze_mem::align::align_up_u64((init_sig_len as u64), 16 * 1024).to_le_bytes());
-        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true));
+        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", u64::try_from(text_len).unwrap(), true));
 
         let verify_all_pages = |buf: &[u8]| {
             let sig_sz = usize::try_from(read_le32(buf, sig_cmd + 12).expect("sig_sz")).expect("usize");
@@ -4327,15 +4266,8 @@ use hashbrown::HashSet as Set;
     /// and cleaning up every hardlink, sidecar, and shared stub directory on drop.
     #[test]
     fn prepare_shared_row_stubs_signs_once_across_many_rows_with_distinct_sidecars() {
-        use bstd::io::Io;
-        use bstd::mem::TASK_FRAME;
-        use bstd::test::BUDGET;
-
         let alloc = blaze_own::testing::heap().alloc();
-        let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).unwrap();
-        let io: Io = bstd::test::native("/tmp".as_ref()).unwrap();
-        let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
-        let fs = io.need_fs().unwrap();
+        let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).unwrap();
 
         // 1. Build a synthetic validly signed thin 64-bit Mach-O `blaze-launcher` binary on disk.
         let text_len: usize = 32 * 1024;
@@ -4369,7 +4301,7 @@ use hashbrown::HashSet as Set;
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(init_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&blaze_mem::align::align_up_u64((init_sig_len as u64), 16 * 1024).to_le_bytes());
-        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true));
+        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", u64::try_from(text_len).unwrap(), true));
 
         let mut nonce_bytes = [0u8; 8];
         fill_nonce(&mut nonce_bytes);
@@ -4397,8 +4329,6 @@ use hashbrown::HashSet as Set;
             let boot_arg = (row >= 4).then_some((boot_hex.as_str(), boot_digest, 1u32));
             let host_path = ok_stub(
                 prepare_shared_row_stub_files(
-                    &cx,
-                    &fs,
                     nonce,
                     launcher_path.as_str(),
                     0,

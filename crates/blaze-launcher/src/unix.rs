@@ -5,6 +5,7 @@
 //! Default `blaze run` / `blaze jit-exec` executes directly in 1 process via
 //! `blaze_launch_rt::run_mode::run_in_process` with zero Unix-socket IPC. Standalone
 //! `--bundle=all` and `--bundle=hot` binaries boot here via `read_bundle` -> `start_bundle`.
+//! Hosted entries are refused because their bstd host table has been retired.
 
 // The launcher's own messages go to its stderr, as a loader's do: it has no other channel.
 use crate::comptime;
@@ -587,15 +588,6 @@ unsafe extern "C" {
     static environ: *const *const c_char;
 }
 
-/// The bytes of the exchange a hosted program's calls pass through (bstd `Hosting`): the size
-/// `blaze run`'s in-process host lends (blaze-cli program.rs `EXCHANGE`), which goes with that
-/// path (run.md piece 13), leaving this one.
-const EXCHANGE: usize = 4096;
-
-/// The threads the hosted world's native driver may run file calls on: one, since the hosted
-/// wire carries no file effect yet (run.md, "The hosted world": `Timer` and `Random` alone).
-const HOSTED_FILE_THREADS: usize = 1;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MarkerMode {
     Disabled,
@@ -878,7 +870,6 @@ mod completion_tests {
 fn run_mode(
     fd: OsString,
     boot_image: Option<(&Path, &[u8])>,
-    os: &'static blaze_core::Os,
     shared: blaze_own::SharedAlloc<'static>,
 ) -> ! {
     use blaze_launch::{grants, telemetry};
@@ -935,7 +926,7 @@ fn run_mode(
     enum Form {
         Unit,
         CMain,
-        Hosted(OsString),
+        Hosted,
         Comptime,
     }
     // Grants are a hosted program's alone: the parent sets the variable for a hosted entry
@@ -944,7 +935,7 @@ fn run_mode(
         (EntryForm::Unit, None) => Form::Unit,
         (EntryForm::CMain, None) => Form::CMain,
         (EntryForm::Comptime, None) => Form::Comptime,
-        (EntryForm::Hosted, Some(granted)) => Form::Hosted(granted),
+        (EntryForm::Hosted, Some(_)) => Form::Hosted,
         (EntryForm::Hosted, None) => stop(
             CANNOT_RUN,
             &format!("BLAZE_LAUNCH_ENTRY names a hosted entry and {} (the grants of its command line) is not set", grants::VAR),
@@ -1229,69 +1220,9 @@ fn run_mode(
                 Err(why) => why.to_string(),
             }
         }
-        Form::Hosted(granted) => {
-            let grants = match grants::parse(granted.as_encoded_bytes()) {
-                Ok(grants) => grants,
-                Err(why) => stop(CANNOT_RUN, &why.to_string()),
-            };
-            // The host's world, its arguments and grants, and the table into it: locals of this
-            // block, which `run` never leaves once the program starts (it ends the process), so
-            // they live, unmoved, until the process ends.
-            let host = make_host(os, &grants, shared);
-            let table = host.table();
-            // SAFETY: `table` is made by `host`, a `Hosting` of this process; both are locals of
-            // this block, never moved after this line, and dropped only after `run` returned,
-            // which it does only when the program could not start (its control thread joined,
-            // no program code ran): `HostTableAt::new`'s contract.
-            let at = unsafe { run_mode::HostTableAt::new(core::ptr::NonNull::from(&table).cast()) };
-            ordinary(socket, Handed::Hosted(at))
-        }
+        Form::Hosted => stop(CANNOT_RUN, "hosted entries are no longer supported"),
     };
     stop(STOPPED, &format!("the program could not start: {why}"))
-}
-
-/// The host of a hosted program, made in its own process (run.md, "Every program runs in the
-/// child"): bstd's `Hosting` over this process's real world, giving the process's command line
-/// (the program's name first, as the parent spawned it: blaze-cli program.rs `argv`) and the
-/// command line's `grants`. The world is made with `os`, the root of real-OS authority `main`
-/// took, and is the native driver's over the start directory with no folder above it (a hosted
-/// program reaches no file yet), an empty environment (the environment is owed on the hosted
-/// wire: run.md, "The hosted world") and an empty command line of its own: the program's
-/// arguments are the host's, answered by the table's `arg`.
-fn make_host(
-    os: &'static blaze_core::Os,
-    grants: &blaze_launch::grants::Grants<'_>,
-    shared: blaze_own::SharedAlloc<'static>,
-) -> Box<bstd::hosting::Hosting> {
-    use bstd::args::ArgList;
-    use bstd::env::Vars;
-    use bstd::io::{Io, Limits, NativeWorld};
-
-    // bstd's host takes its arguments and grants as owned strings: once per run.
-    let mut args: Vec<String> = Vec::new();
-    for (at, arg) in std::env::args_os().enumerate() {
-        match arg.into_string() {
-            Ok(arg) => args.push(arg),
-            Err(_) => stop(CANNOT_RUN, &format!("argument {at} of this process is not UTF-8, and a hosted program's arguments are text")),
-        }
-    }
-    let grants: Vec<(String, String)> = grants.iter().map(|(kind, name)| (String::from(kind), String::from(name))).collect();
-    let world = NativeWorld {
-        root: std::path::Path::new("."),
-        threads: HOSTED_FILE_THREADS,
-        env: Vars::given(Vec::new()),
-        args: ArgList::given(Vec::new()),
-        host_name: std::sync::Arc::from(""),
-        // Drawn at the first `Io::rng`, not here: the start draws no randomness.
-        seed: None,
-        above: 0,
-        limits: Limits::USUAL,
-    };
-    let io = match Io::native_in(os, world) {
-        Ok(io) => io,
-        Err(why) => stop(CANNOT_RUN, &format!("the hosted program's world could not be made: {why}")),
-    };
-    bstd::hosting::Hosting::new(io, args, grants, EXCHANGE, shared)
 }
 
 fn viewer_config_from_args() -> blaze_launch_rt::viewer::ViewerConfig {
@@ -1724,10 +1655,9 @@ fn start_bundle(
     bundle: blaze_launch_rt::run_mode::MmapBundleSlice,
     proof: blaze_launch_rt::run_mode::VerifiedBundleProof,
     exe: &Path,
-    os: &'static blaze_core::Os,
     shared: blaze_own::SharedAlloc<'static>,
 ) -> ! {
-    use blaze_launch_rt::run_mode::{self, EntryForm, Handed, HostTableAt};
+    use blaze_launch_rt::run_mode::{self, EntryForm, Handed};
 
     let failed = |why: run_mode::RunModeError| -> ! {
         let mut text = blaze_own::FixedString::<8192>::new();
@@ -1760,25 +1690,7 @@ fn start_bundle(
     match start.form {
         EntryForm::Unit => run(Handed::Unit),
         EntryForm::CMain => run(Handed::CMain),
-        EntryForm::Hosted => {
-            let grants = match blaze_launch::grants::parse(b"") {
-                Ok(grants) => grants,
-                Err(why) => {
-                    let mut text = blaze_own::FixedString::<1024>::new();
-                    text.str("JIT bundle grants are invalid: ").debug(&why);
-                    match text.text() {
-                        Ok(text) => stop(CANNOT_RUN, text),
-                        Err(blaze_own::Overflow { .. }) => stop(CANNOT_RUN, "JIT bundle grants diagnostic exceeds the text limit"),
-                    }
-                }
-            };
-            let host = make_host(os, &grants, shared);
-            let table = host.table();
-            // SAFETY: `table` is made by `host`, a `Hosting` of this process; both stay live and
-            // unmoved in this block until the process exits because `run` returns `!`.
-            let at = unsafe { HostTableAt::new(core::ptr::NonNull::from(&table).cast()) };
-            run(Handed::Hosted(at))
-        }
+        EntryForm::Hosted => stop(CANNOT_RUN, "hosted entries are no longer supported"),
         EntryForm::Comptime => stop(CANNOT_RUN, "a JIT bundle cannot start a compile-time entry"),
     }
 }
@@ -1795,14 +1707,13 @@ pub(crate) fn main() {
     let shared = blaze_own::SharedAlloc::global();
     // The root of real-OS authority, taken once here, in the entry, and handed down: only a
     // hosted program's world is made with it (`make_host`); taking it costs nothing.
-    let os = blaze_core::Os::process();
     let exe = match launcher_path() {
         Ok(exe) => exe,
         Err(why) => stop(CANNOT_RUN, &format!("could not locate the executable: {why}")),
     };
     // Both bundle scopes boot before any EMBEDDED_STUB_SLOT configuration is consulted.
     match read_bundle(&exe) {
-        Ok(Some((bundle, proof))) => start_bundle(bundle, proof, &exe, os, shared),
+        Ok(Some((bundle, proof))) => start_bundle(bundle, proof, &exe, shared),
         Ok(None) => {}
         Err(why) => {
             let mut text = blaze_own::FixedString::<8192>::new();
@@ -1832,7 +1743,7 @@ pub(crate) fn main() {
             (None, None) => None,
             (None, Some(_)) | (Some(_), None) => stop(CANNOT_RUN, "incomplete cached program. Rebuild with `blaze build`."),
         };
-        run_mode(fd, boot_image, os, shared);
+        run_mode(fd, boot_image, shared);
     }
     let helper = if has_patched_stub_slot() { None } else { std::env::args_os().nth(1) };
     if let Some(first) = helper {

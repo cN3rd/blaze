@@ -127,7 +127,7 @@ impl OwnedNativeSetting<'_> {
     pub fn setting<'s>(
         &'s self,
         jobs: &'s crate::jobserver::Jobserver,
-        fs_root: &'s bstd::fs::Dir<bstd::fs::ReadWrite>,
+        fs_root: &'s std::path::Path,
     ) -> NativeSetting<'s> {
         NativeSetting {
             shelf: self.shelf.as_str(),
@@ -164,7 +164,7 @@ pub struct NativeRunOpts<'a, 's> {
     pub shim: &'s str,
     pub workers: core::num::NonZeroU32,
     /// Reusable filesystem-root capability opened once per command (`record::open_fs_root`).
-    pub fs_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
+    pub fs_root: std::path::PathBuf,
 }
 
 /// The native runner, open for one command: its setting, the fact shim placed in its work
@@ -177,7 +177,7 @@ pub struct NativeRun<'a> {
     pub shim: std::string::String,
     pub jobs: crate::jobserver::Jobserver,
     /// Reusable filesystem-root capability shared by every native script run in this command.
-    pub fs_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
+    pub fs_root: std::path::PathBuf,
 }
 
 /// Why the native runner could not be opened; each names the path.
@@ -1184,19 +1184,6 @@ pub fn native_setting_from_resolved_linux_no_shelf<'a>(
     let _pin = toolchain::clang_pin(CLANG_JSON, host).map_err(NativeSettingError::Pin)?;
     let sysroot = toolchain::sysroot(CLANG_JSON, host).map_err(NativeSettingError::Pin)?;
     finish_native_setting(GuardedString::new_in(alloc), sysroot, NativeSdk::Reused(linux), work, alloc)
-}
-
-#[derive(Clone, Copy)]
-enum PinnedSysrootProbeIgnore {
-    TreeHashFailed,
-}
-
-impl bstd::error::Why for PinnedSysrootProbeIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            Self::TreeHashFailed => "pinned-sysroot-tree: incomplete sysroot digest returns no candidate",
-        }
-    }
 }
 
 /// Visit each physical directory once. Links inside the sysroot contribute their spelling,

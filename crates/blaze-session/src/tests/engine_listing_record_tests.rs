@@ -14,8 +14,7 @@
 //! file parts for 1 package of 2 files; engine_owed_listing_tests.rs reads its counts the same
 //! way). Every expectation here is per unit: `units` is the cold run's crates.
 
-use super::engine_check_tests::{engine_opts, opts};
-use super::{Io, Limits, SimWorld, write};
+use super::engine_check_tests::{TestWorld, engine_opts, opts, write_world as write};
 
 use crate::engine_heads::{HeadJobs, ListingCounts, ListingsPlant};
 
@@ -33,8 +32,8 @@ const A_ITEM: &str = "use crate::P;\n\npub fn get(p: &P) -> u32 {\n    p.x\n}\n\
 const FILES: u32 = 2;
 
 /// A two-file crate whose second file is `a`.
-fn two_files(seed: u64, a: &str) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn two_files(_seed: u64, a: &str) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "one/Cargo.toml", MANIFEST);
     write(&io, "one/src/lib.rs", LIB);
@@ -44,7 +43,7 @@ fn two_files(seed: u64, a: &str) -> Io {
 
 /// One request on one worker (no race) over `io`'s store, its head jobs as `jobs` say: the
 /// listings' counts.
-fn request(io: &Io, jobs: HeadJobs) -> ListingCounts {
+fn request(io: &TestWorld, jobs: HeadJobs) -> ListingCounts {
     let mut o = opts(io, 1, false);
     o.head_jobs = jobs;
     let (_, checked) = engine_opts(io, o);

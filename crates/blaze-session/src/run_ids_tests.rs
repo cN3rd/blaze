@@ -5,7 +5,7 @@
 use blaze_own::cap::VecCompat;
 use super::{
     ABSENT, Alloc, Answer, Asked, BODY_ROW, BodyFacts, BodyIds, BodyReads, BodyScratch, ByNeed,
-    CRATE_DIGEST_ROW, CRATE_ROW, Cell, Checked, CliError, ContentId, CrateItemKey, CrateTable, Cx,
+    CRATE_DIGEST_ROW, CRATE_ROW, Cell, Checked, CliError, ContentId, CrateItemKey, CrateTable,
     Eager, Edge, Grain, HEADER, Hasher, ItemKey, Key, Kind, LastError, MOST_ROWS, Missing, Most,
     Name, NonZeroU32, NotRunnable, Place, Proof, ProofFold, READ, Read, Reading, ReadsFrom,
     ReuseOracle, RunIds, RunIdsError, SHARD_DIR_ROW, SHARD_HEADER, SHARD_KEY_DOMAIN, Seen,
@@ -18,7 +18,6 @@ use blaze_drive::profile::Profile;
 use blaze_drive::view::{Full, ViewPlan as _};
 use blaze_world::Side;
 use blaze_world::crate_list::{CrateList, HEADER_LEN, NONE, ROW, TEST, VERSION};
-use bstd::io::{Io, Limits, SimWorld};
 
 /// One crate of the table: its key's byte (the whole key that byte, so its prefix too), name,
 /// place and dependencies.
@@ -83,16 +82,16 @@ fn item(byte: u8, low: u64) -> ItemKey {
 struct Empty;
 
 impl<'m> Store<'m> for Empty {
-    fn get(&mut self, _cx: &Cx, _key: Key) -> Result<Option<crate::store::Held<'m>>, CliError> {
+    fn get(&mut self, _key: Key) -> Result<Option<crate::store::Held<'m>>, CliError> {
         Ok(None)
     }
-    fn put(&mut self, _cx: &Cx, _key: Key, _bytes: &[u8]) -> Result<(), CliError> {
+    fn put(&mut self, _key: Key, _bytes: &[u8]) -> Result<(), CliError> {
         Ok(())
     }
-    fn map_all_for_maintenance(&mut self, _cx: &Cx) -> Result<(), CliError> {
+    fn map_all_for_maintenance(&mut self) -> Result<(), CliError> {
         Ok(())
     }
-    fn after_answer(&mut self, _cx: &Cx, _profile: &mut Profile) -> Result<(), CliError> {
+    fn after_answer(&mut self, _profile: &mut Profile) -> Result<(), CliError> {
         Ok(())
     }
     fn public_crates(&mut self, _subjects: &[ContentId]) {}
@@ -100,13 +99,13 @@ impl<'m> Store<'m> for Empty {
     fn keep_with_toolchain(&mut self, _key: Key) -> Result<(), CliError> {
         Ok(())
     }
-    fn index_beside(&mut self, _cx: &Cx, _owner: Key, _keys: &[Key]) -> Result<(), CliError> {
+    fn index_beside(&mut self, _owner: Key, _keys: &[Key]) -> Result<(), CliError> {
         Ok(())
     }
-    fn put_parts(&mut self, _cx: &Cx, _key: Key, _parts: &[&[u8]]) -> Result<(), CliError> {
+    fn put_parts(&mut self, _key: Key, _parts: &[&[u8]]) -> Result<(), CliError> {
         Ok(())
     }
-    fn put_record(&mut self, _cx: &Cx, _key: Key, _tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], _bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+    fn put_record(&mut self, _key: Key, _tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], _bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
         Ok(blaze_keyed::store::Put::Written)
     }
     fn kept(&self) -> crate::store::StoreKept {
@@ -148,12 +147,10 @@ fn ids_with(toolchain: ToolchainId, table: &Table, outs: &[(Name, ContentId)]) -
 
 /// `ids_with`, walked forward from the table `previous`.
 fn ids_after(toolchain: ToolchainId, table: &Table, outs: &[(Name, ContentId)], previous: Option<&RunIds<'_>>) -> RunIds<'static> {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let tools = tools();
     let today = SortedToday::new(outs).unwrap();
     let tree = [Edge::Walked(Name::units()), Edge::Part { parent: Name::units(), child: main_body().file }];
-    RunIds::new(&cx, toolchain, table, &tools, &[main_body()], &tree, &mut Looked(today), previous, Most::USUAL, blaze_own::testing::bump()).unwrap()
+    RunIds::new(toolchain, table, &tools, &[main_body()], &tree, &mut Looked(today), previous, Most::USUAL, blaze_own::testing::bump()).unwrap()
 }
 
 /// `RunIds` of `table` under `toolchain`, the store empty, the graph and main's owners known.
@@ -364,10 +361,8 @@ fn a_locked_crate_on_the_checkout_without_scope_inputs_is_refused_by_name() {
     let mut t = table([1; 32]);
     t.0[4].deps = &[1];
     t.0[3].deps = &[4];
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let tools = tools();
-    match RunIds::new(&cx, ToolchainId([7; 32]), &t, &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
+    match RunIds::new(ToolchainId([7; 32]), &t, &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
         Err(RunIdsError::LockedReadsWorkspace { krate: "b", dep: "app" }) => {}
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("a locked crate on a checkout crate with unknown scope inputs was keyed"),
@@ -382,12 +377,10 @@ fn a_scoped_run_ids_skips_out_of_scope_locked_crate_on_the_checkout() {
     let mut t = table([1; 32]);
     t.0[4].deps = &[1];
     t.0[3].deps = &[4];
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let tools = tools();
     let heap = blaze_own::testing::heap();
     let out_of_scope = crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, false, true], heap.alloc());
-    let ids = match RunIds::new_scoped(&cx, ToolchainId([7; 32]), &t, Some(&out_of_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
+    let ids = match RunIds::new_scoped(ToolchainId([7; 32]), &t, Some(&out_of_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
         Ok(value) => value,
         Err(e) => panic!("out-of-scope locked crate blocked scoped RunIds: {e}"),
     };
@@ -395,7 +388,7 @@ fn a_scoped_run_ids_skips_out_of_scope_locked_crate_on_the_checkout() {
     assert_eq!(ids.grain(item(APP, 1)), Some(Grain::Workspace), "in-scope checkout crate is keyed");
     assert_eq!(ids.grain(item(DEP_B, 1)), None, "out-of-scope locked crate is omitted from the scoped table");
     let in_scope = crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, true, true], heap.alloc());
-    match RunIds::new_scoped(&cx, ToolchainId([7; 32]), &t, Some(&in_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
+    match RunIds::new_scoped(ToolchainId([7; 32]), &t, Some(&in_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, blaze_own::testing::bump()) {
         Err(RunIdsError::LockedReadsWorkspace { krate: "b", dep: "app" }) => {}
         Err(other) => panic!("control refused otherwise: {other}"),
         Ok(_) => panic!("control: in-scope locked crate on a checkout crate with unknown scope inputs was keyed"),
@@ -421,13 +414,13 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
         }
     }
     impl Answer for ScopeDigests {
-        fn open(&mut self, _cx: &Cx, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+        fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
             Ok(false)
         }
         fn skipped(&self, _file: Name) -> bool {
             false
         }
-        fn body(&mut self, _cx: &Cx, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+        fn body(&mut self, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
             out.clear();
             Ok(None)
         }
@@ -443,8 +436,6 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
     const VENDOR: u8 = 6;
     let vendor_scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([VENDOR; 32])));
     let app_scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([APP; 32])));
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let tools = tools();
 
     // Case 1: transitive `Fetched (b) -> CheckoutDep (vendor_dep) -> Checkout (app)` (matches `quinn -> vendor/rustls -> blaze-ed25519`).
@@ -454,7 +445,7 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
     transitive.0[3].deps = &[5]; // locked crate `b` depends on `vendor_dep`
     let run_transitive = |app_digest: Option<[u8; 32]>| {
         let mut ans = ScopeDigests { entries: [(vendor_scope, Some([0xaa; 32])), (app_scope, app_digest)] };
-        RunIds::new(&cx, ToolchainId([7; 32]), &transitive, &tools, &[], &[], &mut ans, None, Most::USUAL, blaze_own::testing::bump())
+        RunIds::new(ToolchainId([7; 32]), &transitive, &tools, &[], &[], &mut ans, None, Most::USUAL, blaze_own::testing::bump())
     };
     let t_before = match run_transitive(Some([0x11; 32])) {
         Ok(value) => value,
@@ -486,7 +477,6 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
     let page_bits = 9u8;
     let mut ans_before = ScopeDigests { entries: [(vendor_scope, None), (app_scope, Some([0x33; 32]))] };
     let d_before = match RunIds::new_with_page_bits(
-        &cx,
         ToolchainId([7; 32]),
         &direct,
         None,
@@ -505,7 +495,6 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
     let mut ans_after = ScopeDigests { entries: [(vendor_scope, None), (app_scope, Some([0x44; 32]))] };
     let oracle = ShardedTestOracle { changed: &[], page_bits, unit_graph_unchanged: true };
     let d_delta = match RunIds::build_sharded_delta(
-        &cx,
         ToolchainId([7; 32]),
         &direct,
         None,
@@ -547,13 +536,13 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
         }
     }
     impl Answer for DepAnswer {
-        fn open(&mut self, _cx: &Cx, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+        fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
             Ok(false)
         }
         fn skipped(&self, _file: Name) -> bool {
             false
         }
-        fn body(&mut self, _cx: &Cx, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+        fn body(&mut self, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
             out.clear();
             Ok(None)
         }
@@ -566,12 +555,10 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
     t.0.push(Row { byte: VENDOR, name: "vendor_dep", place: Place::CheckoutDep, deps: &[1] });
     t.0[3].deps = &[5]; // locked crate `b` depends on `vendor_dep`
     let scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([VENDOR; 32])));
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let tools = tools();
     let run = |digest: Option<[u8; 32]>| {
         let mut ans = DepAnswer { scope, digest };
-        RunIds::new(&cx, ToolchainId([7; 32]), &t, &tools, &[], &[], &mut ans, None, Most::USUAL, blaze_own::testing::bump())
+        RunIds::new(ToolchainId([7; 32]), &t, &tools, &[], &[], &mut ans, None, Most::USUAL, blaze_own::testing::bump())
     };
     let before = match run(Some([0x11; 32])) {
         Ok(value) => value,
@@ -680,17 +667,17 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
         beside: std::vec::Vec<(Key, std::vec::Vec<Key>)>,
     }
     impl<'m> Store<'m> for Puts {
-        fn get(&mut self, _cx: &Cx, _key: Key) -> Result<Option<crate::store::Held<'m>>, CliError> {
+        fn get(&mut self, _key: Key) -> Result<Option<crate::store::Held<'m>>, CliError> {
             Ok(None)
         }
-        fn put(&mut self, _cx: &Cx, key: Key, bytes: &[u8]) -> Result<(), CliError> {
+        fn put(&mut self, key: Key, bytes: &[u8]) -> Result<(), CliError> {
             self.records.push((key, bytes.to_vec()));
             Ok(())
         }
-        fn map_all_for_maintenance(&mut self, _cx: &Cx) -> Result<(), CliError> {
+        fn map_all_for_maintenance(&mut self) -> Result<(), CliError> {
             Ok(())
         }
-        fn after_answer(&mut self, _cx: &Cx, _profile: &mut Profile) -> Result<(), CliError> {
+        fn after_answer(&mut self, _profile: &mut Profile) -> Result<(), CliError> {
             Ok(())
         }
         fn public_crates(&mut self, _subjects: &[ContentId]) {}
@@ -698,15 +685,15 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
         fn keep_with_toolchain(&mut self, _key: Key) -> Result<(), CliError> {
             Ok(())
         }
-        fn index_beside(&mut self, _cx: &Cx, owner: Key, keys: &[Key]) -> Result<(), CliError> {
+        fn index_beside(&mut self, owner: Key, keys: &[Key]) -> Result<(), CliError> {
             self.beside.push((owner, keys.to_vec()));
             Ok(())
         }
-        fn put_parts(&mut self, _cx: &Cx, key: Key, parts: &[&[u8]]) -> Result<(), CliError> {
+        fn put_parts(&mut self, key: Key, parts: &[&[u8]]) -> Result<(), CliError> {
             self.records.push((key, parts.concat()));
             Ok(())
         }
-        fn put_record(&mut self, _cx: &Cx, key: Key, _tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+        fn put_record(&mut self, key: Key, _tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
             self.records.push((key, bytes.to_vec()));
             Ok(blaze_keyed::store::Put::Written)
         }
@@ -715,15 +702,13 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
             crate::store::StoreKept { copies: (self.records.len() as u64), copy_bytes: bytes, held_bytes: bytes, kept_arenas: 0 }
         }
     }
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let heap = blaze_own::testing::heap();
     let tools = tools();
     let ids = ids(ToolchainId([7; 32]), &table([1; 32]));
     let cert = Key(ContentId([0x77; 32]));
     let manifest_key = table_key(cert, ToolchainId([7; 32]), &tools);
     let mut store = Puts { records: std::vec::Vec::new(), beside: std::vec::Vec::new() };
-    ids.put(&cx, &mut store, cert, &tools, heap.alloc()).unwrap();
+    ids.put(&mut store, cert, &tools, heap.alloc()).unwrap();
     let n_shards = ids.shard_dir().len();
     let expected_shards = if body_bucket(main_body().item) == edge_bucket(Name::units()) { 1 } else { 2 };
     assert_eq!(n_shards, expected_shards, "single body and root edges occupy {expected_shards} radix shard(s)");
@@ -739,7 +724,7 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
     let expected_keys: std::vec::Vec<Key> = ids.shard_dir().iter().map(|d| d.key).collect();
     assert_eq!(store.beside[0].1, expected_keys);
     assert_ne!(table_key(cert, ToolchainId([8; 32]), &tools), manifest_key, "control: the toolchain is in the key");
-    match RunIds::from_record(&cx, &mut Empty, cert, ToolchainId([7; 32]), &tools, blaze_own::testing::bump()) {
+    match RunIds::from_record(&mut Empty, cert, ToolchainId([7; 32]), &tools, blaze_own::testing::bump()) {
         Ok(None) => {}
         Ok(Some(_)) => panic!("a table was read from an empty store"),
         Err(e) => panic!("refused: {e}"),
@@ -806,7 +791,7 @@ impl Today for Held {
 }
 
 impl Answer for Held {
-    fn open(&mut self, _cx: &Cx, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
         let Some((_, parts, _)) = self.0.iter().find(|(n, _, _)| *n == name) else { return Ok(false) };
         for part in parts {
             seen(Seen::Part(*part))?;
@@ -823,7 +808,6 @@ impl Answer for Held {
     /// reads (this answer holds no checked record).
     fn body(
         &mut self,
-        _cx: &Cx,
         check: Name,
         _tool: Tool,
         _known: Option<(ContentId, Name)>,
@@ -861,7 +845,7 @@ impl Today for Looked<'_> {
 }
 
 impl Answer for Looked<'_> {
-    fn open(&mut self, _cx: &Cx, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
         Ok(false)
     }
 
@@ -871,7 +855,6 @@ impl Answer for Looked<'_> {
 
     fn body(
         &mut self,
-        _cx: &Cx,
         check: Name,
         tool: Tool,
         known: Option<(ContentId, Name)>,
@@ -953,11 +936,9 @@ fn rows_of(walk: &Walked) -> std::vec::Vec<WorkspaceBody> {
 /// CONTROL: a key no record names has no row.
 #[test]
 fn a_nested_fn_is_keyed_by_the_check_that_covered_it() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let heap = blaze_own::testing::heap();
     let mut f = fixture();
-    let walk = workspace_of(&cx, &mut f.answer, tools()[Kind::BodyCheck.index()], &[], None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut f.answer, tools()[Kind::BodyCheck.index()], &[], None, heap.alloc()).unwrap();
     let (outer_text, helper_text) = (ContentId([0x81; 32]), ContentId([0x82; 32]));
     assert_eq!(
         rows_of(&walk),
@@ -974,7 +955,7 @@ fn a_nested_fn_is_keyed_by_the_check_that_covered_it() {
     outs.sort_by_key(|(name, _)| *name);
     let today = SortedToday::new(&outs).unwrap();
     let tools = tools();
-    let ids = RunIds::new(&cx, ToolchainId([7; 32]), &table([1; 32]), &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
+    let ids = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
     let key = |low: u64| ids.body_check(item(APP, low)).map(|b| b.key);
     let tool = tools[Kind::BodyCheck.index()];
     let outer_key = looked_key(tool, f.outer_check, outer_text, f.main_rs, GRAPH_OUT, OWNERS_OUT);
@@ -991,23 +972,21 @@ fn a_nested_fn_is_keyed_by_the_check_that_covered_it() {
 /// CONTROL: with no last table the first unknown record is refused by name.
 #[test]
 fn a_forward_walk_crosses_what_it_did_not_reach_by_the_last_table() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let heap = blaze_own::testing::heap();
     let tools = tools();
     let mut f = fixture();
     let tool = tools[Kind::BodyCheck.index()];
-    let full = workspace_of(&cx, &mut f.answer, tool, &[], None, heap.alloc()).unwrap();
+    let full = workspace_of(&mut f.answer, tool, &[], None, heap.alloc()).unwrap();
     let known = outs(false);
     let today = SortedToday::new(&known).unwrap();
-    let last = RunIds::new(&cx, ToolchainId([7; 32]), &table([1; 32]), &tools, &full.bodies, &full.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
+    let last = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, &full.bodies, &full.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
     let mut forward = Held(f.answer.0.into_iter().filter(|(name, _, _)| *name == f.main_rs || *name == f.outer_check).collect());
-    let walk = workspace_of(&cx, &mut forward, tool, &[], Some(&last), heap.alloc()).unwrap();
+    let walk = workspace_of(&mut forward, tool, &[], Some(&last), heap.alloc()).unwrap();
     assert_eq!(rows_of(&walk), rows_of(&full), "the same bodies");
     let mut edges = walk.edges.to_vec();
     edges.sort_unstable();
     assert_eq!(edges, full.edges.to_vec(), "the same tree");
-    match workspace_of(&cx, &mut forward, tool, &[], None, heap.alloc()) {
+    match workspace_of(&mut forward, tool, &[], None, heap.alloc()) {
         Err(RunIdsError::NotWalked { name }) => assert_eq!(name, Name::units()),
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("control: a walk with no last table took unknown records as empty"),
@@ -1031,14 +1010,14 @@ impl Today for Skipping {
 }
 
 impl Answer for Skipping {
-    fn open(&mut self, cx: &Cx, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
-        self.held.open(cx, name, seen)
+    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+        self.held.open(name, seen)
     }
     fn skipped(&self, file: Name) -> bool {
         self.skipped.contains(&file)
     }
-    fn body(&mut self, cx: &Cx, check: Name, tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
-        self.held.body(cx, check, tool, known, out)
+    fn body(&mut self, check: Name, tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+        self.held.body(check, tool, known, out)
     }
 }
 
@@ -1053,12 +1032,10 @@ impl Answer for Skipping {
 /// the body part, never a quiet skip (rule 3).
 #[test]
 fn a_features_skipped_targets_bodies_are_not_walked() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let heap = blaze_own::testing::heap();
     let tool = tools()[Kind::BodyCheck.index()];
     let mut plain = fixture();
-    let full = workspace_of(&cx, &mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
+    let full = workspace_of(&mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
     // The fixture again, its units listing a skipped bin root whose one body has no row.
     let app = Name::manifest(b"app/Cargo.toml");
     let extra = Name::file(b"app/src/bin/extra.rs");
@@ -1075,7 +1052,7 @@ fn a_features_skipped_targets_bodies_are_not_walked() {
         f.answer
     };
     let mut skipping = Skipping { held: with_bin(), skipped: std::vec![extra] };
-    let walk = match workspace_of(&cx, &mut skipping, tool, &[], None, heap.alloc()) {
+    let walk = match workspace_of(&mut skipping, tool, &[], None, heap.alloc()) {
         Ok(value) => value,
         Err(e) => panic!("the skipped bin stopped the walk: {e}"),
     };
@@ -1085,7 +1062,7 @@ fn a_features_skipped_targets_bodies_are_not_walked() {
     assert!(walk.edges.iter().all(|edge| edge.pair().1 != unchecked), "no body part of it is listed");
     // PLANTED: the answer does not say the bin is skipped: its row-less body part is refused by name.
     let mut silent = Skipping { held: with_bin(), skipped: std::vec::Vec::new() };
-    match workspace_of(&cx, &mut silent, tool, &[], None, heap.alloc()) {
+    match workspace_of(&mut silent, tool, &[], None, heap.alloc()) {
         Err(RunIdsError::NotWalked { name }) => assert_eq!(name, unchecked, "the refusal names the body part with no row"),
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("planted: a body part with no row was walked past"),
@@ -1164,12 +1141,10 @@ fn views(planned: bool) -> Views {
 /// the plain rows alone, which this fixture's planned rows do not change.
 #[test]
 fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let heap = blaze_own::testing::heap();
     let tool = tools()[Kind::BodyCheck.index()];
     let mut v = views(true);
-    let walk = workspace_of(&cx, &mut v.answer, tool, &v.units, None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut v.answer, tool, &v.units, None, heap.alloc()).unwrap();
     let rows = rows_of(&walk);
     let row = |key: ItemKey| rows.iter().find(|row| row.item == key).map(|row| row.check);
     let at = view_name;
@@ -1190,7 +1165,7 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
     // PLANTED: the first holder checks alone. The test build's and the bin's keys have no row;
     // nothing of the library's is taken for them.
     let mut old = views(false);
-    let walk = workspace_of(&cx, &mut old.answer, tool, &old.units, None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut old.answer, tool, &old.units, None, heap.alloc()).unwrap();
     let rows = rows_of(&walk);
     for key in [item(LIB_TEST, 1), item(LIB_TEST, 2), item(BIN, 2)] {
         assert!(rows.iter().all(|row| row.item != key), "planted: {key:?} has a row under the old rule");
@@ -1203,7 +1178,7 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
     held.0.push(Row { byte: BIN, name: "pkg (bin)", place: Place::Checkout, deps: &[] });
     let today = SortedToday::new(&[]).unwrap();
     let tools = tools();
-    let ids = RunIds::new(&cx, ToolchainId([7; 32]), &held, &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
+    let ids = RunIds::new(ToolchainId([7; 32]), &held, &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, blaze_own::testing::bump()).unwrap();
     match ids.runnable(item(LIB_TEST, 1)) {
         Err(NotRunnable::NoRow(no_row)) => assert!(std::format!("{no_row}").contains("no row at this unit's view"), "{no_row}"),
         other => panic!("planted: the test build's f was {other:?}"),
@@ -1211,7 +1186,7 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
 
     // CONTROL: without the units, the planned answer gives the plain rows alone.
     let mut plain = views(true);
-    let walk = workspace_of(&cx, &mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
     assert_eq!(rows_of(&walk).len(), 3, "the plain rows alone");
 }
 
@@ -1219,8 +1194,6 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
 /// the base unit) is refused by name, never taken. CONTROL: the fixture as planned walks.
 #[test]
 fn a_view_row_of_another_units_keys_is_refused() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let heap = blaze_own::testing::heap();
     let tool = tools()[Kind::BodyCheck.index()];
     let mut v = views(true);
@@ -1230,7 +1203,7 @@ fn a_view_row_of_another_units_keys_is_refused() {
             *covered = payload(Name::file(b"pkg/src/lib.rs"), ContentId([0xa1; 32]), &[item(LIB, 1)]);
         }
     }
-    match workspace_of(&cx, &mut v.answer, tool, &v.units, None, heap.alloc()) {
+    match workspace_of(&mut v.answer, tool, &v.units, None, heap.alloc()) {
         Err(RunIdsError::ViewOfAnotherUnit { check, unit: at, covered }) => {
             assert_eq!((check, at, covered), (wrong, [LIB_TEST; 8], [LIB; 8]), "the refusal names the view, its unit and the keys' crate");
         }
@@ -1239,7 +1212,7 @@ fn a_view_row_of_another_units_keys_is_refused() {
     }
     let mut ok = views(true);
     // The control: the same views over the test build's own keys are taken.
-    workspace_of(&cx, &mut ok.answer, tool, &ok.units, None, heap.alloc()).unwrap();
+    workspace_of(&mut ok.answer, tool, &ok.units, None, heap.alloc()).unwrap();
 }
 
 // --- A workspace body's reads, BY NEED (the module doc, case 3) ---
@@ -1289,13 +1262,13 @@ impl Today for Cleanly {
 }
 
 impl Answer for Cleanly {
-    fn open(&mut self, _cx: &Cx, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
         Ok(false)
     }
     fn skipped(&self, _file: Name) -> bool {
         false
     }
-    fn body(&mut self, _cx: &Cx, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+    fn body(&mut self, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let Some((text, file)) = known else { return Ok(None) };
         Ok(Some(BodyFacts { key: check.subject, checked: Checked::Clean, text, file }))
@@ -1336,11 +1309,9 @@ impl BodyReads for Counted {
 
 /// The table of `n` members, built with the caps `most`.
 fn members_ids(n: usize, most: Most) -> Result<RunIds<'static>, RunIdsError<'static>> {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let (table, bodies) = members(n);
     let table: &'static Table = std::boxed::Box::leak(std::boxed::Box::new(table));
-    RunIds::new(&cx, ToolchainId([7; 32]), table, &tools(), &bodies, &[], &mut Cleanly, None, most, blaze_own::testing::bump())
+    RunIds::new(ToolchainId([7; 32]), table, &tools(), &bodies, &[], &mut Cleanly, None, most, blaze_own::testing::bump())
 }
 
 /// What a run that reaches members 0 and 1 sees, by `R`: each one's gate, its id (key and
@@ -1412,20 +1383,18 @@ fn a_table_with_no_source_reads_nothing() {
 /// CONTROL: the usual caps build and run the same input.
 #[test]
 fn a_planted_cap_is_a_typed_error() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let (table, mut bodies) = members(8);
     bodies.push(member_body(member(2), 2));
     bodies.push(member_body(member(2), 3));
     let tiny = Most { bodies: 4, reads: Most::USUAL.reads };
-    match RunIds::new(&cx, ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, tiny, blaze_own::testing::bump()) {
+    match RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, tiny, blaze_own::testing::bump()) {
         Err(RunIdsError::TooManyBodies { krate, rows, count, most }) => {
             assert_eq!((krate, rows, count, most), ("member2", 3, 10, 4), "names the crate, its rows, the count and the cap");
         }
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("10 bodies past a cap of 4 were taken"),
     }
-    let ids = match RunIds::new(&cx, ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, Most::USUAL, blaze_own::testing::bump()) {
+    let ids = match RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, Most::USUAL, blaze_own::testing::bump()) {
         Ok(value) => value,
         Err(e) => panic!("control: {e}"),
     };
@@ -1479,13 +1448,13 @@ impl Today for HeadFacts {
 }
 
 impl Answer for HeadFacts {
-    fn open(&mut self, _cx: &Cx, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
         Ok(false)
     }
     fn skipped(&self, _file: Name) -> bool {
         false
     }
-    fn body(&mut self, _cx: &Cx, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+    fn body(&mut self, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let Some((text, file)) = known else { return Ok(None) };
         let checked = if check == self.head { self.checked } else { Checked::Clean };
@@ -1504,8 +1473,6 @@ impl Answer for HeadFacts {
 /// hold nothing for ... none this fn's"); the bodies' rows are as they were.
 #[test]
 fn a_constructor_is_keyed_and_gated_by_its_adts_head_task() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let heap = blaze_own::testing::heap();
     let tool = tools()[Kind::BodyCheck.index()];
     let head = Name::new(Kind::Signature, ContentId([0x75; 32]));
@@ -1519,19 +1486,19 @@ fn a_constructor_is_keyed_and_gated_by_its_adts_head_task() {
         }
     }
     listed.answer.0.push((head, std::vec::Vec::new(), payload(main_rs, head_text, &[ctor])));
-    let walk = workspace_of(&cx, &mut listed.answer, tool, &[], None, heap.alloc()).unwrap();
+    let walk = workspace_of(&mut listed.answer, tool, &[], None, heap.alloc()).unwrap();
     let rows = rows_of(&walk);
     assert!(rows.contains(&WorkspaceBody { item: ctor, check: head, text: head_text, file: main_rs }), "the constructor's row is its ADT's head task's: {rows:?}");
 
     let mut plain = fixture();
-    let without = workspace_of(&cx, &mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
+    let without = workspace_of(&mut plain.answer, tool, &[], None, heap.alloc()).unwrap();
     let plain_rows = rows_of(&without);
     assert!(plain_rows.iter().all(|row| row.item != ctor), "control: with no `Signature` part the constructor has no row");
     assert_eq!(rows.iter().filter(|row| row.item != ctor).copied().collect::<std::vec::Vec<_>>(), plain_rows, "control: the bodies' rows are as they were");
 
     let tools = tools();
     let ids_of = |bodies: &[WorkspaceBody], edges: &[Edge], checked: Checked| {
-        RunIds::new(&cx, ToolchainId([7; 32]), &table([1; 32]), &tools, bodies, edges, &mut HeadFacts { head, checked }, None, Most::USUAL, blaze_own::testing::bump()).unwrap()
+        RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, bodies, edges, &mut HeadFacts { head, checked }, None, Most::USUAL, blaze_own::testing::bump()).unwrap()
     };
     let clean = ids_of(&walk.bodies, &walk.edges, Checked::Clean);
     let back = RunIds::read(&clean.write(heap.alloc()), blaze_own::testing::bump()).map(|t| t.workspace_rows(heap.alloc()).to_vec()).unwrap();
@@ -1569,8 +1536,6 @@ struct MemberRowSpec<'a> {
 /// `ViewKey::of_member` hashed only `(root, name, test)`) reproduces `RunIdsError::ViewOfAnotherUnit`.
 #[test]
 fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash() {
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
 
@@ -1690,7 +1655,7 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
     let mut answer = mk_held(row_target, row_macro, row_test);
     let tool = tools()[Kind::BodyCheck.index()];
     let active = [u_target, u_macro, u_test];
-    let walk = match workspace_of(&cx, &mut answer, tool, &active, None, alloc) {
+    let walk = match workspace_of(&mut answer, tool, &active, None, alloc) {
         Ok(value) => value,
         Err(e) => panic!("expected clean walk: {e}"),
     };
@@ -1707,7 +1672,7 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
     let bad_macro_row = at_view(body, Full::view_of(&bad_views, 1));
     let mut bad_answer = mk_held(body, bad_macro_row, row_test);
     let bad_active = [u_target, colliding_macro, u_test];
-    match workspace_of(&cx, &mut bad_answer, tool, &bad_active, None, alloc) {
+    match workspace_of(&mut bad_answer, tool, &bad_active, None, alloc) {
         Err(RunIdsError::ViewOfAnotherUnit { check, unit, covered }) => {
             assert_eq!(check, bad_macro_row);
             assert_eq!(unit, u_target.prefix);
@@ -1763,30 +1728,30 @@ impl<'m, D: blaze_core::Driver, S: crate::store::Sharing> Store<'m> for Counting
     fn commit_for_body_reads(&mut self) -> Result<crate::store::SharedSnapshot, CliError> {
         self.inner.commit_for_body_reads()
     }
-    fn get(&mut self, cx: &Cx, key: Key) -> Result<Option<crate::store::Held<'m>>, CliError> {
-        self.inner.get(cx, key)
+    fn get(&mut self, key: Key) -> Result<Option<crate::store::Held<'m>>, CliError> {
+        self.inner.get(key)
     }
-    fn put(&mut self, cx: &Cx, key: Key, bytes: &[u8]) -> Result<(), CliError> {
+    fn put(&mut self, key: Key, bytes: &[u8]) -> Result<(), CliError> {
         self.puts.push(key);
-        self.inner.put(cx, key, bytes)
+        self.inner.put(key, bytes)
     }
-    fn put_parts(&mut self, cx: &Cx, key: Key, parts: &[&[u8]]) -> Result<(), CliError> {
+    fn put_parts(&mut self, key: Key, parts: &[&[u8]]) -> Result<(), CliError> {
         self.puts.push(key);
-        self.inner.put_parts(cx, key, parts)
+        self.inner.put_parts(key, parts)
     }
-    fn put_record(&mut self, cx: &Cx, key: Key, tag: blaze_keyed::kind::Tag, owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+    fn put_record(&mut self, key: Key, tag: blaze_keyed::kind::Tag, owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
         self.puts.push(key);
-        self.inner.put_record(cx, key, tag, owner, bytes)
+        self.inner.put_record(key, tag, owner, bytes)
     }
-    fn index_beside(&mut self, cx: &Cx, owner: Key, keys: &[Key]) -> Result<(), CliError> {
+    fn index_beside(&mut self, owner: Key, keys: &[Key]) -> Result<(), CliError> {
         self.beside_calls.push((owner, keys.len()));
-        self.inner.index_beside(cx, owner, keys)
+        self.inner.index_beside(owner, keys)
     }
-    fn map_all_for_maintenance(&mut self, cx: &Cx) -> Result<(), CliError> {
-        self.inner.map_all_for_maintenance(cx)
+    fn map_all_for_maintenance(&mut self) -> Result<(), CliError> {
+        self.inner.map_all_for_maintenance()
     }
-    fn after_answer(&mut self, cx: &Cx, profile: &mut Profile) -> Result<(), CliError> {
-        self.inner.after_answer(cx, profile)
+    fn after_answer(&mut self, profile: &mut Profile) -> Result<(), CliError> {
+        self.inner.after_answer(profile)
     }
     fn public_crates(&mut self, subjects: &[ContentId]) {
         self.inner.public_crates(subjects);
@@ -1869,7 +1834,7 @@ impl Today for BigCrateAnswer {
 }
 
 impl Answer for BigCrateAnswer {
-    fn open(&mut self, _cx: &Cx, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
         let rust = blaze_drive::Locate::File { edition: 2 };
         let src = blaze_drive::Locate::Source(ContentId([0x40; 32]));
         if name == Name::units() {
@@ -1888,7 +1853,6 @@ impl Answer for BigCrateAnswer {
     }
     fn body(
         &mut self,
-        _cx: &Cx,
         check: Name,
         _tool: Tool,
         _known: Option<(ContentId, Name)>,
@@ -1914,22 +1878,20 @@ impl Answer for BigCrateAnswer {
 
 #[test]
 fn refused_workspace_out_cannot_reuse_a_previous_digest() {
-    let io = Io::simulated(SimWorld::new(71, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("root cx");
     let crates = table([1; 32]);
     let tools = tools();
     let tc = ToolchainId([7; 32]);
     let scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([APP; 32])));
     let mut answer = BigCrateAnswer::new(0);
     let previous = RunIds::new(
-        &cx, tc, &crates, &tools, &[], &[], &mut answer, None, Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, &tools, &[], &[], &mut answer, None, Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     assert_eq!(previous.today_row(&fact_of(scope)).map(|read| read.digest), Some([0xaa; 32]));
 
     let refusal = LastError::Stage { found: 255 };
     answer.scope_out = Err(refusal);
     let result = RunIds::new(
-        &cx, tc, &crates, &tools, &[], &[], &mut answer, Some(&previous), Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, &tools, &[], &[], &mut answer, Some(&previous), Most::USUAL, blaze_own::testing::bump(),
     );
     assert!(matches!(&result, Err(RunIdsError::EngineAnswer { name, why }) if *name == scope && *why == refusal));
     assert!((result).is_err());
@@ -1942,19 +1904,13 @@ fn refused_workspace_out_cannot_reuse_a_previous_digest() {
 /// `crate_bodies_digest(prefix)` in O(log C) with ZERO shard mounts!
 #[test]
 fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mounts() {
-    let io = Io::simulated(SimWorld::new(71, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("root cx");
-    let fs = io.need_fs().expect("fs");
-    let err = io.need_err().expect("err");
-    let clock = io.need_clock().expect("clock");
-    let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+    let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
+    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
     let heap = blaze_own::testing::heap();
     let lent = home
         .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, heap.alloc())
         .expect("open store");
-    let frame = cx.frame();
-    let erased = blaze_own::Erased::new(frame);
-    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
+    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, heap.alloc()).expect("command store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);
@@ -1971,18 +1927,18 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     };
 
     let base_ids = RunIds::new_with_page_bits(
-        &cx, tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     let total_shards = base_ids.shard_dir().len();
     assert!(total_shards > 128, "single 512-body crate must split across >128 radix shards, got {total_shards}");
     let cert1 = Key(ContentId([0x11; 32]));
-    base_ids.put(&cx, &mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
+    base_ids.put(&mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
     cmd_store.commit_puts().expect("commit v1");
     let snap = cmd_store.snapshot().expect("snapshot").expect("some snapshot");
 
     // Lazy read over committed snapshot mounts 0 shards up front, and `crate_bodies_digest` mounts 0 shards!
     let prev_ids = RunIds::from_record_with_snapshot(
-        &cx, &mut cmd_store, &snap, cert1, tc, &tools, blaze_own::testing::bump(),
+        &mut cmd_store, &snap, cert1, tc, &tools, blaze_own::testing::bump(),
     ).unwrap()
     .expect("v1 manifest exists");
     assert_eq!(prev_ids.mounted_shard_count(), 0, "lazy read must mount 0 shards up front");
@@ -1999,7 +1955,7 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     let oracle = ShardedTestOracle { changed: &changed, page_bits, unit_graph_unchanged: true };
 
     let delta_ids = RunIds::build_sharded_delta(
-        &cx, tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     assert_eq!(ans.body_reads.get(), 1, "only the 1 edited BodyCheck is queried");
     assert_eq!(delta_ids.dirty_shard_count(), 1, "1-body edit marks EXACTLY 1 radix shard dirty");
@@ -2013,7 +1969,7 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     // `put` writes ONLY the 1 dirty `BZRC` shard + 1 thin `BZRM` manifest + `index_beside` of ALL shards!
     let cert2 = Key(ContentId([0x22; 32]));
     let mut counting = CountingStore { inner: &mut cmd_store, puts: std::vec::Vec::new(), beside_calls: std::vec::Vec::new() };
-    delta_ids.put(&cx, &mut counting, cert2, &tools, heap.alloc()).unwrap();
+    delta_ids.put(&mut counting, cert2, &tools, heap.alloc()).unwrap();
     assert_eq!(counting.puts.len(), 2, "put writes ONLY 1 dirty BZRC shard + 1 thin BZRM manifest");
     assert_eq!(counting.beside_calls.len(), 1, "index_beside written once");
     assert_eq!(counting.beside_calls[0].1, total_shards, "index_beside keeps ALL shards (dirty + reused)");
@@ -2021,7 +1977,7 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     // Fresh build must be 100% byte-identical (manifest + all shards + crate_bodies_digest)!
     let fresh_bodies = ans.workspace_bodies();
     let fresh_ids = RunIds::new_with_page_bits(
-        &cx, tc, &crates, None, &tools, &fresh_bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &fresh_bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     assert_eq!(delta_ids.crate_bodies_digest([APP; 8]), fresh_ids.crate_bodies_digest([APP; 8]), "incremental additive crate_bodies_digest matches fresh");
     assert_ne!(delta_ids.crate_bodies_digest([APP; 8]), Some(base_digest), "crate_bodies_digest reflects edited body");
@@ -2034,19 +1990,13 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
 /// closures while mounting ZERO and writing ZERO workspace `BZRC` shards!
 #[test]
 fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards() {
-    let io = Io::simulated(SimWorld::new(72, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("root cx");
-    let fs = io.need_fs().expect("fs");
-    let err = io.need_err().expect("err");
-    let clock = io.need_clock().expect("clock");
-    let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h"))).expect("home");
+    let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
+    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
     let heap = blaze_own::testing::heap();
     let lent = home
         .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 72 }, heap.alloc())
         .expect("open store");
-    let frame = cx.frame();
-    let erased = blaze_own::Erased::new(frame);
-    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("command store");
+    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, heap.alloc()).expect("command store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);
@@ -2063,14 +2013,14 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
 
     let base_crates = table([1; 32]);
     let base_ids = RunIds::new_with_page_bits(
-        &cx, tc, &base_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &base_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     let cert1 = Key(ContentId([0x31; 32]));
-    base_ids.put(&cx, &mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
+    base_ids.put(&mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
     cmd_store.commit_puts().expect("commit");
     let snap = cmd_store.snapshot().expect("snapshot").expect("some snapshot");
     let prev_ids = RunIds::from_record_with_snapshot(
-        &cx, &mut cmd_store, &snap, cert1, tc, &tools, blaze_own::testing::bump(),
+        &mut cmd_store, &snap, cert1, tc, &tools, blaze_own::testing::bump(),
     ).unwrap()
     .expect("prev");
 
@@ -2080,7 +2030,7 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
     let oracle = ShardedTestOracle { changed: &[], page_bits, unit_graph_unchanged: false };
     ans.body_reads.set(0);
     let delta_ids = RunIds::build_sharded_delta(
-        &cx, tc, &moved_crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, blaze_own::testing::bump(),
+        tc, &moved_crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     assert_eq!(ans.body_reads.get(), 0, "0 workspace BodyChecks queried");
     assert_eq!(prev_ids.mounted_shard_count(), 0, "0 workspace shards mounted when UnitGraph changed");
@@ -2092,7 +2042,7 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
         "locked dep closure digest updated when UnitGraph changed",
     );
     let fresh_ids = RunIds::new_with_page_bits(
-        &cx, tc, &moved_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &moved_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     assert_eq!(delta_ids.write(heap.alloc()).as_slice(), fresh_ids.write(heap.alloc()).as_slice(), "UnitGraph-changed delta byte-identical to fresh");
 }
@@ -2144,13 +2094,11 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     while body_bucket(item(APP, second_low)) != target_bucket {
         second_low += 1;
     }
-    let io = Io::simulated(SimWorld::new(73, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
     let two_bodies = [
         WorkspaceBody { item: item(APP, 1), check: Name::new(Kind::BodyCheck, ContentId([1; 32])), text: ContentId([1; 32]), file: Name::file(b"a.rs") },
         WorkspaceBody { item: item(APP, second_low), check: Name::new(Kind::BodyCheck, ContentId([2; 32])), text: ContentId([2; 32]), file: Name::file(b"a.rs") },
     ];
-    let two_ids = RunIds::new(&cx, ToolchainId([7; 32]), &table([1; 32]), &tools(), &two_bodies, &[], &mut Cleanly, None, Most::USUAL, blaze_own::testing::bump()).unwrap();
+    let two_ids = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools(), &two_bodies, &[], &mut Cleanly, None, Most::USUAL, blaze_own::testing::bump()).unwrap();
     let mut two_bytes = two_ids.write(heap.alloc()).to_vec();
     let (d2, s2, l2) = bundled_first_body_shard(&two_bytes);
     let r0_start = s2 + SHARD_HEADER;
@@ -2163,17 +2111,13 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     assert!(matches!(RunIds::read(&two_bytes, blaze_own::testing::bump()), Err(TableError::Unsorted { what: "body rows", at: 1 })));
 
     // 6. Missing shard in StoreSnapshot -> MissingShard on lazy mount.
-    let fs = io.need_fs().expect("fs");
-    let err = io.need_err().expect("err");
-    let clock = io.need_clock().expect("clock");
-    let home = crate::store::Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h2"))).expect("home");
+    let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
+    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
     let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 73 }, heap.alloc()).expect("open");
-    let frame = cx.frame();
-    let erased = blaze_own::Erased::new(frame);
-    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("store");
+    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, heap.alloc()).expect("store");
     let manifest_key = table_key(Key(ContentId([0x44; 32])), ToolchainId([7; 32]), &tools());
     // Put ONLY the external manifest, intentionally omitting the BZRC shard!
-    cmd_store.put(&cx, manifest_key, &ext).expect("put manifest only");
+    cmd_store.put(manifest_key, &ext).expect("put manifest only");
     cmd_store.commit_puts().expect("commit");
     let snap = cmd_store.snapshot().expect("snap").expect("some");
     let loaded = RunIds::read_with_snapshot(&ext, &snap, blaze_own::testing::bump()).unwrap();
@@ -2193,10 +2137,6 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     use crate::store::plain_place::{Facts, config, open};
     use crate::store::roots::{keep_program, keep_run_ids_anchor};
 
-    let io = Io::simulated(SimWorld::new(74, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-    let err = io.need_err().expect("err");
-    let clock = io.need_clock().expect("clock");
     let heap = blaze_own::testing::heap();
 
     let sim = Sim::new(74, Faults::default());
@@ -2204,9 +2144,7 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     let mut cfg = config(dir, &Settings::default(), Facts { boot: Some(1), nonce: 7400 }, heap.alloc());
     cfg.liveness = Liveness::Reached;
     let lent = open(sim, cfg, heap.alloc()).expect("open reached store");
-    let frame = cx.frame();
-    let erased = blaze_own::Erased::new(frame);
-    let mut cmd_store = crate::store::CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle()).expect("cmd store");
+    let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0, heap.alloc()).expect("cmd store");
 
     let tools = tools();
     let tc = ToolchainId([7; 32]);
@@ -2224,13 +2162,13 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
 
     // 1. Put v1 sharded RunIds + commit + root via `keep_program` (today.tables[0]).
     let v1 = RunIds::new_with_page_bits(
-        &cx, tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     let cert1 = Key(ContentId([0x51; 32]));
     let table1 = table_key(cert1, tc, &tools);
-    v1.put(&cx, &mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
+    v1.put(&mut cmd_store, cert1, &tools, heap.alloc()).unwrap();
     let dummy_names = Key(ContentId([0x52; 32]));
-    cmd_store.put(&cx, dummy_names, b"names").expect("put names");
+    cmd_store.put(dummy_names, b"names").expect("put names");
     cmd_store.commit_puts().expect("commit v1");
 
     let today1 = ListToday {
@@ -2244,26 +2182,26 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     let unrooted_key = Key(ContentId::of("unrooted shard control", b"garbage"));
     let mut unrooted_payload = std::vec::Vec::with_capacity(64 * 1024);
     unrooted_payload.resize(64 * 1024, 0xcd);
-    cmd_store.put(&cx, unrooted_key, &unrooted_payload).expect("put unrooted");
+    cmd_store.put(unrooted_key, &unrooted_payload).expect("put unrooted");
     cmd_store.commit_puts().expect("commit unrooted");
 
     // 3. Build v2 sharded delta (1 dirty shard + all other shards reused from v1!), put + commit +
     //    root via `keep_run_ids_anchor`!
     let snap1 = cmd_store.snapshot().expect("snap1").expect("some");
-    let prev = RunIds::from_record_with_snapshot(&cx, &mut cmd_store, &snap1, cert1, tc, &tools, blaze_own::testing::bump()).unwrap().expect("prev");
+    let prev = RunIds::from_record_with_snapshot(&mut cmd_store, &snap1, cert1, tc, &tools, blaze_own::testing::bump()).unwrap().expect("prev");
     let edited = ans.checks[0].0;
     ans.checks[0].2 = ContentId([0xee; 32]);
     let changed = [edited];
     let oracle = ShardedTestOracle { changed: &changed, page_bits, unit_graph_unchanged: true };
     let v2 = RunIds::build_sharded_delta(
-        &cx, tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev, &oracle, Some(&snap1), Most::USUAL, blaze_own::testing::bump(),
+        tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev, &oracle, Some(&snap1), Most::USUAL, blaze_own::testing::bump(),
     ).unwrap();
     assert_eq!(v2.dirty_shard_count(), 1);
     let cert2 = Key(ContentId([0x61; 32]));
     let table2 = table_key(cert2, tc, &tools);
-    v2.put(&cx, &mut cmd_store, cert2, &tools, heap.alloc()).unwrap();
+    v2.put(&mut cmd_store, cert2, &tools, heap.alloc()).unwrap();
     let anchor_key = CasKey(ContentId([0x62; 32]));
-    cmd_store.put(&cx, Key(anchor_key.0), b"anchor").expect("put anchor");
+    cmd_store.put(Key(anchor_key.0), b"anchor").expect("put anchor");
     cmd_store.commit_puts().expect("commit v2");
     let _ = keep_run_ids_anchor(&lent, CasKey(ContentId([0x63; 32])), anchor_key, CasKey(table2.0)).expect("keep_run_ids_anchor v2");
     lent.commit().expect("commit roots");
@@ -2274,9 +2212,9 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
 
     // 4. Verify BOTH v1 (via `keep_program`) and v2 (via `keep_run_ids_anchor`) mount ALL shards cleanly!
     let snap_after = cmd_store.snapshot().expect("snap after").expect("some");
-    let v1_after = RunIds::from_record_with_snapshot(&cx, &mut cmd_store, &snap_after, cert1, tc, &tools, blaze_own::testing::bump()).unwrap().expect("v1 survived GC");
+    let v1_after = RunIds::from_record_with_snapshot(&mut cmd_store, &snap_after, cert1, tc, &tools, blaze_own::testing::bump()).unwrap().expect("v1 survived GC");
     v1_after.verify_all_shards().unwrap();
-    let v2_after = RunIds::from_record_with_snapshot(&cx, &mut cmd_store, &snap_after, cert2, tc, &tools, blaze_own::testing::bump()).unwrap().expect("v2 survived GC");
+    let v2_after = RunIds::from_record_with_snapshot(&mut cmd_store, &snap_after, cert2, tc, &tools, blaze_own::testing::bump()).unwrap().expect("v2 survived GC");
     v2_after.verify_all_shards().unwrap();
     assert_eq!(v2_after.body(ans.checks[0].1).expect("edited body").key, ContentId([0xee; 32]));
 

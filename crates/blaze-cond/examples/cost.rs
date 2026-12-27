@@ -1,8 +1,7 @@
 //! What presence conditions cost on real crate roots, against the floor in the crate doc (one
 //! cache probe and one unique-table probe per `ite` step: 10 to 20 ns past L2, ~3 ns in L1).
 //!
-//! `cost <file.rs>...` (the example `cost` of blaze-cond, built in release): each file is
-//! beneath the folder it starts in, granted read only as `src`.
+//! `cost <file.rs>...` (the example `cost` of blaze-cond, built in release).
 //!
 //! (a) For each file: a plain text scan for `#[cfg(..)]`, `#![cfg(..)]` and `cfg_attr(..)`; each
 //! is one entry's condition. The space is a dozen real targets (their atoms), every feature the
@@ -13,13 +12,9 @@
 //!
 //! (b) Operations a second on random conditions over 32 variables (each an `or` of four
 //! random three-literal cubes).
-
 #![forbid(unsafe_code)]
-#![feature(macro_attr)]
-
 use core::{hint::black_box, time::Duration};
-
-use std::{string::String, vec::Vec};
+use std::{io::Write, string::String, time::Instant, vec::Vec};
 use blaze_cond::{
     Atom, Bdd, Cond, Limits, Space, SpaceBuilder, Var, VarKey,
     cfg::{self, Expr, Op},
@@ -27,25 +22,14 @@ use blaze_cond::{
     portable::{export, import},
 };
 use blaze_own::Arena;
-use bstd::{
-    Cx,
-    args::Args,
-    clock::{Clock, Instant},
-    entry::Error,
-    fs::{Dir, ReadOnly},
-    mem::Mem,
-    out::Out,
-    path::Path,
-};
-
+use blaze_mem::{Frame, Tag};
+type Error = Box<dyn std::error::Error>;
 /// The most one measurement's arena hands out: two diagrams of up to 2^23 nodes, their unique
 /// tables and caches, and the blocks their growth left behind.
 const ARENA_BYTES: usize = 1 << 30;
-
 /// A target and its atoms: (name, `unix`/`windows`/"", family, os, arch, pointer width, env,
 /// vendor, 64-bit atomics, panic).
 type Row = (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static str, bool, &'static str);
-
 const TARGETS: &[Row] = &[
     ("x86_64-unknown-linux-gnu", "unix", "unix", "linux", "x86_64", "64", "gnu", "unknown", true, "unwind"),
     ("aarch64-unknown-linux-gnu", "unix", "unix", "linux", "aarch64", "64", "gnu", "unknown", true, "unwind"),
@@ -61,7 +45,6 @@ const TARGETS: &[Row] = &[
     ("wasm32-unknown-unknown", "", "wasm", "unknown", "wasm32", "32", "", "unknown", true, "abort"),
     ("wasm32-wasip1", "", "wasm", "wasi", "wasm32", "32", "p1", "unknown", true, "abort"),
 ];
-
 const TARGET_ATOMS: &[&str] = &[
     "unix",
     "windows",
@@ -159,8 +142,8 @@ fn predicates<'t>(text: &'t str, out: &mut Vec<(&'t str, bool)>) {
 }
 
 /// The time from `from` to now on the monotonic clock.
-fn since(clock: &Clock, from: Instant) -> Result<Duration, Error> {
-    clock.now().since(from).ok_or_else(|| Error::new("monotonic clock moved backwards"))
+fn since(from: Instant) -> Duration {
+    from.elapsed()
 }
 
 /// Converts a `u64` count to `f64` without numeric `as` casts.
@@ -181,21 +164,18 @@ fn duration_ns(duration: Duration) -> f64 {
 }
 
 /// Nanoseconds from `start` to now, a `n`th each.
-fn ns(clock: &Clock, start: Instant, n: usize) -> Result<f64, Error> {
-    Ok(duration_ns(since(clock, start)?) / usize_f64(n.max(1)))
+fn ns(start: Instant, n: usize) -> f64 {
+    duration_ns(since(start)) / usize_f64(n.max(1))
 }
 
-fn measure(cx: &Cx, out: &Out, clock: &Clock, src: &Dir<ReadOnly>, path: &str, mem: &Mem) -> Result<(), Error> {
+fn measure(out: &mut impl Write, path: &str) -> Result<(), Error> {
     // The borrowed cfg text and completed space tables live in this arena.
-    let file = mem.arena("blaze-cond cost: one file", ARENA_BYTES)?;
-    let arena = file.as_arena();
-    let mut held = cx.bytes();
-    src.read_all(cx, &Path::new(path)?, &mut held)?;
-    let text = core::str::from_utf8(held.as_slice())?;
-    measure_in(cx, out, clock, path, text, arena)
+    let file = Frame::with_reserve(ARENA_BYTES, Tag::Other)?;
+    let held = std::fs::read_to_string(path)?;
+    measure_in(out, path, &held, file.arena())
 }
 
-fn measure_in<'a>(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &'a str, arena: Arena<'a>) -> Result<(), Error>
+fn measure_in<'a>(out: &mut impl Write, path: &str, text: &'a str, arena: Arena<'a>) -> Result<(), Error>
 {
     let short = path.rsplit("/src/").nth(1).map_or(path, |p| p.rsplit('/').next().unwrap_or(p));
     let mut exprs = Vec::<Expr<'_, '_>>::new();
@@ -249,17 +229,17 @@ fn measure_in<'a>(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &'a str, 
 
     // Lowering: every entry's condition.
     let mut absent = Vec::<VarKey>::new();
-    let start = clock.now();
+    let start = Instant::now();
     let mut conds = Vec::<Cond>::with_capacity(exprs.len());
     for e in exprs.iter() {
         let c = cfg::lower(e, &space, "krate", &mut bdd, &mut absent)?;
         conds.push(c);
     }
-    let lower_ns = ns(clock, start, exprs.len())?;
+    let lower_ns = ns(start, exprs.len());
     let after = bdd.stats();
     let steps = after.steps - before.steps;
     let hits = after.hits - before.hits;
-    let step_ns = duration_ns(since(clock, start)?) / u64_f64((steps + hits).max(1));
+    let step_ns = duration_ns(since(start)) / u64_f64((steps + hits).max(1));
 
     let mut distinct = conds;
     sort_unique(&mut distinct);
@@ -277,7 +257,7 @@ fn measure_in<'a>(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &'a str, 
     let mut total = 0usize;
     let mut most = 0usize;
     let mut blobs = Vec::<&[u8]>::new();
-    let start = clock.now();
+    let start = Instant::now();
     for &c in distinct.iter() {
         export(&mut bdd, &space, c, &mut bytes)?;
         total += bytes.len();
@@ -285,39 +265,39 @@ fn measure_in<'a>(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &'a str, 
         let blob: &[u8] = arena.put_slice(bytes.as_slice());
         blobs.push(blob);
     }
-    let export_ns = ns(clock, start, distinct.len())?;
+    let export_ns = ns(start, distinct.len());
     let mut fresh = Bdd::new(space.len(), Limits { nodes: 1 << 22, cache_bits: 16 })?;
-    let start = clock.now();
+    let start = Instant::now();
     for &blob in blobs.iter() {
         black_box(import(&mut fresh, &space, blob)?);
     }
-    let import_ns = ns(clock, start, blobs.len())?;
+    let import_ns = ns(start, blobs.len());
 
     // Keep every source, rotating a bounded window over destinations. Up to
     // 256 conditions this still measures every ordered pair, including self.
     let width = distinct.len().min(256);
-    let pairs = distinct.len().checked_mul(width).ok_or_else(|| Error::new("too many condition pairs"))?;
-    let start = clock.now();
+    let pairs = distinct.len().checked_mul(width).ok_or("too many condition pairs")?;
+    let start = Instant::now();
     let mut implied = 0usize;
     for (i, &a) in distinct.iter().enumerate() {
         for &b in distinct[i..].iter().chain(&distinct[..i]).take(width) {
             implied += usize::from(bdd.implies(a, b)?);
         }
     }
-    let implies_ns = ns(clock, start, pairs)?;
-    let start = clock.now();
+    let implies_ns = ns(start, pairs);
+    let start = Instant::now();
     let mut possible = 0usize;
     for &c in distinct.iter() {
         possible += usize::from(!bdd.disjoint(c, valid)?);
     }
-    let feasible_ns = ns(clock, start, distinct.len())?;
+    let feasible_ns = ns(start, distinct.len());
 
     // The longest condition, printed within valid.
     let mut cover = Cover::new();
     let mut widest = String::new();
     let mut printed = String::new();
     let mut print_ns = 0f64;
-    let start = clock.now();
+    let start = Instant::now();
     for &c in distinct.iter() {
         let lo = bdd.and(c, valid)?;
         let hi = bdd.or(c, valid.not())?;
@@ -328,61 +308,51 @@ fn measure_in<'a>(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &'a str, 
             core::mem::swap(&mut widest, &mut printed);
         }
     }
-    print_ns += ns(clock, start, distinct.len())?;
+    print_ns += ns(start, distinct.len());
 
-    out.line(cx, format_args!("{short} ({path})"))?;
-    out.line(
-        cx,
-        format_args!(
-            "  variables: {} in the space ({} target atoms of {} targets, {} features, {} switches); the file names {} features, {} target atoms, {} other switches",
-            space.len(),
-            space.len() - features.len() - switches.len(),
-            space.targets(),
-            features.len(),
-            switches.len(),
-            features.len(),
-            target_named.len(),
-            switches.len()
-        ),
+    writeln!(out, "{short} ({path})")?;
+    writeln!(
+        out,
+        "  variables: {} in the space ({} target atoms of {} targets, {} features, {} switches); the file names {} features, {} target atoms, {} other switches",
+        space.len(),
+        space.len() - features.len() - switches.len(),
+        space.targets(),
+        features.len(),
+        switches.len(),
+        features.len(),
+        target_named.len(),
+        switches.len()
     )?;
-    out.line(
-        cx,
-        format_args!(
-            "  entries: {} ({} predicates not parsed), distinct conditions: {}, impossible within valid: {}, atoms absent from the space: {}",
-            exprs.len(),
-            unparsed,
-            distinct.len(),
-            distinct.len() - possible,
-            absent.len()
-        ),
+    writeln!(
+        out,
+        "  entries: {} ({} predicates not parsed), distinct conditions: {}, impossible within valid: {}, atoms absent from the space: {}",
+        exprs.len(),
+        unparsed,
+        distinct.len(),
+        distinct.len() - possible,
+        absent.len()
     )?;
-    out.line(
-        cx,
-        format_args!(
-            "  scope record: read list {} variables (the fork design: up to 2^{} records); one record of {} entries here",
-            read.len(),
-            read.len(),
-            exprs.len()
-        ),
+    writeln!(
+        out,
+        "  scope record: read list {} variables (the fork design: up to 2^{} records); one record of {} entries here",
+        read.len(),
+        read.len(),
+        exprs.len()
     )?;
-    out.line(
-        cx,
-        format_args!(
-            "  diagram: {} nodes ({} for valid), {} KB; portable form {:.1} bytes a distinct condition on average, {} at most",
-            bdd.nodes(),
-            valid_nodes,
-            bdd.bytes() / 1024,
-            usize_f64(total) / usize_f64(distinct.len().max(1)),
-            most
-        ),
+    writeln!(
+        out,
+        "  diagram: {} nodes ({} for valid), {} KB; portable form {:.1} bytes a distinct condition on average, {} at most",
+        bdd.nodes(),
+        valid_nodes,
+        bdd.bytes() / 1024,
+        usize_f64(total) / usize_f64(distinct.len().max(1)),
+        most
     )?;
-    out.line(
-        cx,
-        format_args!(
-            "  ns: lower {lower_ns:.0}/entry (atom lookups, {steps} ite steps, {hits} cache hits: {step_ns:.0} ns per step with the lookups), export {export_ns:.0}, import {import_ns:.0}, implies {implies_ns:.1} ({implied} of {pairs} tested pairs hold, {width} per source), feasible-within-valid {feasible_ns:.0}, print within valid {print_ns:.0}"
-        ),
+    writeln!(
+        out,
+        "  ns: lower {lower_ns:.0}/entry (atom lookups, {steps} ite steps, {hits} cache hits: {step_ns:.0} ns per step with the lookups), export {export_ns:.0}, import {import_ns:.0}, implies {implies_ns:.1} ({implied} of {pairs} tested pairs hold, {width} per source), feasible-within-valid {feasible_ns:.0}, print within valid {print_ns:.0}"
     )?;
-    out.line(cx, format_args!("  widest printed within valid: {}", widest.as_str()))?;
+    writeln!(out, "  widest printed within valid: {}", widest.as_str())?;
     Ok(())
 }
 
@@ -399,7 +369,7 @@ impl Rng {
     }
 }
 
-fn random(cx: &Cx, out: &Out, clock: &Clock) -> Result<(), Error> {
+fn random(out: &mut impl Write) -> Result<(), Error> {
     const VARS: u16 = 32;
     let mut bdd = Bdd::new(usize::from(VARS), Limits { nodes: 1 << 23, cache_bits: 18 })?;
     let mut rng = Rng(0x5eed);
@@ -422,59 +392,55 @@ fn random(cx: &Cx, out: &Out, clock: &Clock) -> Result<(), Error> {
     // The diagram keeps every node it made: 50,000 binary
     // operations on these grow it by a few million nodes.
     let ops = 50_000;
-    let start = clock.now();
+    let start = Instant::now();
     for i in 0..ops {
         let a = pool[usize::try_from(rng.next() % 1000)?];
         let b = pool[usize::try_from(rng.next() % 1000)?];
         black_box(if i % 2 == 0 { bdd.and(a, b) } else { bdd.or(a, b) }?);
     }
-    let el = since(clock, start)?;
+    let el = since(start);
     let after = bdd.stats();
     let steps = after.steps - before.steps;
     let hits = after.hits - before.hits;
-    let start = clock.now();
+    let start = Instant::now();
     let mut held = 0;
     for _ in 0..ops {
         let a = pool[usize::try_from(rng.next() % 1000)?];
         let b = pool[usize::try_from(rng.next() % 1000)?];
         held += usize::from(bdd.implies(a, b)?);
     }
-    let imp = since(clock, start)?;
-    let start = clock.now();
+    let imp = since(start);
+    let start = Instant::now();
     for i in 0..ops {
         black_box(bdd.restrict(pool[i % 1000], Var::new(u16::try_from(i % usize::from(VARS))?), i & 1 == 1)?);
     }
-    let res = since(clock, start)?;
-    out.line(cx, format_args!("random over {VARS} variables: 1000 conditions in {nodes} nodes"))?;
-    out.line(
-        cx,
-        format_args!(
-            "  and/or: {:.2} M ops/s, {:.0} ns/op, {:.1} ite steps + {:.1} hits an op, {:.1} ns per step (a step that missed the cache, the hits' time in it); diagram now {} nodes, {} MB",
-            usize_f64(ops) / el.as_secs_f64().max(1e-9) / 1e6,
-            duration_ns(el) / usize_f64(ops),
-            u64_f64(steps) / usize_f64(ops),
-            u64_f64(hits) / usize_f64(ops),
-            duration_ns(el) / u64_f64(steps.max(1)),
-            bdd.nodes(),
-            bdd.bytes() >> 20
-        ),
+    let res = since(start);
+    writeln!(out, "random over {VARS} variables: 1000 conditions in {nodes} nodes")?;
+    writeln!(
+        out,
+        "  and/or: {:.2} M ops/s, {:.0} ns/op, {:.1} ite steps + {:.1} hits an op, {:.1} ns per step (a step that missed the cache, the hits' time in it); diagram now {} nodes, {} MB",
+        usize_f64(ops) / el.as_secs_f64().max(1e-9) / 1e6,
+        duration_ns(el) / usize_f64(ops),
+        u64_f64(steps) / usize_f64(ops),
+        u64_f64(hits) / usize_f64(ops),
+        duration_ns(el) / u64_f64(steps.max(1)),
+        bdd.nodes(),
+        bdd.bytes() >> 20
     )?;
-    out.line(
-        cx,
-        format_args!(
-            "  implies: {:.2} M ops/s ({held} of {ops} held); restrict: {:.2} M ops/s",
-            usize_f64(ops) / imp.as_secs_f64().max(1e-9) / 1e6,
-            usize_f64(ops) / res.as_secs_f64().max(1e-9) / 1e6
-        ),
+    writeln!(
+        out,
+        "  implies: {:.2} M ops/s ({held} of {ops} held); restrict: {:.2} M ops/s",
+        usize_f64(ops) / imp.as_secs_f64().max(1e-9) / 1e6,
+        usize_f64(ops) / res.as_secs_f64().max(1e-9) / 1e6
     )?;
     Ok(())
 }
 
-#[bstd::main(src = dir("."))]
-fn main(cx: &Cx, out: Out, args: Args, clock: Clock, mem: Mem, src: Dir<ReadOnly>) -> Result<(), Error> {
+fn main() -> Result<(), Error> {
+    let mut out = std::io::stdout().lock();
     // Each file's parsed text and completed space tables live in its own arena.
-    for path in args.each().skip(1) {
-        measure(cx, &out, &clock, &src, path, &mem)?;
+    for path in std::env::args().skip(1) {
+        measure(&mut out, &path)?;
     }
-    random(cx, &out, &clock)
+    random(&mut out)
 }

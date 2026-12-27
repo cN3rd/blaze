@@ -268,14 +268,14 @@ fn body_name<'n>(records: &'n Records<'n>, body: BodyRef<'n>) -> &'n str {
 
 /// `args` written once into `frame`, kept for the frame's life (the row's labels live as long as
 /// the phase's other labels).
-fn kept_text<'a>(frame: &'a bstd::mem::Frame, args: fmt::Arguments<'_>) -> &'a str {
+fn kept_text<'a>(frame: &'a blaze_mem::Frame, args: fmt::Arguments<'_>) -> &'a str {
     blaze_own::text::format(frame, args).into_bump_str()
 }
 
 /// The row of the member whose own crate's records are `records` (crate 0) and whose expansion
 /// texts are `texts` (`None`: its crate has none), from its WHOLE listing: what the Bodies phase
 /// took from that listing each command (module doc, THE ROW), derived exactly as it was there.
-pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, frame: &'n bstd::mem::Frame, alloc: Alloc<'n>) -> MemberRow<'n> {
+pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, frame: &'n blaze_mem::Frame, alloc: Alloc<'n>) -> MemberRow<'n> {
     // Only walk the crate's full listing when expansion texts exist: `written_by` and `in_blocks`
     // are both empty when `texts` is `None`.
     let (written, blocks) = match texts {

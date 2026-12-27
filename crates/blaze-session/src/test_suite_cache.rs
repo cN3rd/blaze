@@ -55,7 +55,6 @@ use blaze_scope::blocks::ModuleOrigin;
 use blaze_scope::items_record::{ItemsRecordError, ModuleRow};
 use blaze_cli_core::status::{Answered, Step, Watch};
 use blaze_typeck::ItemKey;
-use bstd::Cx;
 
 use crate::boot_image::{DatumInput, GroupInput, ImageView, build_image};
 use crate::code_pool::{CodePool, SerialMaker, SuiteRequest};
@@ -63,7 +62,7 @@ use crate::run_bytes::Sent;
 use crate::run_fault::{Named, Places, SiteShown};
 use crate::run_ids::{ReadableRunIds, RunIds, Runnable};
 use crate::run_parent::{
-    self, Codes, FIRST_CALL_SPAN, HOW_FOUND, HOW_MADE, HOW_NO_RECORD, HOW_SPECIAL, HOW_STALE, Needs, ParentError, Resolve,
+    self, Codes, Needs, ParentError, Resolve,
     Resolved, Start as _, Tally,
 };
 use crate::test_cache::{
@@ -408,25 +407,6 @@ pub(crate) struct ChildSent<'a> {
     pub warm_cursor: usize,
 }
 
-/// Why test_suite_cache.rs drops an error on purpose ([`bstd::error::ignored`]).
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A static entry in an already-validated `ImageView` cannot fail decoding.
-    BootImageStaticEntry,
-    CleanupDiagnostic,
-    SpeculativeRefusal,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::CleanupDiagnostic => "a dropped waiter cannot return a stderr failure while reporting failed cleanup",
-            Ignore::SpeculativeRefusal => "speculative-refusal: the first actual call retries the lookup and reports refusals",
-            Ignore::BootImageStaticEntry => "boot-image-static-entry: ImageView::read already verified every static entry row",
-        }
-    }
-}
-
 impl<'a> ChildSent<'a> {
     pub(crate) fn new(alloc: Alloc<'a>) -> ChildSent<'a> {
         ChildSent {
@@ -630,7 +610,6 @@ impl<'h> SuiteCache<'h> {
         roots: &Roots,
         ids: &ReadableRunIds<'h>,
         store: &mut dyn CodeStore,
-        cx: &Cx,
         watch: &dyn Watch,
         alloc: Alloc<'_>,
     ) -> Result<EnsureCached, ParentError> {
@@ -643,7 +622,6 @@ impl<'h> SuiteCache<'h> {
             let Some(made) = roots.special(&code_sym, self.builder, store, alloc)? else {
                 return Ok(EnsureCached::Unknown);
             };
-            cx.span(FIRST_CALL_SPAN).event(HOW_SPECIAL);
             let entry = store
                 .get(made.key)
                 .map_err(|why| ParentError::Store { symbol: symbol.0, why })?
@@ -711,7 +689,7 @@ impl<'h> SuiteCache<'h> {
 
         let mut counts = StepCounts::default();
         let tabled = self.walk.tabled(row);
-        let (stepped, entry_copy) = match self.step_or_begin_row(row, codes, roots, ids, store, cx, watch, &mut counts)? {
+        let (stepped, entry_copy) = match self.step_or_begin_row(row, codes, roots, ids, store, watch, &mut counts)? {
             StepRow::Ready(stepped, copy) => (stepped, copy),
             StepRow::Need(need) => return Ok(EnsureCached::NeedCode(need)),
         };
@@ -767,7 +745,7 @@ impl<'h> SuiteCache<'h> {
             if self.datums.contains_key(&static_sym) || !seen_statics.insert(static_sym) {
                 continue;
             }
-            let (s_stepped, s_entry_copy) = match self.step_or_begin_row(at, codes, roots, ids, store, cx, watch, &mut counts)? {
+            let (s_stepped, s_entry_copy) = match self.step_or_begin_row(at, codes, roots, ids, store, watch, &mut counts)? {
                 StepRow::Ready(stepped, copy) => (stepped, copy),
                 StepRow::Need(need) => return Ok(EnsureCached::NeedCode(need)),
             };
@@ -992,7 +970,6 @@ impl<'h> SuiteCache<'h> {
         roots: &Roots,
         ids: &ReadableRunIds<'h>,
         store: &mut dyn CodeStore,
-        cx: &Cx,
         watch: &dyn Watch,
     ) -> SpeculativeStep {
         match self.walk.how(row) {
@@ -1000,10 +977,8 @@ impl<'h> SuiteCache<'h> {
             How::Making => return SpeculativeStep::Skipped,
             How::Waiting => {}
         }
-        let span = cx.span(FIRST_CALL_SPAN);
         match self.begin_waiting_row(row, Codes::Pooled, roots, ids, store, watch) {
             Ok(StartedRow::Ready(_)) => {
-                span.event(HOW_FOUND);
                 watch.see(Step::Answered(Answered::Found));
                 SpeculativeStep::CachedReady
             }
@@ -1026,7 +1001,6 @@ impl<'h> SuiteCache<'h> {
         roots: &Roots,
         ids: &ReadableRunIds<'h>,
         store: &mut dyn CodeStore,
-        cx: &Cx,
         watch: &dyn Watch,
         counts: &mut StepCounts,
     ) -> Result<StepRow, ParentError> {
@@ -1073,29 +1047,24 @@ impl<'h> SuiteCache<'h> {
                 }
             }
             How::Waiting => {
-                let span = cx.span(FIRST_CALL_SPAN);
                 let stepped = match self.begin_waiting_row(row, codes, roots, ids, store, watch)? {
                     StartedRow::Ready(stepped) => stepped,
                     StartedRow::Ask(need) => return Ok(StepRow::Need(NeedCode::Ask(need))),
                 };
                 match stepped {
                     Stepped::Found(_) => {
-                        span.event(HOW_FOUND);
                         watch.see(Step::Answered(Answered::Found));
                         counts.found += 1;
                     }
                     Stepped::Made(_) => {
-                        span.event(HOW_MADE);
                         watch.see(Step::Answered(Answered::Made));
                         counts.made += 1;
                     }
                     Stepped::Unkeyed(Unkeyed::NoRecord) => {
-                        span.event(HOW_NO_RECORD);
                         watch.see(Step::Answered(Answered::Unkeyed));
                         counts.unkeyed += 1;
                     }
                     Stepped::Unkeyed(Unkeyed::Stale { .. }) => {
-                        span.event(HOW_STALE);
                         watch.see(Step::Answered(Answered::Unkeyed));
                         counts.unkeyed += 1;
                     }
@@ -1338,7 +1307,6 @@ impl<'h> SuiteCache<'h> {
         poly_artifact: Option<&PolyCanonicalArtifact>,
         ids: &ReadableRunIds<'h>,
         store: &mut dyn CodeStore,
-        cx: &Cx,
         watch: &dyn Watch,
     ) -> Result<(), ParentError> {
         if !self.in_flight.get(&row).map_or(false, |flight| flight.epoch == epoch) {
@@ -1354,14 +1322,11 @@ impl<'h> SuiteCache<'h> {
             )
             .map_err(|why| ParentError::Walk { symbol: flight.symbol, why })?;
         let stepped = one.stepped;
-        let span = cx.span(FIRST_CALL_SPAN);
         match stepped {
             Stepped::Found(_) => {
-                span.event(HOW_FOUND);
                 watch.see(Step::Answered(Answered::Found));
             }
             Stepped::Made(under) => {
-                span.event(HOW_MADE);
                 watch.see(Step::Answered(Answered::Made));
                 let tabled = self.walk.tabled(row);
                 let name_slice = self.walk.name(row);
@@ -1378,13 +1343,11 @@ impl<'h> SuiteCache<'h> {
                 }
             }
             Stepped::Unkeyed(Unkeyed::NoRecord) => {
-                span.event(HOW_NO_RECORD);
                 watch.see(Step::Answered(Answered::Unkeyed));
                 let copy = { let alloc = self.tables; copy_bytes(entry, alloc) };
                 self.unkeyed_entries.insert(row, copy);
             }
             Stepped::Unkeyed(Unkeyed::Stale { .. }) => {
-                span.event(HOW_STALE);
                 watch.see(Step::Answered(Answered::Unkeyed));
                 let copy = { let alloc = self.tables; copy_bytes(entry, alloc) };
                 self.unkeyed_entries.insert(row, copy);
@@ -1623,7 +1586,7 @@ impl<'h> SuiteCache<'h> {
         Ok(published)
     }
 
-    pub(crate) fn read_record(&self, record: &RecordId, into: &mut bstd::mem::Bytes<'_>) -> Result<(), ParentError> {
+    pub(crate) fn read_record(&self, record: &RecordId, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
         let Some(&which) = self.by_record.get(&record.0) else {
             return Err(ParentError::NotStored { symbol: record.0 });
         };
@@ -1632,10 +1595,12 @@ impl<'h> SuiteCache<'h> {
             CachedRecord::Datum(sym) => self.datums.get(&sym).map(|d| d.bytes.as_slice()),
         }
         .ok_or_else(|| ParentError::NotStored { symbol: record.0 })?;
-        into.try_extend(bytes).map_err(|_| ParentError::Sent {
+        into.try_reserve(bytes.len()).map_err(|_| ParentError::Sent {
             record: record.0,
             why: crate::run_bytes::SentWhy::NoRoom { len: bytes.len() },
-        })
+        })?;
+        into.extend_from_slice(bytes);
+        Ok(())
     }
 
     fn shown_of(&self, item: ItemKey) -> Option<blaze_ladder::front2::item_shown::ItemShown> {
@@ -2091,7 +2056,6 @@ pub(crate) struct ChildResolver<'r, 'c, 'h, 'a> {
     pub codes: Codes,
     pub ids: &'r ReadableRunIds<'h>,
     pub store: &'r mut dyn CodeStore,
-    pub cx: &'r Cx,
     pub watch: &'r dyn Watch,
     pub tally: &'r mut Tally,
     pub keep: &'r mut Result<(), NotKept>,
@@ -2118,7 +2082,6 @@ impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'c, 'h, 'a> {
         codes: Codes,
         ids: &'r ReadableRunIds<'h>,
         store: &'r mut dyn CodeStore,
-        cx: &'r Cx,
         watch: &'r dyn Watch,
         tally: &'r mut Tally,
         keep: &'r mut Result<(), NotKept>,
@@ -2135,7 +2098,6 @@ impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'c, 'h, 'a> {
             codes,
             ids,
             store,
-            cx,
             watch,
             tally,
             keep,
@@ -2180,7 +2142,6 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
             self.roots,
             self.ids,
             self.store,
-            self.cx,
             self.watch,
             self.alloc,
         )? {

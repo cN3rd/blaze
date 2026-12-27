@@ -10,14 +10,14 @@
 //! task of another kind is counted, never listed (its crate is not known per failure yet: the
 //! Owners input names it, a later step). A need dropped this run is a cause of its own.
 
-use blaze_own::cap::VecCompat;
-use blaze_drive::not_run::{by_cause, Cause};
+use blaze_drive::not_run::{Cause, by_cause};
 use blaze_drive::{Kind, Name, TaskFailure};
-use bstd::mem::Frame;
+use blaze_mem::Frame;
+use blaze_own::cap::VecCompat;
 
+use crate::CliError;
 use crate::names::Names;
 use crate::work::Failures;
-use crate::CliError;
 
 /// The most crates (or items) named under one cause; the count past them stays exact. Few: a
 /// line names what to look at first, and tempo's one cause named hundreds on one line at 20
@@ -58,9 +58,10 @@ pub(crate) fn lines(
     let groups = by_cause(failures, alloc).map_err(CliError::NotRun)?;
     let groups = groups;
     for group in groups.iter() {
-        let mut words = bstd::mem::String::new_in(frame);
-        let write = |words: &mut bstd::mem::String<_>, args: core::fmt::Arguments<'_>| {
-            core::fmt::write(words, args).map_err(|_| CliError::Text { what: "a not-checked line's words" })
+        let mut words = blaze_own::text::String::new_in(frame);
+        let write = |words: &mut blaze_own::text::String<_>, args: core::fmt::Arguments<'_>| {
+            core::fmt::write(words, args)
+                .map_err(|_| CliError::Text { what: "a not-checked line's words" })
         };
         match group.cause {
             Cause::Failed(cause) => {
@@ -68,14 +69,23 @@ pub(crate) fn lines(
                 cause_words(&mut words, cause, failed, names)?;
                 words.push_str(" failed: ");
             }
-            Cause::Dropped(cause) => write(&mut words, format_args!("not checked because `{cause}` is no longer made (dropped this run): "))?,
+            Cause::Dropped(cause) => write(
+                &mut words,
+                format_args!(
+                    "not checked because `{cause}` is no longer made (dropped this run): "
+                ),
+            )?,
         }
         // The crates: each waited `CrateScope` the names step knows, by name and side, sorted
         // and without repeats; every other waited task counted.
         let mut crates = { crate::guarded::Scratch::with_capacity(group.waited.len(), alloc) };
         let mut others = 0usize;
         for &task in group.waited.iter() {
-            if let (Kind::CrateScope, Some(label)) = (task.kind, names.and_then(|names| names.crate_at(task.subject).map(|at| names.crate_label(at)))) {
+            if let (Kind::CrateScope, Some(label)) = (
+                task.kind,
+                names
+                    .and_then(|names| names.crate_at(task.subject).map(|at| names.crate_label(at))),
+            ) {
                 crates.push(label);
             } else {
                 others += 1;
@@ -105,7 +115,12 @@ pub(crate) fn lines(
 
 /// The failed task `cause` named by its item: a crate's scope by its crate, a build script by
 /// its file and the crate that reads it, any other by its kind and file, else the drive's name.
-fn cause_words(words: &mut bstd::mem::String<impl core::alloc::Allocator>, cause: Name, failed: &Failures<'_>, names: Option<&Names<'_>>) -> Result<(), CliError> {
+fn cause_words(
+    words: &mut blaze_own::text::String<impl core::alloc::Allocator>,
+    cause: Name,
+    failed: &Failures<'_>,
+    names: Option<&Names<'_>>,
+) -> Result<(), CliError> {
     let text = |_: core::fmt::Error| CliError::Text { what: "a not-checked line's words" };
     match (cause.kind, names) {
         (Kind::CrateScope, Some(names)) => {
@@ -116,27 +131,62 @@ fn cause_words(words: &mut bstd::mem::String<impl core::alloc::Allocator>, cause
             }
         }
         (Kind::Script, Some(names)) => {
-            if let Some((at, file)) = names.script_readers(cause).next().and_then(|at| names.script_root(at).map(|file| (at, file))) {
+            if let Some((at, file)) = names
+                .script_readers(cause)
+                .next()
+                .and_then(|at| names.script_root(at).map(|file| (at, file)))
+            {
                 let (name, macro_side) = names.crate_label(at);
                 let side = if macro_side { " (macro side)" } else { "" };
-                return core::fmt::write(words, format_args!("the build script `{file}` of crate `{name}`{side}")).map_err(text);
+                return core::fmt::write(
+                    words,
+                    format_args!("the build script `{file}` of crate `{name}`{side}"),
+                )
+                .map_err(text);
             }
         }
         // A build script's module lookup (script_modules.rs): named by the script it is for.
         (Kind::MacroModule, Some(names)) => {
-            if let Some((module, file)) = names.script_module(cause.subject).and_then(|module| names.script_root(module.crate_at).map(|file| (module, file))) {
+            if let Some((module, file)) = names
+                .script_module(cause.subject)
+                .and_then(|module| names.script_root(module.crate_at).map(|file| (module, file)))
+            {
                 let (name, macro_side) = names.crate_label(module.crate_at);
                 let side = if macro_side { " (macro side)" } else { "" };
-                return core::fmt::write(words, format_args!("the module of the build script `{file}` of crate `{name}`{side}")).map_err(text);
+                return core::fmt::write(
+                    words,
+                    format_args!("the module of the build script `{file}` of crate `{name}`{side}"),
+                )
+                .map_err(text);
             }
         }
-        (_, None) | (Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::ModuleScope
-            | Kind::Group | Kind::Expansion | Kind::Signature | Kind::ImplBucket | Kind::BodyCheck
-            | Kind::Code | Kind::Test | Kind::Surface | Kind::Owners | Kind::Links | Kind::Native
-            | Kind::Given | Kind::Lint, Some(_)) => {}
+        (_, None)
+        | (
+            Kind::Units
+            | Kind::UnitGraph
+            | Kind::Fetch
+            | Kind::FileItems
+            | Kind::ModuleScope
+            | Kind::Group
+            | Kind::Expansion
+            | Kind::Signature
+            | Kind::ImplBucket
+            | Kind::BodyCheck
+            | Kind::Code
+            | Kind::Test
+            | Kind::Surface
+            | Kind::Owners
+            | Kind::Links
+            | Kind::Native
+            | Kind::Given
+            | Kind::Lint,
+            Some(_),
+        ) => {}
     }
     match failed.iter().find(|entry| entry.failure.name == cause).and_then(|entry| entry.path) {
-        Some(path) => core::fmt::write(words, format_args!("{} of `{path}`", cause.kind.name())).map_err(text),
+        Some(path) => {
+            core::fmt::write(words, format_args!("{} of `{path}`", cause.kind.name())).map_err(text)
+        }
         None => core::fmt::write(words, format_args!("`{cause}`")).map_err(text),
     }
 }

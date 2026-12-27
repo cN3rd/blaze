@@ -10,8 +10,8 @@
 //! main.rs `close` prints one line a cause and kind ([`lines`]) and fails the command.
 
 use blaze_drive::Kind;
+use blaze_mem::{Frame, Tag};
 use blaze_run::guarded::GuardedVec;
-use bstd::mem::Frame;
 
 use crate::CliError;
 
@@ -28,8 +28,14 @@ pub(crate) struct NotRun<'f> {
 /// long as the list, `'f`) and pushed onto `into` with its task's `kind`: nothing is copied (the
 /// tempo check kept 14,489 copies of one cause). Words with more than the one argument are a
 /// typed refusal naming the rule (rule 3): never counted under some other cause.
-pub(crate) fn keep<'f>(into: &mut GuardedVec<NotRun<'f>>, kind: Kind, words: &'f [u8]) -> Result<(), CliError> {
-    let refused = CliError::Text { what: "a not-run finding whose words are not its one cause (blaze-cli work.rs `not_run_record`)" };
+pub(crate) fn keep<'f>(
+    into: &mut GuardedVec<NotRun<'f>>,
+    kind: Kind,
+    words: &'f [u8],
+) -> Result<(), CliError> {
+    let refused = CliError::Text {
+        what: "a not-run finding whose words are not its one cause (blaze-cli work.rs `not_run_record`)",
+    };
     if words.contains(&0x1f) {
         return Err(refused);
     }
@@ -42,14 +48,27 @@ pub(crate) fn keep<'f>(into: &mut GuardedVec<NotRun<'f>>, kind: Kind, words: &'f
 /// Each (cause, kind)'s line over `tasks`, in cause order, handed to `each` (the caller prints
 /// it as a note): "not checked because <cause> failed: N <kind> task(s)". Returns how many
 /// tasks were not run.
-pub(crate) fn lines(tasks: &[NotRun<'_>], frame: &Frame, each: &mut dyn FnMut(&str) -> Result<(), CliError>) -> Result<usize, CliError> {
+pub(crate) fn lines(
+    tasks: &[NotRun<'_>],
+    frame: &Frame,
+    each: &mut dyn FnMut(&str) -> Result<(), CliError>,
+) -> Result<usize, CliError> {
     let mut sorted = GuardedVec::from_slice_in(tasks, blaze_own::Alloc::of(frame));
     sorted.sort_unstable();
     let text = |_: core::fmt::Error| CliError::Text { what: "a not-run line's words" };
     for group in crate::adjacent_runs(sorted.as_slice(), |a, b| a == b) {
         let Some(first) = group.first() else { continue };
-        let mut words = bstd::mem::String::new_in(frame);
-        core::fmt::write(&mut words, format_args!("not checked because {} failed: {} {} task(s)", first.cause, group.len(), first.kind)).map_err(text)?;
+        let mut words = blaze_own::text::String::new_in(frame);
+        core::fmt::write(
+            &mut words,
+            format_args!(
+                "not checked because {} failed: {} {} task(s)",
+                first.cause,
+                group.len(),
+                first.kind
+            ),
+        )
+        .map_err(text)?;
         each(words.as_str())?;
     }
     Ok(sorted.len())
@@ -59,14 +78,17 @@ pub(crate) fn lines(tasks: &[NotRun<'_>], frame: &Frame, each: &mut dyn FnMut(&s
 mod tests {
     use super::{NotRun, keep, lines};
     use blaze_drive::Kind;
+    use blaze_mem::{Frame, Tag};
 
     /// Three bodies stopped by one cause and one by another: two lines, each cause once with
     /// its exact count, never a line a task. Prints "test ... ok". Control: print one line a
     /// task in `lines` (`end = at + 1`): five lines come out and the assertion fails.
     #[test]
-    fn one_cause_is_one_line_with_its_count() -> Result<(), std::boxed::Box<dyn core::error::Error>> {
-        let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other)?;
-        let mut kept: super::GuardedVec<NotRun<'_>> = super::GuardedVec::new_in(frame.arena().alloc());
+    fn one_cause_is_one_line_with_its_count() -> Result<(), std::boxed::Box<dyn core::error::Error>>
+    {
+        let frame = Frame::with_reserve(1 << 20, Tag::Other)?;
+        let mut kept: super::GuardedVec<NotRun<'_>> =
+            super::GuardedVec::new_in(frame.arena().alloc());
         for cause in ["the crates' inputs", "the crates' inputs", "a lock", "the crates' inputs"] {
             keep(&mut kept, Kind::BodyCheck, cause.as_bytes())?;
         }
@@ -79,7 +101,10 @@ mod tests {
         assert_eq!(n, 4);
         assert_eq!(
             out,
-            vec![format!("not checked because a lock failed: 1 {body} task(s)"), format!("not checked because the crates' inputs failed: 3 {body} task(s)")]
+            vec![
+                format!("not checked because a lock failed: 1 {body} task(s)"),
+                format!("not checked because the crates' inputs failed: 3 {body} task(s)")
+            ]
         );
         // Words of another form are refused, never counted.
         match keep(&mut kept, Kind::BodyCheck, b"a\x1fb") {

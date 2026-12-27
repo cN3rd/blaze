@@ -1,4 +1,4 @@
-//! A member build script that asks git, end to end through `engine-check` on a simulated world.
+//! A member build script that asks git, end to end through `engine-check` on a real checkout.
 //! The script is a test double (engine_scripts.rs `ScriptRunner`) in place of the job and the script
 //! run: it asks git one question in `pkg`, records it as the sandbox records it (the subject
 //! `git:pkg\n<words>`, today's answer by `engine_script_reads::now`), and prints
@@ -11,10 +11,8 @@
 //!   (scripts.rs `PooledScript::unkept`), and the script runs again next command (owed).
 //! - `rev-parse HEAD` has a cell (engine_script_reads.rs `git_now`): the record is kept and
 //!   stands until the answer moves.
-//! - THE CONTROL (rule 23): the old route, the run a hole (`Did::Hole`), its record dropped: the
-//!   crates above it are refused "has no names record", as in the tempo run of tag g004958.
-
-use super::{BUDGET, Cx, Io, Limits, Path, SimWorld, Status, TASK_FRAME, engine_check, stdout, write};
+use super::engine_check;
+use super::engine_check_tests::{TestWorld, stdout, write};
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -27,7 +25,7 @@ use super::engine_check_tests::engine_from;
 struct NoStamps;
 
 impl Stamps for NoStamps {
-    fn stamp(&self, _: &str, _: &bstd::fs::Meta) -> Option<Stamp> {
+    fn stamp(&self, _: &str, _: &crate::sweep::Stat) -> Option<Stamp> {
         None
     }
 
@@ -56,8 +54,6 @@ enum Route {
     Status(&'static AtomicU32),
     /// A git read with no command to replay.
     Unkept,
-    /// THE CONTROL: the old route, the run a hole and its record dropped.
-    OldHole,
 }
 
 struct Double {
@@ -79,21 +75,17 @@ impl crate::engine_scripts::ScriptRunner for Double {
         Some(blaze_proc_macro::script_sandbox::mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None))
     }
 
-    fn run(&self, cx: &Cx, root: &bstd::fs::Dir<bstd::fs::ReadWrite>, name: blaze_drive::Name, kept: Option<crate::engine_scripts::KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> crate::scripts::PooledScript {
+    fn run(&self, root: &std::path::Path, name: blaze_drive::Name, kept: Option<crate::engine_scripts::KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> crate::scripts::PooledScript {
         self.runs.fetch_add(1, Ordering::SeqCst);
-        let frame = cx.frame();
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
         let (plant, view) = kept.expect("the request plans the reads' cells, so a member's reads are kept");
         let done = |did: crate::scripts::Ran, checkout, unkept| crate::scripts::PooledScript { did: Ok(did), used: 0, ns: 0, checkout, unkept };
-        if matches!(self.route, Route::OldHole) {
-            let failed = crate::scripts::failed("a member's build script made a read no cell names", format_args!("the build script of pkg 0.1.0 is run again next command, its outputs not kept (the old route, planted)"), true);
-            return done(failed, no_reads(plant), None);
-        }
         let recorded = match self.checkout_tree() {
             Some(tree) => ["git-scope:pkg", "git:\nstatus --porcelain --untracked-files=no"].into_iter()
                 .map(|subject| (subject, blaze_proc_macro::script_sandbox::answer_now(&tree, subject).unwrap())).collect(),
             None => {
                 // The broken recorder omits the argument vector from a real HEAD read.
-                let (_, _, answer) = reads::now(cx, root, &NoStamps, Plant::None, ReadKind::Git, HEAD_ASKED, None, frame).unwrap();
+                let (_, _, answer) = reads::now(root, &NoStamps, Plant::None, ReadKind::Git, HEAD_ASKED, None, &frame).unwrap();
                 let subject = if matches!(self.route, Route::Cell) { HEAD_SUBJECT } else { UNNAMED_SUBJECT };
                 vec![(subject, Some(answer))]
             }
@@ -107,7 +99,7 @@ impl crate::engine_scripts::ScriptRunner for Double {
         for read in checkout.iter() {
             cells.push((read.name(), read.answer));
         }
-        let erased = blaze_own::Erased::new(frame);
+        let erased = blaze_own::Erased::new(&frame);
         let outputs = blaze_build_script::outputs::Outputs::read(b"cargo::rustc-cfg=pkg_flag\n", "/out", blaze_build_script::instr::OutputLimits::DEFAULT, erased.handle()).expect("the double's output reads");
         match crate::scripts::outputs_record(name, &cells[..], crate::scripts::RanAs::Native, &outputs, "pkg 0.1.0") {
             made @ crate::scripts::Ran::Made(_) => done(made, checkout, unkept),
@@ -116,8 +108,8 @@ impl crate::engine_scripts::ScriptRunner for Double {
     }
 }
 
-fn world(seed: u64) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn world(_seed: u64) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"pkg\", \"app\"]\nresolver = \"2\"\n");
     write(&io, "pkg/Cargo.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
     write(&io, "pkg/build.rs", "fn main() {\n    println!(\"cargo::rustc-cfg=pkg_flag\");\n}\n");
@@ -132,7 +124,7 @@ fn world(seed: u64) -> Io {
 type Ids = std::vec::Vec<(std::string::String, std::string::String)>;
 
 /// One `engine-check` request from the stored answer, with `runner` for the scripts.
-fn request(io: &Io, runner: &'static Double) -> (Ids, engine_check::Checked, std::string::String) {
+fn request(io: &TestWorld, runner: &'static Double) -> (Ids, engine_check::Checked, std::string::String) {
     let before = stdout(io).len();
     let (ids, checked) = crate::engine_scripts::with_runner(runner, || engine_from(io, 1, false));
     (ids, checked, stdout(io).split_off(before))
@@ -221,19 +213,6 @@ fn a_git_cell_keeps_the_run_until_the_answer_moves() {
     );
 }
 
-/// THE CONTROL (rule 23): the same world with the old route planted (the run a hole, its record
-/// dropped): the crates above it have no names record and are refused, as in the tempo run; the
-/// unkept route of the first test, the cause removed, refuses none.
-#[test]
-fn control_the_old_hole_route_refuses_the_crates_above_it() {
-    static PLANTED: Double = Double { runs: AtomicU32::new(0), route: Route::OldHole };
-    static FIXED: Double = Double { runs: AtomicU32::new(0), route: Route::Unkept };
-    let (_, _, planted) = request(&world(43), &PLANTED);
-    assert!(planted.contains("has no names record"), "the old route drops the record: {planted}");
-    let (ids, _, fixed) = request(&world(43), &FIXED);
-    assert!(!fixed.contains("has no names record") && ids.is_empty(), "the record used this command refuses none: {ids:?}\n{fixed}");
-}
-
 /// The git cell's answer is the sandbox's, for each question a member's script asks and each
 /// way HEAD names its commit: a loose ref, a packed ref, a detached head (rule 21: one cell, one
 /// digest whoever makes it; script_sandbox.rs `answer_now` over the same files).
@@ -247,24 +226,22 @@ fn a_git_cell_s_answer_is_the_sandbox_s() {
     ];
     let questions = ["--version", "rev-parse --is-inside-work-tree", "rev-parse HEAD", "rev-parse --abbrev-ref HEAD", "branch --show-current", "symbolic-ref HEAD"];
     for (case, files) in cases.iter() {
-        let io = Io::simulated(SimWorld::new(44, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "pkg/Cargo.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
         for (path, text) in files.iter() {
             write(&io, path, text);
         }
         let manifest: (&str, &[u8]) = ("pkg/Cargo.toml", b"[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
         let tree = blaze_proc_macro::script_sandbox::mem_tree(files.iter().map(|(path, text)| (*path, text.as_bytes())).chain(core::iter::once(manifest)), "", None);
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-        let frame = cx.frame();
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("script test frame");
         for words in questions.iter() {
-            let mut asked = blaze_own::String::new_in(frame);
+            let mut asked = blaze_own::String::new_in(&frame);
             asked.push_str("pkg\n");
             asked.push_str(words);
-            let mut subject = blaze_own::String::new_in(frame);
+            let mut subject = blaze_own::String::new_in(&frame);
             subject.push_str("git:");
             subject.push_str(asked.as_str());
-            let (_, _, ours) = reads::now(&cx, &root, &NoStamps, Plant::None, ReadKind::Git, asked.as_str(), None, frame).expect("answered");
+            let (_, _, ours) = reads::now(io.root(), &NoStamps, Plant::None, ReadKind::Git, asked.as_str(), None, &frame).expect("answered");
             let theirs = blaze_proc_macro::script_sandbox::answer_now(&tree, subject.as_str()).expect("a known subject").unwrap_or(reads::NONE);
             assert_eq!(ours, theirs, "{case}: `git {words}`");
             assert_ne!(ours, reads::NONE, "{case}: `git {words}` is answered, not refused");

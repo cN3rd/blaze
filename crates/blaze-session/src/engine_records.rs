@@ -33,8 +33,7 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_id::CrateItemKey;
 use blaze_own::Alloc;
-use bstd::int::Int as _;
-use bstd::cx::Cx;
+use blaze_int::Int as _;
 
 use crate::front_load::{CrateRecords, LoadError};
 use crate::names::sections;
@@ -251,16 +250,16 @@ impl<'r> EngineRecords<'r> {
     /// [`EngineRecords::records`] reads them; the crate a test planted unreadable reads as a
     /// record gone from the store ([`LoadError::NotInStore`]), the error a refusal then names.
     #[expect(clippy::too_many_arguments, reason = "the read's handles, each named")]
-    pub(crate) fn scope_records(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input, key: CrateItemKey, krate: &str, alloc: Alloc<'r>) -> Result<CrateRecords<'r>, ReadError> {
+    pub(crate) fn scope_records(&mut self, store: &mut dyn Store<'r>, input: &Input, key: CrateItemKey, krate: &str, alloc: Alloc<'r>) -> Result<CrateRecords<'r>, ReadError> {
         if self.unreadable.map_or(false, |planted| planted == krate) {
             return Err(LoadError::NotInStore { name: input.name, at: input.at }.into());
         }
-        self.records(cx, store, input, key, alloc)
+        self.records(store, input, key, alloc)
     }
 
     /// Crate `key`'s records from the record `input` names: opened in place at the first ask,
     /// the same borrow after it.
-    pub(crate) fn records(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input, key: CrateItemKey, alloc: Alloc<'r>) -> Result<CrateRecords<'r>, ReadError> {
+    pub(crate) fn records(&mut self, store: &mut dyn Store<'r>, input: &Input, key: CrateItemKey, alloc: Alloc<'r>) -> Result<CrateRecords<'r>, ReadError> {
         if let Some(records) = self.read.get(&(input.name, input.at)) {
             self.counts.hits += 1;
             // The meter (D169): an ask answered from the read list, no key reached the store:
@@ -268,8 +267,7 @@ impl<'r> EngineRecords<'r> {
             blaze_mem::meter::add(blaze_mem::meter::Count::StoreGets, 1);
             return Ok(*records);
         }
-        let cx = cx.span("engine: a crate's records read in place");
-        let Some(held) = store.get(&cx, input.at).map_err(LoadError::Store)? else {
+        let Some(held) = store.get(input.at).map_err(LoadError::Store)? else {
             return Err(LoadError::NotInStore { name: input.name, at: input.at }.into());
         };
         let record = held.place.map_err(|why| ReadError::NotInPlace { name: input.name, why })?;
@@ -281,7 +279,7 @@ impl<'r> EngineRecords<'r> {
     /// Committed-only in-place lookup of a dependency's exports section: borrows a committed
     /// segment for `'r` without pinning any uncommitted arena, returning `Ok(None)` when the
     /// record lives in this command's uncommitted arena (caller reads through a snapshot).
-    pub(crate) fn exports_committed<'j, R: Route>(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input) -> Result<Option<Exports<'j>>, ReadError>
+    pub(crate) fn exports_committed<'j, R: Route>(&mut self, store: &mut dyn Store<'r>, input: &Input) -> Result<Option<Exports<'j>>, ReadError>
     where
         'r: 'j,
     {
@@ -289,8 +287,7 @@ impl<'r> EngineRecords<'r> {
             self.counts.hits += 1;
             return Ok(Some(*cached));
         }
-        let cx = cx.span("engine: a dependency's exports read in place");
-        let held = match store.get_committed(&cx, input.at).map_err(LoadError::Store)? {
+        let held = match store.get_committed(input.at).map_err(LoadError::Store)? {
             crate::store::Committed::Found(held) => held,
             crate::store::Committed::InArena => return Ok(None),
             crate::store::Committed::Absent => return Err(LoadError::NotInStore { name: input.name, at: input.at }.into()),
@@ -340,7 +337,7 @@ impl<'r> EngineRecords<'r> {
     /// reader's counts. The record was put and committed by an earlier names phase of this request
     /// (engine_check.rs, `commit_puts` after each phase's puts) or by an earlier request; one in
     /// this command's arena is [`ReadError::NotInPlace`] (rule 3).
-    pub(crate) fn exports<'j, R: Route>(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input) -> Result<Exports<'j>, ReadError>
+    pub(crate) fn exports<'j, R: Route>(&mut self, store: &mut dyn Store<'r>, input: &Input) -> Result<Exports<'j>, ReadError>
     where
         'r: 'j,
     {
@@ -348,8 +345,7 @@ impl<'r> EngineRecords<'r> {
             self.counts.hits += 1;
             return Ok(*cached);
         }
-        let cx = cx.span("engine: a dependency's exports read in place");
-        let Some(held) = store.get(&cx, input.at).map_err(LoadError::Store)? else {
+        let Some(held) = store.get(input.at).map_err(LoadError::Store)? else {
             return Err(LoadError::NotInStore { name: input.name, at: input.at }.into());
         };
         let record = held.place.map_err(|why| ReadError::NotInPlace { name: input.name, why })?;
@@ -369,9 +365,8 @@ impl<'r> EngineRecords<'r> {
     /// unit's tests record; empty for a unit not compiled with `test`), where it lies in the
     /// store's mapping, for `'r`: what `blaze test` runs (run_names.rs `test_unit`). Counted as
     /// one record read; nothing is copied.
-    pub(crate) fn tests(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input) -> Result<&'r [u8], ReadError> {
-        let cx = cx.span("engine: a unit's tests record read in place");
-        let Some(held) = store.get(&cx, input.at).map_err(LoadError::Store)? else {
+    pub(crate) fn tests(&mut self, store: &mut dyn Store<'r>, input: &Input) -> Result<&'r [u8], ReadError> {
+        let Some(held) = store.get(input.at).map_err(LoadError::Store)? else {
             return Err(LoadError::NotInStore { name: input.name, at: input.at }.into());
         };
         let record = held.place.map_err(|why| ReadError::NotInPlace { name: input.name, why })?;

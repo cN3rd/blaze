@@ -11,11 +11,8 @@
 //! one control keeps the plain core and shows the missing `copy` is still a refusal by name.
 //! A child of main.rs's tests, beside engine_check_tests.rs, whose helpers it uses.
 
-use super::{
-    BUDGET, Content, Durable, Io, Limits, MANIFEST, Path, SHELF_CFG, SimWorld, TASK_FRAME, graph, stdout,
-    toolchain, write,
-};
-use super::engine_check_tests::{engine_opts, error_lines, opts};
+use super::{MANIFEST, SHELF_CFG, graph, install_shelf};
+use super::engine_check_tests::{TestWorld, engine_opts, error_lines, opts, stdout_world as stdout, write_world as write};
 
 /// clap's `Cmd` match, the derive's `(a, Self::V { x })` against `(&u8, &Self)`, and a variant
 /// inside a wrapper's field.
@@ -50,14 +47,8 @@ const ARGS_WRONG: &str = "pub struct Arguments<'a> {\n    pub parts: &'a [u8],\n
 /// blaze-world's fixture shelf whose core declares the borrow check's lang items
 /// (`fixture::CORE_WITH_LANGS`: `copy`, `drop`, `owned_box`), written on the home `/h` beside
 /// the plain one (main.rs `shelf`), in `alloc`: its id.
-fn shelf_with_langs(io: &Io, alloc: blaze_own::Alloc<'_>) -> blaze_toolchain::ToolchainId {
-    let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, alloc);
-    for (name, bytes) in files {
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let path = Path::new(&format!("h/{}/{name}", toolchain::SHELF)).expect("a path");
-        io.need_fs().expect("files").root().publish(&cx, &path, Content::bytes(&bytes), Durable::No).expect("write");
-    }
-    id
+fn shelf_with_langs(io: &TestWorld, alloc: blaze_own::Alloc<'_>) -> blaze_toolchain::ToolchainId {
+    install_shelf(io.home(), blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG, alloc))
 }
 
 /// Which core the check's toolchain has.
@@ -77,7 +68,7 @@ fn check_text(text: &str) -> (std::string::String, std::vec::Vec<std::string::St
 
 /// [`check_text`] on the toolchain whose core is `core`.
 fn check_text_on(text: &str, core: Core) -> (std::string::String, std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>) {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", text);
     let before = stdout(&io).len();

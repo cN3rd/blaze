@@ -13,7 +13,6 @@ mod front2_project_records;
 mod front2_rungs;
 mod front_equal;
 mod front_equal_rules;
-mod hosted;
 mod ladder_front2;
 mod make_order;
 mod toolchain_store_reuse;

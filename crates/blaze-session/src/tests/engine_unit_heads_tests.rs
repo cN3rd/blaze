@@ -6,7 +6,8 @@
 
 use super::engine_check_tests::{engine_opts, entries, error_lines, head_reads_of_bodies, opts};
 use super::engine_seeds_tests::seeds_line as heads_lines;
-use super::{BUDGET, Io, Limits, Path, Phases, SimWorld, TASK_FRAME, engine_check, lang_shelf, stdout, write};
+use super::{engine_check, lang_shelf};
+use super::engine_check_tests::{TestWorld, stdout, write};
 
 use crate::engine_heads::HeadUnits;
 
@@ -61,11 +62,11 @@ type Ids = std::vec::Vec<(std::string::String, std::string::String)>;
 /// One request on `workers` with the head tasks freezing under `units` (the rule, or a plant):
 /// the findings it listed, what it printed and its counts. Its text and ids are the existing
 /// helpers' (`stdout`, `engine_opts`); this file allocates nothing of its own.
-fn run(io: &Io, workers: u32, fresh: bool, units: HeadUnits) -> (Ids, std::string::String, engine_check::Checked) {
+fn run(io: &TestWorld, workers: u32, fresh: bool, units: HeadUnits) -> (Ids, std::string::String, engine_check::Checked) {
     run_units(io, opts(io, workers, fresh), units)
 }
 
-fn run_units(io: &Io, mut opts: engine_check::Opts<'static>, units: HeadUnits) -> (Ids, std::string::String, engine_check::Checked) {
+fn run_units(io: &TestWorld, mut opts: engine_check::Opts<'_>, units: HeadUnits) -> (Ids, std::string::String, engine_check::Checked) {
     opts.head_units = units;
     let before = stdout(io).len();
     let (ids, checked) = engine_opts(io, opts);
@@ -74,7 +75,7 @@ fn run_units(io: &Io, mut opts: engine_check::Opts<'static>, units: HeadUnits) -
 
 /// Both units hold the file declaring `f`. Only the test unit holds the file declaring
 /// `helper`, so either plant freezes the caller's own head and it can ask for `f`.
-fn one_crate(io: &Io) {
+fn one_crate(io: &TestWorld) {
     write(io, "Cargo.toml", "[package]\nname = \"one\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n\n#[cfg(test)]\nmod tests;\n");
     write(io, "src/tests.rs", "pub fn helper() -> u8 {\n    super::f()\n}\n");
@@ -82,7 +83,7 @@ fn one_crate(io: &Io) {
 
 /// Two members: `c` calls `b::g()` from a lib body (`h`) AND from a body only its test unit
 /// holds (`t`): both of `c`'s units read `b`'s lib unit's `g`.
-fn two_crates(io: &Io) {
+fn two_crates(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"b\", \"c\"]\nresolver = \"2\"\n");
     write(io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "b/src/lib.rs", "pub fn g() -> u8 {\n    1\n}\n");
@@ -124,7 +125,7 @@ fn all_clean(fixture: &str, text: &str, checked: &engine_check::Checked, workers
 #[test]
 fn every_unit_reads_heads_frozen_under_its_own_keys() {
     for workers in [1u32, 8] {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         one_crate(&io);
         let (_, text, checked) = run(&io, workers, true, HeadUnits::Each);
         all_clean("one crate", &text, &checked, workers);
@@ -132,7 +133,7 @@ fn every_unit_reads_heads_frozen_under_its_own_keys() {
         assert!(bad.is_empty(), "one crate, {workers} worker(s): head reads no head task answers: {bad:?}");
         assert!(good >= 3, "one crate, {workers} worker(s): each body's own head and `helper`'s read of `f`: {good}");
 
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         two_crates(&io);
         let (_, text, checked) = run(&io, workers, true, HeadUnits::Each);
         all_clean("two crates", &text, &checked, workers);
@@ -152,14 +153,14 @@ fn every_unit_reads_heads_frozen_under_its_own_keys() {
 /// CONTROL: the rule's run on the same fixture is clean (case (a)).
 #[test]
 fn a_head_frozen_under_one_unit_alone_is_refused_by_path() {
-    let on_lang_shelf = |io: &Io, units| {
+    let on_lang_shelf = |io: &TestWorld, units| {
         let mut options = opts(io, 2, true);
-        options.toolchain = lang_shelf(io);
+        options.toolchain = lang_shelf(io.home());
         run_units(io, options, units)
     };
     let mut refused_callers = (0, 0);
     for plant in [HeadUnits::OnlyFirst, HeadUnits::OnlyLast] {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+        let io = TestWorld::new();
         one_crate(&io);
         let (_, text, checked) = on_lang_shelf(&io, plant);
         println!("{plant:?}: {}\n{}\n{text}\nnotes: {:?}", entries(&checked), heads_lines(&checked), checked.bodies.0);
@@ -186,7 +187,7 @@ fn a_head_frozen_under_one_unit_alone_is_refused_by_path() {
         }
     }
     assert_eq!(refused_callers, (1, 1), "freezing f only in the lib refuses helper and f's test row, freezing it only in the test unit refuses f's lib row (D191)");
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     one_crate(&io);
     let (_, text, checked) = on_lang_shelf(&io, HeadUnits::Each);
     all_clean("CONTROL: the rule", &text, &checked, 2);
@@ -222,7 +223,7 @@ fn bodies_by_cause(checked: &engine_check::Checked) -> (u32, u32) {
 /// defines. Pinned to lane RP1's rule: the lib unit checks `user`.
 #[test]
 fn a_head_edit_and_a_cfg_move_each_unit_s_readers() {
-    let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"one\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "src/lib.rs", WITH_USER);
     let (_, first_text, first) = run(&io, 2, false, HeadUnits::Each);
@@ -339,7 +340,7 @@ mod tests {
     }
 }
 "#;
-    let io = Io::simulated(SimWorld::new(37, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"multi\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "src/lib.rs", LIB);
     write(&io, "src/shared.rs", SHARED);
@@ -381,7 +382,7 @@ mod tests {
 /// `findings` count so the stored row's `findings` equals the displayed error count (1, not 2).
 #[test]
 fn multi_mounted_path_deduped_finding_count_matches_displayed() {
-    let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"multi_diag\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
         &io,
@@ -396,14 +397,7 @@ fn multi_mounted_path_deduped_finding_count_matches_displayed() {
     assert_eq!(ids.len(), 1, "displayed finding ids must match: {ids:?}");
 
     // Inspect the stored `BodyCheck` rows to confirm `Done::findings` matches the retained count.
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("root cx");
-    let fs = io.need_fs().expect("fs");
-    let root = fs.open_dir(&cx, &Path::new("ws").expect("ws")).expect("open ws");
-    let err = io.need_err().expect("err");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("clock")));
-    let body_findings = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(&io, 1, false), &mut phases, &err, |kept| {
+    let body_findings = crate::engine_kept_tests::with_kept(io.root(), &opts(&io, 1, false), &mut std::io::sink(), |kept| {
         kept.answer
             .rows
             .iter()
@@ -428,7 +422,7 @@ fn multi_mounted_path_deduped_finding_count_matches_displayed() {
 /// refusal.
 #[test]
 fn same_module_duplicate_heads_under_one_entry_still_collide() {
-    let io = Io::simulated(SimWorld::new(39, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"dup_cell\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
         &io,

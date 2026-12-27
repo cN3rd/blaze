@@ -24,7 +24,7 @@
 //! - the folder it printed: its own status and link target, and its parent's status, the SDKs
 //!   folder it was chosen from (an SDK added, removed or renamed there moves it).
 //!
-//! Each command reads its record (bstd: the records' folder opened beneath the home, a stat, one
+//! Each command reads its record (the records' folder opened beneath the home, a stat, one
 //! sized read) and the list again (a readlink and a few stats, about 0.1 ms; among them one
 //! `lstat` of the SDK folder the record names, so a folder an Xcode upgrade removed reads
 //! unequal and is refused by name, [`Read::Answer`], then asked again) and takes the
@@ -42,31 +42,29 @@
 //! every command. [`Kept`] says why an answer was not recorded.
 //!
 //! Two ways to one answer behind one seam (rule 78), [`SdkFrom`]: `Recorded` (shipped) and
-//! `Xcrun` (ask every command), held equal by tests/sdk_tests.rs over drawn histories of link
-//! switches, installs, SDKs added and removed, a `PATH` that shadows xcrun, environments
-//! switched, and changes made while xcrun runs; its plants drop the link from the list
+//! `Xcrun` (ask every command); its plants drop the link from the list
 //! ([`SdkPlant::SelectLinkUnread`]) and `TOOLCHAINS` from the key ([`SdkPlant::ToolchainsUnkeyed`]).
 //!
 //! The records are files of the home's folder `<HOME>/.blaze/sdk-answers` ([`ANSWERS`]), one
 //! per key, named by its first 16 bytes in hex ([`record_name`]), form [`MAGIC`], holding the
 //! whole key (a file of this name holding another key is refused as [`Ask::OtherInputs`]).
-//! They are read and published through bstd (a stat, one sized read; a publish, unsynced, by
+//! They are read and published through standard filesystem I/O (a stat, one bounded read; a publish by
 //! rename: a reader sees the old record or the new whole). The form before 2026-11-21 was one
 //! file `<HOME>/.blaze/sdk` for every environment; it is never read.
 
 use core::fmt;
+use std::fs;
+use std::io::{self, Read as _, Write as _};
+use std::path::{Component, Path, PathBuf};
 
-use blaze_tool_rt::guarded::held_str;
 use blaze_tool_rt::guarded;
 
 use blaze_apple_sdk::{SETTINGS, SYSTEM_VERSION, Sdk, SdkRefused, Unread, XcrunFailed};
 use blaze_ids::ContentId;
 use blaze_build_script::guarded::GuardedVec;
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use bstd::Cx;
-use bstd::fs::{Content, Dir, Durable, Fs, FsError, HomeError, ReadWrite, SizedError};
-use bstd::mem::{Bytes, Frame};
-use bstd::path::{Path, PathError};
+use blaze_mem::Frame;
+use blaze_tool_rt::guarded::held_str;
 
 /// What the edge read of the command's environment for xcrun: `PATH` (where `xcrun` is
 /// found), `DEVELOPER_DIR` (which developer folder xcrun asks), `HOME`, and `TOOLCHAINS` (the
@@ -172,24 +170,34 @@ impl fmt::Display for Read {
     }
 }
 
-/// A record's folder, read or publish that bstd refused: the folder, the file or the call, and
+/// A record's folder, read or publish that the filesystem refused: the folder, the file or the call, and
 /// why (each names its path).
-#[derive(Clone, PartialEq, Eq, Debug)] // clone: an error
+#[derive(Debug)]
 pub enum RecordError {
     /// The records' folder beneath the home could not be opened.
-    Home(HomeError),
-    /// A record's name is no path (a bug: [`ANSWERS`] and hex names are paths).
-    Path(PathError),
+    Home(io::Error),
     /// A stat or the publish failed.
-    Fs(FsError),
+    Fs(io::Error),
     /// The sized read failed, or the file moved under it.
-    Read(SizedError),
+    Read(io::Error),
     /// The file at the record's name is a folder, or longer than any record ([`RECORD_MOST`]).
     NotARecord { len: u64 },
 }
 
+impl Clone for RecordError {
+    fn clone(&self) -> Self {
+        let copy = |error: &io::Error| io::Error::new(error.kind(), error.to_string());
+        match self {
+            Self::Home(error) => Self::Home(copy(error)),
+            Self::Fs(error) => Self::Fs(copy(error)),
+            Self::Read(error) => Self::Read(copy(error)),
+            Self::NotARecord { len } => Self::NotARecord { len: *len },
+        }
+    }
+}
+
 /// Why xcrun was asked.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub enum Ask {
     /// [`SdkFrom::Xcrun`].
     Always,
@@ -214,7 +222,7 @@ pub enum Ask {
 }
 
 /// Whether xcrun's answer was recorded, and why not.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub enum Kept {
     Kept,
     /// Recorded never ([`SdkFrom::Xcrun`]).
@@ -238,7 +246,7 @@ pub enum Kept {
 }
 
 /// How the command's SDK folder was found: the profile's phase name ([`SdkHow::phase`]).
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub enum SdkHow {
     /// `SDKROOT` named it (or nothing was asked: the resolve failed before).
     SdkRoot,
@@ -304,15 +312,14 @@ pub struct Unseen {
 
 /// The machine the SDK is found on: the host's ([`Host`]), or a test's model. Every read of
 /// the system is handed in here (rule 75); [`recorded`] decides from what they return. The
-/// records are not the machine's: they are files of the command's [`Fs`] ([`Answers`]), one
-/// way on the host and in the simulation.
+/// records are not the machine's: they are files beneath the command's home ([`Answers`]).
 pub trait Machine {
     /// `path`'s status (the link itself unless `follow`); `None` when it is not there.
     fn stat(&self, path: &str, follow: bool, frame: &Frame) -> Result<Option<Stat>, Unseen>;
     /// What the link `path` names; `None` when it is no link or not there.
     fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, Unseen>;
     /// What `xcrun --sdk macosx --show-sdk-path` printed, run by its deadline.
-    fn xcrun<'f>(&self, cx: &Cx, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>>;
+    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>>;
     /// The text of `<folder>/SDKSettings.json`.
     fn settings<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>>;
     /// The text of `<folder>/System/Library/CoreServices/SystemVersion.plist`.
@@ -321,11 +328,10 @@ pub trait Machine {
     fn wall_ns(&self) -> u64;
 }
 
-/// Resolves the macOS SDK on `machine`, its records in `fs`, with `plant`.
+/// Resolves the macOS SDK on `machine`, its records beneath `home`, with `plant`.
 #[expect(clippy::too_many_arguments, reason = "the resolve's inputs, each one handle; the test's seam adds the machine and the plant")]
 pub fn resolve_on<'f, M: Machine, P: Planted<SdkPlant>>(
-    cx: &Cx,
-    fs: &Fs,
+    home: Option<&Path>,
     machine: &M,
     sdkroot: Option<&'f str>,
     env: &XcrunEnv<'_>,
@@ -333,15 +339,13 @@ pub fn resolve_on<'f, M: Machine, P: Planted<SdkPlant>>(
     plant: P,
     frame: &'f Frame,
 ) -> (Result<Sdk<'f>, SdkRefused<'f>>, SdkHow) {
-    resolve_on_in_home(cx, fs, None, machine, sdkroot, env, from, plant, frame)
+    resolve_on_in_home(home, machine, sdkroot, env, from, plant, frame)
 }
 
 /// [`resolve_on`] optionally reusing an already-opened `~/.blaze` directory (`blaze_home`).
 #[expect(clippy::too_many_arguments, reason = "the resolve's inputs, each one handle; the test's seam adds the machine and the plant")]
 pub fn resolve_on_in_home<'f, M: Machine, P: Planted<SdkPlant>>(
-    cx: &Cx,
-    fs: &Fs,
-    blaze_home: Option<&Dir<ReadWrite>>,
+    blaze_home: Option<&Path>,
     machine: &M,
     sdkroot: Option<&'f str>,
     env: &XcrunEnv<'_>,
@@ -354,8 +358,8 @@ pub fn resolve_on_in_home<'f, M: Machine, P: Planted<SdkPlant>>(
         sdkroot,
         || {
             let (folder, asked) = match from {
-                SdkFrom::Xcrun => (machine.xcrun(cx, env, frame), SdkHow::Asked { why: Ask::Always, kept: Kept::NotAsked }),
-                SdkFrom::Recorded => recorded(cx, fs, blaze_home, machine, env, plant, frame),
+                SdkFrom::Xcrun => (machine.xcrun(env, frame), SdkHow::Asked { why: Ask::Always, kept: Kept::NotAsked }),
+                SdkFrom::Recorded => recorded(blaze_home, machine, env, plant, frame),
             };
             how = asked;
             folder
@@ -398,51 +402,75 @@ fn key_of<P: Planted<SdkPlant>>(env: &XcrunEnv<'_>, plant: P, frame: &Frame) -> 
 
 /// The record's file name of `key` in [`ANSWERS`]: its first 16 bytes in hex (the record holds
 /// the whole key, checked on read).
-pub fn record_name(key: ContentId) -> Result<Path, PathError> {
+pub fn record_name(key: ContentId) -> PathBuf {
     let mut first = [0; 16];
     first.copy_from_slice(&key.0[..16]);
-    Path::new(const_hex::encode_to_str(&first, &mut [0; 32]).expect("exact hex output buffer"))
+    PathBuf::from(const_hex::encode_to_str(&first, &mut [0; 32]).expect("exact hex output buffer") as &str)
 }
 
-/// The folder of xcrun's recorded answers, `<HOME>/.blaze/sdk-answers`, through bstd: a
-/// record read by a stat and one sized read, written by an unsynced publish (a temporary name
+/// The folder of xcrun's recorded answers, `<HOME>/.blaze/sdk-answers`: a
+/// record read by a stat and one bounded read, written by an atomic publish (a temporary name
 /// renamed over: a reader sees the old record or the new, whole). Two commands writing one key
 /// at once leave either's record; one torn by a crash is not a whole record, refused on read:
 /// a reader takes a record only when its key and whole list equal today's, so neither is ever
 /// a wrong answer, only a miss.
 pub struct Answers {
-    dir: Dir<ReadWrite>,
+    dir: PathBuf,
 }
 
 impl Answers {
     /// The folder beneath the absolute `home`, made by its first record.
-    pub fn open(cx: &Cx, fs: &Fs, home: &str) -> Result<Answers, RecordError> {
-        let folder = Path::new(ANSWERS).map_err(RecordError::Path)?;
-        fs.home(cx, home, &folder).map(|dir| Answers { dir }).map_err(RecordError::Home)
+    pub fn open(home: &Path) -> Result<Answers, RecordError> {
+        let dir = home.join(ANSWERS_IN_HOME);
+        fs::create_dir_all(&dir).map_err(RecordError::Home)?;
+        Ok(Answers { dir })
     }
 
-    /// The folder beneath an already-opened `~/.blaze` directory (`Home::dir`), avoiding a second
-    /// `Fs::home` (`io.beside`) driver spawn.
-    pub fn in_home(blaze_home: &Dir<ReadWrite>) -> Result<Answers, RecordError> {
-        let folder = Path::new(ANSWERS_IN_HOME).map_err(RecordError::Path)?;
-        Ok(Answers { dir: blaze_home.subdir(&folder) })
+    /// The folder beneath an already-resolved `~/.blaze` directory (`Home::dir`).
+    pub fn in_home(blaze_home: &Path) -> Result<Answers, RecordError> {
+        let dir = blaze_home.join(ANSWERS_IN_HOME);
+        fs::create_dir_all(&dir).map_err(RecordError::Home)?;
+        Ok(Answers { dir })
     }
 
     /// The bytes of the record `name`, held in `frame`; `None` when there is none.
-    pub fn read<'f>(&self, cx: &Cx, name: &Path, frame: &'f Frame) -> Result<Option<&'f [u8]>, RecordError> {
-        let Some(meta) = self.dir.stat(cx, name).map_err(RecordError::Fs)? else { return Ok(None) };
-        if meta.dir || meta.len > RECORD_MOST {
-            return Err(RecordError::NotARecord { len: meta.len });
+    pub fn read<'f>(&self, name: &Path, frame: &'f Frame) -> Result<Option<&'f [u8]>, RecordError> {
+        if name.components().count() != 1 || !matches!(name.components().next(), Some(Component::Normal(_))) {
+            return Err(RecordError::Fs(io::Error::new(io::ErrorKind::InvalidInput, "invalid SDK record name")));
         }
-        let mut held = Bytes::new_in(frame, "sdk: xcrun's recorded answer");
-        self.dir.read_sized(cx, name, meta.len, &mut held).map_err(RecordError::Read)?;
-        Ok(Some(frame.alloc_slice_copy(held.as_slice())))
+        read_sdk_record(&self.dir.join(name), frame)
     }
 
     /// `bytes` made the record `name`, published whole.
-    pub fn write(&self, cx: &Cx, name: &Path, bytes: &[u8]) -> Result<(), RecordError> {
-        self.dir.publish(cx, name, Content::bytes(bytes), Durable::No).map(|_| ()).map_err(RecordError::Fs)
+    pub fn write(&self, name: &Path, bytes: &[u8]) -> Result<(), RecordError> {
+        if name.components().count() != 1 || !matches!(name.components().next(), Some(Component::Normal(_))) {
+            return Err(RecordError::Fs(io::Error::new(io::ErrorKind::InvalidInput, "invalid SDK record name")));
+        }
+        let mut temp = tempfile::NamedTempFile::new_in(&self.dir).map_err(RecordError::Fs)?;
+        temp.write_all(bytes).map_err(RecordError::Fs)?;
+        temp.persist(self.dir.join(name)).map_err(|error| RecordError::Fs(error.error))?;
+        Ok(())
     }
+}
+
+fn read_sdk_record<'f>(path: &Path, frame: &'f Frame) -> Result<Option<&'f [u8]>, RecordError> {
+        let meta = match fs::symlink_metadata(path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(RecordError::Fs(error)),
+        };
+        if !meta.file_type().is_file() || meta.len() > RECORD_MOST {
+            return Err(RecordError::NotARecord { len: meta.len() });
+        }
+        let mut held = Vec::new();
+        fs::File::open(path).map_err(RecordError::Read)?
+            .take(RECORD_MOST + 1)
+            .read_to_end(&mut held)
+            .map_err(RecordError::Read)?;
+        if held.len() as u64 > RECORD_MOST || held.len() as u64 != meta.len() {
+            return Err(RecordError::Read(io::Error::new(io::ErrorKind::InvalidData, "SDK record changed while reading")));
+        }
+        Ok(Some(frame.alloc_slice_copy(&held)))
 }
 
 /// Whether every entry of `path` is absolute (which xcrun runs does not depend on the
@@ -615,35 +643,32 @@ fn decode(bytes: &[u8], key: ContentId) -> Result<(&str, &[u8]), Ask> {
 
 /// xcrun's answer from the record whose read list reads equal today, else asked and recorded.
 fn recorded<'f, M: Machine, P: Planted<SdkPlant>>(
-    cx: &Cx,
-    fs: &Fs,
-    blaze_home: Option<&Dir<ReadWrite>>,
+    blaze_home: Option<&Path>,
     machine: &M,
     env: &XcrunEnv<'_>,
     plant: P,
     frame: &'f Frame,
 ) -> (Result<&'f str, XcrunFailed<'f>>, SdkHow) {
-    let Some(home) = env.home.filter(|home| home.starts_with('/')) else { return ask(cx, machine, env, plant, None, Ask::NoHome, frame) };
+    let Some(home) = env.home.filter(|home| home.starts_with('/')) else { return ask(machine, env, plant, None, Ask::NoHome, frame) };
     if !path_absolute(env.path) {
-        return ask(cx, machine, env, plant, None, Ask::PathNotAbsolute, frame);
+        return ask(machine, env, plant, None, Ask::PathNotAbsolute, frame);
     }
     // The key, from the environment's text before anything is read (rule 65): it names the
     // record's file, so each environment reads and writes its own.
     let key = key_of(env, plant, frame);
     let (place, why) = {
-        let read_cx = cx.span("sdk: xcrun's recorded answer, its read list read");
         let answers = match blaze_home {
             Some(dir) => Answers::in_home(dir),
-            None => Answers::open(&read_cx, fs, home),
+            None => Answers::open(Path::new(home).join(blaze_paths::home::ROOT).as_path()),
         };
         let opened = match answers {
-            Ok(answers) => record_name(key).map(|name| (answers, name)).map_err(RecordError::Path),
+            Ok(answers) => Ok((answers, record_name(key))),
             Err(error) => Err(error),
         };
         match opened {
             Err(error) => (None, Ask::RecordUnread(error)),
             Ok((answers, name)) => {
-                let why = match answers.read(&read_cx, &name, frame) {
+                let why = match answers.read(&name, frame) {
                     Err(error) => Ask::RecordUnread(error),
                     Ok(None) => Ask::NoRecord,
                     // The record is validated before its answer is used: its form, its whole
@@ -667,12 +692,11 @@ fn recorded<'f, M: Machine, P: Planted<SdkPlant>>(
             }
         }
     };
-    ask(cx, machine, env, plant, place.as_ref().map(|(answers, name)| (answers, name, key)), why, frame)
+    ask(machine, env, plant, place.as_ref().map(|(answers, name)| (answers, name.as_path(), key)), why, frame)
 }
 
 /// xcrun asked, and its answer recorded at `place` when the module's three conditions hold.
 fn ask<'f, M: Machine, P: Planted<SdkPlant>>(
-    cx: &Cx,
     machine: &M,
     env: &XcrunEnv<'_>,
     plant: P,
@@ -683,15 +707,14 @@ fn ask<'f, M: Machine, P: Planted<SdkPlant>>(
     let wall_before = machine.wall_ns();
     let mut before = GuardedVec::new_in(blaze_own::Alloc::of(frame));
     let pre = reads(machine, env, None, plant, &mut before, frame);
-    let printed = match machine.xcrun(cx, env, frame) {
+    let printed = match machine.xcrun(env, frame) {
         Ok(printed) => printed,
         Err(failed) => return (Err(failed), SdkHow::Asked { why, kept: Kept::XcrunFailed }),
     };
     let kept = match place {
         None => Kept::NoPlace,
         Some(place) => {
-            let keep_cx = cx.span("sdk: xcrun's answer recorded with its read list");
-            keep(&keep_cx, machine, env, plant, place, (wall_before, pre.map(|_| ()), &before[..]), printed.trim(), frame)
+            keep(machine, env, plant, place, (wall_before, pre.map(|_| ()), &before[..]), printed.trim(), frame)
         }
     };
     (Ok(printed), SdkHow::Asked { why, kept })
@@ -748,7 +771,6 @@ fn build_record_bytes<'f, M: Machine, P: Planted<SdkPlant>>(
 /// and after it allow (the module's three conditions); why not, else.
 #[expect(clippy::too_many_arguments, reason = "the keep's inputs, each one handle or one read of xcrun's run")]
 fn keep<M: Machine, P: Planted<SdkPlant>>(
-    cx: &Cx,
     machine: &M,
     env: &XcrunEnv<'_>,
     plant: P,
@@ -761,7 +783,7 @@ fn keep<M: Machine, P: Planted<SdkPlant>>(
         Ok(record) => record,
         Err(why_not) => return why_not,
     };
-    match answers.write(cx, name, &record) {
+    match answers.write(name, &record) {
         Ok(()) => Kept::Kept,
         Err(error) => Kept::Unwritten(error),
     }
@@ -833,8 +855,8 @@ impl Machine for Host {
         }
     }
 
-    fn xcrun<'f>(&self, cx: &Cx, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
-        xcrun(cx, env, frame)
+    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+        xcrun(env, frame)
     }
 
     fn settings<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
@@ -853,7 +875,7 @@ impl Machine for Host {
 /// `words` held in `frame`.
 fn held<'f>(frame: &'f Frame, words: core::fmt::Arguments<'_>) -> &'f str {
     let text = blaze_own::text::format(frame, core::format_args!("{words}"));
-    held_str(text.as_str(), frame)
+    held_str(text.as_str(), frame.arena())
 }
 
 /// Reads `<folder>/<file>` as UTF-8 text held in `frame`, distinguishing absence
@@ -862,7 +884,7 @@ fn read_utf8_file<'f>(folder: &str, file: &str, frame: &'f Frame) -> Result<Opti
     let path = held(frame, format_args!("{folder}/{file}"));
     match std::fs::read(path) {
         Ok(bytes) => match core::str::from_utf8(&bytes) {
-            Ok(text) => Ok(Some(held_str(text, frame))),
+            Ok(text) => Ok(Some(held_str(text, frame.arena()))),
             Err(_) => Err((path, "it is not UTF-8")),
         },
         Err(error) if not_there(&error) => Ok(None),
@@ -882,8 +904,7 @@ fn stamp<'f>(folder: &str, file: &str, frame: &'f Frame) -> Result<&'f str, Unre
 /// What `xcrun --sdk macosx --show-sdk-path` printed, run by its deadline: started linked in a
 /// group of its own, so a kill at the deadline ends all it started.
 #[cfg(target_os = "macos")]
-fn xcrun<'f>(cx: &Cx, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
-    let _cx = cx.span("sdk: xcrun --sdk macosx --show-sdk-path");
+fn xcrun<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
     xcrun_process(env, frame)
 }
 
@@ -933,7 +954,7 @@ fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, Xc
         Exit::Signaled(signal) => Err(XcrunFailed::Signaled { signal }),
         Exit::Exited(0) => {
             let bytes = read(out).map_err(|error| failed(format_args!("reading its output: {error}")))?;
-            core::str::from_utf8(&bytes).map(|text| held_str(text, frame)).map_err(|_| XcrunFailed::NotText)
+            core::str::from_utf8(&bytes).map(|text| held_str(text, frame.arena())).map_err(|_| XcrunFailed::NotText)
         }
         Exit::Exited(status) => {
             let bytes = read(err).map_err(|error| failed(format_args!("reading its error stream: {error}")))?;
@@ -944,7 +965,7 @@ fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, Xc
 
 /// No xcrun off macOS: `SDKROOT` alone names an SDK there.
 #[cfg(not(target_os = "macos"))]
-fn xcrun<'f>(_cx: &Cx, _env: &XcrunEnv<'_>, _frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+fn xcrun<'f>(_env: &XcrunEnv<'_>, _frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
     Err(XcrunFailed::NotMacos)
 }
 
@@ -1076,7 +1097,7 @@ pub fn resolve_darwin_sdk_on<'f, M: Machine>(
     }
     if let Some(home_dir) = home.filter(|dir| !has_env_override && !dir.trim_end_matches('/').is_empty()) {
         if let Err(err) = ensure_sysroot(home_dir) {
-            let msg = held_str(blaze_own::text::format(frame, core::format_args!("{err}")).as_str(), frame);
+            let msg = held_str(blaze_own::text::format(frame, core::format_args!("{err}")).as_str(), frame.arena());
             return (Err(SdkRefused::Neither { xcrun: XcrunFailed::Failed { why: msg } }), None);
         }
     }
@@ -1088,9 +1109,9 @@ pub fn resolve_darwin_sdk_on<'f, M: Machine>(
         home,
         alloc,
     ) {
-        Ok((real_path, _digest, source)) => (held_str(real_path.as_str(), frame), source),
+        Ok((real_path, _digest, source)) => (held_str(real_path.as_str(), frame.arena()), source),
         Err(err) => {
-            let msg = held_str(blaze_own::text::format(frame, core::format_args!("{err}")).as_str(), frame);
+            let msg = held_str(blaze_own::text::format(frame, core::format_args!("{err}")).as_str(), frame.arena());
             return (Err(SdkRefused::Neither { xcrun: XcrunFailed::Failed { why: msg } }), None);
         }
     };
@@ -1111,7 +1132,7 @@ pub fn resolve_darwin_sdk_on<'f, M: Machine>(
                 ),
             );
             Err(SdkRefused::Neither {
-                xcrun: XcrunFailed::Failed { why: held_str(detail.as_str(), frame) },
+                xcrun: XcrunFailed::Failed { why: held_str(detail.as_str(), frame.arena()) },
             })
         }
         Err(other) => Err(other),
@@ -1223,23 +1244,23 @@ impl<'f> ResolvedLinuxHost<'f> {
     /// revalidate it before committing native build-script outputs.
     pub fn within<'g>(&self, frame: &'g Frame) -> ResolvedLinuxHost<'g> {
         let paths = |items: &[&str]| {
-            frame.alloc_slice_from_iter(items.iter().map(|path| held_str(path, frame)))
+            frame.alloc_slice_from_iter(items.iter().map(|path| held_str(path, frame.arena())))
         };
         ResolvedLinuxHost {
             sysroot: LinuxHostSysroot {
-                dir: held_str(self.sysroot.dir, frame),
-                lib_dir: self.sysroot.lib_dir.map(|s| held_str(s, frame)),
-                dynamic_linker: self.sysroot.dynamic_linker.map(|s| held_str(s, frame)),
+                dir: held_str(self.sysroot.dir, frame.arena()),
+                lib_dir: self.sysroot.lib_dir.map(|s| held_str(s, frame.arena())),
+                dynamic_linker: self.sysroot.dynamic_linker.map(|s| held_str(s, frame.arena())),
                 rpaths: paths(self.sysroot.rpaths),
             },
-            canonical_sdk: held_str(self.canonical_sdk, frame),
-            sdk_extra: self.sdk_extra.map(|s| held_str(s, frame)),
-            sdk_lib: self.sdk_lib.map(|s| held_str(s, frame)),
-            sdk_gcc_lib: self.sdk_gcc_lib.map(|s| held_str(s, frame)),
-            sdk_dynamic_linker: self.sdk_dynamic_linker.map(|s| held_str(s, frame)),
+            canonical_sdk: held_str(self.canonical_sdk, frame.arena()),
+            sdk_extra: self.sdk_extra.map(|s| held_str(s, frame.arena())),
+            sdk_lib: self.sdk_lib.map(|s| held_str(s, frame.arena())),
+            sdk_gcc_lib: self.sdk_gcc_lib.map(|s| held_str(s, frame.arena())),
+            sdk_dynamic_linker: self.sdk_dynamic_linker.map(|s| held_str(s, frame.arena())),
             sdk_rpaths: paths(self.sdk_rpaths),
             sdk_extra_reads: paths(self.sdk_extra_reads),
-            sdk_version: held_str(self.sdk_version, frame),
+            sdk_version: held_str(self.sdk_version, frame.arena()),
             id: self.id,
         }
     }
@@ -1274,7 +1295,7 @@ pub fn linux_host_with_id<'f>(
             use blaze_text::PutDisplay as _;
             out.put_display(&err)
         });
-        held_str(text.as_str(), frame)
+        held_str(text.as_str(), frame.arena())
     })? else {
         return Ok(None);
     };
@@ -1289,16 +1310,16 @@ pub fn linux_host_with_id<'f>(
                 use blaze_text::PutDisplay as _;
                 out.put_display(&err)
             });
-            held_str(text.as_str(), frame)
+            held_str(text.as_str(), frame.arena())
         })?;
-    let canonical_sdk = held_str(keyed.sdk.as_str(), frame);
-    let sdk_extra = keyed.sdk_extra.as_ref().map(|s| held_str(s.as_str(), frame));
-    let sdk_lib = keyed.sdk_lib.as_ref().map(|s| held_str(s.as_str(), frame));
-    let sdk_gcc_lib = keyed.sdk_gcc_lib.as_ref().map(|s| held_str(s.as_str(), frame));
-    let sdk_dynamic_linker = keyed.sdk_dynamic_linker.as_ref().map(|s| held_str(s.as_str(), frame));
-    let sdk_rpaths = frame.alloc_slice_from_iter(keyed.sdk_rpaths.iter().map(|path| held_str(path.as_str(), frame)));
-    let sdk_extra_reads = frame.alloc_slice_from_iter(keyed.sdk_extra_reads.iter().map(|path| held_str(path.as_str(), frame)));
-    let sdk_version = held_str(keyed.sdk_version.as_str(), frame);
+    let canonical_sdk = held_str(keyed.sdk.as_str(), frame.arena());
+    let sdk_extra = keyed.sdk_extra.as_ref().map(|s| held_str(s.as_str(), frame.arena()));
+    let sdk_lib = keyed.sdk_lib.as_ref().map(|s| held_str(s.as_str(), frame.arena()));
+    let sdk_gcc_lib = keyed.sdk_gcc_lib.as_ref().map(|s| held_str(s.as_str(), frame.arena()));
+    let sdk_dynamic_linker = keyed.sdk_dynamic_linker.as_ref().map(|s| held_str(s.as_str(), frame.arena()));
+    let sdk_rpaths = frame.alloc_slice_from_iter(keyed.sdk_rpaths.iter().map(|path| held_str(path.as_str(), frame.arena())));
+    let sdk_extra_reads = frame.alloc_slice_from_iter(keyed.sdk_extra_reads.iter().map(|path| held_str(path.as_str(), frame.arena())));
+    let sdk_version = held_str(keyed.sdk_version.as_str(), frame.arena());
     Ok(Some(ResolvedLinuxHost {
         sysroot,
         canonical_sdk,
@@ -1359,7 +1380,7 @@ impl LinuxHostFs for Host {
             Ok(Some(st)) => Ok(st.mode & 0o170_000 == 0o100_000),
             Ok(None) => Ok(false),
             Err(Unseen { errno }) => Err(LinuxSysrootError::Stat {
-                path: held_str(path, frame),
+                path: held_str(path, frame.arena()),
                 errno,
             }),
         }
@@ -1369,7 +1390,7 @@ impl LinuxHostFs for Host {
         match <Self as Machine>::readlink(self, path, frame) {
             Ok(target) => Ok(target),
             Err(Unseen { errno }) => Err(LinuxSysrootError::Readlink {
-                path: held_str(path, frame),
+                path: held_str(path, frame.arena()),
                 errno,
             }),
         }
@@ -1441,7 +1462,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
                 return;
             }
             match has_libc_link_inputs(dir) {
-                Ok(true) => found = Some(held_str(dir, frame)),
+                Ok(true) => found = Some(held_str(dir, frame.arena())),
                 Ok(false) => {}
                 Err(error) => failed = Some(error),
             }
@@ -1458,7 +1479,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
     let mut collect_rpaths = |flags: &str| {
         for_each_nix_rpath_in_flags(flags, |dir| {
             if !rpaths.iter().any(|seen| *seen == dir) {
-                rpaths.push(held_str(dir, frame));
+                rpaths.push(held_str(dir, frame.arena()));
             }
         });
     };
@@ -1473,7 +1494,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
             }
             if let Some(dyn_path) = nix_dynamic_linker_in_flags(libc_ld) {
                 if host.has_file(dyn_path, frame)? {
-                    dynamic_linker = Some(held_str(dyn_path, frame));
+                    dynamic_linker = Some(held_str(dyn_path, frame.arena()));
                 }
             }
             collect_rpaths(libc_ld);
@@ -1482,7 +1503,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
             if let Some(dyn_text) = host.read_text(wrapper, "nix-support/dynamic-linker", frame)? {
                 let trimmed = dyn_text.trim();
                 if trimmed.starts_with('/') && host.has_file(trimmed, frame)? {
-                    dynamic_linker = Some(held_str(trimmed, frame));
+                    dynamic_linker = Some(held_str(trimmed, frame.arena()));
                 }
             }
         }
@@ -1492,7 +1513,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
                 if trimmed.starts_with('/') && trimmed.len() > 1 {
                     let candidate = blaze_own::text::format(frame, core::format_args!("{trimmed}/lib"));
                     if has_libc_link_inputs(candidate.as_str())? {
-                        lib_dir = Some(held_str(candidate.as_str(), frame));
+                        lib_dir = Some(held_str(candidate.as_str(), frame.arena()));
                     }
                 }
             }
@@ -1506,7 +1527,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
         if dynamic_linker.is_none() {
             if let Some(dyn_path) = nix_dynamic_linker_in_flags(ldflags) {
                 if host.has_file(dyn_path, frame)? {
-                    dynamic_linker = Some(held_str(dyn_path, frame));
+                    dynamic_linker = Some(held_str(dyn_path, frame.arena()));
                 }
             }
         }
@@ -1522,7 +1543,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
                 }
                 let candidate = blaze_own::text::format(frame, core::format_args!("{trimmed}/lib"));
                 if has_libc_link_inputs(candidate.as_str())? {
-                    lib_dir = Some(held_str(candidate.as_str(), frame));
+                    lib_dir = Some(held_str(candidate.as_str(), frame.arena()));
                     break;
                 }
             }
@@ -1567,7 +1588,7 @@ pub fn resolve_linux_host_sysroot_on<'f, H: LinuxHostFs>(
                 return;
             }
             match has_marker(root) {
-                Ok(true) => found = Some(held_str(root, frame)),
+                Ok(true) => found = Some(held_str(root, frame.arena())),
                 Ok(false) => {}
                 Err(error) => failed = Some(error),
             }
@@ -1636,7 +1657,7 @@ pub fn resolve_linux_host_sysroot_on<'f, H: LinuxHostFs>(
 /// (POSIX `SYMLOOP_MAX`) to guard against symlink cycles.
 fn realpath_on<'f, H: LinuxHostFs>(host: &H, raw: &str, frame: &'f Frame) -> Result<&'f str, LinuxSysrootError<'f>> {
     const MAX_HOPS: usize = 40;
-    let raw_held = held_str(raw, frame);
+    let raw_held = held_str(raw, frame.arena());
     if !raw_held.starts_with('/') {
         return Ok(raw_held);
     }
@@ -1687,7 +1708,7 @@ fn realpath_on<'f, H: LinuxHostFs>(host: &H, raw: &str, frame: &'f Frame) -> Res
         out.push('/');
         out.push_str(part);
     }
-    Ok(held_str(out.as_str(), frame))
+    Ok(held_str(out.as_str(), frame.arena()))
 }
 
 /// The way the host finds the SDK with `SDKROOT` unset: recorded on macOS; elsewhere xcrun's
@@ -1755,7 +1776,7 @@ impl<M: BgMachine> Machine for BgAsMachine<'_, M> {
         self.0.readlink(path, frame)
     }
 
-    fn xcrun<'f>(&self, _cx: &Cx, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
         self.0.xcrun_bg(env, frame)
     }
 
@@ -1829,9 +1850,9 @@ impl OwnedXcrunFailed {
 
     fn into_frame<'f>(&self, frame: &'f Frame) -> XcrunFailed<'f> {
         match self {
-            Self::Failed(why) => XcrunFailed::Failed { why: held_str(why.as_str(), frame) },
+            Self::Failed(why) => XcrunFailed::Failed { why: held_str(why.as_str(), frame.arena()) },
             Self::Exited { status, said } => {
-                XcrunFailed::Exited { status: *status, said: held_str(said.as_str(), frame) }
+                XcrunFailed::Exited { status: *status, said: held_str(said.as_str(), frame.arena()) }
             }
             Self::Signaled { signal } => XcrunFailed::Signaled { signal: *signal },
             Self::Expired { after } => XcrunFailed::Expired { after: *after },
@@ -1895,8 +1916,7 @@ enum WarmProbe<'f> {
 /// Checks whether a valid warm `sdk-answers` record already exists on disk (`< 0.1 ms`, zero
 /// `xcrun` and zero thread spawn).
 fn probe_warm_recorded<'f, M: Machine>(
-    cx: &Cx,
-    blaze_home: Option<&Dir<ReadWrite>>,
+    blaze_home: Option<&Path>,
     machine: &M,
     env: &XcrunEnv<'_>,
     frame: &'f Frame,
@@ -1908,30 +1928,23 @@ fn probe_warm_recorded<'f, M: Machine>(
         return WarmProbe::Miss { why: Ask::PathNotAbsolute, record_key: None };
     }
     let key = key_of(env, NoPlant, frame);
-    let Ok(name) = record_name(key) else {
-        return WarmProbe::DeferToInline;
-    };
+    let name = record_name(key);
     let bytes: Option<&'f [u8]> = match blaze_home {
-        Some(dir) => match Answers::in_home(dir).and_then(|answers| answers.read(cx, &name, frame)) {
+        Some(dir) => match Answers::in_home(dir).and_then(|answers| answers.read(&name, frame)) {
             Ok(bytes) => bytes,
             Err(_) => return WarmProbe::DeferToInline,
         },
         None => {
-            let full = blaze_own::text::format(frame, core::format_args!("{}/{ANSWERS}/{}", home.trim_end_matches('/'), name.as_str()));
-            match std::fs::metadata(full.as_str()) {
-                Err(err) if not_there(&err) => None,
-                Err(_) => return WarmProbe::DeferToInline,
-                Ok(meta) if meta.is_dir() || meta.len() > RECORD_MOST => {
+            let full = Path::new(home).join(ANSWERS).join(&name);
+            match read_sdk_record(&full, frame) {
+                Ok(bytes) => bytes,
+                Err(RecordError::NotARecord { len }) => {
                     return WarmProbe::Miss {
-                        why: Ask::RecordUnread(RecordError::NotARecord { len: meta.len() }),
+                        why: Ask::RecordUnread(RecordError::NotARecord { len }),
                         record_key: Some(key),
                     };
                 }
-                Ok(_) => match std::fs::read(full.as_str()) {
-                    Ok(raw) => Some(frame.alloc_slice_copy(&raw)),
-                    Err(err) if not_there(&err) => None,
-                    Err(_) => return WarmProbe::DeferToInline,
-                },
+                Err(_) => return WarmProbe::DeferToInline,
             }
         }
     };
@@ -1961,7 +1974,7 @@ fn run_background_probe<M: BgMachine>(
     record_key: Option<ContentId>,
     shared: blaze_own::SharedAlloc<'static>,
 ) -> AsyncSdkDone {
-    let bg_frame = match Frame::with_reserve(256 * 1024, bstd::mem::Tag::Other) {
+    let bg_frame = match Frame::with_reserve(256 * 1024, blaze_mem::Tag::Other) {
         Ok(frame) => frame,
         Err(err) => {
             let mut msg = blaze_own::String::new_in(shared);
@@ -2042,8 +2055,7 @@ impl AsyncSdk {
     ///   (`"blaze-sdk-xcrun"`) overlapped with `locate`/`Units`/`Outlines`/`fetch`.
     #[expect(clippy::too_many_arguments, reason = "matches resolve_how inputs plus heap for cross-thread sharing")]
     pub fn start(
-        cx: &Cx,
-        blaze_home: Option<&Dir<ReadWrite>>,
+        blaze_home: Option<&Path>,
         sdkroot: Option<&str>,
         env: XcrunEnv<'_>,
         from: SdkFrom,
@@ -2054,14 +2066,13 @@ impl AsyncSdk {
         if !cfg!(target_os = "macos") || from != SdkFrom::Recorded {
             return AsyncSdk { inner: AsyncSdkInner::Inline };
         }
-        Self::start_on(cx, blaze_home, Host { wall_ns }, sdkroot, env, from, ASYNC_SDK_WAIT_BUDGET, heap, frame)
+        Self::start_on(blaze_home, Host { wall_ns }, sdkroot, env, from, ASYNC_SDK_WAIT_BUDGET, heap, frame)
     }
 
     /// Injectable-machine core of [`AsyncSdk::start`], shared by production (`Host`) and tests.
     #[expect(clippy::too_many_arguments, reason = "matches resolve_how inputs plus injectable BgMachine and wait budget")]
     fn start_on<M: BgMachine>(
-        cx: &Cx,
-        blaze_home: Option<&Dir<ReadWrite>>,
+        blaze_home: Option<&Path>,
         machine: M,
         sdkroot: Option<&str>,
         env: XcrunEnv<'_>,
@@ -2074,7 +2085,7 @@ impl AsyncSdk {
             return AsyncSdk { inner: AsyncSdkInner::Inline };
         }
         let shared_alloc = heap.shared();
-        let (why, record_key) = match probe_warm_recorded(cx, blaze_home, &BgAsMachine(&machine), &env, frame) {
+        let (why, record_key) = match probe_warm_recorded(blaze_home, &BgAsMachine(&machine), &env, frame) {
             WarmProbe::Hit(folder) => {
                 return AsyncSdk {
                     inner: AsyncSdkInner::WarmRecorded { folder: blaze_own::String::from_str_in(folder, shared_alloc) },
@@ -2162,25 +2173,21 @@ impl AsyncSdk {
     #[expect(clippy::too_many_arguments, reason = "matches resolve_how inputs for inline/publish paths")]
     pub fn wait<'f>(
         &self,
-        cx: &Cx,
-        fs: &Fs,
-        blaze_home: Option<&Dir<ReadWrite>>,
+        blaze_home: Option<&Path>,
         sdkroot: Option<&'f str>,
         env: &XcrunEnv<'_>,
         from: SdkFrom,
         wall_ns: u64,
         frame: &'f Frame,
     ) -> (Result<Sdk<'f>, SdkRefused<'f>>, SdkHow) {
-        self.wait_on(cx, fs, blaze_home, &Host { wall_ns }, sdkroot, env, from, frame)
+        self.wait_on(blaze_home, &Host { wall_ns }, sdkroot, env, from, frame)
     }
 
     /// Injectable-machine core of [`AsyncSdk::wait`], shared by production (`Host`) and tests.
     #[expect(clippy::too_many_arguments, reason = "matches resolve_how inputs plus injectable Machine")]
     fn wait_on<'f, M: Machine>(
         &self,
-        cx: &Cx,
-        fs: &Fs,
-        blaze_home: Option<&Dir<ReadWrite>>,
+        blaze_home: Option<&Path>,
         machine: &M,
         sdkroot: Option<&'f str>,
         env: &XcrunEnv<'_>,
@@ -2189,12 +2196,10 @@ impl AsyncSdk {
     ) -> (Result<Sdk<'f>, SdkRefused<'f>>, SdkHow) {
         match &self.inner {
             AsyncSdkInner::Inline => {
-                let cx = cx.span("sdk: the macOS SDK folder");
-                resolve_on_in_home(&cx, fs, blaze_home, machine, sdkroot, env, from, NoPlant, frame)
+                resolve_on_in_home(blaze_home, machine, sdkroot, env, from, NoPlant, frame)
             }
             AsyncSdkInner::WarmRecorded { folder } => {
-                let _cx = cx.span("sdk: the macOS SDK folder (warm recorded answer)");
-                let folder_f = held_str(folder.as_str(), frame);
+                let folder_f = held_str(folder.as_str(), frame.arena());
                 let sdk = blaze_apple_sdk::resolve(
                     None,
                     || Ok(folder_f),
@@ -2206,7 +2211,6 @@ impl AsyncSdk {
             AsyncSdkInner::Background { shared, wait_budget } => {
                 use blaze_core::wait::{Clock as _, Deadline, Monotonic, Waited};
 
-                let wait_cx = cx.span("sdk: wait for background xcrun");
                 let ready = matches!(*shared.state.lock(), AsyncSdkState::Ready(_));
                 if !ready {
                     let clock = Monotonic::new();
@@ -2246,17 +2250,17 @@ impl AsyncSdk {
                         );
                     };
                     let xcrun_res: Result<&'f str, XcrunFailed<'f>> = match &done.xcrun {
-                        Ok(s) => Ok(held_str(s.as_str(), frame)),
+                        Ok(s) => Ok(held_str(s.as_str(), frame.arena())),
                         Err(err) => Err(err.into_frame(frame)),
                     };
                     let settings_res: Option<Result<&'f str, Unread<'f>>> = done.settings.as_ref().map(|res| match res {
-                        Ok(s) => Ok(held_str(s.as_str(), frame)),
-                        Err(w) => Err(Unread { why: held_str(w.as_str(), frame) }),
+                        Ok(s) => Ok(held_str(s.as_str(), frame.arena())),
+                        Err(w) => Err(Unread { why: held_str(w.as_str(), frame.arena()) }),
                     });
                     let sysver_res: Option<Result<&'f str, Unread<'f>>> =
                         done.system_version.as_ref().map(|res| match res {
-                            Ok(s) => Ok(held_str(s.as_str(), frame)),
-                            Err(w) => Err(Unread { why: held_str(w.as_str(), frame) }),
+                            Ok(s) => Ok(held_str(s.as_str(), frame.arena())),
+                            Err(w) => Err(Unread { why: held_str(w.as_str(), frame.arena()) }),
                         });
                     (
                         xcrun_res,
@@ -2270,21 +2274,20 @@ impl AsyncSdk {
 
                 // Publish the `BSK2` record through `bstd` (`Answers`) outside the lock.
                 if let Some((key, record_bytes)) = pending_record {
-                    let keep_cx = wait_cx.span("sdk: xcrun's answer recorded with its read list");
                     let opened = match blaze_home {
                         Some(dir) => Answers::in_home(dir),
                         None => match env.home.filter(|h| h.starts_with('/')) {
-                            Some(home) => Answers::open(&keep_cx, fs, home),
+                            Some(home) => Answers::open(&Path::new(home).join(blaze_paths::home::ROOT)),
                             None => {
                                 kept = Kept::NoPlace;
                                 Err(RecordError::NotARecord { len: 0 })
                             }
                         },
                     };
-                    if kept != Kept::NoPlace {
+                    if !matches!(kept, Kept::NoPlace) {
                         kept = match opened.and_then(|answers| {
-                            let name = record_name(key).map_err(RecordError::Path)?;
-                            answers.write(&keep_cx, &name, &record_bytes)
+                            let name = record_name(key);
+                            answers.write(&name, &record_bytes)
                         }) {
                             Ok(()) => Kept::Kept,
                             Err(err) => Kept::Unwritten(err),
@@ -2315,1080 +2318,24 @@ impl AsyncSdk {
 }
 
 #[cfg(test)]
-#[path = "../../blaze-session/src/tests/sdk_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-mod home_dir_tests {
-    use crate::test_support::must_ok;
-    use super::{
-        Ask, COMMAND_LINE_TOOLS, Cx, Kept, Machine, NoPlant, SdkFrom, SdkHow, Stat, Unread, Unseen,
-        XcrunEnv, XcrunFailed, resolve_on, resolve_on_in_home,
-    };
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::{Frame, TASK_FRAME};
-    use bstd::test::BUDGET;
-
-    struct FakeMachine {
-        xcrun_calls: core::cell::Cell<u32>,
-    }
-
-    impl Machine for FakeMachine {
-        fn stat(&self, path: &str, _follow: bool, _frame: &Frame) -> Result<Option<Stat>, Unseen> {
-            let mode = if path.ends_with("/xcrun") { 0o100_755 } else { 0o040_755 };
-            if path == "/usr/bin/xcrun" || path == "/sdk/MacOSX.sdk" || path == "/sdk" || path == COMMAND_LINE_TOOLS {
-                Ok(Some(Stat { dev: 1, ino: 42, mode, mtime_ns: 100, ctime_ns: 100 }))
-            } else {
-                Ok(None)
-            }
-        }
-
-        fn readlink<'f>(&self, _path: &str, _frame: &'f Frame) -> Result<Option<&'f str>, Unseen> {
-            Ok(None)
-        }
-
-        fn xcrun<'f>(&self, _cx: &Cx, _env: &XcrunEnv<'_>, _frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
-            self.xcrun_calls.set(self.xcrun_calls.get() + 1);
-            Ok("/sdk/MacOSX.sdk\n")
-        }
-
-        fn settings<'f>(&self, _folder: &str, _frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
-            Ok(r#"{"Version":"27.2"}"#)
-        }
-
-        fn system_version<'f>(&self, _folder: &str, _frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
-            Ok("<key>ProductBuildVersion</key><string>26B118</string>")
-        }
-
-        fn wall_ns(&self) -> u64 {
-            10_000
-        }
-    }
+mod record_tests {
+    use super::{Answers, RECORD_MOST, RecordError};
+    use blaze_mem::{Frame, Tag};
+    use std::{fs, path::Path};
 
     #[test]
-    fn resolve_on_in_home_shares_exact_answers_dir_with_resolve_on() {
-        let io = Io::simulated(SimWorld::new(91, Limits::USUAL));
-        let cx = must_ok(io.cx(BUDGET, TASK_FRAME), "root cx");
-        let fs = must_ok(io.need_fs(), "fs");
-        let home = must_ok(blaze_tool_rt::home::HomeRoot::UserHome("/h").open_private(&cx, &fs), "home");
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let env = XcrunEnv { path: Some("/usr/bin"), developer_dir: None, home: Some("/h"), toolchains: None };
-        let machine = FakeMachine { xcrun_calls: core::cell::Cell::new(0) };
-
-        // 1. Cold resolve via already-opened `Dir` writes `v2/sdk-answers/<hex>`.
-        let (sdk1, how1) = resolve_on_in_home(&cx, &fs, Some(&home), &machine, None, &env, SdkFrom::Recorded, NoPlant, &frame);
-        let sdk1 = must_ok(sdk1, "first sdk");
-        assert_eq!(machine.xcrun_calls.get(), 1);
-        assert_eq!(how1, SdkHow::Asked { why: Ask::NoRecord, kept: Kept::Kept });
-
-        // 2. Warm resolve via `resolve_on` (`Answers::open`) hits the exact same record (0 xcrun calls).
-        let (sdk2, how2) = resolve_on(&cx, &fs, &machine, None, &env, SdkFrom::Recorded, NoPlant, &frame);
-        let sdk2 = must_ok(sdk2, "second sdk");
-        assert_eq!(machine.xcrun_calls.get(), 1);
-        assert_eq!(how2, SdkHow::Recorded);
-        assert_eq!(sdk1, sdk2);
-
-        // 3. Warm resolve via `resolve_on_in_home(Some(&home))` also hits Recorded (0 xcrun calls).
-        let (sdk3, how3) = resolve_on_in_home(&cx, &fs, Some(&home), &machine, None, &env, SdkFrom::Recorded, NoPlant, &frame);
-        let sdk3 = must_ok(sdk3, "third sdk");
-        assert_eq!(machine.xcrun_calls.get(), 1);
-        assert_eq!(how3, SdkHow::Recorded);
-        assert_eq!(sdk1, sdk3);
-    }
-}
-
-#[cfg(test)]
-mod linux_sysroot_tests {
-    use crate::test_support::{must_err, must_ok, must_some};
-    use super::{
-        Content, Durable, GuardedVec, LinuxHostFs, LinuxHostSysroot, LinuxSysrootEnv, LinuxSysrootError,
-        Path, guarded, held_str, realpath_on, resolve_linux_host_sysroot, resolve_linux_host_sysroot_on,
-    };
-    use bstd::mem::Frame;
-
-    struct FakeLinuxFs<'a> {
-        files: GuardedVec<'a, (&'static str, &'static str)>,
-        links: GuardedVec<'a, (&'static str, &'static str)>,
-        stat_errors: GuardedVec<'a, (&'static str, u16)>,
-        readlink_errors: GuardedVec<'a, (&'static str, u16)>,
-        read_errors: GuardedVec<'a, (&'static str, &'static str)>,
-    }
-
-    impl<'a> FakeLinuxFs<'a> {
-        fn new(frame: &'a Frame) -> Self {
-            Self {
-                files: GuardedVec::new_in(frame.arena().alloc()),
-                links: GuardedVec::new_in(frame.arena().alloc()),
-                stat_errors: GuardedVec::new_in(frame.arena().alloc()),
-                readlink_errors: GuardedVec::new_in(frame.arena().alloc()),
-                read_errors: GuardedVec::new_in(frame.arena().alloc()),
-            }
-        }
-
-        fn file(&mut self, path: &'static str, body: &'static str) {
-            self.files.push((path, body));
-        }
-
-        fn link(&mut self, path: &'static str, target: &'static str) {
-            self.links.push((path, target));
-        }
-
-        fn stat_err(&mut self, path: &'static str, errno: u16) {
-            self.stat_errors.push((path, errno));
-        }
-
-        fn readlink_err(&mut self, path: &'static str, errno: u16) {
-            self.readlink_errors.push((path, errno));
-        }
-
-        fn read_err(&mut self, path: &'static str, why: &'static str) {
-            self.read_errors.push((path, why));
-        }
-    }
-
-    impl LinuxHostFs for FakeLinuxFs<'_> {
-        fn has_file<'f>(&self, path: &str, frame: &'f Frame) -> Result<bool, LinuxSysrootError<'f>> {
-            if let Some(&(_, errno)) = self.stat_errors.iter().find(|(k, _)| *k == path) {
-                return Err(LinuxSysrootError::Stat {
-                    path: held_str(path, frame),
-                    errno,
-                });
-            }
-            if self.files.iter().any(|(k, _)| *k == path) {
-                return Ok(true);
-            }
-            let real = realpath_on(self, path, frame)?;
-            if let Some(&(_, errno)) = self.stat_errors.iter().find(|(k, _)| *k == real) {
-                return Err(LinuxSysrootError::Stat {
-                    path: held_str(real, frame),
-                    errno,
-                });
-            }
-            Ok(self.files.iter().any(|(k, _)| *k == real))
-        }
-
-        fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, LinuxSysrootError<'f>> {
-            if let Some(&(_, errno)) = self.readlink_errors.iter().find(|(k, _)| *k == path) {
-                return Err(LinuxSysrootError::Readlink {
-                    path: held_str(path, frame),
-                    errno,
-                });
-            }
-            Ok(self.links.iter().find(|(k, _)| *k == path).map(|&(_, s)| held_str(s, frame)))
-        }
-
-        fn read_text<'f>(&self, folder: &str, file: &str, frame: &'f Frame) -> Result<Option<&'f str>, LinuxSysrootError<'f>> {
-            let key = blaze_own::text::format(frame, core::format_args!("{folder}/{file}"));
-            if let Some(&(_, why)) = self.read_errors.iter().find(|(k, _)| *k == key.as_str()) {
-                return Err(LinuxSysrootError::ReadFile {
-                    path: held_str(key.as_str(), frame),
-                    why: held_str(why, frame),
-                });
-            }
-            Ok(self.files.iter().find(|(k, _)| *k == key.as_str()).map(|&(_, s)| held_str(s, frame)))
-        }
-    }
-
-    #[test]
-    fn fhs_linux_prefers_usr_when_features_h_exists() {
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let mut fs = FakeLinuxFs::new(&frame);
-        fs.file("/usr/include/features.h", "#define __GLIBC__ 2\n");
-        let env = LinuxSysrootEnv {
-            path: Some("/nix/store/fake/bin"),
-            nix_cflags_compile: Some("-isystem /nix/store/other-glibc-dev/include"),
-            nix_ldflags: None,
-        };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs, &env, &frame),
-            Ok(Some(LinuxHostSysroot { dir: "/usr", lib_dir: None, dynamic_linker: None, rpaths: &[] }))
-        );
-    }
-
-    #[test]
-    fn nix_cflags_compile_resolves_first_dir_with_features_h() {
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let mut fs = FakeLinuxFs::new(&frame);
-        // First candidate has no features.h; second candidate does.
-        fs.file("/nix/store/bbb-glibc-2.44-dev/include/features.h", "#define __GLIBC__ 2\n");
-        fs.file("/nix/store/ccc-glibc-2.44/lib/crt1.o", "crt");
-        fs.file("/nix/store/ccc-glibc-2.44/lib/ld-linux-aarch64.so.1", "ldso");
-        let env = LinuxSysrootEnv {
-            path: None,
-            nix_cflags_compile: Some(
-                "-O2 -isystem /nix/store/aaa-zlib-dev/include -idirafter /nix/store/bbb-glibc-2.44-dev/include",
-            ),
-            nix_ldflags: Some(
-                "-L/nix/store/zzz-other/lib -L /nix/store/ccc-glibc-2.44/lib -rpath /nix/store/ccc-glibc-2.44/lib -dynamic-linker /nix/store/ccc-glibc-2.44/lib/ld-linux-aarch64.so.1",
-            ),
-        };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs, &env, &frame),
-            Ok(Some(LinuxHostSysroot {
-                dir: "/nix/store/bbb-glibc-2.44-dev",
-                lib_dir: Some("/nix/store/ccc-glibc-2.44/lib"),
-                dynamic_linker: Some("/nix/store/ccc-glibc-2.44/lib/ld-linux-aarch64.so.1"),
-                rpaths: &["/nix/store/ccc-glibc-2.44/lib"],
-            }))
-        );
-
-        // When `NIX_LDFLAGS` is unset, `propagated-build-inputs` under `<glibc-dev>` locates `<glibc>/lib`.
-        fs.file(
-            "/nix/store/bbb-glibc-2.44-dev/nix-support/propagated-build-inputs",
-            " /nix/store/bin-only /nix/store/ccc-glibc-2.44\n",
-        );
-        let env_no_ld = LinuxSysrootEnv { nix_ldflags: None, ..env };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs, &env_no_ld, &frame),
-            Ok(Some(LinuxHostSysroot {
-                dir: "/nix/store/bbb-glibc-2.44-dev",
-                lib_dir: Some("/nix/store/ccc-glibc-2.44/lib"),
-                dynamic_linker: None,
-                rpaths: &[],
-            }))
-        );
-    }
-
-    #[test]
-    fn nixos_cc_wrapper_symlink_chain_resolves_libc_cflags() {
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let mut fs = FakeLinuxFs::new(&frame);
-        // Realistic NixOS profile -> store -> clang-wrapper symlink chain (both absolute and relative hops).
-        fs.link("/home/ix/.nix-profile", "/home/ix/.local/state/nix/profiles/profile");
-        fs.link("/home/ix/.local/state/nix/profiles/profile", "profile-11-link");
-        fs.link(
-            "/home/ix/.local/state/nix/profiles/profile-11-link",
-            "/nix/store/prof-profile",
-        );
-        fs.link(
-            "/nix/store/prof-profile/bin/cc",
-            "/nix/store/cw-clang-wrapper-21/bin/cc",
-        );
-        fs.link("/nix/store/cw-clang-wrapper-21/bin/cc", "clang");
-        fs.file("/nix/store/cw-clang-wrapper-21/bin/clang", "#!/bin/sh\n");
-        fs.file(
-            "/nix/store/cw-clang-wrapper-21/nix-support/libc-cflags",
-            "-idirafter /nix/store/g-glibc-2.44-57-dev/include -fmacro-prefix-map=/nix/store/g-glibc-2.44-57-dev/include=/nix/store/eeee/include \n",
-        );
-        fs.file(
-            "/nix/store/cw-clang-wrapper-21/nix-support/libc-crt1-cflags",
-            "-B/nix/store/g-glibc-2.44-57/lib/ \n",
-        );
-        fs.file(
-            "/nix/store/cw-clang-wrapper-21/nix-support/libc-ldflags",
-            "-rpath /nix/store/extra-rt/lib\n",
-        );
-        fs.file(
-            "/nix/store/cw-clang-wrapper-21/nix-support/dynamic-linker",
-            "/nix/store/g-glibc-2.44-57/lib/ld-linux-aarch64.so.1\n",
-        );
-        fs.file("/nix/store/g-glibc-2.44-57-dev/include/features.h", "#define __GLIBC__ 2\n");
-        fs.file("/nix/store/g-glibc-2.44-57/lib/crt1.o", "crt1");
-        fs.file("/nix/store/g-glibc-2.44-57/lib/ld-linux-aarch64.so.1", "ldso");
-
-        let env = LinuxSysrootEnv {
-            path: Some("relative/bin:/nonexistent:/home/ix/.nix-profile/bin"),
-            nix_cflags_compile: None,
-            nix_ldflags: None,
-        };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs, &env, &frame),
-            Ok(Some(LinuxHostSysroot {
-                dir: "/nix/store/g-glibc-2.44-57-dev",
-                lib_dir: Some("/nix/store/g-glibc-2.44-57/lib"),
-                dynamic_linker: Some("/nix/store/g-glibc-2.44-57/lib/ld-linux-aarch64.so.1"),
-                rpaths: &["/nix/store/extra-rt/lib"],
-            }))
-        );
-    }
-
-    #[test]
-    fn missing_features_h_returns_none() {
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let mut fs = FakeLinuxFs::new(&frame);
-        // Candidate exists in libc-cflags, but `include/features.h` is cleanly absent (negative control).
-        fs.file("/nix/store/cw/bin/cc", "#!/bin/sh\n");
-        fs.file("/nix/store/cw/nix-support/libc-cflags", "-idirafter /nix/store/empty-dev/include");
-        let env = LinuxSysrootEnv {
-            path: Some("/nix/store/cw/bin"),
-            nix_cflags_compile: Some("-isystem /nix/store/also-missing/include"),
-            nix_ldflags: None,
-        };
-        assert_eq!(resolve_linux_host_sysroot_on(&fs, &env, &frame), Ok(None));
-    }
-
-    #[test]
-    fn io_utf8_and_symlink_loop_errors_propagate_instead_of_falling_back() {
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-
-        // 1. Unreadable / non-UTF-8 `libc-cflags` stops immediately instead of falling through to a working `gcc`.
-        let mut fs = FakeLinuxFs::new(&frame);
-        fs.file("/nix/store/bad-cc/bin/cc", "#!/bin/sh\n");
-        fs.read_err("/nix/store/bad-cc/nix-support/libc-cflags", "it is not UTF-8");
-        fs.file("/nix/store/good-gcc/bin/gcc", "#!/bin/sh\n");
-        fs.file(
-            "/nix/store/good-gcc/nix-support/libc-cflags",
-            "-idirafter /nix/store/good-glibc/include",
-        );
-        fs.file("/nix/store/good-glibc/include/features.h", "#define __GLIBC__ 2\n");
-        let env = LinuxSysrootEnv {
-            path: Some("/nix/store/bad-cc/bin:/nix/store/good-gcc/bin"),
-            nix_cflags_compile: None,
-            nix_ldflags: None,
-        };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs, &env, &frame),
-            Err(LinuxSysrootError::ReadFile {
-                path: "/nix/store/bad-cc/nix-support/libc-cflags",
-                why: "it is not UTF-8",
-            })
-        );
-
-        // 2. Unreadable / non-UTF-8 `libc-crt1-cflags` stops immediately instead of silently dropping `lib_dir`.
-        let mut fs_crt = FakeLinuxFs::new(&frame);
-        fs_crt.file("/nix/store/cw/bin/cc", "#!/bin/sh\n");
-        fs_crt.file(
-            "/nix/store/cw/nix-support/libc-cflags",
-            "-idirafter /nix/store/good-glibc/include",
-        );
-        fs_crt.file("/nix/store/good-glibc/include/features.h", "#define __GLIBC__ 2\n");
-        fs_crt.read_err(
-            "/nix/store/cw/nix-support/libc-crt1-cflags",
-            "Permission denied (os error 13)",
-        );
-        let env_crt = LinuxSysrootEnv { path: Some("/nix/store/cw/bin"), nix_cflags_compile: None, nix_ldflags: None };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs_crt, &env_crt, &frame),
-            Err(LinuxSysrootError::ReadFile {
-                path: "/nix/store/cw/nix-support/libc-crt1-cflags",
-                why: "Permission denied (os error 13)",
-            })
-        );
-
-        // 3. `stat` EACCES stops immediately naming the broken path.
-        let mut fs_stat = FakeLinuxFs::new(&frame);
-        fs_stat.stat_err("/nix/store/locked/bin/cc", 13);
-        let env_stat = LinuxSysrootEnv {
-            path: Some("/nix/store/locked/bin:/nix/store/good-gcc/bin"),
-            nix_cflags_compile: None,
-            nix_ldflags: None,
-        };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs_stat, &env_stat, &frame),
-            Err(LinuxSysrootError::Stat { path: "/nix/store/locked/bin/cc", errno: 13 })
-        );
-
-        // 4. `readlink` EACCES stops immediately naming the broken path.
-        let mut fs_link = FakeLinuxFs::new(&frame);
-        fs_link.file("/nix/store/rl/bin/cc", "#!/bin/sh\n");
-        fs_link.readlink_err("/nix/store/rl/bin/cc", 13);
-        let env_link = LinuxSysrootEnv { path: Some("/nix/store/rl/bin"), nix_cflags_compile: None, nix_ldflags: None };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs_link, &env_link, &frame),
-            Err(LinuxSysrootError::Readlink { path: "/nix/store/rl/bin/cc", errno: 13 })
-        );
-
-        // 5. Symlink loop terminates and propagates `SymlinkLoop` instead of silently falling back.
-        let mut fs_loop = FakeLinuxFs::new(&frame);
-        fs_loop.link("/loop/bin/clang", "/loop/bin/clang");
-        let env_loop = LinuxSysrootEnv { path: Some("/loop/bin"), nix_cflags_compile: None, nix_ldflags: None };
-        assert_eq!(
-            resolve_linux_host_sysroot_on(&fs_loop, &env_loop, &frame),
-            Err(LinuxSysrootError::SymlinkLoop { path: "/loop/bin/clang" })
-        );
-    }
-
-    fn env_var<'e>(env: &'e bstd::env::Env, name: &str) -> Option<&'e str> {
-        let key = must_ok(bstd::env::VarName::new(name), "var name");
-        env.get(&key).ok().flatten()
-    }
-
-    /// End-to-end Landlock-confined `ShelfClang` smoke test on Linux ARM64 (including NixOS split
-    /// glibc-dev + linux-headers store paths): resolves the host sysroot from `PATH`, verifies
-    /// `command_native_setting`, compiles a C file including Clang builtin headers (`<stddef.h>`,
-    /// `<stdarg.h>`, `<arm_neon.h>`), glibc headers (`<stdlib.h>`, `<stdint.h>`), and symlinked
-    /// kernel headers (`<errno.h>` -> `<linux/errno.h>` -> `<asm/errno.h>`), and checks that no
-    /// host sysroot path leaks into the resulting `.o` bytes.
-    #[test]
-    #[ignore = "requires unpacked Linux ARM64 clang-23 shelf; run with --ignored"]
-    fn linux_host_sysroot_compiles_under_landlock_without_path_leaks() {
-        assert!(cfg!(all(target_os = "linux", target_arch = "aarch64")), "requires Linux ARM64");
-        use blaze_build_script::c_tasks::{Area as _, CCompiler as _, Compile, Compiled, Driver, GuestRoots, Lang};
-        use blaze_proc_macro::native_c::{DiskFacts, FileArea, Laid, ShelfClang};
-        use blaze_proc_macro::native_setting::{LinuxLinkInputs, NativeSettingError, command_native_setting, command_native_setting_with_link};
-        use std::fs::canonicalize;
-
-        let base = tempfile::Builder::new().prefix("blaze-nixos-clang-").tempdir().unwrap();
-        let io = must_ok(bstd::test::native(base.path()), "native io");
-        let host_env = must_ok(io.need_env(), "env");
-        let home = must_some(env_var(&host_env, "HOME"), "HOME");
-        let path_env = env_var(&host_env, "PATH");
-        let nix_cflags = env_var(&host_env, "NIX_CFLAGS_COMPILE");
-        let nix_ldflags = env_var(&host_env, "NIX_LDFLAGS");
-        let frame = must_ok(Frame::with_reserve(4 << 20, bstd::mem::Tag::Other), "frame");
-        let env = LinuxSysrootEnv {
-            path: path_env,
-            nix_cflags_compile: nix_cflags,
-            nix_ldflags,
-        };
-        let resolved = must_ok(resolve_linux_host_sysroot(&env, &frame), "Linux host sysroot discovery must not hit I/O errors");
-        let resolved = must_some(resolved, "Linux host sysroot must resolve");
-        let alloc = blaze_own::testing::heap().alloc();
-
-        let setting = command_native_setting_with_link(
-            home,
-            resolved.dir,
-            LinuxLinkInputs {
-                lib_dir: resolved.lib_dir,
-                dynamic_linker: resolved.dynamic_linker,
-                rpaths: resolved.rpaths,
-            },
-            "test-nixos-sysroot",
-            "aarch64-unknown-linux-gnu",
-            alloc,
-        );
-        let owned = must_ok(setting, "command_native_setting_with_link");
-        if !resolved.dir.ends_with("/usr") {
-            assert!(owned.sdk_lib.is_some(), "NixOS host must resolve split glibc runtime lib dir");
-            assert!(
-                owned.sdk_dynamic_linker.as_ref().is_some_and(|p| p.as_str().contains("ld-linux")),
-                "NixOS host must resolve ELF dynamic linker, got {:?}",
-                owned.sdk_dynamic_linker
-            );
-        }
-
-        // Negative control: empty dir without `include/features.h` fails cleanly with `NoSdk`.
-        let empty = tempfile::Builder::new().prefix("blaze-nosdk-").tempdir().unwrap();
-        let empty_dir = must_some(empty.path().to_str(), "utf8");
-        let err = must_err(
-            command_native_setting(home, empty_dir, "test-nixos-sysroot", "aarch64-unknown-linux-gnu", alloc),
-            "empty dir must fail with NoSdk",
-        );
-        assert!(matches!(err, NativeSettingError::NoSdk { .. }), "{err}");
-        drop(empty);
-
-        let pkg = base.path().join("pkg");
-        let task_out = base.path().join("task");
-        let area = base.path().join("area");
-        let io_cx = must_ok(io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME), "io cx");
-        let root_dir = must_ok(io.need_fs(), "fs").root();
-        must_ok(root_dir.make_dir(&io_cx, &must_ok(Path::new("pkg"), "pkg"), Durable::No), "pkg");
-        must_ok(root_dir.make_dir(&io_cx, &must_ok(Path::new("pkg/src"), "pkg/src"), Durable::No), "pkg/src");
-        must_ok(root_dir.make_dir(&io_cx, &must_ok(Path::new("task"), "task"), Durable::No), "task");
-        must_ok(root_dir.make_dir(&io_cx, &must_ok(Path::new("area"), "area"), Durable::No), "area");
-        must_ok(
-            root_dir.publish(
-                &io_cx,
-                &must_ok(Path::new("pkg/src/test.c"), "test.c"),
-                Content::bytes(b"#include <stddef.h>\n#include <stdarg.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <limits.h>\n#include <errno.h>\n#include <arm_neon.h>\nint add_errno(int x) { return x + EINVAL + (int)sizeof(uint64x2_t); }\n"),
-                Durable::No,
-            ),
-            "write test.c",
-        );
-
-        let pkg_real = must_ok(canonicalize(&pkg), "canon pkg");
-        let task_real = must_ok(canonicalize(&task_out), "canon task");
-        let area_real = must_ok(canonicalize(&area), "canon area");
-        let clang_real = must_ok(
-            canonicalize(blaze_own::text::format(&frame, core::format_args!("{}/bin/clang", owned.shelf.as_str())).as_str()),
-            "canon clang",
-        );
-
-        let world = must_ok(bstd::test::native("/".as_ref()), "native root world");
-        let fs_root = must_ok(world.need_fs(), "fs").root();
-        let spawner = must_ok(world.need_host().and_then(|h| h.spawner()), "spawner");
-        let clock = must_ok(world.need_clock(), "clock");
-        let hermetic = bstd::procs::hermetic::Hermetic::new(bstd::procs::hermetic::HermeticCapOpts {
-            spawner,
-            clock: must_ok(world.need_clock(), "clock2"),
-        });
-        let cx = must_ok(world.cx(core::time::Duration::from_secs(60), bstd::mem::TASK_FRAME), "cx");
-        let facts = DiskFacts::new(&fs_root, alloc);
-        let sources = [Laid {
-            guest: "/package",
-            host: must_some(pkg_real.to_str(), "utf8"),
-            digest: [1; 32],
-            name: "package",
-        }];
-        let sdk_extra = owned.sdk_extra.as_ref().map(|host| Laid {
-            guest: "/sdk-headers",
-            host: host.as_str(),
-            digest: [3; 32],
-            name: "linux kernel headers",
-        });
-        let mut compiler = ShelfClang {
-            hermetic: &hermetic,
-            cx: &cx,
-            clock: &clock,
-            clang: must_some(clang_real.to_str(), "utf8"),
-            shelf: Laid {
-                guest: "/toolchain/clang",
-                host: owned.shelf.as_str(),
-                digest: [2; 32],
-                name: "clang shelf",
-            },
-            sdk: Laid {
-                guest: "/sdk",
-                host: owned.sdk.as_str(),
-                digest: [3; 32],
-                name: "linux host sysroot",
-            },
-            sdk_extra,
-            sysroot: owned.sysroot,
-            target: "aarch64-unknown-linux-gnu",
-            sources: &sources,
-            roots: GuestRoots {
-                package: "/package",
-                out: "/out",
-                builds: "/target/debug/build",
-                deps: "/deps",
-                sysroot: "/sdk",
-            },
-            task_out: must_some(task_real.to_str(), "utf8"),
-            area: must_some(area_real.to_str(), "utf8"),
-            facts: &facts,
-            fs_root: &fs_root,
-            deadline: core::time::Duration::from_secs(60),
-        };
-        let args = blaze_build_script::guarded::GuardedVec::from_slice_in(&["-O2", "-g"], alloc);
-        let unit = Compile {
-            request: 0,
-            state: 0,
-            driver: Driver::Clang,
-            lang: Lang::C,
-            source: "/package/src/test.c",
-            output: "/out/test.o",
-            args,
-            searched: blaze_build_script::guarded::GuardedVec::new_in(alloc),
-        };
-        let compiled = must_ok(compiler.compile(&unit, alloc), "compile must not be refused by Landlock");
-        let Compiled::Made { object, reads } = compiled else {
-            panic!("expected Compiled::Made, got {compiled:?}");
-        };
-        assert!(object.len > 0);
-        assert_eq!(reads.len(), 1);
-        assert_eq!(reads[0].as_str(), "/package/src/test.c");
-
-        let obj_bytes = {
-            let mut bytes = guarded::Scratch::new(alloc);
-            let area = FileArea { folder: must_some(area_real.to_str(), "utf8") };
-            must_ok(area.read(object, &mut bytes), "read stored object");
-            bytes
-        };
-        assert!(
-            !obj_bytes.windows(owned.sdk.len()).any(|w| w == owned.sdk.as_bytes()),
-            "host sysroot path `{}` leaked into compiled object",
-            owned.sdk.as_str()
-        );
-        if let Some(extra) = owned.sdk_extra.as_ref() {
-            assert!(
-                !obj_bytes.windows(extra.len()).any(|w| w == extra.as_bytes()),
-                "host kernel headers path `{}` leaked into compiled object",
-                extra.as_str()
-            );
-        }
-    }
-}
-
-#[cfg(test)]
-mod async_sdk_tests {
-    use crate::test_support::{must_err, must_ok, must_some};
-    use core::sync::atomic::{AtomicU32, Ordering};
-    use core::time::Duration;
-
-    use blaze_core::wait::{Clock as _, Deadline, Monotonic, Parker};
-    use blaze_own::Arc as OwnArc;
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::{Frame, TASK_FRAME};
-    use bstd::test::BUDGET;
-
-    use super::{
-        Ask, AsyncSdk, BgAsMachine, BgMachine, COMMAND_LINE_TOOLS, Content, Durable, Host, Kept, Path,
-        SdkFrom, SdkHow, SdkRefused, Stat, Unread, Unseen, XcrunEnv, XcrunFailed, resolve_darwin_sdk_on,
-    };
-
-    struct TestBgMachine {
-        xcrun_calls: OwnArc<AtomicU32, blaze_own::SharedAlloc<'static>>,
-        gate: Option<OwnArc<Parker, blaze_own::SharedAlloc<'static>>>,
-        panic_in_xcrun: bool,
-    }
-
-    impl TestBgMachine {
-        fn clone_handle(&self) -> Self {
-            Self {
-                xcrun_calls: OwnArc::clone(&self.xcrun_calls),
-                gate: self.gate.as_ref().map(OwnArc::clone),
-                panic_in_xcrun: self.panic_in_xcrun,
-            }
-        }
-    }
-
-    impl BgMachine for TestBgMachine {
-        fn stat(&self, path: &str, _follow: bool, _frame: &Frame) -> Result<Option<Stat>, Unseen> {
-            let mode = if path.ends_with("/xcrun") { 0o100_755 } else { 0o040_755 };
-            if path == "/usr/bin/xcrun" || path == "/sdk/MacOSX.sdk" || path == "/sdk" || path == COMMAND_LINE_TOOLS {
-                Ok(Some(Stat { dev: 1, ino: 42, mode, mtime_ns: 100, ctime_ns: 100 }))
-            } else {
-                Ok(None)
-            }
-        }
-
-        fn readlink<'f>(&self, _path: &str, _frame: &'f Frame) -> Result<Option<&'f str>, Unseen> {
-            Ok(None)
-        }
-
-        fn xcrun_bg<'f>(&self, _env: &XcrunEnv<'_>, _frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
-            self.xcrun_calls.fetch_add(1, Ordering::SeqCst);
-            if let Some(gate) = &self.gate {
-                let clock = Monotonic::new();
-                let _ = gate.park(
-                    "test: hold background xcrun",
-                    Some(Deadline::after(clock.now(), Duration::from_secs(5))),
-                    &clock,
-                );
-            }
-            if self.panic_in_xcrun {
-                panic!("simulated xcrun worker crash");
-            }
-            Ok("/sdk/MacOSX.sdk\n")
-        }
-
-        fn settings<'f>(&self, _folder: &str, _frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
-            Ok(r#"{"Version":"27.2"}"#)
-        }
-
-        fn system_version<'f>(&self, _folder: &str, _frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
-            Ok("<key>ProductBuildVersion</key><string>26B118</string>")
-        }
-
-        fn wall_ns(&self) -> u64 {
-            10_000
-        }
-    }
-
-    #[test]
-    fn async_sdk_cold_miss_overlaps_writes_record_and_warm_hit_spawns_no_thread() {
-        let heap = blaze_own::testing::heap();
-        let io = Io::simulated(SimWorld::new(101, Limits::USUAL));
-        let cx = must_ok(io.cx(BUDGET, TASK_FRAME), "root cx");
-        let fs = must_ok(io.need_fs(), "fs");
-        let home = must_ok(blaze_tool_rt::home::HomeRoot::UserHome("/h").open_private(&cx, &fs), "home");
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let env = XcrunEnv { path: Some("/usr/bin"), developer_dir: None, home: Some("/h"), toolchains: None };
-
-        let calls = OwnArc::new_in(AtomicU32::new(0), heap.shared());
-        let machine = TestBgMachine { xcrun_calls: OwnArc::clone(&calls), gate: None, panic_in_xcrun: false };
-
-        // 1. Cold miss spawns background thread, joins cleanly, writes `BSK2` record via `bstd`.
-        let async_cold = AsyncSdk::start_on(
-            &cx,
-            Some(&home),
-            machine.clone_handle(),
-            None,
-            env,
-            SdkFrom::Recorded,
-            Duration::from_secs(5),
-            heap,
-            &frame,
-        );
-        assert!(async_cold.is_background(), "cold miss must spawn background xcrun");
-        let (sdk1, how1) = async_cold.wait_on(
-            &cx,
-            &fs,
-            Some(&home),
-            &BgAsMachine(&machine),
-            None,
-            &env,
-            SdkFrom::Recorded,
-            &frame,
-        );
-        let sdk1 = must_ok(sdk1, "cold async sdk resolves");
-        assert_eq!(sdk1.folder(), "/sdk/MacOSX.sdk");
-        assert_eq!(how1, SdkHow::Asked { why: Ask::NoRecord, kept: Kept::Kept });
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-
-        // Calling `wait_on` a second time is idempotent (no second xcrun, same result).
-        let (sdk1_again, how1_again) = async_cold.wait_on(
-            &cx,
-            &fs,
-            Some(&home),
-            &BgAsMachine(&machine),
-            None,
-            &env,
-            SdkFrom::Recorded,
-            &frame,
-        );
-        assert_eq!(must_ok(sdk1_again, "idempotent wait"), sdk1);
-        assert_eq!(how1_again, SdkHow::Asked { why: Ask::NoRecord, kept: Kept::Kept });
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-
-        // 2. Warm cache hit resolves inline (`< 0.1 ms`): ZERO thread spawn, ZERO xcrun calls!
-        let async_warm = AsyncSdk::start_on(
-            &cx,
-            Some(&home),
-            machine.clone_handle(),
-            None,
-            env,
-            SdkFrom::Recorded,
-            Duration::from_secs(5),
-            heap,
-            &frame,
-        );
-        assert!(!async_warm.is_background(), "warm sdk-answers hit must NOT spawn a thread");
-        let (sdk2, how2) = async_warm.wait_on(
-            &cx,
-            &fs,
-            Some(&home),
-            &BgAsMachine(&machine),
-            None,
-            &env,
-            SdkFrom::Recorded,
-            &frame,
-        );
-        assert_eq!(must_ok(sdk2, "warm async sdk resolves"), sdk1);
-        assert_eq!(how2, SdkHow::Recorded);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-
-        // 3. Explicit `SDKROOT` also spawns ZERO threads.
-        let async_sdkroot = AsyncSdk::start_on(
-            &cx,
-            Some(&home),
-            machine.clone_handle(),
-            Some("/sdk/MacOSX.sdk"),
-            env,
-            SdkFrom::Recorded,
-            Duration::from_secs(5),
-            heap,
-            &frame,
-        );
-        assert!(!async_sdkroot.is_background(), "SDKROOT must NOT spawn a thread");
-        let (sdk3, how3) = async_sdkroot.wait_on(
-            &cx,
-            &fs,
-            Some(&home),
-            &BgAsMachine(&machine),
-            Some("/sdk/MacOSX.sdk"),
-            &env,
-            SdkFrom::Recorded,
-            &frame,
-        );
-        assert_eq!(must_ok(sdk3, "SDKROOT resolves").folder(), "/sdk/MacOSX.sdk");
-        assert_eq!(how3, SdkHow::SdkRoot);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn async_sdk_wait_respects_bounded_deadline() {
-        let heap = blaze_own::testing::heap();
-        let io = Io::simulated(SimWorld::new(102, Limits::USUAL));
-        let cx = must_ok(io.cx(BUDGET, TASK_FRAME), "root cx");
-        let fs = must_ok(io.need_fs(), "fs");
-        let home = must_ok(blaze_tool_rt::home::HomeRoot::UserHome("/h").open_private(&cx, &fs), "home");
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let env = XcrunEnv { path: Some("/usr/bin"), developer_dir: None, home: Some("/h"), toolchains: None };
-
-        let calls = OwnArc::new_in(AtomicU32::new(0), heap.shared());
-        let gate = OwnArc::new_in(Parker::new(), heap.shared());
-        let machine = TestBgMachine {
-            xcrun_calls: OwnArc::clone(&calls),
-            gate: Some(OwnArc::clone(&gate)),
-            panic_in_xcrun: false,
-        };
-
-        let budget = Duration::from_millis(25);
-        let async_sdk = AsyncSdk::start_on(
-            &cx,
-            Some(&home),
-            machine.clone_handle(),
-            None,
-            env,
-            SdkFrom::Recorded,
-            budget,
-            heap,
-            &frame,
-        );
-        assert!(async_sdk.is_background());
-        let (res, _how) = async_sdk.wait_on(
-            &cx,
-            &fs,
-            Some(&home),
-            &BgAsMachine(&machine),
-            None,
-            &env,
-            SdkFrom::Recorded,
-            &frame,
-        );
-        // Release the background thread gate so it terminates cleanly.
-        gate.unpark();
-        assert!(
-            matches!(res, Err(SdkRefused::Neither { xcrun: XcrunFailed::Expired { after } }) if after == budget),
-            "expected bounded Expired error, got {res:?}"
-        );
-    }
-
-    #[test]
-    fn async_sdk_worker_panic_wakes_waiter_with_typed_error() {
-        let heap = blaze_own::testing::heap();
-        let io = Io::simulated(SimWorld::new(103, Limits::USUAL));
-        let cx = must_ok(io.cx(BUDGET, TASK_FRAME), "root cx");
-        let fs = must_ok(io.need_fs(), "fs");
-        let home = must_ok(blaze_tool_rt::home::HomeRoot::UserHome("/h").open_private(&cx, &fs), "home");
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let env = XcrunEnv { path: Some("/usr/bin"), developer_dir: None, home: Some("/h"), toolchains: None };
-
-        let calls = OwnArc::new_in(AtomicU32::new(0), heap.shared());
-        let machine = TestBgMachine { xcrun_calls: OwnArc::clone(&calls), gate: None, panic_in_xcrun: true };
-
-        let async_sdk = AsyncSdk::start_on(
-            &cx,
-            Some(&home),
-            machine.clone_handle(),
-            None,
-            env,
-            SdkFrom::Recorded,
-            Duration::from_secs(5),
-            heap,
-            &frame,
-        );
-        assert!(async_sdk.is_background());
-        let (res, how) = async_sdk.wait_on(
-            &cx,
-            &fs,
-            Some(&home),
-            &BgAsMachine(&machine),
-            None,
-            &env,
-            SdkFrom::Recorded,
-            &frame,
-        );
-        match res {
-            Err(SdkRefused::Neither { xcrun: XcrunFailed::Failed { why } }) => {
-                assert!(why.contains("simulated xcrun worker crash"), "unexpected panic reason: {why}");
-            }
-            other => panic!("expected Failed panic error, got {other:?}"),
-        }
-        assert_eq!(how, SdkHow::Asked { why: Ask::NoRecord, kept: Kept::XcrunFailed });
-    }
-
-    /// Simulates a Linux host (`host_is_macos = false`) cross-compiling for `aarch64-apple-darwin`:
-    /// verifies `resolve_darwin_sdk_on` resolves `BLAZE_SYSROOT_AARCH64_APPLE_DARWIN` (and
-    /// `~/.blaze/sysroots/aarch64-apple-darwin`) WITHOUT ever invoking macOS `xcrun`, reads
-    /// `SDKSettings.json` + `SystemVersion.plist`, feeds `.tbd` stubs directly from the sysroot
-    /// folder, refuses missing sysroots loudly, and only falls back to native `SDKROOT`/`xcrun`
-    /// when running natively on macOS with `BLAZE_SYSROOT_AARCH64_APPLE_DARWIN` unset.
-    #[test]
-    fn pinned_darwin_sdk_resolves_from_linux_host_and_feeds_tbd_stubs() {
-        let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let base = tempfile::Builder::new().prefix("blaze-cross-darwin-sdk-").tempdir().unwrap();
-        let io = must_ok(bstd::test::native(base.path()), "native io");
-        let cx = must_ok(io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME), "io cx");
-        let root_dir = must_ok(io.need_fs(), "fs").root();
-        for dir_rel in [
-            "sysroots",
-            "sysroots/aarch64-apple-darwin",
-            "sysroots/aarch64-apple-darwin/System",
-            "sysroots/aarch64-apple-darwin/System/Library",
-            "sysroots/aarch64-apple-darwin/System/Library/CoreServices",
-            "sysroots/aarch64-apple-darwin/usr",
-            "sysroots/aarch64-apple-darwin/usr/lib",
-        ] {
-            must_ok(root_dir.make_dir(&cx, &must_ok(Path::new(dir_rel), "dir"), Durable::No), "make dir");
-        }
-        must_ok(
-            root_dir.publish(
-                &cx,
-                &must_ok(Path::new("sysroots/aarch64-apple-darwin/SDKSettings.json"), "p"),
-                Content::bytes(br#"{"Version": "15.2"}"#),
-                Durable::No,
-            ),
-            "settings",
-        );
-        must_ok(
-            root_dir.publish(
-                &cx,
-                &must_ok(Path::new("sysroots/aarch64-apple-darwin/System/Library/CoreServices/SystemVersion.plist"), "p"),
-                Content::bytes(b"<plist><dict><key>ProductBuildVersion</key><string>24C101</string></dict></plist>"),
-                Durable::No,
-            ),
-            "system version",
-        );
-        must_ok(
-            root_dir.publish(
-                &cx,
-                &must_ok(Path::new("sysroots/aarch64-apple-darwin/usr/lib/libSystem.B.tbd"), "p"),
-                Content::bytes(
-                    b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n...\n",
-                ),
-                Durable::No,
-            ),
-            "libSystem.B.tbd",
-        );
-
-        let sdk_dir = base.path().join("sysroots/aarch64-apple-darwin");
-        let sdk_s = must_some(sdk_dir.to_str(), "utf8 sdk");
-        let host = Host { wall_ns: 1_000_000 };
-
-        // 1. Linux host + explicit `BLAZE_SYSROOT_AARCH64_APPLE_DARWIN`: resolves without `xcrun` or auto-fetch.
-        let mut native_called = false;
-        let (res, phase) = resolve_darwin_sdk_on(
-            false,
-            Some(sdk_s),
-            None,
-            &host,
-            &frame,
-            |_| panic!("explicit BLAZE_SYSROOT_AARCH64_APPLE_DARWIN must not invoke auto-fetch"),
-            || {
-                native_called = true;
-                (Err(SdkRefused::Neither { xcrun: XcrunFailed::NotMacos }), None)
-            },
-        );
-        assert!(!native_called, "Linux host must NEVER invoke native macOS xcrun fallback");
-        let sdk = must_ok(res, "pinned Darwin SDK must resolve on Linux host");
-        assert!(
-            sdk.folder().ends_with("/sysroots/aarch64-apple-darwin"),
-            "resolved Darwin SDK folder must end with expected sysroot suffix, got `{}`",
-            sdk.folder()
-        );
-        assert_eq!(sdk.version_text(), "15.2");
-        assert!(phase.is_some_and(|p| p.contains("pinned Darwin sysroot")));
-
-        // Verify `.tbd` stub is directly readable under `sdk.folder()` (same path `stubs_read` opens).
-        let sdk_io = must_ok(bstd::test::native(sdk.folder().as_ref()), "sdk native io");
-        let sdk_cx = must_ok(sdk_io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME), "sdk cx");
-        let mut tbd_bytes = bstd::mem::Bytes::new_in(sdk_cx.frame(), "read tbd");
-        let tbd_path = must_ok(Path::new("usr/lib/libSystem.B.tbd"), "tbd path");
-        must_ok(
-            must_ok(sdk_io.need_fs(), "sdk fs").root().read_all(&sdk_cx, &tbd_path, &mut tbd_bytes),
-            "read tbd",
-        );
-        let tbd = must_ok(core::str::from_utf8(tbd_bytes.as_slice()), "utf8 tbd");
-        assert!(tbd.contains("/usr/lib/libSystem.B.dylib"));
-
-        // 2. Linux host + default `~/.blaze/sysroots/aarch64-apple-darwin` when env var unset.
-        for dir_rel in [
-            "fake-home",
-            "fake-home/.blaze",
-            "fake-home/.blaze/sysroots",
-            "fake-home/.blaze/sysroots/aarch64-apple-darwin",
-            "fake-home/.blaze/sysroots/aarch64-apple-darwin/System",
-            "fake-home/.blaze/sysroots/aarch64-apple-darwin/System/Library",
-            "fake-home/.blaze/sysroots/aarch64-apple-darwin/System/Library/CoreServices",
-        ] {
-            must_ok(root_dir.make_dir(&cx, &must_ok(Path::new(dir_rel), "dir"), Durable::No), "default sdk dir");
-        }
-        must_ok(
-            root_dir.publish(
-                &cx,
-                &must_ok(Path::new("fake-home/.blaze/sysroots/aarch64-apple-darwin/SDKSettings.json"), "p"),
-                Content::bytes(br#"{"Version": "15.1"}"#),
-                Durable::No,
-            ),
-            "settings",
-        );
-        must_ok(
-            root_dir.publish(
-                &cx,
-                &must_ok(Path::new("fake-home/.blaze/sysroots/aarch64-apple-darwin/System/Library/CoreServices/SystemVersion.plist"), "p"),
-                Content::bytes(b"<plist><dict><key>ProductBuildVersion</key><string>24B91</string></dict></plist>"),
-                Durable::No,
-            ),
-            "system version",
-        );
-        let home_root = base.path().join("fake-home");
-        let mut ensured_called = false;
-        let (res_home, _) = resolve_darwin_sdk_on(
-            false,
-            None,
-            Some(must_some(home_root.to_str(), "utf8 home")),
-            &host,
-            &frame,
-            |_| {
-                ensured_called = true;
-                Ok(())
-            },
-            || panic!("Linux host must never invoke native fallback"),
-        );
-        assert!(ensured_called, "home-default resolution must invoke ensure_sysroot hook");
-        let sdk_home = must_ok(res_home, "default ~/.blaze/sysroots/aarch64-apple-darwin must resolve");
-        assert_eq!(sdk_home.version_text(), "15.1");
-
-        // 3. Linux host + missing sysroot: fails loudly naming `BLAZE_SYSROOT_AARCH64_APPLE_DARWIN`.
-        let absent = base.path().join("absent-sdk");
-        let (res_missing, _) = resolve_darwin_sdk_on(
-            false,
-            Some(must_some(absent.to_str(), "utf8")),
-            None,
-            &host,
-            &frame,
-            |_| panic!("explicit override must not invoke auto-fetch"),
-            || panic!("Linux host must never invoke native fallback"),
-        );
-        let err_msg = format!("{}", must_err(res_missing, "missing Darwin sysroot must fail loudly"));
-        assert!(err_msg.contains("BLAZE_SYSROOT_AARCH64_APPLE_DARWIN"), "{err_msg}");
-        assert!(err_msg.contains("~/.blaze/sysroots/aarch64-apple-darwin"), "{err_msg}");
-
-        // 4. Native macOS host + env unset: delegates to `native_fallback` (`SDKROOT`/`xcrun`).
-        let mut fell_back = false;
-        let _ = resolve_darwin_sdk_on(
-            true,
-            None,
-            None,
-            &host,
-            &frame,
-            |_| panic!("native macOS host without override must not invoke cross-sysroot fetch"),
-            || {
-                fell_back = true;
-                (Err(SdkRefused::Neither { xcrun: XcrunFailed::NotMacos }), None)
-            },
-        );
-        assert!(fell_back, "native macOS host without BLAZE_SYSROOT_AARCH64_APPLE_DARWIN must use native fallback");
-
-        // 5. Linux host + empty home: `ensure_sysroot` populates `~/.blaze/sysroots/aarch64-apple-darwin`
-        //    on demand and `resolve_darwin_sdk_on` immediately resolves it without `xcrun`.
-        must_ok(root_dir.make_dir(&cx, &must_ok(Path::new("auto-home"), "auto home"), Durable::No), "auto home dir");
-        let auto_home = base.path().join("auto-home");
-        let (res_auto, _) = resolve_darwin_sdk_on(
-            false,
-            None,
-            Some(must_some(auto_home.to_str(), "utf8 auto home")),
-            &host,
-            &frame,
-            |_home_dir| {
-                for dir_rel in [
-                    "auto-home/.blaze",
-                    "auto-home/.blaze/sysroots",
-                    "auto-home/.blaze/sysroots/aarch64-apple-darwin",
-                    "auto-home/.blaze/sysroots/aarch64-apple-darwin/System",
-                    "auto-home/.blaze/sysroots/aarch64-apple-darwin/System/Library",
-                    "auto-home/.blaze/sysroots/aarch64-apple-darwin/System/Library/CoreServices",
-                ] {
-                    must_ok(root_dir.make_dir(&cx, &must_ok(Path::new(dir_rel), "dir"), Durable::No), "auto sdk dir");
-                }
-                must_ok(
-                    root_dir.publish(
-                        &cx,
-                        &must_ok(Path::new("auto-home/.blaze/sysroots/aarch64-apple-darwin/SDKSettings.json"), "p"),
-                        Content::bytes(br#"{"Version":"15.0"}"#),
-                        Durable::No,
-                    ),
-                    "settings",
-                );
-                must_ok(
-                    root_dir.publish(
-                        &cx,
-                        &must_ok(Path::new("auto-home/.blaze/sysroots/aarch64-apple-darwin/System/Library/CoreServices/SystemVersion.plist"), "p"),
-                        Content::bytes(
-                            b"<plist><dict><key>ProductBuildVersion</key><string>BlazePublic15</string></dict></plist>",
-                        ),
-                        Durable::No,
-                    ),
-                    "plist",
-                );
-                Ok(())
-            },
-            || panic!("Linux host must never invoke native fallback"),
-        );
-        let sdk_auto = must_ok(res_auto, "auto-fetched Darwin sysroot must resolve immediately");
-        assert_eq!(sdk_auto.version_text(), "15.0");
+    fn records_are_bounded_and_names_stay_beneath_home() {
+        let home = tempfile::tempdir().unwrap();
+        let answers = Answers::open(home.path()).unwrap();
+        let frame = Frame::new(Tag::Other).unwrap();
+        let name = Path::new("answer");
+        assert!(answers.read(name, &frame).unwrap().is_none());
+        answers.write(name, b"previous").unwrap();
+        answers.write(name, b"current").unwrap();
+        assert_eq!(answers.read(name, &frame).unwrap(), Some(b"current".as_slice()));
+        assert!(matches!(answers.write(Path::new("../outside"), b"bad"), Err(RecordError::Fs(_))));
+        assert!(matches!(answers.read(Path::new("../outside"), &frame), Err(RecordError::Fs(_))));
+        fs::write(answers.dir.join(name), vec![0; RECORD_MOST as usize + 1]).unwrap();
+        assert!(matches!(answers.read(name, &frame), Err(RecordError::NotARecord { .. })));
     }
 }

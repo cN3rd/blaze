@@ -20,7 +20,7 @@ use core::fmt;
 
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 
 /// Size limits encountered when encoding the last-answer record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -132,26 +132,9 @@ pub fn open(bytes: &[u8], plant: Plant) -> Result<(&[u8], &[u8]), Torn> {
 #[cfg(test)]
 mod tests {
     use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::TASK_FRAME;
-    use bstd::test::BUDGET;
+    use blaze_mem::Frame;
 
     use super::{Plant, SealError, open, seal};
-
-    /// Why these tests drop an error on purpose ([`bstd::error::ignored`]).
-    #[derive(Clone, Copy)]
-    enum TestIgnore {
-        /// An error put in the words of the case's `Broke::Harness`.
-        OracleWords,
-    }
-
-    impl bstd::error::Why for TestIgnore {
-        fn id(self) -> &'static str {
-            match self {
-                TestIgnore::OracleWords => "oracle-words: blaze-sim's `Broke` holds words by design (a case's failure is printed with its tape, never matched); the error is in them",
-            }
-        }
-    }
 
     fn draw(tape: &Tape, what: &'static str) -> (std::vec::Vec<u8>, std::vec::Vec<u8>) {
         let last = tape.bytes(0..=40, what);
@@ -164,9 +147,7 @@ mod tests {
     /// bytes, and (c) with any subset of its 4-byte words reaching the disk, the file as long as
     /// either version. Each reads as whole-old, whole-new or absent.
     fn crashes(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).map_err(|e| Broke::Harness(std::format!("{e}")))?;
-        let frame = cx.frame();
+        let frame = Frame::new(blaze_mem::Tag::Other).map_err(|e| Broke::Harness(std::format!("{e}")))?;
         let (old_last, old_leaves) = draw(tape, "old");
         let (new_last, new_leaves) = draw(tape, "new");
         let harness = |e: SealError| {
@@ -174,8 +155,8 @@ mod tests {
             drop(e);
             Broke::Harness(words)
         };
-        let old = seal(&old_last, &old_leaves, frame).map_err(harness)?.as_slice().to_vec();
-        let new = seal(&new_last, &new_leaves, frame).map_err(harness)?.as_slice().to_vec();
+        let old = seal(&old_last, &old_leaves, &frame).map_err(harness)?.as_slice().to_vec();
+        let new = seal(&new_last, &new_leaves, &frame).map_err(harness)?.as_slice().to_vec();
         let whole = |bytes: &[u8], what: &str| -> Result<(), Broke> {
             match open(bytes, plant) {
                 Err(_) => Ok(()),

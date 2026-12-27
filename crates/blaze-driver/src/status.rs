@@ -4,7 +4,7 @@
 use core::fmt::{self, Write};
 use core::time::Duration;
 
-use bstd::procs::By;
+use blaze_core::run_signals::By;
 
 /// The bytes of a task's label kept (cut at a character).
 const LABEL: usize = 96;
@@ -47,7 +47,7 @@ impl fmt::Write for Label {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         let at = usize::from(self.len);
         let room = LABEL.checked_sub(at).ok_or(fmt::Error)?;
-        let prefix = bstd::safety::truncate_utf8(text, room);
+        let prefix = &text[..text.floor_char_boundary(room.min(text.len()))];
         let end = at + prefix.len();
         let len = u8::try_from(end).map_err(|_| fmt::Error)?;
         self.bytes.get_mut(at..end).ok_or(fmt::Error)?.copy_from_slice(prefix.as_bytes());

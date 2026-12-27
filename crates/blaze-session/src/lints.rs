@@ -34,10 +34,10 @@ pub(crate) fn lints_of(manifest: &str) -> Result<Lints, StepError> {
 
 /// What the checkout at `root` lints with: its root `Cargo.toml` read (in `frame`) and
 /// [`lints_of`] it. The one reading of the step for `check` and `engine-check` alike.
-pub(crate) fn of_root(cx: &bstd::Cx, root: &bstd::fs::Dir<bstd::fs::ReadWrite>, frame: &bstd::mem::Frame) -> Result<Lints, crate::CliError> {
-    let mut manifest = bstd::mem::Bytes::new_in(frame, "the root manifest, for its lint step");
+pub(crate) fn of_root(root: &std::path::Path, frame: &blaze_mem::Frame) -> Result<Lints, crate::CliError> {
+    let mut manifest = std::vec::Vec::new();
     let root_manifest = crate::units::active_root_manifest(frame);
-    crate::sweep::read_checkout_file(cx, root, root_manifest, &mut manifest)?;
+    crate::sweep::read_checkout_file(root, root_manifest, &mut manifest)?;
     let text = core::str::from_utf8(manifest.as_slice()).map_err(|_| crate::CliError::Text { what: "the root `Cargo.toml` is not UTF-8" })?;
     Ok(lints_of(text)?)
 }
@@ -133,8 +133,8 @@ pub(crate) fn fix_at<'f>(
     text: &str,
     start: u32,
     end: u32,
-    frame: &'f bstd::mem::Frame,
-    scratch: &bstd::mem::Frame,
+    frame: &'f blaze_mem::Frame,
+    scratch: &blaze_mem::Frame,
 ) -> Result<Option<crate::fix::Change<'f>>, blaze_lint::LintError> {
     if !matches!(rule, Rule::UnusedImport | Rule::UnusedMut | Rule::Renamed | Rule::VariantCount) {
         return Ok(None);

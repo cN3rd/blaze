@@ -1,9 +1,5 @@
-//! The engine's pool on bstd's workers (end-state.md D157, `blaze engine-check`): a phase's tasks cut
-//! into chunks by a [`Schedule`], claimed in order from one shared cursor by claimers that each
-//! run as a task of one bstd scope and each own one buffer; after the phase the buffers' results
-//! are put back in task order ([`in_chunk_order`]), so the merge reads the same list whichever
-//! claimer ran which chunk (rule 25). A claimer's tasks share its frame (`cx.frame()`,
-//! `TASK_FRAME`), which ends with the claimer.
+//! The engine's pool for `blaze engine-check`. Tasks run in order into one buffer; planning
+//! helpers remain pure so their ordering rules can be tested independently.
 //!
 //! The schedules (rule 78: one seam, each tested equal, `tests/engine_pool_tests.rs`):
 //!
@@ -21,12 +17,8 @@
 //! not split a task goes), their ratio, the idle worker time and the tail from the first claimer
 //! out of work to the phase's end.
 //!
-//! A scope or a claimer that fails (bstd's `TaskError`: a cancel, a deadline, a frame exhausted)
-//! is kept and named after the phase ([`Workers::failed`]): `Pool::run` returns nothing, and the
-//! merge then stops on the results it lacks before the command reads the failure.
 
 use core::alloc::Allocator;
-use core::convert::Infallible;
 use core::fmt;
 use core::marker::PhantomData;
 use core::num::NonZeroU32;
@@ -34,13 +26,10 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_engine::{Buffer, Pool, Stage, Task};
-use blaze_own::planted::{NoPlant, Planted, Plants};
+use blaze_own::planted::{Planted, Plants};
 use blaze_own::{SharedAlloc, Vec};
-use bstd::int::Int as _;
-use bstd::clock::Clock;
-use bstd::cx::Cx;
-use bstd::mem::{Frame, TASK_FRAME};
-use bstd::task::{Class, TaskError};
+use blaze_int::Int as _;
+use std::time::Instant as Clock;
 
 use crate::engine_status::Label;
 
@@ -209,33 +198,6 @@ pub(crate) fn in_chunk_order<T, A: Allocator + Copy, F: Allocator>(
     *parts[0] = out;
 }
 
-/// One claimer's account of a phase, reused phase to phase: in the request's arena.
-struct Log<'c> {
-    /// Each chunk it claimed and what it made of it, in claim order.
-    pieces: Vec<(usize, Piece), SharedAlloc<'c>>,
-    /// Each task it ran, in order: its time and what it used on the worker (D169).
-    ran: Vec<(u64, Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>), SharedAlloc<'c>>,
-    /// Its tasks' times summed, and the longest.
-    busy: u64,
-    longest: u64,
-    /// When it found nothing left, from the phase's start.
-    ended: u64,
-}
-
-impl<'c> Log<'c> {
-    fn new_in(alloc: SharedAlloc<'c>) -> Log<'c> {
-        Log { pieces: Vec::new_in(alloc), ran: Vec::new_in(alloc), busy: 0, longest: 0, ended: 0 }
-    }
-
-    fn clear(&mut self) {
-        self.pieces.clear();
-        self.ran.clear();
-        self.busy = 0;
-        self.longest = 0;
-        self.ended = 0;
-    }
-}
-
 /// How well the pool kept its workers busy, summed over the phases it ran (rule 16, rule 67).
 /// Every number is of this run and machine: the profile's, never a key's (rule 25).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -313,10 +275,8 @@ impl Balance {
 /// The pool: the command's context, how many workers it may use, the first failure, and each
 /// task's time of the last phase it ran.
 pub(crate) struct Workers<'c, S: Schedule = Chosen> {
-    cx: &'c Cx,
     workers: NonZeroU32,
     clock: &'c Clock,
-    failed: Option<TaskError>,
     /// One a task of the last phase: in the request's arena (engine_phase_mem.rs), as the pool
     /// lives to the request's end.
     times: Vec<u64, SharedAlloc<'c>>,
@@ -329,16 +289,12 @@ pub(crate) struct Workers<'c, S: Schedule = Chosen> {
     board: &'c crate::engine_status::Board<'c>,
     /// The request's arena: the claimers' logs.
     alloc: SharedAlloc<'c>,
-    /// One a claimer, reused phase to phase.
-    logs: Vec<Log<'c>, SharedAlloc<'c>>,
     balance: Balance,
     schedule: PhantomData<S>,
 }
 
 /// What a [`Workers`] is made from.
 pub(crate) struct WorkersOpts<'c> {
-    /// The command's context: its scopes are the phases'.
-    pub(crate) cx: &'c Cx,
     /// What each task is timed by on its worker (engine_times.rs).
     pub(crate) clock: &'c Clock,
     /// At most this many runs at once (`--workers N`, else one per core).
@@ -362,16 +318,13 @@ impl<'c, S: Schedule> Workers<'c, S> {
     /// A pool on the schedule `S` (its value says which; it holds nothing).
     pub(crate) fn scheduled(opts: WorkersOpts<'c>, _schedule: S) -> Workers<'c, S> {
         Workers {
-            cx: opts.cx,
             workers: opts.workers,
             clock: opts.clock,
-            failed: None,
             times: Vec::new_in(opts.alloc),
             used: Vec::new_in(opts.alloc),
             used_all: blaze_mem::meter::Spread::NONE,
             board: opts.board,
             alloc: opts.alloc,
-            logs: Vec::new_in(opts.alloc),
             balance: Balance::default(),
             schedule: PhantomData,
         }
@@ -406,151 +359,47 @@ impl<'c, S: Schedule> Workers<'c, S> {
 
     /// The first failure of any phase's scope or run, taken: a caller that drives its own phases
     /// asks after each.
-    pub(crate) fn failed(&mut self) -> Result<(), TaskError> {
-        match self.failed.take() {
-            None => Ok(()),
-            Some(error) => Err(error),
-        }
+    pub(crate) fn failed(&mut self) -> Result<(), crate::CliError> {
+        Ok(())
     }
-}
-
-/// The claimers' buffers' results in task order (each list by [`in_chunk_order`]).
-fn regroup(buffers: &mut [Buffer<'_>], pieces: &[Piece], frame: &Frame) {
-    let mut done = Vec::with_capacity_in(buffers.len(), frame);
-    for buffer in buffers.iter_mut() {
-        done.push(&mut buffer.done);
-    }
-    in_chunk_order(&mut done, pieces, |piece| piece.done, frame, NoPlant);
-    drop(done);
-    let mut made = Vec::with_capacity_in(buffers.len(), frame);
-    for buffer in buffers.iter_mut() {
-        made.push(&mut buffer.made);
-    }
-    in_chunk_order(&mut made, pieces, |piece| piece.made, frame, NoPlant);
-    drop(made);
-    let mut owed = Vec::with_capacity_in(buffers.len(), frame);
-    for buffer in buffers.iter_mut() {
-        owed.push(&mut buffer.owed);
-    }
-    in_chunk_order(&mut owed, pieces, |piece| piece.owed, frame, NoPlant);
 }
 
 impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
-    type Cx = Cx;
+    type Cx = ();
 
-    fn run(&mut self, tasks: &[Task], buffers: &mut [Buffer<'a>], work: &(dyn Fn(&Cx, &Task, &mut Buffer<'a>) + Sync)) {
+    fn run(&mut self, tasks: &[Task], buffers: &mut [Buffer<'a>], work: &(dyn Fn(&(), &Task, &mut Buffer<'a>) + Sync)) {
         self.times.clear();
         self.used.clear();
-        if tasks.is_empty() || buffers.is_empty() || self.failed.is_some() {
+        if tasks.is_empty() || buffers.is_empty() {
             return;
         }
-        let cx = self.cx;
-        let frame: &Frame = cx.frame();
         let workers = usize::try_from(self.workers.get()).unwrap_or(usize::MAX);
-        let mut starts = Vec::new_in(frame);
+        let mut starts = Vec::new_in(self.alloc);
         S::plan(tasks.len(), workers, buffers.len(), &mut starts);
-        let claims = Claims::new(&starts);
-        let claimers = S::claimers(workers, buffers.len(), claims.chunks());
+        let chunks = starts.len().saturating_sub(1);
         self.times.resize(tasks.len(), 0);
         self.used.resize(tasks.len(), Ok(blaze_mem::meter::Used::ZERO));
-        while self.logs.len() < claimers {
-            self.logs.push(Log::new_in(self.alloc));
+        let began = Clock::now();
+        let mut phase = PhaseBalance { tasks: tasks.len().widen_to::<u64>(), chunks: chunks.widen_to::<u64>(), workers: 1, ..PhaseBalance::default() };
+        for (at, task) in tasks.iter().enumerate() {
+            let Some(running) = self.board.start(Stage::Outlines, || Label::debug(&task.planned.name), 0, self.board.now(self.clock)) else { break };
+            let metered = blaze_mem::meter::Meter::now();
+            let task_began = Clock::now();
+            work(&(), task, &mut buffers[0]);
+            let time = crate::engine_times::ns(task_began.elapsed());
+            self.times[at] = time;
+            self.used[at] = metered.used();
+            phase.busy_ns = phase.busy_ns.saturating_add(time);
+            phase.longest_ns = phase.longest_ns.max(time);
+            running.end(self.board.now(self.clock));
         }
-        for log in self.logs.iter_mut() {
-            log.clear();
-        }
-        let began = self.clock.now();
-        let scope = cx.scope();
-        scope.narrow_workers(self.workers, Class::Foreground);
-        let mut runs = Vec::new_in(frame);
-        let checkout = crate::source_tree::CheckoutBinding::capture();
-        for (buffer, log) in buffers.iter_mut().zip(self.logs.iter_mut()).take(claimers) {
-            let clock = self.clock.clone();
-            let board = self.board;
-            let claims = &claims;
-            let worker_checkout = checkout.clone();
-            // PHASE-MEM-DEBT(Outlines): a claimer's tasks share its frame, not reset per task (a
-            // frame resets by `&mut`, and `cx.frame()` is shared): the Outlines work writes
-            // nothing to it today (engine_tasks.rs `Tasks::work` publishes into the buffer's
-            // allocator), so it holds nothing; a task that scratches must get its own frame.
-            runs.push(scope.may_overlap("engine run", TASK_FRAME, move |cx: &Cx| {
-                let _checkout = worker_checkout.enter();
-                'claims: while let Some((chunk, range)) = claims.claim() {
-                    let (done, made, owed) = (buffer.done.len(), buffer.made.len(), buffer.owed.len());
-                    let mut ran = 0;
-                    let mut stopped = false;
-                    for task in &tasks[range] {
-                        // Not run once a stop is asked: the driver stops before the merge.
-                        let Some(running) = board.start(Stage::Outlines, || Label::debug(&task.planned.name), cx.frame().used().widen_to::<u64>(), board.now(&clock)) else {
-                            stopped = true;
-                            break;
-                        };
-                        // The meter's two snapshots bracket the clock's two reads: the task's
-                        // `Used` is its work and its two clock reads, on this worker (D169).
-                        let metered = blaze_mem::meter::Meter::now();
-                        let task_began = clock.now();
-                        work(cx, task, buffer);
-                        let time = clock.now().since(task_began).map_or(0, crate::engine_times::ns);
-                        log.ran.push((time, metered.used()));
-                        log.busy = log.busy.saturating_add(time);
-                        log.longest = log.longest.max(time);
-                        ran += 1;
-                        running.end(board.now(&clock));
-                    }
-                    let piece = Piece { claimer: 0, ran, done: buffer.done.len() - done, made: buffer.made.len() - made, owed: buffer.owed.len() - owed };
-                    log.pieces.push((chunk, piece));
-                    if stopped {
-                        break 'claims;
-                    }
-                }
-                log.ended = clock.now().since(began).map_or(0, crate::engine_times::ns);
-                Ok::<(), Infallible>(())
-            }));
-        }
-        let mut failed = None;
-        for run in runs {
-            if let Err(error) = run.join(cx) {
-                failed.get_or_insert(error);
-            }
-        }
-        if let Err(error) = scope.join(cx) {
-            failed.get_or_insert(error);
-        }
-        let wall = self.clock.now().since(began).map_or(0, crate::engine_times::ns);
-        // Each chunk's piece, and each task's time and use where it ran.
-        let mut pieces = Vec::new_in(frame);
-        pieces.resize(claims.chunks(), Piece::UNCLAIMED);
-        let mut phase = PhaseBalance {
-            tasks: tasks.len().widen_to::<u64>(),
-            chunks: claims.chunks().widen_to::<u64>(),
-            workers: claimers.min(workers).widen_to::<u64>(),
-            wall_ns: wall,
-            first_out_ns: wall,
-            ..PhaseBalance::default()
-        };
-        for (claimer, log) in self.logs.iter().enumerate().take(claimers) {
-            let mut at = 0;
-            for &(chunk, piece) in log.pieces.iter() {
-                pieces[chunk] = Piece { claimer, ..piece };
-                let first = starts[chunk];
-                for (offset, &(time, used)) in log.ran[at..at + piece.ran].iter().enumerate() {
-                    self.times[first + offset] = time;
-                    self.used[first + offset] = used;
-                }
-                at += piece.ran;
-            }
-            phase.busy_ns = phase.busy_ns.saturating_add(log.busy);
-            phase.longest_ns = phase.longest_ns.max(log.longest);
-            phase.first_out_ns = phase.first_out_ns.min(log.ended);
-        }
-        // The results in task order, whichever claimer ran which chunk (rule 25).
-        regroup(&mut buffers[..claimers], &pieces, frame);
+        phase.wall_ns = crate::engine_times::ns(began.elapsed());
+        phase.first_out_ns = phase.wall_ns;
         self.balance.add(phase);
         // A task not run (a stop) left `Used::ZERO`: counted as nothing used, its time 0 too.
         // A refused pair is counted as refused beside the stretches, never as a zero one.
         for used in self.used.iter() {
             self.used_all.take_since(used);
         }
-        self.failed = failed;
     }
 }

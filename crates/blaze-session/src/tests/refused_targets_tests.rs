@@ -4,7 +4,7 @@
 
 use blaze_report::frame::words::{Area, wording};
 
-use super::{Io, Limits, SimWorld, check, stdout, write};
+use super::{check, write};
 
 /// A virtual workspace of two members. `a` has `src/lib.rs`, a test found by its file
 /// (`tests/a.rs`), and a `[[test]]` table `gone` with no `path`, whose inferred root
@@ -26,15 +26,16 @@ use super::{Io, Limits, SimWorld, check, stdout, write};
 #[test]
 fn a_refused_test_target_is_one_finding_and_the_rest_is_checked() {
     assert!(wording(Area::Cli, crate::units::TARGET_REFUSED).is_some(), "the rule has no words in WORDINGS");
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
-    write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[test]]\nname = \"gone\"\n");
-    write(&io, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
-    write(&io, "a/tests/a.rs", "use a::nope;\n#[test]\nfn one() {\n    let _one: u8 = a::f();\n}\n");
-    write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n");
-    write(&io, "b/src/lib.rs", "use a::g;\nuse a::f;\npub fn h() -> u8 {\n    f()\n}\n");
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checkout = tempfile::tempdir_in(".").expect("test checkout");
+    let root = &checkout.path().join("ws");
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
+    write(root, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[test]]\nname = \"gone\"\n");
+    write(root, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
+    write(root, "a/tests/a.rs", "use a::nope;\n#[test]\nfn one() {\n    let _one: u8 = a::f();\n}\n");
+    write(root, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n");
+    write(root, "b/src/lib.rs", "use a::g;\nuse a::f;\npub fn h() -> u8 {\n    f()\n}\n");
+    let checked = check(root);
+    let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert_eq!(out.matches("error[target-refused]").count(), 1, "{out}\n{}", checked.profile);
     assert!(out.contains("a/Cargo.toml:6:"), "the finding is on the `[[test]]` table's line:\n{out}");
@@ -59,14 +60,15 @@ fn a_refused_test_target_is_one_finding_and_the_rest_is_checked() {
 /// lookup in the listing refuses the target, printing `error[target-refused]` and no import line.
 #[test]
 fn an_explicit_test_path_is_rooted_at_that_file() {
-    let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"tests\"]\nresolver = \"2\"\n");
-    write(&io, "tests/Cargo.toml", "[package]\nname = \"core_tester\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n[[test]]\nname = \"integration_tests\"\npath = \"integration/mod.rs\"\n");
-    write(&io, "tests/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
-    write(&io, "tests/integration/mod.rs", "use core_tester::nope;\nmod helper;\n#[test]\nfn one() {\n    let _one: u8 = helper::g();\n}\n");
-    write(&io, "tests/integration/helper.rs", "pub fn g() -> u8 {\n    core_tester::f()\n}\n");
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checkout = tempfile::tempdir_in(".").expect("test checkout");
+    let root = &checkout.path().join("ws");
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"tests\"]\nresolver = \"2\"\n");
+    write(root, "tests/Cargo.toml", "[package]\nname = \"core_tester\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n[[test]]\nname = \"integration_tests\"\npath = \"integration/mod.rs\"\n");
+    write(root, "tests/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
+    write(root, "tests/integration/mod.rs", "use core_tester::nope;\nmod helper;\n#[test]\nfn one() {\n    let _one: u8 = helper::g();\n}\n");
+    write(root, "tests/integration/helper.rs", "pub fn g() -> u8 {\n    core_tester::f()\n}\n");
+    let checked = check(root);
+    let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert!(!out.contains("error[target-refused]"), "an explicit path is the root, not looked up in a listing:\n{out}");
     assert!(out.contains("tests/integration/mod.rs:1:"), "the test's root is checked:\n{out}");
@@ -85,14 +87,15 @@ fn an_explicit_test_path_is_rooted_at_that_file() {
 /// `error[manifest-not-read]` on `c/Cargo.toml` and never reaches the bench.
 #[test]
 fn a_bench_only_member_is_checked() {
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"c\"]\nresolver = \"2\"\n");
-    write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
-    write(&io, "c/Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n\n[[bench]]\nname = \"b\"\nharness = false\n");
-    write(&io, "c/benches/b.rs", "use a::nope;\nfn main() {\n    let _one: u8 = a::f();\n}\n");
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checkout = tempfile::tempdir_in(".").expect("test checkout");
+    let root = &checkout.path().join("ws");
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"c\"]\nresolver = \"2\"\n");
+    write(root, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(root, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
+    write(root, "c/Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n\n[[bench]]\nname = \"b\"\nharness = false\n");
+    write(root, "c/benches/b.rs", "use a::nope;\nfn main() {\n    let _one: u8 = a::f();\n}\n");
+    let checked = check(root);
+    let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert!(!out.contains("has no target"), "a bench is a target:\n{out}");
     assert!(!out.contains("error[manifest-not-read]") && !out.contains("error[target-refused]"), "{out}");

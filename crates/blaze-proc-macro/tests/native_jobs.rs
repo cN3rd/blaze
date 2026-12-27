@@ -120,18 +120,7 @@ fn run_once(name: &str, workers: Option<u32>) -> (std::string::String, Option<(s
         seen: blaze_expand::seen::SeenRoot::Package,
         macos_min: "11.0",
     };
-    let io = bstd::io::Io::native(bstd::io::NativeWorld {
-        root: Path::new("/"),
-        threads: 1,
-        env: bstd::env::Vars::given(Default::default()),
-        args: bstd::args::ArgList::given(Default::default()),
-        host_name: Default::default(),
-        seed: Some(0),
-        above: 0,
-        limits: bstd::io::Limits::USUAL,
-    })
-    .unwrap_or_else(|e| panic!("native root world: {e:?}"));
-    let fs_root = io.need_fs().unwrap_or_else(|e| panic!("fs: {e:?}")).root();
+    let fs_root = Path::new("/");
     let script = NativeScript {
         // A test's run: no record is kept, so any key names its trees.
         key: blaze_ids::ContentId([7; 32]),

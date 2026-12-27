@@ -3391,7 +3391,7 @@ mod tests {
     use blaze_scope::resolve::{CrateInput, SourceTexts, aligned, resolve_crates};
     use blaze_surface::Edition;
     use blaze_unit_graph::{Implicit, Prelude, StdIs};
-    use bstd::mem::Frame;
+    use blaze_mem::Frame;
 
     use super::{
         Decoded, Erased, ItemKey, ItemsRecordError, Load, LoadedExpansion, Log, MOST_ERRORS,
@@ -3475,7 +3475,7 @@ mod tests {
                 )
             }
         }
-        let frame = crate::must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "source test");
+        let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "source test");
         let erased = Erased::new(&frame);
         let bump = erased.bump();
         let alloc = bump.alloc();
@@ -3525,7 +3525,7 @@ mod tests {
 
     #[test]
     fn trait_headers_memoize_nested_scans_including_absence() {
-        let frame = crate::must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "reader");
+        let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "reader");
         let erased = Erased::new(&frame);
         let alloc = erased.bump().alloc();
         let load = FastLoad {
@@ -3565,7 +3565,7 @@ mod tests {
                 names_calls: Cell::new(0), items_calls: Cell::new(0),
             };
             for stretch in 0..3 {
-                let frame = crate::must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "stretch");
+                let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "stretch");
                 let view = &*frame.alloc(TableSet::lent(&shelf, g));
                 let log = frame.alloc(Log::new(&["lib"], g));
                 let records = frame.alloc(Records::new(&keys, &load, log, &frame, g));
@@ -3606,7 +3606,7 @@ mod tests {
         }
 
         let g = blaze_own::testing::heap().alloc();
-        let frame = crate::must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "test frame");
+        let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "test frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let inputs = [CrateInput {
@@ -3652,7 +3652,7 @@ mod tests {
     #[test]
     fn names_verified_and_proc_macro_fast_paths_skip_recheck_and_items_open() {
         let g = blaze_own::testing::heap().alloc();
-        let frame = crate::must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "test frame");
+        let frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "test frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let plain = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
@@ -3703,7 +3703,7 @@ mod tests {
         let root0 = solved.crates()[0].root;
         // Fast path: `names_verified` and `proc_macro` provided.
         let fast_pm = {
-            let fast_frame = crate::must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "fast frame");
+            let fast_frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "fast frame");
             let swapped = [keys[1], keys[0]];
             let fast_load = FastLoad { names_bytes: &names_bytes, proofs: &proofs, items_bytes: &items_bytes, proc_macros: &proc_macros, use_fast: true, names_calls: Cell::new(0), items_calls: Cell::new(0) };
             let fast_log = fast_frame.alloc(Log::new(&crate_names, g));
@@ -3736,7 +3736,7 @@ mod tests {
 
         // Fallback path: default `None` for both hooks matches byte-for-byte.
         {
-            let slow_frame = crate::must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "slow frame");
+            let slow_frame = crate::must_ok(Frame::with_reserve(1 << 20, blaze_mem::Tag::Other), "slow frame");
             let slow_load = FastLoad { names_bytes: &names_bytes, proofs: &proofs, items_bytes: &items_bytes, proc_macros: &proc_macros, use_fast: false, names_calls: Cell::new(0), items_calls: Cell::new(0) };
             let slow_log = slow_frame.alloc(Log::new(&crate_names, g));
             let slow = slow_frame.alloc(Records::new(&keys, &slow_load, slow_log, &slow_frame, g));

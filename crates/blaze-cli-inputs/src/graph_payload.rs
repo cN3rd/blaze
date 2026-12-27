@@ -120,7 +120,7 @@ mod tests {
     fn a_payload_reads_back_its_graph_and_list() {
         let (graph, list) = (b"graph bytes".as_slice(), b"list".as_slice());
         // The test's one frame, made at its top: its memory is the OS's, not the global heap.
-        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
+        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
         let erased = blaze_own::Erased::new(&frame);
         let joined = join(graph, list, erased.handle());
         let read = sections(&joined).unwrap_or_else(|e| panic!("{e}"));
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn rejects_previous_magic() {
         let (graph, list) = (b"graph bytes".as_slice(), b"list".as_slice());
-        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
+        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
         let erased = blaze_own::Erased::new(&frame);
         let mut joined = join(graph, list, erased.handle());
         assert!(sections(&joined).is_ok(), "control: current BZG3 payload opens");

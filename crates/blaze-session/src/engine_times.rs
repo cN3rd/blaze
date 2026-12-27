@@ -35,7 +35,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use blaze_drive::Name;
 use blaze_engine::{Phase, STAGES, SVec, Stage};
 use blaze_own::SharedAlloc;
-use bstd::int::{Int as _, idx};
+use blaze_int::{Int as _, idx};
 
 use crate::util::{adjacent_runs, metric};
 
@@ -122,8 +122,8 @@ pub struct WorkerBounds {
 }
 
 impl WorkerBounds {
-    pub fn start<'b>(&'b self, clock: &'b bstd::clock::Clock) -> WorkerSpan<'b> {
-        self.first.fetch_min(ns(clock.now().since_start()), Ordering::Relaxed);
+    pub fn start<'b>(&'b self, clock: &'b std::time::Instant) -> WorkerSpan<'b> {
+        self.first.fetch_min(ns(clock.elapsed()), Ordering::Relaxed);
         WorkerSpan { bounds: self, clock }
     }
 
@@ -136,12 +136,12 @@ impl WorkerBounds {
 
 pub struct WorkerSpan<'b> {
     bounds: &'b WorkerBounds,
-    clock: &'b bstd::clock::Clock,
+    clock: &'b std::time::Instant,
 }
 
 impl Drop for WorkerSpan<'_> {
     fn drop(&mut self) {
-        self.bounds.last.fetch_max(ns(self.clock.now().since_start()), Ordering::Relaxed);
+        self.bounds.last.fetch_max(ns(self.clock.elapsed()), Ordering::Relaxed);
     }
 }
 

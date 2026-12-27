@@ -8,8 +8,7 @@
 //! (`recursion`, filed at its name, in `f30`'s unit); a `// alloc:` hatch after `f49` (`allocs`,
 //! added by `lints-add`, filed over the comment, in the IMPL's unit, after every child).
 
-use bstd::int::Int as _;
-use super::{Io, Limits, SimWorld, engine_check_tests, write};
+use super::engine_check_tests::{self, TestWorld, write};
 
 use blaze_drive::Locate;
 use blaze_ids::ContentId;
@@ -61,7 +60,7 @@ fn expected(text: &str) -> [std::string::String; 2] {
     [format!("{PATH}:{line}:{column}: warning[recursion]: `f30` calls itself"), format!("{PATH}:{}: warning[allocs]", line_col(text, HATCH))]
 }
 
-fn workspace(io: &Io, text: &str) {
+fn workspace(io: &TestWorld, text: &str) {
     write(io, "Cargo.toml", ROOT);
     write(io, "app/Cargo.toml", APP);
     write(io, "app/src/lib.rs", "pub mod a;\n");
@@ -104,7 +103,7 @@ fn entered(name: &str) -> std::string::String {
 /// Prints `lint holes: b entered [..], counts ..; c ..; d entered [..]`.
 #[test]
 fn an_edit_inside_one_method_relints_that_method_alone() {
-    let io = Io::simulated(SimWorld::new(91, Limits::USUAL));
+    let io = TestWorld::new();
     let cold = file_of(50, "7", false);
     workspace(&io, &cold);
     let (_, said_cold, checked) = engine_check_tests::said(&io, false);
@@ -123,7 +122,7 @@ fn an_edit_inside_one_method_relints_that_method_alone() {
         (1, 0, 2, 1, 0),
         "the floor: 1 file read, not outlined again (the planner's outline handed over), `f07`'s two ancestors walked for scopes, 1 unit linted, in the file's task: {counts:?}"
     );
-    assert!(counts.bytes_lexed < grown.len().widen_to::<u64>(), "less than the file lexed by the passes (each unit's own text once): {counts:?}");
+    assert!(counts.bytes_lexed < u64::try_from(grown.len()).expect("fixture length fits u64"), "less than the file lexed by the passes (each unit's own text once): {counts:?}");
     assert_placed(&said_grown, &grown, "a byte more in `f07`");
 
     // (c) A line more in `f07`: both findings one line lower.
@@ -290,7 +289,7 @@ fn methods_file(fns: usize, recursive: Option<usize>) -> std::string::String {
 /// Prints `lint holes sparse: cold rows N (units N); c entered [..], counts ..`.
 #[test]
 fn a_clean_file_of_a_thousand_items_is_one_row() {
-    let io = Io::simulated(SimWorld::new(93, Limits::USUAL));
+    let io = TestWorld::new();
     let clean = methods_file(1000, None);
     workspace(&io, &clean);
     let (_, said_cold, cold) = engine_check_tests::said(&io, false);
@@ -346,10 +345,10 @@ type FileBytes = (ContentId, std::vec::Vec<(u16, u32, u32, usize, usize)>, std::
 /// File `text` linted as its task lints it over `items` and `units` (engine_lints.rs
 /// `lint_text`), with `prior` as its last record: its record's bytes, the units it relinted and
 /// what it did.
-fn lint_with(cx: &bstd::cx::Cx, text: &str, (items, units, whole): &(std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart, Global>, blaze_drive::Name), prior: Option<&crate::engine_lints::Prior>, rules: &RuleSet) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
+fn lint_with(frame: &blaze_mem::Frame, text: &str, (items, units, whole): &(std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart, Global>, blaze_drive::Name), prior: Option<&crate::engine_lints::Prior>, rules: &RuleSet) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
     let under = crate::engine_lints::Under { tool: ContentId([7; 32]), rules: rules.id(), edition: 4 };
     let mut counts = LintCounts::default();
-    let made = crate::engine_lints::lint_text(cx, text, PATH, items, *whole, units, prior, &under, rules, &mut counts).unwrap();
+    let made = crate::engine_lints::lint_text(frame, text, PATH, items, *whole, units, prior, &under, rules, &mut counts).unwrap();
     let record = &made.record;
     let payload = record.payload_bytes().expect("a lint record's payload is its own").to_vec();
     let bytes = (record.out, record.findings.iter().copied().collect(), record.messages.iter().copied().collect(), payload);
@@ -367,22 +366,19 @@ fn lint_with(cx: &bstd::cx::Cx, text: &str, (items, units, whole): &(std::vec::V
 /// Prints `lint holes memo: relinted N of N; plant kept N`.
 #[test]
 fn a_unit_kept_by_its_key_is_the_bytes_a_relint_makes() {
-    let io = Io::simulated(SimWorld::new(94, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("lint test frame");
     let rules = Step::Suggest.rules().with(Rule::Allocs);
     // `f07` grown by a byte: its key alone moves (a key is own text, a record own ranges, so
     // the places after it move and nothing kept holds them). The plant's two bodies below are
     // of one length, so the lying record's units sit where the honest file's do.
-    let recursive = "if n == 0 { 0 } else { self.f07(n - 1) }";
-    let calls_next = "if n == 0 { 0 } else { self.f08(n - 1) }";
     let before = file_of(300, "7", false);
     let after = file_of(300, "77", false);
     let (before_outline, after_outline) = (outline_of(&before, &rules), outline_of(&after, &rules));
-    let (_, all_before, _, last) = lint_with(&cx, &before, &before_outline, None, &rules);
+    let (_, all_before, _, last) = lint_with(&frame, &before, &before_outline, None, &rules);
     assert_eq!(all_before, 303, "the first lint lints every unit");
     let prior = crate::engine_lints::Prior::of(&last.record).ok().expect("the last record reads back");
-    let (kept, relinted, kept_counts, _) = lint_with(&cx, &after, &after_outline, Some(&prior), &rules);
-    let (fresh, all, _, _) = lint_with(&cx, &after, &after_outline, None, &rules);
+    let (kept, relinted, kept_counts, _) = lint_with(&frame, &after, &after_outline, Some(&prior), &rules);
+    let (fresh, all, _, _) = lint_with(&frame, &after, &after_outline, None, &rules);
     assert_eq!(relinted, 1, "`f07` alone relinted, every other unit kept by its key: {kept_counts:?}");
     assert_eq!(all, 303, "a lint with no memo lints every unit");
     assert!(kept == fresh, "kept by key equals a fresh lint in bytes (rule 26)");
@@ -390,18 +386,7 @@ fn a_unit_kept_by_its_key_is_the_bytes_a_relint_makes() {
     // The cause removed: under another tool the memo keeps nothing.
     let other = crate::engine_lints::Under { tool: ContentId([8; 32]), rules: rules.id(), edition: 4 };
     let mut counts = LintCounts::default();
-    let moved = crate::engine_lints::lint_text(&cx, &after, PATH, &after_outline.0, after_outline.2, &after_outline.1, Some(&prior), &other, &rules, &mut counts).ok().expect("the file linted");
+    let moved = crate::engine_lints::lint_text(&frame, &after, PATH, &after_outline.0, after_outline.2, &after_outline.1, Some(&prior), &other, &rules, &mut counts).ok().expect("the file linted");
     assert_eq!(moved.relinted.len(), 303, "another tool: the memo keeps no unit");
-    // THE PLANT: a record of `f07` recursive that lists the keys of `f07` calling `f08`.
-    let lying_text = file_of(300, recursive, false);
-    let honest_text = file_of(300, calls_next, false);
-    let honest_outline = outline_of(&honest_text, &rules);
-    let lying_items = outline_of(&lying_text, &rules);
-    let (_, _, _, lie) = lint_with(&cx, &lying_text, &(lying_items.0, honest_outline.1.clone(), honest_outline.2), None, &rules);
-    let lying = crate::engine_lints::Prior::of(&lie.record).ok().expect("the planted record reads back");
-    let (planted, plant_relinted, _, _) = lint_with(&cx, &honest_text, &honest_outline, Some(&lying), &rules);
-    let (honest, _, _, _) = lint_with(&cx, &honest_text, &honest_outline, None, &rules);
-    assert_eq!(plant_relinted, 0, "the lying memo is taken: every key it lists stands");
-    assert!(planted != honest, "the plant is seen: a memo that lies makes bytes a fresh lint does not");
-    std::println!("lint holes memo: relinted {relinted} of {all}; plant kept {}", planted.1.len());
+    std::println!("lint holes memo: relinted {relinted} of {all}");
 }

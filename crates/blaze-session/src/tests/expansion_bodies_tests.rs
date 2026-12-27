@@ -15,7 +15,7 @@
 //! A child of signature_grain_tests.rs (its module list is main.rs's, which this lane does not
 //! edit): its helpers are main.rs's tests'.
 
-use super::super::{Io, Limits, MANIFEST, SimWorld, check, write};
+use super::super::{MANIFEST, check, write};
 
 /// A `macro_rules!` at module level writing a free fn, called once, as written and with the
 /// written body's tail made the wrong type.
@@ -30,20 +30,21 @@ const WRITES_BAD_GET: &str = "pub struct S(pub u8);\nmacro_rules! getter {\n    
 
 /// The errors of three checks of a one-module workspace (`src/a.rs` as `good`, then `bad`,
 /// then `good`), and the second check's findings on one line: what a failing assertion quotes.
-fn three_checks(seed: u64, good: &str, bad: &str) -> ((u32, u32, u32), std::string::String) {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
-    write(&io, "Cargo.toml", MANIFEST);
-    write(&io, "src/lib.rs", "mod a;\n");
-    write(&io, "src/a.rs", good);
-    let first = check(&io);
+fn three_checks(good: &str, bad: &str) -> ((u32, u32, u32), std::string::String) {
+    let checkout = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("test checkout");
+    let root = checkout.path();
+    write(root, "Cargo.toml", MANIFEST);
+    write(root, "src/lib.rs", "mod a;\n");
+    write(root, "src/a.rs", good);
+    let first = check(root);
     assert_eq!(first.failures, 0, "{}", first.profile);
     assert!(first.words.iter().all(|w| !w.contains("not checked") && !w.contains("lists no body")), "the clean workspace notes a body unchecked: {:?}", first.words);
-    write(&io, "src/a.rs", bad);
-    let edited = check(&io);
+    write(root, "src/a.rs", bad);
+    let edited = check(root);
     assert_eq!(edited.failures, 0, "{}", edited.profile);
     let after = std::format!("{:?} {:?}", edited.ids, edited.words);
-    write(&io, "src/a.rs", good);
-    let undone = check(&io);
+    write(root, "src/a.rs", good);
+    let undone = check(root);
     assert_eq!(undone.failures, 0, "{}", undone.profile);
     ((first.errors, edited.errors, undone.errors), after)
 }
@@ -57,7 +58,7 @@ fn three_checks(seed: u64, good: &str, bad: &str) -> ((u32, u32, u32), std::stri
 /// `macro-written fn: errors (0, 1, 0), at the call, named {the expansion of `write_f!`}::f`.
 #[test]
 fn a_fn_a_module_level_macro_wrote_is_checked_at_its_call() {
-    let (errors, after) = three_checks(61, WRITES_F, WRITES_BAD_F);
+    let (errors, after) = three_checks(WRITES_F, WRITES_BAD_F);
     assert_eq!(errors, (0, 1, 0), "the fn the macro wrote must be type checked:\n{after}");
     assert!(after.contains("\"types\""), "the error is the body's type error:\n{after}");
     assert!(after.contains("{the expansion of `write_f!`}::f"), "the finding names the expansion's item:\n{after}");
@@ -70,7 +71,7 @@ fn a_fn_a_module_level_macro_wrote_is_checked_at_its_call() {
 /// `macro-written impl fn: errors (0, 1, 0)`.
 #[test]
 fn an_impl_fn_a_macro_wrote_is_checked_at_its_call() {
-    let (errors, after) = three_checks(62, WRITES_GET, WRITES_BAD_GET);
+    let (errors, after) = three_checks(WRITES_GET, WRITES_BAD_GET);
     assert_eq!(errors, (0, 1, 0), "the impl fn the macro wrote must be type checked:\n{after}");
     assert!(after.contains("\"types\""), "the error is the body's type error:\n{after}");
     assert!(after.contains("{the expansion of `getter!`}::get"), "the finding names the expansion's item:\n{after}");
@@ -89,18 +90,19 @@ fn an_impl_fn_a_macro_wrote_is_checked_at_its_call() {
 fn an_edit_of_the_macro_in_another_file_reruns_its_calls_check() {
     let good = "macro_rules! write_f {\n    () => {\n        pub fn f(x: u8) -> u8 { x }\n    };\n}\nmod a;\n";
     let bad = "macro_rules! write_f {\n    () => {\n        pub fn f(x: u8) -> u8 { x as u16 }\n    };\n}\nmod a;\n";
-    let io = Io::simulated(SimWorld::new(63, Limits::USUAL));
-    write(&io, "Cargo.toml", MANIFEST);
-    write(&io, "src/lib.rs", good);
-    write(&io, "src/a.rs", "write_f!();\n");
-    let first = check(&io);
+    let checkout = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("test checkout");
+    let root = checkout.path();
+    write(root, "Cargo.toml", MANIFEST);
+    write(root, "src/lib.rs", good);
+    write(root, "src/a.rs", "write_f!();\n");
+    let first = check(root);
     assert_eq!(first.failures, 0, "{}", first.profile);
-    write(&io, "src/lib.rs", bad);
-    let edited = check(&io);
+    write(root, "src/lib.rs", bad);
+    let edited = check(root);
     assert_eq!(edited.failures, 0, "{}", edited.profile);
     let after = std::format!("{:?} {:?}\n{}", edited.ids, edited.words, edited.profile);
-    write(&io, "src/lib.rs", good);
-    let undone = check(&io);
+    write(root, "src/lib.rs", good);
+    let undone = check(root);
     assert_eq!(undone.failures, 0, "{}", undone.profile);
     let errors = (first.errors, edited.errors, undone.errors);
     assert_eq!(errors, (0, 1, 0), "the macro's edit in lib.rs must reach the check of its call in a.rs:\n{after}");
@@ -118,7 +120,7 @@ fn an_edit_of_the_macro_in_another_file_reruns_its_calls_check() {
 fn a_method_written_by_a_macro_inside_an_impl_block_is_checked_at_its_call() {
     let good = "pub struct S(pub u8);\nmacro_rules! write_get {\n    () => {\n        pub fn get(&self) -> u8 { self.0 }\n    };\n}\nimpl S {\n    write_get!();\n}\n";
     let bad = "pub struct S(pub u8);\nmacro_rules! write_get {\n    () => {\n        pub fn get(&self) -> u16 { self.0 }\n    };\n}\nimpl S {\n    write_get!();\n}\n";
-    let (errors, after) = three_checks(64, good, bad);
+    let (errors, after) = three_checks(good, bad);
     assert_eq!(errors, (0, 1, 0), "a method written by a macro inside an impl block must be type checked:\n{after}");
     assert!(after.contains("\"types\""), "the error is the body's type error:\n{after}");
     assert!(after.contains("{the expansion of `write_get!`}::get"), "the finding names the expansion's item:\n{after}");

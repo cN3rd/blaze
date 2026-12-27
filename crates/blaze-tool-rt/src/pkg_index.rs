@@ -1,37 +1,11 @@
 //! Shared package overlay for the run picker and interactive shell completions.
 
 use blaze_fetch::pkg_index::{MAX_INDEX_BYTES, PkgIndexView};
-use bstd::Cx;
-use bstd::env::Env;
-use bstd::fs::{EntryKind, Fs, FsKind};
-use bstd::mem::{Bytes, Frame};
-use bstd::path::Path;
+use std::fs::{self, File};
+use std::io::Read;
 
 /// Filename of the optional live `BZIX01` package index under the resolved Blaze home.
 pub const PKG_INDEX_NAME: &str = "pkg-index.bzix";
-
-#[derive(Clone, Copy)]
-enum Ignore {
-    PkgIndexEnv,
-    PkgIndexIo,
-    PkgIndexDecode,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::PkgIndexEnv => {
-                "pkg-index-env: home environment unavailable while probing optional pkg-index.bzix; continuing with curated built-in package seed"
-            }
-            Ignore::PkgIndexIo => {
-                "pkg-index-io: optional pkg-index.bzix could not be opened or read; continuing with curated built-in package seed"
-            }
-            Ignore::PkgIndexDecode => {
-                "pkg-index-decode: optional pkg-index.bzix failed BZIX01 verification; ignoring corrupt overlay and continuing with curated built-in package seed"
-            }
-        }
-    }
-}
 
 /// Extracts the package query from a `blaze run` target when it has the `~<query>` form.
 ///
@@ -46,69 +20,26 @@ pub fn parse_tilde_query(raw_dir: &str) -> Option<&str> {
     Some(rest)
 }
 
-/// Loads optional `pkg-index.bzix` from the resolved Blaze home into `frame` if present and within
+/// Loads optional `pkg-index.bzix` from the resolved Blaze home if present and within
 /// [`MAX_INDEX_BYTES`]. Returns `None` when absent or unreadable so callers transparently serve
 /// the curated built-in seed.
-pub fn load_home_pkg_index_bytes<'f>(
-    cx: &Cx,
-    fs: &Fs,
-    env: Option<&Env>,
-    frame: &'f Frame,
-) -> Option<Bytes<'f>> {
-    let home = match crate::home::HomeRoot::from_env(env) {
-        Ok(Some(h)) => h,
-        Ok(None) => return None,
-        Err(err) => {
-            drop(err);
-            return None;
-        }
-    };
-    let blaze_dir = match home.open_dir(cx, fs) {
-        Ok(d) => d,
-        Err(err) => {
-            drop(err);
-            return None;
-        }
-    };
-    let leaf = match Path::new(PKG_INDEX_NAME) {
-        Ok(path) => path,
-        Err(err) => {
-            drop(err);
-            return None;
-        }
-    };
-    let stamp = match blaze_dir.look(cx, &leaf) {
-        Ok(stamp) => stamp,
-        Err(err) if err.kind == FsKind::NotFound => return None,
-        Err(err) => {
-            drop(err);
-            return None;
-        }
-    };
-    if stamp.look.kind != EntryKind::File {
+pub fn load_home_pkg_index_bytes() -> Option<Vec<u8>> {
+    let blaze = crate::cli_util::blaze_home().ok()?;
+    let user = crate::cli_util::user_home().ok()?;
+    let home = crate::home::HomeRoot::resolve(blaze.as_deref(), user.as_deref())?;
+    let path = home.store_dir().join(PKG_INDEX_NAME);
+    let stamp = fs::symlink_metadata(&path).ok()?;
+    if !stamp.is_file() {
         return None;
     }
-    let len = match usize::try_from(stamp.look.len) {
+    let len = match usize::try_from(stamp.len()) {
         Ok(len) if len <= MAX_INDEX_BYTES => len,
         Ok(_) | Err(_) => return None,
     };
-    let mut raw = Bytes::new_in(frame, "pkg-index.bzix read");
-    // Read one extra byte to detect growth without allocating for an unbounded replacement.
-    match blaze_dir.read_range_confined(cx, &leaf, 0, len.checked_add(1)?, &mut raw) {
-        Ok(read) if read == len && raw.len() == len => match blaze_dir.look(cx, &leaf) {
-            Ok(after) => (after == stamp).then_some(raw),
-            Err(err) => {
-                drop(err);
-                None
-            }
-        },
-        Ok(_) => None,
-        Err(err) if err.kind == FsKind::NotFound => None,
-        Err(err) => {
-            drop(err);
-            None
-        }
-    }
+    let mut raw = Vec::new();
+    File::open(&path).ok()?.take((len + 1) as u64).read_to_end(&mut raw).ok()?;
+    let after = fs::symlink_metadata(&path).ok()?;
+    (raw.len() == len && after.len() == stamp.len() && after.modified().ok() == stamp.modified().ok()).then_some(raw)
 }
 
 /// Verifies `bytes` as a `BZIX01` package index view once (Rule 74), logging and ignoring any

@@ -620,12 +620,13 @@ fn sidecar_dst_zero_false_negatives_across_cuts_faults_and_compactions() {
             let do_cut = tape.int_in(0..=3u32, "cut_coin") == 0;
             let committed = {
                 // Only the commit may be cut, never the following compaction or seal.
-                let mut writer = bstd::safety::ScopeGuard::new(&mut w, |writer| writer.cut(None));
                 if do_cut {
                     let after = tape.int_in(0..=14u32, "cut_after");
-                    writer.cut(Some(Cut::After(after)));
+                    w.cut(Some(Cut::After(after)));
                 }
-                writer.commit_with(&[])
+                let result = w.commit_with(&[]);
+                w.cut(None);
+                result
             };
             let cut_hit = match committed {
                 Ok(_) => {

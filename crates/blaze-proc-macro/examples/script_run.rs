@@ -32,15 +32,18 @@ const KNOWN: &[Known] = &[Known {
     needs: &["core", "std"],
 }];
 
-fn main() -> bstd::entry::Exit {
-    bstd::entry::run_with(bstd::entry::Os::process(), run_script_example)
+fn main() -> std::process::ExitCode {
+    match run_script_example() {
+        Ok(code) => std::process::ExitCode::from(code),
+        Err(error) => { eprintln!("{error}"); std::process::ExitCode::FAILURE }
+    }
 }
 
-fn run_script_example(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status, String> {
+fn run_script_example() -> Result<u8, String> {
     let args: Vec<String> = std::env::args().collect();
     let [_, store, module, folder, name, version] = &args[..] else {
         eprintln!("usage: script_run <store> <script.bin> <package folder> <name> <version>");
-        return Ok(bstd::entry::Status(2));
+        return Ok(2);
     };
     let frame = blaze_mem::Frame::with_reserve(1 << 36, blaze_mem::Tag::Usercode).map_err(|e| format!("entry frame: {e}"))?;
     let erased = blaze_own::Erased::new(&frame);
@@ -70,12 +73,12 @@ fn run_script_example(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry
         spawn_setting: Arc::new(blaze_proc_macro::fact_pins::command_spawn_setting(TARGET, alloc).map_err(|e| e.to_string())?),
         deps: Arc::new(blaze_proc_macro::script_sandbox::dep_mount::DepViews::none()),
     });
-    let fs_root = blaze_proc_macro::record::open_fs_root_from_io(cx, &io, "/").map_err(|e| e.to_string())?;
+    let fs_root = std::path::PathBuf::from("/");
     let runtime = ScriptRuntime::new(Path::new(store), fs_root).map_err(|e| format!("the script runtime: {e}"))?;
     let started = Instant::now();
     let loaded = runtime.load(&script.package, &binary).map_err(|e| e.to_string())?;
     println!("load {:?} (staged now: {})", started.elapsed(), loaded.compiled);
-    let mut status = bstd::entry::Status::OK;
+    let mut status = 0;
     for pass in ["first", "second"] {
         let started = Instant::now();
         match runtime.run(&loaded, Arc::clone(&script), &env, alloc) {
@@ -107,7 +110,7 @@ fn run_script_example(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry
             }
             Err(error) => {
                 println!("{pass}: {error}");
-                status = bstd::entry::Status::FAILED;
+                status = 1;
             }
         }
     }

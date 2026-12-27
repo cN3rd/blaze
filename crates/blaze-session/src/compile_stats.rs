@@ -455,7 +455,7 @@ pub fn format_top_fn_tables(out: &mut impl fmt::Write, top: &CompileTopStats) ->
 #[cfg(test)]
 mod tests {
     use blaze_own::Erased;
-    use bstd::mem::Frame;
+    use blaze_mem::{Frame, Tag};
 
     use super::{
         CompileTopStats, Duration, FnCompileKey, LowerBreakdown, SharedAlloc, String, TOP_FN_LIMIT,
@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn top_fn_tables_render_dominant_lower_subphase() -> core::fmt::Result {
-        let Ok(frame) = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other) else {
+        let Ok(frame) = Frame::with_reserve(1 << 20, Tag::Other) else {
             panic!("could not reserve a frame for the table test");
         };
         let erased = Erased::new(&frame);

@@ -8,7 +8,8 @@
 //! by name. `down` does; `up` does not. The dependency `dep` (excluded from the members, reached
 //! by path) holds the same `down`: linted, it would be a second finding.
 
-use super::{Checked, Io, Limits, SimWorld, View, check, check_opts, engine_check_tests, fix, stdout, write};
+use super::{Checked, View, check, check_opts, engine_check_tests, fix, write};
+use super::engine_check_tests::TestWorld;
 
 /// The workspace root: one member, `app`; `dep` outside the members; the `suggest` step.
 const LINTED: &str = "[workspace]\nmembers = [\"app\"]\nexclude = [\"dep\"]\nresolver = \"2\"\n\n[workspace.metadata.blaze]\nlints = \"suggest\"\n";
@@ -21,16 +22,17 @@ const OTHER: &str = "pub fn up(n: u8) -> u8 {\n    n\n}\n";
 /// `OTHER` edited inside its one item, its length kept: that unit's key alone moves.
 const OTHER_EDITED: &str = "pub fn up(n: u8) -> u8 {\n    7\n}\n";
 
-fn workspace(seed: u64, root: &str) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
-    write(&io, "Cargo.toml", root);
-    write(&io, "app/Cargo.toml", APP);
-    write(&io, "app/src/lib.rs", "pub mod a;\npub mod b;\n");
-    write(&io, "app/src/a.rs", RECURSIVE);
-    write(&io, "app/src/b.rs", OTHER);
-    write(&io, "dep/Cargo.toml", DEP);
-    write(&io, "dep/src/lib.rs", RECURSIVE);
-    io
+fn workspace(manifest: &str) -> TestWorld {
+    let world = TestWorld::new();
+    let root = world.root();
+    write(root, "Cargo.toml", manifest);
+    write(root, "app/Cargo.toml", APP);
+    write(root, "app/src/lib.rs", "pub mod a;\npub mod b;\n");
+    write(root, "app/src/a.rs", RECURSIVE);
+    write(root, "app/src/b.rs", OTHER);
+    write(root, "dep/Cargo.toml", DEP);
+    write(root, "dep/src/lib.rs", RECURSIVE);
+    world
 }
 
 /// How many of `checked`'s findings are `recursion`'s, by their words (blaze-lint message.rs:
@@ -49,16 +51,16 @@ fn recursions(checked: &Checked) -> usize {
 /// Prints `lints: one recursion warning at app/src/a.rs:1:8, 0 errors, status Some(..) as unlinted`.
 #[test]
 fn a_member_item_trips_a_rule_and_check_prints_it_as_a_warning() {
-    let io = workspace(41, LINTED);
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checkout = workspace(LINTED);
+    let checked = check(checkout.root());
+    let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert_eq!(recursions(&checked), 1, "one finding, `down` in app/src/a.rs:\n{:?}\n{out}", checked.ids);
     assert!(out.contains("app/src/a.rs:1:8: warning[recursion]: `down` calls itself (at `down`)"), "the finding is placed at the function's name, naming the call:\n{out}");
     assert!(out.contains("recursion"), "the finding is named by its rule:\n{out}");
     assert_eq!(checked.errors, 0, "a lint is advice, never an error:\n{out}");
-    let plain = workspace(41, UNLINTED);
-    let unlinted = check(&plain);
+    let plain = workspace(UNLINTED);
+    let unlinted = check(plain.root());
     // engine_lints.rs `plan`: one `Lint` task a FILE of each outline WHATEVER the step's rule set
     // (a file's marks may add rules the plan cannot see), so no step named still enters the
     // tasks of `app`'s 3 files (its 7 lint units listed in their records, no row a unit); they
@@ -73,16 +75,17 @@ fn a_member_item_trips_a_rule_and_check_prints_it_as_a_warning() {
 /// Prints `lints: cold made N, repeat made 0, other item's edit made 1`.
 #[test]
 fn a_repeat_lints_nothing_and_an_edit_relints_its_unit_alone() {
-    let io = workspace(42, LINTED);
-    let cold = check(&io);
+    let checkout = workspace(LINTED);
+    let root = checkout.root();
+    let cold = check(root);
     assert_eq!(cold.failures, 0, "{}", cold.profile);
     let cold_made = cold.entered(blaze_engine::Stage::Lints);
     assert!(cold_made > 0, "the cold check lints:\n{}", cold.profile);
-    let repeat = check(&io);
+    let repeat = check(root);
     assert_eq!(repeat.entered(blaze_engine::Stage::Lints), 0, "an unchanged repeat runs no lint task:\n{}", repeat.profile);
     assert_eq!(recursions(&repeat), 1, "the repeat prints the finding from its record: {:?}", repeat.ids);
-    write(&io, "app/src/b.rs", OTHER_EDITED);
-    let edited = check(&io);
+    write(root, "app/src/b.rs", OTHER_EDITED);
+    let edited = check(root);
     assert_eq!(edited.entered(blaze_engine::Stage::Lints), 1, "an edit of `up` relints `up` alone:\n{}", edited.profile);
     assert_eq!(recursions(&edited), 1, "`down`'s finding stands: {:?}", edited.ids);
     std::println!("lints: cold made {cold_made}, repeat made 0, other item's edit made 1");
@@ -93,9 +96,9 @@ fn a_repeat_lints_nothing_and_an_edit_relints_its_unit_alone() {
 /// `lints: nothing printed in dep/src/lib.rs`.
 #[test]
 fn a_dependency_is_not_linted() {
-    let io = workspace(43, LINTED);
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checkout = workspace(LINTED);
+    let checked = check(checkout.root());
+    let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert!(!out.contains("dep/src/lib.rs"), "a dependency's item was linted:\n{out}");
     assert_eq!(recursions(&checked), 1, "the member's finding alone: {:?}", checked.ids);
@@ -109,18 +112,12 @@ fn a_dependency_is_not_linted() {
 /// `Stage::Lints` while reusing standing `Heads` and `Bodies` (0 re-entered).
 #[test]
 fn skip_lints_omits_stage_lints_and_never_certifies_for_blaze_check() {
-    let io = workspace(44, LINTED);
+    let checkout = workspace(LINTED);
+    let root = checkout.root();
     let check_with_skip = |skip_lints: bool| {
-        check_opts::<fix::Atomic>(
-            &io,
-            &|| {
-                let mut opts = engine_check_tests::opts(&io, 2, false);
-                opts.skip_lints = skip_lints;
-                opts
-            },
-            View::Person,
-            None,
-        )
+        let mut opts = engine_check_tests::opts(&checkout, 2, false);
+        opts.skip_lints = skip_lints;
+        super::check_with_opts(root, opts, View::Person)
     };
 
     // 1. Cold check with `skip_lints = true` (as `check_for_start` runs): 0 Stage::Lints tasks!

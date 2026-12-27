@@ -21,7 +21,7 @@ use super::{
 };
 
 fn test_frame() -> Frame {
-    Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("a test frame")
+    Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("a test frame")
 }
 
 fn id(byte: u8) -> ContentId {

@@ -683,8 +683,8 @@ pub struct OutlinedModuleInput<'a> {
     pub path: &'a str,
     pub crate_id: CrateId,
     pub crate_name: &'a str,
-    /// Additional Rust dependency alias names referencing this crate (e.g. `bstd` for `blaze-std`,
-    /// from `CrateList::deps_named`).
+    /// Additional Rust dependency alias names referencing this crate
+    /// (from `CrateList::deps_named`).
     pub crate_aliases: &'a [&'a str],
     pub is_entry_file: bool,
     pub is_crate_root: bool,

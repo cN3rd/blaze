@@ -12,8 +12,8 @@
 //! they finished in, every order the tape draws. CONTROL (rule 23): the planted arrival order
 //! (`MergePlant::Arrival`) is caught by the same oracle.
 
-use super::engine_check_tests::{engine_opts, opts};
-use super::{BUDGET, Io, Limits, Path, Phases, SimWorld, TASK_FRAME, engine_check, functions, write};
+use super::engine_check_tests::{TestWorld, engine_opts, opts, write_world as write};
+use super::{engine_check, functions};
 
 use crate::engine_heads::{HeadJobs, HeadSplit, MergePlant, file_splits, in_split_order};
 use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
@@ -25,8 +25,8 @@ const A: &str = "pub struct A {\n    pub x: u32,\n}\n\npub struct A2 {\n    pub 
 const B: &str = "use crate::a::A;\n\npub struct B {\n    pub a: A,\n    pub y: u32,\n}\n\npub trait Get {\n    fn get(&self) -> u32;\n}\n\nimpl Get for B {\n    fn get(&self) -> u32 {\n        self.a.x + self.y\n    }\n}\n\npub fn b(a: A, y: u32) -> B {\n    B { a, y }\n}\n\npub const TWO: u32 = 2;\n";
 const C: &str = "use crate::a::A;\nuse crate::b::{B, Get, TWO};\n\npub struct C {\n    pub b: B,\n}\n\npub fn sum(a: &A, b: &B) -> u32 {\n    a.x + b.get() * TWO\n}\n\npub fn c(b: B) -> C {\n    C { b }\n}\n\npub fn cx(c: &C) -> u32 {\n    c.b.get()\n}\n";
 
-fn eight_files(seed: u64) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn eight_files(_seed: u64) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "four/Cargo.toml", MANIFEST);
     write(&io, "four/src/lib.rs", &format!("{LIB}pub mod d;\npub mod e;\npub mod f;\npub mod g;\n"));
@@ -41,8 +41,8 @@ fn eight_files(seed: u64) -> Io {
 
 const UNEVEN: [usize; 6] = [1, 1, 40, 3, 3, 2];
 
-fn uneven_files() -> Io {
-    let io = Io::simulated(SimWorld::new(43, Limits::USUAL));
+fn uneven_files() -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "four/Cargo.toml", MANIFEST);
     let mut paths = ["four/src/lib.rs", "four/src/a.rs", "four/src/b.rs", "four/src/c.rs", "four/src/d.rs", "four/src/e.rs"];
@@ -66,7 +66,7 @@ struct Said {
 }
 
 /// One cold request on eight workers, the crate's tasks split as `split` says.
-fn request(io: &Io, split: HeadSplit) -> Said {
+fn request(io: &TestWorld, split: HeadSplit) -> Said {
     let mut o = opts(io, 8, false);
     let g = o.heap.alloc();
     o.head_jobs = HeadJobs { split, ..HeadJobs::RULE };
@@ -76,15 +76,9 @@ fn request(io: &Io, split: HeadSplit) -> Said {
 
 /// Every head row of the stored answer (engine_why.rs `with_kept`): each `Signature` row's out,
 /// defines, read list (each read's cell and digest), findings and failure, hashed by name order.
-fn head_rows(io: &Io, g: blaze_own::Alloc<'static>) -> (blaze_ids::ContentId, u32) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let err = io.need_err().expect("err");
-    let mut phases = Phases::new(io.need_clock().expect("a clock"));
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let judged = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| {
+fn head_rows(io: &TestWorld, g: blaze_own::Alloc<'static>) -> (blaze_ids::ContentId, u32) {
+    let mut err = std::vec::Vec::new();
+    let judged = crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| {
         let mut each = blaze_run::guarded::GuardedVec::new_in(g);
         for (name, row) in kept.answer.rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::Signature) {
             let mut h = blaze_ids::Hasher::new("blaze-cli test: one head row");
@@ -123,7 +117,7 @@ fn split_head_jobs_answer_as_one_job_and_fill_the_workers() {
     assert_eq!(one.checked.seeds.units.split_jobs, one.checked.seeds.units.crate_jobs, "one split a crate under `Jobs(1)`: {:?}", one.checked.seeds.units);
     assert!(eight.checked.seeds.units.split_jobs > one.checked.seeds.units.split_jobs, "`Jobs(8)` cut the crate: {:?}", eight.checked.seeds.units);
     assert_eq!(one.ids, eight.ids, "the findings are the split's to change: {:?} against {:?}", one.ids, eight.ids);
-    assert_eq!(one.checked.status.0, eight.checked.status.0, "the status is the split's to change");
+    assert_eq!(one.checked.status, eight.checked.status, "the status is the split's to change");
     assert_eq!(one.rows, eight.rows, "EQUAL ROWS: every head row's out, defines and read list, one job against eight");
     let (a, b) = (one.checked.seeds.once, eight.checked.seeds.once);
     // Cells and their bytes (a race's second freeze is counted `twice`, so `frozen` may differ).
@@ -156,7 +150,7 @@ fn uneven_head_files_stay_whole_and_answer_as_one_job() {
     let whole = request(&uneven_files(), HeadSplit::Jobs(jobs));
     let u = whole.checked.seeds.units;
     assert_eq!(u.split_files, 0, "files in multiple dispatched splits");
-    assert_eq!(bstd::int::idx(u.most_splits), runs.len(), "actual jobs dispatched for the crate");
+    assert_eq!(u.most_splits as usize, runs.len(), "actual jobs dispatched for the crate");
     assert_eq!(one.rows.1, u32::try_from(tasks).expect("fixture size fits u32"), "one stored Signature per function");
     assert_eq!(whole.rows, one.rows, "all Signature rows equal the one-job answer");
     println!("uneven head files: sizes {sizes:?}, bound {}, {} files in more than one split, {} equal rows", target + largest, u.split_files, whole.rows.1);
@@ -175,8 +169,7 @@ fn the_file_split_count_catches_even_task_cuts() {
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> &'static blaze_own::Heap {
-    let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-    opts(&io, 2, false).heap
+    blaze_own::testing::heap()
 }
 
 /// Some split jobs, each result its split's mark, finishing in the order the tape draws; the

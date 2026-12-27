@@ -9,7 +9,6 @@ use blaze_drive::record::{Listed, write_listed};
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
 use blaze_run::guarded::GuardedVec;
-use bstd::cx::Cx;
 
 use crate::CliError;
 use crate::store::Store;
@@ -19,7 +18,6 @@ pub(crate) fn record_key(bytes: &[u8]) -> Key {
 }
 
 pub(super) fn publish(
-    cx: &Cx,
     store: &mut dyn Store<'_>,
     shard: Key,
     rows: &[(Name, &[u8], Option<Part>)],
@@ -49,7 +47,7 @@ pub(super) fn publish(
         let encoded = write_listed(name, shard.0, shard.0, &[], &listed, trailer, alloc);
         let record = encoded.try_as_slice().map_err(CliError::RecordEncode)?;
         let key = record_key(record);
-        store.put(cx, key, record)?;
+        store.put(key, record)?;
         count = count.saturating_add(1);
         for &(_, member, _) in group {
             filed(member, key);

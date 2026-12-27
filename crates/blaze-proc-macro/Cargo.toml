@@ -30,10 +30,7 @@ parking_lot.workspace = true
 unicode-ident.workspace = true
 unicode-normalization.workspace = true
 ureq = { workspace = true, optional = true }
-# The expansion records' files through the effect layer (`record::OnDir`).
-blaze-std = { path = "../blaze-std", default-features = false }
-# `jobserver.rs`: its named lock (`blaze_core::lock`, taken with a bound where no `Cx` is
-# held: a native run's lease, its drop). Already below blaze-std; no new crate is built.
+# `jobserver.rs`: its named lock (`blaze_core::lock`, taken for a native run's lease).
 blaze-core.workspace = true
 # A build script's environment, outputs, key and compiler answers (`script.rs`); without the
 # runtime too: `module::package_files` walks a path package by its one rule (`served::in_package`).
@@ -54,8 +51,8 @@ blaze-id = { workspace = true, optional = true }
 blaze-record.workspace = true
 # The module record's key, as the bootstrap builder computes it.
 sha2.workspace = true
-# Digests and keys as file names and text (records, the file area, shelf folders). Already below
-# blaze-std; no new crate is built.
+blake3.workspace = true
+# Digests and keys as file names and text (records, the file area, shelf folders).
 const-hex.workspace = true
 # A compiler probe's answer is read into a frame (spawn_route.rs `spawn_probe`).
 blaze-mem.workspace = true
@@ -85,6 +82,10 @@ blaze-paths.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 rustix.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+seccompiler.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

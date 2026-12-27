@@ -236,7 +236,7 @@ pub(crate) trait Zygotes {
         Ok(false)
     }
     /// The specific stop signal observed (default: `By::Interrupt` when unspecified).
-    fn stopped_by(&self) -> Option<bstd::procs::By> {
+    fn stopped_by(&self) -> Option<blaze_core::run_signals::By> {
         None
     }
 }
@@ -304,21 +304,6 @@ pub(crate) enum RunPlant {
     /// Takes a wake's batch in the order it was read and decides the zygote's death at its exit,
     /// before its channel is drained.
     ExitBeforeDrain,
-}
-
-/// Why test_run.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// The kill a due stop asked of the zygote failed; the stop's own cause is returned.
-    KillForDue,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::KillForDue => "kill-for-due: the zygote was due a kill for a cause the runner returns (silent, not ready, channel held), which stops the suite and names the row or test due; the kill's own failure came of that stop, second to it",
-        }
-    }
 }
 
 /// Why the runner stopped the command. Each names the suite and the row or test where there is
@@ -622,8 +607,8 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
     }
 
     /// Which signal triggered termination (`SIGINT` or `SIGTERM`), if observed.
-    pub(crate) fn stopped_by(&self) -> bstd::procs::By {
-        self.zygotes.stopped_by().unwrap_or(bstd::procs::By::Interrupt)
+    pub(crate) fn stopped_by(&self) -> blaze_core::run_signals::By {
+        self.zygotes.stopped_by().unwrap_or(blaze_core::run_signals::By::Interrupt)
     }
 
     /// Stops and reaps only the currently-running children on command termination (SIGINT/SIGTERM),

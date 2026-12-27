@@ -275,7 +275,7 @@ pub(crate) fn try_patch_digest<'snapshot>(
 ) -> Option<BuildScriptPatchOutput> {
     let name = input.crate_name;
     let &(_, _, recipe) = AUDITED_SOURCES.iter().find(|&&(krate, hash, _)| {
-        krate == name && crate::native_facts::matches_hex(hash, digest)
+        krate == name && const_hex::encode(digest) == hash
     })?;
     let entry = PATCH_REGISTRY.iter().find(|entry| {
         entry.kind == PatchKind::BuildScript && entry.crate_name == name && entry.semver.matches(recipe)
@@ -285,7 +285,7 @@ pub(crate) fn try_patch_digest<'snapshot>(
     // change a probe's outcome if its sibling was replaced.
     let verified = |path: &str, hashes: &[&str]| {
         let digest = <[u8; 32]>::from(crate::sha256(sibling(path)?));
-        hashes.iter().any(|hash| crate::native_facts::matches_hex(hash, &digest)).then_some(())
+        hashes.iter().any(|hash| const_hex::encode(digest) == *hash).then_some(())
     };
     if name == "crossbeam-utils" {
         verified("build-common.rs", &[

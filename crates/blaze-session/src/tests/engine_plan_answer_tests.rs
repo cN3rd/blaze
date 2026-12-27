@@ -10,15 +10,15 @@
 //! CONTROL: no proof, so the full path, both ways). A body or signature edit takes the read back;
 //! the stage writes no byte either way.
 
-use super::engine_check_tests::{engine_opts, opts, profile, profile_lines, three_crates};
-use super::{BUDGET, Durable, Io, Limits, Path, SimWorld, TASK_FRAME, engine_check, write};
+use super::engine_check_tests::{TestWorld, engine_opts, opts, profile, profile_lines, three_crates, write_world as write};
+use super::engine_check;
 
 use crate::engine_units::{PLAN_PLANT, PlanPlant, PlanRows, Units};
 
 type Answer = (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked);
 
 /// One request with the plan planted as `plant`.
-fn request(io: &Io, fresh: bool, plant: PlanPlant) -> Answer {
+fn request(io: &TestWorld, fresh: bool, plant: PlanPlant) -> Answer {
     PLAN_PLANT.with(|cell| cell.set(plant));
     let answer = engine_opts(io, opts(io, 2, fresh));
     PLAN_PLANT.with(|cell| cell.set(PlanPlant::Built));
@@ -28,17 +28,15 @@ fn request(io: &Io, fresh: bool, plant: PlanPlant) -> Answer {
 /// The facts two answers must share: the findings, the status, the bodies' notes.
 fn said(answer: &Answer) -> (std::vec::Vec<(std::string::String, std::string::String)>, u8, std::vec::Vec<std::string::String>) {
     let (ids, checked) = answer;
-    (ids.clone(), checked.status.0, checked.bodies.0.iter().cloned().collect())
+    (ids.clone(), checked.status, checked.bodies.0.iter().cloned().collect())
 }
 
 fn plan(answer: &Answer) -> PlanRows {
     answer.1.plan
 }
 
-fn remove(io: &Io, path: &str) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    root.remove(&cx, &Path::new(path).expect("a path"), Durable::No).expect("remove");
+fn remove(io: &TestWorld, path: &str) {
+    std::fs::remove_file(io.root().join(path)).expect("remove fixture file");
 }
 
 /// An edit of the three crates, and whether it moves a layout row (so no proof stands).
@@ -55,7 +53,7 @@ enum Shape {
 impl Shape {
     const ALL: [Shape; 6] = [Shape::Body, Shape::Signature, Shape::FileAdded, Shape::FileRemoved, Shape::MovedBetweenMembers, Shape::ManifestEdited];
 
-    fn apply(self, io: &Io) {
+    fn apply(self, io: &TestWorld) {
         match self {
             Shape::Body => write(io, "a/src/m.rs", "pub fn k() -> u8 {\n    3\n}\n"),
             Shape::Signature => write(io, "a/src/m.rs", "pub fn k() -> u16 {\n    2\n}\n"),
@@ -91,8 +89,8 @@ impl Shape {
 
 /// The three crates, one cold request and one body edit (so the stored answer was itself read
 /// back once), then `shape`, all planted as `plant`: the answer after the shape.
-fn after(seed: u64, shape: Shape, plant: PlanPlant) -> (Io, Answer) {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn after(shape: Shape, plant: PlanPlant) -> (TestWorld, Answer) {
+    let io = TestWorld::new();
     three_crates(&io);
     let _ = request(&io, false, plant);
     write(&io, "c/src/lib.rs", "pub fn h() -> u8 {\n    b::g() + 2\n}\n");
@@ -105,9 +103,9 @@ fn after(seed: u64, shape: Shape, plant: PlanPlant) -> (Io, Answer) {
 /// EVERY EDIT SHAPE PLANS THE SAME FROM THE ANSWER AS FROM A FULL DISCOVER, and as a fresh run.
 #[test]
 fn the_answer_as_plan_equals_a_full_plan_for_every_edit_shape() {
-    for (seed, shape) in (91u64..).zip(Shape::ALL) {
-        let (built_io, built) = after(seed, shape, PlanPlant::Built);
-        let (_, full) = after(seed, shape, PlanPlant::Discover);
+    for shape in Shape::ALL {
+        let (built_io, built) = after(shape, PlanPlant::Built);
+        let (_, full) = after(shape, PlanPlant::Discover);
         println!("{shape:?}: built {:?} {}; full {:?} {}", built.1.units, plan(&built), full.1.units, plan(&full));
         assert_eq!(said(&built), said(&full), "{shape:?}: the answer planned from the stored answer is a full plan's\n{}", profile_lines(&built_io));
         // The built request's own profile, taken before the fresh request below writes its own

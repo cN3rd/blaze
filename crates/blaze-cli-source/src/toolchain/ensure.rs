@@ -25,8 +25,6 @@ use blaze_proc_macro::clang_shelf::ShelfMode;
 use blaze_report::frame::{Caps, FixBox, FixOption, fix_box};
 use blaze_tool_rt::home::HomeRoot;
 use blaze_toolchain::{ToolchainId, ToolchainView};
-use bstd::clock::Clock;
-use bstd::cx::Cx;
 
 use super::ToolchainEnsureEnv;
 use super::cut::{self, CutError, CutShelfOutput, CutWorkspaceRequest};
@@ -47,55 +45,30 @@ const MAX_LOCK_POLLS: usize = 10_000;
 /// Maximum unique temporary-file allocation retries on `AlreadyExists`.
 const MAX_TMP_ATTEMPTS: usize = 64;
 
-#[derive(Clone, Copy)]
-enum EnsureIgnore {
-    RemoveTempFile,
-    StatusStderrLine,
-    NonUtf8EnvVar,
-}
-
-impl bstd::error::Why for EnsureIgnore {
-    fn id(self) -> &'static str {
-        match self {
-            EnsureIgnore::RemoveTempFile => "best-effort cleanup of a temporary shelf staging file after an error",
-            EnsureIgnore::StatusStderrLine => "informational toolchain status line on stderr must not abort a verified ensure",
-            EnsureIgnore::NonUtf8EnvVar => "non-UTF-8 opt-out/offline env var value is treated as unset",
-        }
-    }
-}
-
 /// Typed clock/sleep capability for bounded waits and unique staging filenames (Rule 75).
 pub(crate) trait ShelfClock {
     /// Monotonic elapsed duration since an arbitrary fixed origin.
     fn now(&self) -> Duration;
     /// Wall-clock nanoseconds since Unix epoch (used only to salt atomic temp filenames).
     fn wall_ns(&self) -> u64;
-    /// Sleeps for `step`, respecting cancellation when backed by `bstd::cx::Cx`.
+    /// Sleeps for `step`.
     fn sleep(&self, step: Duration) -> Result<(), SleepError>;
 }
 
-/// Production [`ShelfClock`] backed by `bstd::clock::Clock` + `bstd::cx::Cx` (zero ambient clock).
-struct BstdShelfClock<'a> {
-    cx: &'a Cx,
-    clock: &'a Clock,
-}
+struct StdShelfClock(std::time::Instant);
 
-#[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<BstdShelfClock<'_>>() == 16);
-
-impl ShelfClock for BstdShelfClock<'_> {
+impl ShelfClock for StdShelfClock {
     fn now(&self) -> Duration {
-        self.clock.now().since_start()
+        self.0.elapsed()
     }
 
     fn wall_ns(&self) -> u64 {
-        self.clock.wall().as_ns()
+        u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()).unwrap_or(u64::MAX)
     }
 
     fn sleep(&self, step: Duration) -> Result<(), SleepError> {
-        self.clock
-            .sleep(self.cx, step)
-            .map_err(|e| SleepError::new(format!("wait sleep interrupted: {e}")))
+        std::thread::sleep(step);
+        Ok(())
     }
 }
 
@@ -906,7 +879,6 @@ fn read_truthy_env(name: &str) -> bool {
 /// Ensures `env.toolchain()` is installed locally under `<home_root>/toolchain`, using `env`'s
 /// checkout/offline/TLS/clock capabilities.
 pub(super) fn ensure_toolchain_with_env<E: ToolchainEnsureEnv>(
-    cx: &Cx,
     env: &E,
     home_root: HomeRoot<'_>,
     alloc: Alloc<'_>,
@@ -940,7 +912,7 @@ pub(super) fn ensure_toolchain_with_env<E: ToolchainEnsureEnv>(
         cargo_home: env.cargo_home().map(PathBuf::from),
         offline,
     };
-    let clock = BstdShelfClock { cx, clock: env.clock() };
+    let clock = StdShelfClock(std::time::Instant::now());
     let caps = if std::io::stderr().is_terminal() { Caps::FRAMES } else { Caps::LINES };
     let mut emit_status = |line: &str| {
         if let Err(err) = writeln!(std::io::stderr(), "{line}") {

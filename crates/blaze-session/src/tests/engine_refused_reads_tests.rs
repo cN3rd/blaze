@@ -2,10 +2,9 @@
 //! an unrelated body edit to the whole checkout scope, and repeated recorder offers keep one
 //! cell.  This is the engine harness for the Bodies-stage edit loop.
 
-use super::engine_check_tests::{entries, engine_from};
-use super::{Io, Limits, SimWorld, write};
+use super::engine_check_tests::{TestWorld, entries, engine_from, write_world as write};
 
-fn workspace(io: &Io) {
+fn workspace(io: &TestWorld) {
     write(io, "Cargo.toml", "[package]\nname = \"refused\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "src/lib.rs", "mod broken;\nmod other;\n\npub use broken::uses;\npub use other::untouched;\n");
     write(io, "src/broken.rs", "pub struct Broken {\n    pub value: Missing,\n}\n\npub fn uses(_: Broken) -> u8 {\n    0\n}\n");
@@ -16,10 +15,10 @@ fn workspace(io: &Io) {
 /// another file therefore enters that body only, without a whole-file read of the refused one.
 #[test]
 fn a_failed_head_does_not_reenter_on_an_unrelated_body_edit() {
-    let io = Io::simulated(SimWorld::new(71, Limits::USUAL));
+    let io = TestWorld::new();
     workspace(&io);
     let (_, first) = engine_from(&io, 2, true);
-    assert_eq!(first.status.0, crate::UNCHECKED_ITEMS.0, "the broken head leaves its body unchecked: {}", entries(&first));
+    assert_eq!(first.status, crate::UNCHECKED_ITEMS, "the broken head leaves its body unchecked: {}", entries(&first));
     write(&io, "src/other.rs", "pub fn untouched() -> u8 {\n    2\n}\n");
     let (_, now) = engine_from(&io, 2, false);
     assert_eq!(now.stages[blaze_engine::Stage::Bodies.index()].entered, 2, "only the edited body enters, in its 2 units' rows (D191: the library's and its test build's): {}", entries(&now));
@@ -31,10 +30,10 @@ fn a_failed_head_does_not_reenter_on_an_unrelated_body_edit() {
 /// clean instead of standing on a stale refusal.
 #[test]
 fn a_failed_head_reenters_when_its_own_head_moves() {
-    let io = Io::simulated(SimWorld::new(71, Limits::USUAL));
+    let io = TestWorld::new();
     workspace(&io);
     let (_, first) = engine_from(&io, 2, true);
-    assert_eq!(first.status.0, crate::UNCHECKED_ITEMS.0, "the broken head leaves its body unchecked: {}", entries(&first));
+    assert_eq!(first.status, crate::UNCHECKED_ITEMS, "the broken head leaves its body unchecked: {}", entries(&first));
     write(&io, "src/broken.rs", "pub struct Missing;\n\npub struct Broken {\n    pub value: Missing,\n}\n\npub fn uses(_: Broken) -> u8 {\n    0\n}\n");
     let (_, now) = engine_from(&io, 2, false);
     assert_eq!(now.stages[blaze_engine::Stage::Bodies.index()].entered, 2, "the repaired body's head dependency enters it, in its 2 units' rows (D191: the library's and its test build's): {}", entries(&now));

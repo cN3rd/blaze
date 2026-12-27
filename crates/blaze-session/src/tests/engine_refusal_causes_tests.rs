@@ -8,11 +8,11 @@
 //! (engine_check.rs, engine_lines.rs `not_checked_whole`). A child of main.rs's tests, over
 //! engine_check_tests.rs's helpers.
 
-use super::engine_check_tests::{engine_opts, entries, failed_dep, opts, said, three_crates};
-use super::{Io, Limits, SimWorld, engine_check, stdout, write};
+use super::engine_check_tests::{TestWorld, engine_opts, entries, failed_dep, opts, said, stdout_world as stdout, three_crates, write_world as write};
+use super::engine_check;
 
 /// One request with `opts` as given: its whole printed text and its counts.
-fn printed_with(io: &Io, opts: engine_check::Opts<'static>) -> (std::string::String, engine_check::Checked) {
+fn printed_with(io: &TestWorld, opts: engine_check::Opts<'_>) -> (std::string::String, engine_check::Checked) {
     let before = stdout(io).len();
     let (_, checked) = engine_opts(io, opts);
     (stdout(io).split_off(before), checked)
@@ -20,7 +20,7 @@ fn printed_with(io: &Io, opts: engine_check::Opts<'static>) -> (std::string::Str
 
 /// The records of the bodies the last check of `io` did not check (D164): its noted findings
 /// that count a body unchecked, whatever their rule.
-fn refused(io: &Io) -> std::vec::Vec<super::world_run::Noted> {
+fn refused(io: &TestWorld) -> std::vec::Vec<super::world_run::Noted> {
     use blaze_report::frame::words::Kind;
     super::world_run::noted(io).into_iter().filter(|one| matches!(one.kind, Kind::Unchecked | Kind::Grouped | Kind::Failure)).collect()
 }
@@ -36,7 +36,7 @@ fn refused(io: &Io) -> std::vec::Vec<super::world_run::Noted> {
 /// Rule 23: without piece 2 the refusal pushed in `run_phase` kept the planned task's empty label.
 #[test]
 fn an_unreadable_dependency_record_is_named_with_its_error() {
-    let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+    let io = TestWorld::new();
     three_crates(&io);
     let mut planted = opts(&io, 2, true);
     planted.unreadable = Some("a");
@@ -71,7 +71,7 @@ fn an_unreadable_dependency_record_is_named_with_its_error() {
 /// `CutWhy::NoNamesRecord { failed: true }`).
 #[test]
 fn a_failed_names_task_is_named_in_its_dependents_notes() {
-    let io = Io::simulated(SimWorld::new(43, Limits::USUAL));
+    let io = TestWorld::new();
     failed_dep(&io);
     let (text, checked) = printed_with(&io, opts(&io, 2, true));
     println!("p fails: {}\n{text}", entries(&checked));
@@ -91,7 +91,7 @@ fn a_failed_names_task_is_named_in_its_dependents_notes() {
 /// (engine_head_consts.rs `text_cell`, "a constant its head holds is of no crate of its scope").
 #[test]
 fn a_head_constant_of_a_dependency_or_an_expansion_is_placed() {
-    let io = Io::simulated(SimWorld::new(47, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
         &io,
@@ -108,7 +108,7 @@ fn a_head_constant_of_a_dependency_or_an_expansion_is_placed() {
 
 /// One package `seeded`: `uses` calls the toolchain's `fixture_len`, whose head holds a
 /// constant (blaze-world fixture.rs `CORE`): a head the body's seed freezes, never a head task.
-pub(super) fn toolchain_constant(io: &Io) {
+pub(super) fn toolchain_constant(io: &TestWorld) {
     write(io, "Cargo.toml", "[package]\nname = \"seeded\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "src/lib.rs", "pub fn uses() -> u8 {\n    ::core::fixture_len([1; 2])\n}\n");
 }
@@ -120,7 +120,7 @@ pub(super) fn toolchain_constant(io: &Io) {
 /// no constant evaluator" (engine_bodies.rs `run_stretch`, `consts: None`).
 #[test]
 fn the_seed_freezer_evaluates_a_constant_under_both_strategies() {
-    let io = Io::simulated(SimWorld::new(53, Limits::USUAL));
+    let io = TestWorld::new();
     toolchain_constant(&io);
     let statuses: std::vec::Vec<_> = [(crate::engine_seeds::HeadsFrom::Frozen, "Frozen"), (crate::engine_seeds::HeadsFrom::Lowered, "Lowered")]
         .into_iter()
@@ -131,7 +131,7 @@ fn the_seed_freezer_evaluates_a_constant_under_both_strategies() {
             println!("{shown}: {}\n{text}", entries(&checked));
             assert!(!text.contains("no constant evaluator"), "{shown}: the freeze has its evaluator:\n{text}");
             assert!(checked.bodies.0.is_empty(), "{shown}: `uses` checks clean: {:?}\n{text}", checked.bodies.0);
-            checked.status.0
+            checked.status
         })
         .collect();
     assert_eq!(statuses[0], statuses[1], "both strategies end with one status");
@@ -139,7 +139,7 @@ fn the_seed_freezer_evaluates_a_constant_under_both_strategies() {
 
 /// One package `again`: `bad`'s signature holds a constant with no value, and two other
 /// members of its impl call it, each body asking `bad`'s head in one stretch (one worker).
-pub(super) fn asked_twice(io: &Io) {
+pub(super) fn asked_twice(io: &TestWorld) {
     write(io, "Cargo.toml", "[package]\nname = \"again\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(
         io,
@@ -156,7 +156,7 @@ pub(super) fn asked_twice(io: &Io) {
 /// frozen" (engine_bodies.rs `run_stretch`, the seed-refused words), with no reason.
 #[test]
 fn a_head_asked_again_quotes_its_own_reason() {
-    let io = Io::simulated(SimWorld::new(59, Limits::USUAL));
+    let io = TestWorld::new();
     asked_twice(&io);
     let (text, checked) = printed_with(&io, opts(&io, 1, true));
     println!("{}\n{text}", entries(&checked));
@@ -196,7 +196,7 @@ fn not_checked(lines: &[std::string::String]) -> std::vec::Vec<std::string::Stri
 /// bodies and printed no "NOT checked" line (lane RX5's run 214226).
 #[test]
 fn a_standing_refusal_keeps_its_stage_not_whole() {
-    let io = Io::simulated(SimWorld::new(61, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"cover\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "src/lib.rs", COVERAGE);
     let (_, cold_lines, cold) = said(&io, false);
@@ -212,7 +212,7 @@ fn a_standing_refusal_keeps_its_stage_not_whole() {
         println!("{row}: {}\n{}\nfresh:\n{}", entries(&now), now_lines.join("\n"), fresh_lines.join("\n"));
         assert!(now_lines.iter().any(|line| line.contains("calls_bad")), "{row}: `calls_bad`'s refusal stands:\n{}", now_lines.join("\n"));
         assert_eq!(not_checked(&now_lines), not_checked(&fresh_lines), "{row}: the fresh run's NOT-checked lines, no fewer");
-        assert_eq!(now.status.0, fresh.status.0, "{row}: the fresh run's status");
+        assert_eq!(now.status, fresh.status, "{row}: the fresh run's status");
     }
     // (c) after the fresh request: nothing changed is the certificate.
     let (_, cert_lines, cert) = said(&io, false);
@@ -223,7 +223,7 @@ fn a_standing_refusal_keeps_its_stage_not_whole() {
 /// Two members, `a` and `b`, each with one body reading the toolchain's `FixtureBad`, whose
 /// field's length (`FIXTURE_BAD = 0 - 1`) does not evaluate (blaze-world fixture.rs `CORE`): a
 /// dependency's head no head task freezes, frozen (and failed) by each crate's body stretch.
-fn two_readers_of_a_failed_dependency_head(io: &Io) {
+fn two_readers_of_a_failed_dependency_head(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "a/src/lib.rs", "pub fn first(x: &::core::FixtureBad) -> u8 {\n    x.x[0]\n}\n");
@@ -245,7 +245,7 @@ fn two_readers_of_a_failed_dependency_head(io: &Io) {
 #[test]
 fn a_failed_dependency_head_keeps_its_reason_for_every_reader() {
     for workers in [1, 8] {
-        let io = Io::simulated(SimWorld::new(67, Limits::USUAL));
+        let io = TestWorld::new();
         two_readers_of_a_failed_dependency_head(&io);
         let (text, checked) = printed_with(&io, opts(&io, workers, true));
         println!("{workers} worker(s): {}\n{text}", entries(&checked));
@@ -280,7 +280,7 @@ fn a_failed_dependency_head_keeps_its_reason_for_every_reader() {
 #[test]
 fn refusal_profile_groups_normalized_causes() {
     use crate::engine_bodies::{refused_cause, Said};
-    use bstd::mem::{Frame, Tag};
+    use blaze_mem::{Frame, Tag};
 
     let frame = Frame::with_reserve(1 << 16, Tag::Other).unwrap_or_else(|error| panic!("allocating profile frame: {error:?}"));
     let notes = [
@@ -302,7 +302,7 @@ fn refusal_profile_groups_normalized_causes() {
 /// and the unreadable member each refuse one body, and their dependents refuse ten and two.
 #[test]
 fn refusal_profile_orders_counts_then_causes_and_names_the_first_file() {
-    let io = Io::simulated(SimWorld::new(59, Limits::USUAL));
+    let io = TestWorld::new();
     failed_dep(&io);
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"a\", \"c\"]\nresolver = \"2\"\n");
     write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");

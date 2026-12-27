@@ -1,54 +1,49 @@
 //! Read the committed store head without scanning segment payloads.
 
-use blaze_cas::plain;
-use bstd::Cx;
-use bstd::fs::{Dir, Entries, EntryKind, FsKind, ReadOnly};
-use bstd::int::Cast;
-use bstd::mem::Bytes;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 
-/// Both diagnostics read only the ranges requested by the store's replay engine.
-/// A missing log may be a torn commit. A failed confined read must stop inspection.
+use blaze_cas::plain;
+
 struct ManifestLogs<'a> {
-    cx: &'a Cx,
-    home: &'a Dir<ReadOnly>,
-    entries: &'a Entries,
-    bytes: Bytes<'a>,
+    home: &'a Path,
+    bytes: Vec<u8>,
 }
 
 impl plain::ManifestReader for ManifestLogs<'_> {
     fn read(&mut self, log: u64, at: u64, len: usize) -> Option<&[u8]> {
-        let name = blaze_own::text::format(self.cx.frame(), core::format_args!("manifests-{log:016x}"));
-        let Some(index) = self.entries.find(name.as_str()) else { return Some(&[]) };
-        if self.entries.kind(index) != EntryKind::File {
+        let path = self.home.join(format!("manifests-{log:016x}"));
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(&[]),
+            Err(_) => return None,
+        };
+        if !meta.file_type().is_file() {
             return None;
         }
-        if at.checked_add((len as u64))? > self.entries.len_of(index) {
+        if at.checked_add(len as u64)? > meta.len() {
             return Some(&[]);
         }
-        let path = self.entries.path(index).ok()?;
-        self.bytes.clear();
-        match self.home.read_range_confined(self.cx, &path, at, len, &mut self.bytes) {
-            Ok(_) => Some(self.bytes.as_slice()),
-            Err(error) if error.kind == FsKind::NotFound => Some(&[]),
-            Err(_) => None,
-        }
+        let mut file = File::open(path).ok()?;
+        file.seek(SeekFrom::Start(at)).ok()?;
+        self.bytes.resize(len, 0);
+        file.read_exact(&mut self.bytes).ok()?;
+        Some(&self.bytes)
     }
 }
 
-pub fn inspect_store_head(
-    cx: &Cx,
-    home: &Dir<ReadOnly>,
-    entries: &Entries,
-    index: usize,
-) -> Option<plain::HeadInspection> {
-    if entries.kind(index) != EntryKind::File || entries.len_of(index) > (plain::HEAD_LEN as u64) {
+/// `name` is a single file name in `home` (not an arbitrary path).
+pub fn inspect_store_head(home: &Path, name: &str) -> Option<plain::HeadInspection> {
+    if Path::new(name).file_name()? != std::ffi::OsStr::new(name) {
         return None;
     }
-    let path = entries.path(index).ok()?;
-    let mut head = Bytes::new_in(cx.frame(), "store head");
-    // A cut second slot can leave the first slot and its entire chain intact.
-    // Read one extra byte so CAS also rejects a head that grew past its limit.
-    home.read_range_confined(cx, &path, 0, plain::HEAD_LEN + 1, &mut head).ok()?;
-    let mut logs = ManifestLogs { cx, home, entries, bytes: Bytes::new_in(cx.frame(), "store manifest") };
-    plain::inspect_head(head.as_slice(), &mut logs)
+    let path = home.join(name);
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > plain::HEAD_LEN as u64 {
+        return None;
+    }
+    let mut head = Vec::new();
+    File::open(path).ok()?.take((plain::HEAD_LEN + 1) as u64).read_to_end(&mut head).ok()?;
+    plain::inspect_head(&head, &mut ManifestLogs { home, bytes: Vec::new() })
 }

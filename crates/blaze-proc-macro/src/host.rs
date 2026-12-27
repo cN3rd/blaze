@@ -45,7 +45,7 @@ use std::{
 use blaze_expand::{Edition, HostAsk, HostError, HostWhy, ProcCall, ProcLimit, Produced, ReadAnswer, ReadKind, Reads};
 use blaze_build_script::guarded::GuardedVec;
 use blaze_own::Alloc;
-use bstd::sync::PublishOnce;
+use std::sync::OnceLock as PublishOnce;
 
 use crate::{
     guarded::Scratch,

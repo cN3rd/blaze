@@ -2,9 +2,9 @@
 //! dependency AIR writeback, and bounded periodic CAS flushing for `blaze build`.
 
 use blaze_code::record::Symbol as CodeSymbol;
-use hashbrown::HashSet as Set;
 use blaze_ladder::body_ids::{
-    self, BodyIds as _, LIR_STUB_MAGIC, LirStubView, Make as _, RowKind, Scratch, Stepped, Walk, WalkEdgeCache,
+    self, BodyIds as _, LIR_STUB_MAGIC, LirStubView, Make as _, RowKind, Scratch, Stepped, Walk,
+    WalkEdgeCache,
 };
 use blaze_ladder::code_records::{CodeKey, entry_of};
 use blaze_ladder::front2::program::lazy::{SharedLazyFront, SharedLazyFrontHandle};
@@ -12,14 +12,15 @@ use blaze_ladder::run::RunError;
 use blaze_ladder::run::closure::SharedTyping;
 use blaze_ladder::run::make_one::EmitMode;
 use blaze_ladder::run::make_one::export_lto::{ExportLtoMachine, LtoProducerId};
+use blaze_mem::Frame;
 use blaze_own::{Alloc, Erased, SharedAlloc, Vec};
 use blaze_typeck::ItemKey;
-use bstd::mem::Frame;
+use hashbrown::HashSet as Set;
 
 pub(super) use crate::code_pool::LirKeyCtx;
 use crate::code_pool::{DepBodyIrRecord, PoolGrant, SerialMaker, VerifyCandidate};
-use blaze_cli_store_ops::code_store::HomeCodeStore;
 use crate::{CliError, run_package};
+use blaze_cli_store_ops::code_store::HomeCodeStore;
 
 use super::error::{ExportCliError, Ignore, box_err, owned_fmt, owned_str};
 
@@ -114,8 +115,14 @@ pub(super) fn build_program_shape_for_target(
 
 /// Outcome of persisting `blaze build`'s closing program and toolchain roots.
 pub(super) struct ExportRootsKept {
-    pub(super) program: Result<crate::store::roots::Rooted<crate::store::roots::Program>, crate::store::roots::RootError>,
-    pub(super) toolchain: Result<Option<crate::store::roots::Rooted<crate::store::roots::Toolchain>>, crate::store::roots::RootError>,
+    pub(super) program: Result<
+        crate::store::roots::Rooted<crate::store::roots::Program>,
+        crate::store::roots::RootError,
+    >,
+    pub(super) toolchain: Result<
+        Option<crate::store::roots::Rooted<crate::store::roots::Toolchain>>,
+        crate::store::roots::RootError,
+    >,
 }
 
 /// Roots the program's reached non-toolchain code + `RunIds` table (`keep_program`) and any newly
@@ -127,7 +134,8 @@ pub(super) fn keep_export_roots<D: blaze_core::Driver>(
     walked: &[blaze_cas::Key],
     toolchain_made: &[blaze_cas::Key],
 ) -> ExportRootsKept {
-    let program = crate::store::roots::keep_program(lent, today, None, walked).map(|(rooted, _)| rooted);
+    let program =
+        crate::store::roots::keep_program(lent, today, None, walked).map(|(rooted, _)| rooted);
     let toolchain = crate::store::roots::keep_toolchain(lent, toolchain, toolchain_made, &[]);
     ExportRootsKept { program, toolchain }
 }
@@ -159,30 +167,50 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
     }
     let alloc = heap.alloc();
     let mut seen_puts = {
-        crate::guarded::guard(Set::with_capacity_and_hasher(batches.len().saturating_mul(8), foldhash::fast::FixedState::default()), alloc)
+        crate::guarded::guard(
+            Set::with_capacity_and_hasher(
+                batches.len().saturating_mul(8),
+                foldhash::fast::FixedState::default(),
+            ),
+            alloc,
+        )
     };
     for batch in batches.drain(..) {
-        {  dep_typed_program.extend_from_slice(batch.hit_program.as_slice()); }
-        {  dep_typed_toolchain.extend_from_slice(batch.hit_toolchain.as_slice()); }
+        {
+            dep_typed_program.extend_from_slice(batch.hit_program.as_slice());
+        }
+        {
+            dep_typed_toolchain.extend_from_slice(batch.hit_toolchain.as_slice());
+        }
         for put in batch.puts {
             let cas_key = blaze_cas::Key(put.key.0);
             let first_put = { seen_puts.0.insert(put.key.0.0) };
             if !first_put {
                 match put.class {
-                    blaze_ladder::code_records::CodeClass::Program => {  dep_typed_program.push(cas_key) },
-                    blaze_ladder::code_records::CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
-                        {  dep_typed_toolchain.push(cas_key); }
+                    blaze_ladder::code_records::CodeClass::Program => {
+                        dep_typed_program.push(cas_key)
+                    }
+                    blaze_ladder::code_records::CodeClass::Toolchain
+                        if crate::store::TRUSTED_BUILDER =>
+                    {
+                        dep_typed_toolchain.push(cas_key);
                     }
                     blaze_ladder::code_records::CodeClass::Toolchain => {}
                 }
                 continue;
             }
-            let wrote = crate::engine_body_record::put_dep_typed_if_absent(lent, put.key, put.class, &put.bytes)
-                .map_err(|why| box_err(ExportCliError::KeepStore { class: "dep/toolchain typed body", why }, heap))?;
+            let wrote = crate::engine_body_record::put_dep_typed_if_absent(
+                lent, put.key, put.class, &put.bytes,
+            )
+            .map_err(|why| {
+                box_err(ExportCliError::KeepStore { class: "dep/toolchain typed body", why }, heap)
+            })?;
             match put.class {
-                blaze_ladder::code_records::CodeClass::Program => {  dep_typed_program.push(cas_key) },
-                blaze_ladder::code_records::CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {
-                    {  dep_typed_toolchain.push(cas_key); }
+                blaze_ladder::code_records::CodeClass::Program => dep_typed_program.push(cas_key),
+                blaze_ladder::code_records::CodeClass::Toolchain
+                    if wrote || crate::store::TRUSTED_BUILDER =>
+                {
+                    dep_typed_toolchain.push(cas_key);
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain => {}
             }
@@ -213,37 +241,45 @@ pub(super) fn flush_dep_body_ir_puts<'a, D: blaze_core::Driver>(
         }
         prev = Some(put.key.0.0);
         if lent.uncommitted_bytes() > crate::store::plain_place::COMMIT_BYTES {
-            lent.commit()
-                .map_err(|why| box_err(ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why }, heap))?;
+            lent.commit().map_err(|why| {
+                box_err(
+                    ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why },
+                    heap,
+                )
+            })?;
         }
-        let existing_tag = lent
-            .tag_of(&put.key)
-            .map_err(|why| box_err(ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why }, heap))?;
+        let existing_tag = lent.tag_of(&put.key).map_err(|why| {
+            box_err(ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why }, heap)
+        })?;
         let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
         let wrote = if let Some(found) = existing_tag {
             if found != tag {
-                return Err(box_err(ExportCliError::Decode {
-                    symbol: put.key.0.0,
-                    what: "dep/toolchain BZAIR01 body",
-                    shown: owned_str("unexpected store tag on body IR record", heap.alloc()),
-                }, heap));
+                return Err(box_err(
+                    ExportCliError::Decode {
+                        symbol: put.key.0.0,
+                        what: "dep/toolchain BZAIR01 body",
+                        shown: owned_str("unexpected store tag on body IR record", heap.alloc()),
+                    },
+                    heap,
+                ));
             }
             false
         } else {
             let ns = crate::engine_body_record::namespace_for_class(put.class);
-            lent.put(
-                &put.key,
-                ns,
-                tag,
-                put.bytes.as_slice(),
-            )
-            .map_err(|why| box_err(ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why }, heap))?;
+            lent.put(&put.key, ns, tag, put.bytes.as_slice()).map_err(|why| {
+                box_err(
+                    ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why },
+                    heap,
+                )
+            })?;
             true
         };
         match put.class {
-            blaze_ladder::code_records::CodeClass::Program => {  dep_typed_program.push(put.key) },
-            blaze_ladder::code_records::CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {
-                {  dep_typed_toolchain.push(put.key); }
+            blaze_ladder::code_records::CodeClass::Program => dep_typed_program.push(put.key),
+            blaze_ladder::code_records::CodeClass::Toolchain
+                if wrote || crate::store::TRUSTED_BUILDER =>
+            {
+                dep_typed_toolchain.push(put.key);
             }
             blaze_ladder::code_records::CodeClass::Toolchain => {}
         }
@@ -260,7 +296,10 @@ pub(super) fn flush_dep_body_ir_puts<'a, D: blaze_core::Driver>(
 /// `blaze_export::export()`) and again before `blaze_export::export()` if LTO/TLS emitted extra
 /// entries, so a linker/LTO/output failure never discards compiled `CodeRecord`s or `Typed`
 /// batches, and unlent store arena chunks are freed before linking.
-#[expect(clippy::too_many_arguments, reason = "export root checkpoint joins code store, dep/toolchain typed keys, and local LTO cache keys")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "export root checkpoint joins code store, dep/toolchain typed keys, and local LTO cache keys"
+)]
 pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     today: &crate::start_list::Today,
@@ -273,7 +312,10 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError> {
     if let Some(why) = typed.persist_error() {
-        return Err(box_err(ExportCliError::KeepStore { class: "dep/toolchain typed body", why: why.clone() }, heap));
+        return Err(box_err(
+            ExportCliError::KeepStore { class: "dep/toolchain typed body", why: why.clone() },
+            heap,
+        ));
     }
     codes.ensure_persisted().map_err(|why| box_err(ExportCliError::KeepCode(why), heap))?;
     let mut walked = codes.reached();
@@ -283,7 +325,8 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
     walked.extend_from_slice(extra_program_roots);
     toolchain_made.extend_from_slice(typed.kept_toolchain());
     toolchain_made.extend_from_slice(dep_typed_toolchain);
-    let ExportRootsKept { program: program_kept, toolchain: toolchain_kept } = keep_export_roots(lent, today, toolchain, &walked, &toolchain_made);
+    let ExportRootsKept { program: program_kept, toolchain: toolchain_kept } =
+        keep_export_roots(lent, today, toolchain, &walked, &toolchain_made);
     match (program_kept, toolchain_kept) {
         (Ok(_), Ok(_)) => {}
         (Err(why), toolchain_kept) => {
@@ -292,7 +335,9 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
             }
             return Err(box_err(ExportCliError::KeepRoots { class: "program code", why }, heap));
         }
-        (Ok(_), Err(why)) => return Err(box_err(ExportCliError::KeepRoots { class: "toolchain code", why }, heap)),
+        (Ok(_), Err(why)) => {
+            return Err(box_err(ExportCliError::KeepRoots { class: "toolchain code", why }, heap));
+        }
     }
     let sentinel = CodeKey(blaze_ids::ContentId([0; 32]));
     let gen_before_commit = lent.generation();
@@ -471,10 +516,15 @@ impl<'s, 'm, 'k, 'l, D: blaze_core::Driver> LirOnlyCodeStore<'s, 'm, 'k, 'l, D> 
     }
 }
 
-impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore for LirOnlyCodeStore<'_, '_, '_, '_, D> {
+impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore
+    for LirOnlyCodeStore<'_, '_, '_, '_, D>
+{
     fn read_entry<'a>(
-        &'a self, under: CodeKey, bytes: &'a [u8],
-    ) -> Result<blaze_ladder::code_records::EntryView<'a>, blaze_ladder::code_records::EntryError> {
+        &'a self,
+        under: CodeKey,
+        bytes: &'a [u8],
+    ) -> Result<blaze_ladder::code_records::EntryView<'a>, blaze_ladder::code_records::EntryError>
+    {
         self.inner.read_entry(under, bytes)
     }
 
@@ -513,6 +563,7 @@ impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore for LirOnlyCod
                     Some(k) => k,
                     None => self
                         .lir_key_ctx
+                        .as_ref()
                         .ok_or(StoreError::Failed {
                             key,
                             what: "BLZLRS01 stub put without LirKeyCtx to derive BLZLIR03 key (walk_cache.rs `LirOnlyCodeStore::put`)",
@@ -520,7 +571,11 @@ impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore for LirOnlyCod
                         .key_for(key),
                 };
                 // Write-before-publish (Rules 3, 51): persist `BLZLIR03` BEFORE `BLZLRS01` and its pointer.
-                self.inner.put_lir_payload(class, CodeKey(blaze_ids::ContentId(lir_key)), lir_bytes)?;
+                self.inner.put_lir_payload(
+                    class,
+                    CodeKey(blaze_ids::ContentId(lir_key)),
+                    lir_bytes,
+                )?;
                 self.resolved_lir_key.set(Some(lir_key));
             }
             self.inner.put(class, key, bytes)?;
@@ -531,9 +586,14 @@ impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore for LirOnlyCod
         self.inner.put(class, key, bytes)
     }
 
-    fn pointed(&self, key: CodeKey) -> Result<Option<CodeKey>, blaze_ladder::code_records::StoreError> {
+    fn pointed(
+        &self,
+        key: CodeKey,
+    ) -> Result<Option<CodeKey>, blaze_ladder::code_records::StoreError> {
         if self.lir_only_instance {
-            if let (Some(target), Some(ctx)) = (self.inner.pointed(lir_stub_ptr_key(key))?, self.lir_key_ctx) {
+            if let (Some(target), Some(ctx)) =
+                (self.inner.pointed(lir_stub_ptr_key(key))?, self.lir_key_ctx.as_ref())
+            {
                 let lir_key = ctx.key_for(target);
                 if self.inner.has_and_reach_code(CodeKey(blaze_ids::ContentId(lir_key)))? {
                     self.resolved_lir_key.set(Some(lir_key));
@@ -570,9 +630,15 @@ pub(super) fn found_outcome<D: blaze_core::Driver>(
 ) -> Result<RowOutcome, CliError> {
     let bytes = entry_of(codes, under)
         .map_err(|why| box_err(ExportCliError::KeepCode(why), heap))?
-        .ok_or_else(|| box_err(ExportCliError::KeepCode(blaze_ladder::code_records::StoreError::Failed {
-            key: under, what: "walk cache hit has no entry",
-        }), heap))?;
+        .ok_or_else(|| {
+            box_err(
+                ExportCliError::KeepCode(blaze_ladder::code_records::StoreError::Failed {
+                    key: under,
+                    what: "walk cache hit has no entry",
+                }),
+                heap,
+            )
+        })?;
     Ok(if bytes.starts_with(LIR_STUB_MAGIC) {
         RowOutcome::LirStubKeyed(under)
     } else {
@@ -583,10 +649,15 @@ pub(super) fn found_outcome<D: blaze_core::Driver>(
 /// Returns `true` iff a `BLZLRS01` walk stub touches ONLY settled non-workspace (`Toolchain` /
 /// `Dependency`) items across `tabled`, generic `name`, declared callees/statics/thread-locals,
 /// and read-list questions (mirroring `test_cache::is_closed_verified_entry`, Rule 21).
-pub(super) fn is_closed_lir_stub(tabled: ItemKey, name: &[u8], entry: &[u8], ids: &crate::run_ids::RunIds<'_>) -> bool {
+pub(super) fn is_closed_lir_stub(
+    tabled: ItemKey,
+    name: &[u8],
+    entry: &[u8],
+    ids: &crate::run_ids::RunIds<'_>,
+) -> bool {
+    use crate::test_cache::is_closed_item;
     use blaze_ladder::body_ids::each_item;
     use blaze_ladder::body_ids::is_synthetic_item_key;
-    use crate::test_cache::is_closed_item;
 
     if !is_synthetic_item_key(tabled) && !is_closed_item(tabled, ids) {
         return false;
@@ -650,7 +721,8 @@ pub(super) fn is_closed_lir_stub(tabled: ItemKey, name: &[u8], entry: &[u8], ids
         let Ok((question, _)) = row else {
             return false;
         };
-        let is_drop_impl = question.first().copied().and_then(ReadKind::of) == Some(ReadKind::DropImpl);
+        let is_drop_impl =
+            question.first().copied().and_then(ReadKind::of) == Some(ReadKind::DropImpl);
         let Some(q_name) = question.get(9..) else {
             return false;
         };
@@ -691,11 +763,8 @@ pub(super) fn record_verified_any(
     } else {
         crate::test_cache::is_closed_verified_entry(tabled, name, entry, ids, proof)
     };
-    let inserted = if is_closed {
-        verified.closed.insert(pair)
-    } else {
-        verified.workspace.insert(pair)
-    };
+    let inserted =
+        if is_closed { verified.closed.insert(pair) } else { verified.workspace.insert(pair) };
     if inserted {
         verified.dirty = true;
     }
@@ -705,7 +774,10 @@ pub(super) fn record_verified_any(
 /// Records a newly made keyed entry (regular `CodeRecord` or `BLZLRS01` stub) into `VerifiedCache`.
 /// Returns `Some(true)` if classified as closed, `Some(false)` if workspace, or `None` if unkeyed.
 /// Uses `row_scratch` (reset per call) so `body_ids::instance_key` never leaks into `export_frame`.
-#[expect(clippy::too_many_arguments, reason = "records newly compiled entry or LIR stub into VerifiedCache")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "records newly compiled entry or LIR stub into VerifiedCache"
+)]
 pub(super) fn record_verified_made(
     verified: &mut crate::test_cache::VerifiedCache,
     symbol: CodeSymbol,
@@ -719,8 +791,16 @@ pub(super) fn record_verified_made(
 ) -> Option<bool> {
     reset_row_scratch(row_scratch);
     let scratch_erased = Erased::new(&*row_scratch);
-    body_ids::instance_key(symbol, tabled, name, ids, builder, &builder.producer, scratch_erased.handle())
-        .map(|ik| record_verified_any(verified, ik, under, tabled, name, entry, None, ids))
+    body_ids::instance_key(
+        symbol,
+        tabled,
+        name,
+        ids,
+        builder,
+        &builder.producer,
+        scratch_erased.handle(),
+    )
+    .map(|ik| record_verified_any(verified, ik, under, tabled, name, entry, None, ids))
 }
 
 /// Computes the checkout-path-free CAS pointer key for a persisted `BLZCEG01` [`WalkEdgeCache`]
@@ -753,10 +833,14 @@ pub(super) fn walk_edge_cache_rec_key(bytes: &[u8]) -> blaze_cas::Key {
 
 /// Returns `true` iff a completed zero-read row (static or thread-local) touches ONLY settled
 /// `Toolchain`/`Dependency` items across its own `tabled` key and every declared child row.
-pub(super) fn is_zero_read_row_closed(walk: &Walk<'_>, row: usize, ids: &crate::run_ids::RunIds<'_>) -> bool {
+pub(super) fn is_zero_read_row_closed(
+    walk: &Walk<'_>,
+    row: usize,
+    ids: &crate::run_ids::RunIds<'_>,
+) -> bool {
+    use crate::test_cache::is_closed_item;
     use blaze_ladder::body_ids::each_item;
     use blaze_ladder::body_ids::is_synthetic_item_key;
-    use crate::test_cache::is_closed_item;
 
     let tabled = walk.tabled(row);
     if !is_synthetic_item_key(tabled) && !is_closed_item(tabled, ids) {
@@ -802,11 +886,18 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
     let rec_key = match lent.pointed(tag, &ptr_key) {
         Ok(Some(key)) => key,
         Ok(None) | Err(blaze_cas::plain::LentError::TargetGone { .. }) => return Ok(None),
-        Err(why) => return Err(box_err(ExportCliError::KeepStore { class: "walk edge cache pointer", why }, heap)),
+        Err(why) => {
+            return Err(box_err(
+                ExportCliError::KeepStore { class: "walk edge cache pointer", why },
+                heap,
+            ));
+        }
     };
     let held = lent
         .get(&rec_key)
-        .map_err(|why| box_err(ExportCliError::KeepStore { class: "walk edge cache record", why }, heap))?
+        .map_err(|why| {
+            box_err(ExportCliError::KeepStore { class: "walk edge cache record", why }, heap)
+        })?
         .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: rec_key.0.0 }, heap))?;
     if held.tag != tag {
         return Err(box_err(
@@ -819,11 +910,17 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
         ));
     }
     if walk_edge_cache_rec_key(held.bytes) != rec_key {
-        return Err(box_err(ExportCliError::Decode {
-            symbol: rec_key.0.0,
-            what: "BLZCEG01 walk edge cache",
-            shown: owned_str("walk edge cache bytes do not match the pointed record key", heap.alloc()),
-        }, heap));
+        return Err(box_err(
+            ExportCliError::Decode {
+                symbol: rec_key.0.0,
+                what: "BLZCEG01 walk edge cache",
+                shown: owned_str(
+                    "walk edge cache bytes do not match the pointed record key",
+                    heap.alloc(),
+                ),
+            },
+            heap,
+        ));
     }
     let decoded = WalkEdgeCache::decode(held.bytes, alloc).map_err(|why| {
         box_err(
@@ -835,8 +932,12 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
             heap,
         )
     })?;
-    {  dep_typed_program.push(ptr_key); }
-    {  dep_typed_program.push(rec_key); }
+    {
+        dep_typed_program.push(ptr_key);
+    }
+    {
+        dep_typed_program.push(rec_key);
+    }
     Ok(Some(decoded))
 }
 
@@ -868,20 +969,32 @@ fn save_one_walk_edge_cache<D: blaze_core::Driver>(
     let already_current = match lent.pointed(tag, &ptr_key) {
         Ok(Some(cur)) => cur == rec_key,
         Ok(None) | Err(blaze_cas::plain::LentError::TargetGone { .. }) => false,
-        Err(why) => return Err(box_err(ExportCliError::KeepStore { class: "walk edge cache point", why }, heap)),
+        Err(why) => {
+            return Err(box_err(
+                ExportCliError::KeepStore { class: "walk edge cache point", why },
+                heap,
+            ));
+        }
     };
     if !already_current {
         if lent.uncommitted_bytes() > crate::store::plain_place::COMMIT_BYTES {
-            lent.commit()
-                .map_err(|why| box_err(ExportCliError::KeepStore { class: "walk edge cache commit", why }, heap))?;
+            lent.commit().map_err(|why| {
+                box_err(ExportCliError::KeepStore { class: "walk edge cache commit", why }, heap)
+            })?;
         }
-        lent.put(&rec_key, blaze_cas::plain::Namespace::LOCAL, tag, encoded.as_slice())
-            .map_err(|why| box_err(ExportCliError::KeepStore { class: "walk edge cache put", why }, heap))?;
-        lent.point(tag, &ptr_key, &rec_key)
-            .map_err(|why| box_err(ExportCliError::KeepStore { class: "walk edge cache point", why }, heap))?;
+        lent.put(&rec_key, blaze_cas::plain::Namespace::LOCAL, tag, encoded.as_slice()).map_err(
+            |why| box_err(ExportCliError::KeepStore { class: "walk edge cache put", why }, heap),
+        )?;
+        lent.point(tag, &ptr_key, &rec_key).map_err(|why| {
+            box_err(ExportCliError::KeepStore { class: "walk edge cache point", why }, heap)
+        })?;
     }
-    {  dep_typed_program.push(ptr_key); }
-    {  dep_typed_program.push(rec_key); }
+    {
+        dep_typed_program.push(ptr_key);
+    }
+    {
+        dep_typed_program.push(rec_key);
+    }
     Ok(())
 }
 
@@ -911,7 +1024,10 @@ impl core::fmt::Debug for WalkEdgeRecorder<'_> {
 }
 
 impl<'a> WalkEdgeRecorder<'a> {
-    #[expect(clippy::too_many_arguments, reason = "loads prior BLZCEG01 edge cache scoped by exact cert or closed crates digest")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "loads prior BLZCEG01 edge cache scoped by exact cert or closed crates digest"
+    )]
     pub(super) fn load_in<D: blaze_core::Driver>(
         lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
         build_shape: blaze_ids::ContentId,
@@ -925,18 +1041,27 @@ impl<'a> WalkEdgeRecorder<'a> {
         heap: &'static blaze_own::Heap,
     ) -> Result<WalkEdgeRecorder<'a>, CliError> {
         let full_ptr = walk_edge_cache_ptr_key(build_shape, cert, producer_digest, false);
-        let (prev, prev_closed_only) =
-            if let Some(full) = load_one_walk_edge_cache(lent, full_ptr, dep_typed_program, frame, alloc, heap)? {
-                (full, false)
-            } else {
-                let closed_ptr = walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
-                match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program, frame, alloc, heap)? {
-                    Some(closed) => (closed, true),
-                    None => (WalkEdgeCache::new_in(alloc), false),
-                }
-            };
+        let (prev, prev_closed_only) = if let Some(full) =
+            load_one_walk_edge_cache(lent, full_ptr, dep_typed_program, frame, alloc, heap)?
+        {
+            (full, false)
+        } else {
+            let closed_ptr =
+                walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
+            match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program, frame, alloc, heap)?
+            {
+                Some(closed) => (closed, true),
+                None => (WalkEdgeCache::new_in(alloc), false),
+            }
+        };
         let closed_unders = {
-            let mut closed_unders = crate::guarded::guard(Set::with_capacity_and_hasher(verified.closed.len(), foldhash::fast::FixedState::default()), alloc);
+            let mut closed_unders = crate::guarded::guard(
+                Set::with_capacity_and_hasher(
+                    verified.closed.len(),
+                    foldhash::fast::FixedState::default(),
+                ),
+                alloc,
+            );
             for &(_, under) in verified.closed.iter() {
                 closed_unders.0.insert(under);
             }
@@ -951,7 +1076,10 @@ impl<'a> WalkEdgeRecorder<'a> {
         })
     }
 
-    #[expect(clippy::too_many_arguments, reason = "records one completed keyed walk row into full and closed BLZCEG01 edge caches")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "records one completed keyed walk row into full and closed BLZCEG01 edge caches"
+    )]
     pub(super) fn record_row(
         &mut self,
         walk: &Walk<'_>,
@@ -979,22 +1107,34 @@ impl<'a> WalkEdgeRecorder<'a> {
             box_err(
                 ExportCliError::Walk {
                     symbol: symbol.0,
-                    shown: owned_fmt(format_args!("walk edge cache record: {why}"), frame, heap.alloc()),
+                    shown: owned_fmt(
+                        format_args!("walk edge cache record: {why}"),
+                        frame,
+                        heap.alloc(),
+                    ),
                 },
                 heap,
             )
         })?;
         let is_closed = match newly_closed {
             Some(true) => {
-                { self.closed_unders.0.insert(under.0.0); }
+                {
+                    self.closed_unders.0.insert(under.0.0);
+                }
                 true
             }
             Some(false) => false,
             None => {
-                if (was_edge_hit && self.prev_closed_only) || self.closed_unders.0.contains(&under.0.0) {
+                if (was_edge_hit && self.prev_closed_only)
+                    || self.closed_unders.0.contains(&under.0.0)
+                {
                     true
-                } else if walk.kind(row) != RowKind::Instance && is_zero_read_row_closed(walk, row, ids) {
-                    { self.closed_unders.0.insert(under.0.0); }
+                } else if walk.kind(row) != RowKind::Instance
+                    && is_zero_read_row_closed(walk, row, ids)
+                {
+                    {
+                        self.closed_unders.0.insert(under.0.0);
+                    }
                     true
                 } else {
                     false
@@ -1011,7 +1151,11 @@ impl<'a> WalkEdgeRecorder<'a> {
                 box_err(
                     ExportCliError::Walk {
                         symbol: symbol.0,
-                        shown: owned_fmt(format_args!("walk edge cache closed record: {why}"), frame, heap.alloc()),
+                        shown: owned_fmt(
+                            format_args!("walk edge cache closed record: {why}"),
+                            frame,
+                            heap.alloc(),
+                        ),
                     },
                     heap,
                 )
@@ -1020,7 +1164,10 @@ impl<'a> WalkEdgeRecorder<'a> {
         Ok(())
     }
 
-    #[expect(clippy::too_many_arguments, reason = "persists both full-cert and closed-crates BLZCEG01 edge caches into Namespace::LOCAL")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "persists both full-cert and closed-crates BLZCEG01 edge caches into Namespace::LOCAL"
+    )]
     pub(super) fn save_into<D: blaze_core::Driver>(
         &self,
         lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
@@ -1034,8 +1181,16 @@ impl<'a> WalkEdgeRecorder<'a> {
     ) -> Result<(), CliError> {
         let full_ptr = walk_edge_cache_ptr_key(build_shape, cert, producer_digest, false);
         save_one_walk_edge_cache(lent, full_ptr, &self.next_full, dep_typed_program, frame, heap)?;
-        let closed_ptr = walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
-        save_one_walk_edge_cache(lent, closed_ptr, &self.next_closed, dep_typed_program, frame, heap)?;
+        let closed_ptr =
+            walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
+        save_one_walk_edge_cache(
+            lent,
+            closed_ptr,
+            &self.next_closed,
+            dep_typed_program,
+            frame,
+            heap,
+        )?;
         Ok(())
     }
 }
@@ -1044,20 +1199,23 @@ impl<'a> WalkEdgeRecorder<'a> {
 pub(super) const EXPORT_VERIFIED_DOMAIN: &str = "blaze build verified cache 1";
 
 /// Defers local preparation until a BZTV cache miss or a request for the AIR maker.
-pub(super) struct LazyVerifyMaker<'m, 'n, 's, 'e, 'i, 'id, 'v, 'c> {
-    pub(super) maker: &'m mut SerialMaker<'n, crate::run_ids::Runnable, SharedTyping<crate::engine_body_record::StoreTyped<'n>>>,
+pub(super) struct LazyVerifyMaker<'m, 'n, 's, 'e, 'i, 'id, 'v> {
+    pub(super) maker: &'m mut SerialMaker<
+        'n,
+        crate::run_ids::Runnable,
+        SharedTyping<crate::engine_body_record::StoreTyped<'n>>,
+    >,
     pub(super) shared: &'s SharedLazyFrontHandle,
     pub(super) enclosers: &'e crate::test_drive::suite_cache::LocalEnclosers,
     pub(super) ids: &'i crate::run_ids::RunIds<'id>,
     pub(super) verified: &'v mut crate::test_cache::VerifiedCache,
-    pub(super) clock: &'c bstd::clock::Clock,
     pub(super) prepared: bool,
     pub(super) uncached_verifies: usize,
     pub(super) verify_ns: u64,
     pub(super) last_verified_closed: Option<bool>,
 }
 
-impl<'m, 'n, 's, 'e, 'i, 'id, 'v, 'c> LazyVerifyMaker<'m, 'n, 's, 'e, 'i, 'id, 'v, 'c> {
+impl<'m, 'n, 's, 'e, 'i, 'id, 'v> LazyVerifyMaker<'m, 'n, 's, 'e, 'i, 'id, 'v> {
     pub(super) fn ensure_prepared(&mut self) {
         if !self.prepared {
             self.prepared = true;
@@ -1087,7 +1245,7 @@ impl<'m, 'n, 's, 'e, 'i, 'id, 'v, 'c> LazyVerifyMaker<'m, 'n, 's, 'e, 'i, 'id, '
     }
 }
 
-impl blaze_ladder::body_ids::Make for LazyVerifyMaker<'_, '_, '_, '_, '_, '_, '_, '_> {
+impl blaze_ladder::body_ids::Make for LazyVerifyMaker<'_, '_, '_, '_, '_, '_, '_> {
     type Error = RunError;
     type Grant = PoolGrant<crate::run_ids::Runnable>;
 
@@ -1099,50 +1257,88 @@ impl blaze_ladder::body_ids::Make for LazyVerifyMaker<'_, '_, '_, '_, '_, '_, '_
         self.maker.set_checked_body_digest(digest);
     }
 
-    fn make(&mut self, grant: &Self::Grant, tabled: ItemKey, name: &[u8], entry: &mut body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make(
+        &mut self,
+        grant: &Self::Grant,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &mut body_ids::EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         self.ensure_prepared();
         self.maker.make(grant, tabled, name, entry)
     }
 
-    fn make_static(&mut self, grant: &Self::Grant, item: ItemKey, entry: &mut body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make_static(
+        &mut self,
+        grant: &Self::Grant,
+        item: ItemKey,
+        entry: &mut body_ids::EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         self.ensure_prepared();
         self.maker.make_static(grant, item, entry)
     }
 
-    fn make_thread_local(&mut self, grant: &Self::Grant, item: ItemKey, entry: &mut body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make_thread_local(
+        &mut self,
+        grant: &Self::Grant,
+        item: ItemKey,
+        entry: &mut body_ids::EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         self.ensure_prepared();
         self.maker.make_thread_local(grant, item, entry)
     }
 
-    fn verify(&mut self, tabled: ItemKey, name: &[u8], entry: &[u8]) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
+    fn verify(
+        &mut self,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &[u8],
+    ) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
         self.ensure_prepared();
         self.maker.verify(tabled, name, entry)
     }
 
-    fn verify_keyed(&mut self, key: CodeKey, under: CodeKey, tabled: ItemKey, name: &[u8], entry: &[u8]) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
+    fn verify_keyed(
+        &mut self,
+        key: CodeKey,
+        under: CodeKey,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &[u8],
+    ) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
         self.verify_pinned(key, under, tabled, name, entry, None)
     }
 
     fn verify_pinned(
-        &mut self, key: CodeKey, under: CodeKey, tabled: ItemKey, name: &[u8], entry: &[u8],
+        &mut self,
+        key: CodeKey,
+        under: CodeKey,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &[u8],
         proof: Option<blaze_tier::record::VerifiedRecordBytes<'_>>,
     ) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
         if self.verified.contains(key, under) {
             return Ok(Some(blaze_ladder::code_records::reads::Verdict::Holds));
         }
         self.uncached_verifies = self.uncached_verifies.saturating_add(1);
-        let began = self.clock.now();
+        let began = std::time::Instant::now();
         self.ensure_prepared();
         let verdict = self.maker.verify_pinned(key, under, tabled, name, entry, proof)?;
         if matches!(verdict, Some(blaze_ladder::code_records::reads::Verdict::Holds)) {
-            let is_closed = record_verified_any(self.verified, key, under, tabled, name, entry, proof, self.ids);
+            let is_closed = record_verified_any(
+                self.verified,
+                key,
+                under,
+                tabled,
+                name,
+                entry,
+                proof,
+                self.ids,
+            );
             self.last_verified_closed = Some(is_closed);
         }
-        let elapsed = self
-            .clock
-            .now()
-            .since(began)
-            .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
+        let elapsed = u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX);
         self.verify_ns = self.verify_ns.saturating_add(elapsed);
         Ok(verdict)
     }
@@ -1163,28 +1359,49 @@ impl blaze_ladder::body_ids::Make for DeferredVerifyMaker<'_> {
     type Error = RunError;
     type Grant = PoolGrant<crate::run_ids::Runnable>;
 
-    fn make(&mut self, _grant: &Self::Grant, tabled: ItemKey, _name: &[u8], _entry: &mut body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make(
+        &mut self,
+        _grant: &Self::Grant,
+        tabled: ItemKey,
+        _name: &[u8],
+        _entry: &mut body_ids::EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         Err(RunError::OneBody {
             key: tabled,
             why: "unexpected synchronous make on coordinator during Walk::begin (engine_export.rs)",
         })
     }
 
-    fn make_static(&mut self, _grant: &Self::Grant, item: ItemKey, _entry: &mut body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make_static(
+        &mut self,
+        _grant: &Self::Grant,
+        item: ItemKey,
+        _entry: &mut body_ids::EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         Err(RunError::OneBody {
             key: item,
             why: "unexpected synchronous make_static on coordinator during Walk::begin (engine_export.rs)",
         })
     }
 
-    fn make_thread_local(&mut self, _grant: &Self::Grant, item: ItemKey, _entry: &mut body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make_thread_local(
+        &mut self,
+        _grant: &Self::Grant,
+        item: ItemKey,
+        _entry: &mut body_ids::EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         Err(RunError::OneBody {
             key: item,
             why: "unexpected synchronous make_thread_local on coordinator during Walk::begin (engine_export.rs)",
         })
     }
 
-    fn verify(&mut self, tabled: ItemKey, _name: &[u8], _entry: &[u8]) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
+    fn verify(
+        &mut self,
+        tabled: ItemKey,
+        _name: &[u8],
+        _entry: &[u8],
+    ) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
         Err(RunError::OneBody {
             key: tabled,
             why: "unexpected unkeyed verify on coordinator during Walk::begin (engine_export.rs)",
@@ -1192,13 +1409,23 @@ impl blaze_ladder::body_ids::Make for DeferredVerifyMaker<'_> {
     }
 
     fn verify_keyed(
-        &mut self, key: CodeKey, under: CodeKey, tabled: ItemKey, name: &[u8], entry: &[u8],
+        &mut self,
+        key: CodeKey,
+        under: CodeKey,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &[u8],
     ) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
         self.verify_pinned(key, under, tabled, name, entry, None)
     }
 
     fn verify_pinned(
-        &mut self, key: CodeKey, under: CodeKey, tabled: ItemKey, _name: &[u8], entry: &[u8],
+        &mut self,
+        key: CodeKey,
+        under: CodeKey,
+        tabled: ItemKey,
+        _name: &[u8],
+        entry: &[u8],
         proof: Option<blaze_tier::record::VerifiedRecordBytes<'_>>,
     ) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
         if self.verified.contains(key, under) {
@@ -1207,8 +1434,10 @@ impl blaze_ladder::body_ids::Make for DeferredVerifyMaker<'_> {
         let rows = if entry.starts_with(LIR_STUB_MAGIC) {
             LirStubView::read(entry).map(|view| view.reads())
         } else {
-            blaze_ladder::code_records::EntryView::read_pinned(entry, proof).map(|view| view.reads())
-        }.map_err(|why| RunError::CodeRecord {
+            blaze_ladder::code_records::EntryView::read_pinned(entry, proof)
+                .map(|view| view.reads())
+        }
+        .map_err(|why| RunError::CodeRecord {
             function: blaze_ladder::run::Named {
                 path: "deferred walk cache entry".into(),
                 at: blaze_ladder::front_words::At { file: 0, place: 0 },
@@ -1258,7 +1487,10 @@ impl blaze_ladder::code_records::CodeStore for VerifiedHitNoopStore {
         Ok(())
     }
 
-    fn pointed(&self, key: CodeKey) -> Result<Option<CodeKey>, blaze_ladder::code_records::StoreError> {
+    fn pointed(
+        &self,
+        key: CodeKey,
+    ) -> Result<Option<CodeKey>, blaze_ladder::code_records::StoreError> {
         Err(blaze_ladder::code_records::StoreError::Failed {
             key,
             what: "unexpected CodeStore::pointed inside VerifiedHitNoopStore (engine_export.rs)",
@@ -1277,7 +1509,11 @@ impl blaze_ladder::code_records::CodeStore for VerifiedHitNoopStore {
 
 /// Records `key` at `row_lir_keys[row]`, growing with `None` as needed.
 #[inline]
-pub(super) fn set_row_lir_key(row_lir_keys: &mut crate::guarded::Scratch<Option<[u8; 32]>>, row: usize, key: [u8; 32]) {
+pub(super) fn set_row_lir_key(
+    row_lir_keys: &mut crate::guarded::Scratch<Option<[u8; 32]>>,
+    row: usize,
+    key: [u8; 32],
+) {
     if row >= row_lir_keys.len() {
         row_lir_keys.resize(row.saturating_add(1), None);
     }
@@ -1290,7 +1526,10 @@ pub(super) fn set_row_lir_key(row_lir_keys: &mut crate::guarded::Scratch<Option<
 /// frontier expansion (zero `CodeStore::get` / zero `verify_keyed`), falling through to
 /// `Order::make` + atomic write-before-publish [`LirOnlyCodeStore`] + [`Walk::finish`] only on
 /// cache miss or stale reads (Rule 30, Rule 51).
-#[expect(clippy::too_many_arguments, reason = "steps one walk row serially with WalkEdgeCache, LirOnlyCodeStore write-before-publish, and reusable made buffer")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "steps one walk row serially with WalkEdgeCache, LirOnlyCodeStore write-before-publish, and reusable made buffer"
+)]
 pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
     walk: &mut Walk<'a>,
     row: usize,
@@ -1299,7 +1538,7 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
     lir_only_instance: bool,
     lir_key_ctx: Option<LirKeyCtx<'_>>,
     builder: &blaze_ladder::code_records::Builder,
-    verify_maker: &mut LazyVerifyMaker<'_, '_, '_, '_, '_, '_, '_, '_>,
+    verify_maker: &mut LazyVerifyMaker<'_, '_, '_, '_, '_, '_, '_>,
     proof: &crate::run_ids::Runnable,
     edge_cache: &WalkEdgeCache<'_>,
     most: usize,
@@ -1313,7 +1552,7 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
     made_buf.clear();
     let hits_before = walk.edge_cache_hits();
     let begun = {
-        let mut store = LirOnlyCodeStore::new(codes, lir_only_instance, lir_key_ctx);
+        let mut store = LirOnlyCodeStore::new(codes, lir_only_instance, lir_key_ctx.clone());
         let res = walk.begin_from_cached_edges(
             row,
             ids,
@@ -1343,11 +1582,12 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
     let mut captured_lir = None;
     let mut adopted = false;
     let flight_keys = pend.key().and_then(|key| {
-        cold_flight_key(key, lir_only_instance, lir_key_ctx).map(|flight_key| (key, flight_key))
+        cold_flight_key(key, lir_only_instance, lir_key_ctx.clone())
+            .map(|flight_key| (key, flight_key))
     });
     let made = if let Some((root, (key, flight_key))) = codes.flight_root().zip(flight_keys) {
         use blaze_cli_store_ops::code_store::{CodeHandoff, single_flight_code_entry};
-        use crate::single_flight::FlightRunError;
+        use blaze_cli_store_ops::single_flight::FlightRunError;
         use blaze_ladder::body_ids::WalkError;
         use blaze_ladder::code_records::reads::Verdict;
         let maker = core::cell::RefCell::new(&mut *verify_maker);
@@ -1367,12 +1607,16 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
                 let mut maker = maker.borrow_mut();
                 maker.make_order(order, proof, name, made_buf)?;
                 captured_lir = maker.take_captured_lir();
-                Ok(CodeHandoff::from_record(made_buf.as_slice(), captured_lir.as_deref(), lir_only_instance))
+                Ok(CodeHandoff::from_record(
+                    made_buf.as_slice(),
+                    captured_lir.as_deref(),
+                    lir_only_instance,
+                ))
             },
         );
         match verified {
             Ok(Some(handoff)) => {
-                { 
+                {
                     made_buf.extend_from_slice(&handoff.entry);
                 }
                 captured_lir = handoff.lir.map(|lir| {
@@ -1385,10 +1629,12 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
             }
             Ok(None) => Ok(()),
             Err(FlightRunError::Compile(why)) => Err(why),
-            Err(FlightRunError::Flight(_)) => Err(WalkError::Store(blaze_ladder::code_records::StoreError::Failed {
-                key: flight_key,
-                what: "waiting for or publishing a CodeKey single-flight handoff",
-            })),
+            Err(FlightRunError::Flight(_)) => {
+                Err(WalkError::Store(blaze_ladder::code_records::StoreError::Failed {
+                    key: flight_key,
+                    what: "waiting for or publishing a CodeKey single-flight handoff",
+                }))
+            }
         }
     } else {
         let result = verify_maker.make_order(order, proof, name, made_buf);

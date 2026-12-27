@@ -19,8 +19,7 @@ use blaze_ladder::front2::tables::head::{FrozenHead, WANT_BYTES, want_bytes};
 use blaze_own::{Arc, BTreeMap, Bump, Heap, Share, SharedAlloc};
 use blaze_run::guarded::GuardedVec;
 use blaze_scope::public_api::PublicApiSlice;
-use bstd::Cx;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 use std::alloc::Global;
 
 use crate::CliError;
@@ -524,9 +523,8 @@ impl Globals {
     }
 
     pub(crate) fn probe<D: Driver, S: Sharing>(
-        &mut self, cx: &Cx, store: &mut CommandStore<'_, '_, D, S>, crates: &[CrateAt],
+        &mut self, store: &mut CommandStore<'_, '_, D, S>, crates: &[CrateAt],
     ) -> Result<(), CliError> {
-        let _span = cx.span("engine: mount closed dependency shards");
         self.probe_with(crates, |name| store.named(name), |alloc| store.lazy_snapshot_in(alloc))
     }
 
@@ -714,7 +712,7 @@ impl Globals {
     }
 
     pub(crate) fn commit<D: Driver, S: Sharing>(
-        &self, cx: &Cx, store: &mut CommandStore<'_, '_, D, S>,
+        &self, store: &mut CommandStore<'_, '_, D, S>,
     ) -> Result<u32, CliError> {
         let mut updates = std::vec::Vec::new();
         let mut mounted_any = false;
@@ -723,7 +721,7 @@ impl Globals {
             let Some(mounted) = &unit.mounted else { continue };
             mounted_any = true;
             if let Some(spec) = mounted.backing.admission() {
-                let physical = store.admit_extent(cx, spec, mounted.bytes()?)?;
+                let physical = store.admit_extent(spec, mounted.bytes()?)?;
                 if physical != mounted.key {
                     return Err(invalid("admitted global shard has the wrong extent key"));
                 }
@@ -748,14 +746,14 @@ impl Globals {
             None => Directory::new(),
             Some(root) => {
                 let key = pointer(root).map_err(invalid)?;
-                let record = store.get(cx, key)?.ok_or_else(|| invalid("missing global shard directory at commit"))?;
+                let record = store.get(key)?.ok_or_else(|| invalid("missing global shard directory at commit"))?;
                 checked_directory(key, record.bytes).map_err(invalid)?
             }
         };
         merge(&mut entries, updates);
         let bytes = encode(&entries).map_err(invalid)?;
         let key = directory_key(&bytes);
-        store.put_local(cx, key, &bytes)?;
+        store.put_local(key, &bytes)?;
         let keys: std::vec::Vec<_> = entries.iter().map(|entry| entry.slot.key()).collect();
         store.pin(SHARD_DATA, &keys)?;
         store.pin(GLOBAL_SHARDS_DIR_ROOT, &[key])?;
@@ -855,7 +853,7 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
         }
     }
 
-    let frame = Frame::with_reserve(8 << 20, bstd::mem::Tag::Nameres).expect("Names shard test");
+    let frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Nameres).expect("Names shard test");
     let bump = Bump::of(&frame);
     let input = CrateInput {
         key: blaze_id::CrateItemKey(ContentId::of("Names shard test", b"demo")),
@@ -950,13 +948,9 @@ fn fixture_seal(crates: &[CrateAt]) -> Globals {
 }
 
 #[cfg(test)]
-fn fixture_store() -> CommandLent {
+fn fixture_store(dir: &tempfile::TempDir) -> CommandLent {
     use crate::store::{Facts, Home, HomeRoot};
-    use bstd::io::{Io, Limits, SimWorld};
-    let io = Io::simulated(SimWorld::new(2041, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-    let fs = io.need_fs().expect("fs");
-    let home = Home::of(&cx, &fs, Some(HomeRoot::UserHome("/global-shard-test"))).expect("home");
+    let home = Home::of(Some(HomeRoot::BlazeHome(dir.path().to_str().expect("utf-8 test path")))).expect("home");
     home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 101 },
         blaze_own::testing::heap().alloc()).expect("test store")
 }
@@ -1005,19 +999,18 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
     let first = workspace(b"/Users/alice/alpha");
     let second = workspace(b"/build/bob/other");
     let fresh = fixture_seal(&first);
-    let lent = fixture_store();
-    let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(2042, bstd::io::Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-    let err = io.need_err().expect("err");
-    let erased = blaze_own::Erased::new(cx.frame());
-    let mut command = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, erased.handle())
+    let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("working directory")).expect("isolated store");
+    let lent = fixture_store(&dir);
+    let frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Other).expect("store frame");
+    let erased = blaze_own::Erased::new(&frame);
+    let mut command = CommandStore::new(&lent, false, 0, erased.handle())
         .expect("command store");
     let staged = Key(ContentId::of("global shard test", b"previous phase"));
-    command.put_local(&cx, staged, b"previous phase").expect("put");
+    command.put_local(staged, b"previous phase").expect("put");
     lent.stage_payloads_par(&blaze_cas::plain::Serial).expect("stage");
     assert_ne!(lent.staged_segments_len(), 0);
     command.pin("prior", &[staged]).expect("pending root");
-    assert_eq!(fresh.commit(&cx, &mut command).expect("commit fresh shards"), 2);
+    assert_eq!(fresh.commit(&mut command).expect("commit fresh shards"), 2);
     assert!(lent.has_pending_roots());
     assert!(lent.root_named("prior").is_none());
     assert!(lent.root_named(GLOBAL_SHARDS_DIR_ROOT).is_none());
@@ -1070,10 +1063,10 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
     // commit path. Both existing extent addresses must survive unchanged.
     let extra = fixture_crate(b"registry/new-1", false);
     drop(command);
-    let mut command = CommandStore::new(&cx, &lent, false, 0, io.need_clock().expect("clock"), &err, erased.handle())
+    let mut command = CommandStore::new(&lent, false, 0, erased.handle())
         .expect("command store");
     let added = fixture_seal(&[extra]);
-    assert_eq!(added.commit(&cx, &mut command).expect("commit registry"), 1);
+    assert_eq!(added.commit(&mut command).expect("commit registry"), 1);
     lent.commit().expect("publish registry");
     let merged = read_directory(&lent).expect("read merged directory");
     assert_eq!(merged.len(), 3);
@@ -1083,9 +1076,9 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
         assert_eq!(merged[at], *entry);
     }
     let mut mixed = fixture_globals();
-    mixed.probe(&cx, &mut command, &[second[1], second[2], extra]).expect("mixed probe");
+    mixed.probe(&mut command, &[second[1], second[2], extra]).expect("mixed probe");
     assert_eq!(mixed.listed(), 3);
-    assert_eq!(mixed.commit(&cx, &mut command).expect("renew mixed directory"), 0);
+    assert_eq!(mixed.commit(&mut command).expect("renew mixed directory"), 0);
     drop(command);
     let canonical = encode(&entries).expect("directory");
     for offset in [0, 6, 8, 12 + 32, 12 + 97] {
@@ -1110,22 +1103,19 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
 #[test]
 fn portable_std_maps_once_and_only_mounts_verified_generations() {
     use crate::std_image::StdPaths;
-    let dir = std::env::temp_dir().join(format!("blaze-std-mount-{}", std::process::id()));
-    std::fs::create_dir(&dir).expect("isolated std home");
+    let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("working directory")).expect("isolated std home");
     let std_unit = fixture_crate(b"std", true);
     let other = fixture_crate(b"registry", false);
     let mut source = fixture_seal(&[std_unit, other]);
-    let paths = StdPaths::new(Some(&dir), &source.triple, source.tool.0).unwrap();
+    let paths = StdPaths::new(Some(dir.path()), &source.triple, source.tool.0).unwrap();
     source.open_std(paths).unwrap();
     assert!(source.std_cache.as_ref().unwrap().image.is_none());
-    let lent = fixture_store();
-    let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(2043, bstd::io::Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).unwrap();
-    let err = io.need_err().unwrap();
-    let erased = blaze_own::Erased::new(cx.frame());
-    let mut store = CommandStore::new(&cx, &lent, false, 0, io.need_clock().unwrap(), &err, erased.handle()).unwrap();
-    assert_eq!(source.commit(&cx, &mut store).unwrap(), 2);
-    let paths = StdPaths::new(Some(&dir), &source.triple, source.tool.0).unwrap();
+    let lent = fixture_store(&dir);
+    let frame = Frame::with_reserve(8 << 20, blaze_mem::Tag::Other).expect("store frame");
+    let erased = blaze_own::Erased::new(&frame);
+    let mut store = CommandStore::new(&lent, false, 0, erased.handle()).unwrap();
+    assert_eq!(source.commit(&mut store).unwrap(), 2);
+    let paths = StdPaths::new(Some(dir.path()), &source.triple, source.tool.0).unwrap();
     // A second writer with a different demand set must preserve the first image.
     fixture_seal(&[fixture_crate(b"core", true)]).persist_std(&paths).unwrap();
     let mut reader = fixture_globals();
@@ -1153,5 +1143,4 @@ fn portable_std_maps_once_and_only_mounts_verified_generations() {
     drop(mounted);
     drop(reader);
     drop(cache);
-    std::fs::remove_dir_all(&dir).unwrap();
 }

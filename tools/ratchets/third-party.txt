@@ -22,7 +22,6 @@ blaze-proc-macro	0	0	51
 blaze-remote	0	0	38
 blaze-security	0	0	51
 blaze-silicon	0	0	51
-blaze-std	4	0	51
 blaze-sys	0	1	0
 blaze-tar	0	1	0
 blaze-tts	0	0	51

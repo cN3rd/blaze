@@ -26,6 +26,8 @@ rm -rf smoke-local
 
 Use this only from a clean `smoke-local` path you own; `rm -rf` deletes it. Keep `blaze-launcher` beside `blaze`. Do not infer security guarantees from a successful smoke. For the toolchain shelf and nightly source details see [toolchain](toolchain.md).
 
+Native build scripts, C tasks and live Clang probes require OS process confinement. On Linux, Blaze refuses a run without Landlock ABI 3 or newer; Landlock confines reads, writes and executable paths, seccomp blocks privileged and non-Unix networking syscalls, and per-process CPU/address-space limits apply. On macOS, native children use Seatbelt. Other hosts refuse these native runs rather than running them without confinement.
+
 ## Development scripts
 
 Development scripts live in the `xtask` crate and run through a Cargo alias:

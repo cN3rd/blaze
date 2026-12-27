@@ -13,8 +13,8 @@
 //! counted). THE TABLE'S RULE for failures: two equal failures of one cell keep the first and
 //! count the second, other words or another need are refused, and a cell is never both.
 
-use super::engine_check_tests::{engine_opts, opts};
-use super::{Io, Limits, SimWorld, engine_check, stdout, write};
+use super::engine_check_tests::{TestWorld, engine_opts, opts, stdout_world as stdout, write_world as write};
+use super::engine_check;
 
 use crate::engine_heads_once::{Conflict, Entry, FailedEntry, HeadsOnce, OnceCounts, OnceError, OncePlant, Put, Sources};
 use blaze_ladder::front2::heads::Want;
@@ -26,8 +26,8 @@ const B_MANIFEST: &str = "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition 
 const A_LIB: &str = "pub struct Bad {\n    pub x: Missing,\n}\n\npub struct Holder {\n    pub b: Bad,\n}\n\npub struct Outer {\n    pub h: Holder,\n}\n\npub struct Fine {\n    pub v: u32,\n}\n\npub fn ok(f: Fine) -> u32 {\n    f.v\n}\n";
 const B_LIB: &str = "pub struct Other {\n    pub y: AlsoMissing,\n}\n\npub struct Wrap {\n    pub h: a::Holder,\n}\n\npub struct Both {\n    pub o: a::Outer,\n    pub t: Other,\n}\n\npub fn take(b: Both) -> u32 {\n    0\n}\n\npub fn fine(f: a::Fine) -> u32 {\n    a::ok(f)\n}\n";
 
-fn two_members(seed: u64) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn two_members(_seed: u64) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "a/Cargo.toml", A_MANIFEST);
     write(&io, "a/src/lib.rs", A_LIB);
@@ -46,7 +46,7 @@ struct Said {
 
 impl Said {
     fn same_answer(&self, other: &Said) -> bool {
-        self.ids == other.ids && self.lines == other.lines && self.checked.status.0 == other.checked.status.0
+        self.ids == other.ids && self.lines == other.lines && self.checked.status == other.checked.status
     }
 
     fn once(&self) -> OnceCounts {
@@ -55,7 +55,7 @@ impl Said {
 }
 
 /// One request on 2 workers, its head tasks over `sources`.
-fn request(io: &Io, fresh: bool, sources: Sources) -> Said {
+fn request(io: &TestWorld, fresh: bool, sources: Sources) -> Said {
     let mut o = opts(io, 2, fresh);
     o.head_sources = sources;
     let before = stdout(io).len();
@@ -123,7 +123,7 @@ fn failed(said: &'static str, needs: Option<Want>) -> FailedEntry<'static> {
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> &'static blaze_own::Heap {
-    let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
+    let io = TestWorld::new();
     opts(&io, 2, false).heap
 }
 

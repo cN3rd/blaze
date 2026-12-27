@@ -56,16 +56,14 @@ use blaze_ladder::run::make_one::{
 use blaze_ladder::run::special::{MakerKind, MakerStart};
 use blaze_ladder::run::RunError;
 use blaze_launch::Slot;
-use blaze_mem::Arena;
+use blaze_mem::{Arena, Frame};
 use blaze_own::{Alloc, CachePadded, Heap, SharedAlloc, String, Vec};
 use blaze_run::jit_sched::TierUpWorkerId;
 use blaze_typeck::ItemKey;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::Frame;
-use bstd::procs::WakePipe;
-use bstd::sync::PublishOnce;
-use bstd::sync::chan::{OwnedChan, RecvError, SendError};
+use blaze_core::linked::channel::WakePipe;
+use std::path::Path;
+use std::sync::OnceLock as PublishOnce;
+use super::channel::{Channel, RecvError, SendError};
 
 use crate::body_types::TreesSeen;
 use crate::engine_body_record::{SnapshotTyped, SyncTypedFrom, WorkerTypedBatch};
@@ -380,7 +378,9 @@ impl fmt::Write for CappedWords {
         if text.len() <= room {
             return self.into.try_push_str(text).map_err(|_| fmt::Error);
         }
-        self.into.try_push_str(bstd::safety::truncate_utf8(text, room)).map_err(|_| fmt::Error)?;
+        let mut end = room.min(text.len());
+        while !text.is_char_boundary(end) { end -= 1; }
+        self.into.try_push_str(&text[..end]).map_err(|_| fmt::Error)?;
         Err(fmt::Error)
     }
 }
@@ -552,7 +552,6 @@ pub(crate) trait WorkerSource: Sync {
     fn open_epoch<'w>(
         &'w self,
         worker: usize,
-        wcx: &'w Cx,
         frame: &'w Frame,
         shared_front: &SharedLazyFrontHandle,
         procs: Procs<'w>,
@@ -908,7 +907,7 @@ impl HitProgramAirLog {
 /// typed-record writeback), optional BZAIR01 writeback, and optional BLZLIR03
 /// side-car capture.
 pub(crate) struct RunCratesSource<'c, 'f, 't, 'b> {
-    root: &'c Dir<ReadWrite>,
+    root: &'c Path,
     crates: RunCrates<'f>,
     world: Option<SharedWorld<'f>>,
     index: std::sync::OnceLock<Result<IndexIn, WorkerInitError>>,
@@ -932,7 +931,7 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
         reason = "constructs canonical RunCratesSource over read-only post-check program handles"
     )]
     pub(crate) fn new(
-        root: &'c Dir<ReadWrite>,
+        root: &'c Path,
         crates: RunCrates<'f>,
         sync_typed: SyncTypedFrom<'t>,
         dep_air_pool: Option<&'c DepBodyIrPool>,
@@ -1002,14 +1001,13 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
     fn open_epoch<'w>(
         &'w self,
         _worker: usize,
-        wcx: &'w Cx,
         frame: &'w Frame,
         shared_front: &SharedLazyFrontHandle,
         procs: Procs<'w>,
     ) -> Result<WorkerEpochParts<'w, Self::Typing<'w>>, WorkerInitError> {
         let shared = self.heap.shared();
         let seen: &'w TreesSeen = frame.alloc(TreesSeen::default());
-        let names = names_in(wcx, self.root, self.crates, procs, seen, self.impl_shelf, frame)
+        let names = names_in(self.root, self.crates, procs, seen, self.impl_shelf, frame)
             .map_err(|why| {
                 WorkerInitError::of(shared_fmt(
                     format_args!("code_pool worker names_in failed: {why}"),
@@ -1017,9 +1015,9 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
                 ))
             })?;
         let reader = if self.persist_typed {
-            self.sync_typed.reader_persisting(wcx, self.crates.snapshot(), self.heap.alloc(), shared)
+            self.sync_typed.reader_persisting(self.crates.snapshot(), self.heap.alloc(), shared)
         } else {
-            self.sync_typed.reader(wcx, self.crates.snapshot(), self.heap.alloc())
+            self.sync_typed.reader(self.crates.snapshot(), self.heap.alloc())
         };
         // Prepare the same per-reader fact as Front2::from_records. This
         // also makes the lang crates' item columns resident before dispatch.
@@ -1118,8 +1116,8 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
 /// Track one accepted identity across epoch resets (including warm retries).
 /// Only a successful handoff retires it. Never borrow an epoch's frame here.
 struct WorkerInbox<'a, J, K, D> {
-    jobs: &'a OwnedChan<J, SharedAlloc<'static>>,
-    done: &'a OwnedChan<D, SharedAlloc<'static>>,
+    jobs: &'a Channel<J>,
+    done: &'a Channel<D>,
     wake: Option<&'a WakePipe>,
     identify: fn(&J) -> K,
     reject: &'a dyn Fn(K, &str) -> D,
@@ -1130,8 +1128,8 @@ struct WorkerInbox<'a, J, K, D> {
 
 impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
     fn new(
-        jobs: &'a OwnedChan<J, SharedAlloc<'static>>,
-        done: &'a OwnedChan<D, SharedAlloc<'static>>,
+        jobs: &'a Channel<J>,
+        done: &'a Channel<D>,
         wake: Option<&'a WakePipe>,
         identify: fn(&J) -> K,
         reject: &'a dyn Fn(K, &str) -> D,
@@ -1145,11 +1143,10 @@ impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
         job
     }
 
-    fn open_frame(&mut self, cx: &Cx, heap: &'static Heap) -> Option<Frame> {
-        match Frame::new(bstd::mem::Tag::Other) {
+    fn open_frame(&mut self, heap: &'static Heap) -> Option<Frame> {
+        match Frame::new(blaze_mem::Tag::Other) {
             Ok(frame) => Some(frame),
             Err(err) => {
-                cx.event("code_pool: worker frame allocation failed");
                 self.failure = Some(WorkerInitError::of(shared_fmt(
                     format_args!("cannot allocate frame for {}: {err}", self.jobs.name()), heap.shared(),
                 )));
@@ -1158,8 +1155,8 @@ impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
         }
     }
 
-    fn recv(&mut self, cx: &Cx) -> Result<J, RecvError> {
-        let job = self.jobs.recv(cx)?;
+    fn recv(&mut self, deadline: std::time::Instant) -> Result<J, RecvError> {
+        let job = self.jobs.recv(deadline)?;
         Ok(self.accept(job))
     }
 
@@ -1170,7 +1167,7 @@ impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
 
     // Every live dispatch reserves a reply slot until the coordinator consumes
     // it (batch: workers * per_worker, JIT and suite: one per busy worker).
-    // In particular join_and_drain joins BEFORE reading. Never wait on a Cx
+    // In particular join_and_drain joins BEFORE reading. Never wait
     // or close the shared channel. Retain the exact reply across backpressure.
     fn publish(&self, mut reply: D) -> bool {
         let mut spins = 0u32;
@@ -1201,10 +1198,10 @@ impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
         }
     }
 
-    fn complete(&mut self, cx: &Cx, reply: D) -> bool {
+    fn complete(&mut self, reply: D, stopped: bool) -> bool {
         let delivered = self.publish(reply);
         self.active = None;
-        delivered && !cx.cancelled()
+        delivered && !stopped && crate::check_cancelled().is_ok()
     }
 }
 
@@ -1278,7 +1275,6 @@ fn cancelled_tier_up<'t>(worker: TierUpWorkerId, (slot, symbol, base_key): TierT
 
 fn compile_cached_tier_up<'t>(
     worker: TierUpWorkerId,
-    cx: &Cx,
     job: CachedLirWork<'t>,
     cache: Option<&BlzlirBodyCache>,
     machine: ExportLtoMachine,
@@ -1298,12 +1294,8 @@ fn compile_cached_tier_up<'t>(
     let (compiled, inlined_callees) = match opt {
         Ok(Some(c)) => (Some((c.record_id, c.code_bytes)), c.inlined_callees),
         Ok(None) if is_stopped() => return cancelled_tier_up(worker, (slot, symbol, base_key)),
-        Ok(None) => {
-            cx.event("code_pool: cached Tier-1 optimization declined");
-            (None, &[][..])
-        }
+        Ok(None) => (None, &[][..]),
         Err(_) => {
-            cx.event("code_pool: cached Tier-1 optimization panicked");
             scratch.reset();
             return cancelled_tier_up(worker, (slot, symbol, base_key));
         }
@@ -1347,10 +1339,9 @@ impl<C: Fn() -> u64> Drop for WalkPhaseTimer<'_, C> {
 fn run_walk_worker_epoch<'w, S: WorkerSource>(
     worker: usize,
     relay_slot: usize,
-    wcx: &'w Cx,
-    clock: PoolClock<'w>,
+    clock: PoolClock,
     started_ns: u64,
-    hand_wait: Duration,
+    _hand_wait: Duration,
     source: &'w S,
     shared_front: &SharedLazyFrontHandle,
     procs_side: ProcsSide<'w>,
@@ -1372,12 +1363,11 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
     let shared = heap.shared();
     let budget = source.epoch_budget();
     let worker_procs: &'w WorkerProcsClient<'w, 'w> =
-        worker_frame.alloc(procs_relay.client(relay_slot, wcx, clock, PROCS_WAIT, worker_frame));
+        worker_frame.alloc(procs_relay.client(relay_slot, clock, PROCS_WAIT, worker_frame));
     let procs = procs_relay.procs_for(procs_side, worker_procs);
-    let parts = match source.open_epoch(worker, wcx, worker_frame, shared_front, procs) {
+    let parts = match source.open_epoch(worker, worker_frame, shared_front, procs) {
         Ok(parts) => parts,
         Err(err) => {
-            wcx.event("code_pool: walk worker failed to open epoch");
             jobs.failure = Some(err);
             return EpochEnd::Done;
         }
@@ -1415,14 +1405,14 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
     }
 
     loop {
-        if bstd::procs::CancelToken::active().is_cancelled()
+        if crate::check_cancelled().is_err()
             || stop.map_or(false, |flag| flag.load(Ordering::Acquire))
         {
             return EpochEnd::Done;
         }
         let job = match carry.take() {
             Some(j) => j,
-            None => match jobs.next_tile_job(Some(wcx), world.as_ref(), parts.names) {
+            None => match jobs.next_tile_job(Some(clock.deadline_after(Duration::from_secs(86_400))), world.as_ref(), parts.names) {
                 Ok(j) => j,
                 Err(tile_worker::TileError::Receive(_)) => return EpochEnd::Done,
                 Err(why) => {
@@ -1449,7 +1439,6 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
         let mut adopted_handoff = false;
         let mut lir_bytes: Option<Vec<u8, SharedAlloc<'static>>> = None;
         let made = {
-            let _span = wcx.span("blaze code_pool: worker compiles one entry");
             jobs.prefetch_next(maker.world_bridge(), shared_front);
             crate::work::unwinding_msg(|| -> Result<ExecOk, WalkError<RunError>> {
                 let mut prepared = false;
@@ -1502,7 +1491,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
                 let sealed = PoolGrant::wrap(job.proof);
                 if let Some((root, flight_key, lir_only)) = &job.code_flight {
                     use blaze_cli_store_ops::code_store::{CodeHandoff, single_flight_code_entry};
-                    use crate::single_flight::FlightRunError;
+                    use blaze_cli_store_ops::single_flight::FlightRunError;
                     let make = core::cell::RefCell::new(&mut maker);
                     let handed_off = single_flight_code_entry(
                         root,
@@ -1593,7 +1582,6 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
                     }) {
                         Ok(record) => dep_body_ir = record,
                         Err(_) => {
-                            wcx.event("code_pool: dependency IR encoding panicked");
                             reset_after_reply = true;
                         }
                     }
@@ -1615,7 +1603,6 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
                             &mut refusal,
                         );
                     }).is_err() {
-                        wcx.event("code_pool: refusal enrichment panicked");
                         reset_after_reply = true;
                     }
                     Err(CompileError::Refused(refusal))
@@ -1645,10 +1632,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
         };
 
         let was_panicked = matches!(&result, Err(CompileError::Panicked(_)));
-        let by = wcx.until(clock.deadline_after(hand_wait));
-        let sending = by.span("blaze code_pool: send compiled entry");
         if !jobs.complete(
-            &sending,
             WorkerDone {
                 worker,
                 outcome: CompileOutcome {
@@ -1669,6 +1653,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
                     sizes,
                 },
             },
+            stop.is_some_and(|flag| flag.load(Ordering::Acquire)),
         ) {
             return EpochEnd::Done;
         }
@@ -1713,16 +1698,15 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
 pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
     worker: usize,
     relay_slot: usize,
-    wcx: &Cx,
-    clock: PoolClock<'_>,
+    clock: PoolClock,
     started_ns: u64,
     hand_wait: Duration,
     source: &S,
     shared_front: &SharedLazyFrontHandle,
     procs_side: ProcsSide<'_>,
     procs_relay: &WorkerProcsRelay,
-    jobs: &OwnedChan<CompileRequest<S::Grant>, SharedAlloc<'static>>,
-    done: &OwnedChan<WorkerDone<S::PendingBatch>, SharedAlloc<'static>>,
+    jobs: &Channel<CompileRequest<S::Grant>>,
+    done: &Channel<WorkerDone<S::PendingBatch>>,
     wake: Option<&WakePipe>,
     stop: Option<&AtomicBool>,
     active_slots: Option<&ActiveWorkerSlots>,
@@ -1739,13 +1723,10 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
         let message = capped_words(
             &format_args!("code_pool worker {worker}: {why}"), heap.shared(), &mut whole,
         );
-        if !whole {
-            wcx.event("code_pool: truncated walk worker failure");
-        }
         failed_walk(worker, row, symbol, message)
     };
     let mut jobs = WorkerInbox::new(jobs, done, wake, |job| (job.row, job.symbol), &reject);
-    let Some(mut worker_frame) = jobs.open_frame(wcx, heap) else {
+    let Some(mut worker_frame) = jobs.open_frame(heap) else {
         return Ok(());
     };
     let budget = source.epoch_budget();
@@ -1761,7 +1742,6 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
         match run_walk_worker_epoch(
             worker,
             relay_slot,
-            wcx,
             clock,
             started_ns,
             hand_wait,
@@ -1797,8 +1777,7 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
 fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
     worker: TierUpWorkerId,
     relay_slot: usize,
-    wcx: &'w Cx,
-    clock: PoolClock<'w>,
+    clock: PoolClock,
     source: &'w S,
     shared_front: &SharedLazyFrontHandle,
     procs_side: ProcsSide<'w>,
@@ -1815,8 +1794,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
     heap: &'static Heap,
 ) -> EpochEnd<TierUpWork<'t, S::Grant>> {
     let is_stopped = || {
-        wcx.cancelled()
-            || bstd::procs::CancelToken::active().is_cancelled()
+        crate::check_cancelled().is_err()
             || stop.map_or(false, |flag| flag.load(Ordering::Acquire))
     };
     let budget = source.epoch_budget();
@@ -1834,7 +1812,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
         }
         let job = match carry.take() {
             Some(j) => j,
-            None => match inbox.recv(wcx) {
+            None => match inbox.recv(clock.deadline_after(Duration::from_secs(86_400))) {
                 Ok(j) => j,
                 Err(_) => return EpochEnd::Done,
             },
@@ -1845,11 +1823,11 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
         match job {
             TierUpWork::FromCachedLir { slot, symbol, base_key, blzlir_bytes } => {
                 let mut reply = compile_cached_tier_up(
-                    worker, wcx, CachedLirWork { slot, symbol, base_key, blzlir_bytes },
+                    worker, CachedLirWork { slot, symbol, base_key, blzlir_bytes },
                     blzlir_cache, machine, tile, out_local, &is_stopped,
                 );
                 reply.cancelled |= reply.compiled.is_none() && is_stopped();
-                if !inbox.complete(wcx, reply) {
+                if !inbox.complete(reply, is_stopped()) {
                     return EpochEnd::Done;
                 }
             }
@@ -1869,7 +1847,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                         return EpochEnd::Done;
                     }
                     let worker_procs: &'w WorkerProcsClient<'w, 'w> = names_frame.alloc(
-                        procs_relay.client(relay_slot, wcx, clock, PROCS_WAIT, names_frame),
+                        procs_relay.client(relay_slot, clock, PROCS_WAIT, names_frame),
                     );
                     let procs = procs_relay.procs_for(procs_side, worker_procs);
                     let Ok(index) = usize::try_from(worker.0) else {
@@ -1880,7 +1858,6 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                     };
                     match source.open_epoch(
                         index,
-                        wcx,
                         names_frame,
                         shared_front,
                         procs,
@@ -1907,7 +1884,6 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                         Err(err) => {
                             // TierUpOutcome has no error payload. Cancellation
                             // releases the slot without persisting no-tierup.
-                            wcx.event("code_pool: Tier-1 worker failed to open epoch");
                             inbox.failure = Some(err);
                             return EpochEnd::Done;
                         }
@@ -1924,7 +1900,6 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                         )));
                         return EpochEnd::Done;
                     };
-                    let _span = wcx.span("blaze code_pool: Tier-1 opt lower and optimize");
                     crate::work::unwinding(|| {
                         if let Some(prog) = maker.program() {
                             prog.attach_shared(shared_front);
@@ -1944,7 +1919,6 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                             tile,
                             &mut encoded_buf,
                         ) {
-                            wcx.event("code_pool: Tier-1 LIR capture declined");
                             return (None, None, &[][..], is_stopped());
                         }
                         let lir_bytes: &'t [u8] = out_local.alloc_slice_copy(encoded_buf.as_slice());
@@ -1969,10 +1943,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                         ) {
                             Some(c) => (Some((c.record_id, c.code_bytes)), c.inlined_callees),
                             None if is_stopped() => return (None, built_lir, &[][..], true),
-                            None => {
-                                wcx.event("code_pool: Tier-1 optimization declined");
-                                (None, &[][..])
-                            }
+                            None => (None, &[][..]),
                         };
                         (compiled, built_lir, inlined_callees, compiled.is_none() && is_stopped())
                     })
@@ -1985,7 +1956,6 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                             *reset_at = budget.first_make_reset_at(names_frame.used());
                         }
                         if !inbox.complete(
-                            wcx,
                             TierUpOutcome {
                                 worker,
                                 slot,
@@ -1996,6 +1966,7 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                                 inlined_callees,
                                 cancelled,
                             },
+                            is_stopped(),
                         ) {
                             return EpochEnd::Done;
                         }
@@ -2026,13 +1997,12 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
                         }
                     }
                     Err(_) => {
-                        wcx.event("code_pool: Tier-1 lowering or optimization panicked");
                         tile.reset();
                         if was_warm && !is_stopped() {
                             return EpochEnd::Reset(Some(job));
                         }
                         let reply = cancelled_tier_up(worker, (slot, symbol, base_key));
-                        if !inbox.complete(wcx, reply) || is_stopped() {
+                        if !inbox.complete(reply, is_stopped()) || is_stopped() {
                             return EpochEnd::Done;
                         }
                         return EpochEnd::Reset(None);
@@ -2051,14 +2021,13 @@ fn run_tier_up_epoch<'w, 't, S: WorkerSource>(
 pub(in crate::code_pool) fn run_tier_up_worker_loop<'t, S: WorkerSource>(
     worker: TierUpWorkerId,
     relay_slot: usize,
-    wcx: &Cx,
-    clock: PoolClock<'_>,
+    clock: PoolClock,
     source: &S,
     shared_front: &SharedLazyFrontHandle,
     procs_side: ProcsSide<'_>,
     procs_relay: &WorkerProcsRelay,
-    inbox: &OwnedChan<TierUpWork<'t, S::Grant>, SharedAlloc<'static>>,
-    done_ch: &OwnedChan<TierUpOutcome<'t>, SharedAlloc<'static>>,
+    inbox: &Channel<TierUpWork<'t, S::Grant>>,
+    done_ch: &Channel<TierUpOutcome<'t>>,
     wake: Option<&WakePipe>,
     stop: Option<&AtomicBool>,
     tier_arena: &'t Arena,
@@ -2072,8 +2041,7 @@ pub(in crate::code_pool) fn run_tier_up_worker_loop<'t, S: WorkerSource>(
         | TierUpWork::LowerAndOptimize { slot, symbol, base_key, .. } => (*slot, *symbol, *base_key),
     }, &reject);
     let out_local = tier_arena.local();
-    let Ok(mut names_frame) = Frame::new(bstd::mem::Tag::Other) else {
-        wcx.event("code_pool: Tier-1 names frame allocation failed");
+    let Ok(mut names_frame) = Frame::new(blaze_mem::Tag::Other) else {
         return Ok(());
     };
     let mut tile = L1TileArena::new();
@@ -2089,7 +2057,6 @@ pub(in crate::code_pool) fn run_tier_up_worker_loop<'t, S: WorkerSource>(
         match run_tier_up_epoch(
             worker,
             relay_slot,
-            wcx,
             clock,
             source,
             shared_front,
@@ -2122,9 +2089,8 @@ pub(in crate::code_pool) fn run_tier_up_worker_loop<'t, S: WorkerSource>(
 )]
 pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
     worker: TierUpWorkerId,
-    wcx: &Cx,
-    inbox: &OwnedChan<CachedLirWork<'t>, SharedAlloc<'static>>,
-    done_ch: &OwnedChan<TierUpOutcome<'t>, SharedAlloc<'static>>,
+    inbox: &Channel<CachedLirWork<'t>>,
+    done_ch: &Channel<TierUpOutcome<'t>>,
     wake: Option<&WakePipe>,
     stop: &AtomicBool,
     tier_arena: &'t Arena,
@@ -2136,8 +2102,7 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
         inbox, done_ch, wake, |job| (job.slot, job.symbol, job.base_key), &reject,
     );
     let is_stopped = || {
-        wcx.cancelled()
-            || bstd::procs::CancelToken::active().is_cancelled()
+        crate::check_cancelled().is_err()
             || stop.load(Ordering::Acquire)
     };
     // A worker first scheduled by join must retire queued tickets through
@@ -2151,7 +2116,7 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
         if is_stopped() {
             return Ok(());
         }
-        let job = match inbox.recv(wcx) {
+        let job = match inbox.recv(std::time::Instant::now() + Duration::from_secs(86_400)) {
             Ok(j) => j,
             Err(_) => return Ok(()),
         };
@@ -2159,10 +2124,10 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
             return Ok(());
         }
         let mut reply = compile_cached_tier_up(
-            worker, wcx, job, blzlir_cache, machine, &mut tile, &out_local, &is_stopped,
+            worker, job, blzlir_cache, machine, &mut tile, &out_local, &is_stopped,
         );
         reply.cancelled |= reply.compiled.is_none() && is_stopped();
-        if !inbox.complete(wcx, reply) {
+        if !inbox.complete(reply, is_stopped()) {
             return Ok(());
         }
     }
@@ -2379,14 +2344,13 @@ const SUITE_FRAME_LEVELS: [(usize, &str); 8] = [
     (4 << 30, "blaze code_pool: suite worker frame reached 4 GiB"),
 ];
 
-fn say_suite_frame_levels(cx: &Cx, frame: &Frame, reached: &Cell<usize>) {
+fn say_suite_frame_levels(frame: &Frame, reached: &Cell<usize>) {
     let committed = frame.committed();
     let mut at = reached.get();
-    while let Some(&(bytes, name)) = SUITE_FRAME_LEVELS.get(at) {
+    while let Some(&(bytes, _name)) = SUITE_FRAME_LEVELS.get(at) {
         if committed < bytes {
             break;
         }
-        let _span = cx.span(name);
         at += 1;
     }
     reached.set(at);
@@ -2398,10 +2362,9 @@ fn say_suite_frame_levels(cx: &Cx, frame: &Frame, reached: &Cell<usize>) {
 )]
 fn run_suite_worker_epoch<'w, 't: 'w>(
     worker: Worker,
-    wcx: &'w Cx,
-    clock: PoolClock<'w>,
-    hand_wait: Duration,
-    root: &'w Dir<ReadWrite>,
+    clock: PoolClock,
+    _hand_wait: Duration,
+    root: &'w Path,
     suites: &'w [Option<SuiteSource<'w>>],
     typed: SyncTypedFrom<'t>,
     procs_side: ProcsSide<'w>,
@@ -2416,7 +2379,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
     let shared = heap.shared();
     let tables = heap.alloc();
     let worker_procs: &'w WorkerProcsClient<'w, 'w> =
-        worker_frame.alloc(procs_relay.client(worker.0, wcx, clock, PROCS_WAIT, worker_frame));
+        worker_frame.alloc(procs_relay.client(worker.0, clock, PROCS_WAIT, worker_frame));
     let procs = procs_relay.procs_for(procs_side, worker_procs);
 
     let mut names_by_suite = { let alloc = tables;
@@ -2432,12 +2395,12 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
     let mut reset_at = SUITE_FRAME_RESET_AT;
 
     loop {
-        if bstd::procs::CancelToken::active().is_cancelled() {
+        if crate::check_cancelled().is_err() {
             return EpochEnd::Done;
         }
         let (job, allow_retry) = match carry.take() {
             Some(j) => (j, false),
-            None => match inbox.recv(wcx) {
+            None => match inbox.recv(clock.deadline_after(Duration::from_secs(86_400))) {
                 Ok(j) => (j, true),
                 Err(_) => return EpochEnd::Done,
             },
@@ -2445,7 +2408,6 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
         scratch.clear();
         let was_warm = allow_retry && makes > 0;
         let outcome = {
-            let _span = wcx.span("blaze code_pool: suite worker compiles one entry");
             crate::work::unwinding(|| -> Result<Option<PolyCanonicalArtifact>, WalkError<RunError>> {
                 let at = usize::try_from(job.suite.0)
                     .map_err(|_| suite_refused(job.order.tabled, SUITE_NO_SUITE))?;
@@ -2458,7 +2420,6 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
                     None => {
                         let seen: &'w TreesSeen = worker_frame.alloc(TreesSeen::default());
                         let opened = names_in(
-                            wcx,
                             root,
                             side.crates,
                             procs,
@@ -2481,7 +2442,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
                     job.order.tabled,
                     || {
                         let shared_front = side.front.handle();
-                        let reader = typed.reader(wcx, side.crates.snapshot(), tables);
+                        let reader = typed.reader(side.crates.snapshot(), tables);
                         let typing = TileTyping::new(reader, &shared_front, tables);
                         Ok(construct_maker_of_start::<Runnable, _>(
                             names,
@@ -2504,7 +2465,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
                 let sealed = PoolGrant::wrap(job.proof);
                 let res = tile_worker::make(tile, job.order, maker, &sealed, job.name.as_slice(), &mut scratch)
                     .map(|()| maker.take_poly_artifact());
-                say_suite_frame_levels(wcx, worker_frame, reached);
+                say_suite_frame_levels(worker_frame, reached);
                 let cold_resident = makers.len() > before_makers && !makers.evicted();
                 if cold_resident {
                     let used = worker_frame.used();
@@ -2562,9 +2523,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
             }
         };
 
-        let by = wcx.until(clock.deadline_after(hand_wait));
-        let sending = by.span("blaze code_pool: suite worker hands back entry");
-        if !inbox.complete(&sending, (worker, reply)) {
+        if !inbox.complete((worker, reply), false) {
             return EpochEnd::Done;
         }
 
@@ -2585,16 +2544,15 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
 )]
 pub(in crate::code_pool) fn run_suite_worker_loop<'s, 't>(
     worker: Worker,
-    wcx: &Cx,
-    clock: PoolClock<'_>,
+    clock: PoolClock,
     hand_wait: Duration,
-    root: &'s Dir<ReadWrite>,
+    root: &'s Path,
     suites: &'s [Option<SuiteSource<'s>>],
     typed: SyncTypedFrom<'t>,
     procs_side: ProcsSide<'s>,
     procs_relay: &WorkerProcsRelay,
-    inbox: &OwnedChan<SuiteRequest, SharedAlloc<'static>>,
-    done: &OwnedChan<SuiteDone, SharedAlloc<'static>>,
+    inbox: &Channel<SuiteRequest>,
+    done: &Channel<SuiteDone>,
     heap: &'static Heap,
 ) -> Result<(), core::convert::Infallible> {
     // The relay associates the one outstanding request with its worker.
@@ -2606,7 +2564,7 @@ pub(in crate::code_pool) fn run_suite_worker_loop<'s, 't>(
         (worker, Err(refusal))
     };
     let mut inbox = WorkerInbox::new(inbox, done, None, |_| (), &reject);
-    let Some(mut worker_frame) = inbox.open_frame(wcx, heap) else {
+    let Some(mut worker_frame) = inbox.open_frame(heap) else {
         return Ok(());
     };
     let reached = Cell::new(0usize);
@@ -2617,7 +2575,6 @@ pub(in crate::code_pool) fn run_suite_worker_loop<'s, 't>(
         worker_frame.trim(SUITE_FRAME_KEEP);
         match run_suite_worker_epoch(
             worker,
-            wcx,
             clock,
             hand_wait,
             root,
@@ -2654,17 +2611,16 @@ mod tests {
 
     #[test]
     fn worker_exit_retires_each_accepted_row_and_disconnects_only_its_inbox() {
-        use core::num::NonZeroUsize;
-        use bstd::sync::chan::owned;
+        use super::super::channel::Channel;
 
         let shared = heap().shared();
-        let capacity = NonZeroUsize::new(2).expect("two in-flight rows");
+        let capacity = 2;
         // Failure before dispatch, during cold init, or with a carried
         // request. Only nonblocking operations: no sleep or timeout oracle.
         for accepted in 0..=2usize {
             for unwind in [false, true] {
-                let jobs = owned("worker exit test inbox", capacity, shared);
-                let done = owned("worker exit test done", capacity, shared);
+                let jobs = Channel::new("worker exit test inbox", capacity);
+                let done = Channel::new("worker exit test done", capacity);
                 #[cfg(unix)]
                 let wake = Some(WakePipe::new().expect("worker wake pipe"));
                 #[cfg(not(unix))]
@@ -2680,7 +2636,7 @@ mod tests {
                     };
                     let mut inbox = WorkerInbox::new(&jobs, &done, wake.as_ref(), |row| *row, &reject);
                     if accepted == 2 {
-                        assert_eq!(inbox.try_recv(), Ok(0));
+                        assert!(matches!(inbox.try_recv(), Ok(0)));
                         inbox.batch.push(jobs.try_recv().expect("buffer second job")).expect("room");
                     }
                     if unwind {
@@ -2716,17 +2672,10 @@ mod tests {
 
     #[test]
     fn cancelled_worker_preserves_completed_reply_and_retires_only_pending_tickets() {
-        use core::num::{NonZeroU32, NonZeroUsize};
-        use bstd::sync::chan::owned;
-
-        let io: bstd::io::Io = bstd::test::native("/tmp".as_ref()).expect("test world");
-        io.with_test_workers(NonZeroU32::MIN, |cx| {
-            let cancel = bstd::cx::CancelSource::new();
-            let child = cx.with_cancel_token(&cancel.token());
-            let shared = heap().shared();
-            let cap = NonZeroUsize::new(2).expect("two tickets");
-            let jobs = owned("Tier-1 tickets", cap, shared);
-            let done = owned("Tier-1 replies", cap, shared);
+        use super::super::channel::Channel;
+        {
+            let jobs = Channel::new("Tier-1 tickets", 2);
+            let done = Channel::new("Tier-1 replies", 2);
             let first = (Slot(2), [3; 32], [4; 32]);
             let second = (Slot(5), [6; 32], [7; 32]);
             jobs.try_send(first).expect("first ticket");
@@ -2734,12 +2683,11 @@ mod tests {
             let worker = TierUpWorkerId(1);
             let reject = |ticket, _: &str| cancelled_tier_up(worker, ticket);
             let mut inbox = WorkerInbox::new(&jobs, &done, None, |ticket| *ticket, &reject);
-            assert_eq!(inbox.try_recv(), Ok(first));
+            assert!(matches!(inbox.try_recv(), Ok(got) if got == first));
             let mut reply = cancelled_tier_up(worker, first);
             reply.built_lir = Some(([8; 32], b"captured"));
-            cancel.cancel();
             jobs.close();
-            assert!(!inbox.complete(&child, reply));
+            assert!(!inbox.complete(reply, true));
             drop(inbox);
             let captured = done.try_recv().expect("completed reply");
             assert_eq!(captured.built_lir, reply.built_lir);
@@ -2752,7 +2700,7 @@ mod tests {
             done.close();
             drop(WorkerInbox::new(&jobs, &done, None, |ticket| *ticket, &reject));
             assert!(matches!(done.try_recv(), Err(RecvError::Closed { .. })));
-        });
+        }
     }
 
     #[derive(Debug)]
@@ -2905,18 +2853,18 @@ mod tests {
         assert!(LIR_SCRATCH_FRAME_RESERVE >= (512 << 20));
         assert!(LIR_SCRATCH_FRAME_RESERVE > SCRATCH_TRIM_ABOVE);
 
-        let mut frame = Frame::with_reserve(LIR_SCRATCH_FRAME_RESERVE, bstd::mem::Tag::Other)
+        let mut frame = Frame::with_reserve(LIR_SCRATCH_FRAME_RESERVE, blaze_mem::Tag::Other)
             .expect("2 GiB virtual reserve");
         {
             let erased = blaze_own::Erased::new(&frame);
             // Single-job allocation >20 MiB (and > SCRATCH_TRIM_ABOVE = 32 MiB) of u32s.
             let count = (40 << 20) / core::mem::size_of::<u32>();
             { let alloc = erased.handle();
-                let mut words = crate::guarded::Scratch::with_capacity(count, alloc);
+                let mut words = Vec::with_capacity_in(count, alloc);
                 words.resize(count, 0xA5A5_5A5A_u32);
                 assert_eq!(words[count - 1], 0xA5A5_5A5A);
             }
-            assert!(frame.used() >= (40 << 20));
+            assert!(frame.peak() >= (40 << 20));
             assert!(frame.committed() > SCRATCH_TRIM_ABOVE);
         }
         assert!(frame.committed() > SCRATCH_TRIM_ABOVE);

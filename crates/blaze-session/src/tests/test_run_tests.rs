@@ -25,7 +25,6 @@
 //! `test test_run::tests::unbuilt_bodies_keep_the_not_run_line_per_test ... ok`.
 
 use blaze_own::cap::VecCompat;
-use bstd::int::Int as _;
 use blaze_own::cap::VecDeque;
 use blaze_own::Alloc;
 
@@ -596,7 +595,7 @@ fn request(tape: &Tape, plant: RunPlant) -> Result<(), Broke> {
             }
             oracle(!hangs || text.contains("killed past its deadline"), || format!("a hang is not reported killed past its deadline:\n{text}"))?;
             let per_test = BUDGET.0 + 3 * GRACE.0 + 50_000_000;
-            let bound = Nanos(n.widen_to::<u64>() * per_test + 100_000_000);
+            let bound = Nanos(u64::try_from(n).expect("fixture size fits u64") * per_test + 100_000_000);
             oracle(zygote.now <= bound, || format!("the request took until {} ns, past {} ns: a hang blocked other tests", zygote.now.0, bound.0))
         }
         (Some(after), Some(RunError::ZygoteDied { .. })) => {

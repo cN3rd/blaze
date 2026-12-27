@@ -27,21 +27,6 @@ use blaze_own::SharedAlloc;
 
 use crate::engine_answer::Stored;
 
-/// Why engine_shelf_pages.rs drops an error on purpose ([`bstd::error::ignored`]).
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A fault met after the request's first: the first is the one the request returns.
-    AfterFirst,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::AfterFirst => "after-first: the request already holds its first shelf fault, which it returns after its drive; a later one is the same stop",
-        }
-    }
-}
-
 /// Why a standing crate's impl tables could not be read ([`StoredShelf::fault`]): the request's
 /// first, returned after its drive (engine_check.rs `EngineCheckError::StoredShelf`). Plain data
 /// (`Copy`, `Send`): it is published by whichever worker met it, and a snapshot's refusal is
@@ -101,7 +86,7 @@ pub(crate) struct StoredShelf<'p, 'a> {
     found: papaya::HashMap<CrateItemKey, Found, foldhash::fast::FixedState>,
     /// The crates whose tables were read (the profile's count beside `complete`'s).
     read: AtomicU32,
-    fault: bstd::sync::PublishOnce<ShelfFault>,
+    fault: std::sync::OnceLock<ShelfFault>,
 }
 
 impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
@@ -110,7 +95,7 @@ impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
             stored,
             found: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             read: AtomicU32::new(0),
-            fault: bstd::sync::PublishOnce::new(),
+            fault: std::sync::OnceLock::new(),
         }
     }
 

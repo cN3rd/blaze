@@ -53,7 +53,7 @@ use crate::instr::SearchKind;
 use crate::outputs::OutputsRef;
 
 /// The domain of every key here; a change to what a key covers takes the next number.
-pub const FORM: &str = "blaze-build-script c tasks 3";
+pub const FORM: &str = "blaze-build-script c tasks 4";
 
 /// Maximum depth of one dependency walk. Sibling branches consume no depth.
 pub const PATH_SETS: u32 = 4096;

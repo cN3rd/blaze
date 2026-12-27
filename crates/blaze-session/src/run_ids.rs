@@ -119,31 +119,9 @@ use blaze_typeck::ItemKey;
 use blaze_ladder::body_ids::is_synthetic_item_key;
 use blaze_world::PackOrigin;
 use blaze_world::crate_list::{CrateGraph, CrateList};
-use bstd::cx::Cx;
-
 use crate::CliError;
-use bstd::int::{Int, idx};
-use bstd::safety::IntNarrowExt;
 use crate::guarded::{Guarded, Scratch, guard, dedup_sorted};
 use crate::store::Store;
-
-/// Why run_ids.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A snapshot read failure for a radix shard; returned as the `Copy` `TableError::ShardSnapshotRead`.
-    ShardSnapshotRead,
-    /// An optional lookup cannot supply a record when the backing shard is unreadable.
-    UnavailableRow,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::ShardSnapshotRead => "shard-snapshot-read: reading an external radix shard from the store snapshot failed; TableError::ShardSnapshotRead (Copy for PublishOnce) surfaces the refusal naming the bucket",
-            Ignore::UnavailableRow => "run-ids-unavailable-row: an unreadable row cannot supply a lookup result",
-        }
-    }
-}
 
 /// The optional lookup interfaces have no error channel. Never supply a
 /// fabricated key, edge, or verdict when a record cannot be read.
@@ -718,7 +696,7 @@ pub(crate) trait Answer: Today {
     /// Hands `seen` each part, then the payload, of the record `name` stands at today;
     /// `Ok(false)`: the command does not know `name`'s record today (a forward walk did not
     /// reach it).
-    fn open(&mut self, cx: &Cx, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>>;
+    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>>;
 
     /// Whether the check planned NO body task of the file `file` (a `FileItems` name), by the
     /// answer's own word: the file is reached only from a target its features skip (a bin whose
@@ -737,7 +715,6 @@ pub(crate) trait Answer: Today {
     /// know `check` today. `out` is cleared first.
     fn body(
         &mut self,
-        cx: &Cx,
         check: Name,
         tool: Tool,
         known: Option<(ContentId, Name)>,
@@ -752,7 +729,7 @@ pub(crate) trait Answer: Today {
     }
 }
 
-/// `Send` error produced by lock-free parallel [`SyncAnswer`] cold walks and `bstd::par` workers,
+/// `Send` error produced by [`SyncAnswer`] cold walks,
 /// converted losslessly into [`RunIdsError<'static>`] on the calling thread (`CliError` holds
 /// `!Send` `Alloc<'static>` boxes and cannot cross worker boundaries directly).
 #[derive(Debug)]
@@ -765,14 +742,7 @@ pub(crate) enum SyncWalkError {
     AnswerShape { name: Name },
     NotWalked { name: Name },
     ViewOfAnotherUnit { check: Name, unit: [u8; 8], covered: [u8; 8] },
-    Task(bstd::task::TaskError),
     Table(TableError),
-}
-
-impl From<bstd::task::TaskError> for SyncWalkError {
-    fn from(why: bstd::task::TaskError) -> Self {
-        SyncWalkError::Task(why)
-    }
 }
 
 impl SyncWalkError {
@@ -797,7 +767,6 @@ impl SyncWalkError {
                 RunIdsError::ViewOfAnotherUnit { check, unit, covered }
             }
             SyncWalkError::Table(why) => RunIdsError::Table(why),
-            SyncWalkError::Task(why) => RunIdsError::AnswerStore { name: Name::units(), why: CliError::Pool(why) },
         }
     }
 }
@@ -830,13 +799,12 @@ pub(crate) trait SyncAnswer: Sync {
 /// its payload ([`Answer::open`] of every answer whose rows name a record key). A key the store
 /// does not hold: never a guess ([`RunIdsError::AnswerGone`]).
 pub(crate) fn open_record(
-    cx: &Cx,
     store: &mut dyn Store<'_>,
     name: Name,
     at: Key,
     seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
 ) -> Result<bool, RunIdsError<'static>> {
-    let held = store.get(cx, at).map_err(|why| RunIdsError::AnswerStore { name, why })?;
+    let held = store.get(at).map_err(|why| RunIdsError::AnswerStore { name, why })?;
     // A row the answer stands at whose record the store does not hold: never a guess.
     let Some(held) = held else { return Err(RunIdsError::AnswerGone { name }) };
     match open(held.bytes).map_err(|why| RunIdsError::AnswerRecord { name, why })? {
@@ -1316,12 +1284,11 @@ impl<'a> CutCache<'a> {
 
     fn is_body_cut_by_all_reachers(
         &mut self,
-        cx: &Cx,
         answer: &mut dyn Answer,
         units: &[UnitRoot],
         check: Name,
     ) -> Result<bool, RunIdsError<'static>> {
-        let mut opener = AnswerCutOpener { cx, answer };
+        let mut opener = AnswerCutOpener { answer };
         self.is_body_cut_by_all_reachers_with(&mut opener, units, check)
     }
 
@@ -1347,7 +1314,6 @@ trait CutFileOpener {
 }
 
 struct AnswerCutOpener<'a> {
-    cx: &'a Cx,
     answer: &'a mut dyn Answer,
 }
 
@@ -1358,7 +1324,7 @@ impl CutFileOpener for AnswerCutOpener<'_> {
         file: Name,
         seen: &mut dyn FnMut(Seen<'_>) -> Result<(), Self::Error>,
     ) -> Result<bool, Self::Error> {
-        self.answer.open(self.cx, file, seen)
+        self.answer.open(file, seen)
     }
 }
 
@@ -1438,12 +1404,11 @@ pub(crate) enum WalkFrom {
     UnitRoots,
 }
 
-pub(crate) fn workspace_of<'a>(cx: &Cx, answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], previous: Option<&RunIds<'_>>, alloc: Alloc<'a>) -> Result<Walked, RunIdsError<'static>> {
-    workspace_of_scoped(cx, answer, tool, units, WalkFrom::Workspace, previous, alloc)
+pub(crate) fn workspace_of<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], previous: Option<&RunIds<'_>>, alloc: Alloc<'a>) -> Result<Walked, RunIdsError<'static>> {
+    workspace_of_scoped(answer, tool, units, WalkFrom::Workspace, previous, alloc)
 }
 
-pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>, alloc: Alloc<'a>) -> Result<Walked, RunIdsError<'static>> {
-    let _cx = cx.span("run ids: the workspace bodies of the answer");
+pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>, alloc: Alloc<'a>) -> Result<Walked, RunIdsError<'static>> {
     let mut edges: Scratch<Edge> = { Scratch::new(alloc) };
     let mut visited = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
     let mut frontier: Scratch<Name> = { Scratch::new(alloc) };
@@ -1476,7 +1441,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
                 | Kind::ImplBucket | Kind::Code | Kind::Test | Kind::CrateScope | Kind::MacroModule
                 | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => {}
             };
-            let known = answer.open(cx, parent, &mut |seen| {
+            let known = answer.open(parent, &mut |seen| {
                 if let Seen::Part(part) = seen {
                     // A data file (`include_str!`) is bytes, not Rust: no body is in it.
                     if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) {
@@ -1508,7 +1473,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
     let mut cut_cache: Option<CutCache<'a>> = None;
     let mut scratch = BodyScratch::new(alloc);
     for check in checks.iter().copied() {
-        if let Some(held) = answer.body(cx, check, tool, None, &mut scratch)? {
+        if let Some(held) = answer.body(check, tool, None, &mut scratch)? {
             for item in scratch.covers.iter().copied() {
                 if from == WalkFrom::UnitRoots && !prefixes.0.contains(&prefix_of(item)) {
                     // Under a scoped walk, a plain row reused from a whole-workspace answer may
@@ -1531,7 +1496,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
             continue;
         }
         if check.kind == Kind::BodyCheck
-            && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(cx, answer, units, check)?
+            && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(answer, units, check)?
         {
             // Whole-workspace cfg-aware planning (D191 `plan_views`) also plans zero rows for a
             // body cut at plan time by every unit reaching its file (e.g. `#[cfg(test)]` inside an
@@ -1559,7 +1524,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
 
     // Each unit's rows at its view (D191; the doc's second half).
     for (view, prefix) in views_of_for(&edges, units, from, alloc).iter().copied() {
-        if let Some(held) = answer.body(cx, view, tool, None, &mut scratch)? {
+        if let Some(held) = answer.body(view, tool, None, &mut scratch)? {
             for item in scratch.covers.iter().copied() {
                 let covered = prefix_of(item);
                 if covered != prefix {
@@ -1591,23 +1556,14 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
     Ok(Walked { bodies, edges, facts })
 }
 
-/// Parallel lock-free cold walk over a [`SyncAnswer`] (`(&Stored, &StoreSnapshot)`), scaling BFS
-/// frontier opens, plain `BodyCheck`/`Signature` lookups, and `views_of_for` lookups across
-/// `cx.workers()` via `bstd::par` with deterministic chunk-order merging (Rule 25).
+/// Cold walk over a [`SyncAnswer`] (`(&Stored, &StoreSnapshot)`).
 pub(crate) fn workspace_of_scoped_sync<'a>(
-    cx: &Cx,
     answer: &dyn SyncAnswer,
     tool: Tool,
     units: &[UnitRoot],
     from: WalkFrom,
     alloc: Alloc<'a>,
 ) -> Result<Walked, RunIdsError<'static>> {
-    const PAR_ALLOC: blaze_mem::Kept = blaze_mem::Kept(blaze_mem::Tag::Store);
-    const FRONTIER_PAR_MIN: usize = 16;
-    const BODY_PAR_MIN: usize = 32;
-
-    let _cx = cx.span("run ids: parallel workspace bodies of the answer");
-    let workers = NonZeroU32::new(cx.workers()).unwrap_or(NonZeroU32::MIN);
     let mut edges: Scratch<Edge> = { Scratch::new(alloc) };
     let mut visited = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
     let mut frontier: Scratch<Name> = { Scratch::new(alloc) };
@@ -1618,84 +1574,12 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
         WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
     }
 
-    struct FrontierChunk {
-        start: usize,
-        end: usize,
-        edges: Vec<Edge, blaze_mem::Kept>,
-        next: Vec<Name, blaze_mem::Kept>,
-        checks: Vec<Name, blaze_mem::Kept>,
-    }
-
     while !frontier.is_empty() {
         prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name), alloc);
         if visited.0.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
         }
-        if workers.get() > 1 && frontier.len() >= FRONTIER_PAR_MIN {
-            let grain = bstd::par::balanced_grain(frontier.len(), workers, FRONTIER_PAR_MIN);
-            let n_chunks = frontier.chunks(grain).len();
-            let mut chunks: Vec<FrontierChunk, blaze_mem::Kept> = Vec::with_capacity_in(n_chunks, PAR_ALLOC);
-            let mut off = 0;
-            while off < frontier.len() {
-                let end = (off + grain).min(frontier.len());
-                chunks.push(FrontierChunk {
-                    start: off,
-                    end,
-                    edges: Vec::new_in(PAR_ALLOC),
-                    next: Vec::new_in(PAR_ALLOC),
-                    checks: Vec::new_in(PAR_ALLOC),
-                });
-                off = end;
-            }
-            let frontier_slice = frontier.as_slice();
-            bstd::par::try_for_each_mut_with(
-                cx,
-                workers,
-                chunks.as_mut_slice(),
-                1,
-                "run ids: parallel frontier",
-                bstd::mem::TASK_FRAME,
-                || Ok::<(), SyncWalkError>(()),
-                |_wcx, _base, slots, ()| {
-                    for slot in slots.iter_mut() {
-                        for &parent in frontier_slice.get(slot.start..slot.end).ok_or_else(|| SyncWalkError::Table(TableError::Size { expected: slot.end.widen_to::<u64>(), found: frontier_slice.len() }))? {
-                            slot.edges.push(Edge::Walked(parent));
-                            let known = answer.open(parent, &mut |seen| {
-                                if let Seen::Part(part) = seen {
-                                    if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) {
-                                        match part.name.kind {
-                                            Kind::Units | Kind::FileItems => {
-                                                slot.edges.push(Edge::of_pair((parent, part.name)));
-                                                slot.next.push(part.name);
-                                            }
-                                            Kind::BodyCheck | Kind::Signature => {
-                                                slot.edges.push(Edge::of_pair((parent, part.name)));
-                                                slot.checks.push(part.name);
-                                            }
-                                            Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion
-                                            | Kind::ImplBucket | Kind::Code | Kind::Test | Kind::CrateScope | Kind::MacroModule
-                                            | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => {}
-                                        }
-                                    }
-                                }
-                                Ok(())
-                            })?;
-                            if !known {
-                                return Err(SyncWalkError::NotWalked { name: parent });
-                            }
-                        }
-                    }
-                    Ok(())
-                },
-            )
-            .map_err(SyncWalkError::into_run_ids)?;
-            for chunk in chunks.iter() {
-                edges.extend_from_slice(chunk.edges.as_slice());
-                next.extend_from_slice(chunk.next.as_slice());
-                checks.extend_from_slice(chunk.checks.as_slice());
-            }
-        } else {
-            for parent in frontier.iter().copied() {
+        for parent in frontier.iter().copied() {
                 edges.push(Edge::Walked(parent));
                 let known = answer
                     .open(parent, &mut |seen| {
@@ -1722,7 +1606,6 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
                 if !known {
                     return Err(RunIdsError::NotWalked { name: parent });
                 }
-            }
         }
         core::mem::swap(&mut frontier, &mut next);
         next.clear();
@@ -1732,93 +1615,14 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     checks.sort_unstable();
     dedup_sorted(&mut checks);
 
-    struct CheckChunk {
-        start: usize,
-        end: usize,
-        rows: Vec<(WorkspaceBody, ContentId, Checked), blaze_mem::Kept>,
-        missing_bodies: Vec<Name, blaze_mem::Kept>,
-    }
-
     let prefixes = scoped_prefixes(from, units, alloc);
-    // Only the immutable table crosses worker boundaries, never its allocator.
     let active = &prefixes.0;
     let mut bodies: Scratch<WorkspaceBody> = { Scratch::with_capacity(checks.len(), alloc) };
     let mut facts: Scratch<(ContentId, Checked)> = { Scratch::with_capacity(checks.len(), alloc) };
     let mut cut_cache: Option<CutCache<'a>> = None;
 
-    if workers.get() > 1 && checks.len() >= BODY_PAR_MIN {
-        let grain = bstd::par::balanced_grain(checks.len(), workers, BODY_PAR_MIN);
-        let n_chunks = checks.chunks(grain).len();
-        let mut chunks: Vec<CheckChunk, blaze_mem::Kept> = Vec::with_capacity_in(n_chunks, PAR_ALLOC);
-        let mut off = 0;
-        while off < checks.len() {
-            let end = (off + grain).min(checks.len());
-            chunks.push(CheckChunk {
-                start: off,
-                end,
-                rows: Vec::with_capacity_in(end - off, PAR_ALLOC),
-                missing_bodies: Vec::new_in(PAR_ALLOC),
-            });
-            off = end;
-        }
-        let checks_slice = checks.as_slice();
-        bstd::par::try_for_each_mut_with(
-            cx,
-            workers,
-            chunks.as_mut_slice(),
-            1,
-            "run ids: parallel checks",
-            bstd::mem::TASK_FRAME,
-            || Ok::<Vec<ItemKey, blaze_mem::Kept>, SyncWalkError>(Vec::new_in(PAR_ALLOC)),
-            |_wcx, _base, slots, covers| {
-                for slot in slots.iter_mut() {
-                    for &check in checks_slice.get(slot.start..slot.end).ok_or_else(|| SyncWalkError::Table(TableError::Size { expected: slot.end.widen_to::<u64>(), found: checks_slice.len() }))? {
-                        covers.clear();
-                        if let Some(held) = answer.body(check, tool, &mut |item| covers.push(item))? {
-                            for &item in covers.iter() {
-                                if from == WalkFrom::UnitRoots && !active.contains(&prefix_of(item)) {
-                                    continue;
-                                }
-                                slot.rows.push((
-                                    WorkspaceBody { item, check, text: held.text, file: held.file },
-                                    held.key,
-                                    held.checked,
-                                ));
-                            }
-                            continue;
-                        }
-                        if from == WalkFrom::UnitRoots && check.kind == Kind::BodyCheck {
-                            continue;
-                        }
-                        if check.kind == Kind::BodyCheck {
-                            slot.missing_bodies.push(check);
-                            continue;
-                        }
-                        return Err(SyncWalkError::NotWalked { name: check });
-                    }
-                }
-                Ok(())
-            },
-        )
-        .map_err(SyncWalkError::into_run_ids)?;
-
-        for chunk in chunks.iter() {
-            for &check in chunk.missing_bodies.iter() {
-                if !cut_cache
-                    .get_or_insert_with(|| CutCache::new(&edges, alloc))
-                    .is_body_cut_by_all_reachers_sync(answer, units, check)?
-                {
-                    return Err(RunIdsError::NotWalked { name: check });
-                }
-            }
-            for &(body, key, checked) in chunk.rows.iter() {
-                bodies.push(body);
-                facts.push((key, checked));
-            }
-        }
-    } else {
-        let mut covers: Scratch<ItemKey> = { Scratch::new(alloc) };
-        for check in checks.iter().copied() {
+    let mut covers: Scratch<ItemKey> = { Scratch::new(alloc) };
+    for check in checks.iter().copied() {
             covers.clear();
             if let Some(held) = answer
                 .body(check, tool, &mut |item| { covers.push(item) })
@@ -1846,72 +1650,9 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
                 continue;
             }
             return Err(RunIdsError::NotWalked { name: check });
-        }
     }
-
-    struct ViewChunk {
-        start: usize,
-        end: usize,
-        rows: Vec<(WorkspaceBody, ContentId, Checked), blaze_mem::Kept>,
-    }
-
     let views = views_of_for(&edges, units, from, alloc);
-    if workers.get() > 1 && views.len() >= BODY_PAR_MIN {
-        let grain = bstd::par::balanced_grain(views.len(), workers, BODY_PAR_MIN);
-        let n_chunks = views.chunks(grain).len();
-        let mut chunks: Vec<ViewChunk, blaze_mem::Kept> = Vec::with_capacity_in(n_chunks, PAR_ALLOC);
-        let mut off = 0;
-        while off < views.len() {
-            let end = (off + grain).min(views.len());
-            chunks.push(ViewChunk { start: off, end, rows: Vec::new_in(PAR_ALLOC) });
-            off = end;
-        }
-        let views_slice = views.as_slice();
-        bstd::par::try_for_each_mut_with(
-            cx,
-            workers,
-            chunks.as_mut_slice(),
-            1,
-            "run ids: parallel views",
-            bstd::mem::TASK_FRAME,
-            || Ok::<Vec<ItemKey, blaze_mem::Kept>, SyncWalkError>(Vec::new_in(PAR_ALLOC)),
-            |_wcx, _base, slots, covers| {
-                for slot in slots.iter_mut() {
-                    for &(view, prefix) in views_slice.get(slot.start..slot.end).ok_or_else(|| SyncWalkError::Table(TableError::Size { expected: slot.end.widen_to::<u64>(), found: views_slice.len() }))? {
-                        covers.clear();
-                        if let Some(held) = answer.body(view, tool, &mut |item| covers.push(item))? {
-                            for &item in covers.iter() {
-                                let covered = prefix_of(item);
-                                if covered != prefix {
-                                    return Err(SyncWalkError::ViewOfAnotherUnit {
-                                        check: view,
-                                        unit: prefix,
-                                        covered,
-                                    });
-                                }
-                                slot.rows.push((
-                                    WorkspaceBody { item, check: view, text: held.text, file: held.file },
-                                    held.key,
-                                    held.checked,
-                                ));
-                            }
-                        }
-                    }
-                }
-                Ok(())
-            },
-        )
-        .map_err(SyncWalkError::into_run_ids)?;
-
-        for chunk in chunks.iter() {
-            for &(body, key, checked) in chunk.rows.iter() {
-                bodies.push(body);
-                facts.push((key, checked));
-            }
-        }
-    } else {
-        let mut covers: Scratch<ItemKey> = { Scratch::new(alloc) };
-        for (view, prefix) in views.iter().copied() {
+    for (view, prefix) in views.iter().copied() {
             covers.clear();
             if let Some(held) = answer
                 .body(view, tool, &mut |item| { covers.push(item) })
@@ -1925,7 +1666,6 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
                     {
                         bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
                         facts.push((held.key, held.checked));
-                    }
                 }
             }
         }
@@ -1948,7 +1688,6 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
 ///   `RunIds` output (rules 21, 25, 26).
 #[expect(clippy::too_many_arguments, reason = "incremental delta walk takes the standing answer, prior table, and reuse oracle")]
 pub(crate) fn workspace_of_delta<'a>(
-    cx: &Cx,
     answer: &mut dyn Answer,
     tool: Tool,
     units: &[UnitRoot],
@@ -1957,7 +1696,6 @@ pub(crate) fn workspace_of_delta<'a>(
     reuse: &dyn ReuseOracle,
     alloc: Alloc<'a>,
 ) -> Result<Walked, RunIdsError<'static>> {
-    let _cx = cx.span("run ids: incremental workspace bodies delta");
     let mut edges: Scratch<Edge> = { Scratch::new(alloc) };
     let mut visited = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
     let mut frontier: Scratch<Name> = { Scratch::new(alloc) };
@@ -1995,7 +1733,7 @@ pub(crate) fn workspace_of_delta<'a>(
                     continue;
                 }
             }
-            let known = answer.open(cx, parent, &mut |seen| {
+            let known = answer.open(parent, &mut |seen| {
                 if let Seen::Part(part) = seen {
                     if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) {
                         child(part.name, &mut edges);
@@ -2031,7 +1769,7 @@ pub(crate) fn workspace_of_delta<'a>(
             if reuse.unchanged(check) {
                 continue;
             }
-            if let Some(held) = answer.body(cx, check, tool, None, &mut scratch)? {
+            if let Some(held) = answer.body(check, tool, None, &mut scratch)? {
                 for item in scratch.covers.iter().copied() {
                     if from == WalkFrom::UnitRoots && !prefixes.0.contains(&prefix_of(item)) {
                         continue;
@@ -2047,7 +1785,7 @@ pub(crate) fn workspace_of_delta<'a>(
                 continue;
             }
             if check.kind == Kind::BodyCheck
-                && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(cx, answer, units, check)?
+                && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(answer, units, check)?
             {
                 continue;
             }
@@ -2057,7 +1795,7 @@ pub(crate) fn workspace_of_delta<'a>(
             if reuse.unchanged(view) {
                 continue;
             }
-            if let Some(held) = answer.body(cx, view, tool, None, &mut scratch)? {
+            if let Some(held) = answer.body(view, tool, None, &mut scratch)? {
                 for item in scratch.covers.iter().copied() {
                     let covered = prefix_of(item);
                     if covered != prefix {
@@ -2101,7 +1839,7 @@ pub(crate) fn workspace_of_delta<'a>(
                 reused_checks.push(check);
                 continue;
             }
-            if let Some(held) = answer.body(cx, check, tool, None, &mut scratch)? {
+            if let Some(held) = answer.body(check, tool, None, &mut scratch)? {
                 for item in scratch.covers.iter().copied() {
                     if from == WalkFrom::UnitRoots && !prefixes.0.contains(&prefix_of(item)) {
                         continue;
@@ -2117,7 +1855,7 @@ pub(crate) fn workspace_of_delta<'a>(
                 continue;
             }
             if check.kind == Kind::BodyCheck
-                && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(cx, answer, units, check)?
+                && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(answer, units, check)?
             {
                 continue;
             }
@@ -2128,7 +1866,7 @@ pub(crate) fn workspace_of_delta<'a>(
                 reused_checks.push(view);
                 continue;
             }
-            if let Some(held) = answer.body(cx, view, tool, None, &mut scratch)? {
+            if let Some(held) = answer.body(view, tool, None, &mut scratch)? {
                 for item in scratch.covers.iter().copied() {
                     let covered = prefix_of(item);
                     if covered != prefix {
@@ -2613,7 +2351,7 @@ impl core::error::Error for RunIdsError<'_> {}
 //   today rows (READ = 64 each), sorted by fact: fact 32, digest 32.
 //   (when flags == 1, the n_shards `BZRC` v1 shard payloads follow immediately in dir order.)
 //
-// `BZRC` v1 radix shard (verified ONCE on lazy mount via `bstd::sync::PublishOnce`, Rule 74):
+// `BZRC` v1 radix shard (verified ONCE on lazy mount via `std::sync::OnceLock`, Rule 74):
 //   shard header (SHARD_HEADER = 24 bytes):
 //     [0..4]  magic `BZRC`
 //     [4..8]  version u32 = 1
@@ -3020,7 +2758,7 @@ fn row_check(b: &[u8], at: usize) -> Result<Name, TableError> {
 
 /// Zero-copy, proof-carrying handle to a verified `BZRC` v1 radix shard (Rule 74).
 /// Verified ONCE on lazy mount via [`verify_shard`] and published lock-free into
-/// [`bstd::sync::PublishOnce`]; holds zero heap allocations (`Copy + Send + Sync`).
+/// [`std::sync::OnceLock`]; holds zero heap allocations (`Copy + Send + Sync`).
 #[derive(Clone, Copy)]
 struct VerifiedShard<'a> {
     bucket: u8,
@@ -3063,12 +2801,12 @@ fn verify_shard<'a>(raw: &'a [u8], dir: &ShardDirRow) -> Result<VerifiedShard<'a
     if body_count != dir.body_count || edge_count != dir.edge_count {
         return Err(TableError::ShardHeader { bucket, what: "counts do not match directory" });
     }
-    let bodies_len = u64::from(body_count) * BODY_ROW.widen_to::<u64>();
-    let expected = SHARD_HEADER.widen_to::<u64>() + bodies_len + u64::from(edge_count) * EDGE.widen_to::<u64>();
-    if expected != raw.len().widen_to::<u64>() {
+    let bodies_len = u64::from(body_count) * BODY_ROW as u64;
+    let expected = SHARD_HEADER as u64 + bodies_len + u64::from(edge_count) * EDGE as u64;
+    if expected != raw.len() as u64 {
         return Err(TableError::Size { expected, found: raw.len() });
     }
-    let bodies_end = usize::try_from(SHARD_HEADER.widen_to::<u64>() + bodies_len)
+    let bodies_end = usize::try_from(SHARD_HEADER as u64 + bodies_len)
         .map_err(|_| TableError::Size { expected, found: raw.len() })?;
     let bodies = &raw[SHARD_HEADER..bodies_end];
     let edges = &raw[bodies_end..];
@@ -3126,9 +2864,9 @@ fn encode_shard_bytes<A: core::alloc::Allocator>(
     page_mask: [u64; 8],
     alloc: A,
 ) -> Result<(ShardDirRow, Vec<u8, A>), TableError> {
-    let body_count = table_count(bodies.len().widen_to::<u64>(), "body rows")?;
-    let edge_count = table_count(edges.len().widen_to::<u64>(), "edges")?;
-    let total = SHARD_HEADER.widen_to::<u64>() + u64::from(body_count) * BODY_ROW.widen_to::<u64>() + u64::from(edge_count) * EDGE.widen_to::<u64>();
+    let body_count = table_count(bodies.len() as u64, "body rows")?;
+    let edge_count = table_count(edges.len() as u64, "edges")?;
+    let total = SHARD_HEADER as u64 + u64::from(body_count) * BODY_ROW as u64 + u64::from(edge_count) * EDGE as u64;
     let byte_len = u32::try_from(total).map_err(|_| TableError::ShardHeader { bucket, what: "byte length exceeds u32" })?;
     let total = usize::try_from(byte_len).map_err(|_| TableError::ShardHeader { bucket, what: "byte length exceeds usize" })?;
     if isize::try_from(total).is_err() {
@@ -3192,11 +2930,11 @@ enum ShardSource<'a> {
 }
 
 /// Lock-free lazy shard table shared by [`RunIds<'a>`] and [`IdsLookup<'a>`] (`Send + Sync`).
-/// Every non-empty radix bucket mounts ONCE via [`bstd::sync::PublishOnce`] on first access.
+/// Every non-empty radix bucket mounts ONCE via [`std::sync::OnceLock`] on first access.
 struct ShardTable<'a> {
     dir: &'a [ShardDirRow],
     bucket_to_slot: [u16; SHARD_COUNT],
-    slots: &'a [bstd::sync::PublishOnce<Result<VerifiedShard<'a>, TableError>>],
+    slots: &'a [std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>],
     source: ShardSource<'a>,
 }
 
@@ -3231,17 +2969,17 @@ impl<'a> ShardTable<'a> {
         self.dir.get(self.slot_index(bucket)?)
     }
 
-    /// Lazily mounts and verifies radix bucket `bucket` ONCE via `PublishOnce` (lock-free).
+    /// Lazily mounts and verifies radix bucket `bucket` ONCE via `OnceLock`.
     /// Returns `Ok(None)` when `bucket` is empty (omitted from manifest).
     fn mount_bucket(&self, bucket: u8) -> Result<Option<VerifiedShard<'a>>, TableError> {
         let Some(slot_idx) = self.slot_index(bucket) else {
             return Ok(None);
         };
-        let slot = self.slots.get(slot_idx).ok_or(TableError::Size { expected: slot_idx.widen_to::<u64>() + 1, found: self.slots.len() })?;
+        let slot = self.slots.get(slot_idx).ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.slots.len() })?;
         if let Some(&res) = slot.get() {
             return res.map(Some);
         }
-        let dir = self.dir.get(slot_idx).ok_or(TableError::Size { expected: slot_idx.widen_to::<u64>() + 1, found: self.dir.len() })?;
+        let dir = self.dir.get(slot_idx).ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.dir.len() })?;
         let mounted: Result<VerifiedShard<'a>, TableError> = match self.source {
             ShardSource::InMemory(slices) => match slices.get(slot_idx).copied() {
                 Some(raw) => verify_shard(raw, dir),
@@ -3257,7 +2995,7 @@ impl<'a> ShardTable<'a> {
             },
             ShardSource::Empty => Err(TableError::ExternalShardsNeedSnapshot),
         };
-        // Race-safe lock-free publish: if another thread won, read its published result.
+        // If another thread won, read its published result.
         match slot.set(mounted) {
             Ok(()) => mounted.map(Some),
             // A writer may still be publishing. Our verified result remains valid then.
@@ -3266,7 +3004,7 @@ impl<'a> ShardTable<'a> {
     }
 
     fn mount_slot(&self, slot_idx: usize) -> Result<VerifiedShard<'a>, TableError> {
-        let dir = self.dir.get(slot_idx).ok_or(TableError::Size { expected: slot_idx.widen_to::<u64>() + 1, found: self.dir.len() })?;
+        let dir = self.dir.get(slot_idx).ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.dir.len() })?;
         match self.mount_bucket(dir.bucket)? {
             Some(v) => Ok(v),
             None => Err(TableError::MissingShard { bucket: dir.bucket, key: dir.key }),
@@ -3498,7 +3236,7 @@ impl IdsLookup<'_> {
 ///   shards partitioned by `body_bucket(item)` / `edge_bucket(parent)` (NEVER 1 shard per crate:
 ///   a 500k-LOC crate splits evenly across all 256 shards while 500 tiny crates pack into the same
 ///   bounded buckets).
-/// - Each shard mounts lazily and lock-free via [`bstd::sync::PublishOnce`], verified ONCE on
+/// - Each shard mounts lazily via [`std::sync::OnceLock`], verified ONCE on
 ///   mount (Rule 74).
 ///
 /// `Copy`: every field is a borrow of the manifest/shard-table (or fixed words), so a copy is a
@@ -3599,7 +3337,7 @@ fn all_present_mask(dir: &[ShardDirRow]) -> [u64; 4] {
 }
 
 /// Allocates a [`ShardTable<'a>`] in `bump` with pre-verified shards already published into their
-/// [`bstd::sync::PublishOnce`] slots.
+/// [`std::sync::OnceLock`] slots.
 fn build_in_memory_shard_table<'a>(
     dir: &'a [ShardDirRow],
     verified: &[VerifiedShard<'a>],
@@ -3610,12 +3348,12 @@ fn build_in_memory_shard_table<'a>(
     }
     let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
     let mut raw_slices: Vec<&'a [u8], Bump<'a>> = Vec::with_capacity_in(dir.len(), bump);
-    let mut slots: Vec<bstd::sync::PublishOnce<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
+    let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
         Vec::with_capacity_in(dir.len(), bump);
     for (slot_idx, (d, &v)) in (0u16..).zip(dir.iter().zip(verified.iter())) {
         bucket_to_slot[usize::from(d.bucket)] = slot_idx;
         raw_slices.push(v.raw);
-        let cell = bstd::sync::PublishOnce::new();
+        let cell = std::sync::OnceLock::new();
         if cell.set(Ok(v)).is_err() {
             return Err(TableError::ShardAlreadyPublished { bucket: d.bucket });
         }
@@ -3660,11 +3398,8 @@ fn encode_crate_digests_in<'a>(rows: &[CrateDigestRow], bump: Bump<'a>) -> &'a [
 /// Partition sorted `bodies` and sorted `edges` into non-empty `BZRC` v1 radix buckets, compute
 /// `CrateDigestRow`s and `dirty_mask` relative to `previous`, and allocate the `ShardTable` in `bump`.
 ///
-/// When `cx.workers() > 1` and multiple non-empty buckets exist, sorts, page-mask hashes, encodes,
-/// BLAKE3-keys, and folds per-crate additive multiset digest terms across buckets in parallel via
-/// `bstd::par`, then merges deterministically in bucket order `0..SHARD_COUNT` (Rule 25).
+/// Buckets are encoded in order `0..SHARD_COUNT` for deterministic results.
 fn partition_into_shards<'a>(
-    cx: &Cx,
     crate_rows: &[CrateRow],
     bodies: &[BodyRow],
     edges: &[Edge],
@@ -3672,7 +3407,6 @@ fn partition_into_shards<'a>(
     previous: Option<&RunIds<'_>>,
     bump: Bump<'a>,
 ) -> Result<(&'a [CrateDigestRow], &'a [u8], &'a ShardTable<'a>, [u64; 4]), SyncWalkError> {
-    const PAR_ALLOC: blaze_mem::Kept = blaze_mem::Kept(blaze_mem::Tag::Store);
     let alloc = bump.alloc();
     // Initialize one CrateDigestRow per workspace crate, sorted by prefix (same order as `crate_rows`).
     let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::new_in(bump);
@@ -3692,150 +3426,13 @@ fn partition_into_shards<'a>(
         edge_counts[usize::from(edge_bucket(e.parent()))] += 1;
     }
     let non_empty = (0..SHARD_COUNT).filter(|&b| body_counts[b] > 0 || edge_counts[b] > 0).count();
-    let workers = NonZeroU32::new(cx.workers()).unwrap_or(NonZeroU32::MIN);
 
     let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity_in(non_empty, bump);
     let mut verified: Scratch<VerifiedShard<'a>> = { Scratch::with_capacity(non_empty, alloc) };
     let mut dirty_mask = [0u64; 4];
 
-    if workers.get() > 1 && non_empty > 1 {
-        struct BucketWork {
-            bucket: u8,
-            bodies: Vec<BodyRow, blaze_mem::Kept>,
-            edges: Vec<Edge, blaze_mem::Kept>,
-            dir: ShardDirRow,
-            raw: Vec<u8, blaze_mem::Kept>,
-            digest_terms: Vec<(usize, u32, [u64; 4]), blaze_mem::Kept>,
-        }
-
-        let mut bucket_to_work = [u16::MAX; SHARD_COUNT];
-        let mut work_items: Vec<BucketWork, blaze_mem::Kept> = Vec::with_capacity_in(non_empty, PAR_ALLOC);
-        for (b, bucket) in (0..=u8::MAX).enumerate() {
-            if body_counts[b] == 0 && edge_counts[b] == 0 {
-                continue;
-            }
-            bucket_to_work[b] = u16::try_from(work_items.len()).map_err(|_| SyncWalkError::Table(TableError::TooMany {
-                what: "shard work items", count: work_items.len().widen_to::<u64>(),
-            }))?;
-            work_items.push(BucketWork {
-                bucket,
-                bodies: Vec::with_capacity_in(body_counts[b], PAR_ALLOC),
-                edges: Vec::with_capacity_in(edge_counts[b], PAR_ALLOC),
-                dir: ShardDirRow {
-                    bucket,
-                    body_count: 0,
-                    edge_count: 0,
-                    byte_len: 0,
-                    key: Key(ABSENT),
-                    page_mask: [0; 8],
-                },
-                raw: Vec::new_in(PAR_ALLOC),
-                digest_terms: Vec::new_in(PAR_ALLOC),
-            });
-        }
-        for &row in bodies {
-            let slot = usize::from(bucket_to_work[usize::from(body_bucket(row.item))]);
-            work_items.as_mut_slice().get_mut(slot).ok_or_else(|| SyncWalkError::Table(TableError::Size {
-                expected: slot.widen_to::<u64>() + 1, found: non_empty,
-            }))?.bodies.push(row);
-        }
-        for &e in edges {
-            let slot = usize::from(bucket_to_work[usize::from(edge_bucket(e.parent()))]);
-            work_items.as_mut_slice().get_mut(slot).ok_or_else(|| SyncWalkError::Table(TableError::Size {
-                expected: slot.widen_to::<u64>() + 1, found: non_empty,
-            }))?.edges.push(e);
-        }
-
-        let mut crate_prefixes: Vec<[u8; 8], blaze_mem::Kept> = Vec::with_capacity_in(crate_digests.len(), PAR_ALLOC);
-        for d in crate_digests.iter() {
-            crate_prefixes.push(d.prefix);
-        }
-        let prefixes_slice = crate_prefixes.as_slice();
-        let grain = bstd::par::balanced_grain(work_items.len(), workers, 1);
-
-        bstd::par::try_for_each_mut_with(
-            cx,
-            workers,
-            work_items.as_mut_slice(),
-            grain,
-            "run ids: parallel shard encode",
-            bstd::mem::TASK_FRAME,
-            || Ok::<(), SyncWalkError>(()),
-            |_wcx, _base, slots, ()| {
-                for slot in slots.iter_mut() {
-                    slot.bodies.sort_unstable_by_key(|r| r.item);
-                    slot.edges.sort_unstable();
-                    slot.edges.dedup();
-                    let mask = compute_shard_page_mask(slot.bodies.as_slice(), slot.edges.as_slice(), page_bits);
-                    let (d, raw) = encode_shard_bytes(slot.bucket, slot.bodies.as_slice(), slot.edges.as_slice(), mask, PAR_ALLOC)
-                        .map_err(SyncWalkError::Table)?;
-                    let bodies_end = SHARD_HEADER + slot.bodies.len() * BODY_ROW;
-                    // Bodies are sorted by `item` (whose high 8 bytes are crate prefix), so rows
-                    // of one crate prefix are contiguous: one binary search per distinct crate.
-                    let mut cur: Option<(usize, [u8; 8], u32, [u64; 4])> = None;
-                    let encoded = raw.get(SHARD_HEADER..bodies_end)
-                        .ok_or_else(|| SyncWalkError::Table(TableError::Short { len: raw.len() }))?;
-                    for row_bytes in encoded.chunks_exact(BODY_ROW) {
-                        let mut prefix = [0u8; 8];
-                        prefix.copy_from_slice(&row_bytes[..8]);
-                        let term = body_row_acc_term(row_bytes);
-                        if let Some((_, cur_pref, ref mut count, ref mut acc)) = cur {
-                            if cur_pref == prefix {
-                                *count = count.wrapping_add(1);
-                                for k in 0..4 {
-                                    acc[k] = acc[k].wrapping_add(term[k]);
-                                }
-                                continue;
-                            }
-                        }
-                        if let Some((at, _, count, acc)) = cur.take() {
-                            slot.digest_terms.push((at, count, acc));
-                        }
-                        if let Ok(at) = prefixes_slice.binary_search(&prefix) {
-                            cur = Some((at, prefix, 1, term));
-                        }
-                    }
-                    if let Some((at, _, count, acc)) = cur {
-                        slot.digest_terms.push((at, count, acc));
-                    }
-                    slot.dir = d;
-                    slot.raw = raw;
-                    slot.bodies = Vec::new_in(PAR_ALLOC);
-                    slot.edges = Vec::new_in(PAR_ALLOC);
-                }
-                Ok(())
-            },
-        )?;
-
-        for w in work_items.iter() {
-            for &(at, count, acc) in w.digest_terms.iter() {
-                let found = crate_digests.len();
-                let digest = crate_digests.as_mut_slice().get_mut(at)
-                    .ok_or_else(|| SyncWalkError::Table(TableError::Size { expected: at.widen_to::<u64>() + 1, found }))?;
-                digest.body_count = digest.body_count.wrapping_add(count);
-                for (lane, term) in digest.acc.iter_mut().zip(acc) {
-                    *lane = lane.wrapping_add(term);
-                }
-            }
-            let raw: &'a [u8] = bump.alloc_slice_copy(w.raw.as_slice());
-            let bodies_end = SHARD_HEADER + (w.dir.body_count as usize) * BODY_ROW;
-            let v = VerifiedShard {
-                bucket: w.bucket,
-                raw,
-                bodies: raw.get(SHARD_HEADER..bodies_end).ok_or_else(|| SyncWalkError::Table(TableError::Short { len: raw.len() }))?,
-                edges: raw.get(bodies_end..).ok_or_else(|| SyncWalkError::Table(TableError::Short { len: raw.len() }))?,
-            };
-            let unchanged_in_prev = previous
-                .and_then(|prev| prev.shards.dir_row(w.bucket))
-                .map_or(false, |prev_dir| prev_dir.key == w.dir.key);
-            if !unchanged_in_prev {
-                set_bucket_bit(&mut dirty_mask, w.bucket);
-            }
-            dir.push(w.dir);
-            verified.push(v);
-        }
-    } else {
-        // Bucketize bodies and edges inline (single worker or <= 1 non-empty shard).
+    {
+        // Bucketize bodies and edges inline.
         let mut body_buckets = { CapVec::<CapVec<BodyRow>>::with_capacity(SHARD_COUNT) };
         let mut edge_buckets = { CapVec::<CapVec<Edge>>::with_capacity(SHARD_COUNT) };
         for b in 0..SHARD_COUNT {
@@ -3947,8 +3544,8 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
     let digests_len = (n_crate_digests as usize).saturating_mul(CRATE_DIGEST_ROW);
     let dir_len = (n_shards as usize).saturating_mul(SHARD_DIR_ROW);
     let today_len = (n_today as usize).saturating_mul(READ);
-    let manifest_len = HEADER.widen_to::<u64>() + crates_len.widen_to::<u64>() + digests_len.widen_to::<u64>() + dir_len.widen_to::<u64>() + today_len.widen_to::<u64>();
-    if bytes.len().widen_to::<u64>() < manifest_len {
+    let manifest_len = HEADER as u64 + crates_len as u64 + digests_len as u64 + dir_len as u64 + today_len as u64;
+    if (bytes.len() as u64) < manifest_len {
         return Err(TableError::Size { expected: manifest_len, found: bytes.len() });
     }
 
@@ -3996,9 +3593,9 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         if decoded.body_count == 0 && decoded.edge_count == 0 {
             return Err(TableError::ShardHeader { bucket: decoded.bucket, what: "empty shard listed in directory" });
         }
-        let expected_shard_len = SHARD_HEADER.widen_to::<u64>()
-            .saturating_add(u64::from(decoded.body_count).saturating_mul(BODY_ROW.widen_to::<u64>()))
-            .saturating_add(u64::from(decoded.edge_count).saturating_mul(EDGE.widen_to::<u64>()));
+        let expected_shard_len = (SHARD_HEADER as u64)
+            .saturating_add(u64::from(decoded.body_count).saturating_mul(BODY_ROW as u64))
+            .saturating_add(u64::from(decoded.edge_count).saturating_mul(EDGE as u64));
         if u64::from(decoded.byte_len) != expected_shard_len {
             return Err(TableError::ShardHeader { bucket: decoded.bucket, what: "directory byte_len disagrees with counts" });
         }
@@ -4016,7 +3613,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
     } else {
         manifest_len
     };
-    if expected_total != bytes.len().widen_to::<u64>() {
+    if expected_total != bytes.len() as u64 {
         return Err(TableError::Size { expected: expected_total, found: bytes.len() });
     }
 
@@ -4079,7 +3676,6 @@ impl<'a> RunIds<'a> {
     /// The body ids of a command (see module doc).
     #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
     pub(crate) fn new<'n, C: CrateTable<'n> + ?Sized>(
-        cx: &Cx,
         toolchain: ToolchainId,
         crates: &C,
         tools: &[Tool; blaze_drive::key::KINDS],
@@ -4090,13 +3686,12 @@ impl<'a> RunIds<'a> {
         most: Most,
         bump: Bump<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        RunIds::new_scoped(cx, toolchain, crates, None, tools, workspace, edges, answer, previous, most, bump)
+        RunIds::new_scoped(toolchain, crates, None, tools, workspace, edges, answer, previous, most, bump)
     }
 
     /// [`RunIds::new`], optionally restricted to the transitive unit closure `scoped`.
     #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
     pub(crate) fn new_scoped<'n, C: CrateTable<'n> + ?Sized>(
-        cx: &Cx,
         toolchain: ToolchainId,
         crates: &C,
         scoped: Option<&crate::engine_check::ScopedUnits>,
@@ -4108,14 +3703,13 @@ impl<'a> RunIds<'a> {
         most: Most,
         bump: Bump<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        RunIds::build_scoped(cx, toolchain, crates, scoped, tools, workspace, edges, None, answer, previous, None, 0, most, bump)
+        RunIds::build_scoped(toolchain, crates, scoped, tools, workspace, edges, None, answer, previous, None, 0, most, bump)
     }
 
     /// [`RunIds::new_scoped`] with explicit `page_bits` so each `ShardDirRow::page_mask` records
     /// the 512-bit Bloom of `content_page_of(name, page_bits) % 512` for subsequent O(1) shard skips.
     #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
     pub(crate) fn new_with_page_bits<'n, C: CrateTable<'n> + ?Sized>(
-        cx: &Cx,
         toolchain: ToolchainId,
         crates: &C,
         scoped: Option<&crate::engine_check::ScopedUnits>,
@@ -4128,14 +3722,13 @@ impl<'a> RunIds<'a> {
         most: Most,
         bump: Bump<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        RunIds::build_scoped(cx, toolchain, crates, scoped, tools, workspace, edges, None, answer, previous, None, page_bits, most, bump)
+        RunIds::build_scoped(toolchain, crates, scoped, tools, workspace, edges, None, answer, previous, None, page_bits, most, bump)
     }
 
     /// Builds [`RunIds`] directly from a [`Walked`] result whose `facts` already hold each
     /// workspace body's `(key, checked)`, eliminating duplicate `Answer::body` store reads.
     #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
     pub(crate) fn from_walked<'n, C: CrateTable<'n> + ?Sized>(
-        cx: &Cx,
         toolchain: ToolchainId,
         crates: &C,
         scoped: Option<&crate::engine_check::ScopedUnits>,
@@ -4147,13 +3740,12 @@ impl<'a> RunIds<'a> {
         bump: Bump<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
         let page_bits = delta.and_then(|(_, o)| o.changed_page_mask()).map_or(0, |(bits, _)| bits);
-        RunIds::from_walked_with_page_bits(cx, toolchain, crates, scoped, tools, walk, answer, delta, page_bits, most, bump)
+        RunIds::from_walked_with_page_bits(toolchain, crates, scoped, tools, walk, answer, delta, page_bits, most, bump)
     }
 
     /// [`RunIds::from_walked`] with explicit `page_bits` for `ShardDirRow::page_mask`.
     #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
     pub(crate) fn from_walked_with_page_bits<'n, C: CrateTable<'n> + ?Sized>(
-        cx: &Cx,
         toolchain: ToolchainId,
         crates: &C,
         scoped: Option<&crate::engine_check::ScopedUnits>,
@@ -4170,7 +3762,7 @@ impl<'a> RunIds<'a> {
             None => (None, None),
         };
         let resolved = (walk.facts.len() == walk.bodies.len()).then_some(walk.facts.as_slice());
-        RunIds::build_scoped(cx, toolchain, crates, scoped, tools, &walk.bodies, &walk.edges, resolved, answer, previous, reuse, page_bits, most, bump)
+        RunIds::build_scoped(toolchain, crates, scoped, tools, &walk.bodies, &walk.edges, resolved, answer, previous, reuse, page_bits, most, bump)
     }
 
     /// Whether this table was built under the exact same `toolchain` and `CHECK_KINDS` producers
@@ -4190,7 +3782,6 @@ impl<'a> RunIds<'a> {
     /// so [`RunIds::put`] writes ONLY the dirty `BZRC` shards + thin `BZRM` manifest.
     #[expect(clippy::too_many_arguments, reason = "sharded incremental delta builder over previous manifest + oracle")]
     pub(crate) fn build_sharded_delta<'n, C: CrateTable<'n> + ?Sized>(
-        cx: &Cx,
         toolchain: ToolchainId,
         crates: &C,
         scoped: Option<&crate::engine_check::ScopedUnits>,
@@ -4204,7 +3795,6 @@ impl<'a> RunIds<'a> {
         most: Most,
         bump: Bump<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        let _cx = cx.span("run ids: sharded delta build");
         let alloc = bump.alloc();
         let mask_info = reuse.changed_page_mask();
         let target_page_bits = mask_info.map_or(previous.page_bits, |(bits, _)| bits);
@@ -4365,7 +3955,7 @@ impl<'a> RunIds<'a> {
 
                     // Query ONLY the changed plain checks.
                     for &chk in pure_plain.iter() {
-                        if let Some(held) = answer.body(cx, chk, body_tool, None, &mut scratch)? {
+                        if let Some(held) = answer.body(chk, body_tool, None, &mut scratch)? {
                             for &item in scratch.covers.iter() {
                                 if from == WalkFrom::UnitRoots
                                     && views_by_prefix.get_or_insert_with(index_views)
@@ -4391,7 +3981,7 @@ impl<'a> RunIds<'a> {
                                 let all_e = previous.all_edges(alloc);
                                 CutCache::new(all_e.as_slice(), alloc)
                             });
-                            if cache.is_body_cut_by_all_reachers(cx, answer, units, chk)? {
+                            if cache.is_body_cut_by_all_reachers(answer, units, chk)? {
                                 continue;
                             }
                         }
@@ -4399,7 +3989,7 @@ impl<'a> RunIds<'a> {
                     }
                     // Query ONLY the changed view checks.
                     for &(view, pref) in pure_views.iter() {
-                        if let Some(held) = answer.body(cx, view, body_tool, None, &mut scratch)? {
+                        if let Some(held) = answer.body(view, body_tool, None, &mut scratch)? {
                             for &item in scratch.covers.iter() {
                                 let covered = prefix_of(item);
                                 if covered != pref {
@@ -4524,8 +4114,8 @@ impl<'a> RunIds<'a> {
 
                     let total_bodies = table_count(total_bodies, "body rows").map_err(RunIdsError::Table)?;
                     let total_edges = table_count(total_edges, "edges").map_err(RunIdsError::Table)?;
-                    table_count(rows.len().widen_to::<u64>(), "crate rows").map_err(RunIdsError::Table)?;
-                    table_count(facts.len().widen_to::<u64>(), "today rows").map_err(RunIdsError::Table)?;
+                    table_count(rows.len() as u64, "crate rows").map_err(RunIdsError::Table)?;
+                    table_count(facts.len() as u64, "today rows").map_err(RunIdsError::Table)?;
                     if total_bodies > most.bodies {
                         return Err(RunIdsError::TooManyBodies {
                             krate: "<delta>",
@@ -4547,11 +4137,11 @@ impl<'a> RunIds<'a> {
                         bump.alloc_val(ShardTable::empty())
                     } else {
                         let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
-                        let mut slots: Vec<bstd::sync::PublishOnce<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
+                        let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
                             Vec::with_capacity_in(dir_slice.len(), bump);
                         for (slot_idx, (d, pre)) in (0u16..).zip(dir_slice.iter().zip(pre_verified.iter())) {
                             bucket_to_slot[usize::from(d.bucket)] = slot_idx;
-                            let cell = bstd::sync::PublishOnce::new();
+                            let cell = std::sync::OnceLock::new();
                             if let Some(v) = *pre {
                                 if cell.set(Ok(v)).is_err() {
                                     return Err(RunIdsError::Table(TableError::ShardAlreadyPublished { bucket: d.bucket }));
@@ -4601,13 +4191,12 @@ impl<'a> RunIds<'a> {
         // Structural edit / changed workspace crate set / no page_bits: walk changed edges via
         // `workspace_of_delta` and still diff shard keys so ONLY changed shards are marked dirty!
         let body_tool = tools[Kind::BodyCheck.index()];
-        let walk = workspace_of_delta(cx, answer, body_tool, units, from, previous, reuse, alloc)?;
-        RunIds::from_walked_with_page_bits(cx, toolchain, crates, scoped, tools, &walk, answer, Some((previous, reuse)), target_page_bits, most, bump)
+        let walk = workspace_of_delta(answer, body_tool, units, from, previous, reuse, alloc)?;
+        RunIds::from_walked_with_page_bits(toolchain, crates, scoped, tools, &walk, answer, Some((previous, reuse)), target_page_bits, most, bump)
     }
 
     #[expect(clippy::too_many_arguments, reason = "shared builder for fresh and incremental RunIds construction")]
     fn build_scoped<'n, C: CrateTable<'n> + ?Sized>(
-        cx: &Cx,
         toolchain: ToolchainId,
         crates: &C,
         scoped: Option<&crate::engine_check::ScopedUnits>,
@@ -4622,7 +4211,6 @@ impl<'a> RunIds<'a> {
         most: Most,
         bump: Bump<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        let _cx = cx.span("run ids: the body ids of the program's crates");
         let alloc = bump.alloc();
         let (rows, facts, producers, toolchain_read, locked_reads_checkout) =
             build_crate_rows(crates, toolchain, scoped, tools, answer, previous, reuse, bump)?;
@@ -4670,7 +4258,7 @@ impl<'a> RunIds<'a> {
                 if !matches!(body.check.kind, Kind::BodyCheck | Kind::Signature) {
                     return Err(RunIdsError::NotABodyCheck { item, name: body.check });
                 }
-                let held = answer.body(cx, body.check, tool, Some((body.text, body.file)), &mut scratch)?;
+                let held = answer.body(body.check, tool, Some((body.text, body.file)), &mut scratch)?;
                 let (key, checked) = match held {
                     Some(held) => (held.key, held.checked),
                     None => match previous.and_then(|previous| previous.body(item)) {
@@ -4697,10 +4285,10 @@ impl<'a> RunIds<'a> {
         tree.sort_unstable();
         dedup_sorted(&mut tree);
 
-        let total_bodies = table_count(bodies.len().widen_to::<u64>(), "body rows").map_err(RunIdsError::Table)?;
-        let total_edges = table_count(tree.len().widen_to::<u64>(), "edges").map_err(RunIdsError::Table)?;
-        table_count(rows.len().widen_to::<u64>(), "crate rows").map_err(RunIdsError::Table)?;
-        table_count(facts.len().widen_to::<u64>(), "today rows").map_err(RunIdsError::Table)?;
+        let total_bodies = table_count(bodies.len() as u64, "body rows").map_err(RunIdsError::Table)?;
+        let total_edges = table_count(tree.len() as u64, "edges").map_err(RunIdsError::Table)?;
+        table_count(rows.len() as u64, "crate rows").map_err(RunIdsError::Table)?;
+        table_count(facts.len() as u64, "today rows").map_err(RunIdsError::Table)?;
         let mut crate_bytes: Vec<u8, Bump<'a>> = Vec::with_capacity_in(rows.len() * CRATE_ROW, bump);
         let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity_in(rows.len(), bump);
         for row in rows.iter() {
@@ -4709,7 +4297,7 @@ impl<'a> RunIds<'a> {
         }
 
         let (crate_digests, crate_digest_bytes, shards, dirty_mask) =
-            partition_into_shards(cx, rows.as_slice(), bodies.as_slice(), tree.as_slice(), page_bits, previous, bump)
+            partition_into_shards(rows.as_slice(), bodies.as_slice(), tree.as_slice(), page_bits, previous, bump)
                 .map_err(SyncWalkError::into_run_ids)?;
 
         Ok(RunIds {
@@ -4800,11 +4388,11 @@ impl<'a> RunIds<'a> {
 
     /// Exact byte length of the thin `BZRM` v6 manifest (`flags = 0`, external `BZRC` shards).
     pub(crate) fn manifest_bytes(&self) -> u64 {
-        HEADER.widen_to::<u64>()
-            + self.crates.len().widen_to::<u64>()
-            + self.crate_digests.len().widen_to::<u64>() * CRATE_DIGEST_ROW.widen_to::<u64>()
-            + self.shards.dir().len().widen_to::<u64>() * SHARD_DIR_ROW.widen_to::<u64>()
-            + self.today.len().widen_to::<u64>() * READ.widen_to::<u64>()
+        HEADER as u64
+            + self.crates.len() as u64
+            + self.crate_digests.len() as u64 * CRATE_DIGEST_ROW as u64
+            + self.shards.dir().len() as u64 * SHARD_DIR_ROW as u64
+            + self.today.len() as u64 * READ as u64
     }
 
     /// Total bytes across the `BZRM` manifest plus all `BZRC` shards (the bundled record's length).
@@ -4890,7 +4478,7 @@ impl<'a> RunIds<'a> {
                 self.crate_digests.len(),
             ];
             for count in counts {
-                out.extend_from_slice(&count.trunc_u32().to_le_bytes());
+                out.extend_from_slice(&(count as u32).to_le_bytes());
             }
             out.extend_from_slice(&[0u8; 8]);
             out.extend_from_slice(&self.toolchain.0);
@@ -4947,7 +4535,7 @@ impl<'a> RunIds<'a> {
         let mut offset = 0usize;
         for dir in parsed.dir {
             let end = offset.saturating_add((dir.byte_len as usize));
-            let raw = parsed.trailing.get(offset..end).ok_or(TableError::Size { expected: end.widen_to::<u64>(), found: parsed.trailing.len() })?;
+            let raw = parsed.trailing.get(offset..end).ok_or(TableError::Size { expected: end as u64, found: parsed.trailing.len() })?;
             verified.push(verify_shard(raw, dir)?);
             offset = end;
         }
@@ -4976,7 +4564,7 @@ impl<'a> RunIds<'a> {
 
     /// Reads an external (or bundled) `BZRM` v6 manifest over a committed [`StoreSnapshot`],
     /// leaving all `BZRC` v1 radix shards UNMOUNTED until first access via lock-free
-    /// [`bstd::sync::PublishOnce`] (ZERO shard reads, ZERO verification up front).
+    /// [`std::sync::OnceLock`] (ZERO shard reads, ZERO verification up front).
     pub(crate) fn read_with_snapshot(
         bytes: &'a [u8],
         snapshot: &'a crate::store::StoreSnapshot,
@@ -4990,11 +4578,11 @@ impl<'a> RunIds<'a> {
             bump.alloc_val(ShardTable::empty())
         } else {
             let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
-            let mut slots: Vec<bstd::sync::PublishOnce<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
+            let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
                 Vec::with_capacity_in(parsed.dir.len(), bump);
             for (slot_idx, d) in (0u16..).zip(parsed.dir.iter()) {
                 bucket_to_slot[usize::from(d.bucket)] = slot_idx;
-                slots.push(bstd::sync::PublishOnce::new());
+                slots.push(std::sync::OnceLock::new());
             }
             bump.alloc_val(ShardTable {
                 dir: parsed.dir,
@@ -5148,24 +4736,23 @@ impl<'a> RunIds<'a> {
     }
 
     /// Writes ONLY dirty `BZRC` v1 radix shards, then the thin external `BZRM` v6 manifest at
-    /// `table_key(cert, self.toolchain, tools)`, then `store.index_beside(cx, manifest_key, &all_shard_keys)`
+    /// `table_key(cert, self.toolchain, tools)`, then `store.index_beside(manifest_key, &all_shard_keys)`
     /// so every shard (both freshly written and reused!) survives `Liveness::Reached` GC.
-    pub(crate) fn put(&self, cx: &Cx, store: &mut dyn Store<'_>, cert: Key, tools: &[Tool; blaze_drive::key::KINDS], scratch: Alloc<'_>) -> Result<(), RunIdsError<'static>> {
-        let _cx = cx.span("run ids: write sharded body id table");
+    pub(crate) fn put(&self, store: &mut dyn Store<'_>, cert: Key, tools: &[Tool; blaze_drive::key::KINDS], scratch: Alloc<'_>) -> Result<(), RunIdsError<'static>> {
         let dir_rows = self.shards.dir();
         let mut shard_keys: Scratch<Key> = { let alloc = scratch; Scratch::with_capacity(dir_rows.len(), alloc) };
         for (slot_idx, dir) in dir_rows.iter().enumerate() {
             {  shard_keys.push(dir.key); }
             if bucket_bit_set(self.dirty_mask, dir.bucket) {
                 let shard = self.shards.mount_slot(slot_idx).map_err(RunIdsError::Table)?;
-                store.put(cx, dir.key, shard.raw).map_err(|why| RunIdsError::TableStore { cert, why })?;
+                store.put(dir.key, shard.raw).map_err(|why| RunIdsError::TableStore { cert, why })?;
             }
         }
         let manifest_key = table_key(cert, self.toolchain, tools);
         let manifest = self.write_manifest(scratch);
-        store.put(cx, manifest_key, &manifest).map_err(|why| RunIdsError::TableStore { cert, why })?;
+        store.put(manifest_key, &manifest).map_err(|why| RunIdsError::TableStore { cert, why })?;
         if !shard_keys.is_empty() {
-            store.index_beside(cx, manifest_key, shard_keys.as_slice()).map_err(|why| RunIdsError::TableStore { cert, why })?;
+            store.index_beside(manifest_key, shard_keys.as_slice()).map_err(|why| RunIdsError::TableStore { cert, why })?;
         }
         Ok(())
     }
@@ -5173,7 +4760,6 @@ impl<'a> RunIds<'a> {
     /// Reads the `BZRM` v6 manifest at `table_key(cert, toolchain, tools)` and binds its `BZRC`
     /// shards lazily over `snapshot` (ZERO eager shard gets, ZERO eager shard verification).
     pub(crate) fn from_record_with_snapshot<'m: 'a>(
-        cx: &Cx,
         store: &mut dyn Store<'m>,
         snapshot: &'a crate::store::StoreSnapshot,
         cert: Key,
@@ -5181,8 +4767,7 @@ impl<'a> RunIds<'a> {
         tools: &[Tool; blaze_drive::key::KINDS],
         bump: Bump<'a>,
     ) -> Result<Option<RunIds<'a>>, RunIdsError<'static>> {
-        let _cx = cx.span("run ids: read sharded body id table (lazy snapshot)");
-        let held = store.get(cx, table_key(cert, toolchain, tools)).map_err(|why| RunIdsError::TableStore { cert, why })?;
+        let held = store.get(table_key(cert, toolchain, tools)).map_err(|why| RunIdsError::TableStore { cert, why })?;
         let Some(held) = held else { return Ok(None) };
         let ids = RunIds::read_with_snapshot(held.bytes, snapshot, bump).map_err(RunIdsError::Table)?;
         if ids.toolchain != toolchain {
@@ -5194,17 +4779,15 @@ impl<'a> RunIds<'a> {
     /// Reads the `BZRM` v6 table of certificate `cert` through `store`.
     /// When `flags == 0` (external shards) and no [`StoreSnapshot`] was supplied, borrows each
     /// shard's slice from `store` for `'m: 'a` and verifies each shard lazily on first mount via
-    /// `PublishOnce`. Prefer [`RunIds::from_record_with_snapshot`] for 0-get lazy mounting.
+    /// `OnceLock`. Prefer [`RunIds::from_record_with_snapshot`] for 0-get lazy mounting.
     pub(crate) fn from_record<'m: 'a>(
-        cx: &Cx,
         store: &mut dyn Store<'m>,
         cert: Key,
         toolchain: ToolchainId,
         tools: &[Tool; blaze_drive::key::KINDS],
         bump: Bump<'a>,
     ) -> Result<Option<RunIds<'a>>, RunIdsError<'static>> {
-        let _cx = cx.span("run ids: read the body id table");
-        let held = store.get(cx, table_key(cert, toolchain, tools)).map_err(|why| RunIdsError::TableStore { cert, why })?;
+        let held = store.get(table_key(cert, toolchain, tools)).map_err(|why| RunIdsError::TableStore { cert, why })?;
         let Some(held) = held else { return Ok(None) };
         let parsed = parse_manifest(held.bytes, bump).map_err(RunIdsError::Table)?;
         if parsed.toolchain != toolchain {
@@ -5219,16 +4802,16 @@ impl<'a> RunIds<'a> {
         } else {
             let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
             let mut raw_slices: Vec<&'a [u8], Bump<'a>> = Vec::with_capacity_in(parsed.dir.len(), bump);
-            let mut slots: Vec<bstd::sync::PublishOnce<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
+            let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>, Bump<'a>> =
                 Vec::with_capacity_in(parsed.dir.len(), bump);
             for (slot_idx, d) in (0u16..).zip(parsed.dir.iter()) {
                 bucket_to_slot[usize::from(d.bucket)] = slot_idx;
                 let shard_held = store
-                    .get(cx, d.key)
+                    .get(d.key)
                     .map_err(|why| RunIdsError::TableStore { cert, why })?
                     .ok_or_else(|| RunIdsError::Table(TableError::MissingShard { bucket: d.bucket, key: d.key }))?;
                 raw_slices.push(shard_held.bytes);
-                slots.push(bstd::sync::PublishOnce::new());
+                slots.push(std::sync::OnceLock::new());
             }
             bump.alloc_val(ShardTable {
                 dir: parsed.dir,
@@ -5730,7 +5313,7 @@ mod delta_tests {
     use blaze_own::cap::VecCompat;
 use super::{
         Alloc, Answer, Asked, BodyFacts, BodyIds, BodyReads, BodyScratch, CapVec, Cell, Checked,
-        CodeClass, ContentId, Covariant, CrateItemKey, CrateTable, Cx, Edge, Grain, ItemKey, Kind,
+        CodeClass, ContentId, Covariant, CrateItemKey, CrateTable, Edge, Grain, ItemKey, Kind,
         LastError, Most, Name, NonZeroU32, Place, Production, Proof, ProofFold, ReadsFrom,
         ReuseOracle, RunIds, RunIdsError, Scratch, Seen, SyncAnswer, SyncWalkError, Today, Tool,
         ToolchainId, UnitRoot, UnitView, Unread, Vec, ViewKey, WalkFrom, Walked, at_view,
@@ -5887,7 +5470,7 @@ use super::{
     }
 
     impl Answer for SpyAnswer {
-        fn open(&mut self, _cx: &Cx, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+        fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
             self.opens.set(self.opens.get().saturating_add(1));
             let Some(entry) = self.trees.iter().find(|entry| entry.name == name) else { return Ok(false) };
             for p in entry.parts.iter().copied() {
@@ -5901,7 +5484,6 @@ use super::{
         }
         fn body(
             &mut self,
-            _cx: &Cx,
             check: Name,
             _tool: Tool,
             _known: Option<(ContentId, Name)>,
@@ -5938,8 +5520,6 @@ use super::{
     /// to a fresh full `workspace_of_scoped` + `RunIds::new_scoped` build.
     #[test]
     fn incremental_run_ids_delta_is_byte_identical_and_skips_unchanged_records() {
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(3, bstd::io::Limits::USUAL));
-        let Ok(cx) = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME) else { panic!("root context") };
         let alloc = blaze_own::testing::heap().alloc();
         let tools = test_tools();
         let body_tool = tools[Kind::BodyCheck.index()];
@@ -5992,8 +5572,8 @@ use super::{
         ans.set_out(scope_b, ContentId([0xc3; 32]));
 
         // Initial baseline build.
-        let Ok(base_walk) = workspace_of_scoped(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("base walk") };
-        let Ok(prev_ids) = RunIds::new_scoped(&cx, toolchain, &crates, None, &tools, &base_walk.bodies, &base_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("base RunIds") };
+        let Ok(base_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("base walk") };
+        let Ok(prev_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &base_walk.bodies, &base_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("base RunIds") };
         assert!(prev_ids.matches_build(toolchain, &tools));
 
         // 1. 1-line body edit in `crate_a`: `chk_a1` and `scope_a` moved; `crate_b`, `sig_a_fn`,
@@ -6009,14 +5589,14 @@ use super::{
         let changed = [chk_a1, scope_a];
         let oracle = ChangedList(&changed);
         ans.reset_counts();
-        let Ok(delta_walk) = workspace_of_delta(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle, alloc) else { panic!("delta walk 1") };
-        let Ok(delta_ids) = RunIds::from_walked(&cx, toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&prev_ids, &oracle)), Most::USUAL, blaze_own::testing::bump()) else { panic!("delta RunIds 1") };
+        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle, alloc) else { panic!("delta walk 1") };
+        let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&prev_ids, &oracle)), Most::USUAL, blaze_own::testing::bump()) else { panic!("delta RunIds 1") };
         assert_eq!(ans.opens.get(), 0, "1-line body edit with unchanged files must open 0 tree records");
         assert_eq!(ans.body_reads.get(), 1, "only the 1 changed check is read, once (no duplicate read in from_walked)");
         assert_eq!(ans.out_reads.get(), 1, "only the 1 changed CrateScope out is read");
 
-        let Ok(fresh_walk) = workspace_of_scoped(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 1") };
-        let Ok(fresh_ids) = RunIds::new_scoped(&cx, toolchain, &crates, None, &tools, &fresh_walk.bodies, &fresh_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("fresh RunIds 1") };
+        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 1") };
+        let Ok(fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk.bodies, &fresh_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("fresh RunIds 1") };
         assert_eq!(delta_ids.write(alloc).as_slice(), fresh_ids.write(alloc).as_slice(), "1-line body edit delta must be 100% byte-identical to fresh RunIds");
 
         // 2. Structural edit (`same_edges == false`):
@@ -6030,8 +5610,8 @@ use super::{
         let changed2 = [a_lib, b_lib, chk_a_added];
         let oracle2 = ChangedList(&changed2);
         ans.reset_counts();
-        let Ok(delta_walk2) = workspace_of_delta(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids, &oracle2, alloc) else { panic!("delta walk 2") };
-        let Ok(delta_ids2) = RunIds::from_walked(&cx, toolchain, &crates, None, &tools, &delta_walk2, &mut ans, Some((&delta_ids, &oracle2)), Most::USUAL, blaze_own::testing::bump()) else { panic!("delta RunIds 2") };
+        let Ok(delta_walk2) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids, &oracle2, alloc) else { panic!("delta walk 2") };
+        let Ok(delta_ids2) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk2, &mut ans, Some((&delta_ids, &oracle2)), Most::USUAL, blaze_own::testing::bump()) else { panic!("delta RunIds 2") };
         // Opened: `a_lib`, `b_lib`, and newly reached `b_extra` (3); `Units`, `pkg_a`, `pkg_b` skipped!
         assert_eq!(ans.opens.get(), 3, "only changed files + newly reached file opened");
         // Body reads: 2 new plain (`chk_a_added`, `chk_extra`) + 1 new view (`chk_a_added` for
@@ -6040,32 +5620,32 @@ use super::{
         assert_eq!(ans.body_reads.get(), 3, "unchanged checks and redundant base/single-unit views skipped");
         assert_eq!(ans.out_reads.get(), 0, "all CrateScopes unchanged");
 
-        let Ok(fresh_walk2) = workspace_of_scoped(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 2") };
-        let Ok(fresh_ids2) = RunIds::new_scoped(&cx, toolchain, &crates, None, &tools, &fresh_walk2.bodies, &fresh_walk2.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("fresh RunIds 2") };
+        let Ok(fresh_walk2) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 2") };
+        let Ok(fresh_ids2) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk2.bodies, &fresh_walk2.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("fresh RunIds 2") };
         assert_eq!(delta_ids2.write(alloc).as_slice(), fresh_ids2.write(alloc).as_slice(), "structural edit delta must be 100% byte-identical to fresh RunIds");
 
         // 3. `PLACE_SKIPPED` toggle on `b_extra`: `b_extra`'s body must disappear from delta too.
         {  ans.skipped.push(b_extra); }
         let changed3 = [b_extra];
         let oracle3 = ChangedList(&changed3);
-        let Ok(delta_walk3) = workspace_of_delta(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids2, &oracle3, alloc) else { panic!("delta walk 3") };
-        let Ok(delta_ids3) = RunIds::from_walked(&cx, toolchain, &crates, None, &tools, &delta_walk3, &mut ans, Some((&delta_ids2, &oracle3)), Most::USUAL, blaze_own::testing::bump()) else { panic!("delta RunIds 3") };
-        let Ok(fresh_walk3) = workspace_of_scoped(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 3") };
-        let Ok(fresh_ids3) = RunIds::new_scoped(&cx, toolchain, &crates, None, &tools, &fresh_walk3.bodies, &fresh_walk3.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("fresh RunIds 3") };
+        let Ok(delta_walk3) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids2, &oracle3, alloc) else { panic!("delta walk 3") };
+        let Ok(delta_ids3) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk3, &mut ans, Some((&delta_ids2, &oracle3)), Most::USUAL, blaze_own::testing::bump()) else { panic!("delta RunIds 3") };
+        let Ok(fresh_walk3) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 3") };
+        let Ok(fresh_ids3) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk3.bodies, &fresh_walk3.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("fresh RunIds 3") };
         assert_eq!(delta_ids3.write(alloc).as_slice(), fresh_ids3.write(alloc).as_slice(), "PLACE_SKIPPED toggle delta must be 100% byte-identical to fresh RunIds");
 
         // 4. Scoped `WalkFrom::UnitRoots`: a changed `BodyCheck` that becomes `#[cfg(false)]`-cut
         // (`Answer::body` returns `Ok(None)`) drops its old row instead of carrying stale bytes.
         let scoped_units = [unit_a];
-        let Ok(sc_base_walk) = workspace_of_scoped(&cx, &mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped base walk") };
-        let Ok(sc_prev_ids) = RunIds::new_scoped(&cx, toolchain, &crates, None, &tools, &sc_base_walk.bodies, &sc_base_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped base RunIds") };
+        let Ok(sc_base_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped base walk") };
+        let Ok(sc_prev_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &sc_base_walk.bodies, &sc_base_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped base RunIds") };
         ans.remove_check(chk_a_added);
         let changed4 = [chk_a_added];
         let oracle4 = ChangedList(&changed4);
-        let Ok(sc_delta_walk) = workspace_of_delta(&cx, &mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &sc_prev_ids, &oracle4, alloc) else { panic!("scoped delta walk") };
-        let Ok(sc_delta_ids) = RunIds::from_walked(&cx, toolchain, &crates, None, &tools, &sc_delta_walk, &mut ans, Some((&sc_prev_ids, &oracle4)), Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped delta RunIds") };
-        let Ok(sc_fresh_walk) = workspace_of_scoped(&cx, &mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped fresh walk") };
-        let Ok(sc_fresh_ids) = RunIds::new_scoped(&cx, toolchain, &crates, None, &tools, &sc_fresh_walk.bodies, &sc_fresh_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped fresh RunIds") };
+        let Ok(sc_delta_walk) = workspace_of_delta(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &sc_prev_ids, &oracle4, alloc) else { panic!("scoped delta walk") };
+        let Ok(sc_delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &sc_delta_walk, &mut ans, Some((&sc_prev_ids, &oracle4)), Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped delta RunIds") };
+        let Ok(sc_fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped fresh walk") };
+        let Ok(sc_fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &sc_fresh_walk.bodies, &sc_fresh_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped fresh RunIds") };
         assert_eq!(sc_delta_ids.write(alloc).as_slice(), sc_fresh_ids.write(alloc).as_slice(), "scoped cfg-cut delta must drop stale row and match fresh RunIds");
     }
 
@@ -6102,8 +5682,6 @@ use super::{
             }
         }
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(9, bstd::io::Limits::USUAL));
-        let Ok(cx) = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME) else { panic!("root context") };
         let alloc = blaze_own::testing::heap().alloc();
         let tools = test_tools();
         let body_tool = tools[Kind::BodyCheck.index()];
@@ -6131,8 +5709,8 @@ use super::{
         ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))), ContentId([0xc1; 32]));
         ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32]))), ContentId([0xc2; 32]));
 
-        let Ok(base_walk) = workspace_of_scoped(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("base walk") };
-        let Ok(base_ids) = RunIds::new_scoped(&cx, toolchain, &crates, None, &tools, &base_walk.bodies, &base_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("base RunIds") };
+        let Ok(base_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("base walk") };
+        let Ok(base_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &base_walk.bodies, &base_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("base RunIds") };
         assert!(crates.dep_calls.get() > 0, "cold build computes locked dep closure");
         assert_eq!(base_ids.slots.checked_count(), 0, "new_scoped must not eagerly hash body_fact slots");
         assert!(!base_ids.slots.all_materialized(), "new_scoped must not eagerly build all slots");
@@ -6149,8 +5727,8 @@ use super::{
         let oracle = ChangedList(&changed);
         crates.dep_calls.set(0);
         ans.reset_counts();
-        let Ok(delta_walk) = workspace_of_delta(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle, alloc) else { panic!("delta walk") };
-        let Ok(delta_ids) = RunIds::from_walked(&cx, toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&prev_ids, &oracle)), Most::USUAL, blaze_own::testing::bump()) else { panic!("delta RunIds") };
+        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle, alloc) else { panic!("delta walk") };
+        let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&prev_ids, &oracle)), Most::USUAL, blaze_own::testing::bump()) else { panic!("delta RunIds") };
         assert_eq!(crates.dep_calls.get(), 0, "delta build must reuse locked dependency digests without re-walking deps");
         assert_eq!(ans.opens.get(), 0);
         assert_eq!(ans.body_reads.get(), 1);
@@ -6158,8 +5736,8 @@ use super::{
         assert!(!delta_ids.slots.all_materialized());
 
         // Byte-identical to fresh build.
-        let Ok(fresh_walk) = workspace_of_scoped(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk") };
-        let Ok(fresh_ids) = RunIds::new_scoped(&cx, toolchain, &crates, None, &tools, &fresh_walk.bodies, &fresh_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("fresh RunIds") };
+        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk") };
+        let Ok(fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk.bodies, &fresh_walk.edges, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("fresh RunIds") };
         assert_eq!(delta_ids.write(alloc).as_slice(), fresh_ids.write(alloc).as_slice());
 
         // Stepping 1 body settles only 1 slot without materializing `all`, and cold `today`
@@ -6186,8 +5764,6 @@ use super::{
 
     #[test]
     fn dep_typed_key_is_deterministic_input_complete_and_excludes_workspace_and_locals() {
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(10, bstd::io::Limits::USUAL));
-        let Ok(cx) = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME) else { panic!("root context") };
         let alloc = blaze_own::testing::heap().alloc();
         let dep2_byte = 0x22u8;
         let make_crates = |dep_files: [u8; 32], dep2_files: [u8; 32]| {
@@ -6201,7 +5777,7 @@ use super::{
         let build_ids = |toolchain: ToolchainId, tools: &[Tool; blaze_drive::key::KINDS], crates: &[CrateDef]| {
             let mut ans = SpyAnswer::new(alloc);
             let table = MemCrates(crates);
-            RunIds::new_scoped(&cx, toolchain, &table, None, tools, &[], &[], &mut ans, None, Most::USUAL, blaze_own::testing::bump())
+            RunIds::new_scoped(toolchain, &table, None, tools, &[], &[], &mut ans, None, Most::USUAL, blaze_own::testing::bump())
                 .unwrap_or_else(|e| panic!("RunIds::new_scoped failed: {e}"))
         };
 
@@ -6391,8 +5967,6 @@ use super::{
             }
         }
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(11, bstd::io::Limits::USUAL));
-        let Ok(cx) = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME) else { panic!("root context") };
         let alloc = blaze_own::testing::heap().alloc();
         let tools = test_tools();
         let body_tool = tools[Kind::BodyCheck.index()];
@@ -6474,10 +6048,10 @@ use super::{
         serial_ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32]))), ContentId([0xc2; 32]));
         serial_ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32]))), ContentId([0xc3; 32]));
 
-        let Ok(serial_walk) = workspace_of_scoped(&cx, &mut serial_ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("serial walk") };
-        let Ok(sync_walk) = workspace_of_scoped_sync(&cx, &sync_ans, body_tool, &units, WalkFrom::Workspace, alloc) else { panic!("sync walk") };
-        let Ok(serial_ids) = RunIds::from_walked_with_page_bits(&cx, toolchain, &crates, None, &tools, &serial_walk, &mut serial_ans, None, 8, Most::USUAL, blaze_own::testing::bump()) else { panic!("serial ids") };
-        let Ok(sync_ids) = RunIds::from_walked_with_page_bits(&cx, toolchain, &crates, None, &tools, &sync_walk, &mut serial_ans, None, 8, Most::USUAL, blaze_own::testing::bump()) else { panic!("sync ids") };
+        let Ok(serial_walk) = workspace_of_scoped(&mut serial_ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("serial walk") };
+        let Ok(sync_walk) = workspace_of_scoped_sync(&sync_ans, body_tool, &units, WalkFrom::Workspace, alloc) else { panic!("sync walk") };
+        let Ok(serial_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &serial_walk, &mut serial_ans, None, 8, Most::USUAL, blaze_own::testing::bump()) else { panic!("serial ids") };
+        let Ok(sync_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sync_walk, &mut serial_ans, None, 8, Most::USUAL, blaze_own::testing::bump()) else { panic!("sync ids") };
         assert_eq!(
             sync_ids.write(alloc).as_slice(),
             serial_ids.write(alloc).as_slice(),
@@ -6486,10 +6060,10 @@ use super::{
 
         // Scoped `WalkFrom::UnitRoots` parity too.
         let scoped_units = [unit_a_test];
-        let Ok(sc_serial_walk) = workspace_of_scoped(&cx, &mut serial_ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped serial") };
-        let Ok(sc_sync_walk) = workspace_of_scoped_sync(&cx, &sync_ans, body_tool, &scoped_units, WalkFrom::UnitRoots, alloc) else { panic!("scoped sync") };
-        let Ok(sc_serial_ids) = RunIds::from_walked_with_page_bits(&cx, toolchain, &crates, None, &tools, &sc_serial_walk, &mut serial_ans, None, 8, Most::USUAL, blaze_own::testing::bump()) else { panic!("sc serial ids") };
-        let Ok(sc_sync_ids) = RunIds::from_walked_with_page_bits(&cx, toolchain, &crates, None, &tools, &sc_sync_walk, &mut serial_ans, None, 8, Most::USUAL, blaze_own::testing::bump()) else { panic!("sc sync ids") };
+        let Ok(sc_serial_walk) = workspace_of_scoped(&mut serial_ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped serial") };
+        let Ok(sc_sync_walk) = workspace_of_scoped_sync(&sync_ans, body_tool, &scoped_units, WalkFrom::UnitRoots, alloc) else { panic!("scoped sync") };
+        let Ok(sc_serial_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sc_serial_walk, &mut serial_ans, None, 8, Most::USUAL, blaze_own::testing::bump()) else { panic!("sc serial ids") };
+        let Ok(sc_sync_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sc_sync_walk, &mut serial_ans, None, 8, Most::USUAL, blaze_own::testing::bump()) else { panic!("sc sync ids") };
         assert_eq!(
             sc_sync_ids.write(alloc).as_slice(),
             sc_serial_ids.write(alloc).as_slice(),
@@ -6499,8 +6073,6 @@ use super::{
 
     #[test]
     fn scoped_delta_from_whole_workspace_previous_filters_out_of_scope_units() {
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(12, bstd::io::Limits::USUAL));
-        let Ok(cx) = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME) else { panic!("root context") };
         let alloc = blaze_own::testing::heap().alloc();
         let tools = test_tools();
         let body_tool = tools[Kind::BodyCheck.index()];
@@ -6529,18 +6101,18 @@ use super::{
         ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32]))), ContentId([0xc2; 32]));
 
         // Whole-workspace baseline `previous`.
-        let Ok(whole_walk) = workspace_of_scoped(&cx, &mut ans, body_tool, &all_units, WalkFrom::Workspace, None, alloc) else { panic!("whole walk") };
-        let Ok(whole_ids) = RunIds::from_walked(&cx, toolchain, &crates, None, &tools, &whole_walk, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("whole ids") };
+        let Ok(whole_walk) = workspace_of_scoped(&mut ans, body_tool, &all_units, WalkFrom::Workspace, None, alloc) else { panic!("whole walk") };
+        let Ok(whole_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &whole_walk, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("whole ids") };
 
         // Scoped delta for `[unit_a_test]` alone reusing `whole_ids` (Phase 1A whole-workspace delta anchor):
         // must drop `CRATE_A`'s items from reused `sig_ctor` & `chk_a1` and match fresh scoped build!
         let changed: [Name; 0] = [];
         let oracle = ChangedList(&changed);
         let scoped_units = [unit_a_test];
-        let Ok(delta_walk) = workspace_of_delta(&cx, &mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &whole_ids, &oracle, alloc) else { panic!("scoped delta walk") };
-        let Ok(fresh_walk) = workspace_of_scoped(&cx, &mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped fresh walk") };
-        let Ok(delta_ids) = RunIds::from_walked(&cx, toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&whole_ids, &oracle)), Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped delta ids") };
-        let Ok(fresh_ids) = RunIds::from_walked(&cx, toolchain, &crates, None, &tools, &fresh_walk, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped fresh ids") };
+        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &whole_ids, &oracle, alloc) else { panic!("scoped delta walk") };
+        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped fresh walk") };
+        let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&whole_ids, &oracle)), Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped delta ids") };
+        let Ok(fresh_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &fresh_walk, &mut ans, None, Most::USUAL, blaze_own::testing::bump()) else { panic!("scoped fresh ids") };
         assert_eq!(
             delta_ids.write(alloc).as_slice(),
             fresh_ids.write(alloc).as_slice(),
@@ -6571,7 +6143,6 @@ use super::{
         impl Answer for CoarseAnswer<'_> {
             fn open(
                 &mut self,
-                _cx: &Cx,
                 _name: Name,
                 _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
             ) -> Result<bool, RunIdsError<'static>> {
@@ -6582,7 +6153,6 @@ use super::{
             }
             fn body(
                 &mut self,
-                _cx: &Cx,
                 _check: Name,
                 _tool: Tool,
                 _known: Option<(ContentId, Name)>,
@@ -6634,8 +6204,6 @@ use super::{
             },
         ];
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(19, bstd::io::Limits::USUAL));
-        let Ok(cx) = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME) else { panic!("root context") };
         let tools = test_tools();
         let toolchain = ToolchainId([0x77; 32]);
         let ed_scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([ED25519; 32])));
@@ -6647,10 +6215,10 @@ use super::{
         let mut ans_after = CoarseAnswer { digests: &d_after };
         let crates = MemCrates(&GRAPH);
 
-        let Ok(before) = RunIds::new(&cx, toolchain, &crates, &tools, &[], &[], &mut ans_before, None, Most::USUAL, blaze_own::testing::bump()) else {
+        let Ok(before) = RunIds::new(toolchain, &crates, &tools, &[], &[], &mut ans_before, None, Most::USUAL, blaze_own::testing::bump()) else {
             panic!("RunIds::new must accept CheckoutDep/Fetched depending on workspace member with coarse digest");
         };
-        let Ok(after) = RunIds::new(&cx, toolchain, &crates, &tools, &[], &[], &mut ans_after, None, Most::USUAL, blaze_own::testing::bump()) else {
+        let Ok(after) = RunIds::new(toolchain, &crates, &tools, &[], &[], &mut ans_after, None, Most::USUAL, blaze_own::testing::bump()) else {
             panic!("RunIds::new after edit must succeed");
         };
 
@@ -6682,7 +6250,7 @@ use super::{
             edges: { Scratch::new(alloc) },
             facts: { Scratch::new(alloc) },
         };
-        let Ok(prev_ids) = RunIds::from_walked(&cx, toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d0, None, Most::USUAL, blaze_own::testing::bump()) else {
+        let Ok(prev_ids) = RunIds::from_walked(toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d0, None, Most::USUAL, blaze_own::testing::bump()) else {
             panic!("direct baseline");
         };
         let prev_bytes = prev_ids.write(alloc);
@@ -6691,7 +6259,7 @@ use super::{
         };
         let unchanged: [Name; 0] = [];
         let oracle = ChangedList(&unchanged);
-        let Ok(next_ids) = RunIds::from_walked(&cx, toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d1, Some((&prev_reloaded, &oracle)), Most::USUAL, blaze_own::testing::bump()) else {
+        let Ok(next_ids) = RunIds::from_walked(toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d1, Some((&prev_reloaded, &oracle)), Most::USUAL, blaze_own::testing::bump()) else {
             panic!("direct delta");
         };
         let Some(p0) = prev_ids.body_check(item_key(DIRECT, 7)) else { panic!("direct prev") };
@@ -6701,7 +6269,7 @@ use super::{
         // Negative control: missing coarse digest for workspace member is refused by name, never guessed.
         let missing_ed = [(rustls_scope, [0x10; 32])];
         let mut ans_missing = CoarseAnswer { digests: &missing_ed };
-        match RunIds::new(&cx, toolchain, &crates, &tools, &[], &[], &mut ans_missing, None, Most::USUAL, blaze_own::testing::bump()) {
+        match RunIds::new(toolchain, &crates, &tools, &[], &[], &mut ans_missing, None, Most::USUAL, blaze_own::testing::bump()) {
             Err(RunIdsError::LockedReadsWorkspace { krate: "rustls", dep: "blaze_ed25519" }) => {}
             Err(other) => panic!("expected LockedReadsWorkspace(rustls -> blaze_ed25519), got {other}"),
             Ok(_) => panic!("missing workspace member coarse digest must be refused, never guessed"),

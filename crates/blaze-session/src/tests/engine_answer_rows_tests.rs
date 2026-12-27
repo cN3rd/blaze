@@ -1,6 +1,7 @@
 //! Shared store and worker-equivalence fixtures, and crash recovery of page-backed answers.
 
-use super::{BUDGET, Io, Limits, Path, Phases, SimWorld, TASK_FRAME, engine_check};
+use super::engine_check;
+use super::engine_check_tests::TestWorld;
 
 use blaze_answer::{CellDigest, Serial, TreeDigest};
 use blaze_cas::plain::{CommitDurability, Liveness, Settings, beside_key};
@@ -18,31 +19,25 @@ pub(super) type List<T> = std::vec::Vec<T>;
 
 /// The command's store on the checkout `ws`, opened as `blaze why` opens it (engine_why.rs
 /// `explain`), handed to `f`, then committed: what `f` put and pinned is visible to the next.
-pub(super) fn with_store<R>(io: &Io, f: impl for<'m, 'r, 's> FnOnce(&bstd::Cx, &'s mut crate::store::CommandStore<'m, 'r, bstd::io::LentDriver>, &engine_check::Opts<'static>, &'m crate::store::CommandLent) -> R) -> R {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let erased = blaze_own::Erased::new(frame);
+pub(super) fn with_store<R>(io: &TestWorld, f: impl for<'m, 'r, 's> FnOnce(&'s mut crate::store::CommandStore<'m, 'r, blaze_core::Native>, &engine_check::Opts<'_>, &'m crate::store::CommandLent) -> R) -> R {
     let opts = super::engine_check_tests::opts(io, 2, false);
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let err = io.need_err().expect("err");
-    let phases = Phases::new(io.need_clock().expect("a clock"));
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let opened = match crate::store::open_for_command(&cx, &fs, &host, &mut rng, opts.place.home_root(), opts.place.max_store_bytes, &root, opts.place.checkout, phases.clock(), &err, opts.heap) {
+    let frame = opts.frame;
+    let erased = blaze_own::Erased::new(frame);
+    let mut err = std::vec::Vec::new();
+    let opened = match crate::store::open_for_command(opts.place.home_root(), opts.place.max_store_bytes, io.root(), opts.place.checkout, &mut err, opts.heap) {
         Ok(v) => v,
         Err(e) => panic!("the store opens: {e:?}"),
     };
-    let mut store = match crate::store::CommandStore::new(&cx, &opened.lent, false, opened.open_ns, phases.clock().clone(), &err, erased.handle()) {
+    let mut store = match crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, erased.handle()) {
         Ok(v) => v,
         Err(e) => panic!("the command's store: {e:?}"),
     };
-    let out = f(&cx, &mut store, &opts, &opened.lent);
-    if let Err(e) = crate::store::Store::after_answer(&mut store, &cx, &mut blaze_drive::profile::Profile::default()) {
+    let out = f(&mut store, &opts, &opened.lent);
+    if let Err(e) = crate::store::Store::after_answer(&mut store, &mut blaze_drive::profile::Profile::default()) {
         panic!("the store commits: {e:?}");
     }
     drop(store);
-    if let Err(e) = crate::store::after_answer_printed(&cx, opened.lent, &opened.home, false, phases.clock(), &err) {
+    if let Err(e) = crate::store::after_answer_printed(opened.lent, &opened.home, false, &mut err) {
         panic!("after the answer: {e:?}");
     }
     out
@@ -157,10 +152,8 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
     use crate::engine_names::{effect_items_part_name, held_bodies_part_name, tree_record_part_name};
     use crate::unused_deps::{encode_semantic_deps, semantic_deps_key, semantic_deps_part_name};
 
-    let io = Io::simulated(SimWorld::new(91, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("context");
-    let fs = io.need_fs().expect("fs");
-    let home = Home::of(&cx, &fs, Some(HomeRoot::UserHome("/scope"))).expect("home");
+    let io = TestWorld::new();
+    let home = Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     let alloc = blaze_own::testing::heap().alloc();
     let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 91 }, alloc).expect("store");
     let cas = |key: Key| blaze_cas::Key(key.0);
@@ -238,15 +231,11 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
 /// Commit a base, add a row, then republish with unchanged pages and new certificate
 /// facts. Only a committed manifest advances the independently tracked answer.
 fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
-    let io = Io::simulated(SimWorld::new(tape.below(1 << 20, "world seed"), Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("context");
-    let fs = io.need_fs().expect("fs");
-    let clock = io.need_clock().expect("clock");
-    let err = io.need_err().expect("err");
-    let home = Home::of(&cx, &fs, Some(HomeRoot::UserHome("/page-cuts"))).expect("home");
+    let io = TestWorld::new();
+    let home = Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     let heap = blaze_own::testing::heap();
     let alloc = heap.shared();
-    let frame = cx.frame();
+    let frame = &blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("request frame");
     let erased = blaze_own::Erased::new(frame);
     let settings = Settings { durable: true, ..Settings::default() };
     let open = |nonce| {
@@ -259,8 +248,6 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     let tools = Tools([Tool(ContentId([37; 32])); blaze_drive::key::KINDS]);
     let target = crate::graph::TargetTriple::Aarch64AppleDarwin;
     let rows = crate::sweep::Rows::new_in(frame);
-    let journal = crate::journal_sweep::take(&cx, &fs, home.dir(), home.dir(), &clock,
-        crate::journal_sweep::Stored::NONE, frame).expect("journal");
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let reach_name = format!("cut.{REACH_ROOT}");
     let page_index = |root: &pages::Root<'_>, name: Name| {
@@ -269,18 +256,18 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
             .ok_or_else(|| Broke::Oracle(format!("missing page for {name:?}")))
     };
     let save = |lent: &CommandLent, kept: &Kept<'_>, last: Option<&Stored<'_>>, root, replayable| {
-        let mut store = CommandStore::new(&cx, lent, false, 0, clock.clone(), &err, erased.handle()).expect("writer");
-        engine_answer::save_edit(&cx, &mut store, lent, "cut", blaze_toolchain::ToolchainId([1; 32]),
+        let mut store = CommandStore::new(lent, false, 0, erased.handle()).expect("writer");
+        engine_answer::save_edit(&mut store, lent, "cut", blaze_toolchain::ToolchainId([1; 32]),
             target, &tools, kept, Printed { names: true, bodies_whole: true, replayable, lints_skipped: false },
-            (lines.0, &lines.1), last, &rows, &journal, alloc, frame, &[],
+            (lines.0, &lines.1), last, &rows, alloc, frame, &[],
             (root, core::num::NonZeroU32::MIN), SaveBase::Skip).expect("stage answer")
     };
     let append = |lent: &CommandLent, kept: &mut Kept<'_>, revision: u8| {
-        let mut store = CommandStore::new(&cx, lent, false, 0, clock.clone(), &err, erased.handle()).expect("payload writer");
+        let mut store = CommandStore::new(lent, false, 0, erased.handle()).expect("payload writer");
         let source = ContentId::of("page cut file", &[revision]);
         let name = Name::new(Kind::FileItems, source);
         let record = blaze_drive::key::content_key(&source.0);
-        store.put(&cx, record, &source.0).expect("put file payload");
+        store.put(record, &source.0).expect("put file payload");
         let serial = Gen(u64::from(revision));
         kept.answer.serial = serial;
         kept.answer.rows.insert(name, Row {
@@ -336,7 +323,6 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
                 expected.push(added);
             }
         }
-        assert!(io.crash());
     }
 
     let reader = open(3);
@@ -346,8 +332,8 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     if pointer.key != acknowledged {
         return Err(Broke::Oracle("cut changed the acknowledged pointer".into()));
     }
-    let mut store = CommandStore::new(&cx, &reader, false, 0, clock.clone(), &err, erased.handle()).expect("reader");
-    let (decoded, root) = engine_answer::load_answer(&cx, &mut store, pointer.root, alloc).expect("read")
+    let mut store = CommandStore::new(&reader, false, 0, erased.handle()).expect("reader");
+    let (decoded, root) = engine_answer::load_answer(&mut store, pointer.root, alloc).expect("read")
         .map_err(|why| Broke::Oracle(format!("unreadable pages: {why:?}")))?;
     let reach = reader.get_root(&reach_name).expect("read reach")
         .ok_or_else(|| Broke::Oracle("lost reach root".into()))?;

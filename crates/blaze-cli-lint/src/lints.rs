@@ -1381,7 +1381,7 @@ pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<
                 let mut running = Vec::with_capacity_in(chunks.len(), out_alloc);
                 for chunk in chunks {
                     running.push(scope.spawn(move || {
-                        let frame = bstd::mem::Frame::with_reserve(BATCH_FRAME, bstd::mem::Tag::Other).map_err(|_| UNPOOLED)?;
+                        let frame = blaze_mem::Frame::with_reserve(BATCH_FRAME, blaze_mem::Tag::Other).map_err(|_| UNPOOLED)?;
                         let erased = blaze_own::Erased::new(&frame);
                         lint_batch::<A, R>(shared, chunk, erased.handle(), out_alloc)
                     }));
@@ -1529,7 +1529,7 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
                 let mut running = Vec::with_capacity_in(chunks.len(), out_alloc);
                 for chunk in chunks {
                     running.push(scope.spawn(move || {
-                        let frame = bstd::mem::Frame::with_reserve(BATCH_FRAME, bstd::mem::Tag::Other)
+                        let frame = blaze_mem::Frame::with_reserve(BATCH_FRAME, blaze_mem::Tag::Other)
                             .map_err(|_| SparseLintError::Unpooled)?;
                         let erased = blaze_own::Erased::new(&frame);
                         lint_batch_sparse(shared, chunk, erased.handle(), out_alloc)

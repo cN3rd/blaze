@@ -23,15 +23,11 @@
 //! bytes, plus one table probe per identifier. Each identifier gets its word number while it is
 //! lexed, one probe of a perfect hash fixed at compile time (`sequences::WORDS`); a word no rule
 //! reads costs nothing more. Every rule that looks for a token sequence (`todo !`, `. await`,
-//! `Vec :: new (`) shares one trie built at compile time (`matcher`): per token, one load for
+//! `Vec :: new (`) shares one Aho-Corasick automaton (`matcher`): per token, one load for
 //! the root and one per live state (at most the longest sequence's length, usually none), the
 //! same for one sequence rule or fifty. The other rules keep their dispatch on the word, with
-//! short forward scans at a handful of words (`fn`, `type`, `[`, a test attribute, `loop {`). The example (`examples/run.rs`) prints the lex
-//! of the same bytes beside the lint, and their ratio. Measured 2026-11-16 on the integration
-//! tree's `crates/` (4,767 files, 89 MB, 290,858 units, one thread): lint 492 ms, lex 161 ms, a
-//! ratio of 3.05; with no rule enabled 379 ms. So the distance to the floor is per unit (scratch
-//! allocated per unit, a lexer start per run between holes), not the rules; scratch reused
-//! across units is the next step.
+//! short forward scans at a handful of words (`fn`, `type`, `[`, a test attribute, `loop {`).
+//! The `lint_speed` example prints the lex of the same bytes beside the lint, and their ratio.
 //!
 //! # What a typed rule will take
 //!
@@ -40,7 +36,6 @@
 //! body record as well as its text, and its key adds that record's key. [`Input`] names the two
 //! kinds; only [`Input::Text`] is built.
 
-#![no_std]
 #![forbid(unsafe_code)]
 #![expect(internal_features, reason = "read repr integer tags with the safe discriminant_value intrinsic")]
 #![feature(core_intrinsics)]

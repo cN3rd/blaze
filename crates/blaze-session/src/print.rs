@@ -14,18 +14,16 @@ use blaze_report::frame::words::{self, Area, HelpKind, WordsError};
 use blaze_report::frame::{Caps, Closing, Counts, Coverage, Edit, Finding, Fixes, Form, Input, LINK_FILE, Mark, Source, closing as closing_line, render};
 
 use crate::fix::{Change, Id, Listed};
-use bstd::cx::Cx;
-use bstd::fs::{Content, Dir, Durable, ReadWrite};
-use bstd::mem::{Bytes, Frame};
-use bstd::out::Out;
-use bstd::path::Path;
+use blaze_mem::Frame;
+use std::io::Write as _;
+use std::path::Path;
 
 use crate::CliError;
 
 /// One complete diagnostic or group. The input key is evaluated only when making a
 /// stored presentation. It is scoped to that presentation (view, renderer and checkout).
 pub(crate) trait RenderOutput {
-    fn block<T: AsRef<str>>(&self, cx: &Cx, key: impl FnOnce() -> blaze_ids::ContentId, draw: impl FnOnce() -> Result<T, CliError>) -> Result<(), CliError>;
+    fn block<T: AsRef<str>>(&self, key: impl FnOnce() -> blaze_ids::ContentId, draw: impl FnOnce() -> Result<T, CliError>) -> Result<(), CliError>;
 
     /// Observe the actual bytes used for placement, even when the item no longer resolves.
     fn source(&self, _path: &str, _bytes: &[u8]) -> Result<(), CliError> {
@@ -33,9 +31,11 @@ pub(crate) trait RenderOutput {
     }
 }
 
-impl RenderOutput for Out {
-    fn block<T: AsRef<str>>(&self, cx: &Cx, _key: impl FnOnce() -> blaze_ids::ContentId, draw: impl FnOnce() -> Result<T, CliError>) -> Result<(), CliError> {
-        self.write_all(cx, draw()?.as_ref().as_bytes())?;
+impl<W: std::io::Write> RenderOutput for std::sync::Mutex<W> {
+    fn block<T: AsRef<str>>(&self, _key: impl FnOnce() -> blaze_ids::ContentId, draw: impl FnOnce() -> Result<T, CliError>) -> Result<(), CliError> {
+        let drawn = draw()?;
+        self.lock().map_err(|_| CliError::Text { what: "diagnostic output lock poisoned" })?
+            .write_all(drawn.as_ref().as_bytes()).map_err(CliError::Out)?;
         Ok(())
     }
 }
@@ -422,7 +422,7 @@ const FILE_ARENA: &str = "the frame for one file's findings";
 impl Scratch {
     /// Two frames of `limit` bytes each, reserved: no memory is taken until used.
     pub fn new(limit: usize) -> Result<Scratch, CliError> {
-        let frame = |what| Frame::with_reserve(limit, bstd::mem::Tag::Other).map_err(|_| CliError::Text { what });
+        let frame = |what| Frame::with_reserve(limit, blaze_mem::Tag::Other).map_err(|_| CliError::Text { what });
         Ok(Scratch { file: frame("the frame for one file's findings could not be reserved")?, one: frame("the frame for one finding's drawing could not be reserved")?, limit, held: Held::default(), from: (0, 0), placing: Placing::default() })
     }
 
@@ -584,8 +584,8 @@ pub(crate) fn adds_to_lists(finding: &Print<'_>) -> bool {
 /// listed, `fix::lengths`), and its fix where one is certain: today, the toolchain's crate
 /// named again in a manifest, its line deleted. A file at a time, whatever the order they came
 /// in: its text is read once and its outline made once for all its findings, in `scratch`.
-pub(crate) fn list_observing<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut GuardedVec<Listed<'f>>, observe: impl Fn(&str, &[u8]) -> Result<(), CliError>) -> Result<(), CliError> {
-    list_some(cx, root, prints, wanted, scratch, frame, into, observe, |_| true)
+pub(crate) fn list_observing<'f>(root: &Path, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut GuardedVec<Listed<'f>>, observe: impl Fn(&str, &[u8]) -> Result<(), CliError>) -> Result<(), CliError> {
+    list_some(root, prints, wanted, scratch, frame, into, observe, |_| true)
 }
 
 /// The command's frame had no room for a listing.
@@ -598,7 +598,7 @@ fn no_room() -> CliError {
 /// no id shown, no file read). What a file's stored section (engine_lines.rs BER2) stands in
 /// for is never read: its ids come from the section.
 #[expect(clippy::too_many_arguments, reason = "the listing's inputs, each a different one")]
-pub(crate) fn list_some<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut GuardedVec<Listed<'f>>, observe: impl Fn(&str, &[u8]) -> Result<(), CliError>, only: impl Fn(Option<&str>) -> bool) -> Result<(), CliError> {
+pub(crate) fn list_some<'f>(root: &Path, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut GuardedVec<Listed<'f>>, observe: impl Fn(&str, &[u8]) -> Result<(), CliError>, only: impl Fn(Option<&str>) -> bool) -> Result<(), CliError> {
     let first = into.len();
     into.try_reserve(prints.len()).map_err(|_| no_room())?;
     let no_text = crate::fix::text_id(&[]);
@@ -606,14 +606,14 @@ pub(crate) fn list_some<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'_>]
     // ones are overwritten below. The counted-only findings ([`Place::Counted`]) stay so: no
     // file is read, nothing hashed or sorted for them.
     into.extend(wanted.iter().zip(prints.iter()).map(|(wanted, finding)| counted(wanted, finding, no_text)));
-    place_listed(cx, root, prints, wanted, scratch, frame, &mut into[first..], observe, only)
+    place_listed(root, prints, wanted, scratch, frame, &mut into[first..], observe, only)
 }
 
 /// The findings of the files `only` takes placed over their counted entries in `into` (one a
 /// finding of `prints`, at its index): [`list_some`]'s placing, and a file's late placing when
 /// its stored section did not stand (engine_lines.rs `Sectioned`).
 #[expect(clippy::too_many_arguments, reason = "the listing's inputs, each a different one")]
-pub(crate) fn place_listed<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut [Listed<'f>], observe: impl Fn(&str, &[u8]) -> Result<(), CliError>, only: impl Fn(Option<&str>) -> bool) -> Result<(), CliError> {
+pub(crate) fn place_listed<'f>(root: &Path, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut [Listed<'f>], observe: impl Fn(&str, &[u8]) -> Result<(), CliError>, only: impl Fn(Option<&str>) -> bool) -> Result<(), CliError> {
     let no_text = crate::fix::text_id(&[]);
     if prints.len() != wanted.len() || prints.len() != into.len() {
         return Err(CliError::Text { what: "finding and placement counts differ" });
@@ -637,8 +637,8 @@ pub(crate) fn place_listed<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'
         let file_at = scratch.next_file();
         let (file, one, held, placing) = (&scratch.file, &mut scratch.one, &mut scratch.held, &mut scratch.placing);
         let placed = crate::work::unwinding(|| -> Result<(), CliError> {
-            let mut bytes = Bytes::new_in(file, FILE_ARENA);
-            crate::sweep::read_checkout_file(cx, root, path, &mut bytes)?;
+            let mut bytes = std::vec::Vec::new();
+            crate::sweep::read_checkout_file(root, path, &mut bytes).map_err(CliError::from)?;
             placing.placed = placing.placed.saturating_add(1);
             observe(path, bytes.as_slice())?;
             // A file that is not text has no item to place a finding at (its own finding, a
@@ -763,7 +763,7 @@ pub(crate) fn place_listed<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'
 /// its name and words with no excerpt, its file's text neither needed nor compared. A run of
 /// only such findings reads nothing, so a file that cannot be taken as text never fails the
 /// drawing of the finding that says so (rule 20).
-pub fn file_findings<'f>(cx: &Cx, root: &Dir<ReadWrite>, path: Option<&str>, which: impl Iterator<Item = usize> + Clone, shown: &mut Shown<'f>, scratch: &mut Scratch, out: &impl RenderOutput) -> Result<(), CliError> {
+pub fn file_findings<'f>(root: &Path, path: Option<&str>, which: impl Iterator<Item = usize> + Clone, shown: &mut Shown<'f>, scratch: &mut Scratch, out: &impl RenderOutput) -> Result<(), CliError> {
     // `--fix`'s first check prints nothing: nothing is read for it either. Nor for a run of
     // unplaced findings alone (above): none has an excerpt.
     let placed = |at: usize| shown.listed[at].path.is_some();
@@ -771,15 +771,15 @@ pub fn file_findings<'f>(cx: &Cx, root: &Dir<ReadWrite>, path: Option<&str>, whi
         for at in which {
             let listed = shown.listed[at];
             // An unplaced finding of a file run is about that file: it is its subject.
-            finding_about(cx, &listed, &[], path, shown, scratch.one(), out)?;
+            finding_about(&listed, &[], path, shown, scratch.one(), out)?;
         }
         return Ok(());
     };
     let file_at = scratch.next_file();
     let (file, one, held, placing) = (&scratch.file, &mut scratch.one, &mut scratch.held, &mut scratch.placing);
     let drawn = crate::work::unwinding(|| -> Result<bool, CliError> {
-        let mut bytes = Bytes::new_in(file, FILE_ARENA);
-        crate::sweep::read_checkout_file(cx, root, path, &mut bytes)?;
+        let mut bytes = std::vec::Vec::new();
+        crate::sweep::read_checkout_file(root, path, &mut bytes).map_err(CliError::from)?;
         placing.drawn = placing.drawn.saturating_add(1);
         let read = crate::fix::text_id(bytes.as_slice());
         for at in which {
@@ -794,7 +794,7 @@ pub fn file_findings<'f>(cx: &Cx, root: &Dir<ReadWrite>, path: Option<&str>, whi
             };
             emptied(one);
             let line_at = one.used();
-            finding_about(cx, &listed, text, Some(path), shown, one, out)?;
+            finding_about(&listed, text, Some(path), shown, one, out)?;
             held.saw(file, one, (file_at, line_at), bytes.len());
         }
         Ok(true)
@@ -815,14 +815,14 @@ pub fn file_findings<'f>(cx: &Cx, root: &Dir<ReadWrite>, path: Option<&str>, whi
 /// terminal its line), or the agent's or JSON's plain lines. Its rule's words come from
 /// blaze-report's table, its arguments the message's pieces between 0x1F bytes. `text` is its
 /// file's, as it was listed in (unread for a finding of no file, or a quiet command).
-pub fn finding<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], shown: &mut Shown<'f>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
-    finding_about(cx, l, text, None, shown, frame, out)
+pub fn finding<'f>(l: &Listed<'f>, text: &[u8], shown: &mut Shown<'f>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
+    finding_about(l, text, None, shown, frame, out)
 }
 
 /// [`finding`], with `file` the file the finding's run is of ([`file_findings`]): a finding
 /// with no place in it (`l.path` is `None`: its file not text, or its item gone) has that file
 /// as its subject, never its task's name (rule 19: `a/src/lib.rs`, not `FileItems(6568f54e71fd)`).
-fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, shown: &mut Shown<'f>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
+fn finding_about<'f>(l: &Listed<'f>, text: &[u8], file: Option<&str>, shown: &mut Shown<'f>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
     // A task not run because an input it reads could not be made: the input's own finding is
     // the error, printed once; this one is kept by cause for one line (not_checked/tasks.rs),
     // its cause borrowed from the listed finding's words, never copied again.
@@ -896,7 +896,7 @@ fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, s
         // out by its `required-features`) was drawn and counted an error here.
         count(shown, severity, root, false);
         let erased = blaze_own::Erased::new(frame);
-        return out.block(cx, || {
+        return out.block(|| {
             blaze_ids::Hasher::new("blaze-cli fileless drawing 2")
                 .update(&[l.about.kind.wire_byte(), area]).update(&l.about.subject.0)
                 .part(file.unwrap_or("").as_bytes())
@@ -925,7 +925,7 @@ fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, s
     shown.file(path);
     let fix = l.fix.map(|change| (Edit { start: change.start, end: change.end, insert: change.insert }, change));
     let erased = blaze_own::Erased::new(frame);
-    out.block(cx, || {
+    out.block(|| {
         let mut h = blaze_ids::Hasher::new("blaze-cli placed drawing 1");
         let level = match severity { Severity::Error => 0, Severity::Warning => 1, Severity::Note => 2 };
         h.part(path.as_bytes()).update(&l.read.0).part(l.id.as_str().as_bytes())
@@ -1067,27 +1067,27 @@ fn drawing<'a>(
 /// What the terminal behind `out` can draw (`blaze_report::frame::detect`), from the command's
 /// environment: the one place the CLI decides frames vs lines and colour for a stream. Every
 /// variable `detect` inspects is read first, so a refused read fails here through `?`.
-pub(crate) fn report_caps(env: Option<&bstd::env::Env>, out: &Out, color: blaze_report::frame::Choice) -> Result<Caps, CliError> {
-    blaze_tool_rt::entry::detect_caps(env, out, color, crate::env_var)
+pub(crate) fn report_caps(color: blaze_report::frame::Choice) -> Result<Caps, CliError> {
+    blaze_tool_rt::entry::detect_caps(color, crate::env_var)
 }
 
 /// A note about the command, not about a place in a file: one quiet line after the findings,
 /// drawn by blaze-report (`frame::note`), in the findings' stream.
-pub fn note(cx: &Cx, words: &str, shown: &Shown<'_>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
-    note_from(cx, shown, frame, out, || blaze_ids::ContentId::of("blaze-cli rendered note 1", words.as_bytes()), || Ok(words))
+pub fn note(words: &str, shown: &Shown<'_>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
+    note_from(shown, frame, out, || blaze_ids::ContentId::of("blaze-cli rendered note 1", words.as_bytes()), || Ok(words))
 }
 
 /// Group counts and the names a group displays are inputs to its drawing. Once an edit
 /// has determined them, a standing group needs neither its sentence nor its styling remade.
 pub(crate) fn note_from<W: AsRef<str>>(
-    cx: &Cx, shown: &Shown<'_>, frame: &Frame, out: &impl RenderOutput,
+    shown: &Shown<'_>, frame: &Frame, out: &impl RenderOutput,
     key: impl FnOnce() -> blaze_ids::ContentId, words: impl FnOnce() -> Result<W, CliError>,
 ) -> Result<(), CliError> {
     if shown.quiet {
         return Ok(());
     }
     let erased = blaze_own::Erased::new(frame);
-    out.block(cx, key, || {
+    out.block(key, || {
         let words = words()?;
         let mut line = String::new();
         { let alloc = erased.handle();
@@ -1107,7 +1107,7 @@ pub(crate) fn note_from<W: AsRef<str>>(
 /// build does not build says the build's reason; one it builds and did not run whole says what
 /// left it so. Then, when bodies' borrow checks were refused and their notes were not drawn one
 /// by one (engine_lines.rs `Class::Borrows`), one line counting them. `blaze check`'s.
-pub(crate) fn stage_notes(cx: &Cx, not: &[&'static str], shown: &Shown<'_>, frame: &Frame, out: &Out) -> Result<(), CliError> {
+pub(crate) fn stage_notes(not: &[&'static str], shown: &Shown<'_>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
     use crate::work::CHECK_STAGES;
     const { assert!(CHECK_STAGES.len() <= 64); }
     for (stage, built, why_not_built) in CHECK_STAGES {
@@ -1123,19 +1123,19 @@ pub(crate) fn stage_notes(cx: &Cx, not: &[&'static str], shown: &Shown<'_>, fram
             (true, crate::work::BORROWS_STAGE) => "a body's move and borrow check did not run to the end (each such body is named in a note above)",
             (true, _) => "it did not run whole (the notes above say why)",
         };
-        note(cx, blaze_own::text::format(frame, core::format_args!("NOT checked: {stage}: {why}")).as_str(), shown, frame, out)?;
+        note(blaze_own::text::format(frame, core::format_args!("NOT checked: {stage}: {why}")).as_str(), shown, frame, out)?;
     }
     let drawn = shown.each || crate::body_types::BORROWS_ARE_ERRORS;
     if shown.borrows_unchecked > 0 && !drawn {
         let n = shown.borrows_unchecked;
         let bodies = if n == 1 { "body" } else { "bodies" };
-        note(cx, blaze_own::text::format(frame, core::format_args!("{n} {bodies} type-checked whole had the move and borrow check refused (`--each` names each)")).as_str(), shown, frame, out)?;
+        note(blaze_own::text::format(frame, core::format_args!("{n} {bodies} type-checked whole had the move and borrow check refused (`--each` names each)")).as_str(), shown, frame, out)?;
     }
     Ok(())
 }
 
 /// `--fix` refused (fix.rs `Refusal`): one line, `refused: <words>` (JSON: `{"refused": ..}`).
-pub fn refused(cx: &Cx, words: &str, shown: &Shown<'_>, frame: &Frame, out: &Out) -> Result<(), CliError> {
+pub fn refused(words: &str, shown: &Shown<'_>, frame: &Frame, out: &mut impl std::io::Write) -> Result<(), CliError> {
     let erased = blaze_own::Erased::new(frame);
     let mut line = String::new();
     { let alloc = erased.handle();
@@ -1148,7 +1148,7 @@ pub fn refused(cx: &Cx, words: &str, shown: &Shown<'_>, frame: &Frame, out: &Out
             }
         }
     }
-    out.write_all(cx, line.as_bytes())?;
+    out.write_all(line.as_bytes()).map_err(CliError::Out)?;
     Ok(())
 }
 
@@ -1158,7 +1158,6 @@ pub fn refused(cx: &Cx, words: &str, shown: &Shown<'_>, frame: &Frame, out: &Out
 /// tests, not built).
 #[expect(clippy::too_many_arguments, reason = "each argument a different fact of the one line")]
 pub fn closing(
-    cx: &Cx,
     shown: &Shown<'_>,
     checked: u32,
     nanos: u64,
@@ -1166,7 +1165,7 @@ pub fn closing(
     tail: Option<&str>,
     coverage: Option<Coverage<'_>>,
     frame: &Frame,
-    out: &Out,
+    out: &mut impl std::io::Write,
 ) -> Result<(), CliError> {
     if shown.quiet {
         return Ok(());
@@ -1203,7 +1202,7 @@ pub fn closing(
                 View::Json => plain::json_closing(&mut line, &closing, alloc),
                 View::Agent | View::Person => plain::agent_closing(&mut line, &closing, alloc),
             }
-            out.write_all(cx, line.as_bytes())?;
+            out.write_all(line.as_bytes()).map_err(CliError::Out)?;
             return Ok(());
         }
         if shown.caps.form == Form::Frames && shown.counts.failures + shown.counts.errors + shown.counts.warnings + shown.counts.notes > 0 {
@@ -1220,7 +1219,7 @@ pub fn closing(
             line.push_str("\n");
         }
     }
-    out.write_all(cx, line.as_bytes())?;
+    out.write_all(line.as_bytes()).map_err(CliError::Out)?;
     Ok(())
 }
 
@@ -1241,10 +1240,23 @@ pub(crate) fn reflect_patch_stats_line(stats: blaze_proc_macro::comptime_patch::
 /// The checkout's state is blaze-owned. Keep it out of the checkout's status from the first
 /// command, including commands that only leave a failed profile. This is a checkout-local rule
 /// on purpose: a served script must not inherit the machine's global ignore files.
-pub(crate) fn ensure_checkout_ignore(cx: &Cx, root: &Dir<ReadWrite>) -> Result<(), CliError> {
-    let path = Path::new(".blaze/.gitignore")?;
-    if root.stat(cx, &path)?.is_none() {
-        root.publish(cx, &path, Content::bytes(b"*\n"), Durable::No)?;
+pub(crate) fn ensure_checkout_ignore(root: &std::path::Path) -> Result<(), CliError> {
+    use std::io::Write as _;
+    let folder = root.join(".blaze");
+    match std::fs::create_dir(&folder) {
+        Ok(()) => (),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists
+            && std::fs::symlink_metadata(&folder).map_err(CliError::Fs)?.file_type().is_dir() => (),
+        Err(error) => return Err(CliError::Fs(error)),
+    }
+    let path = folder.join(".gitignore");
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut file) => {
+            file.write_all(b"*\n").map_err(CliError::Fs)?;
+            file.sync_all().map_err(CliError::Fs)?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(error) => return Err(CliError::Fs(error)),
     }
     Ok(())
 }
@@ -1255,6 +1267,25 @@ mod tests {
     use blaze_ladder::refusal::RefusalRule;
     use blaze_report::frame::words::{Area, wording};
 
+    #[test]
+    fn checkout_ignore_preserves_existing_file_and_refuses_symlinked_directory() {
+        let root = tempfile::Builder::new().tempdir_in(".").unwrap();
+        super::ensure_checkout_ignore(root.path()).unwrap();
+        let ignore = root.path().join(".blaze/.gitignore");
+        assert_eq!(std::fs::read(&ignore).unwrap(), b"*\n");
+        std::fs::write(&ignore, b"custom\n").unwrap();
+        super::ensure_checkout_ignore(root.path()).unwrap();
+        assert_eq!(std::fs::read(&ignore).unwrap(), b"custom\n");
+        #[cfg(unix)]
+        {
+            let other = tempfile::Builder::new().tempdir_in(".").unwrap();
+            std::fs::remove_dir_all(root.path().join(".blaze")).unwrap();
+            std::os::unix::fs::symlink(other.path(), root.path().join(".blaze")).unwrap();
+            assert!(super::ensure_checkout_ignore(root.path()).is_err());
+            assert!(!other.path().join(".gitignore").exists());
+        }
+    }
+
     /// Every rule number this binary can print has a headline and a label in blaze-report's
     /// table: a new rule without words fails here, not in front of a person.
     #[test]
@@ -1263,7 +1294,6 @@ mod tests {
             (Area::Cli, crate::work::SYNTAX),
             (Area::Cli, crate::units::UNREAD),
             (Area::Cli, crate::units::TARGET_REFUSED),
-            (Area::Cli, crate::units::STD_NOT_BSTD),
             (Area::Cli, crate::graph::TARGET_SKIPPED),
             (Area::Cli, crate::graph::RUSTFLAGS_NOT_APPLIED),
             (Area::Cli, crate::unused_deps::UNUSED_DEPENDENCY),

@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use blaze_paths::{BLAZE_BIN, FACT_SHIM_BIN, LAUNCHER_BIN};
 use crate::bin_shelf::{self as shelf, BinShelfError, ShelfRoot};
 #[cfg(unix)]
-use crate::bin_shelf::BinShelfIgnore;
 
 mod index;
 #[cfg(all(test, unix))]

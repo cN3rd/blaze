@@ -113,20 +113,8 @@ fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::St
         DepMetadata { links: "lz4", key: "INCLUDE", value: LZ4_INCLUDE },
         DepMetadata { links: "lz4", key: "ROOT", value: "/package/inc" },
     ];
-    let io = bstd::io::Io::native(bstd::io::NativeWorld {
-        root: Path::new("/"),
-        threads: 1,
-        env: bstd::env::Vars::given(Default::default()),
-        args: bstd::args::ArgList::given(Default::default()),
-        host_name: Default::default(),
-        seed: Some(0),
-        above: 0,
-        limits: bstd::io::Limits::USUAL,
-    })
-    .unwrap_or_else(|e| panic!("native root world: {e:?}"));
-    let fs_root = io.need_fs().unwrap_or_else(|e| panic!("fs: {e:?}")).root();
-    let work_dir = blaze_proc_macro::record::subdir_for_abs(&fs_root, &work)
-        .unwrap_or_else(|e| panic!("work dir: {e:?}"));
+    let fs_root = Path::new("/");
+    let work_dir = Path::new(&work);
     let (values, reads, shown): (std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>, std::vec::Vec<(std::string::String, std::string::String)>) = if resolved {
         let laid = lay(&work_dir, &work, "deps/k", &producers, &deps, alloc).unwrap_or_else(|e| panic!("{e}"));
         (

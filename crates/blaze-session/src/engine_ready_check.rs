@@ -27,7 +27,6 @@
 //! files' heads from their stored `FileItems` rows' cells, the uncovered note a member's own, and
 //! the names world's inputs from the `CrateScope` rows' pages.
 
-use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_drive::key::Name;
@@ -37,9 +36,9 @@ use blaze_engine::kinds::{Ask, Defines, Failure, KindFacts, Out, Outcome, Owed, 
 use blaze_engine::{CellDigests, CellId, Done, Planned, RowFacts, SVec, Stage, Stands, Task};
 use blaze_ids::ContentId;
 use blaze_own::SharedAlloc;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::sync::{CachePadded, PublishOnce};
+use std::path::Path;
+use blaze_own::CachePadded;
+use std::sync::OnceLock as PublishOnce;
 
 use crate::CliError;
 use crate::engine_bodies::{BodyRun, BodyRunner};
@@ -337,7 +336,7 @@ struct PublishedKind<'p, 'a, 'f> {
     sink: &'p Sink<'a, 'f>,
 }
 
-impl<'a> TaskKind<'a, Cx> for PublishedKind<'_, 'a, '_> {
+impl<'a> TaskKind<'a> for PublishedKind<'_, 'a, '_> {
     fn facts(&self) -> KindFacts {
         KindFacts { kind: self.kind, stage: Stage::Units, grows_into: None }
     }
@@ -346,7 +345,7 @@ impl<'a> TaskKind<'a, Cx> for PublishedKind<'_, 'a, '_> {
         Err(Refusal::CannotPlan { kind: self.kind, ask })
     }
 
-    fn run(&self, _cx: &Cx, src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
+    fn run(&self, _cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
         let name = task.planned.name;
         match self.sink.decided(src, task, out.alloc()) {
             Some((done, standing)) => ran_of(src, done, standing, out),
@@ -366,7 +365,7 @@ pub(crate) struct FileItemsKind<'p, 'h> {
     pub(crate) outlined: &'p [Outlined<'h>],
 }
 
-impl<'a> TaskKind<'a, Cx> for FileItemsKind<'_, '_> {
+impl<'a> TaskKind<'a> for FileItemsKind<'_, '_> {
     fn facts(&self) -> KindFacts {
         KindFacts { kind: Kind::FileItems, stage: Stage::Outlines, grows_into: None }
     }
@@ -376,7 +375,7 @@ impl<'a> TaskKind<'a, Cx> for FileItemsKind<'_, '_> {
     }
 
     /// Reads nothing: it stands by its key (the file's text and edition, the module form).
-    fn run(&self, _cx: &Cx, src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
+    fn run(&self, _cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
         let done = crate::engine_tasks::Tasks { outlined: self.outlined }.outline(task, out.alloc());
         ran_of(src, done, Standing::As(Stands::ByKey), out)
     }
@@ -390,7 +389,7 @@ pub(crate) struct GivenKind<'p, 'a, 'f> {
     pub(crate) sink: &'p Sink<'a, 'f>,
 }
 
-impl<'a> TaskKind<'a, Cx> for GivenKind<'_, 'a, '_> {
+impl<'a> TaskKind<'a> for GivenKind<'_, 'a, '_> {
     fn facts(&self) -> KindFacts {
         KindFacts { kind: Kind::Given, stage: Stage::Scripts, grows_into: None }
     }
@@ -399,7 +398,7 @@ impl<'a> TaskKind<'a, Cx> for GivenKind<'_, 'a, '_> {
         Err(Refusal::CannotPlan { kind: Kind::Given, ask })
     }
 
-    fn run(&self, _cx: &Cx, src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
+    fn run(&self, _cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
         let name = task.planned.name;
         let Some(&(_, answer)) = self.given.binary_search_by_key(&name, |(one, _)| *one).ok().and_then(|at| self.given.get(at)) else {
             return self.sink.fail(name, KindError::Host { task: name, what: "a `Given` task whose answer is not in today's planned checkout reads (engine_ready_check.rs `GivenKind`)" });
@@ -446,7 +445,7 @@ struct HeadKind<'p, 'a, 'f> {
     sink: &'p Sink<'a, 'f>,
 }
 
-impl<'a> TaskKind<'a, Cx> for HeadKind<'_, 'a, '_> {
+impl<'a> TaskKind<'a> for HeadKind<'_, 'a, '_> {
     fn facts(&self) -> KindFacts {
         KindFacts { kind: self.kind, stage: Stage::Heads, grows_into: None }
     }
@@ -455,7 +454,7 @@ impl<'a> TaskKind<'a, Cx> for HeadKind<'_, 'a, '_> {
         Err(Refusal::CannotPlan { kind: self.kind, ask })
     }
 
-    fn run(&self, _cx: &Cx, src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
+    fn run(&self, _cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
         let name = task.planned.name;
         if self.kind == Kind::Signature {
             let _ = src.row(task.planned.file);
@@ -494,12 +493,12 @@ impl<'a> TaskKind<'a, Cx> for HeadKind<'_, 'a, '_> {
 /// list: it stands by its key.
 pub(crate) struct LintKind<'p, 'h, 'a, 'f> {
     pub(crate) lints: &'p LintsStage,
-    pub(crate) root: &'p Dir<ReadWrite>,
+    pub(crate) root: &'p Path,
     pub(crate) outlined: &'p [Outlined<'h>],
     pub(crate) sink: &'p Sink<'a, 'f>,
 }
 
-impl<'a> TaskKind<'a, Cx> for LintKind<'_, '_, 'a, '_> {
+impl<'a> TaskKind<'a> for LintKind<'_, '_, 'a, '_> {
     fn facts(&self) -> KindFacts {
         KindFacts { kind: Kind::Lint, stage: Stage::Lints, grows_into: None }
     }
@@ -508,7 +507,7 @@ impl<'a> TaskKind<'a, Cx> for LintKind<'_, '_, 'a, '_> {
         Err(Refusal::CannotPlan { kind: Kind::Lint, ask })
     }
 
-    fn run(&self, cx: &Cx, src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
+    fn run(&self, cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
         let name = task.planned.name;
         // Wait until this file's `FileItems` row is final (unrecorded peek): in Tick 1 `FileItems`
         // runs and merges in sub-millisecond time while `Lint` and `BodyCheck` park in O(1); in
@@ -523,7 +522,7 @@ impl<'a> TaskKind<'a, Cx> for LintKind<'_, '_, 'a, '_> {
         if unit_of(outline, name).is_none() {
             return self.sink.fail(name, KindError::Host { task: name, what: "a `Lint` task its file's outline lists no unit of" });
         }
-        let (done, kept) = self.lints.lint_one(cx, self.root, outline, task, out.alloc());
+        let (done, kept) = self.lints.lint_one(self.root, outline, task, out.alloc());
         let ran = ran_of(src, done, Standing::As(Stands::ByKey), out);
         if let Ran::Done(_) = &ran {
             self.sink.push_lint(name, kept);
@@ -570,7 +569,7 @@ pub(crate) struct BodyKind<'p, 'f, 'r, 'a> {
     pub(crate) head_entering: &'p [Name],
 }
 
-impl<'a> TaskKind<'a, Cx> for BodyKind<'_, '_, '_, 'a> {
+impl<'a> TaskKind<'a> for BodyKind<'_, '_, '_, 'a> {
     fn facts(&self) -> KindFacts {
         KindFacts { kind: Kind::BodyCheck, stage: Stage::Bodies, grows_into: None }
     }
@@ -579,7 +578,7 @@ impl<'a> TaskKind<'a, Cx> for BodyKind<'_, '_, '_, 'a> {
         Err(Refusal::CannotPlan { kind: Kind::BodyCheck, ask })
     }
 
-    fn run(&self, cx: &Cx, src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
+    fn run(&self, cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
         let name = task.planned.name;
         // A row the setup decided (no check to run): the phase path's same row.
         if let Some((done, standing)) = self.sink.decided(src, task, out.alloc()) {
@@ -608,7 +607,7 @@ impl<'a> TaskKind<'a, Cx> for BodyKind<'_, '_, '_, 'a> {
             return Ran::Need(needs);
         }
         let cells = HostCells { src };
-        let mut run = match runner.run_body(cx, &cells, task, out.alloc()) {
+        let mut run = match runner.run_body(&cells, task, out.alloc()) {
             Ok(run) => run,
             Err(error) => return self.sink.fail(name, KindError::NotInSetup(error)),
         };
@@ -649,7 +648,7 @@ pub(crate) struct Driven<'a, 'f> {
 /// `BodiesStage::reads_view`) with the rows that setup decided with no check to run (its buffer).
 pub(crate) struct Stages<'p, 'f, 'r, 'a> {
     pub(crate) lints: &'p LintsStage,
-    pub(crate) root: &'p Dir<ReadWrite>,
+    pub(crate) root: &'p Path,
     pub(crate) runner: Option<BodyRunner<'p, 'f, 'r>>,
     pub(crate) decided: blaze_engine::Buffer<'a>,
     pub(crate) pre_heads: &'p [PreHead<'a>],
@@ -684,7 +683,7 @@ pub(crate) fn drive_edit<'a, 'f>(
         let units = PublishedKind { kind: Kind::Units, sink: &sink };
         let graph = PublishedKind { kind: Kind::UnitGraph, sink: &sink };
         let fetch = PublishedKind { kind: Kind::Fetch, sink: &sink };
-        let list: [&dyn TaskKind<'a, Cx>; 9] = [&outlines, &given, &signatures, &impl_buckets, &lint, &body, &units, &graph, &fetch];
+        let list: [&dyn TaskKind<'a>; 9] = [&outlines, &given, &signatures, &impl_buckets, &lint, &body, &units, &graph, &fetch];
         let kinds = blaze_engine::kinds::Kinds::new(&list).map_err(EngineCheckError::ReadyKinds)?;
         // Every other kind is the plan's and stood (kinds.rs `KindTable::stood`): its rows served
         // as stored, and a name of it with no row that nothing plans or owes read as absent, as
@@ -708,83 +707,37 @@ pub(crate) fn drive_edit<'a, 'f>(
     Ok(Driven { finished, sunk, panicked })
 }
 
-/// A ready engine task's frame: `FileItems` and `Given` use almost none, `Lint` runs in-frame for
-/// small edits and reserves `LINTS_FRAME` only when needed, and `BodyCheck` reserves its own
-/// stretch/scratch frames (`BODIES_FRAME`/`BODY_SCRATCH`), so a 4 MiB reserve avoids 256 MiB
-/// mmap/munmap churn on every tick's jobs.
-const READY_TASK_FRAME: usize = 4 << 20;
-
-/// The command's workers as the shell's pool (blaze-engine shell.rs `Pool`): each job of a
-/// batch spawned on the request's scope with its own frame, its run timed on the command's
-/// clock (rule 75: the clock is handed in), a run that unwinds caught at its edge
-/// (`work::unwinding`, rule 20) and its job marked panicked. The clock is in nanoseconds from
-/// `start`, the units the request's deadline is given in.
+/// The ready shell's job runner; each task is timed and a panic fails that task alone.
 pub(crate) struct Workers<'c> {
-    pub(crate) cx: &'c Cx,
-    pub(crate) clock: &'c bstd::clock::Clock,
-    pub(crate) start: bstd::clock::Instant,
+    pub(crate) clock: &'c std::time::Instant,
+    pub(crate) start: std::time::Instant,
     pub(crate) workers: core::num::NonZeroU32,
 }
 
 /// `now` on the request's clock: nanoseconds from `start`.
-fn at(start: bstd::clock::Instant, now: bstd::clock::Instant) -> blaze_engine::code_pool::Time {
-    blaze_engine::code_pool::Time(now.since(start).map_or(0, crate::engine_times::ns))
+fn at(start: std::time::Instant, now: std::time::Instant) -> blaze_engine::code_pool::Time {
+    blaze_engine::code_pool::Time(crate::engine_times::ns(now.saturating_duration_since(start)))
 }
 
 impl<'a> blaze_engine::shell::Pool<'a> for Workers<'_> {
-    type Cx = Cx;
+    type Cx = ();
 
     fn now(&self) -> blaze_engine::code_pool::Time {
-        at(self.start, self.clock.now())
+        at(self.start, std::time::Instant::now())
     }
 
-    fn run(&mut self, jobs: &mut [blaze_engine::shell::Job<'a>], until: blaze_engine::code_pool::Time, work: &(dyn Fn(&Cx, &mut blaze_engine::shell::Job<'a>) + Sync)) {
+    fn run(&mut self, jobs: &mut [blaze_engine::shell::Job<'a>], until: blaze_engine::code_pool::Time, work: &(dyn Fn(&(), &mut blaze_engine::shell::Job<'a>) + Sync)) {
         let start = self.start;
-        if jobs.len() <= 1 || self.workers.get() <= 1 {
-            for job in jobs.iter_mut() {
-                let began = at(start, self.clock.now());
-                if began.0 > until.0 {
-                    continue;
-                }
-                if crate::work::unwinding(|| work(self.cx, job)).is_err() {
-                    job.panicked();
-                }
-                job.timed(began, at(start, self.clock.now()));
+        for job in jobs.iter_mut() {
+            let began = at(start, std::time::Instant::now());
+            if began.0 > until.0 {
+                continue;
             }
-            return;
+            if crate::work::unwinding(|| work(&(), job)).is_err() {
+                job.panicked();
+            }
+            job.timed(began, at(start, std::time::Instant::now()));
         }
-        let cx = self.cx.span("engine: a ready batch");
-        let clock = self.clock;
-        // One job per leaf for small batches so every task overlaps cleanly; balanced grain for
-        // large batches so frame reserves stay bounded by `O(workers)`. Any spawn/join failure
-        // leaves its job unrun or untimed, which the shell names (`Error::Unrun`, rule 3).
-        let grain = if jobs.len() <= usize::try_from(self.workers.get()).unwrap_or(1).saturating_mul(2) {
-            1
-        } else {
-            crate::par_split::balanced_grain(jobs.len(), self.workers, 1)
-        };
-        let _unended_is_named_by_the_shell = crate::par_split::for_each_mut::<_, bstd::task::TaskError, _>(
-            &cx,
-            self.workers,
-            jobs,
-            grain,
-            "engine ready task",
-            READY_TASK_FRAME,
-            |cx: &Cx, _base: usize, slice: &mut [blaze_engine::shell::Job<'a>]| {
-                for job in slice.iter_mut() {
-                    let began = at(start, clock.now());
-                    // A job not started by the deadline is left unrun (shell.rs `Pool::run`).
-                    if began.0 > until.0 {
-                        continue;
-                    }
-                    if crate::work::unwinding(|| work(cx, job)).is_err() {
-                        job.panicked();
-                    }
-                    job.timed(began, at(start, clock.now()));
-                }
-                Ok(())
-            },
-        );
     }
 }
 
@@ -798,14 +751,13 @@ mod tests {
     #[test]
     fn empty_answer_publishes_discovered_units_on_ready() {
         use crate::engine_ready_edit::{Chosen, Driver, DriverFacts, Entering, StoredBase, choose_driver, cold_candidates};
-        use bstd::io::{Io, Limits, SimWorld};
+        use std::time::Instant;
         let facts = DriverFacts { forced: Some(Driver::Ready), root: None, base: StoredBase::Own, changed: &[], stood: false, lines: false };
         let chosen = choose_driver(&facts, || panic!("no stored readers")).expect("choose ready driver");
         assert_eq!(chosen, Ok(Chosen::Wake { files: 0 }));
-        let io = Io::simulated(SimWorld::new(45, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("cx");
-        let clock = io.need_clock().expect("clock");
-        let root = io.need_fs().expect("fs").root();
+        let checkout = tempfile::tempdir().expect("checkout");
+        let root = checkout.path();
+        let clock = Instant::now();
         let alloc = blaze_own::testing::heap().shared();
         let source = ContentId([7; 32]);
         let tools = blaze_engine::Tools([blaze_drive::Tool(source); blaze_drive::key::KINDS]);
@@ -823,7 +775,7 @@ mod tests {
         decided.push(Done { name, key: tasks[0].key, out: source, defines, reads: SVec::new_in(alloc), findings: 0, failed: false }, Stands::ByReads);
         let lints = LintsStage::new(None, source);
         let stages = Stages { lints: &lints, root: &root, runner: None, decided, pre_heads: &[], head_entering: &[] };
-        let mut workers = Workers { cx: &cx, clock: &clock, start: clock.now(), workers: core::num::NonZeroU32::MIN };
+        let mut workers = Workers { clock: &clock, start: Instant::now(), workers: core::num::NonZeroU32::MIN };
         let driven = drive_edit(engine, &[], &[], &[], stages, &mut workers, alloc, alloc).expect("ready drive");
         assert!(driven.panicked.is_empty());
         assert_eq!(driven.finished.entered.as_slice(), &[name]);

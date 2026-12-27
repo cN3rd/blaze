@@ -11,8 +11,8 @@
 //! one member reads a head of the other. The edit: a private fn added to `a`, which moves `a`'s
 //! names record and neither `a::Measure`'s head nor anything of `b`.
 
-use super::engine_check_tests::{engine_opts, entries, opts, placed_ids, profile};
-use super::{Io, Limits, SimWorld, Status, engine_check, write};
+use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, placed_ids, profile};
+use super::{engine_check, write};
 use crate::engine_scope_reads::ScopeReadsAs;
 
 const A_LIB: &str = "pub trait Measure {}\n\npub fn one() -> u8 {\n    1\n}\n";
@@ -20,12 +20,12 @@ const A_LIB: &str = "pub trait Measure {}\n\npub fn one() -> u8 {\n    1\n}\n";
 const B_LIB: &str = "pub struct Meter {\n    pub n: u8,\n}\n\nimpl a::Measure for Meter {}\n";
 
 /// The two members, `a`'s lib as given.
-fn two_members(io: &Io, a_lib: &str) {
-    write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
-    write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(io, "a/src/lib.rs", a_lib);
-    write(io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n");
-    write(io, "b/src/lib.rs", B_LIB);
+fn two_members(root: &std::path::Path, a_lib: &str) {
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
+    write(root, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(root, "a/src/lib.rs", a_lib);
+    write(root, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n");
+    write(root, "b/src/lib.rs", B_LIB);
 }
 
 /// Heads-stage tasks entered for a names record read whole that moved (`Because` groups).
@@ -45,30 +45,30 @@ fn because_lines(profile: &str) -> std::string::String {
 #[test]
 fn a_private_fn_added_to_a_dependency_member_enters_no_other_crates_impl_tables() {
     let sides = [(ScopeReadsAs::Cells, false, "cells"), (ScopeReadsAs::Whole, false, "whole"), (ScopeReadsAs::Cells, true, "fresh")];
-    let ios: std::vec::Vec<Io> = sides.iter().map(|_| Io::simulated(SimWorld::new(41, Limits::USUAL))).collect();
-    for io in ios.iter() {
-        two_members(io, A_LIB);
+    let worlds: std::vec::Vec<_> = sides.iter().map(|_| TestWorld::new()).collect();
+    for world in &worlds {
+        two_members(world.root(), A_LIB);
     }
-    let run = |io: &Io, reads: ScopeReadsAs, fresh: bool| {
-        let mut o = opts(io, 2, fresh);
+    let run = |world: &TestWorld, reads: ScopeReadsAs, fresh: bool| {
+        let mut o = opts(world, 2, fresh);
         o.scope_reads = reads;
-        let (ids, checked) = engine_opts(io, o);
-        (placed_ids(&ids), checked, profile(io))
+        let (ids, checked) = engine_opts(world, o);
+        (placed_ids(&ids), checked, profile(world))
     };
-    for ((reads, fresh, label), io) in sides.iter().zip(ios.iter()) {
-        let (ids, checked, _) = run(io, *reads, *fresh);
-        assert!(ids.is_empty() && checked.status.0 != Status::FAILED.0, "the first request ({label}) checks clean: {ids:?}: {}", entries(&checked));
+    for ((reads, fresh, label), world) in sides.iter().zip(worlds.iter()) {
+        let (ids, checked, _) = run(world, *reads, *fresh);
+        assert!(ids.is_empty() && checked.status != 1, "the first request ({label}) checks clean: {ids:?}: {}", entries(&checked));
     }
     let added = format!("{A_LIB}\nfn two() -> u8 {{\n    2\n}}\n");
     let mut answers = std::vec::Vec::new();
-    for ((reads, fresh, label), io) in sides.iter().zip(ios.iter()) {
-        write(io, "a/src/lib.rs", &added);
-        let (ids, checked, profile) = run(io, *reads, *fresh);
+    for ((reads, fresh, label), world) in sides.iter().zip(worlds.iter()) {
+        write(world.root(), "a/src/lib.rs", &added);
+        let (ids, checked, profile) = run(world, *reads, *fresh);
         println!("a private fn added to `a` ({label}): {}\n{}", entries(&checked), because_lines(&profile));
         answers.push((ids, checked));
     }
     for ((_, _, label), (ids, checked)) in sides.iter().zip(answers.iter()) {
-        assert_eq!((ids, checked.status.0), (&answers[2].0, answers[2].1.status.0), "the {label} side answers as a fresh run");
+        assert_eq!((ids, checked.status), (&answers[2].0, answers[2].1.status), "the {label} side answers as a fresh run");
     }
     let (cells, whole) = (heads_for_whole_records(&answers[0].1), heads_for_whole_records(&answers[1].1));
     assert!(cells < whole, "Heads tasks entered for a record read whole: Cells {cells}, Whole {whole}: under Whole `b`'s impl tables read `a`'s record whole, under Cells `a::Measure`'s head cell");
@@ -86,38 +86,38 @@ fn a_private_fn_added_to_a_dependency_member_enters_no_other_crates_impl_tables(
 /// `Names` tasks, producing the exact same answer as a fresh run.
 #[test]
 fn a_pub_item_or_macro_export_added_to_a_dependency_wakes_downstream_names() {
-    let io_inc = Io::simulated(SimWorld::new(42, Limits::USUAL));
-    let io_fresh = Io::simulated(SimWorld::new(42, Limits::USUAL));
-    two_members(&io_inc, A_LIB);
-    two_members(&io_fresh, A_LIB);
-    let run = |io: &Io, fresh: bool| {
-        let (ids, checked) = engine_opts(io, opts(io, 2, fresh));
+    let inc = TestWorld::new();
+    let fresh = TestWorld::new();
+    two_members(inc.root(), A_LIB);
+    two_members(fresh.root(), A_LIB);
+    let run = |world: &TestWorld, fresh: bool| {
+        let (ids, checked) = engine_opts(world, opts(world, 2, fresh));
         (placed_ids(&ids), checked)
     };
-    let (ids0, c0) = run(&io_inc, false);
-    assert!(ids0.is_empty() && c0.status.0 != Status::FAILED.0);
+    let (ids0, c0) = run(&inc, false);
+    assert!(ids0.is_empty() && c0.status != 1);
     // 1. Add a private fn -> only `a`'s lib + test Names enter (2), `b` stands.
     let with_priv = format!("{A_LIB}\nfn hidden() -> u8 {{ 2 }}\n");
-    write(&io_inc, "a/src/lib.rs", &with_priv);
-    write(&io_fresh, "a/src/lib.rs", &with_priv);
-    let (ids1, c1) = run(&io_inc, false);
-    let (f1, cf1) = run(&io_fresh, true);
-    assert_eq!((ids1, c1.status.0), (f1, cf1.status.0));
+    write(inc.root(), "a/src/lib.rs", &with_priv);
+    write(fresh.root(), "a/src/lib.rs", &with_priv);
+    let (ids1, c1) = run(&inc, false);
+    let (f1, cf1) = run(&fresh, true);
+    assert_eq!((ids1, c1.status), (f1, cf1.status));
     assert_eq!(c1.stages[blaze_engine::Stage::Names.index()].entered, 2, "private fn must not wake `b`'s Names");
     // 2. Add a `pub fn` -> `EXPORTS` moves -> `a` (2) and `b` (2) enter Names (4).
     let with_pub = format!("{with_priv}\npub fn exposed() -> u8 {{ 3 }}\n");
-    write(&io_inc, "a/src/lib.rs", &with_pub);
-    write(&io_fresh, "a/src/lib.rs", &with_pub);
-    let (ids2, c2) = run(&io_inc, false);
-    let (f2, cf2) = run(&io_fresh, true);
-    assert_eq!((ids2, c2.status.0), (f2, cf2.status.0));
+    write(inc.root(), "a/src/lib.rs", &with_pub);
+    write(fresh.root(), "a/src/lib.rs", &with_pub);
+    let (ids2, c2) = run(&inc, false);
+    let (f2, cf2) = run(&fresh, true);
+    assert_eq!((ids2, c2.status), (f2, cf2.status));
     assert_eq!(c2.stages[blaze_engine::Stage::Names.index()].entered, 4, "pub fn must wake `b`'s Names");
     // 3. Add a `#[macro_export]` macro -> `EXPORTS` moves -> `a` (2) and `b` (2) enter Names (4).
     let with_macro = format!("{with_pub}\n#[macro_export]\nmacro_rules! exported_mac {{ () => {{ 4u8 }}; }}\n");
-    write(&io_inc, "a/src/lib.rs", &with_macro);
-    write(&io_fresh, "a/src/lib.rs", &with_macro);
-    let (ids3, c3) = run(&io_inc, false);
-    let (f3, cf3) = run(&io_fresh, true);
-    assert_eq!((ids3, c3.status.0), (f3, cf3.status.0));
+    write(inc.root(), "a/src/lib.rs", &with_macro);
+    write(fresh.root(), "a/src/lib.rs", &with_macro);
+    let (ids3, c3) = run(&inc, false);
+    let (f3, cf3) = run(&fresh, true);
+    assert_eq!((ids3, c3.status), (f3, cf3.status));
     assert_eq!(c3.stages[blaze_engine::Stage::Names.index()].entered, 4, "#[macro_export] macro must wake `b`'s Names");
 }

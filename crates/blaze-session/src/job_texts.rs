@@ -12,11 +12,8 @@ use std::alloc::Global;
 use blaze_fetch::pack::PackView;
 use blaze_scope::crate_env::CrateEnv;
 use blaze_scope::resolve::{Found, SourceTexts, Unread};
-use bstd::fs::FsKind;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::{Bytes, Frame};
-use bstd::path::Path;
+use blaze_mem::Frame;
+use std::path::Path;
 
 use crate::body_types::{LazyTrees, SharedTrees, SyncLazyTrees};
 use crate::engine_tasks::Outlined;
@@ -52,14 +49,14 @@ pub(crate) fn checkout_outline<'a, 'h>(
 #[derive(Clone, Copy)]
 pub(crate) enum SyncPacks<'n> {
     Open(&'n [PackView<'n>]),
-    SyncLazy(&'n SyncLazyTrees<'n>, &'n bstd::fs::Fs),
+    SyncLazy(&'n SyncLazyTrees<'n>),
 }
 
 impl<'n> From<SyncPacks<'n>> for Packs<'n> {
     fn from(packs: SyncPacks<'n>) -> Packs<'n> {
         match packs {
             SyncPacks::Open(views) => Packs::Open(views),
-            SyncPacks::SyncLazy(lazy, fs) => Packs::SyncLazy(lazy, fs),
+            SyncPacks::SyncLazy(lazy) => Packs::SyncLazy(lazy),
         }
     }
 }
@@ -73,41 +70,41 @@ pub(crate) enum Packs<'n> {
     Open(&'n [PackView<'n>]),
     OnFirstRead(&'n LazyTrees<'n>),
     Shared(SharedTrees<'n>),
-    SyncLazy(&'n SyncLazyTrees<'n>, &'n bstd::fs::Fs),
+    SyncLazy(&'n SyncLazyTrees<'n>),
 }
 
 impl<'n> Packs<'n> {
     /// Tree `k`'s pack; `None` past the list's trees, or (on first read) a tree that could not
     /// be opened, which `TreesSeen::refused` / `SyncLazyTrees::refused` (body_types.rs) names for
     /// the caller to stop on (rule 3).
-    pub(crate) fn tree(&self, cx: &Cx, frame: &Frame, k: usize) -> Option<PackView<'n>> {
+    pub(crate) fn tree(&self, frame: &Frame, k: usize) -> Option<PackView<'n>> {
         match self {
             Packs::Open(views) => views.get(k.checked_sub(1)?).copied(),
             Packs::OnFirstRead(lazy) => lazy.tree(k),
-            Packs::Shared(shared) => shared.tree(cx, frame, k),
-            Packs::SyncLazy(lazy, fs) => lazy.tree(cx, fs, frame, k),
+            Packs::Shared(shared) => shared.tree(frame, k),
+            Packs::SyncLazy(lazy) => lazy.tree(frame, k),
         }
     }
 
     /// Reads UTF-8 text of `inner` in pack `k`. On [`Packs::SyncLazy`] and [`Packs::Shared`],
     /// serves from the shared per-entry decompressed cache with zero `frame` allocation and zero
     /// repeat Zstd decode.
-    pub(crate) fn read_str(&self, cx: &Cx, frame: &'n Frame, k: usize, inner: &str) -> Option<&'n str> {
+    pub(crate) fn read_str(&self, frame: &'n Frame, k: usize, inner: &str) -> Option<&'n str> {
         match self {
-            Packs::SyncLazy(lazy, fs) => lazy.read_str(cx, fs, frame, k, inner),
-            Packs::Shared(shared) => shared.read_str(cx, frame, k, inner),
-            Packs::Open(_) | Packs::OnFirstRead(_) => self.tree(cx, frame, k)?.read_str_slice(inner, frame).ok()?,
+            Packs::SyncLazy(lazy) => lazy.read_str(frame, k, inner),
+            Packs::Shared(shared) => shared.read_str(frame, k, inner),
+            Packs::Open(_) | Packs::OnFirstRead(_) => self.tree(frame, k)?.read_str_slice(inner, frame).ok()?,
         }
     }
 
     /// Reads raw bytes of `inner` in pack `k`. On [`Packs::SyncLazy`] and [`Packs::Shared`],
     /// serves from the shared per-entry decompressed cache with zero `frame` allocation and zero
     /// repeat Zstd decode.
-    pub(crate) fn read_slice(&self, cx: &Cx, frame: &'n Frame, k: usize, inner: &str) -> Option<&'n [u8]> {
+    pub(crate) fn read_slice(&self, frame: &'n Frame, k: usize, inner: &str) -> Option<&'n [u8]> {
         match self {
-            Packs::SyncLazy(lazy, fs) => lazy.read_slice(cx, fs, frame, k, inner),
-            Packs::Shared(shared) => shared.read_slice(cx, frame, k, inner),
-            Packs::Open(_) | Packs::OnFirstRead(_) => self.tree(cx, frame, k)?.read_slice(inner, frame).ok()?,
+            Packs::SyncLazy(lazy) => lazy.read_slice(frame, k, inner),
+            Packs::Shared(shared) => shared.read_slice(frame, k, inner),
+            Packs::Open(_) | Packs::OnFirstRead(_) => self.tree(frame, k)?.read_slice(inner, frame).ok()?,
         }
     }
 
@@ -116,12 +113,11 @@ impl<'n> Packs<'n> {
     /// Returns `None` when not backed by [`Packs::SyncLazy`].
     pub(crate) fn read_checkout(
         &self,
-        cx: &Cx,
-        root: &Dir<ReadWrite>,
+        root: &Path,
         inner: &str,
-    ) -> Option<Result<(&'n str, &'n crate::body_types::CachedCheckout), bstd::sync::OnceError<core::convert::Infallible>>> {
+    ) -> Option<(&'n str, &'n crate::body_types::CachedCheckout)> {
         match self {
-            Packs::SyncLazy(lazy, _) => Some(lazy.read_checkout(cx, root, inner)),
+            Packs::SyncLazy(lazy) => Some(lazy.read_checkout(root, inner)),
             Packs::Open(_) | Packs::OnFirstRead(_) | Packs::Shared(_) => None,
         }
     }
@@ -130,29 +126,27 @@ impl<'n> Packs<'n> {
     /// allocation, zero repeat disk read or UTF-8 check).
     pub(crate) fn read_checkout_str(
         &self,
-        cx: &Cx,
-        root: &Dir<ReadWrite>,
+        root: &Path,
         inner: &str,
-    ) -> Option<Result<(&'n str, Option<&'n str>), bstd::sync::OnceError<core::convert::Infallible>>> {
-        self.read_checkout(cx, root, inner).map(|res| res.map(|(path, entry)| (path, entry.as_str())))
+    ) -> Option<(&'n str, Option<&'n str>)> {
+        self.read_checkout(root, inner).map(|(path, entry)| (path, entry.as_str()))
     }
 
     /// Reads raw bytes of checkout file `inner` through [`Packs::SyncLazy`] when active (zero
     /// `frame` allocation, zero repeat disk read).
     pub(crate) fn read_checkout_bytes(
         &self,
-        cx: &Cx,
-        root: &Dir<ReadWrite>,
+        root: &Path,
         inner: &str,
-    ) -> Option<Result<(&'n str, Option<&'n [u8]>), bstd::sync::OnceError<core::convert::Infallible>>> {
-        self.read_checkout(cx, root, inner).map(|res| res.map(|(path, entry)| (path, entry.as_bytes())))
+    ) -> Option<(&'n str, Option<&'n [u8]>)> {
+        self.read_checkout(root, inner).map(|(path, entry)| (path, entry.as_bytes()))
     }
 
     /// Returns the precomputed `FILE_DOMAIN` digest for an already-cached UTF-8 checkout file
     /// `inner` when backed by [`Packs::SyncLazy`].
     pub(crate) fn checkout_digest(&self, inner: &str) -> Option<blaze_ids::ContentId> {
         match self {
-            Packs::SyncLazy(lazy, _) => lazy.checkout_digest(inner),
+            Packs::SyncLazy(lazy) => lazy.checkout_digest(inner),
             Packs::Open(_) | Packs::OnFirstRead(_) | Packs::Shared(_) => None,
         }
     }
@@ -161,7 +155,7 @@ impl<'n> Packs<'n> {
     /// [`Packs::SyncLazy`].
     pub(crate) fn cached_checkout_path(&self, inner: &str) -> Option<&'n str> {
         match self {
-            Packs::SyncLazy(lazy, _) => lazy.cached_checkout_path(inner),
+            Packs::SyncLazy(lazy) => lazy.cached_checkout_path(inner),
             Packs::Open(_) | Packs::OnFirstRead(_) | Packs::Shared(_) => None,
         }
     }
@@ -185,15 +179,14 @@ impl<'n> From<SharedTrees<'n>> for Packs<'n> {
     }
 }
 
-impl<'a: 'n, 'f: 'a, 'n> From<(&'a SyncLazyTrees<'f>, &'a bstd::fs::Fs)> for Packs<'n> {
-    fn from((lazy, fs): (&'a SyncLazyTrees<'f>, &'a bstd::fs::Fs)) -> Packs<'n> {
-        Packs::SyncLazy(lazy, fs)
+impl<'a: 'n, 'f: 'a, 'n> From<&'a SyncLazyTrees<'f>> for Packs<'n> {
+    fn from(lazy: &'a SyncLazyTrees<'f>) -> Packs<'n> {
+        Packs::SyncLazy(lazy)
     }
 }
 
 pub(crate) struct JobTexts<'n> {
-    pub(crate) cx: &'n Cx,
-    pub(crate) root: &'n Dir<ReadWrite>,
+    pub(crate) root: &'n Path,
     pub(crate) frame: &'n Frame,
     pub(crate) packs: Packs<'n>,
     pub(crate) outlined: Option<&'n [Outlined<'n>]>,
@@ -251,7 +244,7 @@ pub(crate) struct JobTexts<'n> {
     pub(crate) proc_exports_cache: core::cell::OnceCell<Result<Option<&'n [blaze_scope::resolve::ProcExport<'n>]>, &'n str>>,
     /// Live status board and clock, when running inside `engine_check`: reports active
     /// Native proc-macro expansions (`WorkKind::ProcMacro`) while they execute.
-    pub(crate) activity: Option<(&'n crate::engine_status::Board<'n>, &'n bstd::clock::Clock)>,
+    pub(crate) activity: Option<(&'n crate::engine_status::Board<'n>, &'n blaze_core::wait::Monotonic)>,
 }
 
 /// The environments of a job's crates past its one owner ([`JobTexts::envs`]), each made at
@@ -387,35 +380,27 @@ impl<'n> JobTexts<'n> {
         if crate::sweep::split_above(inner).is_none() && inner.split('/').any(|part| part == ".." || part == ".") {
             return Found::Absent;
         }
-        let mut bytes = Bytes::new_in(self.frame, "a pool job's checkout files");
-        if let Err(error) = crate::sweep::read_checkout_file(self.cx, self.root, inner, &mut bytes) {
+        let mut bytes = std::vec::Vec::new();
+        if let Err(error) = crate::sweep::read_checkout_file(self.root, inner, &mut bytes) {
             return match error {
-                crate::work::Unread::Path(_) => Found::Absent,
-                crate::work::Unread::Fs(error) => match error.kind {
-                    FsKind::NotFound | FsKind::IsADirectory | FsKind::NotADirectory => Found::Absent,
-                    FsKind::Exists | FsKind::Stopped(_) | FsKind::OverQuota(_) | FsKind::Stale { .. }
-                    | FsKind::Moved { .. } | FsKind::Driver(_) | FsKind::Answered(_) | FsKind::Reserve(_)
-                    | FsKind::Reserving(_) | FsKind::TooLong { .. } | FsKind::Confined(_)
-                    | FsKind::NoRootDescriptor | FsKind::TwoContents { .. } => {
-                        let why: &'n bstd::fs::FsError = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(error, self.frame));
-                        Found::Unknown(Unread { path: held_str(inner, self.frame), why })
-                    }
-                },
+                crate::work::Unread::Fs(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory) => Found::Absent,
+                crate::work::Unread::Fs(error) => {
+                    let why: &'n std::io::Error = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(error, self.frame));
+                    Found::Unknown(Unread { path: held_str(inner, self.frame.arena()), why })
+                }
                 crate::work::Unread::Text(_) | crate::work::Unread::Changed => Found::Absent,
             };
         }
-        let held: &'n Bytes<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(bytes, self.frame));
-        Found::Known(held.as_slice())
+        Found::Known(self.frame.alloc_slice_copy(&bytes))
     }
 
     fn checkout_bytes(&self, inner: &str) -> Option<&'n [u8]> {
         if crate::sweep::split_above(inner).is_none() && inner.split('/').any(|part| part == ".." || part == ".") {
             return None;
         }
-        let mut bytes = Bytes::new_in(self.frame, "a pool job's checkout files");
-        crate::sweep::read_checkout_file(self.cx, self.root, inner, &mut bytes).ok()?;
-        let held: &'n Bytes<'n> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(bytes, self.frame));
-        Some(held.as_slice())
+        let mut bytes = std::vec::Vec::new();
+        crate::sweep::read_checkout_file(self.root, inner, &mut bytes).ok()?;
+        Some(self.frame.alloc_slice_copy(&bytes))
     }
 
     fn snapshot(&self, inner: &str) -> Option<&'n crate::sweep::SourceSnapshot> {
@@ -477,7 +462,7 @@ impl<'n> JobTexts<'n> {
 
     fn cached_digest(&self, inner: &str, bytes: &[u8]) -> Option<blaze_ids::ContentId> {
         let digest = self.packs.checkout_digest(inner)?;
-        let Ok((_, Some(cached))) = self.packs.read_checkout_bytes(self.cx, self.root, inner)? else { return None };
+        let (_, Some(cached)) = self.packs.read_checkout_bytes(self.root, inner)? else { return None };
         core::ptr::eq(bytes, cached).then_some(digest)
     }
 
@@ -502,13 +487,12 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
     fn dir_modules(&self, _krate: usize, root: &str) -> Result<Option<&'n [&'n str]>, Unread<'n>> {
         use blaze_fetch::pack::Mode;
         use blaze_own::{Box, Vec, text::format};
-        use bstd::fs::EntryKind;
         use crate::source_tree::{Lookup, active_source_tree};
 
         let frame = self.frame;
         let unread = |args: core::fmt::Arguments<'_>| {
             let words: &'n str = format(frame, args).into_bump_str();
-            Unread { path: held_str(root, frame), why: Box::into_bump_ref(Box::new_in(words, frame)) }
+            Unread { path: held_str(root, frame.arena()), why: Box::into_bump_ref(Box::new_in(words, frame)) }
         };
         let (tree, inner) = root.strip_prefix('/').and_then(|path| path.split_once('/'))
             .filter(|(_, path)| blaze_expand::is_root_relative(path))
@@ -528,7 +512,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         };
         if tree != 0 {
             // A verified pack may hold many packages. Seek to the root's directory.
-            let view = self.packs.tree(self.cx, frame, tree)
+            let view = self.packs.tree(frame, tree)
                 .ok_or_else(|| unread(format_args!("source pack {tree} unavailable")))?;
             let row = |at| view.try_entry(at).map_err(|error| unread(format_args!("pack entry {at}: {error:?}")));
             let mut low = 0;
@@ -554,11 +538,11 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             // empty. The manifest layout's filtered listings omit ordinary modules.
             let source = active_source_tree();
             let mut dirs: Vec<&'n str, &'n Frame> = Vec::new_in(frame);
-            dirs.push(held_str(parent, frame));
+            dirs.push(held_str(parent, frame.arena()));
             while let Some(dir) = dirs.pop() {
                 let listing = source.as_ref().map_or(Lookup::Miss, |tree| tree.list_dir(dir));
                 let tagged = dir.is_empty() && matches!(&listing, Lookup::Miss)
-                    && crate::sweep::cargo_target_tagged(self.cx, self.root, frame)
+                    && crate::sweep::cargo_target_tagged(self.root)
                         .map_err(|error| {
                             let cause = unread(format_args!("{error}"));
                             drop(error);
@@ -586,20 +570,17 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
                         }
                     }
                     Lookup::Miss => {
-                        let entries = if dir.is_empty() {
-                            self.root.own_entries(self.cx).map_err(|error| unread(format_args!("{error}")))?
-                        } else {
-                            let path = Path::new(dir).map_err(|error| unread(format_args!("{dir}: {error}")))?;
-                            self.root.entries_confined(self.cx, &path)
-                                .map_err(|error| unread(format_args!("{error}")))?.ok_or_else(missing)?
-                        };
-                        for (name, kind) in entries.iter() {
-                            match kind {
-                                EntryKind::Dir => visit(name, true),
-                                EntryKind::File => visit(name, false),
-                                EntryKind::Link | EntryKind::Other => {}
-                                EntryKind::Unknown | EntryKind::Gone =>
-                                    return Err(unread(format_args!("cannot classify `{name}` in `{dir}`"))),
+                        let directory = self.root.join(dir);
+                        let entries = std::fs::read_dir(&directory).map_err(|error| unread(format_args!("{dir}: {error}")))?;
+                        for entry in entries {
+                            let entry = entry.map_err(|error| unread(format_args!("{dir}: {error}")))?;
+                            let name = entry.file_name();
+                            let Some(name) = name.to_str() else { continue };
+                            let kind = entry.file_type().map_err(|error| unread(format_args!("{dir}/{name}: {error}")))?;
+                            if kind.is_dir() {
+                                visit(name, true);
+                            } else if kind.is_file() {
+                                visit(name, false);
                             }
                         }
                     }
@@ -618,20 +599,19 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             return Some(text);
         }
         if tree != 0 {
-            return self.packs.read_str(self.cx, self.frame, tree, inner);
+            return self.packs.read_str(self.frame, tree, inner);
         }
         if let Some((_, text)) = self.read.borrow().iter().find(|(p, _)| *p == inner) {
             return *text;
         }
         if let Some(source) = self.snapshot(inner) {
             let text = Some(source.text.as_str());
-            self.read.borrow_mut().push((held_str(inner, self.frame), text));
+            self.read.borrow_mut().push((held_str(inner, self.frame.arena()), text));
             return text;
         }
-        let (path_held, text) = match self.packs.read_checkout_str(self.cx, self.root, inner) {
-            Some(Ok((cached_path, text))) => (cached_path, text),
-            Some(Err(_)) => (held_str(inner, self.frame), None),
-            None => (held_str(inner, self.frame), self.checkout(inner)),
+        let (path_held, text) = match self.packs.read_checkout_str(self.root, inner) {
+            Some((cached_path, text)) => (cached_path, text),
+            None => (held_str(inner, self.frame.arena()), self.checkout(inner)),
         };
         self.read.borrow_mut().push((path_held, text));
         text
@@ -661,12 +641,11 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         };
         if let Some(source) = self.snapshot(inner) {
             let text = source.text.as_str();
-            self.read.borrow_mut().push((held_str(inner, self.frame), Some(text)));
+            self.read.borrow_mut().push((held_str(inner, self.frame.arena()), Some(text)));
             return Found::Known(text);
         }
-        if let Some(got) = self.packs.read_checkout(self.cx, self.root, inner) {
-            return match got {
-                Ok((cached_path, entry)) => match entry.as_source(cached_path) {
+        if let Some((cached_path, entry)) = self.packs.read_checkout(self.root, inner) {
+            return match entry.as_source(cached_path) {
                     Found::Known(text) => {
                         self.read.borrow_mut().push((cached_path, Some(text)));
                         Found::Known(text)
@@ -676,12 +655,6 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
                         Found::Absent
                     }
                     Found::Unknown(unread) => unknown(unread),
-                },
-                Err(error) => {
-                    let why: &'n bstd::sync::OnceError<core::convert::Infallible> =
-                        blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(error, self.frame));
-                    unknown(Unread { path: held_str(inner, self.frame), why })
-                }
             };
         }
         let text = match self.checkout_found(inner) {
@@ -689,13 +662,13 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
                 Ok(text) => Some(text),
                 Err(error) => {
                     let why: &'n core::str::Utf8Error = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(error, self.frame));
-                    return unknown(Unread { path: held_str(inner, self.frame), why });
+                    return unknown(Unread { path: held_str(inner, self.frame.arena()), why });
                 }
             },
             Found::Absent => None,
             Found::Unknown(unread) => return unknown(unread),
         };
-        self.read.borrow_mut().push((held_str(inner, self.frame), text));
+        self.read.borrow_mut().push((held_str(inner, self.frame.arena()), text));
         Found::of_table(text)
     }
 
@@ -710,19 +683,18 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         let (tree, inner) = rest.split_once('/')?;
         let tree: usize = tree.parse().ok()?;
         if tree != 0 {
-            return self.packs.read_slice(self.cx, self.frame, tree, inner);
+            return self.packs.read_slice(self.frame, tree, inner);
         }
         let (path_held, bytes) = if let Some(source) = self.snapshot(inner) {
-            (held_str(inner, self.frame), Some(source.text.as_bytes()))
+            (held_str(inner, self.frame.arena()), Some(source.text.as_bytes()))
         } else {
-            match self.packs.read_checkout_bytes(self.cx, self.root, inner) {
-                Some(Ok((cached_path, bytes))) => (cached_path, bytes),
-                Some(Err(_)) => (held_str(inner, self.frame), None),
-                None => (held_str(inner, self.frame), self.checkout_bytes(inner)),
+            match self.packs.read_checkout_bytes(self.root, inner) {
+                Some((cached_path, bytes)) => (cached_path, bytes),
+                None => (held_str(inner, self.frame.arena()), self.checkout_bytes(inner)),
             }
         };
         let from = from.strip_prefix("/0/").unwrap_or(from);
-        let from_held = self.packs.cached_checkout_path(from).unwrap_or_else(|| held_str(from, self.frame));
+        let from_held = self.packs.cached_checkout_path(from).unwrap_or_else(|| held_str(from, self.frame.arena()));
         // What the reader was handed, the one read (rule 77: never read twice), so a body's row
         // holds the digest of what it read whichever cell defines the file.
         self.data.borrow_mut().push((path_held, from_held, bytes));
@@ -733,10 +705,10 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
     /// workspace (D111): kept, to be filed as a warning finding at its call by the crate's names
     /// record.
     fn left_package(&self, _krate: usize, left: blaze_scope::include_place::LeftPackage<'_>) {
-        let from = held_str(left.from, self.frame);
-        let path = held_str(left.path, self.frame);
+        let from = held_str(left.from, self.frame.arena());
+        let path = held_str(left.path, self.frame.arena());
         // The macro as written at the call (`macros::sol`), no longer a builtin's static name.
-        let call = held_str(left.call, self.frame);
+        let call = held_str(left.call, self.frame.arena());
         self.left.borrow_mut().push((from, left.at, left.shape, call, path));
     }
 
@@ -816,10 +788,10 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             board.show_activity(
                 blaze_cli_core::status::WorkKind::ProcMacro,
                 crate::engine_status::Label::of(name),
-                board.now(clock),
+                board.now_monotonic(clock),
             )
         });
-        procs.run(self.cx, self.packs, world_at, edition, def, call, alloc).map_err(|stopped| {
+        procs.run(self.packs, world_at, edition, def, call, alloc).map_err(|stopped| {
             if let Some(error) = &stopped.call {
                 self.run_stopped.set(Some(blaze_own::text::format(self.frame, core::format_args!("{error}")).into_bump_str()));
             }
@@ -841,13 +813,13 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             Err(words) => return Some(ProcUnusable::Module(words)),
             Ok(Some(procs)) => match self.caller(krate) {
                 Err(not) => return Some(ProcUnusable::Module(blaze_own::text::format(self.frame, core::format_args!("{not}")).into_bump_str())),
-                Ok((world_at, _)) => match procs.unusable(self.cx, self.packs, world_at, def) {
+                Ok((world_at, _)) => match procs.unusable(self.packs, world_at, def) {
                     Some(words) => words,
                     None => return self.run_stopped.take().map(ProcUnusable::Run),
                 },
             },
         };
-        Some(ProcUnusable::Module(held_str(&words, self.frame)))
+        Some(ProcUnusable::Module(held_str(&words, self.frame.arena())))
     }
 }
 
@@ -892,48 +864,39 @@ pub(crate) fn proc_exports_in<'n>(
 mod tests {
     use core::cell::Cell;
 
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::TASK_FRAME;
-    use bstd::test::BUDGET;
-
-    use super::{Cx, Dir, Frame, JobTexts, MadeOnce, Packs, Path, Procs, ReadWrite, RefCell, SourceTexts};
+    use super::{Frame, JobTexts, MadeOnce, Packs, Path, Procs, RefCell, SourceTexts};
 
     /// A maker's planted refusal: what the job's refusals must name.
     const WORDS: &str = "the proc-macro runner: planted refusal (job_texts.rs tests)";
 
     #[test]
     fn module_inventory_preserves_nested_src_and_omits_only_the_root_file() {
-        use bstd::fs::{Content, Durable};
-        use bstd::test::expect_ok;
-
-        let io = Io::simulated(SimWorld::new(94, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
-        let fs = io.need_fs().unwrap();
-        let root = fs.root();
+        let temp = tempfile::Builder::new().tempdir_in(".").unwrap();
+        let root = temp.path();
         for dir in ["pkg", "pkg/src", "other"] {
-            root.make_dir_synced(&cx, &Path::new(dir).unwrap()).unwrap();
+            std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         for path in ["pkg/lib.rs", "pkg/helper.rs", "pkg/src/lib.rs", "pkg/data.txt", "other/lib.rs"] {
-            root.publish(&cx, &Path::new(path).unwrap(), Content::bytes(b""), Durable::No).unwrap();
+            std::fs::write(root.join(path), b"").unwrap();
         }
-        let job = texts(&cx, &root, Procs::None);
+        let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).unwrap();
+        let job = texts(&frame, root, Procs::None);
         let files = job.dir_modules(0, "/0/pkg/lib.rs").unwrap();
         assert_eq!(files, Some(&["src/helper.rs", "src/src/lib.rs"][..]));
     }
 
     /// A names job of the crate 0 (so its runner key is asked) with no files and `procs`.
-    fn texts<'n>(cx: &'n Cx, root: &'n Dir<ReadWrite>, procs: Procs<'n>) -> JobTexts<'n> {
+    fn texts<'n>(frame: &'n Frame, root: &'n Path, procs: Procs<'n>) -> JobTexts<'n> {
         JobTexts {
-            cx,
             root,
-            frame: cx.frame(),
+            frame,
             packs: Packs::Open(&[]),
             outlined: None,
             corrected: &[],
             env: None,
             envs: None,
             read: RefCell::new(std::vec::Vec::new()),
-            unread: RefCell::new({ let alloc = cx.frame().arena().alloc(); crate::guarded::Scratch::new(alloc) }),
+            unread: RefCell::new({ let alloc = frame.arena().alloc(); crate::guarded::Scratch::new(alloc) }),
             data: RefCell::new(std::vec::Vec::new()),
             left: RefCell::new(std::vec::Vec::new()),
             procs,
@@ -953,15 +916,15 @@ mod tests {
     /// no runner (`Procs::None`, what engine_start.rs passed before) has none and asks no maker.
     #[test]
     fn a_runner_by_need_is_made_at_the_first_ask_once_and_its_refusal_is_named() {
-        let io = Io::simulated(SimWorld::new(91, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
+        let temp = tempfile::Builder::new().tempdir_in(".").expect("temporary checkout");
+        let root = temp.path();
+        let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("frame");
         let asked = Cell::new(0u32);
         let maker = MadeOnce::new(|| {
             asked.set(asked.get() + 1);
             Err(WORDS)
         });
-        let job = texts(&cx, &root, Procs::ByNeed(&maker));
+        let job = texts(&frame, root, Procs::ByNeed(&maker));
         assert_eq!(asked.get(), 0, "nothing is made at setup");
         assert!(job.proc_macro_key(1).is_none(), "crate 1 is not the job's own: no key asked");
         assert_eq!(asked.get(), 0, "a crate whose key is not asked makes no runner");
@@ -971,7 +934,7 @@ mod tests {
         assert_eq!(asked.get(), 1, "made once: a later ask reads what the first made");
         assert_eq!(maker.made().and_then(|made| made.err()), Some(WORDS), "the command's end reads the same answer");
 
-        let none = texts(&cx, &root, Procs::None);
+        let none = texts(&frame, root, Procs::None);
         assert!(matches!(none.runner(), Ok(None)), "control: a job given no runner has none");
         assert!(none.proc_macro_key(0).is_none(), "control: no runner, no key");
         assert_eq!(none.proc_exports(0), Ok(None), "control: no runner, no exports");
@@ -1007,9 +970,9 @@ mod tests {
         use blaze_proc_macro::module::{Exported, ModuleError};
         use blaze_scope::resolve::ProcExport;
 
-        let io = Io::simulated(SimWorld::new(92, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
+        let temp = tempfile::Builder::new().tempdir_in(".").expect("temporary checkout");
+        let root = temp.path();
+        let frame = Frame::with_reserve(16 << 20, blaze_mem::Tag::Other).expect("frame");
         let heap = blaze_own::testing::heap();
 
         let key_loaded = CrateItemKey(ContentId([1; 32]));
@@ -1041,7 +1004,7 @@ mod tests {
             ),
         ]);
 
-        let loaded_job = texts(&cx, &root, Procs::Made(&runner));
+        let loaded_job = texts(&frame, root, Procs::Made(&runner));
         let exports = loaded_job
             .proc_exports(0)
             .expect("loaded proc-macro crate must not error")
@@ -1065,11 +1028,11 @@ mod tests {
         );
         assert_eq!(loaded_job.proc_exports(1), Ok(None), "non-own crate index must return Ok(None)");
 
-        let mut empty_job = texts(&cx, &root, Procs::Made(&runner));
+        let mut empty_job = texts(&frame, root, Procs::Made(&runner));
         empty_job.own = Some(1);
         assert_eq!(empty_job.proc_exports(1), Ok(Some(&[][..])), "loaded module with 0 exports must return Ok(Some(&[]))");
 
-        let mut missing_job = texts(&cx, &root, Procs::Made(&runner));
+        let mut missing_job = texts(&frame, root, Procs::Made(&runner));
         missing_job.own = Some(2);
         let err = missing_job.proc_exports(2).expect_err("missing registered module must return Err, never Ok(None)");
         let used_after_err = missing_job.frame.used();
@@ -1078,11 +1041,11 @@ mod tests {
         assert_eq!(missing_job.frame.used(), used_after_err, "repeated proc_exports error calls must not re-allocate in the job frame");
         assert!(err.contains("missing_macros"), "error must name the missing macro crate: {err}");
 
-        let mut unregistered_job = texts(&cx, &root, Procs::Made(&runner));
+        let mut unregistered_job = texts(&frame, root, Procs::Made(&runner));
         unregistered_job.own = Some(9);
         assert_eq!(unregistered_job.proc_exports(9), Ok(None), "unregistered crate index must return Ok(None)");
 
-        let none_job = texts(&cx, &root, Procs::None);
+        let none_job = texts(&frame, root, Procs::None);
         assert_eq!(none_job.proc_exports(0), Ok(None), "Procs::None must return Ok(None)");
     }
 
@@ -1123,9 +1086,9 @@ pub fn only_in_text(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
 pub use askama_macros::Template;
 ";
 
-        let io = Io::simulated(SimWorld::new(93, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-        let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
+        let temp = tempfile::Builder::new().tempdir_in(".").expect("temporary checkout");
+        let root = temp.path();
+        let frame = Frame::with_reserve(16 << 20, blaze_mem::Tag::Other).expect("frame");
         let heap = blaze_own::testing::heap();
 
         let pm_key = CrateItemKey(ContentId([0x41; 32]));
@@ -1185,11 +1148,11 @@ pub use askama_macros::Template;
 
         // 1. Positive case: loaded module provides `Template` (with helper `template`) via `ProcDecls::Module`.
         {
-            let frame_pm = Frame::with_reserve(16 << 20, bstd::mem::Tag::Nameres).expect("test frame");
+            let frame_pm = Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("test frame");
             let erased_pm = Erased::new(&frame_pm);
             let bump_pm = erased_pm.bump();
             let prepares_pm = Prepares::new_in(bump_pm);
-            let mut loaded_texts = texts(&cx, &root, Procs::Made(&runner_loaded));
+            let mut loaded_texts = texts(&frame, root, Procs::Made(&runner_loaded));
             loaded_texts.frame = &frame_pm;
             loaded_texts.corrected = &corrected;
             let done_ok = resolve_crate(&pm_input, &[], sysroot, &loaded_texts, 0, &Serial, prepares_pm, bump_pm).expect("resolve loaded");
@@ -1211,11 +1174,11 @@ pub use askama_macros::Template;
             );
 
             // Downstream `pub use askama_macros::Template;` resolves with zero errors against `done_ok.record`.
-            let frame_c = Frame::with_reserve(16 << 20, bstd::mem::Tag::Nameres).expect("consumer frame");
+            let frame_c = Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("consumer frame");
             let erased_c = Erased::new(&frame_c);
             let bump_c = erased_c.bump();
             let prepares_c = Prepares::new_in(bump_c);
-            let mut consumer_texts = texts(&cx, &root, Procs::None);
+            let mut consumer_texts = texts(&frame, root, Procs::None);
             consumer_texts.frame = &frame_c;
             consumer_texts.corrected = &corrected;
             consumer_texts.own = Some(1);
@@ -1233,11 +1196,11 @@ pub use askama_macros::Template;
         // 2. Rule 3 refusal: a registered proc-macro crate whose module is missing MUST refuse
         //    with `NamesError::ProcExports`, never silently fall back to `ProcDecls::Text`.
         {
-            let frame_pm = Frame::with_reserve(16 << 20, bstd::mem::Tag::Nameres).expect("test frame");
+            let frame_pm = Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("test frame");
             let erased_pm = Erased::new(&frame_pm);
             let bump_pm = erased_pm.bump();
             let prepares_pm = Prepares::new_in(bump_pm);
-            let mut missing_texts = texts(&cx, &root, Procs::Made(&runner_missing));
+            let mut missing_texts = texts(&frame, root, Procs::Made(&runner_missing));
             missing_texts.frame = &frame_pm;
             missing_texts.corrected = &corrected;
             let err = resolve_crate(&pm_input, &[], sysroot, &missing_texts, 0, &Serial, prepares_pm, bump_pm)
@@ -1254,11 +1217,11 @@ pub use askama_macros::Template;
         // 3. Control (`Procs::None`, no runner): text parsing resolves literal `#[proc_macro]`
         //    items while macro-generated `Template` is absent without module exports.
         {
-            let frame_pm = Frame::with_reserve(16 << 20, bstd::mem::Tag::Nameres).expect("test frame");
+            let frame_pm = Frame::with_reserve(16 << 20, blaze_mem::Tag::Nameres).expect("test frame");
             let erased_pm = Erased::new(&frame_pm);
             let bump_pm = erased_pm.bump();
             let prepares_pm = Prepares::new_in(bump_pm);
-            let mut no_runner_texts = texts(&cx, &root, Procs::None);
+            let mut no_runner_texts = texts(&frame, root, Procs::None);
             no_runner_texts.frame = &frame_pm;
             no_runner_texts.corrected = &corrected;
             let done_text = resolve_crate(&pm_input, &[], sysroot, &no_runner_texts, 0, &Serial, prepares_pm, bump_pm).expect("resolve without runner");

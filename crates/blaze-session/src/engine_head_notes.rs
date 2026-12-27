@@ -34,8 +34,7 @@ use blaze_ladder::front2::tables::head::{CellFailure, ConstRefused, FreezeError,
 use blaze_ladder::front2::types::Why;
 use blaze_ladder::resolve::ResolveError;
 use blaze_own::Alloc;
-use bstd::Cx;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
 use std::alloc::Global;
 
 use crate::engine_heads::HeadsStage;
@@ -193,7 +192,7 @@ fn parse(words: &str) -> Option<(Option<Cell>, RootKind, &str, &str, Option<&str
 }
 
 /// The closing lines (module docs): every head note of `blocks`, grouped by reason.
-pub(crate) fn print_grouped<'b>(cx: &Cx, blocks: impl Iterator<Item = (Name, &'b [u8])>, shown: &print::Shown<'_>, frame: &Frame, out: &impl print::RenderOutput) -> Result<(), CliError> {
+pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, shown: &print::Shown<'_>, frame: &Frame, out: &impl print::RenderOutput) -> Result<(), CliError> {
     // (why, head) of every note.
     let mut all: blaze_own::Vec<(&'b str, &'b str), &Frame> = blaze_own::Vec::new_in(frame);
     for (name, block) in blocks {
@@ -218,10 +217,10 @@ pub(crate) fn print_grouped<'b>(cx: &Cx, blocks: impl Iterator<Item = (Name, &'b
     }
     let groups = notes::groups(&mut all, frame);
     for group in groups.as_slice().iter().take(MOST_GROUPS) {
-        print::note_from(cx, shown, frame, out, || group.digest(), || Ok(group.line(frame)))?;
+        print::note_from(shown, frame, out, || group.digest(), || Ok(group.line(frame)))?;
     }
     if groups.len() > MOST_GROUPS {
-        print::note(cx, blaze_own::text::format(frame, core::format_args!("heads: and {} more reason(s)", groups.len() - MOST_GROUPS)).as_str(), shown, frame, out)?;
+        print::note(blaze_own::text::format(frame, core::format_args!("heads: and {} more reason(s)", groups.len() - MOST_GROUPS)).as_str(), shown, frame, out)?;
     }
     Ok(())
 }

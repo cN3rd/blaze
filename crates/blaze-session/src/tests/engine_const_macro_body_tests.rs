@@ -5,10 +5,8 @@
 //! task. The old engine asked for one of those dependency bodies without a producer
 //! and eventually reported `Rounds`.
 
-use super::{
-    BUDGET, Content, Durable, Io, Limits, Path, SHELF_CFG, SimWorld, TASK_FRAME, graph, stdout, toolchain, write,
-};
-use super::engine_check_tests::{engine_opts, opts};
+use super::{SHELF_CFG, graph, toolchain};
+use super::engine_check_tests::{TestWorld, engine_opts, opts, stdout_world as stdout, write_world as write};
 
 // The default simulated shelf has an empty Rust 2024 prelude. Give the decoder
 // the type, constructor and method it uses through the same prelude as real Rust.
@@ -32,7 +30,7 @@ const DEP: &str = "pub const fn len(_: &[&[u8]]) -> usize { 2 }\n\npub const fn 
 
 #[test]
 fn engine_checks_a_body_that_reads_a_dependency_const_decoder() {
-    let io = Io::simulated(SimWorld::new(73, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"app\"]\nresolver = \"2\"\n");
     write(&io, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "dep/src/lib.rs", DEP);
@@ -41,18 +39,17 @@ fn engine_checks_a_body_that_reads_a_dependency_const_decoder() {
 
     let mut cold = opts(&io, 2, true);
     let (shelf, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, STD, SHELF_CFG, cold.heap.alloc());
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").root();
     for (name, bytes) in files {
-        let path = Path::new(&format!("h/{}/{name}", toolchain::SHELF)).expect("a shelf path");
-        root.publish(&cx, &path, Content::bytes(&bytes), Durable::No).expect("publish the decoder's fixture shelf");
+        let path = io.home().join(toolchain::SHELF).join(name);
+        std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
+        std::fs::write(path, bytes).expect("publish the decoder's fixture shelf");
     }
     cold.toolchain = shelf;
     let before = stdout(&io).len();
     let (_, checked) = engine_opts(&io, cold);
     let printed = stdout(&io).split_off(before);
     let (notes, clean) = &checked.bodies;
-    assert_eq!(checked.status.0, 0, "the dependency decoder and its caller have no findings: {notes:?}\nengine output:\n{printed}");
+    assert_eq!(checked.status, 0, "the dependency decoder and its caller have no findings: {notes:?}\nengine output:\n{printed}");
     assert!(!printed.contains("NOT checked: borrows"), "all stages checked:\n{printed}");
     assert!(notes.is_empty(), "no body is refused after the dependency body records are produced: {notes:?}");
     assert!(notes.iter().all(|note| !note.contains("Rounds")), "the old no-producer refusal is gone: {notes:?}");
@@ -65,7 +62,7 @@ fn engine_checks_a_body_that_reads_a_dependency_const_decoder() {
     warm.toolchain = shelf;
     let before = stdout(&io).len();
     let (_, edited) = engine_opts(&io, warm);
-    assert_ne!(edited.status.0, 0, "the changed const-fn length reaches the caller: {:?}", edited.bodies.0);
+    assert_ne!(edited.status, 0, "the changed const-fn length reaches the caller: {:?}", edited.bodies.0);
     assert!(edited.bodies.0.is_empty(), "all edited bodies were checked: {:?}", edited.bodies.0);
     let printed = stdout(&io).split_off(before);
     assert!(printed.lines().any(|line| {

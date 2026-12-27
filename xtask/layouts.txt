@@ -324,67 +324,6 @@ crates/blaze-spawn/src/request.rs	LAYOUT	none
 crates/blaze-spawn/src/sentry.rs	GUEST_UNAME_VERSION	not persisted: deterministic guest uname release constant
 crates/blaze-spawn/src/sentry.rs	RPC_PROTOCOL_VERSION	not persisted: hypervisor guest-host RPC wire protocol version
 crates/blaze-spawn/src/sentry.rs	RPC_WIRE_MAGIC	not persisted: hypervisor guest-host RPC wire magic
-crates/blaze-std/src/archive.rs	ARCHIVE_MAGIC	none
-crates/blaze-std/src/block/wal.rs	WAL_MAGIC	none
-crates/blaze-std/src/block_fs.rs	BLOCK_MAGIC	none
-crates/blaze-std/src/block_fs.rs	SUPERBLOCK_MAGIC	none
-crates/blaze-std/src/block_fs.rs	SUPERBLOCK_VERSION	none
-crates/blaze-std/src/cache.rs	MAGIC	none
-crates/blaze-std/src/comptime.rs	BLAZE_COMPTIME_MIN_VERSION	none
-crates/blaze-std/src/fs/opts.rs	ALL_MAGICS	not persisted: OS statfs filesystem magic table
-crates/blaze-std/src/fs/opts.rs	MAGIC_APFS	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_APFS_LE	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_APFS_LOWER	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_APFS_LOWER_LE	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_BTRFS	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_EXT4	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_NTFS	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_NTFS3	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_NTFS_BE	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_REFS	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_REFS_LE	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_REFS_LOWER	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_REFS_UPPER	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_TMPFS	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_XFS	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/fs/opts.rs	MAGIC_ZFS	not persisted: OS statfs filesystem magic constant
-crates/blaze-std/src/hosting.rs	MAGIC	none
-crates/blaze-std/src/hosting.rs	VERSION	none
-crates/blaze-std/src/logical_table.rs	LAYOUT_FREE	not persisted: compile-time logical table property
-crates/blaze-std/src/lz4.rs	FLG_VERSION_01	not persisted: LZ4 Frame v1.6.4 format header constant
-crates/blaze-std/src/lz4.rs	FLG_VERSION_MASK	not persisted: LZ4 Frame v1.6.4 format header constant
-crates/blaze-std/src/lz4.rs	LZ4_FRAME_MAGIC	not persisted: LZ4 Frame v1.6.4 format header constant
-crates/blaze-std/src/lz4.rs	LZ4_SKIPPABLE_MAGIC_BASE	not persisted: LZ4 Frame v1.6.4 format header constant
-crates/blaze-std/src/lz4.rs	LZ4_SKIPPABLE_MAGIC_MASK	not persisted: LZ4 Frame v1.6.4 format header constant
-crates/blaze-std/src/pat_ty.rs	LEGACY_VERSIONS	not persisted: unit-test SemVer array in #[cfg(test)]
-crates/blaze-std/src/pat_ty.rs	VERSIONS	not persisted: unit-test SemVer array in #[cfg(test)]
-crates/blaze-std/src/procs/hermetic/inode_record.rs	MAGIC	none
-crates/blaze-std/src/procs/hermetic/inode_record.rs	VERSION	none
-crates/blaze-std/src/procs/hermetic/elf_runtime.rs	EXT_MAGIC	not persisted: external Linux glibc ld.so.cache extension magic
-crates/blaze-std/src/procs/hermetic/elf_runtime.rs	NEW_MAGIC	not persisted: external Linux glibc ld.so.cache new-format header magic
-crates/blaze-std/src/procs/hermetic/elf_runtime.rs	OLD_MAGIC	not persisted: external Linux glibc ld.so.cache old-format header magic
-crates/blaze-std/src/replay_trace.rs	TRACE_MAGIC	none
-crates/blaze-std/src/rt/image.rs	ELF_MAGIC	none
-crates/blaze-std/src/rt/image.rs	MH_MAGIC_64	none
-crates/blaze-std/src/soa_reflect.rs	LAYOUT	not persisted: in-memory column layout for test rows
-crates/blaze-std/src/soa_reflect/slab.rs	LAYOUT	not persisted: in-memory column layout of a slab row
-crates/blaze-std/src/spec.rs	VERSION	none
-crates/blaze-std/src/storage.rs	PAGE_MAGIC	none
-crates/blaze-std/src/storage.rs	PAGE_TRAILER_MAGIC	none
-crates/blaze-std/src/storage/time_travel.rs	DEAD_LIST_MAGIC	none
-crates/blaze-std/src/storage/time_travel.rs	DELTA_MAGIC	none
-crates/blaze-std/src/storage/time_travel.rs	SNAP_TABLE_MAGIC	none
-crates/blaze-std/src/storage/time_travel.rs	SUPERBLOCK_MAGIC	none
-crates/blaze-std/src/storage/time_travel.rs	SUPERBLOCK_TRAILER_MAGIC	none
-crates/blaze-std/src/storage/time_travel.rs	SUPERBLOCK_VERSION	none
-crates/blaze-std/src/task.rs	LAYOUT	not persisted: an enum value of this build
-crates/blaze-std/src/telemetry/rpc.rs	RPC_VERSION	not persisted: live telemetry RPC wire protocol version
-crates/blaze-std/src/telemetry/rpc.rs	SNAPSHOT_VERSION	not persisted: live telemetry snapshot wire protocol version
-crates/blaze-std/src/telemetry/sampler/symbols.rs	ELF_MAGIC	none
-crates/blaze-std/src/telemetry/sampler/symbols.rs	MH_MAGIC_64	none
-crates/blaze-std/src/wire.rs	VERSION	none
-crates/blaze-std/src/zip.rs	VERSION_MADE_BY_UNIX_20	not persisted: PKZIP archive header version constant
-crates/blaze-std/src/zip.rs	VERSION_NEEDED_20	not persisted: PKZIP archive header version constant
 crates/blaze-surface/src/crate_graph.rs	GRAPH_SCHEMA	none
 crates/blaze-surface/src/file_items.rs	SCHEMA	none
 crates/blaze-surface/src/impl_index.rs	BUCKET_SCHEMA	none

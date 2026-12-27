@@ -3,8 +3,7 @@
 //! expanded by name), `to_typeck`, the checker, then `value_of` in a `Settle` loop.
 //!
 //! `census <dir>...` (the example `census` of blaze-consteval, built in release), each `<dir>`
-//! a crate (its `src` is walked) or a directory of `.rs` files, beneath the folder it starts in
-//! (`src`, granted read only; `.` is that folder itself). `CENSUS_SHOW=<text>` prints every
+//! a crate (its `src` is walked) or a directory of `.rs` files. `CENSUS_SHOW=<text>` prints every
 //! site whose cause holds the text.
 //!
 //! Each file is its own world: its non-generic structs, enums, fns, consts and statics,
@@ -17,12 +16,12 @@
 //! and one location each, and the time.
 
 #![forbid(unsafe_code)]
-#![feature(macro_attr)]
 #![feature(btreemap_alloc)]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::time::Duration;
+use std::{io::Write, path::PathBuf, time::Instant};
 
 use blaze_consteval::fixture::{Skip, Value, World};
 use blaze_expand::{
@@ -43,17 +42,8 @@ use blaze_own::{Alloc, BTreeMap, DropWith, LinearGuard};
 use blaze_own::cap::{String, Vec};
 use blaze_surface::{ItemDetail, Range};
 use blaze_typeck::{ItemKey, Mutbl, PNode, UintTy};
-use bstd::{
-    Cx,
-    args::Args,
-    clock::{Clock, Instant},
-    entry::Error,
-    env::{Env, VarName},
-    fs::{Dir, EntryKind, ReadOnly},
-    mem::Heap,
-    out::{Out, OutError},
-    path::Path,
-};
+
+type Error = Box<dyn std::error::Error>;
 
 /// A 64-bit little-endian macOS host's cfg.
 struct Host;
@@ -423,45 +413,25 @@ struct Row {
     example: String,
 }
 
-/// The source files of tree `tree` (`None`: the folder `src` is itself), number `at`: its
-/// `src` folder's when it has one, else its own, at any depth.
+/// The source files of tree `tree`, number `at`: its `src` folder's when it has one,
+/// else its own, at any depth.
 fn walk(
-    cx: &Cx,
-    src: &Dir<ReadOnly>,
-    tree: Option<&Path>,
+    tree: &str,
     at: usize,
     out: &mut Vec<(usize, String)>,
-    alloc: Alloc<'static>,
 ) -> Result<(), Error> {
-    let below = match tree {
-        Some(t) => t.join(&bstd::path!("src")),
-        None => bstd::path!("src"),
-    };
-    let root = match src.stat(cx, &below)? {
-        Some(meta) if meta.dir => Some(below),
-        Some(_) | None => tree.cloned(),
-    };
-    let mut stack = Vec::new();
-    stack.push(root);
+    let path = PathBuf::from(tree);
+    let src = path.join("src");
+    let root = if tree != "." && src.is_dir() { src } else { path };
+    let mut stack = vec![root];
     while let Some(folder) = stack.pop() {
-        let listed = match &folder {
-            Some(path) => match src.entries(cx, path)? {
-                Some(listed) => listed,
-                None => {
-                    let message = render(format_args!("census: {} is not there", path.as_str()), alloc);
-                    return Err(Error::new(message.as_str()));
-                }
-            },
-            None => src.own_entries(cx)?,
-        };
-        for i in 0..listed.len() {
-            match listed.kind(i) {
-                EntryKind::Dir => stack.push(Some(listed.path(i)?)),
-                EntryKind::File if listed.name(i).ends_with(".rs") => {
-                    out.reserve(1);
-                    out.push((at, String::from(listed.path(i)?.as_str())));
-                }
-                EntryKind::File | EntryKind::Link | EntryKind::Other | EntryKind::Gone | EntryKind::Unknown => {}
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                stack.push(entry.path());
+            } else if kind.is_file() && entry.path().extension().is_some_and(|ext| ext == "rs") {
+                out.push((at, entry.path().to_str().ok_or("source path is not UTF-8")?.into()));
             }
         }
     }
@@ -483,38 +453,32 @@ fn shown_path(tree: &str, file: &str, alloc: Alloc<'static>) -> String {
 }
 
 /// The time from `from` to now on the monotonic clock.
-fn since(clock: &Clock, from: Instant) -> Duration {
-    clock.now().since(from).expect("the monotonic clock does not go back")
+fn since(from: Instant) -> Duration {
+    from.elapsed()
 }
 
-#[bstd::main(src = dir("."), env(CENSUS_SHOW))]
-fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOnly>, env: Env) -> Result<(), Error> {
-    { let alloc = heap.alloc(); census(cx, out, args, clock, src, env, alloc) }
+fn main() -> Result<(), Error> {
+    census(&mut std::io::stdout().lock(), Alloc::global())
 }
 
-fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: Env, alloc: Alloc<'static>)
+fn census(out: &mut impl Write, alloc: Alloc<'static>)
     -> Result<(), Error>
 {
-    let mut trees = Vec::new();
-    trees.extend(args.each().skip(1));
+    let trees: Vec<_> = std::env::args().skip(1).collect();
     if trees.is_empty() {
-        return Err(Error::new("usage: census <crate or source dir>... (each beneath the folder it starts in)"));
+        return Err("usage: census <crate or source dir>...".into());
     }
     let mut files = Vec::new();
-    for (at, &tree) in trees.iter().enumerate() {
-        let path = if tree == "." { None } else { Some(Path::new(tree)?) };
-        walk(cx, &src, path.as_ref(), at, &mut files, alloc)?;
+    for (at, tree) in trees.iter().enumerate() {
+        walk(tree, at, &mut files)?;
     }
     files.sort_unstable_by(|a, b| a.1.cmp(&b.1));
     let mut texts = Vec::with_capacity(files.len());
-    let mut held = cx.bytes();
     for (_, file) in files.iter() {
-        held.clear();
-        src.read_all(cx, &Path::new(file)?, &mut held)?;
-        texts.push(String::from(core::str::from_utf8(held.as_slice())?));
+        texts.push(String::from(std::fs::read_to_string(file)?.as_str()));
     }
-    let show = env.get(&VarName::new("CENSUS_SHOW")?)?;
-    let started = clock.now();
+    let show = std::env::var("CENSUS_SHOW").ok();
+    let started = Instant::now();
     let streams = streams(&texts, alloc);
     let defs = definitions(&streams, alloc);
     let rules = prepared(&defs, alloc);
@@ -529,7 +493,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
         let sources = match sources(text, &mut by_name, &mut refused, alloc) {
             Ok(sources) => sources,
             Err(why) => {
-                out.line(cx, format_args!("file refused before evaluation: {why:?}"))?;
+                writeln!(out, "file refused before evaluation: {why:?}")?;
                 continue;
             }
         };
@@ -542,11 +506,11 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             keep.collect(source, source == 0, file.view(), &mut by_name, alloc);
         }
         for said in keep.refused.iter() {
-            out.line(cx, said.as_str())?;
+            writeln!(out, "{}", said.as_str())?;
         }
         let recs = keep.recs.as_slice();
         let (tree_at, file) = &files[fi];
-        let shown = shown_path(trees[*tree_at], file, alloc);
+        let shown = shown_path(&trees[*tree_at], file, alloc);
         let shown = shown.as_str();
         let place = |r: &Rec, snippet: &str| {
             if r.from_file {
@@ -613,14 +577,14 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 }
             }
         }
-        let mut verdict = |kind: &'static str, v: Verdict, at: &str, sites: &mut BTreeMap<&'static str, (u64, u64), Alloc<'static>>| -> Result<(), OutError> {
+        let mut verdict = |kind: &'static str, v: Verdict, at: &str, sites: &mut BTreeMap<&'static str, (u64, u64), Alloc<'static>>| -> std::io::Result<()> {
             match v {
                 Ok(()) => sites.entry(kind).or_default().0 += 1,
                 Err((stage, cause, owner)) => {
                     let key = (stage, cause);
                     sites.entry(kind).or_default().1 += 1;
-                    if show.is_some_and(|s| key.1.contains(s)) {
-                        out.line(cx, format_args!("show: {kind} {at}"))?;
+                    if show.as_deref().is_some_and(|s| key.1.contains(s)) {
+                        writeln!(out, "show: {kind} {at}")?;
                     }
                     if let Some(row) = causes.get_mut(&key) {
                         row.count += 1;
@@ -726,7 +690,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 verdict(kind, Err(skip(s, alloc)), at.as_str(), &mut sites)?;
                 continue;
             }
-            let t = clock.now();
+            let t = Instant::now();
             let got = w.eval_item(key).map(|_| ()).map_err(|e| match e.refusal {
                 // A constant this one reads was refused before evaluation (counted by its own
                 // cause): the world holds its signature and no body.
@@ -736,41 +700,39 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 ref r => ("eval", refusal_name(r, alloc), "consteval"),
             });
             let got = got;
-            eval_ns += since(&clock, t).as_nanos();
+            eval_ns += since(t).as_nanos();
             evals += 1;
             verdict(kind, got, at.as_str(), &mut sites)?;
         }
     }
-    let took = since(&clock, started);
+    let took = since(started);
     let (mut ok, mut bad) = (0, 0);
-    out.line(cx, format_args!("{} files from {} trees", files.len(), trees.len()))?;
-    out.line(cx, format_args!("{:<48} {:>9} {:>9}", "site", "evaluated", "refused"))?;
+    writeln!(out, "{} files from {} trees", files.len(), trees.len())?;
+    writeln!(out, "{:<48} {:>9} {:>9}", "site", "evaluated", "refused")?;
     for (kind, (o, b)) in sites.iter() {
-        out.line(cx, format_args!("{kind:<48} {o:>9} {b:>9}"))?;
+        writeln!(out, "{kind:<48} {o:>9} {b:>9}")?;
         ok += o;
         bad += b;
     }
-    out.line(cx, format_args!("{:<48} {ok:>9} {bad:>9}", "all"))?;
+    writeln!(out, "{:<48} {ok:>9} {bad:>9}", "all")?;
     let mut rows = Vec::new();
     rows.extend(causes.iter());
     // Each key once: the order is total.
     rows.sort_unstable_by(|a, b| b.1.count.cmp(&a.1.count).then(a.0.cmp(b.0)));
-    out.line(cx, "refusals by stage and cause (owner; one location):")?;
+    writeln!(out, "refusals by stage and cause (owner; one location):")?;
     for &((stage, cause), row) in rows.iter() {
         let mut short = String::new();
         for ch in cause.chars().take(70) {
             short.push(ch);
         }
-        out.line(cx, format_args!("  {:>7}  {stage:<8} {}  [{}]  {}", row.count, short.as_str(), row.owner, row.example.as_str()))?;
+        writeln!(out, "  {:>7}  {stage:<8} {}  [{}]  {}", row.count, short.as_str(), row.owner, row.example.as_str())?;
     }
-    out.line(
-        cx,
-        format_args!(
+    writeln!(
+        out,
             "time: {:.2} s in all; evaluation {:.1} ms over {evals} evaluations ({:.0} ns each)",
             took.as_secs_f64(),
             eval_ns as f64 / 1e6,
             eval_ns as f64 / evals.max(1) as f64
-        ),
     )?;
     Ok(())
 }

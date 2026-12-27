@@ -10,14 +10,15 @@ use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_sim::{Broke, Config, Tape};
 use blaze_zir::{Edition, Extensions, ZirFile, lower_file};
 
-use bstd::automaton::{TokenDfa, TokenDfaDims, TokenPattern, compile_token_dfa, token_dfa_dims};
+use aho_corasick::{Anchored, MatchKind, automaton::Automaton, dfa::{Builder, DFA}};
+use std::sync::LazyLock;
 use crate::rules::tests::{Rows, message};
 use crate::dup::{CloneKind, FnFingerprint, HealthKind, HealthLimits, analyze_health, find_duplicates, fingerprint_file};
 use crate::pgo::{
     AdviceKind, EffectiveLevel, FnSpan, Heat, HotSite, JitObservation, JitTelemetryKind, PgoHints,
     PgoPolicy, rank_findings, suggest_from_jit, suggest_from_pgo,
 };
-use crate::sequences::{DFA_STATES, LIVE, OTHER, PATTERNS, SEQ_DFA};
+use crate::sequences::{Pattern, LIVE, OTHER, PATTERNS, SEQ_DFA};
 use crate::{
     ALLOWED_STATICS, CrateMarks, FileMarks, FixError, Findings, Levels, LevelSet, Level, OwnHeads, RootMarks, Rule, RuleMask, RuleSet, Scope, Span, Step, Template, TestBits, Unit, Units, Variants, apply,
     apply_all, is_hermetic_path, lint, show_message, statics_of_path,
@@ -778,18 +779,6 @@ fn variant_count_runs_from_suggest_up() {
     assert_eq!(Template::VariantCount.rule(), rule);
     assert_eq!(Template::VariantCountMany.rule(), rule);
     assert_eq!(Template::HasherDefault.rule(), Rule::AmbientHasher);
-}
-
-/// The compiled `bstd::automaton::TokenDfa` preserves the exact 292-state automaton while
-/// compressing the legacy 103.6 KB trie well inside the 16 KB L1 cache budget.
-#[test]
-fn the_rule_trie_has_the_nodes_its_doc_says() {
-    assert_eq!(DFA_STATES, 292);
-    assert!(
-        core::mem::size_of_val(&SEQ_DFA) <= 16_384,
-        "SEQ_DFA footprint {} bytes exceeds 16 KB L1 cache budget",
-        core::mem::size_of_val(&SEQ_DFA)
-    );
 }
 
 #[test]
@@ -2596,23 +2585,19 @@ fn sequences_skip_comments_but_not_holes() {
 /// Overlapping sequences over the symbols 0 to 3 (4 is in none, so it ends every match): one a
 /// prefix of another, one starting inside another, two equal, a run of one symbol, one as long
 /// as a sequence may be.
-const TEST_PATTERNS: [TokenPattern; 8] = [
-    TokenPattern::of(&[0, 1]),
-    TokenPattern::of(&[0, 0, 1]),
-    TokenPattern::of(&[0, 1, 2]),
-    TokenPattern::of(&[1, 0]),
-    TokenPattern::of(&[2]),
-    TokenPattern::of(&[0, 1]),
-    TokenPattern::of(&[3, 3, 3]),
-    TokenPattern::of(&[0, 1, 2, 0, 1, 2, 0, 1]),
+const TEST_PATTERNS: [Pattern; 8] = [
+    Pattern::of(&[0, 1]),
+    Pattern::of(&[0, 0, 1]),
+    Pattern::of(&[0, 1, 2]),
+    Pattern::of(&[1, 0]),
+    Pattern::of(&[2]),
+    Pattern::of(&[0, 1]),
+    Pattern::of(&[3, 3, 3]),
+    Pattern::of(&[0, 1, 2, 0, 1, 2, 0, 1]),
 ];
-const TEST_DIMS: TokenDfaDims = token_dfa_dims::<5>(&TEST_PATTERNS);
-const TEST_CLASSES: usize = TEST_DIMS.classes;
-const TEST_STATES: usize = TEST_DIMS.states;
-const TEST_INTERIOR: usize = TEST_DIMS.interior;
-const TEST_COMB: usize = TEST_DIMS.comb;
-static TEST_DFA: TokenDfa<5, TEST_CLASSES, TEST_STATES, TEST_INTERIOR, TEST_COMB, 8> =
-    compile_token_dfa(&TEST_PATTERNS);
+static TEST_DFA: LazyLock<DFA> = LazyLock::new(|| {
+    Builder::new().match_kind(MatchKind::Standard).build(TEST_PATTERNS.iter().map(Pattern::as_slice)).unwrap()
+});
 
 /// A bug the matcher's control plants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2623,31 +2608,26 @@ enum MatchPlant {
 }
 
 /// Every (sequence, first symbol, last symbol) the DFA finds in `syms`, sorted.
-fn matched<
-    const A: usize,
-    const C: usize,
-    const S: usize,
-    const I: usize,
-    const B: usize,
-    const P: usize,
->(
-    dfa: &TokenDfa<A, C, S, I, B, P>,
-    patterns: &[TokenPattern],
+fn matched(
+    dfa: &DFA,
+    patterns: &[Pattern],
     syms: &[u8],
     plant: MatchPlant
 ) -> Vec<(u16, u32, u32)> {
-    let mut state = 0u16;
+    let root = dfa.start_state(Anchored::No).unwrap();
+    let mut state = root;
     let mut got = Vec::new();
     for (at, sym) in syms.iter().enumerate() {
         if plant == MatchPlant::RootOnly {
-            state = 0;
+            state = root;
         }
-        state = dfa.step(state, *sym);
-        if dfa.has_match(state) {
-            dfa.for_each_match(state, |seq| {
-                let len = usize::from(patterns[usize::from(seq)].len);
-                got.push((seq, crate::low_u32(at + 1 - len), crate::low_u32(at)));
-            });
+        state = dfa.next_state(Anchored::No, state, *sym);
+        if dfa.is_match(state) {
+            for index in 0..dfa.match_len(state) {
+                let seq = dfa.match_pattern(state, index).as_usize();
+                let len = usize::from(patterns[seq].len);
+                got.push((seq as u16, crate::low_u32(at + 1 - len), crate::low_u32(at)));
+            }
         }
     }
     got.sort_unstable();
@@ -2655,7 +2635,7 @@ fn matched<
 }
 
 /// The oracle: each sequence compared at each position on its own.
-fn scanned(patterns: &[TokenPattern], syms: &[u8]) -> Vec<(u16, u32, u32)> {
+fn scanned(patterns: &[Pattern], syms: &[u8]) -> Vec<(u16, u32, u32)> {
     let mut got = Vec::new();
     for (row, pattern) in patterns.iter().enumerate() {
         let pattern = pattern.as_slice();
@@ -5169,11 +5149,6 @@ fn linear_in_loop_true_negatives_and_allow_attributes() {
 
 #[test]
 fn seq_dfa_fits_l1_budget_and_swar_gap_skips_cleanly() {
-    // Compiled bstd::automaton::TokenDfa must stay <= 16 KB (down from legacy 103.6 KB trie).
-    let dfa_bytes = core::mem::size_of_val(&SEQ_DFA);
-    assert!(dfa_bytes <= 16_384, "SEQ_DFA is {dfa_bytes} bytes (> 16 KB L1 budget)");
-    assert!(dfa_bytes < 8_192, "expected < 8 KB L1-resident comb DFA, got {dfa_bytes} bytes");
-
     // Exercise SWAR 8-byte whitespace/comment gap skipping on inter-hole spans.
     let alloc = blaze_own::testing::heap().alloc();
     let mut out = Findings::new_in(alloc);

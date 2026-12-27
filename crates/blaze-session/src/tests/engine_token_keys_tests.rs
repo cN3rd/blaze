@@ -6,7 +6,7 @@
 //! Expected lines: the rows' own (`row K.. : outlines N, ...`), and `token keys: the error moved
 //! from <line> to <line> with no body entered`.
 
-use super::{BUDGET, Io, Limits, MANIFEST, Path, SimWorld, Status, TASK_FRAME, WS, lang_shelf, stdout, write};
+use super::{MANIFEST, lang_shelf, write};
 
 use super::engine_edit_rows_tests::{A_LIB, a_lib_above, a_lib_doc, a_lib_wrong, a_lib_wrong_inside, Oracle, Seen, cold, entered_existing, findings, request, seen, settle, world};
 use blaze_engine::Stage;
@@ -14,18 +14,17 @@ use blaze_engine::Stage;
 #[test]
 fn file_items_whole_ignores_part_placement() {
     let io = world(A_LIB);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new(WS.dir).expect("checkout path")).expect("checkout");
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("test frame");
     let slot = "a/src/lib.rs";
     let outline = |text: &str| {
-        write(&io, slot, text);
+        write(io.root(), slot, text);
         let job = crate::work::Job {
             name: blaze_drive::Name::file(slot.as_bytes()), slot, flags: 0,
             edition: blaze_surface::Edition::E2024.byte(),
             expect: blaze_ids::ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()),
             lints: None,
         };
-        crate::work::outline_file(&cx, &root, &job, cx.frame(), std::alloc::Global)
+        crate::work::outline_file(io.root(), &job, &frame, std::alloc::Global)
             .unwrap_or_else(|_| panic!("outline input")).expect("outline")
     };
     let old = outline("fn f() {}\n");
@@ -57,20 +56,20 @@ fn private_static_initializer_does_not_move_its_head() {
     assert_ne!(digest("pub static N: usize = 1;").0, digest("pub static N: usize = 2;").0);
     assert_ne!(digest("const N: usize = 1; type A = [u8; N];").0, digest("const N: usize = 2; type A = [u8; N];").0);
 
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
-    write(&io, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "src/lib.rs", "static N: u8 = 1;\npub fn get() -> u8 { N }\n");
+    let io = super::engine_check_tests::TestWorld::new();
+    write(io.root(), "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(io.root(), "src/lib.rs", "static N: u8 = 1;\npub fn get() -> u8 { N }\n");
     let (_, cold) = engine_opts(&io, opts(&io, 2, false));
-    assert_ne!(cold.status.0, Status::FAILED.0);
+    assert_ne!(cold.status, 1);
     assert!(cold.stages[Stage::Heads.index()].entered > 0);
 
-    write(&io, "src/lib.rs", "static N: u8 = /* new initializer */ true;\npub fn get() -> u8 { N }\n");
+    write(io.root(), "src/lib.rs", "static N: u8 = /* new initializer */ true;\npub fn get() -> u8 { N }\n");
     let (findings, edit) = engine_opts(&io, opts(&io, 2, false));
     assert!(edit.from_last, "the edit must start with the frozen head");
     assert_eq!(edit.stages[Stage::Heads.index()].entered, 0);
     assert!(edit.stages[Stage::Bodies.index()].entered > 0);
-    assert_eq!(edit.status.0, Status::FAILED.0);
-    assert!(findings.iter().any(|(code, _)| code == "types") && stdout(&io).contains("E0308"),
+    assert_eq!(edit.status, 1);
+    assert!(findings.iter().any(|(code, _)| code == "types") && io.stdout().contains("E0308"),
         "the initializer must still be type checked: {findings:?}");
 }
 
@@ -79,22 +78,22 @@ fn private_static_value_edits_invalidate_array_heads() {
     use super::engine_check_tests::{CALLSITE_SUPPORT, engine_opts, opts};
 
     fn check_edit(before: &str, after: &str) {
-        let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
-        write(&io, "Cargo.toml", MANIFEST);
-        write(&io, "src/lib.rs", before);
-        let toolchain = lang_shelf(&io);
+        let io = super::engine_check_tests::TestWorld::new();
+        write(io.root(), "Cargo.toml", MANIFEST);
+        write(io.root(), "src/lib.rs", before);
+        let toolchain = lang_shelf(io.home());
         let check_opts = || {
             let mut options = opts(&io, 2, false);
             options.toolchain = toolchain;
             options
         };
         let (_, cold) = engine_opts(&io, check_opts());
-        assert_ne!(cold.status.0, Status::FAILED.0, "{}", stdout(&io));
-        write(&io, "src/lib.rs", after);
+        assert_ne!(cold.status, 1, "{}", io.stdout());
+        write(io.root(), "src/lib.rs", after);
         let (_, edit) = engine_opts(&io, check_opts());
         assert!(edit.from_last && edit.stages[Stage::Heads.index()].entered > 0);
-        assert_eq!(edit.status.0, Status::FAILED.0, "{}", stdout(&io));
-        assert!(stdout(&io).contains("E0308"), "{}", stdout(&io));
+        assert_eq!(edit.status, 1, "{}", io.stdout());
+        assert!(io.stdout().contains("E0308"), "{}", io.stdout());
     }
 
     const READER: &str = "pub fn takes(_: [u8; N]) {}\npub fn check() { takes([0; 1]); }\n";
@@ -109,23 +108,23 @@ fn private_static_value_edits_invalidate_array_heads() {
 fn plain_rust_main_body_edit_keeps_crate_scope() {
     use super::engine_check_tests::{engine_opts, opts};
 
-    let io = Io::simulated(SimWorld::new(17, Limits::USUAL));
-    write(&io, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "src/main.rs", "fn main() { let _ = 1u8; }\n");
+    let io = super::engine_check_tests::TestWorld::new();
+    write(io.root(), "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(io.root(), "src/main.rs", "fn main() { let _ = 1u8; }\n");
     let (_, cold) = engine_opts(&io, opts(&io, 2, false));
-    assert_ne!(cold.status.0, Status::FAILED.0);
+    assert_ne!(cold.status, 1);
     assert!(cold.stages[Stage::Names.index()].entered > 0);
 
-    write(&io, "src/main.rs", "fn main() { let _ = 2u8; }\n");
+    write(io.root(), "src/main.rs", "fn main() { let _ = 2u8; }\n");
     let (_, edit) = engine_opts(&io, opts(&io, 2, false));
-    assert_ne!(edit.status.0, Status::FAILED.0);
+    assert_ne!(edit.status, 1);
     assert!(edit.from_last, "the edit must start with the saved crate scope");
     assert_eq!(edit.stages[Stage::Names.index()].entered, 0);
     assert!(edit.stages[Stage::Bodies.index()].entered > 0);
 
-    write(&io, "src/main.rs", "fn main() { fn local() {} local(); }\n");
+    write(io.root(), "src/main.rs", "fn main() { fn local() {} local(); }\n");
     let (_, new_item) = engine_opts(&io, opts(&io, 2, false));
-    assert_ne!(new_item.status.0, Status::FAILED.0);
+    assert_ne!(new_item.status, 1);
     assert!(new_item.stages[Stage::Names.index()].entered > 0, "a local item changes the scope");
 }
 
@@ -144,7 +143,7 @@ fn a_finding_below_a_grown_comment_prints_at_its_new_line_unchecked() {
     let first = cold(&io, "K1");
     let before = errors(&first.lines);
     assert_eq!(before.0, 1, "K1 CONTROL: the cold request prints the planted error once: {:?}", first.lines);
-    write(&io, "a/src/lib.rs", &a_lib_wrong_inside());
+    write(io.root(), "a/src/lib.rs", &a_lib_wrong_inside());
     let now = request(&io, false);
     let after = errors(&now.lines);
     let wrong = seen(&io, "K1", "a/src/lib.rs::wrong");
@@ -162,7 +161,7 @@ fn a_finding_below_a_grown_comment_prints_at_its_new_line_unchecked() {
 fn a_doc_edit_enters_its_item() {
     let io = world(A_LIB);
     let _ = cold(&io, "K2");
-    write(&io, "a/src/lib.rs", &a_lib_doc());
+    write(io.root(), "a/src/lib.rs", &a_lib_doc());
     let now = request(&io, false);
     let base = seen(&io, "K2", "a/src/lib.rs::base");
     let twice = seen(&io, "K2", "a/src/lib.rs::twice");
@@ -178,7 +177,7 @@ fn a_doc_edit_enters_its_item() {
 fn a_fn_added_above_moves_no_existing_key() {
     let io = world(A_LIB);
     let _ = cold(&io, "K3");
-    write(&io, "a/src/lib.rs", &a_lib_above());
+    write(io.root(), "a/src/lib.rs", &a_lib_above());
     let now = request(&io, false);
     let above = seen(&io, "K3", "a/src/lib.rs::above");
     let base = seen(&io, "K3", "a/src/lib.rs::base");

@@ -496,7 +496,7 @@ impl Folder for Chosen<'_, '_> {
         }
     }
 
-    fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut bstd::mem::Bytes<'_>) -> Result<(), ParentError> {
+    fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
         match self {
             Chosen::Files(files) => files.read(record, front, store, into),
             Chosen::Inline(inline) => inline.read(record, front, store, into),
@@ -678,7 +678,7 @@ impl Folder for RunBytes<'_> {
         Sent { records: self.queued.as_slice(), bytes: self.bytes.as_slice() }
     }
 
-    fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut bstd::mem::Bytes<'_>) -> Result<(), ParentError> {
+    fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
         let refused = |why| ParentError::Sent { record: record.0, why };
         let Some(&key) = self.codes.0.get(&record.0) else { return Err(refused(SentWhy::NotKept)) };
         let Some((under, entry)) = entry_under(store, key).map_err(|why| refused(SentWhy::Store(why)))? else {
@@ -691,6 +691,8 @@ impl Folder for RunBytes<'_> {
                 key: under, what: "crash record digest disagrees with the published code",
             })));
         }
-        into.try_extend(bytes).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))
+        into.try_reserve(bytes.len()).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
+        into.extend_from_slice(bytes);
+        Ok(())
     }
 }

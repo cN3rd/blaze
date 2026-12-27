@@ -18,67 +18,6 @@ lock = "required"
 # users; Blaze's own workspace opts in so `blaze::external_crate_dep` warnings on
 # `edition = "blaze-2026.11"` members escalate to errors.
 warnings-as-errors = true
-# Every internal workspace member's shipped code must name no Rust `std` (blaze-cli units.rs
-# `std_look`): a member on `edition = "blaze-2026.11"` (its `std` is bstd), a pure proc macro, or
-# a LIBRARY on a Rust edition (no `[[bin]]`/`src/main.rs`, below bstd or not) whose root says
-# `#![no_std]` and `#![deny(blaze::std_use)]` before any item and opens no non-test
-# `allow(blaze::std_use)` hatch (a `std` feature's bridge keeps a crate here). Its tests may still
-# name Rust's std (`#[cfg(test)] extern crate std;`) until tests of the edition exist (std.md
-# row S5b). Below: the shrinking ratchet of members
-# that meet neither; a new crate not on it is refused by `std-not-bstd`.
-std = "bstd"
-std-allow-rust = [
-    "blaze-alloc-count",
-    # Stage-1 bootstrap compiler binary: thin std OS CLI over #![no_std] core (must not depend on bstd/blaze-std).
-    "blaze-build",
-    "blaze-build-script",
-    "blaze-bytes",
-    "blaze-cas",
-    "blaze-check",
-    "blaze-cli",
-    "blaze-cli-source",
-    "blaze-cli-store-ops",
-    "blaze-consteval",
-    "blaze-core",
-    "blaze-json-check",
-    "blaze-emit",
-    "blaze-export",
-    "blaze-fact-shim",
-    "blaze-fetch",
-    "blaze-fixed",
-    "blaze-format",
-    "blaze-format-core",
-    "blaze-ids",
-    "blaze-keyed",
-    "blaze-ladder",
-    "blaze-launch",
-    "blaze-launch-rt",
-    "blaze-launcher",
-    "blaze-lir",
-    "blaze-manifest",
-    "blaze-mem",
-    # Tiny Git-style mux binary: zero-dep std OS exec dispatcher (must not depend on bstd/blaze-std/compiler).
-    "blaze-own",
-    "blaze-proc-macro",
-    "blaze-reclaim",
-    "blaze-report",
-    "blaze-run",
-    "blaze-sim",
-    "blaze-solve",
-    "blaze-std",
-    "blaze-surface",
-    "blaze-typeck",
-    "blaze-world",
-    "parser",
-    "test-utils",
-]
-# Members whose source is upstream's, copied verbatim, not blaze's debt (blaze-cli units.rs
-# `StdMet::VendoredUpstream`): harness/toolchain_bump.py re-copies crates/rustc_lexer/src from
-# rust-lang/rust's `compiler/` at every toolchain bump, so a rewrite to core would be undone by
-# the next copy. Kept apart so `std-allow-rust` counts only blaze's own.
-std-vendored-upstream = [
-    "rustc_lexer",
-]
 
 [workspace.package]
 version = "0.0.0"
@@ -103,7 +42,7 @@ blake3.opt-level = 3
 xtask.opt-level = 3
 memchr.opt-level = 3
 # The names pipeline (lex, outline, expand, resolve) runs inside every front-end test before its own work: a
-# test of the new front end resolves core, alloc, std and bstd first. Unoptimized that was about two minutes a
+# test of the new front end resolves core, alloc and std first. Unoptimized that was about two minutes a
 # run, each run under the one build lock (2026-11-16); these crates are run by those tests, not developed by
 # them. `cargo check` does no codegen, so only a test build of an edited one of these pays for it.
 blaze-scope.opt-level = 3
@@ -147,7 +86,6 @@ blaze-cli.opt-level = 2
 blaze-tokens.opt-level = 2
 blaze-format.opt-level = 2
 blaze-mem.opt-level = 2
-blaze-std.opt-level = 2
 blaze-world.opt-level = 2
 blaze-fetch.opt-level = 2
 blaze-cas.opt-level = 2
@@ -354,7 +292,6 @@ blaze-run = { path = "crates/blaze-run" }
 blaze-scope = { path = "crates/blaze-scope", features = ["records", "build-script", "parallel"] }
 blaze-sim = { path = "crates/blaze-sim" }
 blaze-solve = { path = "crates/blaze-solve" }
-blaze-std = { path = "crates/blaze-std" }
 blaze-surface = { path = "crates/blaze-surface" }
 blaze-tbd = { path = "crates/blaze-tbd" }
 blaze-text = { path = "crates/blaze-text" }
@@ -386,8 +323,10 @@ indexmap = { version = "2.15.0", default-features = false }
 papaya = "0.2.5"
 hmac = { version = "0.12.1", default-features = false }
 libc = "0.2.191"
+landlock = "0.4.8"
 memmap2 = "0.9.12"
 rustix = { version = "1.1.7", default-features = false, features = ["event", "fs", "mm", "mount", "net", "param", "pipe", "process", "rand", "std", "stdio", "system", "thread", "time"] }
+seccompiler = "0.5.0"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 memchr = { version = "2.7", default-features = false }
 parser = { path = "crates/parser", version = "0.0.0", features = ["trace", "mem"] }
@@ -426,8 +365,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
     'cfg(bootstrap)',
     'cfg(mblaze)',
     "cfg(blaze_check)",
-    # Set by blaze for every crate it compiles: what needs blaze's extensions (crates/blaze-std;
-    # docs/plan/design/std.md, "Two builders").
+    # Set by blaze for every crate it compiles: what needs blaze's extensions.
     "cfg(blaze)",
     # Set when compiling workspace crates with stock stage-0 rustc (e.g. site/renderer/build.py)
     # so Blaze-only syntax is gated out cleanly.

@@ -13,6 +13,7 @@ use memchr::{memchr, memrchr};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith};
 use blaze_zir::{Edition, RangeU32, SyntaxKind, ZirView, word_kind};
+use aho_corasick::{Anchored, automaton::{Automaton, StateID}};
 
 use crate::rules::prefer_bstd_battery::{ScopeImports, cap_exports, parse_collection_bit};
 use crate::sequences::{
@@ -1735,7 +1736,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             locals: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), local_cursor: 0,
         };
         let mut deferred: Vec<Cand> = Vec::new();
-        let mut seq_state: u16 = 0;
+        let seq_root = SEQ_DFA.start_state(Anchored::No).expect("unanchored lint matcher");
+        let mut seq_state = seq_root;
         let mut seq_skip_until: usize = 0;
         let mut next_test = (0, false);
         let mut std_table_at: usize = usize::MAX;
@@ -1908,15 +1910,15 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
             }
             if run_seqs && i >= seq_skip_until {
-                if seq_state == 0 {
+                if seq_state == seq_root {
                     match t.k {
                         K::Ident => {
                             let w = t.word();
                             if usize::from(w) < SEQ_WORD_COUNT {
-                                let to = SEQ_DFA.root_of_sym(w.to_le_bytes()[0]);
-                                if to != 0 {
+                                let to = SEQ_DFA.next_state(Anchored::No, seq_root, w.to_le_bytes()[0]);
+                                if to != seq_root {
                                     seq_state = to;
-                                    if SEQ_DFA.has_match(to) {
+                                    if SEQ_DFA.is_match(to) {
                                         self.fire_seq_matches::<WAVE1>(
                                             to, i, quoted_until, &mut std_table_at, wave1,
                                         );
@@ -1927,10 +1929,10 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         K::P(b'.') => {
                             let (sym, width) = self.symbol(i, t);
                             seq_skip_until = i + width;
-                            let to = SEQ_DFA.root_of_sym(sym);
-                            if to != 0 {
+                            let to = SEQ_DFA.next_state(Anchored::No, seq_root, sym);
+                            if to != seq_root {
                                 seq_state = to;
-                                if SEQ_DFA.has_match(to) {
+                                if SEQ_DFA.is_match(to) {
                                     self.fire_seq_matches::<WAVE1>(
                                         to, i + width - 1, quoted_until, &mut std_table_at, wave1,
                                     );
@@ -1942,8 +1944,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 } else {
                     let (sym, width) = self.symbol(i, t);
                     seq_skip_until = i + width;
-                    seq_state = if sym == OTHER { 0 } else { SEQ_DFA.step(seq_state, sym) };
-                    if seq_state != 0 && SEQ_DFA.has_match(seq_state) {
+                    seq_state = if sym == OTHER { seq_root } else { SEQ_DFA.next_state(Anchored::No, seq_state, sym) };
+                    if seq_state != seq_root && SEQ_DFA.is_match(seq_state) {
                         self.fire_seq_matches::<WAVE1>(
                             seq_state, i + width - 1, quoted_until, &mut std_table_at, wave1,
                         );
@@ -5530,73 +5532,73 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    /// Emits every sequence ending at `state` (at last token index `last`) from the L1-resident
-    /// `bstd::automaton::TokenDfa` (`SEQ_DFA`), preserving `std-table` overlap suppression
+    /// Emits every sequence ending at `state` (at last token index `last`), preserving `std-table` overlap suppression
     /// (`collections::HashMap` suppresses a following `HashMap::new(` starting at `last`).
     #[inline]
     fn fire_seq_matches<const WAVE1: bool>(
         &mut self,
-        state: u16,
+        state: StateID,
         last: usize,
         quoted_until: usize,
         std_table_at: &mut usize,
         wave1: &mut crate::wave1::Stream<'_, '_>,
     ) {
-        SEQ_DFA.for_each_match(state, |seq| {
-            let row = usize::from(seq);
+        for match_index in 0..SEQ_DFA.match_len(state) {
+            let row = SEQ_DFA.match_pattern(state, match_index).as_usize();
             if WAVE1 {
                 wave1.sequence(crate::sequences::WAVE1_SEQUENCE_MASK[row], last);
             }
             let first = last + 1 - usize::from(SEQ_TOK_LEN[row]);
             let template = SEQS[row].template;
             if template.rule() == Rule::Stops && !self.tok(first).is_some_and(|t| t.stop_site(first, quoted_until)) {
-                return;
+                continue;
             }
             let covered = first == *std_table_at
                 && matches!(template, Template::ReadHashSeed | Template::HasherDefault);
             if !covered && self.on_sequence(row, first, last) && template == Template::HasherStd {
                 *std_table_at = last;
             }
-        });
+        }
     }
 
     /// Probe the existing call rows without changing the streaming DFA. For
     /// `x |> to_vec`, the `>` takes the place of the method dot. For bare
     /// `x |> Box::new`, supply only the missing call opener. Both cuts discard
     /// that synthetic opener, even at EOF.
-    fn pipe_sequence(&mut self, i: usize, t: Tok, state: u16) {
+    fn pipe_sequence(&mut self, i: usize, t: Tok, state: StateID) {
+        let root = SEQ_DFA.start_state(Anchored::No).expect("unanchored lint matcher");
         let method = self.after_pipe(i);
-        if !method && (state == 0 || self.tok(i + 1).is_some_and(|n| n.k == K::P(b'('))) {
+        if !method && (state == root || self.tok(i + 1).is_some_and(|n| n.k == K::P(b'('))) {
             return;
         }
         let prefix = if method {
             let [symbol, _] = t.word().to_le_bytes();
-            SEQ_DFA.step(SEQ_DFA.root_of_sym(DOT), symbol)
+            SEQ_DFA.next_state(Anchored::No, SEQ_DFA.next_state(Anchored::No, root, DOT), symbol)
         } else {
             state
         };
-        if prefix == 0 {
+        if prefix == root {
             return;
         }
-        let call = SEQ_DFA.step(prefix, OPEN);
-        if call == 0 || !SEQ_DFA.has_match(call) {
+        let call = SEQ_DFA.next_state(Anchored::No, prefix, OPEN);
+        if call == root || !SEQ_DFA.is_match(call) {
             return;
         }
-        SEQ_DFA.for_each_match(call, |id| {
-            let row = usize::from(id);
-            let Some(seq) = SEQS.get(row) else { return };
+        for match_index in 0..SEQ_DFA.match_len(call) {
+            let row = SEQ_DFA.match_pattern(call, match_index).as_usize();
+            let Some(seq) = SEQS.get(row) else { continue };
             if !matches!((method, seq.template, seq.cut),
                 (true, Template::HeapMethod, Cut::Inner)
                 | (false, Template::HeapConstructor | Template::BlockingOnPool, Cut::DropLast))
                 || !self.piped_call(i)
             {
-                return;
+                continue;
             }
-            let Some(&len) = SEQ_TOK_LEN.get(row) else { return };
+            let Some(&len) = SEQ_TOK_LEN.get(row) else { continue };
             if let Some(first) = (i + 2).checked_sub(usize::from(len)) {
                 self.on_sequence(row, first, i + 1);
             }
-        });
+        }
     }
 
     /// Local imports are in scope even before their declaration. Skip nested groups by

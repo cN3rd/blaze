@@ -25,40 +25,7 @@
 //! Every `check` flag is now handled by the engine; flags belonging to `run`, `test`, or `build`
 //! are refused by name in [`refuse_not_taken`].
 
-use bstd::entry::Status;
-use bstd::out::Out;
-use bstd::Cx;
-
 use crate::CliError;
-use crate::phases::Phases;
-
-/// The command: `check`'s arguments refused where the engine does not honour them, then the
-/// engine's check (engine_check.rs `run`), which prints its findings, notes and closing line
-/// through print.rs and returns the status main.rs `STATUSES` explains.
-#[expect(clippy::too_many_arguments, reason = "the command's edge: each argument one specific capability")]
-pub(crate) fn run(
-    cx: &Cx,
-    args: &bstd::args::Args,
-    fs: &bstd::fs::Fs,
-    env: Option<&bstd::env::Env>,
-    net: Option<&bstd::net::Net>,
-    host: &bstd::host::Host,
-    clock: &bstd::clock::Clock,
-    rng: &mut bstd::rng::Rng,
-    out: &Out,
-    err: &Out,
-    phases: &mut Phases,
-    heap: &'static blaze_own::Heap,
-) -> Result<Status, CliError> {
-    let flags = crate::flags_in(args, cx.frame())?;
-    refuse_not_taken(&flags)?;
-    if !flags.quiet {
-        crate::print_blaze_version(cx, out)?;
-    }
-    crate::engine_check::run(
-        cx, args, fs, env, net, host, clock, rng, out, err, phases, heap,
-    )
-}
 
 /// The first flag given that the engine's check does not take, refused by name (rule 3: never
 /// quietly ignored).

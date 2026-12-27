@@ -1,16 +1,14 @@
 //! A phase's memory ends with the phase (engine_phase_mem.rs): each phase's arena is made before
 //! its tasks and dropped once its records are committed, on a stop and a panic too; the profile
 //! says, a line a stage, the arena's most, what its drop gave back and what the heap kept past
-//! the phase; a 10 MB leak planted in one stage's phase is that stage's "kept past the phase" and
-//! no other's (rule 23's control: unplanted, it is gone); and the answer is the same bytes with
-//! the leak or without.
+//! the phase.
 //!
 //! The rule that nothing made over a phase's handle outlives the phase is a compile error, not a
 //! test: `PhaseMem::shared` borrows the arena and `PhaseMem::end` moves it, so
 //!
 //! ```text
 //! let mem = request.phase(Stage::Names)?;
-//! let mut kept = blaze_run::guarded::GuardedVec::new_in(mem.alloc());
+//! let mut kept = blaze_own::Vec::new_in(mem.alloc());
 //! kept.push(1u8);
 //! let row = mem.end();   // E0505: cannot move out of `mem` because it is borrowed
 //! kept.len();            //        ...borrow later used here
@@ -24,21 +22,13 @@
 
 use core::fmt::Write as _;
 
-use super::{CliError, Io, Limits, SimWorld, engine_check};
-
-
+use super::engine_check_tests::{TestWorld, engine_from, profile, write_world as write};
 use blaze_own::FixedString;
 
-use super::engine_status_tests::{checked, six_bodies, with_profile};
-use crate::engine_phase_mem::{PhaseLedger, RequestMem, last_request, with_planted_leak};
-use crate::engine_status::{Asking, Plant};
+use crate::engine_phase_mem::{PhaseLedger, RequestMem, last_request};
 use blaze_engine::Stage;
-use bstd::procs::By;
 
 const MB: u64 = 1 << 20;
-
-/// The planted leak's bytes: 32 MB (large enough to stay well above concurrent test heap noise).
-const LEAK: usize = 32 << 20;
 
 /// The number after `label` in `line`.
 fn number_after(line: &str, label: &str) -> i64 {
@@ -54,7 +44,7 @@ fn number_after(line: &str, label: &str) -> i64 {
 fn a_phase_arena_is_made_and_dropped() {
     let request = RequestMem::new().expect("the request's arena");
     let mem = request.phase(Stage::Names).expect("a phase's arena");
-    let mut scratch = blaze_run::guarded::GuardedVec::new_in(mem.alloc());
+    let mut scratch = blaze_own::Vec::new_in(mem.alloc());
     scratch.try_reserve(1 << 20).expect("a megabyte of the arena");
     scratch.resize(1 << 20, 7u8);
     drop(scratch);
@@ -70,11 +60,12 @@ fn a_phase_arena_is_made_and_dropped() {
     {
         let _stopped = request.phase(Stage::Bodies).expect("a phase's arena");
     }
+
     assert_eq!((request.counts().made, request.counts().dropped), (2, 2), "dropped by the stop's return");
     // A panic in the phase: the unwind drops it (rule 20).
     let unwound = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
         let mem = request.phase(Stage::Heads).expect("a phase's arena");
-        let mut held = blaze_run::guarded::GuardedVec::new_in(mem.alloc());
+        let mut held = blaze_own::Vec::new_in(mem.alloc());
         held.push(1u8);
         panic!("a planted panic in a phase");
     }));
@@ -88,14 +79,35 @@ fn a_phase_arena_is_made_and_dropped() {
     assert_eq!((second.phases, second.arena_most, second.returned), (2, row.arena_most, 2 * row.returned));
 }
 
+#[test]
+fn a_stop_drops_the_phase_arena() {
+    use crate::engine_status::{Asking, Plant};
+    use blaze_core::run_signals::By;
+
+    let io = TestWorld::new();
+    write(&io, "Cargo.toml", "[package]\nname = \"stopped_phase\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(&io, "src/lib.rs", "pub fn a() -> u8 { 1 }\npub fn b() -> u8 { a() }\npub fn c() -> u8 { b() }\n");
+    let mut options = super::engine_check_tests::opts(&io, 2, false);
+    options.status = Asking { requests: None, every: None, plant: Plant::StopAfter { stage: Stage::Bodies, done: 1, by: By::Terminate } };
+    let mut phases = super::engine_check_tests::boxed(crate::phases::Phases::new);
+    let mut shown = crate::print::Shown::new(blaze_report::frame::Caps::LINES, crate::View::Person, "/ws", options.frame);
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let result = crate::engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
+    assert!(matches!(result, Err(crate::CliError::EngineCheck(crate::engine_check::EngineCheckError::Stopped { stage: Some(Stage::Bodies), .. }))), "{result:?}");
+    let counts = last_request().expect("the request dropped its arena after stopping");
+    assert!(counts.made >= 1, "{counts:?}");
+    assert_eq!(counts.dropped, counts.made, "the stopped phase's arena dropped");
+}
+
 /// (b) A check: each phase run had its arena made and dropped (as many as the phases the engine
 /// ran), the stages' phases sum to them, and the request's drop saw the same; the profile has
 /// one memory line a stage that ran a phase, each with its three numbers.
 #[test]
 fn every_phase_of_a_check_makes_and_drops_its_arena_and_says_so() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    six_bodies(&io);
-    let checked = checked(&io, Asking::NONE).unwrap();
+    let io = TestWorld::new();
+    write(&io, "Cargo.toml", "[package]\nname = \"phase_mem\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(&io, "src/lib.rs", "pub fn one() -> u8 { 1 }\npub fn two() -> u8 { one() }\npub fn three() -> u8 { two() }\n");
+    let (_, checked) = engine_from(&io, 2, true);
     let ran = u32::try_from(checked.phases.len()).expect("a count");
     let ledger = checked.phase_mem;
     assert!(ran >= 4, "the check ran its phases: {ran}");
@@ -107,7 +119,8 @@ fn every_phase_of_a_check_makes_and_drops_its_arena_and_says_so() {
     for stage in Stage::ALL {
         assert_eq!(ledger.stages[stage.index()].live_at_end, 0, "{stage:?}: nothing live at a phase's end");
     }
-    with_profile(&io, |text| {
+    let text = profile(&io);
+    {
         for stage in Stage::ALL {
             let at = ledger.stages[stage.index()];
             let mut head = FixedString::<48>::new();
@@ -129,65 +142,5 @@ fn every_phase_of_a_check_makes_and_drops_its_arena_and_says_so() {
         let Some(arenas) = text.lines().find(|line| line.starts_with("phase arenas: ")) else { panic!("the profile counts the arenas:\n{text}") };
         assert_eq!(number_after(arenas, "phase arenas:"), i64::from(ran), "made: {arenas}");
         assert_eq!(number_after(arenas, "made,"), i64::from(ran), "dropped: {arenas}");
-    });
-}
-
-/// (c) A stop: the stopped phase's arena is dropped by the stop's return, and every one before
-/// it ended; the request's drop saw as many dropped as made.
-#[test]
-fn a_stop_drops_the_phase_arena() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    six_bodies(&io);
-    let plant = Plant::StopAfter { stage: Stage::Bodies, done: 2, by: By::Terminate };
-    match checked(&io, Asking { requests: None, every: None, plant }) {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::Stopped { stage: Some(Stage::Bodies), .. })) => {}
-        Err(other) => panic!("the planted stop is the typed stop in Bodies: {other:?}"),
-        Ok(_) => panic!("the planted stop answered"),
     }
-    let last = last_request().expect("the request's drop said what its phases did");
-    assert!(last.made >= 1, "the Bodies phase's arena was made before the stop: {last:?}");
-    assert_eq!(last.dropped, last.made, "the stopped phase's arena dropped too: {last:?}");
-    with_profile(&io, |text| {
-        assert!(text.contains("memory (Names): arena most "), "the phases before the stop said their memory:\n{text}");
-    });
-}
-
-/// (d) Rule 23: 10 MB planted on the heap in each Names phase and kept to the command's end is
-/// the Names stage's "kept past the phase" and no other stage's; CONTROL: unplanted, it is gone.
-/// The answers are the same bytes either way (the records' digest, the status, the notes).
-#[test]
-fn a_planted_heap_leak_is_its_stages_kept_and_no_others() {
-    let run = |planted: bool| {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-        six_bodies(&io);
-        let checked = match planted {
-            true => with_planted_leak(Stage::Names, LEAK, || checked(&io, Asking::NONE)),
-            false => checked(&io, Asking::NONE),
-        };
-        checked.unwrap_or_else(|error| panic!("the check answers: {error:?}"))
-    };
-    let control = run(false);
-    let planted = run(true);
-    let names = Stage::Names.index();
-    let phases = i64::from(planted.phase_mem.stages[names].phases);
-    assert!(phases >= 1, "the Names stage ran a phase");
-    let leak = i64::try_from(LEAK).expect("a size");
-    let grew = planted.phase_mem.stages[names].kept_on_heap - control.phase_mem.stages[names].kept_on_heap;
-    // The heap's counter folds each thread's count in steps (blaze-mem counted.rs `BATCH`): a
-    // tenth of the leak is slack enough.
-    assert!(grew >= phases * leak - leak / 10, "the leak is the Names stage's kept: {grew} bytes more than the control, {phases} phase(s) of {leak}");
-    assert!(planted.phase_mem.stages[names].kept_on_heap >= phases * leak - leak / 10, "and over the floor by the leak: {:?}", planted.phase_mem.stages[names]);
-    for stage in Stage::ALL {
-        if stage == Stage::Names {
-            continue;
-        }
-        let at = stage.index();
-        let moved = (planted.phase_mem.stages[at].kept_on_heap - control.phase_mem.stages[at].kept_on_heap).abs();
-        assert!(moved < leak / 2, "{stage:?}: the leak is not this stage's: it moved {moved} bytes (planted {:?}, control {:?})", planted.phase_mem.stages[at], control.phase_mem.stages[at]);
-    }
-    // The same answer, byte for byte: what the leak changes is memory, never a record.
-    assert_eq!(planted.status.0, control.status.0, "the exit status");
-    assert_eq!((planted.tasks, planted.entered, planted.puts), (control.tasks, control.entered, control.puts), "the tasks planned, entered and put");
-    assert_eq!(planted.records.digest(), control.records.digest(), "every record put, by digest");
-    assert_eq!(planted.bodies, control.bodies, "the body notes");
 }

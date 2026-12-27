@@ -9,8 +9,8 @@
 //! task/lower.rs `make_key` clears in every names-record key). The body's own store lowers it now.
 //! A child of main.rs's tests, beside engine_check_tests.rs, whose helpers it uses.
 
-use super::{Io, Limits, MANIFEST, SimWorld, engine_check, stdout, write};
-use super::engine_check_tests::{engine_opts, error_lines, opts};
+use super::{MANIFEST, engine_check};
+use super::engine_check_tests::{TestWorld, engine_opts, error_lines, opts, stdout_world as stdout, write_world as write};
 use blaze_ladder::front2::tables::seeds::BodyLocals;
 
 /// A macro that writes a fn whose body declares a struct, its inherent impl and an impl of the
@@ -24,7 +24,7 @@ const LOCALS_WRONG: &str = "pub trait Tr {\n    fn get(&self) -> u8;\n}\n\nmacro
 
 /// One fresh request on `workers` with a body's own items made `locals`' way: what it printed
 /// and its counts. Its text is the existing helpers' (`stdout`, `engine_opts`).
-fn run(io: &Io, workers: u32, locals: BodyLocals) -> (std::string::String, engine_check::Checked) {
+fn run(io: &TestWorld, workers: u32, locals: BodyLocals) -> (std::string::String, engine_check::Checked) {
     let mut opts = opts(io, workers, true);
     opts.body_locals = locals;
     let before = stdout(io).len();
@@ -40,7 +40,7 @@ fn run(io: &Io, workers: u32, locals: BodyLocals) -> (std::string::String, engin
 fn engine_check_makes_a_bodys_own_items_in_its_own_store() {
     for (text, wrong) in [(LOCALS, false), (LOCALS_WRONG, true)] {
         for workers in [1, 4] {
-            let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+            let io = TestWorld::new();
             write(&io, "Cargo.toml", MANIFEST);
             write(&io, "src/lib.rs", text);
             let (said, checked) = run(&io, workers, BodyLocals::Lowered);
@@ -57,7 +57,7 @@ fn engine_check_makes_a_bodys_own_items_in_its_own_store() {
             // the wrong variant where the engine finds the one error: status 1): the old path was
             // no oracle (rule 7) and went on 2026-11-19.
             if wrong {
-                assert_eq!(checked.status.0, 1, "the wrong local fn's error fails the check (wrong {wrong}, {workers} worker(s)):\n{said}");
+                assert_eq!(checked.status, 1, "the wrong local fn's error fails the check (wrong {wrong}, {workers} worker(s)):\n{said}");
             }
             assert_eq!(error_lines(&said).len(), usize::from(wrong), "the wrong local fn's one error and nothing else (wrong {wrong}, {workers} worker(s)):\n{said}");
             // NOT asserted: "types checked whole". The engine prints `NOT checked: types` when any
@@ -78,7 +78,7 @@ fn engine_check_makes_a_bodys_own_items_in_its_own_store() {
 #[test]
 #[ignore = "OPEN (2026-11-17): the plant does NOT reproduce the failure on this fixture: with `BodyLocals::AskTheRequest` both bodies still check (the first run printed only the fixture's two `borrows not checked` notes, 0 refused), so this fixture's body-declared items never reach the stretch's freezer the way clap's and serde's did (`the names library holds no text of an item it needs`); until a fixture reproduces it, the fix is judged by the real run of those two projects alone"]
 fn engine_check_refuses_a_bodys_own_items_asked_of_the_request() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", LOCALS);
     let (said, planted) = run(&io, 2, BodyLocals::AskTheRequest);

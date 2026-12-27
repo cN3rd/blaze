@@ -10,7 +10,7 @@ use blaze_cli_core::status::{
     ActiveGroupRef, ActiveItemRef, Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind,
 };
 use blaze_typeck::ItemKey;
-use bstd::clock::{Clock, Instant};
+use std::time::Instant;
 
 use super::sched::MAX_WORKERS;
 use crate::engine_status::{Label, SlotHandle};
@@ -219,8 +219,8 @@ pub(crate) struct ProgressReporter<'a> {
 }
 
 impl<'a> ProgressReporter<'a> {
-    pub(crate) fn new(progress: WalkProgress<'a>, clock: &Clock) -> Self {
-        Self { progress, started: clock.now(), last_emit_ms: None }
+    pub(crate) fn new(progress: WalkProgress<'a>) -> Self {
+        Self { progress, started: Instant::now(), last_emit_ms: None }
     }
 
     #[inline]
@@ -229,13 +229,12 @@ impl<'a> ProgressReporter<'a> {
     }
 
     #[inline]
-    pub(crate) fn now_ms(&self, clock: &Clock) -> u64 {
-        elapsed_ms_since(self.started, clock)
+    pub(crate) fn now_ms(&self) -> u64 {
+        elapsed_ms_since(self.started)
     }
 
     pub(crate) fn maybe_report(
         &mut self,
-        clock: &Clock,
         slots: &ActiveWorkerSlots,
         done: usize,
         total: usize,
@@ -245,7 +244,7 @@ impl<'a> ProgressReporter<'a> {
         if !self.is_active() {
             return;
         }
-        let now_ms = self.now_ms(clock);
+        let now_ms = self.now_ms();
         self.maybe_report_at(now_ms, slots, done, total, in_flight, format_row);
     }
 
@@ -363,8 +362,8 @@ impl<'a> ProgressReporter<'a> {
 }
 
 #[inline]
-fn elapsed_ms_since(started: Instant, clock: &Clock) -> u64 {
-    u64::try_from(clock.now().since(started).unwrap_or_default().as_millis()).unwrap_or(u64::MAX)
+fn elapsed_ms_since(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]
@@ -460,11 +459,8 @@ mod tests {
         slots.begin(0, 7, 100);
         slots.begin(1, 3, 20); // slower -> should be picked for Slot label
 
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(1, bstd::io::Limits::USUAL));
-        let clock = io.need_clock().expect("clock");
         let reporter = ProgressReporter::new(
             WalkProgress::Slot { handle, prefix: "serde_derive", phase: "compiling" },
-            &clock,
         );
         reporter.report_at(250, &slots, 42, 318, 2, |row, out| {
             let name = if row == 3 { "deserialize_struct" } else { "helper" };
@@ -513,8 +509,6 @@ mod tests {
     fn walk_progress_screen_emits_top_three_with_extra_and_throttles_to_run_every_ms() {
         let shared = heap().shared();
         let watch = CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(1, bstd::io::Limits::USUAL));
-        let clock = io.need_clock().expect("clock");
         let slots = ActiveWorkerSlots::new_in(5, true, shared);
         slots.begin(0, 0, 0);
         slots.begin(1, 1, 10);
@@ -524,7 +518,6 @@ mod tests {
 
         let mut reporter = ProgressReporter::new(
             WalkProgress::Screen { watch: &watch, verb: "building", hint: "compiling", bin: "rg" },
-            &clock,
         );
         assert!(reporter.is_active());
 
@@ -562,7 +555,6 @@ mod tests {
         let silent = CaptureWatch { want_paths: false, events: RefCell::new(std::vec::Vec::new()) };
         let mut silent_rep = ProgressReporter::new(
             WalkProgress::Screen { watch: &silent, verb: "building", hint: "compiling", bin: "rg" },
-            &clock,
         );
         assert!(!silent_rep.is_active());
         silent_rep.maybe_report_at(200, &slots, 20, 100, 5, |_, _| {});
@@ -572,8 +564,6 @@ mod tests {
     #[test]
     fn walk_progress_screen_caps_in_flight_to_worker_slots_capacity() {
         let shared = heap().shared();
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(2, bstd::io::Limits::USUAL));
-        let clock = io.need_clock().expect("clock");
 
         // 4-vCPU Linux runner: 3 walk workers with PER_WORKER_IN_FLIGHT = 4 -> 12 in-flight jobs
         // must report at most 3 active workers (never 12).
@@ -583,7 +573,6 @@ mod tests {
         slots_linux.begin(1, 2, 0);
         let mut rep_linux = ProgressReporter::new(
             WalkProgress::Screen { watch: &watch_linux, verb: "compiling", hint: "lowering", bin: "blaze" },
-            &clock,
         );
         rep_linux.maybe_report_at(100, &slots_linux, 10, 100, 12, |row, out| {
             let _ = write!(out, "fn_{row}");
@@ -597,7 +586,6 @@ mod tests {
         slots_mac.begin(0, 1, 0);
         let mut rep_mac = ProgressReporter::new(
             WalkProgress::Screen { watch: &watch_mac, verb: "compiling", hint: "lowering", bin: "blaze" },
-            &clock,
         );
         rep_mac.maybe_report_at(100, &slots_mac, 5, 100, 8, |row, out| {
             let _ = write!(out, "fn_{row}");

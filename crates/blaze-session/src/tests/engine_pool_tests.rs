@@ -5,9 +5,8 @@
 //!
 //! The simulation runs the pool's own sans-IO core: [`Schedule::plan`], [`Claims`] and
 //! [`in_chunk_order`], with the workers' time a model (a worker free at the earliest time claims
-//! next) in place of bstd's threads.
+//! next) in place of real threads.
 
-use bstd::int::Int as _;
 use std::alloc::Global;
 
 use blaze_own::Vec;
@@ -69,7 +68,7 @@ fn simulate<S: Schedule>(costs: &[u64], workers: usize) -> (u64, u64) {
         free[worker] = at + costs[range].iter().sum::<u64>();
     }
     let wall = free.iter().copied().max().unwrap_or(0);
-    (wall, workers.widen_to::<u64>() * wall - costs.iter().sum::<u64>())
+    (wall, u64::try_from(workers).expect("workers fit in u64") * wall - costs.iter().sum::<u64>())
 }
 
 /// One task of 100 units first among 1,023 of one unit, on eight workers: the floor is the

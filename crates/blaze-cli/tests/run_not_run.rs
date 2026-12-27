@@ -20,7 +20,6 @@
 //!
 //! Expected (filter run_not_run): "test blaze-cli: exit 0; 1 passed, 0 failed".
 
-
 pub mod support;
 
 use std::process::Command;
@@ -58,7 +57,59 @@ fn run_not_run_a_missing_main_exits_125() -> std::io::Result<()> {
     let output = run_with_deadline(command, module_path!(), DEADLINE);
     let said = String::from_utf8_lossy(&output.stderr);
     assert_exited_code(output.status.code(), NOT_RUN, &said);
-    assert!(said.lines().any(|line| line.starts_with("error: ")), "an `error: ` line names why nothing ran:\n{said}");
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "standard output is the program's alone, and nothing ran");
+    assert!(
+        said.lines().any(|line| line.starts_with("error: ")),
+        "an `error: ` line names why nothing ran:\n{said}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "",
+        "standard output is the program's alone, and nothing ran"
+    );
     Ok(())
+}
+
+#[test]
+fn invalid_inline_specs_respect_plain_terminals_and_program_exit_codes() {
+    for sub in ["run", "test", "build", "check"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_blaze"));
+        command.args([sub, "{"]).env("BLAZE_UI", "plain");
+        let output = run_with_deadline(command, module_path!(), DEADLINE);
+        assert_exited_code(
+            output.status.code(),
+            if matches!(sub, "run" | "test") { 125 } else { 1 },
+            sub,
+        );
+        let text = String::from_utf8(output.stderr).expect("UTF-8 diagnostics");
+        assert!(
+            text.starts_with("error: invalid ") && !text.contains('\x1b') && !text.contains('╭'),
+            "{text}"
+        );
+        assert!(text.contains("Pass a valid JSON spec"), "{text}");
+        if sub == "run" {
+            assert!(text.contains("blaze run -p demo --bin app -- --help"));
+        }
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn program_errors_use_the_stderr_view_and_ignore_guest_options() {
+    let run = |view: &str, color: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_blaze"));
+        command
+            .args(["run", view, color, "./nonexistent", "--", "--view=person"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .env("HOME", concat!(env!("CARGO_MANIFEST_DIR"), "/nonexistent-home"));
+        let output = run_with_deadline(command, module_path!(), DEADLINE);
+        assert_exited_code(output.status.code(), 1, view);
+        assert!(output.stdout.is_empty());
+        String::from_utf8(output.stderr).expect("UTF-8 stderr")
+    };
+    let json = run("--view=json", "--color=always");
+    assert!(json.starts_with("{\"refused\":") && json.lines().count() == 1, "{json}");
+    let agent = run("--view=agent", "--color=always");
+    assert!(agent.contains("error:") && !agent.contains('\x1b') && !agent.contains('╭'), "{agent}");
+    let person = run("--view=person", "--color=always");
+    assert!(person.contains('\x1b') && !person.contains('`'), "{person}");
 }

@@ -2,7 +2,7 @@
 //! each path package is placed at its own member's directory. A child of main.rs's tests: its
 //! helpers are theirs.
 
-use super::{Io, Limits, SimWorld, check, stdout, write};
+use super::{check, write};
 
 /// A virtual workspace of two members, `a` and `b`, each with its own `src/lib.rs` (different
 /// text: a reading of every member's files from the root, or of one member's from another's
@@ -17,14 +17,15 @@ use super::{Io, Limits, SimWorld, check, stdout, write};
 /// first's line; this test is about the members' placement, not that bug.
 #[test]
 fn two_members_each_read_under_its_own_directory() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
-    write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
-    write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n");
-    write(&io, "b/src/lib.rs", "use a::g;\nuse a::f;\npub fn h() -> u8 {\n    f()\n}\n");
-    let checked = check(&io);
-    let out = stdout(&io);
+    let checkout = tempfile::tempdir_in(".").expect("test checkout");
+    let root = &checkout.path().join("ws");
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
+    write(root, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(root, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
+    write(root, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n");
+    write(root, "b/src/lib.rs", "use a::g;\nuse a::f;\npub fn h() -> u8 {\n    f()\n}\n");
+    let checked = check(root);
+    let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert!(!out.contains("names not resolved"), "the names world is made for two members:\n{out}");
     assert!(!out.contains("no `f` in `a`"), "`a::f` is declared in a/src/lib.rs:\n{out}");

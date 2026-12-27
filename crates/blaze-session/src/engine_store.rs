@@ -12,8 +12,7 @@
 use blaze_drive::{Finding, Key, Name, Part, PathOf, Tool};
 use blaze_engine::{STAGES, Stage, Tools};
 use blaze_ids::ContentId;
-use bstd::cx::Cx;
-use bstd::int::Int as _;
+use blaze_int::Int as _;
 
 use crate::CliError;
 use crate::store::{CommandStore, Store};
@@ -149,7 +148,7 @@ impl<'r> Listing<'r> {
 /// Expansion and D189 readers use independent snapshots. Their owner and reach
 /// index can wait for final publication.
 pub(crate) fn children<A: core::alloc::Allocator + Copy>(
-    cx: &Cx, store: &mut dyn Store<'_>, put: &Put<'_>, parts: &[&[u8]], stage: Stage,
+    store: &mut dyn Store<'_>, put: &Put<'_>, parts: &[&[u8]], stage: Stage,
     ledger: &mut Ledger, alloc: A,
 ) -> Result<std::vec::Vec<Key, A>, CliError> {
     // Strict bottom-up Merkle commit order: write every child expansion record and D189
@@ -168,7 +167,7 @@ pub(crate) fn children<A: core::alloc::Allocator + Copy>(
                     continue;
                 }
                 let key = Key(*key);
-                let put = store.put_record(cx, key, blaze_keyed::kind::ReservedTag::Expansion.tag(), parts, bytes)?;
+                let put = store.put_record(key, blaze_keyed::kind::ReservedTag::Expansion.tag(), parts, bytes)?;
                 written += u32::from(put == blaze_keyed::store::Put::Written);
                 ledger.put_extra(stage, key, bytes, put);
                 beside.push(key);
@@ -180,7 +179,7 @@ pub(crate) fn children<A: core::alloc::Allocator + Copy>(
             let mut held = 0usize;
             for (key, bytes) in put.sidecars.iter() {
                 let key = Key(*key);
-                let put = store.put_record(cx, key, blaze_keyed::kind::ReservedTag::Expansion.tag(), parts, bytes)?;
+                let put = store.put_record(key, blaze_keyed::kind::ReservedTag::Expansion.tag(), parts, bytes)?;
                 ledger.put_sidecar(stage, key, bytes, put);
                 held += bytes.len();
                 beside.push(key);
@@ -193,8 +192,7 @@ pub(crate) fn children<A: core::alloc::Allocator + Copy>(
 
 /// Puts every record in key order, borrowing a prepared header or building one in `alloc`.
 /// Counts each put in `ledger` under `stage` and returns the number of records.
-pub(crate) fn put_all(cx: &Cx, store: &mut CommandStore<'_, '_, impl blaze_core::Driver>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger, alloc: blaze_own::Alloc<'_>) -> Result<u32, CliError> {
-    let cx = cx.span("engine: a phase's records put");
+pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger, alloc: blaze_own::Alloc<'_>) -> Result<u32, CliError> {
     puts.sort_unstable_by_key(|put| put.key);
     let mut workspace = if stage == Stage::Units {
         puts.iter().find(|put| put.name == Name::units()).map(|put| put.key)
@@ -206,7 +204,7 @@ pub(crate) fn put_all(cx: &Cx, store: &mut CommandStore<'_, '_, impl blaze_core:
         if put.name.kind == blaze_drive::Kind::Units && put.name != Name::units() {
             // The root publishes every member slice, even when only some member rows enter.
             if workspace != Some(put.key) {
-                if !store.contains(&cx, put.key)? {
+                if !store.contains(put.key)? {
                     return Err(CliError::Text { what: "a member's Units task names a missing packed workspace record" });
                 }
                 workspace = Some(put.key);
@@ -241,19 +239,19 @@ pub(crate) fn put_all(cx: &Cx, store: &mut CommandStore<'_, '_, impl blaze_core:
             }
         };
         let parts = [head, put.payload];
-        let mut beside = children(&cx, store, put, &parts, stage, ledger, alloc)?;
+        let mut beside = children(store, put, &parts, stage, ledger, alloc)?;
         ledger.put(stage, put.key, &parts, put.payload.len());
         if matches!(stage, Stage::Units | Stage::Outlines | Stage::Names | Stage::Heads) {
-            store.put_head_parts(&cx, put.key, &parts)?;
+            store.put_head_parts(put.key, &parts)?;
         } else {
-            store.put_parts(&cx, put.key, &parts)?;
+            store.put_parts(put.key, &parts)?;
         }
         // Their keys filed beside their owner after both children and owner are in the store:
         // a root naming the owner keeps them (store.rs `CommandStore::pin_through`).
         if !beside.is_empty() {
             beside.sort_unstable();
             beside.dedup();
-            store.index_beside(&cx, put.key, &beside)?;
+            store.index_beside(put.key, &beside)?;
         }
         count = count.saturating_add(1);
     }

@@ -70,7 +70,6 @@ blaze-solve	25	0	0	219
 blaze-sort	2	0	0	0
 blaze-sql	0	0	14	115
 blaze-sqlite	2	1	0	14
-blaze-std	35	0	77	391
 blaze-surface	2	0	0	1
 blaze-swiss	1	0	0	0
 blaze-sys	8	0	0	0

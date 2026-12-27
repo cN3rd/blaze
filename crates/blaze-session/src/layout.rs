@@ -269,7 +269,7 @@ mod tests {
             std::format!("{blaze}/{}", crate::scripts::MODULE_LISTING),
             std::format!("{v2}/{}", blaze_build_script::outputs::FILE_AREA),
             std::format!("{blaze}/{}", crate::roster::ROSTER),
-            std::format!("{blaze}/{}", crate::journal_wire::helper::SOCKET_FOLDER),
+            std::format!("{blaze}/{}", blaze_cli_journal::journal_wire::helper::SOCKET_FOLDER),
             std::format!("{blaze}/{}", crate::store::OLD_HOME[0]),
             std::format!("{blaze}/{}", crate::store::OLD_HOME[1]),
         ];
@@ -298,7 +298,7 @@ mod tests {
         }
         assert_eq!(of(Scope::Checkout).map(|row| row.path).collect::<std::vec::Vec<_>>(), [crate::clean::CHECKOUT_STATE]);
         assert_eq!(of(Scope::Store).map(|row| row.path).collect::<std::vec::Vec<_>>(), [crate::clean::HOME_STORE]);
-        let journal = row_of(Place::Home, &std::format!("{blaze}/{}/0123456789abcdef.sock", crate::journal_wire::helper::SOCKET_FOLDER));
+        let journal = row_of(Place::Home, &std::format!("{blaze}/{}/0123456789abcdef.sock", blaze_cli_journal::journal_wire::helper::SOCKET_FOLDER));
         assert_eq!(journal.map(|row| row.scope), Some(Scope::Kept(Why::LiveHelper)), "a live helper's socket would be removed");
         for row in LAYOUT.iter() {
             std::println!("{:?} {} {:?} rebuildable={}: {}", row.place, row.path, row.scope, row.rebuildable, row.holds);

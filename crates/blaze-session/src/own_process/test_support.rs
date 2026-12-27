@@ -4,7 +4,9 @@ use blaze_ladder::body_ids::{BodyId, Make, Read, RowKind};
 use blaze_ladder::run::RunError as LadderRunError;
 use blaze_ladder::run::special::{EntryLine, SpecialMade, StartHead};
 use blaze_mem::ArenaLocal;
-use bstd::procs::Scripted;
+use blaze_core::run_signals::Scripted;
+use std::io::{Read as _, Write as _};
+use std::os::fd::FromRawFd as _;
 
 use super::{
     Alloc, BodyIds, Bounds, Builder, ByHash, CapVec, CasKey, Chosen, CodeStore, CodeSymbol, CompileDone,
@@ -16,6 +18,129 @@ use super::{
 use crate::code_pool::compile_blzlir_to_opt_in;
 use crate::run_ids::{Checked, NotRunnable, Runnable};
 use crate::run_parent::{Gate, Start};
+
+pub(super) enum Action<'a> {
+    Send { after: Duration, message: &'a [u8] },
+    Await { answers: u32 },
+    Exit { after: Duration, status: i32 },
+}
+
+pub(super) struct ScriptChild {
+    _dir: tempfile::TempDir,
+    answers: std::path::PathBuf,
+}
+
+impl ScriptChild {
+    pub(super) fn spawn(actions: &[Action<'_>]) -> (super::LinkedChild, blaze_core::linked::channel::Channel, Self) {
+        use blaze_core::linked::channel;
+        use blaze_core::linked::run::{self, ParentDeath, RunLink, Streams};
+
+        let root = std::env::current_dir().expect("current directory");
+        let dir = tempfile::Builder::new().prefix("own-process-child-").tempdir_in(root).expect("child fixture");
+        let script = dir.path().join("script");
+        let answers = dir.path().join("answers");
+        let mut file = std::fs::File::create(&script).expect("script");
+        for action in actions {
+            match action {
+                Action::Send { after, message } => {
+                    file.write_all(&[1]).expect("action");
+                    file.write_all(&u64::try_from(after.as_millis()).expect("delay").to_le_bytes()).expect("delay");
+                    file.write_all(&u32::try_from(message.len()).expect("message length").to_le_bytes()).expect("length");
+                    file.write_all(message).expect("message");
+                }
+                Action::Await { answers } => {
+                    file.write_all(&[2]).expect("action");
+                    file.write_all(&answers.to_le_bytes()).expect("answers");
+                }
+                Action::Exit { after, status } => {
+                    file.write_all(&[3]).expect("action");
+                    file.write_all(&u64::try_from(after.as_millis()).expect("delay").to_le_bytes()).expect("delay");
+                    file.write_all(&status.to_le_bytes()).expect("status");
+                }
+            }
+        }
+        drop(file);
+        let (channel, end) = channel::pair().expect("linked channel");
+        let command = blaze_core::Command {
+            program: std::env::current_exe().expect("test executable"),
+            args: ["--exact", "own_process::test_support::script_child_entry", "--nocapture"].into_iter().map(Into::into).collect(),
+            env: vec![
+                ("BLAZE_TEST_CHILD_SCRIPT".into(), script.into_os_string()),
+                ("BLAZE_TEST_CHILD_ANSWERS".into(), answers.clone().into_os_string()),
+            ],
+            dir: dir.path().to_path_buf(),
+            stdin: vec![],
+            sandbox: blaze_core::Sandbox::Off,
+            memory: None,
+        };
+        let streams = Streams { stdin: run::Input::Null, stdout: run::Output::Null, stderr: run::Output::Inherit };
+        let link = RunLink {
+            inherit: &[(end.fd(), channel::CHILD_FD)],
+            streams,
+            arg0: None,
+            own_group: false,
+            parent_death: ParentDeath::STRONGEST,
+        };
+        let child = run::start_run(&command, &link).expect("spawn scripted process").child;
+        drop(end);
+        (child, channel, Self { _dir: dir, answers })
+    }
+
+    pub(super) fn answers(&self) -> u32 {
+        std::fs::read_to_string(&self.answers).expect("child reply count").parse().expect("reply count")
+    }
+}
+
+#[test]
+#[expect(unsafe_code, reason = "the linked spawn transfers sole ownership of fd 3 to the child")]
+fn script_child_entry() {
+    let Ok(script) = std::env::var("BLAZE_TEST_CHILD_SCRIPT") else { return };
+    let answers = std::env::var("BLAZE_TEST_CHILD_ANSWERS").expect("answers path");
+    let mut script = std::fs::File::open(&script).unwrap_or_else(|error| panic!("open child script {script}: {error}"));
+    // The linked spawn gives this test process sole ownership of fd 3.
+    let mut link = unsafe { std::os::unix::net::UnixStream::from_raw_fd(3) };
+    link.set_read_timeout(Some(std::time::Duration::from_secs(15))).expect("read timeout");
+    let mut received = 0u32;
+    loop {
+        let mut op = [0u8; 1];
+        if script.read(&mut op).expect("read action") == 0 {
+            break;
+        }
+        match op[0] {
+            1 => {
+                let mut delay = [0u8; 8];
+                let mut size = [0u8; 4];
+                script.read_exact(&mut delay).expect("read delay");
+                script.read_exact(&mut size).expect("read size");
+                std::thread::sleep(Duration::from_millis(u64::from_le_bytes(delay)));
+                let mut message = vec![0u8; u32::from_le_bytes(size) as usize];
+                script.read_exact(&mut message).expect("read message");
+                link.write_all(&message).expect("send child request");
+            }
+            2 => {
+                let mut target = [0u8; 4];
+                script.read_exact(&mut target).expect("read target");
+                while received < u32::from_le_bytes(target) {
+                    let mut size = [0u8; 4];
+                    link.read_exact(&mut size).expect("receive parent reply length");
+                    let mut message = vec![0u8; u32::from_be_bytes(size) as usize];
+                    link.read_exact(&mut message).expect("receive parent reply");
+                    received += 1;
+                }
+                std::fs::write(&answers, received.to_string()).expect("save reply count");
+            }
+            3 => {
+                let mut delay = [0u8; 8];
+                let mut status = [0u8; 4];
+                script.read_exact(&mut delay).expect("read delay");
+                script.read_exact(&mut status).expect("read status");
+                std::thread::sleep(Duration::from_millis(u64::from_le_bytes(delay)));
+                std::process::exit(i32::from_le_bytes(status));
+            }
+            _ => panic!("unknown child script action"),
+        }
+    }
+}
 
 pub(super) fn name_of(item: u128) -> [u8; 20] {
     let mut name = [0; 20];
@@ -211,7 +336,7 @@ pub(super) fn finish_tier_up<'t>(
         TierUpDispatch::LowerAndOptimize { slot, job } => (slot, job.symbol, job.base_key, lower(job.symbol)),
     };
     let compiled = lir.and_then(|bytes| {
-        let mut frame = Frame::new(bstd::mem::Tag::Other).expect("worker frame");
+        let mut frame = Frame::new(blaze_mem::Tag::Other).expect("worker frame");
         compile_blzlir_to_opt_in(bytes, machine, &mut frame, arena)
     });
     Some(TierUpOutcome { worker, slot, symbol, base_key, compiled, built_lir: None, inlined_callees: &[], cancelled: false })

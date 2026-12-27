@@ -3,7 +3,6 @@
 use crate::source_scan::{MainScan, significant_tokens};
 use blaze_own::Alloc;
 use blaze_own::cap::String;
-use bstd::safety::Depth;
 use core::iter::Peekable;
 
 pub fn scan_block_comment(bytes: &[u8], start: usize, mut line: u32) -> (usize, u32) {
@@ -244,7 +243,7 @@ enum CfgVal {
 /// Unresolved cfg atoms stay unknown under negation. Parse and depth failures return None.
 fn cfg_predicate<'s>(
     tokens: &mut Peekable<impl Iterator<Item = &'s str>>,
-    depth: Depth<64>,
+    depth: u8,
 ) -> Option<CfgVal> {
     use CfgVal::{False, True, Unknown};
 
@@ -265,7 +264,7 @@ fn cfg_predicate<'s>(
         skip_meta_item(tokens)?;
         return Some(Unknown);
     }
-    let Ok(child) = depth.descend() else { return None };
+    let child = depth.checked_add(1).filter(|depth| *depth <= 64)?;
     if op == "not" {
         let value = cfg_predicate(tokens, child)?;
         let _ = tokens.next_if_eq(&",");
@@ -297,14 +296,14 @@ fn cfg_predicate<'s>(
 fn attribute_body<'s>(
     tokens: &mut Peekable<impl Iterator<Item = &'s str>>,
     name: &str,
-    depth: Depth<64>,
+    depth: u8,
 ) -> Option<bool> {
     if tokens.next_if_eq(&name).is_some() {
         if matches!(tokens.peek().copied(), None | Some("," | ")")) {
             return Some(true);
         }
     } else if tokens.next_if_eq(&"cfg_attr").is_some() && tokens.next_if_eq(&"(").is_some() {
-        let Ok(child) = depth.descend() else { return None };
+        let child = depth.checked_add(1).filter(|depth| *depth <= 64)?;
         let eval = cfg_predicate(tokens, child)?;
         let active = matches!(eval, CfgVal::True);
         let mut found = false;
@@ -326,7 +325,7 @@ fn contains_crate_attr(code: &str, name: &str) -> bool {
     while let Some((_, range)) = next_crate_attr(&mut tokens) {
         let Some(body) = code.get(range) else { return false };
         let mut inner = significant_tokens(body).map(|token| token.3).peekable();
-        if attribute_body(&mut inner, name, Depth::root()) == Some(true) && inner.next().is_none() {
+        if attribute_body(&mut inner, name, 0) == Some(true) && inner.next().is_none() {
             return true;
         }
     }

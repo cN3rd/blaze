@@ -206,17 +206,20 @@ impl Records<'static> for Folder {
     }
 }
 
-fn main() -> bstd::entry::Exit {
-    bstd::entry::run_with(bstd::entry::Os::process(), run_tempo_scripts)
+fn main() -> std::process::ExitCode {
+    match run_tempo_scripts() {
+        Ok(code) => std::process::ExitCode::from(code),
+        Err(error) => { eprintln!("{error}"); std::process::ExitCode::FAILURE }
+    }
 }
 
-fn run_tempo_scripts(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry::Status, String> {
+fn run_tempo_scripts() -> Result<u8, String> {
     let args: Vec<String> = std::env::args().collect();
     let [_, checkout, fetch_store, store, wanted @ ..] = &args[..] else {
         eprintln!(
             "usage: tempo_scripts <checkout> <blaze-fetch store> <blaze store> [native <shelf> <sdk> <fact shim>] [dependents] [export <dir>] [<package>...] (no package: every script)"
         );
-        return Ok(bstd::entry::Status(2));
+        return Ok(2);
     };
     let (native_args, wanted) = match wanted {
         [first, shelf, sdk, shim, rest @ ..] if first == "native" => (Some((shelf.as_str(), sdk.as_str(), shim.as_str())), rest),
@@ -297,13 +300,13 @@ fn run_tempo_scripts(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry:
     // `dependents`: for each package named, how many library units of the graph depend on its
     // library, directly or through others (a work list over the reversed edges).
     if dependents {
-        let mut status = bstd::entry::Status::OK;
+        let mut status = 0;
         for name in wanted {
             let mut seen = vec![false; units.len()];
             let mut work: Vec<usize> = (0..units.len()).filter(|i| units[*i].name.as_str() == name && matches!(units[*i].kind, UnitKind::Lib)).collect();
             if work.is_empty() {
                 eprintln!("{name}: no library unit in the graph");
-                status = bstd::entry::Status::FAILED;
+                status = 1;
                 continue;
             }
             while let Some(at) = work.pop() {
@@ -337,8 +340,7 @@ fn run_tempo_scripts(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry:
         Box::leak(Box::new(world))
     };
 
-    let fs_root = blaze_proc_macro::record::open_fs_root_from_io(cx, &io, "/").map_err(|e| e.to_string())?;
-    let runtime = ScriptRuntime::new(&store, blaze_own::Share::share(&fs_root)).map_err(|e| format!("the script runtime: {e}"))?;
+    let runtime = ScriptRuntime::new(&store, std::path::PathBuf::from("/")).map_err(|e| format!("the script runtime: {e}"))?;
     // `check`'s placement: C requests deferred; the bindgen class (D69's NATIVE_EVERY_MODE)
     // runs native with `native <shelf> <sdk> <fact shim>` (D112), and is refused by name
     // without it. The runner (the shim placed, the jobserver with a token for each core but the
@@ -352,7 +354,7 @@ fn run_tempo_scripts(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry:
             let workers = core::num::NonZeroU32::try_from(cores).map_err(|_| format!("too many workers: {cores}"))?;
             let owned = native_setting(shelf, sdk, &work, TARGET, alloc).map_err(|e| e.to_string())?;
             println!("native: shelf {}, SDK {} (version {}), work {}", owned.shelf.as_str(), owned.sdk.as_str(), owned.sdk_version.as_str(), owned.work.as_str());
-            Ok(NativeRunOpts { setting: owned, shim, workers, fs_root })
+            Ok(NativeRunOpts { setting: owned, shim, workers, fs_root: std::path::PathBuf::from("/") })
         }
     };
     let mut features = blaze_world::lib_features_record::FeatureMemory::new(alloc);
@@ -487,7 +489,7 @@ fn run_tempo_scripts(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry:
     if let Ok(run) = &setup.native {
         run.end().map_err(|error| format!("native: {error}"))?;
     }
-    Ok(if ran_count == asked { bstd::entry::Status::OK } else { bstd::entry::Status::FAILED })
+    Ok(if ran_count == asked { 0 } else { 1 })
 }
 
 /// `export <dir>`: the run's outputs record written as `<dir>/<name>@<version>@<side>.outputs`

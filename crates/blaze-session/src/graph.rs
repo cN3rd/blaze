@@ -28,8 +28,8 @@ use blaze_manifest::layout;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
 use blaze_own::{Alloc, Vec};
 use blaze_unit_graph::{Ask, CfgAtom, NoResolver, OutsidePatch, Package, Records, Resolver, TargetDesc};
-use bstd::cx::Cx;
-use bstd::mem::Frame;
+use blaze_mem::Frame;
+use std::path::Path;
 
 use crate::CliError;
 use crate::fetch::{FetchEnv, Lockfile};
@@ -648,7 +648,7 @@ impl<'f> Graph<'f> {
         frame: &'f Frame,
     ) -> Graph<'f> {
         let told = RustflagsTold(&target.flags);
-        let told = told.any().then(|| held_str(bstd::mem::format_in!(frame, "{told}").as_str(), frame));
+        let told = told.any().then(|| held_str(blaze_own::format_in!(frame, "{told}").as_str(), frame.arena()));
         let mut graph = Graph::new(parts, lockfile, workspace_read, target.desc, host.desc, tests, heap, frame);
         graph.told = told;
         graph
@@ -765,8 +765,7 @@ pub struct Targeted {
 /// refused). Not read yet, and so not applied: the config files of folders above the anchor and
 /// `$CARGO_HOME/config.toml`.
 pub fn rustflags_config(
-    cx: &Cx,
-    root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    root: &Path,
     workspace_dir: &str,
     stamps: &impl crate::sweep::Stamps,
     rows: &mut crate::sweep::Rows<'_>,
@@ -779,13 +778,13 @@ pub fn rustflags_config(
     let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
     let mut config = RustflagsConfig::new(alloc);
     let mut found: Option<(&str, &str)> = None;
-    let mut text = bstd::mem::Bytes::new_in(frame, "a cargo config file");
+    let mut text = std::vec::Vec::new();
     if !workspace_dir.is_empty() {
         for path in CARGO_CONFIG {
-            let candidate = bstd::mem::format_in!(frame, "{workspace_dir}/{path}");
+            let candidate = blaze_own::format_in!(frame, "{workspace_dir}/{path}");
             let candidate = candidate.into_bump_str();
-            if crate::sweep::read_manifest(cx, root, stamps, candidate, rows, &mut text)? {
-                let cargo_dir = bstd::mem::format_in!(frame, "{workspace_dir}/.cargo").into_bump_str();
+            if crate::sweep::read_manifest(root, stamps, candidate, rows, &mut text, frame)? {
+                let cargo_dir = blaze_own::format_in!(frame, "{workspace_dir}/.cargo").into_bump_str();
                 found = Some((candidate, cargo_dir));
                 break;
             }
@@ -793,7 +792,7 @@ pub fn rustflags_config(
     }
     if found.is_none() {
         for path in CARGO_CONFIG {
-            if crate::sweep::read_manifest(cx, root, stamps, path, rows, &mut text)? {
+            if crate::sweep::read_manifest(root, stamps, path, rows, &mut text, frame)? {
                 found = Some((path, ".cargo"));
                 break;
             }
@@ -806,9 +805,9 @@ pub fn rustflags_config(
         if path.starts_with('/') || path.split('/').any(|part| part == "..") {
             return Err(refused(&format_args!("{file}: its `include` of `{path}` leaves `{cargo_dir}/`, which blaze does not read")));
         }
-        let joined = bstd::mem::format_in!(frame, "{cargo_dir}/{path}");
-        let mut included = bstd::mem::Bytes::new_in(frame, "an included cargo config file");
-        if !crate::sweep::read_manifest(cx, root, stamps, joined.as_str(), rows, &mut included)? {
+        let joined = blaze_own::format_in!(frame, "{cargo_dir}/{path}");
+        let mut included = std::vec::Vec::new();
+        if !crate::sweep::read_manifest(root, stamps, joined.as_str(), rows, &mut included, frame)? {
             match include.optional {
                 true => continue,
                 false => return Err(refused(&RustflagsError::IncludeMissing { file: blaze_own::String::from_str_in(file, alloc), path: blaze_own::String::from_str_in(path, alloc) })),
@@ -827,12 +826,12 @@ pub fn rustflags_config(
 /// This build's host target as the pinned toolchain states it, for a unit of `kind`, with the
 /// rustflags cargo gives that unit (no `--target`). Delegates to [`target_of_for`].
 pub fn target_of(
-    cx: &Cx, env: &crate::fetch::FetchEnv<'_>, config: &blaze_manifest::rustflags::RustflagsConfig<'_>, program: blaze_manifest::layout::panic::ProfilePanic, kind: &blaze_unit_graph::UnitKind<'_>, frame: &Frame,
+    env: &crate::fetch::FetchEnv<'_>, config: &blaze_manifest::rustflags::RustflagsConfig<'_>, program: blaze_manifest::layout::panic::ProfilePanic, kind: &blaze_unit_graph::UnitKind<'_>, frame: &Frame,
 ) -> Result<Targeted, CliError> {
     let Some(host) = TargetTriple::host() else {
         return Err(CliError::Text { what: "this build's machine has no target triple the toolchain is cut for" });
     };
-    target_of_for(cx, env, config, program, kind, host, false, frame)
+    target_of_for(env, config, program, kind, host, false, frame)
 }
 
 /// Target `target` as the pinned toolchain states it, for a unit of `kind`, with the rustflags
@@ -842,7 +841,6 @@ pub fn target_of(
 /// toolchain list's atom; and each `--cfg` of the rustflags is added to the unit's cfg.
 #[expect(clippy::too_many_arguments, reason = "target resolution taking capabilities, config, panic profile, unit kind, runtime target triple, and frame")]
 pub(crate) fn target_of_for(
-    cx: &Cx,
     env: &crate::fetch::FetchEnv<'_>,
     config: &blaze_manifest::rustflags::RustflagsConfig<'_>,
     program: blaze_manifest::layout::panic::ProfilePanic,
@@ -855,7 +853,7 @@ pub(crate) fn target_of_for(
     let Some(home_root) = env.home_root() else {
         return Err(CliError::Text { what: "`BLAZE_HOME` and `HOME` are not set: the toolchain's shelf, which states the target's cfg, cannot be found" });
     };
-    let mut shelf = crate::toolchain::HomeShelf::open_ensured(cx, env, home_root, frame).map_err(CliError::Shelf)?;
+    let mut shelf = crate::toolchain::HomeShelf::open_ensured(env, home_root, frame).map_err(CliError::Shelf)?;
     let id = env.toolchain;
     let manifest = blaze_toolchain::shelf::open_manifest(&mut shelf, id).map_err(CliError::Toolchain)?;
     let view = blaze_toolchain::ToolchainView::open(manifest.as_ref(), id)
@@ -943,21 +941,6 @@ impl core::fmt::Display for RustflagsTold<'_, '_> {
     }
 }
 
-/// Why graph.rs drops an error on purpose ([`bstd::error::ignored`]).
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A later source record that could not be mapped, after the first was kept ([`Mapped`]).
-    AfterFirstUnmapped,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::AfterFirstUnmapped => "after-first-unmapped: the first source record the store could not map is the task's error, returned once the graph is resolved; a later one comes after the task is already refused",
-        }
-    }
-}
-
 /// The records of the `Fetch` jobs the task was handed, mapped from `<home>/.blaze/sources/` once a
 /// command and read in place (never read whole).
 struct Mapped<'s, 'f> {
@@ -1001,25 +984,24 @@ impl Records<'static> for Mapped<'_, '_> {
 
 /// One entry of the `UnitGraph` task (stateless entry point: allocates transient state in a
 /// scratch frame rather than the global heap).
-pub(crate) fn run<'f, 'b>(cx: &Cx, lockfile: &mut Lockfile<'f>, graph: &mut Graph<'f>, task: &Task<'_>, env: &FetchEnv<'_>, _frame: &'f Frame, held: &'b Frame) -> Result<Did<'b>, CliError> {
-    let scratch = Frame::new(bstd::mem::Tag::Other).map_err(|_| CliError::Text { what: "a scratch frame for the dependency graph could not be reserved" })?;
+pub(crate) fn run<'f, 'b>(lockfile: &mut Lockfile<'f>, graph: &mut Graph<'f>, task: &Task<'_>, env: &FetchEnv<'_>, _frame: &'f Frame, held: &'b Frame) -> Result<Did<'b>, CliError> {
+    let scratch = Frame::new(blaze_mem::Tag::Other).map_err(|_| CliError::Text { what: "a scratch frame for the dependency graph could not be reserved" })?;
     let erased = blaze_own::Erased::new(&scratch);
     let scratch_alloc = erased.handle();
     let mut session = match UnitGraphSession::new(&graph.inputs, lockfile.lock, PackView::open_source_put, scratch_alloc) {
         Ok(session) => session,
         Err(error) => {
-            let words = bstd::mem::format_in!(held, "the dependency graph: {error}");
-            return Ok(Did::FailedSaying(TaskFailure { name: task.name, why: Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" } }, held_str(words.as_str(), held)));
+            let words = blaze_own::format_in!(held, "the dependency graph: {error}");
+            return Ok(Did::FailedSaying(TaskFailure { name: task.name, why: Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" } }, held_str(words.as_str(), held.arena())));
         }
     };
-    run_session(cx, lockfile, graph, &mut session, task, env, held, scratch_alloc)
+    run_session(lockfile, graph, &mut session, task, env, held, scratch_alloc)
 }
 
 /// Advances an existing stateful [`UnitGraphSession`] by one discovery wave, keeping parsed
 /// manifests and git layouts alive across `Need` waves in `scratch_alloc`.
 #[expect(clippy::too_many_arguments, reason = "wave driver edge taking session, handles, and allocators")]
 pub(crate) fn run_session<'s, 'f: 's, 'b>(
-    cx: &Cx,
     lockfile: &mut Lockfile<'f>,
     graph: &mut Graph<'f>,
     session: &mut UnitGraphSession<'s, 'static, 's>,
@@ -1028,7 +1010,6 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
     held: &'b Frame,
     scratch_alloc: Alloc<'s>,
 ) -> Result<Did<'b>, CliError> {
-    let _cx = cx.span("unit graph: one level of the dependencies");
     let name = task.name;
     // A `Fetch` record holds its sources when its out is its subject (fetch_task::made); one
     // refused for good says so with another out.
@@ -1048,17 +1029,17 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
     // The machine's sources store beneath the home (fetch.rs `SOURCES`), where every `Fetch`
     // task wrote its unit's record: never the checkout. Mapped through the fetch's own
     // directory (fetch.rs `Lockfile::map_source`).
-    let mut map = |key: &ContentId| lockfile.map_source(cx, env, key);
+    let mut map = |key: &ContentId| lockfile.map_source(env, key);
     let mut unmapped = None;
     let mut records = Mapped { handed: &handed, mapped: &mut graph.mapped, map: &mut map, heap: env.heap.alloc(), error: &mut unmapped };
     let unheld = Unheld { failed: &failed, refused: &refused };
     let entry = session.step_encoded(&mut records, unheld, env.heap.alloc());
     if let Some(error) = unmapped {
-        let words = bstd::mem::format_in!(held, "a fetched source record could not be mapped: {error}");
+        let words = blaze_own::format_in!(held, "a fetched source record could not be mapped: {error}");
         drop(error);
         return Ok(Did::Hole(
             TaskFailure { name, why: Why::Refused { what: "the dependency graph: a source record could not be mapped (the store's fault); the next command asks again", rule: "graph.rs" } },
-            held_str(words.as_str(), held),
+            held_str(words.as_str(), held.arena()),
         ));
     }
     match entry {
@@ -1071,8 +1052,8 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
             Ok(Did::Need(wants))
         }
         Ok(SessionEntry::NotFetched { count }) => {
-            let words = bstd::mem::format_in!(held, "the dependency graph is not kept: {count} of the packages it reaches were not fetched this command; the next command asks again");
-            Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "the dependency graph: sources not fetched", rule: "unit_graph_task" } }, held_str(words.as_str(), held)))
+            let words = blaze_own::format_in!(held, "the dependency graph is not kept: {count} of the packages it reaches were not fetched this command; the next command asks again");
+            Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "the dependency graph: sources not fetched", rule: "unit_graph_task" } }, held_str(words.as_str(), held.arena())))
         }
         Ok(SessionEntry::Made(made)) => {
             let mut record = Made::new_in(name, held);
@@ -1082,21 +1063,21 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
             match crate::macros::parts(graph.source, record.payload_bytes()?, scratch_alloc) {
                 Ok(parts) => record.parts.extend(parts.iter().map(|(name, source)| Part { name: *name, locate: Locate::Source(*source), place: 0 })),
                 Err(refused) => {
-                    let words = bstd::mem::format_in!(held, "the dependency graph's own record does not decode at byte {}: {}", refused.at, refused.why);
-                    return Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph's record", rule: "graph.rs" } }, held_str(words.as_str(), held)));
+                    let words = blaze_own::format_in!(held, "the dependency graph's own record does not decode at byte {}: {}", refused.at, refused.why);
+                    return Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph's record", rule: "graph.rs" } }, held_str(words.as_str(), held.arena())));
                 }
             }
             // The `Script` parts are named with the `CrateScope` parts, a crate of the world each
             // (work.rs, the `UnitGraph` arm; ruling D115 (2)).
             for finding in made.findings.iter() {
-                let words = bstd::mem::format_in!(held, "{finding}");
+                let words = blaze_own::format_in!(held, "{finding}");
                 record.find(crate::fetch::SOURCE_REFUSED, (0, 0), &[words.as_str()]);
             }
             // A target left out by its `required-features` is said, never quietly dropped
             // (rule 3): turso's bench `logical_log_serialization` (`bench`), example
             // `sync_example` (`sync`).
             for left in made.left_out.iter() {
-                let words = bstd::mem::format_in!(held, "{left}");
+                let words = blaze_own::format_in!(held, "{left}");
                 record.find(TARGET_SKIPPED, (0, 0), &[words.as_str()]);
             }
             // The rustflags blaze does not apply, said (rule 3): graph.rs `Graph::of`.
@@ -1106,8 +1087,8 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
             Ok(Did::Done(record))
         }
         Err(error) => {
-            let words = bstd::mem::format_in!(held, "the dependency graph: {error}");
-            Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" } }, held_str(words.as_str(), held)))
+            let words = blaze_own::format_in!(held, "the dependency graph: {error}");
+            Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" } }, held_str(words.as_str(), held.arena())))
         }
     }
 }
@@ -1135,7 +1116,7 @@ mod tests {
     /// `graph record handed: 1048576 bytes, frame grew by 0`.
     #[test]
     fn a_graph_record_larger_than_the_task_frame_is_handed_not_copied() {
-        use bstd::mem::{Frame, Tag};
+        use blaze_mem::{Frame, Tag};
         use std::alloc::Global;
         const FRAME: usize = 64 << 10;
         const LEN: usize = 1 << 20;
@@ -1295,19 +1276,6 @@ mod tests {
             assert!(nat == host);
             assert!(host.is_host());
             assert_eq!(super::TRIPLE, host.as_str());
-        }
-        #[derive(Clone, Copy)]
-        enum TestIgnore {
-            ExpectedUnknownTripleRefusal,
-        }
-        impl bstd::error::Why for TestIgnore {
-            fn id(self) -> &'static str {
-                match self {
-                    TestIgnore::ExpectedUnknownTripleRefusal => {
-                        "expected-unknown-triple-refusal: test asserts unsupported --target triple is refused"
-                    }
-                }
-            }
         }
         assert!(TargetTriple::parse("riscv64-unknown-linux-gnu").is_none());
         match TargetTriple::resolve(Some("riscv64-unknown-linux-gnu")) {

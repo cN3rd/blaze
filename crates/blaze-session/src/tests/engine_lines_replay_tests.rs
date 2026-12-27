@@ -15,11 +15,7 @@ use super::{
 };
 use blaze_report::frame::Caps;
 use blaze_report::frame::plain::View;
-use bstd::fs::{Content, Durable};
-use bstd::io::{Io, Limits, SimWorld};
-use bstd::mem::TASK_FRAME;
-use bstd::path::Path;
-use bstd::test::BUDGET;
+use blaze_mem::Tag;
 use parser::token_key::{FileTokens, TokenPlace};
 
 const EDITION: blaze_surface::Edition = crate::fix::ITEM_GRAMMAR;
@@ -54,14 +50,13 @@ fn line_col(path: &str, text: &str, needle: &str) -> std::string::String {
 /// What one request prints of `findings` (path, the text its place was made in, needle) over
 /// the files `now` (path, text as it is today), in the agent's view: its stdout and its tally.
 fn printed(now: &[(&str, &str)], findings: &[(&str, &str, &str)]) -> Result<(std::vec::Vec<u8>, Tally), CliError> {
-    let io = Io::simulated(SimWorld::new(23, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("request context");
-    let root = io.need_fs().expect("filesystem").root();
-    let out = io.need_out().expect("stdout");
-    let frame = cx.frame();
+    let world = tempfile::Builder::new().prefix("blaze-lines-replay-").tempdir_in(".").expect("test directory");
+    let root = world.path();
+    let out = std::sync::Mutex::new(std::vec::Vec::new());
+    let frame = &Frame::new(Tag::Other).expect("request frame");
     let alloc = blaze_own::testing::heap().shared();
     for (path, text) in now {
-        root.publish(&cx, &Path::new(path).unwrap(), Content::bytes(text.as_bytes()), Durable::No).unwrap();
+        std::fs::write(root.join(path), text).expect("fixture file");
     }
     let mut lines = Lines::builder_in(alloc);
     for (n, (path, made_in, needle)) in findings.iter().enumerate() {
@@ -70,8 +65,8 @@ fn printed(now: &[(&str, &str)], findings: &[(&str, &str, &str)]) -> Result<(std
         lines.placed_tokens(name, crate::work::SYNTAX, at, path.as_bytes(), chain, EDITION, b"expected an expression");
     }
     let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
-    let tally = print_all(&cx, &root, lines.validated()?.blocks(), &mut shown, alloc, frame, &out)?;
-    Ok((io.script(|host| host.out.clone()).expect("simulated stdout"), tally))
+    let tally = print_all(root, lines.validated()?.blocks(), &mut shown, alloc, frame, &out)?;
+    Ok((out.into_inner().expect("output lock"), tally))
 }
 
 #[test]
@@ -112,7 +107,7 @@ fn a_file_is_lexed_once_however_many_places_it_holds() {
     let (again, control) = print::with_a_lex_a_place(|| printed(&files, &findings)).unwrap();
     assert_eq!(control.tail.placing.lexed, 3, "IL2 CONTROL: a lex a place counts one a place: {:?}", control.tail.placing);
     assert_eq!(again, bytes, "IL2 CONTROL: the table and a lex a place print the same bytes");
-    let profile = tally.tail.line(tally.listed, &Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap()).as_str().to_owned();
+    let profile = tally.tail.line(tally.listed, &Frame::with_reserve(1 << 16, Tag::Other).unwrap()).as_str().to_owned();
     assert!(profile.contains("lines: files rendered 2 (drawn 2), replayed 0, lexed 2"), "IL2: the profile's counters: {profile}");
 }
 
@@ -145,7 +140,7 @@ fn a_stored_place_prints_at_its_line_in_todays_text() {
 #[test]
 fn every_place_from_the_table_is_the_items_own_lex() {
     const TEXT: &str = "//! inner doc\n#![allow(dead_code)]\n\n// a plain comment led item\n/// doc\n#[inline]\npub fn one(x: u32) -> u32 { /* block */ x + 1 }\n\nstruct S<'a> { a: u8, b: &'a str }\n\nimpl S<'_> {\n    // a member's comment\n    fn m(&self) -> u8 { self.a >> 1 }\n}\n\nmod inner {\n    pub const C: &str = r#\"raw \"str\"\"#;\n    /* before */ pub fn deep() -> i8 { -1 }\n}\n";
-    let frame = Frame::with_reserve(1 << 24, bstd::mem::Tag::Other).unwrap();
+    let frame = Frame::with_reserve(1 << 24, Tag::Other).unwrap();
     let erased = blaze_own::Erased::new(&frame);
     let outline = blaze_zir::file_items::outline(TEXT, EDITION, erased.handle());
     let table = |text: &str| {
@@ -198,13 +193,12 @@ const LIB_TESTS_AND_BIN: [ViewUnit<'static>; 3] = [ViewUnit { test: false, name:
 /// has two or more (`viewed`); `fold`: the command's printer, else the control's
 /// (`print_all_each_row`). Its stdout and tally.
 fn printed_rows(units: &[ViewUnit<'_>], rows: &[(u32, bool)], viewed: bool, fold: bool) -> (std::string::String, Tally) {
-    let io = Io::simulated(SimWorld::new(23, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("request context");
-    let root = io.need_fs().expect("filesystem").root();
-    let out = io.need_out().expect("stdout");
-    let frame = cx.frame();
+    let world = tempfile::Builder::new().prefix("blaze-lines-rows-").tempdir_in(".").expect("test directory");
+    let root = world.path();
+    let out = std::sync::Mutex::new(std::vec::Vec::new());
+    let frame = &Frame::new(Tag::Other).expect("request frame");
     let alloc = blaze_own::testing::heap().shared();
-    root.publish(&cx, &Path::new("b.rs").unwrap(), Content::bytes(B_RS.as_bytes()), Durable::No).unwrap();
+    std::fs::write(root.join("b.rs"), B_RS).expect("fixture file");
     let base = Name::new(Kind::BodyCheck, ContentId([1; 32]));
     let mut lines = Lines::builder_in(alloc);
     for (at, holds) in rows.iter().copied() {
@@ -221,10 +215,10 @@ fn printed_rows(units: &[ViewUnit<'_>], rows: &[(u32, bool)], viewed: bool, fold
     let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", frame);
     let Ok(lines) = lines.validated() else { panic!("invalid diagnostic fixture") };
     let tally = match fold {
-        true => print_all(&cx, &root, lines.blocks(), &mut shown, alloc, frame, &out).unwrap(),
-        false => print_all_each_row(&cx, &root, lines.blocks(), &mut shown, alloc, frame, &out).unwrap(),
+        true => print_all(root, lines.blocks(), &mut shown, alloc, frame, &out).unwrap(),
+        false => print_all_each_row(root, lines.blocks(), &mut shown, alloc, frame, &out).unwrap(),
     };
-    let bytes = io.script(|host| host.out.clone()).expect("simulated stdout");
+    let bytes = out.into_inner().expect("output lock");
     (std::string::String::from_utf8(bytes).expect("UTF-8"), tally)
 }
 

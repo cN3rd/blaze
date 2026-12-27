@@ -12,9 +12,9 @@
 //! tasks of the macro-written fixture freeze as many heads by item as those of its twin written
 //! by hand.
 
-use super::{Io, Limits, MANIFEST, SimWorld, Status, engine_check, stdout, write};
+use super::{MANIFEST, engine_check};
 
-use super::engine_check_tests::{engine_opts, entries, error_lines, opts};
+use super::engine_check_tests::{TestWorld, engine_opts, entries, error_lines, opts, stdout_world as stdout, write_world as write};
 use crate::engine_heads::HeadUnits;
 use blaze_engine::Stage;
 
@@ -98,7 +98,7 @@ struct Answer {
 
 /// One request on `workers`, from the stored answer unless `fresh`, its head tasks run `units`'
 /// way (the rule, or THE PLANT).
-fn request(io: &Io, workers: u32, fresh: bool, units: HeadUnits) -> Answer {
+fn request(io: &TestWorld, workers: u32, fresh: bool, units: HeadUnits) -> Answer {
     let mut opts = opts(io, workers, fresh);
     opts.head_units = units;
     let before = stdout(io).len();
@@ -116,7 +116,7 @@ fn answer_lines(answer: &Answer) -> std::vec::Vec<&str> {
 
 /// Whether two answers say the same: their findings and notes, and their status.
 fn same_answer(one: &Answer, other: &Answer) -> bool {
-    answer_lines(one) == answer_lines(other) && one.checked.status.0 == other.checked.status.0
+    answer_lines(one) == answer_lines(other) && one.checked.status == other.checked.status
 }
 
 /// The `Signature` head tasks a request entered, counted by kind from the engine's entered list
@@ -155,7 +155,7 @@ fn written_heads_hold(what: &str, answer: &Answer) {
     assert_eq!(seeds.bodies.refused, 0, "{what}: no body refused at a seed");
     assert!(unchecked(answer).is_empty(), "{what}: every body checked: {:?}", unchecked(answer));
     assert!(error_lines(&text).is_empty(), "{what}: the fixture checks clean:\n{text}");
-    assert_ne!(answer.checked.status.0, Status::FAILED.0, "{what}: the request does not fail:\n{text}");
+    assert_ne!(answer.checked.status, 1, "{what}: the request does not fail:\n{text}");
 }
 
 /// EVERY WRITTEN ITEM HAS A HEAD TASK: fresh, on 1 and 4 workers, the macro-written fixture
@@ -168,12 +168,12 @@ fn written_heads_hold(what: &str, answer: &Answer) {
 #[test]
 fn engine_expansion_heads_freeze_every_written_item() {
     for workers in [1u32, 4] {
-        let written = Io::simulated(SimWorld::new(31, Limits::USUAL));
+        let written = TestWorld::new();
         write(&written, "Cargo.toml", MANIFEST);
         write(&written, "src/lib.rs", &original());
         let macro_answer = request(&written, workers, true, HeadUnits::Each);
         written_heads_hold("written by macros", &macro_answer);
-        let by_hand = Io::simulated(SimWorld::new(31, Limits::USUAL));
+        let by_hand = TestWorld::new();
         write(&by_hand, "Cargo.toml", MANIFEST);
         write(&by_hand, "src/lib.rs", TWIN);
         let twin_answer = request(&by_hand, workers, true, HeadUnits::Each);
@@ -193,7 +193,7 @@ fn engine_expansion_heads_freeze_every_written_item() {
 ///   whose nested `make!` reads its record), and the definition's own entry when it has one.
 #[test]
 fn engine_expansion_heads_edit_rows() {
-    let io = Io::simulated(SimWorld::new(37, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     let source = original();
     let commented = base("make!(A, a);\n", "make!(C, c);\n", "    // a comment\n");
@@ -267,7 +267,7 @@ fn engine_expansion_heads_plant_drops_expansion_reads() {
     let cases: [Case<'_>; 2] = [("a call's first head", LATER_BEFORE, LATER_AFTER, true), ("a new fn under calls that already write heads", &before, &after, false)];
     for (case, before, after, plant_stale) in cases.iter() {
         for (units, stale) in [(HeadUnits::Each, false), (HeadUnits::NoExpansionReads, *plant_stale)] {
-            let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+            let io = TestWorld::new();
             write(&io, "Cargo.toml", MANIFEST);
             write(&io, "src/lib.rs", before);
             let cold = request(&io, 2, true, units);
@@ -300,7 +300,7 @@ fn engine_expansion_heads_unnamed_entries_show_their_heads() {
         "use core::fmt;\n",
         "pub fn named() {}\n"
     );
-    let frame = bstd::mem::Frame::with_reserve(1 << 22, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 22, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let outline = blaze_zir::file_items::outline(TEXT, blaze_surface::Edition::E2021, erased.handle());
     let shown: std::vec::Vec<&str> = outline.items().iter().map(|item| crate::item_name::shown_name(item, TEXT)).collect();

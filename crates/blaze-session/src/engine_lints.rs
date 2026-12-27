@@ -48,12 +48,10 @@ use blaze_engine::{Buffer, Done, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::{ContentId, Hasher};
 use blaze_lint::{Cost, Rule, RuleSet};
 use blaze_own::SharedAlloc;
-use bstd::clock::Clock;
-use bstd::cx::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::{Frame, Tag};
-use bstd::path::Path;
-use bstd::sync::CachePadded;
+use std::time::Instant as Clock;
+use blaze_mem::{Frame, Tag};
+use std::path::Path;
+use blaze_own::CachePadded;
 use std::alloc::Global;
 
 use crate::CliError;
@@ -65,28 +63,6 @@ use crate::work::{self, Record};
 
 /// A file's lint job's frame: its text, its outline's entries, its units' scopes and findings.
 const LINTS_FRAME: usize = 1 << 28;
-
-/// Maximum relinted (`asked`) unit count for running a single-file lint job inline on the
-/// coordinator's frame without spawning a pool worker or reserving a 256 MiB [`LINTS_FRAME`].
-const INLINE_ASKED_MAX: usize = 256;
-
-/// Minimum task count in a multi-file lint phase before workers claim chunks of
-/// [`LINT_CLAIM_CHUNK`] files per atomic `fetch_add` (cuts bus traffic on 128 cores by 4x).
-const LINT_CHUNK_THRESHOLD: usize = 64;
-
-/// Maximum files claimed per atomic `fetch_add` on the parallel lint cursor.
-const LINT_CLAIM_CHUNK: usize = 4;
-
-/// Files claimed per atomic `fetch_add` for `task_count` files across `worker_count` workers:
-/// `1` below [`LINT_CHUNK_THRESHOLD`], otherwise up to [`LINT_CLAIM_CHUNK`] without starving
-/// workers when `task_count < worker_count * LINT_CLAIM_CHUNK`.
-fn lint_claim_chunk(task_count: usize, worker_count: usize) -> usize {
-    if task_count < LINT_CHUNK_THRESHOLD {
-        return 1;
-    }
-    let per_worker = task_count / worker_count.max(1);
-    per_worker.clamp(1, LINT_CLAIM_CHUNK)
-}
 
 /// 3: one task a FILE (lints.rs `file_part`), its source the file part's; 2: one task a unit, its
 /// record ranges of its own text; 1: ranges of its whole text, holes and all.
@@ -745,9 +721,9 @@ impl LintsStage {
     /// Job `job` run here, on a worker using `frame` for scratch: its counts accumulated into the
     /// caller's local `counts` so workers fold counts once per batch without contending on
     /// [`LintsStage::counts`].
-    fn run_job_in(&self, cx: &Cx, frame: &Frame, root: &Dir<ReadWrite>, job: &FileJob<'_>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
+    fn run_job_in(&self, frame: &Frame, root: &Path, job: &FileJob<'_>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
         let under = self.under(job);
-        let made = work::unwinding(|| lint_file_in(cx, frame, root, job, &under, self.rules.as_ref(), counts));
+        let made = work::unwinding(|| lint_file_in(frame, root, job, &under, self.rules.as_ref(), counts));
         match made {
             Ok(made) => made,
             Err(work::Panicked) => Err(Why::Refused { what: "its file's lint job panicked; that file's lint task alone failed", rule: RULE }),
@@ -758,11 +734,10 @@ impl LintsStage {
     #[expect(clippy::too_many_arguments, reason = "a phase's edge: each argument one handle of it")]
     pub(crate) fn run_phase<'a>(
         &mut self,
-        cx: &Cx,
-        root: &Dir<ReadWrite>,
+        root: &Path,
         outlined: &[Outlined<'_>],
-        workers: NonZeroU32,
-        clock: &Clock,
+        _workers: NonZeroU32,
+        _clock: &Clock,
         tasks: &[Task],
         buffer: &mut Buffer<'a>,
         times: &mut crate::engine_times::Times,
@@ -771,143 +746,29 @@ impl LintsStage {
         if tasks.is_empty() {
             return Ok(());
         }
-        let cx = cx.span("engine: the lints phase");
         let mut made: std::vec::Vec<Made, Global> = std::vec::Vec::new_in(Global);
         let mut refused: std::vec::Vec<(Name, Why), Global> = std::vec::Vec::new_in(Global);
         let mut phase_counts = LintCounts::default();
-        {
-            let stage = &*self;
-            type Ran = Result<FileLinted, Why>;
-            // Single-file fast path: run inline when relinted units are small and fit in `cx.frame()`,
-            // avoiding worker spawn and 256 MiB `LINTS_FRAME` mmap/munmap.
-            if let [task] = tasks {
-                let began = clock.now();
-                let mut counts = LintCounts::default();
-                let ran: Ran = match stage.job_of(outlined, task) {
-                    Err(why) => Err(why),
-                    Ok(job) => {
-                        let under = stage.under(&job);
-                        let (asked, total) = asked_and_total_count(&job, &under);
-                        let frame_free = cx.frame().reserved().saturating_sub(cx.frame().used());
-                        let entries_bytes = total.saturating_mul(core::mem::size_of::<blaze_surface::Item>().saturating_add(core::mem::size_of::<UnitPart>()));
-                        let est_bytes = entries_bytes.saturating_add(job.payload_len.saturating_mul(8)).saturating_add(256 << 10);
-                        if asked <= INLINE_ASKED_MAX && est_bytes <= frame_free {
-                            stage.run_job_in(&cx, cx.frame(), root, &job, &mut counts)
-                        } else {
-                            let scratch = Frame::with_reserve(LINTS_FRAME, Tag::Other)
-                                .map_err(|_| CliError::Text { what: "a lint file's frame could not be reserved (engine_lints.rs)" })?;
-                            stage.run_job_in(&cx, &scratch, root, &job, &mut counts)
-                        }
-                    }
-                };
-                let ns = clock.now().since(began).map_or(0, crate::engine_times::ns);
-                add_counts(&mut phase_counts, &counts);
-                times.push(task.planned.name, ns);
-                match ran.and_then(|linted| file_done(task, linted, alloc)) {
-                    Ok((done, one)) => {
-                        buffer.done.push(done);
-                        made.push(one);
-                    }
-                    Err(why) => {
-                        buffer.done.push(crate::engine_tasks::failed(task, alloc));
-                        refused.push((task.planned.name, why));
-                    }
+        let mut scratch = Frame::with_reserve(LINTS_FRAME, Tag::Other)
+            .map_err(|_| CliError::Text { what: "a lint file's frame could not be reserved (engine_lints.rs)" })?;
+        for task in tasks {
+            let began = Clock::now();
+            let mut counts = LintCounts::default();
+            let ran = self.job_of(outlined, task)
+                .and_then(|job| self.run_job_in(&scratch, root, &job, &mut counts));
+            add_counts(&mut phase_counts, &counts);
+            times.push(task.planned.name, crate::engine_times::ns(began.elapsed()));
+            match ran.and_then(|linted| file_done(task, linted, alloc)) {
+                Ok((done, one)) => {
+                    buffer.done.push(done);
+                    made.push(one);
                 }
-            } else if workers.get() <= 1 {
-                // Single-worker phase: run inline on the caller thread reusing one `LINTS_FRAME`
-                // reset between files without waking a pool worker thread.
-                let mut scratch = Frame::with_reserve(LINTS_FRAME, Tag::Other)
-                    .map_err(|_| CliError::Text { what: "a lint file's frame could not be reserved (engine_lints.rs)" })?;
-                for task in tasks.iter() {
-                    let began = clock.now();
-                    let mut counts = LintCounts::default();
-                    let ran = stage
-                        .job_of(outlined, task)
-                        .and_then(|job| stage.run_job_in(&cx, &scratch, root, &job, &mut counts));
-                    let ns = clock.now().since(began).map_or(0, crate::engine_times::ns);
-                    add_counts(&mut phase_counts, &counts);
-                    times.push(task.planned.name, ns);
-                    match ran.and_then(|linted| file_done(task, linted, alloc)) {
-                        Ok((done, one)) => {
-                            buffer.done.push(done);
-                            made.push(one);
-                        }
-                        Err(why) => {
-                            buffer.done.push(crate::engine_tasks::failed(task, alloc));
-                            refused.push((task.planned.name, why));
-                        }
-                    }
-                    let _ = scratch.reset();
-                }
-            } else {
-                // Multi-file phase: zero-recursion binary-tree fanout (`par_split`), waking all
-                // cores in `O(log W)` hops, reusing one `LINTS_FRAME` per worker subtree, and
-                // writing directly into exact task index slots (Rule 25, zero sort).
-                enum LintWorkerErr {
-                    Task(bstd::task::TaskError),
-                    Frame(&'static str),
-                }
-                impl From<bstd::task::TaskError> for LintWorkerErr {
-                    fn from(error: bstd::task::TaskError) -> Self {
-                        LintWorkerErr::Task(error)
-                    }
-                }
-                struct LintSlot {
-                    out: Option<(Ran, u64)>,
-                    counts: LintCounts,
-                }
-                let mut slots: blaze_run::guarded::GuardedVec<LintSlot> = blaze_run::guarded::GuardedVec::with_capacity_in(tasks.len(), alloc.local());
-                for _ in 0..tasks.len() {
-                    slots.push(LintSlot { out: None, counts: LintCounts::default() });
-                }
-                let worker_count = tasks.len().min(usize::try_from(workers.get()).unwrap_or(1).max(1)).max(1);
-                let grain = crate::par_split::balanced_grain(tasks.len(), workers, lint_claim_chunk(tasks.len(), worker_count));
-                let ran = crate::par_split::for_each_mut_with::<LintSlot, Frame, LintWorkerErr, _, _>(
-                    &cx,
-                    workers,
-                    slots.as_mut_slice(),
-                    grain,
-                    "engine lints worker",
-                    64 << 10,
-                    || {
-                        Frame::with_reserve(LINTS_FRAME, Tag::Other)
-                            .map_err(|_| LintWorkerErr::Frame("a lint worker's frame could not be reserved (engine_lints.rs)"))
-                    },
-                    |wcx, base, slice, scratch| {
-                        for (offset, slot) in slice.iter_mut().enumerate() {
-                            let Some(task) = tasks.get(base + offset) else { break };
-                            let began = clock.now();
-                            let ran = stage
-                                .job_of(outlined, task)
-                                .and_then(|job| stage.run_job_in(wcx, scratch, root, &job, &mut slot.counts));
-                            let ns = clock.now().since(began).map_or(0, crate::engine_times::ns);
-                            slot.out = Some((ran, ns));
-                            let _ = scratch.reset();
-                        }
-                        Ok(())
-                    },
-                );
-                match ran {
-                    Ok(()) => {}
-                    Err(LintWorkerErr::Task(error)) => return Err(CliError::Pool(error)),
-                    Err(LintWorkerErr::Frame(what)) => return Err(CliError::Text { what }),
-                }
-                for (task, slot) in tasks.iter().zip(slots.into_iter()) {
-                    add_counts(&mut phase_counts, &slot.counts);
-                    let (ran, ns) = slot.out.ok_or_else(|| CliError::Text { what: "a lint worker did not return its file result (engine_lints.rs)" })?;
-                    times.push(task.planned.name, ns);
-                    match ran.and_then(|linted| file_done(task, linted, alloc)) {
-                        Ok((done, one)) => {
-                            buffer.done.push(done);
-                            made.push(one);
-                        }
-                        Err(why) => {
-                            buffer.done.push(crate::engine_tasks::failed(task, alloc));
-                            refused.push((task.planned.name, why));
-                        }
-                    }
+                Err(why) => {
+                    buffer.done.push(crate::engine_tasks::failed(task, alloc));
+                    refused.push((task.planned.name, why));
                 }
             }
+            let _ = scratch.reset();
         }
         self.counts.add(&phase_counts);
         self.made.extend(made);
@@ -1078,21 +939,12 @@ pub(crate) enum UnitKept {
 impl LintsStage {
     /// One file's entered `Lint` task for the `Ready` driver (D187), run directly on a `Ready`
     /// worker concurrently with `BodyCheck`: returns the engine row and what the request keeps.
-    pub(crate) fn lint_one<'a>(&self, cx: &Cx, root: &Dir<ReadWrite>, one: &Outlined<'_>, task: &Task, alloc: SharedAlloc<'a>) -> (Done<'a>, UnitKept) {
+    pub(crate) fn lint_one<'a>(&self, root: &Path, one: &Outlined<'_>, task: &Task, alloc: SharedAlloc<'a>) -> (Done<'a>, UnitKept) {
         let outlined = core::slice::from_ref(one);
         let mut local_counts = LintCounts::default();
         let ran = self.job_of(outlined, task).and_then(|job| {
-            let under = self.under(&job);
-            let (asked, total) = asked_and_total_count(&job, &under);
-            let frame_free = cx.frame().reserved().saturating_sub(cx.frame().used());
-            let entries_bytes = total.saturating_mul(core::mem::size_of::<blaze_surface::Item>().saturating_add(core::mem::size_of::<UnitPart>()));
-            let est_bytes = entries_bytes.saturating_add(job.payload_len.saturating_mul(8)).saturating_add(1 << 20);
-            let linted = if asked <= INLINE_ASKED_MAX && est_bytes <= frame_free {
-                self.run_job_in(cx, cx.frame(), root, &job, &mut local_counts)?
-            } else {
-                let scratch = Frame::with_reserve(LINTS_FRAME, Tag::Other).map_err(|_| Why::Refused { what: "a ready lint task's frame could not be reserved", rule: RULE })?;
-                self.run_job_in(cx, &scratch, root, &job, &mut local_counts)?
-            };
+            let scratch = Frame::with_reserve(LINTS_FRAME, Tag::Other).map_err(|_| Why::Refused { what: "a ready lint task's frame could not be reserved", rule: RULE })?;
+            let linted = self.run_job_in(&scratch, root, &job, &mut local_counts)?;
             file_done(task, linted, alloc)
         });
         self.counts.add(&local_counts);
@@ -1123,7 +975,7 @@ impl LintsStage {
 /// `outline_one` when available (avoiding a second disk read and full-file BLAKE3 hash), else
 /// reads its text once and checks it against its outline id (a difference is [`Why::Changed`]),
 /// then runs [`lint_text_in`] over the planner's outline record.
-fn lint_file_in(cx: &Cx, frame: &Frame, root: &Dir<ReadWrite>, job: &FileJob<'_>, under: &Under, rules: Option<&RuleSet>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
+fn lint_file_in(frame: &Frame, root: &Path, job: &FileJob<'_>, under: &Under, rules: Option<&RuleSet>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
     let refused = |what: &'static str| Why::Refused { what, rule: RULE };
     let path = core::str::from_utf8(job.text.path).map_err(|_| refused("its file's path is not UTF-8"))?;
     let erased = blaze_own::Erased::new(frame);
@@ -1135,21 +987,20 @@ fn lint_file_in(cx: &Cx, frame: &Frame, root: &Dir<ReadWrite>, job: &FileJob<'_>
     if let Some(in_hand) = job.in_hand {
         counts.files_read += 1;
         let text = core::str::from_utf8(in_hand).map_err(|_| refused("its file is not UTF-8"))?;
-        return lint_text_in(cx, frame, text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts);
+        return lint_text_in(frame, text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts);
     }
-    let mut bytes = bstd::mem::Bytes::new_in(frame, "a source file, for its lint units");
-    crate::sweep::read_checkout_file(cx, root, path, &mut bytes).map_err(|err| match err {
-        crate::work::Unread::Path(_) => refused("its file's path is no path"),
+    let mut bytes = std::vec::Vec::new();
+    crate::sweep::read_checkout_file(root, path, &mut bytes).map_err(|err| match err {
         crate::work::Unread::Fs(_) => refused("its file could not be read"),
         crate::work::Unread::Text(what) => refused(what),
         crate::work::Unread::Changed => Why::Changed,
     })?;
     counts.files_read += 1;
-    let text = core::str::from_utf8(bytes.as_slice()).map_err(|_| refused("its file is not UTF-8"))?;
+    let text = core::str::from_utf8(&bytes).map_err(|_| refused("its file is not UTF-8"))?;
     if edition_source(ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()), job.text.edition) != job.text.source {
         return Err(Why::Changed);
     }
-    lint_text_in(cx, frame, text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts)
+    lint_text_in(frame, text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts)
 }
 
 /// File `path`'s lint task `name` over its `text` (checked against its outline) and its
@@ -1159,7 +1010,7 @@ fn lint_file_in(cx: &Cx, frame: &Frame, root: &Dir<ReadWrite>, job: &FileJob<'_>
 /// ([`file_record`]). A unit that fails fails the file's task, by its why.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; its callers are the job and its test")]
 pub(crate) fn lint_text(
-    cx: &Cx,
+    frame: &Frame,
     text: &str,
     path: &str,
     items: &[u8],
@@ -1172,12 +1023,11 @@ pub(crate) fn lint_text(
 ) -> Result<FileLinted, Why> {
     let view = blaze_surface::FileItemsView::read(items)
         .map_err(|_| Why::Refused { what: "its file's outline record holds no FileItems payload", rule: RULE })?;
-    lint_text_in(cx, cx.frame(), text, path, view, name, units, prior, under, Some(rules), counts)
+    lint_text_in(frame, text, path, view, name, units, prior, under, Some(rules), counts)
 }
 
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
 fn lint_text_in(
-    cx: &Cx,
     frame: &Frame,
     text: &str,
     path: &str,
@@ -1199,8 +1049,7 @@ fn lint_text_in(
     };
     // lint_units_sparse calls chain_of only with indices into these entries.
     u32::try_from(entries.len()).map_err(|_| refused("too many lint items in one file"))?;
-    use bstd::safety::IntNarrowExt as _;
-    let chain_of = |at: usize| work::stored_item_chain(view, blaze_surface::ItemIndex(at.trunc_u32()));
+    let chain_of = |at: usize| work::stored_item_chain(view, blaze_surface::ItemIndex(u32::try_from(at).expect("checked lint item count")));
     // 1. Each unit kept by its key (zero-copy slice from `prior`), or asked (linear merge over
     // sorted `units` and `prior`).
     let mut found = { crate::guarded::Scratch::new(alloc) };
@@ -1279,16 +1128,46 @@ fn part_place(parts: &[Part], name: Name) -> Option<u32> {
 
 #[cfg(test)]
 mod chunk_tests {
-    use core::convert::Infallible;
-    use core::sync::atomic::AtomicUsize;
-
-    use bstd::task::Class;
-
     use super::{
-        CachePadded, ContentId, Cost, Cx, EngineCheckError, Frame, Global, Kind, Lines,
-        LintsStage, Made, Name, NonZeroU32, Ordering, Outlined, Record, SVec, Tag, UnitKept,
-        lint_claim_chunk,
+        ContentId, Cost, EngineCheckError, Frame, Global, Kind, Lines,
+        LintsStage, Made, Name, Outlined, Record, SVec, Tag, UnitKept,
     };
+    use crate::engine_pool::{Claims, Guided, Schedule};
+
+    #[test]
+    fn lint_claim_chunk_scales_and_bounds_cleanly() {
+        for (len, workers) in [(0, 8), (1, 8), (63, 8), (64, 8), (256, 128), (4096, 128)] {
+            let mut starts = std::vec::Vec::new();
+            Guided::plan(len, workers, workers, &mut starts);
+            assert_eq!(starts.first(), Some(&0));
+            assert_eq!(starts.last(), Some(&len));
+            assert!(starts.windows(2).all(|pair| pair[0] < pair[1]));
+            assert!(starts.windows(2).all(|pair| pair[1] - pair[0] <= len.div_ceil(workers.max(1) * 4).max(1)));
+            assert!(Guided::claimers(workers, workers, starts.len() - 1) <= workers);
+        }
+    }
+
+    #[test]
+    fn chunked_claiming_visits_every_index_once_in_deterministic_order() {
+        for (len, workers) in [(1, 1), (17, 4), (63, 8), (64, 8), (65, 8), (257, 8), (1024, 8)] {
+            let mut starts = std::vec::Vec::new();
+            Guided::plan(len, workers, workers, &mut starts);
+            let claims = Claims::new(&starts);
+            let mut results = std::thread::scope(|scope| {
+                let tasks: std::vec::Vec<_> = (0..workers).map(|_| scope.spawn(|| {
+                    let mut local = std::vec::Vec::new();
+                    while let Some((_, range)) = claims.claim() {
+                        local.extend(range.map(|idx| (idx, (idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))));
+                    }
+                    local
+                })).collect();
+                tasks.into_iter().flat_map(|task| task.join().expect("claimer")).collect::<std::vec::Vec<_>>()
+            });
+            results.sort_unstable_by_key(|(idx, _)| *idx);
+            let expected: std::vec::Vec<_> = (0..len).map(|idx| (idx, (idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))).collect();
+            assert_eq!(results, expected, "task_count={len}, workers={workers}");
+        }
+    }
 
     #[test]
     fn lint_findings_follow_the_source_across_reconciliation() -> Result<(), crate::CliError> {
@@ -1334,64 +1213,4 @@ mod chunk_tests {
         Ok(())
     }
 
-    #[test]
-    fn lint_claim_chunk_scales_and_bounds_cleanly() {
-        assert_eq!(lint_claim_chunk(0, 8), 1);
-        assert_eq!(lint_claim_chunk(1, 8), 1);
-        assert_eq!(lint_claim_chunk(63, 8), 1);
-        assert_eq!(lint_claim_chunk(64, 8), 4);
-        assert_eq!(lint_claim_chunk(64, 16), 4);
-        assert_eq!(lint_claim_chunk(64, 64), 1);
-        assert_eq!(lint_claim_chunk(256, 128), 2);
-        assert_eq!(lint_claim_chunk(512, 128), 4);
-        assert_eq!(lint_claim_chunk(4096, 128), 4);
-    }
-
-    #[test]
-    fn chunked_claiming_visits_every_index_once_in_deterministic_order() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.shared();
-        let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(17, bstd::io::Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, 4 << 20).expect("root context");
-        let cases = [(1usize, 1u32), (17, 4), (63, 8), (64, 8), (65, 8), (257, 8), (1024, 8)];
-        for (task_count, workers) in cases {
-            let max_workers = usize::try_from(workers).unwrap_or(1).max(1);
-            let worker_count = task_count.min(max_workers).max(1);
-            let chunk = lint_claim_chunk(task_count, worker_count);
-            let cursor = CachePadded::new(AtomicUsize::new(0));
-            let cursor_ref = &cursor;
-            let scope = cx.scope();
-            scope.narrow_workers(NonZeroU32::new(workers).expect("nonzero workers"), Class::Foreground);
-            let mut running = blaze_run::guarded::GuardedVec::with_capacity_in(worker_count, cx.frame().arena().alloc());
-            for _ in 0..worker_count {
-                let task = scope.may_overlap("lint chunk test worker", 64 << 10, move |_cx: &Cx| {
-                    let mut local = std::vec::Vec::new_in(alloc);
-                    loop {
-                        let start = cursor_ref.fetch_add(chunk, Ordering::Relaxed);
-                        if start >= task_count {
-                            break;
-                        }
-                        let end = start.saturating_add(chunk).min(task_count);
-                        for idx in start..end {
-                            let val = u64::try_from(idx).expect("idx fits u64").wrapping_mul(0x9e37_79b9_7f4a_7c15);
-                            local.push((idx, val));
-                        }
-                    }
-                    Ok::<_, Infallible>(local)
-                });
-                running.push(task);
-            }
-            let mut results = blaze_run::guarded::GuardedVec::with_capacity_in(task_count, alloc.local());
-            for h in running.into_iter() {
-                results.extend(h.join(&cx).expect("join lint chunk worker"));
-            }
-            scope.join(&cx).expect("join lint chunk scope");
-            results.sort_unstable_by_key(|(idx, _)| *idx);
-            let mut expected = blaze_run::guarded::GuardedVec::with_capacity_in(task_count, alloc.local());
-            for idx in 0..task_count {
-                expected.push((idx, u64::try_from(idx).expect("idx fits u64").wrapping_mul(0x9e37_79b9_7f4a_7c15)));
-            }
-            assert_eq!(results.as_slice(), expected.as_slice(), "mismatch for task_count={task_count}, workers={workers}, chunk={chunk}");
-        }
-    }
 }

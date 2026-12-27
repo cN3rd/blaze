@@ -309,8 +309,9 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
     }
 
     // Verify `DirStore::probes` writes and reads sealed CAS records under `<store>/probes/`.
-    let io = bstd::io::Io::simulated(bstd::io::SimWorld::new(1, bstd::io::Limits::USUAL));
-    let dir_store = crate::record::DirStore::probes(io.spawner(), io.boot().ok(), &io.need_fs().required("fs").root());
+    let probe_dir = std::env::temp_dir().join(format!("blaze-probe-store-{}", std::process::id()));
+    std::fs::create_dir_all(&probe_dir).required("probe store directory");
+    let dir_store = crate::record::DirStore::probes(&probe_dir);
     let key = ProbeKey(ContentId([0x55; 32]));
     assert!(crate::script_probes::ProbeStore::get(&dir_store, &key, alloc).required("get empty").is_none());
     crate::script_probes::ProbeStore::put(&dir_store, &key, &[0]).required("put once");

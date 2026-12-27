@@ -251,10 +251,9 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
 
     pub fn with_flight_home(
         mut self,
-        cx: &bstd::Cx,
         home: Option<HomeRoot<'_>>,
     ) -> Self {
-        if !cx.is_simulated() && cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
             self.flight_root = home.map(HomeRoot::store_dir);
         }
         self

@@ -41,10 +41,8 @@ use blaze_own::Vec;
 // Layout and decoded members borrow different frames. Their nested vectors
 // must be covariant so collect can borrow either table for the same walk.
 use blaze_build_script::guarded::GuardedVec;
-use bstd::Cx;
-use bstd::fs::{Dir, ReadWrite};
-use bstd::mem::{Bytes, Frame};
-use bstd::path::Path;
+use blaze_mem::Frame;
+use std::path::Path;
 
 use crate::CliError;
 use crate::engine_lines::Lines;
@@ -629,7 +627,6 @@ fn owner_member(path: &str, dirs: &[(&str, usize)]) -> Option<usize> {
 /// `#[lang = ...]`, `#[link(...)]`, `.init_array` constructors, or `#[no_mangle]`/`#[export_name]`
 /// C symbol exports).
 fn dep_is_link_or_runtime_provider(
-    cx: &Cx,
     store: &mut dyn crate::store::Store<'_>,
     names: &NamesStage<'_>,
     records: &crate::engine_check::RecordKeys<'_>,
@@ -648,7 +645,7 @@ fn dep_is_link_or_runtime_provider(
         // never falsely claim it is unused.
         return Ok(true);
     };
-    let Some(held_scope) = store.get(cx, record_key)? else {
+    let Some(held_scope) = store.get(record_key)? else {
         return Ok(true);
     };
     let Ok(blaze_drive::record::Stored::Whole(view)) = blaze_drive::record::open(held_scope.bytes)
@@ -698,14 +695,13 @@ fn dep_is_link_or_runtime_provider(
 /// matching `targets` in `used`. Returns `Ok(true)` if the `BSD1` record was present and valid,
 /// `Ok(false)` if absent or malformed.
 fn check_semantic_deps_by_key(
-    cx: &Cx,
     store: &mut dyn crate::store::Store<'_>,
     key: Key,
     targets: &[[u8; 8]],
     used: &mut [bool],
     kept_keys: &mut blaze_engine::SVec<'_, Key>,
 ) -> Result<bool, CliError> {
-    let Some(held) = store.get(cx, key)? else {
+    let Some(held) = store.get(key)? else {
         return Ok(false);
     };
     if match_semantic_deps(held.bytes, targets, used) {
@@ -719,7 +715,6 @@ fn check_semantic_deps_by_key(
 /// Resolves a `CrateScope` or `Signature` task's content-addressed `BSD1` CAS key from its stored
 /// listed `BDR4` record (`record_key`) and marks matching `targets` in `used`.
 fn check_bdr4_part_semantic_deps(
-    cx: &Cx,
     store: &mut dyn crate::store::Store<'_>,
     task_name: Name,
     record_key: Key,
@@ -728,7 +723,7 @@ fn check_bdr4_part_semantic_deps(
     kept_keys: &mut blaze_engine::SVec<'_, Key>,
 ) -> Result<bool, CliError> {
     let bsd1_key = {
-        let Some(held) = store.get(cx, record_key)? else {
+        let Some(held) = store.get(record_key)? else {
             return Ok(false);
         };
         let Ok(blaze_drive::record::Stored::Whole(view)) = blaze_drive::record::open(held.bytes)
@@ -740,13 +735,12 @@ fn check_bdr4_part_semantic_deps(
         };
         bsd1_key
     };
-    check_semantic_deps_by_key(cx, store, bsd1_key, targets, used, kept_keys)
+    check_semantic_deps_by_key(store, bsd1_key, targets, used, kept_keys)
 }
 
 /// Resolves a `BodyCheck` task's content-addressed `BSD1` CAS key from its stored `BRF2` Form 5
 /// run-facts record (`facts_record_key`) and marks matching `targets` in `used`.
 fn check_body_facts_semantic_deps(
-    cx: &Cx,
     store: &mut dyn crate::store::Store<'_>,
     facts_record_key: Key,
     targets: &[[u8; 8]],
@@ -754,7 +748,7 @@ fn check_body_facts_semantic_deps(
     kept_keys: &mut blaze_engine::SVec<'_, Key>,
 ) -> Result<bool, CliError> {
     let bsd1_key = {
-        let Some(held) = store.get(cx, facts_record_key)? else {
+        let Some(held) = store.get(facts_record_key)? else {
             return Ok(false);
         };
         let Ok(blaze_drive::record::Stored::Whole(view)) = blaze_drive::record::open(held.bytes)
@@ -769,7 +763,7 @@ fn check_body_facts_semantic_deps(
         };
         bsd1_key
     };
-    check_semantic_deps_by_key(cx, store, bsd1_key, targets, used, kept_keys)
+    check_semantic_deps_by_key(store, bsd1_key, targets, used, kept_keys)
 }
 
 /// Check whether a member's targets in the engine answer completed cleanly enough to report
@@ -875,8 +869,7 @@ fn any_macro_module_failed(finished: &blaze_engine::Finished<'_>) -> bool {
 /// Reads the effective lint level for `member` (combining `[workspace.lints]`, member `[lints]`,
 /// and crate-root inner attributes on `root_paths`), defaulting to [`UnusedDepLevel::Deny`].
 fn resolve_member_lint_level(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     base_level: Option<UnusedDepLevel>,
     root_paths: &[&str],
     scratch: &mut Option<Frame>,
@@ -890,20 +883,20 @@ fn resolve_member_lint_level(
             }
             None => {
                 let made =
-                    Frame::with_reserve(ROOT_ATTR_FRAME, bstd::mem::Tag::Other).map_err(|_| {
+                    Frame::with_reserve(ROOT_ATTR_FRAME, blaze_mem::Tag::Other).map_err(|_| {
                         CliError::Text { what: "unused_deps: could not reserve root attr frame" }
                     })?;
                 scratch.insert(made)
             }
         };
-        let Ok(path_obj) = Path::new(path_str) else {
-            continue;
-        };
-        let mut bytes = Bytes::new_in(frame, "unused_deps root attr");
-        if root.read_all(cx, &path_obj, &mut bytes).is_err() {
+        let path_obj = Path::new(path_str);
+        if !path_obj.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
             continue;
         }
-        let Ok(text) = core::str::from_utf8(bytes.as_slice()) else {
+        let Ok(bytes) = std::fs::read(root.join(path_obj)) else {
+            continue;
+        };
+        let Ok(text) = core::str::from_utf8(&bytes) else {
             continue;
         };
         level = UnusedDepLevel::resolve(level, parse_crate_root_lint_level(text));
@@ -950,8 +943,7 @@ enum MemberUnitKind {
     reason = "check-end semantic analysis: each argument one engine stage input"
 )]
 pub(crate) fn collect<'a>(
-    cx: &Cx,
-    root: &Dir<ReadWrite>,
+    root: &Path,
     store: &mut dyn crate::store::Store<'_>,
     laid: Option<&crate::units::Laid<'_>>,
     names: Option<&NamesStage<'_>>,
@@ -975,7 +967,7 @@ pub(crate) fn collect<'a>(
             if let Some(ukey) = units_key {
                 let key = member_deps_key(ukey);
                 let bytes = encode_member_deps(laid.member_deps.as_slice(), frame);
-                store.put(cx, key, &bytes)?;
+                store.put(key, &bytes)?;
                 kept_keys.push(key);
             }
             None
@@ -985,7 +977,7 @@ pub(crate) fn collect<'a>(
                 return Ok(false);
             };
             let key = member_deps_key(ukey);
-            let Some(held) = store.get(cx, key)? else {
+            let Some(held) = store.get(key)? else {
                 return Ok(false);
             };
             let Some(members) = decode_member_deps(held.bytes, frame) else {
@@ -1125,7 +1117,6 @@ pub(crate) fn collect<'a>(
                     code_roots.push(bin);
                 }
                 let resolved = resolve_member_lint_level(
-                    cx,
                     root,
                     member.manifest_lint_level,
                     &code_roots,
@@ -1142,7 +1133,6 @@ pub(crate) fn collect<'a>(
                     build_roots.push(bp);
                 }
                 let resolved = resolve_member_lint_level(
-                    cx,
                     root,
                     member.manifest_lint_level,
                     &build_roots,
@@ -1326,7 +1316,6 @@ pub(crate) fn collect<'a>(
             };
             member_scope_keys.push((r, unit_kind, scope_record_key));
             if !check_bdr4_part_semantic_deps(
-                cx,
                 store,
                 scope_name,
                 scope_record_key,
@@ -1357,7 +1346,7 @@ pub(crate) fn collect<'a>(
                     continue;
                 }
                 let complete = if is_build_unit { &mut build_complete } else { &mut code_complete };
-                let Some(held_scope) = store.get(cx, scope_record_key)? else {
+                let Some(held_scope) = store.get(scope_record_key)? else {
                     *complete = false;
                     continue;
                 };
@@ -1455,7 +1444,6 @@ pub(crate) fn collect<'a>(
                                 continue;
                             };
                             if !check_bdr4_part_semantic_deps(
-                                cx,
                                 store,
                                 task_name,
                                 head_record_key,
@@ -1479,7 +1467,6 @@ pub(crate) fn collect<'a>(
                                 continue;
                             };
                             if !check_body_facts_semantic_deps(
-                                cx,
                                 store,
                                 facts_record_key,
                                 targets,
@@ -1534,7 +1521,7 @@ pub(crate) fn collect<'a>(
 
             let mut exempt = false;
             for &dep_row in dep_hit_rows.iter() {
-                if dep_is_link_or_runtime_provider(cx, store, names, records, dep_row, frame)? {
+                if dep_is_link_or_runtime_provider(store, names, records, dep_row, frame)? {
                     exempt = true;
                     break;
                 }
@@ -1556,7 +1543,6 @@ pub(crate) fn collect<'a>(
                             roots.push(bin);
                         }
                         let resolved = resolve_member_lint_level(
-                            cx,
                             root,
                             member.manifest_lint_level,
                             &roots,
@@ -1575,7 +1561,6 @@ pub(crate) fn collect<'a>(
                             roots.push(bp);
                         }
                         let resolved = resolve_member_lint_level(
-                            cx,
                             root,
                             member.manifest_lint_level,
                             &roots,
@@ -1734,7 +1719,7 @@ mod tests {
 
     #[test]
     fn member_deps_bmd1_round_trips_and_rejects_corrupt_bytes() {
-        let frame = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).unwrap();
+        let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).unwrap();
         let mut bin_roots = GuardedVec::new_in(frame.arena().alloc());
         bin_roots.push("app/src/main.rs");
         let mut dev_roots = GuardedVec::new_in(frame.arena().alloc());
@@ -1811,24 +1796,16 @@ mod tests {
     #[test]
     fn bsd1_and_bmd1_prevent_two_values_across_target_switches_and_edits() -> Result<(), CliError> {
         use blaze_cas::plain::Settings;
-        use bstd::io::{Io, Limits, SimWorld};
-        use bstd::mem::TASK_FRAME;
-        use bstd::test::BUDGET;
-
-        use crate::engine_check::EngineCheckError;
         use crate::store::{CommandStore, Facts, Home, Store};
 
-        let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).map_err(EngineCheckError::FrontendStopped)?;
-        let fs = io.need_fs().map_err(CliError::Missing)?;
-        let err = io.need_err().map_err(CliError::Missing)?;
-        let clock = io.need_clock().map_err(CliError::Missing)?;
-        let home = Home::of(&cx, &fs, Some(crate::store::HomeRoot::UserHome("/h")))?;
+        let temp = tempfile::Builder::new().tempdir_in(".").map_err(CliError::Fs)?;
+        let path = temp.path().canonicalize().map_err(CliError::Fs)?;
+        let home = Home::of(Some(crate::store::HomeRoot::BlazeHome(path.to_str().expect("UTF-8 temp path"))))?;
         let heap = blaze_own::testing::heap();
         let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 41 }, heap.alloc())?;
-        let frame = cx.frame();
-        let erased = blaze_own::Erased::new(frame);
-        let mut store = CommandStore::new(&cx, &lent, false, 0, clock, &err, erased.handle())?;
+        let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).map_err(|_| CliError::Text { what: "test frame" })?;
+        let erased = blaze_own::Erased::new(&frame);
+        let mut store = CommandStore::new(&lent, false, 0, erased.handle())?;
 
         let mk_prefix = |i: u8| [i, i.wrapping_mul(3), i.wrapping_mul(7), 0, 0, 0, 0, i];
 
@@ -1858,7 +1835,7 @@ mod tests {
         // Put all three BSD1 records and their listed Signature BDR4 records into the SAME store.
         let mut head_record_keys = std::vec::Vec::new();
         for (k, bytes) in [(k_40, &bsd_40), (k_160, &bsd_160), (k_184, &bsd_184)] {
-            store.put(&cx, k, bytes.as_slice())?;
+            store.put(k, bytes.as_slice())?;
             let part = blaze_drive::Part {
                 name: semantic_deps_part_name(sig_name),
                 locate: blaze_drive::Locate::Source(k.0),
@@ -1885,7 +1862,7 @@ mod tests {
                 core::slice::from_ref(&part),
                 sig_payload,
             );
-            store.put_parts(&cx, rec_key, &[head.try_as_slice().map_err(CliError::RecordEncode)?, sig_payload])?;
+            store.put_parts(rec_key, &[head.try_as_slice().map_err(CliError::RecordEncode)?, sig_payload])?;
             head_record_keys.push((rec_key, k));
         }
         store.commit_puts()?;
@@ -1896,7 +1873,7 @@ mod tests {
         let mut kept: blaze_engine::SVec<'_, Key> = blaze_engine::SVec::new_in(heap.shared());
         let mut used_22 = [false; 22];
         assert!(check_bdr4_part_semantic_deps(
-            &cx, &mut store, sig_name, head_record_keys[2].0, &p22, &mut used_22, &mut kept,
+            &mut store, sig_name, head_record_keys[2].0, &p22, &mut used_22, &mut kept,
         )?);
         assert!(used_22.iter().all(|&u| u));
 
@@ -1917,7 +1894,7 @@ mod tests {
 
         let mut body_rec_keys = std::vec::Vec::new();
         for (k, bytes) in [(k_32, &bsd_32), (k_16, &bsd_16)] {
-            store.put(&cx, k, bytes.as_slice())?;
+            store.put(k, bytes.as_slice())?;
             let mut brf2 = Vec::new_in(heap.alloc());
             crate::engine_body_facts::write_with_body_ir(
                 crate::engine_body_facts::Class::Clean,
@@ -1927,7 +1904,7 @@ mod tests {
                 Some(k),
                 &mut brf2,
             )
-            .map_err(|why| EngineCheckError::BodyFacts {
+            .map_err(|why| crate::engine_check::EngineCheckError::BodyFacts {
                 body: body_name,
                 why: crate::engine_body_facts::MakeError::Bytes(why),
             })?;
@@ -1945,7 +1922,7 @@ mod tests {
                 brf2.len(),
                 heap.alloc(),
             );
-            store.put_parts(&cx, rec_key, &[head.try_as_slice().map_err(CliError::RecordEncode)?, brf2.as_slice()])?;
+            store.put_parts(rec_key, &[head.try_as_slice().map_err(CliError::RecordEncode)?, brf2.as_slice()])?;
             body_rec_keys.push(rec_key);
         }
         store.commit_puts()?;
@@ -1953,19 +1930,19 @@ mod tests {
 
         let mut used_b3 = [false; 3];
         assert!(check_body_facts_semantic_deps(
-            &cx, &mut store, body_rec_keys[0], &b3, &mut used_b3, &mut kept,
+            &mut store, body_rec_keys[0], &b3, &mut used_b3, &mut kept,
         )?);
         assert_eq!(used_b3, [true, true, true]);
         let mut used_b1 = [false; 3];
         assert!(check_body_facts_semantic_deps(
-            &cx, &mut store, body_rec_keys[1], &b3, &mut used_b1, &mut kept,
+            &mut store, body_rec_keys[1], &b3, &mut used_b1, &mut kept,
         )?);
         assert_eq!(used_b1, [true, false, false]);
 
         // --- 3. Rule-25 deduplication: identical BSD1 payload re-put under same key succeeds.
         let bsd_16_dup = encode_semantic_deps(&b1, std::alloc::Global);
         assert_eq!(semantic_deps_key(&bsd_16_dup), k_16);
-        store.put(&cx, k_16, bsd_16_dup.as_slice())?;
+        store.put(k_16, bsd_16_dup.as_slice())?;
         store.commit_puts()?;
 
         // --- 4. BMD1 (`Units`): editing Cargo.toml changes `units_key` even with same `units_out`.
@@ -1983,21 +1960,12 @@ mod tests {
             h.update(&sig_out.0);
             Key(h.finish())
         };
-        store.put(&cx, legacy_key, bsd_40.as_slice())?;
+        store.put(legacy_key, bsd_40.as_slice())?;
         store.flush_puts()?;
-        let conflict = match store.put(&cx, legacy_key, bsd_184.as_slice()) {
+        let conflict = match store.put(legacy_key, bsd_184.as_slice()) {
             Ok(()) => store.flush_puts(),
             Err(e) => Err(e),
         };
-        #[derive(Clone, Copy)]
-        enum TestIgnore {
-            ExpectedTwoValuesControl,
-        }
-        impl bstd::error::Why for TestIgnore {
-            fn id(self) -> &'static str {
-                "expected-two-values-control: Rule-23 planted-bug control asserts legacy key refuses with TwoValues"
-            }
-        }
         match conflict {
             Err(e @ CliError::Store(crate::store::StoreFailure::TwoValues { .. })) => {
                 drop(e);

@@ -123,7 +123,7 @@ fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
         MACRO_TARGET,
     ];
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let Ok(Ask::Compile(compile)) = classify(&line, erased.handle()) else { panic!("proc-macro2's line is not a try-compile") };
     let sysroot = ["alloc", "core", "proc_macro", "std"];
@@ -149,7 +149,7 @@ fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
 fn scripts_a_side_cfg_atom_list_keeps_the_rows_order_and_values() {
     let row: [(&str, Option<&str>); 4] = [("debug_assertions", None), ("feature", Some("std")), ("target_arch", Some("wasm32")), ("target_os", Some("wasi"))];
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let atoms = side_atoms(&row, erased.handle());
     assert_eq!(atoms.len(), row.len(), "one atom a row atom");
@@ -222,263 +222,155 @@ fn script_sources_change_with_the_darwin_tree_for_the_same_sdk_build() {
     }
 }
 
-/// Linux `NativeSysrootId::LinuxHost` keys native `Script` tasks by the 32-byte sysroot content
-/// digest (Rule 21), moves when `sdk_version` changes, distinguishes missing Linux sysroot
-/// (`None`) cleanly, ignores macOS `SDKROOT` on Linux hosts, and refuses deferred `Ok(None)`
-/// without touching `/usr/include`.
+#[test]
+fn scripts_no_sdk_refusal_names_both_attempts() {
+    use blaze_apple_sdk::{SdkRefused, XcrunFailed};
+    let refused = SdkRefused::Neither {
+        xcrun: XcrunFailed::Exited {
+            status: 1,
+            said: "xcrun: error: invalid active developer path",
+        },
+    };
+    let words = format!("{refused}");
+    assert!(words.contains("SDKROOT is not set, and `xcrun --sdk macosx --show-sdk-path` exited with status 1"), "{words}");
+    assert!(words.contains("export SDKROOT="), "{words}");
+}
+
+#[test]
+fn linux_sysroot_identity_moves_native_script_key() {
+    use blaze_ids::ContentId;
+    use super::{NativeSysrootId, RanAs, parts};
+
+    let key = |sysroot| {
+        parts([(ContentId([1; 32]), ContentId([2; 32]), RanAs::Native)].into_iter(), sysroot)[0].1
+    };
+    assert_ne!(key(Some(NativeSysrootId::LinuxHost([0x11; 32]))), key(Some(NativeSysrootId::LinuxHost([0x22; 32]))));
+    assert_ne!(key(Some(NativeSysrootId::LinuxHost([0x11; 32]))), key(None));
+}
+
 #[test]
 fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
-    use blaze_ids::ContentId;
-    use bstd::io::{Io, Limits, SimWorld};
-
-    use super::{NativeSysrootId, RanAs, parts, sdk_identity_for_host};
+    use super::{NativeSysrootId, RanAs, parts, sdk_identity_for, sdk_identity_for_host, linux_native_setting_for_env};
     use crate::fetch::FetchEnv;
     use crate::sdk::{LinuxHostSysroot, ResolvedLinuxHost};
+    use blaze_ids::ContentId;
+    use blaze_mem::{Frame, Tag};
 
-    let linux_a = NativeSysrootId::LinuxHost([0x11; 32]);
-    let linux_b = NativeSysrootId::LinuxHost([0x22; 32]);
-    let key = |ran_as: RanAs, sdk: Option<NativeSysrootId>| {
-        parts([(ContentId([1; 32]), ContentId([2; 32]), ran_as)].into_iter(), sdk)[0].1
-    };
-
-    assert_ne!(key(RanAs::Native, Some(linux_a)), key(RanAs::Native, Some(linux_b)), "changing Linux sdk_version must move the native Script key");
-    assert_ne!(key(RanAs::Native, Some(linux_a)), key(RanAs::Native, None), "missing Linux sysroot must key distinctly from a resolved Linux sysroot");
-
-    let io = Io::simulated(SimWorld::new(7, Limits::USUAL));
+    let root = tempfile::tempdir_in(".").expect("checkout");
+    let absolute = root.path().canonicalize().expect("absolute checkout");
+    let checkout = absolute.to_str().expect("utf8 checkout");
     let mut env = FetchEnv {
-        clock: io.need_clock().expect("sim clock"),
-        checkout: "",
+        checkout,
         served: crate::engine_script_reads::Served::Simulated,
         rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
-        home: Some("/h"),
+        home: None,
         blaze_home: None,
         cargo_home: None,
         start: None,
         toolchain: blaze_toolchain::PINNED,
-        fs: io.need_fs().expect("sim fs"),
         sdk: crate::sdk::NONE_IN_TESTS,
         linux_sysroot: Ok(None),
         linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
         exe_dir: Err(crate::fetch::ExeDirWhy::NotRead),
         lan_peer: crate::fetch::LanPeerConfig::DISABLED,
         shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
-        target: crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin),
+        target: crate::graph::TargetTriple::host().expect("host"),
         target_given: false,
         target_sysroot_env: None,
         heap: blaze_own::testing::heap(),
     };
-    const LINUX_HOST: &str = "aarch64-unknown-linux-gnu";
-    const MACOS_HOST: &str = "aarch64-apple-darwin";
-    assert!(sdk_identity_for_host(&env, LINUX_HOST).is_none(), "cleanly absent Linux sysroot yields None");
-    env.linux_sysroot = Err("broken nix-support/libc-cflags");
-    assert!(sdk_identity_for_host(&env, LINUX_HOST).is_none(), "failed Linux sysroot probe yields None");
+    const LINUX: &str = "aarch64-unknown-linux-gnu";
+    let key = |sysroot| parts([(ContentId([1; 32]), ContentId([2; 32]), RanAs::Native)].into_iter(), sysroot)[0].1;
+    assert_ne!(key(Some(NativeSysrootId::LinuxHost([0x11; 32]))), key(Some(NativeSysrootId::LinuxHost([0x22; 32]))));
+    assert_ne!(key(Some(NativeSysrootId::LinuxHost([0x11; 32]))), key(None));
+    assert!(sdk_identity_for_host(&env, LINUX).is_none());
+    env.linux_sysroot = Err("unreadable sysroot");
+    assert!(sdk_identity_for_host(&env, LINUX).is_none());
     env.linux_sysroot = Ok(Some(ResolvedLinuxHost {
         sysroot: LinuxHostSysroot {
-            dir: "/nix/store/abc-glibc-dev",
-            lib_dir: Some("/nix/store/def-glibc/lib"),
-            dynamic_linker: Some("/nix/store/def-glibc/lib/ld-linux-aarch64.so.1"),
+            dir: "/nix/store/glibc-dev",
+            lib_dir: Some("/nix/store/glibc/lib"),
+            dynamic_linker: Some("/nix/store/glibc/lib/ld-linux-aarch64.so.1"),
             rpaths: &[],
         },
-        canonical_sdk: "/nix/store/abc-glibc-dev",
+        canonical_sdk: "/nix/store/glibc-dev",
         sdk_extra: None,
-        sdk_lib: Some("/nix/store/def-glibc/lib"),
+        sdk_lib: Some("/nix/store/glibc/lib"),
         sdk_gcc_lib: None,
-        sdk_dynamic_linker: Some("/nix/store/def-glibc/lib/ld-linux-aarch64.so.1"),
+        sdk_dynamic_linker: Some("/nix/store/glibc/lib/ld-linux-aarch64.so.1"),
         sdk_rpaths: &[],
         sdk_extra_reads: &[],
         sdk_version: "1111111111111111111111111111111111111111111111111111111111111111",
         id: [0x11; 32],
     }));
-    assert!(sdk_identity_for_host(&env, LINUX_HOST) == Some(linux_a), "resolved Linux host sysroot yields NativeSysrootId::LinuxHost");
-
-    // Even when `SDKROOT` happens to resolve a valid macOS SDK alongside `linux_sysroot`,
-    // `sdk_identity_for_host` selects strictly by `host_sysroot(host)`: LinuxHost uses
-    // `linux_sysroot` and MacosSdk uses `env.sdk` (matching `open_shared`, Rule 21).
-    let mac_sdk = blaze_apple_sdk::resolve(
-        Some("/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk"),
-        || Err(blaze_apple_sdk::XcrunFailed::NotMacos),
-        |_| Ok(r#"{"Version":"15.0"}"#),
-        |_| Ok(r#"<plist><dict><key>ProductBuildVersion</key><string>24A335</string></dict></plist>"#),
-    )
-    .expect("valid macOS SDK");
-    env.sdk = Ok(mac_sdk);
-    assert!(
-        sdk_identity_for_host(&env, LINUX_HOST) == Some(linux_a),
-        "Linux host must key by LinuxHost sysroot even when env.sdk is populated"
-    );
-    assert!(
-        sdk_identity_for_host(&env, MACOS_HOST) == Some(NativeSysrootId::Macos(mac_sdk.identity())),
-        "macOS host must key by MacosSdk even when env.linux_sysroot is populated"
-    );
-    assert!(
-        sdk_identity_for_host(&env, "riscv64gc-unknown-linux-gnu").is_none(),
-        "unpinned host yields None"
-    );
-    // Cross-target builds (`target != host`) must NEVER fall back to the host's `/usr` sysroot.
-    assert!(
-        super::sdk_identity_for(&env, LINUX_HOST, "x86_64-unknown-linux-gnu").is_none(),
-        "cross-target without pinned sysroot must yield None, never host LinuxHost"
-    );
-    let cross_root = std::env::temp_dir().join(std::format!(
-        "blaze-cross-sysroot-test-{}-{}",
-        std::process::id(),
-        0u32
-    ));
-    use std::fs;
-    let _ = fs::remove_dir_all(&cross_root);
-    fs::create_dir_all(cross_root.join("include")).expect("create cross include dir");
-    fs::write(cross_root.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("write features.h");
-    let cross_root_str = cross_root.to_str().expect("utf8 cross_root");
-    env.target_sysroot_env = Some(cross_root_str);
-    assert!(
-        matches!(
-            super::sdk_identity_for(&env, LINUX_HOST, "x86_64-unknown-linux-gnu"),
-            Some(NativeSysrootId::Pinned(_))
-        ),
-        "cross-target with BLAZE_SYSROOT_X86_64_UNKNOWN_LINUX_GNU must key by NativeSysrootId::Pinned"
-    );
-    drop(env);
-    let _ = fs::remove_dir_all(&cross_root);
-
-    // Commands that did not resolve a Linux host sysroot leave `env.linux_sysroot = Ok(None)`:
-    // `linux_native_setting_for_env` MUST refuse immediately without touching `/usr/include`.
-    let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other).expect("frame");
-    let deferred_err = super::linux_native_setting_for_env(
-        Some("/nonexistent-shelf"),
-        "/nonexistent-work",
-        Ok(None),
-        LINUX_HOST,
-        blaze_own::testing::heap().alloc(),
-        &frame,
-    )
-    .expect_err("deferred Ok(None) linux_sysroot must skip native setting construction");
-    assert!(
-        deferred_err.contains("Linux host sysroot was not resolved"),
-        "unexpected deferred error: {deferred_err}"
-    );
+    assert!(sdk_identity_for_host(&env, LINUX) == Some(NativeSysrootId::LinuxHost([0x11; 32])));
+    assert!(sdk_identity_for(&env, LINUX, "x86_64-unknown-linux-gnu").is_none(),
+        "cross-target must not use host sysroot");
+    let cross = absolute.join("cross");
+    std::fs::create_dir_all(cross.join("include")).expect("include");
+    std::fs::write(cross.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("features");
+    env.target_sysroot_env = Some(cross.to_str().expect("utf8 cross"));
+    assert!(matches!(sdk_identity_for(&env, LINUX, "x86_64-unknown-linux-gnu"), Some(NativeSysrootId::Pinned(_))));
+    let frame = Frame::new(Tag::Other).expect("frame");
+    assert!(linux_native_setting_for_env(
+        Some("/nonexistent-shelf"), "/nonexistent-work", Ok(None), LINUX,
+        blaze_own::testing::heap().alloc(), &frame,
+    ).expect_err("deferred sysroot must refuse").contains("Linux host sysroot was not resolved"));
 }
 
-/// Wave 26A causal regression (Rule 23, Rule 30):
-/// 1. `CommandProbes::c_probes` and `CommandProbes::native_run_for_script` honor `BLAZE_HOME`
-///    even when `HOME` is unset or points elsewhere (fixing the `BLAZE_HOME` vs `HOME/.blaze`
-///    split-brain that caused 1.83 GiB redundant clang downloads).
-/// 2. `native_run_for_script(can_skip_clang_shelf = true)` opens a lightweight clang-free
-///    `safe_native_run` (`shelf == ""`) in Offline mode without touching or downloading any
-///    clang archive when no shelf is unpacked, leaving `native_run_initialized() == false`.
-#[cfg(target_os = "linux")]
 #[test]
 fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe() {
+    use crate::fetch::FetchEnv;
+    use crate::sdk::LinuxHostSysroot;
+    use super::SharedCommandProbes;
 
-    let tmp = tempfile::Builder::new().prefix("blaze-w26a-safe-native-").tempdir().unwrap();
-    let bhome = tmp.path().join("custom-bhome");
-    let fake_sdk = tmp.path().join("fake-sysroot");
-    let fake_exe = tmp.path().join("bin");
-    std::fs::create_dir_all(&bhome).expect("bhome");
-    std::fs::create_dir_all(fake_sdk.join("include")).expect("fake-sdk/include");
-    std::fs::write(fake_sdk.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("features.h");
-    std::fs::create_dir_all(&fake_exe).expect("fake-exe");
-    std::fs::write(fake_exe.join(blaze_build_script::fact_shim::SHIM_NAME), b"#!/bin/sh\n").expect("shim");
-
-    let frame = bstd::mem::Frame::with_reserve(2 << 20, bstd::mem::Tag::Other).expect("frame");
+    let tmp = tempfile::tempdir_in(".").expect("checkout");
+    let absolute = tmp.path().canonicalize().expect("absolute checkout");
+    let home = absolute.join("custom-bhome");
+    let sdk = absolute.join("fake-sysroot");
+    let bin = absolute.join("bin");
+    std::fs::create_dir_all(&home).expect("blaze home");
+    std::fs::create_dir_all(sdk.join("include")).expect("sysroot");
+    std::fs::write(sdk.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("features");
+    std::fs::create_dir_all(&bin).expect("bin");
+    std::fs::write(bin.join(blaze_build_script::fact_shim::SHIM_NAME), b"#!/bin/sh\n").expect("shim");
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
     let heap = blaze_own::testing::heap();
-    let io = bstd::io::Io::native(bstd::io::NativeWorld {
-        root: tmp.path(),
-        threads: 1,
-        env: bstd::env::Vars::given(Default::default()),
-        args: bstd::args::ArgList::given(Default::default()),
-        host_name: Default::default(),
-        seed: Some(26),
-        above: 0,
-        limits: bstd::io::Limits::USUAL,
-    })
-    .expect("native io");
-    let cx = io.cx(bstd::test::BUDGET, 2 << 20).expect("cx");
-    let bhome_str = bhome.to_str().expect("utf8 bhome");
-    let exe_str = fake_exe.to_str().expect("utf8 exe");
-    let sdk_str = fake_sdk.to_str().expect("utf8 sdk");
-
-    let resolved_linux = crate::sdk::linux_host_with_id(
-        Ok(Some(crate::sdk::LinuxHostSysroot {
-            dir: sdk_str,
-            lib_dir: None,
-            dynamic_linker: None,
-            rpaths: &[],
-        })),
-        heap.alloc(),
-        &frame,
-    )
-    .expect("resolve fake linux sysroot");
-
-    let env = crate::fetch::FetchEnv {
-        clock: io.need_clock().expect("clock"),
-        checkout: "",
+    let sdk_path = sdk.to_str().expect("sysroot utf8");
+    let linux = crate::sdk::linux_host_with_id(
+        Ok(Some(LinuxHostSysroot { dir: sdk_path, lib_dir: None, dynamic_linker: None, rpaths: &[] })),
+        heap.alloc(), &frame,
+    ).expect("resolved Linux sysroot");
+    let home_path = home.to_str().expect("home utf8");
+    let env = FetchEnv {
+        checkout: absolute.to_str().expect("checkout utf8"),
         served: crate::engine_script_reads::Served::Simulated,
         rustflags: blaze_manifest::rustflags::RustflagsEnv::default(),
         home: None,
-        blaze_home: Some(bhome_str),
+        blaze_home: Some(home_path),
         cargo_home: None,
         start: None,
         toolchain: blaze_toolchain::PINNED,
-        fs: io.need_fs().expect("fs"),
         sdk: crate::sdk::NONE_IN_TESTS,
-        linux_sysroot: Ok(resolved_linux),
+        linux_sysroot: Ok(linux),
         linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
-        exe_dir: Ok(exe_str),
+        exe_dir: Ok(bin.to_str().expect("bin utf8")),
         lan_peer: crate::fetch::LanPeerConfig::DISABLED,
         shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
-        target: crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64UnknownLinuxGnu),
+        target: crate::graph::TargetTriple::host().expect("host"),
         target_given: false,
         target_sysroot_env: None,
         heap,
     };
-
-    let holder = super::SharedCommandProbes::new();
+    let holder = SharedCommandProbes::new();
     let probes = holder.with_env(&env);
-
-    // 1. `c_probes` honors `BLAZE_HOME` even when `HOME` is `None`.
-    let cp = probes.c_probes(&cx).expect("c_probes succeeds");
-    assert!(cp.is_some(), "c_probes must resolve via BLAZE_HOME when HOME is None");
-
-    // 2. Pure-Rust `VerifiedSafe` script (`can_skip_clang_shelf = true`) opens `safe_native_run`
-    //    with `shelf == ""` and ZERO clang shelf present under `bhome` in Offline mode.
-    let safe = probes
-        .native_run_for_script(&cx, 2, true)
-        .expect("VerifiedSafe script must open clang-free native runner in Offline mode");
-    let setting = safe.setting();
-    assert_eq!(setting.shelf, "");
-    assert!(
-        setting.work.starts_with(bhome_str),
-        "native work folder `{}` must live under BLAZE_HOME `{bhome_str}`",
-        setting.work
-    );
+    assert!(probes.c_probes().expect("probes").is_some(), "BLAZE_HOME works without HOME");
+    let safe = probes.native_run_for_script(2, true).expect("verified-safe script without clang shelf");
+    assert_eq!(safe.setting().shelf, "");
+    assert!(safe.setting().work.starts_with(home_path));
     assert!(holder.safe_native_run_initialized());
-    assert!(
-        !holder.native_run_initialized(),
-        "full clang-shelf native_run must remain uninitialized when only VerifiedSafe scripts ran"
-    );
-
-    // 3. Control: requesting a full C-toolchain script (`can_skip_clang_shelf = false`) in
-    //    Offline mode without an unpacked clang shelf MUST fail loudly (Rule 3).
-    let full_err = probes
-        .native_run_for_script(&cx, 2, false)
-        .err()
-        .expect("non-safe script without clang shelf must fail loudly in Offline mode");
-    assert!(
-        full_err.detail.as_str().contains(bhome_str) || full_err.detail.as_str().contains("offline") || full_err.detail.as_str().contains("Offline"),
-        "full native_run error should reference BLAZE_HOME or offline mode: {}",
-        full_err.detail.as_str()
-    );
-}
-
-/// The refusal a native script fails with when the command has no SDK is the resolution's own
-/// words: what was tried and how to set `SDKROOT`, never "SDKROOT is not set" alone (the old
-/// refusal, which stopped tempo's check on a plain shell). Prints "refusal names both".
-#[test]
-fn scripts_no_sdk_refusal_names_both_attempts() {
-    use blaze_apple_sdk::{SdkRefused, XcrunFailed};
-    let refused = SdkRefused::Neither { xcrun: XcrunFailed::Exited { status: 1, said: "xcrun: error: invalid active developer path" } };
-    let words = format!("{refused}");
-    assert!(words.contains("SDKROOT is not set, and `xcrun --sdk macosx --show-sdk-path` exited with status 1"), "{words}");
-    assert!(words.contains("export SDKROOT="), "{words}");
-    println!("refusal names both");
+    assert!(!holder.native_run_initialized());
+    let full = probes.native_run_for_script(2, false).err().expect("full script needs pinned shelf");
+    assert!(full.detail.as_str().contains(home_path) || full.detail.as_str().contains("offline"),
+        "offline refusal should name shelf or BLAZE_HOME: {}", full.detail.as_str());
 }

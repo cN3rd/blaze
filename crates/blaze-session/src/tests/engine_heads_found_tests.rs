@@ -20,8 +20,7 @@
 //! (two values under one key) are each caught by the oracle.
 
 use blaze_own::cap::VecInCompat;
-use super::engine_check_tests::opts;
-use super::{Io, Limits, SimWorld};
+use super::engine_check_tests::{TestWorld, opts};
 
 use blaze_drive::Key;
 use blaze_drive::key::Tool;
@@ -57,7 +56,7 @@ fn oracle(what: &'static str) -> Broke {
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
 fn heap() -> &'static blaze_own::Heap {
-    let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
+    let io = TestWorld::new();
     opts(&io, 2, false).heap
 }
 

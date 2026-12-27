@@ -120,7 +120,6 @@ pub(crate) use without_sandbox::{ProcRunner, make};
 
 #[cfg(feature = "sandbox")]
 mod with_sandbox {
-    use blaze_own::cap::VecCompat;
 use super::{
         Alloc, CrateItemKey, Edition, HostAsk, HostError, HostWhy, MacroDefinition, MacroSide,
         MakeError, ProcCall, Produced,
@@ -130,7 +129,7 @@ use super::{
     use std::sync::Arc;
 
     use blaze_own::cap::{String, Vec};
-    use blaze_own::{DropWith, Heap, LinearGuard};
+    use blaze_own::Heap;
     use blaze_proc_macro::hook::{ProcMacros, RunRefused, crate_key};
     use blaze_proc_macro::module::{LockedPackages, ModuleError, module_key, read_module};
     use blaze_proc_macro::sandbox::Package;
@@ -207,16 +206,16 @@ use super::{
             }
         }
 
-        fn of(&self, cx: &bstd::cx::Cx, packs: crate::job_texts::Packs<'_>, krate: usize) -> Result<&CallerPkg, CallerFailure<'_>> {
+        fn of(&self, packs: crate::job_texts::Packs<'_>, krate: usize) -> Result<&CallerPkg, CallerFailure<'_>> {
             let slot = self.slots.0.get(krate).ok_or(CallerFailure::Missing)?;
-            let got = slot.get_or_init(|| self.build(cx, packs, krate));
+            let got = slot.get_or_init(|| self.build(packs, krate));
             got.as_ref().map_err(|CallerError(words)| CallerFailure::Build(words.0.as_str()))
         }
 
-        fn build(&self, cx: &bstd::cx::Cx, packs: crate::job_texts::Packs<'_>, krate: usize) -> Result<CallerPkg, CallerError> {
+        fn build(&self, packs: crate::job_texts::Packs<'_>, krate: usize) -> Result<CallerPkg, CallerError> {
             let pkg = self.list.package(krate);
             let kname = CrateGraph::name(&self.list, krate);
-            let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other)
+            let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other)
                 .map_err(|_| self.keep_err("could not reserve scratch frame for proc-macro caller setup"))?;
             let fail = |args: core::fmt::Arguments<'_>| -> CallerError {
                 let words = blaze_own::text::format(&frame, core::format_args!("{pkg} (crate {kname}): {args}"));
@@ -242,12 +241,12 @@ use super::{
                 let tree: usize = tree_str.parse().map_err(|_| fail(format_args!("invalid tree index in `{shown_from}`")))?;
                 let dir = dir_rest.trim_end_matches('/');
                 let view = match packs {
-                    crate::job_texts::Packs::SyncLazy(lazy, fs) => lazy.tree(cx, fs, &frame, tree)
+                    crate::job_texts::Packs::SyncLazy(lazy) => lazy.tree(&frame, tree)
                         .ok_or_else(|| match lazy.refused() {
                             Some(why) => fail(format_args!("{why}")),
                             None => fail(format_args!("tree {tree} is not in the crate list")),
                         })?,
-                    crate::job_texts::Packs::Shared(shared) => shared.tree(cx, &frame, tree)
+                    crate::job_texts::Packs::Shared(shared) => shared.tree(&frame, tree)
                         .ok_or_else(|| match shared.refused() {
                             Some(why) => fail(format_args!("{why}")),
                             None => fail(format_args!("tree {tree} is not in the crate list")),
@@ -328,7 +327,6 @@ use super::{
         /// stopped holds its error, naming what stopped it ([`RunRefused`]).
         pub(crate) fn run<'a>(
             &self,
-            cx: &bstd::cx::Cx,
             packs: crate::job_texts::Packs<'_>,
             krate: usize,
             edition: Edition,
@@ -336,7 +334,7 @@ use super::{
             call: ProcCall<'_>,
             alloc: Alloc<'a>,
         ) -> Result<Produced<'a>, RunRefused> {
-            let Ok(package) = self.callers.of(cx, packs, krate) else {
+            let Ok(package) = self.callers.of(packs, krate) else {
                 return Err(RunRefused { host: HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused }, call: None });
             };
             self.procs.run_why(def, &call, edition, &package.0, alloc)
@@ -346,8 +344,8 @@ use super::{
         /// macro's crate (blaze-proc-macro `ProcMacros::refusal_of`): a caller with no package
         /// here, or the module the store holds or lacks under the key asked. `None`: nothing
         /// about the module stops it.
-        pub(crate) fn unusable(&self, cx: &bstd::cx::Cx, packs: crate::job_texts::Packs<'_>, krate: usize, def: &MacroDefinition<'_>) -> Option<std::string::String> {
-            if let Err(failure) = self.callers.of(cx, packs, krate) {
+        pub(crate) fn unusable(&self, packs: crate::job_texts::Packs<'_>, krate: usize, def: &MacroDefinition<'_>) -> Option<std::string::String> {
+            if let Err(failure) = self.callers.of(packs, krate) {
                 return Some(match failure {
                     CallerFailure::Missing => std::format!("the calling crate (index {krate} of the names world) was given no package, so no proc macro runs for it (proc_env.rs)"),
                     CallerFailure::Build(why) => why.into(),
@@ -384,6 +382,7 @@ use super::{
     pub(crate) struct TestProcEnv {
         runtime: blaze_proc_macro::host::Runtime,
         records: blaze_proc_macro::record::DirStore,
+        _home: tempfile::TempDir,
         heap: &'static blaze_own::Heap,
     }
 
@@ -391,10 +390,11 @@ use super::{
     impl TestProcEnv {
         pub(crate) fn new(heap: &'static blaze_own::Heap) -> Self {
             let runtime = blaze_proc_macro::host::Runtime::new(heap).expect("test native proc-macro runtime");
-            let sim_io = bstd::io::Io::sim(1);
-            let sim_root = sim_io.need_fs().expect("sim fs").root();
-            let records = blaze_proc_macro::record::DirStore::expansions(sim_io.spawner(), sim_io.boot().ok(), &sim_root);
-            Self { runtime, records, heap }
+            let home = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("test proc-macro store");
+            let records = blaze_proc_macro::record::DirStore::on(blaze_proc_macro::record::OnDir {
+                dir: home.path().join(super::EXPANSIONS),
+            });
+            Self { runtime, records, _home: home, heap }
         }
 
         pub(crate) fn runner<'r>(
@@ -458,7 +458,7 @@ use super::{
     /// identity, its module read from `<home>/.blaze` (a missing one kept for its calls),
     /// expansion records kept under `<home>/.blaze/proc-macro/expansions`, and each calling
     /// crate's sandbox package built lazily on first proc-macro call in that crate.
-    pub(crate) fn make(cx: &bstd::cx::Cx, names: &crate::names::NamesWorld<'_>, list: CrateList<'static>, side: &MacroSide<'_, '_, '_>) -> Result<&'static ProcRunner<'static>, MakeError> {
+    pub(crate) fn make(names: &crate::names::NamesWorld<'_>, list: CrateList<'static>, side: &MacroSide<'_, '_, '_>) -> Result<&'static ProcRunner<'static>, MakeError> {
         let home_root = side.place.home_root.ok_or(MakeError::NoHome)?;
         let modules = home_root.store_dir();
         let locked = LockedPackages::of(side.lock.lock);
@@ -466,11 +466,9 @@ use super::{
         // The process's heap, handed from `main` through the side (D102, D120).
         let runtime = blaze_proc_macro::host::Runtime::new(side.heap).map_err(|e| MakeError::Runtime(e.to_string()))?;
         let runtime: &'static blaze_proc_macro::host::Runtime = std::boxed::Box::leak(std::boxed::Box::new_in(runtime, Global));
-        let fs_root = side.probes.fs_root(cx).map_err(MakeError::Probes)?;
-        let expansions_path = modules.join(super::EXPANSIONS);
-        let expansions_str = expansions_path.to_str().ok_or_else(|| MakeError::Store("expansion store path is not UTF-8".into()))?;
-        let records = blaze_proc_macro::record::DirStore::expansions_under(&fs_root, expansions_str)
-            .map_err(|e| MakeError::Store(blaze_proc_macro::record::home_why_str(&e.why).into()))?;
+        let records = blaze_proc_macro::record::DirStore::on(blaze_proc_macro::record::OnDir {
+            dir: modules.join(super::EXPANSIONS),
+        });
         let records: &'static blaze_proc_macro::record::DirStore = std::boxed::Box::leak(std::boxed::Box::new_in(records, Global));
         let mut procs = ProcMacros::new(blaze_proc_macro::hook::ProcMacrosOpts {
             runtime,
@@ -530,7 +528,7 @@ use super::{
             // failure on one dependent proc-macro never blocks unrelated proc-macros in this
             // runner; that crate gets no key here and its own `MacroModule` task reports the error.
             let identity = match crate::native_module_compile::unit_has_dep_build_scripts(graph, unit_id, true, side.heap.shared()) {
-                Ok(true) => match side.probes.dep_probe_identity_hex(cx) {
+                Ok(true) => match side.probes.dep_probe_identity_hex() {
                     Ok(hex) => identity.with_dep_probes(hex.as_str()),
                     Err(_) => continue,
                 },
@@ -590,13 +588,13 @@ mod without_sandbox {
             }
         }
 
-        pub(crate) fn run<'a>(&self, _: &bstd::cx::Cx, _: crate::job_texts::Packs<'_>, _: usize, _: Edition, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, blaze_proc_macro::hook::RunRefused> {
+        pub(crate) fn run<'a>(&self, _: crate::job_texts::Packs<'_>, _: usize, _: Edition, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, blaze_proc_macro::hook::RunRefused> {
             match self {
                 ProcRunner::Never(never, _) => match *never {},
             }
         }
 
-        pub(crate) fn unusable(&self, _: &bstd::cx::Cx, _: crate::job_texts::Packs<'_>, _: usize, _: &MacroDefinition<'_>) -> Option<std::string::String> {
+        pub(crate) fn unusable(&self, _: crate::job_texts::Packs<'_>, _: usize, _: &MacroDefinition<'_>) -> Option<std::string::String> {
             match self {
                 ProcRunner::Never(never, _) => match *never {},
             }
@@ -621,7 +619,7 @@ mod without_sandbox {
         }
     }
 
-    pub(crate) fn make(_: &bstd::cx::Cx, _: &crate::names::NamesWorld<'_>, _: blaze_world::crate_list::CrateList<'static>, _: &MacroSide<'_, '_, '_>) -> Result<&'static ProcRunner<'static>, MakeError> {
+    pub(crate) fn make(_: &crate::names::NamesWorld<'_>, _: blaze_world::crate_list::CrateList<'static>, _: &MacroSide<'_, '_, '_>) -> Result<&'static ProcRunner<'static>, MakeError> {
         Err(MakeError::NoSandbox)
     }
 }

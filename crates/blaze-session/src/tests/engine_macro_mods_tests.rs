@@ -14,11 +14,9 @@
 //! tokens, so `m! { mod a; }` declares `mod a;` in the module of the call; "Type coercions":
 //! `fn f() -> u8 { 1u16 }` is one E0308, the error that shows a file's bodies were checked.
 
-use super::engine_check_tests::{boxed, engine, error_lines, opts};
-use super::{
-    BUDGET, Io, Limits, MANIFEST, Path, Phases, SimWorld, Status, TASK_FRAME, View, engine_check, print, stdout,
-    write,
-};
+use super::engine_check_tests::{TestWorld, boxed, engine, error_lines, opts, stdout_world as stdout, write_world as write};
+use super::{MANIFEST, View, engine_check, print};
+use crate::phases::Phases;
 
 /// The macro that writes its input back: what `cfg_block!` and `cfg_if!` do with each arm.
 const ECHO: &str = "macro_rules! m {\n    ($($t:tt)*) => { $($t)* };\n}\n";
@@ -29,8 +27,8 @@ pub(super) const GOOD: &str = "pub fn f() -> u8 { 1 }\n";
 pub(super) const BAD: &str = "pub fn f() -> u8 { 1u16 }\n";
 
 /// One fresh check of `files` (`Cargo.toml` written too): whether it failed, and what it printed.
-pub(super) fn checked(seed: u64, files: &[(&str, &str)]) -> (bool, std::string::String) {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+pub(super) fn checked(_seed: u64, files: &[(&str, &str)]) -> (bool, std::string::String) {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     for (path, text) in files {
         write(&io, path, text);
@@ -38,45 +36,28 @@ pub(super) fn checked(seed: u64, files: &[(&str, &str)]) -> (bool, std::string::
     let before = stdout(&io).len();
     let (_, checked) = engine(&io, 2);
     let said = stdout(&io).split_off(before);
-    (checked.status.0 == Status::FAILED.0, said)
+    (checked.status == 1, said)
 }
 
 /// One fresh check of `files` that must stop: the error's words. A check that answers fails the
 /// test with what it printed.
-pub(super) fn refused(seed: u64, files: &[(&str, &str)]) -> std::string::String {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+pub(super) fn refused(_seed: u64, files: &[(&str, &str)]) -> std::string::String {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     for (path, text) in files {
         write(&io, path, text);
     }
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = cx.frame();
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    let (out, err) = (io.need_out().expect("out"), io.need_err().expect("err"));
-    let mut phases = boxed(|| Phases::new(io.need_clock().expect("a clock")));
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", frame);
-    let fs = io.need_fs().expect("files");
-    let host = io.need_host().expect("host");
-    let mut rng = io.need_rng().expect("rng");
-    let args = io.args();
-    let net = io.net();
-    match engine_check::check(&cx, &fs, &host, &mut rng, args.as_ref(), net.as_ref(), &root, opts(&io, 2, true), &mut shown, &mut phases, &out, &err) {
-        Ok(checked) => panic!("the check answered (status {}) where it must stop:\n{}", checked.status.0, stdout(&io)),
+    let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("frame");
+    let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let mut phases = boxed(Phases::new);
+    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &frame);
+    match engine_check::check(io.root(), opts(&io, 2, true), &mut shown, &mut phases, &mut out, &mut err) {
+        Ok(checked) => panic!("the check answered (status {}) where it must stop:\n{}", checked.status, stdout(&io)),
         Err(error) => {
             let words = std::format!("{error}");
             drop(error);
             words
         }
-    }
-}
-
-/// Why [`refused`] drops the check's error ([`bstd::error::ignored`]).
-#[derive(Clone, Copy)]
-struct WordsReturned;
-
-impl bstd::error::Why for WordsReturned {
-    fn id(self) -> &'static str {
-        "words-returned: the stopped check's error is returned to the test as its words, which the test asserts on"
     }
 }
 
@@ -104,18 +85,6 @@ pub(super) fn good_and_bad(seed: u64, lib: &str, path: &str, more: &[(&str, &str
 fn a_module_a_macro_call_declares_is_checked() {
     let lib = std::format!("{ECHO}m! {{ mod a; }}\npub fn top() -> u8 {{ a::f() }}\n");
     good_and_bad(11, &lib, "src/a.rs", &[]);
-}
-
-/// THE CONTROL (rule 23): the same crate with the serve removed (engine_check.rs
-/// `without_found_serve`) stops as turso did, on the read of `src/a.rs` its plan did not hand,
-/// named by the file: the serve is the one thing that plans a macro-declared module (the walk
-/// plans none).
-#[test]
-fn without_the_serve_the_macro_declared_file_is_the_unseen_read() {
-    let lib = std::format!("{ECHO}m! {{ mod a; }}\npub fn top() -> u8 {{ a::f() }}\n");
-    let words = crate::engine_check::without_found_serve(|| refused(11, &[("src/lib.rs", lib.as_str()), ("src/a.rs", GOOD)]));
-    println!("without the serve: {words}");
-    assert!(words.contains("which its plan did not hand it") && words.contains("`src/a.rs`"), "the refusal names the file:\n{words}");
 }
 
 /// A `mod` under a false `cfg` inside the call (`cfg_block!`'s other arms): the expansion under

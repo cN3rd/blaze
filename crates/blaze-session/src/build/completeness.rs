@@ -1,6 +1,5 @@
 //! Coverage independent of call prediction, for JIT programs and export targets.
 
-use blaze_own::cap::VecCompat;
 use blaze_ladder::front2::program::lazy::SharedLazyFront;
 use blaze_ladder::front2::program::lazy::shared::{SingleflightClaim, TYPED_SINGLEFLIGHT_WAIT};
 use blaze_ladder::front2::program::lazy::typed::is_local;
@@ -8,13 +7,20 @@ use blaze_ladder::front2::project::{BodyRef, ProjectWorld, Refused};
 use blaze_ladder::front2::project_records::{Listing, list_crate_with};
 use blaze_ladder::front2::source::NamesSource;
 use blaze_ladder::run::make_one::NamesRecords;
+use blaze_mem::Frame;
+use blaze_own::cap::VecCompat;
 use blaze_text::{PutDisplay as _, Show, Writes as _, show_with};
-use bstd::{Cx, fs::{Dir, ReadWrite}, out::Out};
+use std::io::Write as _;
+use std::path::Path;
 
-use crate::{body_types::TreesSeen, job_texts::Procs, run_names::{RunCrates, names_in}};
+use crate::CliError;
 use crate::engine_start::StartError;
 use crate::run_ids::{Checked, NotRunnable, ReadableRunIds, Runnable};
-use crate::CliError;
+use crate::{
+    body_types::TreesSeen,
+    job_texts::Procs,
+    run_names::{RunCrates, names_in},
+};
 
 use super::error::{ErrorText, Ignore};
 
@@ -61,7 +67,10 @@ pub(super) fn audit_jit_runnability(
         for entry in listed.iter() {
             crate::check_cancelled()?;
             let Some(key) = crate::body_types::covered::body_key(records, entry.body) else {
-                let shown = blaze_own::text::format(frame, core::format_args!("JIT audit cannot resolve listed body {:?}", entry.body));
+                let shown = blaze_own::text::format(
+                    frame,
+                    core::format_args!("JIT audit cannot resolve listed body {:?}", entry.body),
+                );
                 return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
             };
             let item = blaze_ladder::front2::keys::checker_of(key);
@@ -71,19 +80,26 @@ pub(super) fn audit_jit_runnability(
                     BodyRef::Free(key) => (key, records.name_of(key).unwrap_or("<unnamed>")),
                     BodyRef::Member { container, name, .. } => (container, name),
                 };
-                let module = records.home_of(owner).and_then(|home| records.module_path(home)).unwrap_or("");
+                let module =
+                    records.home_of(owner).and_then(|home| records.module_path(home)).unwrap_or("");
                 let shown = blaze_own::text::format(
                     frame,
                     core::format_args!(
                         "JIT audit after {} runnable bodies: fn `{}::{}` ({:#x}): {why}",
-                        report.runnable, module, name, item.0,
+                        report.runnable,
+                        module,
+                        name,
+                        item.0,
                     ),
                 );
                 return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
             }
         }
         if let Some(why) = records.errors().first() {
-            let shown = blaze_own::text::format(frame, core::format_args!("JIT audit could not list workspace functions: {why}"));
+            let shown = blaze_own::text::format(
+                frame,
+                core::format_args!("JIT audit could not list workspace functions: {why}"),
+            );
             return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
         }
     }
@@ -102,7 +118,10 @@ mod jit_tests {
         let ids = RunIds::empty_for_tests();
         let item = ItemKey(1);
         let absent = NotRunnable::NoRow(ids.no_row(item));
-        assert_eq!(report.require(item, ids.checked(item).ok_or(absent), || Checked::Clean.runs(item)), Err(absent));
+        assert_eq!(
+            report.require(item, ids.checked(item).ok_or(absent), || Checked::Clean.runs(item)),
+            Err(absent)
+        );
         assert_eq!(report.runnable, 0);
     }
 
@@ -112,7 +131,10 @@ mod jit_tests {
         let proof = || Checked::Clean.runs(ItemKey(1));
         assert_eq!(report.require(ItemKey(1), Ok(Checked::Clean), proof), Ok(()));
         let deferred = Checked::Absent(Missing::NoRecord);
-        assert_eq!(report.require(ItemKey(1), Ok(deferred), proof), Err(NotRunnable::Checked(deferred)));
+        assert_eq!(
+            report.require(ItemKey(1), Ok(deferred), proof),
+            Err(NotRunnable::Checked(deferred))
+        );
         assert_eq!(report.runnable, 1);
     }
 }
@@ -127,12 +149,13 @@ pub(super) struct Stats {
 }
 
 pub(super) struct Drain<'a> {
-    pub root: &'a Dir<ReadWrite>,
+    pub root: &'a Path,
     pub crates: RunCrates<'a>,
     pub package: &'a str,
     pub shared: &'a SharedLazyFront,
     pub impl_shelf: Option<&'a dyn blaze_ladder::front2::buckets::ShelfSource>,
-    pub err: &'a Out,
+    pub frame: &'a Frame,
+    pub err: &'a mut (dyn std::io::Write + Send),
     pub heap: &'static blaze_own::Heap,
 }
 
@@ -148,17 +171,21 @@ impl Drop for Claim<'_> {
 }
 
 impl<'a> Drain<'a> {
-    pub(super) fn run<'c>(&'c self, cx: &'c Cx, procs: Procs<'c>) -> Result<Stats, ErrorText>
+    pub(super) fn run<'c>(&'c mut self, procs: Procs<'c>) -> Result<Stats, ErrorText>
     where
         'a: 'c,
     {
         let alloc = self.heap.alloc();
-        let frame = cx.frame();
+        let frame = self.frame;
         let seen: &TreesSeen = frame.alloc(TreesSeen::default());
-        let names = match names_in(cx, self.root, self.crates, procs, seen, self.impl_shelf, frame) {
+        let names = match names_in(self.root, self.crates, procs, seen, self.impl_shelf, frame) {
             Ok(names) => names,
             Err(why) => {
-                let text = ErrorText::show(show_with(|out| _ = out.str("opening names: ").put_display(&why)), frame, alloc);
+                let text = ErrorText::show(
+                    show_with(|out| _ = out.str("opening names: ").put_display(&why)),
+                    frame,
+                    alloc,
+                );
                 drop(why);
                 return Err(text);
             }
@@ -169,7 +196,6 @@ impl<'a> Drain<'a> {
             targets
         };
         let stats = drain_records(
-            cx,
             names.records,
             names.lang_crates,
             names.body_sources,
@@ -193,23 +219,29 @@ impl<'a> Drain<'a> {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "isolates ProjectWorld lifetime from TreesSeen/Procs borrow in Drain::run")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "isolates ProjectWorld lifetime from TreesSeen/Procs borrow in Drain::run"
+)]
 fn drain_records<'n>(
-    cx: &Cx,
     records: &'n blaze_ladder::front2::source::Records<'n>,
     lang_crates: &[usize],
     body_sources: Option<&'n dyn blaze_ladder::front2::body_host::BodySources>,
-    frame: &'n bstd::mem::Frame,
+    frame: &'n Frame,
     target_crates: &[usize],
     shared: &SharedLazyFront,
-    err: &Out,
+    err: &mut dyn std::io::Write,
     alloc: blaze_own::Alloc<'static>,
 ) -> Result<Stats, ErrorText> {
     let mut stats = Stats::default();
     let mut world = match ProjectWorld::from_records(records, frame, lang_crates, alloc) {
         Ok(world) => world,
         Err(why) => {
-            return Err(ErrorText::show(show_with(|out| _ = out.str("opening the body world: ").put_display(&why)), frame, alloc));
+            return Err(ErrorText::show(
+                show_with(|out| _ = out.str("opening the body world: ").put_display(&why)),
+                frame,
+                alloc,
+            ));
         }
     };
     if let Some(sources) = body_sources {
@@ -219,7 +251,8 @@ fn drain_records<'n>(
         let roots = list_crate_with(records, krate, Listing::FnsAndInitializers, alloc);
         for root in roots.iter() {
             if let Err(why) = crate::check_cancelled() {
-                let text = ErrorText::show(show_with(|out| _ = out.put_display(&why)), frame, alloc);
+                let text =
+                    ErrorText::show(show_with(|out| _ = out.put_display(&why)), frame, alloc);
                 drop(why);
                 return Err(text);
             }
@@ -228,9 +261,12 @@ fn drain_records<'n>(
             });
             for one in reached.iter() {
                 let (types, borrows) = one.got.as_ref().map_err(|(key, why)| {
-                    ErrorText::format(format_args!("decoding shared typed body {key:?}: {why}"), alloc)
+                    ErrorText::format(
+                        format_args!("decoding shared typed body {key:?}: {why}"),
+                        alloc,
+                    )
                 })?;
-                report_verdicts(cx, err, one.listed, types, borrows, alloc, &mut stats)?;
+                report_verdicts(err, frame, one.listed, types, borrows, alloc, &mut stats)?;
             }
         }
     }
@@ -244,7 +280,10 @@ fn check_one_body<'n>(
     alloc: blaze_own::Alloc<'static>,
     stats: &mut Stats,
 ) -> Result<
-    (blaze_ladder::front2::project::BodyVerdict<'static>, blaze_ladder::front2::borrows::BorrowVerdict),
+    (
+        blaze_ladder::front2::project::BodyVerdict<'static>,
+        blaze_ladder::front2::borrows::BorrowVerdict,
+    ),
     (blaze_typeck::ItemKey, blaze_typeck::checked_record::CheckedRecordError),
 > {
     let key = world.body_key(body).filter(|&key| !is_local(key));
@@ -279,9 +318,15 @@ fn check_one_body<'n>(
     Ok(pair)
 }
 
-fn emit_line(cx: &Cx, err: &Out, message: impl Show, alloc: blaze_own::Alloc<'static>) -> Result<(), ErrorText> {
-    if let Err(why) = err.line(cx, message) {
-        let text = ErrorText::show(show_with(|out| _ = out.put_display(&why)), cx.frame(), alloc);
+fn emit_line(
+    err: &mut dyn std::io::Write,
+    frame: &Frame,
+    message: impl Show,
+    alloc: blaze_own::Alloc<'static>,
+) -> Result<(), ErrorText> {
+    let rendered = ErrorText::show(message, frame, alloc);
+    if let Err(why) = writeln!(err, "{rendered}") {
+        let text = ErrorText::show(show_with(|out| _ = out.put_display(&why)), frame, alloc);
         drop(why);
         return Err(text);
     }
@@ -289,8 +334,8 @@ fn emit_line(cx: &Cx, err: &Out, message: impl Show, alloc: blaze_own::Alloc<'st
 }
 
 fn report_verdicts<'n>(
-    cx: &Cx,
-    err: &Out,
+    err: &mut dyn std::io::Write,
+    frame: &Frame,
     listed: blaze_ladder::front2::project_records::Listed<'n>,
     types: &blaze_ladder::front2::project::BodyVerdict<'static>,
     borrows: &blaze_ladder::front2::borrows::BorrowVerdict,
@@ -311,30 +356,92 @@ fn report_verdicts<'n>(
         out.str("error: target completeness check failed for ");
         match listed.body {
             BodyRef::Free(key) => out.put_display(&key),
-            BodyRef::Member { container, name, .. } => out.put_display(&container).str("::").str(name),
+            BodyRef::Member { container, name, .. } => {
+                out.put_display(&container).str("::").str(name)
+            }
         };
         if let Some(at) = listed.at {
             out.str(" at file ").int(at.file).str(", byte ").int(at.start);
         }
     });
-    emit_line(cx, err, heading, alloc)?;
+    emit_line(err, frame, heading, alloc)?;
     for diag in types.diagnostics.iter() {
-        emit_line(cx, err, show_with(|out| _ = out.str("  ").str(diag.code).str(" at ").int(diag.start).str("..").int(diag.end).str(" ").str(diag.text.as_str())), alloc)?;
+        emit_line(
+            err,
+            frame,
+            show_with(|out| {
+                _ = out
+                    .str("  ")
+                    .str(diag.code)
+                    .str(" at ")
+                    .int(diag.start)
+                    .str("..")
+                    .int(diag.end)
+                    .str(" ")
+                    .str(diag.text.as_str())
+            }),
+            alloc,
+        )?;
     }
     for diag in types.undecided.iter() {
-        emit_line(cx, err, show_with(|out| _ = out.str("  ").str(diag.cause).str(" at ").int(diag.start).str("..").int(diag.end).str(" ").str(diag.text.as_str())), alloc)?;
+        emit_line(
+            err,
+            frame,
+            show_with(|out| {
+                _ = out
+                    .str("  ")
+                    .str(diag.cause)
+                    .str(" at ")
+                    .int(diag.start)
+                    .str("..")
+                    .int(diag.end)
+                    .str(" ")
+                    .str(diag.text.as_str())
+            }),
+            alloc,
+        )?;
     }
     for diag in borrows.findings.iter() {
-        emit_line(cx, err, show_with(|out| _ = out.str("  ").str(diag.code).str(" at ").int(diag.start).str("..").int(diag.end).str(" ").str(diag.text)), alloc)?;
+        emit_line(
+            err,
+            frame,
+            show_with(|out| {
+                _ = out
+                    .str("  ")
+                    .str(diag.code)
+                    .str(" at ")
+                    .int(diag.start)
+                    .str("..")
+                    .int(diag.end)
+                    .str(" ")
+                    .str(diag.text)
+            }),
+            alloc,
+        )?;
     }
     if let Some(why) = &types.refused {
-        emit_line(cx, err, show_with(|out| _ = out.str("  type check refused: ").str(why.text())), alloc)?;
+        emit_line(
+            err,
+            frame,
+            show_with(|out| _ = out.str("  type check refused: ").str(why.text())),
+            alloc,
+        )?;
     }
     for gap in types.gaps.iter() {
-        emit_line(cx, err, show_with(|out| _ = out.str("  type check gap: ").put_display(gap)), alloc)?;
+        emit_line(
+            err,
+            frame,
+            show_with(|out| _ = out.str("  type check gap: ").put_display(gap)),
+            alloc,
+        )?;
     }
     if let Some(why) = &borrows.refused {
-        emit_line(cx, err, show_with(|out| _ = out.str("  borrow check refused: ").put_display(why)), alloc)?;
+        emit_line(
+            err,
+            frame,
+            show_with(|out| _ = out.str("  borrow check refused: ").put_display(why)),
+            alloc,
+        )?;
     }
     Ok(())
 }

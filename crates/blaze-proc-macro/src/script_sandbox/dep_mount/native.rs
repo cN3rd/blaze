@@ -29,7 +29,7 @@
 //! store where the volume allows is the next step down (the producers' bytes are held in
 //! memory here, `DepProducer::out`, not as store files).
 
-use core::{fmt, time::Duration};
+use core::fmt;
 use std::path::Path;
 
 use blaze_build_script::{
@@ -38,12 +38,11 @@ use blaze_build_script::{
 };
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_own::Alloc;
-use bstd::{fs::Durable, mem::TASK_FRAME};
 
 use super::{DepProducer, DepViewError, resolve};
 use crate::{
     guarded::Scratch,
-    native_script::{listed_under, remove},
+    native_script::remove,
     script_sandbox::Tree,
 };
 
@@ -104,7 +103,7 @@ impl core::error::Error for LayError {}
 /// (`deps/<run key>`), emptied first. `producers` are the reading script's `links` producers,
 /// each with its `links`.
 pub fn lay<'a>(
-    work_dir: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    work_dir: &Path,
     work: &str,
     rel: &str,
     producers: &[(&str, &DepProducer)],
@@ -117,7 +116,7 @@ pub fn lay<'a>(
 /// Like [`lay`], also streaming stored `OUT_DIR` files from `file_area` into
 /// private files. Publish each only after its digest matches the record.
 pub fn lay_with_area<'a>(
-    work_dir: &bstd::fs::Dir<bstd::fs::ReadWrite>,
+    work_dir: &Path,
     work: &str,
     rel: &str,
     file_area: Option<&Path>,
@@ -179,8 +178,8 @@ pub fn lay_with_area<'a>(
     }
 
     empty(work_dir, rel, &root, alloc)?;
-    let io = work_dir.world();
-    let world = work_dir;
+    use crate::include_reads::{ensure_child, open_root, stage_file};
+    let work_root = open_root(work_dir).map_err(|e| LayError::Files { folder: work.to_owned(), why: e.to_string() })?;
     let mut folders: GuardedVec<'a, GuardedString<'a>> = GuardedVec::with_capacity_in(places.len().min(4096), alloc);
     let mut shown: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::with_capacity_in(places.len().min(4096), alloc);
     while let Some((native, wasm, files, stored)) = places.pop() {
@@ -191,29 +190,27 @@ pub fn lay_with_area<'a>(
         let failed = |why: String| LayError::Files { folder: folder.to_owned(), why };
         // Under `work` by construction (`root` is `<work>/<rel>`).
         let under = folder.strip_prefix(work).map(|r| r.trim_start_matches('/')).ok_or_else(|| failed("not under the work folder".to_owned()))?;
-        let cx = io.cx(Duration::from_secs(60), TASK_FRAME).map_err(|error| failed(format!("its world stopped: {error:?}")))?;
         let empty_tree = files.is_empty() && stored.is_empty();
         // An empty tree is laid as an empty folder (a marker written, then removed).
         let marker: [(String, Vec<u8>); 1] = [(".blaze-made".to_owned(), Vec::new())];
         let all = if empty_tree { marker.as_slice() } else { files };
         for (name, bytes) in all {
-            let at = format!("{under}/{name}");
-            let path = bstd::path::Path::new(&at).map_err(|error| failed(format!("{name}: not a relative path: {error:?}")))?;
-            let file = world.create(&cx, &path).map_err(|e| failed(format!("{name}: {e}")))?;
-            // A failed write closes the file before its error is told: the handle is linear,
-            // and `?` on the write left it open, dropped.
-            if let Err(e) = file.write_at(&cx, 0, bytes, Durable::No) {
-                return Err(match file.close(&cx, Durable::No) {
-                    Ok(_) => failed(format!("{name}: {e}")),
-                    Err(closed) => failed(format!("{name}: {e}; and its close: {closed}")),
-                });
+            let mut parts = name.rsplit('/');
+            let leaf = parts.next().ok_or_else(|| failed("missing file name".to_owned()))?;
+            let mut parent = None;
+            for part in under.split('/').chain(parts.rev()) {
+                parent = Some(ensure_child(parent.as_ref().unwrap_or(&work_root), part)
+                    .map_err(|e| failed(format!("{name}: {e}")))?);
             }
-            file.close(&cx, Durable::No).map_err(|e| failed(format!("{name}: {e}")))?;
+            stage_file(parent.as_ref().unwrap_or(&work_root), |e| failed(format!("{name}: {e}")), |stage| {
+                use std::io::Write as _;
+                stage.write_all(bytes).map_err(|e| failed(format!("{name}: {e}")))?;
+                Ok((Some(leaf.to_owned()), ()))
+            })?;
         }
         if let Some(area) = file_area.filter(|_| !stored.is_empty()) {
-            use crate::include_reads::{digest_file, ensure_child, open_relative, open_root, stage_file};
+            use crate::include_reads::{digest_file, open_relative};
             let source = open_root(area).map_err(|e| failed(format!("stored file area: {e}")))?;
-            let work_root = open_root(Path::new(work)).map_err(|e| failed(format!("work root: {e}")))?;
             for (name, digest) in stored {
                 let mut digits = [0u8; 64];
                 let io_error = |e: std::io::Error| failed(format!("{name}: {e}"));
@@ -235,9 +232,7 @@ pub fn lay_with_area<'a>(
             }
         }
         if empty_tree {
-            let under_path = bstd::path::Path::new(under).map_err(|e| failed(e.to_string()))?;
-            let sub_dir = world.subdir(&under_path);
-            remove(&sub_dir, folder, ".blaze-made").map_err(|e| failed(e.to_string()))?;
+            remove(&Path::new(work).join(under), folder, ".blaze-made").map_err(|e| failed(e.to_string()))?;
         }
         folders.push(GuardedString::from_str_in(native.as_str(), alloc));
         shown.push((native, wasm));
@@ -317,7 +312,7 @@ mod tests {
         _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).required("the work folder");
         let work = root.canonicalize().required("its real path");
-        let (_work_io, work_dir) = crate::record::native_world(&work).required("work native world");
+        let work_dir = work.clone();
         let work = work.to_str().required("a UTF-8 temp path").to_owned();
         for invalid in ["", "../deps", "/deps", "deps/../key", "a\nb", "C:dir"] {
             assert!(matches!(lay(&work_dir, &work, invalid, &producers, &served.deps, alloc.clone()), Err(super::LayError::Files { .. })));
@@ -366,12 +361,14 @@ mod tests {
 }
 
 /// `root` holding nothing: what an earlier run of the same key left there is removed.
-fn empty(work_dir: &bstd::fs::Dir<bstd::fs::ReadWrite>, rel: &str, root: &str, alloc: Alloc<'_>) -> Result<(), LayError> {
+fn empty(work_dir: &Path, rel: &str, root: &str, _alloc: Alloc<'_>) -> Result<(), LayError> {
     let failed = |why: String| LayError::Files { folder: root.to_owned(), why };
-    let rel_path = bstd::path::Path::new(rel).map_err(|e| failed(e.to_string()))?;
-    let sub_dir = work_dir.subdir(&rel_path);
-    for left in listed_under(&sub_dir, root, alloc).map_err(|e| failed(e.to_string()))? {
-        remove(&sub_dir, root, &left.name).map_err(|e| failed(e.to_string()))?;
+    crate::include_reads::validate(rel).map_err(|e| failed(e.to_string()))?;
+    let path = work_dir.join(rel);
+    match std::fs::remove_dir_all(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(failed(error.to_string())),
     }
-    Ok(())
+    std::fs::create_dir_all(path).map_err(|e| failed(e.to_string()))
 }

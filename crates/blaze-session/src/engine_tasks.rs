@@ -14,7 +14,6 @@ use blaze_drive::{Name, Why};
 use blaze_engine::{Buffer, CellId, Done, SVec, Stage, Task, View};
 use blaze_ids::ContentId;
 use blaze_own::SharedAlloc;
-use bstd::cx::Cx;
 
 use crate::work::{self, Record};
 
@@ -199,7 +198,7 @@ pub(crate) enum DataDigestError {
     /// The record's payload was already released ([`work::Record::release_handed`]).
     Released(work::PayloadReleased),
     /// The record lists a surface but its payload is not a `FileItems` outline.
-    Outline { name: Name, why: bstd::record::FormatError },
+    Outline { name: Name, why: blaze_format::FormatError },
 }
 
 impl From<DataDigestError> for crate::CliError {
@@ -247,9 +246,9 @@ pub(crate) struct Tasks<'p, 'h> {
 
 impl Tasks<'_, '_> {
     /// Runs `task` into `buffer`, its result's lists in `alloc`; a panic is the task's failure.
-    pub(crate) fn work<'a>(&self, cx: &Cx, _view: View<'_, 'a>, task: &Task, buffer: &mut Buffer<'a>, alloc: SharedAlloc<'a>) {
+    pub(crate) fn work<'a>(&self, _cx: &(), _view: View<'_, 'a>, task: &Task, buffer: &mut Buffer<'a>, alloc: SharedAlloc<'a>) {
         let ran = work::unwinding(|| match task.planned.phase.stage {
-            Stage::Outlines => self.outline_in(task, alloc, cx.frame()),
+            Stage::Outlines => self.outline_in(task, alloc, alloc),
             // Not planned yet (engine_check.rs `plan`): a task entered in a stage with no runner
             // here is a failure row, named, never skipped.
             // The units, scripts and names stages run on the coordinator (engine_units.rs,

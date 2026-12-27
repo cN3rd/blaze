@@ -1,8 +1,6 @@
 //! JIT progress notifications, without a terminal-owning PTY.
 
-use core::time::Duration;
-
-use bstd::Deadline;
+use std::time::{Duration, Instant};
 
 use crate::status::JitTier;
 
@@ -14,7 +12,7 @@ pub trait JitDock {
     fn end_worker(&mut self, worker_id: u16, tier: JitTier, compiled: bool, now_ms: u64);
     fn record_symbol(&mut self, tier: JitTier, now_ms: u64);
     fn pty_master_fd(&self) -> Option<i32>;
-    fn next_deadline(&self, origin: Duration) -> Deadline;
+    fn next_deadline(&self, origin: Duration) -> Option<Instant>;
     fn pump(&mut self, now_ms: u64, winch: bool);
     fn finish(&mut self);
 }
@@ -36,8 +34,8 @@ impl JitDock for NoopJitDock {
     fn pty_master_fd(&self) -> Option<i32> {
         None
     }
-    fn next_deadline(&self, _origin: Duration) -> Deadline {
-        Deadline::NEVER
+    fn next_deadline(&self, _origin: Duration) -> Option<Instant> {
+        None
     }
     fn pump(&mut self, _now_ms: u64, _winch: bool) {}
     fn finish(&mut self) {}

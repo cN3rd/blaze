@@ -11,9 +11,8 @@
 //! `LITERAL_BUILTINS`): the body is their one reader. A body's `include!` is read by both
 //! (tests 4 and 5).
 
-use super::{
-    BUDGET, Checked, Content, Durable, Io, Limits, MANIFEST, Path, SimWorld, TASK_FRAME, check, stdout, write,
-};
+use super::{Checked, MANIFEST};
+use super::engine_check_tests::{TestWorld, check_world as check, stdout, write};
 
 /// core `macros/mod.rs`: `include_str!` "Includes a UTF-8 encoded file as a string. The file is
 /// located relative to the current file"; `include_bytes!` "Includes a file as a reference to a
@@ -29,16 +28,16 @@ pub fn f() {
 }
 ";
 
-fn publish(io: &Io, path: &str, bytes: &[u8]) {
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let root = io.need_fs().expect("files").open_dir(&cx, &Path::new("ws").expect("a path")).expect("open");
-    root.publish(&cx, &Path::new(path).expect("a path"), Content::bytes(bytes), Durable::No).expect("write");
+fn publish(io: &TestWorld, path: &str, bytes: &[u8]) {
+    let destination = io.root().join(path);
+    std::fs::create_dir_all(destination.parent().expect("a file has a parent")).expect("create fixture directory");
+    std::fs::write(destination, bytes).expect("write fixture bytes");
 }
 
 /// The one package of tests (1) and (2): a JSON file under `tests/assets` and a binary blob
 /// (two bytes that are not UTF-8).
-fn package() -> Io {
-    let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+fn package() -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", LIB);
     write(&io, "tests/assets/test-genesis.json", "{\"config\": {\"chainId\": 1337}}\n");
@@ -46,7 +45,7 @@ fn package() -> Io {
     io
 }
 
-fn assert_includes_checked(io: &Io, checked: &Checked) {
+fn assert_includes_checked(io: &TestWorld, checked: &Checked) {
     assert_eq!(checked.failures, 0, "{}\n{}", stdout(io), checked.profile);
     assert!(!stdout(io).contains("which no manifest's targets"), "a data include is no unlisted module:\n{}", stdout(io));
     // A refused body is reported at exit 4 even when every task answered. The check may
@@ -92,7 +91,7 @@ fn a_data_include_is_a_read_of_the_names_never_a_module() {
 /// Prints `json edited: Bodies entered 1, Names entered <n> of <cold>`.
 #[test]
 fn a_changed_data_file_moves_exactly_its_readers() {
-    let io = Io::simulated(SimWorld::new(42, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
     write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
@@ -138,8 +137,8 @@ pub fn f() -> u32 {
 
 const GEN_IN: &str = "{ struct S; impl S { fn n(&self) -> u32 { 7 } } S.n() }\n";
 
-fn expr_include(seed: u64, with_file: bool) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn expr_include(_seed: u64, with_file: bool) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", EXPR_INCLUDE);
     if with_file {
@@ -209,8 +208,8 @@ pub static B: &[u8; 2] = include_bytes!(\"at_item.bin\");
 
 const DATA_FILES: [&str; 4] = ["in_body.json", "in_body.bin", "at_item.json", "at_item.bin"];
 
-fn data_calls(seed: u64, with_files: bool) -> Io {
-    let io = Io::simulated(SimWorld::new(seed, Limits::USUAL));
+fn data_calls(_seed: u64, with_files: bool) -> TestWorld {
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", DATA_CALLS);
     if with_files {
@@ -332,7 +331,7 @@ pub fn reads_dual() {
 pub fn unrelated_test() {}
 ";
 
-    let io = Io::simulated(SimWorld::new(48, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", manifest);
     write(&io, "src/lib.rs", lib);
     write(&io, "src/sub/mod.rs", sub_mod);
@@ -402,7 +401,7 @@ macro_rules! include_str { () => {} }
 pub fn read_gen() { include_str!(\"../src/gen_mod.rs\"); }
 ";
 
-    let io = Io::simulated(SimWorld::new(49, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", manifest);
     write(&io, "src/lib.rs", lib);
     write(&io, "src/gen_mod.rs", gen_mod);

@@ -17,10 +17,7 @@
 
 use core::fmt::Write as _;
 
-use bstd::int::Int as _;
-
-use super::engine_check_tests::{engine_from, profile};
-use super::{BUDGET, Io, Limits, SimWorld, TASK_FRAME, write};
+use super::engine_check_tests::{TestWorld, engine_from, profile, write_world as write};
 
 /// How many small fns crate `a` holds: each resolves three paths and matches on an enum.
 const FNS: usize = 400;
@@ -40,13 +37,12 @@ const LOCAL: &str = "pub fn local() -> u32 {\n    struct L(u32);\n    L(1).0\n}\
 /// Two members: `a`, an enum, a helper and [`FNS`] fns that each match on the enum (so
 /// `NamesSource::variants` is asked) and name the helper by `crate::` and `self::` paths (so
 /// `NamesSource::walk` is asked); and `l`, [`LOCAL`] alone.
-fn workspace(io: &Io) {
+fn workspace(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"l\"]\nresolver = \"2\"\n");
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "l/Cargo.toml", "[package]\nname = \"l\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "l/src/lib.rs", LOCAL);
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let mut text = blaze_own::String::new_in(cx.frame());
+    let mut text = std::string::String::new();
     let _ = write!(text, "pub enum E {{\n    A,\n    B(u32),\n}}\n\npub fn helper(x: u32) -> u32 {{\n    x\n}}\n");
     for i in 0..FNS {
         let _ = write!(text, "\npub fn f{i}(e: E) -> u32 {{\n    match e {{\n        E::A => crate::helper({i}),\n        E::B(n) => self::helper(n),\n    }}\n}}\n");
@@ -72,7 +68,7 @@ fn number_after(line: &str, label: &str) -> u64 {
 /// bodies; the number the coordinator's run of this test printed on that tree: NOT YET RUN.
 #[test]
 fn engine_body_frames_do_not_grow_by_the_bodies_checked() {
-    let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+    let io = TestWorld::new();
     workspace(&io);
     let (_, checked) = engine_from(&io, 1, true);
     let text = profile(&io);
@@ -86,7 +82,7 @@ fn engine_body_frames_do_not_grow_by_the_bodies_checked() {
     let past = &line[at..];
     let later_grew = number_after(past, "past each stretch's first body");
     let later = number_after(past, "bytes over");
-    assert!(bodies >= FNS.widen_to::<u64>(), "every fn of `a` was checked in a stretch ({bodies} of {FNS}): {line}\n{}", super::engine_check_tests::entries(&checked));
+    assert!(bodies >= u64::try_from(FNS).expect("fixture count fits"), "every fn of `a` was checked in a stretch ({bodies} of {FNS}): {line}\n{}", super::engine_check_tests::entries(&checked));
     assert!(later >= LATER_AT_LEAST, "at least {LATER_AT_LEAST} bodies past their stretch's first: {line}");
     assert!(later_grew <= LATER_GREW_FLOOR, "the bodies past their stretch's first left {later_grew} bytes in its frame over {later} bodies (at most {LATER_GREW_FLOOR}): a question copies into the stretch's frame per body: {line}");
     assert!(most > 0, "CONTROL: `l`'s local item's rows are kept in its stretch's frame, so some body grew a frame: {line}");

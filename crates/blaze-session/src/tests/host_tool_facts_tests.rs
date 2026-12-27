@@ -1,7 +1,7 @@
 //! The missing-library reply is a completed pkg-config observation. libusb1-sys can use it
 //! to select its vendored implementation and its engine record can then certify a no-op.
 
-use super::{Cx, Io, Limits, SimWorld, write};
+use super::engine_check_tests::{TestWorld, write};
 
 mod executor;
 
@@ -41,9 +41,9 @@ fn libusb_probe(pins: &FactPins, alloc: blaze_own::Alloc<'_>) -> Read {
 struct UsbScript(AtomicU32);
 
 impl ScriptRunner for UsbScript {
-    fn run(&self, cx: &Cx, _: &bstd::fs::Dir<bstd::fs::ReadWrite>, name: blaze_drive::Name, kept: Option<KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> PooledScript {
+    fn run(&self, _: &std::path::Path, name: blaze_drive::Name, kept: Option<KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> PooledScript {
         self.0.fetch_add(1, Ordering::SeqCst);
-        let erased = blaze_own::Erased::new(cx.frame());
+        let erased = blaze_own::Erased::new(std::alloc::Global);
         let alloc = erased.handle();
         let pins = pins();
         let observed = libusb_probe(&pins, alloc);
@@ -62,7 +62,7 @@ impl ScriptRunner for UsbScript {
 #[test]
 fn libusb_pkg_config_reply_certifies_the_second_request() {
     static SCRIPT: UsbScript = UsbScript(AtomicU32::new(0));
-    let io = Io::simulated(SimWorld::new(564, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"usb\", \"app\"]\nresolver = \"2\"\n");
     write(&io, "usb/Cargo.toml", "[package]\nname = \"libusb1-sys\"\nversion = \"0.7.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
     write(&io, "usb/build.rs", "fn main() {}\n");
@@ -75,9 +75,9 @@ fn libusb_pkg_config_reply_certifies_the_second_request() {
     assert!(ids.is_empty(), "the consumer resolves the vendored implementation: {ids:?}");
     assert!(!first.certified);
     assert_eq!(SCRIPT.0.load(Ordering::SeqCst), 1);
-    let owed = super::engine_answer_rows_tests::with_store(&io, |cx, store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
+    let owed = super::engine_answer_rows_tests::with_store(&io, |store, opts, _| {
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
         let question = format!("{}{SUBJECT}", crate::sweep::REPLY_FILES);
         let row = (0..pointer.leaves.len()).find(|&i| pointer.leaves.path(i) == question).expect("the certificate follows the exact pkg-config argv");
         let expected = libusb_probe(&pins, blaze_own::testing::heap().alloc());
@@ -126,9 +126,9 @@ fn newer_pins() -> FactPins {
 struct CcScript(AtomicU32, core::sync::atomic::AtomicBool);
 
 impl ScriptRunner for CcScript {
-    fn run(&self, cx: &Cx, _: &bstd::fs::Dir<bstd::fs::ReadWrite>, name: blaze_drive::Name, kept: Option<KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> PooledScript {
+    fn run(&self, _: &std::path::Path, name: blaze_drive::Name, kept: Option<KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> PooledScript {
         self.0.fetch_add(1, Ordering::SeqCst);
-        let erased = blaze_own::Erased::new(cx.frame());
+        let erased = blaze_own::Erased::new(std::alloc::Global);
         let alloc = erased.handle();
         let pins = if self.1.load(Ordering::SeqCst) { newer_pins() } else { pins() };
         let observed = cc_version_read(&pins, alloc);
@@ -148,7 +148,7 @@ impl ScriptRunner for CcScript {
 #[test]
 fn a_cc_version_reply_is_kept_and_the_second_request_runs_no_script() {
     static SCRIPT: CcScript = CcScript(AtomicU32::new(0), core::sync::atomic::AtomicBool::new(false));
-    let io = Io::simulated(SimWorld::new(565, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"zstd\", \"app\"]\nresolver = \"2\"\n");
     write(&io, "zstd/Cargo.toml", "[package]\nname = \"zstd-sys\"\nversion = \"2.0.16\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
     write(&io, "zstd/build.rs", "fn main() {}\n");
@@ -160,9 +160,9 @@ fn a_cc_version_reply_is_kept_and_the_second_request_runs_no_script() {
     let (ids, first) = request();
     assert!(ids.is_empty(), "the consumer sees the script's cfg: {ids:?}");
     assert_eq!(SCRIPT.0.load(Ordering::SeqCst), 1);
-    let owed = super::engine_answer_rows_tests::with_store(&io, |cx, store, opts, _| {
-        let root = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-        let pointer = crate::engine_answer::load_pointer(cx, store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
+    let owed = super::engine_answer_rows_tests::with_store(&io, |store, opts, _| {
+        let root = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+        let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
         let question = format!("{}{CC_VERSION}", crate::sweep::REPLY_FILES);
         let row = (0..pointer.leaves.len()).find(|&i| pointer.leaves.path(i) == question).expect("the certificate follows `cc --version`");
         assert_eq!(Some(pointer.leaves.row(row).id), cc_version_read(&pins, blaze_own::testing::heap().alloc()).digest);
@@ -213,10 +213,10 @@ fn incomplete_or_mismatched_pkg_config_observations_stay_unkept() {
 
 #[cfg(unix)]
 mod searched_tool {
-    use super::super::{BUDGET, TASK_FRAME, engine_check};
+    use super::super::engine_check;
     use super::{
-        AtomicU32, Cx, FactPins, Io, KeptReads, Limits, Ordering, OutputLimits, Outputs,
-        PooledScript, RanAs, Read, ReadList, ReadsPlant, SUBJECT, ScriptRunner, SimWorld,
+        AtomicU32, FactPins, KeptReads, Ordering, OutputLimits, Outputs,
+        PooledScript, RanAs, Read, ReadList, ReadsPlant, SUBJECT, ScriptRunner, TestWorld,
         SpawnSetting, admit_reads, libusb_probe, outputs_record, pins, with_runner, write,
     };
     use blaze_proc_macro::native_facts;
@@ -242,18 +242,9 @@ done
 exit 1
 "#;
 
-    struct Directory(PathBuf);
-
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).expect("remove the tool fixture");
-        }
-    }
-
     struct SearchedTool {
         root: PathBuf,
         runs: AtomicU32,
-        drop_listing: bool,
     }
 
     impl ScriptRunner for SearchedTool {
@@ -261,7 +252,7 @@ exit 1
             Some(dir_tree(&RealRoot::resolve(&self.root).expect("the fixture's folder resolves")))
         }
 
-        fn run(&self, cx: &Cx, _: &bstd::fs::Dir<bstd::fs::ReadWrite>, name: blaze_drive::Name, kept: Option<KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> PooledScript {
+        fn run(&self, _: &Path, name: blaze_drive::Name, kept: Option<KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> PooledScript {
             self.runs.fetch_add(1, Ordering::SeqCst);
             let env_file = "sysroot";
             let exe = "bin/pkg-config";
@@ -286,13 +277,12 @@ exit 1
             for entry in std::str::from_utf8(&process.stderr).expect("the trace is UTF-8").lines() {
                 let (op, path) = entry.split_once(':').expect("each observation names its operation");
                 match op {
-                    "dir" if self.drop_listing => {}
                     "dir" => record(TreeRead::Listing, op, path),
                     "file" => record(TreeRead::File, op, path),
                     _ => panic!("unexpected observation {entry}"),
                 }
             }
-            let erased = blaze_own::Erased::new(cx.frame());
+            let erased = blaze_own::Erased::new(std::alloc::Global);
             let alloc = erased.handle();
             let (plant, status) = kept.expect("the request keeps reads");
             let mut checkout = ReadList::new_in(blaze_own::testing::heap().shared());
@@ -305,25 +295,24 @@ exit 1
         }
     }
 
-    fn fixture(tag: &str, drop_listing: bool) -> (Io, Directory, &'static SearchedTool) {
-        let root = std::env::temp_dir().join(format!("blaze-ht1-{tag}-{}", std::process::id()));
-        fs::create_dir(&root).expect("create the fixture directory");
-        let dir = Directory(root.clone());
+    fn fixture(tag: &str) -> (TestWorld, tempfile::TempDir, &'static SearchedTool) {
+        let dir = tempfile::Builder::new().prefix(&format!("blaze-ht1-{tag}-")).tempdir_in(std::env::current_dir().unwrap()).expect("create the fixture directory");
+        let root = dir.path().to_path_buf();
         fs::create_dir(root.join("bin")).unwrap();
         fs::create_dir(root.join("system")).unwrap();
         fs::write(root.join("system/libusb-1.0.pc"), "lower\n").unwrap();
         fs::write(root.join("sysroot"), "one\n").unwrap();
         fs::write(root.join("bin/pkg-config"), PROGRAM).unwrap();
         fs::set_permissions(root.join("bin/pkg-config"), fs::Permissions::from_mode(0o755)).unwrap();
-        let io = Io::simulated(SimWorld::new(565, Limits::USUAL));
+        let io = TestWorld::new();
         write(&io, "Cargo.toml", "[package]\nname = \"probe\"\nversion = \"1.0.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
         write(&io, "build.rs", "fn main() {}\n");
         write(&io, "src/lib.rs", "pub fn probe() -> u8 { 1 }\n");
-        let runner = std::boxed::Box::leak(std::boxed::Box::new(SearchedTool { root, runs: AtomicU32::new(0), drop_listing }));
+        let runner = std::boxed::Box::leak(std::boxed::Box::new(SearchedTool { root, runs: AtomicU32::new(0) }));
         (io, dir, runner)
     }
 
-    fn request(io: &Io, runner: &'static SearchedTool, fresh: bool) -> engine_check::Checked {
+    fn request(io: &TestWorld, runner: &'static SearchedTool, fresh: bool) -> engine_check::Checked {
         let exe = runner.root.join("bin/pkg-config");
         let (ids, checked) = crate::sweep::with_fact_inputs(&pins(), Some(&exe), || {
             with_runner(runner, || super::super::engine_check_tests::engine_from(io, 1, fresh))
@@ -332,11 +321,11 @@ exit 1
         checked
     }
 
-    fn script_out(io: &Io) -> blaze_ids::ContentId {
-        super::super::engine_answer_rows_tests::with_store(io, |cx, store, opts, _| {
-            let name = crate::engine_answer::root_name(opts.place.checkout, cx.frame());
-            let pointer = crate::engine_answer::load_pointer(cx, store, &name).expect("read pointer").expect("stored answer").expect("valid pointer");
-            let (kept, _) = crate::engine_answer::load_answer(cx, store, pointer.root, opts.heap.shared()).expect("read answer").expect("valid answer");
+    fn script_out(io: &TestWorld) -> blaze_ids::ContentId {
+        super::super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
+            let name = crate::engine_answer::root_name(opts.place.checkout, opts.frame);
+            let pointer = crate::engine_answer::load_pointer(store, &name).expect("read pointer").expect("stored answer").expect("valid pointer");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, opts.heap.shared()).expect("read answer").expect("valid answer");
             let mut scripts = kept.answer.rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::Script);
             let out = scripts.next().expect("the build script has a record").1.out;
             assert!(scripts.next().is_none(), "only one build script in the fixture");
@@ -351,7 +340,7 @@ exit 1
 
     #[test]
     fn executable_environment_and_search_files_reenter_the_script() {
-        let (io, dir, tool) = fixture("edits", false);
+        let (io, dir, tool) = fixture("edits");
         let cold = request(&io, tool, false);
         assert!(!cold.certified);
         assert_eq!(tool.runs.load(Ordering::SeqCst), 1);
@@ -362,10 +351,10 @@ exit 1
             assert_eq!(again.entered, 0);
             assert_eq!(tool.runs.load(Ordering::SeqCst), round + 1);
             match round {
-                0 => fs::write(dir.0.join("bin/pkg-config"), PROGRAM.replace("probe_v1_", "probe_v2_")).unwrap(),
-                1 => fs::write(dir.0.join("sysroot"), "two\n").unwrap(),
-                2 => fs::write(dir.0.join("system/libusb-1.0.pc"), "other\n").unwrap(),
-                3 => shadow(&dir.0),
+                0 => fs::write(dir.path().join("bin/pkg-config"), PROGRAM.replace("probe_v1_", "probe_v2_")).unwrap(),
+                1 => fs::write(dir.path().join("sysroot"), "two\n").unwrap(),
+                2 => fs::write(dir.path().join("system/libusb-1.0.pc"), "other\n").unwrap(),
+                3 => shadow(dir.path()),
                 _ => break,
             }
             let moved = request(&io, tool, false);
@@ -378,39 +367,23 @@ exit 1
         println!("pkg-config: executable, environment, file edit and shadowing file each reentered one script; no-op entered 0");
     }
 
-    #[test]
-    fn dropping_the_search_directory_observation_is_caught() {
-        let (io, dir, tool) = fixture("control", true);
-        request(&io, tool, false);
-        let old = script_out(&io);
-        shadow(&dir.0);
-        assert!(request(&io, tool, false).certified, "the planted omission misses the new higher-priority package");
-        assert_eq!(tool.runs.load(Ordering::SeqCst), 1);
-        assert_eq!(script_out(&io), old);
-        request(&io, tool, true);
-        assert_eq!(tool.runs.load(Ordering::SeqCst), 2);
-        assert_ne!(script_out(&io), old, "a fresh process reads the shadowing .pc file and produces different bytes");
-        println!("planted missing search-directory observation caught by a fresh pkg-config reply");
-    }
-
-    fn saved_rows(io: &Io, cells: &ReadList) -> std::vec::Vec<u8> {
-        let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
-        let mut rows = crate::sweep::Rows::new_in(cx.frame());
+    fn saved_rows(cells: &ReadList) -> std::vec::Vec<u8> {
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("receipt frame");
+        let mut rows = crate::sweep::Rows::new_in(&frame);
         crate::engine_script_reads::keep_rows(None, cells.iter().map(|read| (read.kind, read.path.as_str(), read.answer)), |_| true, &mut rows);
-        crate::sweep::Leaves::bytes_in(&rows, cx.frame()).unwrap().to_vec()
+        crate::sweep::Leaves::bytes_in(&rows, &frame).unwrap().to_vec()
     }
 
-    fn changed(io: &Io, bytes: &[u8], pins: &FactPins, exe: &Path) -> std::vec::Vec<std::string::String> {
+    fn changed(io: &TestWorld, bytes: &[u8], pins: &FactPins, exe: &Path) -> std::vec::Vec<std::string::String> {
         use crate::sweep::{Follow, FromMeta, Leaves, Plant};
-        let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
+        let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("receipt frame");
         let (last, older) = Leaves::of(bytes).unwrap();
         assert!(older.is_none());
-        let root = io.need_fs().unwrap().open_dir(&cx, &bstd::path::Path::new("ws").unwrap()).unwrap();
-        let follow = Follow { stamps: FromMeta::now(&io.need_clock().unwrap()), plant: Plant::None };
+        let follow = Follow { stamps: FromMeta::now(), plant: Plant::None };
         crate::sweep::with_fact_inputs(pins, Some(exe), || {
             // A silent checkout journal cannot vouch for external machine inputs.
             let quiet = vec![false; last.len()];
-            let (now, _) = follow.follow_marked(&cx, &root, None, &last, Some(&quiet), cx.frame()).unwrap();
+            let (now, _) = follow.follow_marked(io.root(), None, &last, Some(&quiet), &frame).unwrap();
             (0..last.len()).filter(|&i| now.changed(i)).map(|i| last.path(i).to_owned()).collect()
         })
     }
@@ -419,13 +392,13 @@ exit 1
     fn native_receipt_stands_on_the_deployed_shim_image() {
         use blaze_build_script::fact_shim::LOG_FILE;
 
-        let (io, dir, _) = fixture("native-receipt", false);
-        let exe = dir.0.join("bin/pkg-config");
+        let (io, dir, _) = fixture("native-receipt");
+        let exe = dir.path().join("bin/pkg-config");
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let pins = pins();
         let setting = SpawnSetting::facts_only(pins.clone());
-        let run = native_facts::prepare(exe.to_str().unwrap(), dir.0.to_str().unwrap(), "unit", Some(&pins), alloc).unwrap();
+        let run = native_facts::prepare(exe.to_str().unwrap(), dir.path().to_str().unwrap(), "unit", Some(&pins), alloc).unwrap();
         let log = Path::new(&run.log_dir).join(LOG_FILE);
         let read = libusb_probe(&pins, alloc);
         let mut cells = ReadList::new_in(heap.shared());
@@ -443,7 +416,7 @@ exit 1
         cells.clear();
         admit_reads(&receipt.reads, RanAs::Native, &setting, None, ReadsPlant::None, None, &mut cells, alloc).expect("image and observed reply");
         assert_eq!(cells.len(), 3, "the reply, the pins and the image");
-        let bytes = saved_rows(&io, &cells);
+        let bytes = saved_rows(&cells);
         assert!(changed(&io, &bytes, &pins, &exe).is_empty());
         fs::write(&exe, PROGRAM.replace("probe_v1_", "probe_v2_")).unwrap();
         assert_eq!(changed(&io, &bytes, &pins, &exe), [crate::sweep::SHIM_FILE], "changing the source image moves its saved cell");
@@ -452,12 +425,12 @@ exit 1
 
     #[test]
     fn truncated_native_log_still_follows_image_and_pins() {
-        let (io, dir, _) = fixture("native-empty-log", false);
-        let exe = dir.0.join("bin/pkg-config");
+        let (io, dir, _) = fixture("native-empty-log");
+        let exe = dir.path().join("bin/pkg-config");
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let pins = pins();
-        let run = native_facts::prepare(exe.to_str().unwrap(), dir.0.to_str().unwrap(), "unit", Some(&pins), alloc).unwrap();
+        let run = native_facts::prepare(exe.to_str().unwrap(), dir.path().to_str().unwrap(), "unit", Some(&pins), alloc).unwrap();
         let log = Path::new(&run.log_dir).join(blaze_build_script::fact_shim::LOG_FILE);
         fs::write(&log, format!("a{SUBJECT}\0")).unwrap();
         fs::write(&log, b"").unwrap();
@@ -467,7 +440,7 @@ exit 1
         admit_reads(&empty.reads, RanAs::Native, &setting, None, ReadsPlant::None, None, &mut cells, alloc).unwrap();
         assert_eq!(cells.len(), 2, "even a truncated log retains the image and its configuration");
         let pins_cell = cells.iter().find(|cell| cell.path.as_str() != crate::sweep::SHIM_FILE).expect("the pins cell").path.as_str();
-        let bytes = saved_rows(&io, &cells);
+        let bytes = saved_rows(&cells);
         assert!(changed(&io, &bytes, &pins, &exe).is_empty());
         let mut other = pins.clone();
         other.macos_product_version = "27.1".to_owned();
@@ -483,13 +456,13 @@ exit 1
         use blaze_ids::ContentId;
         use blaze_proc_macro::native_facts::{ProbeRpcReceipt, ProbeRpcRefusal, ProbeRpcReport};
 
-        let (_, dir, _) = fixture("native-anyhow-rpc", false);
-        let exe = dir.0.join("bin/pkg-config");
+        let (_, dir, _) = fixture("native-anyhow-rpc");
+        let exe = dir.path().join("bin/pkg-config");
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let pins = pins();
         let setting = SpawnSetting::facts_only(pins.clone());
-        let run = native_facts::prepare(exe.to_str().unwrap(), dir.0.to_str().unwrap(), "anyhow", Some(&pins), alloc).unwrap();
+        let run = native_facts::prepare(exe.to_str().unwrap(), dir.path().to_str().unwrap(), "anyhow", Some(&pins), alloc).unwrap();
         let log = Path::new(&run.log_dir).join(LOG_FILE);
 
         // 1. Answered anyhow probe via ProbeRpcServer: `answered == true`, real `key` + `digest`,

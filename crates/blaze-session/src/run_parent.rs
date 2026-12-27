@@ -51,7 +51,6 @@
 //! while serving it, and is a [`ParentError`], which `blaze run` ends with `program::NOT_RUN`
 //! (125), never a status the program could have returned.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -76,10 +75,8 @@ use blaze_own::{Alloc, Vec};
 use blaze_own::cap::Vec as CapVec;
 use blaze_cli_core::status::{Answered, Stage, Step, Unwatched, Watch};
 use blaze_typeck::ItemKey;
-use bstd::Cx;
-use bstd::fs::{Content, Dir, Durable, FsError, ReadWrite};
-use bstd::path::{Path, PathError};
-use bstd::procs::Exit;
+use std::path::Path;
+use blaze_core::linked::Exit;
 
 use crate::code_pool::{LIR_SCRATCH_FRAME_RESERVE, LirKeyCtx};
 use crate::guarded::Scratch as CapScratch;
@@ -156,42 +153,6 @@ pub(crate) const fn speculative_budget(initial: usize, executed: usize) -> usize
 
 /// The records folder beneath the home: content-named, so two runs of one program share it.
 pub(crate) const RECORDS: &str = blaze_paths::home::RUN_RECORDS;
-
-/// The span of one first call answered by the walk ([`Lazy`]); its event says how
-/// ([`HOW_FOUND`] and the rest). A span's name is static (bstd `Cx::span`), so the function is
-/// not in it: the walk's row is, in the counts line ([`Tally`]).
-pub(crate) const FIRST_CALL_SPAN: &str = "blaze run: a first call, one step of the record walk";
-
-/// A first call's events: how it was answered.
-pub(crate) const HOW_FOUND: &str = "found: its entry was in the store under its key";
-pub(crate) const HOW_MADE: &str = "made: checked, lowered and built, then put under its key";
-pub(crate) const HOW_NO_RECORD: &str = "unkeyed: no BodyCheck record, made and not put";
-pub(crate) const HOW_STALE: &str = "unkeyed: its BodyCheck record read a fact that moved, made and not put";
-pub(crate) const HOW_SPECIAL: &str = "special: the C entry shim or a thread-local routine";
-
-/// Why run_parent.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// The names records could not be opened while only naming an item in a report (a fault, a
-    /// refusal): the report then shows the item's key, and the same failure stops the run where
-    /// the maker opens them (`maker`'s `self.names()?`).
-    NamingForReport,
-    FaultRecordReported,
-    /// A speculative pre-warm of `start_list` symbols failed; the child will request any needed
-    /// symbol on demand and surface the real error if called.
-    SpeculativePrewarm,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::NamingForReport => "naming-for-report: the names records failed while only naming an item in a report, which shows its key instead; the maker's own open stops the run with the same failure",
-            Ignore::FaultRecordReported => "fault-record-reported: the crash report includes the read failure while preserving the child's fault",
-            Ignore::SpeculativePrewarm => "speculative-prewarm: speculative start-list pre-warm failed; the child still resolves any called symbol on demand and surfaces its real refusal there",
-        }
-    }
-}
-
 
 /// Why `blaze run` could not start the program in a process of its own, or stopped serving it.
 /// Each names the thing.
@@ -276,11 +237,11 @@ pub enum ParentError {
     /// Code records are made for arm64 and x86-64 Linux: the run mode does not start on another machine.
     NoCodeTarget,
     /// A record's file name or the records folder.
-    Path(PathError),
+    Path(std::io::Error),
     /// Writing or looking at a record's file.
-    Fs(FsError),
+    Fs(std::io::Error),
     /// The records folder beneath the home.
-    Home(bstd::fs::HomeError),
+    Home(std::io::Error),
     /// No `HOME` to put the records folder under.
     NoHome,
     /// A message of the run wire.
@@ -404,7 +365,7 @@ impl CodeRefusal {
 
 impl ParentError {
     /// Keep the diagnostic even when the code record needed to decode the trap is unreadable.
-    pub(crate) fn into_fault_detail(self, frame: &bstd::mem::Frame) -> blaze_own::String<&bstd::mem::Frame> {
+    pub(crate) fn into_fault_detail(self, frame: &blaze_mem::Frame) -> blaze_own::String<&blaze_mem::Frame> {
         let detail = blaze_own::text::format(frame, format_args!("{self}"));
         drop(self);
         detail
@@ -604,19 +565,16 @@ pub(crate) fn builder_for(edition: &str, overflow: OverflowChecks, panic: blaze_
 
 /// The launcher run mode's environment: the command's own (`env`, each pair in the world's
 /// order), then the names the launcher reads, each set once (a pair of the command's own under
-/// one of those names is left out: the parent's word is the run's). `grants` is
-/// `BLAZE_LAUNCH_GRANTS`'s value (blaze-launch grants.rs `format`), set for a HOSTED entry
-/// alone, even when empty; `None` for any other form, so the variable is not set.
+/// one of those names is left out: the parent's word is the run's).
 pub(crate) fn launch_env<'e>(
     env: impl Iterator<Item = (&'e str, &'e str)>,
     store: &'e str,
     entry: &'e str,
-    grants: Option<&'e str>,
     out: &mut blaze_run::guarded::GuardedVec<(&'e str, &'e str)>,
 ) {
     // BLAZE_LAUNCH_NATIVE, BLAZE_LAUNCH_IMAGE, BLAZE_LAUNCH_IMAGE_DIGEST and BLAZE_LAUNCH_TELEMETRY
     // are the parent's word alone: one of the command's own is never passed on.
-    const OURS: [&str; 12] = [
+    const OURS: [&str; 13] = [
         "BLAZE_LAUNCH_FD",
         "BLAZE_LAUNCH_STORE",
         "BLAZE_LAUNCH_ENTRY",
@@ -627,6 +585,7 @@ pub(crate) fn launch_env<'e>(
         "BLAZE_LAUNCH_BIN_MAP",
         "BLAZE_LAUNCH_WORKSPACE",
         blaze_launch::grants::VAR,
+        crate::grant_spec::VAR,
         blaze_launch::telemetry::VAR,
         "BLAZE_LAUNCH_EXPLORE",
     ];
@@ -638,9 +597,6 @@ pub(crate) fn launch_env<'e>(
     out.push(("BLAZE_LAUNCH_FD", "3"));
     out.push(("BLAZE_LAUNCH_STORE", store));
     out.push(("BLAZE_LAUNCH_ENTRY", entry));
-    if let Some(grants) = grants {
-        out.push((blaze_launch::grants::VAR, grants));
-    }
 }
 
 /// How the child ended, as `blaze run`'s status.
@@ -963,7 +919,7 @@ pub(crate) trait Front: Publication {
 
     /// Reads an opt-upgraded `CodeRecord` previously served by [`Self::opt_record_for`] for
     /// crash-report trap decoding (`Lazy::read_record`). Returns `true` when copied into `into`.
-    fn read_opt_record(&self, _record: &RecordId, _into: &mut bstd::mem::Bytes<'_>) -> bool {
+    fn read_opt_record(&self, _record: &RecordId, _into: &mut std::vec::Vec<u8>) -> bool {
         false
     }
     /// O(1) / O(log N) source-text byte length of `item` (read from `ItemsRecord::TextSpan::len`
@@ -999,7 +955,7 @@ pub(crate) trait Front: Publication {
 #[derive(Clone)]
 pub(crate) struct PrefetchContext<'h> {
     pub(crate) world: Option<WorldImage<'h>>,
-    pub root: &'h Dir<ReadWrite>,
+    pub root: &'h Path,
     pub crates: crate::run_names::RunCrates<'h>,
     pub typed: crate::engine_body_record::SyncTypedFrom<'h>,
     pub builder: Builder,
@@ -1041,7 +997,7 @@ fn prepare_publication<F: Front>(
 /// shared front live (`'static`); `alloc` holds the roots; `watch` is told each stage begun.
 pub(crate) struct CommandFront<'h, 'c, 'r> {
     pub(crate) world: Option<WorldImage<'h>>,
-    root: &'h Dir<ReadWrite>,
+    root: &'h Path,
     names: &'c mut dyn FnMut() -> Result<(NamesRecords<'h>, crate::run_names::RunCrates<'h>), ParentError>,
     ids: &'c mut dyn FnMut() -> Result<ReadableRunIds<'h>, ParentError>,
     /// The typed reader's parts besides the ids (engine_body_record.rs `TypedFrom`).
@@ -1087,7 +1043,7 @@ pub(crate) fn command_make_watch() -> MakeWatch<'static> {
 impl<'h, 'c, 'r> CommandFront<'h, 'c, 'r> {
     #[expect(clippy::too_many_arguments, reason = "each is one input of the run's front, named at the call")]
     pub(crate) fn new(
-        root: &'h Dir<ReadWrite>,
+        root: &'h Path,
         names: &'c mut dyn FnMut() -> Result<(NamesRecords<'h>, crate::run_names::RunCrates<'h>), ParentError>,
         ids: &'c mut dyn FnMut() -> Result<ReadableRunIds<'h>, ParentError>,
         typed: crate::engine_body_record::TypedFrom<'h>,
@@ -1150,7 +1106,7 @@ pub(crate) type RunMaker<'h> = crate::code_pool::SerialMaker<'h, Runnable, ByKin
 pub(crate) struct VerifiedRunMaker<'h> {
     inner: RunMaker<'h>,
     ids: ReadableRunIds<'h>,
-    lir_frame: Option<bstd::mem::Frame>,
+    lir_frame: Option<blaze_mem::Frame>,
     verified: Option<crate::test_cache::VerifiedCache>,
     pending_enclosers: crate::test_drive::suite_cache::LocalEnclosers,
     clock: Option<blaze_core::wait::Monotonic>,
@@ -1226,7 +1182,7 @@ impl<'h> VerifiedRunMaker<'h> {
         let fn_frame = match self.lir_frame.as_mut() {
             Some(frame) => frame,
             None => {
-                let Ok(frame) = bstd::mem::Frame::with_reserve(LIR_SCRATCH_FRAME_RESERVE, bstd::mem::Tag::Other) else {
+                let Ok(frame) = blaze_mem::Frame::with_reserve(LIR_SCRATCH_FRAME_RESERVE, blaze_mem::Tag::Other) else {
                     return false;
                 };
                 self.lir_frame.insert(frame)
@@ -1706,23 +1662,22 @@ pub(crate) trait Folder {
     fn take(&mut self) -> Sent<'_>;
     /// The bytes of code record `record` into `into` (a crash report reads the record the pc is
     /// in, run_fault.rs): one not kept is refused by name.
-    fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut bstd::mem::Bytes<'_>) -> Result<(), ParentError>;
+    fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError>;
 }
 
 /// The files control's [`Folder`]: `<HOME>/` [`RECORDS`].
 #[derive(Clone, Copy)]
 pub(crate) struct RecordsDir<'r> {
-    pub cx: &'r Cx,
-    pub dir: &'r Dir<ReadWrite>,
+    pub dir: &'r Path,
 }
 
 /// A record's file name: its id's 64 hex digits.
-fn file_name(id: &[u8; 32], out: &mut [u8; 64]) -> Result<Path, ParentError> {
+fn file_name<'a>(id: &[u8; 32], out: &'a mut [u8; 64]) -> &'a Path {
     // 64 lowercase hex digits, the form the launcher reads.
     const_hex::encode_to_slice(id, out).expect("32 bytes take 64 hex digits");
     // The digits are ASCII: always UTF-8.
-    let name = core::str::from_utf8(out).map_err(|_| ParentError::RecordName { record: *id })?;
-    Path::new(name).map_err(ParentError::Path)
+    let name = core::str::from_utf8(out).expect("hex digits are ASCII");
+    Path::new(name)
 }
 
 impl Folder for RecordsDir<'_> {
@@ -1737,8 +1692,8 @@ impl Folder for RecordsDir<'_> {
     /// Whether the file of `record` is there.
     fn ahead<F: Front>(&mut self, _symbol: Symbol, record: &RecordId, _code: Option<CodeKey>, _front: &F, _store: &dyn CodeStore) -> Result<bool, ParentError> {
         let mut name = [0u8; 64];
-        let path = file_name(&record.0, &mut name)?;
-        Ok(self.dir.stat(self.cx, &path).map_err(ParentError::Fs)?.is_some())
+        let path = file_name(&record.0, &mut name);
+        self.dir.join(path).try_exists().map_err(ParentError::Fs)
     }
 
     fn take(&mut self) -> Sent<'_> {
@@ -1746,19 +1701,26 @@ impl Folder for RecordsDir<'_> {
     }
 
     /// The bytes of `record`'s file: a file not there is the folder's refusal, named.
-    fn read<F: Front>(&self, record: &RecordId, _front: &F, _store: &dyn CodeStore, into: &mut bstd::mem::Bytes<'_>) -> Result<(), ParentError> {
+    fn read<F: Front>(&self, record: &RecordId, _front: &F, _store: &dyn CodeStore, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
         let mut name = [0u8; 64];
-        let path = file_name(&record.0, &mut name)?;
-        self.dir.read_all(self.cx, &path, into).map_err(ParentError::Fs)?;
+        let path = file_name(&record.0, &mut name);
+        *into = std::fs::read(self.dir.join(path)).map_err(ParentError::Fs)?;
         Ok(())
     }
 
     fn file(&mut self, record: &[u8]) -> Result<RecordId, ParentError> {
         let id = *blake3::hash(record).as_bytes();
         let mut name = [0u8; 64];
-        let path = file_name(&id, &mut name)?;
-        if self.dir.stat(self.cx, &path).map_err(ParentError::Fs)?.is_none() {
-            self.dir.publish(self.cx, &path, Content::bytes(record), Durable::No).map_err(ParentError::Fs)?;
+        let path = file_name(&id, &mut name);
+        if !self.dir.join(path).try_exists().map_err(ParentError::Fs)? {
+            let mut temp = tempfile::NamedTempFile::new_in(self.dir).map_err(ParentError::Fs)?;
+            use std::io::Write;
+            temp.write_all(record).map_err(ParentError::Fs)?;
+            match temp.persist_noclobber(self.dir.join(path)) {
+                Ok(_) => {}
+                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(ParentError::Fs(error.error)),
+            }
         }
         Ok(RecordId(id))
     }
@@ -2008,7 +1970,6 @@ impl<'a> OwnedGroup {
 
 /// THE LAZY PARENT (the module's doc): the one [`Resolve`].
 pub(crate) struct Lazy<'r, 'a, F: Front, D: Folder> {
-    cx: &'r Cx,
     front: F,
     folder: D,
     store: &'r mut dyn CodeStore,
@@ -2431,9 +2392,8 @@ enum Served {
 
 impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
     /// Nothing of `front` is made here.
-    pub(crate) fn new(cx: &'r Cx, front: F, folder: D, store: &'r mut dyn CodeStore, builder: Builder, alloc: Alloc<'a>) -> Lazy<'r, 'a, F, D> {
+    pub(crate) fn new(front: F, folder: D, store: &'r mut dyn CodeStore, builder: Builder, alloc: Alloc<'a>) -> Lazy<'r, 'a, F, D> {
         Lazy {
-            cx,
             front,
             folder,
             store,
@@ -2602,7 +2562,6 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             self.built = Built::Need { symbol: symbol.0 };
         }
         let Lazy {
-            cx,
             front,
             store,
             builder,
@@ -2730,7 +2689,6 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     let cleared = clear(front, started, at)?;
                     let (WalkRow(r), proof) = cleared.into_parts();
                     if let Some(job) = begin_row_pooled(
-                        cx,
                         front,
                         started,
                         &mut **store,
@@ -3381,7 +3339,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             body_ids::Stepped::Unkeyed(unkeyed) => Stepped::Made(Made::Unkeyed(unkeyed)),
         };
         if kind == FlightKind::Demand {
-            say_how(&self.cx.span(FIRST_CALL_SPAN), &self.front, stepped);
+            say_how(&self.front, stepped);
         }
         let kept = match stepped {
             Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
@@ -3484,7 +3442,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             }
         }
         if kind == FlightKind::Demand {
-            say_how(&self.cx.span(FIRST_CALL_SPAN), &self.front, Stepped::Found(under));
+            say_how(&self.front, Stepped::Found(under));
         }
         {  self.ahead.push(Ahead::Found { row: WalkRow(row), key: under }) };
         let parent_depth = if kind == FlightKind::Demand { 0 } else { spec_depth };
@@ -3591,7 +3549,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             }
             body_ids::Stepped::Unkeyed(unkeyed) => Stepped::Made(Made::Unkeyed(unkeyed)),
         };
-        say_how(&self.cx.span(FIRST_CALL_SPAN), &self.front, stepped);
+        say_how(&self.front, stepped);
         let kept = match stepped {
             Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
             Stepped::Made(made) => {
@@ -3723,7 +3681,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
     /// The bytes of code record `record` into `into`, from where the folder keeps them (a crash
     /// report reads the record the pc is in, run_fault.rs). Checks opt records served directly
     /// from CAS on first `Need` before falling back to the folder's `-O0` entries.
-    pub(crate) fn read_record(&self, record: &RecordId, into: &mut bstd::mem::Bytes<'_>) -> Result<(), ParentError> {
+    pub(crate) fn read_record(&self, record: &RecordId, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
         if self.front.read_opt_record(record, into) {
             return Ok(());
         }
@@ -4437,7 +4395,6 @@ fn record_compile_sizes<F: Front>(
 /// to `How::Making`, record it in `in_flight`, and return an owned [`PooledJob`] for a Tier-0 worker.
 #[expect(clippy::too_many_arguments, reason = "begins one walk row under Codes::Pooled")]
 fn begin_row_pooled<'a, F: Front>(
-    cx: &Cx,
     front: &mut F,
     started: &mut Started<'a, F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
@@ -4459,7 +4416,6 @@ fn begin_row_pooled<'a, F: Front>(
     front.set_local_enclosers(&mut heavy.maker, enclosers);
     let path = if front.watch().paths() { front.path_of(tabled) } else { None };
     front.watch().see(Step::Resolving { path: path.as_deref() });
-    let span = cx.span(FIRST_CALL_SPAN);
     match begin_walk_for_pool(
         front,
         &mut started.walk,
@@ -4490,7 +4446,7 @@ fn begin_row_pooled<'a, F: Front>(
                     Stepped::Made(Made::Unkeyed(unkeyed))
                 }
             };
-            say_how(&span, front, stepped);
+            say_how(front, stepped);
             if keep_ahead {
                 { ahead.push(ahead_of_step(row, stepped, &started.scratch)) };
             }
@@ -4521,7 +4477,6 @@ fn begin_row_pooled<'a, F: Front>(
 /// / `last_asked` for a worker ([`Took::Begun`]), its event said when its code comes ([`Lazy::made`]).
 #[expect(clippy::too_many_arguments, reason = "the resolver's parts, borrowed apart")]
 fn step<'a, F: Front>(
-    cx: &Cx,
     front: &mut F,
     started: &mut Started<'_, F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
@@ -4542,7 +4497,6 @@ fn step<'a, F: Front>(
     front.set_local_enclosers(&mut heavy.maker, enclosers);
     let path = if front.watch().paths() { front.path_of(tabled) } else { None };
     front.watch().see(Step::Resolving { path: path.as_deref() });
-    let cx = cx.span(FIRST_CALL_SPAN);
     let one = match codes {
         Codes::Serial => {
             crate::code_pool::CodePool::walk_one(
@@ -4604,19 +4558,12 @@ fn step<'a, F: Front>(
             Stepped::Made(Made::Unkeyed(unkeyed))
         }
     };
-    say_how(&cx, front, stepped);
+    say_how(front, stepped);
     Ok(Took::Stepped(stepped))
 }
 
-/// How a row was answered, as an event of `span` (its first call's, [`FIRST_CALL_SPAN`]) and
-/// to the watch: the one place both [`Codes`] say it.
-fn say_how<F: Front>(span: &Cx, front: &F, stepped: Stepped) {
-    span.event(match stepped {
-        Stepped::Found(_) => HOW_FOUND,
-        Stepped::Made(Made::Put(_)) => HOW_MADE,
-        Stepped::Made(Made::Unkeyed(Unkeyed::NoRecord)) => HOW_NO_RECORD,
-        Stepped::Made(Made::Unkeyed(Unkeyed::Stale { .. })) => HOW_STALE,
-    });
+/// How a row was answered, told to the watch in both [`Codes`].
+fn say_how<F: Front>(front: &F, stepped: Stepped) {
     front.watch().see(Step::Answered(match stepped {
         Stepped::Found(_) => Answered::Found,
         Stepped::Made(Made::Put(_)) => Answered::Made,
@@ -4642,7 +4589,6 @@ fn ahead_of_step(row: usize, stepped: Stepped, scratch: &Scratch) -> Ahead {
 /// row served already; made only then, so no error is built on the ways that do not return it).
 #[expect(clippy::too_many_arguments, reason = "the resolver's parts, borrowed apart")]
 fn serve<'a, F: Front>(
-    cx: &Cx,
     front: &mut F,
     started: &mut Started<'a, F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
@@ -4658,7 +4604,7 @@ fn serve<'a, F: Front>(
             return Err(ParentError::NotReady { symbol: started.walk.symbol(row).0 });
         }
         let cleared = clear(front, started, row)?;
-        return Ok(match step(cx, front, started, store, builder, Codes::Serial, None, top_compile, cleared)? {
+        return Ok(match step(front, started, store, builder, Codes::Serial, None, top_compile, cleared)? {
             Took::Stepped(Stepped::Found(key)) => Served::Found(key),
             Took::Stepped(Stepped::Made(made)) => Served::MadeNow(made),
             // `Serial` makes inside the step: it never begins a row.
@@ -4679,7 +4625,6 @@ fn serve<'a, F: Front>(
 /// tells them. `false`: a row was begun or is already in `How::Making` and waits for its code.
 #[expect(clippy::too_many_arguments, reason = "the resolver's parts, borrowed apart")]
 fn ready<'a, F: Front>(
-    cx: &Cx,
     front: &mut F,
     started: &mut Started<'a, F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
@@ -4703,7 +4648,7 @@ fn ready<'a, F: Front>(
             How::Making => return Ok(false),
             How::Waiting => {
                 let cleared = clear(front, started, at)?;
-                match step(cx, front, started, store, builder, Codes::Pooled, Some((in_flight, last_asked, next_flight_seq)), top_compile, cleared)? {
+                match step(front, started, store, builder, Codes::Pooled, Some((in_flight, last_asked, next_flight_seq)), top_compile, cleared)? {
                     Took::Stepped(stepped) => { ahead.push(ahead_of_step(at, stepped, &started.scratch)) },
                     Took::Begun => return Ok(false),
                 }
@@ -4825,7 +4770,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
     }
 
     fn publication(&mut self, symbol: &Symbol, values: &mut CapVec<u8>) -> Result<Resolved<'_>, ParentError> {
-        let Lazy { cx, front, folder, store, builder, alloc, started, placed, declares, ahead, told, data, statics, named, tally, built, codes, in_flight, next_flight_seq, unknown_probes, settled_unknown, last_asked, held_errors, walked, readying, opt_buf, last_start_record, last_start_values, last_start_named, top_compile, last_served_row, speculative_begun: _, executed_speculative: _ } = self;
+        let Lazy { front, folder, store, builder, alloc, started, placed, declares, ahead, told, data, statics, named, tally, built, codes, in_flight, next_flight_seq, unknown_probes, settled_unknown, last_asked, held_errors, walked, readying, opt_buf, last_start_record, last_start_values, last_start_named, top_compile, last_served_row, speculative_begun: _, executed_speculative: _ } = self;
         *last_start_record = None;
         last_start_values.clear();
         last_start_named.clear();
@@ -4894,7 +4839,6 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         // the ender), asked first, as it is never a row.
         if row.is_none() {
             if let Some(made) = started.start.special(&code, &builder, &mut **store, *alloc)? {
-                cx.span(FIRST_CALL_SPAN).event(HOW_SPECIAL);
                 let entry = store.get(made.key).map_err(|why| ParentError::Store { symbol: symbol.0, why })?.ok_or_else(|| ParentError::NotStored { symbol: symbol.0 })?;
                 let unread = |why| ParentError::Entry { symbol: symbol.0, why };
                 let decoded = DecodedEntry::read(front, &**store, made.key, entry).map_err(unread)?;
@@ -4936,7 +4880,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                 *walked += 1;
                 let cleared = clear(front, started, at)?;
                 let pooled = (codes == Codes::Pooled).then_some((&mut *in_flight, &mut *last_asked, &mut *next_flight_seq));
-                match step(cx, front, started, &mut **store, &builder, codes, pooled, top_compile, cleared)? {
+                match step(front, started, &mut **store, &builder, codes, pooled, top_compile, cleared)? {
                     Took::Stepped(stepped) => {
                         let kept = ahead_of_step(at, stepped, &started.scratch);
                         {  ahead.push(kept) };
@@ -4968,12 +4912,12 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         }
         // Under `Pooled`, nothing is made below: the row and the statics its answer tells are
         // stepped first, each kept ahead, and a row begun waits for its code.
-        if codes == Codes::Pooled && !ready(cx, front, started, &mut **store, &builder, in_flight, last_asked, next_flight_seq, ahead, top_compile, told, readying, row)? {
+        if codes == Codes::Pooled && !ready(front, started, &mut **store, &builder, in_flight, last_asked, next_flight_seq, ahead, top_compile, told, readying, row)? {
             return Ok(Resolved::Waiting);
         }
         // A row stepped ahead is served once, from what its step answered; any other row that is
         // not waiting was served already.
-        let served = serve(cx, front, started, &mut **store, &builder, codes, ahead, top_compile, row, || ParentError::ResolvedTwice { symbol: symbol.0 })?;
+        let served = serve(front, started, &mut **store, &builder, codes, ahead, top_compile, row, || ParentError::ResolvedTwice { symbol: symbol.0 })?;
         count(tally, &served);
         let entry = entry_of(&served, &**store, &started.scratch, symbol.0)?;
         let under = stored(&served);
@@ -5021,7 +4965,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
             let at = statics[next];
             next += 1;
             let static_ = started.walk.symbol(at).0;
-            let served = serve(cx, front, started, &mut **store, &builder, codes, ahead, top_compile, at, || ParentError::StaticServed { symbol: static_ })?;
+            let served = serve(front, started, &mut **store, &builder, codes, ahead, top_compile, at, || ParentError::StaticServed { symbol: static_ })?;
             let entry = entry_of(&served, &**store, &started.scratch, static_)?;
             let datum = front.record_of(entry).map_err(|why| ParentError::Entry { symbol: static_, why })?;
             let sunder = stored(&served);
@@ -6767,7 +6711,7 @@ fn opt_publication_requires_walk_rows_for_every_function_target() {
     use blaze_ladder::symbols::fn_symbol_of_name;
     use blaze_tier::record::{DeclaredKind, DeclaredRow, Emitted, encoded, seal};
 
-    let frame = bstd::mem::Frame::with_reserve(1 << 17, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 17, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     // Instance names with no type arguments contain the item and a zero argument count.
@@ -6817,17 +6761,14 @@ fn opt_publication_requires_walk_rows_for_every_function_target() {
 fn wave_budget_needs_progress_even_when_all_compiles_are_finished() {
     use core::cell::Cell;
     use blaze_ladder::code_records::MemoryStore;
-    use bstd::io::{Io, Limits, SimWorld};
     use tests::{HUB, ToyFolder, ToyFront, builder};
 
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let alloc = blaze_own::testing::heap().alloc();
     let mut store = MemoryStore::new_in(alloc);
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
-    let mut lazy = Lazy::new(&cx, front, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(front, &mut folder, &mut store, builder(), alloc);
     lazy.make_by(Codes::Pooled);
     assert!(!lazy.can_prefetch_wave(0));
     assert!(lazy.can_prefetch_wave(1));
@@ -6847,14 +6788,9 @@ fn wave_budget_needs_progress_even_when_all_compiles_are_finished() {
 fn pooled_demand_walks_past_a_cas_miss_without_compiling_it() {
     use core::cell::Cell;
     use blaze_ladder::code_records::MemoryStore;
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::TASK_FRAME;
-    use bstd::test::BUDGET;
     use tests::{ECHO, HUB, LEAF, SHOUT, ToyFolder, ToyFront, builder, symbol_of};
 
-    let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-    let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
-    let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut store = MemoryStore::new_in(alloc);
@@ -6863,7 +6799,7 @@ fn pooled_demand_walks_past_a_cas_miss_without_compiling_it() {
     let leaf = symbol_of(LEAF);
     {
         let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(&cx, front(), &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder(), alloc);
         for item in [HUB, SHOUT, LEAF] {
             assert!(matches!(lazy.resolve(&symbol_of(item)).expect("seed the cached path"), Resolved::Record { .. }));
         }
@@ -6871,7 +6807,7 @@ fn pooled_demand_walks_past_a_cas_miss_without_compiling_it() {
 
     calls.set(0);
     let mut folder = ToyFolder::default();
-    let mut lazy = Lazy::new(&cx, front(), &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder(), alloc);
     lazy.make_by(Codes::Pooled);
     let shared = blaze_own::testing::heap().shared();
     assert!(matches!(lazy.begin_pooled_demand(&leaf, shared).expect("find the cached path"), PooledLookup::Ready));
@@ -6915,7 +6851,7 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
     const STATIC: Symbol = Symbol([2; 32]);
     const OTHER: Symbol = Symbol([3; 32]);
     const DATUM: Datum = Datum { symbol: STATIC, record: RecordId([4; 32]) };
-    let frame = bstd::mem::Frame::with_reserve(1 << 17, bstd::mem::Tag::Other).expect("the test's frame");
+    let frame = blaze_mem::Frame::with_reserve(1 << 17, blaze_mem::Tag::Other).expect("the test's frame");
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut record = Emitted::new_in(alloc);

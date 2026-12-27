@@ -17,7 +17,6 @@
 //! miss and a put): the key holds the tool (rule 52).
 //! A child of main.rs's tests: its helpers are theirs.
 
-use bstd::int::Int as _;
 use std::collections::BTreeMap as StdMap;
 use std::string::String as StdString;
 use std::vec::Vec as StdVec;
@@ -33,7 +32,8 @@ use blaze_world::{Packages, Place, Side, Tree, World, WorldError};
 use edition::{Edition as Syntax, PackageEdition};
 
 use super::engine_answer_rows_tests::with_store;
-use super::{CliError, Io, Limits, SimWorld, write};
+use super::CliError;
+use super::engine_check_tests::{TestWorld, write};
 
 const TRIPLE: &str = "aarch64-apple-darwin";
 const TARGET_CFG: &[(&str, Option<&str>)] = &[("target_os", Some("macos")), ("unix", None)];
@@ -58,7 +58,7 @@ impl Shelf for Memory {
         blaze_toolchain::shelf::ShelfAt::Elsewhere
     }
     fn size(&mut self, name: &str) -> Result<Option<u64>, &'static str> {
-        Ok(self.0.get(name).map(|b| b.len().widen_to::<u64>()))
+        Ok(self.0.get(name).map(|b| u64::try_from(b.len()).expect("fixture length fits u64")))
     }
     fn read(&mut self, name: &str, _size: u64) -> Result<StdVec<u8>, &'static str> {
         self.0.get(name).cloned().ok_or("gone")
@@ -118,14 +118,14 @@ fn hello<'a>(alloc: Alloc<'a>) -> (Lock<'a>, UnitGraph<'a>) {
 
 /// [`crate::scripts::CommandFeatures`] counted: its hits and its puts (a put is a walk), and
 /// the key put.
-struct Counted<'f, 'c, 's, 'm> {
-    inner: &'f mut crate::scripts::CommandFeatures<'c, 's, 'm>,
+struct Counted<'f, 's, 'm> {
+    inner: &'f mut crate::scripts::CommandFeatures<'s, 'm>,
     hits: u32,
     puts: u32,
     put: Option<ContentId>,
 }
 
-impl FeatureRecords for Counted<'_, '_, '_, '_> {
+impl FeatureRecords for Counted<'_, '_, '_> {
     type Error = CliError;
 
     fn get(&mut self, key: ContentId) -> Result<Option<&[u8]>, CliError> {
@@ -145,9 +145,9 @@ impl FeatureRecords for Counted<'_, '_, '_, '_> {
 
 /// One command's target-side table under `tool`: its rows (debug-printed), its hits, its puts
 /// and the key put; then the answer's save keeps the toolchain's records under its root.
-fn command(io: &Io, world: &World<'_>, toolchain: ToolchainId, tool: blaze_drive::Tool) -> (StdVec<StdString>, u32, u32, Option<ContentId>) {
-    with_store(io, |cx, store, _, _| {
-        let mut features = crate::scripts::CommandFeatures { cx, store: &mut *store, held: bstd::mem::Bytes::new_in(cx.frame(), "a library-features record") };
+fn command(io: &TestWorld, world: &World<'_>, toolchain: ToolchainId, tool: blaze_drive::Tool) -> (StdVec<StdString>, u32, u32, Option<ContentId>) {
+    with_store(io, |store, _, _| {
+        let mut features = crate::scripts::CommandFeatures { store: &mut *store, held: StdVec::new() };
         let mut counted = Counted { inner: &mut features, hits: 0, puts: 0, put: None };
         let rows = blaze_world::script_setting::feature_table(world, Side::Target, TRIPLE, tool.0, &mut counted, a()).unwrap_or_else(|e| panic!("the table: {e}"));
         let rows: StdVec<StdString> = rows.iter().map(|row| std::format!("{row:?}")).collect();
@@ -162,7 +162,7 @@ fn command(io: &Io, world: &World<'_>, toolchain: ToolchainId, tool: blaze_drive
 
 #[test]
 fn the_second_command_reads_the_library_features_record_and_never_walks() {
-    let io = Io::simulated(SimWorld::new(41, Limits::USUAL));
+    let io = TestWorld::new();
     write(&io, "Cargo.toml", "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
     write(&io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
     let arena = TestArena::new(TestArenaOpts { chunk: 16 << 10 });
@@ -180,7 +180,7 @@ fn the_second_command_reads_the_library_features_record_and_never_walks() {
     assert_eq!((second_hits, second_puts), (1, 0), "the second command reads the record and never walks");
     assert_eq!(first, second, "the record answers the walk's rows");
     // The toolchain's root names the record through one of its indexes (store/roots.rs).
-    let named = with_store(&io, |_, _, _, lent| {
+    let named = with_store(&io, |_, _, lent| {
         let root = crate::store::roots::RootName::toolchain(toolchain);
         let Some(at) = lent.root_named(root.as_str()) else { return false };
         let indexes = lent.get(&at).expect("the root reads").expect("the root's record");

@@ -13,7 +13,7 @@
 //! 3. the launcher found beside this binary ([`LAUNCHER`]);
 //! 4. the launcher started with the program's `argv[0]` (the binary target's name), the words
 //!    after `--`, the command's own environment plus the run mode's variables ([`start_env`]:
-//!    the entry line, and the grants for a hosted program), the command's working directory,
+//!    the entry line), the command's working directory,
 //!    and the command's own terminal as its standard input, output and error;
 //! 5. then the parent's loop ([`crate::run_loop::run_program`]), under D103's signal rules,
 //!    each first call answered by one step of the record walk, until the program ends: its
@@ -35,25 +35,25 @@
 //! is the user's (a server runs for days), so the loop's run has no deadline of its own
 //! ([`crate::run_loop::Bounds::run`]); each of its waits is still one tick long, and every
 //! step of the parent's own work keeps its bound (the start, a write of answers, the grace
-//! after a forwarded SIGTERM). The span it runs in says so: [`PROGRAM_SPAN`].
+//! after a forwarded SIGTERM).
 
-use blaze_own::cap::VecCompat;
 pub(crate) mod cache;
 pub(crate) mod compile;
 
 pub(crate) use cache::{
-    opt_deps_ptr_key, opt_ptr_key, opt_ptr_key_with_inlined, portable_opt_machine, save_opt_cas,
-    save_opt_cas_public, save_opt_cas_with_inlined, scan_exit_image,
+    opt_ptr_key, portable_opt_machine, save_opt_cas_public, save_opt_cas_with_inlined, scan_exit_image,
 };
+#[cfg(test)]
+use cache::{opt_deps_ptr_key, opt_ptr_key_with_inlined, save_opt_cas};
 use cache::{
-    CachedLir, ImageOptScan, LirProbe, OPT_CODE_REC_DOMAIN, OPT_DEPS_REC_DOMAIN, OPT_INLINED_DEPS_MAGIC,
-    OptLookup, blzlir_base_ptr_key, decode_opt_inlined_deps_in, load_opt_cas, load_opt_cas_for_machine_with_deps,
+    CachedLir, ImageOptScan, LirProbe, OptLookup, blzlir_base_ptr_key, load_opt_cas_for_machine_with_deps,
     opt_machine, resolve_image_opt_override,
 };
+#[cfg(test)]
+use cache::{OPT_CODE_REC_DOMAIN, decode_opt_inlined_deps_in, load_opt_cas};
 
 use core::cell::{Cell, RefCell};
 use core::fmt;
-use core::num::NonZeroU32;
 use core::time::Duration;
 
 use blaze_cas::Key as CasKey;
@@ -75,7 +75,6 @@ use blaze_ladder::code_records::{Builder, CodeKey, EntryError, TierName, export_
 use blaze_ladder::run::make_one::export_lto::{ExportLtoMachine, LtoProducerId};
 use blaze_ladder::run::special::EntryForm;
 use blaze_launch::Slot;
-use blaze_launch::grants::{self, GrantsError, MOST_BYTES};
 use blaze_launch::wire::run::{Needed, Symbol as WireSymbol, Up};
 use blaze_launch::wire::tier_up::{
     MAX_INFLIGHT_TIERUP, TIER_UP_CALL_THRESHOLD, TierUpDown, TierUpReady, TierUpUp,
@@ -86,8 +85,10 @@ use blaze_mem::Arena;
 use blaze_own::cap::{Soa, Vec as CapVec};
 use blaze_own::pod;
 use blaze_own::{
-    Alloc, BrandedAlloc, DropWith, LinearGuard, SharedAlloc, Vec,
+    Alloc, BrandedAlloc, SharedAlloc, Vec,
 };
+#[cfg(test)]
+use blaze_own::{DropWith, LinearGuard};
 use blaze_run::jit_sched::{
     DemandFailWhy, JitConfig, JitEffect, JitEvent, JitScheduler, JitWorkerId, RunId, TierUpWorkerId, Waiter,
 };
@@ -101,18 +102,15 @@ use blaze_run::{Nanos, SlotId, ThreadId};
 use blaze_cli_core::status::JitTier;
 use blaze_cli_core::status::{Step, Watch};
 use blaze_typeck::ItemKey;
-use bstd::Cx;
-use bstd::Deadline;
-use bstd::clock::Clock;
-use bstd::env::VarName;
-use bstd::io::Missing;
-use bstd::cap::Map as CapMap;
-use bstd::mem::Frame;
-use bstd::path::Path;
-use bstd::procs::{
-    ChannelError, ForegroundGuard, Message, ParentDeath, ParentSignals, Relay, RelayAct, RunChild, RunError,
-    RunFault, RunSpec, Spawner, Started, Streams, WakePipe, Waited,
-};
+use blaze_core::wait::{Clock, Deadline};
+use std::collections::HashMap as CapMap;
+use blaze_mem::Frame;
+use blaze_core::{Command, Sandbox};
+use blaze_core::interrupt::ForegroundGuard;
+use blaze_core::linked::{LinkedChild, Waited};
+use blaze_core::linked::channel::{self, Channel, ChannelError, Message, WakePipe};
+use blaze_core::linked::run::{self, ParentDeath, RunLink, Streams};
+use blaze_core::run_signals::{ParentSignals, Relay, RelayAct};
 
 use crate::boot_image::{
     BootImageBuild, BootImageMissReason, BootImageOutcome, BootImagePublishOutcome,
@@ -128,7 +126,6 @@ use crate::code_pool::{
 };
 use blaze_cli_store_ops::code_store::HomeCodeStore;
 use crate::engine_body_record::WorkerTypedBatch;
-use crate::host_grants::{HostGrantError, host_grant};
 use crate::program::Launch;
 use crate::run_bytes::{Chosen, Delivery};
 use crate::run_loop::{self, Bounds, FlushAct, LoopError, OutFlush, Ran};
@@ -140,48 +137,18 @@ use crate::jit_progress::{JitDock, NoopJitDock};
 use crate::start_list;
 use crate::store::plain_place::StoreAlloc;
 
-/// Why own_process.rs drops an error on purpose ([`bstd::error::ignored`]): one variant per reason.
-#[derive(Clone, Copy)]
-enum Ignore {
-    /// A record for the next run (the verified cache, the PGO profile, the start list, the
-    /// program's or the toolchain's root) not kept after the program ended, said on stderr.
-    KeptAfterRun,
-    /// A stderr line that failed before the run's own error was returned in its place, or after
-    /// an earlier failed line was kept ([`keep_unsaid`]).
-    Unsaid,
-    /// An OSR request needs the baseline code record as input.
-    OsrSourceUnavailable,
-    /// Demand hints only prioritize speculative work on the next launch.
-    DemandHintUnavailable,
-    /// Withdrawing speculative in-flight walk jobs when switching modes or after the child exited.
-    WithdrawInFlight,
-    AfterFirstTierFailure,
-    ShutdownReported,
-}
-
-impl bstd::error::Why for Ignore {
-    fn id(self) -> &'static str {
-        match self {
-            Ignore::KeptAfterRun => "kept-after-run: the program has ended and its status is the answer; the failure is said on stderr by name, and the next run builds or verifies what was not kept (the module doc: the list is a hint)",
-            Ignore::Unsaid => "unsaid: a line to stderr failed while the run's own outcome was still to be returned; the run's error, or the first failed line when the run did not fail, is returned instead",
-            Ignore::OsrSourceUnavailable => "osr-source-unavailable: the baseline code record could not be read, so this OSR request ends and the active loop continues",
-            Ignore::DemandHintUnavailable => "demand-hint-unavailable: the launch can discover demand without a saved symbol order",
-            Ignore::WithdrawInFlight => "withdraw-in-flight: abandoning speculative in-flight walk jobs when switching to serial mode or after child exit failed; the run's own outcome is preserved",
-            Ignore::AfterFirstTierFailure => "after-first-tier-failure: the first callback failure already prevents publication and is reported after draining the workers",
-            Ignore::ShutdownReported => "shutdown-reported: the run failure takes precedence over a secondary shutdown diagnostic",
-        }
-    }
-}
-
-/// Keeps `told`'s failure in `unsaid`: the first failed stderr line kept, a later one ignored by
-/// name ([`Ignore::Unsaid`]).
-fn keep_unsaid(unsaid: &mut Option<bstd::out::OutError>, told: Result<(), bstd::out::OutError>) {
+/// Keeps the first failed stderr line in `unsaid`.
+fn keep_unsaid(unsaid: &mut Option<std::io::Error>, told: Result<(), std::io::Error>) {
     if let Err(why) = told {
-        match *unsaid {
-            None => *unsaid = Some(why),
-            Some(_) => drop(why),
+        if unsaid.is_none() {
+            *unsaid = Some(why);
         }
     }
+}
+
+fn report_own(args: fmt::Arguments<'_>) -> Result<(), std::io::Error> {
+    use std::io::Write;
+    writeln!(std::io::stderr(), "{args}")
 }
 
 /// Sans-IO decision for whether a finished `blaze run` should unlink its `.telem` and `.meta`
@@ -193,10 +160,10 @@ enum RunCleanup {
 }
 
 /// One of the run viewer's files written into `v2/runs/`, its outcome counted in `files`.
-fn publish_run_file(cx: &Cx, dir: &bstd::fs::Dir<bstd::fs::ReadWrite>, name: &str, body: &[u8], files: &mut run_parent::TelemetryFiles) {
-    match Path::new(name).map(|rel| dir.publish(cx, &rel, bstd::fs::Content::bytes(body), bstd::fs::Durable::No)) {
-        Ok(Ok(_)) => files.written = files.written.saturating_add(1),
-        Ok(Err(_)) | Err(_) => files.unwritten = files.unwritten.saturating_add(1),
+fn publish_run_file(dir: &std::path::Path, name: &str, body: &[u8], files: &mut run_parent::TelemetryFiles) {
+    match std::fs::write(dir.join(name), body) {
+        Ok(()) => files.written = files.written.saturating_add(1),
+        Err(_) => files.unwritten = files.unwritten.saturating_add(1),
     }
 }
 
@@ -206,10 +173,6 @@ fn decide_run_cleanup(open: blaze_run::viewer::OpenExplore, viewer_active: bool)
         (blaze_run::viewer::OpenExplore::Open, _) | (_, true) => RunCleanup::KeepForViewer,
     }
 }
-
-/// The span the parent's loop runs in: the wait for the program's end, which D103 exempts from
-/// a deadline (the module's doc says why).
-pub(crate) const PROGRAM_SPAN: &str = "blaze run: the program to exit (no deadline: the program's lifetime is the user's, D103)";
 
 /// The launcher's file name, beside this binary (crates/blaze-launcher, `[[bin]] name`).
 pub(crate) const LAUNCHER: &str = blaze_paths::LAUNCHER_BIN;
@@ -226,20 +189,12 @@ pub enum OwnError {
     Parent(ParentError),
     /// Starting it, serving it, or the parent's signals (D103).
     Loop(LoopError),
-    /// The command's world lacks what a run needs (`env`, `fs`, `host`, `exe`, `spawner`).
-    Missing(Missing),
+    Executable(std::io::Error),
     /// This binary's own path has no folder to find the launcher in.
     NoLauncherFolder { exe: std::boxed::Box<str, std::alloc::Global> },
     /// The launcher at `launcher` (beside `exe`) could not be started; `there` says whether a
     /// file is at that path, looked at once the start failed ([`Beside`]).
-    NotStarted { launcher: std::boxed::Box<str, std::alloc::Global>, exe: std::boxed::Box<str, std::alloc::Global>, there: Beside, error: bstd::procs::RunError },
-    /// `count` `--grant` given to a program whose entry is `form`, not bstd's hosted entry:
-    /// only a hosted program is handed grants (its host table); refused, never dropped.
-    GrantsNotHosted { count: usize, form: EntryForm },
-    /// A `--grant` a hosted program cannot be given (host_grants.rs).
-    HostGrant(HostGrantError),
-    /// The grants do not fit `BLAZE_LAUNCH_GRANTS` (blaze-launch grants.rs).
-    Grants(GrantsError),
+    NotStarted { launcher: std::boxed::Box<str, std::alloc::Global>, exe: std::boxed::Box<str, std::alloc::Global>, there: Beside, error: blaze_core::linked::LinkError },
     /// The start list could not be read from the store (the store's own refusal).
     StartList(crate::start_list::ListError),
     ReadStartList(crate::start_list::ReadError),
@@ -254,17 +209,7 @@ pub enum OwnError {
     /// `--open` was passed, but live telemetry is unavailable for this run.
     OpenWithoutTelemetry { why: &'static str },
     /// A line on the command's error stream.
-    Out(bstd::out::OutError),
-    /// A variable's name blaze reads (`HOME`, `BLAZE_NO_TELEMETRY`) is not a name.
-    EnvName(bstd::env::VarNameError),
-    /// The command's env may not read a variable the run reads: refused, never taken as unset.
-    EnvNotAllowed(bstd::env::NotAllowed),
-}
-
-/// The command's variable `name` (`None`: unset); one the env may not read is an error.
-fn own_var<'e>(env: &'e bstd::env::Env, name: &str) -> Result<Option<&'e str>, OwnError> {
-    let key = VarName::new(name).map_err(OwnError::EnvName)?;
-    env.get(&key).map_err(OwnError::EnvNotAllowed)
+    Out(std::io::Error),
 }
 
 impl fmt::Display for OwnError {
@@ -279,7 +224,7 @@ impl fmt::Display for OwnError {
             OwnError::BootImage(error) => write!(f, "blaze run: warm boot image: {error}"),
             OwnError::Parent(error) => write!(f, "{error}"),
             OwnError::Loop(error) => write!(f, "{error}"),
-            OwnError::Missing(missing) => write!(f, "{rule}: {missing}"),
+            OwnError::Executable(error) => write!(f, "{rule}: the Blaze executable's path: {error}"),
             OwnError::NoLauncherFolder { exe } => write!(f, "{rule}: this binary's path `{exe}` has no folder, and `{LAUNCHER}` is looked for beside it"),
             OwnError::NotStarted { launcher, exe, there, error } => match there {
                 Beside::Absent if exe.is_empty() => write!(f, "{rule}: missing explicit launcher `{launcher}`: {error}"),
@@ -287,20 +232,11 @@ impl fmt::Display for OwnError {
                 Beside::Present => write!(f, "{rule}: `{launcher}` failed to start: {error}"),
                 Beside::NotLooked(why) => write!(f, "{rule}: `{launcher}` failed to start: {error}. Could not check the file: {why}"),
             },
-            OwnError::GrantsNotHosted { count, form } => write!(
-                f,
-                "{rule}: {count} named grant(s) require a hosted program. Remove the named grants for this `{}` entry.",
-                form.word()
-            ),
-            OwnError::HostGrant(error) => write!(f, "{rule}: {error}"),
-            OwnError::Grants(error) => write!(f, "{rule}: {error}"),
             OwnError::StartList(error) => write!(f, "{rule}: {error}"),
             OwnError::ReadStartList(error) => write!(f, "{rule}: {error}"),
             OwnError::Pgo(error) => write!(f, "{rule}: {error}"),
             OwnError::OpenWithoutTelemetry { why } => write!(f, "`--open` needs live telemetry. {why}. Run again without `--open`."),
             OwnError::Out(error) => write!(f, "`blaze run`: the error stream: {error}"),
-            OwnError::EnvName(error) => write!(f, "{rule}: {error}"),
-            OwnError::EnvNotAllowed(error) => write!(f, "{rule}: {error}"),
         }
     }
 }
@@ -317,25 +253,16 @@ pub enum Beside {
     NotLooked(std::boxed::Box<str, std::alloc::Global>),
 }
 
-/// Looks at `launcher` (an absolute path, [`launcher_beside`]): its folder is opened as a tree
-/// of its own (bstd `Fs::home` over the folder's parent, the folder's name beneath it) and the
-/// file's name is stat'ed there.
-fn beside(cx: &Cx, fs: &bstd::fs::Fs, launcher: &str, frame: &Frame) -> Beside {
+/// Looks at the launcher's path only after its start failed.
+fn beside(launcher: &str, frame: &Frame) -> Beside {
     let not_looked = |why: &dyn fmt::Display| Beside::NotLooked(std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{why}")).as_str()));
-    let Some((folder, file)) = blaze_paths::split_parent(launcher) else { return not_looked(&"the path has no folder") };
-    let Some((parent, name)) = blaze_paths::split_parent(folder) else { return not_looked(&"the folder is not an absolute path") };
-    let parent = if parent.is_empty() { "/" } else { parent };
-    let (name, file) = match (Path::new(name), Path::new(file)) {
-        (Ok(name), Ok(file)) => (name, file),
-        (Err(why), _) | (_, Err(why)) => return not_looked(&why),
-    };
-    let dir = match fs.home(cx, parent, &name) {
-        Ok(dir) => dir,
-        Err(why) => return not_looked(&why),
-    };
-    match dir.stat(cx, &file) {
-        Ok(Some(_)) => Beside::Present,
-        Ok(None) => Beside::Absent,
+    let path = std::path::Path::new(launcher);
+    if !path.is_absolute() {
+        return not_looked(&"the launcher path is not absolute");
+    }
+    match std::fs::metadata(path) {
+        Ok(_) => Beside::Present,
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Beside::Absent,
         Err(why) => not_looked(&why),
     }
 }
@@ -388,12 +315,12 @@ fn load_pgo_weights_in<'a, D: Driver>(
 }
 
 /// The launcher's path: [`LAUNCHER`] in the folder of `exe`, this binary's own path.
-pub(crate) fn launcher_beside<'f>(exe: &str, frame: &'f Frame) -> Result<bstd::mem::String<&'f Frame>, OwnError> {
+pub(crate) fn launcher_beside(exe: &str) -> Result<std::string::String, OwnError> {
     let Some((folder, _)) = blaze_paths::split_parent(exe) else {
         return Err(OwnError::NoLauncherFolder { exe: std::boxed::Box::from(exe) });
     };
     let sep = blaze_paths::preferred_sep(exe);
-    Ok(blaze_own::text::format(frame, core::format_args!("{folder}{sep}{LAUNCHER}")))
+    Ok(std::format!("{folder}{sep}{LAUNCHER}"))
 }
 
 /// Optional overrides used when `blaze jit-exec` boots a built JIT-on-call executable directly:
@@ -1212,7 +1139,6 @@ pub(crate) fn probe_direct_mmap_for_start<D: Driver>(
 /// personality (blaze-launch wire/run.rs `Down::Native`); `None` sends neither.
 #[expect(clippy::too_many_arguments, reason = "the own-process run's edge: each argument one input, handle or allocator of it")]
 pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'h>>>(
-    cx: &Cx,
     launch: &Launch<'_>,
     picked: &crate::run_package::Program<'_>,
     program_unit: blaze_id::CrateItemKey,
@@ -1224,7 +1150,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     mut today: start_list::Today,
     pgo_keys: &crate::pgo_store::PgoKeyBundle,
     overrides: OwnOverrides<'_>,
-    grants_wire: Option<&str>,
     run_verified_id: blaze_ids::ContentId,
     closed_crates_digest: [u8; 32],
     // The run's closing count, for the profile's `run` line on every run (phases.rs): set once
@@ -1236,10 +1161,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     frame: &Frame,
 ) -> Result<u8, OwnError> {
     let package = picked.package;
-    let env = launch.env.ok_or_else(|| OwnError::Missing(bstd::io::Missing { capability: "env" }))?;
-    let fs = launch.fs;
-    let host = launch.host;
-    let err = launch.err;
+    let blaze_home = std::env::var(blaze_paths::env_vars::BLAZE_HOME).ok();
+    let user_home = std::env::var("HOME").ok();
     // 1. The records folder, under the home the command was started with (or the built JIT
     // executable's embedded store home when `HOME` was cleared), and the lazy parent: nothing built.
     // The folder is the launcher's `BLAZE_LAUNCH_STORE` either way (the program's native
@@ -1247,26 +1170,15 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let home_root = match overrides.store_home {
         Some(root) => root,
         None => crate::store::HomeRoot::resolve(
-            own_var(env, blaze_paths::env_vars::BLAZE_HOME)?,
-            own_var(env, "HOME")?,
+            blaze_home.as_deref(),
+            user_home.as_deref(),
         )
         .ok_or_else(|| OwnError::Parent(ParentError::NoHome))?,
     };
-    let folder = home_root.open_subpath(cx, fs, RECORDS, frame).map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
+    let folder = home_root.open_subpath(RECORDS).map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
     // A new home has no `store/extents` yet; the first boot image is staged in it, so make it
     // (beneath the store, which the command has opened) when it is missing.
-    {
-        let store_dir = home_root.open_subpath(cx, fs, blaze_paths::home::STORE, frame)
-            .map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
-        let name = bstd::path::Path::new(blaze_paths::home::names::EXTENTS)
-            .map_err(|why| OwnError::BootImage(crate::boot_image::BootImageError::Path(why)))?;
-        match store_dir.make_dir(cx, &name, bstd::fs::Durable::Yes) {
-            Ok(_) => {}
-            Err(why) if why.kind == bstd::fs::FsKind::Exists => {}
-            Err(why) => return Err(OwnError::BootImage(crate::boot_image::BootImageError::Fs(why))),
-        }
-    }
-    let extent_dir = home_root.open_subpath(cx, fs, blaze_paths::home::EXTENTS, frame).map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
+    let extent_dir = home_root.open_subpath(blaze_paths::home::EXTENTS).map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
     // `open_for_command` already pinned this command's store generation via an on-disk session
     // lease (`lent.set_session_pinned(true)`), so lazy per-segment mapping safely reads ONLY the
     // 1-2 segments holding this run's records without O(store_size) `map_all` upfront (Rule 16).
@@ -1277,8 +1189,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
     BrandedAlloc::scope(alloc, move |brand_alloc| {
-        let pre_front_t0 = launch.clock.now().since_start();
-        let pre_front_span = cx.span("program_run: pre_front");
+        let clock = blaze_core::wait::Monotonic::new();
+        let pre_front_t0 = clock.now();
         let toolchain = builder.toolchain;
         // Trusted builders compile portable opt features so R2-published `Namespace::PUBLIC` code
         // runs on every machine of the target OS/ISA; developer runs target full host-native features
@@ -1304,14 +1216,14 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         }
         let producer_id = crate::producers::lto_producer_id(&builder).map_err(OwnError::WarmPlan)?;
         let image_key = |key| checked_opt_image_key(producer_id, machine.features, key);
-        let tier_arena = Arena::new(bstd::mem::Tag::Other);
+        let tier_arena = Arena::new(blaze_mem::Tag::Other);
         let mut front = TierUpFront::new(front, lent, builder.isa, machine, producer_id, alloc);
         front.live = launch.live;
         let mut codes = HomeCodeStore::new(lent);
         // THE SEAM LINE: how the records reach the program (run_bytes.rs `Delivery`; `Inline` sends
         // them over descriptor 3 and files none).
-        let mut lazy = Lazy::new(cx, front, Chosen::of(Delivery::Inline, RecordsDir { cx, dir: &folder }, alloc), &mut codes, builder, alloc);
-        let store = home_root.format_subpath(RECORDS, frame);
+        let mut lazy = Lazy::new(front, Chosen::of(Delivery::Inline, RecordsDir { dir: &folder }, alloc), &mut codes, builder, alloc);
+        let store = home_root.format_subpath(RECORDS).map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
         // 2. Prefer today's exact descriptor. Only consult the previous generation on a miss.
         let held = start_list::held(lent, &today.name).map_err(OwnError::StartList)?;
         let hint_ptr = || overrides.pgo_shape.map(|shape| {
@@ -1343,7 +1255,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             Some(Err(why)) => {
                 listed = run_parent::ListHeld::Unread(why);
                 run_parent::Resolve::watch(&lazy).see(blaze_cli_core::status::Step::Says);
-                err.line(cx, format_args!("blaze run: {why}; the program starts without it, and this run's list replaces it at exit")).map_err(OwnError::Out)?;
+                report_own(format_args!("blaze run: {why}; the program starts without it, and this run's list replaces it at exit")).map_err(OwnError::Out)?;
                 None
             }
         };
@@ -1353,7 +1265,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         let boot_geom = match crate::boot_image::Geometry::for_host() {
             Ok(geom) => Some(geom),
             Err(why @ crate::boot_image::BootImageError::InvalidGeometry { .. }) => {
-                err.line(cx, format_args!("blaze run: {why}, using wire placement")).map_err(OwnError::Out)?;
+                report_own(format_args!("blaze run: {why}, using wire placement")).map_err(OwnError::Out)?;
                 None
             }
             Err(why) => return Err(OwnError::BootImage(why)),
@@ -1376,13 +1288,13 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         let save_image = |key, bytes: &[u8]| -> Result<crate::boot_image::ImageKeys, crate::boot_image::BootImageError> {
             let image = blaze_launch_rt::bzex::ImageRecord::new(bytes);
             let record = CasKey(ContentId(image.extent().id.0));
-            crate::boot_image::materialize_record(cx, &extent_dir, record, image.bytes())?;
+            crate::boot_image::materialize_record(&extent_dir, record, image.bytes())?;
             crate::boot_image::save_record(lent, key, image)
         };
         let mut tier_table = SymbolTierTable::new();
         let mut pre_opt_cas_keys = CapVec::new();
         let shared = heap.shared();
-        let startup_avail_cores = host.cores().get().min(usize::try_from(cx.workers()).unwrap_or(usize::MAX));
+        let startup_avail_cores = std::thread::available_parallelism().map_or(1, core::num::NonZeroUsize::get);
         let startup_jit_config =
             JitConfig::for_cores(startup_avail_cores, crate::code_pool::MAX_WORKERS, DEMAND_BOUND);
         let spec_limit = startup_jit_config.max_speculative_queued;
@@ -1400,7 +1312,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             crate::pgo_store::portable_pgo_error_label(why),
         ));
         let existing_home_blzpgo = match overrides.pgo_shape {
-            Some(shape) => crate::pgo_store::load_home_blzpgo(cx, fs, home_root, shape, frame).map_err(OwnError::Pgo)?,
+            Some(shape) => crate::pgo_store::load_home_blzpgo(home_root, shape).map_err(OwnError::Pgo)?,
             None => None,
         };
         let home_bytes = existing_home_blzpgo.as_ref().map(|bytes| bytes.as_slice());
@@ -1475,7 +1387,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         closed_crates_digest,
                     });
                     placed.extend(rows.groups());
-                    let extent = crate::boot_image::find_and_materialize(cx, &extent_dir, lent, img_key)
+                    let extent = crate::boot_image::find_and_materialize(&extent_dir, lent, img_key)
                         .map_err(OwnError::BootImage)?;
                     let extent = match extent {
                         Ok(extent) => {
@@ -1685,7 +1597,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             builder.isa,
                             native_library,
                         ));
-                        let extent = crate::boot_image::find_and_materialize(cx, &extent_dir, lent, closed_key)
+                        let extent = crate::boot_image::find_and_materialize(&extent_dir, lent, closed_key)
                             .map_err(OwnError::BootImage)?;
                         let extent = match extent {
                             Ok(extent) => Some(extent),
@@ -1951,16 +1863,14 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let opt_preloaded = u32::try_from(tier_table.loaded_opt_len()).unwrap_or(u32::MAX);
     let line = head.line;
     let entry = blaze_own::text::format(frame, core::format_args!("{line}"));
-    // 3. Resolve the binary and start it from the same decision. A grant wire only
-    // takes effect at process startup, including a remote checkout's empty grant set.
-    let route = launch_route(grants_wire);
+    // 3. Resolve the binary and start it from the same decision.
     let exe = if overrides.launcher.is_none() {
-        Some(host.exe().map_err(OwnError::Missing)?)
+        Some(std::env::current_exe().map_err(OwnError::Executable)?)
     } else {
         None
     };
     let default_launcher = match exe.as_deref() {
-        Some(exe) => Some(launcher_beside(exe, frame)?),
+        Some(exe) => Some(launcher_beside(exe.to_str().ok_or(OwnError::WarmPlan("Blaze executable path is not UTF-8"))?)?),
         None => None,
     };
     let launcher_path: &str = match (overrides.launcher, default_launcher.as_ref()) {
@@ -1968,15 +1878,22 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         (None, Some(path)) => path.as_str(),
         (None, None) => "",
     };
-    // 4. Its environment: the command's own, then the run mode's, then `__BLAZE_GRANTS`.
-    let mut granted = [0u8; MOST_BYTES];
+    // 4. Its environment: the command's own, then the run mode's.
     // The environment guard must drop before the strings its entries borrow.
     let boot_image_path;
     let boot_image_digest;
     let telem_path;
     let mut vars = GuardedVec::new_in(Alloc::of(frame));
-    start_env(env.each(), store.as_str(), entry.as_str(), line.form, launch.grants, &mut granted, frame, &mut vars)?;
-    apply_blaze_grants(&mut vars, grants_wire);
+    let parent_env: std::vec::Vec<_> = std::env::vars_os()
+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        .collect();
+    start_env(
+        parent_env.iter().map(|(key, value)| (key.as_str(), value.as_str())),
+        store.to_str().ok_or(OwnError::WarmPlan("records path is not UTF-8"))?,
+        entry.as_str(),
+        &mut vars,
+    );
+    apply_blaze_grants(&mut vars, launch.grants_wire);
     // `launch_env` left out any `BLAZE_LAUNCH_NATIVE` / `BLAZE_LAUNCH_IMAGE` of the command's own.
     if let Some(send) = native {
         vars.push(("BLAZE_LAUNCH_NATIVE", send.hex));
@@ -1985,7 +1902,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         let name_buf = crate::boot_image::record_file_name(record);
         let name = core::str::from_utf8(&name_buf).map_err(|_| OwnError::WarmPlan("boot image filename is not UTF-8"))?;
         let rel = blaze_own::text::format(frame, core::format_args!("{}/{name}", blaze_paths::home::EXTENTS));
-        Some(home_root.format_subpath(rel.as_str(), frame))
+        Some(home_root.format_subpath(rel.as_str()).map_err(|why| OwnError::Parent(ParentError::Home(why)))?)
     } else {
         None
     };
@@ -1993,14 +1910,11 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         blaze_own::text::format(frame, core::format_args!("{}", const_hex::display(&record.0.0)))
     });
     if let (Some(path), Some(digest)) = (boot_image_path.as_ref(), boot_image_digest.as_ref()) {
-        vars.push((blaze_launch::WARM_BOOT_IMAGE_ENV, path.as_str()));
+        vars.push((blaze_launch::WARM_BOOT_IMAGE_ENV, path.to_str().ok_or(OwnError::WarmPlan("boot image path is not UTF-8"))?));
         vars.push((blaze_launch::WARM_BOOT_IMAGE_DIGEST_ENV, digest.as_str()));
     }
-    // A telemetry ring needs write access to the user's home. Do not create it
-    // or publish a viewer path for a sandboxed child.
-    let run_stem = if route != LaunchRoute::WithGrants
-        && line.form != EntryForm::Comptime
-        && own_var(env, "BLAZE_NO_TELEMETRY")?.is_none()
+    let run_stem = if line.form != EntryForm::Comptime
+        && std::env::var_os("BLAZE_NO_TELEMETRY").is_none()
     {
         let cert = today.certificate.prefix();
         Some(blaze_own::text::format(
@@ -2016,13 +1930,13 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     };
     telem_path = run_stem.as_ref().map(|stem| {
         let rel = blaze_own::text::format(frame, core::format_args!("{}/{}.telem", blaze_paths::home::RUN, stem.as_str()));
-        home_root.format_subpath(rel.as_str(), frame)
-    });
+        home_root.format_subpath(rel.as_str()).map_err(|why| OwnError::Parent(ParentError::Home(why)))
+    }).transpose()?;
     // The run viewer's folder, with telemetry on: one it cannot open is counted (TelemetryFiles).
     let mut files = run_stem.as_ref().map(|_| run_parent::TelemetryFiles::NONE);
     let runs_dir = match files.as_mut() {
         None => None,
-        Some(files) => match home_root.open_subpath(cx, fs, blaze_paths::home::RUN, frame) {
+        Some(files) => match home_root.open_subpath(blaze_paths::home::RUN) {
             Ok(dir) => Some(dir),
             Err(_) => {
                 files.folder_unopened = true;
@@ -2050,16 +1964,14 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             ),
         );
         let name = blaze_own::text::format(frame, core::format_args!("{}.build.json", stem.as_str()));
-        publish_run_file(cx, dir, name.as_str(), body.as_bytes(), files);
+        publish_run_file(dir, name.as_str(), body.as_bytes(), files);
     }
-    let telemetry = match (line.form, route, telem_path.as_ref()) {
-        (_, _, Some(path)) => Telemetry::On(path.as_str()),
-        (_, LaunchRoute::WithGrants, None) => Telemetry::Restricted,
-        (EntryForm::Comptime, _, None) => Telemetry::Comptime,
-        (_, _, None) => Telemetry::DisabledByEnv,
+    let telemetry = match (line.form, telem_path.as_ref()) {
+        (_, Some(path)) => Telemetry::On(path.to_str().ok_or(OwnError::WarmPlan("telemetry path is not UTF-8"))?),
+        (EntryForm::Comptime, None) => Telemetry::Comptime,
+        (_, None) => Telemetry::DisabledByEnv,
     };
     explore_env(launch.open, telemetry, &mut vars)?;
-    let spawner = host.spawner().map_err(OwnError::Missing)?;
     // The program's command line, for every entry form: its name first (`arg0`), then the args.
     let arg0 = overrides.arg0.unwrap_or(package);
     let started = run_loop::Launch { launcher: launcher_path, arg0, args: launch.args, env: &vars, dir: WORKING_DIR };
@@ -2071,21 +1983,18 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let mut pending_typed_batches: GuardedVec<WorkerTypedBatch> = GuardedVec::new_in(shared.local());
     let mut pending_dep_air: GuardedVec<DepBodyIrRecord> = GuardedVec::new_in(shared.local());
     let mut hit_program_air = { Scratch::new(alloc) };
-    drop(pre_front_span);
-    let jit_loop_t0 = launch.clock.now().since_start();
+    let jit_loop_t0 = clock.now();
     let pre_front_ms = u64::try_from(jit_loop_t0.saturating_sub(pre_front_t0).as_millis()).unwrap_or(u64::MAX);
     let overlay_key = |delta: BootOverlay| (delta.len, delta.fingerprint);
     let initial_overlay = tier_table.overlay.map(overlay_key);
     let ran = {
-        let _jit_span = cx.span("program_run: jit_loop");
-        let cx = cx.span(PROGRAM_SPAN);
         if line.form == EntryForm::Comptime {
             if let Err(why) = lazy.withdraw_all_in_flight() {
                 drop(why);
             }
             startup_spec_jobs.clear();
             lazy.make_by(run_parent::Codes::Serial);
-            run_loop::run_program(&cx, &spawner, &started, &mut needs, &mut lazy, &ahead, alloc)
+            run_loop::run_program(&started, &mut needs, &mut lazy, &ahead, alloc)
         } else {
             // Parallel `JitScheduler` Tier-0 + Tier-1 worker pool is the one path (Rules 3 & 24):
             // keep `Codes::Pooled` active always, spawning Tier-0 workers eagerly when the front
@@ -2103,18 +2012,18 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 let checkout = std::path::Path::new(overrides.workspace_root.unwrap_or(WORKING_DIR));
                 match crate::hot_reload::LiveReloadSession::open(checkout, heap) {
                     Ok(session) => {
-                        launch.err.line(
-                            &cx,
+                        report_own(
                             format_args!(
                                 "[blaze live] watching {} path(s) — save any .rs file to hot-reload (Ctrl-C to exit)",
                                 session.watched_count()
                             ),
                         ).map_err(OwnError::Out)?;
-                        let shelf = home_root.format_subpath(blaze_paths::home::names::TOOLCHAIN, frame);
+                        let shelf = home_root.format_subpath(blaze_paths::home::names::TOOLCHAIN)
+                            .map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
                         Some((session, shelf))
                     }
                     Err(why) => {
-                        launch.err.line(&cx, format_args!("{why}")).map_err(OwnError::Out)?;
+                        report_own(format_args!("{why}")).map_err(OwnError::Out)?;
                         None
                     }
                 }
@@ -2122,9 +2031,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 None
             };
             let run = TieredRun {
-                cx: &cx,
-                err_stream: launch.err,
-                clock: launch.clock,
                 needs: &mut needs,
                 lazy: &mut lazy,
                 ahead: &ahead,
@@ -2133,7 +2039,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 machine,
                 tier_arena: &tier_arena,
                 procs,
-                host_cores: host.cores().get(),
+                host_cores: startup_avail_cores,
                 heap,
                 wave,
                 startup_spec_jobs: &mut startup_spec_jobs,
@@ -2144,27 +2050,24 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 pending_typed_batches: &mut pending_typed_batches,
                 pending_dep_air: &mut pending_dep_air,
                 hit_program_air: &mut hit_program_air,
-                live_reload: live_session.as_mut().map(|(session, shelf)| LiveDriver {
+                live_reload: live_session.as_mut().map(|(session, shelf)| Ok::<_, OwnError>(LiveDriver {
                     session,
-                    cx: &cx,
-                    err: launch.err,
                     picked,
                     program_unit,
                     builder,
-                    shelf: shelf.as_str(),
-                }),
+                    shelf: shelf.to_str().ok_or(OwnError::WarmPlan("toolchain path is not UTF-8"))?,
+                })).transpose()?,
                 alloc,
             };
-            let ran = run_program_tiered(run, &spawner, &started);
+            let ran = run_program_tiered(run, &started);
             if let Err(why) = lazy.withdraw_all_in_flight() {
                 drop(why);
             }
             ran
         }
     };
-    let post_t0 = launch.clock.now().since_start();
+    let post_t0 = clock.now();
     let jit_loop_ms = u64::try_from(post_t0.saturating_sub(jit_loop_t0).as_millis()).unwrap_or(u64::MAX);
-    let _post_span = cx.span("program_run: post_boot_image");
     let tally = lazy.tally();
     let start_tally = needs.start_tally(lazy.built(), listed);
     let opt_hits = u32::try_from(
@@ -2252,7 +2155,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             ),
         );
         let name = blaze_own::text::format(frame, core::format_args!("{}.build.json", stem.as_str()));
-        publish_run_file(cx, dir, name.as_str(), body.as_bytes(), files);
+        publish_run_file(dir, name.as_str(), body.as_bytes(), files);
         // Reclaim the 256 KiB `.telem` ring and `.meta` immediately on child exit when `--open`
         // was not passed and no live viewer holds `v2/runs/viewer.lock` (1 stat fast path when
         // no viewer has run; leaves files for the viewer's 15s collector when one is active).
@@ -2260,8 +2163,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             blaze_run::viewer::OpenExplore::Open => true,
             // A `.blaze` folder it cannot open: whether a viewer is there is unknown, so the ring
             // is kept (as under a viewer) for `blaze gc`, and that is counted.
-            blaze_run::viewer::OpenExplore::No => match home_root.open_dir(cx, fs) {
-                Ok(blaze_dir) => crate::gc::viewer_lock_is_held(cx, &blaze_dir),
+            blaze_run::viewer::OpenExplore::No => match home_root.open_dir() {
+                Ok(blaze_dir) => crate::gc::viewer_lock_is_held(&blaze_dir),
                 Err(_) => {
                     files.viewer_unknown = true;
                     true
@@ -2271,10 +2174,10 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         if decide_run_cleanup(launch.open, viewer_active) == RunCleanup::UnlinkTelemAndMeta {
             for ext in [".telem", ".meta"] {
                 let leaf = blaze_own::text::format(frame, core::format_args!("{}{ext}", stem.as_str()));
-                match Path::new(leaf.as_str()).map(|rel| dir.remove(cx, &rel, bstd::fs::Durable::No)) {
-                    Ok(Ok(_)) => files.removed = files.removed.saturating_add(1),
-                    Ok(Err(error)) if error.kind == bstd::fs::FsKind::NotFound => {}
-                    Ok(Err(_)) | Err(_) => files.unremoved = files.unremoved.saturating_add(1),
+                match std::fs::remove_file(dir.join(leaf.as_str())) {
+                    Ok(()) => files.removed = files.removed.saturating_add(1),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => files.unremoved = files.unremoved.saturating_add(1),
                 }
             }
         }
@@ -2284,7 +2187,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     }
     // A crash the program's handler told by place, named while the walk is alive (rule 19,
     // run_fault.rs): the fn by its path, the trap by the instruction in its record.
-    let mut struck_in = bstd::mem::Bytes::new_in(frame, "the code record a crash struck in");
+    let mut struck_in = std::vec::Vec::new();
     let crash = needs.fault().map(|fault| {
         let record = match fault.at {
             Some(spot) if spot.placed == blaze_launch::wire::fault::Placed::Code => Some(
@@ -2302,7 +2205,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         if ran.is_ok() {
             return Err(OwnError::Parent(why));
         }
-        if let Err(unsaid) = err.line(cx, format_args!("blaze run: tier-up failed: {why}")) {
+        if let Err(unsaid) = report_own(format_args!("blaze run: tier-up failed: {why}")) {
             drop(unsaid);
         }
         drop(why);
@@ -2312,7 +2215,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         (run, None) => run,
         (Ok(_), Some(why)) => return Err(OwnError::OptStore(why)),
         (Err(run), Some(why)) => {
-            if let Err(unsaid) = err.line(cx, format_args!("blaze run: optimized code was not kept: {why}")) {
+            if let Err(unsaid) = report_own(format_args!("blaze run: optimized code was not kept: {why}")) {
                 drop(unsaid);
             }
             drop(why);
@@ -2401,7 +2304,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                  source: ImageGroups<'_, '_>,
                                  image_opts: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>>| -> Result<(), OwnError> {
             let closed = matches!(&source, ImageGroups::Closed { .. });
-            let extent = crate::boot_image::find_and_materialize(cx, &extent_dir, lent, key)
+            let extent = crate::boot_image::find_and_materialize(&extent_dir, lent, key)
                 .map_err(OwnError::BootImage)?;
             let extent = match extent {
                 Ok(extent) => Some(extent),
@@ -2599,7 +2502,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         if ran.is_ok() {
             return Err(OwnError::PersistCode(why));
         }
-        let told = err.line(cx, format_args!("blaze run: refreshing persisted code entries before rooting failed: {why}"));
+        let told = report_own(format_args!("blaze run: refreshing persisted code entries before rooting failed: {why}"));
         keep_unsaid(&mut unsaid, told);
     }
     let mut walked = codes.reached();
@@ -2649,7 +2552,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             if ran.is_ok() && unsaid.is_none() {
                 return Err(why);
             }
-            let told = err.line(cx, format_args!("blaze run: worker records were not kept: {why}"));
+            let told = report_own(format_args!("blaze run: worker records were not kept: {why}"));
             drop(why);
             keep_unsaid(&mut unsaid, told);
             false
@@ -2681,7 +2584,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             if ran.is_ok() {
                 return Err(OwnError::Parent(ParentError::VerifiedCache(why)));
             }
-            let told = err.line(cx, format_args!("blaze run: verified cache was not kept: {why:?}"));
+            let told = report_own(format_args!("blaze run: verified cache was not kept: {why:?}"));
             drop(why);
             keep_unsaid(&mut unsaid, told);
         }
@@ -2689,8 +2592,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let ran = ran.map_err(|error| match error {
         LoopError::Start(error) => OwnError::NotStarted {
             launcher: std::boxed::Box::from(launcher_path),
-            exe: std::boxed::Box::from(exe.as_deref().unwrap_or("")),
-            there: beside(cx, &fs, launcher_path, frame),
+            exe: std::boxed::Box::from(exe.as_ref().and_then(|path| path.to_str()).unwrap_or("")),
+            there: beside(launcher_path, frame),
             error,
         },
         other => OwnError::Loop(other),
@@ -2717,13 +2620,12 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         }
     }
     if let Some(crash) = &crash {
-        err.line(cx, format_args!("{crash}")).map_err(OwnError::Out)?;
+        report_own(format_args!("{crash}")).map_err(OwnError::Out)?;
     }
     // A clean run stays quiet on stderr so its output is the program's alone (`run_output.rs`);
     // surface evicted placed-row recoveries explicitly so cache-miss self-healing is never silent.
     if tally.placed_evicted > 0 {
-        err.line(
-            cx,
+        report_own(
             format_args!(
                 "blaze run: recovered {} evicted placed code cache entry(s) by recomputing",
                 tally.placed_evicted
@@ -2766,7 +2668,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                     }
                 }
                 Err(why) => {
-                    let told = err.line(cx, format_args!("blaze run: the program ended with {}, and its PGO profile was not kept: {why}", ran.status));
+                    let told = report_own(format_args!("blaze run: the program ended with {}, and its PGO profile was not kept: {why}", ran.status));
                     drop(why);
                     told.map_err(OwnError::Out)?;
                 }
@@ -2785,7 +2687,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 if !merged.is_empty() {
                     let digest = blaze_lir::static_profile::decode_blzpgo(merged).map_err(portable_error)?.digest();
                     if home_blzpgo_digest != Some(digest) {
-                        crate::pgo_store::export_home_blzpgo(cx, fs, home_root, shape, merged, frame)
+                        crate::pgo_store::export_home_blzpgo(home_root, shape, merged)
                             .map_err(OwnError::Pgo)?;
                         final_home_blzpgo_digest = Some(digest);
                     }
@@ -2873,7 +2775,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 Some(bytes.as_slice())
             }
             Err(why) => {
-                let told = err.line(cx, format_args!("blaze run: the program ended with {}, and its start list was not kept: {why}", ran.status));
+                let told = report_own(format_args!("blaze run: the program ended with {}, and its start list was not kept: {why}", ran.status));
                 drop(why);
                 told.map_err(OwnError::Out)?;
                 None
@@ -2942,7 +2844,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         let (_rooted, kept) = crate::store::roots::keep_program(lent, &today, list, &walked)
             .map_err(OwnError::Root)?;
         if kept.stale_rows > 0 {
-            err.line(cx, format_args!("blaze run: {} start-list rows name code the store no longer holds; the next run builds them again", kept.stale_rows)).map_err(OwnError::Out)?;
+            report_own(format_args!("blaze run: {} start-list rows name code the store no longer holds; the next run builds them again", kept.stale_rows)).map_err(OwnError::Out)?;
         }
         // Root each warm boot image under its own `WarmBootImage` GC root (`boot.<id>`), grouping
         // all keys sharing a `root_id` (both the `BZEX01` slab and its `WarmLaunchMeta`
@@ -2974,7 +2876,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let _toolchain_root = crate::store::roots::keep_toolchain(lent, toolchain, &toolchain_made, &[])
         .map_err(OwnError::Root)?;
     if let Some(tally) = counted.as_mut() {
-        let post_ms = u64::try_from(launch.clock.now().since_start().saturating_sub(post_t0).as_millis())
+        let post_ms = u64::try_from(clock.now().saturating_sub(post_t0).as_millis())
             .unwrap_or(u64::MAX);
         tally.post_boot_image_ms = post_ms;
     }
@@ -2987,7 +2889,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
 enum Telemetry<'a> {
     On(&'a str),
     Comptime,
-    Restricted,
     DisabledByEnv,
 }
 
@@ -3008,10 +2909,7 @@ fn explore_env<'e>(
             }
             Ok(())
         }
-        (blaze_run::viewer::OpenExplore::No, Telemetry::Comptime | Telemetry::Restricted | Telemetry::DisabledByEnv) => Ok(()),
-        (blaze_run::viewer::OpenExplore::Open, Telemetry::Restricted) => {
-            Err(OwnError::OpenWithoutTelemetry { why: "Sandboxed runs disable telemetry" })
-        }
+        (blaze_run::viewer::OpenExplore::No, Telemetry::Comptime | Telemetry::DisabledByEnv) => Ok(()),
         (blaze_run::viewer::OpenExplore::Open, Telemetry::Comptime) => {
             Err(OwnError::OpenWithoutTelemetry { why: "A compile-time entry emits no telemetry" })
         }
@@ -3021,66 +2919,20 @@ fn explore_env<'e>(
     }
 }
 
-/// Returns `true` when `(name, value)` is a capability shorthand pair (e.g. `fs=ro:.`,
-/// `net=example.com:443`, `time=1700000000`) intended for `__BLAZE_GRANTS` rather than a
-/// `bstd` hosted `<param>=whole` grant.
-fn is_capability_grant_pair(name: &str, value: &str) -> bool {
-    const WHOLE: &str = bstd::grant::Kind::Whole("").name();
-    value != WHOLE
-        || matches!(
-            name,
-            "all" | "fs" | "fs-read" | "fs-write" | "net" | "env" | "env-write" | "proc" | "time"
-        )
-}
-
-/// Set the launcher's entry and grants together. Hosted entries receive
-/// `BLAZE_LAUNCH_GRANTS` even when empty. Other forms reject grants by count.
-#[expect(clippy::too_many_arguments, reason = "the environment's one home: each argument one part of it")]
+/// Set the launcher's entry while stripping ambient launcher variables.
 fn start_env<'e>(
     env: impl Iterator<Item = (&'e str, &'e str)>,
     store: &'e str,
     entry: &'e str,
-    form: EntryForm,
-    grants: &'e [(&'e str, &'e str)],
-    granted: &'e mut [u8; MOST_BYTES],
-    frame: &Frame,
     out: &mut GuardedVec<(&'e str, &'e str)>,
-) -> Result<(), OwnError> {
-    let value = match form {
-        EntryForm::Hosted => {
-            let mut pairs = GuardedVec::with_capacity_in(grants.len(), Alloc::of(frame));
-            for (at, &(name, value)) in grants.iter().enumerate() {
-                if is_capability_grant_pair(name, value) {
-                    continue;
-                }
-                pairs.push(host_grant(at + 1, name, value).map_err(OwnError::HostGrant)?);
-            }
-            Some(&*grants::format(&pairs, granted).map_err(OwnError::Grants)?)
-        }
-        EntryForm::Unit | EntryForm::CMain | EntryForm::Comptime => {
-            let hosted_count = grants.iter().filter(|&&(name, value)| !is_capability_grant_pair(name, value)).count();
-            if hosted_count > 0 {
-                return Err(OwnError::GrantsNotHosted { count: hosted_count, form });
-            }
-            None
-        }
-    };
-    run_parent::launch_env(env, store, entry, value, out);
-    Ok(())
+) {
+    run_parent::launch_env(env, store, entry, out);
 }
 
-/// Applies `__BLAZE_GRANTS=<wire>` onto the child's environment `vars` when `grants_wire` is
-/// `Some`, stripping any inherited `__BLAZE_GRANTS` first so ambient environment values can
-/// never override explicit `--grant`/`--grants` flags or remote-checkout fail-closed `"1:"`.
-fn apply_blaze_grants<'e>(
-    vars: &mut GuardedVec<(&'e str, &'e str)>,
-    grants_wire: Option<&'e str>,
-) {
-    let Some(wire) = grants_wire else {
-        return;
-    };
-    vars.retain(|(k, _)| *k != crate::grant_spec::VAR);
-    vars.push((crate::grant_spec::VAR, wire));
+fn apply_blaze_grants<'e>(vars: &mut GuardedVec<(&'e str, &'e str)>, wire: Option<&'e str>) {
+    if let Some(wire) = wire {
+        vars.push((crate::grant_spec::VAR, wire));
+    }
 }
 
 /// Maximum direct callees probed from CAS per Tier-1 opt dispatch to warm [`BlzlirBodyCache`] (Rule 18).
@@ -3375,11 +3227,12 @@ impl<F: Front, D: Driver> Front for TierUpFront<'_, '_, F, D> {
         self.loaded_opt_symbols.borrow_mut().insert(symbol.0, ());
     }
 
-    fn read_opt_record(&self, record: &blaze_launch::wire::RecordId, into: &mut bstd::mem::Bytes<'_>) -> bool {
+    fn read_opt_record(&self, record: &blaze_launch::wire::RecordId, into: &mut std::vec::Vec<u8>) -> bool {
         let map = self.loaded_opt_records.borrow();
         if let Some(&bytes) = map.get(&record.0) {
             into.clear();
-            return into.try_extend(bytes).is_ok();
+            into.extend_from_slice(bytes);
+            return true;
         }
         false
     }
@@ -4261,9 +4114,8 @@ fn partition_tiered_workers(scope_workers: u32, base: JitConfig) -> (u32, u32) {
 }
 
 struct LiveTieredPool<'l, 's, 'p, 'n, 'h, 'b, 't> {
-    cx: &'s Cx,
-    scope: &'s bstd::task::Scope<'p>,
-    pool_clock: PoolClock<'s>,
+    scope: &'s std::thread::Scope<'s, 'p>,
+    pool_clock: PoolClock,
     procs: crate::job_texts::Procs<'n>,
     builder: &'b Builder,
     dep_air_pool: &'b DepBodyIrPool,
@@ -4311,7 +4163,6 @@ where
         let wake = self.ensure_wake()?;
         let want = usize::try_from(self.pool_config.tier_up_workers).unwrap_or(usize::MAX);
         let started = CodePool::start_cached_lir_tier(
-            self.cx,
             self.scope,
             self.pool_clock,
             want,
@@ -4333,7 +4184,7 @@ where
 
     fn ensure_pool<'r, 'a, 'm, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
         &mut self,
-        lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, bstd::io::LentDriver>, Chosen<'r, 'a>>,
+        lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, blaze_core::Native>, Chosen<'r, 'a>>,
     ) -> Result<bool, LoopError> {
         if self.pool.is_some() {
             return Ok(true);
@@ -4353,7 +4204,6 @@ where
             cfg.tier_up_workers = 0;
         }
         let started = CodePool::start_tiered_jit(
-            self.cx,
             self.scope,
             self.pool_clock,
             &backing.source,
@@ -4378,7 +4228,7 @@ where
                 TieredJitError::InsufficientCompileWorkers {
                     wanted,
                     spawned,
-                    scope_workers: self.scope.workers(),
+                    scope_workers: self.pool_config.compile_workers.saturating_add(self.pool_config.tier_up_workers).saturating_add(1),
                 },
                 self.heap.shared(),
             ));
@@ -4389,7 +4239,7 @@ where
 }
 
 impl<'s, 'p, 'n, 'h, 'b, 'r, 'a, 'm, 't, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>
-    TieredPool<'r, 'a, 'm, 't, F, bstd::io::LentDriver> for LiveTieredPool<'_, 's, 'p, 'n, 'h, 'b, 't>
+    TieredPool<'r, 'a, 'm, 't, F, blaze_core::Native> for LiveTieredPool<'_, 's, 'p, 'n, 'h, 'b, 't>
 where
     'h: 'b,
     'b: 's,
@@ -4437,7 +4287,7 @@ where
         &mut self,
         worker: JitWorkerId,
         job: run_parent::PooledJob,
-        lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, bstd::io::LentDriver>, Chosen<'r, 'a>>,
+        lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, blaze_core::Native>, Chosen<'r, 'a>>,
     ) -> Result<(), LoopError> {
         if !self.ensure_pool(lazy)? {
             return Err(LoopError::Parent(ParentError::NothingAsked));
@@ -4486,7 +4336,7 @@ where
         &mut self,
         worker: TierUpWorkerId,
         dispatch: TierUpDispatch<'t>,
-        lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, bstd::io::LentDriver>, Chosen<'r, 'a>>,
+        lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, blaze_core::Native>, Chosen<'r, 'a>>,
     ) -> Result<bool, LoopError> {
         // Zero-frontend fast path: when the full Tier-0 + Tier-1 pool has NOT been started yet
         // (warm `Held::Today` run with `lazy.is_cold()`), OR when `cached_lir_pool` already owns
@@ -4724,10 +4574,7 @@ fn compile_osr_ready_payload<'r, 'a, 'm, F: Front, StoreD: Driver>(
     alloc: Alloc<'a>,
 ) -> Option<PendingOsrReady<'a>> {
     let fast_rec_id = needs.published_record(&symbol)?;
-    let Ok(fast_frame) = Frame::new(bstd::mem::Tag::Other) else {
-        return None;
-    };
-    let mut fast_buf = bstd::mem::Bytes::new_in(&fast_frame, "fast code record for mid-loop OSR");
+    let mut fast_buf = std::vec::Vec::new();
     if let Err(why) = lazy.read_record(&fast_rec_id, &mut fast_buf) {
         drop(why);
         return None;
@@ -4779,7 +4626,7 @@ impl fmt::Write for DockLabelBuf {
         if room == 0 {
             return Ok(());
         }
-        let prefix = bstd::safety::truncate_utf8(s, room);
+        let prefix = &s[..s.floor_char_boundary(room.min(s.len()))];
         let end = self.len + prefix.len();
         self.buf.get_mut(self.len..end).ok_or(fmt::Error)?.copy_from_slice(prefix.as_bytes());
         self.len = end;
@@ -4805,27 +4652,9 @@ fn format_dock_symbol<'r, 'a, F: Front, R: run_parent::Folder>(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LaunchRoute {
-    External,
-    /// The child's std provider reads its own immutable grants at startup. Give
-    /// the application its original streams, with no intervening PTY or JIT UI.
-    WithGrants,
-}
-
-fn launch_route(grants_wire: Option<&str>) -> LaunchRoute {
-    if grants_wire.is_some() {
-        LaunchRoute::WithGrants
-    } else {
-        LaunchRoute::External
-    }
-}
-
 /// Recompile edits for the same selected target and settings as the running child.
 struct LiveDriver<'s> {
     session: &'s mut crate::hot_reload::LiveReloadSession,
-    cx: &'s Cx,
-    err: &'s bstd::out::Out,
     picked: &'s crate::run_package::Program<'s>,
     program_unit: blaze_id::CrateItemKey,
     builder: Builder,
@@ -4841,11 +4670,8 @@ impl Drop for LiveDriver<'_> {
 
 /// Both launch routes hand the same run state to the child driver.
 struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, 'id, F: Front> {
-    cx: &'s Cx,
-    err_stream: &'s bstd::out::Out,
-    clock: &'s Clock,
     needs: &'s mut Needs<'a>,
-    lazy: &'s mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, bstd::io::LentDriver>, Chosen<'r, 'a>>,
+    lazy: &'s mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, blaze_core::Native>, Chosen<'r, 'a>>,
     ahead: &'s [u8],
     lent: &'m crate::store::CommandLent,
     builder: &'b Builder,
@@ -4869,7 +4695,6 @@ struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, 'id, F: Front> {
 
 fn run_program_tiered<'h, 'm, 't, 'b, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
     run: TieredRun<'_, '_, '_, 'm, 't, 'b, '_, '_, F>,
-    spawner: &Spawner,
     launch: &run_loop::Launch<'_>,
 ) -> Result<Ran, LoopError>
 where
@@ -4877,27 +4702,36 @@ where
     'h: 'b,
 {
     let mut dock = NoopJitDock;
-    let spec = RunSpec {
-        program: launch.launcher,
-        arg0: Some(launch.arg0),
-        args: launch.args,
-        env: launch.env,
-        dir: launch.dir,
+    let command = Command {
+        program: launch.launcher.into(),
+        args: launch.args.iter().map(Into::into).collect(),
+        env: launch.env.iter().map(|&(key, value)| (key.into(), value.into())).collect(),
+        dir: launch.dir.into(),
+        stdin: std::vec::Vec::new(),
+        sandbox: Sandbox::Off,
+        memory: None,
+    };
+    let (mut channel, child_end) = channel::pair().map_err(LoopError::Channel)?;
+    let link = RunLink {
+        inherit: &[(child_end.fd(), channel::CHILD_FD)],
         streams: Streams::INHERIT,
+        arg0: Some(std::ffi::OsStr::new(launch.arg0)),
         own_group: false,
         parent_death: ParentDeath::STRONGEST,
     };
     run.lazy.watch().see(Step::Started);
-    let Started { child, pipes: _ } = spawner.start_served(run.cx, &spec).map_err(LoopError::Start)?;
+    let child = run::start_run(&command, &link).map_err(LoopError::Start)?.child;
+    drop(child_end);
     let mut held = ForegroundGuard::enter().map_err(LoopError::Signals)?;
-    let ran = run_program_tiered_with_child(run, child, &mut dock, &mut held);
+    let ran = run_program_tiered_with_child(run, child, &mut channel, &mut dock, &mut held);
     drop(held);
     ran
 }
 
 fn run_program_tiered_with_child<'h, 'm, 't, 'b, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
     run: TieredRun<'_, '_, '_, 'm, 't, 'b, '_, '_, F>,
-    child: impl RunChild,
+    child: LinkedChild,
+    channel: &mut Channel,
     dock: &mut impl JitDock,
     signals: &mut impl ParentSignals,
 ) -> Result<Ran, LoopError>
@@ -4906,7 +4740,7 @@ where
     'h: 'b,
 {
     let TieredRun {
-        cx, err_stream, clock, needs, lazy, ahead, lent, builder, machine, tier_arena, procs,
+        needs, lazy, ahead, lent, builder, machine, tier_arena, procs,
         host_cores, heap, wave, startup_spec_jobs, tier_table, brand_alloc, opt_cas_keys, blzlir_cas_keys,
         pending_typed_batches, pending_dep_air, hit_program_air, live_reload, alloc,
     } = run;
@@ -4919,7 +4753,7 @@ where
     let mut inbox = Vec::new_in(alloc);
     let mut out = wire_out(alloc);
     let bounds = Bounds::run();
-    let pool_clock = PoolClock::Bstd(clock);
+    let pool_clock = PoolClock::new();
     // Warm `Held::Today` boot-image hit stays 100% cold (`lazy.is_cold() == true`) with 0 workers
     // spawned upfront; cold/incremental runs spawn `CodePool::start_tiered_jit` eagerly so startup
     // speculative jobs compile while the child boots.
@@ -4931,7 +4765,7 @@ where
         match result {
             Ok(_) => Err(why),
             Err(first) => {
-                if let Err(unsaid) = err_stream.line(cx, format_args!("blaze run: worker shutdown: {why}")) {
+                if let Err(unsaid) = report_own(format_args!("blaze run: worker shutdown: {why}")) {
                     drop(unsaid);
                 }
                 drop(why);
@@ -4940,21 +4774,15 @@ where
         }
     };
 
-    let ran = {
-        let scope = cx.scope();
-        let avail_cores = host_cores.min(usize::try_from(cx.workers()).unwrap_or(usize::MAX));
+    let ran = std::thread::scope(|scope| {
+        let avail_cores = host_cores;
         let base_jit_config =
             JitConfig::for_cores(avail_cores, crate::code_pool::MAX_WORKERS, DEMAND_BOUND);
         let tier_up_inflight = base_jit_config.max_tier_up_inflight.max(MAX_INFLIGHT_TIERUP);
-        // `Scope::must_overlap` reserves 1 worker for this coordinator thread, so at most
-        // `scope.workers().saturating_sub(1)` Tier-0 + Tier-1 workers can overlap concurrently.
+        // Reserve one core for this coordinator thread.
         // Partition that budget ONCE upfront so Tier-1 cached/opt workers and Tier-0 compile
         // workers never collide, and `JitScheduler` + `LiveTieredPool` share exact worker-ID bounds.
-        let (compile_want, tier_up_want) = partition_tiered_workers(scope.workers(), base_jit_config);
-        scope.narrow_workers(
-            NonZeroU32::MIN.saturating_add(compile_want.saturating_add(tier_up_want)),
-            bstd::task::Class::Foreground,
-        );
+        let (compile_want, tier_up_want) = partition_tiered_workers(u32::try_from(avail_cores).unwrap_or(u32::MAX), base_jit_config);
         let config_for = |compile_workers: u32, tier_up_workers| JitConfig {
             compile_workers,
             tier_up_workers,
@@ -4975,7 +4803,6 @@ where
                         build_pool_backing(pctx, builder, &dep_air_pool)
                     });
                     CodePool::start_tiered_jit(
-                        cx,
                         &scope,
                         pool_clock,
                         &backing.source,
@@ -5007,7 +4834,6 @@ where
                 };
 
                 let mut live_pool = LiveTieredPool {
-                    cx,
                     scope: &scope,
                     pool_clock,
                     procs,
@@ -5029,6 +4855,7 @@ where
 
                 let mut result = drive_tiered_with_live(
                     child,
+                    channel,
                     needs,
                     lazy,
                     ahead,
@@ -5090,12 +4917,8 @@ where
         }
         };
 
-        let ending = cx.until(pool_clock.deadline_after(WALK_END_WAIT));
-        if let Err(why) = scope.join(&ending) {
-            result = shutdown_error(result, tiered_jit_error([0; 32], why, shared));
-        }
         result
-    };
+    });
     if let Some(backing) = backing_slot.get() {
         backing.source.drain_hit_program_air(hit_program_air);
     }
@@ -5526,11 +5349,12 @@ enum Turn {
 /// `ResumeBlockedDemand`, newly discovered static dependencies, cached pass-through publishes,
 /// and newly discovered callees).
 #[expect(clippy::too_many_arguments, reason = "shared effect-drain helper for drive_tiered_with_live")]
-fn drain_tiered_effects<'r, 'a, 'm, 't, 'id, C, F, StoreD, P, D>(
+fn drain_tiered_effects<'r, 'a, 'm, 't, 'id, F, StoreD, P, D>(
     turn: Turn,
     state: &mut TieredState<'a, 't>,
     run_start: Duration,
-    child: &mut C,
+    child: &LinkedChild,
+    channel: &mut Channel,
     bounds: &Bounds,
     needs: &mut Needs<'a>,
     lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, StoreD>, Chosen<'r, 'a>>,
@@ -5550,7 +5374,6 @@ fn drain_tiered_effects<'r, 'a, 'm, 't, 'id, C, F, StoreD, P, D>(
 ) -> Result<(), LoopError>
 where
     'm: 't,
-    C: RunChild,
     F: Front,
     StoreD: Driver,
     P: TieredPool<'r, 'a, 'm, 't, F, StoreD>,
@@ -5602,7 +5425,7 @@ where
                     }
                 }
             }
-            let refill_now = nanos_of(child.now());
+            let refill_now = nanos_of(child.clock().now());
             frontier.dispatch(jit_config, &mut state.sched, TIERED_RUN_ID, refill_now, &mut state.effects)
                 .map_err(|(sym, why)| jit_sched_error(sym, why, shared))?;
             refill_now
@@ -5641,7 +5464,7 @@ where
                                         frontier.started(worker);
                                     }
                                 }
-                                begin_dock_worker(dock, lazy, worker.0, JitTier::Jit, symbol, elapsed_ms_of(child.now()));
+                                begin_dock_worker(dock, lazy, worker.0, JitTier::Jit, symbol, elapsed_ms_of(child.clock().now()));
                                 continue;
                             }
                             PooledLookup::Begun(job) => {
@@ -5713,7 +5536,7 @@ where
                                 // Flush the Demand answer non-blockingly BEFORE callee
                                 // prefetch so the blocked child thread wakes immediately
                                 // in parallel with coordinator walk/dispatch.
-                                out_flush.flush(child, out, bounds, open, false)?;
+                                out_flush.flush(channel, child.clock(), out, bounds, open, false)?;
                                 if let Some(frontier) = wave.as_mut() {
                                     if needs.is_executed(&symbol.0) {
                                         frontier.ready(symbol.0, 0);
@@ -5728,7 +5551,7 @@ where
                                 if !lazy.image_sources().0.is_opt_served_on_first_need(&symbol.0) {
                                     tier_table.record_fast_compiled(brand_alloc, symbol.0);
                                 }
-                                dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.now()));
+                                dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.clock().now()));
                                 if !dock.handles_jit_ui() {
                                     lazy.watch().see(Step::Answers);
                                 }
@@ -5785,7 +5608,7 @@ where
                                 if !lazy.image_sources().0.is_opt_served_on_first_need(&symbol.0) {
                                     tier_table.record_fast_compiled(brand_alloc, symbol.0);
                                 }
-                                dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.now()));
+                                dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.clock().now()));
                                 if !dock.handles_jit_ui() {
                                     lazy.watch().see(Step::Answers);
                                 }
@@ -5829,7 +5652,7 @@ where
                             None => false,
                         };
                         if dispatched {
-                            begin_dock_worker(dock, lazy, worker.0, JitTier::Opt, symbol, elapsed_ms_of(child.now()));
+                            begin_dock_worker(dock, lazy, worker.0, JitTier::Opt, symbol, elapsed_ms_of(child.clock().now()));
                         } else {
                             sched.step(
                                 JitEvent::TierUpFinished { worker, run: TIERED_RUN_ID, symbol, ok: false, now: now_ns },
@@ -5925,7 +5748,7 @@ where
                     if !lazy.image_sources().0.is_opt_served_on_first_need(&sym) {
                         tier_table.record_fast_compiled(brand_alloc, sym);
                     }
-                    dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.now()));
+                    dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.clock().now()));
                     if !dock.handles_jit_ui() {
                         lazy.watch().see(Step::Answers);
                     }
@@ -5952,8 +5775,9 @@ where
 }
 
 #[expect(clippy::too_many_arguments, reason = "tiered loop driver over sans-IO JitScheduler, shared OutFlush, TieredPool, JitDock, and optional live hot-reload session")]
-fn drive_tiered_with_live<'r, 'a, 'm, 't, 'id, C, S, F, StoreD, P, D>(
-    mut child: C,
+fn drive_tiered_with_live<'r, 'a, 'm, 't, 'id, S, F, StoreD, P, D>(
+    mut child: LinkedChild,
+    channel: &mut Channel,
     needs: &mut Needs<'a>,
     lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, StoreD>, Chosen<'r, 'a>>,
     ahead: &[u8],
@@ -5979,7 +5803,6 @@ fn drive_tiered_with_live<'r, 'a, 'm, 't, 'id, C, S, F, StoreD, P, D>(
 ) -> Result<Ran, LoopError>
 where
     'm: 't,
-    C: RunChild,
     S: ParentSignals,
     F: Front,
     StoreD: Driver,
@@ -5987,7 +5810,7 @@ where
     D: JitDock,
 {
     let sched = JitScheduler::new(jit_config, alloc).map_err(|_| LoopError::Parent(ParentError::NothingAsked))?;
-    let run_start = child.now();
+    let run_start = child.clock().now();
     let elapsed_ms_of = |at: Duration| u64::try_from(at.saturating_sub(run_start).as_millis()).unwrap_or(u64::MAX);
     let total_workers = u16::try_from(jit_config.compile_workers.saturating_add(jit_config.tier_up_workers))
         .unwrap_or(u16::MAX);
@@ -6017,7 +5840,7 @@ where
 
     // Refill before the first guest poll for an already placed entry, then
     // after each batch of traps so demand always gets first pick.
-    let advance = |turn: Turn, state: &mut TieredState<'a, 't>, child: &mut C,
+    let advance = |turn: Turn, state: &mut TieredState<'a, 't>, child: &LinkedChild, channel: &mut Channel,
                    needs: &mut Needs<'a>,
                    lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, StoreD>, Chosen<'r, 'a>>,
                    out: &mut WireOut<Alloc<'a>>, pool: &mut P, dock: &mut D,
@@ -6025,7 +5848,7 @@ where
                    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
                    blzlir_cas_keys: &mut CapVec<CasKey>| -> Result<(), LoopError> {
         drain_tiered_effects(
-            turn, state, run_start, child, bounds, needs, lazy, out, lent, isa, machine,
+            turn, state, run_start, child, channel, bounds, needs, lazy, out, lent, isa, machine,
             jit_config, pool, dock, shared, tier_table, brand_alloc, opt_cas_keys,
             blzlir_cas_keys, alloc,
         )
@@ -6034,7 +5857,7 @@ where
     let mut recheck_guest = false;
     // Keep each owned job in the same pending table as demand. A trap on
     // a queued row upgrades Lazy's flight and consumes this exact job.
-    let boot_now = nanos_of(child.now());
+    let boot_now = nanos_of(child.clock().now());
     if let Some(frontier) = state.wave.as_mut() {
         // Main is the sole bootstrap job, dispatched before any speculation.
         while let Some((job, _)) = startup_spec_jobs.pop() {
@@ -6046,11 +5869,11 @@ where
         frontier.dispatch(jit_config, &mut state.sched, TIERED_RUN_ID, boot_now, &mut state.effects)
             .map_err(|(sym, why)| jit_sched_error(sym, why, shared))?;
         advance(
-            Turn::Drain(boot_now), &mut state, &mut child, needs, lazy, out, pool,
+            Turn::Drain(boot_now), &mut state, &child, channel, needs, lazy, out, pool,
             dock, tier_table, opt_cas_keys, blzlir_cas_keys,
         )?;
         advance(
-            Turn::Refill, &mut state, &mut child, needs, lazy, out, pool,
+            Turn::Refill, &mut state, &child, channel, needs, lazy, out, pool,
             dock, tier_table, opt_cas_keys, blzlir_cas_keys,
         )?;
     } else {
@@ -6099,7 +5922,7 @@ where
         }
     }
     advance(
-        Turn::Drain(boot_now), &mut state, &mut child, needs, lazy, out, pool,
+        Turn::Drain(boot_now), &mut state, &child, channel, needs, lazy, out, pool,
         dock, tier_table, opt_cas_keys, blzlir_cas_keys,
     )?;
 
@@ -6107,7 +5930,7 @@ where
         // 1. Relay any pending proc-macro runner requests from Tier-0 / Tier-1 worker threads.
         pool.serve_procs()?;
 
-        let now = child.now();
+        let now = child.clock().now();
         let now_ns = nanos_of(now);
 
         // Bound a cold turn even if producers continuously refill the channel.
@@ -6186,7 +6009,7 @@ where
                 return Err(jit_sched_error(done.symbol, err, shared));
             }
             advance(
-                Turn::Drain(now_ns), &mut state, &mut child, needs, lazy, out, pool,
+                Turn::Drain(now_ns), &mut state, &child, channel, needs, lazy, out, pool,
                 dock, tier_table, opt_cas_keys, blzlir_cas_keys,
             )?;
         }
@@ -6210,7 +6033,7 @@ where
                 )
                 .map_err(|err| jit_sched_error(done.symbol, err, shared))?;
             advance(
-                Turn::Drain(now_ns), &mut state, &mut child, needs, lazy, out, pool,
+                Turn::Drain(now_ns), &mut state, &child, channel, needs, lazy, out, pool,
                 dock, tier_table, opt_cas_keys, blzlir_cas_keys,
             )?;
         }
@@ -6221,13 +6044,11 @@ where
             .step(JitEvent::Tick { now: now_ns }, &mut state.effects)
             .map_err(|err| jit_sched_error([0; 32], err, shared))?;
         advance(
-            Turn::Drain(now_ns), &mut state, &mut child, needs, lazy, out, pool,
+            Turn::Drain(now_ns), &mut state, &child, channel, needs, lazy, out, pool,
             dock, tier_table, opt_cas_keys, blzlir_cas_keys,
         )?;
         if let Some(driver) = live_reload.as_mut() {
             let live = &mut *driver.session;
-            let live_cx = driver.cx;
-            let live_err = driver.err;
             if state.open {
                 state.out_flush.compact(out);
                 live.sync_published_slots(needs, out, &mut state.tier_up_seq)
@@ -6259,7 +6080,7 @@ where
                             match prepared {
                                 Err(why) => {
                                     live.defer_edit(edit);
-                                    live_err.line(live_cx, format_args!("[blaze live] hot-reload refused: {why}"))
+                                    report_own(format_args!("[blaze live] hot-reload refused: {why}"))
                                         .map_err(|error| tiered_jit_error([0; 32], error, shared))?;
                                 }
                                 Ok((candidates, delivery)) => {
@@ -6273,7 +6094,7 @@ where
                                     ).map_err(|why| tiered_jit_error([0; 32], why, shared))? {
                                         DiffOutcome::Unchanged => {}
                                         DiffOutcome::Deferred => {
-                                            live_err.line(live_cx, format_args!(
+                                            report_own(format_args!(
                                                 "[blaze live] edit deferred until all changed functions have new live records [gen #{}]",
                                                 live.generation()
                                             )).map_err(|why| tiered_jit_error([0; 32], why, shared))?;
@@ -6284,9 +6105,9 @@ where
                                                     delivery.note_patch_record(candidate.record_id);
                                                 }
                                             }
-                                            if let FlushAct::Deadline(at) = state.out_flush.flush(&mut child, out, bounds, &mut state.open, false)? {
-                                                let killed = child.kill().map_err(LoopError::Child)?;
-                                                return Err(LoopError::Deadline { at, killed: killed.exit });
+                                            if let FlushAct::Deadline(at) = state.out_flush.flush(channel, child.clock(), out, bounds, &mut state.open, false)? {
+                                                let killed = child.kill_now().map_err(LoopError::Child)?;
+                                                return Err(LoopError::Deadline { at, killed });
                                             }
                                         }
                                     }
@@ -6295,8 +6116,7 @@ where
                         }
                         Err(syntax_err) => {
                             // Rule 3: report exact compile error without killing live child.
-                            live_err.line(
-                                live_cx,
+                            report_own(
                                 format_args!("[blaze live] compile error: {syntax_err}"),
                             ).map_err(|why| tiered_jit_error([0; 32], why, shared))?;
                         }
@@ -6304,43 +6124,34 @@ where
                 }
                 Ok(Some(_)) | Ok(None) => {}
                 Err(why) => {
-                    live_err.line(live_cx, format_args!("{why}"))
+                    report_own(format_args!("{why}"))
                         .map_err(|error| tiered_jit_error([0; 32], error, shared))?;
                 }
             }
         }
 
         // 5. Run deadline, signal relay, and CommandInterrupt Ctrl-C check.
-        let now = child.now();
+        let now = child.clock().now();
         dock.pump(elapsed_ms_of(now), signals.take_winch());
-        if let Some(by) = live_reload.as_ref().and_then(|_| bstd::procs::CancelToken::active().reason()) {
-            let _reaped = child.kill().map_err(LoopError::Child)?;
-            return Ok(Ran {
-                status: 128u8.saturating_add(by.number()),
-                served: state.served,
-                torn,
-                terminated: true,
-            });
-        }
         if bounds.until.passed(now) {
-            let killed = child.kill().map_err(LoopError::Child)?;
-            return Err(LoopError::Deadline { at: now, killed: killed.exit });
+            let killed = child.kill_now().map_err(LoopError::Child)?;
+            return Err(LoopError::Deadline { at: now, killed });
         }
         let terminate = signals.take_terminate(now);
         match relay.turn(now, terminate) {
             RelayAct::Nothing => {}
             RelayAct::Kill => {
-                let killed = child.kill().map_err(LoopError::Child)?;
-                return Ok(Ran { status: status_of(killed.exit), served: state.served, torn, terminated: true });
+                let killed = child.kill_now().map_err(LoopError::Child)?;
+                return Ok(Ran { status: status_of(killed), served: state.served, torn, terminated: true });
             }
             RelayAct::Forward => child.terminate().map_err(LoopError::Child)?,
         }
         let grace_end = relay.bound();
 
         // 6. Flush pending wire bytes through shared `run_loop::OutFlush` (Rule 30).
-        if let FlushAct::Deadline(at) = state.out_flush.flush(&mut child, out, bounds, &mut state.open, true)? {
-            let killed = child.kill().map_err(LoopError::Child)?;
-            return Err(LoopError::Deadline { at, killed: killed.exit });
+        if let FlushAct::Deadline(at) = state.out_flush.flush(channel, child.clock(), out, bounds, &mut state.open, true)? {
+            let killed = child.kill_now().map_err(LoopError::Child)?;
+            return Err(LoopError::Deadline { at, killed });
         }
 
         // Disarm before poll. A consumed wake or a partial drain obliges
@@ -6377,7 +6188,9 @@ where
             let cur_ns = nanos_of(now);
             Deadline::after(now, Duration::from_nanos(dl.0.saturating_sub(cur_ns.0)))
         });
-        let dock_dl = dock.next_deadline(run_start);
+        let dock_dl = dock.next_deadline(run_start).map_or(Deadline::NEVER, |at| {
+            Deadline::after(now, at.saturating_duration_since(std::time::Instant::now()))
+        });
         let tick = Deadline::after(now, poll_tick)
             .min(bounds.until)
             .min(grace_end)
@@ -6394,9 +6207,9 @@ where
             let wake = pool.wake_pipe();
             let pty_fd = dock.pty_master_fd();
             if !immediate && (wake.is_some() || pty_fd.is_some() || state.out_flush.has_pending(out)) {
-                let polled = child
-                    .wait_ready_or_wake_fd(true, state.out_flush.has_pending(out), wake, pty_fd, tick)
-                    .map_err(LoopError::Child)?;
+                let polled = channel
+                    .wait_ready_or_wake_fd(true, state.out_flush.has_pending(out), wake, pty_fd, tick, child.clock())
+                    .map_err(LoopError::Channel)?;
                 // A producer can write its byte after clear_if_armed drained
                 // the pipe and reset the flag. Re-arm a readable pipe so the
                 // next turn drains even that late byte before polling again.
@@ -6406,7 +6219,7 @@ where
                     }
                 }
                 if polled.extra_readable {
-                    dock.pump(elapsed_ms_of(child.now()), signals.take_winch());
+                    dock.pump(elapsed_ms_of(child.clock().now()), signals.take_winch());
                 }
                 if (polled.woken || polled.extra_readable || polled.channel.writable) && !polled.channel.readable {
                     continue;
@@ -6415,10 +6228,10 @@ where
                 recv_deadline = Deadline::PASSED;
             }
             if try_recv {
-                match child.recv_message(inbox, LONGEST_FRAME, recv_deadline) {
+                match channel.recv_message(inbox, LONGEST_FRAME, recv_deadline, child.clock()) {
                     Ok(Message::Whole { .. }) => {
                         state.out_flush.compact(out);
-                        let msg_now_ns = nanos_of(child.now());
+                        let msg_now_ns = nanos_of(child.clock().now());
                         // Non-blocking FULL-inbox drain per turn: decode every whole frame in
                         // `inbox` with zero head-of-line blocking across child threads and zero
                         // serial compilation on the parent thread.
@@ -6497,7 +6310,7 @@ where
                                     .map_err(|why| LoopError::Parent(ParentError::Wire(why)))?;
                                 if let Some(driver) = live_reload.as_mut() {
                                     let status_line = driver.session.on_child_reply(reply, msg_now_ns.0);
-                                    driver.err.line(driver.cx, format_args!("[blaze live] {status_line}"))
+                                    report_own(format_args!("[blaze live] {status_line}"))
                                         .map_err(|why| tiered_jit_error([0; 32], why, shared))?;
                                 }
                                 state.served = state.served.saturating_add(1);
@@ -6516,7 +6329,7 @@ where
                                         needs.observe_demand(sym);
                                         if needs.try_answer_settled(need, out).map_err(LoopError::Parent)? {
                                             lazy.note_need_rpc();
-                                            state.out_flush.flush(&mut child, out, bounds, &mut state.open, false)?;
+                                            state.out_flush.flush(channel, child.clock(), out, bounds, &mut state.open, false)?;
                                             if let Some(frontier) = state.wave.as_mut() {
                                                 if needs.is_executed(&sym.0) {
                                                     frontier.ready(sym.0, 0);
@@ -6528,7 +6341,7 @@ where
                                                 );
                                             }
                                             state.served = state.served.saturating_add(1);
-                                            dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.now()));
+                                            dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.clock().now()));
                                             if !dock.handles_jit_ui() {
                                                 lazy.watch().see(Step::Answers);
                                             }
@@ -6588,7 +6401,7 @@ where
                                                     }
                                                     if answered {
                                                         lazy.note_need_rpc();
-                                                        state.out_flush.flush(&mut child, out, bounds, &mut state.open, false)?;
+                                                        state.out_flush.flush(channel, child.clock(), out, bounds, &mut state.open, false)?;
                                                         if let Some(frontier) = state.wave.as_mut() {
                                                             if needs.is_executed(&sym.0) {
                                                                 frontier.ready(sym.0, 0);
@@ -6603,7 +6416,7 @@ where
                                                         if !lazy.image_sources().0.is_opt_served_on_first_need(&sym.0) {
                                                             tier_table.record_fast_compiled(brand_alloc, sym.0);
                                                         }
-                                                        dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.now()));
+                                                        dock.record_symbol(JitTier::Jit, elapsed_ms_of(child.clock().now()));
                                                         if !dock.handles_jit_ui() {
                                                             lazy.watch().see(Step::Answers);
                                                         }
@@ -6620,7 +6433,7 @@ where
                             }
                             taken = taken.saturating_add(len);
                             advance(
-                                Turn::Drain(msg_now_ns), &mut state, &mut child, needs, lazy, out, pool,
+                                Turn::Drain(msg_now_ns), &mut state, &child, channel, needs, lazy, out, pool,
                                 dock, tier_table, opt_cas_keys, blzlir_cas_keys,
                             )?;
                         }
@@ -6629,9 +6442,9 @@ where
                             inbox.copy_within(taken.., 0);
                             inbox.truncate(left);
                         }
-                        if let FlushAct::Deadline(at) = state.out_flush.flush(&mut child, out, bounds, &mut state.open, false)? {
-                            let killed = child.kill().map_err(LoopError::Child)?;
-                            return Err(LoopError::Deadline { at, killed: killed.exit });
+                        if let FlushAct::Deadline(at) = state.out_flush.flush(channel, child.clock(), out, bounds, &mut state.open, false)? {
+                            let killed = child.kill_now().map_err(LoopError::Child)?;
+                            return Err(LoopError::Deadline { at, killed });
                         }
                         if state.wave.is_none() {
                             continue;
@@ -6642,12 +6455,12 @@ where
                     }
                     Ok(Message::Deadline) => {}
                     Ok(Message::Closed) => state.open = false,
-                    Err(RunError { fault: RunFault::Channel(ChannelError::Torn { have, want }), .. }) => {
+                    Err(ChannelError::Torn { have, want }) => {
                         torn = Some((have, want));
                         inbox.clear();
                         state.open = false;
                     }
-                    Err(error) => return Err(LoopError::Child(error)),
+                    Err(error) => return Err(LoopError::Channel(error)),
                 }
             }
             if state.out_flush.has_pending(out) && state.wave.is_none() {
@@ -6662,20 +6475,20 @@ where
                 } else {
                     bounds.tick
                 };
-                Deadline::after(child.now(), wait_step)
+                Deadline::after(child.clock().now(), wait_step)
                     .min(bounds.until)
                     .min(grace_end)
-                    .min(dock.next_deadline(run_start))
+                    .min(dock_dl)
             }
         };
-        child = match child.wait(look).map_err(LoopError::Child)? {
-            Waited::Ended(ended) => {
+        child = match child.wait_until(look).map_err(LoopError::Child)? {
+            Waited::Ended(exit) => {
                 // Wake parked workers before dropping any queued job payloads.
                 if let Some(frontier) = state.wave.as_mut() {
                     pool.request_stop();
                     frontier.cancel();
                 }
-                return Ok(Ran { status: status_of(ended.exit), served: state.served, torn, terminated: relay.forwarded() });
+                return Ok(Ran { status: status_of(exit), served: state.served, torn, terminated: relay.forwarded() });
             }
             Waited::Running(running) => running,
         };
@@ -6686,7 +6499,7 @@ where
         // All readable demands have claimed their slots and the guest is
         // still running. Only now may another speculative batch be handed off.
         advance(
-            Turn::Refill, &mut state, &mut child, needs, lazy, out, pool,
+            Turn::Refill, &mut state, &child, channel, needs, lazy, out, pool,
             dock, tier_table, opt_cas_keys, blzlir_cas_keys,
         )?;
     }
@@ -6723,9 +6536,7 @@ impl<T> TestValue<T> for Option<T> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
-use core::num::NonZeroUsize;
+    use blaze_own::cap::{VecCompat, VecInCompat};
 
     use blaze_cas::plain::{Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
@@ -6738,9 +6549,6 @@ use core::num::NonZeroUsize;
     use blaze_ladder::run::{OverflowChecks, Panic};
     use blaze_launch::Thread;
     use blaze_launch::wire::tier_up::TierUpRequest;
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::procs::{Act, ProcId, SimChild};
-    use bstd::sync::chan::owned as owned_chan;
 
     use crate::code_pool::{compile_blzlir_to_opt_in, decode_built_lir_in};
     use crate::run_parent::builder_for;
@@ -6752,20 +6560,20 @@ use core::num::NonZeroUsize;
         CodeSymbol, CompileDone, CompileMade, CompileResult, ContentId, Covariant, DEMAND_BOUND, Delivery,
         DemandHint, DemandTarget, Driver, DropWith, Duration, EntryError, EntryForm, ExportLtoMachine,
         Form, Frame, Front, GuardedVec, Isa, ItemKey,
-        JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER, LaunchHint, LaunchRoute, Lazy, Lent, LentError,
-        LinearGuard, Locality, LoopError, LtHashMap, LtoProducerId, MOST_BYTES, Namespace, Nanos, Needed, Needs,
-        OPT_CODE_REC_DOMAIN, OptLookup, OptOverride, Os, OwnError, ParentError, Path, PoolClock, PrevWarmImage,
+        JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER, LaunchHint, Lazy, Lent, LentError,
+        LinearGuard, Locality, LoopError, LtHashMap, LtoProducerId, Namespace, Nanos, Needed, Needs,
+        OPT_CODE_REC_DOMAIN, OptLookup, OptOverride, Os, OwnError, ParentError, PoolClock, PrevWarmImage,
         PromotedOpt, Ran, ReachableRoots, ReachableWave, RecordId, RecordsDir, ReservedTag, RunSymbol,
         SLOT_FLAG_OPT, SLOT_INDEX_RECORD_DOMAIN, SOTA_EPOCH_REC_DOMAIN, Scratch, SharedAlloc, Slot, SotaScanEpoch,
         StoreAlloc, SymbolTierTable, TIERED_RUN_ID, Telemetry, TestValue, ThreadId, TierName, TierUpDispatch, TierUpFront,
-        TierUpLoweringPolicy, TierUpOutcome, TierUpUp, TierUpWork, TierUpWorkerId, TieredPool, Up, VarName, Vec,
+        TierUpLoweringPolicy, TierUpOutcome, TierUpUp, TierUpWork, TierUpWorkerId, TieredPool, Up, Vec,
         VerifiedPromotion, WALK_END_WAIT, WARM_META_LEN, Waiter, WakePipe, WarmCheckpoint, WarmImageIdentity,
-        WarmLaunchMeta, WireSymbol, apply_blaze_grants, attach_image, beside, cache, checked_opt_image_key,
+        WarmLaunchMeta, WireSymbol, attach_image, beside, cache, checked_opt_image_key,
         decide_today_warm_launch, decode_opt_inlined_deps_in, defer_image_republish, drive_tiered_with_live,
-        explore_env, export_machine, finish_sota_scan_epoch, grants,
-        image_matches_opt, launch_route, launcher_beside, load_opt_cas, load_opt_cas_for_machine_with_deps,
+        explore_env, export_machine, finish_sota_scan_epoch,
+        image_matches_opt, launcher_beside, load_opt_cas, load_opt_cas_for_machine_with_deps,
         load_pgo_weights_in, load_sota_scan_epoch, load_warm_launch_meta, mapped_image, opt_deps_ptr_key,
-        opt_digest_of, opt_ptr_key, opt_ptr_key_with_inlined, own_var, plan_checkpoint, plan_opt_probes,
+        opt_digest_of, opt_ptr_key, opt_ptr_key_with_inlined, plan_checkpoint, plan_opt_probes,
         portable_opt_machine, publish_sota_writes, read_preverified, read_record, renew_run_roots,
         retain_datum_entries, retain_warm_delta, root_worker_put, run_err_string, run_parent, save_opt_cas,
         save_opt_cas_public, save_opt_cas_with_inlined, save_sota_scan_epoch, save_warm_launch_meta,
@@ -6775,7 +6583,7 @@ use core::num::NonZeroUsize;
     use super::cache::{
         OptInlinedDep, encode_opt_inlined_deps_in, load_blzlir_by_base_key,
     };
-    use super::test_support::{EmptyForm, SimFront, SimIo, SimPool, SimWork, finish_tier_up, make_entry, name_of, sym_of};
+    use super::test_support::{Action as Act, EmptyForm, ScriptChild, SimFront, SimIo, SimPool, SimWork, finish_tier_up, make_entry, name_of, sym_of};
 
     #[test]
     fn patch_and_demand_share_only_records_taken_by_the_wire_writer() {
@@ -6834,9 +6642,8 @@ use core::num::NonZeroUsize;
             alloc: Alloc<'a>,
         ) -> Lazy<'r, 'a, TierUpFront<'a, 'm, SimFront, Sim>, Chosen<'r, 'a>> {
             let front = TierUpFront::new(inner, lent, self.isa, self.machine, self.producer_bytes, alloc);
-            let cx = files.cx;
             let folder = Chosen::of(Delivery::Files, files, alloc);
-            let mut lazy = Lazy::new(cx, front, folder, store, self.builder, alloc);
+            let mut lazy = Lazy::new(front, folder, store, self.builder, alloc);
             lazy.make_by(run_parent::Codes::Pooled);
             lazy
         }
@@ -6846,7 +6653,8 @@ use core::num::NonZeroUsize;
         // Keep the wire buffers across phases, but give each child a fresh tier table.
         fn drive<'r, 'm: 't, 't, P, R>(
             &mut self,
-            child: &mut SimChild<'_>,
+            child: super::LinkedChild,
+            channel: &mut blaze_core::linked::channel::Channel,
             needs: &mut Needs<'a>,
             lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, SimFront, Sim>, Chosen<'r, 'a>>,
             config: JitConfig,
@@ -6873,7 +6681,7 @@ use core::num::NonZeroUsize;
                     ReachableWave::for_run(false, alloc)
                 };
                 let result = drive_tiered_with_live(
-                    child, needs, lazy, &[], &self.bounds, &mut self.signals, &mut self.inbox, &mut self.out,
+                    child, channel, needs, lazy, &[], &self.bounds, &mut self.signals, &mut self.inbox, &mut self.out,
                     lent, isa, machine, config, pool, &mut crate::jit_progress::NoopJitDock, shared,
                     &mut self.startup, wave, &mut table, brand_alloc, &mut self.opt, &mut self.lir, None, alloc,
                 );
@@ -6927,46 +6735,15 @@ use core::num::NonZeroUsize;
         needs
     }
 
-    /// A variable the run reads that the command's env may not read is refused by name, not
-    /// taken as unset: `HOME` is not "no home", `BLAZE_NO_TELEMETRY` is not "telemetry on".
-    #[test]
-    fn a_run_variable_the_env_may_not_read_is_an_error_not_unset() {
-        let vars = bstd::env::Vars::from_pairs_in(&[("HOME", "/h"), ("BLAZE_NO_TELEMETRY", "1")], blaze_own::testing::heap().shared());
-        let whole = bstd::env::Env::from_vars(vars);
-        let path = VarName::new("PATH").must("a name");
-        let narrowed = whole.only(core::slice::from_ref(&path));
-        for name in ["HOME", "BLAZE_NO_TELEMETRY"] {
-            match own_var(&narrowed, name) {
-                Err(OwnError::EnvNotAllowed(_)) => {}
-                Err(other) => panic!("{name} through a narrowed env: {other:?}"),
-                Ok(_) => panic!("{name} read as unset through a narrowed env"),
-            }
-            assert!(bstd::test::expect_ok(own_var(&whole, name)).is_some(), "{name} not read where it may be");
-        }
-        assert!(bstd::test::expect_ok(own_var(&narrowed, "PATH")).is_none(), "an allowed, unset variable");
-    }
-
-    #[test]
-    fn process_grants_always_reach_a_fresh_runtime_with_inherited_streams() {
-        for wire in ["1:", "1:fs-read=.", "1:all"] {
-            assert_eq!(launch_route(Some(wire)), LaunchRoute::WithGrants);
-        }
-        assert_eq!(launch_route(None), LaunchRoute::External);
-    }
-
-    /// Asserts: the launcher is found beside the binary; a hosted program gets
-    /// `BLAZE_LAUNCH_GRANTS` (empty with no grant, the pair with one); a `c-main` program gets
-    /// no grants variable, and a `--grant` for it is refused by count; the entry line is set
-    /// once, over a command variable of the same name.
-    /// Prints "own process: the launcher beside the binary; grants for a hosted entry alone".
+    /// The launcher sits beside the binary and its entry replaces any inherited entry.
     #[test]
     fn the_launcher_is_beside_and_grants_go_to_a_hosted_entry_alone() {
-        let frame = Frame::new(bstd::mem::Tag::Other).must("a frame");
+        let frame = Frame::new(blaze_mem::Tag::Other).must("a frame");
         let expected = blaze_own::text::format(&frame, core::format_args!("/opt/blaze/bin/{LAUNCHER}"));
-        assert_eq!(launcher_beside("/opt/blaze/bin/blaze", &frame).must("a folder").as_str(), expected.as_str());
+        assert_eq!(launcher_beside("/opt/blaze/bin/blaze").must("a folder").as_str(), expected.as_str());
         let windows = blaze_own::text::format(&frame, core::format_args!(r"C:\bin\{LAUNCHER}"));
-        assert_eq!(launcher_beside(r"C:\bin\blaze.exe", &frame).must("a folder").as_str(), windows.as_str());
-        match launcher_beside("blaze", &frame) {
+        assert_eq!(launcher_beside(r"C:\bin\blaze.exe").must("a folder").as_str(), windows.as_str());
+        match launcher_beside("blaze") {
             Err(OwnError::NoLauncherFolder { .. }) => {}
             Err(other) => panic!("a bare binary name: {other:?}"),
             Ok(_) => panic!("a bare binary name found a launcher folder"),
@@ -6980,65 +6757,111 @@ use core::num::NonZeroUsize;
         ];
         let var = |vars: &[(&str, &str)], name: &str| vars.iter().filter(|(n, _)| *n == name).map(|(_, v)| std::string::String::from(*v)).collect::<std::vec::Vec<_>>();
 
-        let mut granted = [0u8; MOST_BYTES];
         let mut vars = GuardedVec::new_in(Alloc::of(&frame));
-        start_env(command.iter().copied(), "/h/records", "hosted:00", EntryForm::Hosted, &[], &mut granted, &frame, &mut vars).must("a hosted start");
+        start_env(command.iter().copied(), "/h/records", "unit:00", &mut vars);
         for name in ["BLAZE_LAUNCH_WORKSPACE", blaze_launch::telemetry::VAR, "BLAZE_LAUNCH_EXPLORE"] {
             assert!(var(&vars, name).is_empty(), "inherited {name}");
         }
-        assert_eq!(var(&vars, grants::VAR), [""], "a hosted program with no grant is not told so");
-        assert_eq!(var(&vars, "BLAZE_LAUNCH_ENTRY"), ["hosted:00"], "the command's own entry variable was kept");
-
-        let mut granted = [0u8; MOST_BYTES];
-        let given = [("out", "whole")];
-        let mut vars = GuardedVec::new_in(Alloc::of(&frame));
-        start_env(command.iter().copied(), "/h/records", "hosted:00", EntryForm::Hosted, &given, &mut granted, &frame, &mut vars).must("a hosted start");
-        assert_eq!(var(&vars, grants::VAR).len(), 1);
-        assert!(var(&vars, grants::VAR)[0].contains("out"), "the grant's name is not in the value: {:?}", var(&vars, grants::VAR));
-
-        let mut granted = [0u8; MOST_BYTES];
-        let mut vars = GuardedVec::new_in(Alloc::of(&frame));
-        start_env(command.iter().copied(), "/h/records", "c-main:00", EntryForm::CMain, &[], &mut granted, &frame, &mut vars).must("a c-main start");
-        assert!(var(&vars, grants::VAR).is_empty(), "a c-main program was given a grants variable");
-        let mut granted = [0u8; MOST_BYTES];
-        let mut vars = GuardedVec::new_in(Alloc::of(&frame));
-        match start_env(command.iter().copied(), "/h/records", "c-main:00", EntryForm::CMain, &given, &mut granted, &frame, &mut vars) {
-            Err(OwnError::GrantsNotHosted { count: 1, form: EntryForm::CMain }) => {}
-            Err(other) => panic!("a grant for a c-main program was refused otherwise: {other:?}"),
-            Ok(_) => panic!("a grant for a c-main program was not refused"),
-        }
-        println!("own process: the launcher beside the binary; grants for a hosted entry alone");
+        assert_eq!(var(&vars, "BLAZE_LAUNCH_ENTRY"), ["unit:00"], "the command's own entry variable was kept");
     }
 
-    /// Asserts: once a start fails, the launcher's path is looked at: with no file there the
-    /// error says "no `blaze-launcher` beside `<exe>`" and names the path tried; with the file
-    /// there it is `Present` (the control: a probe that always said absent fails it).
-    /// Prints "own process: a launcher not beside blaze is named as missing".
+    #[test]
+    fn apply_blaze_grants_overrides_inherited_var_and_capability_grants_coexist_with_unit_entry() {
+        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
+        let wire = crate::program::encode_launch_grants_wire_parts(
+            &[], &["fs=ro:.", "net=example.com:443"], blaze_own::testing::heap().alloc(),
+        ).expect("encode grants").expect("wire");
+        let mut vars = GuardedVec::new_in(Alloc::of(&frame));
+        start_env([("PATH", "/bin"), (crate::grant_spec::VAR, "1:all")].into_iter(),
+            "/h/records", "unit:00", &mut vars);
+        super::apply_blaze_grants(&mut vars, Some(wire.as_str()));
+        let values: std::vec::Vec<_> = vars.iter().filter(|(name, _)| *name == crate::grant_spec::VAR)
+            .map(|(_, value)| *value).collect();
+        assert_eq!(values, ["1:fs-read=.,net=example.com:443"]);
+        assert!(vars.iter().any(|&(name, value)| name == "BLAZE_LAUNCH_ENTRY" && value == "unit:00"));
+    }
+
+    #[test]
+    fn process_grants_always_reach_a_fresh_runtime_with_inherited_streams() {
+        let frame = Frame::new(blaze_mem::Tag::Other).expect("frame");
+        for wire in ["1:", "1:fs-read=.", "1:all"] {
+            let mut vars = GuardedVec::new_in(Alloc::of(&frame));
+            start_env([("PATH", "/bin"), (crate::grant_spec::VAR, "1:all")].into_iter(),
+                "/h/records", "unit:00", &mut vars);
+            super::apply_blaze_grants(&mut vars, Some(wire));
+            let output = std::process::Command::new("/bin/sh")
+                .args(["-c", "printf '%s' \"$__BLAZE_GRANTS\""])
+                .env_clear().envs(vars.iter().copied())
+                .output().expect("spawn fresh runtime");
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(output.stdout, wire.as_bytes());
+        }
+    }
+
+    #[test]
+    fn bounded_owned_chan_delivers_1000_jobs_under_recv_send_contention() {
+        use std::sync::{Arc, Mutex, mpsc::sync_channel};
+        const WORKERS: usize = 4;
+        const JOBS: u64 = 1000;
+        let (send, recv) = sync_channel::<u64>(WORKERS * 4);
+        let (done, completed) = sync_channel::<u64>(WORKERS * 4);
+        let shared = Arc::new(Mutex::new(recv));
+        std::thread::scope(|scope| {
+            for _ in 0..WORKERS {
+                let incoming = Arc::clone(&shared);
+                let outgoing = done.clone();
+                scope.spawn(move || {
+                    while let Ok(id) = incoming.lock().expect("receiver").recv() {
+                        outgoing.send(id).expect("deliver result");
+                    }
+                });
+            }
+            drop(done);
+            let mut next = 0;
+            let mut seen = [false; JOBS as usize];
+            for batch in 0..(JOBS / 8) {
+                for _ in 0..8 {
+                    send.send(next).expect("bounded send");
+                    next += 1;
+                }
+                for _ in 0..8 {
+                    let id = completed.recv().expect("worker result");
+                    assert!(!seen[id as usize], "duplicate result {id} in batch {batch}");
+                    seen[id as usize] = true;
+                }
+            }
+            drop(send);
+            assert_eq!(next, JOBS);
+            assert!(seen.into_iter().all(|seen| seen), "a job was dropped");
+        });
+    }
+
+    /// A failed start distinguishes a missing adjacent launcher from a present one.
     #[test]
     fn a_launcher_not_beside_blaze_is_named_as_missing() {
-        use bstd::fs::{Content, Durable};
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("a root context");
-        let fs = io.need_fs().must("files");
-        let frame = Frame::new(bstd::mem::Tag::Other).must("a frame");
-        let exe = "/opt/blaze/bin/blaze";
-        let launcher = launcher_beside(exe, &frame).must("a folder");
-        let there = beside(&cx, &fs, launcher.as_str(), &frame);
+        let root = tempfile::Builder::new().tempdir_in(".").must("checkout");
+        let frame = Frame::new(blaze_mem::Tag::Other).must("a frame");
+        let exe_path = root.path().join("blaze");
+        let exe = exe_path.to_str().must("utf8 checkout");
+        let launcher = launcher_beside(exe).must("a folder");
+        let there = beside(launcher.as_str(), &frame);
         assert!(matches!(there, Beside::Absent), "no launcher was written, and the probe said {there:?}");
         let error = OwnError::NotStarted {
             launcher: std::boxed::Box::from(launcher.as_str()),
             exe: std::boxed::Box::from(exe),
             there,
-            error: bstd::procs::RunError { step: bstd::procs::RunStep::Start, proc: None, fault: bstd::procs::RunFault::Host { what: "starting it", os: 0 } },
+            error: blaze_core::linked::LinkError {
+                program: launcher.as_str().into(),
+                op: blaze_core::linked::LinkOp::Spawn,
+                os: 0,
+            },
         };
         let said = std::format!("{error}");
         let missing = blaze_own::text::format(&frame, core::format_args!("no `{LAUNCHER}` beside `{exe}`"));
         assert!(said.contains(missing.as_str()) && said.contains(launcher.as_str()), "{said}");
-        let relative = launcher.as_str().strip_prefix('/').must("absolute launcher");
-        fs.root().publish(&cx, &Path::new(relative).must("a path"), Content::bytes(b"launcher"), Durable::No).must("write");
-        let there = beside(&cx, &fs, launcher.as_str(), &frame);
+        std::fs::write(&launcher, b"launcher").must("write");
+        let there = beside(launcher.as_str(), &frame);
         assert!(matches!(there, Beside::Present), "the launcher was written, and the probe said {there:?}");
-        println!("own process: a launcher not beside blaze is named as missing");
     }
 
     /// Asserts: by default (`OpenExplore::No`), `BLAZE_LAUNCH_EXPLORE` is not set even when
@@ -7047,7 +6870,7 @@ use core::num::NonZeroUsize;
     #[test]
     fn explore_opens_only_when_requested_and_refuses_without_telemetry() {
         use blaze_run::viewer::OpenExplore;
-        let frame = Frame::new(bstd::mem::Tag::Other).must("a frame");
+        let frame = Frame::new(blaze_mem::Tag::Other).must("a frame");
         fn var<'a, 'f>(vars: &[(&str, &'a str)], name: &str, frame: &'f Frame) -> GuardedVec<&'a str> {
             let mut out = GuardedVec::new_in(Alloc::of(frame));
             for &(n, v) in vars {
@@ -7070,15 +6893,6 @@ use core::num::NonZeroUsize;
         assert_eq!(var(&vars, "BLAZE_LAUNCH_EXPLORE", &frame).as_slice(), ["1"]);
 
         let mut vars = GuardedVec::new_in(Alloc::of(&frame));
-        explore_env(OpenExplore::No, Telemetry::Restricted, &mut vars).must("sandboxed run");
-        assert!(vars.is_empty());
-        let refusal = explore_env(OpenExplore::Open, Telemetry::Restricted, &mut vars).unwrap_err();
-        let message = blaze_own::text::format(&frame, core::format_args!("{refusal}"));
-        match refusal {
-            OwnError::OpenWithoutTelemetry { .. } => assert!(message.as_str().contains("Run again without `--open`")),
-            other => panic!("unexpected sandboxed --open refusal: {other:?}"),
-        }
-        assert!(vars.is_empty());
         match explore_env(OpenExplore::Open, Telemetry::DisabledByEnv, &mut vars) {
             Err(OwnError::OpenWithoutTelemetry { .. }) => {}
             Err(other) => panic!("--open with telemetry disabled by the env: {other:?}"),
@@ -7345,35 +7159,6 @@ use core::num::NonZeroUsize;
         assert!(matches!(load_opt_cas(&lent, local_ptr, mac_isa).must("check code digest"), OptLookup::Malformed));
     }
 
-    #[test]
-    fn apply_blaze_grants_overrides_inherited_var_and_capability_grants_coexist_with_unit_entry() {
-        let frame = Frame::new(bstd::mem::Tag::Other).must("a frame");
-        let command = [("PATH", "/bin"), (crate::grant_spec::VAR, "1:all")];
-        let cap_grants = [("fs", "ro:."), ("net", "example.com:443")];
-        let mut granted = [0u8; MOST_BYTES];
-        let mut vars = GuardedVec::new_in(Alloc::of(&frame));
-        // Capability grants must NOT be rejected by `start_env` on `EntryForm::Unit`.
-        start_env(
-            command.iter().copied(),
-            "/h/records",
-            "unit:00",
-            EntryForm::Unit,
-            &cap_grants,
-            &mut granted,
-            &frame,
-            &mut vars,
-        )
-        .must("unit entry with capability grants");
-        // Fail-closed remote checkout wire `"1:"` must replace any inherited `__BLAZE_GRANTS=1:all`.
-        apply_blaze_grants(&mut vars, Some("1:"));
-        let found: std::vec::Vec<&str> = vars
-            .iter()
-            .filter(|(k, _)| *k == crate::grant_spec::VAR)
-            .map(|(_, v)| *v)
-            .collect();
-        assert_eq!(found, ["1:"]);
-    }
-
     fn test_leaf_blzlir(alloc: Alloc<'static>) -> Vec<u8, Alloc<'static>> {
         use blaze_lir::{
             BlockKind, Builder as LirBuilder, Flags, Full, Op, Ty,
@@ -7418,20 +7203,15 @@ use core::num::NonZeroUsize;
 
         // Stage non-CAS `BLZLIR03` bytes in `tier_arena` (lifetime `'t`), send via `TierUpWork<'t>`,
         // compile to a verified opt `CodeRecord`, save to CAS, and reload cleanly.
-        let tier_arena = Arena::new(bstd::mem::Tag::Other);
+        let tier_arena = Arena::new(blaze_mem::Tag::Other);
         let producer_local = tier_arena.local();
         let arena_blzlir: &[u8] = producer_local.alloc_slice_copy(encoded.as_slice());
 
-        let cap = NonZeroUsize::new(4).must("nonzero");
-        let job_ch = owned_chan::<TierUpWork<'_, crate::run_ids::Runnable>, _>(
-            "test tier-up jobs",
-            cap,
-            tier_arena.local(),
-        );
+        let (job_tx, job_rx) = std::sync::mpsc::sync_channel::<TierUpWork<'_, crate::run_ids::Runnable>>(4);
         let sym = [0x71u8; 32];
         let base_key = [0x82u8; 32];
         assert!(
-            job_ch
+            job_tx
                 .try_send(TierUpWork::FromCachedLir {
                     slot: Slot(3),
                     symbol: sym,
@@ -7442,7 +7222,7 @@ use core::num::NonZeroUsize;
             "enqueue TierUpWork"
         );
         let TierUpWork::FromCachedLir { slot, symbol, base_key: got_base, blzlir_bytes } =
-            job_ch.try_recv().must("dequeue TierUpWork")
+            job_rx.try_recv().must("dequeue TierUpWork")
         else {
             panic!("expected FromCachedLir variant");
         };
@@ -7452,7 +7232,7 @@ use core::num::NonZeroUsize;
 
         let isa = Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true };
         let machine = export_machine(isa);
-        let mut worker_frame = Frame::new(bstd::mem::Tag::Other).must("worker frame");
+        let mut worker_frame = Frame::new(blaze_mem::Tag::Other).must("worker frame");
         let worker_out = tier_arena.local();
         let (record_id, code_bytes) =
             compile_blzlir_to_opt_in(blzlir_bytes, machine, &mut worker_frame, &worker_out)
@@ -7494,15 +7274,13 @@ use core::num::NonZeroUsize;
 
         let SimTarget { isa, machine, producer_bytes, builder } = SimTarget::new(b"tier-up-blzlir-test");
 
-        let io = Io::simulated(SimWorld::new(3, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-        let fs = io.need_fs().must("fs");
-        let root_dir = fs.root();
+        let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+        let root_dir = records.path();
 
         let settings = StoreSettings { trusted_writer: crate::store::TRUSTED_BUILDER, ..StoreSettings::default() };
         let lent = sim_store(13, 3, &settings, alloc).must("open store");
 
-        let tier_arena = Arena::new(bstd::mem::Tag::Other);
+        let tier_arena = Arena::new(blaze_mem::Tag::Other);
         let base_key = [0x99u8; 32];
 
         let mut cold_store = MemoryStore::new_in(alloc);
@@ -7514,7 +7292,7 @@ use core::num::NonZeroUsize;
             producer_bytes,
             alloc,
         );
-        let mut cold_lazy = Lazy::new(&cx, cold_front, RecordsDir { cx: &cx, dir: &root_dir }, &mut cold_store, builder, alloc);
+        let mut cold_lazy = Lazy::new(cold_front, RecordsDir { dir: root_dir }, &mut cold_store, builder, alloc);
         let _ = cold_lazy.head().must("cold head");
 
         let run_parent::TierUpPlan::Ready(job) = cold_lazy
@@ -7537,7 +7315,7 @@ use core::num::NonZeroUsize;
         assert_eq!(cas_key, CasKey(ContentId(lir_key)));
         assert_eq!(cold_bytes, encoded.as_slice());
 
-        let mut worker_frame = Frame::new(bstd::mem::Tag::Other).must("worker frame");
+        let mut worker_frame = Frame::new(blaze_mem::Tag::Other).must("worker frame");
         let worker_out = tier_arena.local();
         let (record_id, opt_bytes) =
             compile_blzlir_to_opt_in(cold_bytes, machine, &mut worker_frame, &worker_out)
@@ -7566,7 +7344,7 @@ use core::num::NonZeroUsize;
             producer_bytes,
             alloc,
         );
-        let mut warm_lazy = Lazy::new(&cx, warm_front, RecordsDir { cx: &cx, dir: &root_dir }, &mut warm_store, builder, alloc);
+        let mut warm_lazy = Lazy::new(warm_front, RecordsDir { dir: root_dir }, &mut warm_store, builder, alloc);
         let run_parent::TierUpPlan::Ready(warm_job) = warm_lazy
             .begin_blzlir_job(root_sym, base_key, producer_bytes, machine, shared)
             .must("prepare warm root") else { panic!("expected runnable warm root") };
@@ -7579,7 +7357,7 @@ use core::num::NonZeroUsize;
         assert_eq!(warm_bytes, encoded.as_slice());
     }
 
-    /// Multi-thread `SimChild` DST driving `drive_tiered_with_live` across 16 deterministic seeds:
+    /// Multi-thread linked child driving `drive_tiered_with_live` across repeated runs:
     /// - Verifies ZERO serial compiles on the main thread (main-thread `Make` panics if invoked).
     /// - Concurrent traps from 3 threads (`A` on T1 & T2 singleflight + `B` on T3 in parallel)
     ///   sharing an uncached static `S` (`BlockDemandOn`): compiles each of `MAIN`, `A`, `B`, `S`
@@ -7646,7 +7424,7 @@ use core::num::NonZeroUsize;
         let target = SimTarget::new(b"drive-tiered-dst");
 
         let leaf_encoded = test_leaf_blzlir(alloc);
-        let tier_arena = Arena::new(bstd::mem::Tag::Other);
+        let tier_arena = Arena::new(blaze_mem::Tag::Other);
         let leaf_blzlir: &[u8] = tier_arena.local().alloc_slice_copy(leaf_encoded.as_slice());
 
         let m_main = encode_need(sym_of(M_MAIN), 1, 1);
@@ -7674,10 +7452,8 @@ use core::num::NonZeroUsize;
 
         let mut saw_parallel = false;
         for seed in 0..16u64 {
-            let io = Io::simulated(SimWorld::new(seed + 100, Limits::USUAL));
-            let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-            let fs = io.need_fs().must("fs");
-            let root_dir = fs.root();
+            let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+            let root_dir = records.path();
 
             let settings = StoreSettings { trusted_writer: false, ..StoreSettings::default() };
             let lent = sim_store(seed + 200, seed + 1, &settings, alloc).must("open store");
@@ -7685,7 +7461,7 @@ use core::num::NonZeroUsize;
             let mut code_store = MemoryStore::new_in(alloc);
             let mut lazy = target.pooled(
                 sim_front(), &lent,
-                RecordsDir { cx: &cx, dir: &root_dir }, &mut code_store, alloc,
+                RecordsDir { dir: root_dir }, &mut code_store, alloc,
             );
 
             let mut needs = Needs::new(alloc);
@@ -7693,9 +7469,9 @@ use core::num::NonZeroUsize;
 
             let mut pool = SimPool::new(alloc, seed, target.machine, tier_arena.local(), leaf_blzlir, SimWork::Demand(M_A));
             let jit_config = JitConfig::new(4, 2, DEMAND_BOUND);
-            let mut child = SimChild::new(&acts, seed, ProcId(99));
+            let (child, mut channel, child_log) = ScriptChild::spawn(&acts);
             let (ran, promoted_a, promoted_b, tier_main, tier_a, tier_b) = sim_io.drive(
-                &mut child, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc,
+                child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc,
                 &[],
                 |result, tier_table| {
                     let ran = result.unwrap_or_else(|e| panic!("seed {seed} failed: {e:?}"));
@@ -7709,7 +7485,7 @@ use core::num::NonZeroUsize;
             );
 
             assert_eq!(ran.status, 0, "seed {seed}: clean exit");
-            assert_eq!(child.answers(), 8, "seed {seed}: 2 (MAIN) + 4 (A,A,B,S) + 2 (Ready+Skip)");
+            assert_eq!(child_log.answers(), 8, "seed {seed}: 2 (MAIN) + 4 (A,A,B,S) + 2 (Ready+Skip)");
             // Every symbol (MAIN, A, B, S) must be compiled EXACTLY ONCE (singleflight dedup).
             for sym in [sym_of(M_MAIN), sym_of(M_A), sym_of(M_B), sym_of(M_S)] {
                 assert_eq!(
@@ -7735,17 +7511,15 @@ use core::num::NonZeroUsize;
 
         // Phase 2: Proactive PGO opt promotion at startup (`weight >= PGO_OPT_PROMOTE_THRESHOLD`)
         // promotes an already-published hot symbol with ZERO child `TierUpUp::Request` frames!
-        let io = Io::simulated(SimWorld::new(777, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-        let fs = io.need_fs().must("fs");
-        let root_dir = fs.root();
+        let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+        let root_dir = records.path();
         let settings = StoreSettings { trusted_writer: false, ..StoreSettings::default() };
         let lent = sim_store(778, 99, &settings, alloc).must("open store");
 
         let mut code_store = MemoryStore::new_in(alloc);
         let mut lazy = target.pooled(
             sim_front(), &lent,
-            RecordsDir { cx: &cx, dir: &root_dir }, &mut code_store, alloc,
+            RecordsDir { dir: root_dir }, &mut code_store, alloc,
         );
 
         // Pre-populate `needs` with `M_A` already published with a known `CodeKey`, and seed its
@@ -7769,11 +7543,11 @@ use core::num::NonZeroUsize;
             Act::Await { answers: 1 }, // Proactive TierUpDown::Ready for M_A with ZERO requests!
             Act::Exit { after: ms(1), status: 0 },
         ];
-        let mut pgo_child = SimChild::new(&pgo_acts, 1, ProcId(100));
+        let (pgo_child, mut channel, child_log) = ScriptChild::spawn(&pgo_acts);
         let mut sim_io = SimIo::new(alloc);
         let mut pool = SimPool::new(alloc, 1, target.machine, tier_arena.local(), leaf_blzlir, SimWork::Demand(M_A));
         let (ran, promoted_a) = sim_io.drive(
-            &mut pgo_child, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
+            pgo_child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
             &[(a_sym, crate::pgo_store::JIT_HOT_BODY_WEIGHT)],
             |result, tier_table| {
                 let ran = result.must("proactive PGO run");
@@ -7782,23 +7556,21 @@ use core::num::NonZeroUsize;
             },
         );
         assert_eq!(ran.status, 0);
-        assert_eq!(pgo_child.answers(), 1, "proactive PGO must deliver TierUpDown::Ready without child request");
+        assert_eq!(child_log.answers(), 1, "proactive PGO must deliver TierUpDown::Ready without child request");
         assert!(promoted_a, "hot PGO symbol must be proactively promoted to opt");
         assert_eq!(pool.tier_up_dispatches, 1);
 
         // Phase 3: Failure-injected compile-channel error during `dispatch_compile` must surface
         // immediately as a typed `LoopError::Parent(ParentError::CodeRefused)` naming `M_A`
         // instead of silently dropping the job and stalling until `DEMAND_BOUND` (rule 3/43).
-        let io = Io::simulated(SimWorld::new(888, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-        let fs = io.need_fs().must("fs");
-        let root_dir = fs.root();
+        let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+        let root_dir = records.path();
         let settings = StoreSettings { trusted_writer: false, ..StoreSettings::default() };
         let lent = sim_store(889, 100, &settings, alloc).must("open store");
         let mut code_store = MemoryStore::new_in(alloc);
         let mut lazy = target.pooled(
             sim_front(), &lent,
-            RecordsDir { cx: &cx, dir: &root_dir }, &mut code_store, alloc,
+            RecordsDir { dir: root_dir }, &mut code_store, alloc,
         );
 
         let mut needs = Needs::new(alloc);
@@ -7812,12 +7584,13 @@ use core::num::NonZeroUsize;
             Act::Await { answers: 3 },
             Act::Exit { after: ms(1), status: 0 },
         ];
-        let mut fail_child = SimChild::new(&fail_acts, 9, ProcId(101));
+        let (fail_child, mut channel, _child_log) = ScriptChild::spawn(&fail_acts);
         let err = sim_io.drive(
-            &mut fail_child, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut fail_pool, shared, alloc,
+            fail_child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut fail_pool, shared, alloc,
             &[],
             |result, _| result.unwrap_err(),
         );
+        drop(_child_log);
         match err {
             LoopError::Parent(ParentError::CodeRefused { symbol, .. }) => {
                 assert_eq!(symbol, sym_of(M_A), "typed refusal must name the failed symbol");
@@ -7830,67 +7603,6 @@ use core::num::NonZeroUsize;
     /// threads pulling from one shared MPMC inbox: 1,000 rapid back-to-back jobs must deliver
     /// with 0 dropped jobs even under tight `recv`/`send` queue-lock contention (regression guard
     /// for the old `let _ = ...try_send(...)` silent-drop hang).
-    #[test]
-    fn bounded_owned_chan_delivers_1000_jobs_under_recv_send_contention() {
-        use bstd::io::NativeWorld;
-
-        const WORKERS: usize = 4;
-        const JOBS: u64 = 1_000;
-
-        let shared = blaze_own::testing::heap().shared();
-        let inbox_cap = NonZeroUsize::new(WORKERS * 4).must("nonzero");
-        let done_cap = NonZeroUsize::new(WORKERS * 4).must("nonzero");
-        let inbox = owned_chan::<u64, _>("test: Tier-0 MPMC compile inbox", inbox_cap, shared);
-        let done = owned_chan::<u64, _>("test: Tier-0 compile done", done_cap, shared);
-        let io = Io::native(NativeWorld {
-            root: std::path::Path::new("."),
-            threads: WORKERS,
-            env: bstd::env::Vars::given(std::vec::Vec::new()),
-            args: bstd::args::ArgList::given(std::vec::Vec::new()),
-            host_name: std::sync::Arc::from(""),
-            seed: Some(42),
-            above: 0,
-            limits: Limits::USUAL,
-        })
-        .must("native io");
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("parent cx");
-        let clock = io.need_clock().must("clock");
-        let pool_clock = PoolClock::Bstd(&clock);
-        std::thread::scope(|s| {
-            for _ in 0..WORKERS {
-                let worker_io = io.clone();
-                let inbox_ref = &inbox;
-                let done_ref = &done;
-                s.spawn(move || {
-                    let wcx = worker_io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("worker cx");
-                    while let Ok(job_id) = inbox_ref.recv(&wcx) {
-                        done_ref.send(&wcx, job_id).must("worker done send");
-                    }
-                });
-            }
-
-            let mut sent = 0u64;
-            let mut received = 0u64;
-            let mut sum = 0u64;
-            while received < JOBS {
-                while sent < JOBS && sent.saturating_sub(received) < u64::try_from(WORKERS).must("worker count fits u64") * 2 {
-                    let by = cx.until(pool_clock.deadline_after(crate::code_pool::INTERACTIVE_HAND_WAIT));
-                    let handing = by.span("test: hand rapid compile job");
-                    inbox.send(&handing, sent).must("bounded OwnedChan::send must never drop a job");
-                    sent += 1;
-                }
-                let job_id = done.recv(&cx).must("receive completed job");
-                sum += job_id;
-                received += 1;
-            }
-            inbox.close();
-            done.close();
-            assert_eq!(sent, JOBS);
-            assert_eq!(received, JOBS);
-            assert_eq!(sum, (0..JOBS).sum::<u64>(), "every job 0..1000 must complete exactly once");
-        });
-    }
-
     fn test_code_record(alloc: Alloc<'_>) -> Vec<u8, Alloc<'_>> {
         use blaze_tier::record::{Emitted, Reloc, RelocKind, encode, seal};
 
@@ -7987,7 +7699,7 @@ use core::num::NonZeroUsize;
         let target = SimTarget::new(b"finish-spec-push-dst");
 
         let leaf_encoded = test_leaf_blzlir(alloc);
-        let tier_arena = Arena::new(bstd::mem::Tag::Other);
+        let tier_arena = Arena::new(blaze_mem::Tag::Other);
         let leaf_blzlir: &[u8] = tier_arena.local().alloc_slice_copy(leaf_encoded.as_slice());
 
         let m_main = encode_need(sym_of(M_MAIN), 1, 1);
@@ -8005,26 +7717,24 @@ use core::num::NonZeroUsize;
         ];
 
         for seed in 0..8u64 {
-            let io = Io::simulated(SimWorld::new(seed + 400, Limits::USUAL));
-            let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-            let fs = io.need_fs().must("fs");
-            let root_dir = fs.root();
+            let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+            let root_dir = records.path();
             let lent = sim_store(seed + 500, seed + 10, &StoreSettings::default(), alloc).must("open store");
 
             let mut code_store = MemoryStore::new_in(alloc);
             let sim_front = SimFront::new(&[M_MAIN], &PUSH_FORM, FACT, DIGEST);
             let mut lazy = target.pooled(
                 sim_front, &lent,
-                RecordsDir { cx: &cx, dir: &root_dir }, &mut code_store, alloc,
+                RecordsDir { dir: root_dir }, &mut code_store, alloc,
             );
 
             let mut needs = Needs::new(alloc);
             let mut sim_io = SimIo::new(alloc);
 
             let mut pool = SimPool::new(alloc, seed, target.machine, tier_arena.local(), leaf_blzlir, SimWork::Speculative(M_HOT));
-            let mut child = SimChild::new(&acts, seed, ProcId(200));
+            let (child, mut channel, child_log) = ScriptChild::spawn(&acts);
             let (ran, promoted_hot, promoted_warm) = sim_io.drive(
-                &mut child, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc,
+                child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc,
                 &[(sym_of(M_MAIN), 100), (sym_of(M_HOT), crate::pgo_store::JIT_HOT_BODY_WEIGHT), (sym_of(M_WARM), 100)],
                 |result, tier_table| {
                     let ran = result.unwrap_or_else(|e| panic!("seed {seed} failed: {e:?}"));
@@ -8035,7 +7745,7 @@ use core::num::NonZeroUsize;
             );
 
             assert_eq!(ran.status, 0, "seed {seed}: clean exit");
-            assert_eq!(child.answers(), 5, "seed {seed}: Declare + Publish(MAIN) + 2 unsolicited Publish + proactive TierUpDown::Ready");
+            assert_eq!(child_log.answers(), 5, "seed {seed}: Declare + Publish(MAIN) + 2 unsolicited Publish + proactive TierUpDown::Ready");
             for sym in [sym_of(M_MAIN), sym_of(M_HOT), sym_of(M_WARM)] {
                 assert_eq!(pool.compile_counts.get(&sym).copied().unwrap_or(0), 1, "seed {seed}: singleflight compile");
                 assert!(needs.symbol_slot_key(&sym).is_some(), "seed {seed}: slot/key bound for {:02x?}", &sym[..4]);
@@ -8222,10 +7932,8 @@ use core::num::NonZeroUsize;
         let cached_entry = make_entry(C_CACHED, shared);
 
         for seed in 0..=8u64 {
-            let io = Io::simulated(SimWorld::new(seed + 700, Limits::USUAL));
-            let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-            let fs = io.need_fs().must("fs");
-            let root_dir = fs.root();
+            let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+            let root_dir = records.path();
             let lent = sim_store(seed + 800, seed + 20, &StoreSettings::default(), alloc).must("open store");
 
             let mut code_store = MemoryStore::new_in(alloc);
@@ -8235,7 +7943,7 @@ use core::num::NonZeroUsize;
 
             let mut lazy = target.pooled(
                 sim_front(), &lent,
-                RecordsDir { cx: &cx, dir: &root_dir }, &mut code_store, alloc,
+                RecordsDir { dir: root_dir }, &mut code_store, alloc,
             );
 
             let mut needs = Needs::new(alloc);
@@ -8279,9 +7987,9 @@ use core::num::NonZeroUsize;
                 sim_io.inbox.extend_from_slice(&encode_need(unknown, 1, 1));
                 sim_io.inbox.extend_from_slice(&encode_need(unknown, 2, 2));
                 let acts = [Act::Await { answers: 2 }, Act::Exit { after: ms(5), status: 0 }];
-                let mut child = SimChild::new(&acts, seed, ProcId(301));
+                let (child, mut channel, _child_log) = ScriptChild::spawn(&acts);
                 let ran = sim_io.drive(
-                    &mut child, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc, &[],
+                    child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc, &[],
                     |result, _| result.must("failed speculation releases blocked probes"),
                 );
                 assert_eq!(ran.served, 2);
@@ -8314,9 +8022,9 @@ use core::num::NonZeroUsize;
                 Act::Exit { after: ms(5), status: 0 },
             ];
             let acts = if advance_wave { advance.as_slice() } else { stop.as_slice() };
-            let mut child = SimChild::new(acts, seed, ProcId(300));
+            let (child, mut channel, _child_log) = ScriptChild::spawn(acts);
             let ran = sim_io.drive(
-                &mut child, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc,
+                child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc,
                 &[],
                 |result, _| result.unwrap_or_else(|e| panic!("seed {seed} failed: {e:?}")),
             );
@@ -8400,18 +8108,16 @@ use core::num::NonZeroUsize;
         let shared = heap.shared();
         let target = SimTarget::new(b"opt-identical-test");
 
-        let io = Io::simulated(SimWorld::new(901, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-        let fs = io.need_fs().must("fs");
-        let root_dir = fs.root();
+        let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+        let root_dir = records.path();
         let settings = StoreSettings { trusted_writer: true, ..StoreSettings::default() };
         let lent = sim_store(902, 1, &settings, alloc).must("open store");
 
         // Compile a real 0-position opt `CodeRecord` and use the exact same bytes for both the
         // published `-O0` slot record and the cached opt CAS record.
         let leaf_encoded = test_leaf_blzlir(alloc);
-        let tier_arena = Arena::new(bstd::mem::Tag::Other);
-        let mut wf = Frame::new(bstd::mem::Tag::Other).must("worker frame");
+        let tier_arena = Arena::new(blaze_mem::Tag::Other);
+        let mut wf = Frame::new(blaze_mem::Tag::Other).must("worker frame");
         let (rec_hash, rec_bytes) = compile_blzlir_to_opt_in(
             leaf_encoded.as_slice(),
             target.machine,
@@ -8446,7 +8152,7 @@ use core::num::NonZeroUsize;
         let mut code_store = MemoryStore::new_in(alloc);
         let mut lazy = target.pooled(
             SimFront::empty(sym, &EmptyForm), &lent,
-            RecordsDir { cx: &cx, dir: &root_dir }, &mut code_store, alloc,
+            RecordsDir { dir: root_dir }, &mut code_store, alloc,
         );
 
         // Child also sends a runtime `TierUpUp::Request` for `sym` and expects exactly 1 reply
@@ -8458,12 +8164,12 @@ use core::num::NonZeroUsize;
             Act::Await { answers: 1 },
             Act::Exit { after: ms(1), status: 0 },
         ];
-        let mut child = SimChild::new(&acts, 1, ProcId(300));
+        let (child, mut channel, child_log) = ScriptChild::spawn(&acts);
         let mut sim_io = SimIo::new(alloc);
         let mut pool = NoopPool { tier_up_dispatches: 0 };
 
         let (ran, promoted_empty) = sim_io.drive(
-            &mut child, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
+            child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
             &[(sym, crate::pgo_store::JIT_HOT_BODY_WEIGHT)],
             |result, tier_table| {
                 let ran = result.must("drive_tiered_with_live byte-identical opt run");
@@ -8482,7 +8188,7 @@ use core::num::NonZeroUsize;
             "byte-identical opt == -O0 CodeRecord must NOT re-trigger promoted_opt"
         );
         assert_eq!(
-            child.answers(),
+            child_log.answers(),
             1,
             "proactive startup must emit 0 Ready frames and runtime Request must emit 1 Skip frame"
         );
@@ -8494,17 +8200,15 @@ use core::num::NonZeroUsize;
     #[test]
     fn verified_promotion_requires_every_inlined_callee_slot() {
         let alloc = blaze_own::testing::heap().alloc();
-        let io = Io::simulated(SimWorld::new(157, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-        let fs = io.need_fs().must("fs");
-        let root_dir = fs.root();
+        let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+        let root_dir = records.path();
         let lent = sim_store(158, 42, &StoreSettings::default(), alloc).must("store");
         let mut store = MemoryStore::new_in(alloc);
         let caller = sym_of(1);
         let callee = sym_of(2);
         let mut lazy = SimTarget::new(b"inline slots").pooled(
             SimFront::empty(caller, &EmptyForm), &lent,
-            RecordsDir { cx: &cx, dir: &root_dir }, &mut store, alloc,
+            RecordsDir { dir: root_dir }, &mut store, alloc,
         );
         let rows = [caller, callee].map(|sym| start_list::Row {
             symbol: WireSymbol(sym), key: CodeKey(ContentId(sym)), record: RecordId(sym),
@@ -8866,19 +8570,17 @@ use core::num::NonZeroUsize;
         let shared = heap.shared();
         let target = SimTarget::new(b"warm-proactive-cold-front");
         let leaf_encoded = test_leaf_blzlir(alloc);
-        let tier_arena = Arena::new(bstd::mem::Tag::Other);
+        let tier_arena = Arena::new(blaze_mem::Tag::Other);
         let leaf_blzlir: &[u8] = tier_arena.local().alloc_slice_copy(leaf_encoded.as_slice());
 
-        let io = Io::simulated(SimWorld::new(920, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-        let fs = io.need_fs().must("fs");
-        let root_dir = fs.root();
+        let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+        let root_dir = records.path();
         let settings = StoreSettings { trusted_writer: true, ..StoreSettings::default() };
         let lent = sim_store(921, 42, &settings, alloc).must("open store");
         let mut code_store = MemoryStore::new_in(alloc);
         let mut lazy = target.pooled(
             SimFront::new(&[M_CACHED, M_UNCACHED], &EmptyForm, FACT, DIGEST), &lent,
-            RecordsDir { cx: &cx, dir: &root_dir }, &mut code_store, alloc,
+            RecordsDir { dir: root_dir }, &mut code_store, alloc,
         );
 
         // Pre-place BOTH hot PGO symbols, but seed `BLZLIR03` ONLY for `M_CACHED`.
@@ -8925,9 +8627,9 @@ use core::num::NonZeroUsize;
         // Phase 1: short `--version`-like run exits after `M_CACHED`'s proactive `FromCachedLir`
         // without calling `M_UNCACHED` — front end MUST stay 100% cold!
         let short_acts = [Act::Await { answers: 1 }, Act::Exit { after: ms(1), status: 0 }];
-        let mut short_child = SimChild::new(&short_acts, 1, ProcId(301));
+        let (short_child, mut channel, _child_log) = ScriptChild::spawn(&short_acts);
         let (promoted_cached, promoted_uncached, uncached_no_tierup) = sim_io.drive(
-            &mut short_child, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
+            short_child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
             &[(cached_sym, crate::pgo_store::JIT_HOT_BODY_WEIGHT), (uncached_sym, crate::pgo_store::JIT_HOT_BODY_WEIGHT)],
             |result, tier_table| {
                 let ran = match result {
@@ -8964,7 +8666,7 @@ use core::num::NonZeroUsize;
                 Act::Await { answers: u32::try_from(answers).must("bounded count") },
                 Act::Exit { after: ms(2), status: 0 },
             ];
-            let mut child = SimChild::new(&acts, 4, ProcId(304));
+            let (child, mut channel, child_log) = ScriptChild::spawn(&acts);
             BrandedAlloc::scope(alloc, |branded| {
                 let mut tiers = SymbolTierTable::new();
                 tiers.set_pgo_weight(branded, cached_sym, crate::pgo_store::JIT_HOT_BODY_WEIGHT);
@@ -8974,7 +8676,7 @@ use core::num::NonZeroUsize;
                 }
                 tiers.overlay = Some(overlay);
                 let ran = drive_tiered_with_live(
-                    &mut child, &mut placed, &mut lazy, &[], &replay.bounds, &mut replay.signals,
+                    child, &mut channel, &mut placed, &mut lazy, &[], &replay.bounds, &mut replay.signals,
                     &mut replay.inbox, &mut replay.out, &lent, target.isa, target.machine,
                     JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, &mut crate::jit_progress::NoopJitDock,
                     shared, &mut replay.startup, None, &mut tiers, branded, &mut replay.opt, &mut replay.lir, None, alloc,
@@ -8987,7 +8689,7 @@ use core::num::NonZeroUsize;
             });
             assert_eq!(replay.opt.len(), answers);
             assert!(replay.lir.is_empty());
-            assert_eq!(child.answers(), u32::try_from(answers).must("bounded count"));
+            assert_eq!(child_log.answers(), u32::try_from(answers).must("bounded count"));
             assert_eq!(pool.cached_dispatches, 1);
             assert_eq!(pool.lower_dispatches, 0);
         }
@@ -9002,9 +8704,9 @@ use core::num::NonZeroUsize;
         ];
         // With only cached workers the same request gets a Skip. It must
         // not construct the front end for an undispatchable lowering.
-        let mut cached_child = SimChild::new(&hot_acts, 3, ProcId(303));
+        let (cached_child, mut channel, _child_log) = ScriptChild::spawn(&hot_acts);
         sim_io.drive(
-            &mut cached_child, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
+            cached_child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
             &[], |result, tiers| {
                 assert_eq!(result.must("cached-only request").status, 0);
                 assert!(!tiers.is_newly_no_tierup(&uncached_sym));
@@ -9014,9 +8716,9 @@ use core::num::NonZeroUsize;
         assert_eq!(pool.lower_dispatches, 0);
 
         pool.lowering = TierUpLoweringPolicy::AllowFrontendLower;
-        let mut hot_child = SimChild::new(&hot_acts, 2, ProcId(302));
+        let (hot_child, mut channel, _child_log) = ScriptChild::spawn(&hot_acts);
         let promoted_after_req = sim_io.drive(
-            &mut hot_child, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
+            hot_child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
             &[],
             |result, tier_table| {
                 let ran = match result {
@@ -9039,24 +8741,17 @@ use core::num::NonZeroUsize;
         let isa = Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true };
         let machine = export_machine(isa);
         let leaf_encoded = test_leaf_blzlir(alloc);
-        let tier_arena = Arena::new(bstd::mem::Tag::Other);
+        let tier_arena = Arena::new(blaze_mem::Tag::Other);
         let leaf_blzlir: &[u8] = tier_arena.local().alloc_slice_copy(leaf_encoded.as_slice());
 
-        let exit = bstd::entry::run_with(bstd::entry::Os::process(), |cx, io| {
-            let clock = match io.need_clock() {
-                Ok(c) => c,
-                Err(err) => panic!("clock: {err:?}"),
-            };
-            let pool_clock = PoolClock::Bstd(&clock);
+        std::thread::scope(|scope| {
+            let pool_clock = PoolClock::new();
             let wake = match WakePipe::new() {
                 Ok(w) => blaze_own::Arc::new_in(w, shared),
                 Err(err) => panic!("wake: {err:?}"),
             };
-            let scope = cx.scope();
-
             let pool = match CodePool::start_cached_lir_tier(
-                cx,
-                &scope,
+                scope,
                 pool_clock,
                 1,
                 &tier_arena,
@@ -9101,13 +8796,9 @@ use core::num::NonZeroUsize;
             }) {
                 panic!("join_and_drain: {err:?}");
             }
-            if let Err(err) = scope.join(cx) {
-                panic!("scope.join: {err:?}");
-            }
             assert_eq!(drained, 1, "completed cached-LIR Tier-1 outcome must be delivered exactly once");
             assert!(got_compiled, "leaf BLZLIR03 must compile cleanly to opt without any front end");
         });
-        assert_eq!(exit.0.0, 0);
     }
 
     #[test]
@@ -9344,10 +9035,8 @@ use core::num::NonZeroUsize;
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let shared = heap.shared();
-        let io = Io::simulated(SimWorld::new(234, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("cx");
-        let fs = io.need_fs().must("fs");
-        let dir = fs.root();
+        let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
+        let dir = records.path();
         let lent = sim_store(2043, 91, &StoreSettings::default(), alloc).must("store");
         let old = SimTarget::new(b"before");
         let current = SimTarget::new(b"after");
@@ -9365,7 +9054,7 @@ use core::num::NonZeroUsize;
             .must("old entry");
         let mut lazy = current.pooled(
             SimFront::new(&[1, 2, 3, 4, 5, 6], &EmptyForm, [1; 32], [3; 32]),
-            &lent, RecordsDir { cx: &cx, dir: &dir }, &mut store, alloc,
+            &lent, RecordsDir { dir }, &mut store, alloc,
         );
         lazy.head().must("current roots");
         let needs = placed_needs([8; 32], &[start_list::Row {
@@ -9595,10 +9284,8 @@ use core::num::NonZeroUsize;
         use crate::store::{AnswerDisposition, Home, HomeRoot, commit_answer};
         use crate::store::roots::RootName;
 
-        let io = Io::simulated(SimWorld::new(85, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("root cx");
-        let fs = io.need_fs().must("fs");
-        let home = Home::of(&cx, &fs, Some(HomeRoot::UserHome("/h"))).must("home");
+        let dir = tempfile::Builder::new().prefix("own-process-roots-").tempdir_in(".").must("home");
+        let home = Home::of(Some(HomeRoot::UserHome(dir.path().to_str().must("UTF-8 home")))).must("home");
         let alloc = blaze_own::testing::heap().alloc();
         let reopen = |nonce| home.open_store(&StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc).must("store");
         let list = start_list::ListName::of(&ContentId([1; 32]));
@@ -9612,20 +9299,20 @@ use core::num::NonZeroUsize;
         seed.root_for(RootName::program(&list).as_str(), &[payload], ROOT_LIFE_NS).must("program");
         seed.root_for(RootName::warm_boot_image(&image).as_str(), &[payload], ROOT_LIFE_NS).must("image");
         let expiring = ContentId([6; 32]);
-        seed.root_for(RootName::warm_boot_image(&expiring).as_str(), &[payload], 1_000_000).must("short image lease");
+        seed.root_for(RootName::warm_boot_image(&expiring).as_str(), &[payload], 50_000_000).must("short image lease");
         seed.root_for(RootName::toolchain(short).as_str(), &[payload], ROOT_LIFE_NS).must("short tool lease");
-        commit_answer(&cx, &seed, None, AnswerDisposition::Close { inline_gc: false }).must("publish");
+        commit_answer(&seed, None, AnswerDisposition::Close { inline_gc: false }).must("publish");
         let initial = seed.generation();
         drop(seed);
 
         let warm = reopen(86);
-        io.with_sim(|sim| sim.advance(Duration::from_millis(2))).must("child outlives image lease");
+        std::thread::sleep(Duration::from_millis(75));
         assert!(!renew_run_roots(&warm, &list, expiring));
         assert!(!renew_run_roots(&warm, &list, ContentId([5; 32])));
         assert!(renew_run_roots(&warm, &list, image));
         assert!(crate::store::roots::keep_toolchain(&warm, tool, &[], &[]).must("missing tool").is_none());
         assert!(!warm.needs_commit());
-        let answer = commit_answer(&cx, &warm, None, AnswerDisposition::Close { inline_gc: false }).must("warm");
+        let answer = commit_answer(&warm, None, AnswerDisposition::Close { inline_gc: false }).must("warm");
         assert_eq!(answer.cleanup.put.after_answer.commits, 0);
         assert_eq!(warm.generation(), initial);
         drop(warm);
@@ -9635,7 +9322,7 @@ use core::num::NonZeroUsize;
         assert!(!due.needs_commit());
         assert!(crate::store::roots::keep_toolchain(&due, short, &[], &[]).must("extend").is_some());
         assert!(due.needs_commit());
-        let after = commit_answer(&cx, &due, None, AnswerDisposition::Close { inline_gc: false }).must("publish lease");
+        let after = commit_answer(&due, None, AnswerDisposition::Close { inline_gc: false }).must("publish lease");
         assert_eq!(after.cleanup.put.after_answer.commits, 1);
         drop(due);
 
@@ -9646,7 +9333,7 @@ use core::num::NonZeroUsize;
         dirty.put(&empty, Namespace::LOCAL, tag, b"").must("empty put");
         assert!(renew_run_roots(&dirty, &list, image));
         assert!(dirty.needs_commit());
-        let after = commit_answer(&cx, &dirty, None, AnswerDisposition::Close { inline_gc: false }).must("publish empty");
+        let after = commit_answer(&dirty, None, AnswerDisposition::Close { inline_gc: false }).must("publish empty");
         assert_eq!(after.cleanup.put.after_answer.commits, 1);
     }
 

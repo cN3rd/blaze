@@ -4,24 +4,25 @@
 //! bodies lowering their own heads. A child of main.rs's tests: its helpers are theirs, and
 //! engine_check_tests.rs's are named from there.
 
-use super::{Io, Limits, SimWorld, engine_check, stdout, write};
+use super::{engine_check, write};
+use super::engine_check_tests::TestWorld;
 
 use super::engine_check_tests::{engine_from, engine_opts, entries, error_lines, opts, placed_ids, three_crates};
 use crate::engine_seeds::HeadsFrom;
 
 /// What `engine-check` listed and its counts, the bodies taking their heads `from` (rule 78's
 /// seam, engine_seeds.rs `HeadsFrom`).
-fn engine_heads_from(io: &Io, workers: u32, fresh: bool, from: HeadsFrom) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
-    let mut opts = opts(io, workers, fresh);
+fn engine_heads_from(world: &TestWorld, workers: u32, fresh: bool, from: HeadsFrom) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
+    let mut opts = opts(world, workers, fresh);
     opts.heads_from = from;
-    engine_opts(io, opts)
+    engine_opts(world, opts)
 }
 
 /// [`engine_heads_from`] with what it printed.
-fn printed_heads_from(io: &Io, workers: u32, fresh: bool, from: HeadsFrom) -> (std::vec::Vec<(std::string::String, std::string::String)>, std::string::String, engine_check::Checked) {
-    let before = stdout(io).len();
-    let (ids, checked) = engine_heads_from(io, workers, fresh, from);
-    (ids, stdout(io).split_off(before), checked)
+fn printed_heads_from(world: &TestWorld, workers: u32, fresh: bool, from: HeadsFrom) -> (std::vec::Vec<(std::string::String, std::string::String)>, std::string::String, engine_check::Checked) {
+    let before = world.stdout().len();
+    let (ids, checked) = engine_heads_from(world, workers, fresh, from);
+    (ids, world.stdout().split_off(before), checked)
 }
 
 /// The request's frozen heads as the profile says them (engine_seeds.rs `profile`).
@@ -32,17 +33,17 @@ pub(super) fn seeds_line(checked: &engine_check::Checked) -> std::string::String
 }
 
 /// A frame for a test's few lines of text (leaked, as `opts` leaks its request frame).
-fn cx_frame_for_text() -> &'static bstd::mem::Frame {
-    std::boxed::Box::leak(std::boxed::Box::new(bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("a text frame")))
+fn cx_frame_for_text() -> &'static blaze_mem::Frame {
+    std::boxed::Box::leak(std::boxed::Box::new(blaze_mem::Frame::with_reserve(1 << 20, blaze_mem::Tag::Other).expect("a text frame")))
 }
 
 /// [`three_crates`] whose bodies read the toolchain's heads too (blaze-world fixture.rs `CORE`:
 /// `FixtureCell`, its constructor and its inherent `get` in `b`; `fixture_one` in `c`):
 /// dependency heads, which no head task of the request freezes.
-fn three_crates_reading_core(io: &Io) {
-    three_crates(io);
-    write(io, "b/src/lib.rs", "pub fn g() -> u8 {\n    ::core::FixtureCell(a::f() + a::m::k()).get()\n}\n");
-    write(io, "c/src/lib.rs", C_READING_CORE);
+fn three_crates_reading_core(world: &TestWorld) {
+    three_crates(world);
+    write(world.root(), "b/src/lib.rs", "pub fn g() -> u8 {\n    ::core::FixtureCell(a::f() + a::m::k()).get()\n}\n");
+    write(world.root(), "c/src/lib.rs", C_READING_CORE);
 }
 
 /// `c`'s body in [`three_crates_reading_core`]: it reads one dependency head, `fixture_one`'s.
@@ -59,9 +60,9 @@ const C_EDITED: &str = "pub fn h() -> u8 {\n    b::g() + ::core::fixture_one() +
 /// run seeds no body, so the counters count the seam, not the run.
 #[test]
 fn engine_check_checks_bodies_from_frozen_heads() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    three_crates(&io);
-    let (ids, text, frozen) = printed_heads_from(&io, 2, true, HeadsFrom::Frozen);
+    let world = TestWorld::new();
+    three_crates(&world);
+    let (ids, text, frozen) = printed_heads_from(&world, 2, true, HeadsFrom::Frozen);
     println!("frozen: {}\n{}", entries(&frozen), seeds_line(&frozen));
     let bodies = frozen.stages[blaze_engine::Stage::Bodies.index()].entered;
     assert!(bodies > 0, "bodies were entered: {}", entries(&frozen));
@@ -76,7 +77,7 @@ fn engine_check_checks_bodies_from_frozen_heads() {
     // three a body calls across crates (`a::f`, `a::m::k`, `b::g`) taken from the table.
     assert_eq!(seeds.not_put.member, 0, "no member head frozen at a seed:\n{}", seeds_line(&frozen));
     assert!(seeds.taken >= 3, "the member heads the bodies call taken from the table:\n{}", seeds_line(&frozen));
-    let (lowered_ids, lowered_text, lowered) = printed_heads_from(&io, 2, true, HeadsFrom::Lowered);
+    let (lowered_ids, lowered_text, lowered) = printed_heads_from(&world, 2, true, HeadsFrom::Lowered);
     println!("lowered: {}\n{}", entries(&lowered), seeds_line(&lowered));
     assert_eq!(lowered.seeds.bodies.seeded, 0, "CONTROL: the lowered run seeds no body");
     assert_eq!(lowered.stages[blaze_engine::Stage::Bodies.index()].entered, bodies, "both runs entered the same bodies");
@@ -91,17 +92,17 @@ fn engine_check_checks_bodies_from_frozen_heads() {
 /// the first request found none (the store held none) and froze at least one.
 #[test]
 fn a_dependency_head_is_frozen_once_a_machine() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    three_crates_reading_core(&io);
-    let (_, first) = engine_from(&io, 2, false);
+    let world = TestWorld::new();
+    three_crates_reading_core(&world);
+    let (_, first) = engine_from(&world, 2, false);
     println!("first: {}\n{}", entries(&first), seeds_line(&first));
     assert_eq!(first.seeds.bodies.refused, 0, "no body refused at a seed: {:?}", first.bodies.0);
     assert_eq!(first.seeds.found, 0, "CONTROL: an empty store holds no dependency head:\n{}", seeds_line(&first));
     assert_eq!(first.seeds.not_put.member, 0, "no member head frozen at a seed:\n{}", seeds_line(&first));
     assert!(first.seeds.read > 0, "the bodies read toolchain heads:\n{}", seeds_line(&first));
     assert!(first.seeds.frozen > 0 && first.seeds.put == first.seeds.frozen, "each dependency head was frozen and put:\n{}", seeds_line(&first));
-    write(&io, "c/src/lib.rs", C_EDITED);
-    let (_, second) = engine_from(&io, 2, false);
+    write(world.root(), "c/src/lib.rs", C_EDITED);
+    let (_, second) = engine_from(&world, 2, false);
     println!("second: {}\n{}", entries(&second), seeds_line(&second));
     assert!(second.stages[blaze_engine::Stage::Bodies.index()].entered >= 1, "the edited body entered: {}", entries(&second));
     assert_eq!(second.seeds.bodies.refused, 0, "no body refused at a seed: {:?}", second.bodies.0);
@@ -118,14 +119,14 @@ fn a_dependency_head_is_frozen_once_a_machine() {
 /// read every listed record would read more than one.
 #[test]
 fn a_request_reads_only_the_dependency_heads_its_bodies_ask() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    three_crates_reading_core(&io);
-    let (_, first) = engine_from(&io, 2, false);
+    let world = TestWorld::new();
+    three_crates_reading_core(&world);
+    let (_, first) = engine_from(&world, 2, false);
     println!("first: {}\n{}", entries(&first), seeds_line(&first));
     assert_eq!(first.seeds.bodies.refused, 0, "no body refused at a seed: {:?}", first.bodies.0);
     assert!(first.seeds.put > 1, "CONTROL: the first request put more than one dependency head:\n{}", seeds_line(&first));
-    write(&io, "c/src/lib.rs", C_EDITED);
-    let (_, second) = engine_from(&io, 2, false);
+    write(world.root(), "c/src/lib.rs", C_EDITED);
+    let (_, second) = engine_from(&world, 2, false);
     println!("second: {}\n{}", entries(&second), seeds_line(&second));
     // D191: `c::h` is held by `c`'s library and its test build, a row each; the head record
     // both rows ask is still read once (the request's table, rule 77).
@@ -145,9 +146,9 @@ fn a_request_reads_only_the_dependency_heads_its_bodies_ask() {
 fn frozen_heads_are_equal_bytes_on_any_worker_count() {
     let mut got = std::vec::Vec::new();
     for workers in [1u32, 8] {
-        let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-        three_crates_reading_core(&io);
-        let (_, checked) = engine_from(&io, workers, true);
+        let world = TestWorld::new();
+        three_crates_reading_core(&world);
+        let (_, checked) = engine_from(&world, workers, true);
         let seeds = checked.seeds;
         println!("{workers} worker(s): {}\n{}", entries(&checked), seeds_line(&checked));
         assert_eq!(seeds.bodies.refused, 0, "{workers} worker(s): no body refused at a seed: {:?}", checked.bodies.0);

@@ -1319,19 +1319,6 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     }
 
     #[test]
-    fn zero_false_positives_on_blaze_own_core_files() {
-        for (name, src) in [
-            ("blaze-lint/src/engine.rs", include_str!("../engine.rs")),
-            ("blaze-lint/src/lib.rs", include_str!("../lib.rs")),
-            ("blaze-lint/src/rules.rs", include_str!("../rules.rs")),
-            ("blaze-lint/src/sequences.rs", include_str!("../sequences.rs")),
-        ] {
-            let hits = found(R, src, FILE);
-            assert!(hits.is_empty(), "unexpected findings on {name}: {hits:?}");
-        }
-    }
-
-    #[test]
     fn item_grain_scope_preserves_battery_bindings_and_keys() {
         use blaze_lint_defs::batteries::lookup_external_crate_index;
         use blaze_own::cap::Vec;

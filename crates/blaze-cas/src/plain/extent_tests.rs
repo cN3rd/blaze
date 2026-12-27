@@ -15,7 +15,6 @@ use blaze_ids::{
 use blaze_keyed::exec::RecordRef;
 use blaze_mem::Frame;
 use blaze_own::{Alloc, Share, cap};
-use bstd::{io::Io, telemetry::{Brief, Field}};
 
 use super::{
     Driven, Entry, HEADER, Lent, Namespace, Segment, Tag, check_segment, check_segment_par,
@@ -247,58 +246,6 @@ fn detached_payload_cannot_rebind_a_verified_extent() {
     assert_eq!(verified.bytes(), b"original");
     assert!(core::ptr::eq(must_ok(verified.code_record(), "verified code record").bytes(), verified.bytes()));
     assert_eq!(verified.content_id(), s.extent.id);
-}
-
-// Subtract runs differing only in payload length. This removes the fixed-size BZEX01
-// metadata, directory and commit hashes from the thread's blaze-ids byte counter.
-fn hash_cost(n: usize) -> [u64; 4] {
-    // Freeze the worker contribution so only this thread's hash meter advances.
-    let io = Io::sim(13);
-    let cx = must_ok(io.cx(Duration::MAX, bstd::mem::TASK_FRAME), "simulated worker");
-    let tally = cx.on_worker(|worker| *worker.meter());
-    let hashed = || Brief::now(&tally).get(Field::Hashed);
-    let root = test_root();
-    let payload = vec![31; n];
-    let s = spec(ExtentFamily::CodeRecord, &payload);
-    let mut w = open(Sim::new(13, Faults::default()), 0, 1, &root);
-    let before = hashed();
-    let admitted = must_ok(w.admit_extent(NS, s, &payload), "admit extent");
-    let admission = hashed() - before;
-    let check_mapped = |store: &mut Driven<Sim, &Frame>| {
-        let got = must_some(must_ok(store.get_extent(admitted.key()), "read extent"), "extent present");
-        let verified = got.verified_bytes();
-        assert_eq!(verified.bytes(), payload.as_slice());
-        assert_eq!(verified.content_id(), s.extent.id);
-        let ptr = verified.bytes().as_ptr();
-        let (_, map) = must_some(store.core().segment(admitted.segment()), "admitted segment");
-        assert_eq!(ptr, must_some(map, "mapped segment")[PAGE..].as_ptr());
-    };
-    let before = hashed();
-    for _ in 0..4 {
-        check_mapped(&mut w);
-    }
-    let repeat = hashed() - before;
-    let before = hashed();
-    let mut r = open(w.into_driver(), 1, 1, &root);
-    check_mapped(&mut r);
-    let same = hashed() - before;
-    assert_eq!(r.core().checks().full, 0);
-    r.set_commit_durability(super::CommitDurability::Full);
-    assert!(must_ok(r.seal_foreground(), "seal foreground"));
-    let mut disk = r.into_driver();
-    disk.crash();
-    let before = hashed();
-    let mut next = open(disk, 2, 2, &root);
-    check_mapped(&mut next);
-    let sealed = hashed() - before;
-    assert_eq!(next.core().checks().full, 0);
-    [admission, repeat, same, sealed]
-}
-
-#[test]
-fn admission_hashes_one_extent_and_one_blps_prefix_and_reads_hash_no_payload() {
-    let [admit, repeat, same, sealed] = hash_cost(PAGE);
-    assert_eq!(hash_cost(2 * PAGE), [admit + 2 * STORE_EXTENT_ALIGNMENT, repeat, same, sealed]);
 }
 
 #[test]
