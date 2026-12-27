@@ -1,6 +1,6 @@
 [package]
 name = "blaze-sim"
-description = "blaze's own test engine and simulation kit (docs/plan/design/sim.md): a case is a function of one tape of labelled, bounded choices where 0 is calm; the tape, the search that shrinks a failing tape and replays it, the driver, and what every simulation shared (answers in flight, planted-bug controls)"
+description = "Seeded property checks and planted-bug controls over labelled, bounded choices"
 publish = false
 
 version.workspace = true
@@ -13,16 +13,12 @@ repository.workspace = true
 [lib]
 doctest = false
 
-[features]
-# test.md "End state: the search itself" (D95): edge values first and the shapes of lists; off until the harvest.
-edge-first = []
-
 [dependencies]
 # `Vec`, `Arc`, `String<A>` and `Alloc`: the engine's buffers, a drawn name and the observe block's
 # lines; `testing` for `testing::TestHeap`, the test root the engine's own buffers live in (`Root`,
 # lib.rs). It turns on blaze-own's `std` feature too.
 blaze-own = { workspace = true, features = ["testing"] }
-# `SplitMix64`: a seeded tape is its stream.
+# `SplitMix64`: deterministic choices for a given seed.
 rand_xoshiro.workspace = true
 blaze-int.workspace = true
 # `Put` and `Show`: `broke!`'s parts and `Broke`'s person's form, with no `core::fmt`. A cycle

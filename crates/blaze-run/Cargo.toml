@@ -13,11 +13,6 @@ repository.workspace = true
 [lib]
 doctest = false
 
-[features]
-# `property`: the parent's machine over a tape-search test's case board (`blaze-sim::board` +
-# `shrink::Shrinker`). Off by default so production builds do not pull `blaze-sim` + `blaze-own/testing`.
-property-sim = ["dep:blaze-sim"]
-
 # The crate's small types (keys, record handles, slots, threads) are its own until the crates
 # that own them are built on the new item layer; lib.rs says which each becomes.
 [dependencies]
@@ -38,10 +33,6 @@ const-hex.workspace = true
 # `wire` and `zygote`: a test report's digest (a torn report is refused) and the digest of a
 # test's whole output; `child`: an outside read's name.
 blake3.workspace = true
-# `property`: the parent's machine over a tape-search test's case board (`board::Board`) and
-# blaze-sim's sans-IO `shrink::Shrinker`, run in the parent (test.md, A, "The case board").
-blaze-sim = { workspace = true, optional = true }
-
 [dev-dependencies]
 # `check` and `control`: every machine's simulation and its planted-bug controls.
 blaze-sim.workspace = true

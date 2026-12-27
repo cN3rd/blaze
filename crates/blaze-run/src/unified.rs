@@ -198,23 +198,6 @@ impl UnifiedSimRun {
         UnifiedSimEvidence { run: self, outcome }
     }
 
-    /// Check the simulator's per-variant counters before discarding the report.
-    /// Repeated injections of one variant cannot stand in for another.
-    #[cfg(any(test, feature = "property-sim"))]
-    pub fn complete_with_report<const N: usize>(
-        self,
-        report: &blaze_sim::UnifiedSimReport<N>,
-    ) -> UnifiedSimEvidence {
-        let summary = UnifiedSimSummary {
-            error_union_variants: report.plan.error_union_variants(),
-            shrink_runs: report.plan.shrink_runs(),
-            require_full_recovery: report.plan.require_full_recovery(),
-            passed: report.passed(),
-            all_variants_injected: N == report.plan.error_union_variants() && report.coverage.is_complete(),
-            all_variants_recovered: report.coverage.all_recovered(),
-        };
-        self.complete_with_summary(summary)
-    }
 }
 
 impl UnifiedSimEvidence {

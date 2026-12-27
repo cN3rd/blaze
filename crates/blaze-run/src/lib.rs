@@ -47,8 +47,6 @@ pub mod parent;
 pub mod pgo_warmup;
 pub mod plan;
 pub mod postings;
-#[cfg(any(test, feature = "property-sim"))]
-pub mod property;
 pub mod registry;
 pub mod report;
 pub mod result;

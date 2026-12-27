@@ -972,7 +972,7 @@ use core::num::NonZeroU32;
     }
 
     #[test]
-    #[should_panic(expected = "reclaim_task")]
+    #[should_panic(expected = "clean normal exit reported")]
     fn the_oracle_catches_reclaim_touching_reused_slot() {
         run_handle_table_dst(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck);
     }

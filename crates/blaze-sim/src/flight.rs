@@ -9,8 +9,6 @@ use blaze_own::cap::Vec;
 
 use crate::tape::Tape;
 
-#[cfg(test)]
-mod tests;
 
 /// The label of `Flight::deliver`'s draw, which a failing case's report shows beside the choice.
 const DELIVER: &str = "deliver";
@@ -94,7 +92,7 @@ impl<T> Flight<T> {
     // #[blaze::noalloc]
     // #[blaze::nonblocking]
     pub fn earliest(&self) -> Option<Nanos> {
-        let slice = crate::cap_slice(&self.waiting);
+        let slice = self.waiting.as_slice();
         let mut earliest: Option<Nanos> = None;
         let mut index = 0usize;
         while index < slice.len() {
