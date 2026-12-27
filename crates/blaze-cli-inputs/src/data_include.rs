@@ -43,12 +43,10 @@
 //! off reads nothing and reports nothing, as rustc's. The same seam as a module found at both
 //! its places (work.rs `MODULE_AT_BOTH`): the file's situation is its record.
 
-use blaze_own::cap::VecCompat;
+use alloc::vec::Vec;
 use blaze_drive::record::DATA_FILE;
 use blaze_ids::ContentId;
-use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_tool_rt::guarded::Scratch;
-use blaze_mem::Frame;
+use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 
 /// One literal data include of a file's text: the literal as written (`"../a.json"`,
 /// `r#"x.bin"#`) and the byte where the call's macro name starts (the part's place).
@@ -75,14 +73,14 @@ enum At<'t> {
 
 /// Each literal `include_str!` / `include_bytes!` / `include!` call of `text`, in text order
 /// (an item-position `include!` too: the caller skips a file it already lists as a module).
-/// Comments and string contents are tokens of their own (blaze-lex, rustc_lexer's tokens), so
+/// Comments and string contents are tokens of their own, so
 /// a call written inside a comment or a string is not listed. One pass, no recursion.
-pub fn data_includes<'t, 'f>(text: &'t str, frame: &'f Frame) -> Result<Scratch<DataInclude<'t>>, &'static str> {
+pub fn data_includes(text: &str) -> Result<Vec<DataInclude<'_>>, &'static str> {
     u32::try_from(text.len()).map_err(|_| "include source exceeds 32-bit offsets")?;
-    let mut found = { let alloc = frame.arena().alloc(); Scratch::new(alloc) };
+    let mut found = Vec::new();
     let mut at = At::Idle;
     let mut end = 0u32;
-    for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for token in tokenize(text, FrontmatterAllowed::No) {
         let start = end;
         end = end.checked_add(token.len).ok_or("include token offset overflow")?;
         let kind = token.kind;
@@ -100,9 +98,7 @@ pub fn data_includes<'t, 'f>(text: &'t str, frame: &'f Frame) -> Result<Scratch<
             }
             (At::Literal { place, close, literal }, TokenKind::Comma) => At::Comma { place, close, literal },
             (At::Literal { place, close, literal } | At::Comma { place, close, literal }, closing) if closing == close => {
-                { 
-                    found.push(DataInclude { literal, place });
-                }
+                found.push(DataInclude { literal, place });
                 At::Idle
             }
             // Anything else ends the call being read; the token may start the next one.
@@ -157,13 +153,10 @@ pub fn is_data(edition: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use blaze_mem::{Frame, Tag};
-
     use super::{DATA_FILE, absent_out, data_includes, data_out, is_data};
 
     fn listed(text: &str) -> alloc::vec::Vec<(alloc::string::String, u32)> {
-        let frame = Frame::with_reserve(1 << 16, Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
-        data_includes(text, &frame)
+        data_includes(text)
             .unwrap_or_else(|e| panic!("scan data includes: {e}"))
             .iter()
             .map(|found| (alloc::string::String::from(found.literal), found.place))
@@ -191,6 +184,7 @@ mod tests {
             "// include_str!(\"commented.json\")\n",
             "const S: &str = \"include_str!(\\\"quoted.json\\\")\";\n",
             "const C: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/x\"));\n",
+            "const INVALID: &str = include_str!(\"file\"suffix);\n",
             "macro_rules! m { ($p:expr) => { include_str!($p) }; }\n",
             "const D: &[u8] = include_bytes!{\"d.bin\"};\n",
             "const E: &str = core::r#include_str!(\"e.txt\");\n",

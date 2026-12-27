@@ -5,8 +5,6 @@
 //! reader of the crates opens the list (D114 rule 1, the coordinator's ruling 2026-11-16
 //! 21:1x), and a reader of the units takes [`Sections::graph`].
 
-#[cfg(any(test, feature = "test-support"))]
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_world::crate_list::{CrateList, ListError};
 
@@ -49,10 +47,10 @@ impl core::fmt::Display for PayloadError {
     }
 }
 
-/// `graph` then `list` then the trailer, into `alloc` (the producer seals its record in place:
+/// `graph` then `list` then the trailer (the producer seals its record in place:
 /// [`seal`]).
 #[cfg(any(test, feature = "test-support"))]
-pub fn join<'a>(graph: &[u8], list: &[u8], alloc: Alloc<'a>) -> Vec<u8> {
+pub fn join(graph: &[u8], list: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(graph.len());
     out.extend_from_slice(graph);
     let sealed = seal(&mut out, list);
@@ -119,10 +117,7 @@ mod tests {
     #[test]
     fn a_payload_reads_back_its_graph_and_list() {
         let (graph, list) = (b"graph bytes".as_slice(), b"list".as_slice());
-        // The test's one frame, made at its top: its memory is the OS's, not the global heap.
-        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
-        let erased = blaze_own::Erased::new(&frame);
-        let joined = join(graph, list, erased.handle());
+        let joined = join(graph, list);
         let read = sections(&joined).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!((read.graph, read.list), (graph, list));
         let Err(older) = sections(graph) else { panic!("the older form was accepted") };
@@ -134,9 +129,7 @@ mod tests {
     #[test]
     fn rejects_previous_magic() {
         let (graph, list) = (b"graph bytes".as_slice(), b"list".as_slice());
-        let frame = blaze_mem::Frame::with_reserve(1 << 16, blaze_mem::Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
-        let erased = blaze_own::Erased::new(&frame);
-        let mut joined = join(graph, list, erased.handle());
+        let mut joined = join(graph, list);
         assert!(sections(&joined).is_ok(), "control: current BZG3 payload opens");
 
         let mark_at = joined.len() - MAGIC.len();

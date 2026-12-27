@@ -1257,7 +1257,7 @@ pub(crate) fn outline_file<A: Allocator + Copy>(
             // `\n`, absolute, out of the checkout) is no part: the names' read of it is refused
             // by name (`Outside` by the expansion, or the drive's unlisted part), never quiet.
             let dir = path.rfind('/').map_or("", |at| &path[..at]);
-            let includes = match crate::data_include::data_includes(text, scratch) {
+            let includes = match crate::data_include::data_includes(text) {
                 Ok(includes) => includes,
                 Err(what) => {
                     return Ok(Err(Why::Refused { what, rule: "blaze-cli data_include.rs" }));

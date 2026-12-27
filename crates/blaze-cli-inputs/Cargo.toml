@@ -20,10 +20,10 @@ test-support = []
 blaze-drive.workspace = true
 blaze-ids.workspace = true
 blaze-surface.workspace = true
-blaze-tool-rt.workspace = true
 blaze-world.workspace = true
 blaze-zir.workspace = true
 parser.workspace = true
+rustc_lexer.workspace = true
 
 [dev-dependencies]
 

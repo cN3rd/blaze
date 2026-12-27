@@ -273,10 +273,10 @@ dependencies = [
  "blaze-drive",
  "blaze-ids",
  "blaze-surface",
- "blaze-tool-rt",
  "blaze-world",
  "blaze-zir",
  "parser",
+ "rustc_lexer",
 ]
 
 [[package]]

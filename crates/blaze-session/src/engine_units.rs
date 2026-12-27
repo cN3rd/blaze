@@ -1285,7 +1285,7 @@ mod tests {
     #[test]
     fn graph_cells_refuse_a_payload_without_a_crate_list() {
         let heap = blaze_own::testing::heap();
-        let payload = crate::graph_payload::join(b"graph", &[], heap.alloc());
+        let payload = crate::graph_payload::join(b"graph", &[]);
         let mut cells = blaze_engine::SVec::new_in(heap.shared());
         assert_eq!(crate_cells(&payload, ContentId([0; 32]), &mut cells), Err(PayloadError::Form("missing crate list")));
         assert!(cells.is_empty());
