@@ -1,5 +1,4 @@
-use super::{FeatureCfg, FeatureSources, LibFeatures, LibFeaturesOpts, Listed, ScanError, Vector};
-use blaze_own::Alloc;
+use super::{FeatureCfg, FeatureSources, LibFeatures, Listed, ScanError, Vector};
 
 struct Files(&'static [(&'static str, &'static str)]);
 
@@ -17,10 +16,10 @@ impl FeatureCfg for Disabled {
     }
 }
 
-fn listed<'a>(files: &'static [(&'static str, &'static str)], alloc: Alloc<'a>) -> Result<Listed<'static, 'a>, ScanError<'a>> {
-    let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
+fn listed(files: &'static [(&'static str, &'static str)]) -> Result<Listed<'static>, ScanError> {
+    let mut features = LibFeatures::new();
     features.scan_with::<Vector, _, _>(&Files(files), files[0].0, &Disabled)?;
-    Ok(features.listed(alloc))
+    Ok(features.listed())
 }
 
 #[test]
@@ -29,14 +28,13 @@ fn feature_lists_ignore_discovery_order_and_repeated_mentions() {
         macro_rules! a { () => { #[unstable(feature = "m")] fn f() {} } }"#;
     const B: &str = r#"#[stable(feature = "a")] struct A;
         macro_rules! b { () => { #[stable(feature = "z")] #[stable(feature = "m")] #[stable(feature = "b")] fn g() {} } }"#;
-    let alloc = blaze_own::testing::heap().alloc();
     for roots in [["/a.rs", "/b.rs"], ["/b.rs", "/a.rs"]] {
-        let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
+        let mut features = LibFeatures::new();
         let files = Files(&[("/a.rs", A), ("/b.rs", B)]);
         for root in roots {
             features.scan_with::<Vector, _, _>(&files, root, &Disabled).expect("scan feature declarations");
         }
-        let found = features.listed(alloc);
+        let found = features.listed();
         assert_eq!(found.declared.as_slice(), &["a", "z"]);
         assert_eq!(found.mentioned.as_slice(), &["b", "m"]);
     }
@@ -53,7 +51,7 @@ fn nested_includes_set_the_file_and_module_directories() {
         ("/src/sub/peer.rs", r#"#[stable(feature = "peer")] pub struct Peer;"#),
         ("/src/inline/sibling.rs", r#"#[stable(feature = "sibling")] pub struct Sibling;"#),
     ];
-    let found = listed(TREE, blaze_own::testing::heap().alloc()).expect("included modules");
+    let found = listed(TREE).expect("included modules");
     assert_eq!(found.declared.as_slice(), &["child", "extra", "peer", "sibling"]);
     assert_eq!(found.files, TREE.len());
 }
@@ -68,14 +66,13 @@ fn include_and_path_decode_rust_strings() {
         (r"/\x61.rs", r#"#[stable(feature = "raw")] pub struct Raw;"#),
         ("/b.rs", r#"#[stable(feature = "b")] pub struct B;"#),
     ];
-    let alloc = blaze_own::testing::heap().alloc();
-    let found = listed(TREE, alloc).expect("decoded paths");
+    let found = listed(TREE).expect("decoded paths");
     assert_eq!(found.declared.as_slice(), &["a", "b", "raw"]);
     assert_eq!(found.files, 5);
     const CRLF: &[(&str, &str)] = &[("/lib.rs", "include!(\"a\\\r\n\t.rs\");"), ("/a.rs", "")];
-    assert_eq!(listed(CRLF, alloc).expect("CRLF continuation").files, 2);
+    assert_eq!(listed(CRLF).expect("CRLF continuation").files, 2);
     const RAW: &[(&str, &str)] = &[("/lib.rs", "include!(r\"a\r\n.rs\");"), ("/a\n.rs", "")];
-    assert_eq!(listed(RAW, alloc).expect("raw CRLF").files, 2);
+    assert_eq!(listed(RAW).expect("raw CRLF").files, 2);
     for files in [
         &[("/lib.rs", "include!(r\"a\r.rs\");")],
         &[("/lib.rs", "include!(\"a\\\n\r.rs\");")],
@@ -85,32 +82,30 @@ fn include_and_path_decode_rust_strings() {
         &[("/lib.rs", r#"include!(br"a.rs");"#)],
         &[("/lib.rs", "include!(c\"a.rs\");")],
     ] {
-        assert!(matches!(listed(files, alloc), Err(ScanError::Unfollowed { .. })));
+        assert!(matches!(listed(files), Err(ScanError::Unfollowed { .. })));
     }
 }
 
 #[test]
 fn disabled_include_checks_groups_without_following_paths() {
-    let alloc = blaze_own::testing::heap().alloc();
     const OFF: &[(&str, &str)] = &[("/lib.rs", r#"#[cfg(off)] include!["a.rs"]; #[cfg(off)] include![concat!("a", ".rs")];"#)];
-    assert_eq!(listed(OFF, alloc).expect("disabled include").files, 1);
+    assert_eq!(listed(OFF).expect("disabled include").files, 1);
     for files in [
         &[("/lib.rs", r#"#[cfg(off)] include!["a.rs");"#)],
         &[("/lib.rs", r#"#[cfg(off)] include![concat!("a.rs"}];"#)],
     ] {
-        assert!(matches!(listed(files, alloc), Err(ScanError::Text { .. })));
+        assert!(matches!(listed(files), Err(ScanError::Text { .. })));
     }
 }
 
 #[test]
 fn include_rejects_mismatched_closers_before_reading_the_file() {
-    let alloc = blaze_own::testing::heap().alloc();
     for files in [
         &[("/lib.rs", r#"include!("a.rs"];"#)],
         &[("/lib.rs", r#"include!["a.rs"};"#)],
         &[("/lib.rs", r#"include!{"a.rs")"#)],
     ] {
-        assert!(matches!(listed(files, alloc), Err(ScanError::Text { at: 15, .. })));
+        assert!(matches!(listed(files), Err(ScanError::Text { at: 15, .. })));
     }
 }
 
@@ -135,10 +130,9 @@ fn borrowed_scanner_needs_only_source_text_and_predicates() {
             }
         }
     }
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scanner = LibFeatures::new(LibFeaturesOpts { alloc });
+    let mut scanner = LibFeatures::new();
     scanner.scan_with::<Vector, _, _>(&Fixture, "/lib.rs", &Fixture).expect("borrowed input");
-    let found = scanner.listed(alloc);
+    let found = scanner.listed();
     assert_eq!(found.declared.as_slice(), &["local"]);
     assert_eq!(found.files, 2);
 }
@@ -150,13 +144,12 @@ fn relative_sources_keep_unresolved_parents() {
         ("../../a.rs", r#"#[stable(feature = "a")] struct A;"#),
         ("/b.rs", r#"#[stable(feature = "b")] struct B;"#),
     ];
-    let found = listed(TREE, blaze_own::testing::heap().alloc()).expect("relative paths");
+    let found = listed(TREE).expect("relative paths");
     assert_eq!(found.declared.as_slice(), &["a", "b"]);
 }
 
 #[test]
 fn malformed_groups_cannot_end_the_scan_or_declare_features() {
-    let alloc = blaze_own::testing::heap().alloc();
     for files in [
         &[("/lib.rs", r#"} #[stable(feature = "hidden")] struct S;"#)],
         &[("/lib.rs", "mod incomplete {")],
@@ -175,13 +168,12 @@ fn malformed_groups_cannot_end_the_scan_or_declare_features() {
         &[("/lib.rs", r#"struct S(#[stable(feature = "orphan")], u8);"#)],
         &[("/lib.rs", r#"#[stable(feature = "a", feature = "b")] struct S;"#)],
     ] {
-        assert!(matches!(listed(files, alloc), Err(ScanError::Text { .. })));
+        assert!(matches!(listed(files), Err(ScanError::Text { .. })));
     }
 }
 
 #[test]
 fn stability_requires_a_borrowable_string_feature() {
-    let alloc = blaze_own::testing::heap().alloc();
     for files in [
         &[("/lib.rs", r#"#[unstable(feature = b"bad")] struct S;"#)],
         &[("/lib.rs", r#"#[unstable(feature = "bad"suffix)] struct S;"#)],
@@ -189,19 +181,18 @@ fn stability_requires_a_borrowable_string_feature() {
         &[("/lib.rs", r#"#[unstable(feature = "")] struct S;"#)],
         &[("/lib.rs", r#"#[unstable(issue = "none")] struct S;"#)],
     ] {
-        assert!(matches!(listed(files, alloc), Err(ScanError::Unfollowed { .. })));
+        assert!(matches!(listed(files), Err(ScanError::Unfollowed { .. })));
     }
     const VALID: &[(&str, &str)] = &[("/lib.rs", r#"#[unstable(issue = "none", feature = r"ok",)] struct S;"#)];
-    assert_eq!(listed(VALID, alloc).expect("raw feature").declared.as_slice(), &["ok"]);
+    assert_eq!(listed(VALID).expect("raw feature").declared.as_slice(), &["ok"]);
 }
 
 #[test]
 fn failed_attribute_does_not_retain_pending_features() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
+    let mut features = LibFeatures::new();
     let files = Files(&[("/bad.rs", r#"#[stable(feature = "lost")"#), ("/ok.rs", "")]);
     assert!(matches!(features.scan_with::<Vector, _, _>(&files, "/bad.rs", &Disabled), Err(ScanError::Text { .. })));
     assert!(features.pending.is_empty());
     features.scan_with::<Vector, _, _>(&files, "/ok.rs", &Disabled).expect("next scan");
-    assert!(features.listed(alloc).declared.as_slice().is_empty());
+    assert!(features.listed().declared.as_slice().is_empty());
 }

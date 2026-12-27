@@ -31,14 +31,10 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 
-use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData};
 
+use alloc::string::String;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-
-mod buffers;
-pub use buffers::{FeatureNames, GuardedString};
 
 /// One crate's text table. The listing borrows names from these texts.
 pub trait FeatureSources<'t> {
@@ -66,23 +62,23 @@ pub const STABILITY: &[&str] = &["rustc_const_stable", "rustc_const_unstable", "
 
 /// Why a crate's features were not listed: each names the file (its path as read) and the byte.
 #[derive(Debug, PartialEq)]
-pub enum ScanError<'a> {
+pub enum ScanError {
     /// A file a module, `#[path]` or `include!` names that the crate does not have.
-    Missing { path: GuardedString<'a> },
+    Missing { path: String },
     /// A cfg predicate [`FeatureCfg::eval`] does not read.
-    Cfg { file: GuardedString<'a>, at: usize },
+    Cfg { file: String, at: usize },
     /// Text that does not read as tokens: a comment, string or group that does not close.
-    Text { file: GuardedString<'a>, at: usize },
+    Text { file: String, at: usize },
     /// A form the walk does not follow and that could hide a module: a `mod x;` in a macro's
     /// tokens, a computed include, a malformed or non-borrowable feature name, or a `cfg_select!` arm not in braces.
-    Unfollowed { file: GuardedString<'a>, at: usize },
+    Unfollowed { file: String, at: usize },
     /// Nested past [`MOST_DEPTH`] or the smaller recursive item budget.
-    TooDeep { file: GuardedString<'a>, at: usize },
+    TooDeep { file: String, at: usize },
     /// More than [`MOST_FILES`] files.
     TooManyFiles,
 }
 
-impl fmt::Display for ScanError<'_> {
+impl fmt::Display for ScanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ScanError::Missing { path } => write!(f, "library features: the crate has no file `{path}`"),
@@ -95,14 +91,9 @@ impl fmt::Display for ScanError<'_> {
     }
 }
 
-/// [`LibFeatures::new`]'s options.
-pub struct LibFeaturesOpts<'a> {
-    pub alloc: Alloc<'a>,
-}
-
 /// The features read so far from one or more crates (the crates one compilation loads).
-pub struct LibFeatures<'t, 'a> {
-    alloc: Alloc<'a>,
+#[derive(Default)]
+pub struct LibFeatures<'t> {
     declared: Vec<&'t str>,
     mentioned: Vec<&'t str>,
     /// The current item's attributes' features, kept until its cfg is known.
@@ -110,49 +101,41 @@ pub struct LibFeatures<'t, 'a> {
     files: usize,
 }
 
-impl Drop for LibFeatures<'_, '_> {
-    fn drop(&mut self) {
-        { 
-            self.declared.clear(); self.declared.shrink_to_fit();
-            self.mentioned.clear(); self.mentioned.shrink_to_fit();
-            self.pending.clear(); self.pending.shrink_to_fit();
-        }
-    }
-}
-
 /// A listing: both lists sorted, each name once, no mentioned name declared.
 #[derive(Debug)]
 #[cfg_attr(test, derive(PartialEq))]
-pub struct Listed<'t, 'a> {
-    pub declared: FeatureNames<'t, 'a>,
-    pub mentioned: FeatureNames<'t, 'a>,
+pub struct Listed<'t> {
+    pub declared: Vec<&'t str>,
+    pub mentioned: Vec<&'t str>,
     /// The files read.
     pub files: usize,
 }
 
-impl<'t, 'a> LibFeatures<'t, 'a> {
-    pub fn new(opts: LibFeaturesOpts<'a>) -> LibFeatures<'t, 'a> {
-        let alloc = opts.alloc;
-        LibFeatures { declared: Vec::new(), mentioned: Vec::new(), pending: Vec::new(), alloc, files: 0 }
+impl<'t> LibFeatures<'t> {
+    pub fn new() -> LibFeatures<'t> {
+        Self::default()
     }
 
     /// Scan one crate from borrowed inputs, using `J` to cross comments and strings.
     pub fn scan_with<J: Jump, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized>(
         &mut self, texts: &T, root: &str, cfg: &C,
-    ) -> Result<(), ScanError<'a>> {
-        let alloc = self.alloc;
-        let mut walk = Walk { texts, cfg, out: self, alloc, jump: PhantomData::<J> };
-        let result = walk.file(joined(root, &[], alloc), None, 0);
+    ) -> Result<(), ScanError> {
+        let mut walk = Walk { texts, cfg, out: self, jump: PhantomData::<J> };
+        let result = walk.file(joined(root, &[]), None, 0);
         // A failed attribute parse must not retain unresolved names across scans.
         walk.out.pending.truncate(0);
         result
     }
 
-    /// What was read so far, as a listing in `alloc`.
-    pub fn listed(&self, alloc: Alloc<'a>) -> Listed<'t, 'a> {
-        let declared = FeatureNames::sorted(&self.declared, alloc);
-        let mut mentioned = FeatureNames::sorted(&self.mentioned, alloc);
-        mentioned.exclude(&declared);
+    /// What was read so far.
+    pub fn listed(&self) -> Listed<'t> {
+        let mut declared = self.declared.clone();
+        declared.sort_unstable();
+        declared.dedup();
+        let mut mentioned = self.mentioned.clone();
+        mentioned.sort_unstable();
+        mentioned.dedup();
+        mentioned.retain(|name| declared.binary_search(name).is_err());
         Listed { declared, mentioned, files: self.files }
     }
 }
@@ -177,8 +160,8 @@ fn parent(path: &str) -> &str {
 }
 
 /// Normalize source paths by text alone. An absolute component resets the base.
-fn joined<'a>(dir: &str, parts: &[&str], alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut path = GuardedString::new_in(alloc);
+fn joined(dir: &str, parts: &[&str]) -> String {
+    let mut path = String::new();
     for part in core::iter::once(dir).chain(parts.iter().copied()) {
         if part.starts_with('/') {
             path.clear();
@@ -210,13 +193,6 @@ struct Dirs<'a> {
     path_dir: &'a str,
     /// The file being read: for errors, and what `include!` is relative to.
     file: &'a str,
-}
-
-impl Dirs<'_> {
-    // Errors own their paths. Recursive walks borrow them.
-    fn file_in<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
-        GuardedString::from_str_in(self.file, alloc)
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -485,9 +461,9 @@ enum End {
 }
 
 /// What an item's attributes say besides the features (which go to `pending`).
-struct Attrs<'a> {
+struct Attrs {
     on: bool,
-    path: Option<GuardedString<'a>>,
+    path: Option<String>,
 }
 
 /// Whether the items go on.
@@ -497,20 +473,19 @@ enum Step {
     Close(usize, u8),
 }
 
-struct Walk<'w, 't, 'a, T: ?Sized, C: ?Sized, J: Jump> {
+struct Walk<'w, 't, T: ?Sized, C: ?Sized, J: Jump> {
     texts: &'w T,
     cfg: &'w C,
-    out: &'w mut LibFeatures<'t, 'a>,
-    alloc: Alloc<'a>,
+    out: &'w mut LibFeatures<'t>,
     jump: PhantomData<J>,
 }
 
-type R<'a, T> = Result<T, ScanError<'a>>;
+type R<T> = Result<T, ScanError>;
 
-impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump> Walk<'w, 't, 'a, T, C, J> {
+impl<'w, 't, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump> Walk<'w, 't, T, C, J> {
     /// Every file resets both bases to its own parent. Only a flat `mod x;` in
     /// `x.rs` overrides the directory for child modules with `x/`.
-    fn file(&mut self, file: GuardedString<'a>, child_dir: Option<&str>, depth: usize) -> R<'a, ()> {
+    fn file(&mut self, file: String, child_dir: Option<&str>, depth: usize) -> R<()> {
         if self.out.files >= MOST_FILES {
             return Err(ScanError::TooManyFiles);
         }
@@ -525,24 +500,24 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
         self.items(&mut lex, &Dirs { dir, path_dir, file: &file }, true, depth, false)
     }
 
-    fn next(&self, lex: &mut Lex<'t, J>, d: &Dirs<'_>) -> R<'a, Option<(usize, Tok<'t>)>> {
-        lex.next().map_err(|at| ScanError::Text { file: d.file_in(self.alloc), at })
+    fn next(&self, lex: &mut Lex<'t, J>, d: &Dirs<'_>) -> R<Option<(usize, Tok<'t>)>> {
+        lex.next().map_err(|at| ScanError::Text { file: String::from(d.file), at })
     }
 
-    fn want(&self, lex: &mut Lex<'t, J>, d: &Dirs<'_>) -> R<'a, (usize, Tok<'t>)> {
+    fn want(&self, lex: &mut Lex<'t, J>, d: &Dirs<'_>) -> R<(usize, Tok<'t>)> {
         match self.next(lex, d)? {
             Some(it) => Ok(it),
-            None => Err(ScanError::Text { file: d.file_in(self.alloc), at: lex.at }),
+            None => Err(ScanError::Text { file: String::from(d.file), at: lex.at }),
         }
     }
 
-    fn peek(&self, lex: &Lex<'t, J>, d: &Dirs<'_>) -> R<'a, Option<Tok<'t>>> {
+    fn peek(&self, lex: &Lex<'t, J>, d: &Dirs<'_>) -> R<Option<Tok<'t>>> {
         let mut l = *lex;
         Ok(self.next(&mut l, d)?.map(|(_, tok)| tok))
     }
 
     /// Consumes the next token when it is `tok`.
-    fn eat(&self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, tok: Tok<'t>) -> R<'a, bool> {
+    fn eat(&self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, tok: Tok<'t>) -> R<bool> {
         let mut l = *lex;
         if self.next(&mut l, d)?.map(|(_, t)| t) == Some(tok) {
             *lex = l;
@@ -551,16 +526,16 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
         Ok(false)
     }
 
-    fn deeper(&self, d: &Dirs<'_>, at: usize, depth: usize) -> R<'a, usize> {
+    fn deeper(&self, d: &Dirs<'_>, at: usize, depth: usize) -> R<usize> {
         if depth >= MOST_DEPTH {
-            return Err(ScanError::TooDeep { file: d.file_in(self.alloc), at });
+            return Err(ScanError::TooDeep { file: String::from(d.file), at });
         }
         Ok(depth + 1)
     }
 
     /// Past the group whose opener was just read, to its closer (returned: its byte). With
     /// `mention`, `feature = "x"` inside is a mention and `mod x;` is not followed.
-    fn group(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, delimiter: u8, mention: bool) -> R<'a, usize> {
+    fn group(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, delimiter: u8, mention: bool) -> R<usize> {
         let mut nested = [0u8; MOST_DEPTH];
         let mut depth = 0usize;
         let mut last = (Tok::Lit, Tok::Lit);
@@ -569,7 +544,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
             match tok {
                 Tok::Open(open) => {
                     let slot = nested.get_mut(depth)
-                        .ok_or_else(|| ScanError::TooDeep { file: d.file_in(self.alloc), at })?;
+                        .ok_or_else(|| ScanError::TooDeep { file: String::from(d.file), at })?;
                     *slot = open;
                     depth += 1;
                 }
@@ -580,14 +555,14 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                 Tok::Close(close) => {
                     depth -= 1;
                     let open = *nested.get(depth)
-                        .ok_or_else(|| ScanError::Text { file: d.file_in(self.alloc), at })?;
+                        .ok_or_else(|| ScanError::Text { file: String::from(d.file), at })?;
                     self.check_close(d, open, close, at)?;
                 }
                 Tok::Str(name) if mention && last == (Tok::Ident("feature"), Tok::Punct(b'=')) => {
-                    {  self.out.mentioned.push(name) }
+                    self.out.mentioned.push(name);
                 }
                 Tok::Punct(b';') if mention && matches!(last, (Tok::Ident("mod"), Tok::Ident(_))) => {
-                    return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
+                    return Err(ScanError::Unfollowed { file: String::from(d.file), at });
                 }
                 Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) => {}
             }
@@ -608,7 +583,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     }
 
     /// The rest of a meta item, past the `,` or the closer that ends it.
-    fn rest_of_meta(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>) -> R<'a, End> {
+    fn rest_of_meta(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>) -> R<End> {
         loop {
             let (at, tok) = self.want(lex, d)?;
             match tok {
@@ -623,7 +598,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     }
 
     /// One meta item of an attribute (after `#[`, or in `cfg_attr(..)` after its predicate).
-    fn meta(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, st: &mut Attrs<'a>) -> R<'a, End> {
+    fn meta(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, st: &mut Attrs) -> R<End> {
         let (at, token) = self.want(lex, d)?;
         let name = match token {
             Tok::Ident(name) => name,
@@ -651,12 +626,12 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                                 (_, Tok::Punct(b',')) => Ok(End::Comma),
                                 (at, Tok::Close(close)) => Ok(End::Close(at, close)),
                                 (extra, Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) | Tok::Open(_)) => {
-                                    Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: extra })
+                                    Err(ScanError::Unfollowed { file: String::from(d.file), at: extra })
                                 }
                             };
                         }
                         Tok::Ident(_) | Tok::Lit | Tok::Punct(_) | Tok::Open(_) | Tok::Close(_) => {
-                            return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
+                            return Err(ScanError::Unfollowed { file: String::from(d.file), at });
                         }
                     }
                 }
@@ -667,10 +642,10 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                     "cfg" => {
                         let close = self.group(lex, d, b'(', false)?;
                         let predicate = lex.text.get(open + 1..close)
-                            .ok_or_else(|| ScanError::Text { file: d.file_in(self.alloc), at: open })?;
+                            .ok_or_else(|| ScanError::Text { file: String::from(d.file), at: open })?;
                         match self.cfg.eval(predicate) {
                             Some(on) => st.on &= on,
-                            None => return Err(ScanError::Cfg { file: d.file_in(self.alloc), at: open }),
+                            None => return Err(ScanError::Cfg { file: String::from(d.file), at: open }),
                         }
                     }
                     "cfg_attr" => {
@@ -690,17 +665,17 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                                 Tok::Close(close) => {
                                     self.check_close(d, b'(', close, at)?;
                                     if !found {
-                                        return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: open });
+                                        return Err(ScanError::Unfollowed { file: String::from(d.file), at: open });
                                     }
                                     break;
                                 }
                                 Tok::Ident("feature") if at_key => {
                                     if found || !self.eat(lex, d, Tok::Punct(b'='))? {
-                                        return Err(ScanError::Text { file: d.file_in(self.alloc), at });
+                                        return Err(ScanError::Text { file: String::from(d.file), at });
                                     }
                                     let (start, value) = self.want(lex, d)?;
                                     let Tok::Str(feature) = value else {
-                                        return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: start });
+                                        return Err(ScanError::Unfollowed { file: String::from(d.file), at: start });
                                     };
                                     // Listed borrows names. Escaped spellings cannot be
                                     // returned decoded, and byte/C literals are not strings.
@@ -708,10 +683,10 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                                     if feature.is_empty() || !matches!(prefix, Some(b'"' | b'r')) || feature.contains('\\')
                                         || !matches!(self.peek(lex, d)?, Some(Tok::Punct(b',') | Tok::Close(_)))
                                     {
-                                        return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: start });
+                                        return Err(ScanError::Unfollowed { file: String::from(d.file), at: start });
                                     }
                                     found = true;
-                                    {  self.out.pending.push(feature) }
+                                    self.out.pending.push(feature);
                                 }
                                 Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) => {}
                             }
@@ -733,32 +708,32 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     }
 
     /// Leave the lexer at the first active attribute or skip the disabled list.
-    fn cfg_attr(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, open: usize) -> R<'a, bool> {
+    fn cfg_attr(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, open: usize) -> R<bool> {
         let comma = loop {
             let (at, tok) = self.want(lex, d)?;
             match tok {
                 Tok::Open(delimiter) => {
                     self.group(lex, d, delimiter, false)?;
                 }
-                Tok::Close(_) => return Err(ScanError::Text { file: d.file_in(self.alloc), at }),
+                Tok::Close(_) => return Err(ScanError::Text { file: String::from(d.file), at }),
                 Tok::Punct(b',') => break at,
                 Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) => {}
             }
         };
         let predicate = lex.text.get(open + 1..comma)
-            .ok_or_else(|| ScanError::Text { file: d.file_in(self.alloc), at: open })?;
+            .ok_or_else(|| ScanError::Text { file: String::from(d.file), at: open })?;
         match self.cfg.eval(predicate) {
             Some(true) => Ok(true),
             Some(false) => {
                 self.group(lex, d, b'(', false)?;
                 Ok(false)
             }
-            None => Err(ScanError::Cfg { file: d.file_in(self.alloc), at: open }),
+            None => Err(ScanError::Cfg { file: String::from(d.file), at: open }),
         }
     }
 
     /// The attributes `#[..]` (or, `inner`, `#![..]`) next, read into `st`.
-    fn attributes(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, inner: bool, st: &mut Attrs<'a>) -> R<'a, ()> {
+    fn attributes(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, inner: bool, st: &mut Attrs) -> R<()> {
         let before = lex.at;
         loop {
             let mut l = *lex;
@@ -780,7 +755,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                         depth = self.deeper(d, open, depth)?;
                         self.meta(lex, d, st)?
                     }
-                    End::Comma if depth == 0 => return Err(ScanError::Text { file: d.file_in(self.alloc), at }),
+                    End::Comma if depth == 0 => return Err(ScanError::Text { file: String::from(d.file), at }),
                     End::Comma => self.meta(lex, d, st)?,
                     End::Close(end, close) if depth == 0 => {
                         self.check_close(d, b'[', close, end)?;
@@ -798,15 +773,15 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
         if !inner && lex.at != before
             && matches!(self.peek(lex, d)?, None | Some(Tok::Close(_) | Tok::Punct(b',' | b';')))
         {
-            return Err(ScanError::Text { file: d.file_in(self.alloc), at: lex.at });
+            return Err(ScanError::Text { file: String::from(d.file), at: lex.at });
         }
         Ok(())
     }
 
     /// The items of a module or a block up to its closer (consumed) or the file's end.
-    fn items(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize, braced: bool) -> R<'a, ()> {
+    fn items(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize, braced: bool) -> R<()> {
         if depth > MOST_ITEM_DEPTH {
-            return Err(ScanError::TooDeep { file: d.file_in(self.alloc), at: lex.at });
+            return Err(ScanError::TooDeep { file: String::from(d.file), at: lex.at });
         }
         let mark = self.out.pending.len();
         let mut st = Attrs { on: true, path: None };
@@ -822,15 +797,15 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
             match self.item(lex, d, item_on, st.path.as_deref(), depth)? {
                 Step::More => {}
                 Step::End if !braced => return Ok(()),
-                Step::End => return Err(ScanError::Text { file: d.file_in(self.alloc), at: lex.at }),
+                Step::End => return Err(ScanError::Text { file: String::from(d.file), at: lex.at }),
                 Step::Close(at, close) if braced => return self.check_close(d, b'{', close, at),
-                Step::Close(at, _) => return Err(ScanError::Text { file: d.file_in(self.alloc), at }),
+                Step::Close(at, _) => return Err(ScanError::Text { file: String::from(d.file), at }),
             }
         }
     }
 
     /// One item, its attributes read.
-    fn item(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, path: Option<&str>, depth: usize) -> R<'a, Step> {
+    fn item(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, path: Option<&str>, depth: usize) -> R<Step> {
         let Some((mut at, mut tok)) = self.next(lex, d)? else { return Ok(Step::End) };
         loop {
             match tok {
@@ -870,7 +845,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
             Tok::Ident("mod") => {
                 let (start, token) = self.want(lex, d)?;
                 let Tok::Ident(name) = token else {
-                    return Err(ScanError::Text { file: d.file_in(self.alloc), at: start });
+                    return Err(ScanError::Text { file: String::from(d.file), at: start });
                 };
                 let (open, next) = self.want(lex, d)?;
                 match next {
@@ -882,8 +857,8 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                     }
                     Tok::Open(b'{') => {
                         let child = match path {
-                            Some(p) => joined(d.path_dir, &[p], self.alloc),
-                            None => joined(d.dir, &[name], self.alloc),
+                            Some(p) => joined(d.path_dir, &[p]),
+                            None => joined(d.dir, &[name]),
                         };
                         let dirs = Dirs { dir: &child, path_dir: &child, file: d.file };
                         let depth = self.deeper(d, open, depth)?;
@@ -891,7 +866,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                         Ok(Step::More)
                     }
                     Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) | Tok::Open(_) | Tok::Close(_) => {
-                        Err(ScanError::Text { file: d.file_in(self.alloc), at: open })
+                        Err(ScanError::Text { file: String::from(d.file), at: open })
                     }
                 }
             }
@@ -973,7 +948,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                 if name == "macro_rules" {
                     let (at, token) = self.want(lex, d)?;
                     if !matches!(token, Tok::Ident(_)) {
-                        return Err(ScanError::Text { file: d.file_in(self.alloc), at });
+                        return Err(ScanError::Text { file: String::from(d.file), at });
                     }
                 }
                 let (open, tok) = self.want(lex, d)?;
@@ -986,7 +961,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                         self.group(lex, d, delimiter, on)?;
                     }
                     (_, Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) | Tok::Close(_)) => {
-                        return Err(ScanError::Text { file: d.file_in(self.alloc), at: open });
+                        return Err(ScanError::Text { file: String::from(d.file), at: open });
                     }
                 }
                 self.eat(lex, d, Tok::Punct(b';'))?;
@@ -1002,7 +977,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
 
     /// The rest of an item of no body the walk reads: past its `;`, or past a `{..}` that ends
     /// it (`use a::{b, c}` leaves its `;` an empty item).
-    fn rest(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool) -> R<'a, Step> {
+    fn rest(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool) -> R<Step> {
         loop {
             let Some((open, tok)) = self.next(lex, d)? else { return Ok(Step::End) };
             match tok {
@@ -1021,7 +996,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     }
 
     /// Fields or variants up to the list's closer, each with its own attributes.
-    fn list(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize, mut delimiter: u8) -> R<'a, ()> {
+    fn list(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize, mut delimiter: u8) -> R<()> {
         let mut stack = [(false, false, 0u8); MOST_DEPTH];
         let mut sp = 0usize;
         let mut cur_on = on;
@@ -1042,7 +1017,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                         }
                         sp -= 1;
                         let &(prev_on, prev_elem, prev_delimiter) = stack.get(sp)
-                            .ok_or_else(|| ScanError::Text { file: d.file_in(self.alloc), at: open })?;
+                            .ok_or_else(|| ScanError::Text { file: String::from(d.file), at: open })?;
                         delimiter = prev_delimiter;
                         cur_on = prev_on;
                         element_on = prev_elem;
@@ -1052,7 +1027,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                     Tok::Open(next @ (b'{' | b'(')) => {
                         let next_depth = self.deeper(d, open, cur_depth)?;
                         let slot = stack.get_mut(sp)
-                            .ok_or_else(|| ScanError::TooDeep { file: d.file_in(self.alloc), at: open })?;
+                            .ok_or_else(|| ScanError::TooDeep { file: String::from(d.file), at: open })?;
                         *slot = (cur_on, element_on, delimiter);
                         delimiter = next;
                         sp += 1;
@@ -1071,7 +1046,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
 
     /// `cfg_select! { pred => { items } .. _ => { items } }` after its `{`: the first arm whose
     /// predicate holds.
-    fn cfg_select(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize) -> R<'a, ()> {
+    fn cfg_select(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize) -> R<()> {
         let mut chosen = false;
         loop {
             let (start, tok) = self.want(lex, d)?;
@@ -1090,23 +1065,23 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                     Tok::Open(delimiter) => {
                         self.group(lex, d, delimiter, false)?;
                     }
-                    Tok::Close(_) => return Err(ScanError::Text { file: d.file_in(self.alloc), at }),
+                    Tok::Close(_) => return Err(ScanError::Text { file: String::from(d.file), at }),
                     Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) => {}
                 }
                 (at, tok) = self.want(lex, d)?;
             };
             let predicate = lex.text.get(start..arrow)
-                .ok_or_else(|| ScanError::Text { file: d.file_in(self.alloc), at: start })?.trim();
+                .ok_or_else(|| ScanError::Text { file: String::from(d.file), at: start })?.trim();
             let holds = match predicate {
                 "_" => true,
                 predicate => match self.cfg.eval(predicate) {
                     Some(holds) => holds,
-                    None => return Err(ScanError::Cfg { file: d.file_in(self.alloc), at: start }),
+                    None => return Err(ScanError::Cfg { file: String::from(d.file), at: start }),
                 },
             };
             let (open, body) = self.want(lex, d)?;
             if body != Tok::Open(b'{') {
-                return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: open });
+                return Err(ScanError::Unfollowed { file: String::from(d.file), at: open });
             }
             if on && holds && !chosen {
                 chosen = true;
@@ -1122,14 +1097,14 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     /// `cfg_if! { if #[cfg(p)] { items } else if #[cfg(q)] { items } else { items } }` after its
     /// `{` (the cfg-if crate's grammar; std's `backtrace` and `sys` use it): in each chain, the
     /// first branch whose predicate holds. Any other shape could hide a module: `Unfollowed`.
-    fn cfg_if(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize) -> R<'a, ()> {
+    fn cfg_if(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize) -> R<()> {
         loop {
             let (at, tok) = self.want(lex, d)?;
             match tok {
                 Tok::Close(close) => return self.check_close(d, b'{', close, at),
                 Tok::Ident("if") => {}
                 Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) | Tok::Open(_) => {
-                    return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
+                    return Err(ScanError::Unfollowed { file: String::from(d.file), at });
                 }
             }
             let mut chosen = false;
@@ -1149,35 +1124,35 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     }
 
     /// A `cfg_if!` branch's `#[cfg(predicate)]`, read and evaluated.
-    fn cfg_if_predicate(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>) -> R<'a, bool> {
+    fn cfg_if_predicate(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>) -> R<bool> {
         for want in [Tok::Punct(b'#'), Tok::Open(b'['), Tok::Ident("cfg")] {
             let (at, got) = self.want(lex, d)?;
             if got != want {
-                return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
+                return Err(ScanError::Unfollowed { file: String::from(d.file), at });
             }
         }
         let (open, paren) = self.want(lex, d)?;
         if paren != Tok::Open(b'(') {
-            return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: open });
+            return Err(ScanError::Unfollowed { file: String::from(d.file), at: open });
         }
         let close = self.group(lex, d, b'(', false)?;
         let (end, bracket) = self.want(lex, d)?;
         if !matches!(bracket, Tok::Close(b']')) {
-            return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: end });
+            return Err(ScanError::Unfollowed { file: String::from(d.file), at: end });
         }
         let predicate = lex.text.get(open + 1..close)
-            .ok_or_else(|| ScanError::Text { file: d.file_in(self.alloc), at: open })?;
+            .ok_or_else(|| ScanError::Text { file: String::from(d.file), at: open })?;
         match self.cfg.eval(predicate.trim()) {
             Some(holds) => Ok(holds),
-            None => Err(ScanError::Cfg { file: d.file_in(self.alloc), at: open }),
+            None => Err(ScanError::Cfg { file: String::from(d.file), at: open }),
         }
     }
 
     /// A `cfg_if!` branch's `{ items }`: walked when `on`, else passed over.
-    fn cfg_if_branch(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize) -> R<'a, ()> {
+    fn cfg_if_branch(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, on: bool, depth: usize) -> R<()> {
         let (open, body) = self.want(lex, d)?;
         if body != Tok::Open(b'{') {
-            return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: open });
+            return Err(ScanError::Unfollowed { file: String::from(d.file), at: open });
         }
         if on {
             let depth = self.deeper(d, open, depth)?;
@@ -1188,63 +1163,62 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     }
 
     /// Decode the complete token so raw and cooked paths follow the expander's newline rules.
-    fn path_literal(&self, lex: &Lex<'t, J>, d: &Dirs<'_>, at: usize) -> R<'a, GuardedString<'a>> {
+    fn path_literal(&self, lex: &Lex<'t, J>, d: &Dirs<'_>, at: usize) -> R<String> {
         let token = lex.text.get(at..lex.at)
-            .ok_or_else(|| ScanError::Text { file: d.file_in(self.alloc), at })?;
+            .ok_or_else(|| ScanError::Text { file: String::from(d.file), at })?;
         let bytes = token.as_bytes();
         let has_bare_cr = bytes.iter().enumerate().any(|(i, &b)| b == b'\r' && bytes.get(i + 1) != Some(&b'\n'));
         if has_bare_cr {
-            return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
+            return Err(ScanError::Unfollowed { file: String::from(d.file), at });
         }
-        let mut path = GuardedString::new_in(self.alloc);
+        let mut path = String::new();
         if !blaze_expand::decode_str_literal(token, |ch| path.push(ch)) {
-            return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
+            return Err(ScanError::Unfollowed { file: String::from(d.file), at });
         }
         Ok(path)
     }
 
-    fn check_close(&self, d: &Dirs<'_>, open: u8, close: u8, at: usize) -> R<'a, ()> {
+    fn check_close(&self, d: &Dirs<'_>, open: u8, close: u8, at: usize) -> R<()> {
         if !matches!((open, close), (b'(', b')') | (b'[', b']') | (b'{', b'}')) {
-            return Err(ScanError::Text { file: d.file_in(self.alloc), at });
+            return Err(ScanError::Text { file: String::from(d.file), at });
         }
         Ok(())
     }
 
     /// `include!("file")` after its opener: relative to the containing source file,
     /// even inside an inline module.
-    fn include(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, open: usize, delimiter: u8, on: bool, depth: usize) -> R<'a, ()> {
+    fn include(&mut self, lex: &mut Lex<'t, J>, d: &Dirs<'_>, open: usize, delimiter: u8, on: bool, depth: usize) -> R<()> {
         if !on {
             // Disabled calls may have computed arguments. Only their groups must balance.
             return self.group(lex, d, delimiter, false).map(|_| ());
         }
         let (start, Tok::Str(_)) = self.want(lex, d)? else {
-            return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: open });
+            return Err(ScanError::Unfollowed { file: String::from(d.file), at: open });
         };
         let file = self.path_literal(lex, d, start)?;
         self.eat(lex, d, Tok::Punct(b','))?;
         let (at, tok) = self.want(lex, d)?;
         let Tok::Close(close) = tok else {
-            return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: open });
+            return Err(ScanError::Unfollowed { file: String::from(d.file), at: open });
         };
         self.check_close(d, delimiter, close, at)?;
         let depth = self.deeper(d, open, depth)?;
-        self.file(joined(parent(d.file), &[file.as_str()], self.alloc), None, depth)
+        self.file(joined(parent(d.file), &[file.as_str()]), None, depth)
     }
 
     /// `mod name;` (on, at `at`): its file, by `#[path]` or the Reference's rules.
-    fn file_mod(&mut self, d: &Dirs<'_>, name: &str, path: Option<&str>, at: usize, depth: usize) -> R<'a, ()> {
-        let alloc = self.alloc;
+    fn file_mod(&mut self, d: &Dirs<'_>, name: &str, path: Option<&str>, at: usize, depth: usize) -> R<()> {
         let depth = self.deeper(d, at, depth)?;
         if let Some(p) = path {
-            return self.file(joined(d.path_dir, &[p], alloc), None, depth);
+            return self.file(joined(d.path_dir, &[p]), None, depth);
         }
-        let sub = joined(d.dir, &[name], alloc);
+        let sub = joined(d.dir, &[name]);
         let mut flat_bl = sub.clone();
         flat_bl.push_str(".bl");
         let mut flat_rs = sub.clone();
         flat_rs.push_str(".rs");
-        let mod_bl = joined(&sub, &["mod.bl"], alloc);
-        let mod_rs = joined(&sub, &["mod.rs"], alloc);
+        let mod_bl = joined(&sub, &["mod.bl"]);
+        let mod_rs = joined(&sub, &["mod.rs"]);
         let exists = |path: &str| self.texts.read(path).is_some();
         match (exists(&flat_bl), exists(&flat_rs), exists(&mod_bl), exists(&mod_rs)) {
             (true, false, false, false) => self.file(flat_bl, Some(&sub), depth),
@@ -1255,7 +1229,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
             (true, true, _, _) | (_, _, true, true)
             | (true, false, true, false) | (true, false, false, true)
             | (false, true, true, false) => {
-                Err(ScanError::Unfollowed { file: d.file_in(alloc), at })
+                Err(ScanError::Unfollowed { file: String::from(d.file), at })
             }
         }
     }

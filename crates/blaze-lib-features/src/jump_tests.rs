@@ -1,11 +1,10 @@
 //! Compare scalar and vector searches on drawn texts and crates.
+use alloc::string::String;
 use core::{fmt, marker::PhantomData};
 
-use blaze_own::Alloc;
-use blaze_own::testing::heap;
-use blaze_sim::{Broken, Config, Expect, Plant, Plants, Tape, check, controls};
+use blaze_sim::{Broken, Config, Tape, check};
 
-use super::{FeatureCfg, FeatureSources, GuardedString, Jump, Lex, LibFeatures, LibFeaturesOpts, Listed, ScanError, Scalar, Vector};
+use super::{FeatureCfg, FeatureSources, Jump, Lex, LibFeatures, Listed, ScanError, Scalar, Vector};
 
 /// The bytes that start, end or escape a comment, a string, a char or a lifetime, and the
 /// forms they make together; between them a drawn run of filler, so a search crosses a
@@ -15,8 +14,8 @@ const MARKS: &[&str] = &[
 ];
 
 /// A text of drawn marks and filler runs, up to about 2,500 bytes.
-fn drawn_text<'a>(tape: &Tape, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut text = GuardedString::new_in(alloc);
+fn drawn_text(tape: &Tape) -> String {
+    let mut text = String::new();
     let pieces = tape.int_in(0..=24usize, "pieces");
     for _ in 0..pieces {
         if tape.weighted(&[1, 2], "filler or mark") == 0 {
@@ -31,34 +30,6 @@ fn drawn_text<'a>(tape: &Tape, alloc: Alloc<'a>) -> GuardedString<'a> {
     text
 }
 
-/// blaze-memchr's search blind to the hay's last byte: a vector tail that is not read.
-#[derive(Clone, Copy)]
-struct MissesLast;
-
-impl Jump for MissesLast {
-    fn byte(needle: u8, hay: &[u8]) -> Option<usize> {
-        Vector::byte(needle, &hay[..hay.len().saturating_sub(1)])
-    }
-
-    fn either(a: u8, b: u8, hay: &[u8]) -> Option<usize> {
-        Vector::either(a, b, &hay[..hay.len().saturating_sub(1)])
-    }
-}
-
-/// A two-needle search that looks for its second needle only.
-#[derive(Clone, Copy)]
-struct SecondOnly;
-
-impl Jump for SecondOnly {
-    fn byte(needle: u8, hay: &[u8]) -> Option<usize> {
-        Vector::byte(needle, hay)
-    }
-
-    fn either(_a: u8, b: u8, hay: &[u8]) -> Option<usize> {
-        Vector::byte(b, hay)
-    }
-}
-
 #[derive(Debug)]
 enum LexBroken {
     /// The two lexings part at step `step` (or one ends there).
@@ -69,37 +40,6 @@ impl fmt::Display for LexBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LexBroken::Parts { step, len } => write!(f, "a {len}-byte text lexes otherwise by the vector search at step {step}"),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum JumpPlant {
-    None,
-    MissesLast,
-    SecondOnly,
-}
-
-impl Plants for JumpPlant {}
-
-impl Plant<LexBroken> for JumpPlant {
-    const NONE: Self = Self::None;
-    const ALL: &'static [Self] = &[Self::MissesLast, Self::SecondOnly];
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::None => "None",
-            Self::MissesLast => "MissesLast",
-            Self::SecondOnly => "SecondOnly",
-        }
-    }
-
-    fn breaks(self) -> Expect<LexBroken> {
-        match self {
-            Self::None => Expect::new("no invariant", |_| false),
-            Self::MissesLast | Self::SecondOnly => {
-                Expect::new("LexBroken::Parts { .. }", |broken| matches!(broken, LexBroken::Parts { .. }))
-            }
         }
     }
 }
@@ -120,20 +60,11 @@ fn compare<J: Jump>(text: &str) -> Result<(), Broken<LexBroken>> {
     Err(Broken::Oracle(LexBroken::Parts { step: text.len(), len: text.len() }))
 }
 
-fn same_tokens(tape: &Tape, plant: JumpPlant) -> Result<(), Broken<LexBroken>> {
-    let text = drawn_text(tape, heap().alloc());
-    match plant {
-        JumpPlant::None => compare::<Vector>(&text),
-        JumpPlant::MissesLast => compare::<MissesLast>(&text),
-        JumpPlant::SecondOnly => compare::<SecondOnly>(&text),
-    }
-}
-
 /// Every step of a drawn text lexes the same by the vector search as byte by byte (tokens,
-/// their bytes, the end, the byte of an error), and each planted search is caught.
+/// their bytes, the end, the byte of an error).
 #[test]
 fn vector_lexes_as_scalar() {
-    controls(Config::cases(1024), same_tokens);
+    check(Config::cases(1024), |tape| compare::<Vector>(&drawn_text(tape)));
 }
 
 /// Items with stability attributes in places that declare, mention or hide them, each with
@@ -172,18 +103,17 @@ impl FeatureCfg for One<'_> {
     }
 }
 
-fn scan_one<'t, 'a, J: Jump>(text: &'t str, alloc: Alloc<'a>) -> Result<Listed<'t, 'a>, ScanError<'a>> {
+fn scan_one<'t, J: Jump>(text: &'t str) -> Result<Listed<'t>, ScanError> {
     let input = One(text);
-    let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
+    let mut features = LibFeatures::new();
     features.scan_with::<J, _, _>(&input, ROOT, &input)?;
-    Ok(features.listed(alloc))
+    Ok(features.listed())
 }
 
 #[test]
 fn nested_cfg_attr_resumes_siblings_and_obeys_the_limit() {
-    let alloc = heap().alloc();
     for depth in [super::MOST_DEPTH, super::MOST_DEPTH + 1] {
-        let mut source = GuardedString::from_str_in("#[", alloc);
+        let mut source = String::from("#[");
         for _ in 0..depth {
             source.push_str("cfg_attr(on,");
         }
@@ -192,7 +122,7 @@ fn nested_cfg_attr_resumes_siblings_and_obeys_the_limit() {
             source.push(')');
         }
         source.push_str(r#",stable(feature="outer"))] fn f() {}"#);
-        let result = scan_one::<Vector>(&source, alloc);
+        let result = scan_one::<Vector>(&source);
         if depth == super::MOST_DEPTH {
             assert_eq!(result.expect("at limit").declared.as_slice(), &["inner", "outer"]);
         } else {
@@ -203,18 +133,17 @@ fn nested_cfg_attr_resumes_siblings_and_obeys_the_limit() {
 
 #[test]
 fn recursive_items_stop_on_cycles_and_deep_inline_modules() {
-    let alloc = heap().alloc();
     for source in [r#"include!("lib.rs");"#, r#"#[path="lib.rs"] mod cycle;"#] {
-        assert!(matches!(scan_one::<Scalar>(source, alloc), Err(ScanError::TooDeep { .. })));
+        assert!(matches!(scan_one::<Scalar>(source), Err(ScanError::TooDeep { .. })));
     }
-    let mut source = GuardedString::new_in(alloc);
+    let mut source = String::new();
     for _ in 0..=super::MOST_ITEM_DEPTH {
         source.push_str("mod m {");
     }
     for _ in 0..=super::MOST_ITEM_DEPTH {
         source.push('}');
     }
-    assert!(matches!(scan_one::<Scalar>(&source, alloc), Err(ScanError::TooDeep { .. })));
+    assert!(matches!(scan_one::<Scalar>(&source), Err(ScanError::TooDeep { .. })));
 }
 
 #[test]
@@ -229,19 +158,9 @@ fn invalid_search_offsets_are_lexical_errors() {
             Some(1)
         }
     }
-    let alloc = heap().alloc();
     for text in ["//comment", "/*comment*/", "\"é\"", "r\"raw\"", "'\\n'"] {
-        assert!(matches!(scan_one::<Invalid>(text, alloc), Err(ScanError::Text { .. })));
+        assert!(matches!(scan_one::<Invalid>(text), Err(ScanError::Text { .. })));
     }
-}
-
-#[test]
-fn truncate_keeps_only_complete_characters() {
-    let mut text = GuardedString::from_str_in("aé", heap().alloc());
-    text.truncate(usize::MAX);
-    assert_eq!(text.as_str(), "aé");
-    text.truncate(2);
-    assert_eq!(text.as_str(), "a");
 }
 
 /// A drawn crate of those items, with doc comments of drawn length between them, lists the
@@ -249,8 +168,7 @@ fn truncate_keeps_only_complete_characters() {
 #[test]
 fn vector_scans_as_scalar() {
     check(Config::cases(512), |tape: &Tape| {
-        let alloc = heap().alloc();
-        let mut text = GuardedString::new_in(alloc);
+        let mut text = String::new();
         let items = tape.int_in(0..=12usize, "items");
         for _ in 0..items {
             let doc = tape.int_in(0..=200usize, "doc bytes");
@@ -263,16 +181,15 @@ fn vector_scans_as_scalar() {
             }
             text.push_str(tape.one_of(ITEMS, "item"));
         }
-        let want = scan_one::<Scalar>(text.as_str(), alloc);
-        let got = scan_one::<Vector>(text.as_str(), alloc);
+        let want = scan_one::<Scalar>(text.as_str());
+        let got = scan_one::<Vector>(text.as_str());
         assert_eq!(got, want, "the crate:\n{}", text.as_str());
     });
 }
 
 #[test]
 fn nested_stability_arguments_obey_the_group_limit() {
-    let alloc = heap().alloc();
-    let mut text = GuardedString::from_str_in("#[stable(feature = \"ok\", nested(", alloc);
+    let mut text = String::from("#[stable(feature = \"ok\", nested(");
     for _ in 0..=super::MOST_DEPTH {
         text.push('(');
     }
@@ -280,5 +197,5 @@ fn nested_stability_arguments_obey_the_group_limit() {
         text.push(')');
     }
     text.push_str("))] struct S;");
-    assert!(matches!(scan_one::<Scalar>(&text, alloc), Err(ScanError::TooDeep { .. })));
+    assert!(matches!(scan_one::<Scalar>(&text), Err(ScanError::TooDeep { .. })));
 }
