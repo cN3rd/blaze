@@ -57,14 +57,10 @@ use std::fs;
 use std::io::{self, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 
-use blaze_tool_rt::guarded;
 
 use blaze_apple_sdk::{SETTINGS, SYSTEM_VERSION, Sdk, SdkRefused, Unread, XcrunFailed};
 use blaze_ids::ContentId;
-use blaze_build_script::guarded::GuardedVec;
-use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_mem::Frame;
-use blaze_tool_rt::guarded::held_str;
+use elsa::sync::FrozenVec;
 
 /// What the edge read of the command's environment for xcrun: `PATH` (where `xcrun` is
 /// found), `DEVELOPER_DIR` (which developer folder xcrun asks), `HOME`, and `TOOLCHAINS` (the
@@ -114,7 +110,7 @@ pub enum SdkFrom {
     Recorded,
 }
 
-/// The bug a control plants in the read list (blaze_own::planted, D165).
+/// A deliberate fault in the SDK cache's read list or key (D165).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SdkPlant {
     None,
@@ -125,7 +121,6 @@ pub enum SdkPlant {
     ToolchainsUnkeyed,
 }
 
-impl Plants for SdkPlant {}
 
 /// One read of the list, in its order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -310,48 +305,70 @@ pub struct Unseen {
     pub errno: u16,
 }
 
+/// Owns the paths, text, and record bytes borrowed during SDK resolution.
+#[derive(Default)]
+pub struct SdkStorage<'s> {
+    text: FrozenVec<String>,
+    bytes: FrozenVec<Vec<u8>>,
+    paths: FrozenVec<Vec<&'s str>>,
+}
+
+impl<'s> SdkStorage<'s> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn text(&self, text: impl Into<String>) -> &str {
+        self.text.push_get(text.into())
+    }
+
+    fn paths(&self, paths: Vec<&'s str>) -> &[&'s str] {
+        self.paths.push_get(paths)
+    }
+}
+
 /// The machine the SDK is found on: the host's ([`Host`]), or a test's model. Every read of
 /// the system is handed in here (rule 75); [`recorded`] decides from what they return. The
 /// records are not the machine's: they are files beneath the command's home ([`Answers`]).
 pub trait Machine {
     /// `path`'s status (the link itself unless `follow`); `None` when it is not there.
-    fn stat(&self, path: &str, follow: bool, frame: &Frame) -> Result<Option<Stat>, Unseen>;
+    fn stat(&self, path: &str, follow: bool, frame: &SdkStorage<'_>) -> Result<Option<Stat>, Unseen>;
     /// What the link `path` names; `None` when it is no link or not there.
-    fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, Unseen>;
+    fn readlink<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, Unseen>;
     /// What `xcrun --sdk macosx --show-sdk-path` printed, run by its deadline.
-    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>>;
+    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>>;
     /// The text of `<folder>/SDKSettings.json`.
-    fn settings<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>>;
+    fn settings<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>>;
     /// The text of `<folder>/System/Library/CoreServices/SystemVersion.plist`.
-    fn system_version<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>>;
+    fn system_version<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>>;
     /// The wall clock now, ns since the Unix epoch.
     fn wall_ns(&self) -> u64;
 }
 
 /// Resolves the macOS SDK on `machine`, its records beneath `home`, with `plant`.
 #[expect(clippy::too_many_arguments, reason = "the resolve's inputs, each one handle; the test's seam adds the machine and the plant")]
-pub fn resolve_on<'f, M: Machine, P: Planted<SdkPlant>>(
+pub fn resolve_on<'f, M: Machine>(
     home: Option<&Path>,
     machine: &M,
     sdkroot: Option<&'f str>,
     env: &XcrunEnv<'_>,
     from: SdkFrom,
-    plant: P,
-    frame: &'f Frame,
+    plant: Option<SdkPlant>,
+    frame: &'f SdkStorage<'f>,
 ) -> (Result<Sdk<'f>, SdkRefused<'f>>, SdkHow) {
     resolve_on_in_home(home, machine, sdkroot, env, from, plant, frame)
 }
 
 /// [`resolve_on`] optionally reusing an already-opened `~/.blaze` directory (`blaze_home`).
 #[expect(clippy::too_many_arguments, reason = "the resolve's inputs, each one handle; the test's seam adds the machine and the plant")]
-pub fn resolve_on_in_home<'f, M: Machine, P: Planted<SdkPlant>>(
+pub fn resolve_on_in_home<'f, M: Machine>(
     blaze_home: Option<&Path>,
     machine: &M,
     sdkroot: Option<&'f str>,
     env: &XcrunEnv<'_>,
     from: SdkFrom,
-    plant: P,
-    frame: &'f Frame,
+    plant: Option<SdkPlant>,
+    frame: &'f SdkStorage<'f>,
 ) -> (Result<Sdk<'f>, SdkRefused<'f>>, SdkHow) {
     let mut how = SdkHow::SdkRoot;
     let sdk = blaze_apple_sdk::resolve(
@@ -374,8 +391,8 @@ pub fn resolve_on_in_home<'f, M: Machine, P: Planted<SdkPlant>>(
 /// its arguments, and each variable it is started with ([`XcrunEnv::vars`]), by name, presence
 /// and bytes. Computed from text before xcrun runs (rule 65). `plant`
 /// [`SdkPlant::ToolchainsUnkeyed`] leaves `TOOLCHAINS` out.
-fn key_of<P: Planted<SdkPlant>>(env: &XcrunEnv<'_>, plant: P, frame: &Frame) -> ContentId {
-    let mut bytes = GuardedVec::new_in(blaze_own::Alloc::of(frame));
+fn key_of(env: &XcrunEnv<'_>, plant: Option<SdkPlant>) -> ContentId {
+    let mut bytes = Vec::new();
     let mut put = |text: &str| {
         bytes.extend_from_slice(&u32::try_from(text.len()).unwrap_or(u32::MAX).to_le_bytes());
         bytes.extend_from_slice(text.as_bytes());
@@ -385,7 +402,7 @@ fn key_of<P: Planted<SdkPlant>>(env: &XcrunEnv<'_>, plant: P, frame: &Frame) -> 
         put(arg);
     }
     for (name, value) in env.vars() {
-        if name == "TOOLCHAINS" && plant.has(SdkPlant::ToolchainsUnkeyed) {
+        if name == "TOOLCHAINS" && (plant == Some(SdkPlant::ToolchainsUnkeyed)) {
             continue;
         }
         put(name);
@@ -434,7 +451,7 @@ impl Answers {
     }
 
     /// The bytes of the record `name`, held in `frame`; `None` when there is none.
-    pub fn read<'f>(&self, name: &Path, frame: &'f Frame) -> Result<Option<&'f [u8]>, RecordError> {
+    pub fn read<'f>(&self, name: &Path, frame: &'f SdkStorage<'f>) -> Result<Option<&'f [u8]>, RecordError> {
         if name.components().count() != 1 || !matches!(name.components().next(), Some(Component::Normal(_))) {
             return Err(RecordError::Fs(io::Error::new(io::ErrorKind::InvalidInput, "invalid SDK record name")));
         }
@@ -453,7 +470,7 @@ impl Answers {
     }
 }
 
-fn read_sdk_record<'f>(path: &Path, frame: &'f Frame) -> Result<Option<&'f [u8]>, RecordError> {
+fn read_sdk_record<'f>(path: &Path, frame: &'f SdkStorage<'f>) -> Result<Option<&'f [u8]>, RecordError> {
         let meta = match fs::symlink_metadata(path) {
             Ok(meta) => meta,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -470,7 +487,7 @@ fn read_sdk_record<'f>(path: &Path, frame: &'f Frame) -> Result<Option<&'f [u8]>
         if held.len() as u64 > RECORD_MOST || held.len() as u64 != meta.len() {
             return Err(RecordError::Read(io::Error::new(io::ErrorKind::InvalidData, "SDK record changed while reading")));
         }
-        Ok(Some(frame.alloc_slice_copy(&held)))
+        Ok(Some(frame.bytes.push_get(held)))
 }
 
 /// Whether every entry of `path` is absolute (which xcrun runs does not depend on the
@@ -480,7 +497,7 @@ fn path_absolute(path: Option<&str>) -> bool {
 }
 
 /// One read's bytes appended to `out`: its tag, its length, then `payload`'s.
-fn segment(out: &mut GuardedVec<'_, u8>, read: Read, payload: impl FnOnce(&mut GuardedVec<'_, u8>)) {
+fn segment(out: &mut Vec<u8>, read: Read, payload: impl FnOnce(&mut Vec<u8>)) {
     out.push(read.wire_byte());
     let at = out.len();
     out.extend_from_slice(&[0, 0]);
@@ -490,7 +507,7 @@ fn segment(out: &mut GuardedVec<'_, u8>, read: Read, payload: impl FnOnce(&mut G
     out[at..at + 2].copy_from_slice(&len.to_le_bytes());
 }
 
-fn put_stat(out: &mut GuardedVec<'_, u8>, stat: Option<Stat>) {
+fn put_stat(out: &mut Vec<u8>, stat: Option<Stat>) {
     match stat {
         None => out.push(0),
         Some(stat) => {
@@ -504,7 +521,7 @@ fn put_stat(out: &mut GuardedVec<'_, u8>, stat: Option<Stat>) {
     }
 }
 
-fn put_text(out: &mut GuardedVec<'_, u8>, text: Option<&str>) {
+fn put_text(out: &mut Vec<u8>, text: Option<&str>) {
     match text {
         None => out.push(0),
         Some(text) => {
@@ -536,11 +553,11 @@ impl Listed {
 /// The read list appended to `out`, in [`Read`]'s order: the reads of the developer folder and
 /// of xcrun, then, given `answer`, those of the folder it printed. `Err` names the read the
 /// system refused.
-fn reads<M: Machine, P: Planted<SdkPlant>>(machine: &M, env: &XcrunEnv<'_>, answer: Option<&str>, plant: P, out: &mut GuardedVec<'_, u8>, frame: &Frame) -> Result<Listed, (Read, Unseen)> {
+fn reads<'f, M: Machine>(machine: &M, env: &XcrunEnv<'_>, answer: Option<&str>, plant: Option<SdkPlant>, out: &mut Vec<u8>, frame: &'f SdkStorage<'f>) -> Result<Listed, (Read, Unseen)> {
     let mut listed = Listed { newest: None, answer_there: false };
     let stat = |read: Read, path: &str, follow: bool| machine.stat(path, follow, frame).map_err(|unseen| (read, unseen));
     let link = |read: Read, path: &str| machine.readlink(path, frame).map_err(|unseen| (read, unseen));
-    if !plant.has(SdkPlant::SelectLinkUnread) {
+    if !(plant == Some(SdkPlant::SelectLinkUnread)) {
         let (status, target) = (stat(Read::SelectLink, SELECT_LINK, false)?, link(Read::SelectLink, SELECT_LINK)?);
         listed.saw(Read::SelectLink, status);
         segment(out, Read::SelectLink, |out| {
@@ -556,7 +573,7 @@ fn reads<M: Machine, P: Planted<SdkPlant>>(machine: &M, env: &XcrunEnv<'_>, answ
     // The xcrun a spawn by name runs: the first executable file of that name on PATH.
     let mut found = None;
     for (index, entry) in env.path.unwrap_or("").split(':').enumerate() {
-        let candidate = blaze_own::text::format(frame, core::format_args!("{}/xcrun", entry.trim_end_matches('/')));
+        let candidate = std::fmt::format(core::format_args!("{}/xcrun", entry.trim_end_matches('/')));
         if let Some(status) = stat(Read::Xcrun, candidate.as_str(), true)?.filter(Stat::executable_file) {
             found = Some((index, status));
             break;
@@ -642,12 +659,12 @@ fn decode(bytes: &[u8], key: ContentId) -> Result<(&str, &[u8]), Ask> {
 }
 
 /// xcrun's answer from the record whose read list reads equal today, else asked and recorded.
-fn recorded<'f, M: Machine, P: Planted<SdkPlant>>(
+fn recorded<'f, M: Machine>(
     blaze_home: Option<&Path>,
     machine: &M,
     env: &XcrunEnv<'_>,
-    plant: P,
-    frame: &'f Frame,
+    plant: Option<SdkPlant>,
+    frame: &'f SdkStorage<'f>,
 ) -> (Result<&'f str, XcrunFailed<'f>>, SdkHow) {
     let Some(home) = env.home.filter(|home| home.starts_with('/')) else { return ask(machine, env, plant, None, Ask::NoHome, frame) };
     if !path_absolute(env.path) {
@@ -655,7 +672,7 @@ fn recorded<'f, M: Machine, P: Planted<SdkPlant>>(
     }
     // The key, from the environment's text before anything is read (rule 65): it names the
     // record's file, so each environment reads and writes its own.
-    let key = key_of(env, plant, frame);
+    let key = key_of(env, plant);
     let (place, why) = {
         let answers = match blaze_home {
             Some(dir) => Answers::in_home(dir),
@@ -677,7 +694,7 @@ fn recorded<'f, M: Machine, P: Planted<SdkPlant>>(
                     Ok(Some(bytes)) => match decode(bytes, key) {
                         Err(why) => why,
                         Ok((answer, list)) => {
-                            let mut today = GuardedVec::new_in(blaze_own::Alloc::of(frame));
+                            let mut today = Vec::new();
                             match reads(machine, env, Some(answer), plant, &mut today, frame) {
                                 Err((read, Unseen { errno })) => Ask::Unseen { read, errno },
                                 Ok(_) => match first_difference(list, &today) {
@@ -696,16 +713,16 @@ fn recorded<'f, M: Machine, P: Planted<SdkPlant>>(
 }
 
 /// xcrun asked, and its answer recorded at `place` when the module's three conditions hold.
-fn ask<'f, M: Machine, P: Planted<SdkPlant>>(
+fn ask<'f, M: Machine>(
     machine: &M,
     env: &XcrunEnv<'_>,
-    plant: P,
+    plant: Option<SdkPlant>,
     place: Option<(&Answers, &Path, ContentId)>,
     why: Ask,
-    frame: &'f Frame,
+    frame: &'f SdkStorage<'f>,
 ) -> (Result<&'f str, XcrunFailed<'f>>, SdkHow) {
     let wall_before = machine.wall_ns();
-    let mut before = GuardedVec::new_in(blaze_own::Alloc::of(frame));
+    let mut before = Vec::new();
     let pre = reads(machine, env, None, plant, &mut before, frame);
     let printed = match machine.xcrun(env, frame) {
         Ok(printed) => printed,
@@ -724,22 +741,22 @@ fn ask<'f, M: Machine, P: Planted<SdkPlant>>(
 /// unchanged while xcrun ran, racy rule, answer folder present); returns `Err(Kept)` explaining
 /// why the answer is not recorded otherwise (Rule 30: shared by [`keep`] and [`AsyncSdk`]).
 #[expect(clippy::too_many_arguments, reason = "the record's inputs, each one handle or one read of xcrun's run")]
-fn build_record_bytes<'f, M: Machine, P: Planted<SdkPlant>>(
+fn build_record_bytes<'f, M: Machine>(
     machine: &M,
     env: &XcrunEnv<'_>,
-    plant: P,
+    plant: Option<SdkPlant>,
     key: ContentId,
     (wall_before, pre, before): (u64, Result<(), (Read, Unseen)>, &[u8]),
     answer: &str,
-    frame: &'f Frame,
-) -> Result<guarded::Scratch<u8>, Kept> {
+    frame: &'f SdkStorage<'f>,
+) -> Result<Vec<u8>, Kept> {
     if let Err((read, Unseen { errno })) = pre {
         return Err(Kept::Unseen { read, errno });
     }
     if !answer.starts_with('/') {
         return Err(Kept::NotAbsolute);
     }
-    let mut after = GuardedVec::new_in(blaze_own::Alloc::of(frame));
+    let mut after = Vec::new();
     let listed = match reads(machine, env, Some(answer), plant, &mut after, frame) {
         Ok(listed) => listed,
         Err((read, Unseen { errno })) => return Err(Kept::Unseen { read, errno }),
@@ -756,28 +773,26 @@ fn build_record_bytes<'f, M: Machine, P: Planted<SdkPlant>>(
     if !listed.answer_there {
         return Err(Kept::AnswerAbsent);
     }
-    { let alloc = blaze_own::Alloc::of(frame);
-        let mut record = guarded::Scratch::with_capacity(4 + 32 + 2 + answer.len() + after.len(), alloc);
-        record.extend_from_slice(MAGIC);
-        record.extend_from_slice(&key.0);
-        record.extend_from_slice(&u16::try_from(answer.len()).unwrap_or(u16::MAX).to_le_bytes());
-        record.extend_from_slice(answer.as_bytes());
-        record.extend_from_slice(&after);
-        Ok(record)
-    }
+    let mut record = Vec::with_capacity(4 + 32 + 2 + answer.len() + after.len());
+    record.extend_from_slice(MAGIC);
+    record.extend_from_slice(&key.0);
+    record.extend_from_slice(&u16::try_from(answer.len()).unwrap_or(u16::MAX).to_le_bytes());
+    record.extend_from_slice(answer.as_bytes());
+    record.extend_from_slice(&after);
+    Ok(record)
 }
 
 /// The record of `answer` written, when the reads before xcrun (`before`, from `wall_before`)
 /// and after it allow (the module's three conditions); why not, else.
 #[expect(clippy::too_many_arguments, reason = "the keep's inputs, each one handle or one read of xcrun's run")]
-fn keep<M: Machine, P: Planted<SdkPlant>>(
+fn keep<'f, M: Machine>(
     machine: &M,
     env: &XcrunEnv<'_>,
-    plant: P,
+    plant: Option<SdkPlant>,
     (answers, name, key): (&Answers, &Path, ContentId),
     pre_state: (u64, Result<(), (Read, Unseen)>, &[u8]),
     answer: &str,
-    frame: &Frame,
+    frame: &'f SdkStorage<'f>,
 ) -> Kept {
     let record = match build_record_bytes(machine, env, plant, key, pre_state, answer, frame) {
         Ok(record) => record,
@@ -820,7 +835,7 @@ impl Machine for Host {
         &self,
         #[cfg_attr(not(unix), expect(unused_variables, reason = "macOS SDK stat is Unix-only"))] path: &str,
         #[cfg_attr(not(unix), expect(unused_variables, reason = "macOS SDK stat is Unix-only"))] follow: bool,
-        _frame: &Frame,
+        _frame: &SdkStorage<'_>,
     ) -> Result<Option<Stat>, Unseen> {
         #[cfg(unix)]
         {
@@ -844,7 +859,7 @@ impl Machine for Host {
         }
     }
 
-    fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, Unseen> {
+    fn readlink<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, Unseen> {
         match std::fs::read_link(path) {
             // A target that is not UTF-8 is held by its lossy form: equal targets give equal
             // text, and the link's own status is read beside it.
@@ -855,15 +870,15 @@ impl Machine for Host {
         }
     }
 
-    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>> {
         xcrun(env, frame)
     }
 
-    fn settings<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
+    fn settings<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>> {
         stamp(folder, SETTINGS, frame)
     }
 
-    fn system_version<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
+    fn system_version<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>> {
         stamp(folder, SYSTEM_VERSION, frame)
     }
 
@@ -873,18 +888,17 @@ impl Machine for Host {
 }
 
 /// `words` held in `frame`.
-fn held<'f>(frame: &'f Frame, words: core::fmt::Arguments<'_>) -> &'f str {
-    let text = blaze_own::text::format(frame, core::format_args!("{words}"));
-    held_str(text.as_str(), frame.arena())
+fn held<'f>(frame: &'f SdkStorage<'f>, words: core::fmt::Arguments<'_>) -> &'f str {
+    frame.text(std::fmt::format(words))
 }
 
 /// Reads `<folder>/<file>` as UTF-8 text held in `frame`, distinguishing absence
 /// (`ENOENT`/`ENOTDIR` -> `Ok(None)`) from real I/O or UTF-8 failures (`Err((path, why))`).
-fn read_utf8_file<'f>(folder: &str, file: &str, frame: &'f Frame) -> Result<Option<&'f str>, (&'f str, &'f str)> {
+fn read_utf8_file<'f>(folder: &str, file: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, (&'f str, &'f str)> {
     let path = held(frame, format_args!("{folder}/{file}"));
     match std::fs::read(path) {
         Ok(bytes) => match core::str::from_utf8(&bytes) {
-            Ok(text) => Ok(Some(held_str(text, frame.arena()))),
+            Ok(text) => Ok(Some(frame.text(text))),
             Err(_) => Err((path, "it is not UTF-8")),
         },
         Err(error) if not_there(&error) => Ok(None),
@@ -893,7 +907,7 @@ fn read_utf8_file<'f>(folder: &str, file: &str, frame: &'f Frame) -> Result<Opti
 }
 
 /// The text of `<folder>/<file>` (an SDK's settings or build file), held in `frame`.
-fn stamp<'f>(folder: &str, file: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
+fn stamp<'f>(folder: &str, file: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>> {
     match read_utf8_file(folder, file, frame) {
         Ok(Some(text)) => Ok(text),
         Ok(None) => Err(Unread { why: "No such file or directory (os error 2)" }),
@@ -904,14 +918,14 @@ fn stamp<'f>(folder: &str, file: &str, frame: &'f Frame) -> Result<&'f str, Unre
 /// What `xcrun --sdk macosx --show-sdk-path` printed, run by its deadline: started linked in a
 /// group of its own, so a kill at the deadline ends all it started.
 #[cfg(target_os = "macos")]
-fn xcrun<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+fn xcrun<'f>(env: &XcrunEnv<'_>, frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>> {
     xcrun_process(env, frame)
 }
 
 /// Spawns `xcrun --sdk macosx --show-sdk-path` directly without requiring `&Cx` so both
 /// [`xcrun`] and [`AsyncSdk`]'s background thread share one implementation (Rule 30).
 #[cfg(target_os = "macos")]
-fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>> {
     use std::io::Read as _;
 
     use blaze_apple_sdk::{XCRUN, XCRUN_ARGS, XCRUN_DEADLINE};
@@ -954,7 +968,7 @@ fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, Xc
         Exit::Signaled(signal) => Err(XcrunFailed::Signaled { signal }),
         Exit::Exited(0) => {
             let bytes = read(out).map_err(|error| failed(format_args!("reading its output: {error}")))?;
-            core::str::from_utf8(&bytes).map(|text| held_str(text, frame.arena())).map_err(|_| XcrunFailed::NotText)
+            core::str::from_utf8(&bytes).map(|text| frame.text(text)).map_err(|_| XcrunFailed::NotText)
         }
         Exit::Exited(status) => {
             let bytes = read(err).map_err(|error| failed(format_args!("reading its error stream: {error}")))?;
@@ -965,12 +979,12 @@ fn xcrun_process<'f>(env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, Xc
 
 /// No xcrun off macOS: `SDKROOT` alone names an SDK there.
 #[cfg(not(target_os = "macos"))]
-fn xcrun<'f>(_env: &XcrunEnv<'_>, _frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+fn xcrun<'f>(_env: &XcrunEnv<'_>, _frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>> {
     Err(XcrunFailed::NotMacos)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn xcrun_process<'f>(_env: &XcrunEnv<'_>, _frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+fn xcrun_process<'f>(_env: &XcrunEnv<'_>, _frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>> {
     Err(XcrunFailed::NotMacos)
 }
 
@@ -1086,7 +1100,7 @@ pub fn resolve_darwin_sdk_on<'f, M: Machine>(
     darwin_sysroot_env: Option<&str>,
     home: Option<&str>,
     machine: &M,
-    frame: &'f Frame,
+    frame: &'f SdkStorage<'f>,
     ensure_sysroot: impl FnOnce(&str) -> Result<(), blaze_proc_macro::clang_shelf::ClangShelfError>,
     native_fallback: impl FnOnce() -> (Result<Sdk<'f>, SdkRefused<'f>>, Option<&'static str>),
 ) -> (Result<Sdk<'f>, SdkRefused<'f>>, Option<&'static str>) {
@@ -1097,21 +1111,18 @@ pub fn resolve_darwin_sdk_on<'f, M: Machine>(
     }
     if let Some(home_dir) = home.filter(|dir| !has_env_override && !dir.trim_end_matches('/').is_empty()) {
         if let Err(err) = ensure_sysroot(home_dir) {
-            let msg = held_str(blaze_own::text::format(frame, core::format_args!("{err}")).as_str(), frame.arena());
+            let msg = frame.text(std::fmt::format(core::format_args!("{err}")).as_str());
             return (Err(SdkRefused::Neither { xcrun: XcrunFailed::Failed { why: msg } }), None);
         }
     }
-    let erased = blaze_own::Erased::new(frame);
-    let alloc = erased.handle();
     let (candidate_str, source) = match blaze_proc_macro::native_setting::resolve_verified_pinned_sysroot(
         DARWIN_TRIPLE,
         darwin_sysroot_env,
         home,
-        alloc,
     ) {
-        Ok((real_path, _digest, source)) => (held_str(real_path.as_str(), frame.arena()), source),
+        Ok((real_path, _digest, source)) => (frame.text(real_path.as_str()), source),
         Err(err) => {
-            let msg = held_str(blaze_own::text::format(frame, core::format_args!("{err}")).as_str(), frame.arena());
+            let msg = frame.text(std::fmt::format(core::format_args!("{err}")).as_str());
             return (Err(SdkRefused::Neither { xcrun: XcrunFailed::Failed { why: msg } }), None);
         }
     };
@@ -1124,15 +1135,12 @@ pub fn resolve_darwin_sdk_on<'f, M: Machine>(
     let sdk = match sdk {
         Ok(sdk) => Ok(sdk),
         Err(SdkRefused::SdkRoot { value, why }) => {
-            let detail = blaze_own::text::format(
-                frame,
-                core::format_args!(
+            let detail = std::fmt::format(core::format_args!(
                     "pinned Darwin sysroot for `{DARWIN_TRIPLE}` at `{value}` ({}) is invalid: {why}; set `BLAZE_SYSROOT_AARCH64_APPLE_DARWIN` or install a macOS SDK at `~/.blaze/sysroots/{DARWIN_TRIPLE}`",
                     source.as_str(),
-                ),
-            );
+                ));
             Err(SdkRefused::Neither {
-                xcrun: XcrunFailed::Failed { why: held_str(detail.as_str(), frame.arena()) },
+                xcrun: XcrunFailed::Failed { why: frame.text(detail.as_str()) },
             })
         }
         Err(other) => Err(other),
@@ -1143,14 +1151,12 @@ pub fn resolve_darwin_sdk_on<'f, M: Machine>(
 
 /// Host entry point for [`resolve_darwin_sdk_on`]: uses `cfg!(target_os = "macos")`,
 /// [`blaze_proc_macro::clang_shelf::ensure_cross_sysroot`], and `Host`.
-#[expect(clippy::too_many_arguments, reason = "explicit edge capabilities: shelf mode, heap, clock, frame")]
 pub fn resolve_darwin_sdk_for_target<'f>(
     darwin_sysroot_env: Option<&str>,
     home: Option<&str>,
     shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
-    heap: &'static blaze_own::Heap,
     wall_ns: u64,
-    frame: &'f Frame,
+    frame: &'f SdkStorage<'f>,
     native_fallback: impl FnOnce() -> (Result<Sdk<'f>, SdkRefused<'f>>, Option<&'static str>),
 ) -> (Result<Sdk<'f>, SdkRefused<'f>>, Option<&'static str>) {
     resolve_darwin_sdk_on(
@@ -1165,7 +1171,6 @@ pub fn resolve_darwin_sdk_for_target<'f>(
                     home: home_dir,
                     target: "aarch64-apple-darwin",
                     mode: shelf_mode,
-                    heap,
                 },
                 None,
             )
@@ -1242,25 +1247,25 @@ impl<'f> ResolvedLinuxHost<'f> {
 
     /// Copies this resolved Linux host sysroot record into `frame` so shared worker state can
     /// revalidate it before committing native build-script outputs.
-    pub fn within<'g>(&self, frame: &'g Frame) -> ResolvedLinuxHost<'g> {
+    pub fn within<'g>(&self, frame: &'g SdkStorage<'g>) -> ResolvedLinuxHost<'g> {
         let paths = |items: &[&str]| {
-            frame.alloc_slice_from_iter(items.iter().map(|path| held_str(path, frame.arena())))
+            frame.paths(items.iter().map(|path| frame.text(*path)).collect())
         };
         ResolvedLinuxHost {
             sysroot: LinuxHostSysroot {
-                dir: held_str(self.sysroot.dir, frame.arena()),
-                lib_dir: self.sysroot.lib_dir.map(|s| held_str(s, frame.arena())),
-                dynamic_linker: self.sysroot.dynamic_linker.map(|s| held_str(s, frame.arena())),
+                dir: frame.text(self.sysroot.dir),
+                lib_dir: self.sysroot.lib_dir.map(|s| frame.text(s)),
+                dynamic_linker: self.sysroot.dynamic_linker.map(|s| frame.text(s)),
                 rpaths: paths(self.sysroot.rpaths),
             },
-            canonical_sdk: held_str(self.canonical_sdk, frame.arena()),
-            sdk_extra: self.sdk_extra.map(|s| held_str(s, frame.arena())),
-            sdk_lib: self.sdk_lib.map(|s| held_str(s, frame.arena())),
-            sdk_gcc_lib: self.sdk_gcc_lib.map(|s| held_str(s, frame.arena())),
-            sdk_dynamic_linker: self.sdk_dynamic_linker.map(|s| held_str(s, frame.arena())),
+            canonical_sdk: frame.text(self.canonical_sdk),
+            sdk_extra: self.sdk_extra.map(|s| frame.text(s)),
+            sdk_lib: self.sdk_lib.map(|s| frame.text(s)),
+            sdk_gcc_lib: self.sdk_gcc_lib.map(|s| frame.text(s)),
+            sdk_dynamic_linker: self.sdk_dynamic_linker.map(|s| frame.text(s)),
             sdk_rpaths: paths(self.sdk_rpaths),
             sdk_extra_reads: paths(self.sdk_extra_reads),
-            sdk_version: held_str(self.sdk_version, frame.arena()),
+            sdk_version: frame.text(self.sdk_version),
             id: self.id,
         }
     }
@@ -1270,14 +1275,13 @@ impl<'f> ResolvedLinuxHost<'f> {
     pub fn verify_unchanged<'a>(
         &self,
         host: &str,
-        alloc: blaze_own::Alloc<'a>,
     ) -> Result<(), blaze_proc_macro::native_setting::NativeSettingError<'a>> {
         let link = blaze_proc_macro::native_setting::LinuxLinkInputs {
             lib_dir: self.sysroot.lib_dir,
             dynamic_linker: self.sysroot.dynamic_linker,
             rpaths: self.sysroot.rpaths,
         };
-        blaze_proc_macro::native_setting::verify_linux_sysroot_unchanged(self.sysroot.dir, link, host, self.id, alloc)
+        blaze_proc_macro::native_setting::verify_linux_sysroot_unchanged(self.sysroot.dir, link, host, self.id)
     }
 }
 
@@ -1287,16 +1291,9 @@ impl<'f> ResolvedLinuxHost<'f> {
 pub fn linux_host_with_id<'f>(
     target_triple: &str,
     resolved: Result<Option<LinuxHostSysroot<'f>>, LinuxSysrootError<'f>>,
-    alloc: blaze_own::Alloc<'_>,
-    frame: &'f Frame,
+    frame: &'f SdkStorage<'f>,
 ) -> Result<Option<ResolvedLinuxHost<'f>>, &'f str> {
-    let Some(sysroot) = resolved.map_err(|err| {
-        let text = blaze_text::text_in(frame, |out| {
-            use blaze_text::PutDisplay as _;
-            out.put_display(&err)
-        });
-        held_str(text.as_str(), frame.arena())
-    })? else {
+    let Some(sysroot) = resolved.map_err(|err| frame.text(err.to_string()))? else {
         return Ok(None);
     };
     let link = blaze_proc_macro::native_setting::LinuxLinkInputs {
@@ -1304,22 +1301,16 @@ pub fn linux_host_with_id<'f>(
         dynamic_linker: sysroot.dynamic_linker,
         rpaths: sysroot.rpaths,
     };
-    let keyed = blaze_proc_macro::native_setting::resolve_linux_sysroot(sysroot.dir, link, target_triple, alloc)
-        .map_err(|err| {
-            let text = blaze_text::text_in(frame, |out| {
-                use blaze_text::PutDisplay as _;
-                out.put_display(&err)
-            });
-            held_str(text.as_str(), frame.arena())
-        })?;
-    let canonical_sdk = held_str(keyed.sdk.as_str(), frame.arena());
-    let sdk_extra = keyed.sdk_extra.as_ref().map(|s| held_str(s.as_str(), frame.arena()));
-    let sdk_lib = keyed.sdk_lib.as_ref().map(|s| held_str(s.as_str(), frame.arena()));
-    let sdk_gcc_lib = keyed.sdk_gcc_lib.as_ref().map(|s| held_str(s.as_str(), frame.arena()));
-    let sdk_dynamic_linker = keyed.sdk_dynamic_linker.as_ref().map(|s| held_str(s.as_str(), frame.arena()));
-    let sdk_rpaths = frame.alloc_slice_from_iter(keyed.sdk_rpaths.iter().map(|path| held_str(path.as_str(), frame.arena())));
-    let sdk_extra_reads = frame.alloc_slice_from_iter(keyed.sdk_extra_reads.iter().map(|path| held_str(path.as_str(), frame.arena())));
-    let sdk_version = held_str(keyed.sdk_version.as_str(), frame.arena());
+    let keyed = blaze_proc_macro::native_setting::resolve_linux_sysroot(sysroot.dir, link, target_triple)
+        .map_err(|err| frame.text(err.to_string()))?;
+    let canonical_sdk = frame.text(keyed.sdk.as_str());
+    let sdk_extra = keyed.sdk_extra.as_ref().map(|s| frame.text(s.as_str()));
+    let sdk_lib = keyed.sdk_lib.as_ref().map(|s| frame.text(s.as_str()));
+    let sdk_gcc_lib = keyed.sdk_gcc_lib.as_ref().map(|s| frame.text(s.as_str()));
+    let sdk_dynamic_linker = keyed.sdk_dynamic_linker.as_ref().map(|s| frame.text(s.as_str()));
+    let sdk_rpaths = frame.paths(keyed.sdk_rpaths.iter().map(|path| frame.text(path.as_str())).collect());
+    let sdk_extra_reads = frame.paths(keyed.sdk_extra_reads.iter().map(|path| frame.text(path.as_str())).collect());
+    let sdk_version = frame.text(keyed.sdk_version.as_str());
     Ok(Some(ResolvedLinuxHost {
         sysroot,
         canonical_sdk,
@@ -1365,38 +1356,38 @@ impl fmt::Display for LinuxSysrootError<'_> {
 pub trait LinuxHostFs {
     /// Whether `path` exists as a regular file (following symlinks): `Ok(false)` when absent
     /// or not a regular file; `Err` on real `stat` failures (`EACCES`, `ELOOP`, `EIO`, ...).
-    fn has_file<'f>(&self, path: &str, frame: &'f Frame) -> Result<bool, LinuxSysrootError<'f>>;
+    fn has_file<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<bool, LinuxSysrootError<'f>>;
     /// Symlink target of `path`: `Ok(None)` when absent or not a symlink (`EINVAL`); `Err` on
     /// real `readlink` failures.
-    fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, LinuxSysrootError<'f>>;
+    fn readlink<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, LinuxSysrootError<'f>>;
     /// UTF-8 text of `<folder>/<file>`: `Ok(None)` when absent (`ENOENT`/`ENOTDIR`); `Err` on
     /// real I/O errors or non-UTF-8 bytes.
-    fn read_text<'f>(&self, folder: &str, file: &str, frame: &'f Frame) -> Result<Option<&'f str>, LinuxSysrootError<'f>>;
+    fn read_text<'f>(&self, folder: &str, file: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, LinuxSysrootError<'f>>;
 }
 
 impl LinuxHostFs for Host {
-    fn has_file<'f>(&self, path: &str, frame: &'f Frame) -> Result<bool, LinuxSysrootError<'f>> {
+    fn has_file<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<bool, LinuxSysrootError<'f>> {
         match <Self as Machine>::stat(self, path, true, frame) {
             Ok(Some(st)) => Ok(st.mode & 0o170_000 == 0o100_000),
             Ok(None) => Ok(false),
             Err(Unseen { errno }) => Err(LinuxSysrootError::Stat {
-                path: held_str(path, frame.arena()),
+                path: frame.text(path),
                 errno,
             }),
         }
     }
 
-    fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, LinuxSysrootError<'f>> {
+    fn readlink<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, LinuxSysrootError<'f>> {
         match <Self as Machine>::readlink(self, path, frame) {
             Ok(target) => Ok(target),
             Err(Unseen { errno }) => Err(LinuxSysrootError::Readlink {
-                path: held_str(path, frame.arena()),
+                path: frame.text(path),
                 errno,
             }),
         }
     }
 
-    fn read_text<'f>(&self, folder: &str, file: &str, frame: &'f Frame) -> Result<Option<&'f str>, LinuxSysrootError<'f>> {
+    fn read_text<'f>(&self, folder: &str, file: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, LinuxSysrootError<'f>> {
         read_utf8_file(folder, file, frame).map_err(|(path, why)| LinuxSysrootError::ReadFile { path, why })
     }
 }
@@ -1414,7 +1405,7 @@ impl LinuxHostFs for Host {
 ///    symlink-loop, or non-UTF-8 errors stop discovery immediately and return `Err(...)`.
 pub fn resolve_linux_host_sysroot<'f>(
     env: &LinuxSysrootEnv<'_>,
-    frame: &'f Frame,
+    frame: &'f SdkStorage<'f>,
 ) -> Result<Option<LinuxHostSysroot<'f>>, LinuxSysrootError<'f>> {
     resolve_linux_host_sysroot_on(&Host { wall_ns: 0 }, env, frame)
 }
@@ -1439,18 +1430,18 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
     wrapper_root: Option<&str>,
     sdk_dir: &str,
     nix_ldflags: Option<&str>,
-    frame: &'f Frame,
+    frame: &'f SdkStorage<'f>,
 ) -> Result<NixLinkMeta<'f>, LinuxSysrootError<'f>> {
     use blaze_build_script::toolchain::{
         for_each_nix_lib_candidate, for_each_nix_rpath_in_flags, nix_dynamic_linker_in_flags,
     };
 
     let has_libc_link_inputs = |lib_dir: &str| -> Result<bool, LinuxSysrootError<'f>> {
-        let crt1 = blaze_own::text::format(frame, core::format_args!("{lib_dir}/crt1.o"));
+        let crt1 = std::fmt::format(core::format_args!("{lib_dir}/crt1.o"));
         if host.has_file(crt1.as_str(), frame)? {
             return Ok(true);
         }
-        let libc_so = blaze_own::text::format(frame, core::format_args!("{lib_dir}/libc.so"));
+        let libc_so = std::fmt::format(core::format_args!("{lib_dir}/libc.so"));
         host.has_file(libc_so.as_str(), frame)
     };
 
@@ -1462,7 +1453,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
                 return;
             }
             match has_libc_link_inputs(dir) {
-                Ok(true) => found = Some(held_str(dir, frame.arena())),
+                Ok(true) => found = Some(frame.text(dir)),
                 Ok(false) => {}
                 Err(error) => failed = Some(error),
             }
@@ -1475,11 +1466,11 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
 
     let mut lib_dir: Option<&'f str> = None;
     let mut dynamic_linker: Option<&'f str> = None;
-    let mut rpaths: GuardedVec<'_, &'f str> = GuardedVec::new_in(blaze_own::Alloc::of(frame));
+    let mut rpaths: Vec<&'f str> = Vec::new();
     let mut collect_rpaths = |flags: &str| {
         for_each_nix_rpath_in_flags(flags, |dir| {
             if !rpaths.iter().any(|seen| *seen == dir) {
-                rpaths.push(held_str(dir, frame.arena()));
+                rpaths.push(frame.text(dir));
             }
         });
     };
@@ -1494,7 +1485,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
             }
             if let Some(dyn_path) = nix_dynamic_linker_in_flags(libc_ld) {
                 if host.has_file(dyn_path, frame)? {
-                    dynamic_linker = Some(held_str(dyn_path, frame.arena()));
+                    dynamic_linker = Some(frame.text(dyn_path));
                 }
             }
             collect_rpaths(libc_ld);
@@ -1503,7 +1494,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
             if let Some(dyn_text) = host.read_text(wrapper, "nix-support/dynamic-linker", frame)? {
                 let trimmed = dyn_text.trim();
                 if trimmed.starts_with('/') && host.has_file(trimmed, frame)? {
-                    dynamic_linker = Some(held_str(trimmed, frame.arena()));
+                    dynamic_linker = Some(frame.text(trimmed));
                 }
             }
         }
@@ -1511,9 +1502,9 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
             if let Some(orig) = host.read_text(wrapper, "nix-support/orig-libc", frame)? {
                 let trimmed = orig.trim().trim_end_matches('/');
                 if trimmed.starts_with('/') && trimmed.len() > 1 {
-                    let candidate = blaze_own::text::format(frame, core::format_args!("{trimmed}/lib"));
+                    let candidate = std::fmt::format(core::format_args!("{trimmed}/lib"));
                     if has_libc_link_inputs(candidate.as_str())? {
-                        lib_dir = Some(held_str(candidate.as_str(), frame.arena()));
+                        lib_dir = Some(frame.text(candidate.as_str()));
                     }
                 }
             }
@@ -1527,7 +1518,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
         if dynamic_linker.is_none() {
             if let Some(dyn_path) = nix_dynamic_linker_in_flags(ldflags) {
                 if host.has_file(dyn_path, frame)? {
-                    dynamic_linker = Some(held_str(dyn_path, frame.arena()));
+                    dynamic_linker = Some(frame.text(dyn_path));
                 }
             }
         }
@@ -1541,9 +1532,9 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
                 if !trimmed.starts_with('/') || trimmed.len() <= 1 {
                     continue;
                 }
-                let candidate = blaze_own::text::format(frame, core::format_args!("{trimmed}/lib"));
+                let candidate = std::fmt::format(core::format_args!("{trimmed}/lib"));
                 if has_libc_link_inputs(candidate.as_str())? {
-                    lib_dir = Some(held_str(candidate.as_str(), frame.arena()));
+                    lib_dir = Some(frame.text(candidate.as_str()));
                     break;
                 }
             }
@@ -1553,7 +1544,7 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
     Ok(NixLinkMeta {
         lib_dir,
         dynamic_linker,
-        rpaths: frame.alloc_slice_copy(rpaths.as_slice()),
+        rpaths: frame.paths(rpaths),
     })
 }
 
@@ -1561,12 +1552,12 @@ fn resolve_nix_link_meta<'f, H: LinuxHostFs>(
 pub fn resolve_linux_host_sysroot_on<'f, H: LinuxHostFs>(
     host: &H,
     env: &LinuxSysrootEnv<'_>,
-    frame: &'f Frame,
+    frame: &'f SdkStorage<'f>,
 ) -> Result<Option<LinuxHostSysroot<'f>>, LinuxSysrootError<'f>> {
     use blaze_build_script::toolchain::{LINUX_HOST_SYSROOT_DIR, LINUX_HOST_SYSROOT_MARKER, for_each_nix_sysroot_candidate};
 
     let has_marker = |root: &str| -> Result<bool, LinuxSysrootError<'f>> {
-        let path = blaze_own::text::format(frame, core::format_args!("{root}/{LINUX_HOST_SYSROOT_MARKER}"));
+        let path = std::fmt::format(core::format_args!("{root}/{LINUX_HOST_SYSROOT_MARKER}"));
         host.has_file(path.as_str(), frame)
     };
 
@@ -1588,7 +1579,7 @@ pub fn resolve_linux_host_sysroot_on<'f, H: LinuxHostFs>(
                 return;
             }
             match has_marker(root) {
-                Ok(true) => found = Some(held_str(root, frame.arena())),
+                Ok(true) => found = Some(frame.text(root)),
                 Ok(false) => {}
                 Err(error) => failed = Some(error),
             }
@@ -1620,7 +1611,7 @@ pub fn resolve_linux_host_sysroot_on<'f, H: LinuxHostFs>(
                     continue;
                 }
                 let trimmed = entry.trim_end_matches('/');
-                let bin = blaze_own::text::format(frame, core::format_args!("{trimmed}/{tool}"));
+                let bin = std::fmt::format(core::format_args!("{trimmed}/{tool}"));
                 if !host.has_file(bin.as_str(), frame)? {
                     continue;
                 }
@@ -1655,15 +1646,15 @@ pub fn resolve_linux_host_sysroot_on<'f, H: LinuxHostFs>(
 
 /// Resolves symlinks along an absolute path using `host.readlink`, capped at 40 hops
 /// (POSIX `SYMLOOP_MAX`) to guard against symlink cycles.
-fn realpath_on<'f, H: LinuxHostFs>(host: &H, raw: &str, frame: &'f Frame) -> Result<&'f str, LinuxSysrootError<'f>> {
+fn realpath_on<'f, H: LinuxHostFs>(host: &H, raw: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, LinuxSysrootError<'f>> {
     const MAX_HOPS: usize = 40;
-    let raw_held = held_str(raw, frame.arena());
+    let raw_held = frame.text(raw);
     if !raw_held.starts_with('/') {
         return Ok(raw_held);
     }
     let components = raw_held.split('/').count();
-    let mut resolved: GuardedVec<'_, &'f str> = GuardedVec::with_capacity_in(components, blaze_own::Alloc::of(frame));
-    let mut pending: GuardedVec<'_, &'f str> = GuardedVec::with_capacity_in(components, blaze_own::Alloc::of(frame));
+    let mut resolved: Vec<&'f str> = Vec::with_capacity(components);
+    let mut pending: Vec<&'f str> = Vec::with_capacity(components);
     for seg in raw_held.split('/').rev() {
         if !seg.is_empty() {
             pending.push(seg);
@@ -1679,7 +1670,7 @@ fn realpath_on<'f, H: LinuxHostFs>(host: &H, raw: &str, frame: &'f Frame) -> Res
             continue;
         }
         resolved.push(seg);
-        let mut candidate = String::new_in(frame);
+        let mut candidate = String::new();
         for part in resolved.iter() {
             candidate.push('/');
             candidate.push_str(part);
@@ -1703,12 +1694,12 @@ fn realpath_on<'f, H: LinuxHostFs>(host: &H, raw: &str, frame: &'f Frame) -> Res
     if resolved.is_empty() {
         return Ok("/");
     }
-    let mut out = String::new_in(frame);
+    let mut out = String::new();
     for part in resolved.iter() {
         out.push('/');
         out.push_str(part);
     }
-    Ok(held_str(out.as_str(), frame.arena()))
+    Ok(frame.text(out.as_str()))
 }
 
 /// The way the host finds the SDK with `SDKROOT` unset: recorded on macOS; elsewhere xcrun's
@@ -1721,40 +1712,36 @@ pub const SHIPPED: SdkFrom = if cfg!(target_os = "macos") { SdkFrom::Recorded } 
 /// headroom for reading `SDKSettings.json` / `SystemVersion.plist` and waking `Parker`; Rule 18).
 const ASYNC_SDK_WAIT_BUDGET: core::time::Duration = core::time::Duration::from_secs(25);
 
-/// Concrete heap-allocated string/byte buffers in `SharedAlloc<'static>` (no new `<A: Allocator>`
-/// stored-allocator ADTs).
-type SharedString = String<blaze_own::SharedAlloc<'static>>;
-type SharedBytes = std::vec::Vec<u8>;
 
 /// Background-thread machine seam (no `&Cx`, `Send + 'static` so the worker thread can run
 /// overlapped with `locate`/`Units`/`Outlines`/`fetch` and tests can inject deterministic fakes).
 trait BgMachine: Send + 'static {
-    fn stat(&self, path: &str, follow: bool, frame: &Frame) -> Result<Option<Stat>, Unseen>;
-    fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, Unseen>;
-    fn xcrun_bg<'f>(&self, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>>;
-    fn settings<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>>;
-    fn system_version<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>>;
+    fn stat(&self, path: &str, follow: bool, frame: &SdkStorage<'_>) -> Result<Option<Stat>, Unseen>;
+    fn readlink<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, Unseen>;
+    fn xcrun_bg<'f>(&self, env: &XcrunEnv<'_>, frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>>;
+    fn settings<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>>;
+    fn system_version<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>>;
     fn wall_ns(&self) -> u64;
 }
 
 impl BgMachine for Host {
-    fn stat(&self, path: &str, follow: bool, frame: &Frame) -> Result<Option<Stat>, Unseen> {
+    fn stat(&self, path: &str, follow: bool, frame: &SdkStorage<'_>) -> Result<Option<Stat>, Unseen> {
         <Host as Machine>::stat(self, path, follow, frame)
     }
 
-    fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, Unseen> {
+    fn readlink<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, Unseen> {
         <Host as Machine>::readlink(self, path, frame)
     }
 
-    fn xcrun_bg<'f>(&self, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+    fn xcrun_bg<'f>(&self, env: &XcrunEnv<'_>, frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>> {
         xcrun_process(env, frame)
     }
 
-    fn settings<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
+    fn settings<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>> {
         <Host as Machine>::settings(self, folder, frame)
     }
 
-    fn system_version<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
+    fn system_version<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>> {
         <Host as Machine>::system_version(self, folder, frame)
     }
 
@@ -1768,23 +1755,23 @@ impl BgMachine for Host {
 struct BgAsMachine<'m, M: BgMachine>(&'m M);
 
 impl<M: BgMachine> Machine for BgAsMachine<'_, M> {
-    fn stat(&self, path: &str, follow: bool, frame: &Frame) -> Result<Option<Stat>, Unseen> {
+    fn stat(&self, path: &str, follow: bool, frame: &SdkStorage<'_>) -> Result<Option<Stat>, Unseen> {
         self.0.stat(path, follow, frame)
     }
 
-    fn readlink<'f>(&self, path: &str, frame: &'f Frame) -> Result<Option<&'f str>, Unseen> {
+    fn readlink<'f>(&self, path: &str, frame: &'f SdkStorage<'f>) -> Result<Option<&'f str>, Unseen> {
         self.0.readlink(path, frame)
     }
 
-    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f Frame) -> Result<&'f str, XcrunFailed<'f>> {
+    fn xcrun<'f>(&self, env: &XcrunEnv<'_>, frame: &'f SdkStorage<'f>) -> Result<&'f str, XcrunFailed<'f>> {
         self.0.xcrun_bg(env, frame)
     }
 
-    fn settings<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
+    fn settings<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>> {
         self.0.settings(folder, frame)
     }
 
-    fn system_version<'f>(&self, folder: &str, frame: &'f Frame) -> Result<&'f str, Unread<'f>> {
+    fn system_version<'f>(&self, folder: &str, frame: &'f SdkStorage<'f>) -> Result<&'f str, Unread<'f>> {
         self.0.system_version(folder, frame)
     }
 
@@ -1796,15 +1783,15 @@ impl<M: BgMachine> Machine for BgAsMachine<'_, M> {
 /// Owned copy of [`XcrunEnv`] allocated in `SharedAlloc<'static>` so it can move to the
 /// background `xcrun` thread.
 struct OwnedXcrunEnv {
-    path: Option<SharedString>,
-    developer_dir: Option<SharedString>,
-    home: Option<SharedString>,
-    toolchains: Option<SharedString>,
+    path: Option<String>,
+    developer_dir: Option<String>,
+    home: Option<String>,
+    toolchains: Option<String>,
 }
 
 impl OwnedXcrunEnv {
-    fn from_env(env: XcrunEnv<'_>, shared: blaze_own::SharedAlloc<'static>) -> Self {
-        let copy = |v: Option<&str>| v.map(|s| String::from_str_in(s, shared));
+    fn from_env(env: XcrunEnv<'_>) -> Self {
+        let copy = |v: Option<&str>| v.map(|s| String::from(s));
         Self {
             path: copy(env.path),
             developer_dir: copy(env.developer_dir),
@@ -1824,10 +1811,10 @@ impl OwnedXcrunEnv {
 }
 
 /// Owned counterpart of [`XcrunFailed`] stored across threads until [`AsyncSdk::wait`] copies its
-/// words into the caller's request [`Frame`].
+/// words into the caller's request [`SdkStorage`].
 enum OwnedXcrunFailed {
-    Failed(SharedString),
-    Exited { status: i32, said: SharedString },
+    Failed(String),
+    Exited { status: i32, said: String },
     Signaled { signal: i32 },
     Expired { after: core::time::Duration },
     NotText,
@@ -1835,11 +1822,11 @@ enum OwnedXcrunFailed {
 }
 
 impl OwnedXcrunFailed {
-    fn from_borrowed(failed: XcrunFailed<'_>, shared: blaze_own::SharedAlloc<'static>) -> Self {
+    fn from_borrowed(failed: XcrunFailed<'_>) -> Self {
         match failed {
-            XcrunFailed::Failed { why } => Self::Failed(String::from_str_in(why, shared)),
+            XcrunFailed::Failed { why } => Self::Failed(String::from(why)),
             XcrunFailed::Exited { status, said } => {
-                Self::Exited { status, said: String::from_str_in(said, shared) }
+                Self::Exited { status, said: String::from(said) }
             }
             XcrunFailed::Signaled { signal } => Self::Signaled { signal },
             XcrunFailed::Expired { after } => Self::Expired { after },
@@ -1848,11 +1835,11 @@ impl OwnedXcrunFailed {
         }
     }
 
-    fn into_frame<'f>(&self, frame: &'f Frame) -> XcrunFailed<'f> {
+    fn into_frame<'f>(&self, frame: &'f SdkStorage<'f>) -> XcrunFailed<'f> {
         match self {
-            Self::Failed(why) => XcrunFailed::Failed { why: held_str(why.as_str(), frame.arena()) },
+            Self::Failed(why) => XcrunFailed::Failed { why: frame.text(why.as_str()) },
             Self::Exited { status, said } => {
-                XcrunFailed::Exited { status: *status, said: held_str(said.as_str(), frame.arena()) }
+                XcrunFailed::Exited { status: *status, said: frame.text(said.as_str()) }
             }
             Self::Signaled { signal } => XcrunFailed::Signaled { signal: *signal },
             Self::Expired { after } => XcrunFailed::Expired { after: *after },
@@ -1864,12 +1851,12 @@ impl OwnedXcrunFailed {
 
 /// Completed background `xcrun` result stored inside [`AsyncSdkState::Ready`].
 struct AsyncSdkDone {
-    xcrun: Result<SharedString, OwnedXcrunFailed>,
-    settings: Option<Result<SharedString, SharedString>>,
-    system_version: Option<Result<SharedString, SharedString>>,
+    xcrun: Result<String, OwnedXcrunFailed>,
+    settings: Option<Result<String, String>>,
+    system_version: Option<Result<String, String>>,
     why: Ask,
     kept: Kept,
-    pending_record: Option<(ContentId, SharedBytes)>,
+    pending_record: Option<(ContentId, Vec<u8>)>,
 }
 
 /// State machine guarded by [`parking_lot::Mutex`] inside [`AsyncSdkShared`].
@@ -1886,7 +1873,7 @@ struct AsyncSdkShared {
 
 enum AsyncSdkInner {
     /// Warm `sdk-answers` cache hit validated inline (`< 0.1 ms`, zero thread spawn).
-    WarmRecorded { folder: SharedString },
+    WarmRecorded { folder: String },
     /// No background `xcrun` started (`SDKROOT` set, non-macOS, simulated world, or `SdkFrom::Xcrun`).
     Inline,
     /// Background thread spawned on cold miss, overlapped with `locate`/`Units`/`Outlines`/`fetch`.
@@ -1919,7 +1906,7 @@ fn probe_warm_recorded<'f, M: Machine>(
     blaze_home: Option<&Path>,
     machine: &M,
     env: &XcrunEnv<'_>,
-    frame: &'f Frame,
+    frame: &'f SdkStorage<'f>,
 ) -> WarmProbe<'f> {
     let Some(home) = env.home.filter(|h| h.starts_with('/')) else {
         return WarmProbe::Miss { why: Ask::NoHome, record_key: None };
@@ -1927,7 +1914,7 @@ fn probe_warm_recorded<'f, M: Machine>(
     if !path_absolute(env.path) {
         return WarmProbe::Miss { why: Ask::PathNotAbsolute, record_key: None };
     }
-    let key = key_of(env, NoPlant, frame);
+    let key = key_of(env, None);
     let name = record_name(key);
     let bytes: Option<&'f [u8]> = match blaze_home {
         Some(dir) => match Answers::in_home(dir).and_then(|answers| answers.read(&name, frame)) {
@@ -1955,8 +1942,8 @@ fn probe_warm_recorded<'f, M: Machine>(
         Ok(decoded) => decoded,
         Err(why) => return WarmProbe::Miss { why, record_key: Some(key) },
     };
-    let mut today = GuardedVec::new_in(blaze_own::Alloc::of(frame));
-    match reads(machine, env, Some(answer), NoPlant, &mut today, frame) {
+    let mut today = Vec::new();
+    match reads(machine, env, Some(answer), None, &mut today, frame) {
         Err((read, Unseen { errno })) => WarmProbe::Miss { why: Ask::Unseen { read, errno }, record_key: Some(key) },
         Ok(_) => match first_difference(list, &today) {
             None => WarmProbe::Hit(answer),
@@ -1972,32 +1959,17 @@ fn run_background_probe<M: BgMachine>(
     env: &XcrunEnv<'_>,
     why: Ask,
     record_key: Option<ContentId>,
-    shared: blaze_own::SharedAlloc<'static>,
 ) -> AsyncSdkDone {
-    let bg_frame = match Frame::with_reserve(256 * 1024, blaze_mem::Tag::Other) {
-        Ok(frame) => frame,
-        Err(err) => {
-            let mut msg = String::new_in(shared);
-            let _ = core::fmt::Write::write_fmt(&mut msg, format_args!("background sdk frame: {err}"));
-            return AsyncSdkDone {
-                xcrun: Err(OwnedXcrunFailed::Failed(msg)),
-                settings: None,
-                system_version: None,
-                why,
-                kept: Kept::XcrunFailed,
-                pending_record: None,
-            };
-        }
-    };
+    let bg_frame = SdkStorage::new();
     let adapter = BgAsMachine(machine);
     let wall_before = machine.wall_ns();
-    let mut before = GuardedVec::new_in(blaze_own::Alloc::of(&bg_frame));
-    let pre = reads(&adapter, env, None, NoPlant, &mut before, &bg_frame);
+    let mut before = Vec::new();
+    let pre = reads(&adapter, env, None, None, &mut before, &bg_frame);
     let printed = match machine.xcrun_bg(env, &bg_frame) {
         Ok(printed) => printed,
         Err(failed) => {
             return AsyncSdkDone {
-                xcrun: Err(OwnedXcrunFailed::from_borrowed(failed, shared)),
+                xcrun: Err(OwnedXcrunFailed::from_borrowed(failed)),
                 settings: None,
                 system_version: None,
                 why,
@@ -2009,24 +1981,20 @@ fn run_background_probe<M: BgMachine>(
     let trimmed = printed.trim();
     let (pending_record, kept) = match record_key {
         None => (None, Kept::NoPlace),
-        Some(key) => match build_record_bytes(&adapter, env, NoPlant, key, (wall_before, pre.map(|_| ()), &before[..]), trimmed, &bg_frame) {
-            Ok(rec) => {
-                let mut copied = SharedBytes::with_capacity_in(rec.len(), shared);
-                copied.extend_from_slice(&rec);
-                (Some((key, copied)), Kept::Kept)
-            }
+        Some(key) => match build_record_bytes(&adapter, env, None, key, (wall_before, pre.map(|_| ()), &before[..]), trimmed, &bg_frame) {
+            Ok(rec) => (Some((key, rec)), Kept::Kept),
             Err(why_not) => (None, why_not),
         },
     };
     let (settings, system_version) = if trimmed.starts_with('/') {
         let s = match machine.settings(trimmed, &bg_frame) {
-            Ok(text) => Ok(String::from_str_in(text, shared)),
-            Err(Unread { why }) => Err(String::from_str_in(why, shared)),
+            Ok(text) => Ok(String::from(text)),
+            Err(Unread { why }) => Err(String::from(why)),
         };
         let b = if s.is_ok() {
             Some(match machine.system_version(trimmed, &bg_frame) {
-                Ok(text) => Ok(String::from_str_in(text, shared)),
-                Err(Unread { why }) => Err(String::from_str_in(why, shared)),
+                Ok(text) => Ok(String::from(text)),
+                Err(Unread { why }) => Err(String::from(why)),
             })
         } else {
             None
@@ -2036,7 +2004,7 @@ fn run_background_probe<M: BgMachine>(
         (None, None)
     };
     AsyncSdkDone {
-        xcrun: Ok(String::from_str_in(printed, shared)),
+        xcrun: Ok(String::from(printed)),
         settings,
         system_version,
         why,
@@ -2053,24 +2021,20 @@ impl AsyncSdk {
     /// - On macOS warm cache (`sdk-answers` hit): validates inline in `< 0.1 ms` with 0 thread spawns.
     /// - On macOS cold miss (`Ask::NoRecord` / `Ask::Stale` / etc.): spawns one background thread
     ///   (`"blaze-sdk-xcrun"`) overlapped with `locate`/`Units`/`Outlines`/`fetch`.
-    #[expect(clippy::too_many_arguments, reason = "matches resolve_how inputs plus heap for cross-thread sharing")]
     pub fn start(
         blaze_home: Option<&Path>,
         sdkroot: Option<&str>,
         env: XcrunEnv<'_>,
         from: SdkFrom,
         wall_ns: u64,
-        heap: &'static blaze_own::Heap,
-        frame: &Frame,
     ) -> AsyncSdk {
         if !cfg!(target_os = "macos") || from != SdkFrom::Recorded {
             return AsyncSdk { inner: AsyncSdkInner::Inline };
         }
-        Self::start_on(blaze_home, Host { wall_ns }, sdkroot, env, from, ASYNC_SDK_WAIT_BUDGET, heap, frame)
+        Self::start_on(blaze_home, Host { wall_ns }, sdkroot, env, from, ASYNC_SDK_WAIT_BUDGET)
     }
 
     /// Injectable-machine core of [`AsyncSdk::start`], shared by production (`Host`) and tests.
-    #[expect(clippy::too_many_arguments, reason = "matches resolve_how inputs plus injectable BgMachine and wait budget")]
     fn start_on<M: BgMachine>(
         blaze_home: Option<&Path>,
         machine: M,
@@ -2078,30 +2042,27 @@ impl AsyncSdk {
         env: XcrunEnv<'_>,
         from: SdkFrom,
         wait_budget: core::time::Duration,
-        heap: &'static blaze_own::Heap,
-        frame: &Frame,
     ) -> AsyncSdk {
         if sdkroot.map_or(false, |v| !v.is_empty()) || from != SdkFrom::Recorded {
             return AsyncSdk { inner: AsyncSdkInner::Inline };
         }
-        let shared_alloc = heap.shared();
-        let (why, record_key) = match probe_warm_recorded(blaze_home, &BgAsMachine(&machine), &env, frame) {
+        let storage = SdkStorage::new();
+        let (why, record_key) = match probe_warm_recorded(blaze_home, &BgAsMachine(&machine), &env, &storage) {
             WarmProbe::Hit(folder) => {
                 return AsyncSdk {
-                    inner: AsyncSdkInner::WarmRecorded { folder: String::from_str_in(folder, shared_alloc) },
+                    inner: AsyncSdkInner::WarmRecorded { folder: String::from(folder) },
                 };
             }
             WarmProbe::DeferToInline => return AsyncSdk { inner: AsyncSdkInner::Inline },
             WarmProbe::Miss { why, record_key } => (why, record_key),
         };
 
-        let owned_env = OwnedXcrunEnv::from_env(env, shared_alloc);
-        let shared = std::sync::Arc::new_in(
+        let owned_env = OwnedXcrunEnv::from_env(env);
+        let shared = std::sync::Arc::new(
             AsyncSdkShared {
                 state: parking_lot::Mutex::new(AsyncSdkState::Pending),
                 parker: blaze_core::wait::Parker::new(),
             },
-            shared_alloc,
         );
         let worker_shared = std::sync::Arc::clone(&shared);
         let worker_why = why.clone();
@@ -2110,7 +2071,7 @@ impl AsyncSdk {
             .spawn(move || {
                 let done = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let env_ref = owned_env.as_ref();
-                    run_background_probe(&machine, &env_ref, worker_why.clone(), record_key, shared_alloc)
+                    run_background_probe(&machine, &env_ref, worker_why.clone(), record_key)
                 })) {
                     Ok(done) => done,
                     Err(payload) => {
@@ -2121,7 +2082,7 @@ impl AsyncSdk {
                         } else {
                             "background xcrun thread panicked"
                         };
-                        let mut msg = String::new_in(shared_alloc);
+                        let mut msg = String::new();
                         let _ = core::fmt::Write::write_fmt(
                             &mut msg,
                             format_args!("background xcrun worker panicked: {panic_text}"),
@@ -2143,7 +2104,7 @@ impl AsyncSdk {
                 worker_shared.parker.unpark();
             });
         if let Err(err) = spawned {
-            let mut msg = String::new_in(shared_alloc);
+            let mut msg = String::new();
             let _ = core::fmt::Write::write_fmt(
                 &mut msg,
                 format_args!("failed to spawn background xcrun thread: {err}"),
@@ -2178,7 +2139,7 @@ impl AsyncSdk {
         env: &XcrunEnv<'_>,
         from: SdkFrom,
         wall_ns: u64,
-        frame: &'f Frame,
+        frame: &'f SdkStorage<'f>,
     ) -> (Result<Sdk<'f>, SdkRefused<'f>>, SdkHow) {
         self.wait_on(blaze_home, &Host { wall_ns }, sdkroot, env, from, frame)
     }
@@ -2192,14 +2153,14 @@ impl AsyncSdk {
         sdkroot: Option<&'f str>,
         env: &XcrunEnv<'_>,
         from: SdkFrom,
-        frame: &'f Frame,
+        frame: &'f SdkStorage<'f>,
     ) -> (Result<Sdk<'f>, SdkRefused<'f>>, SdkHow) {
         match &self.inner {
             AsyncSdkInner::Inline => {
-                resolve_on_in_home(blaze_home, machine, sdkroot, env, from, NoPlant, frame)
+                resolve_on_in_home(blaze_home, machine, sdkroot, env, from, None, frame)
             }
             AsyncSdkInner::WarmRecorded { folder } => {
-                let folder_f = held_str(folder.as_str(), frame.arena());
+                let folder_f = frame.text(folder.as_str());
                 let sdk = blaze_apple_sdk::resolve(
                     None,
                     || Ok(folder_f),
@@ -2250,17 +2211,17 @@ impl AsyncSdk {
                         );
                     };
                     let xcrun_res: Result<&'f str, XcrunFailed<'f>> = match &done.xcrun {
-                        Ok(s) => Ok(held_str(s.as_str(), frame.arena())),
+                        Ok(s) => Ok(frame.text(s.as_str())),
                         Err(err) => Err(err.into_frame(frame)),
                     };
                     let settings_res: Option<Result<&'f str, Unread<'f>>> = done.settings.as_ref().map(|res| match res {
-                        Ok(s) => Ok(held_str(s.as_str(), frame.arena())),
-                        Err(w) => Err(Unread { why: held_str(w.as_str(), frame.arena()) }),
+                        Ok(s) => Ok(frame.text(s.as_str())),
+                        Err(w) => Err(Unread { why: frame.text(w.as_str()) }),
                     });
                     let sysver_res: Option<Result<&'f str, Unread<'f>>> =
                         done.system_version.as_ref().map(|res| match res {
-                            Ok(s) => Ok(held_str(s.as_str(), frame.arena())),
-                            Err(w) => Err(Unread { why: held_str(w.as_str(), frame.arena()) }),
+                            Ok(s) => Ok(frame.text(s.as_str())),
+                            Err(w) => Err(Unread { why: frame.text(w.as_str()) }),
                         });
                     (
                         xcrun_res,
@@ -2319,15 +2280,14 @@ impl AsyncSdk {
 
 #[cfg(test)]
 mod record_tests {
-    use super::{Answers, RECORD_MOST, RecordError};
-    use blaze_mem::{Frame, Tag};
+    use super::{Answers, RECORD_MOST, RecordError, SdkStorage};
     use std::{fs, path::Path};
 
     #[test]
     fn records_are_bounded_and_names_stay_beneath_home() {
         let home = tempfile::tempdir().unwrap();
         let answers = Answers::open(home.path()).unwrap();
-        let frame = Frame::new(Tag::Other).unwrap();
+        let frame = SdkStorage::new();
         let name = Path::new("answer");
         assert!(answers.read(name, &frame).unwrap().is_none());
         answers.write(name, b"previous").unwrap();

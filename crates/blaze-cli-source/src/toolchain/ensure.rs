@@ -20,7 +20,6 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, IsTerminal as _, Write as _};
 use std::path::{Path as StdPath, PathBuf};
 
-use blaze_own::Alloc;
 use blaze_proc_macro::clang_shelf::ShelfMode;
 use blaze_report::frame::{Caps, FixBox, FixOption, fix_box};
 use blaze_tool_rt::home::HomeRoot;
@@ -419,7 +418,6 @@ fn render_missing_toolchain_fix_box(
     expected_id: ToolchainId,
     include_unset_env: bool,
     caps: Caps,
-    alloc: Alloc<'_>,
 ) -> String {
     let build_label = format!("Build blaze from a checkout with PINNED {expected_id}");
     let options = [
@@ -438,7 +436,7 @@ fn render_missing_toolchain_fix_box(
     ];
     let options = if include_unset_env { &options[..] } else { &options[..1] };
     let mut rendered = std::string::String::new();
-    fix_box(&mut rendered, &FixBox { title: "fix", options }, caps, alloc);
+    fix_box(&mut rendered, &FixBox { title: "fix", options }, caps);
     String::from(rendered.as_str().trim_end_matches('\n'))
 }
 
@@ -719,12 +717,11 @@ fn verify_and_install_cut(
 fn decide_strategy(
     cfg: &EnsureConfig<'_>,
     caps: Caps,
-    alloc: Alloc<'_>,
 ) -> Result<EnsureStrategy, EnsureError> {
     let valid_workspace = cfg.workspace_root.filter(|root| is_blaze_workspace_checkout(root));
 
     if cfg.no_auto_cut {
-        let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, valid_workspace.is_some(), caps, alloc);
+        let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, valid_workspace.is_some(), caps);
         return Err(EnsureError::DisabledByEnv {
             id: cfg.expected_id,
             shelf_dir: cfg.shelf_dir.to_path_buf(),
@@ -741,7 +738,7 @@ fn decide_strategy(
                 });
             }
             Ok(tree_pin) => {
-                let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
+                let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps);
                 return Err(EnsureError::Unavailable {
                     id: cfg.expected_id,
                     shelf_dir: cfg.shelf_dir.to_path_buf(),
@@ -753,7 +750,7 @@ fn decide_strategy(
                 });
             }
             Err(pin_err) => {
-                let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
+                let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps);
                 return Err(EnsureError::Unavailable {
                     id: cfg.expected_id,
                     shelf_dir: cfg.shelf_dir.to_path_buf(),
@@ -764,7 +761,7 @@ fn decide_strategy(
         }
     }
 
-    let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
+    let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps);
     Err(EnsureError::Unavailable {
         id: cfg.expected_id,
         shelf_dir: cfg.shelf_dir.to_path_buf(),
@@ -780,7 +777,6 @@ pub(crate) fn ensure_local_toolchain_shelf_with<C: ToolchainCutter>(
     clock: &dyn ShelfClock,
     status: &mut dyn FnMut(&str),
     caps: Caps,
-    alloc: Alloc<'_>,
 ) -> Result<EnsureOutcome, EnsureError> {
     // Fast path: shelf already present & verified -> 0 locks, 0 status output, 0 cutter calls.
     match inspect_shelf(cfg.shelf_dir, cfg.expected_id) {
@@ -793,7 +789,7 @@ pub(crate) fn ensure_local_toolchain_shelf_with<C: ToolchainCutter>(
         ShelfState::Missing => {}
     }
 
-    let strategy = decide_strategy(cfg, caps, alloc)?;
+    let strategy = decide_strategy(cfg, caps)?;
 
     // Acquire per-hash lockfile so concurrent `blaze` processes never race cutting the same shelf.
     let _lock = acquire_shelf_lock(cfg.shelf_dir, cfg.expected_id, cfg.lock_wait_deadline, clock)?;
@@ -822,7 +818,7 @@ pub(crate) fn ensure_local_toolchain_shelf_with<C: ToolchainCutter>(
             let cut_out = cutter
                 .cut_from_workspace(workspace_root.as_path(), cfg.expected_id)
                 .map_err(|err| {
-                    let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps, alloc);
+                    let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps);
                     EnsureError::CutFailed {
                         id: cfg.expected_id,
                         shelf_dir: cfg.shelf_dir.to_path_buf(),
@@ -881,7 +877,6 @@ fn read_truthy_env(name: &str) -> bool {
 pub(super) fn ensure_toolchain_with_env<E: ToolchainEnsureEnv>(
     env: &E,
     home_root: HomeRoot<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<EnsureOutcome, EnsureError> {
     let store_dir = home_root.store_dir();
     let shelf_dir = store_dir.join(blaze_paths::home::names::TOOLCHAIN);
@@ -919,7 +914,7 @@ pub(super) fn ensure_toolchain_with_env<E: ToolchainEnsureEnv>(
             drop(err);
         }
     };
-    ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut emit_status, caps, alloc)
+    ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut emit_status, caps)
 }
 
 #[cfg(test)]
@@ -933,7 +928,6 @@ mod tests {
     use blaze_fetch::pack::{Builder, Kind, Limits as PackLimits};
     use blaze_fetch::tree::{self, Entry as TreeEntry};
     use blaze_fetch::{Blake3, Mode};
-    use blaze_own::Erased;
     use blaze_report::frame::Caps;
     use blaze_toolchain::record::{self, CrateIn, Role};
     use blaze_toolchain::{ToolchainId, ToolchainView};
@@ -1001,9 +995,6 @@ mod tests {
     }
 
     fn make_verified_shelf_output(seed: u8) -> CutShelfOutput {
-        let frame = must_ok(blaze_mem::Frame::with_reserve(16 << 20, blaze_mem::Tag::Other), "test frame");
-        let erased = Erased::new(&frame);
-        let alloc = erased.handle();
 
         let source_bytes = vec![seed; 64];
         let mut entries = vec![TreeEntry {
@@ -1021,7 +1012,6 @@ mod tests {
                 source,
                 limits,
                 must_ok(u64::try_from(source_bytes.len()), "len fits u64"),
-                alloc,
             ),
             "pack builder",
         );
@@ -1042,8 +1032,7 @@ mod tests {
             pack_len: must_ok(u64::try_from(pack_bytes.len()), "pack len fits u64"),
             pack: pack_digest,
         }];
-        let manifest_buf = must_ok(record::write(&crates, &[], alloc), "manifest record");
-        let manifest_buf = manifest_buf;
+        let manifest_buf = must_ok(record::write(&crates, &[]), "manifest record");
         let manifest = manifest_buf.as_slice().to_vec();
         let id = ToolchainView::id_of_bytes(&manifest);
 
@@ -1107,8 +1096,6 @@ mod tests {
         let expected_out = make_verified_shelf_output(0x41);
         write_workspace_stub(&ws, expected_out.id);
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1127,7 +1114,6 @@ mod tests {
                 &clock,
                 &mut |line| statuses.push(line.to_owned()),
                 Caps::LINES,
-                erased.handle(),
             ),
             "cut should succeed",
         );
@@ -1153,7 +1139,6 @@ mod tests {
                 &clock,
                 &mut |line| statuses2.push(line.to_owned()),
                 Caps::LINES,
-                erased.handle(),
             ),
             "second call should find existing shelf",
         );
@@ -1172,8 +1157,6 @@ mod tests {
         assert_ne!(expected_out.id, wrong_out.id);
         write_workspace_stub(&ws, expected_out.id);
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1191,7 +1174,6 @@ mod tests {
                 &clock,
                 &mut |_| {},
                 Caps::LINES,
-                erased.handle(),
             ),
             "digest mismatch must be refused loudly",
         );
@@ -1218,8 +1200,6 @@ mod tests {
         let expected_out = make_verified_shelf_output(0x33);
         write_workspace_stub(&ws, expected_out.id);
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1237,7 +1217,6 @@ mod tests {
                 &clock,
                 &mut |_| {},
                 Caps::LINES,
-                erased.handle(),
             ),
             "BLAZE_NO_AUTO_TOOLCHAIN_CUT=1 must refuse cleanly",
         );
@@ -1256,8 +1235,6 @@ mod tests {
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x44);
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1275,7 +1252,6 @@ mod tests {
                 &clock,
                 &mut |_| {},
                 Caps::LINES,
-                erased.handle(),
             ),
             "outside repo must refuse cleanly",
         );
@@ -1300,8 +1276,6 @@ mod tests {
         }
         must_ok(std::fs::write(shelf.join(expected_out.id.hex().as_str()), &expected_out.manifest), "write manifest");
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1320,7 +1294,6 @@ mod tests {
                 &clock,
                 &mut |line| statuses.push(line.to_owned()),
                 Caps::LINES,
-                erased.handle(),
             ),
             "existing shelf must succeed even offline with no_auto_cut",
         );
@@ -1340,8 +1313,6 @@ mod tests {
         assert_ne!(expected_out.id, other_out.id);
         write_workspace_stub(&ws, other_out.id);
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1359,7 +1330,6 @@ mod tests {
                 &clock,
                 &mut |_| {},
                 Caps::LINES,
-                erased.handle(),
             ),
             "mismatched workspace PINNED must refuse without cutting",
         );
@@ -1381,8 +1351,6 @@ mod tests {
         write_workspace_stub(&ws, expected_out.id);
         must_ok(std::fs::write(ws.join("crates/blaze-toolchain/PINNED"), "invalid"), "overwrite PINNED");
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1400,7 +1368,6 @@ mod tests {
                 &clock,
                 &mut |_| {},
                 Caps::LINES,
-                erased.handle(),
             ),
             "invalid checkout PINNED must refuse without cutting",
         );
@@ -1419,8 +1386,6 @@ mod tests {
         must_ok(std::fs::create_dir_all(&shelf), "mkdir shelf");
         must_ok(std::fs::write(shelf.join(expected_out.id.hex().as_str()), b"corrupt-bytes"), "write corrupt manifest");
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1438,7 +1403,6 @@ mod tests {
                 &clock,
                 &mut |_| {},
                 Caps::LINES,
-                erased.handle(),
             ),
             "corrupt existing manifest must fail loudly",
         );
@@ -1511,8 +1475,6 @@ mod tests {
             must_ok(std::fs::write(shelf_bg.join(out_bg.id.hex().as_str()), &out_bg.manifest), "write bg manifest");
         });
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1530,7 +1492,6 @@ mod tests {
                 &clock,
                 &mut |_| {},
                 Caps::LINES,
-                erased.handle(),
             ),
             "waiter should observe installed shelf after lock release",
         );
@@ -1580,8 +1541,6 @@ mod tests {
         );
         must_ok(_held.try_lock(), "hold lock");
 
-        let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
-        let erased = Erased::new(&frame);
         let clock = CancelledClock { sleep_calls: AtomicU64::new(0) };
         let cfg = EnsureConfig {
             shelf_dir: &shelf,
@@ -1599,7 +1558,6 @@ mod tests {
                 &clock,
                 &mut |_| {},
                 Caps::LINES,
-                erased.handle(),
             ),
             "cancelled wait must abort immediately",
         );

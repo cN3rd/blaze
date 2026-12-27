@@ -4,9 +4,6 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
-use blaze_own::Alloc;
-use blaze_tool_rt::guarded::Scratch;
-
 const MAX_HOST_BINARY: u64 = 512 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +97,7 @@ impl WorkspaceSourceLoader {
     }
 }
 
-pub fn read_host_file_bytes<'a>(path: &str, alloc: Alloc<'a>) -> Result<Scratch<u8>, ReadFileError> {
+pub fn read_host_file_bytes(path: &str) -> Result<Vec<u8>, ReadFileError> {
     if path.is_empty() || path.as_bytes().contains(&0) {
         return Err(ReadFileError::InvalidPath);
     }
@@ -108,7 +105,7 @@ pub fn read_host_file_bytes<'a>(path: &str, alloc: Alloc<'a>) -> Result<Scratch<
     if file.metadata().map_err(host_io)?.len() > MAX_HOST_BINARY {
         return Err(ReadFileError::Os(rustix::io::Errno::FBIG));
     }
-    let mut bytes = Scratch::new(alloc);
+    let mut bytes = Vec::new();
     file.take(MAX_HOST_BINARY + 1).read_to_end(&mut bytes).map_err(host_io)?;
     if bytes.len() as u64 > MAX_HOST_BINARY {
         return Err(ReadFileError::Os(rustix::io::Errno::FBIG));

@@ -5,13 +5,9 @@
 //! - `test_bins.rs` (`CARGO_BIN_EXE_*` launcher stubs for `blaze test`), and
 //! - `engine_export.rs` + `jit_exec.rs` (default JIT-on-call `blaze build` executables).
 
-use core::fmt;
-
-use blaze_own::Alloc;
+use core::fmt::{self, Write as _};
 use std::string::String;
-use blaze_tool_rt::guarded::format_into;
 use blaze_tool_rt::home::HomeRoot;
-use blaze_mem::Frame;
 
 pub use crate::source_io::ReadFileError;
 pub use crate::source_io::read_host_file_bytes as read_file_bytes;
@@ -21,11 +17,10 @@ pub use blaze_launch::{
     STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_PATCHED, STUB_SLOT_SIZE, STUB_SLOT_UNPATCHED,
 };
 
-/// Decode directly into the command frame so a manifest only borrows its fields.
-fn decode_hex_str<'a>(hex: &str, frame: &'a Frame) -> Result<&'a str, FieldWhy> {
-    let raw = frame.alloc_slice_fill_with(hex.len() / 2, |_| 0u8);
-    const_hex::decode_to_slice(hex.as_bytes(), raw).map_err(FieldWhy::Hex)?;
-    core::str::from_utf8(raw).map_err(|_| FieldWhy::NotUtf8)
+fn decode_hex_str(hex: &str) -> Result<String, FieldWhy> {
+    let mut raw = vec![0; hex.len() / 2];
+    const_hex::decode_to_slice(hex.as_bytes(), &mut raw).map_err(FieldWhy::Hex)?;
+    String::from_utf8(raw).map_err(|_| FieldWhy::NotUtf8)
 }
 
 /// Locates the unique unpatched `EMBEDDED_STUB_SLOT` inside `blaze-launcher`'s binary bytes.
@@ -675,9 +670,9 @@ pub fn read_geometry_sidecar(sidecar_path: &str) -> Option<LauncherGeometry> {
     LauncherGeometry::decode(&bytes)
 }
 
-fn sidecar_temp<'a>(sidecar_path: &str, pid: u32, alloc: Alloc<'a>) -> String {
+fn sidecar_temp(sidecar_path: &str, pid: u32) -> String {
     let mut tmp = String::with_capacity(sidecar_path.len().saturating_add(24));
-    format_into(&mut tmp, format_args!("{sidecar_path}.tmp.{pid}"), alloc);
+    write!(&mut tmp, "{sidecar_path}.tmp.{pid}").expect("writing to String");
     tmp
 }
 
@@ -703,11 +698,10 @@ pub fn write_geometry_sidecar(
     sidecar_path: &str,
     geom: &LauncherGeometry,
     pid: u32,
-    alloc: Alloc<'_>,
 ) -> Result<(), ReadFileError> {
     use rustix::fs::{self, Mode, OFlags};
 
-    let path = { sidecar_temp(sidecar_path, pid, alloc) };
+    let path = { sidecar_temp(sidecar_path, pid) };
     let tmp = &path;
     remove_staged(tmp.as_str())?;
     let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
@@ -739,12 +733,11 @@ pub fn write_geometry_sidecar(
     sidecar_path: &str,
     geom: &LauncherGeometry,
     pid: u32,
-    alloc: Alloc<'_>,
 ) -> Result<(), ReadFileError> {
     if sidecar_path.is_empty() || sidecar_path.as_bytes().contains(&0) {
         return Err(ReadFileError::InvalidPath);
     }
-    let path = { sidecar_temp(sidecar_path, pid, alloc) };
+    let path = { sidecar_temp(sidecar_path, pid) };
     let tmp = &path.0;
     let encoded = geom.encode();
     std::fs::write(tmp.as_str(), encoded).map_err(|_| ReadFileError::Os(rustix::io::Errno::IO))?;
@@ -886,7 +879,6 @@ pub fn clone_and_patch_launcher(
     geom: &LauncherGeometry,
     expected: &ExpectedLauncher<'_>,
     pid: u32,
-    alloc: Alloc<'_>,
 ) -> Result<ClonePatchOutcome, ClonePatchError> {
     use rustix::fs::{self, Mode, OFlags};
 
@@ -901,8 +893,8 @@ pub fn clone_and_patch_launcher(
     let path = {
         let mut path = String::with_capacity(output_path.len().saturating_add(32));
         match output_path.rsplit_once('/') {
-            Some((dir, file)) => format_into(&mut path, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp"), alloc),
-            None => format_into(&mut path, format_args!(".{output_path}.blaze-jit-{pid}.tmp"), alloc),
+            Some((dir, file)) => write!(&mut path, "{dir}/.{file}.blaze-jit-{pid}.tmp").expect("writing to String"),
+            None => write!(&mut path, ".{output_path}.blaze-jit-{pid}.tmp").expect("writing to String"),
         }
         path
     };
@@ -1058,7 +1050,6 @@ pub fn clone_and_patch_launcher(
     _geom: &LauncherGeometry,
     _expected: &ExpectedLauncher<'_>,
     _pid: u32,
-    _alloc: Alloc<'_>,
 ) -> Result<ClonePatchOutcome, ClonePatchError> {
     Ok(ClonePatchOutcome::NeedsFullWrite)
 }
@@ -1096,21 +1087,21 @@ pub const JIT_MANIFEST_VERSION: u32 = 2;
 /// Covers every input needed to boot the exact checked program directly from the CAS store with
 /// zero workspace re-check and zero ambient environment assumptions (Rules 14, 21, 75).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct JitBuildManifest<'a> {
-    pub blaze: &'a str,
-    pub checkout: &'a str,
+pub struct JitBuildManifest<T> {
+    pub blaze: T,
+    pub checkout: T,
     /// User `$HOME` (optional when only `$BLAZE_HOME` is set).
-    pub store_home: Option<&'a str>,
+    pub store_home: Option<T>,
     /// Explicit `$BLAZE_HOME` override when set at build time (takes precedence over `store_home`).
-    pub blaze_home: Option<&'a str>,
-    pub cargo_home: Option<&'a str>,
-    pub sdk_root: Option<&'a str>,
+    pub blaze_home: Option<T>,
+    pub cargo_home: Option<T>,
+    pub sdk_root: Option<T>,
     pub cert: [u8; 32],
-    pub package: &'a str,
-    pub bin: &'a str,
-    pub manifest: &'a str,
-    pub root: &'a str,
-    pub edition: &'a str,
+    pub package: T,
+    pub bin: T,
+    pub manifest: T,
+    pub root: T,
+    pub edition: T,
     pub scope_kind: JitScopeKind,
     pub reflect_patches: blaze_proc_macro::hook::ComptimePatch,
     pub toolchain: [u8; 32],
@@ -1165,49 +1156,49 @@ impl fmt::Display for JitManifestError {
     }
 }
 
-impl<'a> JitBuildManifest<'a> {
+impl<T: AsRef<str>> JitBuildManifest<T> {
     /// Serializes this manifest into deterministic `key=value\n` UTF-8 text (all paths hex-encoded
     /// so arbitrary spaces/newlines never corrupt line parsing).
-    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> String {
+    pub fn encode(&self) -> String {
         let mut text = String::new();
         let out = &mut text;
-        format_into(out, format_args!(
+        write!(out,
             "mode=jit-exec\nversion={JIT_MANIFEST_VERSION}\nblaze_hex={}\ncheckout_hex={}\n",
-            const_hex::display(self.blaze.as_bytes()), const_hex::display(self.checkout.as_bytes()),
-        ),
-        alloc);
+            const_hex::display(self.blaze.as_ref().as_bytes()), const_hex::display(self.checkout.as_ref().as_bytes()),
+        ).expect("writing to String");
         for (key, value) in [
-            ("store_home_hex", self.store_home),
-            ("blaze_home_hex", self.blaze_home),
-            ("cargo_home_hex", self.cargo_home),
-            ("sdk_root_hex", self.sdk_root),
+            ("store_home_hex", self.store_home.as_ref()),
+            ("blaze_home_hex", self.blaze_home.as_ref()),
+            ("cargo_home_hex", self.cargo_home.as_ref()),
+            ("sdk_root_hex", self.sdk_root.as_ref()),
         ] {
             if let Some(path) = value {
-                format_into(out, format_args!("{key}={}\n", const_hex::display(path.as_bytes())), alloc);
+                write!(out, "{key}={}\n", const_hex::display(path.as_ref().as_bytes())).expect("writing to String");
             }
         }
         let patch_mode = match self.reflect_patches {
             blaze_proc_macro::hook::ComptimePatch::On => "on",
             blaze_proc_macro::hook::ComptimePatch::Off => "off",
         };
-        format_into(out, format_args!(
+        write!(out,
             "cert={}\npackage_hex={}\nbin_hex={}\nmanifest_hex={}\nroot_hex={}\nedition_hex={}\n\
              scope_kind={}\nreflect_patches={patch_mode}\ntoolchain={}\npgo_key={}\nlauncher_digest={}\n",
-            const_hex::display(&self.cert), const_hex::display(self.package.as_bytes()), const_hex::display(self.bin.as_bytes()),
-            const_hex::display(self.manifest.as_bytes()), const_hex::display(self.root.as_bytes()), const_hex::display(self.edition.as_bytes()),
+            const_hex::display(&self.cert), const_hex::display(self.package.as_ref().as_bytes()), const_hex::display(self.bin.as_ref().as_bytes()),
+            const_hex::display(self.manifest.as_ref().as_bytes()), const_hex::display(self.root.as_ref().as_bytes()), const_hex::display(self.edition.as_ref().as_bytes()),
             self.scope_kind.as_str(), const_hex::display(&self.toolchain), const_hex::display(&self.pgo_key), const_hex::display(&self.launcher_digest),
-        ),
-        alloc);
+        ).expect("writing to String");
         text
     }
 
     /// The explicit home override takes precedence over the user home.
-    pub fn home_root(&self) -> Option<HomeRoot<'a>> {
-        HomeRoot::resolve(self.blaze_home, self.store_home)
+    pub fn home_root(&self) -> Option<HomeRoot<'_>> {
+        HomeRoot::resolve(self.blaze_home.as_ref().map(AsRef::as_ref), self.store_home.as_ref().map(AsRef::as_ref))
     }
+}
 
+impl JitBuildManifest<String> {
     /// Parses and strictly validates a `JitBuildManifest` from raw UTF-8 manifest bytes.
-    pub fn decode(bytes: &[u8], frame: &'a Frame) -> Result<JitBuildManifest<'a>, JitManifestError> {
+    pub fn decode(bytes: &[u8]) -> Result<Self, JitManifestError> {
         let text = core::str::from_utf8(bytes).map_err(|_| JitManifestError::NotUtf8)?;
         let line = |name: &'static str| {
             text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
@@ -1222,9 +1213,9 @@ impl<'a> JitBuildManifest<'a> {
         if ver != JIT_MANIFEST_VERSION {
             return Err(JitManifestError::BadVersion);
         }
-        let dec_str = |field: &'static str| -> Result<&'a str, JitManifestError> {
+        let dec_str = |field: &'static str| -> Result<String, JitManifestError> {
             let raw = req(field)?;
-            decode_hex_str(raw, frame).map_err(|why| JitManifestError::InvalidField { field, why })
+            decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field, why })
         };
         let dec_32 = |field: &'static str| -> Result<[u8; 32], JitManifestError> {
             let raw = req(field)?;
@@ -1239,22 +1230,22 @@ impl<'a> JitBuildManifest<'a> {
         let blaze = dec_str("blaze_hex")?;
         let checkout = dec_str("checkout_hex")?;
         let store_home = match line("store_home_hex") {
-            Some(raw) => Some(decode_hex_str(raw, frame).map_err(|why| JitManifestError::InvalidField { field: "store_home_hex", why })?),
+            Some(raw) => Some(decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field: "store_home_hex", why })?),
             None => None,
         };
         let blaze_home = match line("blaze_home_hex") {
-            Some(raw) => Some(decode_hex_str(raw, frame).map_err(|why| JitManifestError::InvalidField { field: "blaze_home_hex", why })?),
+            Some(raw) => Some(decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field: "blaze_home_hex", why })?),
             None => None,
         };
         if store_home.is_none() && blaze_home.is_none() {
             return Err(JitManifestError::MissingField("store_home_hex"));
         }
         let cargo_home = match line("cargo_home_hex") {
-            Some(raw) => Some(decode_hex_str(raw, frame).map_err(|why| JitManifestError::InvalidField { field: "cargo_home_hex", why })?),
+            Some(raw) => Some(decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field: "cargo_home_hex", why })?),
             None => None,
         };
         let sdk_root = match line("sdk_root_hex") {
-            Some(raw) => Some(decode_hex_str(raw, frame).map_err(|why| JitManifestError::InvalidField { field: "sdk_root_hex", why })?),
+            Some(raw) => Some(decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field: "sdk_root_hex", why })?),
             None => None,
         };
         let cert = dec_32("cert")?;
@@ -1299,18 +1290,18 @@ impl<'a> JitBuildManifest<'a> {
     }
 
     /// Decodes a hex-encoded `JitBuildManifest` (passed by `blaze-launcher` via `--manifest <hex>`).
-    pub fn decode_hex(hex: &str, frame: &'a Frame) -> Result<JitBuildManifest<'a>, JitManifestError> {
-        let raw = frame.alloc_slice_fill_with(hex.len() / 2, |_| 0u8);
-        const_hex::decode_to_slice(hex.as_bytes(), raw)
+    pub fn decode_hex(hex: &str) -> Result<Self, JitManifestError> {
+        let mut raw = vec![0; hex.len() / 2];
+        const_hex::decode_to_slice(hex.as_bytes(), &mut raw)
             .map_err(|why| JitManifestError::InvalidField { field: "manifest", why: FieldWhy::Hex(why) })?;
-        Self::decode(raw, frame)
+        Self::decode(&raw)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        FieldWhy, Frame, HomeRoot, JIT_MANIFEST_VERSION, JitBuildManifest, JitManifestError,
+        FieldWhy, HomeRoot, JIT_MANIFEST_VERSION, JitBuildManifest, JitManifestError,
         JitScopeKind, LauncherGeometry, STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_SIZE,
         STUB_SLOT_UNPATCHED, decode_patched_slot, encode_patched_slot, ficlone_errno_falls_back_to_copy,
         find_stub_slot, patch_stub_slot, read_patched_slot,
@@ -1332,9 +1323,6 @@ mod tests {
 
     #[test]
     fn jit_manifest_round_trips_and_refuses_corrupt_or_wrong_version() -> Result<(), std::string::String> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let frame = Frame::with_reserve(1 << 20, blaze_mem::Tag::Other)
-            .map_err(|err| std::format!("frame: {err:?}"))?;
         let original = JitBuildManifest {
             blaze: "/opt/blaze/bin/blaze",
             checkout: "/Users/dev/my project/hello",
@@ -1354,14 +1342,14 @@ mod tests {
             pgo_key: [0x33; 32],
             launcher_digest: [0x44; 32],
         };
-        let payload = { original.encode(alloc) };
+        let payload = { original.encode() };
         let encoded = &payload;
         assert!(encoded.len() < STUB_SLOT_SIZE - STUB_SLOT_HEADER);
         assert!(encoded.as_str().contains("\npackage_hex=68656c6c6f\nbin_hex=68656c6c6f\n"));
 
-        let decoded = JitBuildManifest::decode(encoded.as_bytes(), &frame)
+        let decoded = JitBuildManifest::decode(encoded.as_bytes())
             .map_err(|err| err.to_string())?;
-        assert_eq!(decoded, original);
+        assert_eq!(decoded.encode(), *encoded);
         assert!(decoded.home_root() == Some(HomeRoot::BlazeHome("/tmp/isolated-blaze-home")));
 
         // Manifest with only `blaze_home` (no `HOME`) also round-trips and resolves to `BlazeHome`.
@@ -1371,17 +1359,17 @@ mod tests {
             sdk_root: None,
             ..original.clone()
         };
-        let only_encoded = { blaze_home_only.encode(alloc) };
-        let only_decoded = JitBuildManifest::decode(only_encoded.as_bytes(), &frame)
+        let only_encoded = { blaze_home_only.encode() };
+        let only_decoded = JitBuildManifest::decode(only_encoded.as_bytes())
             .map_err(|err| err.to_string())?;
-        assert_eq!(only_decoded, blaze_home_only);
+        assert_eq!(only_decoded.encode(), only_encoded);
         assert!(only_decoded.home_root() == Some(HomeRoot::BlazeHome("/tmp/isolated-blaze-home")));
 
         // Hex round-trip as passed from blaze-launcher to `blaze jit-exec`.
-        let hex = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("{}", const_hex::display(encoded.as_bytes())));
-        let decoded_hex = JitBuildManifest::decode_hex(hex.as_str(), &frame)
+        let hex = format!("{}", const_hex::display(encoded.as_bytes()));
+        let decoded_hex = JitBuildManifest::decode_hex(hex.as_str())
             .map_err(|err| err.to_string())?;
-        assert_eq!(decoded_hex, original);
+        assert_eq!(decoded_hex.encode(), *encoded);
 
         // Read back through patched stub slot.
         let mut fake = [0u8; STUB_SLOT_SIZE + 8192];
@@ -1395,17 +1383,17 @@ mod tests {
 
         // Refusal checks (Rule 3).
         let bad_ver = encoded.as_str().replace(&format!("version={JIT_MANIFEST_VERSION}"), "version=99");
-        assert_eq!(JitBuildManifest::decode(bad_ver.as_bytes(), &frame), Err(JitManifestError::BadVersion));
+        assert_eq!(JitBuildManifest::decode(bad_ver.as_bytes()), Err(JitManifestError::BadVersion));
         let bad_mode = encoded.as_str().replace("mode=jit-exec", "mode=run");
-        assert_eq!(JitBuildManifest::decode(bad_mode.as_bytes(), &frame), Err(JitManifestError::BadMode));
+        assert_eq!(JitBuildManifest::decode(bad_mode.as_bytes()), Err(JitManifestError::BadMode));
         let bad_package = encoded.as_str().replace("package_hex=68656c6c6f", "package_hex=ff");
         assert_eq!(
-            JitBuildManifest::decode(bad_package.as_bytes(), &frame),
+            JitBuildManifest::decode(bad_package.as_bytes()),
             Err(JitManifestError::InvalidField { field: "package_hex", why: FieldWhy::NotUtf8 })
         );
         let bad_patch_mode = encoded.as_str().replace("reflect_patches=off", "reflect_patches=invalid");
         assert_eq!(
-            JitBuildManifest::decode(bad_patch_mode.as_bytes(), &frame),
+            JitBuildManifest::decode(bad_patch_mode.as_bytes()),
             Err(JitManifestError::InvalidField { field: "reflect_patches", why: FieldWhy::NotAPatchMode })
         );
         Ok(())

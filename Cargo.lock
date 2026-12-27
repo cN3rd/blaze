@@ -346,6 +346,7 @@ dependencies = [
  "blaze-zir",
  "const-hex",
  "edition",
+ "elsa",
  "parking_lot 0.13.0",
  "rustix",
  "serde_json",

@@ -5,22 +5,22 @@
 //! matches this binary's pinned toolchain ID.
 
 use core::fmt;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use blaze_fetch::pack::{Builder, Kind, Limits as PackLimits};
+use blaze_fetch::pack::{Builder, FileBytes, Kind, Limits as PackLimits};
 use blaze_fetch::tree::{self, Entry as TreeEntry};
 use blaze_fetch::unpack::{self, Limits as UnpackLimits};
 use blaze_fetch::{Algo, Blake3, Digest, Mode, PackView, SourceId};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass as LayoutPass, Units};
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockSource};
-use blaze_own::Alloc;
 use blaze_toolchain::implied::{ImplicitSysroot, SysrootUnits, crate_facts, first_in_cycle, implied_edges};
 use blaze_toolchain::record::{self, CrateIn, Role, TargetIn, UnitIn, UnitKind};
 use blaze_toolchain::side::{SideTriple, TargetSide, cut_triples};
 use blaze_toolchain::{ToolchainId, ToolchainView};
 use blaze_unit_graph::{Ask, CfgAtom, Package, Pass, Resolution, Resolver, TargetDesc, UnitGraph, UnitKind as GraphKind};
+use elsa::sync::FrozenVec;
 
 use blaze_toolchain::source as library;
 
@@ -40,13 +40,6 @@ const CANONICAL_RELEASE_TARGETS: &[&str] = &[
 
 /// Features asked of `sysroot` beyond its default (`panic-unwind`), for sysroot builds.
 const SYSROOT_FEATURES: &[&str] = &["backtrace"];
-
-/// Scoped virtual arena reservation for one in-process workspace toolchain cut.
-/// `Frame` commits pages lazily on demand and drops cleanly on return.
-#[cfg(target_pointer_width = "64")]
-const CUT_FRAME_RESERVE: usize = 4 << 30;
-#[cfg(not(target_pointer_width = "64"))]
-const CUT_FRAME_RESERVE: usize = 1 << 30;
 
 /// Maximum `.crate` archive size accepted when downloading a missing workspace registry crate.
 #[cfg(feature = "fetch")]
@@ -219,7 +212,7 @@ enum Files<'p> {
 }
 
 impl Files<'_> {
-    fn read(&self, path: &str, alloc: Alloc<'_>) -> Result<Option<String>, CutError> {
+    fn read(&self, path: &str) -> Result<Option<String>, CutError> {
         match self {
             Files::Disk(anchor) => {
                 let full = anchor.join(path);
@@ -231,18 +224,16 @@ impl Files<'_> {
             }
             Files::Pack(view) => {
                 let found = view
-                    .read(path, alloc)
-                    .map_err(|e| CutError::new(format!("{path}: {}", blaze_text::Shown(&e))))?;
+                    .read(path)
+                    .map_err(|e| CutError::new(format!("{path}: {e}")))?;
                 let Some(file) = found else {
                     return Ok(None);
                 };
-                match String::from_utf8(file.bytes.as_slice().to_vec()) {
-                    Ok(text) => Ok(Some(text)),
-                    Err(err) => {
-                        drop(err);
-                        Ok(None)
-                    }
-                }
+                let text = match file.bytes {
+                    FileBytes::Borrowed(bytes) => core::str::from_utf8(bytes).ok().map(str::to_owned),
+                    FileBytes::Owned(bytes) => String::from_utf8(bytes).ok(),
+                };
+                Ok(text)
             }
         }
     }
@@ -294,8 +285,8 @@ impl Files<'_> {
 }
 
 /// A `Layout` started at `start` within `files`, run to its end.
-fn resolve_layout<'f>(files: &Files<'_>, start: &str, alloc: Alloc<'f>) -> Result<Units<'f>, CutError> {
-    let mut reader = Layout::new(start, alloc).map_err(|e| CutError::new(format!("{e}")))?;
+fn resolve_layout(files: &Files<'_>, start: &str) -> Result<Units, CutError> {
+    let mut reader = Layout::new(start).map_err(|e| CutError::new(format!("{e}")))?;
     for _ in 0..64 {
         let needs = match reader.pass().map_err(|e| CutError::new(format!("{e}")))? {
             LayoutPass::Done(units) => return Ok(units),
@@ -304,7 +295,7 @@ fn resolve_layout<'f>(files: &Files<'_>, start: &str, alloc: Alloc<'f>) -> Resul
         for need in needs.iter() {
             match need {
                 Need::Manifest(path) => {
-                    let text = files.read(path.as_str(), alloc)?;
+                    let text = files.read(path.as_str())?;
                     reader
                         .manifest(path, text.as_deref())
                         .map_err(|e| CutError::new(format!("{}: {e}", path.as_str())))?;
@@ -348,11 +339,10 @@ fn recorded_targets(answers: &AnswerDocs) -> Result<Vec<String>, CutError> {
 }
 
 /// A target's cfgs from parsed `pins/answers/rustc.json` and `pins/answers/own_targets.json`.
-fn target_desc<'f>(
+fn target_desc(
     answers: &AnswerDocs,
     triple: &str,
-    alloc: Alloc<'f>,
-) -> Result<(TargetDesc<'f>, Vec<(String, Option<String>)>), CutError> {
+) -> Result<(TargetDesc, Vec<(String, Option<String>)>), CutError> {
     let mut found: Option<(Vec<String>, String)> = None;
     for (path, data) in answers.entries() {
         if let Some(target) = data.get("targets").and_then(|t| t.get(triple)) {
@@ -394,34 +384,30 @@ fn target_desc<'f>(
     atoms.sort();
     atoms.dedup();
     let cfg = atoms.iter().map(|(name, value)| match value {
-        Some(value) => CfgAtom::pair(name, value, alloc),
-        None => CfgAtom::flag(name, alloc),
+        Some(value) => CfgAtom::pair(name, value),
+        None => CfgAtom::flag(name),
     });
-    Ok((TargetDesc::new(triple, cfg, alloc), atoms))
+    Ok((TargetDesc::new(triple, cfg), atoms))
 }
 
 /// A lock, its tree's layout, and the registry packs made while resolving on it.
 struct Side<'f> {
     origin: Origin,
     dir: PathBuf,
-    lock: &'f Lock<'f>,
-    units: Units<'f>,
-    packs: BTreeMap<LockId, &'f [u8]>,
+    lock: &'f Lock,
+    units: Units,
+    packs: BTreeMap<LockId, Vec<u8>>,
     folders: BTreeMap<LockId, String>,
 }
 
-fn load_side<'f>(
-    origin: Origin,
-    dir: &Path,
-    frame: &'f blaze_mem::Frame,
-    alloc: Alloc<'f>,
-) -> Result<Side<'f>, CutError> {
+fn read_lock(dir: &Path) -> Result<Lock, CutError> {
     let path = dir.join("Cargo.lock");
     let raw = std::fs::read(&path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
-    let bytes: &'f [u8] = frame.alloc_slice_copy(&raw);
-    let parsed = Lock::read(bytes, alloc).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
-    let lock: &'f Lock<'f> = frame.alloc(parsed);
-    let units = resolve_layout(&Files::Disk(dir.to_path_buf()), "", alloc)
+    Lock::read(&raw).map_err(|e| CutError::new(format!("{}: {e}", path.display())))
+}
+
+fn load_side<'f>(origin: Origin, dir: &Path, lock: &'f Lock) -> Result<Side<'f>, CutError> {
+    let units = resolve_layout(&Files::Disk(dir.to_path_buf()), "")
         .map_err(|e| CutError::new(format!("{}: {e}", dir.display())))?;
     Ok(Side {
         origin,
@@ -470,8 +456,8 @@ fn find_in_cargo_cache(
     Ok(None)
 }
 
-fn member_named<'f>(units: &Units<'f>, name: &str, alloc: Alloc<'f>) -> Option<Package<'f>> {
-    units.members.iter().find(|m| m.name.as_str() == name).map(|m| Package::from_member(m, alloc))
+fn member_named(units: &Units, name: &str) -> Option<Package> {
+    units.members.iter().find(|m| m.name.as_str() == name).map(|m| Package::from_member(m))
 }
 
 fn patched(root: &Path, name: &str) -> Result<Option<String>, CutError> {
@@ -532,23 +518,21 @@ fn package_folder(root: &Path, name: &str) -> Result<Option<String>, CutError> {
     }
 }
 
-fn answer_need<'f>(
-    side: &mut Side<'f>,
+fn answer_need(
+    side: &mut Side<'_>,
     id: LockId,
     req: &CutWorkspaceRequest<'_>,
     http: &mut CrateHttpClient,
-    frame: &'f blaze_mem::Frame,
-    alloc: Alloc<'f>,
-) -> Result<Package<'f>, CutError> {
+) -> Result<Package, CutError> {
     let p = side.lock.package(id);
     let (name, version) = (p.name.as_str(), p.version.to_string());
     let what = format!("{name} {version} ({})", side.dir.join("Cargo.lock").display());
     match (&p.source, side.origin) {
         (LockSource::Registry { .. }, Origin::Library) => {
             let dir = side.dir.join("vendor").join(format!("{name}-{version}"));
-            let units = resolve_layout(&Files::Disk(dir.clone()), "", alloc)
+            let units = resolve_layout(&Files::Disk(dir.clone()), "")
                 .map_err(|e| CutError::new(format!("{what}: {}: {e}", dir.display())))?;
-            member_named(&units, name, alloc)
+            member_named(&units, name)
                 .ok_or_else(|| CutError::new(format!("{what}: {} holds no package `{name}`", dir.display())))
         }
         (LockSource::Registry { .. }, Origin::Workspace) => {
@@ -573,16 +557,12 @@ fn answer_need<'f>(
                 None => None,
             };
 
-            let (pack, view): (&'f [u8], PackView<'f>) = if let Some((sources, bytes)) = existing_source_pack {
-                let pack: &'f [u8] = frame.alloc_slice_copy(&bytes);
-                let view = PackView::open_source(&source_id, pack).map_err(|e| {
-                    CutError::new(format!(
-                        "{what}: source pack in {}: {}",
-                        sources.display(),
-                        blaze_text::Shown(&e)
-                    ))
-                })?;
-                (pack, view)
+            let pack;
+            let view = if let Some((sources, bytes)) = existing_source_pack {
+                pack = bytes;
+                PackView::open_source(&source_id, &pack).map_err(|e| {
+                    CutError::new(format!("{what}: source pack in {}: {e}", sources.display()))
+                })?
             } else {
                 let cached = match req.cargo_home {
                     Some(cargo_home) => find_in_cargo_cache(cargo_home, name, &version, sha256)?,
@@ -597,17 +577,14 @@ fn answer_need<'f>(
                         )));
                     }
                 };
-                let (unpacked, _) = unpack::crate_record(name, &version, sha256, &archive, &UnpackLimits::REAL, alloc)
-                    .map_err(|e| CutError::new(format!("{what}: {}", blaze_text::Shown(&e))))?;
-                let pack: &'f [u8] = frame.alloc_slice_copy(unpacked.as_slice());
-                let view = PackView::open_verified(pack)
-                    .map_err(|e| CutError::new(format!("{what}: {}", blaze_text::Shown(&e))))?;
-                (pack, view)
+                (pack, _) = unpack::crate_record(name, &version, sha256, &archive, &UnpackLimits::REAL, Default::default())
+                    .map_err(|e| CutError::new(format!("{what}: {e}")))?;
+                PackView::open_verified(&pack).map_err(|e| CutError::new(format!("{what}: {e}")))?
             };
-            let units = resolve_layout(&Files::Pack(view), "", alloc)
+            let units = resolve_layout(&Files::Pack(view), "")
                 .map_err(|e| CutError::new(format!("{what}: {e}")))?;
             let _prev = side.packs.insert(id, pack);
-            member_named(&units, name, alloc)
+            member_named(&units, name)
                 .ok_or_else(|| CutError::new(format!("{what}: its `.crate` holds no package `{name}`")))
         }
         (LockSource::Git { .. }, _) => Err(CutError::new(format!(
@@ -622,35 +599,30 @@ fn answer_need<'f>(
                     ))
                 })?,
             };
-            let units = resolve_layout(&Files::Disk(side.dir.join(&dir)), "", alloc)
+            let units = resolve_layout(&Files::Disk(side.dir.join(&dir)), "")
                 .map_err(|e| CutError::new(format!("{what}: {dir}: {e}")))?;
             let _prev = side.folders.insert(id, dir.clone());
-            member_named(&units, name, alloc)
+            member_named(&units, name)
                 .ok_or_else(|| CutError::new(format!("{what}: {dir} holds no package `{name}`")))
         }
     }
 }
 
-fn resolve_graph<'f>(
-    side: &mut Side<'f>,
+fn resolve_graph(
+    side: &mut Side<'_>,
     root: &str,
     features: &[&str],
-    target: &'f TargetDesc<'f>,
+    target: &TargetDesc,
     req: &CutWorkspaceRequest<'_>,
     http: &mut CrateHttpClient,
-    frame: &'f blaze_mem::Frame,
-    alloc: Alloc<'f>,
-) -> Result<UnitGraph<'f>, CutError> {
+) -> Result<UnitGraph, CutError> {
     let written = side.units.resolver.as_ref().map(|(r, _)| r.as_str());
     let resolver = Resolver::of(written, side.units.root_edition)
         .map_err(|_| CutError::new(format!("{}: unknown resolver {written:?}", side.dir.display())))?;
     let lock = side.lock;
-    // Populate the unit graph's own buffers directly, without staging copies.
     let mut ask = Ask {
-        roots: { blaze_unit_graph::Scratch::from_iter([], alloc) },
-        features: {
-            blaze_unit_graph::Scratch::from_iter(features.iter().map(|f| blaze_unit_graph::Text::from_str_in(f, alloc)), alloc)
-        },
+        roots: Vec::new(),
+        features: features.iter().map(|f| (*f).to_owned()).collect(),
         all_features: false,
         no_default_features: false,
         tests: false,
@@ -668,13 +640,12 @@ fn resolve_graph<'f>(
             ask.roots.push(id);
         }
         let _prev = side.folders.insert(id, m.dir.as_str().to_owned());
-        members.push((id, Package::from_member(m, alloc)));
+        members.push((id, Package::from_member(m)));
     }
     if ask.roots.is_empty() {
         return Err(CutError::new(format!("{}: no member `{root}` in its lock", side.dir.display())));
     }
-    let ask: &'f Ask<'f> = frame.alloc(ask);
-    let mut res = Resolution::new(lock, target, target, ask, resolver, alloc);
+    let mut res = Resolution::new(lock, target, target, &ask, resolver);
     for (id, p) in members {
         res.member(id, p)
             .map_err(|e| CutError::new(format!("{}: {e}", side.dir.display())))?;
@@ -698,7 +669,7 @@ fn resolve_graph<'f>(
             }
             Pass::Need(needs) => {
                 for id in needs.iter() {
-                    let package = answer_need(side, *id, req, http, frame, alloc)?;
+                    let package = answer_need(side, *id, req, http)?;
                     res.package(*id, Some(package))
                         .map_err(|e| CutError::new(format!("{}: {e}", side.dir.display())))?;
                 }
@@ -785,7 +756,7 @@ fn walk_dir_iterative(top: &Path, start_dir: &str, origin: Origin, out: &mut Vec
     Ok(())
 }
 
-fn covered_by_folder(path: &str, folders: &blaze_own::BTreeSet<String, Alloc<'_>>) -> bool {
+fn covered_by_folder(path: &str, folders: &BTreeSet<String>) -> bool {
     if folders.contains("") || folders.contains(path) {
         return true;
     }
@@ -844,11 +815,11 @@ fn reaches(text: &str) -> Vec<(bool, &str)> {
     out
 }
 
-fn crate_files(top: &Path, dir: &str, origin: Origin, alloc: Alloc<'_>) -> Result<Vec<(String, Vec<u8>, Mode)>, CutError> {
+fn crate_files(top: &Path, dir: &str, origin: Origin) -> Result<Vec<(String, Vec<u8>, Mode)>, CutError> {
     let mut files: BTreeMap<String, (Vec<u8>, Mode)> = BTreeMap::new();
     let mut folders = vec![dir.to_owned()];
     let mut singles: Vec<String> = Vec::new();
-    let mut done_folders = blaze_own::BTreeSet::new_in(alloc);
+    let mut done_folders = BTreeSet::new();
     while !folders.is_empty() || !singles.is_empty() {
         let mut fresh: Vec<String> = Vec::new();
         for folder in core::mem::take(&mut folders) {
@@ -900,12 +871,10 @@ fn crate_files(top: &Path, dir: &str, origin: Origin, alloc: Alloc<'_>) -> Resul
     Ok(files.into_iter().map(|(path, (bytes, mode))| (path, bytes, mode)).collect())
 }
 
-fn tree_pack<'f>(
+fn tree_pack(
     what: &str,
     files: &[(String, Vec<u8>, Mode)],
-    frame: &'f blaze_mem::Frame,
-    alloc: Alloc<'f>,
-) -> Result<&'f [u8], CutError> {
+) -> Result<Vec<u8>, CutError> {
     let mut entries = Vec::with_capacity(files.len());
     let mut data: u64 = 0;
     for (path, bytes, mode) in files {
@@ -924,20 +893,17 @@ fn tree_pack<'f>(
     let listing = tree::listing(&mut entries).map_err(|e| CutError::new(format!("{what}: {e:?}")))?;
     let source = Blake3::of(&listing).0;
     let limits = PackLimits { most_files: 200_000, most_bytes: 1 << 30, most_path: 4096 };
-    let mut builder = Builder::new(Kind::Tree, source, limits, data, alloc)
-        .map_err(|e| CutError::new(format!("{what}: {}", blaze_text::Shown(&e))))?;
+    let mut builder = Builder::new(Kind::Tree, source, limits, data)
+        .map_err(|e| CutError::new(format!("{what}: {e}")))?;
     for (path, bytes, mode) in files {
         builder
             .file(path, *mode, bytes)
-            .map_err(|e| CutError::new(format!("{what}: {path}: {}", blaze_text::Shown(&e))))?;
+            .map_err(|e| CutError::new(format!("{what}: {path}: {e}")))?;
     }
-    let built = builder
-        .finish()
-        .map_err(|e| CutError::new(format!("{what}: {}", blaze_text::Shown(&e))))?;
-    Ok(frame.alloc_slice_copy(built.as_slice()))
+    builder.finish().map_err(|e| CutError::new(format!("{what}: {e}")))
 }
 
-fn role_of(origin: Origin, name: &str, source: &LockSource<'_>) -> Role {
+fn role_of(origin: Origin, name: &str, source: &LockSource) -> Role {
     match (origin, name, source) {
         (Origin::Library, "core", _) => Role::Core,
         (Origin::Library, "alloc", _) => Role::Alloc,
@@ -949,7 +915,7 @@ fn role_of(origin: Origin, name: &str, source: &LockSource<'_>) -> Role {
     }
 }
 
-fn kind_of(kind: &GraphKind<'_>) -> Option<UnitKind> {
+fn kind_of(kind: &GraphKind) -> Option<UnitKind> {
     match kind {
         GraphKind::Lib => Some(UnitKind::Lib),
         GraphKind::ProcMacro => Some(UnitKind::ProcMacro),
@@ -977,7 +943,7 @@ struct CutUnit {
 }
 
 fn cut_target<'f>(
-    graphs: &[(Origin, &UnitGraph<'f>, &Side<'f>)],
+    graphs: &[(Origin, &UnitGraph, &Side<'f>)],
     facts: &mut BTreeMap<CrateKey, CrateFacts>,
 ) -> Result<Vec<CutUnit>, CutError> {
     let mut out = Vec::new();
@@ -1065,42 +1031,37 @@ fn pack_footer(pack: &[u8]) -> Result<[u8; 32], CutError> {
         .map_err(|_| CutError::new(String::from("pack footer slice is not 32 bytes")))
 }
 
-/// Resolves the canonical pack slice (`&'f [u8]`) and pack kind (`1` registry / `3` tree) for `key`,
-/// preserving the arena lifetime `'f` independently of `key` (avoiding borrow-checker `E0597`).
+/// Resolves the canonical pack bytes and kind (`1` registry / `3` tree) for `key`.
 fn pack_of<'f>(
     key: CrateKey,
     shared_packs: &BTreeMap<CrateKey, &'f [u8]>,
-    workspace_packs: &BTreeMap<LockId, &'f [u8]>,
-    tree_packs: &BTreeMap<CrateKey, &'f [u8]>,
+    workspace_packs: &'f BTreeMap<LockId, Vec<u8>>,
+    tree_packs: &'f BTreeMap<CrateKey, Vec<u8>>,
 ) -> Result<(&'f [u8], u8), CutError> {
     if let Some(&pack) = shared_packs.get(&key) {
         return Ok((pack, 1));
     }
     if key.0 == Origin::Workspace {
-        if let Some(&pack) = workspace_packs.get(&key.1) {
-            return Ok((pack, 1));
+        if let Some(pack) = workspace_packs.get(&key.1) {
+            return Ok((pack.as_slice(), 1));
         }
     }
     tree_packs
         .get(&key)
-        .copied()
-        .map(|pack| (pack, 3))
+        .map(|pack| (pack.as_slice(), 3))
         .ok_or_else(|| CutError::new(format!("missing built pack for crate key {key:?}")))
 }
 
 /// Cuts the canonical Blaze toolchain from workspace checkout `req.tree` completely in-process.
 pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<CutShelfOutput, CutError> {
-    let frame = blaze_mem::Frame::with_reserve(CUT_FRAME_RESERVE, blaze_mem::Tag::Other)
-        .map_err(|e| CutError::new(format!("toolchain cut frame: {e:?}")))?;
-    let frame_ref: &blaze_mem::Frame = &frame;
-    let alloc: Alloc<'_> = frame_ref.alloc(blaze_own::Erased::new(frame_ref)).handle();
-
     let answers = AnswerDocs::load(req.tree)?;
     let mut http = CrateHttpClient::new();
     let sources = req.sources_dir.ok_or_else(|| CutError::new(String::from("toolchain cut needs a source cache")))?;
     let library_path = library::materialize(req.tree, sources, req.offline).map_err(CutError::new)?;
-    let mut library = load_side(Origin::Library, &library_path, frame_ref, alloc)?;
-    let workspace = load_side(Origin::Workspace, req.tree, frame_ref, alloc)?;
+    let library_lock = read_lock(&library_path)?;
+    let workspace_lock = read_lock(req.tree)?;
+    let mut library = load_side(Origin::Library, &library_path, &library_lock)?;
+    let workspace = load_side(Origin::Workspace, req.tree, &workspace_lock)?;
 
     let mut facts: BTreeMap<CrateKey, CrateFacts> = BTreeMap::new();
     let mut cut: Vec<(String, Vec<CutUnit>)> = Vec::new();
@@ -1111,26 +1072,24 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
     let asked: Vec<SideTriple<'_, TargetSide>> =
         CANONICAL_RELEASE_TARGETS.iter().map(|t| SideTriple::target(*t)).collect();
     let triples =
-        cut_triples(&asked, Some(SideTriple::macros()), &recorded, alloc).map_err(|e| CutError::new(format!("{e}")))?;
+        cut_triples(&asked, Some(SideTriple::macros()), &recorded).map_err(|e| CutError::new(format!("{e}")))?;
 
-    let triples = triples;
     for triple in triples.as_slice().iter().copied() {
-        let (desc, atoms) = target_desc(&answers, triple, alloc)?;
+        let (desc, atoms) = target_desc(&answers, triple)?;
         target_cfgs.push(atoms);
-        let target: &TargetDesc<'_> = frame_ref.alloc(desc);
-        let lib_graph = resolve_graph(&mut library, "sysroot", SYSROOT_FEATURES, target, req, &mut http, frame_ref, alloc)?;
+        let lib_graph = resolve_graph(&mut library, "sysroot", SYSROOT_FEATURES, &desc, req, &mut http)?;
         let units = cut_target(&[(Origin::Library, &lib_graph, &library)], &mut facts)?;
         cut.push((triple.to_owned(), units));
     }
 
     // Registry source packs in library/ retain their pinned identities.
     let mut ws_registry_by_pin: BTreeMap<(String, String, String), &[u8]> = BTreeMap::new();
-    for (&ws_id, &pack) in &workspace.packs {
+    for (&ws_id, pack) in &workspace.packs {
         let p = workspace.lock.package(ws_id);
         if let Checksum::Sha256(hex) = &p.checksum {
             let _prev = ws_registry_by_pin.insert(
                 (p.name.as_str().to_owned(), p.version.to_string(), hex.as_str().to_owned()),
-                pack,
+                pack.as_slice(),
             );
         }
     }
@@ -1154,7 +1113,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         }
     }
 
-    let mut tree_packs: BTreeMap<CrateKey, &[u8]> = BTreeMap::new();
+    let mut tree_packs = BTreeMap::new();
     for (key, row) in &facts {
         if (key.0 == Origin::Workspace && workspace.packs.contains_key(&key.1)) || shared_packs.contains_key(key) {
             continue;
@@ -1163,9 +1122,9 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
             Origin::Library => library.dir.as_path(),
             Origin::Workspace => req.tree,
         };
-        let files = crate_files(top, &row.dir, key.0, alloc)?;
+        let files = crate_files(top, &row.dir, key.0)?;
         let label = format!("{} {} ({})", row.name, row.version, row.dir);
-        let packed = tree_pack(&label, &files, frame_ref, alloc)?;
+        let packed = tree_pack(&label, &files)?;
         let _prev = tree_packs.insert(*key, packed);
     }
 
@@ -1231,7 +1190,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
             } else {
                 let (pack, _) = pack_of(key, &shared_packs, &workspace.packs, &tree_packs)?;
                 let v = PackView::open_verified(pack)
-                    .map_err(|e| CutError::new(format!("{} {}: {}", row.name, row.version, blaze_text::Shown(&e))))?;
+                    .map_err(|e| CutError::new(format!("{} {}: {e}", row.name, row.version)))?;
                 let _prev = opened.insert(key, v);
                 v
             };
@@ -1248,21 +1207,29 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
             cfg.extend(u.features.iter().map(|f| ("feature", Some(f.as_str()))));
             // crate_facts accepts only optional text. Report the first pack refusal before any scan error.
             let refused = core::cell::OnceCell::new();
+            let decoded = FrozenVec::<Vec<u8>>::new();
             let file = |p: &str| {
                 if refused.get().is_some() {
                     return None;
                 }
-                match view.read_str_slice(p, frame_ref) {
-                    Ok(text) => text,
+                match view.read(p) {
+                    Ok(Some(file)) => {
+                        let bytes = match file.bytes {
+                            FileBytes::Borrowed(bytes) => bytes,
+                            FileBytes::Owned(bytes) => decoded.push_get(bytes),
+                        };
+                        core::str::from_utf8(bytes).ok()
+                    }
+                    Ok(None) => None,
                     Err(err) => {
                         refused.get_or_init(|| CutError::new(format!(
-                            "{triple}: {} {}: {p}: {}", row.name, row.version, blaze_text::Shown(&err)
+                            "{triple}: {} {}: {p}: {err}", row.name, row.version
                         )));
                         None
                     }
                 }
             };
-            let read = crate_facts(&path, file, &cfg, alloc);
+            let read = crate_facts(&path, file, &cfg);
             if let Some(err) = refused.into_inner() {
                 return Err(err);
             }
@@ -1278,7 +1245,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         }
         let deps: Vec<Vec<u32>> = units.iter().map(|u| u.deps.iter().map(|(_, d)| *d).collect()).collect();
         let slices: Vec<&[u32]> = deps.iter().map(Vec::as_slice).collect();
-        if let Some(at) = first_in_cycle(&slices, alloc).map_err(|e| CutError::new(format!("{e}")))? {
+        if let Some(at) = first_in_cycle(&slices) {
             let key = units.get(at).ok_or_else(|| CutError::new(format!("{triple}: invalid cycle index {at}")))?.krate;
             let row = facts
                 .get(&key)
@@ -1335,9 +1302,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         })
         .collect();
 
-    let manifest_buf = record::write(&crates, &targets, alloc).map_err(|e| CutError::new(format!("{e}")))?;
-    let manifest_buf = manifest_buf;
-    let manifest_bytes = manifest_buf.as_slice().to_vec();
+    let manifest_bytes = record::write(&crates, &targets).map_err(|e| CutError::new(format!("{e}")))?;
     let id = ToolchainView::id_of_bytes(&manifest_bytes);
     let _view = ToolchainView::open(&manifest_bytes, id)
         .map_err(|e| CutError::new(format!("freshly cut manifest failed verification: {e}")))?;
