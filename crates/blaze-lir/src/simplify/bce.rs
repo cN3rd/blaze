@@ -16,31 +16,43 @@
 
 use core::alloc::Allocator;
 
+use alloc::alloc::Global;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
 
 use super::{
-    scratch_filled, scratch_vec,
+    SimplifyError, at_u16, at_u32,
+    dce::{Item, NONE, coalesce_cfg, copy_remapped_checked, dead, each},
     decode::{BoolMode, const_int, disjoint_or_const},
-    SimplifyError,
-    dce::{NONE, coalesce_cfg, copy_remapped_checked, dead, each, Item},
+    scratch_filled, scratch_vec, to_idx, to_u32,
     value_info::{
         ValFact, ValueInfo, constant_refinement, eval_icmp_facts, eval_overflow_flag,
         scalar_int_width, width_mask,
     },
-    at_u16, at_u32, to_idx, to_u32,
 };
 use crate::{
-    GuardedVec, Block, BlockKind, Flags, Func, IntCond, Op, Ty, View,
+    Block, BlockKind, Flags, Func, GuardedVec, IntCond, Op, Ty, View,
     arith::{compare, mask},
     cfg::CfgAnalysis,
     verify,
 };
 
 enum BceOp {
-    Sub, Add, Lshr, Udiv, And, Zext, Urem, Iconst, IconstWide, Select, Param, Umin, UsubSat, Or, Icmp,
+    Sub,
+    Add,
+    Lshr,
+    Udiv,
+    And,
+    Zext,
+    Urem,
+    Iconst,
+    IconstWide,
+    Select,
+    Param,
+    Umin,
+    UsubSat,
+    Or,
+    Icmp,
     Other,
 }
 
@@ -61,33 +73,150 @@ fn bce_op(op: Op) -> BceOp {
         Op::UsubSat => BceOp::UsubSat,
         Op::Or => BceOp::Or,
         Op::Icmp => BceOp::Icmp,
-        Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null | Op::Uninit | Op::Mul | Op::Neg
-        | Op::Sdiv | Op::Srem | Op::Xor | Op::Not | Op::Shl | Op::Ashr | Op::Rotl
-        | Op::Rotr | Op::Umulhi | Op::Smulhi | Op::UaddSat | Op::SaddSat | Op::SsubSat
-        | Op::Umax | Op::Smin | Op::Smax | Op::UaddOverflow | Op::SaddOverflow
-        | Op::UsubOverflow | Op::SsubOverflow | Op::UmulOverflow | Op::SmulOverflow
-        | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev | Op::Fcmp | Op::Sext
-        | Op::Trunc | Op::Fpext | Op::Fptrunc | Op::FptoUi | Op::FptoSi | Op::UitoFp
-        | Op::SitoFp | Op::Bitcast | Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem
-        | Op::FminNum | Op::FmaxNum | Op::Fminimum | Op::Fmaximum | Op::Fcopysign
-        | Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest
-        | Op::Fround | Op::Fma | Op::Fmuladd | Op::Freeze | Op::Assume | Op::PtrAdd
-        | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::PtrWithAddr | Op::FuncAddr
-        | Op::DataAddr | Op::TlsAddr | Op::SlotAddr | Op::SlotLive | Op::SlotDead
-        | Op::Load | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp
-        | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence
-        | Op::Splat | Op::Extract | Op::Insert | Op::Shuffle | Op::Swizzle | Op::ReduceAdd
-        | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin
-        | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd
-        | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax | Op::Bitmask | Op::MaskedLoad
-        | Op::MaskedStore | Op::Gather | Op::Scatter | Op::Call | Op::CallIndirect
-        | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress
-        | Op::ReturnAddress | Op::StackPointer | Op::Jump | Op::Br | Op::Switch
-        | Op::Return | Op::Unreachable | Op::Trap | Op::Resume | Op::Invoke
-        | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect | Op::AsmBr
-        | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast | Op::GpuBarrier | Op::SubgroupOp
-        | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv | Op::TexSample | Op::RayQuery
-        | Op::DynAlloca | Op::StackSave | Op::StackRestore => BceOp::Other,
+        Op::Fconst
+        | Op::FconstWide
+        | Op::Vconst
+        | Op::Null
+        | Op::Uninit
+        | Op::Mul
+        | Op::Neg
+        | Op::Sdiv
+        | Op::Srem
+        | Op::Xor
+        | Op::Not
+        | Op::Shl
+        | Op::Ashr
+        | Op::Rotl
+        | Op::Rotr
+        | Op::Umulhi
+        | Op::Smulhi
+        | Op::UaddSat
+        | Op::SaddSat
+        | Op::SsubSat
+        | Op::Umax
+        | Op::Smin
+        | Op::Smax
+        | Op::UaddOverflow
+        | Op::SaddOverflow
+        | Op::UsubOverflow
+        | Op::SsubOverflow
+        | Op::UmulOverflow
+        | Op::SmulOverflow
+        | Op::Clz
+        | Op::Ctz
+        | Op::Popcnt
+        | Op::Bswap
+        | Op::Bitrev
+        | Op::Fcmp
+        | Op::Sext
+        | Op::Trunc
+        | Op::Fpext
+        | Op::Fptrunc
+        | Op::FptoUi
+        | Op::FptoSi
+        | Op::UitoFp
+        | Op::SitoFp
+        | Op::Bitcast
+        | Op::Fadd
+        | Op::Fsub
+        | Op::Fmul
+        | Op::Fdiv
+        | Op::Frem
+        | Op::FminNum
+        | Op::FmaxNum
+        | Op::Fminimum
+        | Op::Fmaximum
+        | Op::Fcopysign
+        | Op::Fneg
+        | Op::Fabs
+        | Op::Sqrt
+        | Op::Floor
+        | Op::Ceil
+        | Op::Ftrunc
+        | Op::Nearest
+        | Op::Fround
+        | Op::Fma
+        | Op::Fmuladd
+        | Op::Freeze
+        | Op::Assume
+        | Op::PtrAdd
+        | Op::PtrAddr
+        | Op::Expose
+        | Op::FromExposed
+        | Op::PtrWithAddr
+        | Op::FuncAddr
+        | Op::DataAddr
+        | Op::TlsAddr
+        | Op::SlotAddr
+        | Op::SlotLive
+        | Op::SlotDead
+        | Op::Load
+        | Op::Store
+        | Op::Memcpy
+        | Op::Memmove
+        | Op::Memset
+        | Op::Memcmp
+        | Op::AtomicLoad
+        | Op::AtomicStore
+        | Op::AtomicRmw
+        | Op::Cmpxchg
+        | Op::Fence
+        | Op::Splat
+        | Op::Extract
+        | Op::Insert
+        | Op::Shuffle
+        | Op::Swizzle
+        | Op::ReduceAdd
+        | Op::ReduceMul
+        | Op::ReduceAnd
+        | Op::ReduceOr
+        | Op::ReduceXor
+        | Op::ReduceUmin
+        | Op::ReduceUmax
+        | Op::ReduceSmin
+        | Op::ReduceSmax
+        | Op::ReduceFadd
+        | Op::ReduceFmul
+        | Op::ReduceFmin
+        | Op::ReduceFmax
+        | Op::Bitmask
+        | Op::MaskedLoad
+        | Op::MaskedStore
+        | Op::Gather
+        | Op::Scatter
+        | Op::Call
+        | Op::CallIndirect
+        | Op::TargetIntrinsic
+        | Op::Asm
+        | Op::Project
+        | Op::FrameAddress
+        | Op::ReturnAddress
+        | Op::StackPointer
+        | Op::Jump
+        | Op::Br
+        | Op::Switch
+        | Op::Return
+        | Op::Unreachable
+        | Op::Trap
+        | Op::Resume
+        | Op::Invoke
+        | Op::InvokeIndirect
+        | Op::TailCall
+        | Op::TailCallIndirect
+        | Op::AsmBr
+        | Op::Suspend
+        | Op::Cancelled
+        | Op::AddrSpaceCast
+        | Op::GpuBarrier
+        | Op::SubgroupOp
+        | Op::GpuBuiltin
+        | Op::GpuDiscard
+        | Op::GpuDeriv
+        | Op::TexSample
+        | Op::RayQuery
+        | Op::DynAlloca
+        | Op::StackSave
+        | Op::StackRestore => BceOp::Other,
     }
 }
 
@@ -165,19 +294,48 @@ pub(super) fn implies(known: IntCond, query: IntCond) -> Option<bool> {
         // `==` implies `<=`, `>=`, refutes `<`, `>`, `!=`.
         (IntCond::Eq, IntCond::Ule | IntCond::Uge | IntCond::Sle | IntCond::Sge) => Some(true),
         (IntCond::Eq, IntCond::Ult | IntCond::Ugt | IntCond::Slt | IntCond::Sgt) => Some(false),
-        (IntCond::Ult, IntCond::Ult | IntCond::Uge | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge)
-        | (IntCond::Ugt, IntCond::Ule | IntCond::Ugt | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge)
-        | (IntCond::Slt, IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge | IntCond::Slt | IntCond::Sge)
-        | (IntCond::Sgt, IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge | IntCond::Sle | IntCond::Sgt)
+        (
+            IntCond::Ult,
+            IntCond::Ult | IntCond::Uge | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge,
+        )
+        | (
+            IntCond::Ugt,
+            IntCond::Ule | IntCond::Ugt | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge,
+        )
+        | (
+            IntCond::Slt,
+            IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge | IntCond::Slt | IntCond::Sge,
+        )
+        | (
+            IntCond::Sgt,
+            IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge | IntCond::Sle | IntCond::Sgt,
+        )
         | (IntCond::Eq, IntCond::Eq | IntCond::Ne)
-        | (IntCond::Ne | IntCond::Ule | IntCond::Uge | IntCond::Sle | IntCond::Sge,
-           IntCond::Eq | IntCond::Ne | IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge) => None,
+        | (
+            IntCond::Ne | IntCond::Ule | IntCond::Uge | IntCond::Sle | IntCond::Sge,
+            IntCond::Eq
+            | IntCond::Ne
+            | IntCond::Ult
+            | IntCond::Ule
+            | IntCond::Ugt
+            | IntCond::Uge
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge,
+        ) => None,
     }
 }
 
 /// Evaluates whether a known relation `f` (`a f.cond b`) with a constant RHS implies `q_a q_cond q_c`.
 #[inline]
-pub(super) fn eval_const_range(f_cond: IntCond, f_c: u128, q_cond: IntCond, q_c: u128, width: u32) -> Option<bool> {
+pub(super) fn eval_const_range(
+    f_cond: IntCond,
+    f_c: u128,
+    q_cond: IntCond,
+    q_c: u128,
+    width: u32,
+) -> Option<bool> {
     if f_cond == IntCond::Eq {
         return Some(compare(q_cond, f_c, q_c, width));
     }
@@ -186,14 +344,24 @@ pub(super) fn eval_const_range(f_cond: IntCond, f_c: u128, q_cond: IntCond, q_c:
         IntCond::Sle => Some(IntCond::Ule),
         IntCond::Sgt => Some(IntCond::Ugt),
         IntCond::Sge => Some(IntCond::Uge),
-        IntCond::Eq | IntCond::Ne | IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge => None,
+        IntCond::Eq | IntCond::Ne | IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge => {
+            None
+        }
     };
     let q_order = match q_cond {
         IntCond::Eq | IntCond::Ne => Some(q_cond),
-        IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge
-        | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => unsigned_order(q_cond),
+        IntCond::Ult
+        | IntCond::Ule
+        | IntCond::Ugt
+        | IntCond::Uge
+        | IntCond::Slt
+        | IntCond::Sle
+        | IntCond::Sgt
+        | IntCond::Sge => unsigned_order(q_cond),
     };
-    if let (true, Some(f_order), Some(q_order)) = ((1..=128).contains(&width), unsigned_order(f_cond), q_order) {
+    if let (true, Some(f_order), Some(q_order)) =
+        ((1..=128).contains(&width), unsigned_order(f_cond), q_order)
+    {
         // Bias two's-complement values so unsigned order matches signed order.
         let sign = 1u128 << (width - 1);
         return eval_const_range(f_order, f_c ^ sign, q_order, q_c ^ sign, width);
@@ -221,8 +389,16 @@ pub(super) fn eval_const_range(f_cond: IntCond, f_c: u128, q_cond: IntCond, q_c:
             IntCond::Ugt if f_c <= q_c.saturating_add(1) => Some(false),
             IntCond::Eq if q_c >= f_c => Some(false),
             IntCond::Ne if q_c >= f_c => Some(true),
-            IntCond::Eq | IntCond::Ne | IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge
-            | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+            IntCond::Eq
+            | IntCond::Ne
+            | IntCond::Ult
+            | IntCond::Ule
+            | IntCond::Ugt
+            | IntCond::Uge
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge => None,
         },
         // `x <= c1` (unsigned):
         IntCond::Ule => match q_cond {
@@ -232,8 +408,16 @@ pub(super) fn eval_const_range(f_cond: IntCond, f_c: u128, q_cond: IntCond, q_c:
             IntCond::Uge if f_c < q_c => Some(false),
             IntCond::Eq if q_c > f_c => Some(false),
             IntCond::Ne if q_c > f_c => Some(true),
-            IntCond::Eq | IntCond::Ne | IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge
-            | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+            IntCond::Eq
+            | IntCond::Ne
+            | IntCond::Ult
+            | IntCond::Ule
+            | IntCond::Ugt
+            | IntCond::Uge
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge => None,
         },
         // `x >= c1` (unsigned):
         IntCond::Uge => match q_cond {
@@ -243,8 +427,16 @@ pub(super) fn eval_const_range(f_cond: IntCond, f_c: u128, q_cond: IntCond, q_c:
             IntCond::Ule if f_c > q_c => Some(false),
             IntCond::Eq if q_c < f_c => Some(false),
             IntCond::Ne if q_c < f_c => Some(true),
-            IntCond::Eq | IntCond::Ne | IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge
-            | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+            IntCond::Eq
+            | IntCond::Ne
+            | IntCond::Ult
+            | IntCond::Ule
+            | IntCond::Ugt
+            | IntCond::Uge
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge => None,
         },
         // `x > c1` (unsigned):
         IntCond::Ugt => match q_cond {
@@ -254,10 +446,20 @@ pub(super) fn eval_const_range(f_cond: IntCond, f_c: u128, q_cond: IntCond, q_c:
             IntCond::Ult if f_c.saturating_add(1) >= q_c => Some(false),
             IntCond::Eq if q_c <= f_c => Some(false),
             IntCond::Ne if q_c <= f_c => Some(true),
-            IntCond::Eq | IntCond::Ne | IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge
-            | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+            IntCond::Eq
+            | IntCond::Ne
+            | IntCond::Ult
+            | IntCond::Ule
+            | IntCond::Ugt
+            | IntCond::Uge
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge => None,
         },
-        IntCond::Eq | IntCond::Ne | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+        IntCond::Eq | IntCond::Ne | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => {
+            None
+        }
     }
 }
 
@@ -352,8 +554,20 @@ fn decompose_sub_or_add_neg_const(view: &View<'_>, val: u32) -> Option<(u32, u12
             }
             None
         }
-        BceOp::Add | BceOp::Lshr | BceOp::Udiv | BceOp::And | BceOp::Zext | BceOp::Urem | BceOp::Iconst | BceOp::IconstWide
-        | BceOp::Select | BceOp::Param | BceOp::Umin | BceOp::UsubSat | BceOp::Or | BceOp::Icmp
+        BceOp::Add
+        | BceOp::Lshr
+        | BceOp::Udiv
+        | BceOp::And
+        | BceOp::Zext
+        | BceOp::Urem
+        | BceOp::Iconst
+        | BceOp::IconstWide
+        | BceOp::Select
+        | BceOp::Param
+        | BceOp::Umin
+        | BceOp::UsubSat
+        | BceOp::Or
+        | BceOp::Icmp
         | BceOp::Other => None,
     }
 }
@@ -419,8 +633,19 @@ fn decompose_midpoint(view: &View<'_>, val: u32) -> Option<(u32, u32)> {
                 }
                 d
             }
-            BceOp::Sub | BceOp::Add | BceOp::And | BceOp::Zext | BceOp::Urem | BceOp::Iconst | BceOp::IconstWide
-            | BceOp::Select | BceOp::Param | BceOp::Umin | BceOp::UsubSat | BceOp::Or | BceOp::Icmp
+            BceOp::Sub
+            | BceOp::Add
+            | BceOp::And
+            | BceOp::Zext
+            | BceOp::Urem
+            | BceOp::Iconst
+            | BceOp::IconstWide
+            | BceOp::Select
+            | BceOp::Param
+            | BceOp::Umin
+            | BceOp::UsubSat
+            | BceOp::Or
+            | BceOp::Icmp
             | BceOp::Other => return None,
         };
         let di = to_idx(diff);
@@ -564,8 +789,18 @@ fn proven_unsigned_max(view: &View<'_>, root: u32) -> Option<u128> {
                     sp += 1;
                 }
             }
-            BceOp::Sub | BceOp::Add | BceOp::Udiv | BceOp::Urem | BceOp::Iconst | BceOp::IconstWide | BceOp::Select
-            | BceOp::Param | BceOp::Umin | BceOp::UsubSat | BceOp::Or | BceOp::Icmp
+            BceOp::Sub
+            | BceOp::Add
+            | BceOp::Udiv
+            | BceOp::Urem
+            | BceOp::Iconst
+            | BceOp::IconstWide
+            | BceOp::Select
+            | BceOp::Param
+            | BceOp::Umin
+            | BceOp::UsubSat
+            | BceOp::Or
+            | BceOp::Icmp
             | BceOp::Other => {}
         }
     }
@@ -697,9 +932,11 @@ fn is_proven_uge_const<A: Allocator>(
             return true;
         }
     }
-    facts.find_const(view, val, width, extra, |cond, c| {
-        (eval_const_range(cond, c, IntCond::Uge, k, width) == Some(true)).then_some(())
-    }).is_some()
+    facts
+        .find_const(view, val, width, extra, |cond, c| {
+            (eval_const_range(cond, c, IntCond::Uge, k, width) == Some(true)).then_some(())
+        })
+        .is_some()
 }
 
 /// Returns `true` if `a <= b` (unsigned, `width` bits) is directly proven by `a == b`,
@@ -716,9 +953,11 @@ fn is_proven_ule_direct<A: Allocator>(
         return true;
     }
     let Some((bc, bw)) = const_int(view, to_idx(b)) else {
-        return facts.find_pair(a, b, extra, |cond| {
-            matches!(cond, IntCond::Ult | IntCond::Ule | IntCond::Eq).then_some(())
-        }).is_some();
+        return facts
+            .find_pair(a, b, extra, |cond| {
+                matches!(cond, IntCond::Ult | IntCond::Ule | IntCond::Eq).then_some(())
+            })
+            .is_some();
     };
     if bw != width {
         return false;
@@ -729,9 +968,11 @@ fn is_proven_ule_direct<A: Allocator>(
     if proven_unsigned_max(view, a).is_some_and(|max_val| max_val <= bc) {
         return true;
     }
-    facts.find_const(view, a, width, extra, |cond, c| {
-        (eval_const_range(cond, c, IntCond::Ule, bc, width) == Some(true)).then_some(())
-    }).is_some()
+    facts
+        .find_const(view, a, width, extra, |cond, c| {
+            (eval_const_range(cond, c, IntCond::Ule, bc, width) == Some(true)).then_some(())
+        })
+        .is_some()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -916,7 +1157,9 @@ fn masked_by_len_minus_one<A: Allocator>(
                         let Item::Edge(edge) = item else { return };
                         if to_idx(edge.block) == b {
                             saw_edge = true;
-                            if let Some((astart, _)) = edge.args.filter(|&(_, argc)| param_pos < argc) {
+                            if let Some((astart, _)) =
+                                edge.args.filter(|&(_, argc)| param_pos < argc)
+                            {
                                 let arg = at_u32(view.extra, astart + param_pos);
                                 if !visited.iter().take(vlen).any(|&v| v == arg) {
                                     if let (Some(vslot), Some(wslot)) =
@@ -943,7 +1186,14 @@ fn masked_by_len_minus_one<A: Allocator>(
                     return BoundMaskProof::None;
                 }
             }
-            BceOp::Sub | BceOp::Add | BceOp::Lshr | BceOp::Udiv | BceOp::Zext | BceOp::Umin | BceOp::UsubSat | BceOp::Or
+            BceOp::Sub
+            | BceOp::Add
+            | BceOp::Lshr
+            | BceOp::Udiv
+            | BceOp::Zext
+            | BceOp::Umin
+            | BceOp::UsubSat
+            | BceOp::Or
             | BceOp::Icmp
             | BceOp::Other => return BoundMaskProof::None,
         }
@@ -1008,9 +1258,9 @@ fn eval_fact_extra<A: Allocator>(
             }
         }
         // 2b. Constant-comparison range propagation from dominating facts.
-        if let Some(res) = facts.find_const(view, qx, qw, extra, |cond, c| {
-            eval_const_range(cond, c, qc_cond, qc, qw)
-        }) {
+        if let Some(res) = facts
+            .find_const(view, qx, qw, extra, |cond, c| eval_const_range(cond, c, qc_cond, qc, qw))
+        {
             return Some(res);
         }
     }
@@ -1028,8 +1278,14 @@ fn eval_fact_extra<A: Allocator>(
             let strict = match rel {
                 IntCond::Ult => true,
                 IntCond::Ule => false,
-                IntCond::Uge | IntCond::Ugt | IntCond::Eq | IntCond::Ne
-                | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => return None,
+                IntCond::Uge
+                | IntCond::Ugt
+                | IntCond::Eq
+                | IntCond::Ne
+                | IntCond::Slt
+                | IntCond::Sle
+                | IntCond::Sgt
+                | IntCond::Sge => return None,
             };
             let saturated = decompose_usub_sat_const(view, flim);
             let (fn_val, sub_k) = saturated.or_else(|| decompose_sub_const(view, flim))?;
@@ -1091,8 +1347,13 @@ fn eval_fact_extra<A: Allocator>(
                 let upper = match hc {
                     IntCond::Ule | IntCond::Eq => fc,
                     IntCond::Ult => fc.checked_sub(1)?,
-                    IntCond::Uge | IntCond::Ugt | IntCond::Ne | IntCond::Slt
-                    | IntCond::Sle | IntCond::Sgt | IntCond::Sge => return None,
+                    IntCond::Uge
+                    | IntCond::Ugt
+                    | IntCond::Ne
+                    | IntCond::Slt
+                    | IntCond::Sle
+                    | IntCond::Sgt
+                    | IntCond::Sge => return None,
                 };
                 eval_const_range(IntCond::Ult, upper, cond, qc, qw)
             }) {
@@ -1102,8 +1363,13 @@ fn eval_fact_extra<A: Allocator>(
         facts.find_pair(rhs, lo, extra, |rel| match rel {
             IntCond::Ult => implies(IntCond::Ugt, cond),
             IntCond::Ule | IntCond::Eq => implies(IntCond::Uge, cond),
-            IntCond::Uge | IntCond::Ugt | IntCond::Ne | IntCond::Slt
-            | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+            IntCond::Uge
+            | IntCond::Ugt
+            | IntCond::Ne
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge => None,
         })
     };
     if let Some(res) = try_midpoint(q_a, q_b, q_cond) {
@@ -1133,9 +1399,8 @@ fn eval_fact_extra<A: Allocator>(
             let vi = to_idx(lhs);
             let w = Ty(at_u16(view.tys, vi)).bits(view.head.ptr_bits);
             if k >= 1 && w > 0 && w <= 128 {
-                let j_lt_rhs = facts.find_pair(j, rhs, extra, |rel| {
-                    (rel == IntCond::Ult).then_some(())
-                });
+                let j_lt_rhs =
+                    facts.find_pair(j, rhs, extra, |rel| (rel == IntCond::Ult).then_some(()));
                 if j_lt_rhs.is_some()
                     || (is_proven_uge_const(view, facts, extra, j, 1, w)
                         && is_proven_ule_direct(view, facts, extra, j, rhs, w))
@@ -1200,8 +1465,13 @@ fn eval_fact_extra<A: Allocator>(
         let strictness = |rel: IntCond| match rel {
             IntCond::Ult => Some(true),
             IntCond::Ule | IntCond::Eq => Some(false),
-            IntCond::Uge | IntCond::Ugt | IntCond::Ne | IntCond::Slt
-            | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+            IntCond::Uge
+            | IntCond::Ugt
+            | IntCond::Ne
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge => None,
         };
         let try_transitive = |lhs: u32, rhs: u32, cond: IntCond| -> Option<bool> {
             facts.find_incident(lhs, extra, |first, mid| {
@@ -1269,24 +1539,24 @@ struct FirstBound {
     ugt_nonconst: u32,
 }
 
-struct ActiveFacts<'a, A: Allocator> {
-    facts: GuardedVec<'a, RelFact>,
+struct ActiveFacts<A: Allocator> {
+    facts: GuardedVec<RelFact>,
     pairs: Map<(u32, u32), u32, FixedState, A>,
-    pair_links: GuardedVec<'a, FactLink>,
-    head: GuardedVec<'a, u32>,
-    deg: GuardedVec<'a, u32>,
-    links: GuardedVec<'a, FactLink>,
-    const_head: GuardedVec<'a, u32>,
-    const_links: GuardedVec<'a, ConstantBounds>,
-    first: GuardedVec<'a, FirstBound>,
-    bool_state: GuardedVec<'a, u8>,
-    bool_undo: GuardedVec<'a, (u32, u8)>,
+    pair_links: GuardedVec<FactLink>,
+    head: GuardedVec<u32>,
+    deg: GuardedVec<u32>,
+    links: GuardedVec<FactLink>,
+    const_head: GuardedVec<u32>,
+    const_links: GuardedVec<ConstantBounds>,
+    first: GuardedVec<FirstBound>,
+    bool_state: GuardedVec<u8>,
+    bool_undo: GuardedVec<(u32, u8)>,
     #[cfg(test)]
     work_ops: core::cell::Cell<usize>,
 }
 
-impl<'a, A: Allocator + Copy> ActiveFacts<'a, A> {
-    fn new(len: usize, alloc: A, wave_alloc: Alloc<'a>) -> Self {
+impl<'a, A: Allocator + Copy> ActiveFacts<A> {
+    fn new(len: usize, alloc: A, wave_alloc: alloc::alloc::Global) -> Self {
         Self {
             facts: scratch_vec(0, wave_alloc),
             pairs: Map::with_hasher_in(FixedState::default(), alloc),
@@ -1305,14 +1575,17 @@ impl<'a, A: Allocator + Copy> ActiveFacts<'a, A> {
     }
 }
 
-impl<'a, A: Allocator> ActiveFacts<'a, A> {
+impl<'a, A: Allocator> ActiveFacts<A> {
     fn checkpoint(&self) -> Checkpoint {
         Checkpoint { rels: self.facts.len(), bools: self.bool_undo.len() }
     }
 
     fn push_rel(&mut self, view: &View<'_>, fact: RelFact) -> Result<(), SimplifyError> {
         if to_idx(fact.a) >= self.head.len() || to_idx(fact.b) >= self.head.len() {
-            return Err(SimplifyError::Refused { inst: to_idx(fact.a), what: "invalid BCE relation operand" });
+            return Err(SimplifyError::Refused {
+                inst: to_idx(fact.a),
+                what: "invalid BCE relation operand",
+            });
         }
         let indexed = FactView::Indexed(self);
         if indexed.for_each_pair(fact.a, fact.b, |f| (f == fact).then_some(())).is_some() {
@@ -1322,7 +1595,10 @@ impl<'a, A: Allocator> ActiveFacts<'a, A> {
         // per link. Reserving NONE here also bounds both subsidiary indices.
         let needed = if fact.a == fact.b { 1 } else { 2 };
         if self.links.len() > to_idx(NONE).saturating_sub(needed) {
-            return Err(SimplifyError::Refused { inst: to_idx(fact.a), what: "BCE relation capacity exceeded" });
+            return Err(SimplifyError::Refused {
+                inst: to_idx(fact.a),
+                what: "BCE relation capacity exceeded",
+            });
         }
         #[cfg(test)]
         self.work_ops.set(self.work_ops.get() + 1);
@@ -1331,17 +1607,25 @@ impl<'a, A: Allocator> ActiveFacts<'a, A> {
         let prev = self.pairs.insert(pair_key(fact.a, fact.b), idx).unwrap_or(NONE);
         self.pair_links.push(FactLink { fact_idx: idx, prev });
         self.link(view, idx, fact.a, fact.b, fact.cond).ok_or(SimplifyError::Refused {
-            inst: to_idx(fact.a), what: "invalid BCE fact link",
+            inst: to_idx(fact.a),
+            what: "invalid BCE fact link",
         })?;
         if fact.a != fact.b {
-            self.link(view, idx, fact.b, fact.a, fact.cond.swap()).ok_or(SimplifyError::Refused {
-                inst: to_idx(fact.a), what: "invalid BCE fact link",
-            })?;
+            self.link(view, idx, fact.b, fact.a, fact.cond.swap()).ok_or(
+                SimplifyError::Refused { inst: to_idx(fact.a), what: "invalid BCE fact link" },
+            )?;
         }
         Ok(())
     }
 
-    fn link(&mut self, view: &View<'_>, fact_idx: u32, val: u32, other: u32, cond: IntCond) -> Option<()> {
+    fn link(
+        &mut self,
+        view: &View<'_>,
+        fact_idx: u32,
+        val: u32,
+        other: u32,
+        cond: IntCond,
+    ) -> Option<()> {
         let i = to_idx(val);
         let id = to_u32(self.links.len());
         let head = self.head.get_mut(i)?;
@@ -1354,10 +1638,14 @@ impl<'a, A: Allocator> ActiveFacts<'a, A> {
             let const_id = to_u32(self.const_links.len());
             let const_head = self.const_head.get_mut(i)?;
             let prev = *const_head;
-            let mut strongest = self.const_links.get(to_idx(prev))
+            let mut strongest = self
+                .const_links
+                .get(to_idx(prev))
                 .map_or([NONE; IntCond::ALL.len()], |bounds| bounds.strongest);
             let slot = strongest.get_mut(to_idx(cond.word()))?;
-            let old = self.facts.get(to_idx(*slot))
+            let old = self
+                .facts
+                .get(to_idx(*slot))
                 .and_then(|f| f.oriented(val))
                 .and_then(|(_, rhs)| const_int(view, to_idx(rhs)));
             if old.map_or(true, |(prior, _)| stronger_constant(cond, c, prior, width)) {
@@ -1368,8 +1656,9 @@ impl<'a, A: Allocator> ActiveFacts<'a, A> {
         } else if first.ugt_nonconst == NONE && cond == IntCond::Ugt {
             first.ugt_nonconst = id;
         }
-        if first.affine == NONE && (decompose_sub_const(view, other).is_some()
-            || decompose_usub_sat_const(view, other).is_some())
+        if first.affine == NONE
+            && (decompose_sub_const(view, other).is_some()
+                || decompose_usub_sat_const(view, other).is_some())
         {
             first.affine = id;
         }
@@ -1388,7 +1677,9 @@ impl<'a, A: Allocator> ActiveFacts<'a, A> {
         let degree = self.deg.get_mut(i)?;
         *degree = degree.checked_sub(1)?;
         let const_head = self.const_head.get_mut(i)?;
-        if *const_head != NONE && self.const_links.get(to_idx(*const_head))?.fact_idx == link.fact_idx {
+        if *const_head != NONE
+            && self.const_links.get(to_idx(*const_head))?.fact_idx == link.fact_idx
+        {
             let bound = self.const_links.pop()?;
             if to_idx(*const_head) != self.const_links.len() {
                 return None;
@@ -1413,7 +1704,9 @@ impl<'a, A: Allocator> ActiveFacts<'a, A> {
         mut visit: impl FnMut(RelFact) -> Option<T>,
     ) -> Option<T> {
         for _ in 0..limit {
-            if id == NONE { break; }
+            if id == NONE {
+                break;
+            }
             #[cfg(test)]
             self.work_ops.set(self.work_ops.get() + 1);
             let link = links.get(to_idx(id))?;
@@ -1440,7 +1733,8 @@ impl<'a, A: Allocator> ActiveFacts<'a, A> {
     }
 
     fn restore(&mut self, cp: Checkpoint) -> Result<(), SimplifyError> {
-        self.rollback(cp).ok_or(SimplifyError::Refused { inst: 0, what: "inconsistent BCE fact rollback" })
+        self.rollback(cp)
+            .ok_or(SimplifyError::Refused { inst: 0, what: "inconsistent BCE fact rollback" })
     }
 
     // A partial rollback would leak facts across dominator scopes. On failure
@@ -1476,7 +1770,7 @@ impl<'a, A: Allocator> ActiveFacts<'a, A> {
 
 enum FactView<'a, A: Allocator> {
     Slice(&'a [RelFact]),
-    Indexed(&'a ActiveFacts<'a, A>),
+    Indexed(&'a ActiveFacts<A>),
 }
 
 impl<A: Allocator> Copy for FactView<'_, A> {}
@@ -1505,22 +1799,27 @@ impl<A: Allocator> FactView<'_, A> {
         }
     }
 
-    fn for_each_pair<T>(self, a: u32, b: u32, mut visit: impl FnMut(RelFact) -> Option<T>) -> Option<T> {
+    fn for_each_pair<T>(
+        self,
+        a: u32,
+        b: u32,
+        mut visit: impl FnMut(RelFact) -> Option<T>,
+    ) -> Option<T> {
         // Deduplication bounds each pair to two orientations of IntCond::ALL.
         if let Self::Indexed(t) = self {
             let head = *t.pairs.get(&pair_key(a, b))?;
             return t.visit_links(head, &t.pair_links, 2 * IntCond::ALL.len(), visit);
         }
         self.for_each_incident(a, |f| {
-            if (f.a == a && f.b == b) || (f.a == b && f.b == a) {
-                visit(f)
-            } else {
-                None
-            }
+            if (f.a == a && f.b == b) || (f.a == b && f.b == a) { visit(f) } else { None }
         })
     }
 
-    fn for_each_incident<T>(self, v: u32, mut visit: impl FnMut(RelFact) -> Option<T>) -> Option<T> {
+    fn for_each_incident<T>(
+        self,
+        v: u32,
+        mut visit: impl FnMut(RelFact) -> Option<T>,
+    ) -> Option<T> {
         match self {
             Self::Slice(s) => {
                 for &f in s {
@@ -1537,7 +1836,11 @@ impl<A: Allocator> FactView<'_, A> {
         }
     }
 
-    fn visit_candidates<T>(self, operand: u32, mut visit: impl FnMut(RelFact) -> Option<T>) -> Option<T> {
+    fn visit_candidates<T>(
+        self,
+        operand: u32,
+        mut visit: impl FnMut(RelFact) -> Option<T>,
+    ) -> Option<T> {
         match self {
             Self::Slice(s) => {
                 for &f in s {
@@ -1626,8 +1929,14 @@ fn edge_br_ult(view: &View<'_>, pred: u32, target: u32, ordinal: u32) -> Option<
     match f.cond {
         IntCond::Ult => Some((f.a, f.b)),
         IntCond::Ugt => Some((f.b, f.a)),
-        IntCond::Eq | IntCond::Ne | IntCond::Ule | IntCond::Uge
-        | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+        IntCond::Eq
+        | IntCond::Ne
+        | IntCond::Ule
+        | IntCond::Uge
+        | IntCond::Slt
+        | IntCond::Sle
+        | IntCond::Sgt
+        | IntCond::Sge => None,
     }
 }
 
@@ -1641,12 +1950,16 @@ struct BranchFacts {
 }
 
 // A natural loop's first entry also crosses its unique non-backedge guard.
-fn unique_branch<A: Allocator>(view: &View<'_>, cfg: &CfgAnalysis<A>, b: u32) -> Option<BranchFacts> {
+fn unique_branch<A: Allocator>(
+    view: &View<'_>,
+    cfg: &CfgAnalysis<A>,
+    b: u32,
+) -> Option<BranchFacts> {
     if b == 0 {
         return None;
     }
-    let mut entries = cfg.preds(b).iter().copied()
-        .filter(|&p| !cfg.dom_settled || !cfg.dominates(b, p));
+    let mut entries =
+        cfg.preds(b).iter().copied().filter(|&p| !cfg.dom_settled || !cfg.dominates(b, p));
     let p = entries.next()?;
     if entries.next().is_some() {
         return None;
@@ -1662,17 +1975,22 @@ fn unique_branch<A: Allocator>(view: &View<'_>, cfg: &CfgAnalysis<A>, b: u32) ->
     Some(BranchFacts { cv, truth, raw, raw_truth, rel })
 }
 
-struct FactScopes<'a, A: Allocator> {
-    active: ActiveFacts<'a, A>,
-    edge_intersect_fact: GuardedVec<'a, Option<RelFact>>,
-    branches: GuardedVec<'a, Option<BranchFacts>>,
-    ranges: GuardedVec<'a, core::ops::Range<usize>>,
-    derived: GuardedVec<'a, RelFact>,
-    path: GuardedVec<'a, u32>,
+struct FactScopes<A: Allocator> {
+    active: ActiveFacts<A>,
+    edge_intersect_fact: GuardedVec<Option<RelFact>>,
+    branches: GuardedVec<Option<BranchFacts>>,
+    ranges: GuardedVec<core::ops::Range<usize>>,
+    derived: GuardedVec<RelFact>,
+    path: GuardedVec<u32>,
 }
 
-impl<'a, A: Allocator + Copy> FactScopes<'a, A> {
-    fn enter(&mut self, view: &View<'_>, b: usize, derived_limit: usize) -> Result<(), SimplifyError> {
+impl<'a, A: Allocator + Copy> FactScopes<A> {
+    fn enter(
+        &mut self,
+        view: &View<'_>,
+        b: usize,
+        derived_limit: usize,
+    ) -> Result<(), SimplifyError> {
         let invalid = || SimplifyError::Refused { inst: b, what: "invalid BCE block scope" };
         if let Some(f) = *self.edge_intersect_fact.get(b).ok_or_else(invalid)? {
             self.active.push_rel(view, f)?;
@@ -1747,7 +2065,7 @@ enum Proof {
 /// `start_edge_fact`) inside the natural loop headed by `loop_hdr`.
 fn is_proven_ule<A: Allocator + Copy>(
     context: &BoundContext<'_, '_, A>,
-    scopes: &mut FactScopes<'_, A>,
+    scopes: &mut FactScopes<A>,
     loop_hdr: usize,
     start_blk: usize,
     start_edge_fact: Option<RelFact>,
@@ -1852,10 +2170,24 @@ fn is_proven_ule<A: Allocator + Copy>(
                     };
                     let ok = l == target_param
                         || r == target_param
-                        || eval_fact_extra(view, cfg, facts, edge_fact, IntCond::Ule, l, target_param)
-                            == Some(true)
-                        || eval_fact_extra(view, cfg, facts, edge_fact, IntCond::Ule, r, target_param)
-                            == Some(true);
+                        || eval_fact_extra(
+                            view,
+                            cfg,
+                            facts,
+                            edge_fact,
+                            IntCond::Ule,
+                            l,
+                            target_param,
+                        ) == Some(true)
+                        || eval_fact_extra(
+                            view,
+                            cfg,
+                            facts,
+                            edge_fact,
+                            IntCond::Ule,
+                            r,
+                            target_param,
+                        ) == Some(true);
                     if !ok {
                         return Ok(Proof::Unproven);
                     }
@@ -1929,7 +2261,9 @@ fn is_proven_ule<A: Allocator + Copy>(
                             }
                             let Item::Edge(edge) = item else { return };
                             if to_idx(edge.block) == m {
-                                if let Some((astart, _)) = edge.args.filter(|&(_, argc)| param_pos < argc) {
+                                if let Some((astart, _)) =
+                                    edge.args.filter(|&(_, argc)| param_pos < argc)
+                                {
                                     let arg = at_u32(view.extra, astart + param_pos);
                                     let mp_ef = edge_br_rel(view, mp_u32, to_u32(m), edge.ordinal);
                                     if let Some(slot) = stack.get_mut(sp) {
@@ -1956,7 +2290,14 @@ fn is_proven_ule<A: Allocator + Copy>(
                         return Ok(Proof::Unproven);
                     }
                 }
-                BceOp::Sub | BceOp::Add | BceOp::Udiv | BceOp::Zext | BceOp::Urem | BceOp::Iconst | BceOp::IconstWide | BceOp::Or
+                BceOp::Sub
+                | BceOp::Add
+                | BceOp::Udiv
+                | BceOp::Zext
+                | BceOp::Urem
+                | BceOp::Iconst
+                | BceOp::IconstWide
+                | BceOp::Or
                 | BceOp::Icmp
                 | BceOp::Other => return Ok(Proof::Unproven),
             }
@@ -1993,22 +2334,26 @@ fn entry_edge_proves_bound<A: Allocator>(
     }
     // 1-step transitivity through `Sub(bound, k)` / `Add(bound, -k)` / `UsubSat(bound, k)`:
     // `init_v <= bound - k` with `bound >= k >= 1` proves `Ult(init_v, bound)`.
-    facts.find_incident(init_v, ef, |rel, lim| {
-        if !matches!(rel, IntCond::Ult | IntCond::Ule | IntCond::Eq) {
-            return None;
-        }
-        if let Some((base, k, w, is_nuw)) = decompose_sub_or_add_neg_const(view, lim) {
-            if base == bound && w == width
-                && (is_nuw || is_proven_uge_const(view, facts, ef, bound, k, w))
-            {
-                return Some(());
+    facts
+        .find_incident(init_v, ef, |rel, lim| {
+            if !matches!(rel, IntCond::Ult | IntCond::Ule | IntCond::Eq) {
+                return None;
             }
-        }
-        let (base, k) = decompose_usub_sat_const(view, lim)?;
-        (base == bound && (cond == IntCond::Ule
-            || (k >= 1 && is_proven_uge_const(view, facts, ef, bound, 1, width))))
+            if let Some((base, k, w, is_nuw)) = decompose_sub_or_add_neg_const(view, lim) {
+                if base == bound
+                    && w == width
+                    && (is_nuw || is_proven_uge_const(view, facts, ef, bound, k, w))
+                {
+                    return Some(());
+                }
+            }
+            let (base, k) = decompose_usub_sat_const(view, lim)?;
+            (base == bound
+                && (cond == IntCond::Ule
+                    || (k >= 1 && is_proven_uge_const(view, facts, ef, bound, 1, width))))
             .then_some(())
-    }).is_some()
+        })
+        .is_some()
 }
 
 /// Extracts relational (`RelFact`) and boolean facts promised by an `Op::Assume(cond_val)`
@@ -2018,7 +2363,7 @@ fn entry_edge_proves_bound<A: Allocator>(
 fn extract_assume_facts<A: Allocator>(
     view: &View<'_>,
     cond_val: u32,
-    active: &mut ActiveFacts<'_, A>,
+    active: &mut ActiveFacts<A>,
 ) -> Result<(), SimplifyError> {
     let len = view.len();
     let mut work = [(NONE, true); 8];
@@ -2080,8 +2425,20 @@ fn extract_assume_facts<A: Allocator>(
                     active.push_rel(view, fact)?;
                 }
             }
-            BceOp::Sub | BceOp::Add | BceOp::Lshr | BceOp::Udiv | BceOp::And | BceOp::Zext | BceOp::Urem | BceOp::Iconst
-            | BceOp::IconstWide | BceOp::Select | BceOp::Param | BceOp::Umin | BceOp::UsubSat | BceOp::Or
+            BceOp::Sub
+            | BceOp::Add
+            | BceOp::Lshr
+            | BceOp::Udiv
+            | BceOp::And
+            | BceOp::Zext
+            | BceOp::Urem
+            | BceOp::Iconst
+            | BceOp::IconstWide
+            | BceOp::Select
+            | BceOp::Param
+            | BceOp::Umin
+            | BceOp::UsubSat
+            | BceOp::Or
             | BceOp::Other => {}
         }
     }
@@ -2182,8 +2539,8 @@ struct ThreadTarget {
 fn derive_header<A: Allocator + Copy>(
     view: View<'_>,
     cfg: &CfgInfo<'_, A>,
-    scopes: &mut FactScopes<'_, A>,
-    entry_edges: &mut GuardedVec<'_, (u32, u32, u32)>,
+    scopes: &mut FactScopes<A>,
+    entry_edges: &mut GuardedVec<(u32, u32, u32)>,
     h_u32: u32,
 ) -> Result<(), SimplifyError> {
     let context = BoundContext { view: &view, cfg };
@@ -2240,15 +2597,7 @@ fn derive_header<A: Allocator + Copy>(
                     if let Some((astart, _)) = edge.args.filter(|&(_, argc)| pos < argc) {
                         let arg = at_u32(view.extra, astart + pos);
                         let ef = edge_br_rel(&view, bp_u32, h_u32, edge.ordinal);
-                        let proven = is_proven_ule(
-                            &context,
-                            scopes,
-                            h,
-                            bpi,
-                            ef,
-                            arg,
-                            p_inst,
-                        );
+                        let proven = is_proven_ule(&context, scopes, h, bpi, ef, arg, p_inst);
                         match proven {
                             Ok(Proof::Proven) => {}
                             Ok(Proof::Unproven | Proof::Limit) => all_back_ok = false,
@@ -2310,10 +2659,7 @@ fn derive_header<A: Allocator + Copy>(
             if Ty(at_u16(view.tys, to_idx(bound))) != p_ty {
                 return;
             }
-            if !cfg_analysis.strictly_dominates(
-                at_u32(inst_block, to_idx(bound)),
-                h_u32,
-            ) {
+            if !cfg_analysis.strictly_dominates(at_u32(inst_block, to_idx(bound)), h_u32) {
                 return;
             }
             for slot in cands.iter_mut().take(clen) {
@@ -2352,9 +2698,7 @@ fn derive_header<A: Allocator + Copy>(
             }
         }
         if let Some((_, hi)) = decompose_midpoint(&view, init_0) {
-            if eval_fact_extra(&view, cfg, facts_0, ef_0, IntCond::Ult, init_0, hi)
-                == Some(true)
-            {
+            if eval_fact_extra(&view, cfg, facts_0, ef_0, IntCond::Ult, init_0, hi) == Some(true) {
                 add_cand(IntCond::Ult, hi);
             }
             // The candidate cap makes insertion order observable at both scans.
@@ -2368,7 +2712,9 @@ fn derive_header<A: Allocator + Copy>(
                 }
                 None::<()>
             };
-            let _ = facts_0.visit_candidates(hi, &mut collect_outer).or_else(|| ef_0.and_then(collect_outer));
+            let _ = facts_0
+                .visit_candidates(hi, &mut collect_outer)
+                .or_else(|| ef_0.and_then(collect_outer));
         }
 
         // Fact-derived upper bounds on `init_0` (including `init_0 <= bound - k`,
@@ -2394,9 +2740,7 @@ fn derive_header<A: Allocator + Copy>(
                     }
                 }
                 if let Some((outer, k)) = decompose_usub_sat_const(&view, mid) {
-                    if k >= 1
-                        && is_proven_uge_const(&view, facts_0, ef_0, outer, 1, p_width)
-                    {
+                    if k >= 1 && is_proven_uge_const(&view, facts_0, ef_0, outer, 1, p_width) {
                         add_cand(IntCond::Ult, outer);
                     } else {
                         add_cand(IntCond::Ule, outer);
@@ -2416,7 +2760,9 @@ fn derive_header<A: Allocator + Copy>(
                         }
                         None::<()>
                     };
-                    let _ = facts_0.visit_candidates(mid, &mut collect_hop).or_else(|| ef_0.and_then(collect_hop));
+                    let _ = facts_0
+                        .visit_candidates(mid, &mut collect_hop)
+                        .or_else(|| ef_0.and_then(collect_hop));
                 }
             } else if init_is_const {
                 if eval_fact_extra(&view, cfg, facts_0, ef_0, IntCond::Ult, init_0, f.a)
@@ -2457,9 +2803,8 @@ fn derive_header<A: Allocator + Copy>(
                 scopes.push_path(&view, cfg_analysis, h_u32, pre_e)?;
                 let facts_e = FactView::Indexed(&scopes.active);
                 let ef_e = edge_br_rel(&view, pre_e, h_u32, ord_e);
-                let proves = |c| entry_edge_proves_bound(
-                    &context, facts_e, ef_e, c, init_e, bound, p_width,
-                );
+                let proves =
+                    |c| entry_edge_proves_bound(&context, facts_e, ef_e, c, init_e, bound, p_width);
                 if !proves(cond) {
                     if cond == IntCond::Ult && proves(IntCond::Ule) {
                         cond = IntCond::Ule;
@@ -2476,9 +2821,11 @@ fn derive_header<A: Allocator + Copy>(
                 scopes.derived.push(RelFact { cond, a: p_inst, b: bound });
             }
         }
-        *scopes.ranges.get_mut(h).ok_or(SimplifyError::Refused {
-            inst: h, what: "invalid BCE block index",
-        })? = start..scopes.derived.len();
+        *scopes
+            .ranges
+            .get_mut(h)
+            .ok_or(SimplifyError::Refused { inst: h, what: "invalid BCE block index" })? =
+            start..scopes.derived.len();
     }
     Ok(())
 }
@@ -2514,17 +2861,14 @@ fn eliminate_impl<A: Allocator + Copy>(
     alloc: A,
     #[cfg(test)] work: &mut usize,
 ) -> Result<BceOutput<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     // Relational facts, structural bounds and threaded edge arguments all
     // identify values by instruction alone. Uninit can change at each use,
     // and entry parameters can change on resume even under the same dominator.
-    if blocks == 0
-        || view.has_suspend()
-        || view.ops.contains(&Op::Uninit.to_byte())
-    {
+    if blocks == 0 || view.has_suspend() || view.ops.contains(&Op::Uninit.to_byte()) {
         return Ok(BceOutput { func: view.to_func_in(alloc), stats: BceStats::default() });
     }
 
@@ -2539,10 +2883,7 @@ fn eliminate_impl<A: Allocator + Copy>(
 
     let cfg_analysis = CfgAnalysis::build(&view, alloc);
     let dom_converged = cfg_analysis.dom_settled;
-    let cfg = CfgInfo {
-        cfg: &cfg_analysis,
-        inst_block: &inst_block,
-    };
+    let cfg = CfgInfo { cfg: &cfg_analysis, inst_block: &inst_block };
 
     let mut edge_intersect_fact = scratch_filled(blocks, None, wave_alloc);
     let mut branches = scratch_filled(blocks, None, wave_alloc);
@@ -2551,9 +2892,10 @@ fn eliminate_impl<A: Allocator + Copy>(
     // where every incoming edge is guarded by `Ult`).
     for &h_u32 in cfg_analysis.rpo.iter() {
         let h = to_idx(h_u32);
-        *branches.get_mut(h).ok_or(SimplifyError::Refused {
-            inst: h, what: "invalid BCE block index",
-        })? = unique_branch(&view, &cfg_analysis, h_u32);
+        *branches
+            .get_mut(h)
+            .ok_or(SimplifyError::Refused { inst: h, what: "invalid BCE block index" })? =
+            unique_branch(&view, &cfg_analysis, h_u32);
         if h == 0 {
             continue;
         }
@@ -2614,10 +2956,8 @@ fn eliminate_impl<A: Allocator + Copy>(
                             if let Some(pb) = pos_b.filter(|&pb| pa != pb) {
                                 cand = Some((pa, EdgeRhs::Param(pb)));
                             } else if to_idx(rhs) < len
-                                && cfg_analysis.strictly_dominates(
-                                    at_u32(&inst_block, to_idx(rhs)),
-                                    h_u32,
-                                )
+                                && cfg_analysis
+                                    .strictly_dominates(at_u32(&inst_block, to_idx(rhs)), h_u32)
                             {
                                 cand = Some((pa, EdgeRhs::Inv(rhs)));
                             } else {
@@ -2638,13 +2978,10 @@ fn eliminate_impl<A: Allocator + Copy>(
                 EdgeRhs::Param(pb) => to_u32(h_params.start + pb),
                 EdgeRhs::Inv(iv) => iv,
             };
-            *edge_intersect_fact.get_mut(h).ok_or(SimplifyError::Refused {
-                inst: h, what: "invalid BCE block index",
-            })? = Some(RelFact {
-                cond: IntCond::Ult,
-                a: to_u32(h_params.start + pa),
-                b: rhs_val,
-            });
+            *edge_intersect_fact
+                .get_mut(h)
+                .ok_or(SimplifyError::Refused { inst: h, what: "invalid BCE block index" })? =
+                Some(RelFact { cond: IntCond::Ult, a: to_u32(h_params.start + pa), b: rhs_val });
         }
     }
 
@@ -2655,161 +2992,190 @@ fn eliminate_impl<A: Allocator + Copy>(
     let mut rewritten_icmp = scratch_filled(len, None::<IcmpRewrite>, wave_alloc);
     let mut eliminated = 0u32;
 
-    BrandedAlloc::scope(alloc, |balloc| -> Result<(), SimplifyError> {
-        let value_info = ValueInfo::analyze(view, balloc);
-        let mut scopes = FactScopes {
-            active: ActiveFacts::new(len, alloc, wave_alloc),
-            edge_intersect_fact,
-            branches,
-            ranges: scratch_filled(blocks, 0usize..0usize, wave_alloc),
-            derived: scratch_vec(0, wave_alloc),
-            path: scratch_vec(0, wave_alloc),
-        };
-        let mut entry_edges = scratch_vec(0, wave_alloc);
-        // The first zero of each type dominates all later uses in entry and all
-        // reachable non-entry blocks. Cache absence as well as presence.
-        let mut entry_zero: Map<u16, u32, FixedState, A> =
-            Map::with_hasher_in(FixedState::default(), alloc);
-        for inst in view.block(Block(0)) {
-            if view.op(inst) == Op::Iconst && at_u8(view.flags, inst) == 0 && at_u32(view.data, inst) == 0 {
-                entry_zero.entry(at_u16(view.tys, inst)).or_insert(to_u32(inst));
-            }
-        }
-        let mut fold_block = |b_u32: u32, active: &mut ActiveFacts<'_, A>| -> Result<(), SimplifyError> {
-            let b = to_idx(b_u32);
-            let blk = Block(b_u32);
-            let b_reachable = cfg_analysis.is_reachable(b_u32);
-            for inst in view.block(blk) {
-                let op = view.op(inst);
-                if op == Op::Assume {
-                    extract_assume_facts(&view, at_u32(view.data, inst), active)?;
-                    continue;
+    {
+        let allocator = alloc;
+        (|balloc| -> Result<(), SimplifyError> {
+            let value_info = ValueInfo::analyze(view, balloc);
+            let mut scopes = FactScopes {
+                active: ActiveFacts::new(len, alloc, wave_alloc),
+                edge_intersect_fact,
+                branches,
+                ranges: scratch_filled(blocks, 0usize..0usize, wave_alloc),
+                derived: scratch_vec(0, wave_alloc),
+                path: scratch_vec(0, wave_alloc),
+            };
+            let mut entry_edges = scratch_vec(0, wave_alloc);
+            // The first zero of each type dominates all later uses in entry and all
+            // reachable non-entry blocks. Cache absence as well as presence.
+            let mut entry_zero: Map<u16, u32, FixedState, A> =
+                Map::with_hasher_in(FixedState::default(), alloc);
+            for inst in view.block(Block(0)) {
+                if view.op(inst) == Op::Iconst
+                    && at_u8(view.flags, inst) == 0
+                    && at_u32(view.data, inst) == 0
+                {
+                    entry_zero.entry(at_u16(view.tys, inst)).or_insert(to_u32(inst));
                 }
-                let b_facts = FactView::Indexed(&*active);
-                if op == Op::Icmp {
-                    let cat = to_idx(at_u32(view.data, inst));
-                    if let Some(cond) = IntCond::from_word(at_u32(view.extra, cat)) {
-                        let a = at_u32(view.extra, cat + 1);
-                        let bv = at_u32(view.extra, cat + 2);
-                        let decided = eval_fact_extra(&view, &cfg, b_facts, None, cond, a, bv).or_else(|| {
-                            b_reachable
-                                .then(|| {
-                                    eval_icmp_with_value_info(&view, &value_info, blk, b_facts, cond, a, bv)
-                                })
-                                .flatten()
-                        });
-                        if let Some(res) = decided {
-                            set_at(&mut folded_const, inst, Some(res));
-                            eliminated += 1;
-                        } else if b_reachable {
-                            let oriented = match cond {
-                                IntCond::Ult => Some((a, bv, IntCond::Ne)),
-                                IntCond::Uge => Some((a, bv, IntCond::Eq)),
-                                IntCond::Ugt => Some((bv, a, IntCond::Ne)),
-                                IntCond::Ule => Some((bv, a, IntCond::Eq)),
-                                IntCond::Eq | IntCond::Ne | IntCond::Slt | IntCond::Sle
-                                | IntCond::Sgt | IntCond::Sge => None,
-                            };
-                            let Some((val, bound, new_cond)) = oriented else { continue };
-                            if masked_by_len_minus_one(&view, &cfg, val, bound)
-                                == BoundMaskProof::IfLenNonZero
-                            {
-                                let bi = to_idx(bound);
-                                let bound_ty = Ty(at_u16(view.tys, bi));
-                                if bound_ty.is_scalar() && bound_ty.is_int() {
-                                    let zero_val = entry_zero.get(&bound_ty.0).copied()
-                                        .filter(|&zero| b != 0 || to_idx(zero) < inst);
-                                    set_at(
-                                        &mut rewritten_icmp,
-                                        inst,
-                                        Some(IcmpRewrite {
-                                            cond: new_cond,
-                                            bound,
-                                            bound_ty,
-                                            zero_val,
-                                        }),
-                                    );
-                                    eliminated += 1;
+            }
+            let mut fold_block = |b_u32: u32,
+                                  active: &mut ActiveFacts<A>|
+             -> Result<(), SimplifyError> {
+                let b = to_idx(b_u32);
+                let blk = Block(b_u32);
+                let b_reachable = cfg_analysis.is_reachable(b_u32);
+                for inst in view.block(blk) {
+                    let op = view.op(inst);
+                    if op == Op::Assume {
+                        extract_assume_facts(&view, at_u32(view.data, inst), active)?;
+                        continue;
+                    }
+                    let b_facts = FactView::Indexed(&*active);
+                    if op == Op::Icmp {
+                        let cat = to_idx(at_u32(view.data, inst));
+                        if let Some(cond) = IntCond::from_word(at_u32(view.extra, cat)) {
+                            let a = at_u32(view.extra, cat + 1);
+                            let bv = at_u32(view.extra, cat + 2);
+                            let decided = eval_fact_extra(&view, &cfg, b_facts, None, cond, a, bv)
+                                .or_else(|| {
+                                    b_reachable
+                                        .then(|| {
+                                            eval_icmp_with_value_info(
+                                                &view,
+                                                &value_info,
+                                                blk,
+                                                b_facts,
+                                                cond,
+                                                a,
+                                                bv,
+                                            )
+                                        })
+                                        .flatten()
+                                });
+                            if let Some(res) = decided {
+                                set_at(&mut folded_const, inst, Some(res));
+                                eliminated += 1;
+                            } else if b_reachable {
+                                let oriented = match cond {
+                                    IntCond::Ult => Some((a, bv, IntCond::Ne)),
+                                    IntCond::Uge => Some((a, bv, IntCond::Eq)),
+                                    IntCond::Ugt => Some((bv, a, IntCond::Ne)),
+                                    IntCond::Ule => Some((bv, a, IntCond::Eq)),
+                                    IntCond::Eq
+                                    | IntCond::Ne
+                                    | IntCond::Slt
+                                    | IntCond::Sle
+                                    | IntCond::Sgt
+                                    | IntCond::Sge => None,
+                                };
+                                let Some((val, bound, new_cond)) = oriented else { continue };
+                                if masked_by_len_minus_one(&view, &cfg, val, bound)
+                                    == BoundMaskProof::IfLenNonZero
+                                {
+                                    let bi = to_idx(bound);
+                                    let bound_ty = Ty(at_u16(view.tys, bi));
+                                    if bound_ty.is_scalar() && bound_ty.is_int() {
+                                        let zero_val = entry_zero
+                                            .get(&bound_ty.0)
+                                            .copied()
+                                            .filter(|&zero| b != 0 || to_idx(zero) < inst);
+                                        set_at(
+                                            &mut rewritten_icmp,
+                                            inst,
+                                            Some(IcmpRewrite {
+                                                cond: new_cond,
+                                                bound,
+                                                bound_ty,
+                                                zero_val,
+                                            }),
+                                        );
+                                        eliminated += 1;
+                                    }
                                 }
                             }
                         }
-                    }
-                } else if op == Op::Project && b_reachable {
-                    let Some((pop, width, a, rhs)) = value_info.overflow_operands(inst) else {
-                        continue;
-                    };
-                    // Only assumptions preceding this projection are active in this block.
-                    let operand = |val| {
-                        let base = value_info.fact_at(blk, to_idx(val));
-                        refine_val_fact_from_rels(&view, base, val, width, b_facts)
-                    };
-                    if let Some(ov) = eval_overflow_flag(pop, width, operand(a), operand(rhs)) {
-                        set_at(&mut folded_const, inst, Some(ov));
-                        eliminated += 1;
-                    }
-                } else if op == Op::Br {
-                    let at = to_idx(at_u32(view.data, inst));
-                    let cv = at_u32(view.extra, at);
-                    let folded_cv = folded_const.get(to_idx(cv)).copied().flatten().or_else(|| {
-                        let (raw_cv, flipped) = BoolMode::StrictI1.unwrap_bool_cond(&view, cv);
-                        if raw_cv != cv {
-                            folded_const
-                                .get(to_idx(raw_cv))
-                                .copied()
-                                .flatten()
-                                .map(|r| r ^ flipped)
-                        } else {
-                            None
+                    } else if op == Op::Project && b_reachable {
+                        let Some((pop, width, a, rhs)) = value_info.overflow_operands(inst) else {
+                            continue;
+                        };
+                        // Only assumptions preceding this projection are active in this block.
+                        let operand = |val| {
+                            let base = value_info.fact_at(blk, to_idx(val));
+                            refine_val_fact_from_rels(&view, base, val, width, b_facts)
+                        };
+                        if let Some(ov) = eval_overflow_flag(pop, width, operand(a), operand(rhs)) {
+                            set_at(&mut folded_const, inst, Some(ov));
+                            eliminated += 1;
                         }
-                    });
-                    if let Some(res) = folded_cv
-                        .or_else(|| active.lookup_bool(cv))
-                        .or_else(|| {
-                            b_reachable
-                                .then(|| value_info.fact_at(blk, to_idx(cv)).is_constant().map(|c| (c & 1) != 0))
-                                .flatten()
-                        })
-                    {
-                        set_at(&mut folded_const, inst, Some(res));
-                        eliminated += 1;
+                    } else if op == Op::Br {
+                        let at = to_idx(at_u32(view.data, inst));
+                        let cv = at_u32(view.extra, at);
+                        let folded_cv =
+                            folded_const.get(to_idx(cv)).copied().flatten().or_else(|| {
+                                let (raw_cv, flipped) =
+                                    BoolMode::StrictI1.unwrap_bool_cond(&view, cv);
+                                if raw_cv != cv {
+                                    folded_const
+                                        .get(to_idx(raw_cv))
+                                        .copied()
+                                        .flatten()
+                                        .map(|r| r ^ flipped)
+                                } else {
+                                    None
+                                }
+                            });
+                        if let Some(res) =
+                            folded_cv.or_else(|| active.lookup_bool(cv)).or_else(|| {
+                                b_reachable
+                                    .then(|| {
+                                        value_info
+                                            .fact_at(blk, to_idx(cv))
+                                            .is_constant()
+                                            .map(|c| (c & 1) != 0)
+                                    })
+                                    .flatten()
+                            })
+                        {
+                            set_at(&mut folded_const, inst, Some(res));
+                            eliminated += 1;
+                        }
                     }
                 }
+                Ok(())
+            };
+
+            let mut stack = scratch_vec(0, wave_alloc);
+            stack.push(DfsEvent::Enter(0));
+            while let Some(event) = stack.pop() {
+                match event {
+                    DfsEvent::Enter(b) => {
+                        let cp_entry = scopes.active.checkpoint();
+                        if dom_converged && blocks <= 4096 && b != 0 {
+                            derive_header(view, &cfg, &mut scopes, &mut entry_edges, b)?;
+                        }
+                        scopes.enter(&view, to_idx(b), usize::MAX)?;
+                        fold_block(b, &mut scopes.active)?;
+                        stack.push(DfsEvent::Exit(cp_entry));
+                        for &child in cfg_analysis.dom_children(b).iter().rev() {
+                            stack.push(DfsEvent::Enter(child));
+                        }
+                    }
+                    DfsEvent::Exit(cp_entry) => scopes.active.restore(cp_entry)?,
+                }
+            }
+            for b in 0..blocks {
+                if !cfg_analysis.is_reachable(to_u32(b)) {
+                    let cp = scopes.active.checkpoint();
+                    fold_block(to_u32(b), &mut scopes.active)?;
+                    scopes.active.restore(cp)?;
+                }
+            }
+            #[cfg(test)]
+            {
+                *work = scopes.active.work_ops.get();
             }
             Ok(())
-        };
-
-        let mut stack = scratch_vec(0, wave_alloc);
-        stack.push(DfsEvent::Enter(0));
-        while let Some(event) = stack.pop() {
-            match event {
-                DfsEvent::Enter(b) => {
-                    let cp_entry = scopes.active.checkpoint();
-                    if dom_converged && blocks <= 4096 && b != 0 {
-                        derive_header(view, &cfg, &mut scopes, &mut entry_edges, b)?;
-                    }
-                    scopes.enter(&view, to_idx(b), usize::MAX)?;
-                    fold_block(b, &mut scopes.active)?;
-                    stack.push(DfsEvent::Exit(cp_entry));
-                    for &child in cfg_analysis.dom_children(b).iter().rev() {
-                        stack.push(DfsEvent::Enter(child));
-                    }
-                }
-                DfsEvent::Exit(cp_entry) => scopes.active.restore(cp_entry)?,
-            }
-        }
-        for b in 0..blocks {
-            if !cfg_analysis.is_reachable(to_u32(b)) {
-                let cp = scopes.active.checkpoint();
-                fold_block(to_u32(b), &mut scopes.active)?;
-                scopes.active.restore(cp)?;
-            }
-        }
-        #[cfg(test)]
-        {
-            *work = scopes.active.work_ops.get();
-        }
-        Ok(())
-    })?;
+        })(&allocator)
+    }?;
 
     // Jump Threading: detect branch-only merge blocks `m` whose terminating `Br` depends solely on
     // one block parameter compared against a constant (e.g. `Option`/`Result` enum discriminant
@@ -2880,10 +3246,8 @@ fn eliminate_impl<A: Allocator + Copy>(
                 let e_argc = to_idx(at_u32(view.extra, e_at + 1));
                 if t_blk != b && e_blk != b {
                     // Only allow pure constants + the single branch Icmp inside `b`!
-                    let body_clean = (params.end..term).all(|i| {
-                        i == cv
-                            || matches!(view.op(i), Op::Iconst | Op::IconstWide)
-                    });
+                    let body_clean = (params.end..term)
+                        .all(|i| i == cv || matches!(view.op(i), Op::Iconst | Op::IconstWide));
                     // Every outgoing edge arg must be either a param of `b` or defined outside `b`.
                     let args_ok = (0..t_argc).all(|k| {
                         let v = to_idx(at_u32(view.extra, at + 3 + k));
@@ -2893,7 +3257,10 @@ fn eliminate_impl<A: Allocator + Copy>(
                         at_u32(&inst_block, v) != b32 || (v >= params.start && v < params.end)
                     });
                     if body_clean && args_ok {
-                        if cv >= params.start && cv < params.end && Ty(at_u16(view.tys, cv)) == Ty::I1 {
+                        if cv >= params.start
+                            && cv < params.end
+                            && Ty(at_u16(view.tys, cv)) == Ty::I1
+                        {
                             info = Some(ThreadTarget {
                                 param_pos: cv - params.start,
                                 cond: None,
@@ -2992,12 +3359,7 @@ fn eliminate_impl<A: Allocator + Copy>(
     let mut out_len: usize = 0;
     for b in 0..blocks {
         for inst in view.block(Block(to_u32(b))) {
-            if rewritten_icmp
-                .get(inst)
-                .copied()
-                .flatten()
-                .is_some_and(|rw| rw.zero_val.is_none())
-            {
+            if rewritten_icmp.get(inst).copied().flatten().is_some_and(|rw| rw.zero_val.is_none()) {
                 out_len += 1;
             }
             set_at(&mut val_map, inst, to_u32(out_len));
@@ -3055,7 +3417,8 @@ fn eliminate_impl<A: Allocator + Copy>(
                     let e_at = at + 3 + t_argc;
                     let e_blk = at_u32(view.extra, e_at);
                     let e_argc = to_idx(at_u32(view.extra, e_at + 1));
-                    let (tgt, astart, argc) = if take_then { (t_blk, at + 3, t_argc) } else { (e_blk, e_at + 2, e_argc) };
+                    let (tgt, astart, argc) =
+                        if take_then { (t_blk, at + 3, t_argc) } else { (e_blk, e_at + 2, e_argc) };
                     let jat = to_u32(func.extra.len());
                     func.extra.push(tgt);
                     func.extra.push(to_u32(argc));
@@ -3080,14 +3443,19 @@ fn eliminate_impl<A: Allocator + Copy>(
                         let e_at = br_at + 3 + t_argc;
                         let e_blk = at_u32(view.extra, e_at);
                         let e_argc = to_idx(at_u32(view.extra, e_at + 1));
-                        let (dest_blk, astart, argc) =
-                            if take_then { (t_blk, br_at + 3, t_argc) } else { (e_blk, e_at + 2, e_argc) };
+                        let (dest_blk, astart, argc) = if take_then {
+                            (t_blk, br_at + 3, t_argc)
+                        } else {
+                            (e_blk, e_at + 2, e_argc)
+                        };
                         let jat = to_u32(func.extra.len());
                         func.extra.push(dest_blk);
                         func.extra.push(to_u32(argc));
                         for k in 0..argc {
                             let orig_v = to_idx(at_u32(view.extra, astart + k));
-                            let mapped = if orig_v >= tt.m_params_start && orig_v < tt.m_params_start + tt.m_params_len {
+                            let mapped = if orig_v >= tt.m_params_start
+                                && orig_v < tt.m_params_start + tt.m_params_len
+                            {
                                 let ppos = orig_v - tt.m_params_start;
                                 at_u32(&val_map, to_idx(at_u32(view.extra, jat_in + 2 + ppos)))
                             } else {
@@ -3112,29 +3480,27 @@ fn eliminate_impl<A: Allocator + Copy>(
     verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
     let dce = dead(func.view(), alloc)?;
     let coalesced = coalesce_cfg(dce.view(), alloc)?;
-    Ok(BceOutput {
-        func: coalesced,
-        stats: BceStats { checks_eliminated: eliminated },
-    })
+    Ok(BceOutput { func: coalesced, stats: BceStats { checks_eliminated: eliminated } })
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
     use super::{
         CfgInfo, RelFact, at_u32, const_int, decompose_add_const, eliminate_redundant_checks,
-        eliminate_redundant_checks_with_work, eval_fact, scratch_filled, scratch_vec, to_idx, to_u32,
+        eliminate_redundant_checks_with_work, eval_fact, scratch_filled, scratch_vec, to_idx,
+        to_u32,
     };
     use crate::eval::{self, Outcome, Val};
     use crate::{
-        Flags, Func, IntCond, Op, Ty, View, verify,
+        Flags, Func, IntCond, Op, Ty, View,
         body::{Bodies, BodyId},
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         cfg::CfgAnalysis,
-        func::{BlockKind, Conv, RefId},
+        func::{BlockKind, Conv, RefId, SlotKind},
         inline::TRIVIAL,
         simplify::{dead, must_ok, propagate, simplify, simplify_linear},
         vectorize::auto_vectorize_loops,
+        verify,
     };
 
     // Each witness traps for the corresponding i8 operation without the range assumption.
@@ -3156,8 +3522,8 @@ mod tests {
         Late,
     }
 
-    fn checked_arithmetic(op: Op, bounds: Bounds) -> Func<TestHeap> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn checked_arithmetic(op: Op, bounds: Bounds) -> Func<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -3211,16 +3577,21 @@ mod tests {
         for (op, _) in CHECKED_CASES {
             for bounds in [Bounds::Local, Bounds::Dominating] {
                 let input = checked_arithmetic(op, bounds);
-                let output = must_ok(eliminate_redundant_checks(input.view(), TestHeap));
+                let output =
+                    must_ok(eliminate_redundant_checks(input.view(), alloc::alloc::Global));
                 let view = output.func.view();
                 must_ok(verify(view));
                 assert!(output.stats.checks_eliminated > 0, "{op:?} {bounds:?}");
-                assert!(!(0..view.len()).any(|i| matches!(view.op(i), Op::Br | Op::Trap)), "{op:?} {bounds:?}");
+                assert!(
+                    !(0..view.len()).any(|i| matches!(view.op(i), Op::Br | Op::Trap)),
+                    "{op:?} {bounds:?}"
+                );
                 let signed = matches!(op, Op::SaddOverflow | Op::SsubOverflow | Op::SmulOverflow);
                 for x in if signed { [246, 0, 10] } else { [0, 1, 100] } {
                     let args = [Val::Int(x)];
-                    let before = must_ok(eval::run_in(input.view(), &args, 100, TestHeap));
-                    let after = must_ok(eval::run_in(view, &args, 100, TestHeap));
+                    let before =
+                        must_ok(eval::run_in(input.view(), &args, 100, alloc::alloc::Global));
+                    let after = must_ok(eval::run_in(view, &args, 100, alloc::alloc::Global));
                     assert!(matches!(before, Outcome::Returned(_)));
                     assert_eq!(before, after, "{op:?} {bounds:?} x={x}");
                 }
@@ -3234,7 +3605,8 @@ mod tests {
             assert!((0..view.len()).any(|i| view.op(i) == required), "{op:?} lost {required:?}");
         }
         assert!(
-            (0..view.len()).any(|i| view.op(i) == Op::Project && view.ty(crate::Value(to_u32(i))) == Ty::I1),
+            (0..view.len())
+                .any(|i| view.op(i) == Op::Project && view.ty(crate::Value(to_u32(i))) == Ty::I1),
             "{op:?} lost the overflow flag"
         );
     }
@@ -3252,16 +3624,29 @@ mod tests {
         for (op, witness) in CHECKED_CASES {
             let input = checked_arithmetic(op, Bounds::Absent);
             for output in [
-                must_ok(simplify(input.view(), BodyId([0; 32]), &NoBodies, TRIVIAL, TestHeap)).into_func(),
-                must_ok(simplify_linear(input.view(), TestHeap)),
-                must_ok(propagate(input.view(), TestHeap)),
-                must_ok(eliminate_redundant_checks(input.view(), TestHeap)).func,
-                must_ok(dead(input.view(), TestHeap)),
+                must_ok(simplify(
+                    input.view(),
+                    BodyId([0; 32]),
+                    &NoBodies,
+                    TRIVIAL,
+                    alloc::alloc::Global,
+                ))
+                .into_func(),
+                must_ok(simplify_linear(input.view(), alloc::alloc::Global)),
+                must_ok(propagate(input.view(), alloc::alloc::Global)),
+                must_ok(eliminate_redundant_checks(input.view(), alloc::alloc::Global)).func,
+                must_ok(dead(input.view(), alloc::alloc::Global)),
             ] {
                 assert_checked_branch(output.view(), op);
-                let outcome = must_ok(eval::run_in(output.view(), &[Val::Int(witness)], 100, TestHeap));
+                let outcome = must_ok(eval::run_in(
+                    output.view(),
+                    &[Val::Int(witness)],
+                    100,
+                    alloc::alloc::Global,
+                ));
                 assert!(matches!(outcome, Outcome::Trapped(eval::Trap::Code(7))), "{op:?}");
-                let ok = must_ok(eval::run_in(output.view(), &[Val::Int(1)], 100, TestHeap));
+                let ok =
+                    must_ok(eval::run_in(output.view(), &[Val::Int(1)], 100, alloc::alloc::Global));
                 assert!(matches!(ok, Outcome::Returned(_)), "{op:?}");
             }
         }
@@ -3271,15 +3656,15 @@ mod tests {
     fn branch_bounds_remove_only_the_overflow_branch() {
         for (op, witness) in CHECKED_CASES {
             let input = checked_arithmetic(op, Bounds::Guarded);
-            let output = must_ok(eliminate_redundant_checks(input.view(), TestHeap));
+            let output = must_ok(eliminate_redundant_checks(input.view(), alloc::alloc::Global));
             let view = output.func.view();
             must_ok(verify(view));
             assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Br).count(), 1, "{op:?}");
             assert!(!(0..view.len()).any(|i| view.op(i) == Op::Trap), "{op:?}");
             for x in [1, witness] {
                 let args = [Val::Int(x)];
-                let before = must_ok(eval::run_in(input.view(), &args, 100, TestHeap));
-                let after = must_ok(eval::run_in(view, &args, 100, TestHeap));
+                let before = must_ok(eval::run_in(input.view(), &args, 100, alloc::alloc::Global));
+                let after = must_ok(eval::run_in(view, &args, 100, alloc::alloc::Global));
                 assert_eq!(before, after, "{op:?} x={x}");
             }
         }
@@ -3289,7 +3674,7 @@ mod tests {
     fn late_assume_cannot_fold_an_earlier_overflow_projection() {
         for (op, _) in CHECKED_CASES {
             let input = checked_arithmetic(op, Bounds::Late);
-            let output = must_ok(eliminate_redundant_checks(input.view(), TestHeap));
+            let output = must_ok(eliminate_redundant_checks(input.view(), alloc::alloc::Global));
             assert_checked_branch(output.func.view(), op);
         }
     }
@@ -3297,15 +3682,15 @@ mod tests {
     #[test]
     fn guard_chain_fact_work_scales_linearly() {
         fn measure(blocks: usize, assume_nonzero: bool) -> usize {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-            let params = scratch_filled(blocks + 1, Param::of(Ty::I64), blaze_own::testing::heap().alloc());
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+            let params = scratch_filled(blocks + 1, Param::of(Ty::I64), alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I1)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             let fail = b.create_block(BlockKind::Normal);
             b.begin(entry);
             let len = b.param(Ty::I64);
-            let wave_alloc = blaze_own::testing::heap().alloc();
+            let wave_alloc = alloc::alloc::Global;
             let mut indices = scratch_vec(blocks, wave_alloc);
             for _ in 0..blocks {
                 indices.push(b.param(Ty::I64));
@@ -3335,7 +3720,8 @@ mod tests {
             b.begin(fail);
             b.trap(1);
             let func = must_ok(b.finish_checked());
-            let (bce, work) = must_ok(eliminate_redundant_checks_with_work(func.view(), TestHeap));
+            let (bce, work) =
+                must_ok(eliminate_redundant_checks_with_work(func.view(), alloc::alloc::Global));
             must_ok(verify(bce.func.view()));
             // B - 1 immediate repeats and one recheck of the oldest guard.
             assert_eq!(bce.stats.checks_eliminated, to_u32(blocks));
@@ -3346,15 +3732,23 @@ mod tests {
             let work_100 = measure(100, assume_nonzero);
             let work_500 = measure(500, assume_nonzero);
             assert!(work_100 > 0);
-            assert!(1000 * work_500 <= 6364 * work_100, "assume_nonzero={assume_nonzero}: {work_100} -> {work_500}");
+            assert!(
+                1000 * work_500 <= 6364 * work_100,
+                "assume_nonzero={assume_nonzero}: {work_100} -> {work_500}"
+            );
             assert!(work_500 <= 32 * 500, "assume_nonzero={assume_nonzero}: {work_500}");
         }
     }
 
     #[test]
     fn affine_or_requires_a_carry_free_field() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::I64), Param::of(Ty::I64)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
@@ -3379,8 +3773,8 @@ mod tests {
         assert_eq!(decompose_add_const(&view, packed.0), (masked.0, 3));
         assert_eq!(decompose_add_const(&view, unknown.0), (unknown.0, 0));
 
-        let dom = CfgAnalysis::build(&view, TestHeap);
-        let blocks = scratch_filled(view.len(), 0u32, blaze_own::testing::heap().alloc());
+        let dom = CfgAnalysis::build(&view, alloc::alloc::Global);
+        let blocks = scratch_filled(view.len(), 0u32, alloc::alloc::Global);
         let cfg = CfgInfo { cfg: &dom, inst_block: &blocks };
         let facts = [
             RelFact { cond: IntCond::Ult, a: scaled.0, b: limit12.0 },
@@ -3397,10 +3791,16 @@ mod tests {
     #[test]
     fn bce_eliminates_rust_slice_bounds_check_and_unlocks_simd_auto_vectorization() {
         // Safe Rust slice indexing loop: `for i in 0..n { if i >= n { trap(); } acc += ptr[i]; }`
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::I64)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
-        let [entry, header, check_b, body, oob, exit] = [(); 6].map(|_| b.create_block(BlockKind::Normal));
+        let [entry, header, check_b, body, oob, exit] =
+            [(); 6].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
         let ptr = b.param(Ty::PTR);
         let n = b.param(Ty::I64);
@@ -3429,24 +3829,30 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(func.view(), TestHeap));
+        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc::alloc::Global));
         assert!(bce.stats.checks_eliminated >= 1);
-        assert!(!(0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap), "bounds check trap must be eliminated!");
+        assert!(
+            !(0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap),
+            "bounds check trap must be eliminated!"
+        );
 
         // AND now the bounds-checked safe Rust loop auto-vectorizes to 4x-unrolled 128-bit SIMD!!
-        let vec = must_ok(auto_vectorize_loops(bce.func.view(), TestHeap));
-        assert_eq!(vec.stats.loops_vectorized, 1, "BCE must unlock 4x-NEON SIMD auto-vectorization!");
+        let vec = must_ok(auto_vectorize_loops(bce.func.view(), alloc::alloc::Global));
+        assert_eq!(
+            vec.stats.loops_vectorized, 1,
+            "BCE must unlock 4x-NEON SIMD auto-vectorization!"
+        );
     }
 
     #[test]
     fn bce_affine_range_eliminates_slice_window_checks_and_threads_option_jumps() {
-
         // 1. Affine slice window bounds check:
         //    if n >= 1 { let lim = n - 1; for i in 0..lim { if i >= n { trap(); } if i + 1 >= n { trap(); } acc += i; } }
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
-        let [entry, pre, hdr, chk1, chk2, body, oob1, oob2, exit] = [(); 9].map(|_| b.create_block(BlockKind::Normal));
+        let [entry, pre, hdr, chk1, chk2, body, oob1, oob2, exit] =
+            [(); 9].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
         let n = b.param(Ty::I64);
         let c1 = b.iconst(Ty::I64, 1);
@@ -3480,21 +3886,39 @@ mod tests {
         b.ret(&[res]);
         let win_func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(win_func.view(), TestHeap));
-        assert!(!(0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap), "affine BCE must eliminate BOTH `i >= n` and `i + 1 >= n` traps!");
+        let bce = must_ok(eliminate_redundant_checks(win_func.view(), alloc::alloc::Global));
+        assert!(
+            !(0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap),
+            "affine BCE must eliminate BOTH `i >= n` and `i + 1 >= n` traps!"
+        );
         for &nv in &[0u128, 1, 2, 5, 10] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(win_func.view(), &[Val::Int(nv)], 10_000, TestHeap)) else { panic!() };
-            let Outcome::Returned(c) = must_ok(eval::run_in(bce.func.view(), &[Val::Int(nv)], 10_000, TestHeap)) else { panic!() };
+            let Outcome::Returned(a) = must_ok(eval::run_in(
+                win_func.view(),
+                &[Val::Int(nv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                bce.func.view(),
+                &[Val::Int(nv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
             assert_eq!(a, c, "affine BCE mismatch at n={nv}");
         }
 
         // 2. Option/Result Jump Threading:
         //    `if x > 10 { jump merge(1, x + 5) } else { jump merge(0, 0) }`
         //    `merge(tag, v): if tag == 1 { return v * 2 } else { return 99 }`
-        let mut b2 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b2.set_signature(sig2);
-        let [e2, some_p, none_p, merge, some_arm, none_arm] = [(); 6].map(|_| b2.create_block(BlockKind::Normal));
+        let [e2, some_p, none_p, merge, some_arm, none_arm] =
+            [(); 6].map(|_| b2.create_block(BlockKind::Normal));
         b2.begin(e2);
         let x = b2.param(Ty::I64);
         let k10 = b2.iconst(Ty::I64, 10);
@@ -3524,13 +3948,31 @@ mod tests {
         b2.ret(&[k99]);
         let opt_func = must_ok(b2.finish_checked());
 
-        let jt = must_ok(eliminate_redundant_checks(opt_func.view(), TestHeap));
+        let jt = must_ok(eliminate_redundant_checks(opt_func.view(), alloc::alloc::Global));
         assert!(jt.stats.checks_eliminated >= 2);
         // `merge` block must be completely eliminated (6 blocks -> 3 blocks: entry, some_arm, none_arm)!
-        assert!(jt.func.view().blocks() <= 3, "jump threading must eliminate `merge` block, got {} blocks", jt.func.view().blocks());
+        assert!(
+            jt.func.view().blocks() <= 3,
+            "jump threading must eliminate `merge` block, got {} blocks",
+            jt.func.view().blocks()
+        );
         for &xv in &[0u128, 10, 11, 42] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(opt_func.view(), &[Val::Int(xv)], 10_000, TestHeap)) else { panic!() };
-            let Outcome::Returned(c) = must_ok(eval::run_in(jt.func.view(), &[Val::Int(xv)], 10_000, TestHeap)) else { panic!() };
+            let Outcome::Returned(a) = must_ok(eval::run_in(
+                opt_func.view(),
+                &[Val::Int(xv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                jt.func.view(),
+                &[Val::Int(xv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
             assert_eq!(a, c, "jump threading mismatch at x={xv}");
         }
     }
@@ -3539,7 +3981,7 @@ mod tests {
     fn usub_sat_slice_window_bce_eliminates_traps_without_precheck() {
         // `lim = n.saturating_sub(8); while i < lim { check i + 8 <= n && i + 7 < n; i += 1; }`
         // Unlike plain `Sub`, `i < UsubSat(n, 8)` unconditionally proves `n > 8` with NO `n >= 8` guard!
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, hdr, chk1, oob1, chk2, oob2, body, exit] =
@@ -3578,14 +4020,25 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let bce = must_ok(eliminate_redundant_checks(func.view(), TestHeap));
+        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc::alloc::Global));
         assert!(
             !(0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap),
             "UsubSat BCE must eliminate BOTH `i + 7 >= n` and `i + 8 > n` traps without an `n >= 8` guard!"
         );
         for &nv in &[0u128, 1, 7, 8, 9, 16, 32] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, TestHeap)) else { panic!() };
-            let Outcome::Returned(c) = must_ok(eval::run_in(bce.func.view(), &[Val::Int(nv)], 10_000, TestHeap)) else { panic!() };
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, alloc::alloc::Global))
+            else {
+                panic!()
+            };
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                bce.func.view(),
+                &[Val::Int(nv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
             assert_eq!(a, c, "UsubSat BCE mismatch at n={nv}");
         }
     }
@@ -3593,7 +4046,7 @@ mod tests {
     #[test]
     fn bce_lshr_proves_pow2_table_in_bounds() {
         let build = |limit: u128| {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, ok, oob] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -3613,21 +4066,35 @@ mod tests {
 
         // Positive: `(hash >> 49) < 32768` is always true for 64-bit `hash`.
         let func_ok = build(32768);
-        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), TestHeap));
+        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), alloc::alloc::Global));
         assert!(bce_ok.stats.checks_eliminated >= 1);
         assert!(
             !(0..bce_ok.func.view().len()).any(|k| bce_ok.func.view().op(k) == Op::Trap),
             "`(hash >> 49) < 32768` trap must be eliminated!"
         );
         for &hv in &[0u128, 1, 1 << 49, u128::from(u64::MAX)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func_ok.view(), &[Val::Int(hv)], 10_000, TestHeap)) else { panic!() };
-            let Outcome::Returned(c) = must_ok(eval::run_in(bce_ok.func.view(), &[Val::Int(hv)], 10_000, TestHeap)) else { panic!() };
+            let Outcome::Returned(a) = must_ok(eval::run_in(
+                func_ok.view(),
+                &[Val::Int(hv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                bce_ok.func.view(),
+                &[Val::Int(hv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
             assert_eq!(a, c, "lshr BCE mismatch at hash={hv}");
         }
 
         // Negative control: `(hash >> 49) < 32767` can be false (when `hash == u64::MAX`, `idx == 32767`).
         let func_bad = build(32767);
-        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), TestHeap));
+        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), alloc::alloc::Global));
         assert_eq!(bce_bad.stats.checks_eliminated, 0);
         assert!(
             (0..bce_bad.func.view().len()).any(|k| bce_bad.func.view().op(k) == Op::Trap),
@@ -3638,7 +4105,7 @@ mod tests {
     #[test]
     fn bce_and_mask_proves_table_in_bounds() {
         let build = |limit: u128| {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, ok, oob] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -3658,21 +4125,35 @@ mod tests {
 
         // Positive: `(state & 255) < 256` is always true.
         let func_ok = build(256);
-        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), TestHeap));
+        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), alloc::alloc::Global));
         assert!(bce_ok.stats.checks_eliminated >= 1);
         assert!(
             !(0..bce_ok.func.view().len()).any(|k| bce_ok.func.view().op(k) == Op::Trap),
             "`(state & 255) < 256` trap must be eliminated!"
         );
         for &sv in &[0u128, 255, 256, 1024, u128::from(u64::MAX)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func_ok.view(), &[Val::Int(sv)], 10_000, TestHeap)) else { panic!() };
-            let Outcome::Returned(c) = must_ok(eval::run_in(bce_ok.func.view(), &[Val::Int(sv)], 10_000, TestHeap)) else { panic!() };
+            let Outcome::Returned(a) = must_ok(eval::run_in(
+                func_ok.view(),
+                &[Val::Int(sv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                bce_ok.func.view(),
+                &[Val::Int(sv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
             assert_eq!(a, c, "and-mask BCE mismatch at state={sv}");
         }
 
         // Negative control: `(state & 255) < 255` can be false (when `state & 255 == 255`).
         let func_bad = build(255);
-        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), TestHeap));
+        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), alloc::alloc::Global));
         assert_eq!(bce_bad.stats.checks_eliminated, 0);
         assert!(
             (0..bce_bad.func.view().len()).any(|k| bce_bad.func.view().op(k) == Op::Trap),
@@ -3683,7 +4164,7 @@ mod tests {
     #[test]
     fn bce_zext_masked_proves_in_bounds() {
         let build = |limit: u128| {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, ok, oob] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -3704,21 +4185,35 @@ mod tests {
 
         // Positive: `zext(u32 -> u64, x & 63) < 64` is always true.
         let func_ok = build(64);
-        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), TestHeap));
+        let bce_ok = must_ok(eliminate_redundant_checks(func_ok.view(), alloc::alloc::Global));
         assert!(bce_ok.stats.checks_eliminated >= 1);
         assert!(
             !(0..bce_ok.func.view().len()).any(|k| bce_ok.func.view().op(k) == Op::Trap),
             "`zext(u32 -> u64, x & 63) < 64` trap must be eliminated!"
         );
         for &xv in &[0u128, 63, 64, 255, u128::from(u32::MAX)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func_ok.view(), &[Val::Int(xv)], 10_000, TestHeap)) else { panic!() };
-            let Outcome::Returned(c) = must_ok(eval::run_in(bce_ok.func.view(), &[Val::Int(xv)], 10_000, TestHeap)) else { panic!() };
+            let Outcome::Returned(a) = must_ok(eval::run_in(
+                func_ok.view(),
+                &[Val::Int(xv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                bce_ok.func.view(),
+                &[Val::Int(xv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
             assert_eq!(a, c, "zext-masked BCE mismatch at x={xv}");
         }
 
         // Negative control: `zext(u32 -> u64, x & 63) < 63` can be false.
         let func_bad = build(63);
-        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), TestHeap));
+        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), alloc::alloc::Global));
         assert_eq!(bce_bad.stats.checks_eliminated, 0);
         assert!(
             (0..bce_bad.func.view().len()).any(|k| bce_bad.func.view().op(k) == Op::Trap),
@@ -3731,7 +4226,7 @@ mod tests {
         use crate::func::SlotKind;
 
         let build = |monotone_hi: bool| {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3784,11 +4279,7 @@ mod tests {
             b.jump((hdr, &[lo_next, hi]));
 
             b.begin(go_left);
-            let hi_next = if monotone_hi {
-                mid
-            } else {
-                b.binary(Op::Add, Flags::NONE, hi, one)
-            };
+            let hi_next = if monotone_hi { mid } else { b.binary(Op::Add, Flags::NONE, hi, one) };
             b.jump((hdr, &[lo, hi_next]));
 
             b.begin(exit);
@@ -3799,7 +4290,7 @@ mod tests {
 
         // Positive: `lo = 0, hi = len; while lo < hi { mid = lo + ((hi - lo) >> 1); check(mid < len); ... }`
         let func = build(true);
-        let bce = must_ok(eliminate_redundant_checks(func.view(), TestHeap));
+        let bce = must_ok(eliminate_redundant_checks(func.view(), alloc::alloc::Global));
         must_ok(verify(bce.func.view()));
         assert!(bce.stats.checks_eliminated >= 1);
         let v = bce.func.view();
@@ -3810,10 +4301,14 @@ mod tests {
         for &len_v in &[0u128, 1, 2, 5, 7, 8] {
             for &qv in &[0u128, 10, 25, 40, 75, 80, 99] {
                 let args = [Val::Int(len_v), Val::Int(qv)];
-                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 20_000, TestHeap)) else {
+                let Outcome::Returned(orig) =
+                    must_ok(eval::run_in(func.view(), &args, 20_000, alloc::alloc::Global))
+                else {
                     panic!("orig bsearch eval failed at len={len_v}, q={qv}");
                 };
-                let Outcome::Returned(opt) = must_ok(eval::run_in(bce.func.view(), &args, 20_000, TestHeap)) else {
+                let Outcome::Returned(opt) =
+                    must_ok(eval::run_in(bce.func.view(), &args, 20_000, alloc::alloc::Global))
+                else {
                     panic!("bce bsearch eval failed at len={len_v}, q={qv}");
                 };
                 assert_eq!(orig, opt, "bsearch BCE mismatch at len={len_v}, q={qv}");
@@ -3822,7 +4317,7 @@ mod tests {
 
         // Negative control: if a back-edge increments `hi`, `Ule(hi, len)` is NOT invariant and Trap MUST stay.
         let func_bad = build(false);
-        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), TestHeap));
+        let bce_bad = must_ok(eliminate_redundant_checks(func_bad.view(), alloc::alloc::Global));
         must_ok(verify(bce_bad.func.view()));
         assert!(
             (0..bce_bad.func.view().len()).any(|k| bce_bad.func.view().op(k) == Op::Trap),
@@ -3832,8 +4327,6 @@ mod tests {
 
     #[test]
     fn bce_eliminates_insertion_sort_downward_bounds_checks() {
-        use crate::func::SlotKind;
-
         // Full insertion-sort CFG:
         // ```rust
         // for i in 1..len {
@@ -3846,7 +4339,7 @@ mod tests {
         //     a[j] = key;                              // check 4: post-loop j >= len
         // }
         // ```
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -4002,8 +4495,6 @@ mod tests {
 
     #[test]
     fn bce_eliminates_downward_scan_from_len_minus_one() {
-        use crate::func::SlotKind;
-
         // Downward scan starting at `j = len - 1` (guarded by `len > 0` / `len != 0`):
         // ```rust
         // if len > 0 {
@@ -4015,7 +4506,7 @@ mod tests {
         //     acc += a[j];
         // }
         // ```
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let build = |use_add_neg: bool| {
             let mut b = Builder::<_, Full>::new_in(64, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -4053,11 +4544,8 @@ mod tests {
             b.begin(hdr);
             let j = b.param(Ty::I64);
             let acc = b.param(Ty::I64);
-            let keep = if use_add_neg {
-                b.icmp(IntCond::Ne, j, c0)
-            } else {
-                b.icmp(IntCond::Ugt, j, c0)
-            };
+            let keep =
+                if use_add_neg { b.icmp(IntCond::Ne, j, c0) } else { b.icmp(IntCond::Ugt, j, c0) };
             b.br(Flags::NONE, keep, (chk1, &[]), (after, &[]));
 
             b.begin(chk1);
@@ -4131,7 +4619,10 @@ mod tests {
                 else {
                     panic!("bce downward scan failed at len={len_v}");
                 };
-                assert_eq!(orig, opt, "downward scan mismatch at len={len_v}, use_add_neg={use_add_neg}");
+                assert_eq!(
+                    orig, opt,
+                    "downward scan mismatch at len={len_v}, use_add_neg={use_add_neg}"
+                );
             }
         }
     }
@@ -4141,7 +4632,7 @@ mod tests {
         // Negative control 1: downward loop starting at `j = len - 1` (with `len > 0`), but loop
         // condition is `k > 0` WITHOUT any `j > 0` guard! When `j == 0`, `j - 1` wraps to
         // `u64::MAX`, so NEITHER `a[j]` nor `a[j - 1]` may be eliminated!
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -4199,12 +4690,14 @@ mod tests {
 
         let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
         must_ok(verify(bce.func.view()));
-        let traps = (0..bce.func.view().len()).filter(|&k| bce.func.view().op(k) == Op::Trap).count();
+        let traps =
+            (0..bce.func.view().len()).filter(|&k| bce.func.view().op(k) == Op::Trap).count();
         assert_eq!(traps, 2, "unguarded downward loop (no `j > 0`) must keep BOTH traps!");
 
         // At `len = 1, steps = 1`: `j = 0`, `j - 1` wraps to `u64::MAX`, so trap 2 MUST fire!
         let orig = must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(1)], 10_000, alloc));
-        let opt = must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(1)], 10_000, alloc));
+        let opt =
+            must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(1)], 10_000, alloc));
         assert!(matches!(orig, Outcome::Trapped(_)), "expected orig to trap on wrap");
         assert_eq!(orig, opt, "BCE must preserve wrap trap behavior");
     }
@@ -4213,7 +4706,7 @@ mod tests {
     fn bce_keeps_checks_when_downward_entry_not_proven_lt_len() {
         // Negative control 2a: `j` starts at unconstrained `start` (NOT proven `< len`), with
         // `while j > 0 { check(j < len); check(j - 1 < len); j -= 1; } check(j < len);`
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -4273,12 +4766,17 @@ mod tests {
         // `chk1` and `after` (`bad1` and `bad3`) MUST NOT be eliminated!
         // Note: `chk2` is dominated by `chk1` (which proves `Ult(j, len)` if `chk1` doesn't trap!),
         // so `chk2` CAN validly fold given `chk1` + `j > 0`, while `chk1` and `after` MUST stay!
-        let traps = (0..bce.func.view().len()).filter(|&k| bce.func.view().op(k) == Op::Trap).count();
-        assert!(traps >= 2, "unproven entry `start` must keep header & post-loop traps (got {traps})");
+        let traps =
+            (0..bce.func.view().len()).filter(|&k| bce.func.view().op(k) == Op::Trap).count();
+        assert!(
+            traps >= 2,
+            "unproven entry `start` must keep header & post-loop traps (got {traps})"
+        );
 
         // At `len = 2, start = 5`: `chk1` MUST trap!
         let orig = must_ok(eval::run_in(func.view(), &[Val::Int(2), Val::Int(5)], 10_000, alloc));
-        let opt = must_ok(eval::run_in(bce.func.view(), &[Val::Int(2), Val::Int(5)], 10_000, alloc));
+        let opt =
+            must_ok(eval::run_in(bce.func.view(), &[Val::Int(2), Val::Int(5)], 10_000, alloc));
         assert!(matches!(orig, Outcome::Trapped(_)), "expected orig to trap when start >= len");
         assert_eq!(orig, opt, "BCE must preserve trap when start >= len");
 
@@ -4315,7 +4813,10 @@ mod tests {
 
         let bce2 = must_ok(eliminate_redundant_checks(func2.view(), alloc));
         must_ok(verify(bce2.func.view()));
-        assert_eq!(bce2.stats.checks_eliminated, 0, "unguarded `len - 1` entry must not eliminate any check");
+        assert_eq!(
+            bce2.stats.checks_eliminated, 0,
+            "unguarded `len - 1` entry must not eliminate any check"
+        );
         assert!(
             (0..bce2.func.view().len()).any(|k| bce2.func.view().op(k) == Op::Trap),
             "unguarded `len - 1` entry must keep its bounds check trap!"
@@ -4328,7 +4829,6 @@ mod tests {
 
     #[test]
     fn bce_rewrites_and_mask_loop_check_to_invariant_len_nonzero() {
-        use crate::func::SlotKind;
         use crate::unswitch::unswitch_loops;
 
         // Models open-addressing `hash_probe_batch`:
@@ -4342,7 +4842,7 @@ mod tests {
         // Verifies all 4 operand orientations + `Sub(len, 1)` & `Add(len, -1)` rewrite to
         // loop-invariant `Ne(len, 0)` / `Eq(len, 0)`, unlock `unswitch_loops`, and match
         // `eval::run_in` on `len == 0` (MUST STILL TRAP!) and `len == 1, 7, 16`.
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
 
         let build = |cond: IntCond, swapped: bool, use_add_neg: bool| {
             let mut b = Builder::<_, Full>::new_in(64, alloc);
@@ -4392,15 +4892,9 @@ mod tests {
             b.br(Flags::NONE, keep, (chk, &[]), (exit, &[acc]));
 
             b.begin(chk);
-            let cmp = if swapped {
-                b.icmp(cond, len, slot)
-            } else {
-                b.icmp(cond, slot, len)
-            };
-            let is_in_bounds_cond = matches!(
-                (cond, swapped),
-                (IntCond::Ult, false) | (IntCond::Ugt, true)
-            );
+            let cmp = if swapped { b.icmp(cond, len, slot) } else { b.icmp(cond, slot, len) };
+            let is_in_bounds_cond =
+                matches!((cond, swapped), (IntCond::Ult, false) | (IntCond::Ugt, true));
             if is_in_bounds_cond {
                 b.br(Flags::NONE, cmp, (body, &[]), (oob, &[]));
             } else {
@@ -4547,11 +5041,9 @@ mod tests {
 
     #[test]
     fn bce_eliminates_and_mask_check_when_len_proven_nonzero() {
-        use crate::func::SlotKind;
-
         // Same open-addressing probe loop guarded by `if len == 0 { return 0; }`:
         // Rule A must fold `Ult(slot, len)` -> `true` and eliminate the trap completely!
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
 
         for use_add_neg in [false, true] {
             let mut b = Builder::<_, Full>::new_in(64, alloc);
@@ -4661,7 +5153,7 @@ mod tests {
 
     #[test]
     fn bce_does_not_rewrite_wrong_mask() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
 
         // Negative control 1: `mask = len` (not `len - 1`). At `len = 4, hash = 4`,
         // `slot = 4 & 4 = 4 >= 4`, which MUST trap!
@@ -4714,7 +5206,10 @@ mod tests {
 
             let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
             must_ok(verify(bce.func.view()));
-            assert_eq!(bce.stats.checks_eliminated, 0, "`mask = len` must not be rewritten or eliminated");
+            assert_eq!(
+                bce.stats.checks_eliminated, 0,
+                "`mask = len` must not be rewritten or eliminated"
+            );
             assert!((0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap));
 
             let args = [Val::Int(4), Val::Int(4), Val::Int(1)];
@@ -4781,7 +5276,10 @@ mod tests {
 
             let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
             must_ok(verify(bce.func.view()));
-            assert_eq!(bce.stats.checks_eliminated, 0, "`mask = len - 2` must not be rewritten or eliminated");
+            assert_eq!(
+                bce.stats.checks_eliminated, 0,
+                "`mask = len - 2` must not be rewritten or eliminated"
+            );
             assert!((0..bce.func.view().len()).any(|k| bce.func.view().op(k) == Op::Trap));
 
             let args = [Val::Int(1), Val::Int(5), Val::Int(1)];
@@ -4859,7 +5357,7 @@ mod tests {
 
     #[test]
     fn jump_threading_skips_merge_block_whose_param_is_used_externally() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -4907,14 +5405,20 @@ mod tests {
         let func = must_ok(b.finish_checked());
         let bce = must_ok(eliminate_redundant_checks(func.view(), alloc));
         must_ok(verify(bce.func.view()));
-        let Outcome::Returned(orig) =
-            must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(0), Val::Int(5)], 1_000, alloc))
-        else {
+        let Outcome::Returned(orig) = must_ok(eval::run_in(
+            func.view(),
+            &[Val::Int(1), Val::Int(0), Val::Int(5)],
+            1_000,
+            alloc,
+        )) else {
             panic!("expected Returned")
         };
-        let Outcome::Returned(opt) =
-            must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(0), Val::Int(5)], 1_000, alloc))
-        else {
+        let Outcome::Returned(opt) = must_ok(eval::run_in(
+            bce.func.view(),
+            &[Val::Int(1), Val::Int(0), Val::Int(5)],
+            1_000,
+            alloc,
+        )) else {
             panic!("expected Returned")
         };
         assert_eq!(orig.as_slice(), &[Val::Int(10)]);
@@ -4923,7 +5427,7 @@ mod tests {
 
     #[test]
     fn jump_threading_skips_merge_block_used_only_in_branch_edge_args() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,

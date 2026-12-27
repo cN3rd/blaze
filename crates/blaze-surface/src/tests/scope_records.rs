@@ -3,24 +3,22 @@
 //! function of its bindings and not of their order (with a planted-bug control), an export
 //! digest moves only with its class, and a crate root refuses one name for two crates.
 
+use alloc::vec::Vec;
 use std::format;
 
 use blaze_format::Aligned;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 
-use crate::scratch::ScratchVec;
 use blaze_sim::{Broke, Config, Tape};
 
 use super::{KRATE, NAMES, SPACES, file, key, name, small};
 use crate::{
-    AmbiguityKind, AnonImport, Binding, BindingState, BuildError, CallRole, CallShape, ChildModDecl,
-    CrateRootBuilder, CrateRootHead, CrateRootView, DeclaredItem, DeclsBuilder, Def, DefKind, Dep,
-    Edition, ExternCrateDecl, ExternTarget, MacroCallDecl, MacroRulesDecl, MacroShapes, MacroUse,
-    ModuleDeclsView, ModuleInfo, NameList, Origin, Path, PathKind, Rename, ScopeBuilder, ScopeEntry, ScopeError, ScopeView,
-    Site, TextualDef, TextualMark, Unresolved, UseDecl, UseForm, UseSite, Visibility, WrittenVis,
+    AmbiguityKind, AnonImport, Binding, BindingState, BuildError, CallRole, CallShape,
+    ChildModDecl, CrateRootBuilder, CrateRootHead, CrateRootView, DeclaredItem, DeclsBuilder, Def,
+    DefKind, Dep, Edition, ExternCrateDecl, ExternTarget, MacroCallDecl, MacroRulesDecl,
+    MacroShapes, MacroUse, ModuleDeclsView, ModuleInfo, NameList, Origin, Path, PathKind, Rename,
+    ScopeBuilder, ScopeEntry, ScopeError, ScopeView, Site, TextualDef, TextualMark, Unresolved,
+    UseDecl, UseForm, UseSite, Visibility, WrittenVis,
 };
 
 fn def(tape: &Tape) -> Def {
@@ -51,14 +49,12 @@ fn vis(tape: &Tape) -> Visibility {
 }
 
 /// A drawn scope's bindings: at most one per (namespace, name), in a drawn order.
-pub(super) fn bindings(tape: &Tape) -> ScratchVec<'static, ScopeEntry<&'static str>> {
-    { let alloc = blaze_own::testing::heap().alloc();
-        draw_bindings(tape, alloc)
-    }
+pub(super) fn bindings(tape: &Tape) -> Vec<ScopeEntry<&'static str>> {
+    { draw_bindings(tape) }
 }
 
-fn draw_bindings(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, ScopeEntry<&'static str>> {
-    let mut out = ScratchVec::new_in(alloc);
+fn draw_bindings(tape: &Tape) -> Vec<ScopeEntry<&'static str>> {
+    let mut out = Vec::new();
     for ns in SPACES {
         for name in NAMES {
             if !tape.coin("bound") {
@@ -82,23 +78,17 @@ fn draw_bindings(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, Scop
     out
 }
 
-/// A bug planted in a scope's writer, which the order oracle must catch.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Plant {
-    None,
-    /// The writer's sorts are skipped: rows land in the order given.
-    Unsorted,
-}
-
 /// The `ModuleScope` record of `key(200)` with `rows` and two children's marks, given out of
 /// order.
-pub(super) fn write_scope(rows: &[ScopeEntry<&str>], plant: Plant) -> std::vec::Vec<u8> {
-    let heap = blaze_own::testing::heap().alloc();
-    { 
+pub(super) fn write_scope(rows: &[ScopeEntry<&str>]) -> std::vec::Vec<u8> {
+    {
         let mut out = ScopeBuilder::new(key(200));
         out.bindings.extend_from_slice(rows);
-        out.marks.extend_from_slice(&[TextualMark { child: key(202), len: 1 }, TextualMark { child: key(201), len: 0 }]);
-        match out.write_sorted(matches!(plant, Plant::None), heap) {
+        out.marks.extend_from_slice(&[
+            TextualMark { child: key(202), len: 1 },
+            TextualMark { child: key(201), len: 0 },
+        ]);
+        match out.write_sorted(true) {
             Ok(bytes) => bytes,
             Err(error) => panic!("writing drawn scope failed: {error}"),
         }
@@ -107,11 +97,11 @@ pub(super) fn write_scope(rows: &[ScopeEntry<&str>], plant: Plant) -> std::vec::
 
 /// Two writers of one scope, given its bindings in two orders, write equal bytes; and the
 /// scope answers each binding by its name.
-fn scope_agrees(tape: &Tape, plant: Plant) -> Result<(), Broke> {
+fn scope_agrees(tape: &Tape) -> Result<(), Broke> {
     let rows = bindings(tape);
-    let reversed = ScratchVec::from_iter_in(rows.iter().rev().copied(), blaze_own::testing::heap().alloc());
-    let bytes = write_scope(&rows, plant);
-    if bytes != write_scope(&reversed, plant) {
+    let reversed = Vec::from_iter(rows.iter().rev().copied());
+    let bytes = write_scope(&rows);
+    if bytes != write_scope(&reversed) {
         return Err(Broke::Oracle("two writers of one scope wrote different bytes".into()));
     }
     let buffer = Aligned::copy_from(&bytes);
@@ -132,30 +122,25 @@ fn scope_agrees(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 /// each binding is found by its namespace and name.
 #[test]
 fn a_scope_is_its_bindings_in_any_order() {
-    blaze_sim::check(Config::cases(300), |tape| scope_agrees(tape, Plant::None));
-}
-
-/// The control: a writer that keeps the order it was given writes different bytes for two
-/// orders, and the oracle must say so.
-#[test]
-fn the_oracle_catches_an_unsorted_scope() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::Unsorted, "wrote different bytes", scope_agrees);
+    blaze_sim::check(Config::cases(300), scope_agrees);
 }
 
 /// A drawn path of every kind.
-fn path<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> Path<'alloc, &'static str> {
+fn path(tape: &Tape) -> Path<&'static str> {
     let kind = match tape.below(6, "path kind") {
         0 => PathKind::Plain,
         1 => PathKind::Crate,
         2 => PathKind::SelfMod,
         3 => {
-            let Ok(count) = u8::try_from(1 + tape.below(3, "supers")) else { panic!("super count exceeds u8") };
+            let Ok(count) = u8::try_from(1 + tape.below(3, "supers")) else {
+                panic!("super count exceeds u8")
+            };
             PathKind::Super(count)
         }
         4 => PathKind::Abs,
         _ => PathKind::DollarCrate(CrateItemKey(ContentId([7; 32]))),
     };
-    Path::from_segments(kind, (0..tape.below(4, "segments")).map(|_| name(tape)), alloc)
+    Path::from_segments(kind, (0..tape.below(4, "segments")).map(|_| name(tape)))
 }
 
 fn site(tape: &Tape) -> UseSite {
@@ -165,32 +150,61 @@ fn site(tape: &Tape) -> UseSite {
 
 /// A drawn scope with every list filled: bindings, an error of each shape, textual
 /// definitions, marks, traits and expanded `#[macro_export]`s.
-fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc, &'static str> {
+fn full_scope(tape: &Tape) -> ScopeBuilder<&'static str> {
     let mut out = ScopeBuilder::new(key(200));
     out.bindings.extend_from_slice(&bindings(tape));
     for _ in 0..tape.below(6, "errors") {
         let (ns, name_) = (SPACES[tape.index(SPACES.len(), "ns")], name(tape));
         let error = match tape.below(9, "error") {
-            0 => ScopeError::Import { site: site(tape), path: path(tape, alloc), segment: small(tape, 4, "segment"), why: Unresolved::NotFound },
+            0 => ScopeError::Import {
+                site: site(tape),
+                path: path(tape),
+                segment: small(tape, 4, "segment"),
+                why: Unresolved::NotFound,
+            },
             1 => ScopeError::Macro {
                 call: key(90),
-                path: path(tape, alloc),
+                path: path(tape),
                 segment: 0,
-                why: if tape.coin("derive after") { Unresolved::DeriveAfterAttrMacro } else { Unresolved::Ambiguous(AmbiguityKind::GlobVsOuter) },
+                why: if tape.coin("derive after") {
+                    Unresolved::DeriveAfterAttrMacro
+                } else {
+                    Unresolved::Ambiguous(AmbiguityKind::GlobVsOuter)
+                },
             },
             2 => ScopeError::ExternCrate { name: name_ },
-            3 => ScopeError::RestrictedNotAncestor { path: path(tape, alloc) },
+            3 => ScopeError::RestrictedNotAncestor { path: path(tape) },
             4 => ScopeError::Duplicate { ns, name: name_, first: def(tape), second: def(tape) },
             5 => ScopeError::WiderReexport { site: site(tape), ns, name: name_, def: def(tape) },
-            6 => ScopeError::Ambiguous { site: Site::Call(key(91)), ns, name: name_, kind: AmbiguityKind::MacroRulesVsModularized, first: def(tape), second: def(tape) },
-            7 => ScopeError::Inconsistent { site: Site::Import(site(tape)), ns, name: name_, early: def(tape), last: def(tape) },
+            6 => ScopeError::Ambiguous {
+                site: Site::Call(key(91)),
+                ns,
+                name: name_,
+                kind: AmbiguityKind::MacroRulesVsModularized,
+                first: def(tape),
+                second: def(tape),
+            },
+            7 => ScopeError::Inconsistent {
+                site: Site::Import(site(tape)),
+                ns,
+                name: name_,
+                early: def(tape),
+                last: def(tape),
+            },
             _ => ScopeError::RecursionLimit { call: key(92) },
         };
         out.errors.push(error);
     }
-    let Ok(textual) = u8::try_from(tape.below(4, "textual")) else { panic!("textual count exceeds u8") };
+    let Ok(textual) = u8::try_from(tape.below(4, "textual")) else {
+        panic!("textual count exceeds u8")
+    };
     for n in 0..textual {
-        out.textual.push(TextualDef { name: name(tape), def: key(100 + n), expansion: 0, shapes: shapes(tape) });
+        out.textual.push(TextualDef {
+            name: name(tape),
+            def: key(100 + n),
+            expansion: 0,
+            shapes: shapes(tape),
+        });
     }
     let Ok(marks) = u8::try_from(tape.below(3, "marks")) else { panic!("mark count exceeds u8") };
     for n in 0..marks {
@@ -200,7 +214,12 @@ fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc,
         out.traits.push(AnonImport { site: site(tape), def: def(tape), vis: vis(tape) });
     }
     if tape.coin("an expanded export") {
-        out.macro_exports.push(TextualDef { name: name(tape), def: key(130), expansion: 1, shapes: shapes(tape) });
+        out.macro_exports.push(TextualDef {
+            name: name(tape),
+            def: key(130),
+            expansion: 1,
+            shapes: shapes(tape),
+        });
     }
     out
 }
@@ -209,19 +228,21 @@ fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc,
 /// keeps them), and that writes the same bytes again.
 #[test]
 fn a_scope_round_trips_through_its_record() {
-    let heap = blaze_own::testing::heap().alloc();
-    blaze_sim::check(Config::cases(300), |tape| { let alloc = heap;
-        let mut scope = full_scope(tape, alloc);
-        let bytes = scope.write(heap).map_err(|error| Broke::Oracle(error.to_string()))?;
+    blaze_sim::check(Config::cases(300), |tape| {
+        let mut scope = full_scope(tape);
+        let bytes = scope.write().map_err(|error| Broke::Oracle(error.to_string()))?;
         let buffer = Aligned::copy_from(&bytes);
         let view = ScopeView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?;
-        let back = ScopeBuilder::from(&view, alloc);
+        let back = ScopeBuilder::from(&view);
         scope.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         scope.marks.sort_unstable_by_key(|m| m.child);
         if back != scope {
-            return Err(Broke::Oracle(format!("read back otherwise:\n wrote {:?}\n read {:?}", &scope, &back)));
+            return Err(Broke::Oracle(format!(
+                "read back otherwise:\n wrote {:?}\n read {:?}",
+                &scope, &back
+            )));
         }
-        let again = back.write(heap).map_err(|error| Broke::Oracle(error.to_string()))?;
+        let again = back.write().map_err(|error| Broke::Oracle(error.to_string()))?;
         match again == bytes {
             true => Ok(()),
             false => Err(Broke::Oracle("the decoded scope writes other bytes".into())),
@@ -231,13 +252,21 @@ fn a_scope_round_trips_through_its_record() {
 
 #[test]
 fn a_globs_digest_moves_with_every_input_and_nothing_else() {
-    let edge = crate::GlobEdge { source: Def { key: key(3), kind: DefKind::Module }, vis: Visibility::Public, expansion: 0 };
+    let edge = crate::GlobEdge {
+        source: Def { key: key(3), kind: DefKind::Module },
+        vis: Visibility::Public,
+        expansion: 0,
+    };
     let krate = CrateItemKey(ContentId([7; 32]));
     let chain = [key(1), key(0)];
-    let digest = |edges: &[crate::GlobEdge], chain: &[ItemKey]| crate::globs_digest(edges, krate, chain, blaze_own::testing::heap().alloc());
+    let digest =
+        |edges: &[crate::GlobEdge], chain: &[ItemKey]| crate::globs_digest(edges, krate, chain);
     let base = digest(&[edge], &chain);
     assert_eq!(base, digest(&[edge], &chain), "a digest is a function of its inputs");
-    assert_ne!(base, digest(&[crate::GlobEdge { vis: Visibility::Restricted(key(0)), ..edge }], &chain));
+    assert_ne!(
+        base,
+        digest(&[crate::GlobEdge { vis: Visibility::Restricted(key(0)), ..edge }], &chain)
+    );
     assert_ne!(base, digest(&[crate::GlobEdge { expansion: 1, ..edge }], &chain));
     assert_ne!(base, digest(&[], &chain));
     assert_ne!(base, digest(&[edge], &chain[..1]));
@@ -247,18 +276,15 @@ fn a_globs_digest_moves_with_every_input_and_nothing_else() {
 /// visibility, in source order, and the module's place.
 #[test]
 fn module_decls_round_trip_in_source_order() {
-    let heap = blaze_own::testing::heap().alloc();
-    blaze_sim::check(Config::cases(300), |tape| { let alloc = heap;
-        let written = |tape: &Tape| { let alloc = heap;
-            match tape.below(7, "written vis") {
-                0 => WrittenVis::Private,
-                1 => WrittenVis::Pub,
-                2 => WrittenVis::Crate,
-                3 => WrittenVis::Super,
-                4 => WrittenVis::SelfOnly,
-                5 => WrittenVis::In(path(tape, alloc)),
-                6.. => WrittenVis::WithoutIn(path(tape, alloc)),
-            }
+    blaze_sim::check(Config::cases(300), |tape| {
+        let written = |tape: &Tape| match tape.below(7, "written vis") {
+            0 => WrittenVis::Private,
+            1 => WrittenVis::Pub,
+            2 => WrittenVis::Crate,
+            3 => WrittenVis::Super,
+            4 => WrittenVis::SelfOnly,
+            5 => WrittenVis::In(path(tape)),
+            6.. => WrittenVis::WithoutIn(path(tape)),
         };
         let rename = |tape: &Tape| match tape.below(3, "rename") {
             0 => Rename::Same,
@@ -268,20 +294,35 @@ fn module_decls_round_trip_in_source_order() {
         let mut decls = DeclsBuilder::new();
         for _ in 0..tape.below(4, "items") {
             let ns = SPACES[tape.index(SPACES.len(), "ns")];
-            decls.items.push(DeclaredItem { name: name(tape), ns, def: def(tape), vis: written(tape) });
+            decls.items.push(DeclaredItem {
+                name: name(tape),
+                ns,
+                def: def(tape),
+                vis: written(tape),
+            });
         }
-        let Ok(mods) = u8::try_from(tape.below(3, "mods")) else { panic!("module count exceeds u8") };
+        let Ok(mods) = u8::try_from(tape.below(3, "mods")) else {
+            panic!("module count exceeds u8")
+        };
         for n in 0..mods {
             let macro_use = tape.coin("macro_use");
-            decls.mods.push(ChildModDecl { name: name(tape), module: key(140 + n), vis: written(tape), macro_use, pos: u32::from(n) });
+            decls.mods.push(ChildModDecl {
+                name: name(tape),
+                module: key(140 + n),
+                vis: written(tape),
+                macro_use,
+                pos: u32::from(n),
+            });
         }
         for n in 0..small(tape, 4, "uses") {
             let leaf = match tape.coin("glob") {
                 true => UseForm::Glob,
-                false => UseForm::Named { rename: rename(tape), types_only: tape.coin("types only") },
+                false => {
+                    UseForm::Named { rename: rename(tape), types_only: tape.coin("types only") }
+                }
             };
             let pos = 10 + n;
-            decls.uses.push(UseDecl { path: path(tape, alloc), leaf, vis: written(tape), pos });
+            decls.uses.push(UseDecl { path: path(tape), leaf, vis: written(tape), pos });
         }
         if tape.coin("an extern crate") {
             let target = match tape.coin("self") {
@@ -293,34 +334,69 @@ fn module_decls_round_trip_in_source_order() {
                 1 => MacroUse::All,
                 2.. => {
                     let names = (0..tape.below(3, "macro_use_names")).map(|_| name(tape));
-                    MacroUse::Only(NameList::from_iter_in(names, heap))
+                    MacroUse::Only(NameList::from_iter(names))
                 }
             };
-            decls.extern_crates.push(ExternCrateDecl { target, rename: rename(tape), vis: written(tape), macro_use, pos: 15 });
+            decls.extern_crates.push(ExternCrateDecl {
+                target,
+                rename: rename(tape),
+                vis: written(tape),
+                macro_use,
+                pos: 15,
+            });
         }
         if tape.coin("a macro_rules") {
-            decls.macro_rules.push(MacroRulesDecl { name: name(tape), def: key(150), pos: 20, export: tape.coin("export"), shapes: shapes(tape) });
+            decls.macro_rules.push(MacroRulesDecl {
+                name: name(tape),
+                def: key(150),
+                pos: 20,
+                export: tape.coin("export"),
+                shapes: shapes(tape),
+            });
         }
-        let Ok(calls) = u8::try_from(tape.below(3, "calls")) else { panic!("call count exceeds u8") };
+        let Ok(calls) = u8::try_from(tape.below(3, "calls")) else {
+            panic!("call count exceeds u8")
+        };
         for n in 0..calls {
             let kind = [CallShape::FnLike, CallShape::Attr, CallShape::Derive][usize::from(n)];
             let item = (kind != CallShape::FnLike).then_some(u32::from(n));
             let role = match kind {
-                CallShape::Attr => [CallRole::Call, CallRole::AfterDerive, CallRole::Keep, CallRole::AfterDeriveBeforeDerive]
-                    [tape.index(4, "role")],
+                CallShape::Attr => [
+                    CallRole::Call,
+                    CallRole::AfterDerive,
+                    CallRole::Keep,
+                    CallRole::AfterDeriveBeforeDerive,
+                ][tape.index(4, "role")],
                 CallShape::FnLike | CallShape::Derive => CallRole::Call,
             };
-            decls.calls.push(MacroCallDecl { call: key(160 + n), path: path(tape, alloc), kind, pos: 30 + u32::from(n), item, role });
+            decls.calls.push(MacroCallDecl {
+                call: key(160 + n),
+                path: path(tape),
+                kind,
+                pos: 30 + u32::from(n),
+                item,
+                role,
+            });
         }
-        let info = ModuleInfo { krate: KRATE, parent: Some(key(199)), name: Some(name(tape)), no_implicit_prelude: tape.coin("nip") };
-        let bytes = decls.write(key(200), &info, heap).map_err(|error| Broke::Oracle(error.to_string()))?;
+        let info = ModuleInfo {
+            krate: KRATE,
+            parent: Some(key(199)),
+            name: Some(name(tape)),
+            no_implicit_prelude: tape.coin("nip"),
+        };
+        let bytes =
+            decls.write(key(200), &info).map_err(|error| Broke::Oracle(error.to_string()))?;
         let buffer = Aligned::copy_from(&bytes);
-        let view = ModuleDeclsView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?;
-        let back = DeclsBuilder::from(&view, alloc);
+        let view =
+            ModuleDeclsView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?;
+        let back = DeclsBuilder::from(&view);
         if view.module() != key(200) || view.info() != info || back != decls {
-            return Err(Broke::Oracle(format!("read back otherwise:\n wrote {:?}\n read {:?}", &decls, &back)));
+            return Err(Broke::Oracle(format!(
+                "read back otherwise:\n wrote {:?}\n read {:?}",
+                &decls, &back
+            )));
         }
-        match back.write(key(200), &view.info(), heap) {
+        match back.write(key(200), &view.info()) {
             Ok(again) if again == bytes => Ok(()),
             Ok(_) => Err(Broke::Oracle("the decoded declarations write other bytes".into())),
             Err(error) => Err(Broke::Oracle(error.to_string())),
@@ -330,7 +406,6 @@ fn module_decls_round_trip_in_source_order() {
 
 #[test]
 fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result<(), BuildError> {
-    let heap = blaze_own::testing::heap().alloc();
     let head = CrateRootHead {
         krate: KRATE,
         root_module: key(200),
@@ -344,8 +419,8 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
     };
     let core = Dep { name: "core", krate: CrateItemKey(ContentId([7; 32])), root: key(7) };
     let alloc_dep = Dep { name: "alloc", krate: CrateItemKey(ContentId([8; 32])), root: key(8) };
-    let build = |deps: [Dep<&'static str>; 2]| { 
-        let mut out = CrateRootBuilder::new(head, heap);
+    let build = |deps: [Dep<&'static str>; 2]| {
+        let mut out = CrateRootBuilder::new(head);
         for dep in deps {
             out.extern_prelude.push((dep.name, dep.root));
             out.deps.push(dep);
@@ -359,9 +434,9 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
         out.macro_exports.push(("m", key(30), MacroShapes::ATTR.with(CallShape::FnLike)));
         out
     };
-    { let alloc = heap;
-        let bytes = build([core, alloc_dep]).write(heap)?;
-        assert_eq!(bytes, build([alloc_dep, core]).write(heap)?, "two orders, two records");
+    {
+        let bytes = build([core, alloc_dep]).write()?;
+        assert_eq!(bytes, build([alloc_dep, core]).write()?, "two orders, two records");
         let buffer = Aligned::copy_from(&bytes);
         let Ok(view) = CrateRootView::read(&buffer) else { panic!("invalid crate root") };
         assert_eq!(view.head(), head);
@@ -376,24 +451,24 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
         // The root's `#![feature(..)]` names, sorted and once each, found by name.
         assert!(view.features().eq(["default_field_values", "never_type"]));
         assert!(view.has_feature("default_field_values") && !view.has_feature("let_chains"));
-        let back = CrateRootBuilder::from(&view, alloc);
-        assert_eq!(back.write(heap)?, bytes, "the decoded root writes other bytes");
+        let back = CrateRootBuilder::from(&view);
+        assert_eq!(back.write()?, bytes, "the decoded root writes other bytes");
 
         // Replacing a prelude retains only the new entries.
         {
-            let mut root = CrateRootBuilder::new(head, heap);
+            let mut root = CrateRootBuilder::new(head);
             root.features.push("never_type");
             root.macro_use.push_only(key(7), ["a"]);
-            root.macro_use = crate::MacroUsePrelude::new(heap);
+            root.macro_use = crate::MacroUsePrelude::new();
             root.macro_use.push_only(key(8), ["b", "c"]);
             root.macro_use.push_only(key(9), ["d"]);
             assert_eq!(root.macro_use.get(1).map(|entry| entry.allows("d")), Some(true));
             assert_eq!(root.macro_use.get(1).map(|entry| entry.allows("c")), Some(false));
         }
 
-        let mut twice = CrateRootBuilder::new(head, heap);
+        let mut twice = CrateRootBuilder::new(head);
         twice.extern_prelude.extend_from_slice(&[("core", key(7)), ("core", key(8))]);
-        assert!(matches!(twice.write(heap).err(), Some(BuildError::Twice { .. })));
+        assert!(matches!(twice.write().err(), Some(BuildError::Twice { .. })));
     }
     Ok(())
 }

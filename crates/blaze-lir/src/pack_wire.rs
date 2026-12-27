@@ -10,7 +10,6 @@
 //! The packed bytes can start at any address. Word alignment is relative
 //! to the start of the record.
 
-use blaze_own::cap::VecCompat;
 use crate::func::{
     AsmOperandRec, AsmPieceRec, AsmRec, COLUMNS, CompoundRec, DataPositionRec, DataRec,
     DataRelocRec, InlinedRec, IntrinsicRec, MemAttrsRec, ParamFactsRec, ParamRec, RangeRec, RefRec,
@@ -19,7 +18,6 @@ use crate::func::{
 use crate::{Field, Flags, Func, Head, Layout, Op, Ty, VerifyError, View, persist, verify};
 use alloc::vec::Vec;
 use blaze_format::{Record, SpanRef, bytes_of_slice, record_at};
-use blaze_own::cap;
 use core::{alloc::Allocator, fmt, mem::size_of};
 
 pub(crate) const MAGIC: &[u8; 6] = b"BZLP01";
@@ -45,7 +43,7 @@ pub enum PackWireError {
     InvalidFlags(usize),
     InvalidData(VerifyError),
     CountOverflow,
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::collections::TryReserveError),
     Reserve(alloc::collections::TryReserveError),
     Row(blaze_format::FormatError),
 }
@@ -58,10 +56,19 @@ impl fmt::Display for PackWireError {
         match self {
             Self::InvalidData(e) => write!(f, "invalid BZLP01 function: {e}"),
             Self::InvalidFlags(i) => write!(f, "invalid flags at instruction {i}"),
-            Self::BadMagic | Self::UnsupportedVersion | Self::SchemaMismatch | Self::Truncated
-            | Self::TrailingBytes | Self::CorruptStream | Self::BadPaletteIndex
-            | Self::InvalidOpcode | Self::InvalidType | Self::CountOverflow
-            | Self::Allocation(_) | Self::Reserve(_) | Self::Row(_) => write!(f, "BZLP01: {self:?}"),
+            Self::BadMagic
+            | Self::UnsupportedVersion
+            | Self::SchemaMismatch
+            | Self::Truncated
+            | Self::TrailingBytes
+            | Self::CorruptStream
+            | Self::BadPaletteIndex
+            | Self::InvalidOpcode
+            | Self::InvalidType
+            | Self::CountOverflow
+            | Self::Allocation(_)
+            | Self::Reserve(_)
+            | Self::Row(_) => write!(f, "BZLP01: {self:?}"),
         }
     }
 }
@@ -188,7 +195,10 @@ impl Output for Payload<'_> {
     fn zeros(&mut self, n: usize) -> Result<usize> {
         // The destination was zero-initialized before emission.
         let start = self.cursor;
-        self.cursor = start.checked_add(n).filter(|&end| end <= self.bytes.len()).ok_or(Error::CountOverflow)?;
+        self.cursor = start
+            .checked_add(n)
+            .filter(|&end| end <= self.bytes.len())
+            .ok_or(Error::CountOverflow)?;
         Ok(start)
     }
 
@@ -326,10 +336,13 @@ fn put_rows<T: Record>(out: &mut impl Output, rows: &[T]) -> Result<()> {
     let bytes = bytes_of_slice(rows);
     let stride = size_of::<T>();
     let mut preceding = bytes.chunks_exact(4);
-    put_groups(out, bytes.chunks_exact(4).enumerate().map(|(i, chunk)| {
-        let prev = if i < stride / 4 { 0 } else { preceding.next().map_or(0, word) };
-        zig(word(chunk).wrapping_sub(prev))
-    }))
+    put_groups(
+        out,
+        bytes.chunks_exact(4).enumerate().map(|(i, chunk)| {
+            let prev = if i < stride / 4 { 0 } else { preceding.next().map_or(0, word) };
+            zig(word(chunk).wrapping_sub(prev))
+        }),
+    )
 }
 
 // A single aligned row, including record_at's required header space. The
@@ -513,14 +526,18 @@ static PAIR_TOKEN: [[u8; Op::COUNT]; Op::COUNT] = {
 
 fn put_ops(out: &mut impl Output, mut ops: &[u8]) -> Result<()> {
     while let Some((&op, rest)) = ops.split_first() {
-        let run = rest.iter().zip(2..=u8::MAX).take_while(|&(&x, _)| x == op)
-            .last().map_or(1, |(_, n)| n);
+        let run = rest
+            .iter()
+            .zip(2..=u8::MAX)
+            .take_while(|&(&x, _)| x == op)
+            .last()
+            .map_or(1, |(_, n)| n);
         if run >= 4 {
             out.write_bytes(&[RUN, run, op])?;
             ops = ops.split_at(usize::from(run)).1;
         } else if let Some((&next, tail)) = rest.split_first() {
-            let token = PAIR_TOKEN.get(usize::from(op))
-                .and_then(|row| row.get(usize::from(next))).copied();
+            let token =
+                PAIR_TOKEN.get(usize::from(op)).and_then(|row| row.get(usize::from(next))).copied();
             if let Some(token @ 1..) = token {
                 out.write_bytes(&[token])?;
                 ops = tail;
@@ -580,8 +597,12 @@ fn put_flags(out: &mut impl Output, mut flags: &[u8]) -> Result<()> {
     while let Some((&flag, rest)) = flags.split_first() {
         out.write_bytes(&[flag])?;
         if flag == 0 {
-            let n = rest.iter().zip(2..=u8::MAX).take_while(|&(&x, _)| x == 0)
-                .last().map_or(1, |(_, n)| n);
+            let n = rest
+                .iter()
+                .zip(2..=u8::MAX)
+                .take_while(|&(&x, _)| x == 0)
+                .last()
+                .map_or(1, |(_, n)| n);
             out.write_bytes(&[n])?;
             flags = flags.split_at(usize::from(n)).1;
         } else {
@@ -819,41 +840,41 @@ fn next_column<'a>(
 
 // Keep the order of View::lengths and the uncompressed record.
 const WIDTHS: [usize; COLUMNS] = [
-    size_of::<u8>(), // ops
-    size_of::<u8>(), // flags
-    size_of::<u16>(), // tys
-    size_of::<u32>(), // data
-    size_of::<u32>(), // extra
-    size_of::<u32>(), // attrs
-    size_of::<u32>(), // locs
-    size_of::<u32>(), // block_starts
-    size_of::<u8>(), // block_kinds
-    size_of::<CompoundRec>(), // compounds
-    size_of::<u16>(), // compound_tys
-    size_of::<SigRec>(), // sigs
-    size_of::<ParamRec>(), // sig_params
-    size_of::<ParamFactsRec>(), // param_facts
-    size_of::<MemAttrsRec>(), // mem_attrs
-    size_of::<RangeRec>(), // ranges
-    size_of::<RefRec>(), // refs
-    size_of::<DataRec>(), // datas
-    size_of::<u8>(), // data_bytes
-    size_of::<DataRelocRec>(), // data_relocs
+    size_of::<u8>(),              // ops
+    size_of::<u8>(),              // flags
+    size_of::<u16>(),             // tys
+    size_of::<u32>(),             // data
+    size_of::<u32>(),             // extra
+    size_of::<u32>(),             // attrs
+    size_of::<u32>(),             // locs
+    size_of::<u32>(),             // block_starts
+    size_of::<u8>(),              // block_kinds
+    size_of::<CompoundRec>(),     // compounds
+    size_of::<u16>(),             // compound_tys
+    size_of::<SigRec>(),          // sigs
+    size_of::<ParamRec>(),        // sig_params
+    size_of::<ParamFactsRec>(),   // param_facts
+    size_of::<MemAttrsRec>(),     // mem_attrs
+    size_of::<RangeRec>(),        // ranges
+    size_of::<RefRec>(),          // refs
+    size_of::<DataRec>(),         // datas
+    size_of::<u8>(),              // data_bytes
+    size_of::<DataRelocRec>(),    // data_relocs
     size_of::<DataPositionRec>(), // data_positions
-    size_of::<IntrinsicRec>(), // intrinsics
-    size_of::<SlotRec>(), // slots
-    size_of::<AsmRec>(), // asms
-    size_of::<AsmPieceRec>(), // asm_pieces
-    size_of::<AsmOperandRec>(), // asm_operands
-    size_of::<u8>(), // names
-    size_of::<u8>(), // asm_text
-    size_of::<SpanRef>(), // spans
-    size_of::<u32>(), // span_scopes
-    size_of::<u32>(), // span_inlined
-    size_of::<VarRec>(), // variables
-    size_of::<u32>(), // scope_parents
-    size_of::<InlinedRec>(), // inlined
-    size_of::<u8>(), // features
+    size_of::<IntrinsicRec>(),    // intrinsics
+    size_of::<SlotRec>(),         // slots
+    size_of::<AsmRec>(),          // asms
+    size_of::<AsmPieceRec>(),     // asm_pieces
+    size_of::<AsmOperandRec>(),   // asm_operands
+    size_of::<u8>(),              // names
+    size_of::<u8>(),              // asm_text
+    size_of::<SpanRef>(),         // spans
+    size_of::<u32>(),             // span_scopes
+    size_of::<u32>(),             // span_inlined
+    size_of::<VarRec>(),          // variables
+    size_of::<u32>(),             // scope_parents
+    size_of::<InlinedRec>(),      // inlined
+    size_of::<u8>(),              // features
 ];
 
 fn encode_columns<O: Output>(view: &View<'_>, out: &mut O) -> Result<[u32; COLUMNS]> {
@@ -873,14 +894,20 @@ fn encode_columns<O: Output>(view: &View<'_>, out: &mut O) -> Result<[u32; COLUM
         column(out, view.ops, put_ops)?,
         column(out, view.flags, put_flags)?,
         column(out, view.tys, put_types)?,
-        column(out, view.data, |out, rows| put_groups(out, rows.iter().copied().map(data_transform::<true>(view.ops))))?,
-        column(out, view.extra, |out, rows| put_groups(out, rows.iter().copied().map(extra_transform(view.ops, view.data))))?,
+        column(out, view.data, |out, rows| {
+            put_groups(out, rows.iter().copied().map(data_transform::<true>(view.ops)))
+        })?,
+        column(out, view.extra, |out, rows| {
+            put_groups(out, rows.iter().copied().map(extra_transform(view.ops, view.data)))
+        })?,
         column(out, view.attrs, put_optional)?,
         column(out, view.locs, put_optional)?,
         column(out, view.block_starts, put_rows)?,
         column(out, view.block_kinds, |out, rows| out.write_bytes(rows))?,
         column(out, view.compounds, put_rows)?,
-        column(out, view.compound_tys, |out, rows| put_groups(out, rows.iter().copied().map(u32::from)))?,
+        column(out, view.compound_tys, |out, rows| {
+            put_groups(out, rows.iter().copied().map(u32::from))
+        })?,
         column(out, view.sigs, put_rows)?,
         column(out, view.sig_params, put_rows)?,
         column(out, view.param_facts, put_rows)?,
@@ -909,7 +936,7 @@ fn encode_columns<O: Output>(view: &View<'_>, out: &mut O) -> Result<[u32; COLUM
 }
 
 /// Packs a function into one allocation. The caller must free it with the same capability.
-pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
+pub fn pack_lir(view: &View<'_>) -> Result<alloc::vec::Vec<u8>> {
     let mut total = 0;
     let lengths = view.lengths();
     for ((_, count), width) in lengths.into_iter().zip(WIDTHS) {
@@ -920,10 +947,16 @@ pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
     let mut size = 0usize;
     let measured = encode_columns(view, &mut size)?;
     let capacity = HEADER + size + DIGEST;
-    let bytes = ({  <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)
-        .map_err(Error::Allocation)?;
+    let bytes = ({
+        {
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(capacity).map(|()| out)
+        }
+    })
+    .map_err(alloc::collections::TryReserveError::from)
+    .map_err(Error::Allocation)?;
     let mut bytes = bytes;
-    ({  bytes.try_resize(capacity, 0) }).map_err(Error::Allocation)?;
+    bytes.resize(capacity, 0);
     let content = bytes.as_mut_slice().get_mut(..HEADER + size).ok_or(Error::CorruptStream)?;
     let mut out = Payload { bytes: content, cursor: 0 };
     out.write_bytes(MAGIC)?;
@@ -937,11 +970,15 @@ pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
         out.write_bytes(&wire_count(count)?.to_le_bytes())?;
         out.write_bytes(&len.to_le_bytes())?;
     }
-    if out.position() != HEADER || encode_columns(view, &mut out)? != measured || out.position() != HEADER + size {
+    if out.position() != HEADER
+        || encode_columns(view, &mut out)? != measured
+        || out.position() != HEADER + size
+    {
         return Err(Error::CorruptStream);
     }
     let hash = *blake3::hash(content).as_bytes();
-    let digest = bytes.as_mut_slice().get_mut(HEADER + size..capacity).ok_or(Error::CorruptStream)?;
+    let digest =
+        bytes.as_mut_slice().get_mut(HEADER + size..capacity).ok_or(Error::CorruptStream)?;
     digest.copy_from_slice(hash.get(..DIGEST).ok_or(Error::CorruptStream)?);
     Ok(bytes)
 }
@@ -1019,14 +1056,22 @@ fn get_compound_tys<A: Allocator>(column: Column<'_>, dst: &mut Vec<u16, A>) -> 
 /// Checks all descriptors, the decoded size budget and the digest
 /// before reserving each nonempty Func column once in `alloc`.
 pub fn unpack_lir_in<A: Allocator + Copy>(buffer: &[u8], alloc: A) -> Result<Func<A>> {
-    if buffer.get(..6).ok_or(Error::Truncated)? != MAGIC { return Err(Error::BadMagic); }
-    if buffer.len() < HEADER { return Err(Error::Truncated); }
+    if buffer.get(..6).ok_or(Error::Truncated)? != MAGIC {
+        return Err(Error::BadMagic);
+    }
+    if buffer.len() < HEADER {
+        return Err(Error::Truncated);
+    }
     let mut payload = buffer;
     let mut header = take(&mut payload, HEADER)?;
     let _magic = take(&mut header, MAGIC.len())?;
     let [version, flags] = read_bytes::<2>(&mut header)?;
-    if version != VERSION { return Err(Error::UnsupportedVersion); }
-    if flags != 0 { return Err(Error::CorruptStream); }
+    if version != VERSION {
+        return Err(Error::UnsupportedVersion);
+    }
+    if flags != 0 {
+        return Err(Error::CorruptStream);
+    }
     if take(&mut header, 32)? != persist::SCHEMA.0.0 {
         return Err(Error::SchemaMismatch);
     }
@@ -1082,21 +1127,37 @@ pub fn unpack_lir_in<A: Allocator + Copy>(buffer: &[u8], alloc: A) -> Result<Fun
         inlined: next()?,
         features: next()?,
     };
-    if payload.len() < DIGEST { return Err(Error::Truncated); }
-    if payload.len() > DIGEST { return Err(Error::TrailingBytes); }
+    if payload.len() < DIGEST {
+        return Err(Error::Truncated);
+    }
+    if payload.len() > DIGEST {
+        return Err(Error::TrailingBytes);
+    }
     let n = d.ops.n;
-    if n == 0 || d.flags.n != n || d.tys.n != n || d.data.n != n || d.attrs.n != n
-        || d.locs.n != n || d.block_kinds.n != d.block_starts.n
-        || d.block_starts.n == 0 || d.block_starts.n > n || crate::index(head.sig) >= d.sigs.n
-        || d.compounds.n > d.compound_tys.n || (d.compounds.n == 0 && d.compound_tys.n != 0)
+    if n == 0
+        || d.flags.n != n
+        || d.tys.n != n
+        || d.data.n != n
+        || d.attrs.n != n
+        || d.locs.n != n
+        || d.block_kinds.n != d.block_starts.n
+        || d.block_starts.n == 0
+        || d.block_starts.n > n
+        || crate::index(head.sig) >= d.sigs.n
+        || d.compounds.n > d.compound_tys.n
+        || (d.compounds.n == 0 && d.compound_tys.n != 0)
         || (d.span_scopes.n != 0 && d.span_scopes.n != d.spans.n)
         || (d.span_inlined.n != 0 && d.span_inlined.n != d.spans.n)
-        || !matches!(head.ptr_bits, 32 | 64) || head.attrs & !crate::func::FnAttrs::ALL != 0
+        || !matches!(head.ptr_bits, 32 | 64)
+        || head.attrs & !crate::func::FnAttrs::ALL != 0
     {
         return Err(Error::CorruptStream);
     }
-    if crate::arith::ceil_div_usize(n, 85) > d.ops.bytes.len() || d.ops.bytes.len() > n
-        || d.flags.bytes.len() > 2 * n || d.tys.bytes.len() < 4 || d.tys.bytes.len() > 514 + 2 * n
+    if crate::arith::ceil_div_usize(n, 85) > d.ops.bytes.len()
+        || d.ops.bytes.len() > n
+        || d.flags.bytes.len() > 2 * n
+        || d.tys.bytes.len() < 4
+        || d.tys.bytes.len() > 514 + 2 * n
     {
         return Err(Error::CorruptStream);
     }
@@ -1144,7 +1205,8 @@ pub fn unpack_lir_in<A: Allocator + Copy>(buffer: &[u8], alloc: A) -> Result<Fun
     d.flags.decode(&mut f.flags, get_flags)?;
     d.tys.decode(&mut f.tys, |col, dst| get_types(col, dst, d.compounds.n))?;
     d.data.decode(&mut f.data, |col, dst| get_words(col, dst, data_transform::<false>(&f.ops)))?;
-    d.extra.decode(&mut f.extra, |col, dst| get_words(col, dst, extra_transform(&f.ops, &f.data)))?;
+    d.extra
+        .decode(&mut f.extra, |col, dst| get_words(col, dst, extra_transform(&f.ops, &f.data)))?;
     d.attrs.decode(&mut f.attrs, get_optional)?;
     d.locs.decode(&mut f.locs, get_optional)?;
     d.block_starts.decode(&mut f.block_starts, get_optional)?;
@@ -1265,12 +1327,12 @@ fn validate(view: View<'_>) -> Result<()> {
 }
 
 #[cfg(test)]
-type PackedSample = cap::Vec<u8>;
+type PackedSample = alloc::vec::Vec<u8>;
 
 #[cfg(test)]
 fn pack_sample(view: &View<'_>) -> Result<PackedSample> {
-    fn release(bytes: cap::Vec<u8>) {
-        {  drop(bytes) }
+    fn release(bytes: alloc::vec::Vec<u8>) {
+        { drop(bytes) }
     }
     let bytes = pack_lir(view)?;
     Ok(bytes)
@@ -1291,12 +1353,12 @@ mod round_trips {
         },
         persist, verify_in,
     };
+    use alloc::alloc::Global;
     use blaze_format::SpanRef;
     use blaze_ids::ContentId;
-    use blaze_own::testing::TestHeap;
 
-    fn entry(params: &[Param], rets: &[Param]) -> Builder<TestHeap> {
-        let mut b = Builder::<TestHeap>::new_in(64, TestHeap);
+    fn entry(params: &[Param], rets: &[Param]) -> Builder<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, params, rets);
         b.set_signature(sig);
         let block = b.create_block(BlockKind::Normal);
@@ -1304,13 +1366,13 @@ mod round_trips {
         b
     }
 
-    fn round_trip(b: Builder<TestHeap>) -> usize {
+    fn round_trip(b: Builder<alloc::alloc::Global>) -> usize {
         let func = must_ok(b.finish_checked());
         let view = func.view();
         let packed = must_ok(pack_sample(&view));
-        let decoded = must_ok(unpack_lir_in(&packed, TestHeap));
+        let decoded = must_ok(unpack_lir_in(&packed, alloc::alloc::Global));
         assert_eq!(decoded.view(), view);
-        must_ok(verify_in(decoded.view(), TestHeap));
+        must_ok(verify_in(decoded.view(), alloc::alloc::Global));
         packed.len()
     }
 
@@ -1449,7 +1511,7 @@ mod round_trips {
                 }
             }
             assert_eq!(b.view().ops.len(), blocks * 100);
-            let raw = persist::to_bytes_in(&b.view(), TestHeap).len();
+            let raw = persist::to_bytes_in(&b.view(), alloc::alloc::Global).len();
             let packed = round_trip(b);
             assert!(packed * 3 <= raw, "{blocks} blocks: {packed} packed bytes, {raw} raw");
         }
@@ -1458,19 +1520,17 @@ mod round_trips {
 
 #[cfg(test)]
 mod codec_tests {
-    
-use super::{
-        Column, DIGEST, Error, HEADER, LIMIT, PAIR, PAIRS, PAIR_TOKEN, PREFIX, PackedSample, RUN,
-        charge, get_flags, get_ops, get_types, get_words, pack_sample, put_flags,
-        put_groups, put_ops, put_types, token_index, unpack_lir_in, unzig, word, zig,
+
+    use super::{
+        Column, DIGEST, Error, HEADER, LIMIT, PAIR, PAIR_TOKEN, PAIRS, PREFIX, PackedSample, RUN,
+        charge, get_flags, get_ops, get_types, get_words, pack_sample, put_flags, put_groups,
+        put_ops, put_types, token_index, unpack_lir_in, unzig, word, zig,
     };
-    use alloc::vec::Vec;
-    use blaze_own::testing::TestHeap;
     use crate::tests::{must_err, must_ok, must_some};
     use crate::{BlockKind, Builder, Flags, Func, Head, Op, Ty, builder::Variadic, func::Conv};
 
     fn sample() -> PackedSample {
-        let mut b = Builder::<TestHeap>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1482,7 +1542,7 @@ use super::{
     }
 
     fn reject(bytes: &[u8]) -> Error {
-        must_err(unpack_lir_in(bytes, TestHeap))
+        must_err(unpack_lir_in(bytes, alloc::alloc::Global))
     }
 
     fn start(bytes: &[u8], column: usize) -> usize {
@@ -1509,7 +1569,7 @@ use super::{
 
     #[test]
     fn unbuilt_function_is_not_a_verified_empty_body() {
-        let f = Func::new_in(Head { ptr_bits: 64, sig: 0, attrs: 0 }, TestHeap);
+        let f = Func::new_in(Head { ptr_bits: 64, sig: 0, attrs: 0 }, alloc::alloc::Global);
         assert!(matches!(pack_sample(&f.view()), Err(Error::InvalidData(_))));
     }
 
@@ -1517,9 +1577,14 @@ use super::{
     fn framing_and_budgets() {
         let mut bytes = sample();
         for n in 0..bytes.len() {
-            assert!(unpack_lir_in(&bytes[..n], TestHeap).is_err(), "accepted {n} bytes");
+            assert!(
+                unpack_lir_in(&bytes[..n], alloc::alloc::Global).is_err(),
+                "accepted {n} bytes"
+            );
         }
-        {  bytes.push(0) };
+        {
+            bytes.push(0)
+        };
         assert_eq!(reject(&bytes), Error::TrailingBytes);
         assert_eq!(bytes.pop(), Some(0));
         for (i, expected) in [
@@ -1560,7 +1625,7 @@ use super::{
 
     #[test]
     fn packed_blocks_reject_bad_boundaries_entry_edges_and_void_uses() {
-        let mut b = Builder::<TestHeap>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1574,11 +1639,12 @@ use super::{
         b.trap(0);
         let mut f = must_ok(b.finish_checked());
         let packed = must_ok(pack_sample(&f.view()));
-        assert_eq!(must_ok(unpack_lir_in(&packed, TestHeap)).view(), f.view());
+        assert_eq!(must_ok(unpack_lir_in(&packed, alloc::alloc::Global)).view(), f.view());
 
         // The first pair token is Iconst + Add. Substitute Param + Add
         // without adding a corresponding argument to the incoming jump.
-        let param_add = PAIR_TOKEN[token_index(Op::Param.to_byte())][token_index(Op::Add.to_byte())];
+        let param_add =
+            PAIR_TOKEN[token_index(Op::Param.to_byte())][token_index(Op::Add.to_byte())];
         // Block starts and extra each have one tag and one-byte lanes.
         // The former use zigzag deltas, the latter owner index minus value.
         for (column, offset, encoded, rule) in [
@@ -1599,7 +1665,7 @@ use super::{
 
     #[test]
     fn literal_padding_and_widths_are_checked_before_packing() {
-        let mut b = Builder::<TestHeap>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1618,7 +1684,7 @@ use super::{
         b.ret(&[]);
         let mut f = must_ok(b.finish_checked());
         let bytes = must_ok(pack_sample(&f.view()));
-        assert_eq!(must_ok(unpack_lir_in(&bytes, TestHeap)).view(), f.view());
+        assert_eq!(must_ok(unpack_lir_in(&bytes, alloc::alloc::Global)).view(), f.view());
 
         f.data[half.index()] |= 1 << 16;
         assert!(matches!(pack_sample(&f.view()), Err(Error::InvalidData(_))));
@@ -1651,7 +1717,7 @@ use super::{
     fn every_tag_and_partial_group() {
         let boundaries = [0, 1, 255, 256, 65535, 65536, 0xff_ffff, 0x100_0000, u32::MAX];
         for n in 0..=boundaries.len() {
-            let mut packed = Vec::<u8, TestHeap>::new();
+            let mut packed = Vec::<u8, alloc::alloc::Global>::new();
             must_ok(put_groups(&mut packed, boundaries[..n].iter().copied()));
             let col = Column { n, bytes: &packed };
             must_ok(col.check_groups(n));
@@ -1672,7 +1738,7 @@ use super::{
                 assert_eq!(unzig(zig(*w)), *w);
             }
             for n in 1..=4 {
-                let mut packed = Vec::<u8, TestHeap>::new();
+                let mut packed = Vec::<u8, alloc::alloc::Global>::new();
                 must_ok(put_groups(&mut packed, words[..n].iter().copied()));
                 if n == 4 {
                     assert_eq!(usize::from(packed[0]), tag);
@@ -1699,7 +1765,7 @@ use super::{
         for (a, b) in PAIRS {
             ops.extend_from_slice(&[a.to_byte(), b.to_byte()]);
         }
-        let mut bytes = Vec::<u8, TestHeap>::new();
+        let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
         must_ok(put_ops(&mut bytes, &ops));
         let mut dst = Vec::with_capacity(ops.len());
         must_ok(get_ops(Column { n: ops.len(), bytes: &bytes }, &mut dst));
@@ -1739,7 +1805,7 @@ use super::{
         let n = 65538;
         let mut flags = Vec::with_capacity(n);
         flags.resize(n, 0);
-        let mut bytes = Vec::<u8, TestHeap>::new();
+        let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
         must_ok(put_flags(&mut bytes, &flags));
         assert!(bytes.is_empty());
         flags[0] = Flags::NUW.0;
@@ -1756,7 +1822,7 @@ use super::{
     #[test]
     fn palette_preserves_first_use_across_sparse_words_and_rejects_duplicates() {
         let types = [0xffff, 0x8000, 0xffc0, 0xffff, 0x8000];
-        let mut bytes = Vec::<u8, TestHeap>::new();
+        let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
         must_ok(put_types(&mut bytes, &types));
         assert_eq!(&bytes[..], &[3, 0, 255, 255, 0, 128, 192, 255, 0x10, 0x02, 0x01]);
         bytes[6] = 255;
@@ -1774,7 +1840,7 @@ use super::{
             types.push(must_some(Ty::compound(i * 64)).0);
         }
         for n in [256, 257] {
-            let mut bytes = Vec::<u8, TestHeap>::new();
+            let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
             must_ok(put_types(&mut bytes, &types[..n]));
             assert_eq!(&bytes[..2], if n == 256 { &[0, 1] } else { &[0, 0] });
             let mut decoded = Vec::new();
@@ -1793,7 +1859,7 @@ use super::{
             if n > 0 {
                 types.push(types[0]);
             }
-            let mut bytes = Vec::<u8, TestHeap>::new();
+            let mut bytes = Vec::<u8, alloc::alloc::Global>::new();
             must_ok(put_types(&mut bytes, &types));
             let count = types.len();
             let expected = match n {

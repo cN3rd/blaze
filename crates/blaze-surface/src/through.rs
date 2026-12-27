@@ -13,7 +13,6 @@
 //! the order of the edges or of the walk.
 
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 
 use crate::kind::{AmbiguityKind, BindingState, Def, Visibility};
 use crate::module_scope::Globs;
@@ -65,17 +64,22 @@ fn narrower(a: Visibility, b: Visibility, from: Asker<'_>) -> Visibility {
         (Visibility::Public, other) | (other, Visibility::Public) => other,
         (Visibility::Crate(_), other @ Visibility::Restricted(_))
         | (other @ Visibility::Restricted(_), Visibility::Crate(_)) => other,
-        (Visibility::Crate(x), Visibility::Crate(y)) => {
-            match (x == from.krate, y == from.krate) {
-                (true, false) => b,
-                (false, true) => a,
-                (true, true) => a,
-                (false, false) => if x <= y { a } else { b },
+        (Visibility::Crate(x), Visibility::Crate(y)) => match (x == from.krate, y == from.krate) {
+            (true, false) => b,
+            (false, true) => a,
+            (true, true) => a,
+            (false, false) => {
+                if x <= y {
+                    a
+                } else {
+                    b
+                }
             }
-        }
+        },
         (Visibility::Restricted(x), Visibility::Restricted(y)) => {
             // The deeper of two ancestors is the narrower; one `from` cannot see is narrowest.
-            match (from.chain.iter().position(|&m| m == x), from.chain.iter().position(|&m| m == y)) {
+            match (from.chain.iter().position(|&m| m == x), from.chain.iter().position(|&m| m == y))
+            {
                 (Some(i), Some(j)) => {
                     if i <= j {
                         a
@@ -85,7 +89,13 @@ fn narrower(a: Visibility, b: Visibility, from: Asker<'_>) -> Visibility {
                 }
                 (None, Some(_)) => a,
                 (Some(_), None) => b,
-                (None, None) => if x <= y { a } else { b },
+                (None, None) => {
+                    if x <= y {
+                        a
+                    } else {
+                        b
+                    }
+                }
             }
         }
     }
@@ -145,9 +155,8 @@ pub enum Through<S> {
 pub fn through<'w, W: Sources<'w>>(
     sources: &mut W,
     source: Def,
-    alloc: Alloc<'_>,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
-    let mut scratch = ThroughScratch::new_in(alloc);
+    let mut scratch = ThroughScratch::new();
     through_in(sources, source, &mut scratch)
 }
 
@@ -164,7 +173,9 @@ pub fn merge(acc: Option<Passed>, p: Passed, asker: Asker<'_>) -> Passed {
         // The lowest tag wins, so GlobVsGlob (zero) also survives regrouping.
         match (a.state, p.state) {
             (BindingState::Determined, other) | (other, BindingState::Determined) => other,
-            (BindingState::Ambiguous(x), BindingState::Ambiguous(y)) => BindingState::Ambiguous(x.min(y)),
+            (BindingState::Ambiguous(x), BindingState::Ambiguous(y)) => {
+                BindingState::Ambiguous(x.min(y))
+            }
         }
     };
     Passed { def: a.def.min(p.def), vis, state }

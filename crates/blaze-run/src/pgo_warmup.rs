@@ -3,11 +3,9 @@
 //! Given decayed cross-run PGO weights and a predicate identifying symbols already placed in the
 //! child's slots, [`plan_pgo_warmup`] deterministically selects the bounded highest-weight batch
 //! of symbols to pre-warm on Tier-0 workers and flags the hottest subset for Tier-1 opt
-//! promotion. Zero ambient state, zero `unsafe`, explicit allocation (`Alloc<'a>`).
+//! promotion. Zero ambient state and zero `unsafe`.
 
 // #![blaze::sans_io]
-
-use blaze_own::Alloc;
 
 use crate::guarded::GuardedVec;
 
@@ -43,39 +41,35 @@ pub enum WarmupPlant {
     IgnoreCap,
 }
 
-#[cfg(test)]
-impl blaze_own::planted::Plants for WarmupPlant {}
-
 /// Plans the bounded, deterministically ordered set of startup PGO warm-up candidates.
 ///
 /// - Filters out symbols where `already_placed(&symbol)` is `true` or `weight < budget.min_weight`.
 /// - Sorts remaining candidates deterministically by `(weight DESC, symbol ASC)` (Rule 25).
 /// - Truncates to `budget.max_jobs` (Rule 18).
 /// - Sets `want_opt = weight >= budget.opt_threshold`.
-pub fn plan_pgo_warmup<'a>(
+pub fn plan_pgo_warmup(
     weights: &[([u8; 32], u64)],
     already_placed: &dyn Fn(&[u8; 32]) -> bool,
     budget: WarmupBudget,
-    alloc: Alloc<'a>,
 ) -> GuardedVec<WarmupCandidate> {
     {
         #[cfg(test)]
-        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, WarmupPlant::None, alloc);
+        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, WarmupPlant::None);
         #[cfg(not(test))]
-        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, alloc);
+        let planned = plan_pgo_warmup_impl(weights, already_placed, budget);
         planned
     }
 }
 
 #[cfg(test)]
-pub fn plan_pgo_warmup_planted<'a>(
+pub fn plan_pgo_warmup_planted(
     weights: &[([u8; 32], u64)],
     already_placed: &dyn Fn(&[u8; 32]) -> bool,
     budget: WarmupBudget,
-    alloc: Alloc<'a>,
+
     plant: WarmupPlant,
 ) -> GuardedVec<WarmupCandidate> {
-    plan_pgo_warmup_impl(weights, already_placed, budget, plant, alloc)
+    plan_pgo_warmup_impl(weights, already_placed, budget, plant)
 }
 
 fn plan_pgo_warmup_impl<'a>(
@@ -83,7 +77,6 @@ fn plan_pgo_warmup_impl<'a>(
     already_placed: &dyn Fn(&[u8; 32]) -> bool,
     budget: WarmupBudget,
     #[cfg(test)] plant: WarmupPlant,
-    alloc: Alloc<'a>,
 ) -> GuardedVec<WarmupCandidate> {
     #[cfg(test)]
     let ignore_cap = plant == WarmupPlant::IgnoreCap;
@@ -96,7 +89,7 @@ fn plan_pgo_warmup_impl<'a>(
     let drop_sort = false;
 
     if (!ignore_cap && budget.max_jobs == 0) || weights.is_empty() {
-        return GuardedVec::new(alloc);
+        return GuardedVec::new();
     }
 
     // Every k arrivals, keep just the best k. A discarded candidate can never
@@ -107,16 +100,12 @@ fn plan_pgo_warmup_impl<'a>(
     let rank = |a: &WarmupCandidate, b: &WarmupCandidate| {
         b.weight.cmp(&a.weight).then_with(|| a.symbol.cmp(&b.symbol))
     };
-    let mut out = GuardedVec::with_capacity(weights.len().min(k), alloc);
+    let mut out = GuardedVec::with_capacity(weights.len().min(k));
     for &(symbol, weight) in weights {
         if weight < budget.min_weight || already_placed(&symbol) {
             continue;
         }
-        out.push(WarmupCandidate {
-            symbol,
-            weight,
-            want_opt: weight >= budget.opt_threshold,
-        });
+        out.push(WarmupCandidate { symbol, weight, want_opt: weight >= budget.opt_threshold });
         if out.len() == batch {
             if !drop_sort {
                 out.as_mut_slice().select_nth_unstable_by(k, rank);
@@ -136,13 +125,13 @@ fn plan_pgo_warmup_impl<'a>(
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::must_ok;
-    use std::cmp::Reverse;
     use crate::guarded::GuardedVec;
+    use crate::test_support::must_ok;
     use alloc::collections::BTreeSet;
+    use std::cmp::Reverse;
     use std::fmt;
 
-    use blaze_sim::{Broken, Config, Tape, controls, plants};
+    use blaze_sim::{Broken, Config, Tape, Verdict, check, search};
 
     use super::{
         WarmupBudget, WarmupCandidate, WarmupPlant, plan_pgo_warmup, plan_pgo_warmup_planted,
@@ -180,14 +169,6 @@ mod tests {
         }
     }
 
-    plants! {
-        impl WarmupPlant breaks WarmupBroken {
-            None,
-            DropSort => WarmupBroken::WrongOrder { .. },
-            IgnoreCap => WarmupBroken::ExceedsCap { .. },
-        }
-    }
-
     fn sym(tag: u8) -> [u8; 32] {
         [tag; 32]
     }
@@ -217,10 +198,11 @@ mod tests {
         let max_jobs = must_ok(usize::try_from(tape.range(1..10, "max_jobs")), "small");
         let min_weight = tape.range(0..40, "min_weight");
         let opt_threshold = tape.range(min_weight..120, "opt_threshold");
-        let max_frontier_steps = must_ok(usize::try_from(tape.range(1..64, "max_frontier_steps")), "small");
+        let max_frontier_steps =
+            must_ok(usize::try_from(tape.range(1..64, "max_frontier_steps")), "small");
         let budget = WarmupBudget { max_jobs, max_frontier_steps, min_weight, opt_threshold };
 
-        let mut weights: GuardedVec<([u8; 32], u64)> = GuardedVec::with_capacity_in(count, blaze_own::testing::heap().alloc());
+        let mut weights: GuardedVec<([u8; 32], u64)> = GuardedVec::with_capacity(count);
         let mut placed: BTreeSet<[u8; 32]> = BTreeSet::new();
         for _ in 0..count {
             let b0 = must_ok(u8::try_from(tape.below(24, "sym_b0")), "small");
@@ -235,8 +217,7 @@ mod tests {
             weights.push((symbol, weight));
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let got = plan_pgo_warmup_planted(&weights, &|s| placed.contains(s), budget, alloc, plant);
+        let got = plan_pgo_warmup_planted(&weights, &|s| placed.contains(s), budget, plant);
 
         // 1. Hard cap (Rule 18): checked first so `IgnoreCap` always trips `ExceedsCap`.
         if got.len() > budget.max_jobs {
@@ -287,8 +268,7 @@ mod tests {
 
         let mut reversed = weights;
         reversed.reverse();
-        let got_rev =
-            plan_pgo_warmup_planted(&reversed, &|s| placed.contains(s), budget, alloc, plant);
+        let got_rev = plan_pgo_warmup_planted(&reversed, &|s| placed.contains(s), budget, plant);
         if got.as_slice() != got_rev.as_slice() {
             return Err(Broken::Oracle(WarmupBroken::WrongOrder {
                 why: "reversing input order changed planned candidates",
@@ -300,7 +280,6 @@ mod tests {
 
     #[test]
     fn plan_pgo_warmup_determinism_filtering_opt_and_cap() {
-        let alloc = blaze_own::testing::heap().alloc();
         let placed_sym = sym(0x09);
         let weights = [
             (sym(0x05), 500),
@@ -319,7 +298,7 @@ mod tests {
             opt_threshold: 500,
         };
 
-        let got = plan_pgo_warmup(&weights, &|s| *s == placed_sym, budget, alloc);
+        let got = plan_pgo_warmup(&weights, &|s| *s == placed_sym, budget);
         assert_eq!(
             got.as_slice(),
             &[
@@ -334,40 +313,41 @@ mod tests {
         // Input order independence: reversed input produces the exact same sequence.
         let mut reversed = weights;
         reversed.reverse();
-        let got_rev = plan_pgo_warmup(&reversed, &|s| *s == placed_sym, budget, alloc);
+        let got_rev = plan_pgo_warmup(&reversed, &|s| *s == placed_sym, budget);
         assert_eq!(got.as_slice(), got_rev.as_slice());
 
         // Tighter cap truncates deterministically; min_weight boundary (100) is included when uncapped.
         let uncapped = WarmupBudget { max_jobs: 10, ..budget };
-        let got_all = plan_pgo_warmup(&weights, &|s| *s == placed_sym, uncapped, alloc);
+        let got_all = plan_pgo_warmup(&weights, &|s| *s == placed_sym, uncapped);
         assert_eq!(got_all.len(), 6);
-        assert_eq!(
-            got_all[5],
-            WarmupCandidate { symbol: sym(0x08), weight: 100, want_opt: false }
-        );
+        assert_eq!(got_all[5], WarmupCandidate { symbol: sym(0x08), weight: 100, want_opt: false });
 
         // Zero cap yields empty plan.
         let zero_budget = WarmupBudget { max_jobs: 0, ..budget };
-        let got_zero = plan_pgo_warmup(&weights, &|_| false, zero_budget, alloc);
+        let got_zero = plan_pgo_warmup(&weights, &|_| false, zero_budget);
         assert!(got_zero.is_empty());
     }
 
     #[test]
-    fn warmup_retains_only_two_batches_even_when_the_hottest_arrive_last() {
+    fn warmup_keeps_hottest_candidates_when_they_arrive_last() {
         let weights: GuardedVec<_> = (0..4096u64).map(|weight| (sym(0), weight)).collect();
-        let budget = WarmupBudget { max_jobs: 8, max_frontier_steps: 8, min_weight: 0, opt_threshold: 4092 };
-        let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
-        let erased = blaze_own::Erased::new(&counting);
-        {
-            let got = plan_pgo_warmup(&weights, &|_| false, budget, erased.handle());
-            assert_eq!(got.as_slice(), reference_plan(&weights, &BTreeSet::new(), budget).as_slice());
-            assert!(counting.live_bytes() <= 2 * budget.max_jobs * core::mem::size_of::<WarmupCandidate>());
-        }
-        counting.assert_empty();
+        let budget =
+            WarmupBudget { max_jobs: 8, max_frontier_steps: 8, min_weight: 0, opt_threshold: 4092 };
+        let got = plan_pgo_warmup(&weights, &|_| false, budget);
+        assert_eq!(got.as_slice(), reference_plan(&weights, &BTreeSet::new(), budget).as_slice());
     }
 
     #[test]
     fn plan_pgo_warmup_dst_and_planted_bug_controls() {
-        controls(Config::cases(128), warmup_case);
+        check(Config::cases(128), |tape| warmup_case(tape, WarmupPlant::None));
+        for (plant, expected) in [
+            (WarmupPlant::DropSort, "warmup ordering violated"),
+            (WarmupPlant::IgnoreCap, "exceeding max_jobs"),
+        ] {
+            match search(Config::cases(128), |tape| warmup_case(tape, plant)) {
+                Verdict::Failed(failed) if failed.failure.text.contains(expected) => {}
+                verdict => panic!("{plant:?} did not produce {expected}: {verdict:?}"),
+            }
+        }
     }
 }

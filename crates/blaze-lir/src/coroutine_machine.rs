@@ -24,14 +24,15 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::cap;
 use crate::{GuardedVec, guard_vec};
+use alloc::alloc::Global;
 
 use crate::{
     Block, Func, Op, Scalar, Ty, Value, View,
-    coroutine::{CoroutineError, OwnedLayout, Panics, Plant, Saved, Shape, Split, StateLayout, SuspendPointId, index_word, reach, successors, try_filled, try_scratch_vec},
+    coroutine::{
+        CoroutineError, OwnedLayout, Panics, Plant, Saved, Shape, Split, StateLayout,
+        SuspendPointId, index_word, reach, successors, try_filled, try_scratch_vec,
+    },
     func::{NONE, SlotId},
 };
 
@@ -82,10 +83,10 @@ impl DurableFrameProof {
 
 /// Typed refusal returned by [`check_durable_frame`] when a suspended state layout cannot be
 /// safely hibernated/relocated across restarts (rule 3 `no-fallback`, rule 19 `errors-name-the-thing`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum DurableViolation {
     /// No scratch storage was available to check for duplicate IDs.
-    StampAllocation(blaze_own::AllocFailure),
+    StampAllocation(alloc::collections::TryReserveError),
     /// A pinned stack slot (`Saved::Slot`) is present in the state layout (address escaped across
     /// `Op::Suspend`).
     PinnedSlotInState { slot: SlotId, offset: u32, size: u32 },
@@ -107,8 +108,10 @@ pub enum DurableViolation {
 
 impl fmt::Display for DurableViolation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            DurableViolation::StampAllocation(error) => write!(f, "checking suspend point IDs: {error}"),
+        match self {
+            DurableViolation::StampAllocation(error) => {
+                write!(f, "checking suspend point IDs: {error}")
+            }
             DurableViolation::PinnedSlotInState { slot, offset, size } => write!(
                 f,
                 "durable frame contains pinned stack slot {slot} at offset {offset} ({size} bytes): cannot relocate across scale-to-zero"
@@ -125,22 +128,18 @@ impl fmt::Display for DurableViolation {
                 f,
                 "durable frame carries {count} ephemeral Handle<'io, K> value(s) across suspend boundary"
             ),
-            DurableViolation::MissingSuspendPointId { point } => write!(
-                f,
-                "suspend point {point} is missing its deterministic SuspendPointId stamp"
-            ),
-            DurableViolation::ExtraSuspendPointId { point } => write!(
-                f,
-                "unexpected SuspendPointId stamp at ordinal {point}"
-            ),
-            DurableViolation::MismatchedSuspendPointId { point, expected, actual } => write!(
-                f,
-                "suspend point {point} has stamp {actual}, expected {expected}"
-            ),
-            DurableViolation::DuplicateSuspendPointId { point, id } => write!(
-                f,
-                "suspend point {point} shares duplicate SuspendPointId {id}"
-            ),
+            DurableViolation::MissingSuspendPointId { point } => {
+                write!(f, "suspend point {point} is missing its deterministic SuspendPointId stamp")
+            }
+            DurableViolation::ExtraSuspendPointId { point } => {
+                write!(f, "unexpected SuspendPointId stamp at ordinal {point}")
+            }
+            DurableViolation::MismatchedSuspendPointId { point, expected, actual } => {
+                write!(f, "suspend point {point} has stamp {actual}, expected {expected}")
+            }
+            DurableViolation::DuplicateSuspendPointId { point, id } => {
+                write!(f, "suspend point {point} shares duplicate SuspendPointId {id}")
+            }
         }
     }
 }
@@ -151,7 +150,7 @@ impl core::error::Error for DurableViolation {}
 /// values, and unique [`SuspendPointId`] stamps for every reachable suspend point.
 pub fn check_durable_frame(
     layout: &StateLayout,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<DurableFrameProof, DurableViolation> {
     check_durable_frame_with_handles(layout, 0, alloc)
 }
@@ -161,7 +160,7 @@ pub fn check_durable_frame(
 pub fn check_durable_frame_with_handles(
     layout: &StateLayout,
     ephemeral_handles_across_suspend: u32,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<DurableFrameProof, DurableViolation> {
     if ephemeral_handles_across_suspend != 0 {
         return Err(DurableViolation::EphemeralHandleAcrossSuspend {
@@ -205,7 +204,7 @@ pub fn check_durable_frame_with_handles(
     if ids.len() > points {
         return Err(DurableViolation::ExtraSuspendPointId { point: layout.points });
     }
-    let mut stamps = guard_vec(cap::Vec::new(), alloc);
+    let mut stamps = guard_vec(alloc::vec::Vec::new(), alloc);
     stamps.try_reserve_exact(points).map_err(DurableViolation::StampAllocation)?;
     for (point, &id) in (0..layout.points).zip(ids.iter()) {
         stamps.push((id, point));
@@ -232,7 +231,7 @@ pub(crate) fn check_durable_frame_for_fn(
     layout: &StateLayout,
     fn_identity: blaze_ids::ContentId,
     ephemeral_handles_across_suspend: u32,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<DurableFrameProof, DurableViolation> {
     let proof = check_durable_frame_with_handles(layout, ephemeral_handles_across_suspend, alloc)?;
     for (point, &actual) in (0..layout.points).zip(layout.suspend_point_ids.iter()) {
@@ -303,7 +302,7 @@ pub enum MachinePlant {
 }
 
 /// Why a one-shot `.do` coroutine body cannot be lowered to the zero-`Pin` Machine ABI.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum MachineError {
     /// Ordinary LIR verification or coroutine-splitting error.
     Inner(CoroutineError),
@@ -370,15 +369,13 @@ pub struct MachineGraphSummary {
     pub state_size: u32,
     pub state_align: u8,
     pub zero_pin_proven: bool,
-    pub edges: cap::Vec<MachineEdge>,
+    pub edges: alloc::vec::Vec<MachineEdge>,
 }
 
 impl MachineGraphSummary {
     /// Returns `true` if suspend point `point` has a reachable `Cancel` transition edge.
     pub fn has_cancel_edge(&self, point: u32) -> bool {
-        self.edges
-            .iter()
-            .any(|e| e.from_point == Some(point) && e.kind == MachineEdgeKind::Cancel)
+        self.edges.iter().any(|e| e.from_point == Some(point) && e.kind == MachineEdgeKind::Cancel)
     }
 
     /// Returns `true` if any reachable state in the machine transitions to `Return`.
@@ -444,14 +441,8 @@ pub fn split_machine_bounded<A: Allocator + Copy>(
         return Ok(split);
     };
     if split.layout().size > max && plant != MachinePlant::SkipStateSizeCheck {
-        let largest_field_size = split
-            .layout()
-            .fields
-            .iter()
-            .map(|f| f.size)
-            .max()
-            .unwrap_or(0)
-            .max(shape.prefix_size);
+        let largest_field_size =
+            split.layout().fields.iter().map(|f| f.size).max().unwrap_or(0).max(shape.prefix_size);
         return Err(MachineError::StateSizeExceeded {
             actual: split.layout().size,
             max,
@@ -485,10 +476,11 @@ pub fn split_machine_with_plant<A: Allocator + Copy>(
     alloc: A,
 ) -> Result<MachineSplit<A>, MachineError> {
     // 1. Verify the input LIR body before any analysis.
-    crate::verify::verify_in(body, &alloc).map_err(|err| MachineError::Inner(CoroutineError::Verify(err)))?;
+    crate::verify::verify_in(body, &alloc)
+        .map_err(|err| MachineError::Inner(CoroutineError::Verify(err)))?;
 
-    let arena = Erased::new(alloc);
-    let scratch = arena.handle();
+    let arena = alloc;
+    let scratch = alloc::alloc::Global;
     let in_poll = reach(&body, &[0], false, scratch)?;
     let suspends = collect_suspends(&body, &in_poll, scratch)?;
 
@@ -524,7 +516,9 @@ pub fn split_machine_with_plant<A: Allocator + Copy>(
     }
     let in_drop = reach(&body, &drop_roots, true, scratch)?;
     for b in 0..body.blocks() {
-        if *in_poll.get(b).ok_or(CoroutineError::TooLarge)? || *in_drop.get(b).ok_or(CoroutineError::TooLarge)? {
+        if *in_poll.get(b).ok_or(CoroutineError::TooLarge)?
+            || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?
+        {
             continue;
         }
         let b_u32 = index_word(b)?;
@@ -537,8 +531,8 @@ pub fn split_machine_with_plant<A: Allocator + Copy>(
     }
 
     // 4. Extract exact state-to-state transition graph via bounded iterative CFG walks.
-    let graph_arena = Erased::new(split.poll().allocator());
-    let edges = extract_edges(&body, shape, &suspends, graph_arena.handle())?;
+    let graph_arena = split.poll().allocator();
+    let edges = extract_edges(&body, shape, &suspends, alloc::alloc::Global)?;
     let graph = MachineGraphSummary {
         points: split.layout().points,
         state_size: split.layout().size,
@@ -569,9 +563,9 @@ struct SuspendAt {
 fn collect_suspends<'s>(
     view: &View<'_>,
     in_poll: &[bool],
-    alloc: Alloc<'s>,
-) -> Result<GuardedVec<'s, SuspendAt>, CoroutineError> {
-    let mut suspends = guard_vec(cap::Vec::new(), alloc);
+    alloc: alloc::alloc::Global,
+) -> Result<GuardedVec<SuspendAt>, CoroutineError> {
+    let mut suspends = guard_vec(alloc::vec::Vec::new(), alloc);
     for (b, &reachable) in in_poll.iter().enumerate() {
         if !reachable {
             continue;
@@ -584,7 +578,7 @@ fn collect_suspends<'s>(
             let resume = o.block().0;
             let cancel = o.block().0;
             let suspend = SuspendAt { point, inst: to_u32(term), block: b_u32, resume, cancel };
-            suspends.try_push(suspend).map_err(|e| CoroutineError::Allocation(e.why))?;
+            suspends.try_push(suspend).map_err(|e| CoroutineError::Allocation(e))?;
         }
     }
     suspends.sort_unstable_by_key(|s| (s.point, s.inst));
@@ -604,7 +598,7 @@ fn check_no_slot_addr_across_suspend<'s>(
     shape: MachineShape,
     in_poll: &[bool],
     suspends: &[SuspendAt],
-    alloc: Alloc<'s>,
+    alloc: alloc::alloc::Global,
 ) -> Result<(), MachineError> {
     let slots = view.slots.len();
     if suspends.is_empty() || slots == 0 {
@@ -728,7 +722,7 @@ fn check_no_slot_addr_ssa_crossing<'s>(
     shape: MachineShape,
     in_poll: &[bool],
     suspends: &[SuspendAt],
-    alloc: Alloc<'s>,
+    alloc: alloc::alloc::Global,
 ) -> Result<(), MachineError> {
     let blocks = view.blocks();
     let roots = suspends.len().checked_add(1).ok_or(CoroutineError::TooLarge)?;
@@ -765,14 +759,20 @@ fn check_no_slot_addr_ssa_crossing<'s>(
     let mut after = try_filled(blocks, None::<&SuspendAt>, alloc)?;
     for s in suspends {
         for block in [s.resume, s.cancel] {
-            let _ = after.get_mut(crate::index(block)).ok_or(CoroutineError::TooLarge)?.get_or_insert(s);
+            let _ = after
+                .get_mut(crate::index(block))
+                .ok_or(CoroutineError::TooLarge)?
+                .get_or_insert(s);
         }
     }
 
     // Build CSR predecessor table over held blocks.
-    let mut starts = try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32, alloc)?;
+    let mut starts =
+        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32, alloc)?;
     for b in 0..blocks {
-        if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)? || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?) {
+        if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)?
+            || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?)
+        {
             continue;
         }
         let b_u32 = index_word(b)?;
@@ -796,7 +796,9 @@ fn check_no_slot_addr_ssa_crossing<'s>(
     let mut cursor = try_filled(blocks, 0u32, alloc)?;
     cursor.copy_from_slice(starts.get(..blocks).ok_or(CoroutineError::TooLarge)?);
     for b in 0..blocks {
-        if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)? || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?) {
+        if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)?
+            || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?)
+        {
             continue;
         }
         let b_u32 = index_word(b)?;
@@ -813,9 +815,11 @@ fn check_no_slot_addr_ssa_crossing<'s>(
     }
 
     // Collect cross-block uses of `Op::SlotAddr` values.
-    let mut uses: GuardedVec<'s, (u32, u32)> = guard_vec(cap::Vec::new(), alloc);
+    let mut uses: GuardedVec<(u32, u32)> = guard_vec(alloc::vec::Vec::new(), alloc);
     for b in 0..blocks {
-        if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)? || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?) {
+        if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)?
+            || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?)
+        {
             continue;
         }
         let b_u32 = index_word(b)?;
@@ -823,12 +827,14 @@ fn check_no_slot_addr_ssa_crossing<'s>(
             let mut result = Ok(());
             view.try_each_value(at, |val| {
                 let v_idx = crate::index(val);
-                if result.is_ok() && view.op(v_idx) == Op::SlotAddr
+                if result.is_ok()
+                    && view.op(v_idx) == Op::SlotAddr
                     && block_of.get(v_idx).copied() != Some(b_u32)
                 {
-                    result = uses.try_push((val, b_u32)).map_err(|e| CoroutineError::Allocation(e.why));
+                    result = uses.try_push((val, b_u32)).map_err(|e| CoroutineError::Allocation(e));
                 }
-            }).ok_or(CoroutineError::TooLarge)?;
+            })
+            .ok_or(CoroutineError::TooLarge)?;
             result?;
         }
     }
@@ -886,12 +892,12 @@ fn extract_edges(
     view: &View<'_>,
     shape: MachineShape,
     suspends: &[SuspendAt],
-    scratch: Alloc<'_>,
-) -> Result<cap::Vec<MachineEdge>, CoroutineError> {
+    scratch: alloc::alloc::Global,
+) -> Result<alloc::vec::Vec<MachineEdge>, CoroutineError> {
     let blocks = view.blocks();
     let mut seen = try_filled(blocks, false, scratch)?;
     let mut work = try_scratch_vec(blocks, scratch)?;
-    let mut edges = guard_vec(cap::Vec::new(), scratch);
+    let mut edges = guard_vec(alloc::vec::Vec::new(), scratch);
 
     // A suspend's point number is its rank in the sorted list. Resolve it once per block,
     // including when several states can step to the same suspension.
@@ -899,7 +905,8 @@ fn extract_edges(
     index_word(suspends.len())?;
     let mut point_at = try_filled(blocks, NONE, scratch)?;
     for (rank, s) in suspends.iter().enumerate() {
-        *point_at.get_mut(crate::index(s.block)).ok_or(CoroutineError::TooLarge)? = index_word(rank)?;
+        *point_at.get_mut(crate::index(s.block)).ok_or(CoroutineError::TooLarge)? =
+            index_word(rank)?;
     }
     let mut visit = |from, resume, cancel| {
         walk_edges(view, resume, from, Path::Step(&point_at), &mut seen, &mut work, &mut edges)?;
@@ -927,8 +934,8 @@ fn walk_edges(
     from_point: Option<u32>,
     path: Path<'_>,
     seen: &mut [bool],
-    work: &mut GuardedVec<'_, u32>,
-    edges: &mut GuardedVec<'_, MachineEdge>,
+    work: &mut GuardedVec<u32>,
+    edges: &mut GuardedVec<MachineEdge>,
 ) -> Result<(), CoroutineError> {
     // All roots and successors have already passed verification. Keep the visited
     // blocks in the queue so reset work is proportional to this state's walk.
@@ -954,7 +961,9 @@ fn walk_edges(
             }
         };
         if let Some((kind, to_point)) = edge {
-            edges.try_push(MachineEdge { from_point, to_point, kind }).map_err(|e| CoroutineError::Allocation(e.why))?;
+            edges
+                .try_push(MachineEdge { from_point, to_point, kind })
+                .map_err(|e| CoroutineError::Allocation(e))?;
         } else {
             let mut valid = true;
             successors(view, term, |to, cancel| {

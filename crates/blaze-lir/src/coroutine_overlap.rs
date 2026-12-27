@@ -27,34 +27,43 @@
 //! one field each, past the slots (a value is stored once where it is made and loaded at each
 //! use; its own life is not tracked by markers).
 
-use blaze_own::Alloc;
 use crate::GuardedVec;
+use alloc::alloc::Global;
 use core::cmp::Reverse;
 
-use super::{Body, CoroutineError, Plant, align_up, try_filled, index_word, successors, zero_words};
 use super::CoroutineError::TooLarge;
+use super::{
+    Body, CoroutineError, Plant, align_up, index_word, successors, try_filled, zero_words,
+};
 use crate::{Block, Op, func::NONE};
 
 /// Per held block, the slots whose address may have been taken (or whose storage begun) and
 /// whose storage not ended, where the block starts and where it ends: one bit per slot of the
 /// body, `words` words per block.
-pub(super) struct Addressed<'s> {
+pub(super) struct Addressed {
     pub(super) words: usize,
-    pub(super) at_start: GuardedVec<'s, u64>,
-    pub(super) at_end: GuardedVec<'s, u64>,
+    pub(super) at_start: GuardedVec<u64>,
+    pub(super) at_end: GuardedVec<u64>,
 }
 
 /// The pass's may-analysis of slot storage (the module's first rule): the one place it is
 /// computed, read by `kept_slots` (which slots a suspend sees) and by [`conflicts`] (which
 /// pairs share a point).
-pub(super) fn addressed<'s>(body: &Body<'_, 's>, alloc: Alloc<'s>) -> Result<Addressed<'s>, CoroutineError> {
+pub(super) fn addressed<'s>(
+    body: &Body<'_>,
+    alloc: alloc::alloc::Global,
+) -> Result<Addressed, CoroutineError> {
     let view = &body.view;
     let (blocks, slots) = (view.blocks(), view.slots.len());
     let words = crate::arith::ceil_div_usize(slots, 64);
     if body.in_poll.len() != blocks || body.in_drop.len() != blocks {
         return Err(TooLarge);
     }
-    let held = body.in_poll.iter().zip(body.in_drop.iter()).enumerate()
+    let held = body
+        .in_poll
+        .iter()
+        .zip(body.in_drop.iter())
+        .enumerate()
         .filter_map(|(b, (&poll, &drop))| (poll || drop).then_some(b));
     // Per block: the slots whose last marker in it is an address or a `slot_live` (`made`),
     // or a `slot_dead` (`ended`); the slots that may be addressed where it starts and ends.
@@ -144,12 +153,12 @@ fn each_bit(
 /// `i` (`ceil(kept_count / 64)` words) holds bit `j` when some instruction of a held block
 /// has both storage-live. A row may hold its own bit; [`offsets`] ignores it.
 pub(super) fn conflicts<'s>(
-    body: &Body<'_, 's>,
-    live: &Addressed<'s>,
+    body: &Body<'_>,
+    live: &Addressed,
     kept: &[bool],
     plant: Plant,
-    alloc: Alloc<'s>,
-) -> Result<GuardedVec<'s, u64>, CoroutineError> {
+    alloc: alloc::alloc::Global,
+) -> Result<GuardedVec<u64>, CoroutineError> {
     let view = &body.view;
     let mut ordinal = try_filled(kept.len(), NONE, alloc)?;
     let mut n = 0usize;
@@ -244,8 +253,8 @@ pub(super) fn offsets<'s>(
     sizes: &[(u32, u8)],
     conflicts: &[u64],
     start: u32,
-    alloc: Alloc<'s>,
-) -> Result<GuardedVec<'s, u32>, CoroutineError> {
+    alloc: alloc::alloc::Global,
+) -> Result<GuardedVec<u32>, CoroutineError> {
     let n = sizes.len();
     let rw = crate::arith::ceil_div_usize(n, 64);
     if conflicts.len() != n.checked_mul(rw).ok_or(TooLarge)? {
@@ -257,7 +266,7 @@ pub(super) fn offsets<'s>(
     let mut offset = try_filled(n, 0u32, alloc)?;
     let mut placed = try_filled(n, false, alloc)?;
     // The placed slots `i` conflicts with, as byte ranges, by rising start.
-    let mut taken: GuardedVec<'s, (u64, u64)> = crate::coroutine::try_scratch_vec(n, alloc)?;
+    let mut taken: GuardedVec<(u64, u64)> = crate::coroutine::try_scratch_vec(n, alloc)?;
     for &(i, (size, align)) in order.iter() {
         if align >= 32 {
             return Err(TooLarge);
@@ -285,7 +294,10 @@ pub(super) fn offsets<'s>(
         if end > u64::from(u32::MAX) {
             return Err(CoroutineError::TooLarge);
         }
-        *offset.get_mut(i).ok_or(TooLarge)? = match u32::try_from(at) { Ok(value) => value, Err(_) => return Err(TooLarge) };
+        *offset.get_mut(i).ok_or(TooLarge)? = match u32::try_from(at) {
+            Ok(value) => value,
+            Err(_) => return Err(TooLarge),
+        };
         *placed.get_mut(i).ok_or(TooLarge)? = true;
     }
     Ok(offset)

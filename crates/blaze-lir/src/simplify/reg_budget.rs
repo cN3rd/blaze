@@ -99,8 +99,8 @@ pub fn plan_ssa_regalloc<A: Allocator + Copy>(
     // reachable RPO traversal can be compared as interval endpoints, since a
     // dominating definition can be physically laid out after its uses.
     let cfg = CfgAnalysis::build(&view, alloc);
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let mut last_use = crate::simplify::scratch_filled(len, 0usize, wave_alloc);
     let mut max_latch = crate::simplify::scratch_filled(blocks, None::<usize>, wave_alloc);
     let mut pos = 0usize;
@@ -177,7 +177,9 @@ pub fn plan_ssa_regalloc<A: Allocator + Copy>(
                 latch = latch.max(end);
                 let _ = stack.pop();
             }
-            { stack.push((pos, latch)) };
+            {
+                stack.push((pos, latch))
+            };
         }
     }
 
@@ -279,7 +281,7 @@ pub fn visit_opportunistic_inline_sites<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
+    use alloc::alloc::Global;
 
     use super::{RegBudget, SsaRegPlan, op_latency_cycles, plan_ssa_regalloc, u32_ix, usize_u32};
     use crate::simplify::sound_tests::{must_ok, must_ok_msg};
@@ -305,24 +307,27 @@ block2 normal:
   v4 = iconst i64 4
   jump block1()
 ";
-        let func = must_ok_msg(crate::parse::parse_in(src, TestHeap), "parses non-RPO LIR");
+        let func =
+            must_ok_msg(crate::parse::parse_in(src, alloc::alloc::Global), "parses non-RPO LIR");
         must_ok_msg(crate::verify(func.view()), "block2 dominates block1");
-        let plan = plan_ssa_regalloc(func.view(), RegBudget::AARCH64, TestHeap);
+        let plan = plan_ssa_regalloc(func.view(), RegBudget::AARCH64, alloc::alloc::Global);
         assert_eq!(plan.peak_gprs, 2);
     }
 
     /// Reference `O(E_back * N)` scan for fixtures already in RPO.
     fn ref_plan_ssa_regalloc(view: View<'_>, budget: RegBudget) -> SsaRegPlan {
-        let alloc = TestHeap;
+        let alloc = alloc::alloc::Global;
         let len = view.len();
         if len == 0 {
             return SsaRegPlan::default();
         }
-        let wave_allocator = blaze_own::Erased::new(alloc);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc;
+        let wave_alloc = alloc::alloc::Global;
         let mut last_use = crate::simplify::scratch_vec(len, wave_alloc);
         for i in 0..len {
-            {  last_use.push(i) };
+            {
+                last_use.push(i)
+            };
         }
         let mut total_cycles = 0u32;
         for b in 0..view.blocks() {
@@ -395,8 +400,8 @@ block2 normal:
 
     #[test]
     fn plan_ssa_regalloc_matches_reference_oracle_on_overlapping_and_nested_loops() {
-        let alloc = TestHeap;
-        let mut b = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let alloc = alloc::alloc::Global;
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,

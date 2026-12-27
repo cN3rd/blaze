@@ -12,7 +12,6 @@ use blaze_format::FormatError;
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 
 use crate::column::at_of;
-pub(crate) use crate::column::wide as usize_of;
 
 /// Refuse a record field unless its only byte names a declared variant.
 pub(crate) fn check_byte_enum<T>(
@@ -685,7 +684,10 @@ unsafe impl blaze_format::Record for MacroShapes {
     fn check(bytes: &[u8], buffer: &[u8]) -> Result<(), FormatError> {
         match bytes {
             [byte] if MacroShapes::from_byte(*byte).is_some() => Ok(()),
-            _ => Err(FormatError::Invalid { at: at_of(bytes, buffer), what: "a byte that is no set of macro call shapes" }),
+            _ => Err(FormatError::Invalid {
+                at: at_of(bytes, buffer),
+                what: "a byte that is no set of macro call shapes",
+            }),
         }
     }
 }
@@ -714,13 +716,8 @@ pub(crate) enum DefKindTag {
 
 impl DefKindTag {
     /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Module,
-        Self::Enum,
-        Self::Trait,
-        Self::Macro,
-        Self::Other,
-    ];
+    pub(crate) const ALL: [Self; 5] =
+        [Self::Module, Self::Enum, Self::Trait, Self::Macro, Self::Other];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -1626,7 +1623,7 @@ pub struct ItemIndex(pub u32);
 impl ItemIndex {
     /// As an index of a slice.
     pub fn at(self) -> usize {
-        usize_of(self.0)
+        (self.0 as usize)
     }
 }
 
@@ -1687,7 +1684,7 @@ impl Range {
 
     /// As a range of `usize`, for slicing.
     pub fn to_usize(self) -> core::ops::Range<usize> {
-        usize_of(self.start)..usize_of(self.end)
+        (self.start as usize)..(self.end as usize)
     }
 
     /// The covered text, empty if the range is reversed, out of bounds or splits

@@ -5,12 +5,13 @@
 use core::alloc::Allocator;
 use core::convert::Infallible;
 
-use blaze_own::Erased;
+use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use crate::{
-    Block, Flags, Op, Ty, View, guard_vec, index,
+    Block, Flags, Op, Ty, View,
     func::{FnAttrs, Inline, RefId, RefKind},
+    guard_vec, index,
     op::{Field, Layout, WalkError, Word, walk},
     simplify::SimplifyError,
 };
@@ -239,10 +240,7 @@ fn propagates_const_dep(op: Op) -> bool {
     )
 }
 
-fn compute_impl<A: Allocator>(
-    view: View<'_>,
-    alloc: &A,
-) -> Result<FnSummary, SimplifyError> {
+fn compute_impl<A: Allocator>(view: View<'_>, alloc: &A) -> Result<FnSummary, SimplifyError> {
     let len = view.len();
     let blocks = view.blocks();
     let Ok(insts) = u32::try_from(len) else {
@@ -261,11 +259,16 @@ fn compute_impl<A: Allocator>(
     let tracked_params = entry_params.len().min(64);
 
     // Per-instruction dependency bitmasks (only allocated when entry has tracked params).
-    let scratch = Erased::new(alloc);
-    let grant = scratch.handle();
+    let scratch = alloc;
+    let grant = alloc::alloc::Global;
     let mut const_dep = if tracked_params > 0 {
-        let buffer = ({  <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) })
-            .map_err(|cause| SimplifyError::allocation(0, "summary dependencies", cause.into()))?;
+        let buffer = ({
+            {
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| out)
+            }
+        })
+        .map_err(|cause| SimplifyError::allocation(0, "summary dependencies", cause.into()))?;
         let mut dep = guard_vec(buffer, grant);
         dep.resize(len, 0u64);
         dep
@@ -276,23 +279,30 @@ fn compute_impl<A: Allocator>(
     let mut ptr_candidate = 0u64;
     for i in 0..tracked_params {
         let p = entry_params.start + i;
-        let invalid = SimplifyError::Refused { inst: p, what: "invalid entry parameter" };
-        *const_dep.get_mut(p).ok_or(invalid)? = 1u64 << i;
-        if Ty(*view.tys.get(p).ok_or(invalid)?) == Ty::PTR {
+        let invalid = || SimplifyError::Refused { inst: p, what: "invalid entry parameter" };
+        *const_dep.get_mut(p).ok_or(invalid())? = 1u64 << i;
+        if Ty(*view.tys.get(p).ok_or(invalid())?) == Ty::PTR {
             ptr_candidate |= 1u64 << i;
         }
     }
 
     let mut ptr_origin = if ptr_candidate != 0 {
-        let buffer = ({  <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) })
-            .map_err(|cause| SimplifyError::allocation(0, "pointer origins", cause.into()))?;
+        let buffer = ({
+            {
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| out)
+            }
+        })
+        .map_err(|cause| SimplifyError::allocation(0, "pointer origins", cause.into()))?;
         let mut v = guard_vec(buffer, grant);
         v.resize(len, 0u64);
         for i in 0..tracked_params {
             let p = entry_params.start + i;
             if (ptr_candidate & (1u64 << i)) != 0 {
-                *v.get_mut(p).ok_or(SimplifyError::Refused { inst: p, what: "invalid pointer parameter" })? =
-                    1u64 << i;
+                *v.get_mut(p).ok_or(SimplifyError::Refused {
+                    inst: p,
+                    what: "invalid pointer parameter",
+                })? = 1u64 << i;
             }
         }
         v
@@ -310,10 +320,15 @@ fn compute_impl<A: Allocator>(
     for b in 0..block_count {
         let range = view.block(Block(b));
         if range.is_empty() {
-            return Err(SimplifyError::Refused { inst: range.start, what: "empty or invalid block" });
+            return Err(SimplifyError::Refused {
+                inst: range.start,
+                what: "empty or invalid block",
+            });
         }
         for at in range {
-            let op = view.checked_op(at).ok_or(SimplifyError::Refused { inst: at, what: "invalid opcode or tag" })?;
+            let op = view
+                .checked_op(at)
+                .ok_or(SimplifyError::Refused { inst: at, what: "invalid opcode or tag" })?;
             has_return |= op == Op::Return;
             has_forbidden_ops |= forbids_splice(op);
 
@@ -324,46 +339,47 @@ fn compute_impl<A: Allocator>(
             let mut second_val = 0u32;
 
             let mut invalid_operand = false;
-            let mut visit_word = |word: Word| {
-                match word {
-                    Word::Of(Field::Ref, r) => {
-                        if !carried(view, RefId(r)) {
-                            is_closed = false;
-                        }
+            let mut visit_word = |word: Word| match word {
+                Word::Of(Field::Ref, r) => {
+                    if !carried(view, RefId(r)) {
+                        is_closed = false;
                     }
-                    Word::Block(to) => {
-                        if index(to) >= blocks {
-                            invalid_operand = true;
-                        }
-                        if to <= b {
-                            saw_back_or_self_edge = true;
-                        }
-                    }
-                    Word::Value(v) => {
-                        if op_val_idx == 0 {
-                            first_val = v;
-                        } else if op_val_idx == 1 {
-                            second_val = v;
-                        }
-                        op_val_idx = op_val_idx.saturating_add(1);
-                        let vs = index(v);
-                        invalid_operand |= vs >= len;
-                        if vs >= at && tracked_params > 0 {
-                            saw_forward_val_ref = true;
-                        }
-                        if tracked_params > 0 {
-                            match const_dep.get(vs) {
-                                Some(&dep) => dep_union |= dep,
-                                None => invalid_operand = true,
-                            }
-                        }
-                    }
-                    Word::Of(..) => {}
                 }
+                Word::Block(to) => {
+                    if index(to) >= blocks {
+                        invalid_operand = true;
+                    }
+                    if to <= b {
+                        saw_back_or_self_edge = true;
+                    }
+                }
+                Word::Value(v) => {
+                    if op_val_idx == 0 {
+                        first_val = v;
+                    } else if op_val_idx == 1 {
+                        second_val = v;
+                    }
+                    op_val_idx = op_val_idx.saturating_add(1);
+                    let vs = index(v);
+                    invalid_operand |= vs >= len;
+                    if vs >= at && tracked_params > 0 {
+                        saw_forward_val_ref = true;
+                    }
+                    if tracked_params > 0 {
+                        match const_dep.get(vs) {
+                            Some(&dep) => dep_union |= dep,
+                            None => invalid_operand = true,
+                        }
+                    }
+                }
+                Word::Of(..) => {}
             };
 
-            let invalid = SimplifyError::Refused { inst: at, what: "invalid instruction column or operand" };
-            let data = *view.data.get(at).ok_or(invalid)?;
+            let invalid = || SimplifyError::Refused {
+                inst: at,
+                what: "invalid instruction column or operand",
+            };
+            let data = *view.data.get(at).ok_or(invalid())?;
             match op.info().layout {
                 Layout::None => {}
                 Layout::Data(Field::Ref) => {
@@ -376,18 +392,33 @@ fn compute_impl<A: Allocator>(
                     visit_word(Word::Block(data));
                 }
                 Layout::Data(
-                    Field::Imm | Field::Offset | Field::IntCond | Field::FloatCond | Field::Rmw
-                    | Field::Sig | Field::Slot | Field::Intrinsic | Field::Asm | Field::Target
-                    | Field::Values | Field::Blocks | Field::Mask | Field::Const | Field::Cases,
+                    Field::Imm
+                    | Field::Offset
+                    | Field::IntCond
+                    | Field::FloatCond
+                    | Field::Rmw
+                    | Field::Sig
+                    | Field::Slot
+                    | Field::Intrinsic
+                    | Field::Asm
+                    | Field::Target
+                    | Field::Values
+                    | Field::Blocks
+                    | Field::Mask
+                    | Field::Const
+                    | Field::Cases,
                 ) => {}
                 Layout::Extra(fields) => {
-                    let words = view.extra.get(index(data)..)
-                        .ok_or(SimplifyError::Refused { inst: at, what: "invalid operand offset" })?;
-                    let ty = Ty(*view.tys.get(at).ok_or(invalid)?);
+                    let words = view.extra.get(index(data)..).ok_or(SimplifyError::Refused {
+                        inst: at,
+                        what: "invalid operand offset",
+                    })?;
+                    let ty = Ty(*view.tys.get(at).ok_or(invalid())?);
                     walk(words, fields, ty, view.tys, &mut |word| {
                         visit_word(word);
                         Ok::<(), Infallible>(())
-                    }).map_err(|error| SimplifyError::Refused {
+                    })
+                    .map_err(|error| SimplifyError::Refused {
                         inst: at,
                         what: match error {
                             WalkError::Short => "operands that run past their words",
@@ -398,25 +429,28 @@ fn compute_impl<A: Allocator>(
                 }
             }
             if invalid_operand {
-                return Err(SimplifyError::Refused { inst: at, what: "invalid block or value operand" });
+                return Err(SimplifyError::Refused {
+                    inst: at,
+                    what: "invalid block or value operand",
+                });
             }
 
             if tracked_params > 0 {
                 // Const-param sensitivity: Br, Switch, Select, Icmp, Fcmp.
                 if matches!(op, Op::Br | Op::Switch | Op::Select) {
                     if index(first_val) < len {
-                        const_param_mask |= *const_dep.get(index(first_val)).ok_or(invalid)?;
+                        const_param_mask |= *const_dep.get(index(first_val)).ok_or(invalid())?;
                     }
                 } else if matches!(op, Op::Icmp | Op::Fcmp) {
                     if index(first_val) < len {
-                        const_param_mask |= *const_dep.get(index(first_val)).ok_or(invalid)?;
+                        const_param_mask |= *const_dep.get(index(first_val)).ok_or(invalid())?;
                     }
                     if index(second_val) < len {
-                        const_param_mask |= *const_dep.get(index(second_val)).ok_or(invalid)?;
+                        const_param_mask |= *const_dep.get(index(second_val)).ok_or(invalid())?;
                     }
                 }
                 if propagates_const_dep(op) {
-                    *const_dep.get_mut(at).ok_or(invalid)? |= dep_union;
+                    *const_dep.get_mut(at).ok_or(invalid())? |= dep_union;
                 }
             }
 
@@ -425,7 +459,7 @@ fn compute_impl<A: Allocator>(
                 if op == Op::Load {
                     let addr = index(first_val);
                     if addr < len {
-                        let origin = *ptr_origin.get(addr).ok_or(invalid)?;
+                        let origin = *ptr_origin.get(addr).ok_or(invalid())?;
                         if origin != 0 {
                             if view.flags(at).contains(Flags::VOLATILE) {
                                 ptr_escaped |= origin;
@@ -440,10 +474,10 @@ fn compute_impl<A: Allocator>(
                     let val = index(first_val);
                     let addr = index(second_val);
                     if val < len {
-                        ptr_escaped |= *ptr_origin.get(val).ok_or(invalid)?;
+                        ptr_escaped |= *ptr_origin.get(val).ok_or(invalid())?;
                     }
                     if addr < len {
-                        let origin = *ptr_origin.get(addr).ok_or(invalid)?;
+                        let origin = *ptr_origin.get(addr).ok_or(invalid())?;
                         if origin != 0 {
                             if view.flags(at).contains(Flags::VOLATILE) {
                                 ptr_escaped |= origin;
@@ -455,10 +489,10 @@ fn compute_impl<A: Allocator>(
                 } else if op == Op::PtrAdd {
                     let base = index(first_val);
                     if base < len {
-                        let origin = *ptr_origin.get(base).ok_or(invalid)?;
+                        let origin = *ptr_origin.get(base).ok_or(invalid())?;
                         if origin != 0 {
                             if is_int_const(&view, second_val) {
-                                *ptr_origin.get_mut(at).ok_or(invalid)? |= origin;
+                                *ptr_origin.get_mut(at).ok_or(invalid())? |= origin;
                             } else {
                                 ptr_escaped |= origin;
                             }
@@ -476,7 +510,7 @@ fn compute_impl<A: Allocator>(
     // run one cleanup pass so `const_param_mask` and `ptr_escaped` are 100% exact.
     if saw_forward_val_ref && tracked_params > 0 {
         for at in 0..len {
-            let invalid = SimplifyError::Refused { inst: at, what: "invalid forward operand" };
+            let invalid = || SimplifyError::Refused { inst: at, what: "invalid forward operand" };
             let op = view.op(at);
             if op == Op::Param {
                 continue;
@@ -485,7 +519,7 @@ fn compute_impl<A: Allocator>(
                 if op == Op::Load {
                     let addr = index(view.operands(at).value().0);
                     if addr < len {
-                        let origin = *ptr_origin.get(addr).ok_or(invalid)?;
+                        let origin = *ptr_origin.get(addr).ok_or(invalid())?;
                         if origin != 0 {
                             if view.flags(at).contains(Flags::VOLATILE) {
                                 ptr_escaped |= origin;
@@ -499,10 +533,10 @@ fn compute_impl<A: Allocator>(
                     let val = index(o.value().0);
                     let addr = index(o.value().0);
                     if val < len {
-                        ptr_escaped |= *ptr_origin.get(val).ok_or(invalid)?;
+                        ptr_escaped |= *ptr_origin.get(val).ok_or(invalid())?;
                     }
                     if addr < len {
-                        let origin = *ptr_origin.get(addr).ok_or(invalid)?;
+                        let origin = *ptr_origin.get(addr).ok_or(invalid())?;
                         if origin != 0 {
                             if view.flags(at).contains(Flags::VOLATILE) {
                                 ptr_escaped |= origin;
@@ -516,7 +550,7 @@ fn compute_impl<A: Allocator>(
                     let base = index(o.value().0);
                     let off = o.value().0;
                     if base < len {
-                        let origin = *ptr_origin.get(base).ok_or(invalid)?;
+                        let origin = *ptr_origin.get(base).ok_or(invalid())?;
                         if origin != 0 && !is_int_const(&view, off) {
                             ptr_escaped |= origin;
                         }
@@ -528,7 +562,7 @@ fn compute_impl<A: Allocator>(
             if matches!(op, Op::Br | Op::Switch | Op::Select) {
                 let v = index(view.operands(at).value().0);
                 if v < len {
-                    const_param_mask |= *const_dep.get(v).ok_or(invalid)?;
+                    const_param_mask |= *const_dep.get(v).ok_or(invalid())?;
                 }
             } else if matches!(op, Op::Icmp | Op::Fcmp) {
                 let mut o = view.operands(at);
@@ -536,21 +570,18 @@ fn compute_impl<A: Allocator>(
                 let a = index(o.value().0);
                 let b = index(o.value().0);
                 if a < len {
-                    const_param_mask |= *const_dep.get(a).ok_or(invalid)?;
+                    const_param_mask |= *const_dep.get(a).ok_or(invalid())?;
                 }
                 if b < len {
-                    const_param_mask |= *const_dep.get(b).ok_or(invalid)?;
+                    const_param_mask |= *const_dep.get(b).ok_or(invalid())?;
                 }
             }
         }
     }
 
     // Exact cycle check: fast-path zero allocations when all edges go forward (`to > from`).
-    let has_loops = if !saw_back_or_self_edge {
-        false
-    } else {
-        !is_acyclic_kahn(view, block_count, alloc)?
-    };
+    let has_loops =
+        if !saw_back_or_self_edge { false } else { !is_acyclic_kahn(view, block_count, alloc)? };
 
     let sroa_ptr_param_mask = (ptr_candidate & ptr_used) & !ptr_escaped;
     let escape_mask = if entry_params.len() > 64 {
@@ -588,12 +619,13 @@ fn mark_escaped_values(
     ptr_origin: &[u64],
     ptr_escaped: &mut u64,
 ) -> Result<(), SimplifyError> {
-    let invalid = SimplifyError::Refused { inst: at, what: "invalid pointer operand" };
+    let invalid = || SimplifyError::Refused { inst: at, what: "invalid pointer operand" };
     let mut origins = Some(0u64);
     view.try_each_value(at, |v| {
         origins = origins.and_then(|mask| ptr_origin.get(index(v)).map(|&origin| mask | origin));
-    }).ok_or(invalid)?;
-    *ptr_escaped |= origins.ok_or(invalid)?;
+    })
+    .ok_or(invalid())?;
+    *ptr_escaped |= origins.ok_or(invalid())?;
     Ok(())
 }
 
@@ -605,13 +637,18 @@ fn is_acyclic_kahn<A: Allocator>(
     alloc: &A,
 ) -> Result<bool, SimplifyError> {
     let blocks = view.blocks();
-    let scratch = Erased::new(alloc);
-    let grant = scratch.handle();
-    let buffer = ({  <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blocks) })
-        .map_err(|cause| SimplifyError::allocation(0, "cycle incoming counts", cause.into()))?;
+    let scratch = alloc;
+    let grant = alloc::alloc::Global;
+    let buffer = ({
+        {
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(blocks).map(|()| out)
+        }
+    })
+    .map_err(|cause| SimplifyError::allocation(0, "cycle incoming counts", cause.into()))?;
     let mut incoming = guard_vec(buffer, grant);
     incoming.resize(blocks, 0usize);
-    let invalid = SimplifyError::Refused { inst: 0, what: "invalid successor or edge count" };
+    let invalid = || SimplifyError::Refused { inst: 0, what: "invalid successor or edge count" };
     for b in 0..block_count {
         let mut valid = Some(());
         crate::cfg::for_each_succ(&view, b, |to| {
@@ -621,10 +658,15 @@ fn is_acyclic_kahn<A: Allocator>(
                 Some(())
             });
         });
-        valid.ok_or(invalid)?;
+        valid.ok_or(invalid())?;
     }
-    let buffer = ({  <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blocks) })
-        .map_err(|cause| SimplifyError::allocation(0, "cycle ready queue", cause.into()))?;
+    let buffer = ({
+        {
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(blocks).map(|()| out)
+        }
+    })
+    .map_err(|cause| SimplifyError::allocation(0, "cycle ready queue", cause.into()))?;
     let mut ready = guard_vec(buffer, grant);
     for (b, &count) in (0..block_count).zip(incoming.iter()) {
         if count == 0 {
@@ -645,14 +687,13 @@ fn is_acyclic_kahn<A: Allocator>(
                 Some(())
             });
         });
-        valid.ok_or(invalid)?;
+        valid.ok_or(invalid())?;
     }
     Ok(done == blocks)
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
 
     use super::{Flags, FnSummary, Op, Ty};
     use crate::tests::{must_ok, must_ok_msg};
@@ -664,7 +705,7 @@ mod tests {
 
     #[test]
     fn stack_pointer_requires_its_own_frame() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -672,13 +713,13 @@ mod tests {
         let sp = b.machine(Op::StackPointer);
         b.ret(&[sp]);
         let func = must_ok_msg(b.finish_checked(), "stack pointer body builds");
-        assert!(FnSummary::compute(func.view(), &TestHeap).has_forbidden_ops);
+        assert!(FnSummary::compute(func.view(), &alloc::alloc::Global).has_forbidden_ops);
     }
 
     #[test]
     fn summary_tracks_non_escaping_vs_escaping_params_and_updates_hash() {
         // Non-escaping pointer consumer: fn(p: ptr) -> i64 { return load p; }
-        let mut b = Builder::<TestHeap, Full>::new_in(32, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(32, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -688,7 +729,7 @@ mod tests {
         b.ret(&[v]);
         let func = must_ok(b.finish_checked());
 
-        let sum = FnSummary::compute(func.view(), &TestHeap);
+        let sum = FnSummary::compute(func.view(), &alloc::alloc::Global);
         assert_eq!(sum.escape_mask, 0);
         assert!(sum.param_non_escaping(0));
         assert!(sum.all_params_non_escaping());
@@ -703,7 +744,7 @@ mod tests {
         );
 
         // Escaping pointer consumer: fn(p: ptr, out: ptr) { store p into out; }
-        let mut b2 = Builder::<TestHeap, Full>::new_in(32, TestHeap);
+        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(32, alloc::alloc::Global);
         let sig2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b2.set_signature(sig2);
         let e2 = b2.create_block(BlockKind::Normal);
@@ -714,7 +755,7 @@ mod tests {
         b2.ret(&[]);
         let func2 = must_ok(b2.finish_checked());
 
-        let sum2 = FnSummary::compute(func2.view(), &TestHeap);
+        let sum2 = FnSummary::compute(func2.view(), &alloc::alloc::Global);
         assert_eq!(sum2.escape_mask & 1, 1, "stored pointer param 0 must be marked escaping");
         assert_eq!(sum2.escape_mask & 2, 0, "destination address param 1 must stay non-escaping");
         assert!(!sum2.param_non_escaping(0));

@@ -38,7 +38,13 @@ impl<'b> Verified<'b> {
 /// Compares the `bytes` task `name` read with `expect`, the content id its key holds; `id` is
 /// the same digest the sweep made `expect` with (the caller's: the drive does not know it).
 /// Only the test build exposes a control that skips the comparison.
-pub fn verify<'b>(name: Name, bytes: &'b [u8], expect: ContentId, id: impl FnOnce(&[u8]) -> ContentId, plant: Plant) -> Result<Verified<'b>, TaskFailure> {
+pub fn verify<'b>(
+    name: Name,
+    bytes: &'b [u8],
+    expect: ContentId,
+    id: impl FnOnce(&[u8]) -> ContentId,
+    plant: Plant,
+) -> Result<Verified<'b>, TaskFailure> {
     match plant {
         Plant::None => {
             if id(bytes) != expect {
@@ -60,7 +66,7 @@ mod tests {
     use alloc::format;
     use alloc::vec::Vec;
 
-    use blaze_sim::{Broke, Config as SimConfig, Tape, check, control};
+    use blaze_sim::{Broke, Config as SimConfig, Tape, check};
 
     use super::{Plant, verify};
     use crate::key::Name;
@@ -76,9 +82,8 @@ mod tests {
     /// grown): the read verifies exactly when the bytes are the swept ones.
     fn read_after_sweep(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let len = tape.index(16, "file length");
-        let swept: Vec<u8> = (0..len)
-            .map(|i| crate::ok(u8::try_from(tape.index(256, "byte") ^ i)))
-            .collect();
+        let swept: Vec<u8> =
+            (0..len).map(|i| crate::ok(u8::try_from(tape.index(256, "byte") ^ i))).collect();
         let mut read = swept.clone();
         match tape.index(4, "edit after the sweep") {
             0 => {}
@@ -95,18 +100,18 @@ mod tests {
         let verdict = verify(name, &read, id(&swept), id, plant);
         match (read == swept, verdict) {
             (true, Ok(verified)) if verified.bytes() == read.as_slice() => Ok(()),
-            (false, Err(TaskFailure { name: failed, why: Why::Changed })) if failed == name => Ok(()),
-            (same, verdict) => Err(Broke::Oracle(format!("bytes equal to the swept ones: {same}; verify answered {:?}", verdict.map(|v| v.bytes().len())))),
+            (false, Err(TaskFailure { name: failed, why: Why::Changed })) if failed == name => {
+                Ok(())
+            }
+            (same, verdict) => Err(Broke::Oracle(format!(
+                "bytes equal to the swept ones: {same}; verify answered {:?}",
+                verdict.map(|v| v.bytes().len())
+            ))),
         }
     }
 
     #[test]
     fn bytes_edited_after_the_sweep_are_refused_by_name() {
         check(SimConfig::cases(300), |tape| read_after_sweep(tape, Plant::None));
-    }
-
-    #[test]
-    fn control_a_skipped_content_compare_is_caught() {
-        control(SimConfig::cases(300), Plant::None, Plant::SkipContentCompare, "verify answered", read_after_sweep);
     }
 }

@@ -1,7 +1,7 @@
 //! The evaluator's calls ([`super::calls`]): a direct call is run in the caller's run, a run
 //! deeper than its bound is refused by name, and `run_in` still follows no call.
 
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
 use super::{Bodies, BodyId, EvalError, Outcome, Val, run_calls_in, run_in};
 use crate::tests::must_ok_msg;
@@ -29,16 +29,23 @@ fn external_arguments_cannot_forge_internal_values_or_supply_high_bits() {
         Val::Pair(0, false),
         Val::Ptr { slot: 1, offset: 0 },
     ] {
-        assert!(matches!(run_in(f.view(), &[arg], FUEL, TestHeap),
-            Err(EvalError::Unsupported { op: Op::Param, .. })));
+        assert!(matches!(
+            run_in(f.view(), &[arg], FUEL, alloc::alloc::Global),
+            Err(EvalError::Unsupported { op: Op::Param, .. })
+        ));
     }
 }
 
 #[test]
 fn direct_call_checks_types_even_when_arity_matches() {
     let (f, call, _) = f_and_g();
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32)], &[Param::of(Ty::I64)]);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I32), Param::of(Ty::I32)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -47,14 +54,22 @@ fn direct_call_checks_types_even_when_arity_matches() {
     let wide = b.iconst(Ty::I64, 1u128 << 32);
     b.ret(&[wide]);
     let bodies = FG { g: must_ok_msg(b.finish_checked(), "wide return builds") };
-    let result = run_calls_in(f.view(), F, &[Val::Int(0), Val::Int(1)], FUEL, &bodies, TestHeap);
-    assert!(matches!(result, Err(EvalError::Unsupported { inst, op: Op::Call, .. }) if inst == call.index()));
+    let result =
+        run_calls_in(f.view(), F, &[Val::Int(0), Val::Int(1)], FUEL, &bodies, alloc::alloc::Global);
+    assert!(
+        matches!(result, Err(EvalError::Unsupported { inst, op: Op::Call, .. }) if inst == call.index())
+    );
 }
 
 /// `f(a, b) = g(a, b) + 1`, its call's instruction, and `g(x, y) = x - y`, all `i32`.
-fn f_and_g() -> (Func<TestHeap>, Value, Func<TestHeap>) {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
+fn f_and_g() -> (Func<alloc::alloc::Global>, Value, Func<alloc::alloc::Global>) {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I32), Param::of(Ty::I32)],
+        &[Param::of(Ty::I32)],
+    );
     b.set_signature(sig);
     let g = b.reference(RefKind::Func, 0);
     assert_eq!(g, RefId(0), "the first reference is row 0");
@@ -67,8 +82,13 @@ fn f_and_g() -> (Func<TestHeap>, Value, Func<TestHeap>) {
     b.ret(&[sum]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
 
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I32), Param::of(Ty::I32)],
+        &[Param::of(Ty::I32)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -81,8 +101,8 @@ fn f_and_g() -> (Func<TestHeap>, Value, Func<TestHeap>) {
 
 /// `h(n) = if n == 0 { 0 } else { h(n - 1) }`, `i32`, and its call's instruction: a run of
 /// `h(n)` holds `n + 1` frames at its deepest.
-fn h() -> (Func<TestHeap>, Value) {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn h() -> (Func<alloc::alloc::Global>, Value) {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let itself = b.reference(RefKind::Func, 0);
@@ -104,7 +124,7 @@ fn h() -> (Func<TestHeap>, Value) {
 
 /// `f` calls `g` by its reference 0; nothing else is answered.
 struct FG {
-    g: Func<TestHeap>,
+    g: Func<alloc::alloc::Global>,
 }
 
 impl Bodies for FG {
@@ -118,7 +138,7 @@ impl Bodies for FG {
 
 /// `h` calls itself by its reference 0.
 struct SelfCall {
-    h: Func<TestHeap>,
+    h: Func<alloc::alloc::Global>,
 }
 
 impl Bodies for SelfCall {
@@ -138,16 +158,26 @@ fn a_call_runs_its_callee_and_returns_its_value() {
     let (f, _, g) = f_and_g();
     let bodies = FG { g };
     let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[Val::Int(7), Val::Int(3)], FUEL, &bodies, TestHeap),
+        run_calls_in(f.view(), F, &[Val::Int(7), Val::Int(3)], FUEL, &bodies, alloc::alloc::Global),
         "the evaluator runs the call",
     );
-    assert_eq!(outcome, Outcome::<TestHeap>::Returned([Val::Int(5)].to_vec_in(TestHeap)), "f(7, 3) = (7 - 3) + 1");
+    assert_eq!(
+        outcome,
+        Outcome::<alloc::alloc::Global>::Returned([Val::Int(5)].to_vec_in(alloc::alloc::Global)),
+        "f(7, 3) = (7 - 3) + 1"
+    );
     // The wrapped difference crosses the call too: f(3, 7) = (3 - 7) + 1 = -3 as i32.
     let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[Val::Int(3), Val::Int(7)], FUEL, &bodies, TestHeap),
+        run_calls_in(f.view(), F, &[Val::Int(3), Val::Int(7)], FUEL, &bodies, alloc::alloc::Global),
         "the evaluator runs the call",
     );
-    assert_eq!(outcome, Outcome::<TestHeap>::Returned([Val::Int(u128::from(u32::from_ne_bytes((-3i32).to_ne_bytes())))].to_vec_in(TestHeap)));
+    assert_eq!(
+        outcome,
+        Outcome::<alloc::alloc::Global>::Returned(
+            [Val::Int(u128::from(u32::from_ne_bytes((-3i32).to_ne_bytes())))]
+                .to_vec_in(alloc::alloc::Global)
+        )
+    );
 }
 
 /// A run holds at most 64 frames: `h(63)` (64 frames) returns 0, `h(64)` (65) is refused at
@@ -158,12 +188,20 @@ fn a_call_past_depth_64_is_refused() {
     let (h, call) = h();
     let bodies = SelfCall { h };
     let deepest = must_ok_msg(
-        run_calls_in(bodies.h.view(), H, &[Val::Int(63)], FUEL, &bodies, TestHeap),
+        run_calls_in(bodies.h.view(), H, &[Val::Int(63)], FUEL, &bodies, alloc::alloc::Global),
         "64 frames are within the bound",
     );
-    assert_eq!(deepest, Outcome::<TestHeap>::Returned([Val::Int(0)].to_vec_in(TestHeap)));
-    let past = run_calls_in(bodies.h.view(), H, &[Val::Int(64)], FUEL, &bodies, TestHeap);
-    assert_eq!(past.err(), Some(EvalError::Depth { inst: call.index() }), "the 65th frame is refused");
+    assert_eq!(
+        deepest,
+        Outcome::<alloc::alloc::Global>::Returned([Val::Int(0)].to_vec_in(alloc::alloc::Global))
+    );
+    let past =
+        run_calls_in(bodies.h.view(), H, &[Val::Int(64)], FUEL, &bodies, alloc::alloc::Global);
+    assert_eq!(
+        format!("{:?}", past.err()),
+        format!("{:?}", Some(EvalError::Depth { inst: call.index() })),
+        "the 65th frame is refused"
+    );
 }
 
 /// `run_in` follows no call: on `f` it stops at the call, unsupported, as before calls ran.
@@ -171,7 +209,7 @@ fn a_call_past_depth_64_is_refused() {
 #[test]
 fn run_in_still_refuses_a_call() {
     let (f, call, _) = f_and_g();
-    let refused = run_in(f.view(), &[Val::Int(7), Val::Int(3)], FUEL, TestHeap);
+    let refused = run_in(f.view(), &[Val::Int(7), Val::Int(3)], FUEL, alloc::alloc::Global);
     assert!(
         matches!(refused, Err(EvalError::Unsupported { inst, op: Op::Call, .. }) if inst == call.index()),
         "run_in refuses f's call, got {refused:?}",

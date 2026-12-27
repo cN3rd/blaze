@@ -6,8 +6,8 @@
 use core::alloc::Allocator;
 
 use super::{
-    AegraphOpts, AlgebraicLawTable, SimplifyError, aegraph_optimize_with_laws,
-    coalesce_cfg, dead, propagate, scalar_replace,
+    AegraphOpts, AlgebraicLawTable, SimplifyError, aegraph_optimize_with_laws, coalesce_cfg, dead,
+    propagate, scalar_replace,
 };
 use crate::{
     Func, Op, View,
@@ -93,7 +93,10 @@ pub fn restore_traps(
 /// Linear intra-procedural simplification (`scalar_replace -> propagate -> dead -> coalesce_cfg`),
 /// without inlining or quadratic CFG transforms. Shrinks straight-line `ColdFast` helpers and
 /// `InlineBody`s before emission and persistence.
-pub fn simplify_linear<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Func<A>, SimplifyError> {
+pub fn simplify_linear<A: Allocator + Copy>(
+    view: View<'_>,
+    alloc: A,
+) -> Result<Func<A>, SimplifyError> {
     let replaced = scalar_replace(view, alloc)?;
     let propagated = propagate(replaced.view(), alloc)?;
     let dced = dead(propagated.view(), alloc)?;
@@ -122,11 +125,12 @@ pub fn simplify_with_laws<A: Allocator + Copy>(
     laws: AlgebraicLawTable<'_>,
     alloc: A,
 ) -> Result<Inlined<A>, SimplifyError> {
-    let scratch = blaze_own::Erased::new(alloc);
+    let scratch = alloc;
     let laws = laws.for_body(view, root, bodies);
     let optimized;
     let input = if !laws.is_empty() && (0..view.len()).any(|i| laws.binary(&view, i).is_some()) {
-        optimized = aegraph_optimize_with_laws(view, AegraphOpts::new(false), laws, scratch.handle())?;
+        optimized =
+            aegraph_optimize_with_laws(view, AegraphOpts::new(false), laws, alloc::alloc::Global)?;
         optimized.func.view()
     } else {
         view

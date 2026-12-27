@@ -17,14 +17,10 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::blaze_int::idx;
-
-use crate::guarded::GuardedVec;
 #[cfg(test)]
 use crate::Plant;
 use crate::SlotId;
+use crate::guarded::GuardedVec;
 
 /// The heat's parameters.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -62,17 +58,14 @@ pub struct Heat {
 }
 
 impl<'a> Heat {
-    pub fn new(slots: u32, config: Config, alloc: Alloc<'a>) -> Result<Heat, Error> {
+    pub fn new(slots: u32, config: Config) -> Result<Heat, Error> {
         if config.bound == 0 {
             return Err(Error::Config { what: "a bound of 0 makes every function hot", value: 0 });
         }
         let count = (slots as usize);
-        let mut hot = GuardedVec::new(alloc);
-        hot.try_reserve(count).map_err(|cause| Error::Config {
-            what: match cause {
-                AllocFailure::CapacityOverflow { .. } => "heat table exceeds address space",
-                AllocFailure::Refused { .. } => "allocator refused heat table",
-            },
+        let mut hot = GuardedVec::new();
+        hot.try_reserve(count).map_err(|_| Error::Config {
+            what: "cannot reserve heat table",
             value: u64::from(slots),
         })?;
         hot.resize(count, false);

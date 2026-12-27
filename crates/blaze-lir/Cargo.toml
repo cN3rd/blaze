@@ -17,6 +17,7 @@ doctest = false
 indexmap.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
+arrayvec.workspace = true
 blake3.workspace = true
 # The record a kept LIR is (`persist`), and `SpanRef`, the position-free span its locations name.
 blaze-format.workspace = true

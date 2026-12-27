@@ -53,8 +53,7 @@
 
 extern crate alloc;
 
-use blaze_own::Alloc;
-use blaze_own::cap;
+use alloc::alloc::Global;
 
 /// Zero-extend a LIR word to a host index.
 #[inline]
@@ -92,84 +91,123 @@ const fn size64(value: usize) -> u64 {
 }
 
 /// Release scratch columns on every exit, including failed verification.
-struct GuardedVec<'a, T>(cap::Vec<T>, Alloc<'a>);
+struct GuardedVec<T>(alloc::vec::Vec<T>);
 
-fn guard_vec<'a, T>( v: cap::Vec<T>, alloc: Alloc<'a>) -> GuardedVec<'a, T> {
-    GuardedVec(v, alloc)
+fn guard_vec<T>(v: alloc::vec::Vec<T>, _alloc: impl core::alloc::Allocator) -> GuardedVec<T> {
+    GuardedVec(v)
 }
 
-fn guard_filled<'a, T: Clone>(len: usize, value: T, alloc: Alloc<'a>) -> GuardedVec<'a, T> {
-    guard_vec({ cap::Vec::from_iter(core::iter::repeat_n(value, len)) }, alloc)
+fn guard_filled<T: Clone>(
+    len: usize,
+    value: T,
+    alloc: impl core::alloc::Allocator,
+) -> GuardedVec<T> {
+    guard_vec({ alloc::vec::Vec::from_iter(core::iter::repeat_n(value, len)) }, alloc)
 }
 
-fn scratch_vec<T>(capacity: usize, alloc: Alloc<'_>) -> GuardedVec<'_, T> {
-    guard_vec({ cap::Vec::with_capacity(capacity) }, alloc)
+fn scratch_vec<T>(capacity: usize, alloc: impl core::alloc::Allocator) -> GuardedVec<T> {
+    guard_vec({ alloc::vec::Vec::with_capacity(capacity) }, alloc)
 }
 
-impl<T> core::ops::Deref for GuardedVec<'_, T> {
-    type Target = cap::Vec<T>;
+impl<T> core::ops::Deref for GuardedVec<T> {
+    type Target = alloc::vec::Vec<T>;
 
-    fn deref(&self) -> &cap::Vec<T> {
+    fn deref(&self) -> &alloc::vec::Vec<T> {
         &self.0
     }
 }
 
-impl<T> core::ops::DerefMut for GuardedVec<'_, T> {
-    fn deref_mut(&mut self) -> &mut cap::Vec<T> {
+impl<T> core::ops::DerefMut for GuardedVec<T> {
+    fn deref_mut(&mut self) -> &mut alloc::vec::Vec<T> {
         &mut self.0
     }
 }
 
-impl<T> GuardedVec<'_, T> {
-    fn try_reserve(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        {  self.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
+impl<T> GuardedVec<T> {
+    fn try_reserve(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), alloc::collections::TryReserveError> {
+        { self.0.try_reserve(additional).map_err(alloc::collections::TryReserveError::from) }
     }
 
-    fn try_reserve_exact(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        {  self.0.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from) }
+    fn try_reserve_exact(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), alloc::collections::TryReserveError> {
+        { self.0.try_reserve_exact(additional).map_err(alloc::collections::TryReserveError::from) }
     }
 
-    fn try_push(&mut self,  value: T) -> Result<(), blaze_own::Refused<T>> {
-        {  Ok(self.0.push(value)) }
+    fn try_push(&mut self, value: T) -> Result<(), alloc::collections::TryReserveError> {
+        self.0.try_reserve(1)?;
+        self.0.push(value);
+        Ok(())
     }
 
-    fn push(&mut self,  value: T) {
-        {  self.0.push(value) }
+    fn try_extend_from_slice(
+        &mut self,
+        values: &[T],
+    ) -> Result<(), alloc::collections::TryReserveError>
+    where
+        T: Clone,
+    {
+        self.0.try_reserve(values.len())?;
+        self.0.extend_from_slice(values);
+        Ok(())
+    }
+
+    fn try_resize(
+        &mut self,
+        len: usize,
+        value: T,
+    ) -> Result<(), alloc::collections::TryReserveError>
+    where
+        T: Clone,
+    {
+        self.0.try_reserve(len.saturating_sub(self.0.len()))?;
+        self.0.resize(len, value);
+        Ok(())
+    }
+
+    fn push(&mut self, value: T) {
+        { self.0.push(value) }
     }
 
     fn extend_from_slice(&mut self, other: &[T])
     where
         T: Clone,
     {
-        {  self.0.extend_from_slice(other) }
+        { self.0.extend_from_slice(other) }
     }
 
     fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
-        {  self.0.extend(iter) }
+        { self.0.extend(iter) }
     }
 
     fn resize(&mut self, len: usize, value: T)
     where
         T: Clone,
     {
-        {  self.0.resize(len, value) }
+        { self.0.resize(len, value) }
     }
 
-    
-    fn into_inner(mut self) -> cap::Vec<T> {
-        core::mem::replace(&mut self.0, cap::Vec::new())
+    fn into_inner(mut self) -> alloc::vec::Vec<T> {
+        core::mem::replace(&mut self.0, alloc::vec::Vec::new())
     }
 
     /// Release scratch storage before the next phase starts.
-    
+
     fn free(self) {
         drop(self.into_inner())
     }
 }
 
-impl<T> Drop for GuardedVec<'_, T> {
+impl<T> Drop for GuardedVec<T> {
     fn drop(&mut self) {
-        {  self.0.clear(); self.0.shrink_to_fit() }
+        {
+            self.0.clear();
+            self.0.shrink_to_fit()
+        }
     }
 }
 
@@ -199,12 +237,6 @@ pub mod flags;
 /// Deterministic fuel-accounting and cooperative-preemption pass for multi-tenant serverless LIR.
 pub mod fuel;
 pub mod func;
-/// The one generator of random LIR functions for tests (rule 30): the tier fuzzer's flat
-/// programs and the simplify passes' structured inputs, each drawn from a `blaze_sim` tape.
-/// In this crate's tests, and for a backend's tests through the `random` feature. Never in a
-/// build. (Not `gen`: a reserved word in edition 2024.)
-#[cfg(any(test, feature = "random"))]
-pub mod random;
 /// The trivial inliner (D98's first point): small loop-free bodies and `#[inline(always)]`
 /// spliced in front of the fast tier.
 pub mod inline;
@@ -225,14 +257,20 @@ pub mod persist;
 /// PGO site and body weight tables for guided inlining, LTO, and JIT tier-up.
 pub mod pgo;
 pub mod polyhedral;
-/// Portable, content-addressed, join-semilattice `.blzpgo` (`BLZPGO01`) profile format.
-pub mod static_profile;
 /// GVN-PRE / Knoop-Rüthing-Steffen Lazy Code Motion over pure non-trapping LIR expressions.
 pub mod pre;
 pub mod print;
+/// The one generator of random LIR functions for tests (rule 30): the tier fuzzer's flat
+/// programs and the simplify passes' structured inputs, each drawn from a `blaze_sim` tape.
+/// In this crate's tests, and for a backend's tests through the `random` feature. Never in a
+/// build. (Not `gen`: a reserved word in edition 2024.)
+#[cfg(any(test, feature = "random"))]
+pub mod random;
 /// The linear simplify stage in front of the Fast tier (backend-next.md D100 point 1): scalar
 /// replacement of slots that do not escape, then (S2) propagation and dead code.
 pub mod simplify;
+/// Portable, content-addressed, join-semilattice `.blzpgo` (`BLZPGO01`) profile format.
+pub mod static_profile;
 /// ThinLTO function summaries for cost-model inlining and incremental early cutoff.
 pub mod summary;
 /// Proof-Carrying Native Serverless isolation gate (`TenantCert`, fuel cycle coverage, SLH).
@@ -244,27 +282,27 @@ pub use builder::{
     BuildError, Builder, DataPosition, DefaultSink, Full, FuncSink, LirSink, Requests,
     RequestsOnly, RequestsSink, Sink,
 };
+pub use flags::{
+    AlgebraicLaws, AtomicRmw, FlagClass, FlagKind, Flags, FloatCond, IntCond, Ordering,
+};
 pub use func::PositionField;
-pub use flags::{AlgebraicLaws, AtomicRmw, FlagClass, FlagKind, Flags, FloatCond, IntCond, Ordering};
 pub use func::{Block, BlockKind, Func, Head, LirTables, LirTablesView, Value, View};
 pub use op::{
-    ALL_OPS, ConversionOp, End, Field, GpuBuiltinKind, GpuDerivKind, Info, Layout, LegalOp, NonCpuOp,
-    Op, Operands, RayQueryKind, Res, SubgroupKind, TexSampleKind, gpu_barrier,
+    ALL_OPS, ConversionOp, End, Field, GpuBuiltinKind, GpuDerivKind, Info, Layout, LegalOp,
+    NonCpuOp, Op, Operands, RayQueryKind, Res, SubgroupKind, TexSampleKind, gpu_barrier,
 };
 pub use parse::{ParseError, parse, parse_in};
 pub use print::print;
-pub use simplify::{
-    AlgebraicLawTable, CallAlgebraicSpec,
-    ParamProof, SemProofOutput, SemProofStats,
-    VtableMethodOffset, VtableSlotOffset,
-    aegraph, amac, apply_semantic_proofs, apply_semantic_proofs_auto, bce, bce_hoist,
-    coldsplit, coro_opt, devirt, escape, find_vtable_load_slot, gemm,
-    ifconv, jump_thread, licm, loopnest, mach_egraph, modulo_sched, prefetch, reg_budget,
-    rvsdg, sched, semproof, simd_idioms, slp, soa, stream_fusion, superopt, taildup, thread_jumps,
-    unroll, unswitch, vectorize,
-};
 #[cfg(any(test, feature = "eval"))]
 pub use simplify::validate;
+pub use simplify::{
+    AlgebraicLawTable, CallAlgebraicSpec, ParamProof, SemProofOutput, SemProofStats,
+    VtableMethodOffset, VtableSlotOffset, aegraph, amac, apply_semantic_proofs,
+    apply_semantic_proofs_auto, bce, bce_hoist, coldsplit, coro_opt, devirt, escape,
+    find_vtable_load_slot, gemm, ifconv, jump_thread, licm, loopnest, mach_egraph, modulo_sched,
+    prefetch, reg_budget, rvsdg, sched, semproof, simd_idioms, slp, soa, stream_fusion, superopt,
+    taildup, thread_jumps, unroll, unswitch, vectorize,
+};
 pub use ty::{AddrSpace, Scalar, Ty};
 pub use verify::{StreamVerifier, Verified, VerifiedFunc, VerifyError, verify, verify_in};
 

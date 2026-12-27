@@ -181,7 +181,7 @@ pub fn resolve_path<'a>(
     cwd: &str,
     checkout_root: &str,
     temp_dir: &str,
-    out: &'a mut String
+    out: &'a mut String,
 ) -> Where<'a> {
     out.clear();
     if raw.is_empty() {
@@ -246,7 +246,11 @@ pub fn resolve_path<'a>(
     }
     let under = |candidate: &str, base: &str| {
         strip_prefix_dir(candidate, base)
-            .or_else(|| private_alias(candidate).and_then(|s| strip_prefix_dir(s, base)).map(|off| off + "/private".len()))
+            .or_else(|| {
+                private_alias(candidate)
+                    .and_then(|s| strip_prefix_dir(s, base))
+                    .map(|off| off + "/private".len())
+            })
             .or_else(|| private_alias(base).and_then(|s| strip_prefix_dir(candidate, s)))
     };
 
@@ -312,7 +316,9 @@ pub fn classify_checkout_op<'p>(op: &Op<'p>, bins: &[(&'p str, &'p str)]) -> Che
             }
         }
         Op::Spawn { program } => match bins.iter().find(|(stub, _)| *stub == program) {
-            Some((_, bin_name)) => CheckoutClass::Ask(ReadSpec { kind: ReadKind::WorkspaceBin, name: bin_name }),
+            Some((_, bin_name)) => {
+                CheckoutClass::Ask(ReadSpec { kind: ReadKind::WorkspaceBin, name: bin_name })
+            }
             None => CheckoutClass::NotKept(NotKept::Foreign),
         },
         Op::Open { access: Access::Write, .. }
@@ -384,27 +390,46 @@ pub enum Peer<'p> {
 /// One observed operation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Op<'p> {
-    Open { at: Where<'p>, access: Access },
+    Open {
+        at: Where<'p>,
+        access: Access,
+    },
     /// `stat`, `lstat`, `access`, `readlink`: the file's facts, not its bytes.
-    Stat { at: Where<'p> },
-    ReadDir { at: Where<'p> },
+    Stat {
+        at: Where<'p>,
+    },
+    ReadDir {
+        at: Where<'p>,
+    },
     /// A file removed or renamed, a folder made: a write to the place.
-    Change { at: Where<'p> },
+    Change {
+        at: Where<'p>,
+    },
     Clock(Clock),
     /// `getenv`: the variable's name.
-    Env { name: &'p str },
+    Env {
+        name: &'p str,
+    },
     /// `getrandom`, `arc4random`, `SecRandomCopyBytes`.
     Random,
-    Connect { peer: Peer<'p> },
+    Connect {
+        peer: Peer<'p>,
+    },
     /// `bind` or `listen` at a loopback address (`true`) or another (`false`).
-    Bind { loopback: bool },
+    Bind {
+        loopback: bool,
+    },
     /// A program started: the path.
-    Spawn { program: &'p str },
+    Spawn {
+        program: &'p str,
+    },
     /// A read through a descriptor the wrapper did not see opened (inherited, or made by a
     /// call it does not wrap).
     UnseenDescriptor,
     /// A call into a foreign function no wrapper binds, by its symbol.
-    Foreign { symbol: &'p str },
+    Foreign {
+        symbol: &'p str,
+    },
 }
 
 /// What an ask names, before it is hashed into a `ReadName` (with its kind, so a file and a
@@ -436,7 +461,10 @@ pub enum Class<'p> {
     NotKept(NotKept),
     /// Refused: the wrapper fails the call (`EPERM`) and the test ends as refused, naming
     /// `what` (the sandbox would refuse it anyway; the wrapper is how it is named).
-    Refused { refusal: Refusal, what: &'p str },
+    Refused {
+        refusal: Refusal,
+        what: &'p str,
+    },
 }
 
 /// What a wrapper does after [`Observe::saw`].
@@ -640,7 +668,9 @@ pub fn classify<'p>(op: &Op<'p>) -> Class<'p> {
 /// the spawn call itself: the launched program's own calls come through its own wrappers.
 pub fn classify_with<'p>(op: &Op<'p>, bins: &[&str]) -> Class<'p> {
     let (kind, site, text) = key_with(op, bins);
-    let Some(rule) = rule(kind, site) else { return Class::Refused { refusal: Refusal::Call, what: kind_name(kind) } };
+    let Some(rule) = rule(kind, site) else {
+        return Class::Refused { refusal: Refusal::Call, what: kind_name(kind) };
+    };
     match rule {
         Rule::AskFile => Class::Ask(Asked::File(text)),
         Rule::AskFacts => Class::Ask(Asked::Facts(text)),
@@ -689,7 +719,10 @@ pub const fn kind_name(kind: Kind) -> &'static str {
         Kind::ClockCpu => "a CPU clock",
         Kind::Env => "getenv",
         Kind::Random => "getrandom",
-        Kind::ConnectOwnLoopback | Kind::ConnectHostLoopback | Kind::ConnectRemote | Kind::ConnectUnix => "connect",
+        Kind::ConnectOwnLoopback
+        | Kind::ConnectHostLoopback
+        | Kind::ConnectRemote
+        | Kind::ConnectUnix => "connect",
         Kind::BindLoopback | Kind::BindOther => "bind",
         Kind::Spawn => "spawn",
         Kind::UnseenDescriptor => "a read through an unseen descriptor",
@@ -708,12 +741,14 @@ pub const fn first_reason(a: NotKept, b: NotKept) -> NotKept {
 
 #[cfg(test)]
 mod tests {
-    use super::{Class, Clock, Kind, Op, RULES, Rule, Site, classify, classify_with, key, key_with, rule};
+    use super::{
+        Class, Clock, Kind, Op, RULES, Rule, Site, classify, classify_with, key, key_with, rule,
+    };
     use crate::guarded::GuardedString;
     use crate::plan::NotKept;
 
     fn binary_path(root: &str, name: &str) -> GuardedString {
-        let mut path = GuardedString::from_str_in(root, blaze_own::testing::heap().alloc());
+        let mut path = GuardedString::from_str(root);
         path.push_str(blaze_paths::home::BINS);
         path.push_str("/");
         path.push_str(name);
@@ -779,42 +814,66 @@ mod tests {
         let root = "/Users/dev/worktrees/wt-a";
         let cwd = "/Users/dev/worktrees/wt-a/crates/foo";
         let temp = "/tmp/blaze-test/row-0";
-        let grant = blaze_own::testing::heap().alloc();
-        { 
+        {
             let mut buf = String::new();
 
-            assert_eq!(resolve_path("../bar/./fixtures//a.json", cwd, root, temp, &mut buf), Where::Root("crates/bar/fixtures/a.json"));
+            assert_eq!(
+                resolve_path("../bar/./fixtures//a.json", cwd, root, temp, &mut buf),
+                Where::Root("crates/bar/fixtures/a.json")
+            );
             assert!(is_valid_checkout_rel_path("crates/bar/fixtures/a.json"));
             assert!(!is_valid_checkout_rel_path("/Users/dev/worktrees/wt-a/Cargo.toml"));
             assert!(!is_valid_checkout_rel_path("../escape"));
 
-            assert_eq!(resolve_path("/Users/dev/worktrees/wt-a/Cargo.toml", cwd, root, temp, &mut buf), Where::Root("Cargo.toml"));
-            assert_eq!(resolve_path("/Users/dev/worktrees/wt-a", cwd, root, temp, &mut buf), Where::Root(""));
-            assert_eq!(resolve_path("/tmp/blaze-test/row-0/scratch.bin", cwd, root, temp, &mut buf), Where::Temp);
+            assert_eq!(
+                resolve_path("/Users/dev/worktrees/wt-a/Cargo.toml", cwd, root, temp, &mut buf),
+                Where::Root("Cargo.toml")
+            );
+            assert_eq!(
+                resolve_path("/Users/dev/worktrees/wt-a", cwd, root, temp, &mut buf),
+                Where::Root("")
+            );
+            assert_eq!(
+                resolve_path("/tmp/blaze-test/row-0/scratch.bin", cwd, root, temp, &mut buf),
+                Where::Temp
+            );
             assert_eq!(resolve_path("/dev/null", cwd, root, temp, &mut buf), Where::Constant);
             assert_eq!(resolve_path("/dev/urandom", cwd, root, temp, &mut buf), Where::Random);
-            assert_eq!(resolve_path("/etc/hosts", cwd, root, temp, &mut buf), Where::Outside("/etc/hosts"));
+            assert_eq!(
+                resolve_path("/etc/hosts", cwd, root, temp, &mut buf),
+                Where::Outside("/etc/hosts")
+            );
             let host = "/private/Users/dev/worktrees/wt-a/Cargo.toml";
             assert_eq!(resolve_path(host, cwd, root, temp, &mut buf), Where::Outside(host));
             let scratch = "/private/tmp/blaze-test/row-0/scratch.bin";
-            let expected = if cfg!(target_os = "macos") { Where::Temp } else { Where::Outside(scratch) };
+            let expected =
+                if cfg!(target_os = "macos") { Where::Temp } else { Where::Outside(scratch) };
             assert_eq!(resolve_path(scratch, cwd, root, temp, &mut buf), expected);
             let file = "/tmp/wt/src/a.rs";
-            let expected = if cfg!(target_os = "macos") { Where::Root("src/a.rs") } else { Where::Outside(file) };
+            let expected = if cfg!(target_os = "macos") {
+                Where::Root("src/a.rs")
+            } else {
+                Where::Outside(file)
+            };
             assert_eq!(resolve_path(file, cwd, "/private/tmp/wt", temp, &mut buf), expected);
         }
     }
 
     #[test]
     fn classify_checkout_op_handles_reads_clocks_env_and_matches_child_read_name() {
-        use super::{Access, Asked, CheckoutClass, ReadKind, ReadSpec, Where, classify_checkout_op};
+        use super::{
+            Access, Asked, CheckoutClass, ReadKind, ReadSpec, Where, classify_checkout_op,
+        };
         use crate::child::read_name;
         use crate::result::Refusal;
 
         let helper_owned = binary_path("/wt/", "helper");
         let bins = [(helper_owned.as_str(), "helper")];
         assert_eq!(
-            classify_checkout_op(&Op::Open { at: Where::Root("tests/fixture.txt"), access: Access::Read }, &bins),
+            classify_checkout_op(
+                &Op::Open { at: Where::Root("tests/fixture.txt"), access: Access::Read },
+                &bins
+            ),
             CheckoutClass::Ask(ReadSpec { kind: ReadKind::FileBytes, name: "tests/fixture.txt" }),
         );
         assert_eq!(
@@ -826,16 +885,28 @@ mod tests {
             CheckoutClass::Ask(ReadSpec { kind: ReadKind::DirListing, name: "tests" }),
         );
         assert_eq!(
-            classify_checkout_op(&Op::Open { at: Where::Outside("/etc/passwd"), access: Access::Read }, &bins),
+            classify_checkout_op(
+                &Op::Open { at: Where::Outside("/etc/passwd"), access: Access::Read },
+                &bins
+            ),
             CheckoutClass::NotKept(NotKept::Foreign),
         );
         assert_eq!(
-            classify_checkout_op(&Op::Open { at: Where::Root("Cargo.toml"), access: Access::Write }, &bins),
+            classify_checkout_op(
+                &Op::Open { at: Where::Root("Cargo.toml"), access: Access::Write },
+                &bins
+            ),
             CheckoutClass::Refused { refusal: Refusal::Write, what: "Cargo.toml" },
         );
         assert_eq!(classify_checkout_op(&Op::Env { name: "TMPDIR" }, &bins), CheckoutClass::Own);
-        assert_eq!(classify_checkout_op(&Op::Env { name: "HOME" }, &bins), CheckoutClass::NotKept(NotKept::Untraced));
-        assert_eq!(classify_checkout_op(&Op::Env { name: "PWD" }, &bins), CheckoutClass::NotKept(NotKept::Untraced));
+        assert_eq!(
+            classify_checkout_op(&Op::Env { name: "HOME" }, &bins),
+            CheckoutClass::NotKept(NotKept::Untraced)
+        );
+        assert_eq!(
+            classify_checkout_op(&Op::Env { name: "PWD" }, &bins),
+            CheckoutClass::NotKept(NotKept::Untraced)
+        );
         assert_eq!(
             classify_checkout_op(&Op::Env { name: "MY_FIXTURE" }, &bins),
             CheckoutClass::Ask(ReadSpec { kind: ReadKind::EnvVar, name: "MY_FIXTURE" }),
@@ -850,13 +921,25 @@ mod tests {
         );
         assert_eq!(classify_checkout_op(&Op::Clock(Clock::Monotonic), &bins), CheckoutClass::Own);
         assert_eq!(classify_checkout_op(&Op::Clock(Clock::Cpu), &bins), CheckoutClass::Own);
-        assert_eq!(classify_checkout_op(&Op::Clock(Clock::Wall), &bins), CheckoutClass::NotKept(NotKept::Clock));
+        assert_eq!(
+            classify_checkout_op(&Op::Clock(Clock::Wall), &bins),
+            CheckoutClass::NotKept(NotKept::Clock)
+        );
 
         // Verify ReadKind::read_name matches child::read_name byte-for-byte.
-        assert_eq!(ReadKind::FileBytes.read_name("tests/a.txt"), read_name(&Asked::File("tests/a.txt")));
-        assert_eq!(ReadKind::FileStat.read_name("tests/a.txt"), read_name(&Asked::Facts("tests/a.txt")));
+        assert_eq!(
+            ReadKind::FileBytes.read_name("tests/a.txt"),
+            read_name(&Asked::File("tests/a.txt"))
+        );
+        assert_eq!(
+            ReadKind::FileStat.read_name("tests/a.txt"),
+            read_name(&Asked::Facts("tests/a.txt"))
+        );
         assert_eq!(ReadKind::DirListing.read_name("tests"), read_name(&Asked::Listing("tests")));
         assert_eq!(ReadKind::EnvVar.read_name("MY_FIXTURE"), read_name(&Asked::Var("MY_FIXTURE")));
-        assert_ne!(ReadKind::WorkspaceBin.read_name("helper"), ReadKind::EnvVar.read_name("helper"));
+        assert_ne!(
+            ReadKind::WorkspaceBin.read_name("helper"),
+            ReadKind::EnvVar.read_name("helper")
+        );
     }
 }

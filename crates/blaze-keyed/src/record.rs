@@ -29,7 +29,7 @@
 use alloc::vec::Vec;
 use core::{alloc::Allocator, fmt, mem::offset_of};
 
-use blaze_format::{FormatError, Record, Slice, Writer, WriterOpts};
+use blaze_format::{FormatError, Own, Record, Slice, Writer, WriterOpts};
 use blaze_ids::{ContentId, Hasher};
 
 use crate::kind::{Key, Kind, Shape, Tag, UnitChunk, UnitManifest};
@@ -494,7 +494,14 @@ impl FactKind {
     /// Whether a body's task makes facts of this kind (its readers ask them of the maker's
     /// unit manifest); else the owner's surface does (they are rows of its table).
     pub const fn made_by_body(self) -> bool {
-        matches!(self, FactKind::ConstValue | FactKind::HiddenType | FactKind::Escaped | FactKind::Effects | FactKind::Mir)
+        matches!(
+            self,
+            FactKind::ConstValue
+                | FactKind::HiddenType
+                | FactKind::Escaped
+                | FactKind::Effects
+                | FactKind::Mir
+        )
     }
 
     /// Whether an id of this kind of no object names its subject by [`maker_tag`] rather than
@@ -686,8 +693,14 @@ impl<'a> PlanView<'a> {
 }
 
 /// The bytes of a plan's payload, in `alloc`. Floor: one copy of its parts.
-pub fn write_plan_payload<A: Allocator>(edges: &[PlanEdge], args: &[u8], describe: &[u8], alloc: A) -> Vec<u8, A> {
-    let mut out = Writer::new(WriterOpts { schema: PlanPayload::SCHEMA, alloc: alloc, capacity: None });
+pub fn write_plan_payload<A: Allocator>(
+    edges: &[PlanEdge],
+    args: &[u8],
+    describe: &[u8],
+    alloc: A,
+) -> Vec<u8, A> {
+    let mut out =
+        Writer::new(WriterOpts { schema: PlanPayload::SCHEMA, alloc: Own, capacity: None });
     let edges_at = out.push_slice(edges);
     // Bytes go in as buffers, as a traced record's payload does.
     let args_at = out.push_buffer(args);
@@ -697,10 +710,17 @@ pub fn write_plan_payload<A: Allocator>(edges: &[PlanEdge], args: &[u8], describ
     let root = PlanPayload {
         edges: Slice::between(field(offset_of!(PlanPayload, edges)), edges_at, edges.len()),
         args: Slice::between(field(offset_of!(PlanPayload, args)), args_at, args.len()),
-        describe: Slice::between(field(offset_of!(PlanPayload, describe)), describe_at, describe.len()),
+        describe: Slice::between(
+            field(offset_of!(PlanPayload, describe)),
+            describe_at,
+            describe.len(),
+        ),
     };
     let root_at = out.push(&root);
-    out.finish(root_at)
+    let bytes = out.finish(root_at);
+    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    result
 }
 
 /// A plan record's payload (a [`Traced`] record's `payload`, 16-aligned in place: it is pushed as
@@ -849,7 +869,8 @@ impl<'a> KeptParts<'a> {
 
 /// The bytes of a kept program's payload, in `alloc`. Floor: one copy of its parts.
 pub fn write_kept<A: Allocator>(parts: &KeptParts<'_>, alloc: A) -> Vec<u8, A> {
-    let mut out = Writer::new(WriterOpts { schema: ProgramKeptRoot::SCHEMA, alloc: alloc, capacity: None });
+    let mut out =
+        Writer::new(WriterOpts { schema: ProgramKeptRoot::SCHEMA, alloc: Own, capacity: None });
     let manifests_at = out.push_slice(parts.manifests);
     let rows_at = out.push_slice(parts.rows);
     let targets_at = out.push_slice(parts.targets);
@@ -867,22 +888,69 @@ pub fn write_kept<A: Allocator>(parts: &KeptParts<'_>, alloc: A) -> Vec<u8, A> {
     let field = |offset: usize| at + wide(offset);
     let root = ProgramKeptRoot {
         program: parts.program,
-        manifests: Slice::between(field(offset_of!(ProgramKeptRoot, manifests)), manifests_at, parts.manifests.len()),
+        manifests: Slice::between(
+            field(offset_of!(ProgramKeptRoot, manifests)),
+            manifests_at,
+            parts.manifests.len(),
+        ),
         rows: Slice::between(field(offset_of!(ProgramKeptRoot, rows)), rows_at, parts.rows.len()),
-        targets: Slice::between(field(offset_of!(ProgramKeptRoot, targets)), targets_at, parts.targets.len()),
+        targets: Slice::between(
+            field(offset_of!(ProgramKeptRoot, targets)),
+            targets_at,
+            parts.targets.len(),
+        ),
         asks: Slice::between(field(offset_of!(ProgramKeptRoot, asks)), asks_at, parts.asks.len()),
-        shapes: Slice::between(field(offset_of!(ProgramKeptRoot, shapes)), shapes_at, parts.shapes.len()),
-        dictionary: Slice::between(field(offset_of!(ProgramKeptRoot, dictionary)), dictionary_at, parts.dictionary.len()),
-        postings: Slice::between(field(offset_of!(ProgramKeptRoot, postings)), postings_at, parts.postings.len()),
-        posting_at: Slice::between(field(offset_of!(ProgramKeptRoot, posting_at)), posting_at_at, parts.posting_at.len()),
-        spans: Slice::between(field(offset_of!(ProgramKeptRoot, spans)), spans_at, parts.spans.len()),
-        span_reads: Slice::between(field(offset_of!(ProgramKeptRoot, span_reads)), span_reads_at, parts.span_reads.len()),
-        row_spans: Slice::between(field(offset_of!(ProgramKeptRoot, row_spans)), row_spans_at, parts.row_spans.len()),
-        row_span_at: Slice::between(field(offset_of!(ProgramKeptRoot, row_span_at)), row_span_at_at, parts.row_span_at.len()),
-        linker: Slice::between(field(offset_of!(ProgramKeptRoot, linker)), linker_at, parts.linker.len()),
+        shapes: Slice::between(
+            field(offset_of!(ProgramKeptRoot, shapes)),
+            shapes_at,
+            parts.shapes.len(),
+        ),
+        dictionary: Slice::between(
+            field(offset_of!(ProgramKeptRoot, dictionary)),
+            dictionary_at,
+            parts.dictionary.len(),
+        ),
+        postings: Slice::between(
+            field(offset_of!(ProgramKeptRoot, postings)),
+            postings_at,
+            parts.postings.len(),
+        ),
+        posting_at: Slice::between(
+            field(offset_of!(ProgramKeptRoot, posting_at)),
+            posting_at_at,
+            parts.posting_at.len(),
+        ),
+        spans: Slice::between(
+            field(offset_of!(ProgramKeptRoot, spans)),
+            spans_at,
+            parts.spans.len(),
+        ),
+        span_reads: Slice::between(
+            field(offset_of!(ProgramKeptRoot, span_reads)),
+            span_reads_at,
+            parts.span_reads.len(),
+        ),
+        row_spans: Slice::between(
+            field(offset_of!(ProgramKeptRoot, row_spans)),
+            row_spans_at,
+            parts.row_spans.len(),
+        ),
+        row_span_at: Slice::between(
+            field(offset_of!(ProgramKeptRoot, row_span_at)),
+            row_span_at_at,
+            parts.row_span_at.len(),
+        ),
+        linker: Slice::between(
+            field(offset_of!(ProgramKeptRoot, linker)),
+            linker_at,
+            parts.linker.len(),
+        ),
     };
     let root_at = out.push(&root);
-    out.finish(root_at)
+    let bytes = out.finish(root_at);
+    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    result
 }
 
 /// Reopen the slices of an immutable payload previously validated by [`read_kept`].
@@ -951,10 +1019,12 @@ pub fn read_kept(payload: &[u8]) -> Result<KeptParts<'_>, RecordError> {
         let ord = row_number(ord)?;
         let error = RecordError::Malformed { at: ord, what: "kept program postings" };
         let Some(rows) = parts.postings.get(index(start)..index(end)) else { return Err(error) };
-        if adjacent(rows).any(|(a, b)| a >= b) || rows.iter().any(|&r| {
-            let shape = parts.rows.get(index(r)).and_then(|row| parts.shape(row));
-            !shape.is_some_and(|ords| ords.binary_search(&ord).is_ok())
-        }) {
+        if adjacent(rows).any(|(a, b)| a >= b)
+            || rows.iter().any(|&r| {
+                let shape = parts.rows.get(index(r)).and_then(|row| parts.shape(row));
+                !shape.is_some_and(|ords| ords.binary_search(&ord).is_ok())
+            })
+        {
             return Err(error);
         }
     }
@@ -966,15 +1036,17 @@ pub fn read_kept(payload: &[u8]) -> Result<KeptParts<'_>, RecordError> {
         adjacent(reads).any(|(a, b)| a.id >= b.id)
             || reads.iter().any(|read| kind_of(&read.id) != Some(FactKind::SpanFile))
     }) {
-        return Err(RecordError::Malformed { at: row_number(at)?, what: "kept program span table" });
+        return Err(RecordError::Malformed {
+            at: row_number(at)?,
+            what: "kept program span table",
+        });
     }
     if parts.row_span_at.len() != parts.rows.len() + 1
         || parts.row_span_at.first() != Some(&0)
         || parts.row_span_at.last().is_some_and(|&end| index(end) != parts.row_spans.len())
         || parts.row_spans.iter().any(|&span| index(span) >= parts.spans.len())
-        || (0..parts.rows.len()).any(|r| {
-            !parts.spans_of_row(r).is_some_and(|ords| adjacent(ords).all(|(a, b)| a < b))
-        })
+        || (0..parts.rows.len())
+            .any(|r| !parts.spans_of_row(r).is_some_and(|ords| adjacent(ords).all(|(a, b)| a < b)))
     {
         return Err(RecordError::Malformed { at: 0, what: "kept program row spans" });
     }
@@ -1150,17 +1222,34 @@ pub fn view(deps: &[ContentId]) -> ContentId {
 pub enum RecordError {
     Format(FormatError),
     /// A head of another kind.
-    Kind { found: Tag, wanted: Tag },
+    Kind {
+        found: Tag,
+        wanted: Tag,
+    },
     /// A head of another version of the kind.
-    Version { found: u16, wanted: u16 },
+    Version {
+        found: u16,
+        wanted: u16,
+    },
     /// A head of another key: an index collision, or a wrong record filed.
-    Key { found: ContentId, wanted: ContentId },
+    Key {
+        found: ContentId,
+        wanted: ContentId,
+    },
     /// A read-addressed record whose head is not the address of its key and its reads.
-    Address { found: ContentId, wanted: ContentId },
+    Address {
+        found: ContentId,
+        wanted: ContentId,
+    },
     /// A shape or a table not sorted by id, or holding an id twice, at row `at`.
-    Unsorted { at: u32 },
+    Unsorted {
+        at: u32,
+    },
     /// Invalid layout, index or fact id at row `at` of the table `what`.
-    Malformed { at: u32, what: &'static str },
+    Malformed {
+        at: u32,
+        what: &'static str,
+    },
 }
 
 impl fmt::Display for RecordError {
@@ -1215,7 +1304,10 @@ fn row_number(at: usize) -> Result<u32, RecordError> {
     match u32::try_from(at) {
         Ok(row) => Ok(row),
         Err(_) => Err(RecordError::Format(FormatError::Bound {
-            at: 0, what: "record row number", found: wide(at), bound: u64::from(u32::MAX),
+            at: 0,
+            what: "record row number",
+            found: wide(at),
+            bound: u64::from(u32::MAX),
         })),
     }
 }
@@ -1239,7 +1331,10 @@ pub fn sorted_ids(ids: &[ContentId]) -> Result<(), RecordError> {
 /// A record a task wrote for key `key`, read-addressed: it opens as a [`Traced`] of kind `K`, its
 /// shape and its facts are sorted by id, each once, and its head is the address its key and
 /// shape make. What the driver checks of every record a task gives it. Floor: O(|reads|).
-pub fn check_read<'b, K: Kind<Root = Traced>>(buffer: &'b [u8], key: Key<K>) -> Result<(Key<K>, &'b Traced), RecordError> {
+pub fn check_read<'b, K: Kind<Root = Traced>>(
+    buffer: &'b [u8],
+    key: Key<K>,
+) -> Result<(Key<K>, &'b Traced), RecordError> {
     let root = blaze_format::open::<Traced>(buffer).map_err(RecordError::Format)?;
     if root.head.tag != K::TAG.0 {
         return Err(RecordError::Kind { found: Tag(root.head.tag), wanted: K::TAG });
@@ -1270,7 +1365,7 @@ pub fn write_traced<K: Kind<Root = Traced>, A: Allocator>(
     payload: &[u8],
     alloc: A,
 ) -> Vec<u8, A> {
-    let mut out = Writer::new(WriterOpts { schema: Traced::SCHEMA, alloc, capacity: None });
+    let mut out = Writer::new(WriterOpts { schema: Traced::SCHEMA, alloc: Own, capacity: None });
     let reads_at = out.push_slice(reads);
     let facts_at = out.push_slice(facts);
     // Aligned as a buffer is: a payload that is itself a blaze-format buffer (a surface's
@@ -1286,7 +1381,10 @@ pub fn write_traced<K: Kind<Root = Traced>, A: Allocator>(
     };
     let root_at = out.push(&root);
     debug_assert_eq!(root_at, at);
-    out.finish(root_at)
+    let bytes = out.finish(root_at);
+    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    result
 }
 
 /// A read-addressed record of kind `K` for key `key`: filed at [`address`]`(key, reads)`, which
@@ -1304,8 +1402,12 @@ pub fn write_read<K: Kind<Root = Traced>, A: Allocator>(
 }
 
 /// An [`Opaque`] record of kind `K`, written into `alloc`.
-pub fn write_opaque<K: Kind<Root = Opaque>, A: Allocator>(key: &Key<K>, payload: &[u8], alloc: A) -> Vec<u8, A> {
-    let mut out = Writer::new(WriterOpts { schema: Opaque::SCHEMA, alloc, capacity: None });
+pub fn write_opaque<K: Kind<Root = Opaque>, A: Allocator>(
+    key: &Key<K>,
+    payload: &[u8],
+    alloc: A,
+) -> Vec<u8, A> {
+    let mut out = Writer::new(WriterOpts { schema: Opaque::SCHEMA, alloc: Own, capacity: None });
     // Aligned as a buffer is: a payload that is itself a blaze-format buffer (a surface's
     // sections, a file image) is opened in place, where the record is mapped.
     let payload_at = out.push_buffer(payload);
@@ -1315,12 +1417,15 @@ pub fn write_opaque<K: Kind<Root = Opaque>, A: Allocator>(key: &Key<K>, payload:
         payload: Slice::between(at + wide(offset_of!(Opaque, payload)), payload_at, payload.len()),
     };
     let root_at = out.push(&root);
-    out.finish(root_at)
+    let bytes = out.finish(root_at);
+    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    result
 }
 
 /// A shape trie node at `at` holding `ids` (sorted, each once), written into `alloc`.
 pub fn write_shape<A: Allocator>(at: &Key<Shape>, ids: &[ContentId], alloc: A) -> Vec<u8, A> {
-    let mut out = Writer::new(WriterOpts { schema: ShapeRoot::SCHEMA, alloc, capacity: None });
+    let mut out = Writer::new(WriterOpts { schema: ShapeRoot::SCHEMA, alloc: Own, capacity: None });
     let ids_at = out.push_slice(ids);
     let at_root = out.next::<ShapeRoot>();
     let root = ShapeRoot {
@@ -1328,7 +1433,10 @@ pub fn write_shape<A: Allocator>(at: &Key<Shape>, ids: &[ContentId], alloc: A) -
         ids: Slice::between(at_root + wide(offset_of!(ShapeRoot, ids)), ids_at, ids.len()),
     };
     let root_at = out.push(&root);
-    out.finish(root_at)
+    let bytes = out.finish(root_at);
+    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    result
 }
 
 /// A mark at `at`, written into `alloc`.
@@ -1339,10 +1447,13 @@ pub fn write_mark<K: Kind<Root = MarkRoot>, A: Allocator>(
     universe: ContentId,
     alloc: A,
 ) -> Vec<u8, A> {
-    let mut out = Writer::new(WriterOpts { schema: MarkRoot::SCHEMA, alloc, capacity: None });
+    let mut out = Writer::new(WriterOpts { schema: MarkRoot::SCHEMA, alloc: Own, capacity: None });
     let root = MarkRoot { head: head_of(at), manifest, surface, universe };
     let root_at = out.push(&root);
-    out.finish(root_at)
+    let bytes = out.finish(root_at);
+    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    result
 }
 
 /// The parts of a unit's chunk ([`ChunkRoot`]).
@@ -1365,15 +1476,24 @@ fn hash_u32s(hasher: &mut Hasher, values: &[u32]) {
 }
 
 /// A chunk, filed by content: its address and its bytes in `alloc`. Floor: one pass over its parts.
-pub fn write_chunk<A: Allocator>(parts: &ChunkParts<'_>, alloc: A) -> Result<(Key<UnitChunk>, Vec<u8, A>), RecordError> {
+pub fn write_chunk<A: Allocator>(
+    parts: &ChunkParts<'_>,
+    alloc: A,
+) -> Result<(Key<UnitChunk>, Vec<u8, A>), RecordError> {
     let mut hasher = Hasher::new("blaze-keyed unit chunk");
     hasher.id(&parts.unit).id(&parts.file).update(&wide(parts.entries.len()).to_le_bytes());
     for (at, entry) in parts.entries.iter().enumerate() {
         if entry.pad != 0 || entry.pad2 != 0 {
-            return Err(RecordError::Malformed { at: row_number(at)?, what: "chunk entry padding" });
+            return Err(RecordError::Malformed {
+                at: row_number(at)?,
+                what: "chunk entry padding",
+            });
         }
         hasher.id(&entry.item).id(&entry.key).id(&entry.address).id(&entry.result);
-        hasher.update(&entry.shape_at.to_le_bytes()).update(&entry.shape_len.to_le_bytes()).update(&entry.tag.to_le_bytes());
+        hasher
+            .update(&entry.shape_at.to_le_bytes())
+            .update(&entry.shape_len.to_le_bytes())
+            .update(&entry.tag.to_le_bytes());
     }
     hash_u32s(&mut hasher, parts.shapes);
     hasher.update(&wide(parts.dictionary.len()).to_le_bytes());
@@ -1383,7 +1503,7 @@ pub fn write_chunk<A: Allocator>(parts: &ChunkParts<'_>, alloc: A) -> Result<(Ke
     hash_u32s(&mut hasher, parts.postings);
     hash_u32s(&mut hasher, parts.posting_at);
     let key: Key<UnitChunk> = Key::from_id(hasher.finish());
-    let mut out = Writer::new(WriterOpts { schema: ChunkRoot::SCHEMA, alloc, capacity: None });
+    let mut out = Writer::new(WriterOpts { schema: ChunkRoot::SCHEMA, alloc: Own, capacity: None });
     let entries_at = out.push_slice(parts.entries);
     let shapes_at = out.push_slice(parts.shapes);
     let dictionary_at = out.push_slice(parts.dictionary);
@@ -1395,14 +1515,33 @@ pub fn write_chunk<A: Allocator>(parts: &ChunkParts<'_>, alloc: A) -> Result<(Ke
         head: head_of(&key),
         unit: parts.unit,
         file: parts.file,
-        entries: Slice::between(field(offset_of!(ChunkRoot, entries)), entries_at, parts.entries.len()),
+        entries: Slice::between(
+            field(offset_of!(ChunkRoot, entries)),
+            entries_at,
+            parts.entries.len(),
+        ),
         shapes: Slice::between(field(offset_of!(ChunkRoot, shapes)), shapes_at, parts.shapes.len()),
-        dictionary: Slice::between(field(offset_of!(ChunkRoot, dictionary)), dictionary_at, parts.dictionary.len()),
-        postings: Slice::between(field(offset_of!(ChunkRoot, postings)), postings_at, parts.postings.len()),
-        posting_at: Slice::between(field(offset_of!(ChunkRoot, posting_at)), posting_at_at, parts.posting_at.len()),
+        dictionary: Slice::between(
+            field(offset_of!(ChunkRoot, dictionary)),
+            dictionary_at,
+            parts.dictionary.len(),
+        ),
+        postings: Slice::between(
+            field(offset_of!(ChunkRoot, postings)),
+            postings_at,
+            parts.postings.len(),
+        ),
+        posting_at: Slice::between(
+            field(offset_of!(ChunkRoot, posting_at)),
+            posting_at_at,
+            parts.posting_at.len(),
+        ),
     };
     let root_at = out.push(&root);
-    Ok((key, out.finish(root_at)))
+    let bytes = out.finish(root_at);
+    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    Ok((key, result))
 }
 
 /// The parts of a unit manifest's root ([`ManifestRoot`]).
@@ -1422,7 +1561,10 @@ pub struct ManifestParts<'a> {
 }
 
 /// A manifest root, filed by content: its address and its bytes in `alloc`. Floor: one pass over its parts.
-pub fn write_manifest<A: Allocator>(parts: &ManifestParts<'_>, alloc: A) -> Result<(Key<UnitManifest>, Vec<u8, A>), RecordError> {
+pub fn write_manifest<A: Allocator>(
+    parts: &ManifestParts<'_>,
+    alloc: A,
+) -> Result<(Key<UnitManifest>, Vec<u8, A>), RecordError> {
     if parts.made.len() != parts.makers.len() {
         let at = row_number(parts.made.len().min(parts.makers.len()))?;
         return Err(RecordError::Malformed { at, what: "manifest fact/maker pairing" });
@@ -1432,7 +1574,10 @@ pub fn write_manifest<A: Allocator>(parts: &ManifestParts<'_>, alloc: A) -> Resu
     hasher.update(&wide(parts.files.len()).to_le_bytes());
     for (at, file) in parts.files.iter().enumerate() {
         if file.pad != 0 {
-            return Err(RecordError::Malformed { at: row_number(at)?, what: "manifest file padding" });
+            return Err(RecordError::Malformed {
+                at: row_number(at)?,
+                what: "manifest file padding",
+            });
         }
         hasher.id(&file.file).id(&file.chunk).id(&file.keys).update(&file.items.to_le_bytes());
     }
@@ -1448,7 +1593,8 @@ pub fn write_manifest<A: Allocator>(parts: &ManifestParts<'_>, alloc: A) -> Resu
         hasher.id(&row.id).id(&row.digest).id(maker);
     }
     let key: Key<UnitManifest> = Key::from_id(hasher.finish());
-    let mut out = Writer::new(WriterOpts { schema: ManifestRoot::SCHEMA, alloc, capacity: None });
+    let mut out =
+        Writer::new(WriterOpts { schema: ManifestRoot::SCHEMA, alloc: Own, capacity: None });
     let files_at = out.push_slice(parts.files);
     let dictionary_at = out.push_slice(parts.dictionary);
     let readers_at = out.push_slice(parts.readers);
@@ -1465,15 +1611,38 @@ pub fn write_manifest<A: Allocator>(parts: &ManifestParts<'_>, alloc: A) -> Resu
         surface: parts.surface,
         surface_result: parts.surface_result,
         files: Slice::between(field(offset_of!(ManifestRoot, files)), files_at, parts.files.len()),
-        dictionary: Slice::between(field(offset_of!(ManifestRoot, dictionary)), dictionary_at, parts.dictionary.len()),
-        readers: Slice::between(field(offset_of!(ManifestRoot, readers)), readers_at, parts.readers.len()),
-        reader_at: Slice::between(field(offset_of!(ManifestRoot, reader_at)), reader_at_at, parts.reader_at.len()),
-        surface_shape: Slice::between(field(offset_of!(ManifestRoot, surface_shape)), shape_at, parts.surface_shape.len()),
+        dictionary: Slice::between(
+            field(offset_of!(ManifestRoot, dictionary)),
+            dictionary_at,
+            parts.dictionary.len(),
+        ),
+        readers: Slice::between(
+            field(offset_of!(ManifestRoot, readers)),
+            readers_at,
+            parts.readers.len(),
+        ),
+        reader_at: Slice::between(
+            field(offset_of!(ManifestRoot, reader_at)),
+            reader_at_at,
+            parts.reader_at.len(),
+        ),
+        surface_shape: Slice::between(
+            field(offset_of!(ManifestRoot, surface_shape)),
+            shape_at,
+            parts.surface_shape.len(),
+        ),
         made: Slice::between(field(offset_of!(ManifestRoot, made)), made_at, parts.made.len()),
-        makers: Slice::between(field(offset_of!(ManifestRoot, makers)), makers_at, parts.makers.len()),
+        makers: Slice::between(
+            field(offset_of!(ManifestRoot, makers)),
+            makers_at,
+            parts.makers.len(),
+        ),
     };
     let root_at = out.push(&root);
-    Ok((key, out.finish(root_at)))
+    let bytes = out.finish(root_at);
+    let mut result = Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    Ok((key, result))
 }
 
 #[cfg(test)]
@@ -1486,25 +1655,58 @@ mod tests {
     fn padding_cannot_change_chunk_bytes_under_one_address() {
         let id = ContentId([1; 32]);
         let entry = Entry {
-            item: id, key: id, address: id, result: id, shape_at: 0, shape_len: 0,
-            tag: crate::kind::Body::TAG.0, pad: 1, pad2: 0,
+            item: id,
+            key: id,
+            address: id,
+            result: id,
+            shape_at: 0,
+            shape_len: 0,
+            tag: crate::kind::Body::TAG.0,
+            pad: 1,
+            pad2: 0,
         };
-        let result = write_chunk(&ChunkParts {
-            unit: id, file: id, entries: &[entry], shapes: &[], dictionary: &[], postings: &[], posting_at: &[0],
-        }, Global);
-        assert!(matches!(result, Err(RecordError::Malformed { at: 0, what: "chunk entry padding" })));
+        let result = write_chunk(
+            &ChunkParts {
+                unit: id,
+                file: id,
+                entries: &[entry],
+                shapes: &[],
+                dictionary: &[],
+                postings: &[],
+                posting_at: &[0],
+            },
+            Global,
+        );
+        assert!(matches!(
+            result,
+            Err(RecordError::Malformed { at: 0, what: "chunk entry padding" })
+        ));
     }
 
     #[test]
     fn padding_cannot_change_manifest_bytes_under_one_address() {
         let id = ContentId([1; 32]);
         let file = FileChunk { file: id, chunk: id, keys: id, items: 0, pad: 1 };
-        let result = write_manifest(&ManifestParts {
-            key: Key::from_id(id), surface_key: id, surface: id, surface_result: id,
-            files: &[file], dictionary: &[], readers: &[], reader_at: &[0], surface_shape: &[],
-            made: &[], makers: &[],
-        }, Global);
-        assert!(matches!(result, Err(RecordError::Malformed { at: 0, what: "manifest file padding" })));
+        let result = write_manifest(
+            &ManifestParts {
+                key: Key::from_id(id),
+                surface_key: id,
+                surface: id,
+                surface_result: id,
+                files: &[file],
+                dictionary: &[],
+                readers: &[],
+                reader_at: &[0],
+                surface_shape: &[],
+                made: &[],
+                makers: &[],
+            },
+            Global,
+        );
+        assert!(matches!(
+            result,
+            Err(RecordError::Malformed { at: 0, what: "manifest file padding" })
+        ));
     }
 
     #[test]
@@ -1533,15 +1735,36 @@ mod tests {
     fn kept_postings_must_name_the_actual_reader() {
         let id = ContentId([1; 32]);
         let reader = KeptRow {
-            instance: id, item: id, plan: id, result: id, code: id,
-            shape_at: 0, shape_len: 1, target_at: 0, target_len: 0, call_len: 0,
-            tier: 0, ask_at: 0, ask_len: 0,
+            instance: id,
+            item: id,
+            plan: id,
+            result: id,
+            code: id,
+            shape_at: 0,
+            shape_len: 1,
+            target_at: 0,
+            target_len: 0,
+            call_len: 0,
+            tier: 0,
+            ask_at: 0,
+            ask_len: 0,
         };
         let other = KeptRow { instance: ContentId([2; 32]), shape_at: 1, shape_len: 0, ..reader };
         let mut parts = KeptParts {
-            program: id, manifests: &[], rows: &[reader, other], targets: &[], asks: &[],
-            shapes: &[0], dictionary: &[Fact { id, digest: id }], postings: &[0], posting_at: &[0, 1],
-            spans: &[], span_reads: &[], row_spans: &[], row_span_at: &[0, 0, 0], linker: &[],
+            program: id,
+            manifests: &[],
+            rows: &[reader, other],
+            targets: &[],
+            asks: &[],
+            shapes: &[0],
+            dictionary: &[Fact { id, digest: id }],
+            postings: &[0],
+            posting_at: &[0, 1],
+            spans: &[],
+            span_reads: &[],
+            row_spans: &[],
+            row_span_at: &[0, 0, 0],
+            linker: &[],
         };
         let good = Aligned::copy_from(&write_kept(&parts, Global));
         assert!(read_kept(&good).is_ok());
@@ -1565,11 +1788,22 @@ mod tests {
     fn manifest_never_hashes_a_truncated_pairing() {
         let id = ContentId([1; 32]);
         let parts = ManifestParts {
-            key: Key::from_id(id), surface_key: id, surface: id, surface_result: id,
-            files: &[], dictionary: &[], readers: &[], reader_at: &[0], surface_shape: &[],
-            made: &[Fact { id, digest: id }], makers: &[],
+            key: Key::from_id(id),
+            surface_key: id,
+            surface: id,
+            surface_result: id,
+            files: &[],
+            dictionary: &[],
+            readers: &[],
+            reader_at: &[0],
+            surface_shape: &[],
+            made: &[Fact { id, digest: id }],
+            makers: &[],
         };
         let result = write_manifest(&parts, Global);
-        assert!(matches!(result, Err(RecordError::Malformed { at: 0, what: "manifest fact/maker pairing" })));
+        assert!(matches!(
+            result,
+            Err(RecordError::Malformed { at: 0, what: "manifest fact/maker pairing" })
+        ));
     }
 }

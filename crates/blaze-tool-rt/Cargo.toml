@@ -18,6 +18,7 @@ auth = ["dep:blaze-fetch", ]
 pkg-index = ["dep:blaze-fetch"]
 
 [dependencies]
+arrayvec.workspace = true
 blaze-fetch = { workspace = true, optional = true }
 blaze-paths.workspace = true
 blaze-report.workspace = true

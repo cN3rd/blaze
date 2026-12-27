@@ -7,20 +7,15 @@
 //! the toolchain's built-in attributes. Every list but the `#[macro_use]` prelude, whose order
 //! is the source's, is sorted when it is written, so the order it was given in moves no byte.
 
-
-use blaze_own::cap::VecCompat;
+use alloc::vec::Vec;
 use blaze_format::{FormatError, Record, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
-use blaze_own::cap::{BrandedVecIdx, Vec};
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::DropWith;
 
-use crate::scratch::{dedup_prefix, scoped_vec};
+use crate::scratch::dedup_prefix;
 
 use crate::column::{
     Column, RecordBytes, Strings, Text, at_of_record, check_increasing, check_text, count,
-    finish_with, key_of_word, key_word, text_of, wide,
+    finish_with, key_of_word, key_word, text_of,
 };
 use crate::error::BuildError;
 use crate::kind::{Edition, MacroShapes, Range};
@@ -72,38 +67,23 @@ pub struct MacroUseCrate<'a, N> {
     pub only: Option<&'a [N]>,
 }
 
-/// The prelude can outlive the solve that produced it. Keep one grant for
-/// both private columns and store allowlists as ranges, never owned vectors.
+/// The prelude can outlive the solve that produced it. Keep allowlists as ranges
+/// into one name column rather than owned vectors per entry.
 #[derive(Debug)]
-pub struct MacroUsePrelude<'a, N> {
+pub struct MacroUsePrelude<N> {
     entries: Vec<(ItemKey, Option<core::ops::Range<usize>>)>,
     names: Vec<N>,
-    alloc: Alloc<'a>,
 }
 
-impl<N: PartialEq> PartialEq for MacroUsePrelude<'_, N> {
+impl<N: PartialEq> PartialEq for MacroUsePrelude<N> {
     fn eq(&self, other: &Self) -> bool {
         self.iter().eq(other.iter())
     }
 }
 
-impl<N> Drop for MacroUsePrelude<'_, N> {
-    fn drop(&mut self) {
-        self.clear_and_free();
-    }
-}
-
-impl<'a, N> MacroUsePrelude<'a, N> {
-    // A replacement prelude can own a different grant from its builder.
-    fn clear_and_free( &mut self) {
-        { 
-            self.entries.clear(); self.entries.shrink_to_fit();
-            self.names.clear(); self.names.shrink_to_fit();
-        }
-    }
-
-    pub fn new(alloc: Alloc<'a>) -> Self {
-        Self { entries: Vec::new(), names: Vec::new(), alloc }
+impl<N> MacroUsePrelude<N> {
+    pub fn new() -> Self {
+        Self { entries: Vec::new(), names: Vec::new() }
     }
 
     pub fn len(&self) -> usize {
@@ -115,12 +95,14 @@ impl<'a, N> MacroUsePrelude<'a, N> {
     }
 
     pub fn push_all(&mut self, root: ItemKey) {
-        {  self.entries.push((root, None)); }
+        {
+            self.entries.push((root, None));
+        }
     }
 
     pub fn push_only(&mut self, root: ItemKey, names: impl IntoIterator<Item = N>) {
         let start = self.names.len();
-        { 
+        {
             self.names.extend(names);
             self.entries.push((root, Some(start..self.names.len())));
         }
@@ -129,7 +111,8 @@ impl<'a, N> MacroUsePrelude<'a, N> {
     fn entry(&self, row: &(ItemKey, Option<core::ops::Range<usize>>)) -> MacroUseCrate<'_, N> {
         // Only push_only records ranges. Both endpoints are lengths of
         // this append-only column, with start <= end <= its current length.
-        let only = row.1.as_ref().map(|range| self.names.split_at(range.end).0.split_at(range.start).1);
+        let only =
+            row.1.as_ref().map(|range| self.names.split_at(range.end).0.split_at(range.start).1);
         MacroUseCrate { root: row.0, only }
     }
 
@@ -147,7 +130,10 @@ impl<N: AsRef<str>> MacroUseCrate<'_, N> {
     pub fn allows(&self, name: &str) -> bool {
         match self.only {
             None => true,
-            Some(names) => names.iter().any(|n| unicode_normalization::UnicodeNormalization::nfd(n.as_ref()).eq(unicode_normalization::UnicodeNormalization::nfd(name))),
+            Some(names) => names.iter().any(|n| {
+                unicode_normalization::UnicodeNormalization::nfd(n.as_ref())
+                    .eq(unicode_normalization::UnicodeNormalization::nfd(name))
+            }),
         }
     }
 }
@@ -155,10 +141,8 @@ impl<N: AsRef<str>> MacroUseCrate<'_, N> {
 /// One crate's root record as a working form. [`CrateRootBuilder::write`] writes it as a
 /// [`CrateRoot`] record and [`CrateRootBuilder::from`] reads it back, equal when its lists were
 /// sorted as the record sorts them.
-/// Grow and release the plain columns with one live allocator. The macro
-/// prelude retains its own grant across moves and replacement.
 #[derive(PartialEq, Debug)]
-pub struct CrateRootBuilder<'alloc, N> {
+pub struct CrateRootBuilder<N> {
     pub head: CrateRootHead,
     /// The extern prelude, sorted by name: the `--extern` crates and the root's `extern crate`
     /// items (`extern crate self as name` too), each to its root module.
@@ -167,7 +151,7 @@ pub struct CrateRootBuilder<'alloc, N> {
     pub deps: Vec<Dep<N>>,
     /// The crates under `#[macro_use] extern crate` (std's or core's injected one included),
     /// each with its optional allowlist, in expanded source order.
-    pub macro_use: MacroUsePrelude<'alloc, N>,
+    pub macro_use: MacroUsePrelude<N>,
     /// The crate's `#[macro_export]` `macro_rules!` written in source (not macro-expanded),
     /// sorted by name: they are bindings of the root's scope, each with its call shapes.
     pub macro_exports: Vec<(N, ItemKey, MacroShapes)>,
@@ -183,14 +167,14 @@ pub struct CrateRootBuilder<'alloc, N> {
     pub features: Vec<N>,
 }
 
-impl<'alloc, N> CrateRootBuilder<'alloc, N> {
+impl<N> CrateRootBuilder<N> {
     /// A crate of `head` with empty lists.
-    pub fn new(head: CrateRootHead, alloc: Alloc<'alloc>) -> Self {
+    pub fn new(head: CrateRootHead) -> Self {
         CrateRootBuilder {
             head,
             extern_prelude: Vec::new(),
             deps: Vec::new(),
-            macro_use: MacroUsePrelude::new(alloc),
+            macro_use: MacroUsePrelude::new(),
             macro_exports: Vec::new(),
             tools: Vec::new(),
             builtin_attrs: Vec::new(),
@@ -271,80 +255,101 @@ blaze_format::record! {
 }
 
 type CrateRootRootOffsets = crate::RecordOffsets<
-    CrateRootRoot, { blaze_format::declared::Reflected::<CrateRootRoot>::COUNT },
+    CrateRootRoot,
+    { blaze_format::declared::Reflected::<CrateRootRoot>::COUNT },
 >;
 
 const TABLE: &str = "CrateRoot";
 
 /// The indexes of `rows` in the order of `key` (a name, then a key), an exact repeat kept
 /// once; with `unique`, two rows of one name are refused as a repeat of that table.
-fn sorted_order<'id, T>(
+fn sorted_order<T>(
     rows: &[T],
     key: impl Fn(&T) -> (&str, ContentId),
     unique: Option<&'static str>,
-    cx: &BrandedAlloc<'id, Alloc<'_>>,
-    order: &mut BrandedVecIdx<'id, usize, usize>,
+
+    order: &mut Vec<usize>,
 ) -> Result<(), BuildError> {
     order.clear();
-    order.extend_from_iter(cx, 0..rows.len());
+    order.extend(0..rows.len());
     order.sort_unstable_by(|a, b| key(&rows[*a]).cmp(&key(&rows[*b])));
     let kept = dedup_prefix(order, |a, b| key(&rows[*a]) == key(&rows[*b]));
     order.truncate(kept);
     if let Some(table) = unique {
-        if let Some(pair) = order.windows(2).find(|pair| key(&rows[pair[0]]).0 == key(&rows[pair[1]]).0) {
+        if let Some(pair) =
+            order.windows(2).find(|pair| key(&rows[pair[0]]).0 == key(&rows[pair[1]]).0)
+        {
             return Err(BuildError::Twice { table, key: key(&rows[pair[1]]).1 });
         }
     }
     Ok(())
 }
 
-impl<N: AsRef<str>> CrateRootBuilder<'_, N> {
-    /// The [`CrateRoot`] record of this crate, in `alloc`. Two names of the extern prelude or
+impl<N: AsRef<str>> CrateRootBuilder<N> {
+    /// The [`CrateRoot`] record of this crate. Two names of the extern prelude or
     /// of the dependencies that name different crates are refused; an exact repeat is kept once.
-    pub fn write<'b>(&self, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
-        BrandedAlloc::scope(alloc, |cx| self.write_record(cx))
+    pub fn write(&self) -> Result<RecordBytes, BuildError> {
+        self.write_record()
     }
 
-    fn write_record<'id, 'b>(&self, cx: &BrandedAlloc<'id, Alloc<'b>>) -> Result<RecordBytes<'b>, BuildError> {
-        let alloc = *cx.alloc();
-        let mut order = scoped_vec(cx, 0);
+    fn write_record(&self) -> Result<RecordBytes, BuildError> {
+        let mut order = Vec::with_capacity(0);
         let zero = ContentId([0; 32]);
-        let mut strings = Strings::new_in(alloc);
-        sorted_order(&self.extern_prelude, |(name, key)| (name.as_ref(), key.0), Some("CrateRoot extern prelude"), cx, &mut order)?;
-        let mut externs = scoped_vec(cx, order.len());
+        let mut strings = Strings::new();
+        sorted_order(
+            &self.extern_prelude,
+            |(name, key)| (name.as_ref(), key.0),
+            Some("CrateRoot extern prelude"),
+            &mut order,
+        )?;
+        let mut externs = Vec::with_capacity(order.len());
         for &at in order.iter() {
             let (name, key) = &self.extern_prelude[at];
-            externs.push(cx, NamedKeyRow { name: strings.push(name.as_ref(), TABLE)?, key: key.0 });
+            externs.push(NamedKeyRow { name: strings.push(name.as_ref(), TABLE)?, key: key.0 });
         }
-        sorted_order(&self.deps, |d| (d.name.as_ref(), d.krate.0), Some("CrateRoot deps"), cx, &mut order)?;
-        let mut deps = scoped_vec(cx, order.len());
+        sorted_order(
+            &self.deps,
+            |d| (d.name.as_ref(), d.krate.0),
+            Some("CrateRoot deps"),
+            &mut order,
+        )?;
+        let mut deps = Vec::with_capacity(order.len());
         for &at in order.iter() {
             let d = &self.deps[at];
-            deps.push(cx, DepRow { name: strings.push(d.name.as_ref(), TABLE)?, krate: d.krate.0, root: d.root.0 });
+            deps.push(DepRow {
+                name: strings.push(d.name.as_ref(), TABLE)?,
+                krate: d.krate.0,
+                root: d.root.0,
+            });
         }
-        sorted_order(&self.macro_exports, |(name, key, _)| (name.as_ref(), key.0), None, cx, &mut order)?;
-        let mut macro_exports = scoped_vec(cx, order.len());
+        sorted_order(
+            &self.macro_exports,
+            |(name, key, _)| (name.as_ref(), key.0),
+            None,
+            &mut order,
+        )?;
+        let mut macro_exports = Vec::with_capacity(order.len());
         for &at in order.iter() {
             let (name, key, shapes) = &self.macro_exports[at];
             let name = strings.push(name.as_ref(), TABLE)?;
-            macro_exports.push(cx, ExportRow { name, key: key.0, shapes: *shapes, pad: 0, pad2: 0 });
+            macro_exports.push(ExportRow { name, key: key.0, shapes: *shapes, pad: 0, pad2: 0 });
         }
-        let mut names = |rows: &[N], strings: &mut Strings<'b>| {
-            sorted_order(rows, |name| (name.as_ref(), zero), None, cx, &mut order)?;
-            let mut out = scoped_vec(cx, order.len());
+        let mut names = |rows: &[N], strings: &mut Strings| {
+            sorted_order(rows, |name| (name.as_ref(), zero), None, &mut order)?;
+            let mut out = Vec::with_capacity(order.len());
             for &at in order.iter() {
-                out.push(cx, strings.push(rows[at].as_ref(), TABLE)?);
+                out.push(strings.push(rows[at].as_ref(), TABLE)?);
             }
             Ok::<_, BuildError>(out)
         };
         let tools = names(&self.tools, &mut strings)?;
         let builtin_attrs = names(&self.builtin_attrs, &mut strings)?;
         let features = names(&self.features, &mut strings)?;
-        let mut macro_use = scoped_vec(cx, self.macro_use.len());
-        let mut macro_use_names = scoped_vec(cx, 0);
+        let mut macro_use = Vec::with_capacity(self.macro_use.len());
+        let mut macro_use_names = Vec::with_capacity(0);
         for entry in self.macro_use.iter() {
             match entry.only {
-                None => macro_use.push(cx, MacroUseRow {
+                None => macro_use.push(MacroUseRow {
                     root: entry.root.0,
                     names: Range::new(0, 0),
                     all: true,
@@ -352,15 +357,15 @@ impl<N: AsRef<str>> CrateRootBuilder<'_, N> {
                     pad2: 0,
                 }),
                 Some(list) => {
-                    sorted_order(list, |name| (name.as_ref(), zero), None, cx, &mut order)?;
+                    sorted_order(list, |name| (name.as_ref(), zero), None, &mut order)?;
                     let start = count(macro_use_names.len(), TABLE)?;
                     for &at in order.iter() {
                         if let Some(name) = list.get(at) {
-                            macro_use_names.push(cx, strings.push(name.as_ref(), TABLE)?);
+                            macro_use_names.push(strings.push(name.as_ref(), TABLE)?);
                         }
                     }
                     let end = count(macro_use_names.len(), TABLE)?;
-                    macro_use.push(cx, MacroUseRow {
+                    macro_use.push(MacroUseRow {
                         root: entry.root.0,
                         names: Range::new(start, end),
                         all: false,
@@ -371,7 +376,11 @@ impl<N: AsRef<str>> CrateRootBuilder<'_, N> {
             }
         }
 
-        let mut out = Writer::new(WriterOpts { schema: <CrateRootRoot as Record>::SCHEMA, alloc: alloc, capacity: None });
+        let mut out = Writer::new(WriterOpts {
+            schema: <CrateRootRoot as Record>::SCHEMA,
+            alloc: blaze_format::Own,
+            capacity: None,
+        });
         let text = Column::push(&mut out, strings.bytes());
         let externs = Column::push(&mut out, &externs);
         let deps = Column::push(&mut out, &deps);
@@ -382,34 +391,40 @@ impl<N: AsRef<str>> CrateRootBuilder<'_, N> {
         let builtin_attrs = Column::push(&mut out, &builtin_attrs);
         let features = Column::push(&mut out, &features);
         let head = self.head;
-        finish_with(out, "CrateRootRoot", |at| Ok(CrateRootRoot {
-            krate: head.krate.0,
-            root_module: head.root_module.0,
-            root_file: head.root_file,
-            prelude: key_word(head.prelude),
-            externs: externs.try_slice(at, const { CrateRootRootOffsets::field("externs") })?,
-            deps: deps.try_slice(at, const { CrateRootRootOffsets::field("deps") })?,
-            macro_use: macro_use.try_slice(at, const { CrateRootRootOffsets::field("macro_use") })?,
-            macro_use_names: macro_use_names.try_slice(at, const { CrateRootRootOffsets::field("macro_use_names") })?,
-            macro_exports: macro_exports.try_slice(at, const { CrateRootRootOffsets::field("macro_exports") })?,
-            tools: tools.try_slice(at, const { CrateRootRootOffsets::field("tools") })?,
-            builtin_attrs: builtin_attrs.try_slice(at, const { CrateRootRootOffsets::field("builtin_attrs") })?,
-            features: features.try_slice(at, const { CrateRootRootOffsets::field("features") })?,
-            strings: text.try_slice(at, const { CrateRootRootOffsets::field("strings") })?,
-            edition: head.edition,
-            no_std: head.no_std,
-            no_core: head.no_core,
-            arbitrary_ints: head.arbitrary_ints,
-            recursion_limit: head.recursion_limit,
-        }))
+        finish_with(out, "CrateRootRoot", |at| {
+            Ok(CrateRootRoot {
+                krate: head.krate.0,
+                root_module: head.root_module.0,
+                root_file: head.root_file,
+                prelude: key_word(head.prelude),
+                externs: externs.try_slice(at, const { CrateRootRootOffsets::field("externs") })?,
+                deps: deps.try_slice(at, const { CrateRootRootOffsets::field("deps") })?,
+                macro_use: macro_use
+                    .try_slice(at, const { CrateRootRootOffsets::field("macro_use") })?,
+                macro_use_names: macro_use_names
+                    .try_slice(at, const { CrateRootRootOffsets::field("macro_use_names") })?,
+                macro_exports: macro_exports
+                    .try_slice(at, const { CrateRootRootOffsets::field("macro_exports") })?,
+                tools: tools.try_slice(at, const { CrateRootRootOffsets::field("tools") })?,
+                builtin_attrs: builtin_attrs
+                    .try_slice(at, const { CrateRootRootOffsets::field("builtin_attrs") })?,
+                features: features
+                    .try_slice(at, const { CrateRootRootOffsets::field("features") })?,
+                strings: text.try_slice(at, const { CrateRootRootOffsets::field("strings") })?,
+                edition: head.edition,
+                no_std: head.no_std,
+                no_core: head.no_core,
+                arbitrary_ints: head.arbitrary_ints,
+                recursion_limit: head.recursion_limit,
+            })
+        })
     }
 }
 
-impl<'alloc, 'a> CrateRootBuilder<'alloc, &'a str> {
-    /// The working form of a [`CrateRoot`] record, its names borrowed from the record, in
-    /// `alloc`.
-    pub fn from(view: &CrateRootView<'a>, alloc: Alloc<'alloc>) -> Self {
-        let mut out = CrateRootBuilder::new(view.head(), alloc);
+impl<'a> CrateRootBuilder<&'a str> {
+    /// The working form of a [`CrateRoot`] record, its names borrowed from the record.
+    pub fn from(view: &CrateRootView<'a>) -> Self {
+        let mut out = CrateRootBuilder::new(view.head());
         out.extern_prelude.extend(view.externs());
         out.deps.extend(view.deps());
         for (root, only) in view.macro_use_entries() {
@@ -463,7 +478,8 @@ impl<'a> CrateRootView<'a> {
                 && if row.all {
                     row.names.start == 0 && row.names.end == 0
                 } else {
-                    row.names.start <= row.names.end && wide(row.names.end) <= macro_use_names.len()
+                    row.names.start <= row.names.end
+                        && (row.names.end as usize) <= macro_use_names.len()
                 };
             if !valid {
                 return Err(FormatError::Invalid {
@@ -481,13 +497,19 @@ impl<'a> CrateRootView<'a> {
         for text in tools.iter().chain(builtin_attrs).chain(features) {
             check_text(strings, *text, text, buffer)?;
         }
-        check_increasing(externs, buffer, "extern prelude out of order or repeated", |row| text_of(strings, row.name))?;
-        check_increasing(deps, buffer, "dependencies out of order or repeated", |row| text_of(strings, row.name))?;
+        check_increasing(externs, buffer, "extern prelude out of order or repeated", |row| {
+            text_of(strings, row.name)
+        })?;
+        check_increasing(deps, buffer, "dependencies out of order or repeated", |row| {
+            text_of(strings, row.name)
+        })?;
         check_increasing(macro_exports, buffer, "macro exports out of order or repeated", |row| {
             (text_of(strings, row.name), row.key)
         })?;
         for names in [tools, builtin_attrs, features] {
-            check_increasing(names, buffer, "names out of order or repeated", |text| text_of(strings, *text))?;
+            check_increasing(names, buffer, "names out of order or repeated", |text| {
+                text_of(strings, *text)
+            })?;
         }
         Ok(CrateRootView { root, strings })
     }
@@ -518,11 +540,18 @@ impl<'a> CrateRootView<'a> {
 
     /// The extern prelude, by name.
     pub fn externs(&self) -> impl ExactSizeIterator<Item = (&'a str, ItemKey)> + 'a {
-        named_of(self.strings, blaze_format::field!(self.root, CrateRootRoot, externs).items().as_slice())
+        named_of(
+            self.strings,
+            blaze_format::field!(self.root, CrateRootRoot, externs).items().as_slice(),
+        )
     }
 
     fn dependency(strings: &'a str, row: &DepRow) -> Dep<&'a str> {
-        Dep { name: text_of(strings, row.name), krate: CrateItemKey(row.krate), root: ItemKey(row.root) }
+        Dep {
+            name: text_of(strings, row.name),
+            krate: CrateItemKey(row.krate),
+            root: ItemKey(row.root),
+        }
     }
 
     /// The dependency known by `name`, by one binary search.
@@ -542,54 +571,90 @@ impl<'a> CrateRootView<'a> {
 
     /// The `#[macro_use]` prelude's crates' root modules, in order.
     pub fn macro_use(&self) -> impl ExactSizeIterator<Item = ItemKey> + 'a {
-        blaze_format::field!(self.root, CrateRootRoot, macro_use).items().as_slice().iter().map(|row| ItemKey(row.root))
+        blaze_format::field!(self.root, CrateRootRoot, macro_use)
+            .items()
+            .as_slice()
+            .iter()
+            .map(|row| ItemKey(row.root))
     }
 
     /// The `#[macro_use]` prelude's entries in order: each crate's root module and optional
     /// selective allowlist (`None` = bare `#[macro_use]`, all exported macros).
-    pub fn macro_use_entries(&self) -> impl ExactSizeIterator<Item = (ItemKey, Option<NameListView<'a>>)> + 'a {
-        let (names, strings) = (blaze_format::field!(self.root, CrateRootRoot, macro_use_names).items().as_slice(), self.strings);
-        blaze_format::field!(self.root, CrateRootRoot, macro_use).items().as_slice().iter().map(move |row| {
-            let only = (!row.all).then(|| {
-                let slice = names.get(row.names.to_usize()).unwrap_or(&[]);
-                NameListView::new(slice, strings)
-            });
-            (ItemKey(row.root), only)
-        })
+    pub fn macro_use_entries(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (ItemKey, Option<NameListView<'a>>)> + 'a {
+        let (names, strings) = (
+            blaze_format::field!(self.root, CrateRootRoot, macro_use_names).items().as_slice(),
+            self.strings,
+        );
+        blaze_format::field!(self.root, CrateRootRoot, macro_use).items().as_slice().iter().map(
+            move |row| {
+                let only = (!row.all).then(|| {
+                    let slice = names.get(row.names.to_usize()).unwrap_or(&[]);
+                    NameListView::new(slice, strings)
+                });
+                (ItemKey(row.root), only)
+            },
+        )
     }
 
     /// The `#[macro_export]` macros written in source, by name.
-    pub fn macro_exports(&self) -> impl ExactSizeIterator<Item = (&'a str, ItemKey, MacroShapes)> + 'a {
+    pub fn macro_exports(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (&'a str, ItemKey, MacroShapes)> + 'a {
         let strings = self.strings;
-        blaze_format::field!(self.root, CrateRootRoot, macro_exports).items().as_slice().iter().map(move |row| (text_of(strings, row.name), ItemKey(row.key), row.shapes))
+        blaze_format::field!(self.root, CrateRootRoot, macro_exports)
+            .items()
+            .as_slice()
+            .iter()
+            .map(move |row| (text_of(strings, row.name), ItemKey(row.key), row.shapes))
     }
 
     /// The tool names, sorted.
     pub fn tools(&self) -> impl ExactSizeIterator<Item = &'a str> + 'a {
         let strings = self.strings;
-        blaze_format::field!(self.root, CrateRootRoot, tools).items().as_slice().iter().map(move |text| text_of(strings, *text))
+        blaze_format::field!(self.root, CrateRootRoot, tools)
+            .items()
+            .as_slice()
+            .iter()
+            .map(move |text| text_of(strings, *text))
     }
 
     /// The built-in attribute names, sorted.
     pub fn builtin_attrs(&self) -> impl ExactSizeIterator<Item = &'a str> + 'a {
         let strings = self.strings;
-        blaze_format::field!(self.root, CrateRootRoot, builtin_attrs).items().as_slice().iter().map(move |text| text_of(strings, *text))
+        blaze_format::field!(self.root, CrateRootRoot, builtin_attrs)
+            .items()
+            .as_slice()
+            .iter()
+            .map(move |text| text_of(strings, *text))
     }
 
     /// The language features the root turns on, sorted.
     pub fn features(&self) -> impl ExactSizeIterator<Item = &'a str> + 'a {
         let strings = self.strings;
-        blaze_format::field!(self.root, CrateRootRoot, features).items().as_slice().iter().map(move |text| text_of(strings, *text))
+        blaze_format::field!(self.root, CrateRootRoot, features)
+            .items()
+            .as_slice()
+            .iter()
+            .map(move |text| text_of(strings, *text))
     }
 
     /// Whether the root turns on the language feature `name` (`#![feature(name)]`), by one
     /// binary search.
     pub fn has_feature(&self, name: &str) -> bool {
         let strings = self.strings;
-        blaze_format::field!(self.root, CrateRootRoot, features).items().as_slice().binary_search_by(|text| text_of(strings, *text).cmp(name)).is_ok()
+        blaze_format::field!(self.root, CrateRootRoot, features)
+            .items()
+            .as_slice()
+            .binary_search_by(|text| text_of(strings, *text).cmp(name))
+            .is_ok()
     }
 }
 
-fn named_of<'a>(strings: &'a str, rows: &'a [NamedKeyRow]) -> impl ExactSizeIterator<Item = (&'a str, ItemKey)> + 'a {
+fn named_of<'a>(
+    strings: &'a str,
+    rows: &'a [NamedKeyRow],
+) -> impl ExactSizeIterator<Item = (&'a str, ItemKey)> + 'a {
     rows.iter().map(move |row| (text_of(strings, row.name), ItemKey(row.key)))
 }

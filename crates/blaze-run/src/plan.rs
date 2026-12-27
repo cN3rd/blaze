@@ -25,13 +25,14 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use hashbrown::hash_map::Entry;
-use blaze_own::Alloc;
-use alloc::collections::BTreeSet;
-use blaze_own::cap::Heap4;
+
+use alloc::collections::{BTreeSet, BinaryHeap};
 
 use crate::guarded::GuardedVec;
 use crate::postings::{Ask, Postings};
-use crate::{Nanos, TestId, UnifiedDispatch, UnifiedSimEvidence, UnifiedSimRejection, UnifiedSimRun};
+use crate::{
+    Nanos, TestId, UnifiedDispatch, UnifiedSimEvidence, UnifiedSimRejection, UnifiedSimRun,
+};
 
 /// Where a result is filed: H(test id, asks, answers), computed by the driver.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -144,11 +145,15 @@ impl KeptRows for [UnifiedKept] {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Last {
     /// A kept pass, filed at this address.
-    Passed { address: Address },
+    Passed {
+        address: Address,
+    },
     /// A kept pass at this address, one of whose asks moved in a request that did not ask the
     /// test (filtered, ignored, a bench): every row of a head is valid at the head's state, so
     /// this one is looked up before it is used again ([`Effect::Unsettle`]).
-    Unsettled { address: Address },
+    Unsettled {
+        address: Address,
+    },
     Failed,
     NotKept(NotKept),
 }
@@ -229,7 +234,8 @@ impl Config<'_> {
             Filter::Substring(text) => path.contains(text),
             Filter::Exact(text) => path == text,
         };
-        named && (self.ignored != Ignored::Only || ignored)
+        named
+            && (self.ignored != Ignored::Only || ignored)
             && !self.skip.iter().any(|text| path.contains(*text))
     }
 }
@@ -243,7 +249,9 @@ pub enum Missed {
     LastFailed,
     LastNotKept(NotKept),
     /// This ask moved and no pass was filed at the address its asks answer now.
-    Moved { ask: Ask },
+    Moved {
+        ask: Ask,
+    },
     /// Its row was unsettled by an earlier request and no pass was filed at the address its
     /// asks answer now.
     Unsettled,
@@ -293,12 +301,18 @@ pub enum Failure {
     DidNotPanic,
     /// `should_panic(expected = ..)`, and the message does not hold the text.
     PanicTextMissing,
-    Signal { number: i32 },
+    Signal {
+        number: i32,
+    },
     Refused,
     /// Past its deadline: killed this long after its start.
-    TimedOut { after: Nanos },
+    TimedOut {
+        after: Nanos,
+    },
     /// It exited with this code and no whole report ([`Exit::NoReport`]).
-    NoReport { code: i32 },
+    NoReport {
+        code: i32,
+    },
 }
 
 /// A test's outcome in this request.
@@ -306,8 +320,14 @@ pub enum Failure {
 pub enum Outcome {
     /// A kept pass stands; nothing ran.
     Cached(Basis),
-    Passed { ran: Missed, kept: Result<(), NotKept> },
-    Failed { ran: Missed, why: Failure },
+    Passed {
+        ran: Missed,
+        kept: Result<(), NotKept>,
+    },
+    Failed {
+        ran: Missed,
+        why: Failure,
+    },
     /// `#[ignore]`, not run.
     Ignored,
     /// `#[bench]`, not run.
@@ -357,12 +377,30 @@ impl fmt::Display for PlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             PlanError::NoWidth => write!(f, "a test plan of width 0 would start nothing (rule 18)"),
-            PlanError::TwoAsked { test } => write!(f, "test {} is asked twice", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
-            PlanError::HeadOrder { row } => write!(f, "the suite head's row {row} is not after the row before it"),
-            PlanError::NotLooking { test } => write!(f, "an answer for test {}, which waits for none", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
-            PlanError::NotRunning { test } => write!(f, "an end for test {}, which is not running", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
+            PlanError::TwoAsked { test } => write!(
+                f,
+                "test {} is asked twice",
+                const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)
+            ),
+            PlanError::HeadOrder { row } => {
+                write!(f, "the suite head's row {row} is not after the row before it")
+            }
+            PlanError::NotLooking { test } => write!(
+                f,
+                "an answer for test {}, which waits for none",
+                const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)
+            ),
+            PlanError::NotRunning { test } => write!(
+                f,
+                "an end for test {}, which is not running",
+                const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)
+            ),
             PlanError::KilledUnasked { test } => {
-                write!(f, "test {} ended killed, but its deadline had not passed (rule 18: only the plan kills)", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
+                write!(
+                    f,
+                    "test {} ended killed, but its deadline had not passed (rule 18: only the plan kills)",
+                    const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                )
             }
             PlanError::Decided => write!(f, "a test plan decides once"),
         }
@@ -389,11 +427,19 @@ pub(crate) enum Plant {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {
     /// Waiting for [`Plan::looked`]; `missed` is why it runs if nothing is found.
-    Looking { missed: Missed },
+    Looking {
+        missed: Missed,
+    },
     Queued,
-    Running { started: Nanos, deadline: Nanos, run_seq: u64 },
+    Running {
+        started: Nanos,
+        deadline: Nanos,
+        run_seq: u64,
+    },
     /// Killed past its deadline; its end is awaited.
-    Killing { after: Nanos },
+    Killing {
+        after: Nanos,
+    },
     Done,
 }
 
@@ -421,18 +467,17 @@ impl Row<'_> {
 static NEXT_PLAN_ID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
 
 /// One request's tests. See the module's documentation.
-pub struct Plan<'a, 'r> {
-    alloc: Alloc<'a>,
+pub struct Plan<'r> {
     plan_id: u64,
     config: Config<'r>,
     /// The tests that passed the filter, in the order asked; `by_test` indexes them by id.
     rows: GuardedVec<Row<'r>>,
-    by_test: Map<TestId, usize, FixedState, Alloc<'a>>,
+    by_test: Map<TestId, usize, FixedState>,
     /// Rows waiting to start, longest estimated duration first.
     /// Equal-priority ties (notably cold runs where every test has `priority == u64::MAX`) break by
     /// `asked` order so tests from the same suite stay grouped instead of scattering randomly by
     /// `TestId` hash across all suites at once.
-    queue: Heap4<(Reverse<u64>, usize)>,
+    queue: BinaryHeap<(Reverse<u64>, usize)>,
     /// Outstanding Look effects. Queued rows are counted by the heap itself.
     looking: usize,
     /// Only Running rows have a deadline. Killing rows still occupy width until reaped.
@@ -447,18 +492,17 @@ pub struct Plan<'a, 'r> {
     pub(crate) plant: Plant,
 }
 
-impl<'a, 'r> Plan<'a, 'r> {
-    pub fn new(config: Config<'r>, alloc: Alloc<'a>) -> Result<Plan<'a, 'r>, PlanError> {
+impl<'r> Plan<'r> {
+    pub fn new(config: Config<'r>) -> Result<Plan<'r>, PlanError> {
         if config.width == 0 {
             return Err(PlanError::NoWidth);
         }
         Ok(Plan {
-            alloc,
             plan_id: NEXT_PLAN_ID.fetch_add(1, core::sync::atomic::Ordering::Relaxed),
             config,
-            rows: GuardedVec::new_in(alloc),
-            by_test: Map::with_hasher_in(FixedState::default(), alloc),
-            queue: Heap4::new(),
+            rows: GuardedVec::new(),
+            by_test: Map::with_hasher(FixedState::default()),
+            queue: BinaryHeap::new(),
             looking: 0,
             deadlines: BTreeSet::new(),
             running: 0,
@@ -533,14 +577,15 @@ impl<'a, 'r> Plan<'a, 'r> {
             }
         }
         // Expand each changed ask once, keeping only the least one per affected test for Missed.
-        let alloc = self.alloc;
-        let mut candidates = Map::with_hasher_in(FixedState::default(), alloc);
+
+        let mut candidates = Map::with_hasher(FixedState::default());
         #[cfg(test)]
-        let looked_up = if self.plant == Plant::FirstMovedOnly { moved.len().min(1) } else { moved.len() };
+        let looked_up =
+            if self.plant == Plant::FirstMovedOnly { moved.len().min(1) } else { moved.len() };
         #[cfg(not(test))]
         let looked_up = moved.len();
         if !postings.is_empty() {
-            let mut seen = Set::with_hasher_in(FixedState::default(), alloc);
+            let mut seen = Set::with_hasher(FixedState::default());
             for &ask in moved.iter().take(looked_up) {
                 if seen.insert(ask) {
                     postings.for_each_test(ask, |test| {
@@ -565,19 +610,26 @@ impl<'a, 'r> Plan<'a, 'r> {
                     continue;
                 }
             }
-            let (head, kept_dispatch) = match kept.binary_search_by(|row| split(row).0.test.cmp(&one.test)) {
-                Ok(row) => {
-                    let (record, dispatch) = split(kept.get(row).ok_or(PlanError::HeadOrder { row })?);
-                    (Some(record), dispatch)
-                }
-                Err(_) => (None, None),
-            };
+            let (head, kept_dispatch) =
+                match kept.binary_search_by(|row| split(row).0.test.cmp(&one.test)) {
+                    Ok(row) => {
+                        let (record, dispatch) =
+                            split(kept.get(row).ok_or(PlanError::HeadOrder { row })?);
+                        (Some(record), dispatch)
+                    }
+                    Err(_) => (None, None),
+                };
             // A kept pass of a test not decided here, whose asks moved, is unsettled so the head
             // stays valid at the new state.
-            let unsettle = matches!((head, candidate), (Some(Kept { last: Last::Passed { .. }, .. }), Some(_)));
-            let head = head.filter(|_| !matches!(
-                (asked_dispatch, kept_dispatch), (Some(a), Some(b)) if a != b
-            ));
+            let unsettle = matches!(
+                (head, candidate),
+                (Some(Kept { last: Last::Passed { .. }, .. }), Some(_))
+            );
+            let head = head.filter(|_| {
+                !matches!(
+                    (asked_dispatch, kept_dispatch), (Some(a), Some(b)) if a != b
+                )
+            });
             if !selected {
                 if unsettle {
                     out.extend([Effect::Unsettle { test: one.test }]);
@@ -593,10 +645,18 @@ impl<'a, 'r> Plan<'a, 'r> {
             }
             let priority = head.map_or(u64::MAX, |row| row.micros);
             self.rows.push(Row {
-                test: one.test, dispatch: asked_dispatch, should_panic: one.should_panic,
-                sim_rejection: None, missed: Missed::NoRecord, priority, state: State::Done,
+                test: one.test,
+                dispatch: asked_dispatch,
+                should_panic: one.should_panic,
+                sim_rejection: None,
+                missed: Missed::NoRecord,
+                priority,
+                state: State::Done,
             });
-            let not_run = match (!self.config.allows_bench(one.bench), one.ignore.is_some() && self.config.ignored == Ignored::Skip) {
+            let not_run = match (
+                !self.config.allows_bench(one.bench),
+                one.ignore.is_some() && self.config.ignored == Ignored::Skip,
+            ) {
                 (true, _) => Some(Outcome::Bench),
                 (false, true) => Some(Outcome::Ignored),
                 (false, false) => None,
@@ -617,14 +677,26 @@ impl<'a, 'r> Plan<'a, 'r> {
                 (Err(missed), _) => self.enqueue(at, one.test, missed)?,
                 #[cfg(test)]
                 (Ok(Last::Failed), _) if self.plant == Plant::KeepFailures => {
-                    out.extend([Effect::Report { test: one.test, outcome: Outcome::Cached(Basis::Unchanged) }]);
+                    out.extend([Effect::Report {
+                        test: one.test,
+                        outcome: Outcome::Cached(Basis::Unchanged),
+                    }]);
                 }
                 (Ok(Last::Failed), _) => self.enqueue(at, one.test, Missed::LastFailed)?,
-                (Ok(Last::NotKept(why)), _) => self.enqueue(at, one.test, Missed::LastNotKept(why))?,
-                (Ok(Last::Passed { .. }), Some(ask)) => self.look(at, one.test, Missed::Moved { ask }, out)?,
-                (Ok(Last::Unsettled { .. }), _) => self.look(at, one.test, Missed::Unsettled, out)?,
+                (Ok(Last::NotKept(why)), _) => {
+                    self.enqueue(at, one.test, Missed::LastNotKept(why))?
+                }
+                (Ok(Last::Passed { .. }), Some(ask)) => {
+                    self.look(at, one.test, Missed::Moved { ask }, out)?
+                }
+                (Ok(Last::Unsettled { .. }), _) => {
+                    self.look(at, one.test, Missed::Unsettled, out)?
+                }
                 (Ok(Last::Passed { .. }), None) => {
-                    out.extend([Effect::Report { test: one.test, outcome: Outcome::Cached(Basis::Unchanged) }]);
+                    out.extend([Effect::Report {
+                        test: one.test,
+                        outcome: Outcome::Cached(Basis::Unchanged),
+                    }]);
                 }
             }
         }
@@ -650,7 +722,13 @@ impl<'a, 'r> Plan<'a, 'r> {
         self.config.allows_bench(asked.bench) && self.lets_through(&asked)
     }
 
-    fn look(&mut self, at: usize, test: TestId, missed: Missed, out: &mut impl Extend<Effect>) -> Result<(), PlanError> {
+    fn look(
+        &mut self,
+        at: usize,
+        test: TestId,
+        missed: Missed,
+        out: &mut impl Extend<Effect>,
+    ) -> Result<(), PlanError> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotLooking { test })?;
         row.state = State::Looking { missed };
         self.looking += 1;
@@ -663,7 +741,7 @@ impl<'a, 'r> Plan<'a, 'r> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotRunning { test })?;
         row.missed = missed;
         row.state = State::Queued;
-        self.queue.push((Reverse(row.priority), at), self.alloc);
+        self.queue.push((Reverse(row.priority), at));
         Ok(())
     }
 
@@ -743,7 +821,13 @@ impl<'a, 'r> Plan<'a, 'r> {
 
     /// The answer to [`Effect::Look`]: whether a pass is filed at the address the test's last
     /// asks answer now. Unified rows require dispatch validation via [`Self::looked_unified`].
-    pub fn looked(&mut self, test: TestId, found: bool, now: Nanos, out: &mut impl Extend<Effect>) -> Result<(), PlanError> {
+    pub fn looked(
+        &mut self,
+        test: TestId,
+        found: bool,
+        now: Nanos,
+        out: &mut impl Extend<Effect>,
+    ) -> Result<(), PlanError> {
         let Some(at) = self.row_of(test) else { return Err(PlanError::NotLooking { test }) };
         let row = self.rows.get(at).ok_or(PlanError::NotLooking { test })?;
         let accepted = found && row.dispatch.is_none();
@@ -759,7 +843,9 @@ impl<'a, 'r> Plan<'a, 'r> {
         out: &mut impl Extend<Effect>,
     ) -> Result<(), PlanError> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotLooking { test })?;
-        let State::Looking { missed } = row.state else { return Err(PlanError::NotLooking { test }) };
+        let State::Looking { missed } = row.state else {
+            return Err(PlanError::NotLooking { test });
+        };
         self.looking -= 1;
         if accepted {
             row.state = State::Done;
@@ -775,7 +861,13 @@ impl<'a, 'r> Plan<'a, 'r> {
     }
 
     /// End without sweep evidence. A required sweep needs [`Self::ended_unified`] to pass.
-    pub fn ended(&mut self, test: TestId, ran: Ran<'_>, now: Nanos, out: &mut impl Extend<Effect>) -> Result<(), PlanError> {
+    pub fn ended(
+        &mut self,
+        test: TestId,
+        ran: Ran<'_>,
+        now: Nanos,
+        out: &mut impl Extend<Effect>,
+    ) -> Result<(), PlanError> {
         self.ended_unified(test, ran, None, now, out)
     }
 
@@ -803,7 +895,9 @@ impl<'a, 'r> Plan<'a, 'r> {
                         Failure::NoReport { code: 0 }
                     })
             }),
-            (State::Looking { .. } | State::Queued | State::Done, _) => return Err(PlanError::NotRunning { test }),
+            (State::Looking { .. } | State::Queued | State::Done, _) => {
+                return Err(PlanError::NotRunning { test });
+            }
         };
         row.priority = ran.micros;
         let missed = row.missed;
@@ -829,7 +923,12 @@ impl<'a, 'r> Plan<'a, 'r> {
     /// code for the test's body yet, no runner on this host). Nothing ran, so nothing is judged,
     /// reported or filed here: the caller reports it as not run, and it is never a pass. Its slot
     /// is freed and the next queued run starts.
-    pub fn not_run(&mut self, test: TestId, now: Nanos, out: &mut impl Extend<Effect>) -> Result<(), PlanError> {
+    pub fn not_run(
+        &mut self,
+        test: TestId,
+        now: Nanos,
+        out: &mut impl Extend<Effect>,
+    ) -> Result<(), PlanError> {
         let Some(at) = self.row_of(test) else { return Err(PlanError::NotRunning { test }) };
         self.release(at, test)?;
         self.pump(now, |effect| out.extend([effect]));
@@ -844,7 +943,9 @@ impl<'a, 'r> Plan<'a, 'r> {
                 self.deadlines.remove(&(deadline, at));
             }
             State::Killing { .. } => {}
-            State::Looking { .. } | State::Queued | State::Done => return Err(PlanError::NotRunning { test }),
+            State::Looking { .. } | State::Queued | State::Done => {
+                return Err(PlanError::NotRunning { test });
+            }
         }
         row.state = State::Done;
         self.running -= 1;
@@ -858,7 +959,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             return;
         }
         // A late tick can cover several start times. Emit in asked order across all of them.
-        let mut due = GuardedVec::new_in(self.alloc);
+        let mut due = GuardedVec::new();
         while let Some(&(deadline, at)) = self.deadlines.first() {
             if deadline > now {
                 break;
@@ -907,37 +1008,55 @@ impl<'a, 'r> Plan<'a, 'r> {
 #[cfg(test)]
 #[test]
 fn duplicate_moves_issue_one_lookup_and_completion_never_needs_the_rows() {
-    use crate::test_support::must_ok;
     use crate::postings::{FnName, ReadName, encode};
+    use crate::test_support::must_ok;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let config = Config {
-        width: 1, deadline: Nanos(100), run_all: false, ignored: Ignored::Skip, benches: false,
-        filter: Filter::All, skip: &[], fail_fast: FailFast::Off,
+        width: 1,
+        deadline: Nanos(100),
+        run_all: false,
+        ignored: Ignored::Skip,
+        benches: false,
+        filter: Filter::All,
+        skip: &[],
+        fail_fast: FailFast::Off,
     };
     let test = TestId([1; 32]);
-    let asked = [Asked { test, path: "t", ignore: None, should_panic: ShouldPanic::No, bench: false }];
+    let asked =
+        [Asked { test, path: "t", ignore: None, should_panic: ShouldPanic::No, bench: false }];
     let kept = [Kept { test, last: Last::Passed { address: Address([2; 32]) }, micros: 1 }];
     let least = Ask::Fn(FnName([3; 32]));
     let other = Ask::Read(ReadName([4; 32]));
-    let bytes = must_ok(encode(&[(least, test), (other, test)], alloc), "encode postings");
+    let bytes = must_ok(encode(&[(least, test), (other, test)]), "encode postings");
     let postings = must_ok(Postings::open(bytes.as_slice()), "open postings");
-    let mut plan = must_ok(Plan::new(config, alloc), "plan");
-    let mut out = GuardedVec::new_in(alloc);
-    must_ok(plan.decide(&asked, &kept, &[other, other, least, other], &postings, Nanos(0), &mut out), "decide");
+    let mut plan = must_ok(Plan::new(config), "plan");
+    let mut out = GuardedVec::new();
+    must_ok(
+        plan.decide(&asked, &kept, &[other, other, least, other], &postings, Nanos(0), &mut out),
+        "decide",
+    );
     assert_eq!(out.as_slice(), &[Effect::Look { test }]);
 
     // An all-rows scan would incorrectly report completion on this empty slice.
-    let rows = core::mem::replace(&mut plan.rows, GuardedVec::new_in(alloc));
+    let rows = core::mem::replace(&mut plan.rows, GuardedVec::new());
     assert!(!plan.done());
     plan.rows = rows;
     must_ok(plan.looked(test, false, Nanos(0), &mut out), "miss");
     out.clear();
-    must_ok(plan.ended(test, Ran { exit: Exit::Returned, keep: Ok(()), micros: 1 }, Nanos(1), &mut out), "end");
-    assert_eq!(out.as_slice(), &[
-        Effect::File { test },
-        Effect::Report { test, outcome: Outcome::Passed { ran: Missed::Moved { ask: least }, kept: Ok(()) } },
-    ]);
+    must_ok(
+        plan.ended(test, Ran { exit: Exit::Returned, keep: Ok(()), micros: 1 }, Nanos(1), &mut out),
+        "end",
+    );
+    assert_eq!(
+        out.as_slice(),
+        &[
+            Effect::File { test },
+            Effect::Report {
+                test,
+                outcome: Outcome::Passed { ran: Missed::Moved { ask: least }, kept: Ok(()) }
+            },
+        ]
+    );
     assert!(plan.done());
 }
 

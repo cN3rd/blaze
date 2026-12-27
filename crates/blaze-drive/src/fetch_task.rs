@@ -21,54 +21,55 @@
 //! - **Without the network** (blaze-cli built without `fetch`), a unit whose record the store
 //!   lacks is answered by [`cannot_fetch`]'s finding.
 
+use alloc::string::String;
+use alloc::vec::Vec;
+use blaze_fetch::Failed;
 use blaze_fetch::fetch::{Outcome, Why};
 use blaze_fetch::plan::Unit;
-use blaze_fetch::Failed;
 use blaze_id::ContentId;
-use blaze_own::Alloc;
-use alloc::vec::Vec;
-use blaze_text::Writes as _;
+use core::fmt::Write as _;
 
 use crate::key::{Kind, Name};
 
 /// The `Fetch` name of `unit`: its subject is the unit's record key.
-pub fn name(unit: &Unit<'_, '_>) -> Name {
+pub fn name(unit: &Unit<'_>) -> Name {
     Name::new(Kind::Fetch, source(unit))
 }
 
 /// The task's source, known before the work: the unit's record key (rule 65). A record valid by
 /// it is the unit's sources as the entry pins them.
-pub fn source(unit: &Unit<'_, '_>) -> ContentId {
+pub fn source(unit: &Unit<'_>) -> ContentId {
     unit.key()
 }
 
 /// The plan's units by key, made once a command ([`index`]), so each `Fetch` task finds its
 /// unit in `log n`.
-pub type Index<'a> = Vec<(ContentId, u32)>;
+pub type Index = Vec<(ContentId, u32)>;
 
 /// `units`' keys, sorted, each with its unit.
 ///
 /// A refused plan exposes no keys, so the driver refuses every lookup.
 /// Use [`try_index`] to distinguish a refusal from an empty plan.
-pub fn index<'a>(units: &[Unit<'_, '_>], alloc: Alloc<'a>) -> Index<'a> {
-    match try_index(units, alloc) {
+pub fn index(units: &[Unit<'_>]) -> Index {
+    match try_index(units) {
         Ok(index) => index,
         Err(IndexError::TooManyUnits(_) | IndexError::Alloc(_)) => Vec::new(),
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexError {
     TooManyUnits(usize),
-    Alloc(blaze_own::AllocFailure),
+    Alloc(alloc::string::String),
 }
 
 /// Check every position fits a fetch machine unit ID before allocating.
-pub fn try_index<'a>(units: &[Unit<'_, '_>], alloc: Alloc<'a>) -> Result<Index<'a>, IndexError> {
+pub fn try_index(units: &[Unit<'_>]) -> Result<Index, IndexError> {
     if u32::try_from(units.len().saturating_sub(1)).is_err() {
         return Err(IndexError::TooManyUnits(units.len()));
     }
-    let mut index = Vec::try_with_capacity(units.len()).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Alloc)?;
+    let mut index = Vec::new();
+    index.try_reserve(units.len()).map_err(|e| IndexError::Alloc(alloc::format!("{e}")))?;
     for (at, unit) in (0..=u32::MAX).zip(units.iter()) {
         index.push((unit.key(), at));
     }
@@ -89,7 +90,7 @@ pub fn unit_of(index: &[(ContentId, u32)], name: Name) -> Option<u32> {
 
 /// What a `Fetch` task made of its unit's outcome.
 #[derive(Debug)]
-pub enum Made<'a> {
+pub enum Made {
     /// The store holds the unit's record. `out` is the digest a reader records: the key.
     /// `down` is the bytes downloaded for it now (0 when it was present).
     Held { out: ContentId, down: u64 },
@@ -99,14 +100,15 @@ pub enum Made<'a> {
 
 /// The task's answer for `unit` once the machine gave it `outcome`; `None` while it is
 /// [`Outcome::Pending`].
-pub fn made<'a>(unit: &Unit<'_, '_>, outcome: &Outcome, alloc: Alloc<'a>) -> Option<Made<'a>> {
+pub fn made(unit: &Unit<'_>, outcome: &Outcome) -> Option<Made> {
     match outcome {
         Outcome::Pending => None,
         Outcome::Present => Some(Made::Held { out: source(unit), down: 0 }),
         Outcome::Fetched { down, .. } => Some(Made::Held { out: source(unit), down: *down }),
         Outcome::Failed(why) => {
             let mut message = String::new();
-            message.str("its sources were not fetched: ").show(&Failed { unit, why });
+            write!(message, "its sources were not fetched: {}", Failed { unit, why })
+                .expect("writing to String");
             Some(Made::Failed { message, lasting: lasting(unit, why) })
         }
     }
@@ -115,34 +117,33 @@ pub fn made<'a>(unit: &Unit<'_, '_>, outcome: &Outcome, alloc: Alloc<'a>) -> Opt
 /// Only crate unpacking runs on bytes verified against the lock's digest under the tool's
 /// fixed limits. A git commit's fetch is the `git` CLI's and may succeed on the next try.
 /// A mismatched or oversized response can change on the next request to the same URL.
-fn lasting(unit: &Unit<'_, '_>, why: &Why) -> bool {
+fn lasting(unit: &Unit<'_>, why: &Why) -> bool {
     match why {
         Why::Unpack(error) => matches!(unit, Unit::Crate { .. }) && !error.is_alloc(),
-        Why::Mismatch { .. } | Why::TooBig { .. } | Why::Status { .. } | Why::Net { .. } | Why::Store(_) => false,
+        Why::Mismatch { .. }
+        | Why::TooBig { .. }
+        | Why::Status { .. }
+        | Why::Net { .. }
+        | Why::Store(_) => false,
     }
 }
 
 /// The finding of a build that cannot fetch (blaze-cli without its `fetch` feature) for `unit`,
 /// whose record the store lacks. Not lasting: a build with the feature fetches it.
-pub fn cannot_fetch<'a>(unit: &Unit<'_, '_>, alloc: Alloc<'a>) -> Result<Made<'a>, blaze_own::AllocFailure> {
-    let suffix = ": its sources are not in the store, and this build cannot fetch (built without `fetch`)";
-    let mut count = blaze_text::Count::new();
-    count.show(unit).str(suffix);
-    let mut message = String::try_with_capacity(count.bytes)?;
-    message.show(unit);
-    message.try_push_str(suffix)?;
-    Ok(Made::Failed { message, lasting: false })
+pub fn cannot_fetch(unit: &Unit<'_>) -> Made {
+    let suffix =
+        ": its sources are not in the store, and this build cannot fetch (built without `fetch`)";
+    Made::Failed { message: alloc::format!("{unit}{suffix}"), lasting: false }
 }
 
 #[cfg(test)]
 mod tests {
+    use alloc::string::String;
+    use blaze_fetch::Oid;
+    use blaze_fetch::UnpackError;
     use blaze_fetch::fetch::{NetFailure, Outcome, Why};
     use blaze_fetch::plan::Unit;
-    use blaze_fetch::UnpackError;
-    use blaze_fetch::Oid;
     use blaze_manifest::lock::LockId;
-    use blaze_own::AllocFailure;
-    use blaze_text::Writes as _;
 
     use super::{Made, index, made, name, unit_of};
     use crate::key::{Kind, Name};
@@ -152,39 +153,59 @@ mod tests {
     /// finding naming the unit, lasting only when the bytes are at fault.
     #[test]
     fn a_fetch_name_is_its_units_and_its_reader_sees_the_key_however_it_came() {
-        let alloc = blaze_own::testing::heap().alloc();
         let version = |text: &str| {
             let mut out = String::new();
-            out.str(text);
+            out.push_str(text);
             out
         };
         let units = [
-            Unit::Crate { package: LockId(0), name: "serde", version: version("1.0.0"), sha256: [1; 32] },
-            Unit::Crate { package: LockId(1), name: "serde", version: version("1.0.1"), sha256: [1; 32] },
+            Unit::Crate {
+                package: LockId(0),
+                name: "serde",
+                version: version("1.0.0"),
+                sha256: [1; 32],
+            },
+            Unit::Crate {
+                package: LockId(1),
+                name: "serde",
+                version: version("1.0.1"),
+                sha256: [1; 32],
+            },
             Unit::Git { repo: "https://example.test/a.git", commit: Oid([2; 20]), packages: 3 },
         ];
-        let index = index(&units, alloc);
-        assert!(matches!(super::cannot_fetch(&units[0], alloc), Ok(Made::Failed { lasting: false, .. })));
+        let index = index(&units);
+        assert!(matches!(
+            super::cannot_fetch(&units[0]),
+            Made::Failed { message, lasting: false }
+                if message.contains("crate serde 1.0.0") && message.contains("cannot fetch")
+        ));
         assert_eq!(unit_of(&[], name(&units[0])), None);
         for (at, unit) in units.iter().enumerate() {
-            assert_eq!(unit_of(&index, name(unit)), Some(crate::ok(u32::try_from(at))), "unit {at}");
+            assert_eq!(
+                unit_of(&index, name(unit)),
+                Some(crate::ok(u32::try_from(at))),
+                "unit {at}"
+            );
         }
         assert_eq!(unit_of(&index, Name::new(Kind::Units, units[0].key())), None);
         assert_eq!(unit_of(&index, Name::new(Kind::Fetch, Name::units().subject)), None);
         let key = units[0].key();
         assert_eq!(unit_of(&[(key, 1), (key, 3)], name(&units[0])), Some(1));
 
-        let out = |made: Option<Made<'_>>| match made {
+        let out = |made: Option<Made>| match made {
             Some(Made::Held { out, .. }) => out,
             Some(Made::Failed { message, .. }) => panic!("expected held, got {}", message.as_str()),
             None => panic!("expected held, still pending"),
         };
         let fetched = Outcome::Fetched { down: 10, files: 2, bytes: 30 };
-        assert_eq!(out(made(&units[0], &Outcome::Present, alloc)), out(made(&units[0], &fetched, alloc)));
-        assert_ne!(out(made(&units[0], &Outcome::Present, alloc)), out(made(&units[1], &Outcome::Present, alloc)));
-        assert!(made(&units[0], &Outcome::Pending, alloc).is_none());
+        assert_eq!(out(made(&units[0], &Outcome::Present)), out(made(&units[0], &fetched)));
+        assert_ne!(
+            out(made(&units[0], &Outcome::Present)),
+            out(made(&units[1], &Outcome::Present))
+        );
+        assert!(made(&units[0], &Outcome::Pending).is_none());
 
-        let failed = |why: Why| match made(&units[1], &Outcome::Failed(why), alloc) {
+        let failed = |why: Why| match made(&units[1], &Outcome::Failed(why)) {
             Some(Made::Failed { message, lasting }) => {
                 assert!(message.as_str().contains("crate serde 1.0.1"), "{}", message.as_str());
                 lasting
@@ -194,10 +215,6 @@ mod tests {
         };
         assert!(!failed(Why::Mismatch { want: [1; 32], got: [3; 32] }));
         assert!(!failed(Why::TooBig { most: 16, got: 17 }));
-        assert!(!failed(Why::Unpack(UnpackError::Alloc(AllocFailure::Refused {
-            what: "archive",
-            layout: core::alloc::Layout::new::<u8>(),
-        }))));
         assert!(failed(Why::Unpack(UnpackError::AfterGzip { extra: 1 })));
         assert!(!failed(Why::Net { failure: NetFailure::Reset }));
         assert!(!failed(Why::Status { status: 503 }));

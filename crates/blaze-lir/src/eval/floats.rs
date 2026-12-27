@@ -12,8 +12,12 @@ use super::{
 use crate::{
     Flags, Op, Ty, Value,
     arith::{
-        FloatOp, float_op, mask, wide_value,
-        float::{Format, float_bin, float_cmp, float_convert, float_ternary, float_to_int, float_unary, int_to_float},
+        FloatOp,
+        float::{
+            Format, float_bin, float_cmp, float_convert, float_ternary, float_to_int, float_unary,
+            int_to_float,
+        },
+        float_op, mask, wide_value,
     },
 };
 
@@ -37,17 +41,25 @@ pub fn agree(ty: Ty, ptr_bits: u32, reference: Val, other: Val) -> bool {
     })
 }
 
-impl<A: Allocator + Clone> Run<'_, '_, A> {
+impl<A: Allocator + Clone> Run<'_, A> {
     /// A scalar float operand: its bits and its type.
     fn floats(&self, inst: usize, op: Op, value: Value) -> Result<(u128, Ty), EvalError> {
         let ty = self.view.ty(value);
         if !ty.is_scalar() || ty.elem().float_format().is_none() {
-            return Err(EvalError::Unsupported { inst, op, what: "an operand that is not a scalar float" });
+            return Err(EvalError::Unsupported {
+                inst,
+                op,
+                what: "an operand that is not a scalar float",
+            });
         }
         match self.get(inst, value)? {
             Val::Int(bits) => Ok((bits, ty)),
             Val::Ptr { .. } | Val::Pair(..) | Val::Tuple { .. } | Val::Uninit => {
-                Err(EvalError::Unsupported { inst, op, what: "a float operand that holds no float" })
+                Err(EvalError::Unsupported {
+                    inst,
+                    op,
+                    what: "a float operand that holds no float",
+                })
             }
         }
     }
@@ -66,7 +78,8 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             FloatOp::Fconst => u128::from(o.imm()) & mask(ty.bits(ptr_bits)),
             FloatOp::FconstWide => wide_value(o.constant(), ty.bits(ptr_bits)),
             FloatOp::Binary(_) => {
-                let ((a, from), (b, _)) = (self.floats(inst, op, o.value())?, self.floats(inst, op, o.value())?);
+                let ((a, from), (b, _)) =
+                    (self.floats(inst, op, o.value())?, self.floats(inst, op, o.value())?);
                 float_bin(op, from, a, b).map_err(refuse)?
             }
             FloatOp::Unary(_) => {
@@ -75,12 +88,14 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             }
             FloatOp::Fma | FloatOp::Fmuladd => {
                 let (a, from) = self.floats(inst, op, o.value())?;
-                let ((b, _), (c, _)) = (self.floats(inst, op, o.value())?, self.floats(inst, op, o.value())?);
+                let ((b, _), (c, _)) =
+                    (self.floats(inst, op, o.value())?, self.floats(inst, op, o.value())?);
                 float_ternary(op, from, a, b, c).map_err(refuse)?
             }
             FloatOp::Fcmp => {
                 let cond = o.float_cond();
-                let ((a, from), (b, _)) = (self.floats(inst, op, o.value())?, self.floats(inst, op, o.value())?);
+                let ((a, from), (b, _)) =
+                    (self.floats(inst, op, o.value())?, self.floats(inst, op, o.value())?);
                 u128::from(float_cmp(cond, from, a, b).map_err(refuse)?)
             }
             FloatOp::Fpext | FloatOp::Fptrunc => {

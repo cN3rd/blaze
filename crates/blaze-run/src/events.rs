@@ -13,10 +13,7 @@
 use core::fmt;
 use core::mem::offset_of;
 
-use blaze_format::{FormatError, Record, Slice, WriteBuffer, Writer, WriterIn, WriterOpts, open, record};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::blaze_int::{idx, Cast};
+use blaze_format::{FormatError, Own, Record, Slice, Writer, WriterOpts, open, record};
 
 use crate::guarded::GuardedVec;
 use crate::registry::RunEvent;
@@ -40,10 +37,20 @@ record! {
 pub enum Bad {
     Format(FormatError),
     /// A column of another length than `kinds`.
-    Column { column: &'static str, len: usize, rows: usize },
+    Column {
+        column: &'static str,
+        len: usize,
+        rows: usize,
+    },
     /// A `checkouts` column of another length than the `Began` rows.
-    Checkouts { len: usize, began: usize },
-    Kind { row: usize, kind: u8 },
+    Checkouts {
+        len: usize,
+        began: usize,
+    },
+    Kind {
+        row: usize,
+        kind: u8,
+    },
 }
 
 impl fmt::Display for Bad {
@@ -56,7 +63,9 @@ impl fmt::Display for Bad {
             Bad::Checkouts { len, began } => {
                 write!(f, "an event batch has {len} checkouts for {began} runs begun")
             }
-            Bad::Kind { row, kind } => write!(f, "an event batch's row {row} is of unknown kind {kind}"),
+            Bad::Kind { row, kind } => {
+                write!(f, "an event batch's row {row} is of unknown kind {kind}")
+            }
         }
     }
 }
@@ -84,52 +93,15 @@ fn row(event: &RunEvent) -> (u8, u64, u64, [u8; 32]) {
         RunEvent::TestPassed { test } => (PASSED, 0, 0, test.0),
         RunEvent::TestFailed { test } => (TEST_FAILED, 0, 0, test.0),
         RunEvent::Memory { at, bytes } => (MEMORY, at.0, bytes, [0; 32]),
-        RunEvent::Ended { at, status } => (ENDED, at.0, u64::from(u32::from_le_bytes(status.to_le_bytes())), [0; 32]),
-    }
-}
-
-// Let the format writer build the final guarded output directly.
-struct BatchAlloc<'a>(Alloc<'a>);
-struct BatchBytes(GuardedVec<u8>);
-
-impl<'a> WriterIn for BatchAlloc<'a> {
-    type Buffer = BatchBytes;
-
-    fn buffer(self, capacity: usize) -> Self::Buffer {
-        BatchBytes(GuardedVec::with_capacity_in(capacity, self.0))
-    }
-}
-
-impl WriteBuffer for BatchBytes {
-
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn clear(&mut self) {
-        self.0.clear();
-    }
-
-    fn reserve(&mut self, additional: usize) {
-        self.0.reserve(additional);
-    }
-
-    fn extend_from_slice(&mut self, bytes: &[u8]) {
-        self.0.extend_from_slice(bytes);
-    }
-
-    fn resize(&mut self, len: usize, fill: u8) {
-        self.0.resize(len, fill);
-    }
-
-    fn as_mut_slice(&mut self) -> &mut [u8] {
-        self.0.as_mut_slice()
+        RunEvent::Ended { at, status } => {
+            (ENDED, at.0, u64::from(u32::from_le_bytes(status.to_le_bytes())), [0; 32])
+        }
     }
 }
 
 /// Pushes one column, each value through `pick`: where it starts and how long it is.
 fn column<T: Record>(
-    writer: &mut Writer<BatchAlloc<'_>>,
+    writer: &mut Writer<Own>,
     events: &[RunEvent],
     pick: impl Fn(&RunEvent) -> Option<T>,
 ) -> (u64, usize) {
@@ -144,37 +116,44 @@ fn column<T: Record>(
 
 /// Keep a single batch whenever its longest relative offset fits i32. Larger
 /// flushes use consecutive aligned batches in the same stream.
-pub fn write<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<u8> {
+pub fn write(events: &[RunEvent]) -> GuardedVec<u8> {
     // Per row: one kind, two u64s, a key and at most one checkout. Only
     // the kinds column needs padding (to the next u64).
     const MAX_ROWS: usize = ((i32::MAX.unsigned_abs() as usize) - 7) / 81;
     if events.len() > MAX_ROWS {
         let began = events.iter().filter(|event| matches!(event, RunEvent::Began { .. })).count();
         let padded = events.len().saturating_add(7) & !7usize;
-        let distance = padded.saturating_add(events.len().saturating_mul(48)).saturating_add(began.saturating_mul(32));
+        let distance = padded
+            .saturating_add(events.len().saturating_mul(48))
+            .saturating_add(began.saturating_mul(32));
         if distance > (1usize << 31) {
-            let mut stream = GuardedVec::new_in(alloc);
+            let mut stream = GuardedVec::new();
             for chunk in events.chunks(MAX_ROWS) {
-                let batch = write_batch(chunk, alloc);
+                let batch = write_batch(chunk);
                 stream.extend_from_slice(batch.as_slice());
             }
             return stream;
         }
     }
-    write_batch(events, alloc)
+    write_batch(events)
 }
 
-fn write_batch<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<u8> {
-    let mut writer = Writer::new(WriterOpts { schema: Batch::SCHEMA, alloc: BatchAlloc(alloc), capacity: None });
+fn write_batch(events: &[RunEvent]) -> GuardedVec<u8> {
+    let mut writer = Writer::new(WriterOpts { schema: Batch::SCHEMA, alloc: Own, capacity: None });
     let kinds = column(&mut writer, events, |event| Some(row(event).0));
     let at = column(&mut writer, events, |event| Some(row(event).1));
     let values = column(&mut writer, events, |event| Some(row(event).2));
     let keys = column(&mut writer, events, |event| Some(row(event).3));
     let checkouts = column(&mut writer, events, |event| match event {
         RunEvent::Began { checkout, .. } => Some(checkout.0),
-        RunEvent::Compiling { .. } | RunEvent::Published { .. } | RunEvent::Tiered { .. }
-        | RunEvent::Failed { .. } | RunEvent::TestPassed { .. } | RunEvent::TestFailed { .. }
-        | RunEvent::Memory { .. } | RunEvent::Ended { .. } => None,
+        RunEvent::Compiling { .. }
+        | RunEvent::Published { .. }
+        | RunEvent::Tiered { .. }
+        | RunEvent::Failed { .. }
+        | RunEvent::TestPassed { .. }
+        | RunEvent::TestFailed { .. }
+        | RunEvent::Memory { .. }
+        | RunEvent::Ended { .. } => None,
     });
     let root = writer.next::<Batch>();
     let field = |offset: usize| root + (offset as u64);
@@ -186,7 +165,7 @@ fn write_batch<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<u8> {
         checkouts: Slice::between(field(offset_of!(Batch, checkouts)), checkouts.0, checkouts.1),
     };
     let written = writer.push(&batch);
-    writer.finish(written).0
+    writer.finish(written).into()
 }
 
 /// Read one flush, including consecutive batches for oversized flushes.
@@ -229,13 +208,9 @@ fn read_batch(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> 
     if checkouts.len() != began {
         return Err(Bad::Checkouts { len: checkouts.len(), began });
     }
-    out.try_reserve(rows).map_err(|cause| Bad::Format(FormatError::Invalid {
-        at: 0,
-        what: match cause {
-            AllocFailure::CapacityOverflow { .. } => "decoded event capacity overflow",
-            AllocFailure::Refused { .. } => "allocator refused storage for decoded events",
-        },
-    }))?;
+    out.try_reserve(rows).map_err(|_| {
+        Bad::Format(FormatError::Invalid { at: 0, what: "cannot reserve decoded event rows" })
+    })?;
     let mut next_checkout = checkouts.iter();
     let columns = kinds.iter().zip(at).zip(values).zip(keys);
     for (row, (((&kind, &timestamp), value_ref), &key)) in columns.enumerate() {
@@ -245,7 +220,11 @@ fn read_batch(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> 
                 let Some(checkout) = next_checkout.next() else {
                     return Err(Bad::Checkouts { len: checkouts.len(), began });
                 };
-                RunEvent::Began { at: time, program: InstanceKey(key), checkout: CheckoutKey(*checkout) }
+                RunEvent::Began {
+                    at: time,
+                    program: InstanceKey(key),
+                    checkout: CheckoutKey(*checkout),
+                }
             }
             COMPILING => RunEvent::Compiling { function: InstanceKey(key) },
             PUBLISHED => RunEvent::Published { function: InstanceKey(key) },
@@ -255,16 +234,37 @@ fn read_batch(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> 
             TEST_FAILED => RunEvent::TestFailed { test: TestId(key) },
             MEMORY => RunEvent::Memory { at: time, bytes: value },
             ENDED => {
-                let bits = u32::try_from(value).map_err(|_| Bad::Format(FormatError::Bound {
-                    at: ((core::ptr::from_ref(value_ref).addr() - buffer.as_ptr().addr()) as u64),
-                    what: "event exit status",
-                    found: value,
-                    bound: u64::from(u32::MAX),
-                }))?;
+                let bits = u32::try_from(value).map_err(|_| {
+                    Bad::Format(FormatError::Bound {
+                        at: ((core::ptr::from_ref(value_ref).addr() - buffer.as_ptr().addr())
+                            as u64),
+                        what: "event exit status",
+                        found: value,
+                        bound: u64::from(u32::MAX),
+                    })
+                })?;
                 RunEvent::Ended { at: time, status: i32::from_le_bytes(bits.to_le_bytes()) }
             }
             kind => return Err(Bad::Kind { row, kind }),
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn owned_writer_round_trips_event_columns() {
+    let events = [
+        RunEvent::Began {
+            at: Nanos(17),
+            program: InstanceKey([1; 32]),
+            checkout: CheckoutKey([2; 32]),
+        },
+        RunEvent::Memory { at: Nanos(23), bytes: 4096 },
+        RunEvent::Ended { at: Nanos(29), status: -1 },
+    ];
+    let written = write(&events);
+    let mut opened = GuardedVec::new();
+    crate::test_support::must_ok(read(&written, &mut opened), "event batch opens");
+    assert_eq!(opened.as_slice(), &events);
 }

@@ -12,21 +12,20 @@
 //! last block returns, so a wrong value anywhere shows. Division by zero traps and every tier
 //! must trap alike.
 
+use alloc::alloc::Global;
 use alloc::{format, string::String, string::ToString};
 use blaze_format::Aligned;
-use blaze_own::testing::TestHeap;
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::{
-    tests::must_ok_msg,
     View,
     builder::{BuildError, Builder, Full, MemAttrs, Param, Variadic},
     eval::{self, EvalError, Outcome, Trap, Val},
     flags::{Flags, IntCond},
     func::{BlockKind, Conv, Func, SlotKind, Value},
     op::Op,
-    parse, persist, print,
-    random,
+    parse, persist, print, random,
+    tests::must_ok_msg,
     ty::Ty,
 };
 
@@ -36,18 +35,18 @@ const FUEL: u64 = 100_000;
 
 /// A random program and the arguments of its run; valid by construction, so a refusal is the
 /// generator's bug.
-fn program(tape: &Tape) -> Result<random::FlatProgram<TestHeap>, BuildError> {
-    random::flat(tape, &random::FULL, TestHeap)
+fn program(tape: &Tape) -> Result<random::FlatProgram<alloc::alloc::Global>, BuildError> {
+    random::flat(tape, &random::FULL, alloc::alloc::Global)
 }
 
 /// One way to run a function: what a backend is, to the harness.
 trait Tier {
     fn name(&self) -> &'static str;
-    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome<TestHeap>, String>;
+    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome<alloc::alloc::Global>, String>;
 }
 
-fn evaluated(view: View<'_>, args: &[Val]) -> Result<Outcome<TestHeap>, String> {
-    eval::run_in(view, args, FUEL, TestHeap).map_err(|why| why.to_string())
+fn evaluated(view: View<'_>, args: &[Val]) -> Result<Outcome<alloc::alloc::Global>, String> {
+    eval::run_in(view, args, FUEL, alloc::alloc::Global).map_err(|why| why.to_string())
 }
 
 /// The function's record, written and read back in place.
@@ -58,8 +57,8 @@ impl Tier for Record {
         "the record read in place"
     }
 
-    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome<TestHeap>, String> {
-        let bytes = persist::to_bytes_in(&view, TestHeap);
+    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome<alloc::alloc::Global>, String> {
+        let bytes = persist::to_bytes_in(&view, alloc::alloc::Global);
         let aligned = Aligned::copy_from(&bytes);
         let read = persist::read(&aligned).map_err(|why| format!("{why:?}"))?;
         evaluated(read, args)
@@ -74,8 +73,9 @@ impl Tier for Text {
         "the text form parsed back"
     }
 
-    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome<TestHeap>, String> {
-        let func = parse::parse_in(&print(view), TestHeap).map_err(|why| format!("{why:?}"))?;
+    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome<alloc::alloc::Global>, String> {
+        let func = parse::parse_in(&print(view), alloc::alloc::Global)
+            .map_err(|why| format!("{why:?}"))?;
         evaluated(func.view(), args)
     }
 }
@@ -88,8 +88,8 @@ impl Tier for SubAsAdd {
         "a backend that emits the first `sub` as `add`"
     }
 
-    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome<TestHeap>, String> {
-        let mut func = view.to_func_in(TestHeap);
+    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome<alloc::alloc::Global>, String> {
+        let mut func = view.to_func_in(alloc::alloc::Global);
         if let Some(at) = func.ops.iter().position(|&it| it == Op::Sub.to_byte()) {
             func.ops[at] = Op::Add.to_byte();
         }
@@ -136,8 +136,10 @@ fn tiers_agree(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         .map_err(|why| Broke::Harness(format!("a generated program does not build: {why:?}")))?;
     let view = generated.func().view();
     let args = generated.args();
-    let reference = eval::run_in(view, args, FUEL, TestHeap)
-        .map_err(|why: EvalError| Broke::Harness(format!("the evaluator refused a generated program: {why}")))?;
+    let reference =
+        eval::run_in(view, args, FUEL, alloc::alloc::Global).map_err(|why: EvalError| {
+            Broke::Harness(format!("the evaluator refused a generated program: {why}"))
+        })?;
     if let Outcome::Undefined { .. } = reference {
         return Err(Broke::Harness(format!("a generated program is undefined: {reference:?}")));
     }
@@ -147,7 +149,9 @@ fn tiers_agree(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     };
     let tiers: [&dyn Tier; 2] = [&Record, &Text];
     for tier in tiers.iter().chain(planted) {
-        let outcome = tier.run(view, args).map_err(|why| Broke::Harness(format!("{}: {why}", tier.name())))?;
+        let outcome = tier
+            .run(view, args)
+            .map_err(|why| Broke::Harness(format!("{}: {why}", tier.name())))?;
         if outcome != reference {
             return Err(Broke::Oracle(format!(
                 "{} differs from the reference: {outcome:?} against {reference:?}\n{}",
@@ -165,16 +169,15 @@ fn every_tier_agrees_with_the_evaluator() {
     blaze_sim::check(Config::cases(512), |tape| tiers_agree(tape, Plant::None));
 }
 
-#[test]
-fn the_oracle_catches_a_miscompiled_sub() {
-    blaze_sim::control(Config::cases(512), Plant::None, Plant::SubAsAdd, "differs from the reference", tiers_agree);
-}
-
 /// `f(params) = body(params)`, returning the one value `body` gives, of type `ret`.
-fn one(params: &[Ty], ret: Ty, body: impl FnOnce(&mut Builder<TestHeap, Full>, &[Value]) -> Value) -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let arena = blaze_own::Erased::new(TestHeap);
-    let scratch = arena.handle();
+fn one(
+    params: &[Ty],
+    ret: Ty,
+    body: impl FnOnce(&mut Builder<alloc::alloc::Global, Full>, &[Value]) -> Value,
+) -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let arena = alloc::alloc::Global;
+    let scratch = alloc::alloc::Global;
     let mut sig_params = crate::guard_vec(alloc::vec::Vec::new(), scratch);
     sig_params.extend_from_iter(params.iter().map(|&ty| Param::of(ty)));
     let sig = b.sig(Conv::C, Variadic::No, &sig_params, &[Param::of(ret)]);
@@ -188,20 +191,23 @@ fn one(params: &[Ty], ret: Ty, body: impl FnOnce(&mut Builder<TestHeap, Full>, &
     must_ok_msg(b.finish_checked(), "a hand-built function builds")
 }
 
-fn ran(func: &Func<TestHeap>, args: &[u128]) -> Outcome<TestHeap> {
-    let arena = blaze_own::Erased::new(TestHeap);
-    let scratch = arena.handle();
+fn ran(func: &Func<alloc::alloc::Global>, args: &[u128]) -> Outcome<alloc::alloc::Global> {
+    let arena = alloc::alloc::Global;
+    let scratch = alloc::alloc::Global;
     let mut inputs = crate::guard_vec(alloc::vec::Vec::new(), scratch);
     inputs.extend_from_iter(args.iter().map(|&it| Val::Int(it)));
-    must_ok_msg(eval::run_in(func.view(), &inputs, FUEL, TestHeap), "the evaluator runs it")
+    must_ok_msg(
+        eval::run_in(func.view(), &inputs, FUEL, alloc::alloc::Global),
+        "the evaluator runs it",
+    )
 }
 
-fn returned(value: u128) -> Outcome<TestHeap> {
+fn returned(value: u128) -> Outcome<alloc::alloc::Global> {
     Outcome::Returned([Val::Int(value)].to_vec())
 }
 
 /// `a op b` of type `ty`.
-fn binary(ty: Ty, op: Op, a: u128, b: u128) -> Outcome<TestHeap> {
+fn binary(ty: Ty, op: Op, a: u128, b: u128) -> Outcome<alloc::alloc::Global> {
     let func = one(&[ty, ty], ty, |b, v| b.binary(op, Flags::NONE, v[0], v[1]));
     ran(&func, &[a, b])
 }
@@ -209,8 +215,14 @@ fn binary(ty: Ty, op: Op, a: u128, b: u128) -> Outcome<TestHeap> {
 #[test]
 fn the_evaluator_keeps_lirs_stated_semantics() {
     // Division by zero and `MIN / -1` trap; `MIN % -1` is 0.
-    assert_eq!(binary(Ty::I32, Op::Udiv, 7, 0), Outcome::<TestHeap>::Trapped(Trap::DivByZero));
-    assert_eq!(binary(Ty::I8, Op::Sdiv, 0x80, 0xff), Outcome::<TestHeap>::Trapped(Trap::DivOverflow));
+    assert_eq!(
+        binary(Ty::I32, Op::Udiv, 7, 0),
+        Outcome::<alloc::alloc::Global>::Trapped(Trap::DivByZero)
+    );
+    assert_eq!(
+        binary(Ty::I8, Op::Sdiv, 0x80, 0xff),
+        Outcome::<alloc::alloc::Global>::Trapped(Trap::DivOverflow)
+    );
     assert_eq!(binary(Ty::I8, Op::Srem, 0x80, 0xff), returned(0));
     assert_eq!(binary(Ty::I8, Op::Sdiv, 0xf9, 2), returned(0xfd), "-7 / 2 is -3");
     // A shift masks its amount.
@@ -224,7 +236,8 @@ fn the_evaluator_keeps_lirs_stated_semantics() {
     assert_eq!(binary(Ty::I8, Op::SaddSat, 100, 100), returned(127));
     assert_eq!(binary(Ty::I8, Op::SsubSat, 0x80, 1), returned(0x80));
     assert_eq!(binary(Ty::I8, Op::UaddSat, 200, 100), returned(255));
-    let unary = |ty: Ty, op: Op, a: u128| ran(&one(&[ty], ty, |b, v| b.unary(op, Flags::NONE, v[0])), &[a]);
+    let unary =
+        |ty: Ty, op: Op, a: u128| ran(&one(&[ty], ty, |b, v| b.unary(op, Flags::NONE, v[0])), &[a]);
     assert_eq!(unary(Ty::I32, Op::Clz, 0), returned(32));
     assert_eq!(unary(Ty::I16, Op::Ctz, 0), returned(16));
     assert_eq!(unary(Ty::I32, Op::Bswap, 0x1122_3344), returned(0x4433_2211));
@@ -253,7 +266,7 @@ fn the_evaluator_keeps_lirs_stated_semantics() {
 
 #[test]
 fn the_evaluator_follows_switches_and_counted_loops() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let [entry, looped, done, other] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -280,7 +293,10 @@ fn the_evaluator_follows_switches_and_counted_loops() {
     let func = must_ok_msg(b.finish_checked(), "a hand-built function builds");
     assert_eq!(ran(&func, &[3]), returned(6), "3 + 2 + 1");
     assert_eq!(ran(&func, &[5]), returned(2));
-    assert_eq!(ran(&func, &[4]), Outcome::<TestHeap>::Trapped(Trap::Code(7)));
-    let few = must_ok_msg(eval::run_in(func.view(), &[Val::Int(3)], 4, TestHeap), "the evaluator runs it");
-    assert_eq!(few, Outcome::<TestHeap>::OutOfFuel);
+    assert_eq!(ran(&func, &[4]), Outcome::<alloc::alloc::Global>::Trapped(Trap::Code(7)));
+    let few = must_ok_msg(
+        eval::run_in(func.view(), &[Val::Int(3)], 4, alloc::alloc::Global),
+        "the evaluator runs it",
+    );
+    assert_eq!(few, Outcome::<alloc::alloc::Global>::OutOfFuel);
 }

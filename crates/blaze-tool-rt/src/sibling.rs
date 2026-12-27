@@ -1,13 +1,8 @@
 //! Resolve optional external `blaze-<command>` executables.
 
-
-
 use core::fmt;
-use blaze_own::cap::{BTreeSet, String};
-use blaze_own::Alloc;
+use std::collections::BTreeSet;
 const MAX_NAME_LEN: usize = 255;
-
-use crate::guarded::{Scratch, format_scratch};
 
 /// An external command must be a single portable token, never a path or flag.
 pub fn valid_subcommand(name: &str) -> bool {
@@ -23,22 +18,17 @@ pub fn valid_subcommand(name: &str) -> bool {
 /// 3. Nonempty PATH entries in order, excluding previously tested paths.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CandidatePaths {
-    pub paths: Scratch<String>,
+    pub paths: Vec<String>,
 }
 
 /// Backslashes in Unix directory names are literal bytes.
 fn parent_dir(exe_path: &str, sep: char) -> Option<&str> {
     let trimmed = exe_path.trim_end_matches(['/', sep]);
     let idx = trimmed.rfind(['/', sep])?;
-    if idx == 0 {
-        trimmed.get(..1)
-    } else {
-        trimmed.get(..idx)
-    }
+    if idx == 0 { trimmed.get(..1) } else { trimmed.get(..idx) }
 }
 
-fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str)
-{
+fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str) {
     out.clear();
     out.push_str(dir.trim_end_matches(['/', sep]));
     if out.is_empty() && dir.starts_with(['/', sep]) {
@@ -62,16 +52,17 @@ pub fn candidate_paths(
     path_env: Option<&str>,
     binary_name: &str,
     exe_suffix: &str,
-    alloc: Alloc<'_>,
 ) -> CandidatePaths {
     // Both pieces must stay inside a single filename on either host.
     if ["", ".", ".."].contains(&binary_name)
         || binary_name.len().saturating_add(exe_suffix.len()) > MAX_NAME_LEN
-        || [exe_path, blaze_home_dir, user_home_dir, path_env].into_iter().flatten()
+        || [exe_path, blaze_home_dir, user_home_dir, path_env]
+            .into_iter()
+            .flatten()
             .any(|input| input.len() > 128 * 1024 || input.contains('\0'))
         || [binary_name, exe_suffix].iter().any(|part| part.contains(['/', '\\', ':', '\0']))
     {
-        return CandidatePaths { paths: { Scratch::new(alloc) } };
+        return CandidatePaths { paths: Vec::new() };
     }
     let sep = if exe_suffix == ".exe" { '\\' } else { '/' };
     let beside = [binary_name];
@@ -81,7 +72,9 @@ pub fn candidate_paths(
     let home = blaze_home_dir
         .filter(|dir| !dir.is_empty())
         .map(|dir| (dir, under_blaze.as_slice()))
-        .or_else(|| user_home_dir.filter(|dir| !dir.is_empty()).map(|dir| (dir, under_user.as_slice())));
+        .or_else(|| {
+            user_home_dir.filter(|dir| !dir.is_empty()).map(|dir| (dir, under_user.as_slice()))
+        });
 
     // A semicolon inside a quoted Windows directory is part of its name.
     let mut quoted = false;
@@ -106,7 +99,7 @@ pub fn candidate_paths(
         .filter(|dir| !dir.is_empty())
         .map(|dir| (dir, beside.as_slice()));
     {
-        let mut paths: Scratch<String> = Scratch::with_capacity(2, alloc);
+        let mut paths: Vec<String> = Vec::with_capacity(2);
         for (dir, parts) in [local, home].into_iter().flatten() {
             let mut path = String::new();
             join_path(&mut path, dir, parts, sep, exe_suffix);
@@ -150,7 +143,7 @@ impl CandidatePaths {
 }
 
 /// Probe an unregistered command without inventing a workspace package or a build hint.
-pub fn resolve_external_with<'a>(
+pub fn resolve_external_with(
     subcommand: &str,
     exe_path: Option<&str>,
     blaze_home_dir: Option<&str>,
@@ -158,12 +151,11 @@ pub fn resolve_external_with<'a>(
     path_env: Option<&str>,
     exe_suffix: &str,
     exists: impl FnMut(&str) -> bool,
-    alloc: Alloc<'a>,
 ) -> Result<String, CandidatePaths> {
     if !valid_subcommand(subcommand) {
-        return Err(CandidatePaths { paths: { Scratch::new(alloc) } });
+        return Err(CandidatePaths { paths: Vec::new() });
     }
-    let binary = format_scratch(alloc, format_args!("blaze-{subcommand}"));
+    let binary = format!("blaze-{subcommand}");
     let mut candidates = candidate_paths(
         exe_path,
         blaze_home_dir,
@@ -171,7 +163,45 @@ pub fn resolve_external_with<'a>(
         path_env,
         binary.as_str(),
         exe_suffix,
-        alloc,
     );
     candidates.take_first(exists).ok_or(candidates)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{candidate_paths, resolve_external_with};
+
+    #[test]
+    fn external_binary_search_keeps_priority_and_rejects_paths() {
+        let paths = candidate_paths(
+            Some("/tools/blaze"),
+            Some("/home/blaze"),
+            None,
+            Some("/tools:/other:/tools"),
+            "blaze-build",
+            "",
+        );
+        assert_eq!(
+            paths.paths,
+            ["/tools/blaze-build", "/home/blaze/bin/blaze-build", "/other/blaze-build"]
+        );
+        assert_eq!(
+            resolve_external_with(
+                "build",
+                Some("/tools/blaze"),
+                None,
+                None,
+                Some("/other"),
+                "",
+                |path| path == "/other/blaze-build",
+            ),
+            Ok("/other/blaze-build".to_owned())
+        );
+        assert!(
+            resolve_external_with("../evil", None, None, None, None, "", |_| true)
+                .unwrap_err()
+                .paths
+                .is_empty()
+        );
+    }
 }

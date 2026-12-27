@@ -35,8 +35,7 @@ use core::fmt;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
-use blaze_own::blaze_int::idx;
+
 use alloc::collections::BTreeSet;
 
 use crate::guarded::GuardedVec;
@@ -115,11 +114,18 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Error::NoSlot { slot, slots } => write!(f, "slot {} is not one of the {slots} this run numbered", slot.0),
-            Error::Full { most } => {
-                write!(f, "the program names more than {most} functions, the slots its reservation holds (run.md, \"Slot table\")")
+            Error::NoSlot { slot, slots } => {
+                write!(f, "slot {} is not one of the {slots} this run numbered", slot.0)
             }
-            Error::Waiters { most } => write!(f, "more than {most} threads wait in stubs at once (rule 18)"),
+            Error::Full { most } => {
+                write!(
+                    f,
+                    "the program names more than {most} functions, the slots its reservation holds (run.md, \"Slot table\")"
+                )
+            }
+            Error::Waiters { most } => {
+                write!(f, "more than {most} threads wait in stubs at once (rule 18)")
+            }
             Error::Unasked { slot, state } => write!(
                 f,
                 "the parent answered slot {}, which was not asked (it is {}): the wire is out of step",
@@ -127,7 +133,12 @@ impl fmt::Display for Error {
                 state.name()
             ),
             Error::NotPublishing { slot, state } => {
-                write!(f, "slot {} was reported published while {}: the driver is out of step", slot.0, state.name())
+                write!(
+                    f,
+                    "slot {} was reported published while {}: the driver is out of step",
+                    slot.0,
+                    state.name()
+                )
             }
             Error::NotFirst { slot, first, other } => {
                 write!(
@@ -177,18 +188,16 @@ struct Row {
 
 /// Both ends of the first-call protocol coalesce repeated asks and wake one
 /// slot in arrival order, without walking threads parked on other slots.
-pub(crate) struct Waiters<'a> {
-    by_slot: Map<SlotId, GuardedVec<ThreadId>, FixedState, Alloc<'a>>,
-    waiting: Map<(SlotId, ThreadId), (), FixedState, Alloc<'a>>,
-    alloc: Alloc<'a>,
+pub(crate) struct Waiters {
+    by_slot: Map<SlotId, GuardedVec<ThreadId>, FixedState>,
+    waiting: Map<(SlotId, ThreadId), (), FixedState>,
 }
 
-impl<'a> Waiters<'a> {
-    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
+impl Waiters {
+    pub(crate) fn new() -> Self {
         Self {
-            by_slot: Map::with_hasher_in(FixedState::default(), alloc),
-            waiting: Map::with_hasher_in(FixedState::default(), alloc),
-            alloc,
+            by_slot: Map::with_hasher(FixedState::default()),
+            waiting: Map::with_hasher(FixedState::default()),
         }
     }
 
@@ -204,8 +213,8 @@ impl<'a> Waiters<'a> {
             return false;
         }
         self.waiting.insert((slot, thread), ());
-        let alloc = self.alloc;
-        self.by_slot.entry(slot).or_insert_with(|| GuardedVec::new_in(alloc)).push(thread);
+
+        self.by_slot.entry(slot).or_insert_with(|| GuardedVec::new()).push(thread);
         true
     }
 
@@ -220,8 +229,8 @@ impl<'a> Waiters<'a> {
 }
 
 /// Walk only due deadlines. Simultaneous callbacks retain the original slot order.
-pub(crate) fn expired<'a>(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos, alloc: Alloc<'a>) -> GuardedVec<SlotId> {
-    let mut due = GuardedVec::new_in(alloc);
+pub(crate) fn expired(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos) -> GuardedVec<SlotId> {
+    let mut due = GuardedVec::new();
     for &(deadline, slot) in deadlines.iter() {
         if deadline > now {
             break;
@@ -233,26 +242,24 @@ pub(crate) fn expired<'a>(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos, all
 }
 
 /// The first calls of one program. See the module's documentation.
-pub struct FirstCall<'a> {
-    alloc: Alloc<'a>,
+pub struct FirstCall {
     config: Config,
     rows: GuardedVec<Row>,
-    by_symbol: Map<Symbol, SlotId, FixedState, Alloc<'a>>,
+    by_symbol: Map<Symbol, SlotId, FixedState>,
     /// Threads waiting in a stub, each with its slot; at most `config.most_waiters`.
-    waiters: Waiters<'a>,
+    waiters: Waiters,
     deadlines: BTreeSet<(Nanos, SlotId)>,
     #[cfg(test)]
     pub(crate) slip: Slip,
 }
 
-impl<'a> FirstCall<'a> {
-    pub fn new(config: Config, alloc: Alloc<'a>) -> FirstCall<'a> {
+impl FirstCall {
+    pub fn new(config: Config) -> FirstCall {
         FirstCall {
-            alloc,
             config,
-            rows: GuardedVec::new_in(alloc),
-            by_symbol: Map::with_hasher_in(FixedState::default(), alloc),
-            waiters: Waiters::new(alloc),
+            rows: GuardedVec::new(),
+            by_symbol: Map::with_hasher(FixedState::default()),
+            waiters: Waiters::new(),
             deadlines: BTreeSet::new(),
             #[cfg(test)]
             slip: Slip::None,
@@ -303,7 +310,13 @@ impl<'a> FirstCall<'a> {
     /// parent sent unasked (a callee it compiled behind a publish). Placed at once when a thread
     /// already waits for it; else kept for the first call. Speculation places offers at once:
     /// `place_now` (an offer compiled behind a call, likely to run next) publishes it now.
-    pub fn know(&mut self, symbol: Symbol, code: CodeRef, place_now: bool, out: &mut impl Extend<Do>) -> Result<SlotId, Error> {
+    pub fn know(
+        &mut self,
+        symbol: Symbol,
+        code: CodeRef,
+        place_now: bool,
+        out: &mut impl Extend<Do>,
+    ) -> Result<SlotId, Error> {
         let slot = self.slot_of(symbol, out)?;
         let state = self.row(slot)?.state;
         match state {
@@ -323,7 +336,13 @@ impl<'a> FirstCall<'a> {
     }
 
     /// `thread` called `slot` and found its stub. It waits until a [`Do::Wake`] names it.
-    pub fn fired(&mut self, thread: ThreadId, slot: SlotId, now: Nanos, out: &mut impl Extend<Do>) -> Result<(), Error> {
+    pub fn fired(
+        &mut self,
+        thread: ThreadId,
+        slot: SlotId,
+        now: Nanos,
+        out: &mut impl Extend<Do>,
+    ) -> Result<(), Error> {
         let row = *self.row(slot)?;
         match row.state {
             // It loaded the word before the store: the word names the body now.
@@ -347,7 +366,9 @@ impl<'a> FirstCall<'a> {
             }
             State::Known(code) => self.publish(slot, code, out)?,
             #[cfg(test)]
-            State::Asked { .. } if self.slip == Slip::AskTwice => out.extend([Do::Ask { slot, symbol: row.symbol }]),
+            State::Asked { .. } if self.slip == Slip::AskTwice => {
+                out.extend([Do::Ask { slot, symbol: row.symbol }])
+            }
             // Single flight: the ask or the publish under way answers this thread too.
             State::Asked { .. } | State::Publishing(_) => {}
         }
@@ -356,7 +377,12 @@ impl<'a> FirstCall<'a> {
 
     /// The parent's answer to [`Do::Ask`] for `slot`: the record (found by key, or made then), or
     /// why the function has no code.
-    pub fn answered(&mut self, slot: SlotId, answer: Result<CodeRef, Why>, out: &mut impl Extend<Do>) -> Result<(), Error> {
+    pub fn answered(
+        &mut self,
+        slot: SlotId,
+        answer: Result<CodeRef, Why>,
+        out: &mut impl Extend<Do>,
+    ) -> Result<(), Error> {
         let state = self.row(slot)?.state;
         match (state, answer) {
             (State::Asked { .. }, Ok(code)) => self.publish(slot, code, out),
@@ -375,7 +401,9 @@ impl<'a> FirstCall<'a> {
                 self.row_mut(slot)?.state = State::Failed(why);
                 Ok(())
             }
-            (State::Stub | State::Known(_) | State::Failed(_), _) => Err(Error::Unasked { slot, state }),
+            (State::Stub | State::Known(_) | State::Failed(_), _) => {
+                Err(Error::Unasked { slot, state })
+            }
         }
     }
 
@@ -401,7 +429,7 @@ impl<'a> FirstCall<'a> {
     /// waiters with [`Why::Overran`].
     pub fn tick(&mut self, now: Nanos, out: &mut impl Extend<Do>) {
         let bound = self.config.ask_bound;
-        for slot in expired(&self.deadlines, now, self.alloc) {
+        for slot in expired(&self.deadlines, now) {
             self.fail_ask(slot, Why::Overran { bound }, out);
         }
     }
@@ -416,7 +444,12 @@ impl<'a> FirstCall<'a> {
         }
     }
 
-    fn publish(&mut self, slot: SlotId, code: CodeRef, out: &mut impl Extend<Do>) -> Result<(), Error> {
+    fn publish(
+        &mut self,
+        slot: SlotId,
+        code: CodeRef,
+        out: &mut impl Extend<Do>,
+    ) -> Result<(), Error> {
         if let State::Asked { since } = self.row(slot)?.state {
             self.deadlines.remove(&(since.after(self.config.ask_bound), slot));
         }

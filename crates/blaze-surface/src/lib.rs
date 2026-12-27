@@ -10,7 +10,7 @@
 //!   [`VisibilityClass`], [`WrittenVis`], [`Origin`], [`BindingState`], [`Binding`], [`Def`],
 //!   [`Place`], [`ItemIndex`], [`Range`], [`Path`] and [`Rename`], and a macro's [`MacroKind`].
 //! - Every record of bottom.md's table that needs no type-checker type, each one blaze-format
-//!   buffer written once by a builder in the caller's allocator and read in place by its view
+//!   buffer written once by a builder and read in place by its view
 //!   (`*View::read`, which checks the buffer once): [`FileItems`], `ModuleDecls`
 //!   ([`DeclsBuilder`], [`ModuleDeclsView`]), `ModuleScope` ([`ScopeBuilder`], [`ScopeView`]),
 //!   [`TextualEntry`], [`ModuleFile`], `CrateRoot` ([`CrateRootBuilder`], [`CrateRootView`]),
@@ -39,12 +39,11 @@
 //!
 //! # `no_std`
 //!
-//! Builders use capability containers for scratch storage. [`RecordBytes`] names the buffer
-//! that [`blaze_format::Writer`] returns for the caller's allocator.
+//! Builders use `Vec` for scratch storage. [`RecordBytes`] names the buffer
+//! that [`blaze_format::Writer`] returns.
 
 #![cfg_attr(not(test), no_std)]
 // #![deny(blaze::std_use)]
-#![feature(str_as_str)]
 extern crate alloc;
 
 // Use the same layout metadata as blaze_format::record! and field!. Call
@@ -59,6 +58,7 @@ impl<R: 'static, const N: usize> RecordOffsets<R, N> {
     }
 }
 
+pub mod builtin_attrs;
 mod column;
 mod crate_graph;
 mod crate_root;
@@ -70,6 +70,7 @@ mod impl_row;
 mod items;
 mod key_index;
 mod kind;
+pub mod lang_features;
 mod lang_items;
 mod locals;
 mod macro_def;
@@ -81,23 +82,25 @@ mod path;
 mod proof;
 mod scratch;
 mod shape;
-mod through;
-mod through_scratch;
-pub mod builtin_attrs;
-pub mod lang_features;
-pub mod tool_attrs;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod through;
+mod through_scratch;
+pub mod tool_attrs;
 
 pub use blaze_id::{ContentId, CrateItemKey, ItemKey, NoItem};
 
 pub use crate::column::RecordBytes;
 pub use crate::crate_graph::{
-    CrateFlags, CrateGraphView, CrateIndex, CrateInput, DepEdge, DepInput, EdgeFlags,
-    GRAPH_SCHEMA, GraphError, MAX_CRATES, MAX_EXTERN_NAME, Members, build_crate_graph,
+    CrateFlags, CrateGraphView, CrateIndex, CrateInput, DepEdge, DepInput, EdgeFlags, GRAPH_SCHEMA,
+    GraphError, MAX_CRATES, MAX_EXTERN_NAME, Members, build_crate_graph,
 };
 pub use crate::crate_root::{
-    CrateRootBuilder, CrateRootHead, CrateRootView, DEFAULT_RECURSION_LIMIT, Dep, MacroUseCrate, MacroUsePrelude,
+    CrateRootBuilder, CrateRootHead, CrateRootView, DEFAULT_RECURSION_LIMIT, Dep, MacroUseCrate,
+    MacroUsePrelude,
+};
+pub use crate::dir_modules::{
+    DirModule, DirModuleError, DirModules, discover_dir_modules, validate_dir_module_path,
 };
 pub use crate::error::{BuildError, NotBuilt, SurfaceError};
 pub use crate::file_items::{
@@ -106,15 +109,16 @@ pub use crate::file_items::{
 };
 pub use crate::impl_index::{
     BUCKET_SCHEMA, Bucket, BucketConflict, BucketHash, BucketKey, BucketView, CrateImpls,
-    DIRECTORY_SCHEMA, DirHit, DirectoryView, ImplIndexError, MAX_ROWS, NO_IMPLS_SCHEMA, NoImplsOfView,
-    ReuseBucket, VerifiedReuseBucket, build_impl_index, trait_mark,
+    DIRECTORY_SCHEMA, DirHit, DirectoryView, ImplIndexError, MAX_ROWS, NO_IMPLS_SCHEMA,
+    NoImplsOfView, ReuseBucket, VerifiedReuseBucket, build_impl_index, trait_mark,
 };
 pub use crate::impl_row::{ImplFlags, ImplRow, UnknownFlags};
 pub use crate::items::{Items, Source};
 pub use crate::key_index::{KeyEntry, KeyIndex, KeyIndexView};
 pub use crate::kind::{
-    AmbiguityKind, Binding, BindingState, CallRole, CallShape, Def, DefKind, Edition, ItemIndex, ItemKind,
-    MacroShapes, Namespace, Origin, Place, Range, ScopeEntry, Visibility, VisibilityClass, WrittenVis,
+    AmbiguityKind, Binding, BindingState, CallRole, CallShape, Def, DefKind, Edition, ItemIndex,
+    ItemKind, MacroShapes, Namespace, Origin, Place, Range, ScopeEntry, Visibility,
+    VisibilityClass, WrittenVis,
 };
 pub use crate::lang_items::{
     LANG_SCHEMA, LangItemsError, LangItemsView, LangName, LangNameError, MAX_LANG_NAME,
@@ -125,29 +129,27 @@ pub use crate::macro_def::{
     BuiltinAttr, BuiltinDerive, BuiltinFn, DefSite, MacroDef, MacroDefHead, MacroDefView,
     MacroKind, ProcKind, Transparency,
 };
-pub use crate::dir_modules::{
-    DirModule, DirModuleError, DirModules, discover_dir_modules, validate_dir_module_path,
-};
 pub use crate::module_decls::{
     ChildModDecl, DeclaredItem, DeclsBuilder, ExpandedDecls, ExternCrateDecl, MacroCallDecl,
     MacroRulesDecl, ModuleDeclsView, ModuleInfo, UseDecl,
 };
 pub use crate::module_links::{
-    CellSeen, GLOB_LINKS_DOMAIN, GlobView, IMPORT_DOMAIN, IMPORTS_FORM, IMPORTS_MAGIC, ImportView, ImportsBuilder,
-    ImportsView, LINK_DOMAIN, LINKS_FORM, LINKS_MAGIC, LinkView, LinksBuilder, LinksView, Segments, TRAITS_CELL,
-    DECLARED_VIS, RowVis, mark_cell,
-    TRAITS_DOMAIN, Table, TableRefused, TargetView, imports_part, links_part,
+    CellSeen, DECLARED_VIS, GLOB_LINKS_DOMAIN, GlobView, IMPORT_DOMAIN, IMPORTS_FORM,
+    IMPORTS_MAGIC, ImportView, ImportsBuilder, ImportsView, LINK_DOMAIN, LINKS_FORM, LINKS_MAGIC,
+    LinkView, LinksBuilder, LinksView, RowVis, Segments, TRAITS_CELL, TRAITS_DOMAIN, Table,
+    TableRefused, TargetView, imports_part, links_part, mark_cell,
 };
 pub use crate::module_scope::{
-    AnonImport, GlobEdge, Globs, RefusedWhy, ScopeBuilder, ScopeError, ScopeView, Site, TextualDef, TextualMark,
-    Unresolved, UseSite, globs_digest, textual_digest, GLOBS_DOMAIN, TEXTUAL_DOMAIN,
+    AnonImport, GLOBS_DOMAIN, GlobEdge, Globs, RefusedWhy, ScopeBuilder, ScopeError, ScopeView,
+    Site, TEXTUAL_DOMAIN, TextualDef, TextualMark, Unresolved, UseSite, globs_digest,
+    textual_digest,
 };
 pub use crate::names::{ModuleFile, ModuleFileView, TextualEntry, TextualEntryView};
-pub use crate::path::{ExternTarget, MacroUse, NameList, NameListView, Path, PathKind, PathView, Rename, UseForm};
-pub use crate::proof::HasText;
-pub use crate::shape::{
-    FloatWidth, IntWidth, Mutability, SelfShape, Shape, ShapeError, UintWidth,
+pub use crate::path::{
+    ExternTarget, MacroUse, NameList, NameListView, Path, PathKind, PathView, Rename, UseForm,
 };
+pub use crate::proof::HasText;
+pub use crate::shape::{FloatWidth, IntWidth, Mutability, SelfShape, Shape, ShapeError, UintWidth};
 pub use crate::through::{
     Asker, MAX_REACHED, Node, Passed, SeenFrom, Sources, Through, merge, through,
 };

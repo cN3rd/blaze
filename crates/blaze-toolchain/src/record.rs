@@ -29,11 +29,8 @@
 //! Many crates may share one pack. Crates are in the order the tool gives them; a target's units
 //! are in blaze-unit-graph's order. Two writers of one input write equal bytes (rule 25).
 
-use blaze_own::cap::VecCompat;
-use blaze_pack::Blake3;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use blaze_pack::Blake3;
 
 use crate::ToolchainId;
 use crate::implied::ImplicitSysroot;
@@ -82,9 +79,17 @@ impl Role {
     }
 
     fn of(byte: u8) -> Option<Role> {
-        [Role::Core, Role::Alloc, Role::Std, Role::ProcMacro, Role::Library, Role::Blaze, Role::Registry]
-            .into_iter()
-            .find(|role| role.byte() == byte)
+        [
+            Role::Core,
+            Role::Alloc,
+            Role::Std,
+            Role::ProcMacro,
+            Role::Library,
+            Role::Blaze,
+            Role::Registry,
+        ]
+        .into_iter()
+        .find(|role| role.byte() == byte)
     }
 }
 
@@ -107,7 +112,9 @@ impl UnitKind {
     }
 
     fn of(byte: u8) -> Option<UnitKind> {
-        [UnitKind::Lib, UnitKind::ProcMacro, UnitKind::BuildScript].into_iter().find(|kind| kind.byte() == byte)
+        [UnitKind::Lib, UnitKind::ProcMacro, UnitKind::BuildScript]
+            .into_iter()
+            .find(|kind| kind.byte() == byte)
     }
 }
 
@@ -165,7 +172,6 @@ pub enum RecordRefused {
     NotTheId { expected: ToolchainId, found: ToolchainId },
     /// A manifest of an earlier form (`found` its first eight bytes): cut again.
     OldForm { found: [u8; 8] },
-    Alloc(AllocFailure),
     /// More than `u32` of something.
     TooLarge,
 }
@@ -174,15 +180,18 @@ impl core::fmt::Display for RecordRefused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             RecordRefused::Form { why } => write!(f, "not a toolchain manifest: {why}"),
-            RecordRefused::StringEncoding(why) => write!(f, "invalid toolchain manifest string table: {why}"),
-            RecordRefused::NotTheId { expected, found } => write!(f, "its BLAKE3 is {found}, not the toolchain id {expected}"),
+            RecordRefused::StringEncoding(why) => {
+                write!(f, "invalid toolchain manifest string table: {why}")
+            }
+            RecordRefused::NotTheId { expected, found } => {
+                write!(f, "its BLAKE3 is {found}, not the toolchain id {expected}")
+            }
             RecordRefused::OldForm { found } => write!(
                 f,
                 "a toolchain manifest of form {}, cut by an earlier toolchain_cut (possibly containing bstd); this blaze reads {}: cut the toolchain again",
                 core::str::from_utf8(found).unwrap_or("(not text)"),
                 core::str::from_utf8(MAGIC).unwrap_or("(not text)")
             ),
-            RecordRefused::Alloc(failure) => write!(f, "{failure}"),
             RecordRefused::TooLarge => f.write_str("a toolchain manifest past 4 GiB of a part"),
         }
     }
@@ -202,38 +211,52 @@ impl Strings {
         let at = u32_of(self.0.len())?;
         let len = u32_of(s.len())?;
         at.checked_add(len).ok_or(RecordRefused::TooLarge)?;
-        self.0.try_extend_from_slice(s.as_bytes()).map_err(RecordRefused::Alloc)?;
+        self.0.extend_from_slice(s.as_bytes());
         let [a, b, c, d] = at.to_le_bytes();
         let [e, f, g, h] = len.to_le_bytes();
         Ok([a, b, c, d, e, f, g, h])
     }
 }
 
-/// The record of `crates` and `targets`, in `alloc`. Targets are keyed by triple and
+/// The record of `crates` and `targets`. Targets are keyed by triple and
 /// emitted in key order, independent of the order in which the cut requested them.
-pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>) -> Result<Vec<u8>, RecordRefused> {
-    let mut sorted = {
-        blaze_own::cap::try_to_vec(targets).map_err(RecordRefused::Alloc)?
-    };
+pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>]) -> Result<Vec<u8>, RecordRefused> {
+    let mut sorted = targets.to_vec();
     sorted.sort_unstable_by(|a, b| a.triple.cmp(b.triple));
     let targets = sorted.as_slice();
     let all_units = || targets.iter().flat_map(|t| t.units.iter());
-    let units = targets.iter().map(|t| t.units.len()).try_fold(0usize, usize::checked_add).ok_or(RecordRefused::TooLarge)?;
+    let units = targets
+        .iter()
+        .map(|t| t.units.len())
+        .try_fold(0usize, usize::checked_add)
+        .ok_or(RecordRefused::TooLarge)?;
     u32_of(units)?;
-    let deps = all_units().map(|u| u.deps.len()).try_fold(0usize, usize::checked_add).ok_or(RecordRefused::TooLarge)?;
-    let features = all_units().map(|u| u.features.len()).try_fold(0usize, usize::checked_add).ok_or(RecordRefused::TooLarge)?;
-    let cfgs = targets.iter().map(|t| t.cfg.len()).try_fold(0usize, usize::checked_add).ok_or(RecordRefused::TooLarge)?;
+    let deps = all_units()
+        .map(|u| u.deps.len())
+        .try_fold(0usize, usize::checked_add)
+        .ok_or(RecordRefused::TooLarge)?;
+    let features = all_units()
+        .map(|u| u.features.len())
+        .try_fold(0usize, usize::checked_add)
+        .ok_or(RecordRefused::TooLarge)?;
+    let cfgs = targets
+        .iter()
+        .map(|t| t.cfg.len())
+        .try_fold(0usize, usize::checked_add)
+        .ok_or(RecordRefused::TooLarge)?;
     let counts = [crates.len(), targets.len(), units, deps, features, cfgs];
     let mut fixed = HEADER;
     for (count, size) in counts.into_iter().zip([CRATE, TARGET, UNIT, DEP, FEATURE, CFG]) {
         u32_of(count)?;
-        fixed = fixed.checked_add(count.checked_mul(size).ok_or(RecordRefused::TooLarge)?).ok_or(RecordRefused::TooLarge)?;
+        fixed = fixed
+            .checked_add(count.checked_mul(size).ok_or(RecordRefused::TooLarge)?)
+            .ok_or(RecordRefused::TooLarge)?;
     }
     {
         let mut strings = Strings(Vec::new());
         let mut text = |s: &str| strings.text(s);
         let mut body = Vec::new();
-        body.try_reserve(fixed).map_err(blaze_own::AllocFailure::from).map_err(RecordRefused::Alloc)?;
+        body.reserve(fixed);
         body.extend_from_slice(MAGIC);
         for count in counts {
             body.extend_from_slice(&u32_of(count)?.to_le_bytes());
@@ -294,8 +317,10 @@ pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>)
             }
         }
         let strings = strings.0.as_slice();
-        body.get_mut(32..HEADER).ok_or(RecordRefused::Form { why: "no header" })?.copy_from_slice(&u32_of(strings.len())?.to_le_bytes());
-        body.try_reserve(strings.len().checked_add(FOOTER).ok_or(RecordRefused::TooLarge)?).map_err(blaze_own::AllocFailure::from).map_err(RecordRefused::Alloc)?;
+        body.get_mut(32..HEADER)
+            .ok_or(RecordRefused::Form { why: "no header" })?
+            .copy_from_slice(&u32_of(strings.len())?.to_le_bytes());
+        body.reserve(strings.len().checked_add(FOOTER).ok_or(RecordRefused::TooLarge)?);
         body.extend_from_slice(strings);
         ToolchainView::validate_body(&body)?;
         let digest = Blake3::of(&body).0;
@@ -380,7 +405,8 @@ impl<'b> ToolchainView<'b> {
         if bytes.len() < HEADER + FOOTER {
             return Err(form("no header"));
         }
-        let magic: &[u8; 8] = bytes.get(..8).ok_or(form("no header"))?.try_into().map_err(|_| form("no header"))?;
+        let magic: &[u8; 8] =
+            bytes.get(..8).ok_or(form("no header"))?.try_into().map_err(|_| form("no header"))?;
         if magic != MAGIC {
             if magic.get(..6) == MAGIC.get(..6) {
                 return Err(RecordRefused::OldForm { found: *magic });
@@ -429,8 +455,10 @@ impl<'b> ToolchainView<'b> {
             deps_at,
             features_at,
             cfgs_at,
-            strings: core::str::from_utf8(bytes.get(strings_at..).ok_or(form("missing string table"))?)
-                .map_err(RecordRefused::StringEncoding)?,
+            strings: core::str::from_utf8(
+                bytes.get(strings_at..).ok_or(form("missing string table"))?,
+            )
+            .map_err(RecordRefused::StringEncoding)?,
         };
         // The writer appends each text once in table order. The whole table is UTF-8,
         // but an individual field could still end inside a multibyte character.
@@ -440,7 +468,9 @@ impl<'b> ToolchainView<'b> {
                 return Err(form("text outside string append order"));
             }
             let end = cursor.checked_add(read(row + 4)?).ok_or(RecordRefused::TooLarge)?;
-            view.strings.get(cursor..end).ok_or(form("invalid string range or character boundary"))?;
+            view.strings
+                .get(cursor..end)
+                .ok_or(form("invalid string range or character boundary"))?;
             cursor = end;
             Ok(())
         };
@@ -470,7 +500,10 @@ impl<'b> ToolchainView<'b> {
             return Err(form("texts do not cover strings"));
         }
         let valid_path = |path: &str| {
-            blaze_pack::tree::bad_path(path).is_none() && !path.contains('\\') && !path.contains('\0') && !path.contains(':')
+            blaze_pack::tree::bad_path(path).is_none()
+                && !path.contains('\\')
+                && !path.contains('\0')
+                && !path.contains(':')
         };
         for c in 0..crates {
             let row = crates_at + c * CRATE;
@@ -511,7 +544,8 @@ impl<'b> ToolchainView<'b> {
             cfgs_seen += cfg_n;
             let mut last: Option<(&str, Option<&str>)> = None;
             for c in cfg_first..cfgs_seen {
-                let atom = view.cfg_row(cfgs_at + c * CFG).ok_or(form("a cfg outside the strings"))?;
+                let atom =
+                    view.cfg_row(cfgs_at + c * CFG).ok_or(form("a cfg outside the strings"))?;
                 if matches!(last, Some(previous) if previous >= atom) {
                     return Err(form("a target's cfg atoms not sorted, each once"));
                 }
@@ -533,26 +567,46 @@ impl<'b> ToolchainView<'b> {
                 }
                 if kind == UnitKind::Lib {
                     let krate = crates_at + crate_index * CRATE;
-                    let role = bytes.get(krate + 48).copied().and_then(Role::of).ok_or(form("an unknown role"))?;
+                    let role = bytes
+                        .get(krate + 48)
+                        .copied()
+                        .and_then(Role::of)
+                        .ok_or(form("an unknown role"))?;
                     // Slot zero is the test harness, selected by test_unit.
                     let unique = match role {
-                        Role::Core | Role::Alloc | Role::Std | Role::ProcMacro => Some(usize::from(role.byte())),
-                        Role::Library if read(krate + 28)? == 4 && view.text(krate + 24) == Some("test") => Some(0),
+                        Role::Core | Role::Alloc | Role::Std | Role::ProcMacro => {
+                            Some(usize::from(role.byte()))
+                        }
+                        Role::Library
+                            if read(krate + 28)? == 4 && view.text(krate + 24) == Some("test") =>
+                        {
+                            Some(0)
+                        }
                         Role::Library | Role::Blaze | Role::Registry => None,
                     };
                     if let Some(index) = unique {
-                        let slot = roles.get_mut(usize::from(host)).and_then(|side| side.get_mut(index)).ok_or(form("invalid sysroot slot"))?;
+                        let slot = roles
+                            .get_mut(usize::from(host))
+                            .and_then(|side| side.get_mut(index))
+                            .ok_or(form("invalid sysroot slot"))?;
                         if *slot {
                             return Err(form("duplicate sysroot library role on one side"));
                         }
                         *slot = true;
                     }
                 }
-                if !valid_path(view.text(unit + 8).ok_or(form("a unit's root outside the strings"))?) {
+                if !valid_path(
+                    view.text(unit + 8).ok_or(form("a unit's root outside the strings"))?,
+                ) {
                     return Err(form("invalid unit root in source pack"));
                 }
-                let (ff, fnum, df, dnum) = (read(unit + 16)?, read(unit + 20)?, read(unit + 24)?, read(unit + 28)?);
-                if ff != features_seen || df != deps_seen || fnum > features - features_seen || dnum > deps - deps_seen {
+                let (ff, fnum, df, dnum) =
+                    (read(unit + 16)?, read(unit + 20)?, read(unit + 24)?, read(unit + 28)?);
+                if ff != features_seen
+                    || df != deps_seen
+                    || fnum > features - features_seen
+                    || dnum > deps - deps_seen
+                {
                     return Err(form("a unit's feature or dependency range out of order"));
                 }
                 features_seen += fnum;
@@ -604,11 +658,16 @@ impl<'b> ToolchainView<'b> {
 
     /// The cfg atoms of `triple` (name, value), sorted: the target's own, before a unit's
     /// `feature = ".."`s are added. `None` when the toolchain was not cut for it.
-    pub fn cfg(&self, triple: &str) -> Option<impl Iterator<Item = (&'b str, Option<&'b str>)> + 'b> {
+    pub fn cfg(
+        &self,
+        triple: &str,
+    ) -> Option<impl Iterator<Item = (&'b str, Option<&'b str>)> + 'b> {
         let row = self.target_row(triple)?;
         let (first, n) = (le32(self.bytes, row + 16)?, le32(self.bytes, row + 20)?);
         let view = *self;
-        Some((first..first.checked_add(n)?).map_while(move |c| view.cfg_row(view.cfgs_at + c * CFG)))
+        Some(
+            (first..first.checked_add(n)?).map_while(move |c| view.cfg_row(view.cfgs_at + c * CFG)),
+        )
     }
 
     /// The text whose reference is at `row`.
@@ -718,30 +777,45 @@ impl<'b> UnitRow<'b> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CRATE, FOOTER, HEADER, TARGET, UNIT, CrateIn, RecordRefused, Role, TargetIn, ToolchainView, UnitIn, UnitKind, write};
+    use super::{
+        CRATE, CrateIn, FOOTER, HEADER, RecordRefused, Role, TARGET, TargetIn, ToolchainView, UNIT,
+        UnitIn, UnitKind, write,
+    };
     use crate::ImplicitSysroot;
     use crate::tests::Bytes;
 
     const CORE: CrateIn<'static> = CrateIn {
-        name: "core", version: "0.0.0", edition: "2024", lib: "core", root: "lib.rs",
-        dir: "", role: Role::Core, pack_kind: 3, pack_len: 0, pack: [0; 32],
+        name: "core",
+        version: "0.0.0",
+        edition: "2024",
+        lib: "core",
+        root: "lib.rs",
+        dir: "",
+        role: Role::Core,
+        pack_kind: 3,
+        pack_len: 0,
+        pack: [0; 32],
     };
     const LIB: UnitIn<'static> = UnitIn {
-        krate: 0, kind: UnitKind::Lib, for_host: false, root: "lib.rs",
-        features: &["a"], deps: &[], sysroot: ImplicitSysroot::None,
+        krate: 0,
+        kind: UnitKind::Lib,
+        for_host: false,
+        root: "lib.rs",
+        features: &["a"],
+        deps: &[],
+        sysroot: ImplicitSysroot::None,
     };
 
     #[test]
     fn target_keys_are_unique_and_independent_of_request_order() {
-        let alloc = blaze_own::testing::heap().alloc();
         let a = TargetIn { triple: "a", units: &[LIB], cfg: &[] };
         let b = TargetIn { triple: "b", units: &[], cfg: &[("unix", None)] };
-        let record = match write(&[CORE], &[b, a], alloc) {
+        let record = match write(&[CORE], &[b, a]) {
             Ok(value) => value,
             Err(err) => panic!("two targets: {err:?}"),
         };
         let bytes = Bytes::own(record);
-        let record = match write(&[CORE], &[a, b], alloc) {
+        let record = match write(&[CORE], &[a, b]) {
             Ok(value) => value,
             Err(err) => panic!("ordered: {err:?}"),
         };
@@ -756,29 +830,34 @@ mod tests {
         assert_eq!(units.count(), 1);
         let Some(cfg) = view.cfg("b") else { panic!("b") };
         assert!(cfg.eq([("unix", None)]));
-        assert!(matches!(write(&[CORE], &[a, b, a], alloc).map(Bytes::own), Err(RecordRefused::Form { .. })));
+        assert!(matches!(
+            write(&[CORE], &[a, b, a]).map(Bytes::own),
+            Err(RecordRefused::Form { .. })
+        ));
     }
 
     #[test]
     fn roles_are_unique_per_side_and_paths_stay_in_pack() {
-        let alloc = blaze_own::testing::heap().alloc();
         let t = TargetIn { triple: "t", units: &[LIB, LIB], cfg: &[] };
-        assert!(write(&[CORE], &[t], alloc).map(Bytes::own).is_err());
+        assert!(write(&[CORE], &[t]).map(Bytes::own).is_err());
         let harness = CrateIn { role: Role::Library, lib: "test", ..CORE };
-        assert!(write(&[harness], &[t], alloc).map(Bytes::own).is_err());
+        assert!(write(&[harness], &[t]).map(Bytes::own).is_err());
         let both = TargetIn { units: &[LIB, UnitIn { for_host: true, ..LIB }], ..t };
-        assert!(write(&[CORE], &[both], alloc).map(Bytes::own).is_ok());
-        for bad in [CrateIn { pack_kind: 2, ..CORE }, CrateIn { dir: "../x", ..CORE }, CrateIn { root: "/x", ..CORE }] {
-            assert!(write(&[bad], &[both], alloc).map(Bytes::own).is_err());
+        assert!(write(&[CORE], &[both]).map(Bytes::own).is_ok());
+        for bad in [
+            CrateIn { pack_kind: 2, ..CORE },
+            CrateIn { dir: "../x", ..CORE },
+            CrateIn { root: "/x", ..CORE },
+        ] {
+            assert!(write(&[bad], &[both]).map(Bytes::own).is_err());
         }
         let escape = TargetIn { units: &[UnitIn { root: "..\\x", ..LIB }], ..t };
-        assert!(write(&[CORE], &[escape], alloc).map(Bytes::own).is_err());
+        assert!(write(&[CORE], &[escape]).map(Bytes::own).is_err());
     }
 
     #[test]
     fn manifest_rejects_invalid_utf8_and_split_characters() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let record = match write(&[CORE], &[], alloc) {
+        let record = match write(&[CORE], &[]) {
             Ok(value) => value,
             Err(err) => panic!("valid: {err:?}"),
         };
@@ -790,7 +869,9 @@ mod tests {
         let pair = boundary - 1..boundary + 1;
         let Some(field) = body.get_mut(pair.clone()) else { panic!("name and version") };
         field.copy_from_slice(&[0xff, b'0']);
-        assert!(matches!(ToolchainView::validate_body(body), Err(RecordRefused::StringEncoding(why)) if why.valid_up_to() == CORE.name.len() - 1));
+        assert!(
+            matches!(ToolchainView::validate_body(body), Err(RecordRefused::StringEncoding(why)) if why.valid_up_to() == CORE.name.len() - 1)
+        );
         let Some(field) = body.get_mut(pair) else { panic!("name and version") };
         field.copy_from_slice("é".as_bytes());
         assert!(matches!(ToolchainView::validate_body(body), Err(RecordRefused::Form { .. })));
@@ -798,8 +879,7 @@ mod tests {
 
     #[test]
     fn crate_index_cannot_address_another_table() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let record = match write(&[CORE], &[], alloc) {
+        let record = match write(&[CORE], &[]) {
             Ok(value) => value,
             Err(err) => panic!("valid: {err:?}"),
         };
@@ -820,17 +900,18 @@ mod tests {
 
     #[test]
     fn even_a_matching_digest_cannot_alias_or_orphan_rows() {
-        let alloc = blaze_own::testing::heap().alloc();
         let host = UnitIn { for_host: true, deps: &[("core", 0)], ..LIB };
         let units = [LIB, host];
         let t = TargetIn { triple: "t", units: &units, cfg: &[] };
-        let record = match write(&[CORE], &[t], alloc) {
+        let record = match write(&[CORE], &[t]) {
             Ok(value) => value,
             Err(err) => panic!("valid ranges: {err:?}"),
         };
         let bytes = Bytes::own(record);
         let second = HEADER + CRATE + TARGET + UNIT;
-        for (at, value) in [(second + 16, 0u32), (second + 20, u32::MAX), (second + 28, 0), (second + 8, 0)] {
+        for (at, value) in
+            [(second + 16, 0u32), (second + 20, u32::MAX), (second + 28, 0), (second + 8, 0)]
+        {
             let mut changed = Bytes::copy(bytes.as_ref());
             let changed = changed.as_mut();
             changed[at..at + 4].copy_from_slice(&value.to_le_bytes());

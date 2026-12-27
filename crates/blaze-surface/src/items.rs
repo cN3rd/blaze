@@ -4,17 +4,17 @@
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 
 use crate::crate_graph::CrateGraphView;
-use crate::impl_index::NoImplsOfView;
-use crate::lang_items::LangItemsView;
+use crate::crate_root::CrateRootView;
 use crate::error::{NotBuilt, SurfaceError};
 use crate::file_items::{FileItem, FileItemsView};
+use crate::impl_index::NoImplsOfView;
 use crate::key_index::KeyEntry;
-use crate::kind::{Binding, ItemKind, Range, Namespace, Place};
+use crate::kind::{Binding, ItemKind, Namespace, Place, Range};
+use crate::lang_items::LangItemsView;
 use crate::locals::{AnyItem, Local, LocalTable};
+use crate::macro_def::MacroDefView;
 use crate::module_decls::ModuleDeclsView;
 use crate::module_scope::ScopeView;
-use crate::macro_def::MacroDefView;
-use crate::crate_root::CrateRootView;
 use crate::names::{ModuleFileView, TextualEntryView};
 use crate::proof::HasText;
 
@@ -115,7 +115,7 @@ pub trait Items {
     /// [`Items::place`] of a task's local.
     fn local_place(
         &self,
-        locals: &LocalTable<'_, AnyItem>,
+        locals: &LocalTable<AnyItem>,
         item: Local<AnyItem>,
     ) -> Result<Place, SurfaceError> {
         self.place(locals.key(item)?)
@@ -124,7 +124,7 @@ pub trait Items {
     /// [`Items::kind`] of a task's local.
     fn local_kind(
         &self,
-        locals: &LocalTable<'_, AnyItem>,
+        locals: &LocalTable<AnyItem>,
         item: Local<AnyItem>,
     ) -> Result<ItemKind, SurfaceError> {
         self.kind(locals.key(item)?)
@@ -133,7 +133,7 @@ pub trait Items {
     /// [`Items::parent`] of a task's local, the parent numbered in the task's table.
     fn local_parent(
         &self,
-        locals: &mut LocalTable<'_, AnyItem>,
+        locals: &mut LocalTable<AnyItem>,
         item: Local<AnyItem>,
     ) -> Result<Option<Local<AnyItem>>, SurfaceError> {
         match self.parent(locals.key(item)?)? {
@@ -145,7 +145,7 @@ pub trait Items {
     /// [`Items::scope`] of a task's local module.
     fn local_scope(
         &self,
-        locals: &LocalTable<'_, AnyItem>,
+        locals: &LocalTable<AnyItem>,
         module: Local<AnyItem>,
     ) -> Result<ScopeView<'_>, SurfaceError> {
         self.scope(locals.key(module)?)
@@ -155,7 +155,7 @@ pub trait Items {
     /// task's table.
     fn local_lookup(
         &self,
-        locals: &mut LocalTable<'_, AnyItem>,
+        locals: &mut LocalTable<AnyItem>,
         module: Local<AnyItem>,
         ns: Namespace,
         name: &str,
@@ -193,7 +193,13 @@ pub trait Source: Items {
     /// The text of the item's body; empty when it has none.
     fn body_text(&self, proof: HasText, item: ItemKey) -> Result<&str, SurfaceError> {
         let empty = Range::new(0, 0);
-        range_text(self, proof, item, |_, row| row.body.unwrap_or(empty), "the body's bytes in its file")
+        range_text(
+            self,
+            proof,
+            item,
+            |_, row| row.body.unwrap_or(empty),
+            "the body's bytes in its file",
+        )
     }
 
     /// The text of the item's outer attributes and doc comments.
@@ -211,7 +217,7 @@ pub trait Source: Items {
     fn local_signature_text(
         &self,
         proof: HasText,
-        locals: &LocalTable<'_, AnyItem>,
+        locals: &LocalTable<AnyItem>,
         item: Local<AnyItem>,
     ) -> Result<&str, SurfaceError> {
         self.signature_text(proof, locals.key(item)?)
@@ -221,7 +227,7 @@ pub trait Source: Items {
     fn local_body_text(
         &self,
         proof: HasText,
-        locals: &LocalTable<'_, AnyItem>,
+        locals: &LocalTable<AnyItem>,
         item: Local<AnyItem>,
     ) -> Result<&str, SurfaceError> {
         self.body_text(proof, locals.key(item)?)
@@ -244,7 +250,10 @@ fn range_text<'s, S: Source + ?Sized>(
         return Err(NotBuilt { method: "file_item", item }.into());
     };
     let view = source.file_items(file)?;
-    let row = view.item(index).ok_or(SurfaceError::NoRecord { fact: "the item's row of its FileItems", item })?;
-    let range = row.checked_in_file(pick(&view, &row)).ok_or(SurfaceError::NoRecord { fact, item })?;
+    let row = view
+        .item(index)
+        .ok_or(SurfaceError::NoRecord { fact: "the item's row of its FileItems", item })?;
+    let range =
+        row.checked_in_file(pick(&view, &row)).ok_or(SurfaceError::NoRecord { fact, item })?;
     source.text(proof, file)?.get(range.to_usize()).ok_or(SurfaceError::NoRecord { fact, item })
 }

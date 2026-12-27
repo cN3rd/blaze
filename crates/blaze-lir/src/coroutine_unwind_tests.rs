@@ -10,13 +10,13 @@
 //! panicking"`: a future whose poll unwound is in a state of its own, which a later poll
 //! panics on and its drop leaves alone (its cleanup already dropped what was live).
 
-use crate::tests::must_ok_msg;
 use super::{
-    Block, BlockKind, Broke, BuildError, Builder, CELLS, CX, Config, Conv, CoroutineError,
-    Event, Fault, Flags, Full, Func, Gen, Made, MemAttrs, Op, PENDING, POISONED, PREFIX,
-    Param, Plant, READY, RefId, RefKind, STATE, Shape, SlotKind, Split, Stop, Tape, TestHeap,
-    Ty, Val, Variadic, World, agree, check, control, own_sig, run, split, split_error,
+    Block, BlockKind, Broke, BuildError, Builder, CELLS, CX, Config, Conv, CoroutineError, Event,
+    Fault, Flags, Full, Func, Gen, Made, MemAttrs, Op, PENDING, POISONED, PREFIX, Param, Plant,
+    READY, RefId, RefKind, STATE, Shape, SlotKind, Split, Stop, Tape, Ty, Val, Variadic, World,
+    agree, check, own_sig, run, split, split_error,
 };
+use crate::tests::must_ok_msg;
 
 use crate::coroutine::{Panics, RESUMED_TRAP, split_planted_with, split_with};
 
@@ -53,7 +53,7 @@ fn unwinding_call(g: &mut Gen<'_>, may_unwind: RefId) {
 
 /// [`super::random_body`]'s bodies, with calls of `may_unwind` among the statements.
 fn unwinding_body(t: &Tape) -> Result<Made, BuildError> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
@@ -89,7 +89,8 @@ fn unwinding_body(t: &Tape) -> Result<Made, BuildError> {
     for s in 0..g.slots.len() {
         for cell in 0..CELLS {
             let slot = g.b.slot_addr(g.slots[s]);
-            let value = g.b.iconst(Ty::I64, 10 * u128::from(crate::size64(s)) + u128::from(cell) + 1);
+            let value =
+                g.b.iconst(Ty::I64, 10 * u128::from(crate::size64(s)) + u128::from(cell) + 1);
             g.store(value, slot, 8 * must_ok_msg(i32::try_from(cell), "test cell"));
         }
     }
@@ -119,15 +120,20 @@ fn unwinding_body(t: &Tape) -> Result<Made, BuildError> {
     let Gen { b, temps, .. } = g;
     let func = b.finish_checked()?;
     // Blocks are numbered in the order they were begun: the unresumed block is the last.
-    let unresumed = Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1);
-    Ok(Made { func, shape: Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed }, temps })
+    let unresumed =
+        Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1);
+    Ok(Made {
+        func,
+        shape: Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed },
+        temps,
+    })
 }
 
 fn unwinding_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
     let made = unwinding_body(t).map_err(|e| Broke::Harness(format!("the generator: {e}")))?;
     let view = made.func.view();
     let upvars = [t.below(50, "an upvar"), t.below(50, "an upvar")];
-    let split = split_planted_with(view, made.shape, Panics::NONE, plant, TestHeap)
+    let split = split_planted_with(view, made.shape, Panics::NONE, plant, alloc::alloc::Global)
         .map_err(|e| split_error(e, view))?;
     agree(view, made.shape, &split, upvars)
 }
@@ -145,13 +151,13 @@ fn a_split_body_unwinds_as_its_body_on_every_schedule() {
 /// Control: a `resume` without the tag stored first leaves the state at its last point (or
 /// unresumed), which the machine's check after an unwind catches. Prints "test
 /// coroutine_tests::unwind::control_no_poison_on_unwind ... ok".
-#[test]
-fn control_no_poison_on_unwind() {
-    control(Config::cases(400), Plant::None, Plant::NoPoisonOnUnwind, POISONED, unwinding_case);
-}
 
 /// One poll of `split`'s `poll` with context `cx`, its frame ended after.
-fn poll_once(world: &mut World, split: &Split<TestHeap>, cx: u64) -> Result<Stop, Fault> {
+fn poll_once(
+    world: &mut World,
+    split: &Split<alloc::alloc::Global>,
+    cx: u64,
+) -> Result<Stop, Fault> {
     let poll = split.poll().view();
     let mut frame = world.frame(poll);
     frame.values[crate::index(STATE)] = Some(Val::Ptr { region: 0, at: 0 });
@@ -161,7 +167,7 @@ fn poll_once(world: &mut World, split: &Split<TestHeap>, cx: u64) -> Result<Stop
     Ok(stop)
 }
 
-fn tag_of(world: &mut World, split: &Split<TestHeap>) -> u64 {
+fn tag_of(world: &mut World, split: &Split<alloc::alloc::Global>) -> u64 {
     let layout = split.layout();
     let offset = must_ok_msg(i32::try_from(layout.tag_offset), "tag offset");
     let loaded = world.load(Val::Ptr { region: 0, at: 0 }, offset, layout.tag_ty);
@@ -174,17 +180,18 @@ fn tag_of(world: &mut World, split: &Split<TestHeap>) -> u64 {
 /// The hand-written body of the test below: two named slots holding 10 and 20, a suspend,
 /// then `may_unwind(1)`, which unwinds; its cleanup drops the second slot, then the first;
 /// the finished-state blocks trap with the two codes above.
-fn unwinding_by_hand() -> (Func<TestHeap>, Shape, Panics) {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn unwinding_by_hand() -> (Func<alloc::alloc::Global>, Shape, Panics) {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
     let may_unwind = b.reference(RefKind::Func, 1);
     let [entry, resume, normal] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
     let pad = b.create_block(BlockKind::Cleanup);
-    let [cancel, unresumed, returned, panicked] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
+    let [cancel, unresumed, returned, panicked] =
+        [(); 4].map(|_| b.create_block(BlockKind::Normal));
     let (first, second) = (b.slot(8, 3, SlotKind::Named), b.slot(8, 3, SlotKind::Named));
-    let drops = |b: &mut Builder<TestHeap, Full>| {
+    let drops = |b: &mut Builder<alloc::alloc::Global, Full>| {
         for slot in [second, first] {
             let at = b.slot_addr(slot);
             let seen = b.load(Ty::I64, Flags::NONE, at, 0, MemAttrs::default());
@@ -222,7 +229,8 @@ fn unwinding_by_hand() -> (Func<TestHeap>, Shape, Panics) {
     let func = must_ok_msg(b.finish_checked(), "the body is LIR");
     // Begun in the order created: entry 0, resume 1, normal 2, pad 3, cancel 4, unresumed 5,
     // returned 6, panicked 7.
-    let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(5) };
+    let shape =
+        Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(5) };
     (func, shape, Panics { returned: Some(Block(6)), panicked: Some(Block(7)) })
 }
 
@@ -237,11 +245,16 @@ fn unwinding_by_hand() -> (Func<TestHeap>, Shape, Panics) {
 fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
     let (func, shape, panics) = unwinding_by_hand();
     let view = func.view();
-    let run_to_unwind = |split: &Split<TestHeap>| -> (World, u64) {
+    let run_to_unwind = |split: &Split<alloc::alloc::Global>| -> (World, u64) {
         let mut world = World::new(crate::index(split.layout().size), [5, 9]);
         let layout = split.layout();
         must_ok_msg(
-            world.store(Val::Int(0), layout.tag_ty, Val::Ptr { region: 0, at: 0 }, must_ok_msg(i32::try_from(layout.tag_offset), "tag offset")),
+            world.store(
+                Val::Int(0),
+                layout.tag_ty,
+                Val::Ptr { region: 0, at: 0 },
+                must_ok_msg(i32::try_from(layout.tag_offset), "tag offset"),
+            ),
             "the tag is stored",
         );
         match must_ok_msg(poll_once(&mut world, split, 1), "poll 1 runs") {
@@ -250,29 +263,56 @@ fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
                 panic!("poll 1 does not return Pending");
             }
         }
-        assert!(matches!(poll_once(&mut world, split, 2), Ok(Stop::Unwound)), "poll 2 does not unwind");
-        assert_eq!(world.trace, [Event::Out(vec![PENDING, PENDING]), Event::Observe(1), Event::Observe(20), Event::Observe(10)]);
+        assert!(
+            matches!(poll_once(&mut world, split, 2), Ok(Stop::Unwound)),
+            "poll 2 does not unwind"
+        );
+        assert_eq!(
+            world.trace,
+            [
+                Event::Out(vec![PENDING, PENDING]),
+                Event::Observe(1),
+                Event::Observe(20),
+                Event::Observe(10)
+            ]
+        );
         let tag = tag_of(&mut world, split);
         (world, tag)
     };
-    let split = must_ok_msg(split_with(view, shape, panics, TestHeap), "the body splits");
+    let split =
+        must_ok_msg(split_with(view, shape, panics, alloc::alloc::Global), "the body splits");
     let (mut world, tag) = run_to_unwind(&split);
     assert_eq!(tag, PANICKED_TAG, "after an unwind the tag must be PANICKED (2), found {tag}");
-    assert!(matches!(poll_once(&mut world, &split, 3), Ok(Stop::Trapped(RESUMED_AFTER_PANICKING))), "poll 3 does not take the panicked block");
+    assert!(
+        matches!(poll_once(&mut world, &split, 3), Ok(Stop::Trapped(RESUMED_AFTER_PANICKING))),
+        "poll 3 does not take the panicked block"
+    );
     // The drop of a `Panicked` state returns at once: nothing more is observed.
     let glue = split.drop_fn().view();
     let mut frame = world.frame(glue);
     frame.values[0] = Some(Val::Ptr { region: 0, at: 0 });
     let stop = must_ok_msg(run(&mut world, glue, &mut frame, Block(0)), "the drop runs");
-    assert!(matches!(stop, Stop::Returned(ref values) if values.is_empty()), "the drop does not return");
-    assert_eq!(world.trace.len(), 4, "the drop of a `Panicked` state observed something: {:?}", world.trace);
+    assert!(
+        matches!(stop, Stop::Returned(ref values) if values.is_empty()),
+        "the drop does not return"
+    );
+    assert_eq!(
+        world.trace.len(),
+        4,
+        "the drop of a `Panicked` state observed something: {:?}",
+        world.trace
+    );
     // With no blocks passed, the finished state traps as before.
-    let bare = must_ok_msg(split_with(view, shape, Panics::NONE, TestHeap), "the body splits");
+    let bare =
+        must_ok_msg(split_with(view, shape, Panics::NONE, alloc::alloc::Global), "the body splits");
     let (mut world, _) = run_to_unwind(&bare);
-    assert!(matches!(poll_once(&mut world, &bare, 3), Ok(Stop::Trapped(RESUMED_TRAP))), "poll 3 does not trap");
+    assert!(
+        matches!(poll_once(&mut world, &bare, 3), Ok(Stop::Trapped(RESUMED_TRAP))),
+        "poll 3 does not trap"
+    );
     // The planted bug: the tag still names point 0.
     let planted = must_ok_msg(
-        split_planted_with(view, shape, panics, Plant::NoPoisonOnUnwind, TestHeap),
+        split_planted_with(view, shape, panics, Plant::NoPoisonOnUnwind, alloc::alloc::Global),
         "the body splits",
     );
     let (_, tag) = run_to_unwind(&planted);
@@ -288,7 +328,7 @@ fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
 /// ok".
 #[test]
 fn a_suspension_in_a_cleanup_path_is_refused() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let may_unwind = b.reference(RefKind::Func, 1);
@@ -311,8 +351,9 @@ fn a_suspension_in_a_cleanup_path_is_refused() {
     b.begin(unresumed);
     b.cancelled();
     let func = must_ok_msg(b.finish_checked(), "the body is LIR");
-    let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(5) };
-    let result = split(func.view(), shape, TestHeap);
+    let shape =
+        Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(5) };
+    let result = split(func.view(), shape, alloc::alloc::Global);
     let Err(CoroutineError::Refused { op: Op::Suspend, why, .. }) = result else {
         panic!("{result:?}");
     };

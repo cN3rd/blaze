@@ -178,28 +178,138 @@ impl AirOpKind {
             Op::Bswap => Some(Self::Bswap),
             Op::Bitrev => Some(Self::Bitrev),
             Op::Select => Some(Self::Select),
-            Op::Param | Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null
-             | Op::Uninit | Op::Umulhi | Op::Smulhi | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat
-             | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow | Op::UmulOverflow
-             | Op::SmulOverflow | Op::Icmp | Op::Fcmp | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext
-             | Op::Fptrunc | Op::FptoUi | Op::FptoSi | Op::UitoFp | Op::SitoFp | Op::Bitcast | Op::Fadd
-             | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum | Op::Fminimum
-             | Op::Fmaximum | Op::Fcopysign | Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil
-             | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd | Op::Freeze | Op::Assume
-             | Op::PtrAdd | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::PtrWithAddr | Op::FuncAddr
-             | Op::DataAddr | Op::TlsAddr | Op::SlotAddr | Op::SlotLive | Op::SlotDead | Op::Load
-             | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp | Op::AtomicLoad
-             | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::Splat | Op::Extract
-             | Op::Insert | Op::Shuffle | Op::Swizzle | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd
-             | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin
-             | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax
-             | Op::Bitmask | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::Call
-             | Op::CallIndirect | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress
-             | Op::ReturnAddress | Op::StackPointer | Op::Jump | Op::Br | Op::Switch | Op::Return
-             | Op::Unreachable | Op::Trap | Op::Resume | Op::Invoke | Op::InvokeIndirect | Op::TailCall
-             | Op::TailCallIndirect | Op::AsmBr | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast
-             | Op::GpuBarrier | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv
-             | Op::TexSample | Op::RayQuery | Op::DynAlloca | Op::StackSave | Op::StackRestore => None,
+            Op::Param
+            | Op::Iconst
+            | Op::IconstWide
+            | Op::Fconst
+            | Op::FconstWide
+            | Op::Vconst
+            | Op::Null
+            | Op::Uninit
+            | Op::Umulhi
+            | Op::Smulhi
+            | Op::UaddSat
+            | Op::SaddSat
+            | Op::UsubSat
+            | Op::SsubSat
+            | Op::UaddOverflow
+            | Op::SaddOverflow
+            | Op::UsubOverflow
+            | Op::SsubOverflow
+            | Op::UmulOverflow
+            | Op::SmulOverflow
+            | Op::Icmp
+            | Op::Fcmp
+            | Op::Zext
+            | Op::Sext
+            | Op::Trunc
+            | Op::Fpext
+            | Op::Fptrunc
+            | Op::FptoUi
+            | Op::FptoSi
+            | Op::UitoFp
+            | Op::SitoFp
+            | Op::Bitcast
+            | Op::Fadd
+            | Op::Fsub
+            | Op::Fmul
+            | Op::Fdiv
+            | Op::Frem
+            | Op::FminNum
+            | Op::FmaxNum
+            | Op::Fminimum
+            | Op::Fmaximum
+            | Op::Fcopysign
+            | Op::Fneg
+            | Op::Fabs
+            | Op::Sqrt
+            | Op::Floor
+            | Op::Ceil
+            | Op::Ftrunc
+            | Op::Nearest
+            | Op::Fround
+            | Op::Fma
+            | Op::Fmuladd
+            | Op::Freeze
+            | Op::Assume
+            | Op::PtrAdd
+            | Op::PtrAddr
+            | Op::Expose
+            | Op::FromExposed
+            | Op::PtrWithAddr
+            | Op::FuncAddr
+            | Op::DataAddr
+            | Op::TlsAddr
+            | Op::SlotAddr
+            | Op::SlotLive
+            | Op::SlotDead
+            | Op::Load
+            | Op::Store
+            | Op::Memcpy
+            | Op::Memmove
+            | Op::Memset
+            | Op::Memcmp
+            | Op::AtomicLoad
+            | Op::AtomicStore
+            | Op::AtomicRmw
+            | Op::Cmpxchg
+            | Op::Fence
+            | Op::Splat
+            | Op::Extract
+            | Op::Insert
+            | Op::Shuffle
+            | Op::Swizzle
+            | Op::ReduceAdd
+            | Op::ReduceMul
+            | Op::ReduceAnd
+            | Op::ReduceOr
+            | Op::ReduceXor
+            | Op::ReduceUmin
+            | Op::ReduceUmax
+            | Op::ReduceSmin
+            | Op::ReduceSmax
+            | Op::ReduceFadd
+            | Op::ReduceFmul
+            | Op::ReduceFmin
+            | Op::ReduceFmax
+            | Op::Bitmask
+            | Op::MaskedLoad
+            | Op::MaskedStore
+            | Op::Gather
+            | Op::Scatter
+            | Op::Call
+            | Op::CallIndirect
+            | Op::TargetIntrinsic
+            | Op::Asm
+            | Op::Project
+            | Op::FrameAddress
+            | Op::ReturnAddress
+            | Op::StackPointer
+            | Op::Jump
+            | Op::Br
+            | Op::Switch
+            | Op::Return
+            | Op::Unreachable
+            | Op::Trap
+            | Op::Resume
+            | Op::Invoke
+            | Op::InvokeIndirect
+            | Op::TailCall
+            | Op::TailCallIndirect
+            | Op::AsmBr
+            | Op::Suspend
+            | Op::Cancelled
+            | Op::AddrSpaceCast
+            | Op::GpuBarrier
+            | Op::SubgroupOp
+            | Op::GpuBuiltin
+            | Op::GpuDiscard
+            | Op::GpuDeriv
+            | Op::TexSample
+            | Op::RayQuery
+            | Op::DynAlloca
+            | Op::StackSave
+            | Op::StackRestore => None,
         }
     }
 
@@ -237,11 +347,33 @@ impl AirOpKind {
 
     const fn arity(self) -> Arity {
         match self {
-            Self::Neg | Self::Not | Self::Clz | Self::Ctz | Self::Popcnt | Self::Bswap | Self::Bitrev => Arity::Unary,
+            Self::Neg
+            | Self::Not
+            | Self::Clz
+            | Self::Ctz
+            | Self::Popcnt
+            | Self::Bswap
+            | Self::Bitrev => Arity::Unary,
             Self::Select => Arity::Ternary,
-            Self::Add | Self::Sub | Self::Mul | Self::Udiv | Self::Sdiv | Self::Urem | Self::Srem
-            | Self::And | Self::Or | Self::Xor | Self::Shl | Self::Lshr | Self::Ashr
-            | Self::Rotl | Self::Rotr | Self::Umin | Self::Umax | Self::Smin | Self::Smax => Arity::Binary,
+            Self::Add
+            | Self::Sub
+            | Self::Mul
+            | Self::Udiv
+            | Self::Sdiv
+            | Self::Urem
+            | Self::Srem
+            | Self::And
+            | Self::Or
+            | Self::Xor
+            | Self::Shl
+            | Self::Lshr
+            | Self::Ashr
+            | Self::Rotl
+            | Self::Rotr
+            | Self::Umin
+            | Self::Umax
+            | Self::Smin
+            | Self::Smax => Arity::Binary,
         }
     }
 
@@ -527,7 +659,9 @@ impl PatExpr {
         if self.root.0 >= self.len {
             return None;
         }
-        let [root, ..] = self.active_nodes().split_at(byte_to_usize(self.root.0)).1 else { return None };
+        let [root, ..] = self.active_nodes().split_at(byte_to_usize(self.root.0)).1 else {
+            return None;
+        };
         Some(*root)
     }
 
@@ -684,10 +818,7 @@ fn parse_rules(src: &str) -> Result<RuleTable, RuleParseError> {
 }
 
 /// Parses and validates a `.blzrules` document.
-const fn parse_rules_into(
-    src: &str,
-    table: &mut RuleTable,
-) -> Result<(), RuleParseError> {
+const fn parse_rules_into(src: &str, table: &mut RuleTable) -> Result<(), RuleParseError> {
     let bytes = src.as_bytes();
     let mut pos = 0usize;
     let mut line_no = 0usize;
@@ -734,10 +865,7 @@ const fn parse_rules_into(
     Ok(())
 }
 
-const fn parse_rule_line(
-    line: &[u8],
-    line_no: usize,
-) -> Result<DataRule, RuleParseError> {
+const fn parse_rule_line(line: &[u8], line_no: usize) -> Result<DataRule, RuleParseError> {
     let mut parts: [&[u8]; 5] = [b""; 5];
     let mut part_idx = 0usize;
     let mut start = 0usize;
@@ -853,7 +981,11 @@ const fn collect_bindings(expr: &PatExpr) -> (u16, u16) {
     (vars, consts)
 }
 
-const fn parse_pat_expr(bytes: &[u8], is_rhs: bool, line_no: usize) -> Result<PatExpr, RuleParseError> {
+const fn parse_pat_expr(
+    bytes: &[u8],
+    is_rhs: bool,
+    line_no: usize,
+) -> Result<PatExpr, RuleParseError> {
     let mut expr = PatExpr::empty();
     let (root, next) = match parse_pat_node(bytes, 0, &mut expr, is_rhs, line_no) {
         Ok(v) => v,
@@ -911,7 +1043,8 @@ const fn parse_pat_node(
             if cur >= bytes.len() || !matches!(bytes.split_at(cur).1, [b')', ..]) {
                 return Err(RuleParseError::InvalidPattern { line: line_no });
             }
-            let Some(idx) = expr.push(PatNode::ConstFold { op: fold_op, lhs_slot, rhs_slot }) else {
+            let Some(idx) = expr.push(PatNode::ConstFold { op: fold_op, lhs_slot, rhs_slot })
+            else {
                 return Err(RuleParseError::PatternTooLarge { line: line_no });
             };
             return Ok((idx, cur + 1));
@@ -1296,17 +1429,7 @@ pub(super) fn match_first_rule<E: RuleMatchEnv>(
             }
         }
         let mut binds = Bindings::new();
-        if !match_pat_at(
-            &rule.lhs,
-            rule.lhs.root,
-            inst_id,
-            ty,
-            width,
-            view,
-            env,
-            &mut binds,
-            0,
-        ) {
+        if !match_pat_at(&rule.lhs, rule.lhs.root, inst_id, ty, width, view, env, &mut binds, 0) {
             continue;
         }
         if !check_side_conds(rule.cond_slice(), root_flags, width, env, &mut binds) {
@@ -1314,16 +1437,17 @@ pub(super) fn match_first_rule<E: RuleMatchEnv>(
         }
         // Data rules use one bit width for every operand. The dedicated verified
         // select rules handle wide arms with an i1 condition.
-        if width != 1 && rule.rhs.active_nodes().iter().any(|node| {
-            matches!(node, PatNode::Op { op: AirOpKind::Select, .. })
-        }) {
+        if width != 1
+            && rule
+                .rhs
+                .active_nodes()
+                .iter()
+                .any(|node| matches!(node, PatNode::Op { op: AirOpKind::Select, .. }))
+        {
             continue;
         }
         let outcome = lower_rhs(&rule.rhs, &binds, width)?;
-        return Some(DataRuleHit {
-            outcome,
-            used_color: binds.used_color,
-        });
+        return Some(DataRuleHit { outcome, used_color: binds.used_color });
     }
     None
 }
@@ -1441,22 +1565,19 @@ fn match_pat_at<E: RuleMatchEnv>(
                         }
                         *binds = saved;
                         if op.is_commutative() {
-                            if match_const_pat(
-                                left,
-                                bc_rhs_const,
-                                width,
-                                binds,
-                            ) && match_pat_at(
-                                pat,
-                                second,
-                                bc_lhs,
-                                expected_ty,
-                                width,
-                                view,
-                                env,
-                                binds,
-                                depth + 1,
-                            ) {
+                            if match_const_pat(left, bc_rhs_const, width, binds)
+                                && match_pat_at(
+                                    pat,
+                                    second,
+                                    bc_lhs,
+                                    expected_ty,
+                                    width,
+                                    view,
+                                    env,
+                                    binds,
+                                    depth + 1,
+                                )
+                            {
                                 return true;
                             }
                             *binds = saved;
@@ -1672,13 +1793,11 @@ fn eval_rhs_const(node: PatNode, binds: &Bindings, width: u32) -> Option<u128> {
         PatNode::Lit(v) => Some(u128::from(v) & wmask),
         PatNode::LitAllOnes => Some(wmask),
         PatNode::Const { slot, .. } => Some(*binds.consts.get(usize::from(slot))? & wmask),
-        PatNode::ConstFold { op, lhs_slot, rhs_slot } => {
-            Some(op.eval(
-                *binds.consts.get(usize::from(lhs_slot))?,
-                *binds.consts.get(usize::from(rhs_slot))?,
-                width,
-            ))
-        }
+        PatNode::ConstFold { op, lhs_slot, rhs_slot } => Some(op.eval(
+            *binds.consts.get(usize::from(lhs_slot))?,
+            *binds.consts.get(usize::from(rhs_slot))?,
+            width,
+        )),
         PatNode::Var(_) | PatNode::Op { .. } => None,
     }
 }
@@ -1686,7 +1805,10 @@ fn eval_rhs_const(node: PatNode, binds: &Bindings, width: u32) -> Option<u128> {
 fn lower_rhs(rhs: &PatExpr, binds: &Bindings, width: u32) -> Option<DataRuleMatch> {
     match rhs.root_node()? {
         PatNode::Var(slot) => Some(DataRuleMatch::Alias(*binds.vars.get(usize::from(slot))?)),
-        n @ (PatNode::Lit(_) | PatNode::LitAllOnes | PatNode::Const { .. } | PatNode::ConstFold { .. }) => {
+        n @ (PatNode::Lit(_)
+        | PatNode::LitAllOnes
+        | PatNode::Const { .. }
+        | PatNode::ConstFold { .. }) => {
             Some(DataRuleMatch::ConstInt(eval_rhs_const(n, binds, width)?))
         }
         PatNode::Op { op, args: [first, second, _], arity: Arity::Binary } => {
@@ -1719,7 +1841,7 @@ pub(super) fn emit_matched_rhs(
     rhs: MatchedRhs,
     ty: Ty,
     loc: u32,
-    writer: &mut FuncWriter<'_>,
+    writer: &mut FuncWriter,
     val_map: &[u32],
     resolve_alias: impl Fn(u32) -> u32,
     push_fixup: &mut impl FnMut(FixupSite, u32),
@@ -1738,14 +1860,16 @@ pub(super) fn emit_matched_rhs(
                 let Ok(index) = usize::try_from(orig) else { return Err(invalid()) };
                 *val_map.get(index).ok_or_else(invalid)?
             }
-            PatNode::Lit(v) => {
-                writer.iconst(ty, u128::from(v) & wmask, loc)?.0
-            }
-            PatNode::LitAllOnes => {
-                writer.iconst(ty, wmask, loc)?.0
-            }
+            PatNode::Lit(v) => writer.iconst(ty, u128::from(v) & wmask, loc)?.0,
+            PatNode::LitAllOnes => writer.iconst(ty, wmask, loc)?.0,
             PatNode::Const { slot, .. } => {
-                writer.iconst(ty, *rhs.consts.get(usize::from(slot)).ok_or_else(invalid)? & wmask, loc)?.0
+                writer
+                    .iconst(
+                        ty,
+                        *rhs.consts.get(usize::from(slot)).ok_or_else(invalid)? & wmask,
+                        loc,
+                    )?
+                    .0
             }
             PatNode::ConstFold { op, lhs_slot, rhs_slot } => {
                 let c = op.eval(
@@ -1762,7 +1886,10 @@ pub(super) fn emit_matched_rhs(
                     if index >= i {
                         return Err(invalid());
                     }
-                    Ok((*emitted.get(index).ok_or_else(invalid)?, *orig_var.get(index).ok_or_else(invalid)?))
+                    Ok((
+                        *emitted.get(index).ok_or_else(invalid)?,
+                        *orig_var.get(index).ok_or_else(invalid)?,
+                    ))
                 };
                 let lir_op = op.to_lir_op();
                 match arity {
@@ -1779,14 +1906,8 @@ pub(super) fn emit_matched_rhs(
                         let (a_val, a_orig) = child(first)?;
                         let (b_val, b_orig) = child(second)?;
                         let extra_pos = writer.func.extra.len();
-                        let v = writer.binary(
-                            lir_op,
-                            Flags::NONE,
-                            ty,
-                            Value(a_val),
-                            Value(b_val),
-                            loc,
-                        );
+                        let v =
+                            writer.binary(lir_op, Flags::NONE, ty, Value(a_val), Value(b_val), loc);
                         if a_val == NONE_U32 && a_orig != NONE_U32 {
                             push_fixup(FixupSite::Extra(extra_pos), a_orig);
                         }
@@ -1809,14 +1930,7 @@ pub(super) fn emit_matched_rhs(
                         writer.func.extra.push(c_val);
                         writer.func.extra.push(t_val);
                         writer.func.extra.push(f_val);
-                        let v = writer.push_raw(
-                            Op::Select,
-                            Flags::NONE,
-                            ty,
-                            offset,
-                            0,
-                            loc,
-                        );
+                        let v = writer.push_raw(Op::Select, Flags::NONE, ty, offset, 0, loc);
                         if c_val == NONE_U32 && c_orig != NONE_U32 {
                             push_fixup(FixupSite::Extra(extra_pos), c_orig);
                         }
@@ -1994,15 +2108,15 @@ mod tests {
     use core::fmt;
 
     use super::{
-        ConstFoldOp, IsaMask, RuleMatchEnv, RuleParseError,
-        SHIPPED_RULES, format_table, match_first_rule, parse_rules,
+        ConstFoldOp, IsaMask, RuleMatchEnv, RuleParseError, SHIPPED_RULES, format_table,
+        match_first_rule, parse_rules,
     };
-    use crate::simplify::sound_tests::{must_ok, must_ok_msg};
     use crate::builder::{Builder, Param, Variadic};
     use crate::eval::{Outcome as LirOutcome, Val as LirVal, run_in as lir_run_in};
     use crate::func::{BlockKind, Conv};
+    use crate::simplify::sound_tests::{must_ok, must_ok_msg};
     use crate::{Flags, IntCond, Op, Ty};
-    use blaze_own::testing::heap;
+
     use blaze_sim::{Broken, Config, Tape};
 
     use super::super::{RuleFuel, apply_rules_owned as apply_rules};
@@ -2066,7 +2180,7 @@ mod tests {
             }
         }
 
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let nsw_table = must_ok_msg(
             parse_rules(
                 "version 1\nrule nsw_guard | (add ?0 ?1) => (or ?0 ?1) | cond=nsw | delta=1000 | hits=1\n",
@@ -2104,7 +2218,7 @@ mod tests {
 
     #[test]
     fn egraph_fires_data_rule_add_and_xor_to_or_and_preserves_semantics() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -2140,13 +2254,16 @@ mod tests {
         for &(vx, vy) in cases {
             let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
             let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000, alloc), "eval before");
-            let after = must_ok_msg(lir_run_in(out.func.view(), &args, 10_000, alloc), "eval after");
+            let after =
+                must_ok_msg(lir_run_in(out.func.view(), &args, 10_000, alloc), "eval after");
             assert_eq!(before, after, "mismatch on ({vx:#x}, {vy:#x})");
             match after {
                 LirOutcome::Returned(vals) => {
                     assert_eq!(vals[0], LirVal::Int(u128::from(vx | vy)));
                 }
-                other @ (LirOutcome::Trapped(_) | LirOutcome::Undefined { .. } | LirOutcome::OutOfFuel) => {
+                other @ (LirOutcome::Trapped(_)
+                | LirOutcome::Undefined { .. }
+                | LirOutcome::OutOfFuel) => {
                     panic!("unexpected outcome: {other:?}")
                 }
             }
@@ -2155,7 +2272,7 @@ mod tests {
 
     #[test]
     fn egraph_fires_data_rule_sub_add_cancel_and_demorgan() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -2189,7 +2306,7 @@ mod tests {
 
     #[test]
     fn egraph_fires_data_rule_with_colored_branch_equality() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -2219,7 +2336,10 @@ mod tests {
 
         let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default(), alloc), "apply_rules");
         assert!(out.changed);
-        assert!(out.stats.colored_branch_facts_used >= 1, "expected colored equality to enable DataRule");
+        assert!(
+            out.stats.colored_branch_facts_used >= 1,
+            "expected colored equality to enable DataRule"
+        );
         let args_eq = [LirVal::Int(0xCAFE), LirVal::Int(0xCAFE), LirVal::Int(0x1234)];
         assert_eq!(
             must_ok(lir_run_in(func.view(), &args_eq, 10_000, alloc)),
@@ -2229,74 +2349,79 @@ mod tests {
 
     #[test]
     fn dst_data_rules_preserve_exact_semantics_across_seeds() {
-        let alloc = heap().alloc();
-        blaze_sim::check(Config::cases(32), |tape: &Tape| -> Result<(), Broken<DataRuleMismatch>> {
-            let mut b = Builder::new_in(64, alloc);
-            let sig = b.sig(
-                Conv::C,
-                Variadic::No,
-                &[Param::of(Ty::I64), Param::of(Ty::I64)],
-                &[Param::of(Ty::I64)],
-            );
-            b.set_signature(sig);
-            let entry = b.create_block(BlockKind::Normal);
-            b.begin(entry);
-            let x = b.param(Ty::I64);
-            let y = b.param(Ty::I64);
-            let choice = tape.below(6, "data_rule_family");
-            let res = match choice {
-                0 => {
-                    let a = b.binary(Op::And, Flags::NONE, x, y);
-                    let c = b.binary(Op::Xor, Flags::NONE, x, y);
-                    b.binary(Op::Add, Flags::NONE, a, c)
+        let alloc = alloc::alloc::Global;
+        blaze_sim::check(
+            Config::cases(32),
+            |tape: &Tape| -> Result<(), Broken<DataRuleMismatch>> {
+                let mut b = Builder::new_in(64, alloc);
+                let sig = b.sig(
+                    Conv::C,
+                    Variadic::No,
+                    &[Param::of(Ty::I64), Param::of(Ty::I64)],
+                    &[Param::of(Ty::I64)],
+                );
+                b.set_signature(sig);
+                let entry = b.create_block(BlockKind::Normal);
+                b.begin(entry);
+                let x = b.param(Ty::I64);
+                let y = b.param(Ty::I64);
+                let choice = tape.below(6, "data_rule_family");
+                let res = match choice {
+                    0 => {
+                        let a = b.binary(Op::And, Flags::NONE, x, y);
+                        let c = b.binary(Op::Xor, Flags::NONE, x, y);
+                        b.binary(Op::Add, Flags::NONE, a, c)
+                    }
+                    1 => {
+                        let o = b.binary(Op::Or, Flags::NONE, x, y);
+                        let c = b.binary(Op::Xor, Flags::NONE, x, y);
+                        b.binary(Op::Sub, Flags::NONE, o, c)
+                    }
+                    2 => {
+                        let o = b.binary(Op::Or, Flags::NONE, x, y);
+                        let a = b.binary(Op::And, Flags::NONE, x, y);
+                        b.binary(Op::Add, Flags::NONE, o, a)
+                    }
+                    3 => {
+                        let a = b.binary(Op::And, Flags::NONE, x, y);
+                        b.binary(Op::Sub, Flags::NONE, x, a)
+                    }
+                    4 => {
+                        let nx = b.unary(Op::Not, Flags::NONE, x);
+                        let a = b.binary(Op::And, Flags::NONE, nx, y);
+                        b.binary(Op::Or, Flags::NONE, x, a)
+                    }
+                    5.. => {
+                        let ny = b.unary(Op::Neg, Flags::NONE, y);
+                        b.binary(Op::Sub, Flags::NONE, x, ny)
+                    }
+                };
+                b.ret(&[res]);
+                let func = must_ok_msg(b.finish_verified(), "valid dst func").into_func();
+                let Ok(out) = apply_rules(func.view(), RuleFuel::default(), alloc) else {
+                    return Err(Broken::Oracle(DataRuleMismatch("apply_rules failed")));
+                };
+                if out.stats.egraph_rewrites_applied == 0 {
+                    return Err(Broken::Oracle(DataRuleMismatch(
+                        "expected DataRule rewrite to fire",
+                    )));
                 }
-                1 => {
-                    let o = b.binary(Op::Or, Flags::NONE, x, y);
-                    let c = b.binary(Op::Xor, Flags::NONE, x, y);
-                    b.binary(Op::Sub, Flags::NONE, o, c)
+                let vx = tape.int_in(0u64..=u64::MAX, "x");
+                let vy = tape.int_in(0u64..=u64::MAX, "y");
+                let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
+                let Ok(before) = lir_run_in(func.view(), &args, 10_000, alloc) else {
+                    return Err(Broken::Oracle(DataRuleMismatch("eval before failed")));
+                };
+                let Ok(after) = lir_run_in(out.func.view(), &args, 10_000, alloc) else {
+                    return Err(Broken::Oracle(DataRuleMismatch("eval after failed")));
+                };
+                if before != after {
+                    return Err(Broken::Oracle(DataRuleMismatch(
+                        "DataRule changed observable LIR output",
+                    )));
                 }
-                2 => {
-                    let o = b.binary(Op::Or, Flags::NONE, x, y);
-                    let a = b.binary(Op::And, Flags::NONE, x, y);
-                    b.binary(Op::Add, Flags::NONE, o, a)
-                }
-                3 => {
-                    let a = b.binary(Op::And, Flags::NONE, x, y);
-                    b.binary(Op::Sub, Flags::NONE, x, a)
-                }
-                4 => {
-                    let nx = b.unary(Op::Not, Flags::NONE, x);
-                    let a = b.binary(Op::And, Flags::NONE, nx, y);
-                    b.binary(Op::Or, Flags::NONE, x, a)
-                }
-                5.. => {
-                    let ny = b.unary(Op::Neg, Flags::NONE, y);
-                    b.binary(Op::Sub, Flags::NONE, x, ny)
-                }
-            };
-            b.ret(&[res]);
-            let func = must_ok_msg(b.finish_verified(), "valid dst func").into_func();
-            let Ok(out) = apply_rules(func.view(), RuleFuel::default(), alloc) else {
-                return Err(Broken::Oracle(DataRuleMismatch("apply_rules failed")));
-            };
-            if out.stats.egraph_rewrites_applied == 0 {
-                return Err(Broken::Oracle(DataRuleMismatch("expected DataRule rewrite to fire")));
-            }
-            let vx = tape.int_in(0u64..=u64::MAX, "x");
-            let vy = tape.int_in(0u64..=u64::MAX, "y");
-            let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
-            let Ok(before) = lir_run_in(func.view(), &args, 10_000, alloc) else {
-                return Err(Broken::Oracle(DataRuleMismatch("eval before failed")));
-            };
-            let Ok(after) = lir_run_in(out.func.view(), &args, 10_000, alloc) else {
-                return Err(Broken::Oracle(DataRuleMismatch("eval after failed")));
-            };
-            if before != after {
-                return Err(Broken::Oracle(DataRuleMismatch(
-                    "DataRule changed observable LIR output",
-                )));
-            }
-            Ok(())
-        });
+                Ok(())
+            },
+        );
     }
 }

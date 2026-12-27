@@ -2,10 +2,7 @@
 //! attribute for attribute, its children walk the tree the parents say, and an entry whose
 //! parent, descendants or ranges are not where they are said to be is refused.
 
-use blaze_own::Alloc;
-
-use crate::scratch::{ScratchString, ScratchVec, scratch_string};
-
+use alloc::vec::Vec;
 use blaze_format::Aligned;
 use blaze_id::ContentId;
 use blaze_sim::{Broke, Config, Tape};
@@ -74,7 +71,9 @@ fn detail(tape: &Tape, len: u32) -> ItemDetail {
             ItemDetail::Field { ty, default: after(ty, "default") }
         }
         5 => {
-            let Ok(syntax) = u16::try_from(small(tape, 300, "syntax")) else { panic!("syntax draw exceeds u16") };
+            let Ok(syntax) = u16::try_from(small(tape, 300, "syntax")) else {
+                panic!("syntax draw exceeds u16")
+            };
             ItemDetail::Unhandled { syntax }
         }
         6 => ItemDetail::Use { tree: maybe(tape, len, "tree") },
@@ -115,10 +114,14 @@ fn attr(tape: &Tape, text: &str, base: u32, previous: &mut u32, inner: &mut bool
 }
 
 /// The text each cfg attribute of `span` keeps, as `drawn` wrote it from `base`.
-fn cfg_texts<'t>(drawn: &'t Drawn, span: AttrSpan, base: u32) -> impl Iterator<Item = (AttrKind, &'t str)> {
+fn cfg_texts<'t>(
+    drawn: &'t Drawn,
+    span: AttrSpan,
+    base: u32,
+) -> impl Iterator<Item = (AttrKind, &'t str)> {
     drawn.attrs[span.to_usize()].iter().filter_map(move |attr| {
         if matches!(attr.kind, AttrKind::Cfg | AttrKind::CfgAttr) {
-            Some((attr.kind, attr.range.shifted(base).of(drawn.text.0.as_str())))
+            Some((attr.kind, attr.range.shifted(base).of(drawn.text.as_str())))
         } else {
             None
         }
@@ -126,36 +129,36 @@ fn cfg_texts<'t>(drawn: &'t Drawn, span: AttrSpan, base: u32) -> impl Iterator<I
 }
 
 fn id(tape: &Tape, label: &'static str) -> ContentId {
-    let Ok(byte) = u8::try_from(small(tape, 256, label)) else { panic!("content ID draw exceeds u8") };
+    let Ok(byte) = u8::try_from(small(tape, 256, label)) else {
+        panic!("content ID draw exceeds u8")
+    };
     ContentId([byte; 32])
 }
 
 /// One file's entries, drawn: a tree in preorder (each entry's descendants follow it, up to its
 /// `end`), each entry's text its name then filler, and attributes and errors beside them.
 struct Drawn {
-    text: ScratchString<'static>,
-    items: ScratchVec<'static, Item>,
-    attrs: ScratchVec<'static, Attr>,
+    text: alloc::string::String,
+    items: Vec<Item>,
+    attrs: Vec<Attr>,
     file_attrs: AttrSpan,
-    errors: ScratchVec<'static, SyntaxError>,
-    messages: ScratchVec<'static, u8>,
+    errors: Vec<SyntaxError>,
+    messages: Vec<u8>,
     file_flags: ItemFlags,
 }
 
 fn drawn(tape: &Tape) -> Drawn {
-    { let alloc = blaze_own::testing::heap().alloc();
-        draw_file(tape, alloc)
-    }
+    { draw_file(tape) }
 }
 
-fn draw_file(tape: &Tape, alloc: Alloc<'static>) -> Drawn {
-    let mut text = scratch_string(alloc);
-    let mut items: ScratchVec<'static, Item> = ScratchVec::new_in(alloc);
-    let mut attrs = ScratchVec::new_in(alloc);
-    let mut open: ScratchVec<'static, u32> = ScratchVec::new_in(alloc);
+fn draw_file(tape: &Tape) -> Drawn {
+    let mut text = alloc::string::String::new();
+    let mut items: Vec<Item> = Vec::new();
+    let mut attrs = Vec::new();
+    let mut open: Vec<u32> = Vec::new();
     let count = small(tape, 12, "entries");
     for index in 0..count {
-        let start = fixture_len(text.0.len());
+        let start = fixture_len(text.len());
         for _ in 0..small(tape, fixture_len(open.len()) + 1, "closed") {
             let Some(closed) = open.pop() else { panic!("closed more entries than were open") };
             let item = &mut items[ItemIndex(closed).at()];
@@ -165,16 +168,16 @@ fn draw_file(tape: &Tape, alloc: Alloc<'static>) -> Drawn {
         let named = tape.coin("named");
         let written = name(tape);
         if named {
-            text.0.push_str(written);
+            text.push_str(written);
         }
         for _ in 0..small(tape, 40, "filler") {
-            text.0.push('.');
+            text.push('.');
         }
-        let len = fixture_len(text.0.len()) - start;
+        let len = fixture_len(text.len()) - start;
         let attrs_at = fixture_len(attrs.len());
         let (mut previous, mut inner) = (0, false);
         for _ in 0..small(tape, 3, "attributes") {
-            attrs.push(attr(tape, text.0.as_str(), start, &mut previous, &mut inner));
+            attrs.push(attr(tape, text.as_str(), start, &mut previous, &mut inner));
         }
         let attrs_end = fixture_len(attrs.len());
         let name_len = fixture_len(written.len());
@@ -196,17 +199,17 @@ fn draw_file(tape: &Tape, alloc: Alloc<'static>) -> Drawn {
         });
         open.push(index);
     }
-    let text_len = fixture_len(text.0.len());
+    let text_len = fixture_len(text.len());
     for &index in open.iter() {
         items[ItemIndex(index).at()].range.end = text_len;
     }
     let file_at = fixture_len(attrs.len());
     let (mut previous, mut inner) = (0, true);
     for _ in 0..small(tape, 3, "file attributes") {
-        attrs.push(attr(tape, text.0.as_str(), 0, &mut previous, &mut inner));
+        attrs.push(attr(tape, text.as_str(), 0, &mut previous, &mut inner));
     }
     let file_attrs = AttrSpan { start: file_at, end: fixture_len(attrs.len()) };
-    let (mut errors, mut messages) = (ScratchVec::new_in(alloc), ScratchVec::new_in(alloc));
+    let (mut errors, mut messages) = (Vec::new(), Vec::new());
     for _ in 0..small(tape, 3, "errors") {
         let start = fixture_len(messages.len());
         messages.extend_from_slice(name(tape).as_bytes());
@@ -225,7 +228,7 @@ impl Drawn {
     fn parts(&self) -> FileItems<'_> {
         FileItems {
             file: file(0),
-            text: self.text.0.as_str(),
+            text: self.text.as_str(),
             items: &self.items,
             attrs: &self.attrs,
             file_attrs: self.file_attrs,
@@ -238,7 +241,9 @@ impl Drawn {
 
 fn flags(tape: &Tape) -> ItemFlags {
     let Ok(bits) = u8::try_from(tape.below(16, "flags")) else { panic!("flag draw exceeds u8") };
-    let Some(flags) = ItemFlags::from_bits(bits) else { panic!("four low bits must be valid flags") };
+    let Some(flags) = ItemFlags::from_bits(bits) else {
+        panic!("four low bits must be valid flags")
+    };
     flags
 }
 
@@ -252,14 +257,17 @@ fn oracle(what: &str) -> Broke {
 fn file_items_read_back_every_value() {
     blaze_sim::check(Config::cases(300), |tape| {
         let drawn = drawn(tape);
-        let bytes = drawn.parts().write(blaze_own::testing::heap().alloc()).map_err(|error| Broke::Oracle(error.to_string()))?;
+        let bytes = drawn.parts().write().map_err(|error| Broke::Oracle(error.to_string()))?;
         let buffer = Aligned::copy_from(&bytes);
-        let view = FileItemsView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?;
-        if view.file() != file(0) || !view.items().map(|entry| entry.item).eq(drawn.items.iter().copied()) {
+        let view =
+            FileItemsView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?;
+        if view.file() != file(0)
+            || !view.items().map(|entry| entry.item).eq(drawn.items.iter().copied())
+        {
             return Err(oracle("a file's entries read back other than written"));
         }
         for entry in view.items() {
-            let name = entry.item.name.map_or("", |name| entry.text(drawn.text.0.as_str(), name));
+            let name = entry.item.name.map_or("", |name| entry.text(drawn.text.as_str(), name));
             if entry.name != name {
                 return Err(oracle("an entry's name read back other than its text"));
             }
@@ -267,11 +275,15 @@ fn file_items_read_back_every_value() {
                 return Err(oracle("an entry's attributes read back other than written"));
             }
             if !view.cfgs(Some(&entry.item)).eq(cfg_texts(&drawn, entry.attrs, entry.range.start)) {
-                return Err(oracle("an entry's cfg attributes' texts read back other than its own bytes"));
+                return Err(oracle(
+                    "an entry's cfg attributes' texts read back other than its own bytes",
+                ));
             }
         }
         if !view.cfgs(None).eq(cfg_texts(&drawn, drawn.file_attrs, 0)) {
-            return Err(oracle("the file's cfg attributes' texts read back other than its own bytes"));
+            return Err(oracle(
+                "the file's cfg attributes' texts read back other than its own bytes",
+            ));
         }
         if !view.file_attrs().eq(drawn.attrs[drawn.file_attrs.to_usize()].iter().copied())
             || !view.errors().eq(drawn.errors.iter().copied())
@@ -283,7 +295,10 @@ fn file_items_read_back_every_value() {
         let all = drawn.items.iter().fold(drawn.file_flags, |flags, item| flags | item.flags);
         let indices = (0..fixture_len(drawn.items.len())).map(ItemIndex);
         let entries = indices.clone().zip(drawn.items.iter());
-        let flagged = entries.clone().filter(|(_, item)| !item.flags.is_empty()).map(|(index, item)| (index, item.flags));
+        let flagged = entries
+            .clone()
+            .filter(|(_, item)| !item.flags.is_empty())
+            .map(|(index, item)| (index, item.flags));
         if view.flags() != all
             || view.own_flags() != drawn.file_flags
             || !view.flagged().eq(flagged.clone())
@@ -299,9 +314,12 @@ fn file_items_read_back_every_value() {
         }
         let parents = indices.map(Some);
         for parent in core::iter::once(None).chain(parents) {
-            let written = entries.clone().filter(|(_, item)| item.parent == parent).map(|(index, _)| index);
+            let written =
+                entries.clone().filter(|(_, item)| item.parent == parent).map(|(index, _)| index);
             if !view.children(parent).map(|(index, _)| index).eq(written) {
-                return Err(Broke::Oracle(format!("the children of {parent:?} are not the entries it parents")));
+                return Err(Broke::Oracle(format!(
+                    "the children of {parent:?} are not the entries it parents"
+                )));
             }
         }
         Ok(())
@@ -316,23 +334,36 @@ fn file_items_read_back_every_value() {
 /// [`AttrRow`]: crate::file_items::AttrRow
 #[test]
 fn a_cfg_attributes_text_is_the_only_byte_it_adds() {
-    assert_eq!(core::mem::size_of::<crate::file_items::AttrRow>(), 20, "two ranges, `inner`, the kind and 2 bytes of padding: version 1's size");
+    assert_eq!(
+        core::mem::size_of::<crate::file_items::AttrRow>(),
+        20,
+        "two ranges, `inner`, the kind and 2 bytes of padding: version 1's size"
+    );
     blaze_sim::check(Config::cases(200), |tape| {
         let mut drawn = drawn(tape);
-        let names: usize = drawn.items.iter().map(|item| item.name.map_or(0, |name| crate::column::wide(name.len()))).sum();
+        let names: usize =
+            drawn.items.iter().map(|item| item.name.map_or(0, |name| (name.len() as usize))).sum();
         let texts: usize = drawn
             .items
             .iter()
-            .map(|item| cfg_texts(&drawn, item.attrs, item.range.start).map(|(_, text)| text.len()).sum::<usize>())
+            .map(|item| {
+                cfg_texts(&drawn, item.attrs, item.range.start)
+                    .map(|(_, text)| text.len())
+                    .sum::<usize>()
+            })
             .sum::<usize>()
             + cfg_texts(&drawn, drawn.file_attrs, 0).map(|(_, text)| text.len()).sum::<usize>();
         let names_len = |drawn: &Drawn| -> Result<usize, Broke> {
-            let bytes = drawn.parts().write(blaze_own::testing::heap().alloc()).map_err(|error| Broke::Oracle(error.to_string()))?;
+            let bytes = drawn.parts().write().map_err(|error| Broke::Oracle(error.to_string()))?;
             let buffer = Aligned::copy_from(&bytes);
-            Ok(FileItemsView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?.names_len())
+            Ok(FileItemsView::read(&buffer)
+                .map_err(|error| Broke::Oracle(error.to_string()))?
+                .names_len())
         };
         if names_len(&drawn)? != names + texts {
-            return Err(oracle("a file's names table is not its names and its cfg attributes' texts"));
+            return Err(oracle(
+                "a file's names table is not its names and its cfg attributes' texts",
+            ));
         }
         for attr in drawn.attrs.iter_mut() {
             if matches!(attr.kind, AttrKind::Cfg | AttrKind::CfgAttr) {
@@ -374,23 +405,38 @@ fn write_one(item: Item) -> Result<(), BuildError> {
         messages: &[],
         file_flags: ItemFlags::NONE,
     };
-    parts.write(blaze_own::testing::heap().alloc()).map(|_| ())
+    parts.write().map(|_| ())
 }
 
 /// The control is written; each fault, planted in it alone, is refused by name.
 #[test]
 fn an_entry_out_of_place_or_past_itself_is_refused() {
     assert_eq!(write_one(F), Ok(()));
-    assert_eq!(write_one(Item { body: Some(Range::new(7, 10)), ..F }), Err(BuildError::PastItem { index: 0 }));
-    assert!(write_one(Item { range: Range::new(0, 20), ..F }).is_ok(), "a range past the text is not the record's to refuse");
+    assert_eq!(
+        write_one(Item { body: Some(Range::new(7, 10)), ..F }),
+        Err(BuildError::PastItem { index: 0 })
+    );
+    assert!(
+        write_one(Item { range: Range::new(0, 20), ..F }).is_ok(),
+        "a range past the text is not the record's to refuse"
+    );
     assert_eq!(
         write_one(Item { range: Range::new(7, 16), ..F }),
         Err(BuildError::PastItem { index: 0 }),
         "a name past the text is",
     );
-    assert!(matches!(write_one(Item { parent: Some(ItemIndex(0)), ..F }), Err(BuildError::BadIndex { index: 0, .. })));
-    assert!(matches!(write_one(Item { end: ItemIndex(0), ..F }), Err(BuildError::BadIndex { index: 0, .. })));
-    assert!(matches!(write_one(Item { end: ItemIndex(2), ..F }), Err(BuildError::BadIndex { index: 0, .. })));
+    assert!(matches!(
+        write_one(Item { parent: Some(ItemIndex(0)), ..F }),
+        Err(BuildError::BadIndex { index: 0, .. })
+    ));
+    assert!(matches!(
+        write_one(Item { end: ItemIndex(0), ..F }),
+        Err(BuildError::BadIndex { index: 0, .. })
+    ));
+    assert!(matches!(
+        write_one(Item { end: ItemIndex(2), ..F }),
+        Err(BuildError::BadIndex { index: 0, .. })
+    ));
     assert!(matches!(
         write_one(Item { attrs: AttrSpan { start: 0, end: 1 }, ..F }),
         Err(BuildError::BadIndex { table: "FileItems attrs", .. })
@@ -406,9 +452,11 @@ fn file_items_refuses_misplaced_columns_and_spans() {
     use blaze_format::{Record, Slice, bytes_of_slice, open};
 
     fn refused<T: Record>(buffer: &[u8], field: &T, value: T) {
-        let Ok(at) = usize::try_from(at_of_record(field, buffer)) else { panic!("field offset exceeds usize") };
+        let Ok(at) = usize::try_from(at_of_record(field, buffer)) else {
+            panic!("field offset exceeds usize")
+        };
         let replacement = bytes_of_slice(core::slice::from_ref(&value));
-        let mut bytes = ScratchVec::from_slice_in(buffer, blaze_own::testing::heap().alloc());
+        let mut bytes = (buffer).to_vec();
         bytes[at..at + replacement.len()].copy_from_slice(replacement);
         let changed = Aligned::copy_from(&bytes);
         assert!(open::<FileItemsRoot>(&changed).is_ok(), "well-formed fields");
@@ -449,13 +497,21 @@ fn file_items_refuses_misplaced_columns_and_spans() {
         ],
         file_attrs: AttrSpan::default(),
         errors: &[
-            SyntaxError { range: Range::new(3, 4), origin: ErrorOrigin::Lexer, message: Range::new(0, 1) },
-            SyntaxError { range: Range::new(5, 5), origin: ErrorOrigin::Parser, message: Range::new(1, 3) },
+            SyntaxError {
+                range: Range::new(3, 4),
+                origin: ErrorOrigin::Lexer,
+                message: Range::new(0, 1),
+            },
+            SyntaxError {
+                range: Range::new(5, 5),
+                origin: ErrorOrigin::Parser,
+                message: Range::new(1, 3),
+            },
         ],
         messages: "aé".as_bytes(),
         file_flags: ItemFlags::NONE,
     };
-    let Ok(bytes) = parts.write(blaze_own::testing::heap().alloc()) else { panic!("invalid fixture tree") };
+    let Ok(bytes) = parts.write() else { panic!("invalid fixture tree") };
     let buffer = Aligned::copy_from(&bytes);
     assert!(FileItemsView::read(&buffer).is_ok(), "invalid control");
     let Ok(root) = open::<FileItemsRoot>(&buffer) else { panic!("invalid file items root") };

@@ -4,28 +4,20 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::SharedAlloc;
-use alloc::vec::Vec;
 use crate::guard_vec;
-use crate::static_profile::table::{ParallelStaticProfile, StaticProfile};
 pub use crate::static_profile::table::{
     BodyIdentity, BodyWeight, IndirectSiteEntry, IndirectTargetCount, MAX_INDIRECT_TARGETS,
     MAX_PGO_BODIES, MAX_PGO_IDENTITIES, MAX_PGO_INDIRECT_SITES, MAX_PGO_SITES, MatchConfidence,
     PGO_MAGIC, PGO_VERSION, PgoBodyMatch, PgoRecordError, PgoSiteTable, PgoTier, SiteEntry,
     StaleMatchPolicy, StaleMatchStats,
 };
+use crate::static_profile::table::{ParallelStaticProfile, StaticProfile};
+use alloc::alloc::Global;
+use alloc::vec::Vec;
 
 use crate::{
-    Block, Op, View,
-    body::BodyId,
-    func::BlockKind,
-    inline::SiteWeights,
-    lto::ModuleBody,
-    op::CallKind,
-    simplify::SimplifyError,
-    summary::FnSummary,
+    Block, Op, View, body::BodyId, func::BlockKind, inline::SiteWeights, lto::ModuleBody,
+    op::CallKind, simplify::SimplifyError, summary::FnSummary,
 };
 
 /// Hash domain for deterministic structural CFG shape digests ([`cfg_shape_digest_of`]).
@@ -81,8 +73,8 @@ pub fn cfg_shape_digest_of(view: View<'_>) -> [u8; 32] {
 
 impl<A: Allocator + Copy> StaticProfile<A> for ModuleBody<A> {
     fn estimate(module: &[Self], alloc: A) -> PgoSiteTable<A> {
-        let arena = Erased::new(alloc);
-        let scratch = arena.handle();
+        let arena = alloc;
+        let scratch = alloc::alloc::Global;
         let mut raw_sites = guard_vec(Vec::new(), scratch);
         let mut raw_bodies = crate::scratch_vec(module.len(), scratch);
         for mb in module {
@@ -123,14 +115,14 @@ impl<A: Allocator + Copy> StaticProfile<A> for ModuleBody<A> {
     }
 }
 
-impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAlloc<'static>> {
+impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<alloc::alloc::Global> {
     type Error = crate::simplify::SimplifyError;
 
     fn estimate_parallel(
         module: &[Self],
-        alloc: SharedAlloc<'static>,
+        alloc: alloc::alloc::Global,
         runner: &R,
-    ) -> Result<PgoSiteTable<SharedAlloc<'static>>, Self::Error> {
+    ) -> Result<PgoSiteTable<alloc::alloc::Global>, Self::Error> {
         let per_body = runner.par_map(module.len(), alloc, |idx, scratch| {
             let mb = module.get(idx).ok_or(SimplifyError::Refused {
                 inst: 0,
@@ -166,7 +158,8 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
                                 what: "PGO call site outside the instruction domain",
                             });
                         };
-                        { let alloc = Alloc::from(alloc);
+                        {
+                            let alloc = alloc;
                             sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w })
                         }
                     }
@@ -176,15 +169,20 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
         })?;
         let mut total_sites = 0usize;
         for result in per_body.iter() {
-            let (_, sites) = result.as_ref().map_err(|error| *error)?;
-            total_sites = total_sites.checked_add(sites.len()).ok_or(SimplifyError::Refused {
-                inst: 0,
-                what: "PGO site count overflow",
-            })?;
+            if let Ok((_, sites)) = result {
+                total_sites = total_sites
+                    .checked_add(sites.len())
+                    .ok_or(SimplifyError::Refused { inst: 0, what: "PGO site count overflow" })?;
+            }
         }
-        let scratch = Alloc::from(alloc);
-        let buffer = ({  <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_sites) })
-            .map_err(|cause| SimplifyError::allocation(0, "PGO sites", cause.into()))?;
+        let scratch = alloc;
+        let buffer = ({
+            {
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(total_sites).map(|()| out)
+            }
+        })
+        .map_err(|cause| SimplifyError::allocation(0, "PGO sites", cause.into()))?;
         let mut raw_sites = guard_vec(buffer, scratch);
         let mut raw_bodies = crate::scratch_vec(module.len(), scratch);
         for result in per_body {
@@ -212,19 +210,18 @@ impl<A: Allocator + Copy> crate::lto::IndirectProfiles for PgoSiteTable<A> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
 
     use super::{
-        BlockKind, BodyId, BodyIdentity, BodyWeight, IndirectSiteEntry, IndirectTargetCount,
-        Op, PgoSiteTable, SiteEntry, SiteWeights, StaleMatchPolicy, cfg_shape_digest_of,
+        BlockKind, BodyId, BodyIdentity, BodyWeight, IndirectSiteEntry, IndirectTargetCount, Op,
+        PgoSiteTable, SiteEntry, SiteWeights, StaleMatchPolicy, cfg_shape_digest_of,
     };
-    use crate::tests::{must_ok_msg, must_some_msg};
     use crate::builder::{Param, Variadic};
     use crate::func::Conv;
+    use crate::tests::{must_ok_msg, must_some_msg};
     use crate::{Builder, Flags, Full, IntCond, Ty};
 
-    fn make_straight_fn(const_val: u128) -> crate::Func<TestHeap> {
-        let mut b = Builder::<_, Full>::new_in(64, TestHeap);
+    fn make_straight_fn(const_val: u128) -> crate::Func<alloc::alloc::Global> {
+        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -236,8 +233,8 @@ mod tests {
         must_ok_msg(b.finish_checked(), "valid straight fn")
     }
 
-    fn make_branch_fn(const_val: u128) -> crate::Func<TestHeap> {
-        let mut b = Builder::<_, Full>::new_in(64, TestHeap);
+    fn make_branch_fn(const_val: u128) -> crate::Func<alloc::alloc::Global> {
+        let mut b = Builder::<_, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -299,11 +296,7 @@ mod tests {
             ],
             &[IndirectSiteEntry::monomorphic(foo_v1, 9, bar_exact, 400, 400)],
             &[
-                BodyIdentity {
-                    body: foo_v1,
-                    item_path_hash: sym_foo,
-                    cfg_shape_digest: shape_foo,
-                },
+                BodyIdentity { body: foo_v1, item_path_hash: sym_foo, cfg_shape_digest: shape_foo },
                 BodyIdentity {
                     body: bar_stale,
                     item_path_hash: sym_bar,
@@ -321,23 +314,22 @@ mod tests {
                 },
             ],
             1,
-            TestHeap,
+            alloc::alloc::Global,
         );
 
         // Encode -> decode round-trip preserves BodyIdentity metadata across restarts.
-        let encoded = table.encode(TestHeap);
-        let decoded = must_ok_msg(PgoSiteTable::decode(encoded.as_slice(), TestHeap), "decode v3 BPG1");
+        let encoded = table.encode(alloc::alloc::Global);
+        let decoded = must_ok_msg(
+            PgoSiteTable::decode(encoded.as_slice(), alloc::alloc::Global),
+            "decode v3 BPG1",
+        );
         assert_eq!(decoded.identity_entries().len(), 4);
         assert_eq!(decoded.identity_of(foo_v1).map(|i| i.cfg_shape_digest), Some(shape_foo));
 
         let (resolved, stats) = decoded.resolve_for_identities_in(
             &[
                 // 1-line edit: BodyId changed, (sym_foo, shape_foo) preserved -> StaleShapeExact (75%).
-                BodyIdentity {
-                    body: foo_v2,
-                    item_path_hash: sym_foo,
-                    cfg_shape_digest: shape_foo,
-                },
+                BodyIdentity { body: foo_v2, item_path_hash: sym_foo, cfg_shape_digest: shape_foo },
                 // Exact match: MUST win over 5000-weight bar_stale at 100% (300).
                 BodyIdentity {
                     body: bar_exact,
@@ -358,7 +350,7 @@ mod tests {
                 },
             ],
             StaleMatchPolicy::DEFAULT,
-            TestHeap,
+            alloc::alloc::Global,
         );
 
         assert_eq!(stats.exact_hits, 1);
@@ -381,15 +373,22 @@ mod tests {
     #[test]
     fn rank_indirect_targets_before_scaling_the_whole_site() {
         let caller = BodyId([1; 32]);
-        let row = |id| IndirectSiteEntry::monomorphic(caller, 2, BodyId([id; 32]), u64::MAX, u64::MAX);
+        let row =
+            |id| IndirectSiteEntry::monomorphic(caller, 2, BodyId([id; 32]), u64::MAX, u64::MAX);
         let mut rows = [row(4), row(3), row(2), row(4)];
-        let table = PgoSiteTable::new_with_indirect_in(&[], &[], &rows, 0, TestHeap);
+        let table = PgoSiteTable::new_with_indirect_in(&[], &[], &rows, 0, alloc::alloc::Global);
         let entry = must_some_msg(table.indirect_site(caller, 2), "merged site");
         assert!(entry.is_canonical());
-        assert_eq!(entry.top_targets[0], IndirectTargetCount { target: BodyId([4; 32]), count: u64::MAX / 2 });
-        assert_eq!(entry.top_targets[1], IndirectTargetCount { target: BodyId([2; 32]), count: u64::MAX / 4 });
+        assert_eq!(
+            entry.top_targets[0],
+            IndirectTargetCount { target: BodyId([4; 32]), count: u64::MAX / 2 }
+        );
+        assert_eq!(
+            entry.top_targets[1],
+            IndirectTargetCount { target: BodyId([2; 32]), count: u64::MAX / 4 }
+        );
         rows.rotate_left(1);
-        let rotated = PgoSiteTable::new_with_indirect_in(&[], &[], &rows, 0, TestHeap);
+        let rotated = PgoSiteTable::new_with_indirect_in(&[], &[], &rows, 0, alloc::alloc::Global);
         assert_eq!(rotated.indirect_site_entries(), table.indirect_site_entries());
     }
 
@@ -404,16 +403,17 @@ mod tests {
                 IndirectSiteEntry::monomorphic(caller, 2, BodyId([3; 32]), u64::MAX, u64::MAX),
             ],
             0,
-            TestHeap,
+            alloc::alloc::Global,
         );
         let merged = must_some_msg(table.indirect_site(caller, 2), "merged indirect site");
         assert!(merged.is_canonical());
         assert_eq!(merged.top_targets[1].count, u64::MAX / 2);
         assert_eq!(merged.top_targets[0].count, u64::MAX / 2 + 1);
-        let empty = PgoSiteTable::new_in(&[], &[], 0, TestHeap);
-        let decayed = table.merge_decayed(&empty, 1_000, 1_000, TestHeap);
-        let bytes = decayed.encode(TestHeap);
-        let decoded = must_ok_msg(PgoSiteTable::decode(&bytes, TestHeap), "canonical BPG1");
+        let empty = PgoSiteTable::new_in(&[], &[], 0, alloc::alloc::Global);
+        let decayed = table.merge_decayed(&empty, 1_000, 1_000, alloc::alloc::Global);
+        let bytes = decayed.encode(alloc::alloc::Global);
+        let decoded =
+            must_ok_msg(PgoSiteTable::decode(&bytes, alloc::alloc::Global), "canonical BPG1");
         assert_eq!(decoded.indirect_site_entries(), table.indirect_site_entries());
         assert_eq!(decoded.site_entries(), table.site_entries());
         assert_eq!(decoded.body_entries(), table.body_entries());

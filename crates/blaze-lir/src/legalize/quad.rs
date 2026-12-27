@@ -152,7 +152,11 @@ impl SoftFloat {
     pub const fn signature(self) -> (&'static [Ty], Ty) {
         const Q: Ty = Ty::F128;
         match self {
-            SoftFloat::AddTf3 | SoftFloat::SubTf3 | SoftFloat::MulTf3 | SoftFloat::DivTf3 | SoftFloat::FmodF128 => (&[Q, Q], Q),
+            SoftFloat::AddTf3
+            | SoftFloat::SubTf3
+            | SoftFloat::MulTf3
+            | SoftFloat::DivTf3
+            | SoftFloat::FmodF128 => (&[Q, Q], Q),
             SoftFloat::ExtendHfTf2 => (&[Ty::F16], Q),
             SoftFloat::ExtendSfTf2 => (&[Ty::F32], Q),
             SoftFloat::ExtendDfTf2 => (&[Ty::F64], Q),
@@ -185,7 +189,7 @@ fn power_of_two(k: u32) -> u128 {
     (BIAS + u128::from(k)) << 112
 }
 
-impl Out<'_, '_, '_> {
+impl Out<'_, '_> {
     /// `op` touching `f128` as routine calls and integer operations; `None` for an operation
     /// that only moves an `f128` (emitted as it is).
     pub(super) fn quad(
@@ -198,7 +202,8 @@ impl Out<'_, '_, '_> {
         args: &[u32],
     ) -> Result<Option<u32>, LegalizeError> {
         let Some(kind) = float_op(op) else { return Ok(None) };
-        let missing = || LegalizeError::Refused { inst, op, what: "missing floating-point operand" };
+        let missing =
+            || LegalizeError::Refused { inst, op, what: "missing floating-point operand" };
         let first = || args.first().copied().ok_or_else(missing);
         let second = || args.get(1).copied().ok_or_else(missing);
         let value = match kind {
@@ -209,11 +214,20 @@ impl Out<'_, '_, '_> {
             FloatOp::Binary(FloatBinary::Frem) => self.routine(inst, SoftFloat::FmodF128, args)?,
             // "fused or not as the consumer finds faster" (op.rs, `Fmuladd`): not fused.
             FloatOp::Fmuladd => {
-                let product = self.routine(inst, SoftFloat::MulTf3, args.get(..2).ok_or_else(missing)?)?;
-                self.routine(inst, SoftFloat::AddTf3, &[product, *args.get(2).ok_or_else(missing)?])?
+                let product =
+                    self.routine(inst, SoftFloat::MulTf3, args.get(..2).ok_or_else(missing)?)?;
+                self.routine(
+                    inst,
+                    SoftFloat::AddTf3,
+                    &[product, *args.get(2).ok_or_else(missing)?],
+                )?
             }
-            FloatOp::Unary(FloatUnary::Fneg) => self.float_sign(SignWidth::Quad, SignOp::Neg, first()?),
-            FloatOp::Unary(FloatUnary::Fabs) => self.float_sign(SignWidth::Quad, SignOp::Abs, first()?),
+            FloatOp::Unary(FloatUnary::Fneg) => {
+                self.float_sign(SignWidth::Quad, SignOp::Neg, first()?)
+            }
+            FloatOp::Unary(FloatUnary::Fabs) => {
+                self.float_sign(SignWidth::Quad, SignOp::Abs, first()?)
+            }
             FloatOp::Binary(FloatBinary::Fcopysign) => {
                 self.float_sign(SignWidth::Quad, SignOp::CopySign(second()?), first()?)
             }
@@ -224,7 +238,10 @@ impl Out<'_, '_, '_> {
                     Some(FloatFormat { bits: 32, .. }) => SoftFloat::ExtendSfTf2,
                     Some(FloatFormat { bits: 64, .. }) => SoftFloat::ExtendDfTf2,
                     Some(_) | None => {
-                        return Err(self.refuse(inst, "an `fpext` to `f128` from a type that is not a narrower float"));
+                        return Err(self.refuse(
+                            inst,
+                            "an `fpext` to `f128` from a type that is not a narrower float",
+                        ));
                     }
                 };
                 self.routine(inst, r, args)?
@@ -235,13 +252,20 @@ impl Out<'_, '_, '_> {
                     Some(FloatFormat { bits: 32, .. }) => SoftFloat::TruncTfSf2,
                     Some(FloatFormat { bits: 64, .. }) => SoftFloat::TruncTfDf2,
                     Some(_) | None => {
-                        return Err(self.refuse(inst, "an `fptrunc` of `f128` to a type that is not a narrower float"));
+                        return Err(self.refuse(
+                            inst,
+                            "an `fptrunc` of `f128` to a type that is not a narrower float",
+                        ));
                     }
                 };
                 self.routine(inst, r, args)?
             }
-            FloatOp::FptoSi | FloatOp::FptoUi => self.to_int(inst, op == Op::FptoSi, ty, first()?)?,
-            FloatOp::SitoFp | FloatOp::UitoFp => self.from_int(inst, op == Op::SitoFp, src, first()?)?,
+            FloatOp::FptoSi | FloatOp::FptoUi => {
+                self.to_int(inst, op == Op::FptoSi, ty, first()?)?
+            }
+            FloatOp::SitoFp | FloatOp::UitoFp => {
+                self.from_int(inst, op == Op::SitoFp, src, first()?)?
+            }
             FloatOp::Unary(FloatUnary::Sqrt) => {
                 return Err(self.refuse(inst, "an `f128` square root (no compiler_builtins routine; libm's `sqrtf128` is not bound)"));
             }
@@ -249,12 +273,19 @@ impl Out<'_, '_, '_> {
                 return Err(self.refuse(inst, "an `f128` fused multiply-add (no compiler_builtins routine; libm's `fmaf128` is not bound)"));
             }
             FloatOp::Unary(
-                FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Ftrunc | FloatUnary::Nearest | FloatUnary::Fround,
+                FloatUnary::Floor
+                | FloatUnary::Ceil
+                | FloatUnary::Ftrunc
+                | FloatUnary::Nearest
+                | FloatUnary::Fround,
             ) => {
                 return Err(self.refuse(inst, "an `f128` rounding to an integer (no compiler_builtins routine; libm's is not bound)"));
             }
             FloatOp::Binary(
-                FloatBinary::FminNum | FloatBinary::FmaxNum | FloatBinary::Fminimum | FloatBinary::Fmaximum,
+                FloatBinary::FminNum
+                | FloatBinary::FmaxNum
+                | FloatBinary::Fminimum
+                | FloatBinary::Fmaximum,
             ) => {
                 return Err(self.refuse(inst, "an `f128` minimum or maximum (no compiler_builtins routine; libm's is not bound)"));
             }
@@ -316,7 +347,10 @@ impl Out<'_, '_, '_> {
     fn to_int(&mut self, inst: usize, signed: bool, ty: Ty, x: u32) -> Result<u32, LegalizeError> {
         let n = ty.bits(self.ptr_bits());
         if !ty.is_scalar() || !ty.is_int() || !matches!(n, 8 | 16 | 32 | 64 | 128) {
-            return Err(self.refuse(inst, "a conversion of `f128` to an integer that is not 8, 16, 32, 64 or 128 bits"));
+            return Err(self.refuse(
+                inst,
+                "a conversion of `f128` to an integer that is not 8, 16, 32, 64 or 128 bits",
+            ));
         }
         let (fix, wide) = match (signed, n) {
             (true, 128) => (SoftFloat::FixTfTi, Ty::I128),
@@ -334,7 +368,12 @@ impl Out<'_, '_, '_> {
         };
         let (low, high, min, max) = match signed {
             // Below -2^(n-1) gives MIN, at or above 2^(n-1) gives MAX.
-            true => (SIGN | power_of_two(n - 1), power_of_two(n - 1), 1u128 << (n - 1), (1u128 << (n - 1)) - 1),
+            true => (
+                SIGN | power_of_two(n - 1),
+                power_of_two(n - 1),
+                1u128 << (n - 1),
+                (1u128 << (n - 1)) - 1,
+            ),
             // Below 0 gives 0 (a value in (-1, 0) truncates to 0 too), at or above 2^n MAX.
             false => (0, power_of_two(n), 0, mask),
         };
@@ -366,10 +405,17 @@ impl Out<'_, '_, '_> {
     /// `sitofp`/`uitofp` to `f128` from an integer of type `src`: through the 64-bit routine
     /// after a sign or zero extension (exact), or the 128-bit one. Every integer of up to 113
     /// bits is exact in `f128`; the routines round a wider one once.
-    fn from_int(&mut self, inst: usize, signed: bool, src: Ty, a: u32) -> Result<u32, LegalizeError> {
+    fn from_int(
+        &mut self,
+        inst: usize,
+        signed: bool,
+        src: Ty,
+        a: u32,
+    ) -> Result<u32, LegalizeError> {
         let n = src.bits(self.ptr_bits());
         if !src.is_scalar() || !src.is_int() || n == 0 || n > 128 {
-            return Err(self.refuse(inst, "a conversion to `f128` from a type that is not a scalar integer"));
+            return Err(self
+                .refuse(inst, "a conversion to `f128` from a type that is not a scalar integer"));
         }
         let (r, wide) = match (signed, n) {
             (true, 65..) => (SoftFloat::FloatTiTf, Ty::I128),

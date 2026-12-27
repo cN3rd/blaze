@@ -4,13 +4,13 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use crate::{GuardedVec, guard_vec};
 use super::{scratch_filled, scratch_vec};
+use crate::{GuardedVec, guard_vec};
+use alloc::alloc::Global;
 
 use super::{
-    SimplifyError, alias::provably_noalias_bases,
+    SimplifyError,
+    alias::provably_noalias_bases,
     dce::{self, Edit, Item, NONE, constant_of},
     to_idx, to_u32,
 };
@@ -55,7 +55,9 @@ fn call<'a>(
     let callee = o.reference().0;
     let sig = view.sig(o.sig());
     let args = o.values().0;
-    if sig.bits != 0 || sig.params.iter().chain(sig.rets).any(|p| p.kind != ParamKind::Value.to_byte()) {
+    if sig.bits != 0
+        || sig.params.iter().chain(sig.rets).any(|p| p.kind != ParamKind::Value.to_byte())
+    {
         return (HeapFwdCallRole::ClobberingCall, args);
     }
     (classify(callee, args.len()), args)
@@ -107,10 +109,10 @@ enum Alternate {
 fn origins<'s, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &CfgAnalysis<A>,
-    incoming: &dce::Incoming<'_>,
+    incoming: &dce::Incoming,
     classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-    scratch: Alloc<'s>,
-) -> Option<GuardedVec<'s, u32>> {
+    scratch: alloc::alloc::Global,
+) -> Option<GuardedVec<u32>> {
     let mut root = scratch_filled(view.len(), NONE, scratch);
     for &b in &cfg.rpo {
         let block = view.block(Block(b));
@@ -159,60 +161,79 @@ fn origins<'s, A: Allocator + Copy>(
 
 // Prefix offsets also index partial blocks. Each interval contains just
 // the destinations requiring alias checks, or NONE for a hard barrier.
-struct Clobbers<'s> {
-    offsets: GuardedVec<'s, u32>,
-    writes: GuardedVec<'s, u32>,
+struct Clobbers {
+    offsets: GuardedVec<u32>,
+    writes: GuardedVec<u32>,
 }
 
-impl<'s> Clobbers<'s> {
+impl<'s> Clobbers {
     fn build(
         view: &View<'_>,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-        scratch: Alloc<'s>,
+        scratch: alloc::alloc::Global,
     ) -> Option<Self> {
         let len = view.len().checked_add(1)?;
         core::alloc::Layout::array::<u32>(len).ok()?;
         let mut offsets = scratch_vec(len, scratch);
         let mut writes = scratch_vec(0, scratch);
         for i in 0..view.len() {
-            { offsets.push(to_u32(writes.len())) };
+            {
+                offsets.push(to_u32(writes.len()))
+            };
             let op = view.op(i);
             if op == Op::Call {
-                if !matches!(call(view, i, classify).0,
-                    HeapFwdCallRole::ReadOnlyMemCmp { .. } | HeapFwdCallRole::ReadOnlyCall
-                    | HeapFwdCallRole::NoAllocShim)
-                {
-                    { writes.push(NONE) };
+                if !matches!(
+                    call(view, i, classify).0,
+                    HeapFwdCallRole::ReadOnlyMemCmp { .. }
+                        | HeapFwdCallRole::ReadOnlyCall
+                        | HeapFwdCallRole::NoAllocShim
+                ) {
+                    {
+                        writes.push(NONE)
+                    };
                 }
             } else if matches!(op, Op::Store | Op::Memcpy | Op::Memmove | Op::Memset) {
                 let mut o = view.operands(i);
                 if op == Op::Store {
                     o.value();
                 }
-                { writes.push(if view.flags(i).contains(Flags::VOLATILE) { NONE } else { o.value().0 }) };
+                {
+                    writes.push(if view.flags(i).contains(Flags::VOLATILE) {
+                        NONE
+                    } else {
+                        o.value().0
+                    })
+                };
             } else if (op == Op::Load && view.flags(i).contains(Flags::VOLATILE))
                 || (op != Op::Load && op.may_clobber_memory())
             {
-                { writes.push(NONE) };
+                {
+                    writes.push(NONE)
+                };
             }
         }
-        { offsets.push(to_u32(writes.len())) };
+        {
+            offsets.push(to_u32(writes.len()))
+        };
         Some(Self { offsets, writes })
     }
 }
 
-struct Scratch<'s> {
-    reads: GuardedVec<'s, usize>,
-    pending: GuardedVec<'s, (u32, usize)>,
+struct Scratch {
+    reads: GuardedVec<usize>,
+    pending: GuardedVec<(u32, usize)>,
     // The copy instruction is a unique generation. A later visit through
     // a successor may extend the checked prefix to the terminator.
-    checked: GuardedVec<'s, (usize, usize)>,
+    checked: GuardedVec<(usize, usize)>,
     budget: usize,
 }
 
 // Kosaraju's second pass. Component ranks increase along all inter-component
 // edges, so an empty bypass upstream of the copy need never be searched.
-fn components<'s, A: Allocator + Copy>(cfg: &CfgAnalysis<A>, scratch: Alloc<'s>) -> Option<GuardedVec<'s, u32>> {
+fn components<'s, A: Allocator + Copy>(
+    cfg: &CfgAnalysis<A>,
+    scratch: alloc::alloc::Global,
+) -> Option<GuardedVec<u32>> {
     let mut rank = scratch_filled(cfg.blocks, NONE, scratch);
     let mut work = scratch_vec(0, scratch);
     for &b in &cfg.rpo {
@@ -221,12 +242,16 @@ fn components<'s, A: Allocator + Copy>(cfg: &CfgAnalysis<A>, scratch: Alloc<'s>)
         }
         let r = cfg.rpo_num(b);
         *rank.get_mut(to_idx(b))? = r;
-        { work.push(b) };
+        {
+            work.push(b)
+        };
         while let Some(v) = work.pop() {
             for &pred in cfg.preds(v) {
                 if *rank.get(to_idx(pred))? == NONE {
                     *rank.get_mut(to_idx(pred))? = r;
-                    { work.push(pred) };
+                    {
+                        work.push(pred)
+                    };
                 }
             }
         }
@@ -234,23 +259,23 @@ fn components<'s, A: Allocator + Copy>(cfg: &CfgAnalysis<A>, scratch: Alloc<'s>)
     Some(rank)
 }
 
-struct Analysis<'a, 's, A: Allocator> {
+struct Analysis<'a, A: Allocator> {
     view: View<'a>,
     cfg: CfgAnalysis<A>,
-    owner: GuardedVec<'s, u32>,
-    root: GuardedVec<'s, u32>,
-    clobbers: Clobbers<'s>,
-    component: GuardedVec<'s, u32>,
+    owner: GuardedVec<u32>,
+    root: GuardedVec<u32>,
+    clobbers: Clobbers,
+    component: GuardedVec<u32>,
 }
 
-impl<A: Allocator + Copy> Analysis<'_, '_, A> {
+impl<A: Allocator + Copy> Analysis<'_, A> {
     // A nonzero address is not in itself proof of an empty slice. Require
     // size == 0 on each constant arm, or on a branch dominating that arm.
     fn alternates<'s>(
         &self,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-        scratch: Alloc<'s>,
-    ) -> Option<GuardedVec<'s, Alternate>> {
+        scratch: alloc::alloc::Global,
+    ) -> Option<GuardedVec<Alternate>> {
         let view = &self.view;
         let mut alt = scratch_filled(view.len(), Alternate::None, scratch);
         // Check each argument once, even on a switch carrying many distinct
@@ -261,7 +286,9 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         let mut work = scratch_vec(0, scratch);
         for bi in 0..view.blocks() {
             if bi == 0 || !self.cfg.is_reachable(to_u32(bi)) {
-                { work.push((to_u32(bi), None)) };
+                {
+                    work.push((to_u32(bi), None))
+                };
             }
         }
         while let Some((b, leaving)) = work.pop() {
@@ -277,13 +304,17 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                         let ordinal = u32::from(*succs.first()? != b);
                         if let Some(size) = zero_arm(view, view.terminator(Block(pred)), ordinal) {
                             *zeros.get_mut(to_idx(size))? += 1;
-                            { work.push((b, Some(size))) };
+                            {
+                                work.push((b, Some(size)))
+                            };
                         }
                     }
                 }
             }
             for &child in self.cfg.dom_children(b) {
-                { work.push((child, None)) };
+                {
+                    work.push((child, None))
+                };
             }
             let term = view.terminator(Block(b));
             let mut complete = true;
@@ -296,9 +327,9 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                     return;
                 };
                 for (k, &v) in inputs.iter().enumerate() {
-                    let (Some(&p), Some(&from)) = (
-                        self.root.get(first.saturating_add(k)), self.root.get(to_idx(v)),
-                    ) else {
+                    let (Some(&p), Some(&from)) =
+                        (self.root.get(first.saturating_add(k)), self.root.get(to_idx(v)))
+                    else {
                         complete = false;
                         return;
                     };
@@ -306,40 +337,61 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                         continue;
                     }
                     if from != NONE {
-                        let Some(slot) = alt.get_mut(to_idx(from)) else { complete = false; return };
+                        let Some(slot) = alt.get_mut(to_idx(from)) else {
+                            complete = false;
+                            return;
+                        };
                         *slot = Alternate::Unproven;
                     }
                     if p == NONE || !self.cfg.is_reachable(b) {
                         continue;
                     }
                     let p = to_idx(p);
-                    let Some(slot) = alt.get_mut(p) else { complete = false; return };
+                    let Some(slot) = alt.get_mut(p) else {
+                        complete = false;
+                        return;
+                    };
                     if *slot == Alternate::Unproven {
                         continue;
                     }
-                    let (HeapFwdCallRole::Alloc { size_arg }, args) = call(view, p, classify) else {
+                    let (HeapFwdCallRole::Alloc { size_arg }, args) = call(view, p, classify)
+                    else {
                         *slot = Alternate::Unproven;
                         continue;
                     };
-                    let Some(&size) = args.get(size_arg) else { complete = false; return };
-                    let Some(&count) = zeros.get(to_idx(size)) else { complete = false; return };
-                    let empty = count != 0
-                        || zero_arm(view, term, edge.ordinal) == Some(size);
+                    let Some(&size) = args.get(size_arg) else {
+                        complete = false;
+                        return;
+                    };
+                    let Some(&count) = zeros.get(to_idx(size)) else {
+                        complete = false;
+                        return;
+                    };
+                    let empty = count != 0 || zero_arm(view, term, edge.ordinal) == Some(size);
                     *slot = if empty { Alternate::Empty } else { Alternate::Unproven };
                 }
             });
-            if !complete { return None; }
+            if !complete {
+                return None;
+            }
         }
         Some(alt)
     }
 
-    fn stable(&self, copy: usize, src: u32, scratch: &mut Scratch<'_>, _alloc: Alloc<'_>) -> Option<()> {
+    fn stable(
+        &self,
+        copy: usize,
+        src: u32,
+        scratch: &mut Scratch,
+        _alloc: alloc::alloc::Global,
+    ) -> Option<()> {
         let cb = *self.owner.get(copy)?;
         let sb = *self.owner.get(to_idx(src))?;
         scratch.pending.clear();
         for &r in scratch.reads.iter() {
             let b = *self.owner.get(r)?;
-            if (b == cb && r <= copy) || !self.cfg.is_reachable(b)
+            if (b == cb && r <= copy)
+                || !self.cfg.is_reachable(b)
                 || *self.component.get(to_idx(b))? < *self.component.get(to_idx(cb))?
             {
                 return None;
@@ -377,11 +429,17 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
             }
             *slot = (copy, end);
             let offsets = &self.clobbers.offsets;
-            let writes = self.clobbers.writes.get(to_idx(*offsets.get(start)?)..to_idx(*offsets.get(end)?))?;
+            let writes = self
+                .clobbers
+                .writes
+                .get(to_idx(*offsets.get(start)?)..to_idx(*offsets.get(end)?))?;
             // Bound overlapping searches across the whole function. An
             // incomplete proof leaves this allocation and its uses intact.
             for &dst in writes {
-                if scratch.budget == 0 || dst == NONE || !provably_noalias_bases(&self.view, src, dst) {
+                if scratch.budget == 0
+                    || dst == NONE
+                    || !provably_noalias_bases(&self.view, src, dst)
+                {
                     return None;
                 }
                 scratch.budget -= 1;
@@ -406,8 +464,8 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         alternate: Alternate,
         users: &[usize],
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-        scratch: &mut Scratch<'_>,
-        alloc: Alloc<'_>,
+        scratch: &mut Scratch,
+        alloc: alloc::alloc::Global,
     ) -> Option<u32> {
         if alternate == Alternate::Unproven {
             return None;
@@ -446,8 +504,12 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
             let mut o = view.operands(i);
             if op == Op::Memcpy {
                 let (dst, src, n) = (o.value().0, o.value().0, o.value().0);
-                if copy.is_some() || !member(dst) || member(src) || n != size
-                    || Ty(*view.tys.get(to_idx(src))?) != Ty::PTR || view.flags(i).contains(Flags::VOLATILE)
+                if copy.is_some()
+                    || !member(dst)
+                    || member(src)
+                    || n != size
+                    || Ty(*view.tys.get(to_idx(src))?) != Ty::PTR
+                    || view.flags(i).contains(Flags::VOLATILE)
                 {
                     return None;
                 }
@@ -457,8 +519,10 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                 let offset = u128::try_from(o.offset()).ok()?;
                 // Scalable vectors have no fixed byte extent.
                 let width = super::memssa::access_bytes(Ty(*view.tys.get(i)?), view.head.ptr_bits)?;
-                if alternate == Alternate::Empty || !member(addr)
-                    || offset + u128::try_from(width).ok()? > min_size || view.flags(i).contains(Flags::VOLATILE)
+                if alternate == Alternate::Empty
+                    || !member(addr)
+                    || offset + u128::try_from(width).ok()? > min_size
+                    || view.flags(i).contains(Flags::VOLATILE)
                 {
                     return None;
                 }
@@ -475,9 +539,14 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                 let (role, args) = call(view, i, classify);
                 match role {
                     HeapFwdCallRole::ReadOnlyMemCmp { lhs_arg, rhs_arg, len_arg } => {
-                        if args.len() != 3 || lhs_arg >= 3 || rhs_arg >= 3
-                            || lhs_arg == rhs_arg || len_arg == lhs_arg || len_arg == rhs_arg
-                            || member(*args.get(len_arg)?) || !(member(*args.get(lhs_arg)?) || member(*args.get(rhs_arg)?))
+                        if args.len() != 3
+                            || lhs_arg >= 3
+                            || rhs_arg >= 3
+                            || lhs_arg == rhs_arg
+                            || len_arg == lhs_arg
+                            || len_arg == rhs_arg
+                            || member(*args.get(len_arg)?)
+                            || !(member(*args.get(lhs_arg)?) || member(*args.get(rhs_arg)?))
                             || !covered(*args.get(len_arg)?)
                             || (alternate == Alternate::Empty && *args.get(len_arg)? != size)
                         {
@@ -489,7 +558,9 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                         // the *other* argument if it points into the source.
                         if sig.params.iter().zip(args).any(|(param, &v)| {
                             (member(v) && param.facts != 0)
-                                || view.facts(param).is_some_and(|f| f.bits & ParamFactsRec::NOALIAS != 0)
+                                || view
+                                    .facts(param)
+                                    .is_some_and(|f| f.bits & ParamFactsRec::NOALIAS != 0)
                         }) {
                             return None;
                         }
@@ -497,7 +568,8 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                         scratch.reads.push(i);
                     }
                     HeapFwdCallRole::Dealloc { ptr_arg } => {
-                        if !Ty(*view.tys.get(i)?).is_none() || !member(*args.get(ptr_arg)?)
+                        if !Ty(*view.tys.get(i)?).is_none()
+                            || !member(*args.get(ptr_arg)?)
                             || args.iter().enumerate().any(|(k, &v)| k != ptr_arg && member(v))
                             || !matches!((layout.len(), args.len()), (1, 1) | (2, 3))
                         {
@@ -510,15 +582,21 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                             let b = *self.owner.get(i)?;
                             let &[pred] = self.cfg.preds(b) else { return None };
                             let succs = self.cfg.succs(pred);
-                            if succs.len() != 2 || zero_arm(
-                                view, view.terminator(Block(pred)), u32::from(*succs.first()? == b),
-                            ) != Some(size) {
+                            if succs.len() != 2
+                                || zero_arm(
+                                    view,
+                                    view.terminator(Block(pred)),
+                                    u32::from(*succs.first()? == b),
+                                ) != Some(size)
+                            {
                                 return None;
                             }
                         }
                     }
-                    HeapFwdCallRole::Alloc { .. } | HeapFwdCallRole::ReadOnlyCall
-                    | HeapFwdCallRole::NoAllocShim | HeapFwdCallRole::ClobberingCall => return None,
+                    HeapFwdCallRole::Alloc { .. }
+                    | HeapFwdCallRole::ReadOnlyCall
+                    | HeapFwdCallRole::NoAllocShim
+                    | HeapFwdCallRole::ClobberingCall => return None,
                 }
             } else if op == Op::Icmp {
                 let (cond, a, b) = (o.int_cond(), o.value().0, o.value().0);
@@ -540,15 +618,27 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         let readable = if view.op(s) == Op::SlotAddr {
             let slot = view.slots.get(to_idx(*view.data.get(s)?))?;
             // Other workgroup lanes may change shared storage after the copy.
-            matches!(SlotKind::from_byte(slot.kind), Some(SlotKind::Temp | SlotKind::Named | SlotKind::ArgSpill))
-                && len <= u64::from(slot.size) && align <= slot.align
+            matches!(
+                SlotKind::from_byte(slot.kind),
+                Some(SlotKind::Temp | SlotKind::Named | SlotKind::ArgSpill)
+            ) && len <= u64::from(slot.size)
+                && align <= slot.align
         } else if view.op(s) == Op::DataAddr {
-            super::memssa::data_speculatively_loadable(view, RefId(*view.data.get(s)?), 0, len, align)
+            super::memssa::data_speculatively_loadable(
+                view,
+                RefId(*view.data.get(s)?),
+                0,
+                len,
+                align,
+            )
         } else {
             let facts = entry_facts(src)?;
             // Forwarding can turn one use of src into several independent uses.
-            facts.bits & ParamFactsRec::NOUNDEF != 0 && len <= facts.deref && align <= facts.align
-                && (facts.bits & ParamFactsRec::DEREF_OR_NULL == 0 || facts.bits & ParamFactsRec::NONNULL != 0)
+            facts.bits & ParamFactsRec::NOUNDEF != 0
+                && len <= facts.deref
+                && align <= facts.align
+                && (facts.bits & ParamFactsRec::DEREF_OR_NULL == 0
+                    || facts.bits & ParamFactsRec::NONNULL != 0)
         };
         if !readable {
             return None;
@@ -556,15 +646,19 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         // libc requires valid pointers even for memcmp(..., 0). Only a
         // nonempty copy proves that the source was actually dereferenced.
         // An empty bypass does not execute the copy at all.
-        if external_compare && (alternate == Alternate::Empty
-            || !constant_of(view, size).is_some_and(|n| n != 0))
+        if external_compare
+            && (alternate == Alternate::Empty || !constant_of(view, size).is_some_and(|n| n != 0))
         {
             let i = to_idx(src);
-            let nonnull = view.op(i) == Op::SlotAddr || (view.op(i) == Op::Param
-                && *self.owner.get(i)? == 0
-                && view.sig(SigId(view.head.sig)).params.get(i)
-                    .and_then(|p| view.facts(p))
-                    .is_some_and(|facts| facts.bits & ParamFactsRec::NONNULL != 0));
+            let nonnull = view.op(i) == Op::SlotAddr
+                || (view.op(i) == Op::Param
+                    && *self.owner.get(i)? == 0
+                    && view
+                        .sig(SigId(view.head.sig))
+                        .params
+                        .get(i)
+                        .and_then(|p| view.facts(p))
+                        .is_some_and(|facts| facts.bits & ParamFactsRec::NONNULL != 0));
             if !nonnull {
                 return None;
             }
@@ -575,7 +669,9 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
             return None;
         }
         let precedes = |def: usize, i: usize| {
-            let (Some(&a), Some(&b)) = (self.owner.get(def), self.owner.get(i)) else { return false };
+            let (Some(&a), Some(&b)) = (self.owner.get(def), self.owner.get(i)) else {
+                return false;
+            };
             if a == b { def < i } else { self.cfg.dominates(a, b) }
         };
         if !precedes(to_idx(src), p) || users.iter().any(|&i| !precedes(to_idx(src), i)) {
@@ -606,18 +702,20 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     let mut stats = HeapFwdStats::default();
     // A resume can replace entry parameters between the allocation and
     // copy, or on a bypass path after the zero test.
-    if !view.ops.contains(&Op::Memcpy.to_byte()) || !view.ops.contains(&Op::Call.to_byte())
+    if !view.ops.contains(&Op::Memcpy.to_byte())
+        || !view.ops.contains(&Op::Call.to_byte())
         || view.has_suspend()
     {
         return Ok(HeapFwdOutput { func: view.to_func_in(alloc), stats });
     }
-    let arena = Erased::new(alloc);
-    let grant = arena.handle();
+    let arena = alloc;
+    let grant = alloc::alloc::Global;
     let cfg = CfgAnalysis::build(&view, alloc);
     let block_kept = scratch_filled(view.blocks(), true, grant);
     let jump = scratch_filled(view.len(), NONE, grant);
     let incoming = dce::incoming(&view, &block_kept, &jump, grant)?;
-    let invalid = || SimplifyError::Refused { inst: 0, what: "invalid heap forwarding table index" };
+    let invalid =
+        || SimplifyError::Refused { inst: 0, what: "invalid heap forwarding table index" };
     let root = origins(&view, &cfg, &incoming, &classify_call, grant).ok_or_else(invalid)?;
     if !cfg.dom_settled || root.iter().all(|&r| r == NONE) {
         return Ok(HeapFwdOutput { func: view.to_func_in(alloc), stats });
@@ -635,16 +733,24 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     let mut offsets = scratch_filled(n.checked_add(1).ok_or_else(invalid)?, 0u32, grant);
     let mut users = scratch_vec(0, grant);
     let valid = core::cell::Cell::new(true);
-    let complete = build_csr::<usize, _>(&mut offsets, &mut *users, |v, len| {  v.resize(len, 0usize) }, |emit| {
-        for i in 0..n {
-            dce::for_each_use(&view, i, |v| {
-                let Some(&p) = analysis.root.get(to_idx(v)) else { valid.set(false); return };
-                if p != NONE {
-                    emit(to_idx(p), i);
-                }
-            });
-        }
-    });
+    let complete = build_csr::<usize, _>(
+        &mut offsets,
+        &mut *users,
+        |v, len| v.resize(len, 0usize),
+        |emit| {
+            for i in 0..n {
+                dce::for_each_use(&view, i, |v| {
+                    let Some(&p) = analysis.root.get(to_idx(v)) else {
+                        valid.set(false);
+                        return;
+                    };
+                    if p != NONE {
+                        emit(to_idx(p), i);
+                    }
+                });
+            }
+        },
+    );
     if !complete || !valid.get() {
         return Err(invalid());
     }
@@ -667,10 +773,13 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         }
         unique.clear();
         let uses = users_of(p)?;
-        { unique.extend_from_slice(uses) };
+        {
+            unique.extend_from_slice(uses)
+        };
         unique.dedup();
         let alternate = *alternates.get(p).ok_or_else(invalid)?;
-        let candidate = { let alloc = grant;
+        let candidate = {
+            let alloc = grant;
             analysis.source(p, alternate, &unique, &classify_call, &mut scratch, alloc)
         };
         if let Some(src) = candidate {
@@ -686,7 +795,9 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     // parameter drops the corresponding argument on every incoming edge.
     let mut stands = scratch_vec(n, grant);
     for value in 0..to_u32(n) {
-        { stands.push(value) };
+        {
+            stands.push(value)
+        };
     }
     let mut edit = Edit {
         block_kept,
@@ -699,17 +810,19 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         fma_fuse: scratch_vec(0, grant),
         flags_and: scratch_filled(n, u8::MAX, grant),
     };
-    let mut attrs = guard_vec({  <[_]>::to_vec(view.attrs) }, grant);
+    let mut attrs = guard_vec({ <[_]>::to_vec(view.attrs) }, grant);
     for (i, &r) in analysis.root.iter().enumerate() {
         if r == NONE || *source.get(to_idx(r)).ok_or_else(invalid)? == NONE {
             continue;
         }
         *edit.inst_kept.get_mut(i).ok_or_else(invalid)? = false;
-        *edit.stands.get_mut(i).ok_or_else(invalid)? = *source.get(to_idx(r)).ok_or_else(invalid)?;
+        *edit.stands.get_mut(i).ok_or_else(invalid)? =
+            *source.get(to_idx(r)).ok_or_else(invalid)?;
         if to_u32(i) != r {
             continue;
         }
-        if i > view.block(Block(*analysis.owner.get(i).ok_or_else(invalid)?)).start && view.op(i - 1) == Op::Call
+        if i > view.block(Block(*analysis.owner.get(i).ok_or_else(invalid)?)).start
+            && view.op(i - 1) == Op::Call
             && Ty(*view.tys.get(i - 1).ok_or_else(invalid)?).is_none()
             && matches!(call(&view, i - 1, &classify_call), (HeapFwdCallRole::NoAllocShim, []))
         {
@@ -717,12 +830,14 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         }
         for &u in users_of(i)? {
             let op = view.op(u);
-            if op == Op::Memcpy || (op == Op::Call && matches!(
-                call(&view, u, &classify_call).0, HeapFwdCallRole::Dealloc { .. }
-            )) {
+            if op == Op::Memcpy
+                || (op == Op::Call
+                    && matches!(call(&view, u, &classify_call).0, HeapFwdCallRole::Dealloc { .. }))
+            {
                 *edit.inst_kept.get_mut(u).ok_or_else(invalid)? = false;
             } else if op == Op::Icmp {
-                *edit.constant.get_mut(u).ok_or_else(invalid)? = Some(u128::from(view.operands(u).int_cond() == IntCond::Ne));
+                *edit.constant.get_mut(u).ok_or_else(invalid)? =
+                    Some(u128::from(view.operands(u).int_cond() == IntCond::Ne));
             } else if matches!(op, Op::Load | Op::Memcmp) {
                 *edit.flags_and.get_mut(u).ok_or_else(invalid)? = 0;
                 *attrs.get_mut(u).ok_or_else(invalid)? = 0;

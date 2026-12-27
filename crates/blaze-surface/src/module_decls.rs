@@ -11,21 +11,15 @@
 //! first of two declarations of one name is kept, a `use`'s index names it). The string table
 //! and the path columns are laid out in the record's own order as it is written.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
+use alloc::vec::Vec;
 use blaze_format::{FormatError, Record, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
-use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::DropWith;
-
-use crate::scratch::scoped_vec;
 
 use crate::column::{
     Column, NONE, RecordBytes, Strings, Text, at_of_record, check_text, count, finish_with,
-    key_of_word, key_word, text_of, wide,
+    key_of_word, key_word, text_of,
 };
 use crate::error::BuildError;
 use crate::kind::{
@@ -33,8 +27,8 @@ use crate::kind::{
     WrittenVisTag, check_byte_enum,
 };
 use crate::path::{
-    ExternTarget, MacroUse, MacroUseTag, NameList, NameListView, Path, PathRow, PathTable, PathView, Paths,
-    Rename, RenameTag, UseForm,
+    ExternTarget, MacroUse, MacroUseTag, NameList, NameListView, Path, PathRow, PathTable,
+    PathView, Paths, Rename, RenameTag, UseForm,
 };
 
 /// An item the module declares itself, in one namespace (a tuple struct is two of these). `P`
@@ -134,22 +128,20 @@ unsafe impl<N: Portable> Portable for ModuleInfo<N> {}
 /// [`DeclsBuilder::write`] writes it as a [`ModuleDecls`] record and [`DeclsBuilder::from`]
 /// reads it back, equal.
 ///
-/// Grow and release the outer columns with one allocator. Paths and
-/// macro allowlists retain their own grants when moved into a declaration.
 #[derive(PartialEq, Debug)]
-pub struct DeclsBuilder<'alloc, N> {
-    pub items: Vec<DeclaredItem<N, Path<'alloc, N>>>,
-    pub mods: Vec<ChildModDecl<N, Path<'alloc, N>>>,
-    pub uses: Vec<UseDecl<N, Path<'alloc, N>>>,
-    pub extern_crates: Vec<ExternCrateDecl<N, Path<'alloc, N>, NameList<'alloc, N>>>,
+pub struct DeclsBuilder<N> {
+    pub items: Vec<DeclaredItem<N, Path<N>>>,
+    pub mods: Vec<ChildModDecl<N, Path<N>>>,
+    pub uses: Vec<UseDecl<N, Path<N>>>,
+    pub extern_crates: Vec<ExternCrateDecl<N, Path<N>, NameList<N>>>,
     pub macro_rules: Vec<MacroRulesDecl<N>>,
-    pub calls: Vec<MacroCallDecl<Path<'alloc, N>>>,
+    pub calls: Vec<MacroCallDecl<Path<N>>>,
 }
 
 /// What a macro call's expansion adds to its module: the same shape as the module's own text.
-pub type ExpandedDecls<'alloc, N> = DeclsBuilder<'alloc, N>;
+pub type ExpandedDecls<N> = DeclsBuilder<N>;
 
-impl<N> DeclsBuilder<'_, N> {
+impl<N> DeclsBuilder<N> {
     /// Nothing declared.
     pub fn new() -> Self {
         DeclsBuilder {
@@ -399,7 +391,8 @@ blaze_format::record! {
 }
 
 type ModuleDeclsRootOffsets = crate::RecordOffsets<
-    ModuleDeclsRoot, { blaze_format::declared::Reflected::<ModuleDeclsRoot>::COUNT },
+    ModuleDeclsRoot,
+    { blaze_format::declared::Reflected::<ModuleDeclsRoot>::COUNT },
 >;
 
 const TABLE: &str = "ModuleDecls";
@@ -408,15 +401,14 @@ const TABLE: &str = "ModuleDecls";
 pub(crate) const NO_TEXT: Text = Text { at: 0, len: 0 };
 
 /// A written visibility as a row holds it: its byte and its path's row, [`NONE`] for none.
-pub(crate) fn vis_row<'id, N: AsRef<str>>(
-    cx: &BrandedAlloc<'id, Alloc<'_>>,
-    vis: &WrittenVis<Path<'_, N>>,
-    paths: &mut PathTable<'id>,
-    strings: &mut Strings<'_>,
+pub(crate) fn vis_row<N: AsRef<str>>(
+    vis: &WrittenVis<Path<N>>,
+    paths: &mut PathTable,
+    strings: &mut Strings,
     table: &'static str,
 ) -> Result<(WrittenVisTag, u32), BuildError> {
     let (tag, path) = vis.as_ref().split();
-    Ok((tag, paths.push_opt(cx, path, strings, table)?))
+    Ok((tag, paths.push_opt(path, strings, table)?))
 }
 
 /// Whether a row's visibility names a path exactly when its byte has one.
@@ -444,55 +436,63 @@ pub(crate) fn check_vis<T: Record>(
 }
 
 /// [`vis_row`] read back.
-pub(crate) fn vis_of<'a>(paths: &Paths<'a>, tag: WrittenVisTag, index: u32) -> WrittenVis<PathView<'a>> {
+pub(crate) fn vis_of<'a>(
+    paths: &Paths<'a>,
+    tag: WrittenVisTag,
+    index: u32,
+) -> WrittenVis<PathView<'a>> {
     WrittenVis::join(tag, || paths.get(index))
 }
 
-fn text_or_none<N: AsRef<str>>(name: Option<&N>, strings: &mut Strings<'_>) -> Result<Text, BuildError> {
+fn text_or_none<N: AsRef<str>>(
+    name: Option<&N>,
+    strings: &mut Strings,
+) -> Result<Text, BuildError> {
     match name {
         Some(name) => strings.push(name.as_ref(), TABLE),
         None => Ok(NO_TEXT),
     }
 }
 
-impl<N: AsRef<str>> DeclsBuilder<'_, N> {
-    /// The [`ModuleDecls`] record of `module`, whose place is `info`, in `alloc`.
-    pub fn write<'b>(
-        &self,
-        module: ItemKey,
-        info: &ModuleInfo<N>,
-        alloc: Alloc<'b>,
-    ) -> Result<RecordBytes<'b>, BuildError> {
-        BrandedAlloc::scope(alloc, |cx| self.write_record(module, info, cx))
+impl<N: AsRef<str>> DeclsBuilder<N> {
+    /// The [`ModuleDecls`] record of `module`, whose place is `info`.
+    pub fn write(&self, module: ItemKey, info: &ModuleInfo<N>) -> Result<RecordBytes, BuildError> {
+        self.write_record(module, info)
     }
 
-    fn write_record<'b>(
+    fn write_record(
         &self,
         module: ItemKey,
         info: &ModuleInfo<N>,
-        cx: &BrandedAlloc<'_, Alloc<'b>>,
-    ) -> Result<RecordBytes<'b>, BuildError> {
-        let alloc = *cx.alloc();
-        let mut strings = Strings::new_in(alloc);
-        let mut paths = PathTable::new_in(cx);
+    ) -> Result<RecordBytes, BuildError> {
+        let mut strings = Strings::new();
+        let mut paths = PathTable::new();
         let name = text_or_none(info.name.as_ref(), &mut strings)?;
 
-        let mut items = scoped_vec(cx, self.items.len());
+        let mut items = Vec::with_capacity(self.items.len());
         for it in self.items.iter() {
             let name = strings.push(it.name.as_ref(), TABLE)?;
-            let (vis, vis_path) = vis_row(cx, &it.vis, &mut paths, &mut strings, TABLE)?;
+            let (vis, vis_path) = vis_row(&it.vis, &mut paths, &mut strings, TABLE)?;
             let (kind, shapes) = it.def.kind.to_record();
-            items.push(cx, ItemRow { name, vis_path, key: it.def.key.0, ns: it.ns, kind, shapes, vis });
+            items.push(ItemRow { name, vis_path, key: it.def.key.0, ns: it.ns, kind, shapes, vis });
         }
-        let mut mods = scoped_vec(cx, self.mods.len());
+        let mut mods = Vec::with_capacity(self.mods.len());
         for m in self.mods.iter() {
             let name = strings.push(m.name.as_ref(), TABLE)?;
-            let (vis, vis_path) = vis_row(cx, &m.vis, &mut paths, &mut strings, TABLE)?;
-            mods.push(cx, ModRow { name, vis_path, pos: m.pos, module: m.module.0, vis, macro_use: m.macro_use, pad: 0 });
+            let (vis, vis_path) = vis_row(&m.vis, &mut paths, &mut strings, TABLE)?;
+            mods.push(ModRow {
+                name,
+                vis_path,
+                pos: m.pos,
+                module: m.module.0,
+                vis,
+                macro_use: m.macro_use,
+                pad: 0,
+            });
         }
-        let mut uses = scoped_vec(cx, self.uses.len());
+        let mut uses = Vec::with_capacity(self.uses.len());
         for u in self.uses.iter() {
-            let path = paths.push(cx, &u.path, &mut strings, TABLE)?;
+            let path = paths.push(&u.path, &mut strings, TABLE)?;
             let (form, rename_tag, rename, types_only) = match u.leaf {
                 UseForm::Glob => (UseTag::Glob, RenameTag::Same, NO_TEXT, false),
                 UseForm::Named { ref rename, types_only } => {
@@ -500,32 +500,43 @@ impl<N: AsRef<str>> DeclsBuilder<'_, N> {
                     (UseTag::Named, tag, text_or_none(name, &mut strings)?, types_only)
                 }
             };
-            let (vis, vis_path) = vis_row(cx, &u.vis, &mut paths, &mut strings, TABLE)?;
-            uses.push(cx, UseRow { rename, path, vis_path, pos: u.pos, form, rename_tag, types_only, vis });
+            let (vis, vis_path) = vis_row(&u.vis, &mut paths, &mut strings, TABLE)?;
+            uses.push(UseRow {
+                rename,
+                path,
+                vis_path,
+                pos: u.pos,
+                form,
+                rename_tag,
+                types_only,
+                vis,
+            });
         }
-        let mut externs = scoped_vec(cx, self.extern_crates.len());
-        let mut macro_use_names = scoped_vec(cx, 0);
+        let mut externs = Vec::with_capacity(self.extern_crates.len());
+        let mut macro_use_names = Vec::with_capacity(0);
         for ec in self.extern_crates.iter() {
             let (target_tag, target) = match &ec.target {
-                ExternTarget::Dep(name) => (ExternTargetTag::Dep, strings.push(name.as_ref(), TABLE)?),
+                ExternTarget::Dep(name) => {
+                    (ExternTargetTag::Dep, strings.push(name.as_ref(), TABLE)?)
+                }
                 ExternTarget::SelfCrate => (ExternTargetTag::SelfCrate, NO_TEXT),
             };
             let (rename_tag, name) = ec.rename.as_ref().split();
             let rename = text_or_none(name, &mut strings)?;
-            let (vis, vis_path) = vis_row(cx, &ec.vis, &mut paths, &mut strings, TABLE)?;
+            let (vis, vis_path) = vis_row(&ec.vis, &mut paths, &mut strings, TABLE)?;
             let (macro_use, range) = match &ec.macro_use {
                 MacroUse::None => (MacroUseTag::None, Range::new(0, 0)),
                 MacroUse::All => (MacroUseTag::All, Range::new(0, 0)),
                 MacroUse::Only(names) => {
                     let start = count(macro_use_names.len(), TABLE)?;
                     for name in names.iter() {
-                        macro_use_names.push(cx, strings.push(name.as_ref(), TABLE)?);
+                        macro_use_names.push(strings.push(name.as_ref(), TABLE)?);
                     }
                     let end = count(macro_use_names.len(), TABLE)?;
                     (MacroUseTag::Only, Range::new(start, end))
                 }
             };
-            externs.push(cx, ExternCrateRow {
+            externs.push(ExternCrateRow {
                 target,
                 rename,
                 vis_path,
@@ -537,23 +548,44 @@ impl<N: AsRef<str>> DeclsBuilder<'_, N> {
                 macro_use,
             });
         }
-        let mut rules = scoped_vec(cx, self.macro_rules.len());
+        let mut rules = Vec::with_capacity(self.macro_rules.len());
         for mr in self.macro_rules.iter() {
             let name = strings.push(mr.name.as_ref(), TABLE)?;
-            rules.push(cx, RulesRow { name, pos: mr.pos, def: mr.def.0, export: mr.export, shapes: mr.shapes, pad2: 0 });
+            rules.push(RulesRow {
+                name,
+                pos: mr.pos,
+                def: mr.def.0,
+                export: mr.export,
+                shapes: mr.shapes,
+                pad2: 0,
+            });
         }
-        let mut calls = scoped_vec(cx, self.calls.len());
+        let mut calls = Vec::with_capacity(self.calls.len());
         for c in self.calls.iter() {
-            let path = paths.push(cx, &c.path, &mut strings, TABLE)?;
+            let path = paths.push(&c.path, &mut strings, TABLE)?;
             let item = match c.item {
-                Some(NONE) => return Err(BuildError::BadIndex { table: "ModuleDecls calls", index: NONE }),
+                Some(NONE) => {
+                    return Err(BuildError::BadIndex { table: "ModuleDecls calls", index: NONE });
+                }
                 Some(item) => item,
                 None => NONE,
             };
-            calls.push(cx, CallRow { path, pos: c.pos, item, call: c.call.0, kind: c.kind, role: c.role, pad2: 0 });
+            calls.push(CallRow {
+                path,
+                pos: c.pos,
+                item,
+                call: c.call.0,
+                kind: c.kind,
+                role: c.role,
+                pad2: 0,
+            });
         }
 
-        let mut out = Writer::new(WriterOpts { schema: <ModuleDeclsRoot as Record>::SCHEMA, alloc: alloc, capacity: None });
+        let mut out = Writer::new(WriterOpts {
+            schema: <ModuleDeclsRoot as Record>::SCHEMA,
+            alloc: blaze_format::Own,
+            capacity: None,
+        });
         let text = Column::push(&mut out, strings.bytes());
         let items = Column::push(&mut out, &items);
         let mods = Column::push(&mut out, &mods);
@@ -564,52 +596,60 @@ impl<N: AsRef<str>> DeclsBuilder<'_, N> {
         let path_rows = Column::push(&mut out, &paths.rows);
         let segments = Column::push(&mut out, &paths.segments);
         let macro_use_names = Column::push(&mut out, &macro_use_names);
-        finish_with(out, "ModuleDeclsRoot", |at| Ok(ModuleDeclsRoot {
-            module: module.0,
-            krate: info.krate.0,
-            parent: key_word(info.parent),
-            name,
-            items: items.try_slice(at, const { ModuleDeclsRootOffsets::field("items") })?,
-            mods: mods.try_slice(at, const { ModuleDeclsRootOffsets::field("mods") })?,
-            uses: uses.try_slice(at, const { ModuleDeclsRootOffsets::field("uses") })?,
-            externs: externs.try_slice(at, const { ModuleDeclsRootOffsets::field("externs") })?,
-            rules: rules.try_slice(at, const { ModuleDeclsRootOffsets::field("rules") })?,
-            calls: calls.try_slice(at, const { ModuleDeclsRootOffsets::field("calls") })?,
-            paths: path_rows.try_slice(at, const { ModuleDeclsRootOffsets::field("paths") })?,
-            segments: segments.try_slice(at, const { ModuleDeclsRootOffsets::field("segments") })?,
-            macro_use_names: macro_use_names.try_slice(at, const { ModuleDeclsRootOffsets::field("macro_use_names") })?,
-            strings: text.try_slice(at, const { ModuleDeclsRootOffsets::field("strings") })?,
-            has_name: info.name.is_some(),
-            no_implicit_prelude: info.no_implicit_prelude,
-            pad: 0,
-        }))
+        finish_with(out, "ModuleDeclsRoot", |at| {
+            Ok(ModuleDeclsRoot {
+                module: module.0,
+                krate: info.krate.0,
+                parent: key_word(info.parent),
+                name,
+                items: items.try_slice(at, const { ModuleDeclsRootOffsets::field("items") })?,
+                mods: mods.try_slice(at, const { ModuleDeclsRootOffsets::field("mods") })?,
+                uses: uses.try_slice(at, const { ModuleDeclsRootOffsets::field("uses") })?,
+                externs: externs
+                    .try_slice(at, const { ModuleDeclsRootOffsets::field("externs") })?,
+                rules: rules.try_slice(at, const { ModuleDeclsRootOffsets::field("rules") })?,
+                calls: calls.try_slice(at, const { ModuleDeclsRootOffsets::field("calls") })?,
+                paths: path_rows.try_slice(at, const { ModuleDeclsRootOffsets::field("paths") })?,
+                segments: segments
+                    .try_slice(at, const { ModuleDeclsRootOffsets::field("segments") })?,
+                macro_use_names: macro_use_names
+                    .try_slice(at, const { ModuleDeclsRootOffsets::field("macro_use_names") })?,
+                strings: text.try_slice(at, const { ModuleDeclsRootOffsets::field("strings") })?,
+                has_name: info.name.is_some(),
+                no_implicit_prelude: info.no_implicit_prelude,
+                pad: 0,
+            })
+        })
     }
 }
 
 impl<'a> WrittenVis<PathView<'a>> {
-    fn into_owned_path<'alloc>(self, alloc: Alloc<'alloc>) -> WrittenVis<Path<'alloc, &'a str>> {
+    fn into_owned_path(self) -> WrittenVis<Path<&'a str>> {
         match self {
             WrittenVis::Private => WrittenVis::Private,
             WrittenVis::Pub => WrittenVis::Pub,
             WrittenVis::Crate => WrittenVis::Crate,
             WrittenVis::Super => WrittenVis::Super,
             WrittenVis::SelfOnly => WrittenVis::SelfOnly,
-            WrittenVis::In(path) => WrittenVis::In(path.to_path(alloc)),
-            WrittenVis::WithoutIn(path) => WrittenVis::WithoutIn(path.to_path(alloc)),
+            WrittenVis::In(path) => WrittenVis::In(path.to_path()),
+            WrittenVis::WithoutIn(path) => WrittenVis::WithoutIn(path.to_path()),
         }
     }
 }
 
-impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
-    /// The working form of a [`ModuleDecls`] record, its names borrowed from the record, in
-    /// `alloc`: equal to the builder that wrote it.
-    pub fn from(view: &ModuleDeclsView<'a>, alloc: Alloc<'alloc>) -> Self {
+impl<'a> DeclsBuilder<&'a str> {
+    /// The working form of a [`ModuleDecls`] record, its names borrowed from the record:
+    /// equal to the builder that wrote it.
+    pub fn from(view: &ModuleDeclsView<'a>) -> Self {
         let mut out = DeclsBuilder::new();
         let items = view.items();
         out.items.reserve(items.len());
         for it in items {
             out.items.push(DeclaredItem {
-                name: it.name, ns: it.ns, def: it.def, vis: it.vis.into_owned_path(alloc),
+                name: it.name,
+                ns: it.ns,
+                def: it.def,
+                vis: it.vis.into_owned_path(),
             });
         }
         let mods = view.mods();
@@ -618,7 +658,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
             out.mods.push(ChildModDecl {
                 name: m.name,
                 module: m.module,
-                vis: m.vis.into_owned_path(alloc),
+                vis: m.vis.into_owned_path(),
                 macro_use: m.macro_use,
                 pos: m.pos,
             });
@@ -627,7 +667,10 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
         out.uses.reserve(uses.len());
         for u in uses {
             out.uses.push(UseDecl {
-                path: u.path.to_path(alloc), leaf: u.leaf, vis: u.vis.into_owned_path(alloc), pos: u.pos,
+                path: u.path.to_path(),
+                leaf: u.leaf,
+                vis: u.vis.into_owned_path(),
+                pos: u.pos,
             });
         }
         let externs = view.extern_crates();
@@ -636,11 +679,11 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
             out.extern_crates.push(ExternCrateDecl {
                 target: ec.target,
                 rename: ec.rename,
-                vis: ec.vis.into_owned_path(alloc),
+                vis: ec.vis.into_owned_path(),
                 macro_use: match ec.macro_use {
                     MacroUse::None => MacroUse::None,
                     MacroUse::All => MacroUse::All,
-                    MacroUse::Only(list) => MacroUse::Only(NameList::from_iter_in(list.iter(), alloc)),
+                    MacroUse::Only(list) => MacroUse::Only(NameList::from_iter(list.iter())),
                 },
                 pos: ec.pos,
             });
@@ -651,7 +694,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
         for c in calls {
             out.calls.push(MacroCallDecl {
                 call: c.call,
-                path: c.path.to_path(alloc),
+                path: c.path.to_path(),
                 kind: c.kind,
                 pos: c.pos,
                 item: c.item,
@@ -683,7 +726,12 @@ impl<'a> ModuleDeclsView<'a> {
     pub fn read(buffer: &'a [u8]) -> Result<ModuleDeclsView<'a>, FormatError> {
         let root = blaze_format::open::<ModuleDeclsRoot>(buffer)?;
         let strings = root.strings.as_str(buffer)?;
-        let paths = Paths::read(root.paths.follow(buffer)?, root.segments.follow(buffer)?, strings, buffer)?;
+        let paths = Paths::read(
+            root.paths.follow(buffer)?,
+            root.segments.follow(buffer)?,
+            strings,
+            buffer,
+        )?;
         let macro_use_names = root.macro_use_names.follow(buffer)?;
         for text in macro_use_names {
             check_text(strings, *text, text, buffer)?;
@@ -712,7 +760,9 @@ impl<'a> ModuleDeclsView<'a> {
             check_vis(&paths, row.vis, row.vis_path, row, buffer)?;
             let range = row.macro_use_names;
             let valid = match row.macro_use {
-                MacroUseTag::Only => range.start <= range.end && wide(range.end) <= macro_use_names.len(),
+                MacroUseTag::Only => {
+                    range.start <= range.end && (range.end as usize) <= macro_use_names.len()
+                }
                 MacroUseTag::None | MacroUseTag::All => range.start == 0 && range.end == 0,
             };
             if !valid {
@@ -800,7 +850,10 @@ impl<'a> ModuleDeclsView<'a> {
     }
 
     /// The `extern crate` items, in source order.
-    pub fn extern_crates(&self) -> impl ExactSizeIterator<Item = ExternCrateDecl<&'a str, PathView<'a>, NameListView<'a>>> + 'a {
+    pub fn extern_crates(
+        &self,
+    ) -> impl ExactSizeIterator<Item = ExternCrateDecl<&'a str, PathView<'a>, NameListView<'a>>> + 'a
+    {
         let (strings, paths, macro_use_names) = (self.strings, self.paths, self.macro_use_names);
         self.externs.iter().map(move |row| ExternCrateDecl {
             target: match row.target_tag {

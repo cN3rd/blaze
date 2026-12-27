@@ -25,18 +25,15 @@ hashbrown.workspace = true
 # its key.
 blaze-id.workspace = true
 # `record!`, `Writer`, `open`, `Slice`, `Aligned`: each record is a flat buffer read in place.
-# The default feature enables WriterIn for Alloc and Aligned for testing.
+# Writers use the standard Vec-backed buffer; Aligned supports in-place views.
 blaze-format.workspace = true
-# `HashMap`: a task's table from item keys to its local numbers.
 # A bucket hash's digits through `{}`.
 const-hex.workspace = true
-# `Vec`: every builder's rows, in the allocator its caller names.
 # `eq_canonical`: Rust's Unicode canonical equivalence for selective `#[macro_use(..)]` allowlists.
 unicode-normalization.workspace = true
 
 [dev-dependencies]
 blaze-sim.workspace = true
-# `blaze_own::testing::heap()`: the tests' root allocator (D102).
 
 [lints]
 workspace = true

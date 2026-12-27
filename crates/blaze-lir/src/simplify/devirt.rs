@@ -18,12 +18,10 @@
 
 use core::alloc::Allocator;
 
-use blaze_fnv::Fnv1a64;
-
 use super::{
-    SimplifyError,
+    FNV64_OFFSET, SimplifyError,
     dce::{EmitVal, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, push_emit_val},
-    set_at, to_idx,
+    fnv64_bytes, set_at, to_idx,
 };
 use crate::{
     Block, Flags, Func, IntCond, Op, Ty, View,
@@ -63,7 +61,9 @@ pub fn sig_fingerprint(view: View<'_>, sig: SigId) -> Option<u64> {
     let end = first.checked_add(total)?;
     let slice = view.sig_params.get(first..end)?;
 
-    let mut h = Fnv1a64::new().byte(rec.conv).byte(rec.bits).u16_le(rec.params).u16_le(rec.rets);
+    let mut h = fnv64_bytes(FNV64_OFFSET, &[rec.conv, rec.bits]);
+    h = fnv64_bytes(h, &rec.params.to_le_bytes());
+    h = fnv64_bytes(h, &rec.rets.to_le_bytes());
     for p in slice {
         // Compound row numbers are local to a function. Their members are
         // scalar/vector encodings, never further compound rows (verify::structure_tables).
@@ -74,23 +74,24 @@ pub fn sig_fingerprint(view: View<'_>, sig: SigId) -> Option<u64> {
             }
             let start = to_idx(layout.first);
             let end = start.checked_add(to_idx(layout.len))?;
-            h = h.u16_le(Ty::NONE.0).u32_le(layout.len);
+            h = fnv64_bytes(h, &Ty::NONE.0.to_le_bytes());
+            h = fnv64_bytes(h, &layout.len.to_le_bytes());
             for &member in view.compound_tys.get(start..end)? {
                 let ty = Ty(member);
                 if !ty.is_valid() || ty.is_none() || ty.compound_row().is_some() {
                     return None;
                 }
-                h = h.u16_le(member);
+                h = fnv64_bytes(h, &member.to_le_bytes());
             }
         } else {
             if !Ty(p.ty).is_valid() || Ty(p.ty).is_none() {
                 return None;
             }
-            h = h.u16_le(p.ty);
+            h = fnv64_bytes(h, &p.ty.to_le_bytes());
         }
-        h = h.byte(p.ext).byte(p.kind);
+        h = fnv64_bytes(h, &[p.ext, p.kind]);
     }
-    Some(h.get())
+    Some(h)
 }
 
 /// Unwraps `Op::Freeze` wrappers around `val` (bounded depth).
@@ -168,7 +169,10 @@ impl VtableMethodOffset {
         if byte_offset >> (i32::BITS - 1) != 0 {
             return None;
         }
-        Self::from_ptr_bits(ptr_bits, i32::from_ne_bytes(super::trunc_u32(byte_offset).to_ne_bytes()))
+        Self::from_ptr_bits(
+            ptr_bits,
+            i32::from_ne_bytes(super::trunc_u32(byte_offset).to_ne_bytes()),
+        )
     }
 
     pub const fn new_64(byte_offset: i32) -> Option<Self> {
@@ -258,7 +262,10 @@ pub fn find_vtable_load_base(
     let fp_val = unwrap_freeze(view, *call.first()?);
     let sig_id = SigId(*call.get(1)?);
     let fp_idx = to_idx(fp_val);
-    if fp_idx >= view.len() || view.op(fp_idx) != Op::Load || view.flags(fp_idx).contains(Flags::VOLATILE) {
+    if fp_idx >= view.len()
+        || view.op(fp_idx) != Op::Load
+        || view.flags(fp_idx).contains(Flags::VOLATILE)
+    {
         return None;
     }
     let load = view.extra.get(to_idx(*view.data.get(fp_idx)?)..)?;
@@ -273,8 +280,12 @@ pub fn find_vtable_load_base(
     if view.op(base_idx) == Op::DataAddr {
         let vt_ref = RefId(*view.data.get(base_idx)?);
         let rec = view.refs.get(vt_ref.index())?;
-        return (RefKind::from_word(rec.kind) == Some(RefKind::Vtable))
-            .then_some((base_val, Some(vt_ref), slot, sig_id));
+        return (RefKind::from_word(rec.kind) == Some(RefKind::Vtable)).then_some((
+            base_val,
+            Some(vt_ref),
+            slot,
+            sig_id,
+        ));
     }
     // An aligned callback field is not evidence of a vtable. Recognize only
     // (data, metadata, args...) -> metadata[slot](data, args...), with the
@@ -283,11 +294,18 @@ pub fn find_vtable_load_base(
     let entry = view.sigs.get(to_idx(view.head.sig))?;
     let method = view.sigs.get(sig_id.index())?;
     let argc = to_idx(*call.get(2)?);
-    if base_idx != 1 || argc == 0 || usize::from(method.params) != argc
+    if base_idx != 1
+        || argc == 0
+        || usize::from(method.params) != argc
         || usize::from(entry.params) != argc.checked_add(1)?
-        || entry.conv != method.conv || entry.rets != method.rets || entry.bits != 0 || method.bits != 0
-        || view.op(0) != Op::Param || view.op(1) != Op::Param
-        || *view.tys.first()? != Ty::PTR.0 || *view.tys.get(1)? != Ty::PTR.0
+        || entry.conv != method.conv
+        || entry.rets != method.rets
+        || entry.bits != 0
+        || method.bits != 0
+        || view.op(0) != Op::Param
+        || view.op(1) != Op::Param
+        || *view.tys.first()? != Ty::PTR.0
+        || *view.tys.get(1)? != Ty::PTR.0
     {
         return None;
     }
@@ -312,7 +330,10 @@ pub fn find_vtable_load_slot(
 /// If `call_inst` is an `Op::CallIndirect` whose callee pointer is loaded from a vtable slot
 /// (`Op::Load(vt_ptr, byte_off)`), returns `Some((known_vtable_ref, byte_off, sig_id))`.
 #[inline]
-pub fn find_vtable_load_site(view: View<'_>, call_inst: usize) -> Option<(Option<RefId>, i32, SigId)> {
+pub fn find_vtable_load_site(
+    view: View<'_>,
+    call_inst: usize,
+) -> Option<(Option<RefId>, i32, SigId)> {
     find_vtable_load_slot(view, call_inst).map(|(vt, slot, sig)| (vt, slot.byte_offset(), sig))
 }
 
@@ -328,10 +349,7 @@ pub fn direct_devirt<A: Allocator + Copy>(
     alloc: A,
 ) -> Result<DevirtOutput<A>, SimplifyError> {
     if targets.is_empty() {
-        return Ok(DevirtOutput {
-            func: view.to_func_in(alloc),
-            stats: DevirtStats::default(),
-        });
+        return Ok(DevirtOutput { func: view.to_func_in(alloc), stats: DevirtStats::default() });
     }
     let mut func = view.to_func_in(alloc);
     let mut devirtualized = 0u32;
@@ -381,10 +399,7 @@ pub fn direct_devirt<A: Allocator + Copy>(
     if devirtualized > 0 {
         verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
     }
-    Ok(DevirtOutput {
-        func,
-        stats: DevirtStats { sites_devirtualized: devirtualized },
-    })
+    Ok(DevirtOutput { func, stats: DevirtStats { sites_devirtualized: devirtualized } })
 }
 
 /// One PGO indirect-call target observation for a `CallIndirect` site (`dyn Trait` or fn pointer).
@@ -491,8 +506,8 @@ pub fn speculative_devirt<A: Allocator + Copy>(
     if targets.is_empty() || view.head.ptr_bits != 64 {
         return Ok(DevirtOutput { func: view.to_func_in(alloc), stats: DevirtStats::default() });
     }
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let mut sites = crate::simplify::scratch_filled(view.len(), None, wave_alloc);
     let is_func = |r: RefId| {
         view.refs.get(r.index()).and_then(|rec| RefKind::from_word(rec.kind)) == Some(RefKind::Func)
@@ -503,8 +518,10 @@ pub fn speculative_devirt<A: Allocator + Copy>(
     for mut target in targets.iter().copied() {
         let ci = to_idx(target.call_inst);
         let Some(slot) = sites.get_mut(ci) else { continue };
-        if slot.is_some() || view.op(ci) != Op::CallIndirect
-            || view.flags(ci).contains(Flags::COLD) || !is_func(target.callee)
+        if slot.is_some()
+            || view.op(ci) != Op::CallIndirect
+            || view.flags(ci).contains(Flags::COLD)
+            || !is_func(target.callee)
         {
             continue;
         }
@@ -512,7 +529,8 @@ pub fn speculative_devirt<A: Allocator + Copy>(
         if view.extra.get(extra_at.saturating_add(1)) != Some(&target.sig.0) {
             continue;
         }
-        target.secondary = target.secondary.filter(|&(r, h)| h > 0 && r != target.callee && is_func(r));
+        target.secondary =
+            target.secondary.filter(|&(r, h)| h > 0 && r != target.callee && is_func(r));
         if target.total_hit_percent() >= min_hit_percent {
             // Each guard emits an address, comparison, branch, call and jump.
             // The original call moves to the slow arm, with a new jump to merge.
@@ -522,9 +540,14 @@ pub fn speculative_devirt<A: Allocator + Copy>(
             let jump = 2 + returns;
             output_insts = output_insts.saturating_add(guards * 5 + 1 + returns);
             let guard_words = argc.saturating_add(3 + 5 + 3 + jump);
-            output_extra = output_extra.saturating_add(guard_words.saturating_mul(guards)).saturating_add(jump);
+            output_extra = output_extra
+                .saturating_add(guard_words.saturating_mul(guards))
+                .saturating_add(jump);
             if output_insts >= to_idx(NONE) || output_extra >= to_idx(NONE) {
-                return Err(SimplifyError::Refused { inst: ci, what: "guarded calls exceed LIR column limits" });
+                return Err(SimplifyError::Refused {
+                    inst: ci,
+                    what: "guarded calls exceed LIR column limits",
+                });
             }
             *slot = Some(target);
             total += 1;
@@ -541,7 +564,9 @@ pub fn speculative_devirt<A: Allocator + Copy>(
     let mut blk_map = super::scratch_vec(blocks, wave_alloc);
     let mut next = 0usize;
     for b in 0..blocks {
-        { blk_map.push(u32_of(next)) };
+        {
+            blk_map.push(u32_of(next))
+        };
         next += 1;
         for inst in view.block(Block(u32_of(b))) {
             if let Some(Some(target)) = sites.get(inst) {
@@ -551,9 +576,18 @@ pub fn speculative_devirt<A: Allocator + Copy>(
     }
 
     let mut func = View {
-        ops: &[], flags: &[], tys: &[], data: &[], extra: &[], attrs: &[], locs: &[],
-        block_starts: &[], block_kinds: &[], ..view
-    }.to_func_in(alloc);
+        ops: &[],
+        flags: &[],
+        tys: &[],
+        data: &[],
+        extra: &[],
+        attrs: &[],
+        locs: &[],
+        block_starts: &[],
+        block_kinds: &[],
+        ..view
+    }
+    .to_func_in(alloc);
     func.ops.reserve(output_insts);
     func.flags.reserve(output_insts);
     func.tys.reserve(output_insts);
@@ -577,7 +611,7 @@ pub fn speculative_devirt<A: Allocator + Copy>(
         idx
     };
 
-    let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
 
     for b in 0..blocks {
         func.block_starts.push(u32_of(func.ops.len()));
@@ -586,7 +620,14 @@ pub fn speculative_devirt<A: Allocator + Copy>(
 
         for ci in range {
             let Some(target) = at(&sites, ci, None) else {
-                let mapped = copy_remapped_with_fixups(&view, ci, &val_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    ci,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut val_map, ci, mapped);
                 continue;
             };
@@ -603,7 +644,8 @@ pub fn speculative_devirt<A: Allocator + Copy>(
             let fp_emit = EmitVal::resolve(&val_map, fp_val);
             let start = extra_at + 3;
             let args = view.extra.get(start..start + argc).ok_or(SimplifyError::Refused {
-                inst: ci, what: "truncated indirect call arguments",
+                inst: ci,
+                what: "truncated indirect call arguments",
             })?;
 
             // Each miss enters the next guard, or the original indirect call
@@ -649,7 +691,14 @@ pub fn speculative_devirt<A: Allocator + Copy>(
             for &arg in args {
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, arg), &mut fixups);
             }
-            let slow_res = push(&mut func, Op::CallIndirect, call_flags | Flags::COLD, ret_ty, slow_call_at, loc);
+            let slow_res = push(
+                &mut func,
+                Op::CallIndirect,
+                call_flags | Flags::COLD,
+                ret_ty,
+                slow_call_at,
+                loc,
+            );
             let sj_at = u32_of(func.extra.len());
             func.extra.push(merge_blk);
             if ret_ty != Ty::NONE {
@@ -687,17 +736,17 @@ fn at<T: Copy>(s: &[T], i: usize, default: T) -> T {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
     use super::{
-        BlockKind, DirectTarget, Flags, IndirectTarget, Op, Ty, VtableMethodOffset, VtableSlotOffset,
-        direct_devirt, find_vtable_load_site, find_vtable_load_slot, sig_fingerprint,
-        speculative_devirt,
+        BlockKind, DirectTarget, Flags, IndirectTarget, Op, Ty, VtableMethodOffset,
+        VtableSlotOffset, direct_devirt, find_vtable_load_site, find_vtable_load_slot,
+        sig_fingerprint, speculative_devirt,
     };
     use crate::{
-        tests::{must_ok, must_some},
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         func::{Conv, RefKind},
+        tests::{must_ok, must_some},
     };
+    use alloc::alloc::Global;
 
     fn indirect_call_index(view: super::View<'_>) -> u32 {
         let index = must_some((0..view.len()).find(|&i| view.op(i) == Op::CallIndirect));
@@ -723,7 +772,13 @@ mod tests {
             for offset in [i32::MIN, -word, 1, word, 2 * word, first - 1, first + 1, i32::MAX] {
                 assert_eq!(Method::from_ptr_bits(bits, offset), None);
                 assert_eq!(Slot::from_ptr_bits(bits, offset), None);
-                assert_eq!(Slot::from_u64_ptr_bits(bits, u64::from(u32::from_ne_bytes(offset.to_ne_bytes()))), None);
+                assert_eq!(
+                    Slot::from_u64_ptr_bits(
+                        bits,
+                        u64::from(u32::from_ne_bytes(offset.to_ne_bytes()))
+                    ),
+                    None
+                );
             }
             let last = must_ok(u32::try_from(i32::MAX / word - 3));
             for index in [0, 1, 17, last] {
@@ -769,7 +824,10 @@ mod tests {
                 (first.byte_offset(), Some(VtableSlotOffset::Method(first))),
                 (first.byte_offset() + 1, None),
             ] {
-                let mut b = Builder::<TestHeap, Full>::new_in(u32::from(bits), TestHeap);
+                let mut b = Builder::<alloc::alloc::Global, Full>::new_in(
+                    u32::from(bits),
+                    alloc::alloc::Global,
+                );
                 let ptr = Param::of(Ty::PTR);
                 let sig = b.sig(Conv::C, Variadic::No, &[ptr], &[ptr]);
                 let thunk = b.sig(Conv::C, Variadic::No, &[ptr, ptr], &[ptr]);
@@ -810,7 +868,7 @@ mod tests {
     #[test]
     fn signature_hash_uses_members_not_local_row_numbers() {
         let fingerprint = |prefix: bool, last: Ty| {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             if prefix {
                 b.compound(&[Ty::I32, Ty::I32]);
             }
@@ -824,7 +882,7 @@ mod tests {
 
     #[test]
     fn aligned_callback_fields_are_not_vtables_and_batch_once_per_site() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let a = b.reference(RefKind::Func, 0);
@@ -832,7 +890,13 @@ mod tests {
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
         let obj = b.param(Ty::PTR);
-        let callback = b.load(Ty::PTR, Flags::NONE, obj, VtableMethodOffset::MIN_BYTES_64, MemAttrs::aligned(3));
+        let callback = b.load(
+            Ty::PTR,
+            Flags::NONE,
+            obj,
+            VtableMethodOffset::MIN_BYTES_64,
+            MemAttrs::aligned(3),
+        );
         let first = b.call_indirect(Flags::PURE, callback, sig, &[obj]);
         let second = b.call_indirect(Flags::PURE, callback, sig, &[first]);
         b.ret(&[second]);
@@ -840,7 +904,7 @@ mod tests {
         assert_eq!(find_vtable_load_site(f.view(), first.index()), None);
         let mono = IndirectTarget::monomorphic(first.0, a, sig, 95);
         let bi = IndirectTarget::bimorphic(second.0, a, 50, c, 45, sig);
-        let out = must_ok(speculative_devirt(f.view(), &[bi, mono, bi], 80, TestHeap));
+        let out = must_ok(speculative_devirt(f.view(), &[bi, mono, bi], 80, alloc::alloc::Global));
         assert_eq!(out.stats.sites_devirtualized, 2);
         let v = out.func.view();
         assert_eq!(v.blocks(), 9);
@@ -855,9 +919,14 @@ mod tests {
 
     #[test]
     fn speculative_devirt_splits_hot_indirect_call_into_guarded_direct_call() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let cb_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
-        let fn_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let fn_sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::I64)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(fn_sig);
         let hot_ref = b.reference(RefKind::Func, 0);
         let entry = b.create_block(BlockKind::Normal);
@@ -872,17 +941,26 @@ mod tests {
 
         let call_inst = indirect_call_index(func.view());
         let targets = [IndirectTarget::monomorphic(call_inst, hot_ref, cb_sig, 98)];
-        let dev = must_ok(speculative_devirt(func.view(), &targets, 80, TestHeap));
+        let dev = must_ok(speculative_devirt(func.view(), &targets, 80, alloc::alloc::Global));
         assert_eq!(dev.stats.sites_devirtualized, 1);
         let v = dev.func.view();
         let has_direct = (0..v.len()).any(|i| v.op(i) == Op::Call);
-        let has_cold_indirect = (0..v.len()).any(|i| v.op(i) == Op::CallIndirect && Flags(v.flags[i]).contains(Flags::COLD));
-        assert!(has_direct && has_cold_indirect, "expected guarded direct Call + cold CallIndirect fallback");
+        let has_cold_indirect = (0..v.len())
+            .any(|i| v.op(i) == Op::CallIndirect && Flags(v.flags[i]).contains(Flags::COLD));
+        assert!(
+            has_direct && has_cold_indirect,
+            "expected guarded direct Call + cold CallIndirect fallback"
+        );
 
         // Also test bimorphic (2-target) `dyn Trait` inline cache!
-        let mut b2 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let cb2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
-        let fn2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let fn2 = b2.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::I64)],
+            &[Param::of(Ty::I64)],
+        );
         b2.set_signature(fn2);
         let r1 = b2.reference(RefKind::Func, 0);
         let r2 = b2.reference(RefKind::Func, 1);
@@ -894,15 +972,21 @@ mod tests {
         b2.ret(&[res2]);
         let f2 = must_ok(b2.finish_checked());
         let ci2 = indirect_call_index(f2.view());
-        let bi = must_ok(speculative_devirt(f2.view(), &[IndirectTarget::bimorphic(ci2, r1, 55, r2, 43, cb2)], 80, TestHeap));
+        let bi = must_ok(speculative_devirt(
+            f2.view(),
+            &[IndirectTarget::bimorphic(ci2, r1, 55, r2, 43, cb2)],
+            80,
+            alloc::alloc::Global,
+        ));
         assert_eq!(bi.stats.sites_devirtualized, 1);
-        let direct_calls = (0..bi.func.view().len()).filter(|&i| bi.func.view().op(i) == Op::Call).count();
+        let direct_calls =
+            (0..bi.func.view().len()).filter(|&i| bi.func.view().op(i) == Op::Call).count();
         assert_eq!(direct_calls, 2, "bimorphic dyn devirt must emit 2 direct Call arms");
     }
 
     #[test]
     fn direct_devirt_rewrites_extra_in_place_preserving_contiguity() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let cb_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         let fn_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(fn_sig);
@@ -922,7 +1006,7 @@ mod tests {
         let dev = must_ok(direct_devirt(
             func.view(),
             &[DirectTarget::new(call_inst, callee_ref, cb_sig)],
-            TestHeap,
+            alloc::alloc::Global,
         ));
         assert_eq!(dev.stats.sites_devirtualized, 1);
         let v = dev.func.view();

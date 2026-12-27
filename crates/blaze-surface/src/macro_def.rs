@@ -10,17 +10,15 @@
 //! its record.
 
 // `fmt` is named by the `words!` macro of kind.rs, expanded in this module.
+use alloc::vec::Vec;
 use core::fmt;
 
 use blaze_format::{FormatError, Writer, WriterOpts};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
-use blaze_own::Alloc;
-
-use crate::scratch::ScratchVec;
 
 use crate::column::{
-    Column, NONE, RecordBytes, Strings, Text, at_of_record, check_text, field_at,
-    finish_with, key_of_word, key_word, text_of,
+    Column, NONE, RecordBytes, Strings, Text, at_of_record, check_text, field_at, finish_with,
+    key_of_word, key_word, text_of,
 };
 use crate::error::BuildError;
 use crate::kind::{CallShape, Edition, Place, PlaceTag, check_byte_enum};
@@ -268,7 +266,12 @@ unsafe impl blaze_format::Record for BuiltinFn {
     ]);
 
     fn check(bytes: &[u8], buffer: &[u8]) -> Result<(), FormatError> {
-        check_byte_enum(bytes, buffer, Self::from_byte, "a byte that is no builtin function-like macro")
+        check_byte_enum(
+            bytes,
+            buffer,
+            Self::from_byte,
+            "a byte that is no builtin function-like macro",
+        )
     }
 }
 
@@ -684,7 +687,10 @@ pub enum MacroKind {
     BuiltinAttr(BuiltinAttr),
     BuiltinDerive(BuiltinDerive),
     /// A proc macro of the proc-macro crate `krate`.
-    ProcMacro { krate: CrateItemKey, kind: ProcKind },
+    ProcMacro {
+        krate: CrateItemKey,
+        kind: ProcKind,
+    },
 }
 
 /// [`MacroKind`]'s byte in a record; the builtin's or proc macro's own byte is beside it.
@@ -902,7 +908,8 @@ blaze_format::record! {
 }
 
 type MacroDefRootOffsets = crate::RecordOffsets<
-    MacroDefRoot, { blaze_format::declared::Reflected::<MacroDefRoot>::COUNT },
+    MacroDefRoot,
+    { blaze_format::declared::Reflected::<MacroDefRoot>::COUNT },
 >;
 
 /// What a macro definition is, besides its helper attributes.
@@ -941,35 +948,37 @@ pub struct MacroDefHead<'a> {
 /// The writer of one macro's [`MacroDef`] record: its head and, for a derive, its helper
 /// attributes in the order `attributes(..)` lists them (the source's order, which fixes the
 /// bytes).
-pub struct MacroDef<'a, 'b> {
+pub struct MacroDef<'a> {
     head: MacroDefHead<'a>,
-    helpers: ScratchVec<'b, Text>,
-    staging: Strings<'b>,
-    alloc: Alloc<'b>,
+    helpers: Vec<Text>,
+    staging: Strings,
 }
 
-impl<'a, 'b> MacroDef<'a, 'b> {
-    pub fn new_in(head: MacroDefHead<'a>, alloc: Alloc<'b>) -> MacroDef<'a, 'b> {
-        MacroDef { head, helpers: ScratchVec::new_in(alloc), staging: Strings::new_in(alloc), alloc }
+impl<'a> MacroDef<'a> {
+    pub fn new(head: MacroDefHead<'a>) -> MacroDef<'a> {
+        MacroDef { head, helpers: Vec::new(), staging: Strings::new() }
     }
 
     /// A derive's helper attribute.
     pub fn helper(&mut self, name: &str) -> Result<(), BuildError> {
         let name = self.staging.push(name, "MacroDef strings")?;
-        { 
+        {
             self.helpers.push(name);
         }
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<RecordBytes<'b>, BuildError> {
-        let mut strings = Strings::new_in(self.alloc);
+    pub fn finish(mut self) -> Result<RecordBytes, BuildError> {
+        let mut strings = Strings::new();
         let name = strings.push(self.head.name, "MacroDef strings")?;
         for text in self.helpers.iter_mut() {
             *text = strings.moved(&self.staging, *text, "MacroDef strings")?;
         }
-        let mut out =
-            Writer::new(WriterOpts { schema: <MacroDefRoot as blaze_format::Record>::SCHEMA, alloc: self.alloc, capacity: None });
+        let mut out = Writer::new(WriterOpts {
+            schema: <MacroDefRoot as blaze_format::Record>::SCHEMA,
+            alloc: blaze_format::Own,
+            capacity: None,
+        });
         let text = Column::push(&mut out, strings.bytes());
         let helpers = Column::push(&mut out, &self.helpers);
         let head = self.head;
@@ -979,35 +988,37 @@ impl<'a, 'b> MacroDef<'a, 'b> {
             None => (PlaceTag::File, none, NONE),
         };
         let (kind, which, krate) = head.kind.to_record();
-        finish_with(out, "MacroDef", |at| Ok(MacroDefRoot {
-            item: head.item.0,
-            content: head.content,
-            body: head.body.unwrap_or(none),
-            params: head.params.unwrap_or(none),
-            origin,
-            krate,
-            site_krate: head.site.krate.0,
-            site_module: key_word(head.site.module),
-            dollar_crate: head.dollar_crate.map_or(none, |k| k.0),
-            name,
-            index,
-            helpers: helpers.try_slice(at, const { MacroDefRootOffsets::field("helpers") })?,
-            strings: text.try_slice(at, const { MacroDefRootOffsets::field("strings") })?,
-            kind,
-            which,
-            place,
-            edition: head.edition,
-            transparency: head.transparency,
-            written: head.written_transparency.unwrap_or(Transparency::Transparent),
-            placed: head.place.is_some(),
-            exported: head.exported,
-            local_inner: head.local_inner,
-            has_body: head.body.is_some(),
-            has_params: head.params.is_some(),
-            has_written: head.written_transparency.is_some(),
-            has_dollar_crate: head.dollar_crate.is_some(),
-            pad: [0; 3],
-        }))
+        finish_with(out, "MacroDef", |at| {
+            Ok(MacroDefRoot {
+                item: head.item.0,
+                content: head.content,
+                body: head.body.unwrap_or(none),
+                params: head.params.unwrap_or(none),
+                origin,
+                krate,
+                site_krate: head.site.krate.0,
+                site_module: key_word(head.site.module),
+                dollar_crate: head.dollar_crate.map_or(none, |k| k.0),
+                name,
+                index,
+                helpers: helpers.try_slice(at, const { MacroDefRootOffsets::field("helpers") })?,
+                strings: text.try_slice(at, const { MacroDefRootOffsets::field("strings") })?,
+                kind,
+                which,
+                place,
+                edition: head.edition,
+                transparency: head.transparency,
+                written: head.written_transparency.unwrap_or(Transparency::Transparent),
+                placed: head.place.is_some(),
+                exported: head.exported,
+                local_inner: head.local_inner,
+                has_body: head.body.is_some(),
+                has_params: head.params.is_some(),
+                has_written: head.written_transparency.is_some(),
+                has_dollar_crate: head.dollar_crate.is_some(),
+                pad: [0; 3],
+            })
+        })
     }
 }
 

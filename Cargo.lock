@@ -925,6 +925,7 @@ dependencies = [
 name = "blaze-lir"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blake3",
  "blaze-format",
  "blaze-ids",
@@ -1286,6 +1287,7 @@ dependencies = [
 name = "blaze-tool-rt"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-fetch",
  "blaze-paths",
  "blaze-report",

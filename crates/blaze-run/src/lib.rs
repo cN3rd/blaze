@@ -5,7 +5,7 @@
 //! Every part is a sans-IO state machine: it takes an event, changes its state and pushes the
 //! effects its driver is to carry out, in order, into a buffer the caller owns. None reads a
 //! clock (time is a [`Nanos`] in the event), a process table (a trait the driver implements),
-//! the environment or randomness; every table is in the allocator its maker hands it.
+//! the environment or randomness; owned tables use the global allocator.
 //!
 //! | module | machine | lives in |
 //! |---|---|---|
@@ -37,6 +37,7 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 
+pub mod child;
 pub mod events;
 pub mod first_call;
 pub mod guarded;
@@ -44,27 +45,26 @@ pub mod head;
 pub mod heat;
 pub mod jit_sched;
 pub mod judge;
+pub mod offer;
+pub mod oscall;
 pub mod parent;
 pub mod pgo_warmup;
 pub mod plan;
 pub mod postings;
+pub mod promote;
 pub mod registry;
 pub mod report;
 pub mod result;
+pub mod serve_loop;
 pub mod slots;
 pub mod suite;
 pub mod tapes;
 pub mod tier;
 pub mod unified;
 pub mod viewer;
-pub mod child;
-pub mod oscall;
+pub mod warm_reuse;
 pub mod wire;
 pub mod zygote;
-pub mod offer;
-pub mod promote;
-pub mod serve_loop;
-pub mod warm_reuse;
 
 #[cfg(test)]
 mod test_support {
@@ -86,7 +86,6 @@ mod test_support {
 }
 
 use core::fmt;
-
 
 use crate::guarded::GuardedVec;
 
@@ -112,8 +111,8 @@ pub struct ThreadId(pub u64);
 pub use blaze_code::{CodeId, InstanceKey};
 pub use unified::{
     FaultSweepPlan, TestSignatureFacts, UnifiedDispatch, UnifiedSimEvidence, UnifiedSimOutcome,
-    UnifiedSimRejection, UnifiedSimRejection as UnifiedSimCheckError, UnifiedSimRun, UnifiedSimSummary,
-    UnifiedTestKind, classify_test_entry,
+    UnifiedSimRejection, UnifiedSimRejection as UnifiedSimCheckError, UnifiedSimRun,
+    UnifiedSimSummary, UnifiedTestKind, classify_test_entry,
 };
 
 /// A code record in the store, by its key: what the control thread reads, places and publishes.
@@ -272,9 +271,18 @@ pub enum Why {
 
 impl fmt::Display for CompileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "function {} in slot {} has no code: ", const_hex::display(self.function.0.get(..8).ok_or(fmt::Error)?), self.slot.0)?;
+        write!(
+            f,
+            "function {} in slot {} has no code: ",
+            const_hex::display(self.function.0.get(..8).ok_or(fmt::Error)?),
+            self.slot.0
+        )?;
         match self.why {
-            Why::Refused(findings) => write!(f, "refused; findings {}", const_hex::display(findings.0.get(..8).ok_or(fmt::Error)?)),
+            Why::Refused(findings) => write!(
+                f,
+                "refused; findings {}",
+                const_hex::display(findings.0.get(..8).ok_or(fmt::Error)?)
+            ),
             Why::Panicked => write!(f, "its compile panicked (rule 20: this function alone fails)"),
             Why::NotBuilt { what } => write!(f, "not built yet: {what}"),
             Why::Overran { bound } => {

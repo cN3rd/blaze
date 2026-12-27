@@ -39,10 +39,9 @@
 //! Only attributes that can change the answer have their predicates evaluated: a
 //! `#![cfg_attr(debug_assertions, allow(dead_code))]` is not refused.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::cap::{BTreeSet, ThinStr, Vec};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use alloc::collections::BTreeSet;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// What a unit's root gives it from the sysroot with nothing in its manifest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -68,7 +67,9 @@ impl ImplicitSysroot {
 
     /// The value whose byte in the record is `byte`.
     pub fn of(byte: u8) -> Option<ImplicitSysroot> {
-        [ImplicitSysroot::None, ImplicitSysroot::Core, ImplicitSysroot::Std].into_iter().find(|s| s.byte() == byte)
+        [ImplicitSysroot::None, ImplicitSysroot::Core, ImplicitSysroot::Std]
+            .into_iter()
+            .find(|s| s.byte() == byte)
     }
 
     /// As the record's documentation and a refusal name it.
@@ -97,35 +98,33 @@ pub struct RootFacts {
 /// How many files one crate's modules may span.
 pub const MAX_FILES: usize = 4096;
 
-type ErrorPath<'a> = (ThinStr, Alloc<'a>);
-
 /// Why a crate's files could not be read for its sysroot: the file (its path in the pack) the
 /// refusal is in, and why (its `line` is in that file).
-pub struct CrateRefused<'t, 'a> {
-    file: ErrorPath<'a>,
+pub struct CrateRefused<'t> {
+    file: String,
     pub why: ImpliedRefused<'t>,
 }
 
-impl CrateRefused<'_, '_> {
-    /// The path in the pack, or empty if the root path itself could not be allocated.
+impl CrateRefused<'_> {
+    /// The path in the pack.
     pub fn file(&self) -> &str {
-        self.file.0.as_str()
+        self.file.as_str()
     }
 }
 
-impl core::fmt::Debug for CrateRefused<'_, '_> {
+impl core::fmt::Debug for CrateRefused<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CrateRefused").field("file", &self.file()).field("why", &self.why).finish()
     }
 }
 
-impl core::fmt::Display for CrateRefused<'_, '_> {
+impl core::fmt::Display for CrateRefused<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "{}: {}", self.file(), self.why)
     }
 }
 
-impl core::error::Error for CrateRefused<'_, '_> {}
+impl core::error::Error for CrateRefused<'_> {}
 
 /// Why a root's text could not be read for its sysroot. `line` is 1-based and saturates at `u32::MAX`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -153,8 +152,6 @@ pub enum ImpliedRefused<'t> {
     ModulePath { line: u32 },
     /// A constructed module path could not be decoded.
     PathEncoding { line: u32, why: core::str::Utf8Error },
-    /// The scan could not allocate storage for paths or traversal state.
-    Alloc { line: u32, why: AllocFailure },
     /// More than [`MAX_FILES`] module files.
     TooManyFiles,
 }
@@ -162,23 +159,46 @@ pub enum ImpliedRefused<'t> {
 impl core::fmt::Display for ImpliedRefused<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ImpliedRefused::Unclosed { what, line } => write!(f, "line {line}: a {what} that does not close"),
-            ImpliedRefused::Predicate { why, line } => write!(f, "line {line}: {why}"),
-            ImpliedRefused::UnknownPredicate { name, line } => write!(f, "line {line}: `{name}(..)` is no cfg predicate (`all`, `any`, `not`)"),
-            ImpliedRefused::ProfileAtom { name, line } => {
-                write!(f, "line {line}: the sysroot a crate is given depends on `{name}`, a profile's atom; the toolchain is cut once for every profile")
+            ImpliedRefused::Unclosed { what, line } => {
+                write!(f, "line {line}: a {what} that does not close")
             }
-            ImpliedRefused::ValueForm { line } => write!(f, "line {line}: a cfg value that is not a plain string"),
-            ImpliedRefused::TooDeep { line } => write!(f, "line {line}: cfg predicates or `cfg_attr`s nested past {MAX_DEPTH}"),
+            ImpliedRefused::Predicate { why, line } => write!(f, "line {line}: {why}"),
+            ImpliedRefused::UnknownPredicate { name, line } => {
+                write!(f, "line {line}: `{name}(..)` is no cfg predicate (`all`, `any`, `not`)")
+            }
+            ImpliedRefused::ProfileAtom { name, line } => {
+                write!(
+                    f,
+                    "line {line}: the sysroot a crate is given depends on `{name}`, a profile's atom; the toolchain is cut once for every profile"
+                )
+            }
+            ImpliedRefused::ValueForm { line } => {
+                write!(f, "line {line}: a cfg value that is not a plain string")
+            }
+            ImpliedRefused::TooDeep { line } => {
+                write!(f, "line {line}: cfg predicates or `cfg_attr`s nested past {MAX_DEPTH}")
+            }
             ImpliedRefused::NoRoot => write!(f, "the crate's root is no UTF-8 file of its pack"),
             ImpliedRefused::ModuleFile { name, line } => {
-                write!(f, "line {line}: `mod {name};` names no file of the crate's pack (`{name}.rs` or `{name}/mod.rs` beside it, or its `#[path]`)")
+                write!(
+                    f,
+                    "line {line}: `mod {name};` names no file of the crate's pack (`{name}.rs` or `{name}/mod.rs` beside it, or its `#[path]`)"
+                )
             }
-            ImpliedRefused::TwoModuleFiles { name, line } => write!(f, "line {line}: `mod {name};` has both `{name}.rs` and `{name}/mod.rs` (E0761)"),
-            ImpliedRefused::ModulePath { line } => write!(f, "line {line}: a `#[path]` that is no plain string or leaves the crate's pack"),
-            ImpliedRefused::PathEncoding { line, why } => write!(f, "line {line}: invalid module path encoding: {why}"),
-            ImpliedRefused::Alloc { line, why } => write!(f, "line {line}: while scanning modules: {why}"),
-            ImpliedRefused::TooManyFiles => write!(f, "the crate's modules span more than {MAX_FILES} files"),
+            ImpliedRefused::TwoModuleFiles { name, line } => write!(
+                f,
+                "line {line}: `mod {name};` has both `{name}.rs` and `{name}/mod.rs` (E0761)"
+            ),
+            ImpliedRefused::ModulePath { line } => write!(
+                f,
+                "line {line}: a `#[path]` that is no plain string or leaves the crate's pack"
+            ),
+            ImpliedRefused::PathEncoding { line, why } => {
+                write!(f, "line {line}: invalid module path encoding: {why}")
+            }
+            ImpliedRefused::TooManyFiles => {
+                write!(f, "the crate's modules span more than {MAX_FILES} files")
+            }
         }
     }
 }
@@ -230,7 +250,9 @@ impl<'t> Lexer<'t> {
     }
 
     fn token_text(&self, start: usize) -> Result<&'t str, ImpliedRefused<'t>> {
-        self.text.get(start..self.at).ok_or_else(|| ImpliedRefused::Unclosed { what: "token", line: self.line(start) })
+        self.text
+            .get(start..self.at)
+            .ok_or_else(|| ImpliedRefused::Unclosed { what: "token", line: self.line(start) })
     }
 
     /// Past whitespace and comments (inner and outer doc comments are attributes that give no
@@ -253,7 +275,12 @@ impl<'t> Lexer<'t> {
                     let mut depth = 1usize;
                     while depth > 0 {
                         match (self.byte(self.at), self.byte(self.at + 1)) {
-                            (None, _) => return Err(ImpliedRefused::Unclosed { what: "block comment", line: self.line(start) }),
+                            (None, _) => {
+                                return Err(ImpliedRefused::Unclosed {
+                                    what: "block comment",
+                                    line: self.line(start),
+                                });
+                            }
                             (Some(b'/'), Some(b'*')) => {
                                 depth += 1;
                                 self.at += 2;
@@ -278,7 +305,9 @@ impl<'t> Lexer<'t> {
         let mut escaped = false;
         loop {
             match self.byte(self.at) {
-                None => return Err(ImpliedRefused::Unclosed { what: "string", line: self.line(open) }),
+                None => {
+                    return Err(ImpliedRefused::Unclosed { what: "string", line: self.line(open) });
+                }
                 Some(b'\\') => {
                     escaped = true;
                     self.at += 2;
@@ -309,7 +338,12 @@ impl<'t> Lexer<'t> {
         let start = self.at;
         loop {
             match self.byte(self.at) {
-                None => return Err(ImpliedRefused::Unclosed { what: "raw string", line: self.line(open) }),
+                None => {
+                    return Err(ImpliedRefused::Unclosed {
+                        what: "raw string",
+                        line: self.line(open),
+                    });
+                }
                 Some(b'"') if (1..=hashes).all(|k| self.byte(self.at + k) == Some(b'#')) => {
                     let text = self.token_text(start)?;
                     self.at += 1 + hashes;
@@ -328,7 +362,12 @@ impl<'t> Lexer<'t> {
             self.at += 2;
             loop {
                 match self.byte(self.at) {
-                    None => return Err(ImpliedRefused::Unclosed { what: "character", line: self.line(open) }),
+                    None => {
+                        return Err(ImpliedRefused::Unclosed {
+                            what: "character",
+                            line: self.line(open),
+                        });
+                    }
                     Some(b'\'') => {
                         self.at += 1;
                         return Ok(());
@@ -337,7 +376,9 @@ impl<'t> Lexer<'t> {
                 }
             }
         }
-        let Some(first) = self.byte(self.at) else { return Err(ImpliedRefused::Unclosed { what: "character", line: self.line(open) }) };
+        let Some(first) = self.byte(self.at) else {
+            return Err(ImpliedRefused::Unclosed { what: "character", line: self.line(open) });
+        };
         let width = match first {
             0..0x80 => 1,
             0xC0..0xE0 => 2,
@@ -430,7 +471,9 @@ impl<'t> Lexer<'t> {
         let mut depth = 1usize;
         loop {
             match self.next()? {
-                None => return Err(ImpliedRefused::Unclosed { what: "bracket", line: self.line(open) }),
+                None => {
+                    return Err(ImpliedRefused::Unclosed { what: "bracket", line: self.line(open) });
+                }
                 Some((Tok::Open(_), _)) => depth += 1,
                 Some((Tok::Close(_), at)) => {
                     depth -= 1;
@@ -474,7 +517,13 @@ impl<'t> Holds<'t> {
         match self {
             Holds::No => Holds::No,
             Holds::Yes => other,
-            Holds::Unknown(_) => if other == Holds::No { Holds::No } else { self },
+            Holds::Unknown(_) => {
+                if other == Holds::No {
+                    Holds::No
+                } else {
+                    self
+                }
+            }
         }
     }
 
@@ -483,7 +532,13 @@ impl<'t> Holds<'t> {
         match self {
             Holds::Yes => Holds::Yes,
             Holds::No => other,
-            Holds::Unknown(_) => if other == Holds::Yes { Holds::Yes } else { self },
+            Holds::Unknown(_) => {
+                if other == Holds::Yes {
+                    Holds::Yes
+                } else {
+                    self
+                }
+            }
         }
     }
 
@@ -500,13 +555,23 @@ impl<'t> Holds<'t> {
         match self {
             Holds::Yes => Ok(true),
             Holds::No => Ok(false),
-            Holds::Unknown(Undecided::Profile(name, text, at)) => Err(ImpliedRefused::ProfileAtom { name, line: line_of(text, at) }),
-            Holds::Unknown(Undecided::Predicate(name, text, at)) => Err(ImpliedRefused::UnknownPredicate { name, line: line_of(text, at) }),
+            Holds::Unknown(Undecided::Profile(name, text, at)) => {
+                Err(ImpliedRefused::ProfileAtom { name, line: line_of(text, at) })
+            }
+            Holds::Unknown(Undecided::Predicate(name, text, at)) => {
+                Err(ImpliedRefused::UnknownPredicate { name, line: line_of(text, at) })
+            }
         }
     }
 }
 
-fn atom<'t>(name: &'t str, value: Option<&str>, cfg: Cfg<'_>, text: &'t str, at: usize) -> Holds<'t> {
+fn atom<'t>(
+    name: &'t str,
+    value: Option<&str>,
+    cfg: Cfg<'_>,
+    text: &'t str,
+    at: usize,
+) -> Holds<'t> {
     if name == "debug_assertions" {
         return Holds::Unknown(Undecided::Profile(name, text, at));
     }
@@ -535,7 +600,10 @@ fn holds<'t>(lx: &mut Lexer<'t>, cfg: Cfg<'_>) -> Result<Holds<'t>, ImpliedRefus
     loop {
         let before = lx.at;
         let Some((tok, at)) = lx.next()? else {
-            return Err(ImpliedRefused::Predicate { why: "a cfg predicate cut short", line: lx.line(before) });
+            return Err(ImpliedRefused::Predicate {
+                why: "a cfg predicate cut short",
+                line: lx.line(before),
+            });
         };
         let value = match tok {
             Tok::Ident(name) | Tok::Raw(name) => {
@@ -555,7 +623,9 @@ fn holds<'t>(lx: &mut Lexer<'t>, cfg: Cfg<'_>) -> Result<Holds<'t>, ImpliedRefus
                         if !matches!(name, "all" | "any" | "not") {
                             Holds::Unknown(Undecided::Predicate(name, lx.text, at))
                         } else {
-                            let slot = stack.get_mut(depth).ok_or_else(|| ImpliedRefused::TooDeep { line: lx.line(at) })?;
+                            let slot = stack
+                                .get_mut(depth)
+                                .ok_or_else(|| ImpliedRefused::TooDeep { line: lx.line(at) })?;
                             *slot = (kind, Holds::of(kind == Combine::All), 0);
                             depth += 1;
                             continue;
@@ -563,7 +633,9 @@ fn holds<'t>(lx: &mut Lexer<'t>, cfg: Cfg<'_>) -> Result<Holds<'t>, ImpliedRefus
                     }
                     Some((Tok::Punct(b'='), _)) => match lx.next()? {
                         Some((Tok::Str(value), _)) => atom(name, Some(value), cfg, lx.text, at),
-                        Some(_) | None => return Err(ImpliedRefused::ValueForm { line: lx.line(at) }),
+                        Some(_) | None => {
+                            return Err(ImpliedRefused::ValueForm { line: lx.line(at) });
+                        }
                     },
                     Some(_) | None => {
                         lx.at = save;
@@ -578,20 +650,30 @@ fn holds<'t>(lx: &mut Lexer<'t>, cfg: Cfg<'_>) -> Result<Holds<'t>, ImpliedRefus
             Tok::Punct(b',') if depth > 0 => continue,
             Tok::Close(b')') if depth > 0 => {
                 depth -= 1;
-                let &(kind, acc, n) = stack.get(depth).ok_or_else(|| ImpliedRefused::TooDeep { line: lx.line(at) })?;
+                let &(kind, acc, n) = stack
+                    .get(depth)
+                    .ok_or_else(|| ImpliedRefused::TooDeep { line: lx.line(at) })?;
                 if kind == Combine::Not && n != 1 {
-                    return Err(ImpliedRefused::Predicate { why: "`not(..)` of other than one predicate", line: lx.line(at) });
+                    return Err(ImpliedRefused::Predicate {
+                        why: "`not(..)` of other than one predicate",
+                        line: lx.line(at),
+                    });
                 }
                 acc
             }
             Tok::Str(_) | Tok::Lit | Tok::Punct(_) | Tok::Open(_) | Tok::Close(_) => {
-                return Err(ImpliedRefused::Predicate { why: "a token no cfg predicate holds", line: lx.line(at) });
+                return Err(ImpliedRefused::Predicate {
+                    why: "a token no cfg predicate holds",
+                    line: lx.line(at),
+                });
             }
         };
         if depth == 0 {
             return Ok(value);
         }
-        let top = stack.get_mut(depth - 1).ok_or_else(|| ImpliedRefused::TooDeep { line: lx.line(at) })?;
+        let top = stack
+            .get_mut(depth - 1)
+            .ok_or_else(|| ImpliedRefused::TooDeep { line: lx.line(at) })?;
         top.2 += 1;
         top.1 = match top.0 {
             Combine::All => top.1.and(value),
@@ -603,16 +685,25 @@ fn holds<'t>(lx: &mut Lexer<'t>, cfg: Cfg<'_>) -> Result<Holds<'t>, ImpliedRefus
 
 /// The attributes inside a `cfg_attr(pred, a, b, ..)` whose `(` was just read: `pred`'s
 /// start, and the ranges of `a`, `b`, .. pushed onto `out`; `lx` is left past the `)`.
-fn cfg_attr_parts<'t>(lx: &mut Lexer<'t>, out: &mut Ranges, child_depth: usize) -> Result<usize, ImpliedRefused<'t>> {
+fn cfg_attr_parts<'t>(
+    lx: &mut Lexer<'t>,
+    out: &mut Ranges,
+    child_depth: usize,
+) -> Result<usize, ImpliedRefused<'t>> {
     let pred = lx.at;
     let mut depth = 0usize;
     // Past the predicate, to its depth-0 comma.
     loop {
         match lx.next()? {
-            None => return Err(ImpliedRefused::Unclosed { what: "`cfg_attr`", line: lx.line(pred) }),
+            None => {
+                return Err(ImpliedRefused::Unclosed { what: "`cfg_attr`", line: lx.line(pred) });
+            }
             Some((Tok::Open(_), _)) => depth += 1,
             Some((Tok::Close(_), at)) if depth == 0 => {
-                return Err(ImpliedRefused::Predicate { why: "a `cfg_attr` with no attribute", line: lx.line(at) });
+                return Err(ImpliedRefused::Predicate {
+                    why: "a `cfg_attr` with no attribute",
+                    line: lx.line(at),
+                });
             }
             Some((Tok::Close(_), _)) => depth -= 1,
             Some((Tok::Punct(b','), _)) if depth == 0 => break,
@@ -622,7 +713,9 @@ fn cfg_attr_parts<'t>(lx: &mut Lexer<'t>, out: &mut Ranges, child_depth: usize) 
     let mut start = lx.at;
     loop {
         match lx.next()? {
-            None => return Err(ImpliedRefused::Unclosed { what: "`cfg_attr`", line: lx.line(pred) }),
+            None => {
+                return Err(ImpliedRefused::Unclosed { what: "`cfg_attr`", line: lx.line(pred) });
+            }
             Some((Tok::Open(_), _)) => depth += 1,
             Some((Tok::Close(_), at)) if depth == 0 => {
                 out.push((start, at), child_depth, lx.text, at)?;
@@ -649,8 +742,17 @@ impl Ranges {
         Ranges { items: [((0, 0), 0); MAX_DEPTH], len: 0 }
     }
 
-    fn push<'t>(&mut self, range: (usize, usize), depth: usize, text: &str, at: usize) -> Result<(), ImpliedRefused<'t>> {
-        let slot = self.items.get_mut(self.len).ok_or_else(|| ImpliedRefused::TooDeep { line: line_of(text, at) })?;
+    fn push<'t>(
+        &mut self,
+        range: (usize, usize),
+        depth: usize,
+        text: &str,
+        at: usize,
+    ) -> Result<(), ImpliedRefused<'t>> {
+        let slot = self
+            .items
+            .get_mut(self.len)
+            .ok_or_else(|| ImpliedRefused::TooDeep { line: line_of(text, at) })?;
         *slot = (range, depth);
         self.len += 1;
         Ok(())
@@ -663,7 +765,10 @@ impl Ranges {
 }
 
 /// The first word of the attribute at `range` (`None` for an empty one or a path).
-fn word_of<'t>(text: &'t str, range: (usize, usize)) -> Result<Option<(&'t str, Lexer<'t>)>, ImpliedRefused<'t>> {
+fn word_of<'t>(
+    text: &'t str,
+    range: (usize, usize),
+) -> Result<Option<(&'t str, Lexer<'t>)>, ImpliedRefused<'t>> {
     let mut lx = Lexer { text, at: range.0, end: range.1 };
     let Some((Tok::Ident(word) | Tok::Raw(word), _)) = lx.next()? else { return Ok(None) };
     let mut after = lx;
@@ -703,7 +808,10 @@ fn expand<'t>(
         let mut parts = Ranges::new();
         let pred = cfg_attr_parts(&mut lx, &mut parts, depth + 1)?;
         let mut any = false;
-        let parts = parts.items.get(..parts.len).ok_or_else(|| ImpliedRefused::TooDeep { line: lx.line(range.0) })?;
+        let parts = parts
+            .items
+            .get(..parts.len)
+            .ok_or_else(|| ImpliedRefused::TooDeep { line: lx.line(range.0) })?;
         for &(part, _) in parts {
             any |= word_of(text, part)?.map_or(false, |(w, _)| w == "cfg_attr" || relevant(w));
         }
@@ -724,45 +832,39 @@ fn expand<'t>(
 /// module file read by its pack path through `read` (`None`: no UTF-8 file there), under the
 /// unit's `cfg` (the target's atoms and `feature = ".."` per feature on). A work list of
 /// files, each scanned once per child-directory context; no recursion.
-pub fn crate_facts<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>> {
-    scan_crate(root, read, cfg, alloc)
+pub fn crate_facts<'t>(
+    root: &str,
+    read: impl Fn(&str) -> Option<&'t str>,
+    cfg: Cfg<'_>,
+) -> Result<RootFacts, CrateRefused<'t>> {
+    scan_crate(root, read, cfg)
 }
 
-fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>>
-{
-    fn release_path( (file, alloc): ErrorPath<'_>) {
-        drop(file);
-    }
-    let owned_refusal = |file: ThinStr, why: ImpliedRefused<'t>| {
-        CrateRefused { file: (file, alloc), why }
-    };
-    // Keep the path even if indexing it failed for lack of memory.
-    let refused = |file: &ThinStr, why: ImpliedRefused<'t>| {
-        owned_refusal(file.share(), why)
-    };
+fn scan_crate<'t>(
+    root: &str,
+    read: impl Fn(&str) -> Option<&'t str>,
+    cfg: Cfg<'_>,
+) -> Result<RootFacts, CrateRefused<'t>> {
+    let refused = |file: &String, why: ImpliedRefused<'t>| CrateRefused { file: file.clone(), why };
     // Each file: its pack path, whether its own module's children sit beside it (a root, a
     // `mod.rs`, or a file a `#[path]` loads: rustc's owned directory) or under its stem, and
     // whether the `mod` that loads it is live (`Unknown` under a profile's atom).
-    let release = move |v: Vec<Found<'t>>| v.into_iter().rev().for_each(|f| drop(f.path));
     let mut files = Vec::new();
     let mut found = Vec::new();
-    // The queue and the index share each path. Preserve first-discovery order for diagnostics.
+    // The queue and the index each own a path. Preserve first-discovery order for diagnostics.
     // A file reached both as `mod x;` and by `#[path = "x.rs"]` has
     // different children in those contexts, even though the bytes coincide.
-    let release_index = move |mut paths: BTreeSet<ThinStr>| {
-        {
-            while let Some(path) = paths.pop_first() {
-                drop(path);
-            }
-        }
-        drop(paths);
-    };
     let mut owned_paths = BTreeSet::new();
     let mut stem_paths = BTreeSet::new();
-    let root = ThinStr::try_from_str(root, alloc).map_err(|err| owned_refusal(ThinStr::empty(), scan_alloc(err, 1)))?;
+    let root = String::from(root);
     files.push(Found { path: root, owned: true, live: Holds::Yes });
     let mut unique_files = 1;
-    let mut facts = RootFacts { sysroot: ImplicitSysroot::Std, extern_core: false, extern_alloc: false, extern_std: false };
+    let mut facts = RootFacts {
+        sysroot: ImplicitSysroot::Std,
+        extern_core: false,
+        extern_alloc: false,
+        extern_std: false,
+    };
     let mut dir = Vec::new();
     let mut next = 0;
     while let Some(entry) = files.get(next) {
@@ -770,7 +872,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
         next += 1;
         let current = &entry.path;
         if at == 0 {
-            remember(&mut owned_paths, current, alloc).map_err(|why| refused(current, why))?;
+            owned_paths.insert(current.clone());
         }
         let shown = current.as_str();
         let Some(text) = read(shown) else {
@@ -790,53 +892,52 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
         let parent = parent.as_bytes();
         let name = name.as_bytes();
         dir.clear();
-        dir.try_extend_from_slice(parent).map_err(|err| refused(current, scan_alloc(err, 1)))?;
+        dir.extend_from_slice(parent);
         if !entry.owned && name != b"mod.rs".as_slice() {
-            push_segment(&mut dir, name.strip_suffix(b".rs".as_slice()).unwrap_or(name))
-                .map_err(|err| refused(current, scan_alloc(err, 1)))?;
+            push_segment(&mut dir, name.strip_suffix(b".rs".as_slice()).unwrap_or(name));
         }
-        scan_file(text, start, cfg, entry.live, parent, &mut dir, &read, &mut facts, &mut found, alloc).map_err(|why| refused(current, why))?;
+        scan_file(text, start, cfg, entry.live, parent, &mut dir, &read, &mut facts, &mut found)
+            .map_err(|why| refused(current, why))?;
         found.reverse();
         while let Some(file) = found.pop() {
             let file = file;
-            let (seen, other) = if file.owned { (&mut owned_paths, &stem_paths) } else { (&mut stem_paths, &owned_paths) };
+            let (seen, other) = if file.owned {
+                (&mut owned_paths, &stem_paths)
+            } else {
+                (&mut stem_paths, &owned_paths)
+            };
             if seen.contains(file.path.as_str()) {
                 continue;
             }
             if !other.contains(file.path.as_str()) {
                 if unique_files == MAX_FILES {
-                    let source = files.get(at).ok_or_else(|| refused(&file.path, ImpliedRefused::NoRoot))?;
+                    let source =
+                        files.get(at).ok_or_else(|| refused(&file.path, ImpliedRefused::NoRoot))?;
                     return Err(refused(&source.path, ImpliedRefused::TooManyFiles));
                 }
                 unique_files += 1;
             }
-            remember(seen, &file.path, alloc).map_err(|why| refused(&file.path, why))?;
+            seen.insert(file.path.clone());
             files.push(file);
         }
     }
     Ok(facts)
 }
 
-/// Only called for new paths. A rejected insert returns ownership of the shared handle.
-fn remember(seen: &mut BTreeSet<ThinStr>, path: &ThinStr, alloc: Alloc<'_>) -> Result<(), ImpliedRefused<'static>> {
-    seen.insert(path.share());
-    Ok(())
-}
-
-fn scan_alloc(why: AllocFailure, line: u32) -> ImpliedRefused<'static> {
-    ImpliedRefused::Alloc { why, line }
-}
-
 /// `segment` appended to the path `dir` with a `/` between.
-fn push_segment(dir: &mut Vec<u8>, segment: &[u8]) -> Result<(), AllocFailure> {
+fn push_segment(dir: &mut Vec<u8>, segment: &[u8]) {
     if !dir.is_empty() {
         dir.push(b'/');
     }
-    dir.try_extend_from_slice(segment)
+    dir.extend_from_slice(segment);
 }
 
 /// Remove `.` and `..` segments, refusing a `..` that leaves the top.
-fn normalized(path: &[u8], out: &mut Vec<u8>, line: &impl Fn() -> u32) -> Result<(), ImpliedRefused<'static>> {
+fn normalized(
+    path: &[u8],
+    out: &mut Vec<u8>,
+    line: &impl Fn() -> u32,
+) -> Result<(), ImpliedRefused<'static>> {
     out.clear();
     for segment in path.split(|b| *b == b'/') {
         match segment {
@@ -848,7 +949,7 @@ fn normalized(path: &[u8], out: &mut Vec<u8>, line: &impl Fn() -> u32) -> Result
                 }
                 out.truncate(cut);
             }
-            _ => push_segment(out, segment).map_err(|err| scan_alloc(err, line()))?,
+            _ => push_segment(out, segment),
         }
     }
     Ok(())
@@ -868,7 +969,7 @@ struct Brace<'t> {
 /// A module file to read: its pack path, whether it owns its directory, and whether the `mod`
 /// that loads it is live.
 struct Found<'t> {
-    path: ThinStr,
+    path: String,
     owned: bool,
     live: Holds<'t>,
 }
@@ -878,7 +979,10 @@ struct Found<'t> {
 /// this file is live; `parent` is the file's directory, `dir` its own children's. An
 /// `extern crate` of the sysroot whose liveness is not known here (a profile's atom) is
 /// refused by name: the answer depends on it.
-#[expect(clippy::too_many_arguments, reason = "one file's scan: its text, the unit's cfg, its liveness, its directories, the reader and the two outputs")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one file's scan: its text, the unit's cfg, its liveness, its directories, the reader and the two outputs"
+)]
 fn scan_file<'t>(
     text: &'t str,
     start: usize,
@@ -889,7 +993,6 @@ fn scan_file<'t>(
     read: &impl Fn(&str) -> Option<&'t str>,
     facts: &mut RootFacts,
     found: &mut Vec<Found<'t>>,
-    alloc: Alloc<'_>,
 ) -> Result<(), ImpliedRefused<'t>> {
     let mut lx = Lexer { text, at: start, end: text.len() };
     let mut braces = Vec::<Brace<'t>>::new();
@@ -922,16 +1025,24 @@ fn scan_file<'t>(
         // Module items never end at a comma. A generic parameter or where-clause
         // separator must keep the item's cfg in force through its body.
         let in_module = braces.last().map_or(true, |b| b.module);
-        let boundary = group == 0 && (matches!(tok, Tok::Punct(b';'))
-            || (matches!(tok, Tok::Punct(b',')) && !in_module));
+        let boundary = group == 0
+            && (matches!(tok, Tok::Punct(b';')) || (matches!(tok, Tok::Punct(b',')) && !in_module));
         prefix = match tok {
             Tok::Punct(b'#') if matches!(prefix, Prefix::Start) => Prefix::Start,
-            Tok::Ident(_) | Tok::Raw(_) if matches!(prefix, Prefix::Start | Prefix::Separator) => Prefix::Segment,
+            Tok::Ident(_) | Tok::Raw(_) if matches!(prefix, Prefix::Start | Prefix::Separator) => {
+                Prefix::Segment
+            }
             Tok::Punct(b':') if matches!(prefix, Prefix::Start | Prefix::Segment) => Prefix::Colon,
             Tok::Punct(b':') if matches!(prefix, Prefix::Colon) => Prefix::Separator,
             Tok::Open(b'{') | Tok::Close(b'}') => Prefix::Start,
             Tok::Punct(_) if boundary => Prefix::Start,
-            Tok::Ident(_) | Tok::Raw(_) | Tok::Punct(_) | Tok::Open(_) | Tok::Close(_) | Tok::Str(_) | Tok::Lit => Prefix::Other,
+            Tok::Ident(_)
+            | Tok::Raw(_)
+            | Tok::Punct(_)
+            | Tok::Open(_)
+            | Tok::Close(_)
+            | Tok::Str(_)
+            | Tok::Lit => Prefix::Other,
         };
         match tok {
             Tok::Punct(b'#') => {
@@ -951,19 +1062,28 @@ fn scan_file<'t>(
                     continue;
                 }
                 let (mut holds, mut path) = (Holds::Yes, None);
-                expand(text, range, cfg, |w| matches!(w, "cfg" | "path"), |word, mut rest| {
-                    let at_rest = rest.at;
-                    if word == "path" {
-                        // A later cfg can still disable the module.
-                        path = Some(rest);
-                        return Ok(());
-                    }
-                    let Some((Tok::Open(b'('), _)) = rest.next()? else {
-                        return Err(ImpliedRefused::Predicate { why: "a `cfg` with no predicate", line: rest.line(at_rest) });
-                    };
-                    holds = holds.and(self::holds(&mut rest, cfg)?);
-                    Ok(())
-                })?;
+                expand(
+                    text,
+                    range,
+                    cfg,
+                    |w| matches!(w, "cfg" | "path"),
+                    |word, mut rest| {
+                        let at_rest = rest.at;
+                        if word == "path" {
+                            // A later cfg can still disable the module.
+                            path = Some(rest);
+                            return Ok(());
+                        }
+                        let Some((Tok::Open(b'('), _)) = rest.next()? else {
+                            return Err(ImpliedRefused::Predicate {
+                                why: "a `cfg` with no predicate",
+                                line: rest.line(at_rest),
+                            });
+                        };
+                        holds = holds.and(self::holds(&mut rest, cfg)?);
+                        Ok(())
+                    },
+                )?;
                 if inner {
                     match braces.last_mut() {
                         Some(b) => b.live = b.live.and(holds),
@@ -978,7 +1098,9 @@ fn scan_file<'t>(
             }
             Tok::Ident("mod") if group == 0 => {
                 let save = lx.at;
-                let (Some((Tok::Ident(name) | Tok::Raw(name), _)), Some((after, _))) = (lx.next()?, lx.next()?) else {
+                let (Some((Tok::Ident(name) | Tok::Raw(name), _)), Some((after, _))) =
+                    (lx.next()?, lx.next()?)
+                else {
                     lx.at = save;
                     continue;
                 };
@@ -987,8 +1109,17 @@ fn scan_file<'t>(
                         let at_rest = rest.at;
                         match (rest.next()?, rest.next()?) {
                             (Some((Tok::Punct(b'='), _)), Some((Tok::Str(p), _)))
-                                if !p.is_empty() && !p.starts_with('/') && !p.contains('\\') && !p.contains(':') && !p.contains('\0') => Some(p),
-                            (None, _) | (Some(_), _) => return Err(ImpliedRefused::ModulePath { line: rest.line(at_rest) }),
+                                if !p.is_empty()
+                                    && !p.starts_with('/')
+                                    && !p.contains('\\')
+                                    && !p.contains(':')
+                                    && !p.contains('\0') =>
+                            {
+                                Some(p)
+                            }
+                            (None, _) | (Some(_), _) => {
+                                return Err(ImpliedRefused::ModulePath { line: rest.line(at_rest) });
+                            }
                         }
                     }
                     Some(_) | None => None,
@@ -997,9 +1128,19 @@ fn scan_file<'t>(
                     Tok::Punct(b';') => {
                         if live != Holds::No {
                             let base: &[u8] = if inline == 0 { parent } else { dir.as_slice() };
-                            let owned = module_file(name, path, base, dir.as_slice(), read, (&mut candidate, &mut path_buf), line)?;
-                            let path = core::str::from_utf8(&path_buf).map_err(|why| ImpliedRefused::PathEncoding { line: line(), why })?;
-                            let path = ThinStr::try_from_str(path, alloc).map_err(|err| scan_alloc(err, line()))?;
+                            let owned = module_file(
+                                name,
+                                path,
+                                base,
+                                dir.as_slice(),
+                                read,
+                                (&mut candidate, &mut path_buf),
+                                line,
+                            )?;
+                            let path = core::str::from_utf8(&path_buf).map_err(|why| {
+                                ImpliedRefused::PathEncoding { line: line(), why }
+                            })?;
+                            let path = String::from(path);
                             found.push(Found { path, owned, live });
                         }
                         prefix = Prefix::Start;
@@ -1008,20 +1149,29 @@ fn scan_file<'t>(
                     }
                     Tok::Open(b'{') => {
                         braces.push(Brace { live, dir_len: dir.len(), group, module: true });
-                        push_segment(dir, path.unwrap_or(name).as_bytes()).map_err(|err| scan_alloc(err, line()))?;
+                        push_segment(dir, path.unwrap_or(name).as_bytes());
                         inline += 1;
                         group = 0;
                         prefix = Prefix::Start;
                         pending_live = Holds::Yes;
                         pending_path = None;
                     }
-                    Tok::Ident(_) | Tok::Raw(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) | Tok::Open(_) | Tok::Close(_) => lx.at = save,
+                    Tok::Ident(_)
+                    | Tok::Raw(_)
+                    | Tok::Str(_)
+                    | Tok::Lit
+                    | Tok::Punct(_)
+                    | Tok::Open(_)
+                    | Tok::Close(_) => lx.at = save,
                 }
             }
             Tok::Ident("extern") => {
                 let save = lx.at;
                 match (lx.next()?, lx.next()?) {
-                    (Some((Tok::Ident("crate"), _)), Some((Tok::Ident(name) | Tok::Raw(name), _))) => {
+                    (
+                        Some((Tok::Ident("crate"), _)),
+                        Some((Tok::Ident(name) | Tok::Raw(name), _)),
+                    ) => {
                         let slot = match name {
                             "core" => Some(&mut facts.extern_core),
                             "alloc" => Some(&mut facts.extern_alloc),
@@ -1064,14 +1214,17 @@ fn scan_file<'t>(
             }
             // A macro call or `macro_rules!` body: its tokens are no items (see the module's
             // documentation for what an expansion writes).
-            Tok::Ident("if" | "while" | "return" | "break" | "yield" | "else" | "match" | "in") => {}
+            Tok::Ident("if" | "while" | "return" | "break" | "yield" | "else" | "match" | "in") => {
+            }
             Tok::Ident(_) | Tok::Raw(_) => {
                 let save = lx.at;
                 let mut probe = lx;
                 if matches!(probe.next()?, Some((Tok::Punct(b'!'), _))) {
                     let mut body = probe;
                     let mut opened = body.next()?;
-                    if matches!(tok, Tok::Ident("macro_rules")) && matches!(opened, Some((Tok::Ident(_) | Tok::Raw(_), _))) {
+                    if matches!(tok, Tok::Ident("macro_rules"))
+                        && matches!(opened, Some((Tok::Ident(_) | Tok::Raw(_), _)))
+                    {
                         opened = body.next()?;
                     }
                     if let Some((Tok::Open(delimiter), open)) = opened {
@@ -1098,7 +1251,10 @@ fn scan_file<'t>(
             }
             Tok::Close(b'}') => {
                 let Some(b) = braces.pop() else {
-                    return Err(ImpliedRefused::Unclosed { what: "bracket closed before it opened", line: line() });
+                    return Err(ImpliedRefused::Unclosed {
+                        what: "bracket closed before it opened",
+                        line: line(),
+                    });
                 };
                 dir.truncate(b.dir_len);
                 group = b.group;
@@ -1111,7 +1267,12 @@ fn scan_file<'t>(
                 }
             }
             Tok::Open(_) => group += 1,
-            Tok::Close(_) => group = group.checked_sub(1).ok_or_else(|| ImpliedRefused::Unclosed { what: "bracket closed before it opened", line: line() })?,
+            Tok::Close(_) => {
+                group = group.checked_sub(1).ok_or_else(|| ImpliedRefused::Unclosed {
+                    what: "bracket closed before it opened",
+                    line: line(),
+                })?
+            }
             Tok::Punct(_) if boundary => {
                 pending_live = Holds::Yes;
                 pending_path = None;
@@ -1135,19 +1296,18 @@ fn module_file<'t>(
     dir: &[u8],
     read: &impl Fn(&str) -> Option<&'t str>,
     (scratch, out): (&mut Vec<u8>, &mut Vec<u8>),
-    line: impl Fn() -> u32
+    line: impl Fn() -> u32,
 ) -> Result<bool, ImpliedRefused<'t>> {
     let exists = |p: &[u8]| {
         core::str::from_utf8(p)
             .map(|path| read(path).is_some())
             .map_err(|why| ImpliedRefused::PathEncoding { line: line(), why })
     };
-    let allocation = |err| scan_alloc(err, line());
     out.clear();
     if let Some(path) = path {
         scratch.clear();
-        scratch.try_extend_from_slice(base).map_err(allocation)?;
-        push_segment(scratch, path.as_bytes()).map_err(allocation)?;
+        scratch.extend_from_slice(base);
+        push_segment(scratch, path.as_bytes());
         normalized(scratch, out, &line)?;
         if !exists(out)? {
             return Err(ImpliedRefused::ModuleFile { name, line: line() });
@@ -1155,24 +1315,24 @@ fn module_file<'t>(
         return Ok(true);
     }
     normalized(dir, scratch, &line)?;
-    push_segment(scratch, name.as_bytes()).map_err(allocation)?;
+    push_segment(scratch, name.as_bytes());
     let stem = scratch.len();
-    scratch.try_extend_from_slice(b".rs").map_err(allocation)?;
+    scratch.extend_from_slice(b".rs");
     let flat = exists(scratch)?;
     scratch.truncate(stem);
-    scratch.try_extend_from_slice(b"/mod.rs").map_err(allocation)?;
+    scratch.extend_from_slice(b"/mod.rs");
     let nested = exists(scratch)?;
     match (flat, nested) {
         (true, true) => Err(ImpliedRefused::TwoModuleFiles { name, line: line() }),
         (false, false) => Err(ImpliedRefused::ModuleFile { name, line: line() }),
         (true, false) => {
             scratch.truncate(stem);
-            scratch.try_extend_from_slice(b".rs").map_err(allocation)?;
-            out.try_extend_from_slice(scratch).map_err(allocation)?;
+            scratch.extend_from_slice(b".rs");
+            out.extend_from_slice(scratch);
             Ok(false)
         }
         (false, true) => {
-            out.try_extend_from_slice(scratch).map_err(allocation)?;
+            out.extend_from_slice(scratch);
             Ok(true)
         }
     }
@@ -1180,7 +1340,10 @@ fn module_file<'t>(
 
 /// Read the root's sysroot and keep the inner attributes for the item scan,
 /// where a crate-level `#![cfg]` controls the liveness of every item.
-fn root_inner<'t>(text: &'t str, cfg: Cfg<'_>) -> Result<(ImplicitSysroot, usize), ImpliedRefused<'t>> {
+fn root_inner<'t>(
+    text: &'t str,
+    cfg: Cfg<'_>,
+) -> Result<(ImplicitSysroot, usize), ImpliedRefused<'t>> {
     let mut at = 0;
     if text.starts_with('\u{feff}') {
         at = 3;
@@ -1200,22 +1363,32 @@ fn root_inner<'t>(text: &'t str, cfg: Cfg<'_>) -> Result<(ImplicitSysroot, usize
     let (mut no_std, mut no_core) = (false, false);
     // The inner attributes, before the first item.
     loop {
-        let inner = matches!(lx.next()?, Some((Tok::Punct(b'#'), _))) && matches!(lx.next()?, Some((Tok::Punct(b'!'), _)));
+        let inner = matches!(lx.next()?, Some((Tok::Punct(b'#'), _)))
+            && matches!(lx.next()?, Some((Tok::Punct(b'!'), _)));
         let open = if inner { lx.next()? } else { None };
         let Some((Tok::Open(b'['), open)) = open else {
             break;
         };
         let range = lx.group(open)?;
-        expand(text, range, cfg, |w| matches!(w, "no_std" | "no_core"), |word, mut rest| {
-            if rest.next()?.is_some() {
-                return Err(ImpliedRefused::Predicate { why: "a `no_std` or `no_core` with arguments", line: rest.line(rest.at) });
-            }
-            match word {
-                "no_std" => no_std = true,
-                _ => no_core = true,
-            }
-            Ok(())
-        })?;
+        expand(
+            text,
+            range,
+            cfg,
+            |w| matches!(w, "no_std" | "no_core"),
+            |word, mut rest| {
+                if rest.next()?.is_some() {
+                    return Err(ImpliedRefused::Predicate {
+                        why: "a `no_std` or `no_core` with arguments",
+                        line: rest.line(rest.at),
+                    });
+                }
+                match word {
+                    "no_std" => no_std = true,
+                    _ => no_core = true,
+                }
+                Ok(())
+            },
+        )?;
     }
     let sysroot = if no_core {
         ImplicitSysroot::None
@@ -1239,43 +1412,56 @@ pub struct SysrootUnits {
 /// `#![no_core]` (or by `extern crate core`), `std` when its prelude is std's or it writes
 /// `extern crate std`, `alloc` when it writes `extern crate alloc`. A name the unit already
 /// depends on explicitly is left out (an explicit dependency wins, as `--extern` does).
-pub fn implied_edges(facts: &RootFacts, units: SysrootUnits, explicit: impl Fn(&str) -> bool) -> [Option<(&'static str, u32)>; 3] {
+pub fn implied_edges(
+    facts: &RootFacts,
+    units: SysrootUnits,
+    explicit: impl Fn(&str) -> bool,
+) -> [Option<(&'static str, u32)>; 3] {
     let core = facts.sysroot != ImplicitSysroot::None || facts.extern_core;
     let std = facts.sysroot == ImplicitSysroot::Std || facts.extern_std;
-    let edge = |on: bool, name: &'static str, unit: u32| (on && !explicit(name)).then_some((name, unit));
-    [edge(facts.extern_alloc, "alloc", units.alloc), edge(core, "core", units.core), edge(std, "std", units.std)]
+    let edge =
+        |on: bool, name: &'static str, unit: u32| (on && !explicit(name)).then_some((name, unit));
+    [
+        edge(facts.extern_alloc, "alloc", units.alloc),
+        edge(core, "core", units.core),
+        edge(std, "std", units.std),
+    ]
 }
 
 /// A unit on or above a dependency cycle among `deps` (each unit's dependencies by index),
 /// or `None` when they form a DAG. Visit each edge once, in root index order, so the first
 /// root reaching a cycle or an invalid dependency is the first unit that cannot settle.
-pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>, AllocFailure> {
+pub fn first_in_cycle(deps: &[&[u32]]) -> Option<usize> {
     #[derive(Clone, Copy)]
-    enum State { New, Visiting, Done }
+    enum State {
+        New,
+        Visiting,
+        Done,
+    }
     {
-        let mut states = blaze_own::cap::try_from_elem(State::New, deps.len())?;
+        let mut states = alloc::vec![State::New; deps.len()];
         let mut stack = Vec::new();
         for root in 0..deps.len() {
-            let Some(state) = states.get_mut(root) else { return Ok(Some(root)) };
+            let Some(state) = states.get_mut(root) else { return Some(root) };
             if matches!(*state, State::Done) {
                 continue;
             }
             *state = State::Visiting;
             stack.push((root, 0));
             while let Some(&mut (unit, ref mut next)) = stack.last_mut() {
-                let Some(edges) = deps.get(unit) else { return Ok(Some(root)) };
+                let Some(edges) = deps.get(unit) else { return Some(root) };
                 let Some(&dep) = edges.get(*next) else {
-                    let Some(state) = states.get_mut(unit) else { return Ok(Some(root)) };
+                    let Some(state) = states.get_mut(unit) else { return Some(root) };
                     *state = State::Done;
                     stack.pop();
                     continue;
                 };
                 *next += 1;
-                let Ok(dep) = usize::try_from(dep) else { return Ok(Some(root)) };
-                let Some(state) = states.get_mut(dep) else { return Ok(Some(root)) };
+                let Ok(dep) = usize::try_from(dep) else { return Some(root) };
+                let Some(state) = states.get_mut(dep) else { return Some(root) };
                 match *state {
                     State::Done => continue,
-                    State::Visiting => return Ok(Some(root)),
+                    State::Visiting => return Some(root),
                     State::New => {
                         *state = State::Visiting;
                         stack.push((dep, 0));
@@ -1283,23 +1469,22 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
                 }
             }
         }
-        Ok(None)
+        None
     }
 }
 
 #[cfg(test)]
 mod tests {
-    
-use super::*;
-    use blaze_own::cap::String;
-    use crate::record::{self, CrateIn, RecordRefused, Role, TargetIn, UnitIn, UnitKind};
+
+    use super::*;
     use crate::ToolchainView;
+    use crate::record::{self, CrateIn, RecordRefused, Role, TargetIn, UnitIn, UnitKind};
 
     const MAC: &[(&str, Option<&str>)] = &[("target_os", Some("macos")), ("unix", None)];
 
     /// A crate of one file, `lib.rs`.
     fn root_facts<'t>(text: &'t str, cfg: Cfg<'_>) -> Result<RootFacts, ImpliedRefused<'t>> {
-        crate_facts("lib.rs", |p| (p == "lib.rs").then_some(text), cfg, blaze_own::testing::heap().alloc()).map_err(|e| e.why)
+        crate_facts("lib.rs", |p| (p == "lib.rs").then_some(text), cfg).map_err(|e| e.why)
     }
 
     fn of(text: &str) -> RootFacts {
@@ -1310,10 +1495,12 @@ use super::*;
     }
 
     /// A crate of `files` (pack path, text), its root the first.
-    fn files_of<'t>(files: &[(&str, &'t str)], cfg: Cfg<'_>) -> Result<RootFacts, CrateRefused<'t, 'static>> {
+    fn files_of<'t>(
+        files: &[(&str, &'t str)],
+        cfg: Cfg<'_>,
+    ) -> Result<RootFacts, CrateRefused<'t>> {
         let read = |p: &str| files.iter().find(|(path, _)| *path == p).map(|(_, text)| *text);
-        let heap = blaze_own::testing::heap().alloc();
-        crate_facts(files[0].0, read, cfg, heap)
+        crate_facts(files[0].0, read, cfg)
     }
 
     #[test]
@@ -1324,7 +1511,10 @@ use super::*;
         ] {
             assert!(of(source).extern_alloc);
         }
-        assert_eq!(root_facts(r#"#[path = r"win\shim.rs"] mod shim;"#, MAC), Err(ImpliedRefused::ModulePath { line: 1 }));
+        assert_eq!(
+            root_facts(r#"#[path = r"win\shim.rs"] mod shim;"#, MAC),
+            Err(ImpliedRefused::ModulePath { line: 1 })
+        );
     }
 
     #[test]
@@ -1343,20 +1533,24 @@ use super::*;
     fn root_cfg_and_macro_item_boundaries_control_edges() {
         let off = of("#![no_std] #![cfg_attr(unix, cfg(windows))] mod missing; extern crate std;");
         assert!(!off.extern_std);
-        let live = of("#![no_std] #[cfg(false)] macro_rules! x { () => {} } #[cfg(true)] extern crate std;");
+        let live = of(
+            "#![no_std] #[cfg(false)] macro_rules! x { () => {} } #[cfg(true)] extern crate std;",
+        );
         assert!(live.extern_std);
         assert!(of("#![no_std] #[cfg(windows)] x! {} extern crate alloc;").extern_alloc);
         assert!(of("#![no_std] fn f(ok: bool) { if !ok { extern crate std; } }").extern_std);
-        assert!(matches!(root_facts("mod x { extern crate std;", MAC), Err(ImpliedRefused::Unclosed { .. })));
+        assert!(matches!(
+            root_facts("mod x { extern crate std;", MAC),
+            Err(ImpliedRefused::Unclosed { .. })
+        ));
         assert!(matches!(root_facts("fn f(", MAC), Err(ImpliedRefused::Unclosed { .. })));
     }
 
     #[test]
     fn module_identity_includes_child_directory() {
-        for root in [
-            r#"mod x; #[path = "x.rs"] mod alias;"#,
-            r#"#[path = "x.rs"] mod alias; mod x;"#,
-        ] {
+        for root in
+            [r#"mod x; #[path = "x.rs"] mod alias;"#, r#"#[path = "x.rs"] mod alias; mod x;"#]
+        {
             let files = [
                 ("lib.rs", root),
                 ("x.rs", "mod child;"),
@@ -1369,7 +1563,10 @@ use super::*;
             };
             assert!(facts.extern_alloc && facts.extern_std);
         }
-        let files = [("lib.rs", r#"#[path = "./nested"] mod m { mod x; }"#), ("nested/x.rs", "extern crate alloc;")];
+        let files = [
+            ("lib.rs", r#"#[path = "./nested"] mod m { mod x; }"#),
+            ("nested/x.rs", "extern crate alloc;"),
+        ];
         let normalized = match files_of(&files, MAC) {
             Ok(value) => value,
             Err(err) => panic!("normalized: {err:?}"),
@@ -1382,7 +1579,6 @@ use super::*;
 
     #[test]
     fn nested_single_child_cfg_attr_is_bounded() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut source = String::from("#![");
             for _ in 0..=MAX_DEPTH {
@@ -1400,25 +1596,22 @@ use super::*;
 
     #[test]
     fn module_paths_are_visited_once_and_errors_outlive_the_queue() {
-        let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
-        let erased = blaze_own::Erased::new(&counting);
         let cycle = "#[path = \"./lib.rs\"] mod again; extern crate alloc;";
-        let facts = match crate_facts("lib.rs", |p| (p == "lib.rs").then_some(cycle), MAC, erased.handle()) {
+        let facts = match crate_facts("lib.rs", |p| (p == "lib.rs").then_some(cycle), MAC) {
             Ok(value) => value,
             Err(err) => panic!("already queued: {err:?}"),
         };
         assert!(facts.extern_alloc);
-        counting.assert_empty();
-        let broken = [("lib.rs", "mod child;"), ("child.rs", "mod ok;\nmod gone;"), ("child/ok.rs", "")];
+        let broken =
+            [("lib.rs", "mod child;"), ("child.rs", "mod ok;\nmod gone;"), ("child/ok.rs", "")];
         let read = |p: &str| broken.iter().find(|(path, _)| *path == p).map(|(_, text)| *text);
-        let error = match crate_facts("lib.rs", read, MAC, erased.handle()) {
+        let error = match crate_facts("lib.rs", read, MAC) {
             Err(err) => err,
             Ok(value) => panic!("missing second child: got Ok({value:?})"),
         };
         assert_eq!(error.file(), "child.rs");
         assert_eq!(error.why, ImpliedRefused::ModuleFile { name: "gone", line: 2 });
         drop(error);
-        counting.assert_empty();
     }
 
     /// The Reference, "Extern crate declarations": the item asks for its crate wherever it is
@@ -1435,18 +1628,33 @@ use super::*;
             Ok(value) => value,
             Err(err) => panic!("reads: {err:?}"),
         };
-        assert!(nested.extern_std && nested.extern_alloc && nested.sysroot == ImplicitSysroot::Core, "{nested:?}");
-        let off = match files_of(&[("src/lib.rs", "#![no_std]\n#[cfg(windows)]\nmod rt;\n"), ("src/rt.rs", rt)], MAC) {
+        assert!(
+            nested.extern_std && nested.extern_alloc && nested.sysroot == ImplicitSysroot::Core,
+            "{nested:?}"
+        );
+        let off = match files_of(
+            &[("src/lib.rs", "#![no_std]\n#[cfg(windows)]\nmod rt;\n"), ("src/rt.rs", rt)],
+            MAC,
+        ) {
             Ok(value) => value,
             Err(err) => panic!("reads: {err:?}"),
         };
-        assert!(!off.extern_std, "CONTROL: under a cfg that does not hold the module is not read: {off:?}");
-        let inner_off = match files_of(&[("src/lib.rs", root), ("src/rt.rs", "#![cfg(windows)]\nextern crate std;\n")], MAC) {
+        assert!(
+            !off.extern_std,
+            "CONTROL: under a cfg that does not hold the module is not read: {off:?}"
+        );
+        let inner_off = match files_of(
+            &[("src/lib.rs", root), ("src/rt.rs", "#![cfg(windows)]\nextern crate std;\n")],
+            MAC,
+        ) {
             Ok(value) => value,
             Err(err) => panic!("reads: {err:?}"),
         };
         assert!(!inner_off.extern_std, "a `#![cfg]` that does not hold takes its file's items");
-        let on = match files_of(&[("src/lib.rs", "#![no_std]\n#[cfg(unix)]\nmod rt;\n"), ("src/rt.rs", rt)], MAC) {
+        let on = match files_of(
+            &[("src/lib.rs", "#![no_std]\n#[cfg(unix)]\nmod rt;\n"), ("src/rt.rs", rt)],
+            MAC,
+        ) {
             Ok(value) => value,
             Err(err) => panic!("reads: {err:?}"),
         };
@@ -1465,31 +1673,53 @@ use super::*;
             Err(err) => panic!("reads: {err:?}"),
         };
         assert!(deep.extern_std && deep.extern_core, "{deep:?}");
-        let in_macro = of("#![no_std]\nmacro_rules! m { () => { extern crate std; } }\nm! { extern crate std; }\nmacro m2($x:tt) { extern crate std; }\n");
+        let in_macro = of(
+            "#![no_std]\nmacro_rules! m { () => { extern crate std; } }\nm! { extern crate std; }\nmacro m2($x:tt) { extern crate std; }\n",
+        );
         assert!(!in_macro.extern_std, "a macro's tokens are no items: {in_macro:?}");
         // A profile's atom (core's `#[cfg(debug_assertions)]` items) refuses only where it
         // decides an edge; a predicate this reader does not take, likewise.
-        let profiled = of("#![no_std]\n#[cfg(debug_assertions)]\nfn check() {}\n#[cfg(version(\"1.0\"))]\nfn later() {}\n");
+        let profiled = of(
+            "#![no_std]\n#[cfg(debug_assertions)]\nfn check() {}\n#[cfg(version(\"1.0\"))]\nfn later() {}\n",
+        );
         assert!(!profiled.extern_std, "{profiled:?}");
-        let decided = root_facts("#![no_std]\n#[cfg(debug_assertions)]\nmod d { extern crate std; }\n", MAC);
-        assert!(matches!(decided, Err(ImpliedRefused::ProfileAtom { name: "debug_assertions", line: 2 })), "{decided:?}");
-        let ruled_out = of("#![no_std]\n#[cfg(all(debug_assertions, windows))]\nextern crate std;\n");
+        let decided =
+            root_facts("#![no_std]\n#[cfg(debug_assertions)]\nmod d { extern crate std; }\n", MAC);
+        assert!(
+            matches!(
+                decided,
+                Err(ImpliedRefused::ProfileAtom { name: "debug_assertions", line: 2 })
+            ),
+            "{decided:?}"
+        );
+        let ruled_out =
+            of("#![no_std]\n#[cfg(all(debug_assertions, windows))]\nextern crate std;\n");
         assert!(!ruled_out.extern_std, "`all(.., false)` is false whatever the profile");
-        let fn_args = of("#![no_std]\n#[cfg(windows)]\nfn f(a: u8, b: u8) { extern crate std; }\nfn g() {}\n");
+        let fn_args = of(
+            "#![no_std]\n#[cfg(windows)]\nfn f(a: u8, b: u8) { extern crate std; }\nfn g() {}\n",
+        );
         assert!(!fn_args.extern_std, "a `,` inside the head keeps the item's cfg to its body");
-        let generics = of("#![no_std]\n#[cfg(windows)] fn f<T, U>() { extern crate std; }\nfn g<#[cfg(windows)] T, U>() { extern crate alloc; }");
-        assert!(!generics.extern_std && generics.extern_alloc, "only the item cfg controls its body");
+        let generics = of(
+            "#![no_std]\n#[cfg(windows)] fn f<T, U>() { extern crate std; }\nfn g<#[cfg(windows)] T, U>() { extern crate alloc; }",
+        );
+        assert!(
+            !generics.extern_std && generics.extern_alloc,
+            "only the item cfg controls its body"
+        );
         // A live `mod` with no file, or with two, is refused by name.
         let missing = match files_of(&[("src/lib.rs", "mod gone;\n")], MAC) {
             Err(err) => err,
             Ok(value) => panic!("no file: got Ok({value:?})"),
         };
-        assert!(blaze_own::TextHead::<255>::shown(&missing).kept().contains("`mod gone;`"), "{missing}");
-        let two = match files_of(&[("src/lib.rs", "mod x;\n"), ("src/x.rs", ""), ("src/x/mod.rs", "")], MAC) {
+        assert!(alloc::format!("{missing}").contains("`mod gone;`"), "{missing}");
+        let two = match files_of(
+            &[("src/lib.rs", "mod x;\n"), ("src/x.rs", ""), ("src/x/mod.rs", "")],
+            MAC,
+        ) {
             Err(err) => err,
             Ok(value) => panic!("two files: got Ok({value:?})"),
         };
-        assert!(blaze_own::TextHead::<255>::shown(&two).kept().contains("E0761"), "{two}");
+        assert!(alloc::format!("{two}").contains("E0761"), "{two}");
     }
 
     /// The Reference, "The `no_std` attribute" and "The `no_core` attribute": the root's inner
@@ -1498,7 +1728,9 @@ use super::*;
     #[test]
     fn the_cutter_reads_no_std_and_no_core() {
         let plain = of("//! A crate.\npub struct Bits<S = Vec<u64>>(S);");
-        let no_std = of("/* a ] in a comment */\n#![doc = \"a ] in a string\"]\n#![no_std]\n#![allow(dead_code)]\npub fn f() {}");
+        let no_std = of(
+            "/* a ] in a comment */\n#![doc = \"a ] in a string\"]\n#![no_std]\n#![allow(dead_code)]\npub fn f() {}",
+        );
         let no_core = of("#![feature(no_core)]\n#![no_core]\n");
         let shebang = of("#!/usr/bin/env run\n#![no_std]\n");
         let raw = of("#![doc = r#\"]\"#]\n#![no_std]");
@@ -1520,9 +1752,14 @@ use super::*;
     #[test]
     fn the_cutter_evaluates_cfg_attr_under_the_units_cfg() {
         assert_eq!(of("#![cfg_attr(not(test), no_std)]").sysroot, ImplicitSysroot::Core);
-        assert_eq!(of("#![cfg_attr(test, no_std)]").sysroot, ImplicitSysroot::Std, "CONTROL: `test` is false");
+        assert_eq!(
+            of("#![cfg_attr(test, no_std)]").sysroot,
+            ImplicitSysroot::Std,
+            "CONTROL: `test` is false"
+        );
         let libc = "#![cfg_attr(feature = \"rustc-dep-of-std\", feature(link_cfg, no_core))]\n#![cfg_attr(not(feature = \"rustc-dep-of-std\"), no_std)]\n#![cfg_attr(feature = \"rustc-dep-of-std\", no_core)]";
-        let dep_of_std: &[(&str, Option<&str>)] = &[("feature", Some("rustc-dep-of-std")), ("unix", None)];
+        let dep_of_std: &[(&str, Option<&str>)] =
+            &[("feature", Some("rustc-dep-of-std")), ("unix", None)];
         let in_std = match root_facts(libc, dep_of_std) {
             Ok(value) => value,
             Err(err) => panic!("libc reads: {err:?}"),
@@ -1536,10 +1773,23 @@ use super::*;
             Err(err) => panic!("reads: {err:?}"),
         };
         assert_eq!(with_std.sysroot, ImplicitSysroot::Std);
-        assert_eq!(of("#![cfg_attr(unix, cfg_attr(target_os = \"macos\", no_std))]").sysroot, ImplicitSysroot::Core, "nested");
-        assert_eq!(of("#![cfg_attr(debug_assertions, allow(dead_code))]").sysroot, ImplicitSysroot::Std);
-        assert!(matches!(root_facts("#![cfg_attr(debug_assertions, no_std)]", MAC), Err(ImpliedRefused::ProfileAtom { name: "debug_assertions", line: 1 })));
-        assert!(matches!(root_facts("#![cfg_attr(version(\"1.0\"), no_std)]", MAC), Err(ImpliedRefused::UnknownPredicate { name: "version", .. })));
+        assert_eq!(
+            of("#![cfg_attr(unix, cfg_attr(target_os = \"macos\", no_std))]").sysroot,
+            ImplicitSysroot::Core,
+            "nested"
+        );
+        assert_eq!(
+            of("#![cfg_attr(debug_assertions, allow(dead_code))]").sysroot,
+            ImplicitSysroot::Std
+        );
+        assert!(matches!(
+            root_facts("#![cfg_attr(debug_assertions, no_std)]", MAC),
+            Err(ImpliedRefused::ProfileAtom { name: "debug_assertions", line: 1 })
+        ));
+        assert!(matches!(
+            root_facts("#![cfg_attr(version(\"1.0\"), no_std)]", MAC),
+            Err(ImpliedRefused::UnknownPredicate { name: "version", .. })
+        ));
     }
 
     /// The Reference, "Extern crate declarations": `extern crate std;` in the root names
@@ -1558,8 +1808,13 @@ use super::*;
             Err(err) => panic!("reads: {err:?}"),
         };
         assert!(with_std.extern_std, "CONTROL: under `std` it is live");
-        let stacked = of("#![no_std]\n#[cfg(test)]\n#[macro_use]\nextern crate std;\nfn g<'a>(x: &'a u8) -> char { let _ = *x; '}' }\nextern crate core;");
-        assert!(!stacked.extern_std && stacked.extern_core, "the `#[cfg(test)]` holds to its item only; a `'}}'` closes nothing");
+        let stacked = of(
+            "#![no_std]\n#[cfg(test)]\n#[macro_use]\nextern crate std;\nfn g<'a>(x: &'a u8) -> char { let _ = *x; '}' }\nextern crate core;",
+        );
+        assert!(
+            !stacked.extern_std && stacked.extern_core,
+            "the `#[cfg(test)]` holds to its item only; a `'}}'` closes nothing"
+        );
     }
 
     /// The edges: a `std` row names core and std, a `no_std` one core (and alloc when it
@@ -1568,34 +1823,63 @@ use super::*;
     #[test]
     fn edges_follow_the_facts_and_explicit_names_win() {
         let units = SysrootUnits { core: 0, alloc: 1, std: 2 };
-        let std_row = RootFacts { sysroot: ImplicitSysroot::Std, extern_core: false, extern_alloc: false, extern_std: false };
-        assert_eq!(implied_edges(&std_row, units, |_| false), [None, Some(("core", 0)), Some(("std", 2))]);
+        let std_row = RootFacts {
+            sysroot: ImplicitSysroot::Std,
+            extern_core: false,
+            extern_alloc: false,
+            extern_std: false,
+        };
+        assert_eq!(
+            implied_edges(&std_row, units, |_| false),
+            [None, Some(("core", 0)), Some(("std", 2))]
+        );
         let core_row = RootFacts { sysroot: ImplicitSysroot::Core, extern_alloc: true, ..std_row };
-        assert_eq!(implied_edges(&core_row, units, |_| false), [Some(("alloc", 1)), Some(("core", 0)), None]);
-        assert_eq!(implied_edges(&core_row, units, |n| n == "core"), [Some(("alloc", 1)), None, None]);
+        assert_eq!(
+            implied_edges(&core_row, units, |_| false),
+            [Some(("alloc", 1)), Some(("core", 0)), None]
+        );
+        assert_eq!(
+            implied_edges(&core_row, units, |n| n == "core"),
+            [Some(("alloc", 1)), None, None]
+        );
         let none_row = RootFacts { sysroot: ImplicitSysroot::None, ..std_row };
         assert_eq!(implied_edges(&none_row, units, |_| false), [None, None, None]);
         // A std edge from a crate std is built from is a cycle: found, by unit.
         let deps: [&[u32]; 3] = [&[], &[0, 2], &[1]];
-        let found = match first_in_cycle(&deps, blaze_own::testing::heap().alloc()) {
-            Ok(value) => value,
-            Err(err) => panic!("memory: {err:?}"),
-        };
+        let found = first_in_cycle(&deps);
         assert!(matches!(found, Some(1 | 2)), "{found:?}");
         let dag: [&[u32]; 3] = [&[], &[0], &[1, 0]];
-        assert_eq!(first_in_cycle(&dag, blaze_own::testing::heap().alloc()), Ok(None), "memory");
+        assert_eq!(first_in_cycle(&dag), None);
         let forward: [&[u32]; 4] = [&[1, 2], &[2], &[3], &[]];
-        let heap = blaze_own::testing::heap().alloc();
-        assert_eq!(first_in_cycle(&forward, heap), Ok(None), "memory");
-        assert_eq!(first_in_cycle(&[&[2], &[], &[2]], heap), Ok(Some(0)), "memory");
-        assert_eq!(first_in_cycle(&[&[], &[2]], heap), Ok(Some(1)), "memory");
+        assert_eq!(first_in_cycle(&forward), None);
+        assert_eq!(first_in_cycle(&[&[2], &[], &[2]]), Some(0));
+        assert_eq!(first_in_cycle(&[&[], &[2]]), Some(1));
     }
 
     fn manifest(sysroot: ImplicitSysroot) -> crate::tests::Bytes {
-        let crates = [CrateIn { name: "core", version: "0.0.0", edition: "2024", lib: "core", root: "src/lib.rs", dir: "core", role: Role::Core, pack_kind: 3, pack_len: 0, pack: [0; 32] }];
-        let units = [UnitIn { krate: 0, kind: UnitKind::Lib, for_host: false, root: "src/lib.rs", features: &[], deps: &[], sysroot }];
+        let crates = [CrateIn {
+            name: "core",
+            version: "0.0.0",
+            edition: "2024",
+            lib: "core",
+            root: "src/lib.rs",
+            dir: "core",
+            role: Role::Core,
+            pack_kind: 3,
+            pack_len: 0,
+            pack: [0; 32],
+        }];
+        let units = [UnitIn {
+            krate: 0,
+            kind: UnitKind::Lib,
+            for_host: false,
+            root: "src/lib.rs",
+            features: &[],
+            deps: &[],
+            sysroot,
+        }];
         let targets = [TargetIn { triple: "aarch64-apple-darwin", units: &units, cfg: &[] }];
-        let record = match record::write(&crates, &targets, blaze_own::testing::heap().alloc()) {
+        let record = match record::write(&crates, &targets) {
             Ok(value) => value,
             Err(err) => panic!("a record: {err:?}"),
         };

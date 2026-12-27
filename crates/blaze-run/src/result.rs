@@ -33,9 +33,6 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::blaze_int::{idx, Cast};
-
 use crate::guarded::GuardedVec;
 use crate::head::{le32, le64, word as key};
 use crate::plan::{Address, Failure, NotKept};
@@ -225,11 +222,20 @@ pub enum ResultError {
 impl fmt::Display for ResultError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            ResultError::Short { len, least } => write!(f, "test result record of {len} bytes; its form needs at least {least}"),
-            ResultError::NotThisRecord => write!(f, "not a test result record (magic `BZTR`, version {VERSION})"),
-            ResultError::Tag { at, byte } => write!(f, "test result record byte {at} is {byte}, which its form does not name"),
+            ResultError::Short { len, least } => {
+                write!(f, "test result record of {len} bytes; its form needs at least {least}")
+            }
+            ResultError::NotThisRecord => {
+                write!(f, "not a test result record (magic `BZTR`, version {VERSION})")
+            }
+            ResultError::Tag { at, byte } => {
+                write!(f, "test result record byte {at} is {byte}, which its form does not name")
+            }
             ResultError::NotZero { at } => {
-                write!(f, "test result record bytes from {at} are padding or unused and must be zero (rule 25)")
+                write!(
+                    f,
+                    "test result record bytes from {at} are padding or unused and must be zero (rule 25)"
+                )
             }
             ResultError::Length { want, len } => {
                 write!(f, "test result record of {len} bytes, but its fields count {want}")
@@ -239,13 +245,18 @@ impl fmt::Display for ResultError {
                     Capped::Text => "text",
                     Capped::Output => "output tail",
                 };
-                write!(f, "a test result's {what} of {len} bytes is over its cap of {cap} (rule 18)")
+                write!(
+                    f,
+                    "a test result's {what} of {len} bytes is over its cap of {cap} (rule 18)"
+                )
             }
             ResultError::Output { tail, total } => write!(
                 f,
                 "a test result keeps {tail} bytes of {total} of output; it keeps exactly the last min(total, {OUTPUT_CAP})"
             ),
-            ResultError::NotUtf8 { at } => write!(f, "test result record text at byte {at} is not UTF-8"),
+            ResultError::NotUtf8 { at } => {
+                write!(f, "test result record text at byte {at} is not UTF-8")
+            }
         }
     }
 }
@@ -324,10 +335,14 @@ fn wire<'r>(ended: &Ended<'r>) -> Wire<'r> {
     match *ended {
         Ended::Panicked { message, at } => Wire { tag: 0, place: at, text: message, ..none },
         Ended::DidNotPanic => Wire { tag: 1, ..none },
-        Ended::PanicTextMissing { message, at } => Wire { tag: 2, place: at, text: message, ..none },
+        Ended::PanicTextMissing { message, at } => {
+            Wire { tag: 2, place: at, text: message, ..none }
+        }
         Ended::Signal { number } => Wire { tag: 3, signal: number, ..none },
         Ended::TimedOut { after } => Wire { tag: 4, after: after.0, ..none },
-        Ended::Refused { refusal, what } => Wire { tag: 5, refusal: refusal_number(refusal), text: what, ..none },
+        Ended::Refused { refusal, what } => {
+            Wire { tag: 5, refusal: refusal_number(refusal), text: what, ..none }
+        }
         Ended::NoReport { code, torn } => Wire { tag: 6, signal: code, after: torn, ..none },
     }
 }
@@ -344,13 +359,13 @@ fn check_output(tail: usize, total: u64) -> Result<(), ResultError> {
 }
 
 impl<'r> Verdict<'r> {
-    /// The record's bytes, in `alloc`. Refuses a text over [`TEXT_CAP`] (see [`capped`]) and a
+    /// The record's bytes. Refuses a text over [`TEXT_CAP`] (see [`capped`]) and a
     /// tail that is not the last `min(total, OUTPUT_CAP)` bytes (see [`Captured::of`]).
-    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<GuardedVec<u8>, ResultError> {
+    pub fn encode<'b>(&self) -> Result<GuardedVec<u8>, ResultError> {
         match self {
             Verdict::Pass(pass) => {
                 let len = if pass.output.is_some() { PASS_OUTPUT_LEN } else { PASS_LEN };
-                let mut out = { GuardedVec::with_capacity(len, alloc) };
+                let mut out = { GuardedVec::with_capacity(len) };
                 out.extend_from_slice(&MAGIC);
                 out.extend_from_slice(&VERSION.to_le_bytes());
                 out.push(PASS);
@@ -368,17 +383,26 @@ impl<'r> Verdict<'r> {
             Verdict::Fail(fail) => {
                 let w = wire(&fail.ended);
                 if w.text.len() > TEXT_CAP {
-                    return Err(ResultError::TooLong { field: Capped::Text, len: w.text.len(), cap: TEXT_CAP });
+                    return Err(ResultError::TooLong {
+                        field: Capped::Text,
+                        len: w.text.len(),
+                        cap: TEXT_CAP,
+                    });
                 }
                 check_output(fail.output.tail.len(), fail.output.total)?;
                 let text_len = u32::try_from(w.text.len()).map_err(|_| ResultError::TooLong {
-                    field: Capped::Text, len: w.text.len(), cap: TEXT_CAP,
+                    field: Capped::Text,
+                    len: w.text.len(),
+                    cap: TEXT_CAP,
                 })?;
-                let tail_len = u32::try_from(fail.output.tail.len()).map_err(|_| ResultError::TooLong {
-                    field: Capped::Output, len: fail.output.tail.len(), cap: OUTPUT_CAP,
-                })?;
+                let tail_len =
+                    u32::try_from(fail.output.tail.len()).map_err(|_| ResultError::TooLong {
+                        field: Capped::Output,
+                        len: fail.output.tail.len(),
+                        cap: OUTPUT_CAP,
+                    })?;
                 let len = FAIL_FIXED + w.text.len() + fail.output.tail.len();
-                let mut out = { GuardedVec::with_capacity(len, alloc) };
+                let mut out = { GuardedVec::with_capacity(len) };
                 out.extend_from_slice(&MAGIC);
                 out.extend_from_slice(&VERSION.to_le_bytes());
                 out.push(FAIL);
@@ -430,7 +454,9 @@ pub fn open(bytes: &[u8]) -> Result<Verdict<'_>, ResultError> {
 fn open_pass<'a>(bytes: &'a [u8], header: &[u8; HEADER]) -> Result<Verdict<'a>, ResultError> {
     let len = bytes.len();
     zero(bytes, 11, PASS_LEN)?;
-    let Some(kept) = not_kept_of(header[9]) else { return Err(ResultError::Tag { at: 9, byte: header[9] }) };
+    let Some(kept) = not_kept_of(header[9]) else {
+        return Err(ResultError::Tag { at: 9, byte: header[9] });
+    };
     let output = match header[10] {
         0 if len == PASS_LEN => None,
         0 => return Err(ResultError::Length { want: PASS_LEN, len }),
@@ -443,7 +469,9 @@ fn open_pass<'a>(bytes: &'a [u8], header: &[u8; HEADER]) -> Result<Verdict<'a>, 
 
 fn open_fail(bytes: &[u8]) -> Result<Verdict<'_>, ResultError> {
     let len = bytes.len();
-    let (bytes, payload) = bytes.split_first_chunk::<FAIL_FIXED>().ok_or(ResultError::Short { len, least: FAIL_FIXED })?;
+    let (bytes, payload) = bytes
+        .split_first_chunk::<FAIL_FIXED>()
+        .ok_or(ResultError::Short { len, least: FAIL_FIXED })?;
     let text_len = (le32(bytes, 108) as usize);
     let tail_len = (le32(bytes, 152) as usize);
     let total = le64(bytes, 144);
@@ -496,7 +524,8 @@ fn open_fail(bytes: &[u8]) -> Result<Verdict<'_>, ResultError> {
     if !uses_text && text_len != 0 {
         return Err(ResultError::NotZero { at: 108 });
     }
-    let (text, tail) = payload.split_at_checked(text_len).ok_or(ResultError::Length { want, len })?;
+    let (text, tail) =
+        payload.split_at_checked(text_len).ok_or(ResultError::Length { want, len })?;
     let text = core::str::from_utf8(text)
         .map_err(|error| ResultError::NotUtf8 { at: FAIL_FIXED + error.valid_up_to() })?;
     let ended = match tag {
@@ -506,10 +535,18 @@ fn open_fail(bytes: &[u8]) -> Result<Verdict<'_>, ResultError> {
         3 => Ended::Signal { number: i32::from_le_bytes(le32(bytes, 60).to_le_bytes()) },
         4 => Ended::TimedOut { after: Nanos(le64(bytes, 64)) },
         5 => Ended::Refused { refusal, what: text },
-        _ => Ended::NoReport { code: i32::from_le_bytes(le32(bytes, 60).to_le_bytes()), torn: le64(bytes, 64) },
+        _ => Ended::NoReport {
+            code: i32::from_le_bytes(le32(bytes, 60).to_le_bytes()),
+            torn: le64(bytes, 64),
+        },
     };
     let output = Captured { digest: key(bytes, 112), total, tail };
-    Ok(Verdict::Fail(Failed { run: CheckoutKey(key(bytes, 16)), micros: le64(bytes, 48), ended, output }))
+    Ok(Verdict::Fail(Failed {
+        run: CheckoutKey(key(bytes, 16)),
+        micros: le64(bytes, 48),
+        ended,
+        output,
+    }))
 }
 
 fn zero(bytes: &[u8], from: usize, to: usize) -> Result<(), ResultError> {
@@ -577,7 +614,12 @@ impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             FileError::NotKept { test, why } => {
-                write!(f, "test {}'s pass is not kept ({}), so it is not filed", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?), NotKeptWords(why))
+                write!(
+                    f,
+                    "test {}'s pass is not kept ({}), so it is not filed",
+                    const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?),
+                    NotKeptWords(why)
+                )
             }
         }
     }
@@ -589,7 +631,12 @@ impl core::error::Error for FileError {}
 /// a pass, never over it; a slot that holds a record is not written again. When this value is
 /// the one that makes the address hold both, the answer carries the one `Flaky` finding; a
 /// second failure (or a second pass) adds none.
-pub fn file(test: TestId, address: Address, at: &AtAddress<'_>, new: &Verdict<'_>) -> Result<Filed, FileError> {
+pub fn file(
+    test: TestId,
+    address: Address,
+    at: &AtAddress<'_>,
+    new: &Verdict<'_>,
+) -> Result<Filed, FileError> {
     match new {
         Verdict::Pass(pass) => {
             if let Err(why) = pass.kept {
@@ -660,7 +707,13 @@ pub fn flaky(test: TestId, address: Address, pass: &Passed, failure: &Failed<'_>
         rule: FLAKY_RULE,
         start: 0,
         end: 0,
-        flaky: Flaky { test, address, passed: pass.run, failed: failure.run, why: failure.ended.why() },
+        flaky: Flaky {
+            test,
+            address,
+            passed: pass.run,
+            failed: failure.run,
+            why: failure.ended.why(),
+        },
     }
 }
 
@@ -745,11 +798,10 @@ impl fmt::Display for NotKeptWords {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
 
     use super::{
-        AtAddress, Captured, Ended, FLAKY_RULE, Failed, Filing, PASS_LEN, PASS_OUTPUT_LEN, Passed, ResultError, Slot, VERSION, Verdict,
-        file, open,
+        AtAddress, Captured, Ended, FLAKY_RULE, Failed, Filing, PASS_LEN, PASS_OUTPUT_LEN, Passed,
+        ResultError, Slot, VERSION, Verdict, file, open,
     };
     use crate::plan::{Address, Failure, NotKept};
     use crate::{CheckoutKey, TestId};
@@ -771,12 +823,16 @@ mod tests {
             kept: Ok(()),
             output: None,
         });
-        let Ok(bytes_a) = pass_wt_a.encode(heap().alloc()) else { panic!("wt_a pass must encode") };
-        let Ok(bytes_b) = pass_wt_b.encode(heap().alloc()) else { panic!("wt_b pass must encode") };
+        let Ok(bytes_a) = pass_wt_a.encode() else { panic!("wt_a pass must encode") };
+        let Ok(bytes_b) = pass_wt_b.encode() else { panic!("wt_b pass must encode") };
 
         assert_eq!(bytes_a.len(), PASS_LEN);
         assert_eq!(PASS_LEN, 16);
-        assert_eq!(bytes_a.as_slice(), bytes_b.as_slice(), "cross-worktree empty-capture passes must be byte-identical");
+        assert_eq!(
+            bytes_a.as_slice(),
+            bytes_b.as_slice(),
+            "cross-worktree empty-capture passes must be byte-identical"
+        );
         assert_eq!(
             bytes_a.as_slice(),
             &[b'B', b'Z', b'T', b'R', 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -797,10 +853,20 @@ mod tests {
             NotKept::Threads,
             NotKept::Untraced,
         ] {
-            let v1 = Verdict::Pass(Passed { run: CheckoutKey([0x11; 32]), micros: 10, kept: Err(why), output: None });
-            let v2 = Verdict::Pass(Passed { run: CheckoutKey([0x22; 32]), micros: 99, kept: Err(why), output: None });
-            let Ok(b1) = v1.encode(heap().alloc()) else { panic!("v1 encode") };
-            let Ok(b2) = v2.encode(heap().alloc()) else { panic!("v2 encode") };
+            let v1 = Verdict::Pass(Passed {
+                run: CheckoutKey([0x11; 32]),
+                micros: 10,
+                kept: Err(why),
+                output: None,
+            });
+            let v2 = Verdict::Pass(Passed {
+                run: CheckoutKey([0x22; 32]),
+                micros: 99,
+                kept: Err(why),
+                output: None,
+            });
+            let Ok(b1) = v1.encode() else { panic!("v1 encode") };
+            let Ok(b2) = v2.encode() else { panic!("v2 encode") };
             assert_eq!(b1.len(), 16);
             assert_eq!(b1.as_slice(), b2.as_slice());
             assert_eq!(open(b1.as_slice()), Ok(Verdict::Pass(Passed::canonical(Err(why)))));
@@ -816,7 +882,7 @@ mod tests {
 
     #[test]
     fn bztr_pass_validates_prefixes_padding_tags_and_length() {
-        let Ok(pass) = Verdict::Pass(Passed::KEPT).encode(heap().alloc()) else { panic!("encode pass") };
+        let Ok(pass) = Verdict::Pass(Passed::KEPT).encode() else { panic!("encode pass") };
         let slice = pass.as_slice();
         for len in 0..slice.len() {
             assert_eq!(open(&slice[..len]), Err(ResultError::Short { len, least: 16 }));
@@ -852,9 +918,13 @@ mod tests {
     fn bztr_fail_keeps_local_checkout_micros_and_flags_flaky_beside_canonical_pass() {
         let test = TestId([0x0B; 32]);
         let address = Address([0x2A; 32]);
-        let Ok(pass_bytes) = Verdict::Pass(Passed { run: CheckoutKey([0x11; 32]), micros: 55, kept: Ok(()), output: None })
-            .encode(heap().alloc())
-        else {
+        let Ok(pass_bytes) = Verdict::Pass(Passed {
+            run: CheckoutKey([0x11; 32]),
+            micros: 55,
+            kept: Ok(()),
+            output: None,
+        })
+        .encode() else {
             panic!("pass encode");
         };
         let Ok(Verdict::Pass(decoded_pass)) = open(pass_bytes.as_slice()) else {
@@ -866,7 +936,7 @@ mod tests {
             ended: Ended::Panicked { message: "boom", at: None },
             output: Captured::of([0x33; 32], b"stderr"),
         };
-        let Ok(fail_bytes) = Verdict::Fail(fail).encode(heap().alloc()) else { panic!("fail encode") };
+        let Ok(fail_bytes) = Verdict::Fail(fail).encode() else { panic!("fail encode") };
         assert_eq!(open(fail_bytes.as_slice()), Ok(Verdict::Fail(fail)));
 
         let at = AtAddress { pass: Some(decoded_pass), failure: None };
@@ -882,7 +952,7 @@ mod tests {
     fn bztr_pass_round_trips_capture_digest_and_refuses_truncation() {
         let output = [0x81; 32];
         let verdict = Verdict::Pass(Passed { output: Some(output), ..Passed::KEPT });
-        let Ok(bytes) = verdict.encode(heap().alloc()) else { panic!("encode captured pass") };
+        let Ok(bytes) = verdict.encode() else { panic!("encode captured pass") };
         assert_eq!(bytes.len(), PASS_OUTPUT_LEN);
         assert_eq!(&bytes.as_slice()[PASS_LEN..], &output);
         assert_eq!(open(bytes.as_slice()), Ok(verdict));
@@ -892,7 +962,7 @@ mod tests {
             kept: Ok(()),
             output: Some(output),
         });
-        let Ok(other_bytes) = other_checkout.encode(heap().alloc()) else { panic!("encode other checkout") };
+        let Ok(other_bytes) = other_checkout.encode() else { panic!("encode other checkout") };
         assert_eq!(other_bytes.as_slice(), bytes.as_slice());
         assert_eq!(
             open(&bytes[..bytes.len() - 1]),
@@ -904,7 +974,7 @@ mod tests {
     /// [`ResultError::NotThisRecord`] (rule persisted-state-round-trips).
     #[test]
     fn rejects_previous_version() {
-        let Ok(mut bytes) = Verdict::Pass(Passed::KEPT).encode(heap().alloc()) else {
+        let Ok(mut bytes) = Verdict::Pass(Passed::KEPT).encode() else {
             panic!("encode pass");
         };
         assert_eq!(bytes.len(), PASS_LEN);

@@ -4,7 +4,7 @@ use core::convert::Infallible;
 use core::fmt;
 use std::io::{self, IsTerminal, Write};
 
-use blaze_own::fixed::FixedString;
+use arrayvec::ArrayString;
 use blaze_report::frame::{Caps, Choice};
 
 use crate::cli_util::{EnvReadError, env_var, format_usage_text};
@@ -12,8 +12,8 @@ use crate::cli_util::{EnvReadError, env_var, format_usage_text};
 #[derive(Debug)]
 pub enum CliError<E = Infallible> {
     Usage(&'static str),
-    UsageText(FixedString<160>),
-    Context(FixedString<160>),
+    UsageText(ArrayString<160>),
+    Context(ArrayString<160>),
     Text { what: &'static str },
     Path(io::Error),
     Fs(io::Error),
@@ -62,7 +62,10 @@ pub fn validate_args(args: &[String]) -> Result<(), &'static str> {
     validate_words(args.iter().map(String::as_str), MAX_ARGV_BYTES)
 }
 
-fn validate_words<'a>(words: impl Iterator<Item = &'a str>, mut remaining: usize) -> Result<(), &'static str> {
+fn validate_words<'a>(
+    words: impl Iterator<Item = &'a str>,
+    mut remaining: usize,
+) -> Result<(), &'static str> {
     for (index, word) in words.enumerate() {
         if index >= MAX_ARGS {
             return Err("too many command-line arguments");
@@ -87,12 +90,29 @@ pub fn detect_caps<E>(
     read: impl Fn(&str) -> Result<Option<String>, E>,
 ) -> Result<Caps, E> {
     const NAMES: [&str; 15] = [
-        "TERM", "TERM_PROGRAM", "CLICOLOR_FORCE", "CI", "TF_BUILD", "NO_COLOR", "COLORTERM", "TMUX",
-        "STY", "KITTY_WINDOW_ID", "LC_ALL", "LC_CTYPE", "LANG", "WT_SESSION", "COLORFGBG",
+        "TERM",
+        "TERM_PROGRAM",
+        "CLICOLOR_FORCE",
+        "CI",
+        "TF_BUILD",
+        "NO_COLOR",
+        "COLORTERM",
+        "TMUX",
+        "STY",
+        "KITTY_WINDOW_ID",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LANG",
+        "WT_SESSION",
+        "COLORFGBG",
     ];
     let values = NAMES.map(|name| read(name)).into_iter().collect::<Result<Vec<_>, E>>()?;
-    let var = |name: &str| NAMES.iter().zip(values.iter())
-        .find_map(|(&n, value)| (n == name).then_some(value.as_deref()).flatten());
+    let var = |name: &str| {
+        NAMES
+            .iter()
+            .zip(values.iter())
+            .find_map(|(&n, value)| (n == name).then_some(value.as_deref()).flatten())
+    };
     Ok(blaze_report::frame::detect(&var, io::stdout().is_terminal(), None, color))
 }
 

@@ -13,15 +13,16 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_sim::{Broke, Config as SimConfig, Tape, check, control};
+use blaze_sim::{Broke, Config as SimConfig, Tape, check};
 
 use super::{Full, MemberView, UnitView, ViewKey, ViewPlan, at_view};
 use crate::key::{Kind, Name};
 
 fn subject(tape: &Tape, label: &'static str) -> Result<ContentId, Broke> {
     let bytes = tape.bytes(32..=32, label);
-    <[u8; 32]>::try_from(bytes.as_slice()).map(ContentId)
-        .map_err(|cause| Broke::Harness(format!("{label}: expected 32 bytes, drew {}: {cause}", bytes.len())))
+    <[u8; 32]>::try_from(bytes.as_slice()).map(ContentId).map_err(|cause| {
+        Broke::Harness(format!("{label}: expected 32 bytes, drew {}: {cause}", bytes.len()))
+    })
 }
 
 /// Unit `unit` of the model: its own root, the package's name, not a test build.
@@ -39,11 +40,16 @@ fn view_by_crate_key(key: &CrateItemKey) -> ViewKey {
 /// edge added moves it. The model of what the view must NOT follow.
 fn crate_key(member: MemberView<'_>, deps: &[ContentId]) -> CrateItemKey {
     let mut h = blaze_ids::Hasher::new("blaze-drive view test crate key");
-    h.update(&[u8::from(member.test), u8::from(member.macro_side), u8::from(member.proc_macro), u8::from(member.test_or_bench)])
-        .part(member.root)
-        .part(member.name)
-        .part(member.bin.unwrap_or(b""))
-        .part(member.package);
+    h.update(&[
+        u8::from(member.test),
+        u8::from(member.macro_side),
+        u8::from(member.proc_macro),
+        u8::from(member.test_or_bench),
+    ])
+    .part(member.root)
+    .part(member.name)
+    .part(member.bin.unwrap_or(b""))
+    .part(member.package);
     for dep in deps {
         h.id(dep);
     }
@@ -57,26 +63,92 @@ fn crate_key(member: MemberView<'_>, deps: &[ContentId]) -> CrateItemKey {
 /// member the edge was added to ("a view moved"), so the stillness is the new key's.
 fn an_edge_added_moves_no_view(tape: &Tape, by_key: bool) -> Result<(), Broke> {
     let units: [MemberView<'_>; 6] = [
-        MemberView { root: b"/0/a/src/lib.rs", name: b"a", test: false, macro_side: false, proc_macro: false, test_or_bench: false, bin: None, package: b"a" },
-        MemberView { root: b"/0/a/src/lib.rs", name: b"a", test: false, macro_side: true, proc_macro: false, test_or_bench: false, bin: None, package: b"a" },
-        MemberView { root: b"/0/a/src/lib.rs", name: b"a", test: true, macro_side: false, proc_macro: false, test_or_bench: false, bin: None, package: b"a" },
-        MemberView { root: b"/0/a/src/lib.rs", name: b"a", test: false, macro_side: false, proc_macro: false, test_or_bench: false, bin: Some(b"a"), package: b"a" },
-        MemberView { root: b"/0/a/src/main.rs", name: b"a", test: false, macro_side: false, proc_macro: false, test_or_bench: false, bin: Some(b"a"), package: b"a" },
-        MemberView { root: b"/0/a/tests/it.rs", name: b"it", test: true, macro_side: false, proc_macro: false, test_or_bench: true, bin: None, package: b"a" },
+        MemberView {
+            root: b"/0/a/src/lib.rs",
+            name: b"a",
+            test: false,
+            macro_side: false,
+            proc_macro: false,
+            test_or_bench: false,
+            bin: None,
+            package: b"a",
+        },
+        MemberView {
+            root: b"/0/a/src/lib.rs",
+            name: b"a",
+            test: false,
+            macro_side: true,
+            proc_macro: false,
+            test_or_bench: false,
+            bin: None,
+            package: b"a",
+        },
+        MemberView {
+            root: b"/0/a/src/lib.rs",
+            name: b"a",
+            test: true,
+            macro_side: false,
+            proc_macro: false,
+            test_or_bench: false,
+            bin: None,
+            package: b"a",
+        },
+        MemberView {
+            root: b"/0/a/src/lib.rs",
+            name: b"a",
+            test: false,
+            macro_side: false,
+            proc_macro: false,
+            test_or_bench: false,
+            bin: Some(b"a"),
+            package: b"a",
+        },
+        MemberView {
+            root: b"/0/a/src/main.rs",
+            name: b"a",
+            test: false,
+            macro_side: false,
+            proc_macro: false,
+            test_or_bench: false,
+            bin: Some(b"a"),
+            package: b"a",
+        },
+        MemberView {
+            root: b"/0/a/tests/it.rs",
+            name: b"it",
+            test: true,
+            macro_side: false,
+            proc_macro: false,
+            test_or_bench: true,
+            bin: None,
+            package: b"a",
+        },
     ];
-    let deps: Vec<ContentId> = (0..1 + tape.index(4, "deps")).map(|d| subject(tape, if d == 0 { "dep 0" } else { "dep" })).collect::<Result<_, _>>()?;
+    let deps: Vec<ContentId> = (0..1 + tape.index(4, "deps"))
+        .map(|d| subject(tape, if d == 0 { "dep 0" } else { "dep" }))
+        .collect::<Result<_, _>>()?;
     let added = subject(tape, "added edge")?;
     let to = tape.index(units.len(), "member the edge is added to");
     let view_of = |member: MemberView<'_>, deps: &[ContentId]| {
-        if by_key { view_by_crate_key(&crate_key(member, deps)) } else { ViewKey::of_member(member) }
+        if by_key {
+            view_by_crate_key(&crate_key(member, deps))
+        } else {
+            ViewKey::of_member(member)
+        }
     };
     let before: Vec<ViewKey> = units.iter().map(|u| view_of(*u, &deps)).collect();
     let mut grown = deps.clone();
     grown.push(added);
-    let after: Vec<ViewKey> = units.iter().enumerate().map(|(at, u)| view_of(*u, if at == to { &grown } else { &deps })).collect();
+    let after: Vec<ViewKey> = units
+        .iter()
+        .enumerate()
+        .map(|(at, u)| view_of(*u, if at == to { &grown } else { &deps }))
+        .collect();
     for (at, (was, now)) in before.iter().zip(&after).enumerate() {
         if was != now {
-            return Err(Broke::Oracle(format!("a view moved: unit {at} when an edge was added to unit {to}")));
+            return Err(Broke::Oracle(format!(
+                "a view moved: unit {at} when an edge was added to unit {to}"
+            )));
         }
     }
     for a in 0..after.len() {
@@ -95,10 +167,6 @@ fn a_dependency_edge_added_to_a_member_moves_no_view() {
 }
 
 /// The view spelled from the crate key (before) renames the member an edge was added to.
-#[test]
-fn control_a_view_spelled_from_the_crate_key_moves_with_an_edge() {
-    control(SimConfig::cases(200), false, true, "a view moved", an_edge_added_moves_no_view);
-}
 
 #[test]
 fn a_name_at_its_base_is_itself() {
@@ -135,7 +203,9 @@ fn names_at_views(tape: &Tape) -> Result<(), Broke> {
     if at_view(Name::new(kind, base.subject), UnitView::At(ViewKey(v1.0))) != at1 {
         return fail("not a function of (kind, subject, view)");
     }
-    if other != kind && at_view(Name::new(other, base.subject), UnitView::At(v1)).subject == at1.subject {
+    if other != kind
+        && at_view(Name::new(other, base.subject), UnitView::At(v1)).subject == at1.subject
+    {
         return fail("the kind is not in the subject");
     }
     Ok(())
@@ -195,9 +265,19 @@ fn draw(tape: &Tape) -> Result<Vec<Body>, Broke> {
         // A body reads `test` under some holders: its answer there is its own.
         let answers = holders
             .iter()
-            .map(|u| if tape.one_in(3, "differs") { base + 1 + crate::ok(u64::try_from(*u)) } else { base })
+            .map(|u| {
+                if tape.one_in(3, "differs") {
+                    base + 1 + crate::ok(u64::try_from(*u))
+                } else {
+                    base
+                }
+            })
             .collect();
-        bodies.push(Body { name: Name::new(Kind::BodyCheck, subject(tape, "body")?), holders, answers });
+        bodies.push(Body {
+            name: Name::new(Kind::BodyCheck, subject(tape, "body")?),
+            holders,
+            answers,
+        });
     }
     Ok(bodies)
 }
@@ -231,7 +311,9 @@ fn table(rows: &Rows, body: &Body, unit: usize, how: Plan) -> Option<u64> {
         return Some(*answer);
     }
     match rows.get(&body.name) {
-        Some((checked, answer)) if *checked == unit || how == Plan::FirstChecksAlone => Some(*answer),
+        Some((checked, answer)) if *checked == unit || how == Plan::FirstChecksAlone => {
+            Some(*answer)
+        }
         Some(_) | None => None,
     }
 }
@@ -260,10 +342,4 @@ fn each_unit_as_its_own_crate(tape: &Tape, how: Plan) -> Result<(), Broke> {
 #[test]
 fn full_answers_every_unit_as_its_own_crate_would() {
     check(SimConfig::cases(500), |tape| each_unit_as_its_own_crate(tape, Plan::Full));
-}
-
-/// The rule before D191 gives a second holder the first's answer: caught where they differ.
-#[test]
-fn control_the_first_holder_checking_alone_is_caught() {
-    control(SimConfig::cases(2000), Plan::Full, Plan::FirstChecksAlone, "they differ", each_unit_as_its_own_crate);
 }

@@ -5,13 +5,10 @@
 //! per-block heap allocations, zero recursion, zero unchecked casts, and 100% deterministic
 //! iteration order.
 
-use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
+use alloc::alloc::Global;
 use alloc::vec::Vec;
-use blaze_own::cap;
 
 use crate::{
     Block, GuardedVec, Ty, View,
@@ -82,9 +79,23 @@ pub fn for_each_succ(view: &View<'_>, block: u32, mut f: impl FnMut(u32)) {
             }
         }
         Layout::Data(
-            Field::Value | Field::Imm | Field::Offset | Field::IntCond | Field::FloatCond
-            | Field::Rmw | Field::Ref | Field::Sig | Field::Slot | Field::Intrinsic | Field::Asm
-            | Field::Target | Field::Values | Field::Blocks | Field::Mask | Field::Const | Field::Cases,
+            Field::Value
+            | Field::Imm
+            | Field::Offset
+            | Field::IntCond
+            | Field::FloatCond
+            | Field::Rmw
+            | Field::Ref
+            | Field::Sig
+            | Field::Slot
+            | Field::Intrinsic
+            | Field::Asm
+            | Field::Target
+            | Field::Values
+            | Field::Blocks
+            | Field::Mask
+            | Field::Const
+            | Field::Cases,
         ) => {}
         Layout::Extra(fields) => {
             let Some(&start) = view.data.get(term) else {
@@ -103,7 +114,9 @@ pub fn for_each_succ(view: &View<'_>, block: u32, mut f: impl FnMut(u32)) {
                     }
                 }
                 Ok(())
-            }).is_err() {
+            })
+            .is_err()
+            {
                 // A malformed suffix has no further verified successors.
                 return;
             }
@@ -117,7 +130,7 @@ const LOOP_IRREDUCIBLE: u8 = 1 << 1;
 /// Loop header, irreducibility, and nesting-depth analysis derived from [`CfgAnalysis`].
 pub struct LoopAnalysis<A: Allocator> {
     /// Bit-packed per-block loop flags ([`LOOP_HEADER`] | [`LOOP_IRREDUCIBLE`]).
-    flags: cap::Vec<u8>,
+    flags: alloc::vec::Vec<u8>,
     storage: A,
     /// Loop nesting depth of each block (`0` outside loops).
     pub depth: Vec<u32, A>,
@@ -125,7 +138,10 @@ pub struct LoopAnalysis<A: Allocator> {
 
 impl<A: Allocator> Drop for LoopAnalysis<A> {
     fn drop(&mut self) {
-        {  self.flags.clear(); self.flags.shrink_to_fit() }
+        {
+            self.flags.clear();
+            self.flags.shrink_to_fit()
+        }
     }
 }
 
@@ -166,22 +182,22 @@ pub struct CfgAnalysis<A: Allocator> {
     pub rpo: Vec<u32, A>,
     /// Per-block `rpo_num`, `dom_level`, `dom_tin`, and `dom_tout` packed as 4 contiguous
     /// `blocks`-length slices in one flat single-slab allocation.
-    dom_slab: cap::Vec<u32>,
+    dom_slab: alloc::vec::Vec<u32>,
     /// Flat deduplicated CSR successor offsets (`succ_off.len() == blocks + 1`).
-    succ_off: cap::Vec<u32>,
+    succ_off: alloc::vec::Vec<u32>,
     /// Flat deduplicated CSR successor block indices.
-    succ_data: cap::Vec<u32>,
+    succ_data: alloc::vec::Vec<u32>,
     /// Flat deduplicated CSR reachable predecessor offsets (`pred_off.len() == blocks + 1`).
-    pred_off: cap::Vec<u32>,
+    pred_off: alloc::vec::Vec<u32>,
     /// Flat deduplicated CSR reachable predecessor block indices.
-    pub(crate) pred_data: cap::Vec<u32>,
+    pub(crate) pred_data: alloc::vec::Vec<u32>,
     /// Immediate dominator of each block (`idom[root] = root` when reachable, [`NONE`] if
     /// unreachable).
-    pub(crate) idom: cap::Vec<u32>,
+    pub(crate) idom: alloc::vec::Vec<u32>,
     /// Flat CSR dominator-tree child offsets (`dom_child_off.len() == blocks + 1`).
-    dom_child_off: cap::Vec<u32>,
+    dom_child_off: alloc::vec::Vec<u32>,
     /// Flat CSR dominator-tree children in RPO order.
-    dom_child_data: cap::Vec<u32>,
+    dom_child_data: alloc::vec::Vec<u32>,
     storage: A,
     /// False for an unrepresentable graph or an invalid internal dominator link.
     pub dom_settled: bool,
@@ -189,15 +205,23 @@ pub struct CfgAnalysis<A: Allocator> {
 
 impl<A: Allocator> Drop for CfgAnalysis<A> {
     fn drop(&mut self) {
-        { 
-            self.dom_slab.clear(); self.dom_slab.shrink_to_fit();
-            self.succ_off.clear(); self.succ_off.shrink_to_fit();
-            self.succ_data.clear(); self.succ_data.shrink_to_fit();
-            self.pred_off.clear(); self.pred_off.shrink_to_fit();
-            self.pred_data.clear(); self.pred_data.shrink_to_fit();
-            self.idom.clear(); self.idom.shrink_to_fit();
-            self.dom_child_off.clear(); self.dom_child_off.shrink_to_fit();
-            self.dom_child_data.clear(); self.dom_child_data.shrink_to_fit();
+        {
+            self.dom_slab.clear();
+            self.dom_slab.shrink_to_fit();
+            self.succ_off.clear();
+            self.succ_off.shrink_to_fit();
+            self.succ_data.clear();
+            self.succ_data.shrink_to_fit();
+            self.pred_off.clear();
+            self.pred_off.shrink_to_fit();
+            self.pred_data.clear();
+            self.pred_data.shrink_to_fit();
+            self.idom.clear();
+            self.idom.shrink_to_fit();
+            self.dom_child_off.clear();
+            self.dom_child_off.shrink_to_fit();
+            self.dom_child_data.clear();
+            self.dom_child_data.shrink_to_fit();
         }
     }
 }
@@ -269,12 +293,12 @@ pub(crate) fn build_csr<T, V: AsMut<[T]>>(
 
 fn block_csr<'a>(
     blocks: usize,
-    grant: Alloc<'a>,
+    grant: alloc::alloc::Global,
     visit: impl FnMut(&mut dyn FnMut(usize, u32)),
-) -> (GuardedVec<'a, u32>, GuardedVec<'a, u32>) {
+) -> (GuardedVec<u32>, GuardedVec<u32>) {
     let mut offsets = crate::guard_filled(blocks.saturating_add(1), 0u32, grant);
     let mut data = crate::scratch_vec(0, grant);
-    if !build_csr(&mut offsets, &mut *data, |v, n| {  v.resize(n, NONE) }, visit) {
+    if !build_csr(&mut offsets, &mut *data, |v, n| v.resize(n, NONE), visit) {
         // Valid CSR offsets always include the initial zero, even for an empty graph.
         offsets.clear();
     }
@@ -294,9 +318,10 @@ fn distinct_edges<'a>(
     blocks: usize,
     order: EdgeOrder,
     mut successors: impl FnMut(u32, &mut dyn FnMut(u32)),
-    grant: Alloc<'a>,
-) -> (GuardedVec<'a, u32>, GuardedVec<'a, u32>) {
-    let nodes = if matches!(order, EdgeOrder::ReverseWithExit) { blocks.saturating_add(1) } else { blocks };
+    grant: alloc::alloc::Global,
+) -> (GuardedVec<u32>, GuardedVec<u32>) {
+    let nodes =
+        if matches!(order, EdgeOrder::ReverseWithExit) { blocks.saturating_add(1) } else { blocks };
     let mut last_seen = crate::guard_filled(blocks, NONE, grant);
     block_csr(nodes, grant, |emit| {
         last_seen.fill(NONE);
@@ -326,14 +351,16 @@ fn distinct_edges<'a>(
 pub(crate) struct AllPreds<A: Allocator> {
     offsets: alloc::vec::Vec<u32>,
     data: alloc::vec::Vec<u32>,
-    storage: blaze_own::Erased<A>,
+    storage: A,
 }
 
 impl<A: Allocator> Drop for AllPreds<A> {
     fn drop(&mut self) {
-        { 
-            self.offsets.clear(); self.offsets.shrink_to_fit();
-            self.data.clear(); self.data.shrink_to_fit();
+        {
+            self.offsets.clear();
+            self.offsets.shrink_to_fit();
+            self.data.clear();
+            self.data.shrink_to_fit();
         }
     }
 }
@@ -341,8 +368,8 @@ impl<A: Allocator> Drop for AllPreds<A> {
 impl<A: Allocator + Copy> AllPreds<A> {
     /// Reuse the deduplicated successor rows if dominance is already available.
     pub(crate) fn from_cfg(cfg: &CfgAnalysis<A>, alloc: A) -> Self {
-        let storage = Erased::new(alloc);
-        let (offsets, data) = block_csr(cfg.blocks, storage.handle(), |emit| {
+        let storage = alloc;
+        let (offsets, data) = block_csr(cfg.blocks, alloc::alloc::Global, |emit| {
             for b in 0..cfg.blocks {
                 let source = usize_u32(b);
                 for &target in cfg.succs(source) {
@@ -354,12 +381,12 @@ impl<A: Allocator + Copy> AllPreds<A> {
     }
 
     pub(crate) fn build(view: &View<'_>, alloc: A) -> Self {
-        let storage = Erased::new(alloc);
+        let storage = alloc;
         let (offsets, data) = distinct_edges(
             view.blocks(),
             EdgeOrder::Reverse,
             |b, emit| for_each_succ(view, b, emit),
-            storage.handle(),
+            alloc::alloc::Global,
         );
         Self { offsets: offsets.into_inner(), data: data.into_inner(), storage }
     }
@@ -423,22 +450,22 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
     }
 
     fn unsettled(alloc: A) -> Self {
-        let storage = Erased::new(alloc);
-        let grant = storage.handle();
+        let storage = alloc;
+        let grant = alloc::alloc::Global;
         let succ_off = crate::guard_filled(1, 0, grant);
         let pred_off = crate::guard_filled(1, 0, grant);
         let dom_child_off = crate::guard_filled(1, 0, grant);
         Self {
             blocks: 0,
-            rpo: Vec::new_in(alloc),
-            dom_slab: cap::Vec::new(),
+            rpo: Vec::new_in(alloc.clone()),
+            dom_slab: alloc::vec::Vec::new(),
             succ_off: succ_off.into_inner(),
-            succ_data: cap::Vec::new(),
+            succ_data: alloc::vec::Vec::new(),
             pred_off: pred_off.into_inner(),
-            pred_data: cap::Vec::new(),
-            idom: cap::Vec::new(),
+            pred_data: alloc::vec::Vec::new(),
+            idom: alloc::vec::Vec::new(),
             dom_child_off: dom_child_off.into_inner(),
-            dom_child_data: cap::Vec::new(),
+            dom_child_data: alloc::vec::Vec::new(),
             storage: alloc,
             dom_settled: false,
         }
@@ -446,12 +473,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
 
     /// Builds the forward CFG and dominator tree for `view` rooted at entry block `0`.
     pub fn build(view: &View<'_>, alloc: A) -> Self {
-        Self::forward::<false>(
-            view.blocks(),
-            0,
-            |b, emit| for_each_succ(view, b, emit),
-            alloc,
-        )
+        Self::forward::<false>(view.blocks(), 0, |b, emit| for_each_succ(view, b, emit), alloc)
     }
 
     /// Builds a CFG and dominator tree over `0..blocks` rooted at `root` from a caller-supplied
@@ -481,8 +503,9 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         if !Self::fits(blocks) {
             return Self::unsettled(alloc);
         }
-        let owner = Erased::new(alloc);
-        let (succ_off, succ_data) = distinct_edges(blocks, EdgeOrder::Forward, for_each_succ, owner.handle());
+        let owner = alloc;
+        let (succ_off, succ_data) =
+            distinct_edges(blocks, EdgeOrder::Forward, for_each_succ, alloc::alloc::Global);
         // A stateful caller can move edges between rows without changing the total.
         // Overlapping writes then leave at least one untouched sentinel in the slab.
         if CHECK_REPLAY && (!succ_off.is_sorted() || succ_data.contains(&NONE)) {
@@ -499,13 +522,13 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
     /// `a` post-dominates `b` on all paths to function exit.
     pub fn build_postdom(view: &View<'_>, alloc: A) -> Self {
         let orig_blocks = view.blocks();
-        let owner = Erased::new(alloc);
+        let owner = alloc;
         if orig_blocks == 0 {
             return Self::finish_from_succ_csr(
                 0,
                 0,
-                crate::guard_filled(1, 0, owner.handle()),
-                crate::scratch_vec(0, owner.handle()),
+                crate::guard_filled(1, 0, alloc::alloc::Global),
+                crate::scratch_vec(0, alloc::alloc::Global),
                 alloc,
             );
         }
@@ -519,7 +542,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             orig_blocks,
             EdgeOrder::ReverseWithExit,
             |b, emit| for_each_succ(view, b, emit),
-            owner.handle(),
+            alloc::alloc::Global,
         );
         Self::finish_from_succ_csr(total_nodes, virtual_exit, succ_off, succ_data, alloc)
     }
@@ -529,8 +552,8 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
     fn finish_from_succ_csr(
         blocks: usize,
         root: u32,
-        succ_off: GuardedVec<'_, u32>,
-        succ_data: GuardedVec<'_, u32>,
+        succ_off: GuardedVec<u32>,
+        succ_data: GuardedVec<u32>,
         alloc: A,
     ) -> Self {
         match Self::try_finish(blocks, root, succ_off, succ_data, alloc) {
@@ -542,13 +565,13 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
     fn try_finish(
         blocks: usize,
         root: u32,
-        succ_off: GuardedVec<'_, u32>,
-        succ_data: GuardedVec<'_, u32>,
+        succ_off: GuardedVec<u32>,
+        succ_data: GuardedVec<u32>,
         alloc: A,
     ) -> Option<Self> {
         succ_off.first()?;
-        let wave_allocator = blaze_own::Erased::new(alloc);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc;
+        let wave_alloc = alloc::alloc::Global;
         let root_ix = u32_ix(root);
 
         // Borrow the output slab until the dominator tree is resolved.
@@ -557,25 +580,31 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         let (parent, rest) = rest.split_at_mut(blocks);
         let (bucket, path) = rest.split_at_mut(blocks);
         let unseen: DomNode = DomNode { semi: NONE, label: NONE, ancestor: NONE };
-        let mut nodes = {  alloc::vec::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) };
+        let mut nodes = { alloc::vec::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) };
         let mut rpo: Vec<u32, A> = Vec::with_capacity_in(blocks, alloc);
-        let mut stack = {  alloc::vec::Vec::with_capacity(blocks) };
+        let mut stack = { alloc::vec::Vec::with_capacity(blocks) };
         if root_ix < blocks {
             *nodes.get_mut(root_ix)? = DomNode::discovered(root, 0);
             *vertex.get_mut(0)? = root;
             let mut count: usize = 1;
-            {  stack.push((root, 0)) };
+            {
+                stack.push((root, 0))
+            };
             while let Some((b, next_i)) = stack.pop() {
                 let succs = csr_slice(&succ_off, &succ_data, u32_ix(b));
                 if let Some(&s) = succs.get(next_i) {
-                    {  stack.push((b, next_i.saturating_add(1))) };
+                    {
+                        stack.push((b, next_i.saturating_add(1)))
+                    };
                     let si = u32_ix(s);
                     if si < blocks && nodes.get(si)?.semi == NONE {
                         *nodes.get_mut(si)? = DomNode::discovered(s, count);
                         *vertex.get_mut(count)? = s;
                         count += 1;
                         *parent.get_mut(si)? = b;
-                        {  stack.push((s, 0)) };
+                        {
+                            stack.push((s, 0))
+                        };
                     }
                 } else {
                     rpo.push(b);
@@ -623,7 +652,8 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                 let vi: usize = u32_ix(v);
                 let next: u32 = *idom.get(vi)?;
                 let best: u32 = DomNode::eval(&mut nodes, v, path)?;
-                *idom.get_mut(vi)? = if nodes.get(u32_ix(best))?.semi < nodes.get(vi)?.semi { best } else { p };
+                *idom.get_mut(vi)? =
+                    if nodes.get(u32_ix(best))?.semi < nodes.get(vi)?.semi { best } else { p };
                 v = next;
             }
         }
@@ -666,18 +696,24 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             set_at(dom_level, root_ix, 0);
             set_at(dom_tin, root_ix, timer);
             timer = timer.saturating_add(1);
-            {  stack.push((root, 0)) };
+            {
+                stack.push((root, 0))
+            };
             while let Some((u, next_i)) = stack.pop() {
                 let ui = u32_ix(u);
                 let children = csr_slice(&dom_child_off, &dom_child_data, ui);
                 if let Some(&c) = children.get(next_i) {
-                    {  stack.push((u, next_i.saturating_add(1))) };
+                    {
+                        stack.push((u, next_i.saturating_add(1)))
+                    };
                     let ci = u32_ix(c);
                     let u_lvl = dom_level.get(ui).copied().unwrap_or(0);
                     set_at(dom_level, ci, u_lvl.saturating_add(1));
                     set_at(dom_tin, ci, timer);
                     timer = timer.saturating_add(1);
-                    {  stack.push((c, 0)) };
+                    {
+                        stack.push((c, 0))
+                    };
                 } else {
                     set_at(dom_tout, ui, timer);
                 }
@@ -702,10 +738,11 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
 
     /// Computes loop headers, irreducibility flags, and per-block loop nesting depth in `alloc`.
     pub fn loops(&self, alloc: A) -> LoopAnalysis<A> {
-        let wave_allocator = Erased::new(alloc);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc;
+        let wave_alloc = alloc::alloc::Global;
         let mut flags = crate::guard_filled(self.blocks, 0u8, wave_alloc);
-        let mut depth = Vec::from_elem_in(0u32, self.blocks, alloc);
+        let mut depth = Vec::new_in(alloc);
+        depth.resize(self.blocks, 0u32);
 
         for &b in &self.rpo {
             let bi = u32_ix(b);
@@ -727,7 +764,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         }
 
         if self.blocks <= EXACT_LOOP_MAX_BLOCKS {
-            let mut stamp = {  alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) };
+            let mut stamp = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) };
             let mut work = { alloc::vec::Vec::new() };
             let mut cur_stamp = 0u32;
 
@@ -763,7 +800,9 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                             if let Some(d) = depth.get_mut(pi) {
                                 *d = d.saturating_add(1);
                             }
-                            {  work.push(p) };
+                            {
+                                work.push(p)
+                            };
                         }
                     }
                 }
@@ -784,7 +823,9 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                             if let Some(d) = depth.get_mut(pi) {
                                 *d = d.saturating_add(1);
                             }
-                            {  work.push(p) };
+                            {
+                                work.push(p)
+                            };
                         }
                     }
                 }
@@ -792,7 +833,8 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         } else {
             // O(V + E) RPO-interval prefix-sum fallback for mega-functions (`blocks > 4096`).
             let rpo_len = self.rpo.len();
-            let mut max_latch_rank = {  alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) };
+            let mut max_latch_rank =
+                { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) };
             for (rank, &b) in self.rpo.iter().enumerate() {
                 let rank_u32 = usize_u32(rank);
                 for &s in self.succs(b) {
@@ -806,7 +848,9 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                     }
                 }
             }
-            let mut depth_diff = {  alloc::vec::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) };
+            let mut depth_diff = {
+                alloc::vec::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1)))
+            };
             for (sr, &latch) in max_latch_rank.iter().enumerate() {
                 if latch != NONE {
                     if let Some(s) = depth_diff.get_mut(sr) {
@@ -985,7 +1029,6 @@ impl<A: Allocator> CfgAnalysis<A> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
 
     use super::{AllPreds, Block, CfgAnalysis, NONE, Ty, u32_ix, usize_u32};
     use crate::{
@@ -996,8 +1039,8 @@ mod tests {
 
     #[test]
     fn diamond_cfg_dom_tree_and_lca() {
-        let alloc = TestHeap;
-        let mut b = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let alloc = alloc::alloc::Global;
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -1081,8 +1124,8 @@ mod tests {
 
     #[test]
     fn switch_256_way_deduplicates_csr_edges() {
-        let alloc = TestHeap;
-        let mut b = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let alloc = alloc::alloc::Global;
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -1092,9 +1135,9 @@ mod tests {
 
         b.begin(entry);
         let x = b.param(Ty::I64);
-        let scratch = blaze_own::Erased::new(alloc);
-        let grant = scratch.handle();
-        let mut cases: crate::GuardedVec<'_, (u128, (Block, &[crate::Value]))> =
+        let scratch = alloc;
+        let grant = alloc::alloc::Global;
+        let mut cases: crate::GuardedVec<(u128, (Block, &[crate::Value]))> =
             crate::scratch_vec(256, grant);
         for c in 0u128..256u128 {
             let tgt = if c % 2 == 0 { even } else { odd };
@@ -1125,8 +1168,8 @@ mod tests {
 
     #[test]
     fn nested_loop_depth_and_irreducible_detection() {
-        let alloc = TestHeap;
-        let mut b = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let alloc = alloc::alloc::Global;
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -1220,20 +1263,25 @@ mod tests {
     fn inconsistent_edge_replay_is_unsettled() {
         for move_edge in [false, true] {
             let mut pass = 0;
-            let cfg = CfgAnalysis::build_from_edges(3, 0, |source, emit| {
-                if source == 0 {
-                    pass += 1;
-                    if pass == 2 && move_edge {
-                        emit(1);
+            let cfg = CfgAnalysis::build_from_edges(
+                3,
+                0,
+                |source, emit| {
+                    if source == 0 {
+                        pass += 1;
+                        if pass == 2 && move_edge {
+                            emit(1);
+                        }
                     }
-                }
-                if source == 1 {
-                    emit(0);
-                }
-                if source == 2 && pass == 1 {
-                    emit(2);
-                }
-            }, TestHeap);
+                    if source == 1 {
+                        emit(0);
+                    }
+                    if source == 2 && pass == 1 {
+                        emit(2);
+                    }
+                },
+                alloc::alloc::Global,
+            );
             assert!(!cfg.dom_settled);
         }
     }
@@ -1241,7 +1289,7 @@ mod tests {
     #[test]
     fn single_block_and_self_loop() {
         for self_edge in [false, true] {
-            let cfg: CfgAnalysis<TestHeap> = CfgAnalysis::build_from_edges(
+            let cfg: CfgAnalysis<alloc::alloc::Global> = CfgAnalysis::build_from_edges(
                 1,
                 0,
                 |u, emit| {
@@ -1249,7 +1297,7 @@ mod tests {
                         emit(u);
                     }
                 },
-                TestHeap,
+                alloc::alloc::Global,
             );
             assert_eq!(cfg.idom(0), 0);
             assert!(cfg.dominates(0, 0));
@@ -1261,7 +1309,7 @@ mod tests {
     #[test]
     fn resolve_indirect_dominator() {
         // DFS visits 0, 1, 2, 3. Vertex 3 has semi 1 but shares 2's idom.
-        let cfg: CfgAnalysis<TestHeap> = CfgAnalysis::build_from_edges(
+        let cfg: CfgAnalysis<alloc::alloc::Global> = CfgAnalysis::build_from_edges(
             4,
             0,
             |u, emit| {
@@ -1272,7 +1320,7 @@ mod tests {
                     emit(u + 2);
                 }
             },
-            TestHeap,
+            alloc::alloc::Global,
         );
         assert_eq!(cfg.idom.as_slice(), &[0, 0, 0, 0]);
         assert!(!cfg.dominates(1, 3));
@@ -1285,7 +1333,7 @@ mod tests {
         // Each join starts the next rung and jumps back to the first arm.
         // Intersecting those predecessors by climbing idoms costs the sum
         // of all rung depths, while the joins still dominate later rungs.
-        let cfg: CfgAnalysis<TestHeap> = CfgAnalysis::build_from_edges(
+        let cfg: CfgAnalysis<alloc::alloc::Global> = CfgAnalysis::build_from_edges(
             2000,
             0,
             |u, emit| {
@@ -1299,7 +1347,7 @@ mod tests {
                     emit(1);
                 }
             },
-            TestHeap,
+            alloc::alloc::Global,
         );
         assert_eq!(cfg.idom(0), 0);
         for u in 1u32..2000 {
@@ -1315,11 +1363,11 @@ mod tests {
     #[test]
     fn deep_chain_with_back_edge_uses_iterative_eval() {
         const LAST: u32 = 65_535;
-        let cfg: CfgAnalysis<TestHeap> = CfgAnalysis::build_from_edges(
+        let cfg: CfgAnalysis<alloc::alloc::Global> = CfgAnalysis::build_from_edges(
             u32_ix(LAST) + 1,
             0,
             |u, emit| emit(if u == LAST { 1 } else { u + 1 }),
-            TestHeap,
+            alloc::alloc::Global,
         );
         assert_eq!(cfg.idom(0), 0);
         for u in 1u32..=LAST {
@@ -1332,8 +1380,8 @@ mod tests {
 
     #[test]
     fn postdom_diamond_and_multi_exit() {
-        let alloc = TestHeap;
-        let mut b = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let alloc = alloc::alloc::Global;
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
@@ -1380,7 +1428,7 @@ mod tests {
         assert_eq!(pdom.lca(left.0, right.0), Some(join.0));
 
         // Multi-exit split: entry -> {ret_a, ret_b} -> virtual exit.
-        let mut b2 = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I64)]);
         b2.set_signature(sig2);
         let e2 = b2.create_block(BlockKind::Normal);
@@ -1410,7 +1458,7 @@ mod tests {
 
     #[test]
     fn lca_unequal_depths_in_branching_tree() {
-        let alloc = TestHeap;
+        let alloc = alloc::alloc::Global;
         // 0 -> {1, 2}, 1 -> 3 -> 4, 2 -> 5, 3 -> 6
         let cfg = CfgAnalysis::build_from_edges(
             7,

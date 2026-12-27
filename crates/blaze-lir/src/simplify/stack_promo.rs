@@ -13,8 +13,8 @@ use core::alloc::Allocator;
 use super::{
     SimplifyError,
     dce::{
-        Item, NONE, clear_code_columns, constant_of, copy_remapped_checked, each,
-        for_each_use, scratch_owners, push_iconst_at, push_inst_at,
+        Item, NONE, clear_code_columns, constant_of, copy_remapped_checked, each, for_each_use,
+        push_iconst_at, push_inst_at, scratch_owners,
     },
     escape::AllocRole,
     to_idx, to_u32,
@@ -103,7 +103,8 @@ fn matching_free(view: &View<'_>, args: &[u32], ptr_arg: usize, edits: &[Edit]) 
     if !sized_free {
         return (args.len() == 1).then_some(base);
     }
-    if ptr_arg == 0 && args.len() == 3
+    if ptr_arg == 0
+        && args.len() == 3
         && layout_word(view, *args.get(1)?) == Some(u128::from(size))
         && layout_word(view, *args.get(2)?) == Some(1u128 << align)
     {
@@ -126,7 +127,7 @@ fn analyze<A: Allocator + Copy>(
     cfg: &CfgAnalysis<A>,
     edits: &[Edit],
     refused: &mut [Refusal],
-    scratch: blaze_own::Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Option<()> {
     // Every block on a cycle lies in the RPO interval of a retreating
     // edge. Overestimate those intervals even for irreducible control flow.
@@ -144,18 +145,24 @@ fn analyze<A: Allocator + Copy>(
         let owner = scratch_owners(view, scratch);
         for inst in 0..view.len() {
             let current = *owner.get(inst)?;
-            let repeated_free = *cyclic.get(to_idx(current))? && matches!(edits.get(inst)?, Edit::Free(_));
+            let repeated_free =
+                *cyclic.get(to_idx(current))? && matches!(edits.get(inst)?, Edit::Free(_));
             let mut complete = true;
             for_each_use(view, inst, |v| {
-                let Some((&source, reason)) = owner.get(to_idx(v)).zip(refused.get_mut(to_idx(v))) else {
+                let Some((&source, reason)) = owner.get(to_idx(v)).zip(refused.get_mut(to_idx(v)))
+                else {
                     complete = false;
                     return;
                 };
-                if source != current && (cyclic.get(to_idx(source)).copied().unwrap_or(true) || repeated_free) {
+                if source != current
+                    && (cyclic.get(to_idx(source)).copied().unwrap_or(true) || repeated_free)
+                {
                     *reason = Refusal::Loop;
                 }
             });
-            if !complete { return None; }
+            if !complete {
+                return None;
+            }
         }
     }
     // Verification skips dominance checks in unreachable blocks. Treat any
@@ -172,7 +179,9 @@ fn analyze<A: Allocator + Copy>(
                         complete = false;
                     }
                 });
-                if !complete { return None; }
+                if !complete {
+                    return None;
+                }
             }
         }
     }
@@ -205,7 +214,9 @@ fn analyze<A: Allocator + Copy>(
                     let a = operands.value().index();
                     let b = operands.value().index();
                     let null_check = |p: usize, q: usize| {
-                        if !matches!(edits.get(p), Some(Edit::Slot { .. })) || view.op(q) != Op::Null {
+                        if !matches!(edits.get(p), Some(Edit::Slot { .. }))
+                            || view.op(q) != Op::Null
+                        {
                             return false;
                         }
                         // A slot always succeeds. Preserve observable OOM
@@ -213,9 +224,10 @@ fn analyze<A: Allocator + Copy>(
                         let mut call = view.operands(p);
                         let _ = call.reference();
                         let sig = view.sig(call.sig());
-                        sig.rets.first().and_then(|ret| view.facts(ret)).is_some_and(|facts| {
-                            facts.bits & ParamFactsRec::NONNULL != 0
-                        })
+                        sig.rets
+                            .first()
+                            .and_then(|ret| view.facts(ret))
+                            .is_some_and(|facts| facts.bits & ParamFactsRec::NONNULL != 0)
                     };
                     if !matches!(cond, IntCond::Eq | IntCond::Ne)
                         || !(null_check(a, b) || null_check(b, a))
@@ -224,7 +236,8 @@ fn analyze<A: Allocator + Copy>(
                         reject(to_u32(b), Refusal::Escape);
                     }
                 }
-                Op::Call if reason == Refusal::None && matches!(edits.get(inst)?, Edit::Free(_)) => {}
+                Op::Call
+                    if reason == Refusal::None && matches!(edits.get(inst)?, Edit::Free(_)) => {}
                 Op::Jump | Op::Br | Op::Switch => {
                     // The condition/scrutinee is an integer. Only edge arguments
                     // can carry pointers.
@@ -233,7 +246,9 @@ fn analyze<A: Allocator + Copy>(
                         if let Item::Edge(edge) = item {
                             if let Some((start, count)) = edge.args {
                                 let first = view.block(Block(edge.block)).start;
-                                let Some(args) = view.extra.get(start..).and_then(|tail| tail.get(..count)) else {
+                                let Some(args) =
+                                    view.extra.get(start..).and_then(|tail| tail.get(..count))
+                                else {
                                     complete = false;
                                     return;
                                 };
@@ -241,7 +256,9 @@ fn analyze<A: Allocator + Copy>(
                                     let why = if on_cycle {
                                         Refusal::Loop
                                     } else {
-                                        let Some(&why) = first.checked_add(k).and_then(|i| refused.get(i)) else {
+                                        let Some(&why) =
+                                            first.checked_add(k).and_then(|i| refused.get(i))
+                                        else {
                                             complete = false;
                                             return;
                                         };
@@ -260,36 +277,164 @@ fn analyze<A: Allocator + Copy>(
                 // LIR disallows pointer bitcasts. Exposure, address observations,
                 // indirect and opaque calls (even pure calls may return aliases),
                 // volatile accesses and all unsupported uses disqualify a root.
-                Op::Param | Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst
-                | Op::Null | Op::Uninit | Op::Add | Op::Sub | Op::Mul | Op::Neg | Op::Udiv | Op::Sdiv
-                | Op::Urem | Op::Srem | Op::And | Op::Or | Op::Xor | Op::Not | Op::Shl | Op::Lshr
-                | Op::Ashr | Op::Rotl | Op::Rotr | Op::Umulhi | Op::Smulhi | Op::UaddSat | Op::SaddSat
-                | Op::UsubSat | Op::SsubSat | Op::Umin | Op::Umax | Op::Smin | Op::Smax
-                | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-                | Op::UmulOverflow | Op::SmulOverflow | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap
-                | Op::Bitrev | Op::Fcmp | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext | Op::Fptrunc
-                | Op::FptoUi | Op::FptoSi | Op::UitoFp | Op::SitoFp | Op::Bitcast | Op::Fadd | Op::Fsub
-                | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum | Op::Fminimum
-                | Op::Fmaximum | Op::Fcopysign | Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil
-                | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd | Op::Assume
-                | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::PtrWithAddr | Op::FuncAddr
-                | Op::DataAddr | Op::TlsAddr | Op::SlotAddr | Op::SlotLive | Op::SlotDead | Op::Load
-                | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp | Op::AtomicLoad
-                | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::Splat | Op::Extract
-                | Op::Insert | Op::Shuffle | Op::Swizzle | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd
-                | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin
-                | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax
-                | Op::Bitmask | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::Call
-                | Op::CallIndirect | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress
-                | Op::ReturnAddress | Op::StackPointer | Op::Return | Op::Unreachable | Op::Trap
-                | Op::Resume | Op::Invoke | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect
-                | Op::AsmBr | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast | Op::GpuBarrier
-                | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv | Op::TexSample
-                | Op::RayQuery | Op::DynAlloca | Op::StackSave | Op::StackRestore => {
+                Op::Param
+                | Op::Iconst
+                | Op::IconstWide
+                | Op::Fconst
+                | Op::FconstWide
+                | Op::Vconst
+                | Op::Null
+                | Op::Uninit
+                | Op::Add
+                | Op::Sub
+                | Op::Mul
+                | Op::Neg
+                | Op::Udiv
+                | Op::Sdiv
+                | Op::Urem
+                | Op::Srem
+                | Op::And
+                | Op::Or
+                | Op::Xor
+                | Op::Not
+                | Op::Shl
+                | Op::Lshr
+                | Op::Ashr
+                | Op::Rotl
+                | Op::Rotr
+                | Op::Umulhi
+                | Op::Smulhi
+                | Op::UaddSat
+                | Op::SaddSat
+                | Op::UsubSat
+                | Op::SsubSat
+                | Op::Umin
+                | Op::Umax
+                | Op::Smin
+                | Op::Smax
+                | Op::UaddOverflow
+                | Op::SaddOverflow
+                | Op::UsubOverflow
+                | Op::SsubOverflow
+                | Op::UmulOverflow
+                | Op::SmulOverflow
+                | Op::Clz
+                | Op::Ctz
+                | Op::Popcnt
+                | Op::Bswap
+                | Op::Bitrev
+                | Op::Fcmp
+                | Op::Zext
+                | Op::Sext
+                | Op::Trunc
+                | Op::Fpext
+                | Op::Fptrunc
+                | Op::FptoUi
+                | Op::FptoSi
+                | Op::UitoFp
+                | Op::SitoFp
+                | Op::Bitcast
+                | Op::Fadd
+                | Op::Fsub
+                | Op::Fmul
+                | Op::Fdiv
+                | Op::Frem
+                | Op::FminNum
+                | Op::FmaxNum
+                | Op::Fminimum
+                | Op::Fmaximum
+                | Op::Fcopysign
+                | Op::Fneg
+                | Op::Fabs
+                | Op::Sqrt
+                | Op::Floor
+                | Op::Ceil
+                | Op::Ftrunc
+                | Op::Nearest
+                | Op::Fround
+                | Op::Fma
+                | Op::Fmuladd
+                | Op::Assume
+                | Op::PtrAddr
+                | Op::Expose
+                | Op::FromExposed
+                | Op::PtrWithAddr
+                | Op::FuncAddr
+                | Op::DataAddr
+                | Op::TlsAddr
+                | Op::SlotAddr
+                | Op::SlotLive
+                | Op::SlotDead
+                | Op::Load
+                | Op::Store
+                | Op::Memcpy
+                | Op::Memmove
+                | Op::Memset
+                | Op::Memcmp
+                | Op::AtomicLoad
+                | Op::AtomicStore
+                | Op::AtomicRmw
+                | Op::Cmpxchg
+                | Op::Fence
+                | Op::Splat
+                | Op::Extract
+                | Op::Insert
+                | Op::Shuffle
+                | Op::Swizzle
+                | Op::ReduceAdd
+                | Op::ReduceMul
+                | Op::ReduceAnd
+                | Op::ReduceOr
+                | Op::ReduceXor
+                | Op::ReduceUmin
+                | Op::ReduceUmax
+                | Op::ReduceSmin
+                | Op::ReduceSmax
+                | Op::ReduceFadd
+                | Op::ReduceFmul
+                | Op::ReduceFmin
+                | Op::ReduceFmax
+                | Op::Bitmask
+                | Op::MaskedLoad
+                | Op::MaskedStore
+                | Op::Gather
+                | Op::Scatter
+                | Op::Call
+                | Op::CallIndirect
+                | Op::TargetIntrinsic
+                | Op::Asm
+                | Op::Project
+                | Op::FrameAddress
+                | Op::ReturnAddress
+                | Op::StackPointer
+                | Op::Return
+                | Op::Unreachable
+                | Op::Trap
+                | Op::Resume
+                | Op::Invoke
+                | Op::InvokeIndirect
+                | Op::TailCall
+                | Op::TailCallIndirect
+                | Op::AsmBr
+                | Op::Suspend
+                | Op::Cancelled
+                | Op::AddrSpaceCast
+                | Op::GpuBarrier
+                | Op::SubgroupOp
+                | Op::GpuBuiltin
+                | Op::GpuDiscard
+                | Op::GpuDeriv
+                | Op::TexSample
+                | Op::RayQuery
+                | Op::DynAlloca
+                | Op::StackSave
+                | Op::StackRestore => {
                     for_each_use(view, inst, |v| reject(v, Refusal::Escape));
                 }
             }
-            if !complete { return None; }
+            if !complete {
+                return None;
+            }
         }
     }
     Some(())
@@ -302,12 +447,11 @@ pub fn stack_promo<A: Allocator + Copy>(
     classify: impl Fn(u32, usize) -> StackAllocRole,
     alloc: A,
 ) -> Result<StackPromoOutput<A>, SimplifyError> {
-    let invalid = |inst| SimplifyError::Refused {
-        inst, what: "stack promotion index outside its column",
-    };
+    let invalid =
+        |inst| SimplifyError::Refused { inst, what: "stack promotion index outside its column" };
     let mut stats = StackPromoStats::default();
-    let allocator = blaze_own::Erased::new(alloc);
-    let scratch = allocator.handle();
+    let allocator = alloc;
+    let scratch = alloc::alloc::Global;
     let mut edits = super::scratch_filled(view.len(), Edit::Keep, scratch);
     for (inst, slot) in edits.iter_mut().enumerate() {
         if view.op(inst) != Op::Call {
@@ -353,14 +497,18 @@ pub fn stack_promo<A: Allocator + Copy>(
     // Definitions can follow their uses in layout order. Resolve frees only
     // after all candidates have been collected.
     for inst in 0..view.len() {
-        if view.op(inst) != Op::Call || !Ty(*view.tys.get(inst).ok_or_else(|| invalid(inst))?).is_none() {
+        if view.op(inst) != Op::Call
+            || !Ty(*view.tys.get(inst).ok_or_else(|| invalid(inst))?).is_none()
+        {
             continue;
         }
         let mut operands = view.operands(inst);
         let callee = operands.reference().0;
         let sig = view.sig(operands.sig());
         let args = operands.values().0;
-        if let StackAllocRole::Ordinary(AllocRole::Dealloc { ptr_arg }) = classify(callee, args.len()) {
+        if let StackAllocRole::Ordinary(AllocRole::Dealloc { ptr_arg }) =
+            classify(callee, args.len())
+        {
             if sig.bits != 0 || sig.params.iter().any(|p| p.kind != ParamKind::Value.to_byte()) {
                 continue;
             }
@@ -396,22 +544,24 @@ pub fn stack_promo<A: Allocator + Copy>(
     let mut values = super::scratch_filled(view.len(), NONE, scratch);
     let mut next = 0u32;
     for (inst, edit) in edits.iter_mut().enumerate() {
-        let width = match *edit {
-            Edit::Slot { zeroed, .. } if refused.get(inst) == Some(&Refusal::None) => {
-                if zeroed { 4 } else { 1 }
-            }
-            Edit::Free(base) if refused.get(to_idx(base)) == Some(&Refusal::None) => {
-                stats.deallocs_elided += 1;
-                continue;
-            }
-            Edit::Keep | Edit::Slot { .. } | Edit::Free(_) => {
-                *edit = Edit::Keep;
-                1
-            }
-        };
+        let width =
+            match *edit {
+                Edit::Slot { zeroed, .. } if refused.get(inst) == Some(&Refusal::None) => {
+                    if zeroed { 4 } else { 1 }
+                }
+                Edit::Free(base) if refused.get(to_idx(base)) == Some(&Refusal::None) => {
+                    stats.deallocs_elided += 1;
+                    continue;
+                }
+                Edit::Keep | Edit::Slot { .. } | Edit::Free(_) => {
+                    *edit = Edit::Keep;
+                    1
+                }
+            };
         *values.get_mut(inst).ok_or_else(|| invalid(inst))? = next;
         next = next.checked_add(width).ok_or(SimplifyError::Refused {
-            inst, what: "too many values after stack promotion",
+            inst,
+            what: "too many values after stack promotion",
         })?;
     }
     let mut func = view.to_func_in(alloc);
@@ -427,9 +577,15 @@ pub fn stack_promo<A: Allocator + Copy>(
                 Edit::Free(_) => {}
                 Edit::Slot { size, align, zeroed, .. } => {
                     let slot = to_u32(func.slots.len());
-                    func.slots.push(SlotRec { size, align, kind: SlotKind::Temp.to_byte(), pad: [0; 2] });
+                    func.slots.push(SlotRec {
+                        size,
+                        align,
+                        kind: SlotKind::Temp.to_byte(),
+                        pad: [0; 2],
+                    });
                     let loc = *view.locs.get(inst).ok_or_else(|| invalid(inst))?;
-                    let ptr = push_inst_at(&mut func, Op::SlotAddr, Flags::NONE, Ty::PTR, slot, 0, loc);
+                    let ptr =
+                        push_inst_at(&mut func, Op::SlotAddr, Flags::NONE, Ty::PTR, slot, 0, loc);
                     if zeroed {
                         let bits = view.head.ptr_bits;
                         let byte = push_iconst_at(bits, &mut func, Ty::I8, 0, loc);
@@ -451,15 +607,14 @@ pub fn stack_promo<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::{TestHeap, heap};
 
     use super::{StackAllocRole, stack_promo};
     use crate::{
-        simplify::sound_tests::{must_ok, must_some},
         BlockKind, Builder, Flags, Func, IntCond, Op, Ty, View,
         builder::{MemAttrs, Param, Variadic},
         func::{Conv, ParamFactsRec, RefId, RefKind},
         interp::{self, CalleeProvider, EvalMem, EvalOutcome, SimVal},
+        simplify::sound_tests::{must_ok, must_some},
         simplify::{escape::AllocRole, sroa},
         verify,
     };
@@ -469,8 +624,8 @@ mod tests {
     const ALLOC_ARGS: [Param; 3] = [WORD, WORD, PTR];
     const FREE_ARGS: [Param; 3] = [PTR, WORD, WORD];
 
-    fn builder(args: &[Param], results: &[Param]) -> Builder<TestHeap> {
-        let mut b = Builder::new_in(64, TestHeap);
+    fn builder(args: &[Param], results: &[Param]) -> Builder<alloc::alloc::Global> {
+        let mut b = Builder::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, args, results);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -482,8 +637,8 @@ mod tests {
     // Each executed caller releases its only loan before taking another one, so release
     // needs no bookkeeping and only the caller's return value is observable.
     struct Pool {
-        allocate: Func<TestHeap>,
-        release: Func<TestHeap>,
+        allocate: Func<alloc::alloc::Global>,
+        release: Func<alloc::alloc::Global>,
     }
 
     impl Pool {
@@ -507,8 +662,8 @@ mod tests {
         }
 
         fn run(&self, view: View<'_>, input: u128) -> EvalOutcome {
-            must_ok(verify::verify_in(view, TestHeap));
-            let alloc = heap().alloc();
+            must_ok(verify::verify_in(view, alloc::alloc::Global));
+            let alloc = alloc::alloc::Global;
             let mut mem = EvalMem::new();
             let id = mem.alloc_bytes(&[0xa5; 32], false, 4, alloc);
             let args = [SimVal::Ptr { alloc: id.0, offset: 0 }, SimVal::Scalar(input)];
@@ -518,7 +673,9 @@ mod tests {
 
     impl CalleeProvider for Pool {
         fn lookup_callee_from(&self, caller: View<'_>, id: RefId) -> Option<View<'_>> {
-            [self.allocate.view(), self.release.view()].get(super::to_idx(caller.reference(id).place)).copied()
+            [self.allocate.view(), self.release.view()]
+                .get(super::to_idx(caller.reference(id).place))
+                .copied()
         }
     }
 
@@ -541,7 +698,7 @@ mod tests {
         PerIteration,
     }
 
-    fn program(case: Case) -> Func<TestHeap> {
+    fn program(case: Case) -> Func<alloc::alloc::Global> {
         let mut b = builder(&[PTR, WORD], &[if case == Case::Return { PTR } else { WORD }]);
         let cell = b.param(Ty::PTR);
         let input = b.param(Ty::I64);
@@ -685,7 +842,8 @@ mod tests {
     fn differential(case: Case, examples: &[(u128, u128)]) {
         let input = program(case);
         let view = input.view();
-        let out = must_ok(stack_promo(view, |id, _| classify(view, case, id), TestHeap));
+        let out =
+            must_ok(stack_promo(view, |id, _| classify(view, case, id), alloc::alloc::Global));
         assert_eq!(out.stats.candidates, 1);
         assert_eq!(out.stats.promoted, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
@@ -697,7 +855,7 @@ mod tests {
         if case == Case::Zeroed {
             assert!((0..promoted.len()).any(|i| promoted.op(i) == Op::Memset));
         }
-        let scalar = must_ok(sroa::scalar_replace(promoted, TestHeap));
+        let scalar = must_ok(sroa::scalar_replace(promoted, alloc::alloc::Global));
         let pool = Pool::new(case == Case::Zeroed);
         for &(arg, expected) in examples {
             let before = pool.run(view, arg);
@@ -710,7 +868,8 @@ mod tests {
     fn refused(case: Case) {
         let input = program(case);
         let view = input.view();
-        let out = must_ok(stack_promo(view, |id, _| classify(view, case, id), TestHeap));
+        let out =
+            must_ok(stack_promo(view, |id, _| classify(view, case, id), alloc::alloc::Global));
         assert_eq!(out.stats.candidates, 1, "{case:?}");
         assert_eq!(out.stats.promoted, 0, "{case:?}");
         assert_eq!(out.stats.deallocs_elided, 0);
@@ -722,7 +881,7 @@ mod tests {
             assert_eq!(out.stats.refused_escape, 1);
         }
         let after = out.func.view();
-        must_ok(verify::verify_in(after, TestHeap));
+        must_ok(verify::verify_in(after, alloc::alloc::Global));
         assert!(after.slots.is_empty());
         assert!((0..after.len()).any(|i| {
             after.op(i) == Op::Call && after.reference(after.operands(i).reference()).place == 0
@@ -762,11 +921,15 @@ mod tests {
         b.ret(&[word]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        let out = must_ok(stack_promo(view, |id, _| classify(view, Case::Zeroed, id), TestHeap));
+        let out = must_ok(stack_promo(
+            view,
+            |id, _| classify(view, Case::Zeroed, id),
+            alloc::alloc::Global,
+        ));
         assert_eq!(out.stats.promoted, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
         let after = out.func.view();
-        must_ok(verify::verify_in(after, TestHeap));
+        must_ok(verify::verify_in(after, alloc::alloc::Global));
         let block = after.block(crate::Block(1));
         let mut calls = block.clone().filter(|&i| after.op(i) == Op::Call);
         let mut call = after.operands(must_some(calls.next()));
@@ -804,8 +967,13 @@ mod tests {
     #[test]
     fn layout_must_be_constant_bounded_and_aligned() {
         for (size, alignment) in [
-            (Some(257), 8), (Some(32), 32), (None, 8), (Some(u128::from(u64::MAX)), 8),
-            (Some(0), 8), (Some(32), 0), (Some(32), 3),
+            (Some(257), 8),
+            (Some(32), 32),
+            (None, 8),
+            (Some(u128::from(u64::MAX)), 8),
+            (Some(0), 8),
+            (Some(32), 0),
+            (Some(32), 3),
         ] {
             refused(Case::Layout(size, alignment));
         }
@@ -846,7 +1014,8 @@ mod tests {
                 AllocRole::Dealloc { ptr_arg: 0 }
             }
         };
-        let out = must_ok(crate::escape::promote_heap_to_stack(view, classify, TestHeap));
+        let out =
+            must_ok(crate::escape::promote_heap_to_stack(view, classify, alloc::alloc::Global));
         if !nonnull {
             assert_eq!(out.stats.promoted_to_stack, 0);
             assert_eq!(out.stats.deallocs_elided, 0);
@@ -855,11 +1024,15 @@ mod tests {
         }
         assert_eq!(out.stats.promoted_to_stack, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
-        must_ok(verify::verify_in(out.func.view(), TestHeap));
-        let alloc = heap().alloc();
+        must_ok(verify::verify_in(out.func.view(), alloc::alloc::Global));
+        let alloc = alloc::alloc::Global;
         let mut mem = EvalMem::new();
         let result = interp::eval(
-            out.func.view(), &[SimVal::Scalar(73)], &mut mem, &interp::NoCallees, alloc,
+            out.func.view(),
+            &[SimVal::Scalar(73)],
+            &mut mem,
+            &interp::NoCallees,
+            alloc,
         );
         assert_eq!(result.outcome, EvalOutcome::Returned([73, 0], 1));
     }
@@ -878,7 +1051,7 @@ mod tests {
             let out = must_ok(crate::simplify::escape::promote_heap_to_stack(
                 view,
                 |id| role(view, id),
-                TestHeap,
+                alloc::alloc::Global,
             ));
             assert_eq!(out.stats.promoted_to_stack, expected);
             assert_eq!(out.stats.deallocs_elided, expected);

@@ -64,23 +64,23 @@ pub fn target_cfg<'b>(
 /// Builds a [`blaze_unit_graph::TargetDesc`] for `triple` from `view`, folding in
 /// [`target_extra_cfgs`] (deduplicated and sorted by `TargetDesc::new`). Returns `None` when
 /// `view` was not cut for `triple`.
-pub fn target_desc<'a>(
-    view: &ToolchainView<'_>,
-    triple: &str,
-    alloc: blaze_own::Alloc<'a>,
-) -> Option<blaze_unit_graph::TargetDesc<'a>> {
+pub fn target_desc(view: &ToolchainView<'_>, triple: &str) -> Option<blaze_unit_graph::TargetDesc> {
     let atoms = target_cfg(view, triple)?;
     let cfg = atoms.map(|(name, value)| match value {
-        Some(value) => blaze_unit_graph::CfgAtom::pair(name, value, alloc),
-        None => blaze_unit_graph::CfgAtom::flag(name, alloc),
+        Some(value) => blaze_unit_graph::CfgAtom::pair(name, value),
+        None => blaze_unit_graph::CfgAtom::flag(name),
     });
-    Some(blaze_unit_graph::TargetDesc::new(triple, cfg, alloc))
+    Some(blaze_unit_graph::TargetDesc::new(triple, cfg))
 }
 
 /// The toolchain's library units for `triple` on one side (`for_host`: what build scripts and
 /// proc macros are given), found by their crates' roles; `None` when the manifest has no graph
 /// for the triple or lacks one of the four.
-pub fn sysroot(view: &ToolchainView<'_>, triple: &str, for_host: bool) -> Option<blaze_unit_graph::Sysroot> {
+pub fn sysroot(
+    view: &ToolchainView<'_>,
+    triple: &str,
+    for_host: bool,
+) -> Option<blaze_unit_graph::Sysroot> {
     match find_sysroot(view, view.units(triple)?, for_host) {
         Ok(units) => Some(units),
         Err(_missing_role) => None,
@@ -118,7 +118,11 @@ fn find_sysroot<'b>(
 
 /// The toolchain's `test` library unit (`library/test`, `Role::Library`, `lib == "test"`) for
 /// `triple` on one side, if the manifest holds one.
-pub fn test_unit(view: &ToolchainView<'_>, triple: &str, for_host: bool) -> Option<blaze_unit_graph::ToolchainUnit> {
+pub fn test_unit(
+    view: &ToolchainView<'_>,
+    triple: &str,
+    for_host: bool,
+) -> Option<blaze_unit_graph::ToolchainUnit> {
     for (at, unit) in (0..u32::MAX).zip(view.units(triple)?) {
         if unit.kind != UnitKind::Lib || unit.for_host != for_host {
             continue;
@@ -133,16 +137,17 @@ pub fn test_unit(view: &ToolchainView<'_>, triple: &str, for_host: bool) -> Opti
 
 /// 32 bytes as 64 lower-case hex digits, on the stack.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Hex(blaze_own::TextHead<64>);
+pub struct Hex([u8; 64]);
 
 impl Hex {
     pub fn of(bytes: &[u8; 32]) -> Hex {
         let mut digits = [0; 64];
-        Hex(blaze_own::TextHead::of(const_hex::encode_to_str(bytes, &mut digits).expect("exact hex output buffer")))
+        const_hex::encode_to_str(bytes, &mut digits).expect("exact hex output buffer");
+        Hex(digits)
     }
 
     pub fn as_str(&self) -> &str {
-        self.0.kept()
+        core::str::from_utf8(&self.0).expect("hex digits are ASCII")
     }
 }
 

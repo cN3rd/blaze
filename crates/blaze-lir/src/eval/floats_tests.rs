@@ -3,13 +3,13 @@
 //! harness uses. Each expectation is from LIR's own semantics (docs/plan/design/lir.md and
 //! the operation's doc in op.rs), quoted at the test, and IEEE 754 binary64.
 
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
 use super::{Outcome, Val, agree, run_in};
 use crate::tests::{must_ok_msg, must_some_msg};
 use crate::{
     builder::{Builder, Full, Param, Variadic},
-    flags::{FloatCond, Flags},
+    flags::{Flags, FloatCond},
     func::{BlockKind, Conv, Func},
     op::Op,
     ty::Ty,
@@ -20,8 +20,8 @@ const NAN: u128 = 0x7FF8_0000_0000_0000;
 const ONE: u128 = 0x3FF0_0000_0000_0000;
 
 /// A builder of a function taking nothing and returning `rets`, its entry block begun.
-fn start(rets: &[Ty]) -> Builder<TestHeap, Full> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn start(rets: &[Ty]) -> Builder<alloc::alloc::Global, Full> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let rets: Vec<Param> = rets.iter().map(|&it| Param::of(it)).collect();
     let sig = b.sig(Conv::C, Variadic::No, &[], &rets);
     b.set_signature(sig);
@@ -30,8 +30,8 @@ fn start(rets: &[Ty]) -> Builder<TestHeap, Full> {
     b
 }
 
-fn ran(f: &Func<TestHeap>) -> Outcome<TestHeap> {
-    must_ok_msg(run_in(f.view(), &[], FUEL, TestHeap), "the evaluator runs it")
+fn ran(f: &Func<alloc::alloc::Global>) -> Outcome<alloc::alloc::Global> {
+    must_ok_msg(run_in(f.view(), &[], FUEL, alloc::alloc::Global), "the evaluator runs it")
 }
 
 /// `0.1 + 0.2` in binary64 is the double just above 0.3, bits 0x3FD3333333333334, rounded to
@@ -46,7 +46,12 @@ fn f64_addition_rounds_as_ieee_754() {
     let sum = b.binary(Op::Fadd, Flags::NONE, a, c);
     b.ret(&[sum]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    assert_eq!(ran(&f), Outcome::<TestHeap>::Returned([Val::Int(0x3FD3_3333_3333_3334)].to_vec_in(TestHeap)));
+    assert_eq!(
+        ran(&f),
+        Outcome::<alloc::alloc::Global>::Returned(
+            [Val::Int(0x3FD3_3333_3333_3334)].to_vec_in(alloc::alloc::Global)
+        )
+    );
 }
 
 /// `fcmp` with a NaN: an unordered condition holds (`uno NaN, 1.0` is 1, `une NaN, NaN` is 1)
@@ -61,7 +66,12 @@ fn comparisons_with_nan_are_unordered() {
     let une = b.fcmp(FloatCond::Une, nan, nan);
     b.ret(&[uno, oeq, une]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    assert_eq!(ran(&f), Outcome::<TestHeap>::Returned([Val::Int(1), Val::Int(0), Val::Int(1)].to_vec_in(TestHeap)));
+    assert_eq!(
+        ran(&f),
+        Outcome::<alloc::alloc::Global>::Returned(
+            [Val::Int(1), Val::Int(0), Val::Int(1)].to_vec_in(alloc::alloc::Global)
+        )
+    );
 }
 
 /// `fptosi`/`fptoui`: "Saturates (Rust's `as`), unless `in_range` (`to_int_unchecked`). NaN is
@@ -82,7 +92,7 @@ fn float_to_integer_saturates_and_nan_is_zero() {
     b.ret(&[a, c, d, e]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let want = [Val::Int(0x7FFF_FFFF), Val::Int(0), Val::Int(0), Val::Int(255)].to_vec();
-    assert_eq!(ran(&f), Outcome::<TestHeap>::Returned(want));
+    assert_eq!(ran(&f), Outcome::<alloc::alloc::Global>::Returned(want));
 }
 
 #[test]
@@ -96,7 +106,7 @@ fn fmin_num_takes_the_number_and_orders_signed_zeros() {
     b.ret(&[number, min, max]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let want = [Val::Int(ONE), Val::Int(1 << 63), Val::Int(0)].to_vec();
-    assert_eq!(ran(&f), Outcome::<TestHeap>::Returned(want));
+    assert_eq!(ran(&f), Outcome::<alloc::alloc::Global>::Returned(want));
 }
 
 #[test]

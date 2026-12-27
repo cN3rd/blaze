@@ -2,12 +2,9 @@
 //! names need"): [`TextualEntry`] and [`ModuleFile`]; the crate root
 //! ([`crate::CrateRootBuilder`]) and [`crate::MacroDef`] are in their own modules.
 
-
+use alloc::vec::Vec;
 use blaze_format::{FormatError, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::Alloc;
-
-use crate::scratch::ScratchVec;
 
 use crate::column::{
     Column, RecordBytes, Strings, Text, check_increasing, check_text, finish_with, index_of,
@@ -34,47 +31,52 @@ blaze_format::record! {
 }
 
 type TextualEntryRootOffsets = crate::RecordOffsets<
-    TextualEntryRoot, { blaze_format::declared::Reflected::<TextualEntryRoot>::COUNT },
+    TextualEntryRoot,
+    { blaze_format::declared::Reflected::<TextualEntryRoot>::COUNT },
 >;
 
 /// The writer of a module's [`TextualEntry`]: the `macro_rules!` scope at the module's `mod`
 /// line, with the macros of earlier `#[macro_use]` siblings, in textual order. The order is the
 /// source's, so it fixes the bytes; a later definition of a name shadows an earlier one.
-pub struct TextualEntry<'a> {
+pub struct TextualEntry {
     module: ItemKey,
-    rows: ScratchVec<'a, MacroRow>,
-    staging: Strings<'a>,
-    alloc: Alloc<'a>,
+    rows: Vec<MacroRow>,
+    staging: Strings,
 }
 
-impl<'a> TextualEntry<'a> {
-    pub fn new_in(module: ItemKey, alloc: Alloc<'a>) -> TextualEntry<'a> {
-        TextualEntry { module, rows: ScratchVec::new_in(alloc), staging: Strings::new_in(alloc), alloc }
+impl TextualEntry {
+    pub fn new(module: ItemKey) -> TextualEntry {
+        TextualEntry { module, rows: Vec::new(), staging: Strings::new() }
     }
 
     /// The next `macro_rules!` in textual order: its name and its [`crate::MacroDef`]'s item.
     pub fn push(&mut self, name: &str, def: ItemKey) -> Result<(), BuildError> {
         let name = self.staging.push(name, "TextualEntry strings")?;
-        { 
+        {
             self.rows.push(MacroRow { name, def: def.0 });
         }
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<RecordBytes<'a>, BuildError> {
-        let mut strings = Strings::new_in(self.alloc);
+    pub fn finish(mut self) -> Result<RecordBytes, BuildError> {
+        let mut strings = Strings::new();
         for row in self.rows.iter_mut() {
             row.name = strings.moved(&self.staging, row.name, "TextualEntry strings")?;
         }
-        let mut out =
-            Writer::new(WriterOpts { schema: <TextualEntryRoot as blaze_format::Record>::SCHEMA, alloc: self.alloc, capacity: None });
+        let mut out = Writer::new(WriterOpts {
+            schema: <TextualEntryRoot as blaze_format::Record>::SCHEMA,
+            alloc: blaze_format::Own,
+            capacity: None,
+        });
         let text = Column::push(&mut out, strings.bytes());
         let macros = Column::push(&mut out, &self.rows);
-        finish_with(out, "TextualEntry", |at| Ok(TextualEntryRoot {
-            module: self.module.0,
-            macros: macros.try_slice(at, const { TextualEntryRootOffsets::field("macros") })?,
-            strings: text.try_slice(at, const { TextualEntryRootOffsets::field("strings") })?,
-        }))
+        finish_with(out, "TextualEntry", |at| {
+            Ok(TextualEntryRoot {
+                module: self.module.0,
+                macros: macros.try_slice(at, const { TextualEntryRootOffsets::field("macros") })?,
+                strings: text.try_slice(at, const { TextualEntryRootOffsets::field("strings") })?,
+            })
+        })
     }
 }
 
@@ -131,68 +133,72 @@ blaze_format::record! {
 }
 
 type ModuleFileRootOffsets = crate::RecordOffsets<
-    ModuleFileRoot, { blaze_format::declared::Reflected::<ModuleFileRoot>::COUNT },
+    ModuleFileRoot,
+    { blaze_format::declared::Reflected::<ModuleFileRoot>::COUNT },
 >;
 
 /// The writer of a module's [`ModuleFile`]: which file holds its items, and the candidate paths
 /// read and found absent (`foo.rs` against `foo/mod.rs`), so a file added at one of them moves
 /// the record's read list.
-pub struct ModuleFile<'a> {
+pub struct ModuleFile {
     module: ItemKey,
     file: ContentId,
     path: Text,
     inline: Option<ItemIndex>,
-    absent: ScratchVec<'a, Text>,
-    staging: Strings<'a>,
-    alloc: Alloc<'a>,
+    absent: Vec<Text>,
+    staging: Strings,
 }
 
-impl<'a> ModuleFile<'a> {
+impl ModuleFile {
     /// The module `module` is in the file of content `file` at `path`, relative to the crate's
     /// root directory with `/` between its parts (rule 25: never absolute). `inline` is the
     /// `mod name { .. }` item of that file the module is, `None` for the whole file.
-    pub fn new_in(
+    pub fn new(
         module: ItemKey,
         file: ContentId,
         path: &str,
         inline: Option<ItemIndex>,
-        alloc: Alloc<'a>,
-    ) -> Result<ModuleFile<'a>, BuildError> {
-        let mut staging = Strings::new_in(alloc);
+    ) -> Result<ModuleFile, BuildError> {
+        let mut staging = Strings::new();
         let path = staging.push(path, "ModuleFile strings")?;
-        Ok(ModuleFile { module, file, path, inline, absent: ScratchVec::new_in(alloc), staging, alloc })
+        Ok(ModuleFile { module, file, path, inline, absent: Vec::new(), staging })
     }
 
     /// A candidate path read and found absent, relative as the module's path is.
     pub fn absent(&mut self, path: &str) -> Result<(), BuildError> {
         let path = self.staging.push(path, "ModuleFile strings")?;
-        { 
+        {
             self.absent.push(path);
         }
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<RecordBytes<'a>, BuildError> {
+    pub fn finish(mut self) -> Result<RecordBytes, BuildError> {
         let staging = &self.staging;
         self.absent.sort_unstable_by(|a, b| staging.of(*a).cmp(&staging.of(*b)));
         self.absent.dedup_by(|a, b| staging.of(*a) == staging.of(*b));
-        let mut strings = Strings::new_in(self.alloc);
+        let mut strings = Strings::new();
         let path = strings.moved(&self.staging, self.path, "ModuleFile strings")?;
         for text in self.absent.iter_mut() {
             *text = strings.moved(&self.staging, *text, "ModuleFile strings")?;
         }
-        let mut out =
-            Writer::new(WriterOpts { schema: <ModuleFileRoot as blaze_format::Record>::SCHEMA, alloc: self.alloc, capacity: None });
+        let mut out = Writer::new(WriterOpts {
+            schema: <ModuleFileRoot as blaze_format::Record>::SCHEMA,
+            alloc: blaze_format::Own,
+            capacity: None,
+        });
         let text = Column::push(&mut out, strings.bytes());
         let absent = Column::push(&mut out, &self.absent);
-        finish_with(out, "ModuleFile", |at| Ok(ModuleFileRoot {
-            module: self.module.0,
-            file: self.file,
-            path,
-            inline: index_word(self.inline),
-            absent: absent.try_slice(at, const { ModuleFileRootOffsets::field("absent") })?,
-            strings: text.try_slice(at, const { ModuleFileRootOffsets::field("strings") })?,
-        }))
+        finish_with(out, "ModuleFile", |at| {
+            Ok(ModuleFileRoot {
+                module: self.module.0,
+                file: self.file,
+                path,
+                inline: index_word(self.inline),
+                absent: absent.try_slice(at, const { ModuleFileRootOffsets::field("absent") })?,
+                strings: text.try_slice(at, const { ModuleFileRootOffsets::field("strings") })?,
+            })
+        })
     }
 }
 
@@ -254,4 +260,3 @@ impl<'a> ModuleFileView<'a> {
         self.absent.iter().map(move |text| text_of(strings, *text))
     }
 }
-

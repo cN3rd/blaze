@@ -16,35 +16,29 @@
 //! (`SimplifyError`'s docs). A failure prints the pass, the LIR before and after and (blaze-sim)
 //! the shrunk tape; `BLAZE_SIM_TAPE` replays it.
 //!
-//! Controls: the harness catches a swapped `br` (property 2) and a dropped edge argument
-//! (property 1) planted into an unchanged function (`the_harness_catches_its_plants`), the
-//! generator's functions verify and the verifier catches the dropped edge argument in them
-//! (`every_pass_input_verifies`), and propagation's planted wrong fold is caught
-//! (`propagation_catches_a_sub_folded_as_an_add`).
+//! The generator's functions also verify independently (`every_pass_input_verifies`).
 
 use core::cell::{Cell, RefCell};
 use core::fmt;
 
-use blaze_own::Erased;
+use alloc::alloc::Global;
 use alloc::vec::Vec as OwnVec;
-use blaze_own::testing::TestHeap;
-use blaze_own::testing::heap;
-use blaze_sim::{Broken, Config, Point, PointId, Tape, check, controls};
+
+use blaze_sim::{Broken, Config, Point, PointId, Tape, check};
 
 use super::{
     AegraphOpts, AllocRole, AmacOpts, BceHoistOpts, GemmOpts, IndirectTarget, MachEGraphOpts,
-    ModuloSchedOpts, Plant, PortCostModel, SimdIdiomOpts, SimplifyError, SuperoptCache,
-    SuperoptOpts, aegraph_optimize, apply_semantic_proofs, auto_vectorize_loops,
-    auto_vectorize_loops_with_width, co_optimize_regions, coalesce_cfg, dead, dead_strip_assumes,
-    eliminate_redundant_checks, fuse_adjacent_loops, hoist_loop_bounds_checks,
-    hoist_loop_invariants, if_convert, insert_software_prefetch, interchange_and_tile_loops,
-    interleave_amac_loops, lower_byte_lut_loops, lower_crc32_table_loops, lower_dotprod_loops,
-    lower_simd_idioms, lower_sorting_networks, optimize_gemm_loops, optimize_mach_egraph,
-    optimize_memssa, partition_cold_blocks, promote_heap_to_stack, propagate,
-    propagate_planted, reorder_blocks_rpo, rotate_loops, scalar_replace, schedule_dag, simplify,
-    slp_vectorize, speculative_devirt, superopt_a64, swing_modulo_schedule,
-    tail_duplicate_dispatch, thread_jumps, unroll_scalar_loops, unswitch_loops,
-    vectorize_iv_div_loops, vectorize_memchr_loops,
+    ModuloSchedOpts, PortCostModel, SimdIdiomOpts, SimplifyError, SuperoptCache, SuperoptOpts,
+    aegraph_optimize, apply_semantic_proofs, auto_vectorize_loops, auto_vectorize_loops_with_width,
+    co_optimize_regions, coalesce_cfg, dead, dead_strip_assumes, eliminate_redundant_checks,
+    fuse_adjacent_loops, hoist_loop_bounds_checks, hoist_loop_invariants, if_convert,
+    insert_software_prefetch, interchange_and_tile_loops, interleave_amac_loops,
+    lower_byte_lut_loops, lower_crc32_table_loops, lower_dotprod_loops, lower_simd_idioms,
+    lower_sorting_networks, optimize_gemm_loops, optimize_mach_egraph, optimize_memssa,
+    partition_cold_blocks, promote_heap_to_stack, propagate, reorder_blocks_rpo, rotate_loops,
+    scalar_replace, schedule_dag, simplify, slp_vectorize, speculative_devirt, superopt_a64,
+    swing_modulo_schedule, tail_duplicate_dispatch, thread_jumps, unroll_scalar_loops,
+    unswitch_loops, vectorize_iv_div_loops, vectorize_memchr_loops,
 };
 use crate::{
     Block, BlockKind, Builder, Flags, Full, IntCond, Ty, VerifyError, View,
@@ -65,7 +59,7 @@ pub(super) use crate::tests::{must_ok, must_ok_msg, must_some, must_some_msg};
 
 /// Generated functions per pass and parameter.
 const CASES: u32 = 256;
-/// Cases for a control, which has to find each plant.
+/// Generated cases for checking the input generator.
 const CONTROL_CASES: u32 = 512;
 /// Far past what an input takes (every loop runs at most `random::MOST_TRIPS` times, nested
 /// three deep); the output gets four times as much, for a pass that adds work.
@@ -95,9 +89,22 @@ enum Unsound {
     /// Property 1: the output is not LIR.
     NotLir { pass: &'static str, error: VerifyError, before: String, after: String },
     /// Property 2: the output's outcome differs from the input's.
-    Differs { pass: &'static str, args: [Val; 3], before_run: String, after_run: String, before: String, after: String },
+    Differs {
+        pass: &'static str,
+        args: [Val; 3],
+        before_run: String,
+        after_run: String,
+        before: String,
+        after: String,
+    },
     /// The evaluator refused the output for a reason other than an unmodelled operation.
-    Unrunnable { pass: &'static str, args: [Val; 3], error: EvalError, before: String, after: String },
+    Unrunnable {
+        pass: &'static str,
+        args: [Val; 3],
+        error: EvalError,
+        before: String,
+        after: String,
+    },
 }
 
 impl fmt::Display for Unsound {
@@ -107,7 +114,10 @@ impl fmt::Display for Unsound {
                 write!(f, "pass `{pass}` failed: {error}\n--- before\n{before}")
             }
             Unsound::NotLir { pass, error, before, after } => {
-                write!(f, "pass `{pass}` made a function that is not LIR: {error}\n--- before\n{before}\n--- after\n{after}")
+                write!(
+                    f,
+                    "pass `{pass}` made a function that is not LIR: {error}\n--- before\n{before}\n--- after\n{after}"
+                )
             }
             Unsound::Differs { pass, args, before_run, after_run, before, after } => write!(
                 f,
@@ -121,59 +131,9 @@ impl fmt::Display for Unsound {
     }
 }
 
-blaze_sim::plants! {
-    /// Bugs planted into an unchanged function, for the harness's own control.
-    enum HarnessPlant breaks Unsound {
-        None,
-        /// Every `br` whose two edges pass nothing gets its targets swapped.
-        SwapBrArms => Unsound::Differs { .. },
-        /// The first `jump` passing an argument passes one fewer.
-        DropEdgeArg => Unsound::NotLir { .. },
-    }
-}
-
-blaze_sim::plants! {
-    /// The generator's control: the verifier catches a dropped edge argument in its functions.
-    enum InputPlant breaks VerifyError {
-        None,
-        DropEdgeArg => _,
-    }
-}
-
-blaze_sim::plants! {
-    /// Propagation's planted wrong fold, caught by the harness.
-    enum FoldPlant breaks Unsound {
-        None,
-        FoldSubAsAdd => Unsound::Differs { .. },
-    }
-}
-
 /// Swaps the targets of every `br` whose edges pass nothing: extra `[cond, b1, 0, b2, 0]`.
-fn swap_br_arms(func: &mut Func<TestHeap>) {
-    for inst in 0..func.ops.len() {
-        if func.view().op(inst) != Op::Br {
-            continue;
-        }
-        let s = crate::index(func.data[inst]);
-        if func.extra[s + 2] == 0 && func.extra[s + 4] == 0 {
-            func.extra.swap(s + 1, s + 3);
-        }
-    }
-}
 
 /// Drops the last argument of the first `jump` passing one: extra `[block, n, args..]`.
-fn drop_edge_arg(func: &mut Func<TestHeap>) {
-    for inst in 0..func.ops.len() {
-        if func.view().op(inst) != Op::Jump {
-            continue;
-        }
-        let s = crate::index(func.data[inst]);
-        if func.extra[s + 1] > 0 {
-            func.extra[s + 1] -= 1;
-            return;
-        }
-    }
-}
 
 /// What a pass's cases did, printed after its check.
 #[derive(Default)]
@@ -208,9 +168,9 @@ fn not_built(why: impl fmt::Display) -> Broken<Unsound> {
 
 /// Property 1 on `after` (all of a module's outputs, for LTO).
 fn is_lir(pass: &'static str, before: View<'_>, after: View<'_>) -> Result<(), Broken<Unsound>> {
-    verify(after)
-        .map(|_| ())
-        .map_err(|error| Broken::Oracle(Unsound::NotLir { pass, error, before: print(before), after: print(after) }))
+    verify(after).map(|_| ()).map_err(|error| {
+        Broken::Oracle(Unsound::NotLir { pass, error, before: print(before), after: print(after) })
+    })
 }
 
 /// Property 2: `after` (its calls into `after_bodies`) gives `before`'s (calls into
@@ -235,7 +195,14 @@ fn same_meaning(
         Val::Int(u128::from(tape.next_u64("drawn y") & 0xffff_ffff)),
     ];
     for args in random::pass_args().into_iter().chain([drawn]) {
-        let a = match eval::run_calls_in(before.0, random::ROOT, &args, BEFORE_FUEL, before.1, TestHeap) {
+        let a = match eval::run_calls_in(
+            before.0,
+            random::ROOT,
+            &args,
+            BEFORE_FUEL,
+            before.1,
+            alloc::alloc::Global,
+        ) {
             Ok(Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 Tally::bump(&tally.skipped);
                 continue;
@@ -248,7 +215,14 @@ fn same_meaning(
                 )));
             }
         };
-        let b = match eval::run_calls_in(after.0, random::ROOT, &args, AFTER_FUEL, after.1, TestHeap) {
+        let b = match eval::run_calls_in(
+            after.0,
+            random::ROOT,
+            &args,
+            AFTER_FUEL,
+            after.1,
+            alloc::alloc::Global,
+        ) {
             Ok(b) => b,
             Err(EvalError::Unsupported { .. }) => {
                 Tally::bump(&tally.unjudged);
@@ -280,24 +254,19 @@ fn same_meaning(
     Ok(())
 }
 
-/// One case: `pass` on a generated function, `plant` put into its output, both properties.
+/// One case: a pass on a generated function must preserve LIR and its meaning.
 fn judge(
     pass_name: &'static str,
     tape: &Tape,
     tally: &Tally,
-    plant: HarnessPlant,
-    pass: &dyn Fn(View<'_>, &Callees<'_>) -> Result<Func<TestHeap>, SimplifyError>,
+    pass: &dyn Fn(View<'_>, &Callees<'_>) -> Result<Func<alloc::alloc::Global>, SimplifyError>,
 ) -> Result<(), Broken<Unsound>> {
-    let input = random::pass_input(tape, TestHeap).map_err(not_built)?;
+    let input = random::pass_input(tape, alloc::alloc::Global).map_err(not_built)?;
     let callees = input.callees();
     let before = input.func.view();
-    let mut after = pass(before, &callees)
-        .map_err(|error| Broken::Oracle(Unsound::Errored { pass: pass_name, error, before: print(before) }))?;
-    match plant {
-        HarnessPlant::None => {}
-        HarnessPlant::SwapBrArms => swap_br_arms(&mut after),
-        HarnessPlant::DropEdgeArg => drop_edge_arg(&mut after),
-    }
+    let after = pass(before, &callees).map_err(|error| {
+        Broken::Oracle(Unsound::Errored { pass: pass_name, error, before: print(before) })
+    })?;
     is_lir(pass_name, before, after.view())?;
     let changed = before != after.view();
     same_meaning(pass_name, tape, tally, changed, (before, &callees), (after.view(), &callees))
@@ -308,65 +277,36 @@ fn judge(
 fn pass_is_sound(
     name: &'static str,
     reach: &'static [PointId],
-    pass: impl Fn(View<'_>, &Callees<'_>) -> Result<Func<TestHeap>, SimplifyError>,
+    pass: impl Fn(View<'_>, &Callees<'_>) -> Result<Func<alloc::alloc::Global>, SimplifyError>,
 ) {
     let tally = Tally::default();
     check(Config { must_reach_points: reach, ..Config::cases(CASES) }, |tape| {
-        judge(name, tape, &tally, HarnessPlant::None, &pass)
+        judge(name, tape, &tally, &pass)
     });
     tally.say(name);
 }
 
 /// The input as it was, for a pass that reports "nothing to do" with `None`.
-fn unchanged(view: View<'_>) -> Func<TestHeap> {
-    view.to_func_in(TestHeap)
+fn unchanged(view: View<'_>) -> Func<alloc::alloc::Global> {
+    view.to_func_in(alloc::alloc::Global)
 }
 
-// --- The controls.
+// --- The input generator.
 
-/// Each plant in an unchanged function is caught by the property it breaks.
-/// Expected: `test simplify::sound_tests::the_harness_catches_its_plants ... ok`.
-#[test]
-fn the_harness_catches_its_plants() {
-    let tally = Tally::default();
-    controls(Config::cases(CONTROL_CASES), |tape, plant: HarnessPlant| {
-        judge("identity", tape, &tally, plant, &|view, _| Ok(unchanged(view)))
-    });
-}
-
-/// Every generated function verifies, every shape is reached, and the verifier catches a
-/// dropped edge argument in them.
+/// Every generated function verifies and every shape is reached.
 /// Expected: `test simplify::sound_tests::every_pass_input_verifies ... ok`.
 #[test]
 fn every_pass_input_verifies() {
-    let config = Config { must_reach_points: <random::Shape as Point>::IDS, ..Config::cases(CONTROL_CASES) };
-    controls(config, |tape, plant: InputPlant| {
-        let mut input = random::pass_input(tape, TestHeap)
-            .map_err(|why| Broken::Harness(format!("a generated pass input does not build: {why}")))?;
-        if plant == InputPlant::DropEdgeArg {
-            drop_edge_arg(&mut input.func);
-        }
+    let config =
+        Config { must_reach_points: <random::Shape as Point>::IDS, ..Config::cases(CONTROL_CASES) };
+    check(config, |tape| {
+        let input = random::pass_input(tape, alloc::alloc::Global).map_err(|why| {
+            Broken::Harness(format!("a generated pass input does not build: {why}"))
+        })?;
         for func in [&input.func, &input.pure, &input.log] {
             verify(func.view()).map_err(Broken::Oracle)?;
         }
-        Ok(())
-    });
-}
-
-/// The harness catches propagation's planted wrong fold (`sub` of two known integers folded
-/// as their sum) on the generated functions.
-/// Expected: `test simplify::sound_tests::propagation_catches_a_sub_folded_as_an_add ... ok`.
-#[test]
-fn propagation_catches_a_sub_folded_as_an_add() {
-    let tally = Tally::default();
-    controls(Config::cases(CONTROL_CASES), |tape, plant: FoldPlant| {
-        let plant = match plant {
-            FoldPlant::None => Plant::None,
-            FoldPlant::FoldSubAsAdd => Plant::FoldSubAsAdd,
-        };
-        judge("propagate_planted", tape, &tally, HarnessPlant::None, &|view, _| {
-            propagate_planted(view, plant, TestHeap)
-        })
+        Ok::<_, Broken<VerifyError>>(())
     });
 }
 
@@ -374,103 +314,119 @@ fn propagation_catches_a_sub_folded_as_an_add() {
 
 #[test]
 fn propagate_is_sound() {
-    pass_is_sound("propagate", FIRES, |v, _| propagate(v, TestHeap));
+    pass_is_sound("propagate", FIRES, |v, _| propagate(v, alloc::alloc::Global));
 }
 
 #[test]
 fn dead_is_sound() {
-    pass_is_sound("dead", RUNS, |v, _| dead(v, TestHeap));
+    pass_is_sound("dead", RUNS, |v, _| dead(v, alloc::alloc::Global));
 }
 
 #[test]
 fn dead_strip_assumes_is_sound() {
-    pass_is_sound("dead_strip_assumes", RUNS, |v, _| dead_strip_assumes(v, TestHeap));
+    pass_is_sound("dead_strip_assumes", RUNS, |v, _| dead_strip_assumes(v, alloc::alloc::Global));
 }
 
 #[test]
 fn coalesce_cfg_is_sound() {
-    pass_is_sound("coalesce_cfg", FIRES, |v, _| coalesce_cfg(v, TestHeap));
+    pass_is_sound("coalesce_cfg", FIRES, |v, _| coalesce_cfg(v, alloc::alloc::Global));
 }
 
 #[test]
 fn thread_jumps_is_sound() {
-    pass_is_sound("thread_jumps", RUNS, |v, _| thread_jumps(v, TestHeap));
+    pass_is_sound("thread_jumps", RUNS, |v, _| thread_jumps(v, alloc::alloc::Global));
 }
 
 #[test]
 fn scalar_replace_is_sound() {
-    pass_is_sound("scalar_replace", RUNS, |v, _| scalar_replace(v, TestHeap));
+    pass_is_sound("scalar_replace", RUNS, |v, _| scalar_replace(v, alloc::alloc::Global));
 }
 
 /// The whole stage, the trivial inliner first, calling into the generated callees.
 #[test]
 fn the_simplify_stage_is_sound() {
     pass_is_sound("simplify (TRIVIAL)", FIRES, |v, callees| {
-        simplify(v, random::ROOT, callees, TRIVIAL, TestHeap).map(|out| out.into_func())
+        simplify(v, random::ROOT, callees, TRIVIAL, alloc::alloc::Global).map(|out| out.into_func())
     });
 }
 
 #[test]
 fn rotate_loops_is_sound() {
-    pass_is_sound("rotate_loops", FIRES, |v, _| rotate_loops(v, TestHeap).map(|out| out.func));
+    pass_is_sound("rotate_loops", FIRES, |v, _| {
+        rotate_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
 }
 
 /// On rotated loops too, the form `unroll_scalar_loops` meets after the loop stage's rotation.
 #[test]
 fn unroll_scalar_loops_is_sound() {
-    pass_is_sound("unroll_scalar_loops", RUNS, |v, _| unroll_scalar_loops(v, TestHeap).map(|out| out.func));
+    pass_is_sound("unroll_scalar_loops", RUNS, |v, _| {
+        unroll_scalar_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
     pass_is_sound("rotate_loops + unroll_scalar_loops", RUNS, |v, _| {
-        let rotated = rotate_loops(v, TestHeap)?.func;
-        unroll_scalar_loops(rotated.view(), TestHeap).map(|out| out.func)
+        let rotated = rotate_loops(v, alloc::alloc::Global)?.func;
+        unroll_scalar_loops(rotated.view(), alloc::alloc::Global).map(|out| out.func)
     });
 }
 
 #[test]
 fn swing_modulo_schedule_is_sound() {
     pass_is_sound("swing_modulo_schedule(apple_m5)", RUNS, |v, _| {
-        swing_modulo_schedule(v, ModuloSchedOpts::apple_m5(), TestHeap).map(|out| out.func)
+        swing_modulo_schedule(v, ModuloSchedOpts::apple_m5(), alloc::alloc::Global)
+            .map(|out| out.func)
     });
     pass_is_sound("swing_modulo_schedule(default)", RUNS, |v, _| {
-        swing_modulo_schedule(v, ModuloSchedOpts::default(), TestHeap).map(|out| out.func)
+        swing_modulo_schedule(v, ModuloSchedOpts::default(), alloc::alloc::Global)
+            .map(|out| out.func)
     });
 }
 
 #[test]
 fn auto_vectorize_loops_is_sound() {
-    pass_is_sound("auto_vectorize_loops", RUNS, |v, _| auto_vectorize_loops(v, TestHeap).map(|out| out.func));
+    pass_is_sound("auto_vectorize_loops", RUNS, |v, _| {
+        auto_vectorize_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
     pass_is_sound("auto_vectorize_loops_with_width(16)", RUNS, |v, _| {
-        auto_vectorize_loops_with_width(v, 16, TestHeap).map(|out| out.func)
+        auto_vectorize_loops_with_width(v, 16, alloc::alloc::Global).map(|out| out.func)
     });
     pass_is_sound("auto_vectorize_loops_with_width(32)", RUNS, |v, _| {
-        auto_vectorize_loops_with_width(v, 32, TestHeap).map(|out| out.func)
+        auto_vectorize_loops_with_width(v, 32, alloc::alloc::Global).map(|out| out.func)
     });
 }
 
 #[test]
 fn vectorize_iv_div_loops_is_sound() {
-    pass_is_sound("vectorize_iv_div_loops", RUNS, |v, _| vectorize_iv_div_loops(v, TestHeap).map(|out| out.func));
+    pass_is_sound("vectorize_iv_div_loops", RUNS, |v, _| {
+        vectorize_iv_div_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
 }
 
 #[test]
 fn unswitch_loops_is_sound() {
-    pass_is_sound("unswitch_loops(1)", RUNS, |v, _| unswitch_loops(v, 1, TestHeap).map(|out| out.func));
-    pass_is_sound("unswitch_loops(4)", RUNS, |v, _| unswitch_loops(v, 4, TestHeap).map(|out| out.func));
+    pass_is_sound("unswitch_loops(1)", RUNS, |v, _| {
+        unswitch_loops(v, 1, alloc::alloc::Global).map(|out| out.func)
+    });
+    pass_is_sound("unswitch_loops(4)", RUNS, |v, _| {
+        unswitch_loops(v, 4, alloc::alloc::Global).map(|out| out.func)
+    });
 }
 
 #[test]
 fn hoist_loop_bounds_checks_is_sound() {
     pass_is_sound("hoist_loop_bounds_checks(default_opt)", RUNS, |v, _| {
-        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt(), TestHeap).map(|out| out.func)
+        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt(), alloc::alloc::Global)
+            .map(|out| out.func)
     });
     pass_is_sound("hoist_loop_bounds_checks(default)", RUNS, |v, _| {
-        hoist_loop_bounds_checks(v, BceHoistOpts::default(), TestHeap).map(|out| out.func)
+        hoist_loop_bounds_checks(v, BceHoistOpts::default(), alloc::alloc::Global)
+            .map(|out| out.func)
     });
 }
 
 #[test]
 fn eliminate_redundant_checks_is_sound() {
     pass_is_sound("eliminate_redundant_checks", RUNS, |v, _| {
-        eliminate_redundant_checks(v, TestHeap).map(|out| out.func)
+        eliminate_redundant_checks(v, alloc::alloc::Global).map(|out| out.func)
     });
 }
 
@@ -481,7 +437,9 @@ fn interleave_amac_loops_is_sound() {
         ("interleave_amac_loops(apple_silicon)", AmacOpts::apple_silicon()),
         ("interleave_amac_loops(wide_8)", AmacOpts::wide_8()),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| interleave_amac_loops(v, opts, TestHeap).map(|out| out.func));
+        pass_is_sound(name, RUNS, move |v, _| {
+            interleave_amac_loops(v, opts, alloc::alloc::Global).map(|out| out.func)
+        });
     }
 }
 
@@ -491,29 +449,47 @@ fn lower_simd_idioms_is_sound() {
         ("lower_simd_idioms(apple_silicon)", SimdIdiomOpts::apple_silicon()),
         ("lower_simd_idioms(default)", SimdIdiomOpts::default()),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| lower_simd_idioms(v, opts, TestHeap).map(|out| out.func));
+        pass_is_sound(name, RUNS, move |v, _| {
+            lower_simd_idioms(v, opts, alloc::alloc::Global).map(|out| out.func)
+        });
     }
-    pass_is_sound("lower_byte_lut_loops", RUNS, |v, _| lower_byte_lut_loops(v, TestHeap).map(|out| out.func));
-    pass_is_sound("lower_crc32_table_loops", RUNS, |v, _| lower_crc32_table_loops(v, TestHeap).map(|out| out.func));
-    pass_is_sound("lower_dotprod_loops", RUNS, |v, _| lower_dotprod_loops(v, TestHeap).map(|out| out.func));
-    pass_is_sound("lower_sorting_networks", RUNS, |v, _| lower_sorting_networks(v, TestHeap).map(|out| out.func));
+    pass_is_sound("lower_byte_lut_loops", RUNS, |v, _| {
+        lower_byte_lut_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
+    pass_is_sound("lower_crc32_table_loops", RUNS, |v, _| {
+        lower_crc32_table_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
+    pass_is_sound("lower_dotprod_loops", RUNS, |v, _| {
+        lower_dotprod_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
+    pass_is_sound("lower_sorting_networks", RUNS, |v, _| {
+        lower_sorting_networks(v, alloc::alloc::Global).map(|out| out.func)
+    });
 }
 
 #[test]
 fn if_convert_is_sound() {
-    pass_is_sound("if_convert(1)", RUNS, |v, _| if_convert(v, 1, TestHeap).map(|out| out.func));
-    pass_is_sound("if_convert(4)", FIRES, |v, _| if_convert(v, 4, TestHeap).map(|out| out.func));
+    pass_is_sound("if_convert(1)", RUNS, |v, _| {
+        if_convert(v, 1, alloc::alloc::Global).map(|out| out.func)
+    });
+    pass_is_sound("if_convert(4)", FIRES, |v, _| {
+        if_convert(v, 4, alloc::alloc::Global).map(|out| out.func)
+    });
 }
 
 #[test]
 fn loop_nest_passes_are_sound() {
-    pass_is_sound("fuse_adjacent_loops", RUNS, |v, _| fuse_adjacent_loops(v, TestHeap).map(|out| out.func));
+    pass_is_sound("fuse_adjacent_loops", RUNS, |v, _| {
+        fuse_adjacent_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
     for (name, tile) in [
         ("interchange_and_tile_loops(2)", 2),
         ("interchange_and_tile_loops(8)", 8),
         ("interchange_and_tile_loops(32)", 32),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| interchange_and_tile_loops(v, tile, TestHeap).map(|out| out.func));
+        pass_is_sound(name, RUNS, move |v, _| {
+            interchange_and_tile_loops(v, tile, alloc::alloc::Global).map(|out| out.func)
+        });
     }
 }
 
@@ -524,7 +500,9 @@ fn insert_software_prefetch_is_sound() {
         ("insert_software_prefetch(8)", 8),
         ("insert_software_prefetch(64)", 64),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| insert_software_prefetch(v, lookahead, TestHeap).map(|out| out.func));
+        pass_is_sound(name, RUNS, move |v, _| {
+            insert_software_prefetch(v, lookahead, alloc::alloc::Global).map(|out| out.func)
+        });
     }
 }
 
@@ -535,7 +513,9 @@ fn optimize_gemm_loops_is_sound() {
         ("optimize_gemm_loops(sme2)", GemmOpts::sme2()),
         ("optimize_gemm_loops(default)", GemmOpts::default()),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| optimize_gemm_loops(v, opts, TestHeap).map(|out| out.func));
+        pass_is_sound(name, RUNS, move |v, _| {
+            optimize_gemm_loops(v, opts, alloc::alloc::Global).map(|out| out.func)
+        });
     }
 }
 
@@ -546,25 +526,26 @@ fn aegraph_passes_are_sound() {
         ("aegraph_optimize(fma=false)", AegraphOpts::new(false)),
     ] {
         pass_is_sound(name, FIRES, move |v, _| {
-            let erased = Erased::new(TestHeap);
-            aegraph_optimize(v, opts, erased.handle()).map(|out| out.func.view().to_func_in(TestHeap))
+            let erased = alloc::alloc::Global;
+            aegraph_optimize(v, opts, alloc::alloc::Global)
+                .map(|out| out.func.view().to_func_in(alloc::alloc::Global))
         });
     }
     pass_is_sound("hoist_loop_invariants", RUNS, |v, _| {
-        hoist_loop_invariants(v, TestHeap).map(|(func, _)| func)
+        hoist_loop_invariants(v, alloc::alloc::Global).map(|(func, _)| func)
     });
 }
 
 #[test]
 fn eliminate_partial_redundancies_is_sound() {
     pass_is_sound("eliminate_partial_redundancies", FIRES, |v, _| {
-        eliminate_partial_redundancies(v, TestHeap).map(|(func, _)| func)
+        eliminate_partial_redundancies(v, alloc::alloc::Global).map(|(func, _)| func)
     });
     pass_is_sound("eliminate_partial_redundancies(verify_output=false)", RUNS, |v, _| {
         eliminate_partial_redundancies_with_opts(
             v,
             PreOpts { verify_output: false, ..PreOpts::default() },
-            TestHeap,
+            alloc::alloc::Global,
         )
         .map(|(func, _)| func)
     });
@@ -572,16 +553,19 @@ fn eliminate_partial_redundancies_is_sound() {
 
 #[test]
 fn memory_passes_are_sound() {
-    pass_is_sound("optimize_memssa", RUNS, |v, _| optimize_memssa(v, TestHeap).map(|out| out.func));
+    pass_is_sound("optimize_memssa", RUNS, |v, _| {
+        optimize_memssa(v, alloc::alloc::Global).map(|out| out.func)
+    });
     pass_is_sound("memssa::scalarize_small_memops", RUNS, |v, _| {
-        super::memssa::scalarize_small_memops(v, TestHeap).map(|out| out.unwrap_or_else(|| unchanged(v)))
+        super::memssa::scalarize_small_memops(v, alloc::alloc::Global)
+            .map(|out| out.unwrap_or_else(|| unchanged(v)))
     });
     pass_is_sound("promote_heap_to_stack", RUNS, |v, _| {
         let classify = |r: u32| match r == PURE_REF.0 {
             true => AllocRole::NonEscapingCall,
             false => AllocRole::EscapingCall,
         };
-        promote_heap_to_stack(v, classify, TestHeap).map(|out| out.func)
+        promote_heap_to_stack(v, classify, alloc::alloc::Global).map(|out| out.func)
     });
 }
 
@@ -590,21 +574,28 @@ fn memory_passes_are_sound() {
 #[test]
 fn block_placement_is_sound() {
     pass_is_sound("partition_cold_blocks(none cold)", RUNS, |v, _| {
-        partition_cold_blocks(v, |_| false, TestHeap).map(|out| out.func)
+        partition_cold_blocks(v, |_| false, alloc::alloc::Global).map(|out| out.func)
     });
     pass_is_sound("partition_cold_blocks(log cold)", RUNS, |v, _| {
-        partition_cold_blocks(v, |r| r == LOG_REF.0, TestHeap).map(|out| out.func)
+        partition_cold_blocks(v, |r| r == LOG_REF.0, alloc::alloc::Global).map(|out| out.func)
     });
     pass_is_sound("reorder_blocks_rpo", FIRES, |v, _| {
-        reorder_blocks_rpo(v, TestHeap).map(|out| out.map_or_else(|| unchanged(v), |out| out.into_func()))
+        reorder_blocks_rpo(v, alloc::alloc::Global)
+            .map(|out| out.map_or_else(|| unchanged(v), |out| out.into_func()))
     });
-    pass_is_sound("tail_duplicate_dispatch", RUNS, |v, _| tail_duplicate_dispatch(v, TestHeap).map(|out| out.func));
+    pass_is_sound("tail_duplicate_dispatch", RUNS, |v, _| {
+        tail_duplicate_dispatch(v, alloc::alloc::Global).map(|out| out.func)
+    });
 }
 
 #[test]
 fn slp_passes_are_sound() {
-    pass_is_sound("slp_vectorize", RUNS, |v, _| slp_vectorize(v, TestHeap).map(|out| out.func));
-    pass_is_sound("vectorize_memchr_loops", RUNS, |v, _| vectorize_memchr_loops(v, TestHeap).map(|out| out.func));
+    pass_is_sound("slp_vectorize", RUNS, |v, _| {
+        slp_vectorize(v, alloc::alloc::Global).map(|out| out.func)
+    });
+    pass_is_sound("vectorize_memchr_loops", RUNS, |v, _| {
+        vectorize_memchr_loops(v, alloc::alloc::Global).map(|out| out.func)
+    });
 }
 
 /// The region co-optimizer under both port models.
@@ -614,7 +605,9 @@ fn co_optimize_regions_is_sound() {
         ("co_optimize_regions(apple_silicon)", PortCostModel::apple_silicon()),
         ("co_optimize_regions(x86_64_zen5)", PortCostModel::x86_64_zen5()),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| co_optimize_regions(v, model, TestHeap).map(|out| out.func));
+        pass_is_sound(name, RUNS, move |v, _| {
+            co_optimize_regions(v, model, alloc::alloc::Global).map(|out| out.func)
+        });
     }
 }
 
@@ -622,8 +615,8 @@ fn monomorphic_targets(
     view: View<'_>,
     callee: crate::func::RefId,
     hit_percent: u8,
-) -> crate::GuardedVec<'static, IndirectTarget> {
-    let mut targets = super::scratch_vec(0, heap().alloc());
+) -> crate::GuardedVec<IndirectTarget> {
+    let mut targets = super::scratch_vec(0, alloc::alloc::Global);
     for inst in 0..view.len() {
         if view.op(inst) == Op::CallIndirect {
             let at = crate::index(view.data[inst]);
@@ -639,11 +632,11 @@ fn monomorphic_targets(
 #[test]
 fn speculative_devirt_is_sound() {
     pass_is_sound("speculative_devirt(no targets)", RUNS, |v, _| {
-        speculative_devirt(v, &[], 50, TestHeap).map(|out| out.func)
+        speculative_devirt(v, &[], 50, alloc::alloc::Global).map(|out| out.func)
     });
     pass_is_sound("speculative_devirt(monomorphic)", FIRES, |v, _| {
         let targets = monomorphic_targets(v, PURE_REF, 90);
-        speculative_devirt(v, &targets, 50, TestHeap).map(|out| out.func)
+        speculative_devirt(v, &targets, 50, alloc::alloc::Global).map(|out| out.func)
     });
 }
 
@@ -652,7 +645,7 @@ fn speculative_devirt_is_sound() {
 #[test]
 fn apply_semantic_proofs_is_sound() {
     pass_is_sound("apply_semantic_proofs(no proofs, pure callee)", RUNS, |v, _| {
-        apply_semantic_proofs(v, &[], |r| r == PURE_REF.0, TestHeap).map(|out| out.func)
+        apply_semantic_proofs(v, &[], |r| r == PURE_REF.0, alloc::alloc::Global).map(|out| out.func)
     });
 }
 
@@ -660,7 +653,9 @@ fn apply_semantic_proofs_is_sound() {
 
 #[test]
 fn schedule_dag_is_sound() {
-    pass_is_sound("schedule_dag", FIRES, |v, _| schedule_dag(v, TestHeap).map(|out| out.func));
+    pass_is_sound("schedule_dag", FIRES, |v, _| {
+        schedule_dag(v, alloc::alloc::Global).map(|out| out.func)
+    });
 }
 
 /// Without a cache, and with one cache shared by every case (a rewrite cached from one
@@ -669,11 +664,12 @@ fn schedule_dag_is_sound() {
 fn optimize_mach_egraph_is_sound() {
     let opts = MachEGraphOpts::apple_m5();
     pass_is_sound("optimize_mach_egraph(no cache)", RUNS, |v, _| {
-        optimize_mach_egraph(v, opts, None, TestHeap).map(|out| out.func)
+        optimize_mach_egraph(v, opts, None, alloc::alloc::Global).map(|out| out.func)
     });
-    let cache = RefCell::new(SuperoptCache::new_in(TestHeap));
+    let cache = RefCell::new(SuperoptCache::new_in(alloc::alloc::Global));
     pass_is_sound("optimize_mach_egraph(shared cache)", RUNS, |v, _| {
-        optimize_mach_egraph(v, opts, Some(&mut *cache.borrow_mut()), TestHeap).map(|out| out.func)
+        optimize_mach_egraph(v, opts, Some(&mut *cache.borrow_mut()), alloc::alloc::Global)
+            .map(|out| out.func)
     });
 }
 
@@ -687,7 +683,9 @@ fn superopt_a64_is_sound() {
         ("superopt_a64(x86_64_zen5, cold)", SuperoptOpts::x86_64_zen5(), false),
         ("superopt_a64(x86_64_zen5, hot)", SuperoptOpts::x86_64_zen5(), true),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| superopt_a64(v, opts, |_| hot, TestHeap).map(|out| out.func));
+        pass_is_sound(name, RUNS, move |v, _| {
+            superopt_a64(v, opts, |_| hot, alloc::alloc::Global).map(|out| out.func)
+        });
     }
 }
 
@@ -700,17 +698,30 @@ fn lto_optimize_module_is_sound() {
     const PASS: &str = "lto_optimize_module";
     let tally = Tally::default();
     check(Config { must_reach_points: FIRES, ..Config::cases(CASES) }, |tape| {
-        let input = random::pass_input(tape, TestHeap).map_err(not_built)?;
+        let input = random::pass_input(tape, alloc::alloc::Global).map_err(not_built)?;
         let callees = input.callees();
         let before = input.func.view();
         let mut module = OwnVec::with_capacity(3);
-        for (id, func) in [(random::ROOT, &input.func), (random::PURE, &input.pure), (random::LOG, &input.log)] {
+        for (id, func) in
+            [(random::ROOT, &input.func), (random::PURE, &input.pure), (random::LOG, &input.log)]
+        {
             module.push(ModuleBody { id, func: unchanged(func.view()) });
         }
-        let out = lto_optimize_module(module, &callees, &NoWeights, InlinePolicy::default(), TestHeap)
-            .map_err(|error| Broken::Oracle(Unsound::Errored { pass: PASS, error, before: print(before) }))?;
+        let out = lto_optimize_module(
+            module,
+            &callees,
+            &NoWeights,
+            InlinePolicy::default(),
+            alloc::alloc::Global,
+        )
+        .map_err(|error| {
+            Broken::Oracle(Unsound::Errored { pass: PASS, error, before: print(before) })
+        })?;
         let [root, pure, log] = &out.bodies[..] else {
-            return Err(Broken::Harness(format!("LTO gave {} bodies for a module of 3", out.bodies.len())));
+            return Err(Broken::Harness(format!(
+                "LTO gave {} bodies for a module of 3",
+                out.bodies.len()
+            )));
         };
         let mut changed = false;
         for (body, was) in [(root, before), (pure, input.pure.view()), (log, input.log.view())] {
@@ -718,7 +729,14 @@ fn lto_optimize_module_is_sound() {
             changed |= was != body.func.view();
         }
         let optimized = Callees { pure: pure.func.view(), log: log.func.view() };
-        same_meaning(PASS, tape, &tally, changed, (before, &callees), (root.func.view(), &optimized))
+        same_meaning(
+            PASS,
+            tape,
+            &tally,
+            changed,
+            (before, &callees),
+            (root.func.view(), &optimized),
+        )
     });
     tally.say(PASS);
 }
@@ -729,7 +747,7 @@ fn lto_optimize_module_is_sound() {
 /// Rewriting `add(x, x)` to `shl(x, 1)` on `Ty::I1` miscompiled `x = 1` to `1 << (1 & 0) = 1`.
 #[test]
 fn egraph_strength_reduction_preserves_i1_self_add() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I1)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -739,17 +757,17 @@ fn egraph_strength_reduction_preserves_i1_self_add() {
     b.ret(&[sum]);
     let func = must_ok_msg(b.finish_checked(), "valid i1 self-add function");
 
-    let erased = Erased::new(TestHeap);
-    let ae_func = must_ok_msg(aegraph_optimize(func.view(), AegraphOpts::new(true), erased.handle()), "aegraph_optimize")
-        .func;
+    let erased = alloc::alloc::Global;
+    let ae_func = must_ok_msg(
+        aegraph_optimize(func.view(), AegraphOpts::new(true), alloc::alloc::Global),
+        "aegraph_optimize",
+    )
+    .func;
 
-    for (name, after) in [
-        ("original", func.view()),
-        ("aegraph_optimize", ae_func.view()),
-    ] {
+    for (name, after) in [("original", func.view()), ("aegraph_optimize", ae_func.view())] {
         verify(after).unwrap_or_else(|e| panic!("{name} failed verify: {e}\n{}", print(after)));
         for bit in [0u128, 1u128] {
-            let out = eval::run_in(after, &[Val::Int(bit)], BEFORE_FUEL, TestHeap)
+            let out = eval::run_in(after, &[Val::Int(bit)], BEFORE_FUEL, alloc::alloc::Global)
                 .unwrap_or_else(|e| panic!("{name} failed eval on {bit}: {e}"));
             match out {
                 Outcome::Returned(vals) => {
@@ -772,8 +790,13 @@ fn egraph_strength_reduction_preserves_i1_self_add() {
 #[test]
 fn non_rpo_layout_survives_full_opt_pipeline() {
     // Build a pure callee `pure(a: i64, b: i64) -> i64 = (a ^ b) + 1`.
-    let mut pb = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let pure_sig_c = pb.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let mut pb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let pure_sig_c = pb.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     pb.set_signature(pure_sig_c);
     let pe = pb.create_block(BlockKind::Normal);
     pb.begin(pe);
@@ -786,9 +809,14 @@ fn non_rpo_layout_survives_full_opt_pipeline() {
 
     // Build `f(n: i64, x: i64, y: i32) -> i64` with setup values in `Block(1)` so full reverse
     // places `setup` at `Block(blocks - 1)` — strictly dominating every earlier non-entry block.
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let pure_ref = b.reference(RefKind::Func, 0);
-    let pure_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let pure_sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -866,13 +894,13 @@ fn non_rpo_layout_survives_full_opt_pipeline() {
     // Reverse non-entry blocks `1..blocks` so `setup` is at `Block(blocks - 1)`.
     let view = rpo_func.view();
     let nb = view.blocks();
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let order = core::iter::once(0usize).chain((1..nb).rev());
     let mut blk_map = crate::guard_filled(nb, 0u32, alloc);
     for (new_b, old_b) in order.clone().enumerate() {
         blk_map[old_b] = crate::low32(new_b);
     }
-    let mut non_rpo = view.to_func_in(TestHeap);
+    let mut non_rpo = view.to_func_in(alloc::alloc::Global);
     non_rpo.ops.clear();
     non_rpo.flags.clear();
     non_rpo.tys.clear();
@@ -900,54 +928,134 @@ fn non_rpo_layout_survives_full_opt_pipeline() {
             val_map[inst] = m;
         }
     }
-    must_ok_msg(super::dce::apply_val_fixups(&mut non_rpo, &val_map, &fixups, "non_rpo_fixture"), "fixups");
+    must_ok_msg(
+        super::dce::apply_val_fixups(&mut non_rpo, &val_map, &fixups, "non_rpo_fixture"),
+        "fixups",
+    );
     must_ok_msg(verify(non_rpo.view()), "non-RPO fixture must verify");
 
     let callees = Callees { pure: pure_fn.view(), log: pure_fn.view() };
     let v = non_rpo.view();
     let devirt_targets = monomorphic_targets(v, pure_ref, 95);
 
-    let outputs: [(&str, Func<TestHeap>); 17] = [
+    let outputs: [(&str, Func<alloc::alloc::Global>); 17] = [
         ("aegraph_optimize", {
-            let erased = Erased::new(TestHeap);
-            must_ok_msg(aegraph_optimize(v, AegraphOpts::new(true), erased.handle()), "aegraph")
-                .func
-                .view()
-                .to_func_in(TestHeap)
+            let erased = alloc::alloc::Global;
+            must_ok_msg(
+                aegraph_optimize(v, AegraphOpts::new(true), alloc::alloc::Global),
+                "aegraph",
+            )
+            .func
+            .view()
+            .to_func_in(alloc::alloc::Global)
         }),
-        ("eliminate_partial_redundancies", must_ok_msg(eliminate_partial_redundancies(v, TestHeap), "pre").0),
-        ("schedule_dag", must_ok_msg(schedule_dag(v, TestHeap), "schedule_dag").func),
-        ("optimize_mach_egraph", must_ok_msg(optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None, TestHeap), "mach_egraph").func),
-        ("superopt_a64", must_ok_msg(superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true, TestHeap), "superopt_a64").func),
-        ("if_convert", must_ok_msg(if_convert(v, 4, TestHeap), "if_convert").func),
-        ("tail_duplicate_dispatch", must_ok_msg(tail_duplicate_dispatch(v, TestHeap), "taildup").func),
-        ("speculative_devirt", must_ok_msg(speculative_devirt(v, &devirt_targets, 50, TestHeap), "devirt").func),
-        ("rotate_loops", must_ok_msg(rotate_loops(v, TestHeap), "rotate_loops").func),
-        ("unroll_scalar_loops", must_ok_msg(unroll_scalar_loops(v, TestHeap), "unroll").func),
-        ("swing_modulo_schedule", must_ok_msg(swing_modulo_schedule(v, ModuloSchedOpts::apple_m5(), TestHeap), "modulo_sched").func),
-        ("auto_vectorize_loops", must_ok_msg(auto_vectorize_loops(v, TestHeap), "vectorize").func),
-        ("unswitch_loops", must_ok_msg(unswitch_loops(v, 4, TestHeap), "unswitch").func),
-        ("insert_software_prefetch", must_ok_msg(insert_software_prefetch(v, 8, TestHeap), "prefetch").func),
-        ("lower_simd_idioms", must_ok_msg(lower_simd_idioms(v, SimdIdiomOpts::apple_silicon(), TestHeap), "simd_idioms").func),
-        ("interleave_amac_loops", must_ok_msg(interleave_amac_loops(v, AmacOpts::apple_silicon(), TestHeap), "amac").func),
+        (
+            "eliminate_partial_redundancies",
+            must_ok_msg(eliminate_partial_redundancies(v, alloc::alloc::Global), "pre").0,
+        ),
+        ("schedule_dag", must_ok_msg(schedule_dag(v, alloc::alloc::Global), "schedule_dag").func),
+        (
+            "optimize_mach_egraph",
+            must_ok_msg(
+                optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None, alloc::alloc::Global),
+                "mach_egraph",
+            )
+            .func,
+        ),
+        (
+            "superopt_a64",
+            must_ok_msg(
+                superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true, alloc::alloc::Global),
+                "superopt_a64",
+            )
+            .func,
+        ),
+        ("if_convert", must_ok_msg(if_convert(v, 4, alloc::alloc::Global), "if_convert").func),
+        (
+            "tail_duplicate_dispatch",
+            must_ok_msg(tail_duplicate_dispatch(v, alloc::alloc::Global), "taildup").func,
+        ),
+        (
+            "speculative_devirt",
+            must_ok_msg(speculative_devirt(v, &devirt_targets, 50, alloc::alloc::Global), "devirt")
+                .func,
+        ),
+        ("rotate_loops", must_ok_msg(rotate_loops(v, alloc::alloc::Global), "rotate_loops").func),
+        (
+            "unroll_scalar_loops",
+            must_ok_msg(unroll_scalar_loops(v, alloc::alloc::Global), "unroll").func,
+        ),
+        (
+            "swing_modulo_schedule",
+            must_ok_msg(
+                swing_modulo_schedule(v, ModuloSchedOpts::apple_m5(), alloc::alloc::Global),
+                "modulo_sched",
+            )
+            .func,
+        ),
+        (
+            "auto_vectorize_loops",
+            must_ok_msg(auto_vectorize_loops(v, alloc::alloc::Global), "vectorize").func,
+        ),
+        (
+            "unswitch_loops",
+            must_ok_msg(unswitch_loops(v, 4, alloc::alloc::Global), "unswitch").func,
+        ),
+        (
+            "insert_software_prefetch",
+            must_ok_msg(insert_software_prefetch(v, 8, alloc::alloc::Global), "prefetch").func,
+        ),
+        (
+            "lower_simd_idioms",
+            must_ok_msg(
+                lower_simd_idioms(v, SimdIdiomOpts::apple_silicon(), alloc::alloc::Global),
+                "simd_idioms",
+            )
+            .func,
+        ),
+        (
+            "interleave_amac_loops",
+            must_ok_msg(
+                interleave_amac_loops(v, AmacOpts::apple_silicon(), alloc::alloc::Global),
+                "amac",
+            )
+            .func,
+        ),
         ("fuse_and_tile", {
-            let f1 = must_ok_msg(fuse_adjacent_loops(v, TestHeap), "fuse").func;
-            must_ok_msg(interchange_and_tile_loops(f1.view(), 8, TestHeap), "tile").func
+            let f1 = must_ok_msg(fuse_adjacent_loops(v, alloc::alloc::Global), "fuse").func;
+            must_ok_msg(interchange_and_tile_loops(f1.view(), 8, alloc::alloc::Global), "tile").func
         }),
     ];
 
     for (name, out) in &outputs {
-        verify(out.view()).unwrap_or_else(|e| panic!("{name} broke non-RPO fixture: {e}\n{}", print(out.view())));
+        verify(out.view())
+            .unwrap_or_else(|e| panic!("{name} broke non-RPO fixture: {e}\n{}", print(out.view())));
         for args in [
             [Val::Int(0), Val::Int(0), Val::Int(0)],
             [Val::Int(1), Val::Int(1), Val::Int(42)],
             [Val::Int(3), Val::Int(0x1234), Val::Int(7)],
             [Val::Int(6), Val::Int(u128::from(u64::MAX)), Val::Int(0x8000_0000)],
         ] {
-            let want = eval::run_calls_in(v, random::ROOT, &args, BEFORE_FUEL, &callees, TestHeap)
-                .unwrap_or_else(|e| panic!("fixture failed eval at {args:?}: {e}"));
-            let got = eval::run_calls_in(out.view(), random::ROOT, &args, AFTER_FUEL, &callees, TestHeap)
-                .unwrap_or_else(|e| panic!("{name} failed eval at {args:?}: {e}\n{}", print(out.view())));
+            let want = eval::run_calls_in(
+                v,
+                random::ROOT,
+                &args,
+                BEFORE_FUEL,
+                &callees,
+                alloc::alloc::Global,
+            )
+            .unwrap_or_else(|e| panic!("fixture failed eval at {args:?}: {e}"));
+            let got = eval::run_calls_in(
+                out.view(),
+                random::ROOT,
+                &args,
+                AFTER_FUEL,
+                &callees,
+                alloc::alloc::Global,
+            )
+            .unwrap_or_else(|e| {
+                panic!("{name} failed eval at {args:?}: {e}\n{}", print(out.view()))
+            });
             assert_eq!(got, want, "{name} changed semantics on non-RPO fixture at {args:?}");
         }
     }

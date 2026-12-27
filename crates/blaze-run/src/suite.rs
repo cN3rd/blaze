@@ -13,12 +13,11 @@
 
 // #![blaze::sans_io]
 
+use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use indexmap::IndexSet as OrderSet;
 use hashbrown::HashSet as Set;
-use alloc::vec::Vec;
-use blaze_own::Alloc;
+use indexmap::IndexSet as OrderSet;
 
 use crate::guarded::GuardedVec;
 
@@ -35,11 +34,10 @@ pub fn entered<'a>(
     ids: &[CodeId],
     inlined: impl Fn(SlotId) -> &'a [CodeId],
     out: &mut Vec<CodeId>,
-    alloc: Alloc<'_>,
 ) {
     let first = out.len();
     // Expand each inlining list once, even when all threads entered the same slot.
-    let mut seen = Set::with_hasher_in(FixedState::default(), alloc);
+    let mut seen = Set::with_hasher(FixedState::default());
     for slot in marked {
         if !seen.insert(*slot) {
             continue;
@@ -78,26 +76,26 @@ pub enum Verdict {
 }
 
 /// One suite's index. See the module's documentation.
-pub struct Tests<'a> {
+pub struct Tests {
     /// Each known test is in exactly one of these. Dense iteration visits only unrecorded
     /// tests even after a large suite has run all but one test.
     unrecorded: OrderSet<TestId, FixedState>,
-    recorded: Map<TestId, (Verdict, GuardedVec<CodeId>), FixedState, Alloc<'a>>,
+    recorded: Map<TestId, (Verdict, GuardedVec<CodeId>), FixedState>,
     /// From each identity to the unique tests that entered it. Hashed: every record adds a
     /// posting for each body it entered, thousands in no order, which a sorted vector would shift for.
-    postings: Map<CodeId, OrderSet<TestId, FixedState>, FixedState, Alloc<'a>>,
-    dispatches: Map<TestId, UnifiedDispatch, FixedState, Alloc<'a>>,
+    postings: Map<CodeId, OrderSet<TestId, FixedState>, FixedState>,
+    dispatches: Map<TestId, UnifiedDispatch, FixedState>,
     #[cfg(test)]
     pub(crate) plant: Plant,
 }
 
-impl<'a> Tests<'a> {
-    pub fn new(alloc: Alloc<'a>) -> Self {
+impl Tests {
+    pub fn new() -> Self {
         Tests {
             unrecorded: OrderSet::with_hasher(FixedState::default()),
-            recorded: Map::with_hasher_in(FixedState::default(), alloc),
-            postings: Map::with_hasher_in(FixedState::default(), alloc),
-            dispatches: Map::with_hasher_in(FixedState::default(), alloc),
+            recorded: Map::with_hasher(FixedState::default()),
+            postings: Map::with_hasher(FixedState::default()),
+            dispatches: Map::with_hasher(FixedState::default()),
             #[cfg(test)]
             plant: Plant::None,
         }
@@ -145,14 +143,9 @@ impl<'a> Tests<'a> {
     }
 
     /// Append all affected tests in the same order as [`Self::affected`].
-    pub fn affected_dispatches(
-        &self,
-        changed: &[CodeId],
-        out: &mut Vec<UnifiedDispatch>,
-        alloc: Alloc<'_>,
-    ) {
+    pub fn affected_dispatches(&self, changed: &[CodeId], out: &mut Vec<UnifiedDispatch>) {
         let mut ids = Vec::new();
-        self.affected(changed, &mut ids, alloc);
+        self.affected(changed, &mut ids);
         for &test in ids.as_slice() {
             if let Some(dispatch) = self.dispatch_of(test) {
                 out.push(dispatch);
@@ -176,12 +169,7 @@ impl<'a> Tests<'a> {
 
     /// Replace the record for an undeclared or default-unit test. Other policies require
     /// [`Self::record_unified`]. Supply `entered` in sorted order, each body once.
-    pub fn record(
-        &mut self,
-        test: TestId,
-        verdict: Verdict,
-        entered: &[CodeId],
-    ) {
+    pub fn record(&mut self, test: TestId, verdict: Verdict, entered: &[CodeId]) {
         if let Some(current) = self.dispatches.get(&test)
             && *current != UnifiedDispatch::from_facts(test, TestSignatureFacts::UNIT)
         {
@@ -191,8 +179,7 @@ impl<'a> Tests<'a> {
     }
 
     fn record_verified(&mut self, test: TestId, verdict: Verdict, entered: &[CodeId]) {
-        let alloc = *self.recorded.allocator();
-        let kept = GuardedVec::from_slice_in(entered, alloc);
+        let kept = GuardedVec::from_slice(entered);
         // A record may be the first mention of this test.
         self.declare(test);
         self.unrecorded.swap_remove(&test);
@@ -205,9 +192,10 @@ impl<'a> Tests<'a> {
             self.remove_postings(test, &old);
         }
         for id in entered {
-            self.postings.entry(*id).or_insert_with(|| {
-                OrderSet::with_hasher(FixedState::default())
-            }).insert(test);
+            self.postings
+                .entry(*id)
+                .or_insert_with(|| OrderSet::with_hasher(FixedState::default()))
+                .insert(test);
         }
     }
 
@@ -217,9 +205,9 @@ impl<'a> Tests<'a> {
 
     /// The tests an edit that changed the bodies `changed` must run again, sorted: each that
     /// entered one of them, and each that has no record yet.
-    pub fn affected(&self, changed: &[CodeId], out: &mut Vec<TestId>, alloc: Alloc<'_>) {
+    pub fn affected(&self, changed: &[CodeId], out: &mut Vec<TestId>) {
         let first = out.len();
-        let mut seen = Set::with_hasher_in(FixedState::default(), alloc);
+        let mut seen = Set::with_hasher(FixedState::default());
         for id in changed {
             if changed.len() > 1 && !seen.insert(*id) {
                 continue;

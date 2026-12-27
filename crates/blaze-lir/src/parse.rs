@@ -2,25 +2,24 @@
 //! parsed is the same bytes; text written by hand is any function the grammar spells, which
 //! the verifier then judges (`parse` checks the text, not what it means).
 
+use alloc::alloc::Global;
 use alloc::{borrow::ToOwned, string::String, string::ToString};
 use core::{alloc::Allocator, fmt};
-use alloc::alloc::Global;
 
+use alloc::vec::Vec;
 use blaze_format::SpanRef;
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use alloc::vec::Vec;
 
 use crate::{
-    GuardedVec, guard_vec,
+    GuardedVec,
     flags::{self, AtomicRmw, FloatCond, IntCond},
     func::{
-        AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, BlockKind, CompoundRec, Conv, DataPositionRec,
-        DataRec, DataRelocRec, Ext, FnAttrs, Func, Head, Inline, InlinedRec, IntrinsicRec, MemAttrsRec, NONE,
-        ParamFactsRec, ParamKind, ParamRec, PositionField, RangeRec, RefKind, RefRec, SigRec, SlotKind, SlotRec,
-        VarRec,
+        AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, BlockKind, CompoundRec, Conv,
+        DataPositionRec, DataRec, DataRelocRec, Ext, FnAttrs, Func, Head, Inline, InlinedRec,
+        IntrinsicRec, MemAttrsRec, NONE, ParamFactsRec, ParamKind, ParamRec, PositionField,
+        RangeRec, RefKind, RefRec, SigRec, SlotKind, SlotRec, VarRec,
     },
+    guard_vec,
     op::{Field, Layout, Op},
     ty::{Scalar, Ty},
 };
@@ -30,7 +29,7 @@ use crate::{
 pub enum ParseCause {
     Integer(core::num::ParseIntError),
     Hex(const_hex::FromHexError),
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::collections::TryReserveError),
     Flag(String),
 }
 
@@ -123,7 +122,11 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '+')
 }
 
-fn lex<'a, 's>(line: &'a str, number: usize, scratch: Alloc<'s>) -> Result<GuardedVec<'s, Tok<'a>>> {
+fn lex<'a, 's>(
+    line: &'a str,
+    number: usize,
+    scratch: alloc::alloc::Global,
+) -> Result<GuardedVec<Tok<'a>>> {
     // alloc: one line's tokens, parse being a test and tool path
     let mut toks = guard_vec(Vec::new(), scratch);
     let mut chars = line.char_indices().peekable();
@@ -161,7 +164,9 @@ fn lex<'a, 's>(line: &'a str, number: usize, scratch: Alloc<'s>) -> Result<Guard
                             };
                             text.push(char::from(byte));
                         }
-                        Some(_) | None => return Err(error(number, "an escape (\\\\, \\\" or \\xNN)", line)),
+                        Some(_) | None => {
+                            return Err(error(number, "an escape (\\\\, \\\" or \\xNN)", line));
+                        }
                     },
                     c => text.push(c),
                 }
@@ -173,7 +178,11 @@ fn lex<'a, 's>(line: &'a str, number: usize, scratch: Alloc<'s>) -> Result<Guard
         } else if "()[]{},:=<>!@".contains(c) {
             toks.push(Tok::Punct(c));
         } else {
-            return Err(error(number, "a word, a string or punctuation", line.get(at..).unwrap_or(line)));
+            return Err(error(
+                number,
+                "a word, a string or punctuation",
+                line.get(at..).unwrap_or(line),
+            ));
         }
     }
     Ok(toks)
@@ -193,7 +202,10 @@ struct Line<'t, 'a> {
 
 impl<'t, 'a> Line<'t, 'a> {
     fn err(&self, what: &'static str) -> ParseError {
-        let found = self.toks.get(self.at).map_or_else(|| "the end of the line".to_owned(), |it| it.to_string()); // alloc: the error's text, once
+        let found = self
+            .toks
+            .get(self.at)
+            .map_or_else(|| "the end of the line".to_owned(), |it| it.to_string()); // alloc: the error's text, once
         ParseError { line: self.line, what, found, cause: None }
     }
 
@@ -241,7 +253,10 @@ impl<'t, 'a> Line<'t, 'a> {
         Err(self.err("a quoted string"))
     }
 
-    fn number<T: core::str::FromStr<Err = core::num::ParseIntError>>(&mut self, what: &'static str) -> Result<T> {
+    fn number<T: core::str::FromStr<Err = core::num::ParseIntError>>(
+        &mut self,
+        what: &'static str,
+    ) -> Result<T> {
         let at = self.at;
         let word = self.word(what)?;
         word.parse::<T>().map_err(|cause| {
@@ -254,7 +269,10 @@ impl<'t, 'a> Line<'t, 'a> {
     fn id(&mut self, prefix: &str, what: &'static str) -> Result<u32> {
         let at = self.at;
         let word = self.word(what)?;
-        if let Some(digits) = word.strip_prefix(prefix).filter(|it| !it.is_empty() && it.bytes().all(|b| b.is_ascii_digit())) {
+        if let Some(digits) = word
+            .strip_prefix(prefix)
+            .filter(|it| !it.is_empty() && it.bytes().all(|b| b.is_ascii_digit()))
+        {
             return digits.parse::<u32>().map_err(|cause| {
                 self.at = at;
                 self.err(what).because(ParseCause::Integer(cause))
@@ -299,7 +317,8 @@ impl<'t, 'a> Line<'t, 'a> {
 
     /// Fill a list's reserved count word from the actual payload.
     fn finish_list(&self, words: &mut [u32], count: usize) -> Result<()> {
-        let (slot, items) = words.get_mut(count..)
+        let (slot, items) = words
+            .get_mut(count..)
             .and_then(|tail| tail.split_first_mut())
             .ok_or_else(|| self.err("an operand count"))?;
         *slot = self.column_len(items.len())?;
@@ -342,7 +361,11 @@ impl<'t, 'a> Line<'t, 'a> {
             self.keyword("x")?;
             let elem = self.word("a lane type")?;
             let elem = Scalar::from_name(elem).ok_or_else(|| self.err("a lane type"))?;
-            let space = if elem == Scalar::Ptr { self.opt_addr_space()? } else { crate::ty::AddrSpace::Generic };
+            let space = if elem == Scalar::Ptr {
+                self.opt_addr_space()?
+            } else {
+                crate::ty::AddrSpace::Generic
+            };
             self.punct('>', "`>`")?;
             let ty = match scalable {
                 true => Ty::scalable(elem, lanes),
@@ -397,7 +420,11 @@ impl<'t, 'a> Line<'t, 'a> {
     }
 
     /// `0x` and hex words, the most significant first: the words little-endian.
-    fn hex_words<'s>(&mut self, words: u32, scratch: Alloc<'s>) -> Result<GuardedVec<'s, u32>> {
+    fn hex_words<'s>(
+        &mut self,
+        words: u32,
+        scratch: alloc::alloc::Global,
+    ) -> Result<GuardedVec<u32>> {
         let at = self.at;
         let word = self.word("a constant in hex")?;
         let words = crate::index(words);
@@ -407,7 +434,12 @@ impl<'t, 'a> Line<'t, 'a> {
             return Err(self.err("a constant of its type's words in hex"));
         };
         let chunks = digits.as_bytes().rchunks_exact(8);
-        let buffer = {  <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()) };
+        let buffer = {
+            {
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(chunks.len()).map(|()| out)
+            }
+        };
         let buffer = buffer.map_err(|cause| {
             self.at = at;
             self.err("space for constant words").because(ParseCause::Allocation(cause.into()))
@@ -431,7 +463,12 @@ impl<'t, 'a> Line<'t, 'a> {
     }
 
     /// `[` items separated by commas `]`.
-    fn list(&mut self, open: char, close: char, mut item: impl FnMut(&mut Self) -> Result<()>) -> Result<()> {
+    fn list(
+        &mut self,
+        open: char,
+        close: char,
+        mut item: impl FnMut(&mut Self) -> Result<()>,
+    ) -> Result<()> {
         self.punct(open, "the start of a list")?;
         let mut first = true;
         while !self.is_punct(close) {
@@ -446,7 +483,9 @@ impl<'t, 'a> Line<'t, 'a> {
 
     /// Bit names until the end of the line.
     fn bits<const N: usize>(&mut self, named: &[(u8, &str); N]) -> Result<u8> {
-        const { assert!(N <= 8); }
+        const {
+            assert!(N <= 8);
+        }
         let mut bits = 0;
         while self.peek().is_some() {
             let name = self.word("a flag name")?;
@@ -467,8 +506,8 @@ pub fn parse(text: &str) -> Result<Func<Global>> {
 
 /// Reads a function from its text form, its columns in `alloc`.
 pub fn parse_in<A: Allocator + Clone>(text: &str, alloc: A) -> Result<Func<A>> {
-    let arena = Erased::new(alloc.clone());
-    let scratch = arena.handle();
+    let arena = alloc.clone();
+    let scratch = alloc::alloc::Global;
     let mut func = Func::new_in(Head::default(), alloc);
     let mut header = false;
     let mut in_block = false;
@@ -492,14 +531,20 @@ pub fn parse_in<A: Allocator + Clone>(text: &str, alloc: A) -> Result<Func<A>> {
             continue;
         }
         let first = line.word("a table row or a block")?;
-        if first.strip_prefix("block").is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) {
+        if first
+            .strip_prefix("block")
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        {
             line.at = 0;
             let id = line.id("block", "a block")?;
             if id != line.column_start(func.block_starts.len(), 1)? {
                 return Err(line.err("blocks in order"));
             }
             let kind = line.word("a block kind")?;
-            let kind = BlockKind::ALL.into_iter().find(|it| it.name() == kind).ok_or_else(|| line.err("a block kind"))?;
+            let kind = BlockKind::ALL
+                .into_iter()
+                .find(|it| it.name() == kind)
+                .ok_or_else(|| line.err("a block kind"))?;
             line.punct(':', "`:`")?;
             line.end()?;
             func.block_starts.push(line.column_start(func.ops.len(), 1)?);
@@ -560,7 +605,8 @@ fn next_row(line: &mut Line<'_, '_>, prefix: &str, len: usize) -> Result<()> {
 
 fn param(line: &mut Line<'_, '_>) -> Result<ParamRec> {
     let ty = line.ty()?;
-    let mut rec = ParamRec { facts: 0, ty: ty.0, ext: Ext::None.to_byte(), kind: ParamKind::Value.to_byte() };
+    let mut rec =
+        ParamRec { facts: 0, ty: ty.0, ext: Ext::None.to_byte(), kind: ParamKind::Value.to_byte() };
     loop {
         match line.peek() {
             Some(Tok::Word("zext")) => rec.ext = Ext::Zext.to_byte(),
@@ -583,7 +629,12 @@ fn span_ref(line: &mut Line<'_, '_>) -> Result<SpanRef> {
     Ok(SpanRef { anchor, index })
 }
 
-fn table<A: Allocator>(keyword: &str, line: &mut Line<'_, '_>, func: &mut Func<A>, scratch: Alloc<'_>) -> Result<()> {
+fn table<A: Allocator>(
+    keyword: &str,
+    line: &mut Line<'_, '_>,
+    func: &mut Func<A>,
+    scratch: alloc::alloc::Global,
+) -> Result<()> {
     match keyword {
         "type" => {
             next_row(line, "t", func.compounds.len())?;
@@ -678,7 +729,9 @@ fn table<A: Allocator>(keyword: &str, line: &mut Line<'_, '_>, func: &mut Func<A
             })?;
             let place = match kind {
                 RefKind::Data => line.id("d", "a data row")?,
-                RefKind::Func | RefKind::Static | RefKind::Tls | RefKind::Vtable => line.number("a place")?,
+                RefKind::Func | RefKind::Static | RefKind::Tls | RefKind::Vtable => {
+                    line.number("a place")?
+                }
             };
             func.refs.push(RefRec { place, kind: kind.to_word() });
         }
@@ -721,10 +774,16 @@ fn table<A: Allocator>(keyword: &str, line: &mut Line<'_, '_>, func: &mut Func<A
                         line.err("a source position's field (`line` or `col`)")
                     })?;
                     let words = line.hex_words(4, scratch)?;
-                    let item = words.iter().rev().fold(0u128, |it, &word| (it << 32) | u128::from(word));
+                    let item =
+                        words.iter().rev().fold(0u128, |it, &word| (it << 32) | u128::from(word));
                     let site = line.number("a source position's site")?;
                     line.column_start(func.data_positions.len(), 1)?;
-                    func.data_positions.push(DataPositionRec { item: item.to_le_bytes(), offset, site, field: field.to_word() });
+                    func.data_positions.push(DataPositionRec {
+                        item: item.to_le_bytes(),
+                        offset,
+                        site,
+                        field: field.to_word(),
+                    });
                     Ok(())
                 })?;
             }
@@ -909,7 +968,7 @@ fn asm<A: Allocator>(line: &mut Line<'_, '_>, func: &mut Func<A>) -> Result<()> 
 }
 
 /// Reads a target: `blockN(args)`.
-fn target(line: &mut Line<'_, '_>, words: &mut GuardedVec<'_, u32>) -> Result<()> {
+fn target(line: &mut Line<'_, '_>, words: &mut GuardedVec<u32>) -> Result<()> {
     words.push(line.id("block", "a block")?);
     let count = words.len();
     words.push(0);
@@ -920,7 +979,11 @@ fn target(line: &mut Line<'_, '_>, words: &mut GuardedVec<'_, u32>) -> Result<()
     line.finish_list(words.as_mut_slice(), count)
 }
 
-fn instruction<A: Allocator>(line: &mut Line<'_, '_>, func: &mut Func<A>, scratch: Alloc<'_>) -> Result<()> {
+fn instruction<A: Allocator>(
+    line: &mut Line<'_, '_>,
+    func: &mut Func<A>,
+    scratch: alloc::alloc::Global,
+) -> Result<()> {
     // All six instruction columns grow together, including for valueless operations.
     let at = line.column_start(func.ops.len(), 1)?;
     let has_value = matches!(line.toks.get(1), Some(Tok::Punct('=')));
@@ -978,12 +1041,14 @@ fn instruction<A: Allocator>(line: &mut Line<'_, '_>, func: &mut Func<A>, scratc
             }
             Field::FloatCond => {
                 let name = line.word("a float comparison")?;
-                let cond = FloatCond::from_name(name).ok_or_else(|| line.err("a float comparison"))?;
+                let cond =
+                    FloatCond::from_name(name).ok_or_else(|| line.err("a float comparison"))?;
                 words.push(cond.to_word());
             }
             Field::Rmw => {
                 let name = line.word("an atomic operation")?;
-                let rmw = AtomicRmw::from_name(name).ok_or_else(|| line.err("an atomic operation"))?;
+                let rmw =
+                    AtomicRmw::from_name(name).ok_or_else(|| line.err("an atomic operation"))?;
                 words.push(rmw.to_word());
             }
             Field::Ref => words.push(line.id("ref", "a reference")?),
@@ -1026,7 +1091,8 @@ fn instruction<A: Allocator>(line: &mut Line<'_, '_>, func: &mut Func<A>, scratc
                     words.extend_from_slice(constant.as_slice());
                     line.punct(':', "`:`")?;
                     target(line, &mut words)?;
-                    cases = cases.checked_add(1).ok_or_else(|| line.err("at most u32::MAX cases"))?;
+                    cases =
+                        cases.checked_add(1).ok_or_else(|| line.err("at most u32::MAX cases"))?;
                     Ok(())
                 })?;
                 *words.get_mut(count).ok_or_else(|| line.err("a case count"))? = cases;

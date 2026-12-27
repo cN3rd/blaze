@@ -2,24 +2,21 @@
 //! hand, for the tests of this crate and of the crates that ask through the two traits (the
 //! `testing` feature).
 
-use blaze_own::cap::VecCompat;
+use alloc::vec::Vec;
 use blaze_format::{Aligned, FormatError};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, NoItem};
-use blaze_own::Alloc;
-
-use crate::scratch::ScratchVec;
 
 use crate::crate_graph::CrateGraphView;
-use crate::impl_index::NoImplsOfView;
-use crate::lang_items::LangItemsView;
+use crate::crate_root::CrateRootView;
 use crate::error::SurfaceError;
 use crate::file_items::FileItemsView;
+use crate::impl_index::NoImplsOfView;
 use crate::items::{Items, Source};
 use crate::key_index::{KeyEntry, KeyIndexView};
+use crate::lang_items::LangItemsView;
+use crate::macro_def::MacroDefView;
 use crate::module_decls::ModuleDeclsView;
 use crate::module_scope::ScopeView;
-use crate::macro_def::MacroDefView;
-use crate::crate_root::CrateRootView;
 use crate::names::{ModuleFileView, TextualEntryView};
 use crate::proof::HasText;
 
@@ -61,11 +58,10 @@ impl Fact {
 /// The records and the file texts of one crate, held in memory. Each buffer is checked whole
 /// when it is inserted; a question reads it in place again, the check standing (a test double:
 /// the store's reader checks a segment once and hands out views with no check).
-pub struct MemSurface<'a> {
+pub struct MemSurface {
     krate: CrateItemKey,
-    records: ScratchVec<'a, (Fact, ContentId, Aligned)>,
-    texts: ScratchVec<'a, (ContentId, ScratchVec<'a, u8>)>,
-    alloc: Alloc<'a>,
+    records: Vec<(Fact, ContentId, Aligned)>,
+    texts: Vec<(ContentId, Vec<u8>)>,
 }
 
 /// The view of a buffer [`MemSurface::insert`] checked.
@@ -73,10 +69,10 @@ fn checked<T>(view: Result<T, FormatError>) -> T {
     view.unwrap_or_else(|error| panic!("a record checked when it was inserted: {error}"))
 }
 
-impl<'a> MemSurface<'a> {
-    /// An empty surface of the crate `krate`, its tables in `alloc`.
-    pub fn new_in(krate: CrateItemKey, alloc: Alloc<'a>) -> MemSurface<'a> {
-        MemSurface { krate, records: ScratchVec::new_in(alloc), texts: ScratchVec::new_in(alloc), alloc }
+impl MemSurface {
+    /// An empty surface of the crate `krate`.
+    pub fn new(krate: CrateItemKey) -> MemSurface {
+        MemSurface { krate, records: Vec::new(), texts: Vec::new() }
     }
 
     /// Holds `bytes`, a record of `fact`, under the key its view names (the file, the module,
@@ -105,7 +101,7 @@ impl<'a> MemSurface<'a> {
         if let Some(at) = existing {
             self.records.remove(at);
         }
-        { 
+        {
             self.records.push((fact, key, buffer));
         }
         Ok(())
@@ -117,8 +113,8 @@ impl<'a> MemSurface<'a> {
         if let Some(at) = existing {
             self.texts.remove(at);
         }
-        let bytes = ScratchVec::from_slice_in(text.as_bytes(), self.alloc);
-        { 
+        let bytes = (text.as_bytes()).to_vec();
+        {
             self.texts.push((file, bytes));
         }
     }
@@ -144,7 +140,7 @@ impl<'a> MemSurface<'a> {
     }
 }
 
-impl Items for MemSurface<'_> {
+impl Items for MemSurface {
     fn entry(&self, item: ItemKey) -> Result<KeyEntry, SurfaceError> {
         let missing = NoItem { krate: self.krate, key: item };
         if !item.is_of(self.krate) {
@@ -201,7 +197,7 @@ impl Items for MemSurface<'_> {
     }
 }
 
-impl Source for MemSurface<'_> {
+impl Source for MemSurface {
     fn krate(&self) -> CrateItemKey {
         self.krate
     }

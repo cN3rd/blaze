@@ -26,15 +26,14 @@
 use core::cmp::Ordering;
 use core::fmt;
 
+use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use alloc::vec::Vec;
-use blaze_own::Alloc;
 
-use crate::guarded::GuardedVec;
-use crate::tier::Callee;
 #[cfg(test)]
 use crate::Plant;
+use crate::guarded::GuardedVec;
+use crate::tier::Callee;
 use crate::{CodeId, InstanceKey};
 
 /// One instance's body as the offer sees it: its code identity, and its size in LIR
@@ -99,9 +98,8 @@ pub fn offer<'a>(
     root: InstanceKey,
     graph: &dyn Graph,
     bound: OfferBound,
-    alloc: Alloc<'a>,
 ) -> Result<GuardedVec<Callee>, OfferError> {
-    offer_inner(root, graph, bound, false, alloc)
+    offer_inner(root, graph, bound, false)
 }
 
 /// A candidate in the heap: the instance an edge reached, the edge's heat, its body, and the
@@ -130,14 +128,14 @@ fn before(a: &Candidate, b: &Candidate) -> bool {
 /// [`offer`] with a safeguard taken out for the tests' planted-bug control:
 /// [`Plant::IgnoreTotal`] takes a body whatever the running total.
 #[cfg(test)]
-pub(crate) fn offer_planted<'a>(
+pub(crate) fn offer_planted(
     root: InstanceKey,
     graph: &dyn Graph,
     bound: OfferBound,
-    alloc: Alloc<'a>,
+
     plant: Plant,
 ) -> Result<GuardedVec<Callee>, OfferError> {
-    offer_inner(root, graph, bound, plant == Plant::IgnoreTotal, alloc)
+    offer_inner(root, graph, bound, plant == Plant::IgnoreTotal)
 }
 
 fn offer_inner<'a>(
@@ -145,11 +143,10 @@ fn offer_inner<'a>(
     graph: &dyn Graph,
     bound: OfferBound,
     ignore_total: bool,
-    alloc: Alloc<'a>,
 ) -> Result<GuardedVec<Callee>, OfferError> {
     // A decision is final whether accepted or refused. Sort only the output.
-    let mut decided = Set::with_hasher_in(FixedState::default(), alloc);
-    let mut taken = GuardedVec::<Callee>::new(alloc);
+    let mut decided = Set::with_hasher(FixedState::default());
+    let mut taken = GuardedVec::<Callee>::new();
     let mut heap = Vec::new();
     let mut edges = Vec::new();
     let mut running: u64 = 0;
@@ -182,7 +179,7 @@ fn expand(
     depth: u8,
     graph: &dyn Graph,
     edges: &mut Vec<Edge>,
-    heap: &mut Vec<Candidate>
+    heap: &mut Vec<Candidate>,
 ) -> Result<(), OfferError> {
     edges.clear();
     graph.callees(instance, edges);
@@ -256,7 +253,7 @@ pub fn offer_digest(offer: &[Callee]) -> [u8; 32] {
         }
         Err(_) => {
             let mut h = blake3::Hasher::new_derive_key("blaze offer set v2");
-            h.update(&blaze_own::blaze_int::Cast::<usize, u64>::widen(offer.len()).to_le_bytes());
+            h.update(&(offer.len() as u64).to_le_bytes());
             h
         }
     };

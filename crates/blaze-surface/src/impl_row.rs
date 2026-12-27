@@ -1,14 +1,14 @@
 //! [`ImplRow`]: what the impl index holds of one impl.
 
+use alloc::vec::Vec;
 use core::fmt;
 
 use blaze_id::{ContentId, ItemKey, Portable};
-use blaze_own::Alloc;
 
-use crate::column::{count, wide};
+use crate::column::count;
 use crate::error::BuildError;
 use crate::impl_index::BucketKey;
-use crate::scratch::ScratchVec;
+
 use crate::shape::SelfShape;
 
 /// What an impl's header says besides its trait and self type.
@@ -26,7 +26,12 @@ pub struct UnknownFlags {
 
 impl fmt::Display for UnknownFlags {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "impl flags {:#x} hold bits no impl row has (known: {:#x})", self.bits, ImplFlags::ALL)
+        write!(
+            f,
+            "impl flags {:#x} hold bits no impl row has (known: {:#x})",
+            self.bits,
+            ImplFlags::ALL
+        )
     }
 }
 
@@ -90,7 +95,10 @@ impl ImplFlags {
     /// [`ImplFlags::BLIND`]).
     #[must_use]
     pub const fn with_why(self, why: u8) -> ImplFlags {
-        ImplFlags((self.0 & !ImplFlags::WHY_MASK) | (u32::from_le_bytes([why, 0, 0, 0]) << ImplFlags::WHY_SHIFT))
+        ImplFlags(
+            (self.0 & !ImplFlags::WHY_MASK)
+                | (u32::from_le_bytes([why, 0, 0, 0]) << ImplFlags::WHY_SHIFT),
+        )
     }
 
     /// The why of an unread row; 0 on any other.
@@ -155,8 +163,8 @@ unsafe impl Portable for ImplRow {}
 
 impl ImplRow {
     /// Build a transient index over the caller's cold rows. All IDs are local to this table.
-    pub fn compact_table<'a>(rows: &'a [Self], alloc: Alloc<'a>) -> Result<CompactImplTable<'a>, BuildError> {
-        CompactImplTable::from_rows(rows, alloc)
+    pub fn compact_table<'a>(rows: &'a [Self]) -> Result<CompactImplTable<'a>, BuildError> {
+        CompactImplTable::from_rows(rows)
     }
 
     /// Reserved for inherent impls, distinct from unresolved headers.
@@ -202,18 +210,29 @@ pub struct CompactImplRow {
 }
 
 const _: () = assert!(core::mem::size_of::<CompactImplRow>() == 16);
-const _: () = assert!(crate::MAX_ROWS <= wide(CompactImplRow::MAX_HEADER_OFF) + 1);
+const _: () = assert!(crate::MAX_ROWS <= CompactImplRow::MAX_HEADER_OFF as usize + 1);
 
 impl CompactImplRow {
     pub const FLAG_BITS: u32 = 6;
     pub const MAX_HEADER_OFF: u32 = u32::MAX >> Self::FLAG_BITS;
 
     /// Refuse an unrepresentable offset or flags outside the header mask.
-    pub const fn new(impl_id: u32, trait_id: u32, self_head_key: u32, header_off: u32, flags: ImplFlags) -> Option<Self> {
+    pub const fn new(
+        impl_id: u32,
+        trait_id: u32,
+        self_head_key: u32,
+        header_off: u32,
+        flags: ImplFlags,
+    ) -> Option<Self> {
         if header_off > Self::MAX_HEADER_OFF || !ImplFlags::HEADER.contains(flags) {
             return None;
         }
-        Some(Self { impl_id, trait_id, self_head_key, header_off_and_flags: (header_off << Self::FLAG_BITS) | flags.bits() })
+        Some(Self {
+            impl_id,
+            trait_id,
+            self_head_key,
+            header_off_and_flags: (header_off << Self::FLAG_BITS) | flags.bits(),
+        })
     }
 
     pub const fn header_off(self) -> u32 {
@@ -251,29 +270,28 @@ fn bucket_order(key: BucketKey) -> (TraitGroup, bool, SelfShape) {
 /// A single allocation sorted by trait, head and original ordinal. The borrowed
 /// input doubles as the cold header table and as the dictionary for full keys.
 pub struct CompactImplTable<'a> {
-    rows: ScratchVec<'a, CompactImplRow>,
+    rows: Vec<CompactImplRow>,
     headers: &'a [ImplRow],
 }
 
-const _: () = assert!(core::mem::size_of::<CompactImplTable<'static>>() == 6 * core::mem::size_of::<usize>());
-
 impl<'a> CompactImplTable<'a> {
     /// Refuse input exceeding the 26-bit header address space before allocating.
-    pub fn from_rows(headers: &'a [ImplRow], alloc: Alloc<'a>) -> Result<Self, BuildError> {
+    pub fn from_rows(headers: &'a [ImplRow]) -> Result<Self, BuildError> {
         let table = "compact impl headers";
-        if headers.len() > wide(CompactImplRow::MAX_HEADER_OFF) + 1 {
+        if headers.len() > (CompactImplRow::MAX_HEADER_OFF as usize) + 1 {
             return Err(BuildError::TooLarge { table });
         }
-        let mut rows = ScratchVec::with_capacity_in(headers.len(), alloc);
+        let mut rows = Vec::with_capacity(headers.len());
         for (i, header) in headers.iter().enumerate() {
             let flags = header.flags.intersect(ImplFlags::HEADER);
             let offset = count(i, table)?;
-            let row = CompactImplRow::new(0, 0, 0, offset, flags).ok_or(BuildError::TooLarge { table })?;
+            let row = CompactImplRow::new(0, 0, 0, offset, flags)
+                .ok_or(BuildError::TooLarge { table })?;
             rows.push(row);
         }
 
         // Assign collision-free IDs in place. Never sort or copy the large cold rows.
-        let item = |r: &CompactImplRow| headers[wide(r.header_off())].impl_;
+        let item = |r: &CompactImplRow| headers[(r.header_off() as usize)].impl_;
         rows.sort_unstable_by_key(item);
         let mut impl_id = 0u32;
         for i in 0..rows.len() {
@@ -282,7 +300,8 @@ impl<'a> CompactImplTable<'a> {
             }
             rows[i].impl_id = impl_id;
         }
-        let order = |r: &CompactImplRow| bucket_order(BucketKey::of(&headers[wide(r.header_off())]));
+        let order =
+            |r: &CompactImplRow| bucket_order(BucketKey::of(&headers[(r.header_off() as usize)]));
         rows.sort_unstable_by_key(|r| order(r).2);
         let mut head = 0;
         for i in 0..rows.len() {
@@ -318,7 +337,7 @@ impl<'a> CompactImplTable<'a> {
 
     /// Original row at the given header offset, including all filing flags.
     pub fn header(&self, offset: u32) -> Option<&'a ImplRow> {
-        self.headers.get(wide(offset))
+        self.headers.get((offset as usize))
     }
 
     /// Exact range only. Query head zero separately for blanket candidates.
@@ -333,7 +352,7 @@ impl<'a> CompactImplTable<'a> {
     /// Translate a portable bucket once. Repeated probes can use the returned IDs.
     pub fn by_bucket(&self, key: BucketKey) -> &[CompactImplRow] {
         let hit = self.rows.binary_search_by_key(&bucket_order(key), |r| {
-            bucket_order(BucketKey::of(&self.headers[wide(r.header_off())]))
+            bucket_order(BucketKey::of(&self.headers[(r.header_off() as usize)]))
         });
         let Ok(at) = hit else { return &[] };
         let row = self.rows[at];
@@ -343,13 +362,15 @@ impl<'a> CompactImplTable<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BucketKey, CompactImplRow, ContentId, ImplFlags, ImplRow, ItemKey, SelfShape, wide};
+    use super::{BucketKey, CompactImplRow, ContentId, ImplFlags, ImplRow, ItemKey, SelfShape};
 
     #[test]
     fn compact_layout_and_checked_packing() {
         assert_eq!(core::mem::size_of::<CompactImplRow>(), 16);
         let max = CompactImplRow::MAX_HEADER_OFF;
-        let Some(row) = CompactImplRow::new(1, ImplRow::INHERENT_TRAIT_ID, 0, max, ImplFlags::HEADER) else {
+        let Some(row) =
+            CompactImplRow::new(1, ImplRow::INHERENT_TRAIT_ID, 0, max, ImplFlags::HEADER)
+        else {
             panic!("maximum header offset must fit");
         };
         assert_eq!(row.header_off(), max);
@@ -360,11 +381,16 @@ mod tests {
 
     #[test]
     fn compact_ranges_preserve_cold_rows_and_source_order() {
-        let alloc = blaze_own::testing::heap().alloc();
         let key = |n| ItemKey(ContentId([n; 32]));
         let Ok(rigid) = SelfShape::new(crate::Shape::Bool) else { panic!("invalid bool shape") };
         let Ok(other) = SelfShape::new(crate::Shape::Char) else { panic!("invalid char shape") };
-        let row = |n, trait_, shape, flags| ImplRow { impl_: key(n), trait_, shape, flags, header: ContentId([255 - n; 32]) };
+        let row = |n, trait_, shape, flags| ImplRow {
+            impl_: key(n),
+            trait_,
+            shape,
+            flags,
+            header: ContentId([255 - n; 32]),
+        };
         let rows = [
             row(9, Some(key(2)), rigid, ImplFlags::NEGATIVE.union(ImplFlags::BARE)),
             row(3, None, rigid, ImplFlags::NONE),
@@ -375,7 +401,9 @@ mod tests {
             row(5, None, SelfShape::BLANKET, ImplFlags::BLIND.with_why(17)),
             row(2, Some(key(2)), rigid, ImplFlags::CONST),
         ];
-        let Ok(table) = ImplRow::compact_table(&rows, alloc) else { panic!("failed to compact fixture rows") };
+        let Ok(table) = ImplRow::compact_table(&rows) else {
+            panic!("failed to compact fixture rows")
+        };
         assert_eq!(table.rows().len(), rows.len());
         for cold in &rows {
             let bucket = BucketKey::of(cold);
@@ -384,22 +412,33 @@ mod tests {
             assert_eq!(table.by_trait_and_head(first.trait_id, first.self_head_key), range);
             let mut expected = rows.iter().enumerate().filter(|(_, r)| BucketKey::of(r) == bucket);
             for hot in range {
-                let Some((i, original)) = expected.next() else { panic!("unexpected extra row in bucket") };
-                assert_eq!(wide(hot.header_off()), i);
+                let Some((i, original)) = expected.next() else {
+                    panic!("unexpected extra row in bucket")
+                };
+                assert_eq!(hot.header_off() as usize, i);
                 assert_eq!(table.header(hot.header_off()), Some(original));
                 assert_eq!(hot.header_flags(), original.flags.intersect(ImplFlags::HEADER));
                 assert_eq!(hot.self_head_key == 0, original.is_blanket());
-                assert_eq!(hot.trait_id == ImplRow::INHERENT_TRAIT_ID, matches!(bucket, BucketKey::Inherent { .. }));
+                assert_eq!(
+                    hot.trait_id == ImplRow::INHERENT_TRAIT_ID,
+                    matches!(bucket, BucketKey::Inherent { .. })
+                );
             }
             assert!(expected.next().is_none());
         }
         let repeated = table.by_bucket(BucketKey::of(&rows[0]));
         assert_eq!(repeated[1].impl_id, repeated[2].impl_id);
-        assert!(table.by_bucket(BucketKey::Trait { trait_: key(2), shape: SelfShape::BLANKET }).is_empty());
+        assert!(
+            table
+                .by_bucket(BucketKey::Trait { trait_: key(2), shape: SelfShape::BLANKET })
+                .is_empty()
+        );
         assert!(table.by_bucket(BucketKey::Inherent { shape: other }).is_empty());
         assert!(table.by_trait_and_head(u32::MAX, u32::MAX).is_empty());
         assert!(table.header(u32::MAX).is_none());
-        let Ok(empty) = ImplRow::compact_table(&[], alloc) else { panic!("failed to compact empty table") };
+        let Ok(empty) = ImplRow::compact_table(&[]) else {
+            panic!("failed to compact empty table")
+        };
         assert!(empty.rows().is_empty());
     }
 }

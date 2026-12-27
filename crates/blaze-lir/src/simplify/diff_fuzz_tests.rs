@@ -13,16 +13,15 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt;
 
-use blaze_own::Erased;
+use alloc::alloc::Global;
 use alloc::vec::Vec;
-use blaze_own::testing::TestHeap;
 use blaze_sim::{Broken, Config, Tape, check};
 
 use super::{
-    scratch_vec, AegraphOpts, BceHoistOpts, MachEGraphOpts, SimplifyError, SuperoptOpts, aegraph_optimize,
+    AegraphOpts, BceHoistOpts, MachEGraphOpts, SimplifyError, SuperoptOpts, aegraph_optimize,
     apply_semantic_proofs, dead, eliminate_redundant_checks, hoist_loop_bounds_checks,
     hoist_loop_invariants, if_convert, optimize_mach_egraph, optimize_memssa, propagate,
-    rotate_loops, scalar_replace, superopt_a64, thread_jumps, unroll_scalar_loops,
+    rotate_loops, scalar_replace, scratch_vec, superopt_a64, thread_jumps, unroll_scalar_loops,
 };
 use crate::tests::{must_ok, must_ok_msg};
 use crate::{
@@ -73,9 +72,14 @@ impl Bodies for FuzzCallees<'_> {
 }
 
 /// Pure callee `pure_div(a: i64, b: i64) -> i64 = udiv(a, b)` (traps if `b == 0`).
-fn build_pure_div_callee() -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+fn build_pure_div_callee() -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -87,8 +91,8 @@ fn build_pure_div_callee() -> Func<TestHeap> {
 }
 
 /// Pure callee `pure_load(p: ptr) -> i64 = load i64 [p + 0]` (reads memory, writes nothing).
-fn build_pure_load_callee() -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn build_pure_load_callee() -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -100,10 +104,32 @@ fn build_pure_load_callee() -> Func<TestHeap> {
 }
 
 enum DiffBug {
-    PassErr { stage: &'static str, error: SimplifyError, before: String },
-    VerifyErr { stage: &'static str, error: VerifyError, before: String, after: String },
-    EvalErr { stage: &'static str, args: String, error: EvalError, before: String, after: String },
-    Mismatch { stage: &'static str, args: String, want: String, got: String, before: String, after: String },
+    PassErr {
+        stage: &'static str,
+        error: SimplifyError,
+        before: String,
+    },
+    VerifyErr {
+        stage: &'static str,
+        error: VerifyError,
+        before: String,
+        after: String,
+    },
+    EvalErr {
+        stage: &'static str,
+        args: String,
+        error: EvalError,
+        before: String,
+        after: String,
+    },
+    Mismatch {
+        stage: &'static str,
+        args: String,
+        want: String,
+        got: String,
+        before: String,
+        after: String,
+    },
 }
 
 impl fmt::Display for DiffBug {
@@ -113,10 +139,16 @@ impl fmt::Display for DiffBug {
                 write!(f, "[{stage}] pass errored: {error}\n--- before\n{before}")
             }
             DiffBug::VerifyErr { stage, error, before, after } => {
-                write!(f, "[{stage}] output failed verify: {error}\n--- before\n{before}\n--- after\n{after}")
+                write!(
+                    f,
+                    "[{stage}] output failed verify: {error}\n--- before\n{before}\n--- after\n{after}"
+                )
             }
             DiffBug::EvalErr { stage, args, error, before, after } => {
-                write!(f, "[{stage}] eval failed on {args}: {error}\n--- before\n{before}\n--- after\n{after}")
+                write!(
+                    f,
+                    "[{stage}] eval failed on {args}: {error}\n--- before\n{before}\n--- after\n{after}"
+                )
             }
             DiffBug::Mismatch { stage, args, want, got, before, after } => {
                 write!(
@@ -131,8 +163,8 @@ impl fmt::Display for DiffBug {
 fn outcomes_match(
     ret_tys: &[Ty],
     ptr_bits: u32,
-    want: &Outcome<TestHeap>,
-    got: &Outcome<TestHeap>,
+    want: &Outcome<alloc::alloc::Global>,
+    got: &Outcome<alloc::alloc::Global>,
 ) -> bool {
     match (want, got) {
         (Outcome::Returned(a), Outcome::Returned(b)) => {
@@ -143,11 +175,20 @@ fn outcomes_match(
                 })
         }
         (Outcome::Trapped(a), Outcome::Trapped(b)) => a == b,
-        (Outcome::Returned(_), Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel)
-        | (Outcome::Trapped(_), Outcome::Returned(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel)
+        (
+            Outcome::Returned(_),
+            Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel,
+        )
+        | (
+            Outcome::Trapped(_),
+            Outcome::Returned(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel,
+        )
         | (
             Outcome::Undefined { .. } | Outcome::OutOfFuel,
-            Outcome::Returned(_) | Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel,
+            Outcome::Returned(_)
+            | Outcome::Trapped(_)
+            | Outcome::Undefined { .. }
+            | Outcome::OutOfFuel,
         ) => false,
     }
 }
@@ -165,9 +206,16 @@ fn run_and_check_pipeline(
     let arg_sets = inputs.map(|(a, b, c)| {
         [Val::Int(u128::from(a)), Val::Int(u128::from(b)), Val::Int(u128::from(c))]
     });
-    let mut baseline: [Option<Outcome<TestHeap>>; 6] = core::array::from_fn(|_| None);
+    let mut baseline: [Option<Outcome<alloc::alloc::Global>>; 6] = core::array::from_fn(|_| None);
     for (args, result) in arg_sets.iter().zip(baseline.iter_mut()) {
-        *result = match eval::run_calls_in(before, ROOT_ID, args.as_slice(), BEFORE_FUEL, callees, TestHeap) {
+        *result = match eval::run_calls_in(
+            before,
+            ROOT_ID,
+            args.as_slice(),
+            BEFORE_FUEL,
+            callees,
+            alloc::alloc::Global,
+        ) {
             Ok(Outcome::Undefined { .. } | Outcome::OutOfFuel) => None,
             Ok(out) => Some(out),
             Err(why) => {
@@ -179,85 +227,107 @@ fn run_and_check_pipeline(
         };
     }
 
-    let check_stage = |stage: &'static str, prev: View<'_>, cur: View<'_>| -> Result<(), Broken<DiffBug>> {
-        verify(cur).map_err(|error| {
-            Broken::Oracle(DiffBug::VerifyErr {
-                stage,
-                error,
-                before: print(prev),
-                after: print(cur),
-            })
-        })?;
-        for (args, want_opt) in arg_sets.iter().zip(baseline.iter()) {
-            let Some(want) = want_opt else { continue };
-            let got = match eval::run_calls_in(cur, ROOT_ID, args.as_slice(), AFTER_FUEL, callees, TestHeap) {
-                Ok(out) => out,
-                Err(EvalError::Unsupported { .. }) => continue,
-                Err(error) => {
-                    return Err(Broken::Oracle(DiffBug::EvalErr {
+    let check_stage =
+        |stage: &'static str, prev: View<'_>, cur: View<'_>| -> Result<(), Broken<DiffBug>> {
+            verify(cur).map_err(|error| {
+                Broken::Oracle(DiffBug::VerifyErr {
+                    stage,
+                    error,
+                    before: print(prev),
+                    after: print(cur),
+                })
+            })?;
+            for (args, want_opt) in arg_sets.iter().zip(baseline.iter()) {
+                let Some(want) = want_opt else { continue };
+                let got = match eval::run_calls_in(
+                    cur,
+                    ROOT_ID,
+                    args.as_slice(),
+                    AFTER_FUEL,
+                    callees,
+                    alloc::alloc::Global,
+                ) {
+                    Ok(out) => out,
+                    Err(EvalError::Unsupported { .. }) => continue,
+                    Err(error) => {
+                        return Err(Broken::Oracle(DiffBug::EvalErr {
+                            stage,
+                            args: format!("{args:?}"),
+                            error,
+                            before: print(prev),
+                            after: print(cur),
+                        }));
+                    }
+                };
+                if !outcomes_match(ret_tys, cur.head.ptr_bits, want, &got) {
+                    return Err(Broken::Oracle(DiffBug::Mismatch {
                         stage,
                         args: format!("{args:?}"),
-                        error,
+                        want: format!("{want:?}"),
+                        got: format!("{got:?}"),
                         before: print(prev),
                         after: print(cur),
                     }));
                 }
-            };
-            if !outcomes_match(ret_tys, cur.head.ptr_bits, want, &got) {
-                return Err(Broken::Oracle(DiffBug::Mismatch {
-                    stage,
-                    args: format!("{args:?}"),
-                    want: format!("{want:?}"),
-                    got: format!("{got:?}"),
-                    before: print(prev),
-                    after: print(cur),
-                }));
             }
-        }
-        Ok(())
-    };
+            Ok(())
+        };
 
-    let mut cur = before.to_func_in(TestHeap);
+    let mut cur = before.to_func_in(alloc::alloc::Global);
 
-    let mut stage = |name: &'static str, pass: fn(View<'_>) -> Result<Func<TestHeap>, SimplifyError>| {
-        let prev = cur.view();
-        let next = pass(prev).map_err(|error| {
-            Broken::Oracle(DiffBug::PassErr { stage: name, error, before: print(prev) })
-        })?;
-        check_stage(name, prev, next.view())?;
-        cur = next;
-        Ok::<(), Broken<DiffBug>>(())
-    };
+    let mut stage =
+        |name: &'static str,
+         pass: fn(View<'_>) -> Result<Func<alloc::alloc::Global>, SimplifyError>| {
+            let prev = cur.view();
+            let next = pass(prev).map_err(|error| {
+                Broken::Oracle(DiffBug::PassErr { stage: name, error, before: print(prev) })
+            })?;
+            check_stage(name, prev, next.view())?;
+            cur = next;
+            Ok::<(), Broken<DiffBug>>(())
+        };
 
-    stage("scalar_replace", |v| scalar_replace(v, TestHeap))?;
-    stage("propagate", |v| propagate(v, TestHeap))?;
-    stage("dead", |v| dead(v, TestHeap))?;
-    stage("optimize_memssa", |v| optimize_memssa(v, TestHeap).map(|o| o.func))?;
-    stage("thread_jumps", |v| thread_jumps(v, TestHeap))?;
+    stage("scalar_replace", |v| scalar_replace(v, alloc::alloc::Global))?;
+    stage("propagate", |v| propagate(v, alloc::alloc::Global))?;
+    stage("dead", |v| dead(v, alloc::alloc::Global))?;
+    stage("optimize_memssa", |v| optimize_memssa(v, alloc::alloc::Global).map(|o| o.func))?;
+    stage("thread_jumps", |v| thread_jumps(v, alloc::alloc::Global))?;
     stage("aegraph_optimize", |v| {
-        let erased = Erased::new(TestHeap);
-        aegraph_optimize(v, AegraphOpts::new(true), erased.handle())
-            .map(|o| o.func.view().to_func_in(TestHeap))
+        let erased = alloc::alloc::Global;
+        aegraph_optimize(v, AegraphOpts::new(true), alloc::alloc::Global)
+            .map(|o| o.func.view().to_func_in(alloc::alloc::Global))
     })?;
-    stage("hoist_loop_invariants", |v| hoist_loop_invariants(v, TestHeap).map(|(f, _)| f))?;
-    stage("eliminate_redundant_checks", |v| eliminate_redundant_checks(v, TestHeap).map(|o| o.func))?;
+    stage("hoist_loop_invariants", |v| {
+        hoist_loop_invariants(v, alloc::alloc::Global).map(|(f, _)| f)
+    })?;
+    stage("eliminate_redundant_checks", |v| {
+        eliminate_redundant_checks(v, alloc::alloc::Global).map(|o| o.func)
+    })?;
     stage("hoist_loop_bounds_checks", |v| {
-        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt(), TestHeap).map(|o| o.func)
+        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt(), alloc::alloc::Global)
+            .map(|o| o.func)
     })?;
-    stage("rotate_loops", |v| rotate_loops(v, TestHeap).map(|o| o.func))?;
-    stage("unroll_scalar_loops", |v| unroll_scalar_loops(v, TestHeap).map(|o| o.func))?;
-    stage("if_convert", |v| if_convert(v, 4, TestHeap).map(|o| o.func))?;
+    stage("rotate_loops", |v| rotate_loops(v, alloc::alloc::Global).map(|o| o.func))?;
+    stage("unroll_scalar_loops", |v| unroll_scalar_loops(v, alloc::alloc::Global).map(|o| o.func))?;
+    stage("if_convert", |v| if_convert(v, 4, alloc::alloc::Global).map(|o| o.func))?;
     if enable_semproof {
         stage("apply_semantic_proofs", |v| {
-            apply_semantic_proofs(v, &[], |r| r == PURE_DIV_REF.0 || r == PURE_LOAD_REF.0, TestHeap)
-                .map(|o| o.func)
+            apply_semantic_proofs(
+                v,
+                &[],
+                |r| r == PURE_DIV_REF.0 || r == PURE_LOAD_REF.0,
+                alloc::alloc::Global,
+            )
+            .map(|o| o.func)
         })?;
     }
     stage("optimize_mach_egraph", |v| {
-        optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None, TestHeap).map(|o| o.func)
+        optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None, alloc::alloc::Global)
+            .map(|o| o.func)
     })?;
     stage("superopt_a64", |v| {
-        superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true, TestHeap).map(|o| o.func)
+        superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true, alloc::alloc::Global)
+            .map(|o| o.func)
     })
 }
 
@@ -270,7 +340,7 @@ fn run_and_check_pipeline(
 /// equals `x` for `2^64 - 1` inputs, but returns `x ^ 1` when `x == !0x1337`!
 #[test]
 fn mach_egraph_must_not_miscompile_point_exception_dag() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -285,13 +355,26 @@ fn mach_egraph_must_not_miscompile_point_exception_dag() {
     let func = must_ok_msg(b.finish_checked(), "point-exception DAG");
 
     let opts = MachEGraphOpts { enable_synth: true, ..MachEGraphOpts::apple_m5() };
-    let opt = must_ok_msg(optimize_mach_egraph(func.view(), opts, None, TestHeap), "optimize_mach_egraph");
+    let opt = must_ok_msg(
+        optimize_mach_egraph(func.view(), opts, None, alloc::alloc::Global),
+        "optimize_mach_egraph",
+    );
     must_ok_msg(verify(opt.func.view()), "verified");
 
     let poison = !0x1337u64;
     for x_val in [0u64, 1, 0x1337, poison, poison ^ 1, u64::MAX] {
-        let want = must_ok(eval::run_in(func.view(), &[Val::Int(u128::from(x_val))], BEFORE_FUEL, TestHeap));
-        let got = must_ok(eval::run_in(opt.func.view(), &[Val::Int(u128::from(x_val))], AFTER_FUEL, TestHeap));
+        let want = must_ok(eval::run_in(
+            func.view(),
+            &[Val::Int(u128::from(x_val))],
+            BEFORE_FUEL,
+            alloc::alloc::Global,
+        ));
+        let got = must_ok(eval::run_in(
+            opt.func.view(),
+            &[Val::Int(u128::from(x_val))],
+            AFTER_FUEL,
+            alloc::alloc::Global,
+        ));
         assert_eq!(
             got,
             want,
@@ -313,7 +396,7 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
 
     // Case A: pure_load(p); *p = 99; pure_load(p) must see 99 on the second call!
     {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let _div_ref = b.reference(RefKind::Func, 0);
         let load_ref = b.reference(RefKind::Func, 1);
         assert_eq!(load_ref, PURE_LOAD_REF);
@@ -334,11 +417,28 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
         b.ret(&[sum]);
         let func = must_ok_msg(b.finish_checked(), "pure_load across store");
 
-        let opt = must_ok_msg(apply_semantic_proofs(func.view(), &[], |r| r == PURE_LOAD_REF.0, TestHeap), "apply_semantic_proofs");
+        let opt = must_ok_msg(
+            apply_semantic_proofs(func.view(), &[], |r| r == PURE_LOAD_REF.0, alloc::alloc::Global),
+            "apply_semantic_proofs",
+        );
         must_ok_msg(verify(opt.func.view()), "verified");
 
-        let want = must_ok(eval::run_calls_in(func.view(), ROOT_ID, &[Val::Int(10)], BEFORE_FUEL, &callees, TestHeap));
-        let got = must_ok(eval::run_calls_in(opt.func.view(), ROOT_ID, &[Val::Int(10)], AFTER_FUEL, &callees, TestHeap));
+        let want = must_ok(eval::run_calls_in(
+            func.view(),
+            ROOT_ID,
+            &[Val::Int(10)],
+            BEFORE_FUEL,
+            &callees,
+            alloc::alloc::Global,
+        ));
+        let got = must_ok(eval::run_calls_in(
+            opt.func.view(),
+            ROOT_ID,
+            &[Val::Int(10)],
+            AFTER_FUEL,
+            &callees,
+            alloc::alloc::Global,
+        ));
         assert_eq!(
             got,
             want,
@@ -350,9 +450,14 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
 
     // Case B: 0-trip loop calling pure_div(100, n) inside body: when n == 0, body never executes!
     {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let div_ref = b.reference(RefKind::Func, PURE_DIV_REF.0);
-        let div_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let div_sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::I64), Param::of(Ty::I64)],
+            &[Param::of(Ty::I64)],
+        );
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -380,12 +485,29 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
         b.ret(&[res]);
         let func = must_ok_msg(b.finish_checked(), "0-trip loop pure_div");
 
-        let opt = must_ok_msg(apply_semantic_proofs(func.view(), &[], |r| r == PURE_DIV_REF.0, TestHeap), "apply_semantic_proofs");
+        let opt = must_ok_msg(
+            apply_semantic_proofs(func.view(), &[], |r| r == PURE_DIV_REF.0, alloc::alloc::Global),
+            "apply_semantic_proofs",
+        );
         must_ok_msg(verify(opt.func.view()), "verified");
 
         for n_val in [0u128, 1, 5] {
-            let want = must_ok(eval::run_calls_in(func.view(), ROOT_ID, &[Val::Int(n_val)], BEFORE_FUEL, &callees, TestHeap));
-            let got = must_ok(eval::run_calls_in(opt.func.view(), ROOT_ID, &[Val::Int(n_val)], AFTER_FUEL, &callees, TestHeap));
+            let want = must_ok(eval::run_calls_in(
+                func.view(),
+                ROOT_ID,
+                &[Val::Int(n_val)],
+                BEFORE_FUEL,
+                &callees,
+                alloc::alloc::Global,
+            ));
+            let got = must_ok(eval::run_calls_in(
+                opt.func.view(),
+                ROOT_ID,
+                &[Val::Int(n_val)],
+                AFTER_FUEL,
+                &callees,
+                alloc::alloc::Global,
+            ));
             assert_eq!(
                 got,
                 want,
@@ -401,7 +523,7 @@ fn semproof_preserves_memory_reading_and_trapping_pure_calls() {
 /// uninitialized (or under-aligned) stack slot out of a conditional block / 0-trip loop body!
 #[test]
 fn memssa_must_not_speculatively_hoist_uninit_slot_load() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -431,12 +553,14 @@ fn memssa_must_not_speculatively_hoist_uninit_slot_load() {
     b.ret(&[res]);
     let func = must_ok_msg(b.finish_checked(), "uninit slot in 0-trip loop");
 
-    let opt = must_ok_msg(optimize_memssa(func.view(), TestHeap), "optimize_memssa");
+    let opt = must_ok_msg(optimize_memssa(func.view(), alloc::alloc::Global), "optimize_memssa");
     must_ok_msg(verify(opt.func.view()), "verified");
 
     // At n = 0, original returns Ok(0); hoisted load causes UB!
-    let want = must_ok(eval::run_in(func.view(), &[Val::Int(0)], BEFORE_FUEL, TestHeap));
-    let got = must_ok(eval::run_in(opt.func.view(), &[Val::Int(0)], AFTER_FUEL, TestHeap));
+    let want =
+        must_ok(eval::run_in(func.view(), &[Val::Int(0)], BEFORE_FUEL, alloc::alloc::Global));
+    let got =
+        must_ok(eval::run_in(opt.func.view(), &[Val::Int(0)], AFTER_FUEL, alloc::alloc::Global));
     assert_eq!(
         got,
         want,
@@ -530,7 +654,7 @@ const ALL_FLOAT_CONDS: &[FloatCond] = &[
     FloatCond::Une,
 ];
 
-fn draw_edge_const(tape: &Tape, b: &mut Builder<TestHeap, Full>, ty: Ty) -> Value {
+fn draw_edge_const(tape: &Tape, b: &mut Builder<alloc::alloc::Global, Full>, ty: Ty) -> Value {
     let raw = if tape.coin("edge const") {
         *tape.one_of(EDGE_I64, "edge val")
     } else {
@@ -542,8 +666,8 @@ fn draw_edge_const(tape: &Tape, b: &mut Builder<TestHeap, Full>, ty: Ty) -> Valu
 }
 
 /// Generates a rich randomized integer + loop + `Op::Assume` + memory LIR function from `tape`.
-fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn gen_int_mem_loop_func(tape: &Tape) -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -583,25 +707,41 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
         b.store(Flags::NONE, zero64, pb, 8, MemAttrs::aligned(3));
     }
 
-    let arena = Erased::new(TestHeap);
-    let scratch = arena.handle();
+    let arena = alloc::alloc::Global;
+    let scratch = alloc::alloc::Global;
     let mut pool64 = scratch_vec(0, scratch);
     let mut pool32 = scratch_vec(0, scratch);
     let mut pool1 = scratch_vec(0, scratch);
-    { pool64.push(n) };
-    { pool64.push(x) };
-    { pool64.push(zero64) };
-    { pool64.push(one64) };
-    { pool32.push(y32) };
+    {
+        pool64.push(n)
+    };
+    {
+        pool64.push(x)
+    };
+    {
+        pool64.push(zero64)
+    };
+    {
+        pool64.push(one64)
+    };
+    {
+        pool32.push(y32)
+    };
     let c0_32 = b.iconst(Ty::I32, 0);
     let c1_32 = b.iconst(Ty::I32, 1);
-    { pool32.push(c0_32) };
-    { pool32.push(c1_32) };
+    {
+        pool32.push(c0_32)
+    };
+    {
+        pool32.push(c1_32)
+    };
     let x_low1 = b.convert(Op::Trunc, Flags::NONE, Ty::I1, x);
-    { pool1.push(x_low1) };
+    {
+        pool1.push(x_low1)
+    };
 
     let emit_ops = |tape: &Tape,
-                    b: &mut Builder<TestHeap, Full>,
+                    b: &mut Builder<alloc::alloc::Global, Full>,
                     p64: &mut Vec<Value>,
                     p32: &mut Vec<Value>,
                     p1: &mut Vec<Value>,
@@ -611,7 +751,9 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
             match kind {
                 0 => {
                     let c = draw_edge_const(tape, b, Ty::I64);
-                    {  p64.push(c) };
+                    {
+                        p64.push(c)
+                    };
                 }
                 1 | 2 | 3 => {
                     // 64-bit binary op (including safe div/rem, shifts, min/max, mulhi).
@@ -666,7 +808,9 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     } else {
                         b.binary(op, Flags::NONE, lhs, rhs)
                     };
-                    {  p64.push(res) };
+                    {
+                        p64.push(res)
+                    };
                 }
                 4 => {
                     // 32-bit binary + sext/zext/trunc round-trip.
@@ -691,26 +835,40 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                         "bin32 op",
                     );
                     let r32 = b.binary(op, Flags::NONE, lhs, rhs);
-                    {  p32.push(r32) };
+                    {
+                        p32.push(r32)
+                    };
                     let conv_op = *tape.one_of(&[Op::Zext, Op::Sext], "ext32->64");
                     let r64 = b.convert(conv_op, Flags::NONE, Ty::I64, r32);
-                    {  p64.push(r64) };
+                    {
+                        p64.push(r64)
+                    };
                 }
                 5 => {
                     // Unary op on i64 or i1.
                     if tape.coin("i1 unary/add") {
                         let a = *tape.one_of(p1.as_slice(), "a1");
                         let bv = *tape.one_of(p1.as_slice(), "b1");
-                        let op = *tape.one_of(&[Op::Add, Op::Sub, Op::Xor, Op::And, Op::Or], "i1 bin");
+                        let op =
+                            *tape.one_of(&[Op::Add, Op::Sub, Op::Xor, Op::And, Op::Or], "i1 bin");
                         let r1 = b.binary(op, Flags::NONE, a, bv);
-                        {  p1.push(r1) };
+                        {
+                            p1.push(r1)
+                        };
                         let z = b.convert(Op::Zext, Flags::NONE, Ty::I64, r1);
-                        {  p64.push(z) };
+                        {
+                            p64.push(z)
+                        };
                     } else {
                         let a = *tape.one_of(p64.as_slice(), "u64");
-                        let op = *tape.one_of(&[Op::Neg, Op::Not, Op::Bswap, Op::Popcnt, Op::Clz, Op::Ctz], "un64");
+                        let op = *tape.one_of(
+                            &[Op::Neg, Op::Not, Op::Bswap, Op::Popcnt, Op::Clz, Op::Ctz],
+                            "un64",
+                        );
                         let r = b.unary(op, Flags::NONE, a);
-                        {  p64.push(r) };
+                        {
+                            p64.push(r)
+                        };
                     }
                 }
                 6 => {
@@ -725,7 +883,9 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                         let rhs = *tape.one_of(p32.as_slice(), "cmpr32");
                         b.icmp(cond, lhs, rhs)
                     };
-                    {  p1.push(cmp) };
+                    {
+                        p1.push(cmp)
+                    };
                 }
                 7 => {
                     // Nested correlated `Select` (stresses egraph select folding!).
@@ -733,7 +893,9 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     let t = *tape.one_of(p64.as_slice(), "sel t");
                     let f = *tape.one_of(p64.as_slice(), "sel f");
                     let s = b.select(Flags::NONE, c, t, f);
-                    {  p64.push(s) };
+                    {
+                        p64.push(s)
+                    };
                 }
                 8 => {
                     // Narrowing trunc -> ext round-trips (i8/i16/i32).
@@ -741,13 +903,19 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     let mid_ty = *tape.one_of(&[Ty::I1, Ty::I8, Ty::I16, Ty::I32], "mid ty");
                     let tr = b.convert(Op::Trunc, Flags::NONE, mid_ty, a);
                     if mid_ty == Ty::I32 {
-                        {  p32.push(tr) };
+                        {
+                            p32.push(tr)
+                        };
                     } else if mid_ty == Ty::I1 {
-                        {  p1.push(tr) };
+                        {
+                            p1.push(tr)
+                        };
                     }
                     let ext_op = *tape.one_of(&[Op::Zext, Op::Sext], "re-ext");
                     let back = b.convert(ext_op, Flags::NONE, Ty::I64, tr);
-                    {  p64.push(back) };
+                    {
+                        p64.push(back)
+                    };
                 }
                 9 => {
                     // Magic-div / bit-masking / shift-combine pattern.
@@ -756,7 +924,9 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     let dc = b.iconst(Ty::I64, u128::from(d));
                     let op = *tape.one_of(&[Op::Udiv, Op::Urem, Op::Mul], "pat op");
                     let r = b.binary(op, Flags::NONE, a, dc);
-                    {  p64.push(r) };
+                    {
+                        p64.push(r)
+                    };
                 }
                 _ => {
                     // `Op::Trunc(Op::Lshr|Ashr(Op::Mul(Zext|Sext, Zext|Sext), 32))` mulhi pattern.
@@ -770,15 +940,20 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     let sh = *tape.one_of(&[Op::Lshr, Op::Ashr], "mh sh");
                     let hi = b.binary(sh, Flags::NONE, prod, c32);
                     let tr = b.convert(Op::Trunc, Flags::NONE, Ty::I32, hi);
-                    {  p32.push(tr) };
+                    {
+                        p32.push(tr)
+                    };
                     let back = b.convert(Op::Zext, Flags::NONE, Ty::I64, tr);
-                    {  p64.push(back) };
+                    {
+                        p64.push(back)
+                    };
                 }
             }
         }
     };
 
-    let n_entry = must_ok_msg(usize::try_from(tape.int_in(4..=10, "entry ops")), "small operation count");
+    let n_entry =
+        must_ok_msg(usize::try_from(tape.int_in(4..=10, "entry ops")), "small operation count");
     emit_ops(tape, &mut b, &mut pool64, &mut pool32, &mut pool1, n_entry);
 
     // Branch on a condition; inside `then_blk` emit a valid `Op::Assume` guaranteed true on that path!
@@ -796,11 +971,7 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
     let v_then = pool64[pool64.len() - 1];
     // Store to `pa` (offset 0 or 8) and optionally alias-select pointer.
     let use_alias = tape.coin("alias select store");
-    let dst_p = if use_alias && init_b {
-        b.select(Flags::NONE, x_low1, pa, pb)
-    } else {
-        pa
-    };
+    let dst_p = if use_alias && init_b { b.select(Flags::NONE, x_low1, pa, pb) } else { pa };
     b.store(Flags::NONE, v_then, dst_p, 0, MemAttrs::aligned(3));
     let ld_then = b.load(Ty::I64, Flags::NONE, pa, 0, MemAttrs::aligned(3));
     let out_then = b.binary(Op::Xor, Flags::NONE, v_then, ld_then);
@@ -830,8 +1001,12 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
     pool64.truncate(entry_lengths.0);
     pool32.truncate(entry_lengths.1);
     pool1.truncate(entry_lengths.2);
-    { pool64.push(i) };
-    { pool64.push(acc) };
+    {
+        pool64.push(i)
+    };
+    {
+        pool64.push(acc)
+    };
     emit_ops(tape, &mut b, &mut pool64, &mut pool32, &mut pool1, 4);
     let loaded_a = b.load(Ty::I64, Flags::NONE, pa, 8, MemAttrs::aligned(3));
     let mut acc_next = b.binary(Op::Add, Flags::NONE, acc, pool64[pool64.len() - 1]);
@@ -858,8 +1033,8 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
 /// Generates a randomized IEEE-754 `f32`/`f64` function testing `-0.0`, `+0.0`, `NaN`, `±Inf`,
 /// all 16 `FloatCond` predicates, `Fneg`/`Fabs`/`Fcopysign`/`FminNum`/`FmaxNum`/`Fminimum`/`Fmaximum`,
 /// and `Select` on float comparisons.
-fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn gen_float_func(tape: &Tape) -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -874,51 +1049,80 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
     let fb = b.param(Ty::F64);
     let fc32 = b.param(Ty::F32);
 
-    let arena = Erased::new(TestHeap);
-    let scratch = arena.handle();
+    let arena = alloc::alloc::Global;
+    let scratch = alloc::alloc::Global;
     let mut pf64 = scratch_vec(0, scratch);
     let mut pf32 = scratch_vec(0, scratch);
     let mut acc_bits = b.iconst(Ty::I64, 0);
-    { pf64.push(fa) };
-    { pf64.push(fb) };
-    { pf32.push(fc32) };
+    {
+        pf64.push(fa)
+    };
+    {
+        pf64.push(fb)
+    };
+    {
+        pf32.push(fc32)
+    };
 
-    let n_ops = must_ok_msg(usize::try_from(tape.int_in(6..=16, "float ops")), "small operation count");
+    let n_ops =
+        must_ok_msg(usize::try_from(tape.int_in(6..=16, "float ops")), "small operation count");
     for _ in 0..n_ops {
         let kind = tape.below(6, "float kind");
         match kind {
             0 => {
                 let bits = *tape.one_of(EDGE_F64_BITS, "f64 const");
                 let c = b.fconst(Ty::F64, u128::from(bits));
-                { pf64.push(c) };
+                {
+                    pf64.push(c)
+                };
             }
             1 => {
                 let bits = *tape.one_of(EDGE_F32_BITS, "f32 const");
                 let c = b.fconst(Ty::F32, u128::from(bits));
-                { pf32.push(c) };
+                {
+                    pf32.push(c)
+                };
             }
             2 => {
                 let a = *tape.one_of(pf64.as_slice(), "fu64");
-                let op = *tape.one_of(&[Op::Fneg, Op::Fabs, Op::Sqrt, Op::Floor, Op::Ceil, Op::Ftrunc], "funary64");
+                let op = *tape.one_of(
+                    &[Op::Fneg, Op::Fabs, Op::Sqrt, Op::Floor, Op::Ceil, Op::Ftrunc],
+                    "funary64",
+                );
                 let r = b.unary(op, Flags::NONE, a);
-                { pf64.push(r) };
+                {
+                    pf64.push(r)
+                };
             }
             3 => {
                 let a = *tape.one_of(pf64.as_slice(), "fl64");
                 let bv = *tape.one_of(pf64.as_slice(), "fr64");
                 let op = *tape.one_of(
-                    &[Op::Fadd, Op::Fsub, Op::Fmul, Op::Fdiv, Op::Fminimum, Op::Fmaximum, Op::Fcopysign],
+                    &[
+                        Op::Fadd,
+                        Op::Fsub,
+                        Op::Fmul,
+                        Op::Fdiv,
+                        Op::Fminimum,
+                        Op::Fmaximum,
+                        Op::Fcopysign,
+                    ],
                     "fbin64",
                 );
                 let r = b.binary(op, Flags::NONE, a, bv);
-                { pf64.push(r) };
+                {
+                    pf64.push(r)
+                };
             }
             4 => {
                 let a = *tape.one_of(pf32.as_slice(), "fl32");
                 let bv = *tape.one_of(pf32.as_slice(), "fr32");
-                let op = *tape.one_of(&[Op::Fadd, Op::Fsub, Op::Fmul, Op::Fdiv, Op::Fcopysign], "fbin32");
+                let op = *tape
+                    .one_of(&[Op::Fadd, Op::Fsub, Op::Fmul, Op::Fdiv, Op::Fcopysign], "fbin32");
                 let r = b.binary(op, Flags::NONE, a, bv);
-                { pf32.push(r) };
+                {
+                    pf32.push(r)
+                };
             }
             _ => {
                 let cond = *tape.one_of(ALL_FLOAT_CONDS, "fcmp cond");
@@ -934,7 +1138,9 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
                 let t = *tape.one_of(pf64.as_slice(), "fsel t");
                 let f = *tape.one_of(pf64.as_slice(), "fsel f");
                 let sel = b.select(Flags::NONE, cmp, t, f);
-                { pf64.push(sel) };
+                {
+                    pf64.push(sel)
+                };
                 let bit64 = b.convert(Op::Zext, Flags::NONE, Ty::I64, cmp);
                 let one = b.iconst(Ty::I64, 1);
                 let sh = b.binary(Op::Shl, Flags::NONE, acc_bits, one);
@@ -1005,8 +1211,13 @@ fn diff_fuzz_floats_full_opt_512_seeds() {
 #[test]
 fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     // 1. `add nuw a, b` + `add a, b` -> merged leader MUST NOT retain `Flags::NUW`.
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -1015,8 +1226,8 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     let _dead_nuw = b.binary(Op::Add, Flags::NUW, x, y);
     let live_wrap = b.binary(Op::Add, Flags::NONE, x, y);
     b.ret(&[live_wrap]);
-    let erased = Erased::new(TestHeap);
-    let ae_alloc = erased.handle();
+    let erased = alloc::alloc::Global;
+    let ae_alloc = alloc::alloc::Global;
     let f = must_ok_msg(b.finish_checked(), "valid poison-GVN test");
     let opt = must_ok_msg(aegraph_optimize(f.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
     assert!(opt.stats.cse_hits >= 1, "expected GVN hit, got {:?}", opt.stats);
@@ -1032,15 +1243,28 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
             );
         }
     }
-    let out = must_ok_msg(eval::run_in(v, &[Val::Int(u128::from(u64::MAX)), Val::Int(1)], BEFORE_FUEL, TestHeap), "eval");
+    let out = must_ok_msg(
+        eval::run_in(
+            v,
+            &[Val::Int(u128::from(u64::MAX)), Val::Int(1)],
+            BEFORE_FUEL,
+            alloc::alloc::Global,
+        ),
+        "eval",
+    );
     match out {
         Outcome::Returned(ref vals) => assert_eq!(vals.as_slice(), &[Val::Int(0)]),
         other => panic!("expected Returned([0]), got {other:?}"),
     }
 
     // 2. `add nuw|nsw a, b` + `add nuw a, b` -> merged leader retains `NUW` only, drops `NSW`.
-    let mut b2 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig2 = b2.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig2 = b2.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b2.set_signature(sig2);
     let e2 = b2.create_block(BlockKind::Normal);
     b2.begin(e2);
@@ -1050,17 +1274,28 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     let v2 = b2.binary(Op::Add, Flags::NUW, x2, y2);
     b2.ret(&[v2]);
     let f2 = must_ok_msg(b2.finish_checked(), "valid intersect test");
-    let opt2 = must_ok_msg(aegraph_optimize(f2.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
+    let opt2 =
+        must_ok_msg(aegraph_optimize(f2.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
     let view2 = opt2.func.view();
     for i in 0..view2.len() {
         if view2.op(i) == Op::Add {
-            assert_eq!(view2.flags(i), Flags::NUW, "expected exact intersection NUW:\n{}", print(view2));
+            assert_eq!(
+                view2.flags(i),
+                Flags::NUW,
+                "expected exact intersection NUW:\n{}",
+                print(view2)
+            );
         }
     }
 
     // 3. `fadd nnan a, b` + `fadd a, b` -> merged leader drops `NNAN`.
-    let mut b3 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig3 = b3.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
+    let mut b3 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig3 = b3.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::F64), Param::of(Ty::F64)],
+        &[Param::of(Ty::F64)],
+    );
     b3.set_signature(sig3);
     let e3 = b3.create_block(BlockKind::Normal);
     b3.begin(e3);
@@ -1070,17 +1305,28 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     let f2 = b3.binary(Op::Fadd, Flags::NONE, fx, fy);
     b3.ret(&[f2]);
     let fn3 = must_ok_msg(b3.finish_checked(), "valid fadd poison-GVN test");
-    let opt3 = must_ok_msg(aegraph_optimize(fn3.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
+    let opt3 =
+        must_ok_msg(aegraph_optimize(fn3.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
     let view3 = opt3.func.view();
     for i in 0..view3.len() {
         if view3.op(i) == Op::Fadd {
-            assert_eq!(view3.flags(i), Flags::NONE, "GVN leaked NNAN onto merged Fadd:\n{}", print(view3));
+            assert_eq!(
+                view3.flags(i),
+                Flags::NONE,
+                "GVN leaked NNAN onto merged Fadd:\n{}",
+                print(view3)
+            );
         }
     }
 
     // 4. `ptr_add inbounds p, off` + `ptr_add p, off` -> merged leader drops `INBOUNDS`.
-    let mut b4 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig4 = b4.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::PTR)]);
+    let mut b4 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig4 = b4.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::I64)],
+        &[Param::of(Ty::PTR)],
+    );
     b4.set_signature(sig4);
     let e4 = b4.create_block(BlockKind::Normal);
     b4.begin(e4);
@@ -1090,11 +1336,17 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     let pa2 = b4.ptr_add(Flags::NONE, p4, o4);
     b4.ret(&[pa2]);
     let fn4 = must_ok_msg(b4.finish_checked(), "valid ptr_add poison-GVN test");
-    let opt4 = must_ok_msg(aegraph_optimize(fn4.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
+    let opt4 =
+        must_ok_msg(aegraph_optimize(fn4.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
     let view4 = opt4.func.view();
     for i in 0..view4.len() {
         if view4.op(i) == Op::PtrAdd {
-            assert_eq!(view4.flags(i), Flags::NONE, "GVN leaked INBOUNDS onto merged PtrAdd:\n{}", print(view4));
+            assert_eq!(
+                view4.flags(i),
+                Flags::NONE,
+                "GVN leaked INBOUNDS onto merged PtrAdd:\n{}",
+                print(view4)
+            );
         }
     }
 }

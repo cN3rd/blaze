@@ -21,14 +21,14 @@ use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::BrandedAlloc;
-use blaze_own::soa;
-use blaze_own::with_brand;
 
 use super::{
-    SimplifyError,
-    dce::{Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each, for_each_operand_use, for_each_use},
-    at_u16, at_u32, set_at, to_idx, to_u32,
+    SimplifyError, at_u16, at_u32,
+    dce::{
+        Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each,
+        for_each_operand_use, for_each_use,
+    },
+    set_at, to_idx, to_u32,
 };
 use crate::{
     Block, Flags, Func, IntCond, Op, Ty, View,
@@ -141,7 +141,9 @@ const MAX_LIVENESS_ITERS: usize = 16;
 const MULTI_BLOCK: u32 = u32::MAX - 1;
 
 #[inline]
-fn at_u64(s: &[u64], i: usize) -> u64 { s.get(i).copied().unwrap_or(0) }
+fn at_u64(s: &[u64], i: usize) -> u64 {
+    s.get(i).copied().unwrap_or(0)
+}
 #[inline]
 fn at_u8(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
@@ -240,15 +242,15 @@ fn is_gpr_live_pressure(view: &View<'_>, vi: usize) -> bool {
 }
 
 /// Per-block backward CFG liveness over non-constant scalar GPR values (`live_out[b]`).
-struct CfgLiveness<'a> {
+struct CfgLiveness {
     words: usize,
-    live_out: crate::GuardedVec<'a, u64>,
+    live_out: crate::GuardedVec<u64>,
 }
 
 fn compute_cfg_liveness<'a>(
     view: &View<'_>,
-    wave_alloc: blaze_own::Alloc<'a>,
-) -> Option<CfgLiveness<'a>> {
+    wave_alloc: alloc::alloc::Global,
+) -> Option<CfgLiveness> {
     let blocks = view.blocks();
     let len = view.len();
     let words = crate::arith::ceil_div_usize(len, 64);
@@ -262,15 +264,18 @@ fn compute_cfg_liveness<'a>(
     }
 
     let total_words = blocks * words;
-    with_brand(|_brand| {
-        let mut sets = { let alloc = wave_alloc; blaze_own::cap::Soa::<(u64, u64)>::from_elem((0u64, 0u64), total_words, alloc) };
-        let (upward_use, live_in) = sets.columns_mut();
+    {
+        let mut upward_use_col = alloc::vec![0u64; total_words];
+        let mut live_in_col = alloc::vec![0u64; total_words];
+        let (upward_use, live_in) = (&mut upward_use_col[..], &mut live_in_col[..]);
         let mut live_out = crate::simplify::scratch_filled(total_words, 0u64, wave_alloc);
-        let mut succ_starts = {  alloc::vec::Vec::with_capacity(blocks + 1) };
-        let mut succ_blocks = {  alloc::vec::Vec::with_capacity(blocks * 2) };
+        let mut succ_starts = { alloc::vec::Vec::with_capacity(blocks + 1) };
+        let mut succ_blocks = { alloc::vec::Vec::with_capacity(blocks * 2) };
 
         for b in 0..blocks {
-            {  succ_starts.push(succ_blocks.len()) };
+            {
+                succ_starts.push(succ_blocks.len())
+            };
             let range = view.block(Block(to_u32(b)));
             let base = b * words;
             for inst in range.start..range.end {
@@ -287,7 +292,9 @@ fn compute_cfg_liveness<'a>(
                     Item::Edge(edge) => {
                         let succ = to_idx(edge.block);
                         if succ < blocks {
-                            {  succ_blocks.push(succ) };
+                            {
+                                succ_blocks.push(succ)
+                            };
                         }
                         if let Some((start, count)) = edge.args {
                             for k in 0..count {
@@ -304,7 +311,9 @@ fn compute_cfg_liveness<'a>(
                 });
             }
         }
-        {  succ_starts.push(succ_blocks.len()) };
+        {
+            succ_starts.push(succ_blocks.len())
+        };
 
         for (dst, &src) in live_in.iter_mut().zip(upward_use.iter()) {
             *dst = src;
@@ -333,18 +342,12 @@ fn compute_cfg_liveness<'a>(
                 }
                 // `live_in[b] = upward_use[b] | (live_out[b] \ [range.start, range.end))`
                 let first_def_w = range.start >> 6;
-                let last_def_w = if range.end > range.start {
-                    (range.end - 1) >> 6
-                } else {
-                    usize::MAX
-                };
+                let last_def_w =
+                    if range.end > range.start { (range.end - 1) >> 6 } else { usize::MAX };
                 let def_low_mask = !0u64 << (range.start & 63);
                 let def_end_rem = range.end & 63;
-                let def_high_mask = if def_end_rem == 0 {
-                    !0u64
-                } else {
-                    (1u64 << def_end_rem) - 1
-                };
+                let def_high_mask =
+                    if def_end_rem == 0 { !0u64 } else { (1u64 << def_end_rem) - 1 };
                 for w in 0..words {
                     let mut out_w = at_u64(&live_out, b_base + w);
                     if range.end > range.start && w >= first_def_w && w <= last_def_w {
@@ -374,7 +377,7 @@ fn compute_cfg_liveness<'a>(
         }
 
         None
-    })
+    }
 }
 
 #[inline]
@@ -433,23 +436,212 @@ struct RepEdge {
 const FUNC_SEG_LIVE_OUT: u8 = 1 << 0;
 const FUNC_LOOP_REPLACED_PARAM: u8 = 1 << 1;
 
-soa! {
-    unmanaged
-    /// Per-function SSA-value scheduling & liveness state packed into one single-slab SoA.
-    #[derive(Clone, Copy, Debug)]
-    struct FuncInstRow, FuncInstSoa, FuncInstRef {
-        use_block: u32 => use_blocks / use_blocks_mut,
-        last_use_inst: u32 => last_use_insts / last_use_insts_mut,
-        same_block_val_uses: u32 => same_block_val_uses / same_block_val_uses_mut,
-        seg_rem_uses: u32 => seg_rem_uses / seg_rem_uses_mut,
-        seg_stamp: u32 => seg_stamps / seg_stamps_mut,
-        rep_param_stamp: u32 => rep_param_stamps / rep_param_stamps_mut,
-        global_rep_head: usize => global_rep_heads / global_rep_heads_mut,
-        val_map: u32 => val_maps / val_maps_mut,
-        blk_last_use: u32 => blk_last_uses / blk_last_uses_mut,
-        blk_stamp: u32 => blk_stamps / blk_stamps_mut,
-        rem_non_exit_uses: u16 => rem_non_exit_uses / rem_non_exit_uses_mut,
-        flags: u8 => flags / flags_mut,
+#[derive(Clone, Copy, Debug)]
+struct FuncInstRow {
+    use_block: u32,
+    last_use_inst: u32,
+    same_block_val_uses: u32,
+    seg_rem_uses: u32,
+    seg_stamp: u32,
+    rep_param_stamp: u32,
+    global_rep_head: usize,
+    val_map: u32,
+    blk_last_use: u32,
+    blk_stamp: u32,
+    rem_non_exit_uses: u16,
+    flags: u8,
+}
+
+struct FuncInstSoa<'id> {
+    use_block: alloc::vec::Vec<u32>,
+    last_use_inst: alloc::vec::Vec<u32>,
+    same_block_val_uses: alloc::vec::Vec<u32>,
+    seg_rem_uses: alloc::vec::Vec<u32>,
+    seg_stamp: alloc::vec::Vec<u32>,
+    rep_param_stamp: alloc::vec::Vec<u32>,
+    global_rep_head: alloc::vec::Vec<usize>,
+    val_map: alloc::vec::Vec<u32>,
+    blk_last_use: alloc::vec::Vec<u32>,
+    blk_stamp: alloc::vec::Vec<u32>,
+    rem_non_exit_uses: alloc::vec::Vec<u16>,
+    flags: alloc::vec::Vec<u8>,
+    _brand: core::marker::PhantomData<&'id ()>,
+}
+
+impl<'id> FuncInstSoa<'id> {
+    fn new() -> Self {
+        Self {
+            use_block: alloc::vec::Vec::new(),
+            last_use_inst: alloc::vec::Vec::new(),
+            same_block_val_uses: alloc::vec::Vec::new(),
+            seg_rem_uses: alloc::vec::Vec::new(),
+            seg_stamp: alloc::vec::Vec::new(),
+            rep_param_stamp: alloc::vec::Vec::new(),
+            global_rep_head: alloc::vec::Vec::new(),
+            val_map: alloc::vec::Vec::new(),
+            blk_last_use: alloc::vec::Vec::new(),
+            blk_stamp: alloc::vec::Vec::new(),
+            rem_non_exit_uses: alloc::vec::Vec::new(),
+            flags: alloc::vec::Vec::new(),
+            _brand: core::marker::PhantomData,
+        }
+    }
+    fn from_elem_in<A: core::alloc::Allocator>(_alloc: &A, row: FuncInstRow, len: usize) -> Self {
+        Self {
+            use_block: alloc::vec![row.use_block; len],
+            last_use_inst: alloc::vec![row.last_use_inst; len],
+            same_block_val_uses: alloc::vec![row.same_block_val_uses; len],
+            seg_rem_uses: alloc::vec![row.seg_rem_uses; len],
+            seg_stamp: alloc::vec![row.seg_stamp; len],
+            rep_param_stamp: alloc::vec![row.rep_param_stamp; len],
+            global_rep_head: alloc::vec![row.global_rep_head; len],
+            val_map: alloc::vec![row.val_map; len],
+            blk_last_use: alloc::vec![row.blk_last_use; len],
+            blk_stamp: alloc::vec![row.blk_stamp; len],
+            rem_non_exit_uses: alloc::vec![row.rem_non_exit_uses; len],
+            flags: alloc::vec![row.flags; len],
+            _brand: core::marker::PhantomData,
+        }
+    }
+    fn len(&self) -> usize {
+        self.use_block.len()
+    }
+    fn is_empty(&self) -> bool {
+        self.use_block.is_empty()
+    }
+    fn use_blocks(&self) -> &[u32] {
+        &self.use_block
+    }
+    fn use_blocks_mut(&mut self) -> &mut [u32] {
+        &mut self.use_block
+    }
+    fn last_use_insts(&self) -> &[u32] {
+        &self.last_use_inst
+    }
+    fn last_use_insts_mut(&mut self) -> &mut [u32] {
+        &mut self.last_use_inst
+    }
+    fn same_block_val_uses(&self) -> &[u32] {
+        &self.same_block_val_uses
+    }
+    fn same_block_val_uses_mut(&mut self) -> &mut [u32] {
+        &mut self.same_block_val_uses
+    }
+    fn seg_rem_uses(&self) -> &[u32] {
+        &self.seg_rem_uses
+    }
+    fn seg_rem_uses_mut(&mut self) -> &mut [u32] {
+        &mut self.seg_rem_uses
+    }
+    fn seg_stamps(&self) -> &[u32] {
+        &self.seg_stamp
+    }
+    fn seg_stamps_mut(&mut self) -> &mut [u32] {
+        &mut self.seg_stamp
+    }
+    fn rep_param_stamps(&self) -> &[u32] {
+        &self.rep_param_stamp
+    }
+    fn rep_param_stamps_mut(&mut self) -> &mut [u32] {
+        &mut self.rep_param_stamp
+    }
+    fn global_rep_heads(&self) -> &[usize] {
+        &self.global_rep_head
+    }
+    fn global_rep_heads_mut(&mut self) -> &mut [usize] {
+        &mut self.global_rep_head
+    }
+    fn val_maps(&self) -> &[u32] {
+        &self.val_map
+    }
+    fn val_maps_mut(&mut self) -> &mut [u32] {
+        &mut self.val_map
+    }
+    fn blk_last_uses(&self) -> &[u32] {
+        &self.blk_last_use
+    }
+    fn blk_last_uses_mut(&mut self) -> &mut [u32] {
+        &mut self.blk_last_use
+    }
+    fn blk_stamps(&self) -> &[u32] {
+        &self.blk_stamp
+    }
+    fn blk_stamps_mut(&mut self) -> &mut [u32] {
+        &mut self.blk_stamp
+    }
+    fn rem_non_exit_uses(&self) -> &[u16] {
+        &self.rem_non_exit_uses
+    }
+    fn rem_non_exit_uses_mut(&mut self) -> &mut [u16] {
+        &mut self.rem_non_exit_uses
+    }
+    fn flags(&self) -> &[u8] {
+        &self.flags
+    }
+    fn flags_mut(&mut self) -> &mut [u8] {
+        &mut self.flags
+    }
+    fn columns(
+        &self,
+    ) -> (
+        &[u32],
+        &[u32],
+        &[u32],
+        &[u32],
+        &[u32],
+        &[u32],
+        &[usize],
+        &[u32],
+        &[u32],
+        &[u32],
+        &[u16],
+        &[u8],
+    ) {
+        (
+            &self.use_block[..],
+            &self.last_use_inst[..],
+            &self.same_block_val_uses[..],
+            &self.seg_rem_uses[..],
+            &self.seg_stamp[..],
+            &self.rep_param_stamp[..],
+            &self.global_rep_head[..],
+            &self.val_map[..],
+            &self.blk_last_use[..],
+            &self.blk_stamp[..],
+            &self.rem_non_exit_uses[..],
+            &self.flags[..],
+        )
+    }
+    fn columns_mut(
+        &mut self,
+    ) -> (
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [usize],
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [u16],
+        &mut [u8],
+    ) {
+        (
+            &mut self.use_block[..],
+            &mut self.last_use_inst[..],
+            &mut self.same_block_val_uses[..],
+            &mut self.seg_rem_uses[..],
+            &mut self.seg_stamp[..],
+            &mut self.rep_param_stamp[..],
+            &mut self.global_rep_head[..],
+            &mut self.val_map[..],
+            &mut self.blk_last_use[..],
+            &mut self.blk_stamp[..],
+            &mut self.rem_non_exit_uses[..],
+            &mut self.flags[..],
+        )
     }
 }
 
@@ -463,29 +655,152 @@ const SEG_IV_TERM_UPDATE: u16 = 1 << 6;
 const SEG_IS_LOAD_ADDR: u16 = 1 << 7;
 const SEG_SELECT_ZERO_EQ: u16 = 1 << 8;
 
-soa! {
-    unmanaged
-    /// Per-segment instruction DAG & heuristic metadata packed into one single-slab SoA.
-    #[derive(Clone, Copy, Debug)]
-    struct SegInstRow, SegInstSoa, SegInstRef {
-        pred_rem: u32 => pred_rems / pred_rems_mut,
-        lat: u32 => lats / lats_mut,
-        intra_val_uses: u32 => intra_val_uses / intra_val_uses_mut,
-        height: u32 => heights / heights_mut,
-        ready_at: u32 => ready_ats / ready_ats_mut,
-        rep_head: usize => rep_heads / rep_heads_mut,
-        select_fam: Option<(u32, u32)> => select_fams / select_fams_mut,
-        flags: u16 => flags / flags_mut,
+#[derive(Clone, Copy, Debug)]
+struct SegInstRow {
+    pred_rem: u32,
+    lat: u32,
+    intra_val_uses: u32,
+    height: u32,
+    ready_at: u32,
+    rep_head: usize,
+    select_fam: Option<(u32, u32)>,
+    flags: u16,
+}
+
+struct SegInstSoa<'id> {
+    pred_rem: alloc::vec::Vec<u32>,
+    lat: alloc::vec::Vec<u32>,
+    intra_val_uses: alloc::vec::Vec<u32>,
+    height: alloc::vec::Vec<u32>,
+    ready_at: alloc::vec::Vec<u32>,
+    rep_head: alloc::vec::Vec<usize>,
+    select_fam: alloc::vec::Vec<Option<(u32, u32)>>,
+    flags: alloc::vec::Vec<u16>,
+    _brand: core::marker::PhantomData<&'id ()>,
+}
+
+impl<'id> SegInstSoa<'id> {
+    fn new() -> Self {
+        Self {
+            pred_rem: alloc::vec::Vec::new(),
+            lat: alloc::vec::Vec::new(),
+            intra_val_uses: alloc::vec::Vec::new(),
+            height: alloc::vec::Vec::new(),
+            ready_at: alloc::vec::Vec::new(),
+            rep_head: alloc::vec::Vec::new(),
+            select_fam: alloc::vec::Vec::new(),
+            flags: alloc::vec::Vec::new(),
+            _brand: core::marker::PhantomData,
+        }
+    }
+    fn from_elem_in<A: core::alloc::Allocator>(_alloc: &A, row: SegInstRow, len: usize) -> Self {
+        Self {
+            pred_rem: alloc::vec![row.pred_rem; len],
+            lat: alloc::vec![row.lat; len],
+            intra_val_uses: alloc::vec![row.intra_val_uses; len],
+            height: alloc::vec![row.height; len],
+            ready_at: alloc::vec![row.ready_at; len],
+            rep_head: alloc::vec![row.rep_head; len],
+            select_fam: alloc::vec![row.select_fam; len],
+            flags: alloc::vec![row.flags; len],
+            _brand: core::marker::PhantomData,
+        }
+    }
+    fn len(&self) -> usize {
+        self.pred_rem.len()
+    }
+    fn is_empty(&self) -> bool {
+        self.pred_rem.is_empty()
+    }
+    fn pred_rems(&self) -> &[u32] {
+        &self.pred_rem
+    }
+    fn pred_rems_mut(&mut self) -> &mut [u32] {
+        &mut self.pred_rem
+    }
+    fn lats(&self) -> &[u32] {
+        &self.lat
+    }
+    fn lats_mut(&mut self) -> &mut [u32] {
+        &mut self.lat
+    }
+    fn intra_val_uses(&self) -> &[u32] {
+        &self.intra_val_uses
+    }
+    fn intra_val_uses_mut(&mut self) -> &mut [u32] {
+        &mut self.intra_val_uses
+    }
+    fn heights(&self) -> &[u32] {
+        &self.height
+    }
+    fn heights_mut(&mut self) -> &mut [u32] {
+        &mut self.height
+    }
+    fn ready_ats(&self) -> &[u32] {
+        &self.ready_at
+    }
+    fn ready_ats_mut(&mut self) -> &mut [u32] {
+        &mut self.ready_at
+    }
+    fn rep_heads(&self) -> &[usize] {
+        &self.rep_head
+    }
+    fn rep_heads_mut(&mut self) -> &mut [usize] {
+        &mut self.rep_head
+    }
+    fn select_fams(&self) -> &[Option<(u32, u32)>] {
+        &self.select_fam
+    }
+    fn select_fams_mut(&mut self) -> &mut [Option<(u32, u32)>] {
+        &mut self.select_fam
+    }
+    fn flags(&self) -> &[u16] {
+        &self.flags
+    }
+    fn flags_mut(&mut self) -> &mut [u16] {
+        &mut self.flags
+    }
+    fn columns(
+        &self,
+    ) -> (&[u32], &[u32], &[u32], &[u32], &[u32], &[usize], &[Option<(u32, u32)>], &[u16]) {
+        (
+            &self.pred_rem[..],
+            &self.lat[..],
+            &self.intra_val_uses[..],
+            &self.height[..],
+            &self.ready_at[..],
+            &self.rep_head[..],
+            &self.select_fam[..],
+            &self.flags[..],
+        )
+    }
+    fn columns_mut(
+        &mut self,
+    ) -> (
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [usize],
+        &mut [Option<(u32, u32)>],
+        &mut [u16],
+    ) {
+        (
+            &mut self.pred_rem[..],
+            &mut self.lat[..],
+            &mut self.intra_val_uses[..],
+            &mut self.height[..],
+            &mut self.ready_at[..],
+            &mut self.rep_head[..],
+            &mut self.select_fam[..],
+            &mut self.flags[..],
+        )
     }
 }
 
 #[inline]
-fn is_folded_addr_inst(
-    vi: usize,
-    seg_start: usize,
-    seg_end: usize,
-    seg_flags: &[u16],
-) -> bool {
+fn is_folded_addr_inst(vi: usize, seg_start: usize, seg_end: usize, seg_flags: &[u16]) -> bool {
     vi >= seg_start && vi < seg_end && has_flag16(seg_flags, vi - seg_start, SEG_FOLDED_ADDR)
 }
 
@@ -504,11 +819,12 @@ fn calc_live_delta(
     let func_flags = func.flags();
     let seg_rem_uses = func.seg_rem_uses();
     let cand_flags = at_u16(seg_flags, cand);
-    let mut delta: i32 = if (cand_flags & SEG_DEFINES_LIVE) != 0 && (cand_flags & SEG_FOLDED_ADDR) == 0 {
-        1
-    } else {
-        0
-    };
+    let mut delta: i32 =
+        if (cand_flags & SEG_DEFINES_LIVE) != 0 && (cand_flags & SEG_FOLDED_ADDR) == 0 {
+            1
+        } else {
+            0
+        };
     let start = at_usize(op_starts, cand);
     let end = at_usize(op_starts, cand + 1);
     for idx in start..end {
@@ -601,9 +917,7 @@ const MAX_PARAM_PAIRS: usize = 256;
 
 #[inline]
 fn block_of_inst(view: &View<'_>, inst: usize) -> usize {
-    view.block_starts
-        .partition_point(|&start| to_idx(start) <= inst)
-        .saturating_sub(1)
+    view.block_starts.partition_point(|&start| to_idx(start) <= inst).saturating_sub(1)
 }
 
 struct KillCtx<'a, 'id> {
@@ -654,12 +968,8 @@ impl KillCtx<'_, '_> {
     fn blocks_operand_kill(&self, cand: usize) -> bool {
         let start = at_usize(self.op_starts, cand);
         let end = at_usize(self.op_starts, cand + 1);
-        if self.replaces_live_param(
-            start,
-            end,
-            at_head(self.seg.rep_heads(), cand),
-            self.rep_edges,
-        ) {
+        if self.replaces_live_param(start, end, at_head(self.seg.rep_heads(), cand), self.rep_edges)
+        {
             return true;
         }
         let cflags = at_u16(self.seg.flags(), cand);
@@ -706,25 +1016,33 @@ impl KillCtx<'_, '_> {
 
 /// Index exact pairs while collecting edges. The lists retain deterministic
 /// traversal order without scanning a node's previous replacements on insert.
-struct Replacements<'a, A: Allocator> {
+struct Replacements<A: Allocator> {
     seen: Set<(usize, usize), FixedState, A>,
-    edges: crate::GuardedVec<'a, RepEdge>,
+    edges: crate::GuardedVec<RepEdge>,
 }
 
-impl<'a, A: Allocator + Copy> Replacements<'a, A> {
-    fn new(alloc: A, wave_alloc: blaze_own::Alloc<'a>) -> Self {
+impl<'a, A: Allocator + Copy> Replacements<A> {
+    fn new(alloc: A, wave_alloc: alloc::alloc::Global) -> Self {
         Self {
             seen: Set::with_hasher_in(FixedState::default(), alloc),
             edges: super::scratch_vec(0, wave_alloc),
         }
     }
 
-    fn record(&mut self, node: usize, param: usize, head: &mut [usize], _wave_alloc: blaze_own::Alloc<'_>) -> bool {
+    fn record(
+        &mut self,
+        node: usize,
+        param: usize,
+        head: &mut [usize],
+        _wave_alloc: alloc::alloc::Global,
+    ) -> bool {
         if !self.seen.insert((node, param)) {
             return false;
         }
         let entry = self.edges.len();
-        { self.edges.push(RepEdge { param, next: at_head(head, node) }) };
+        {
+            self.edges.push(RepEdge { param, next: at_head(head, node) })
+        };
         set_at(head, node, entry);
         true
     }
@@ -735,17 +1053,14 @@ fn record_rep_with_converts<A: Allocator + Copy>(
     arg_vi: usize,
     param_vi: usize,
     head: &mut [usize],
-    reps: &mut Replacements<'_, A>,
-    wave_alloc: blaze_own::Alloc<'_>,
+    reps: &mut Replacements<A>,
+    wave_alloc: alloc::alloc::Global,
 ) -> usize {
     let len = view.len();
     let mut cur_vi = arg_vi;
     reps.record(cur_vi, param_vi, head, wave_alloc);
     for _ in 0..MAX_CONVERT_CHAIN {
-        if !matches!(
-            view.op(cur_vi),
-            Op::Zext | Op::Sext | Op::Trunc | Op::Bitcast
-        ) {
+        if !matches!(view.op(cur_vi), Op::Zext | Op::Sext | Op::Trunc | Op::Bitcast) {
             break;
         }
         let mut src_vi = usize::MAX;
@@ -767,10 +1082,10 @@ const BLK_ACTIVE_DST: u8 = 1 << 1;
 fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     view: &View<'_>,
     func_inst: &mut FuncInstSoa<'id>,
-    balloc: &BrandedAlloc<'id, A>,
-    wave_alloc: blaze_own::Alloc<'a>,
-) -> crate::GuardedVec<'a, RepEdge> {
-    let alloc = *balloc.alloc();
+    balloc: &A,
+    wave_alloc: alloc::alloc::Global,
+) -> crate::GuardedVec<RepEdge> {
+    let alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
     let len = view.len();
@@ -781,21 +1096,28 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     // Iterative DFS from entry block 0 to compute reverse-postorder indices (`rpo_pos`).
     // In any CFG, a reachable edge `bb -> target` is a DFS back-edge iff
     // `rpo_pos[target] <= rpo_pos[bb]`.
-    let mut blk_meta = { let alloc = wave_alloc; blaze_own::cap::Soa::<(u32, u8)>::from_elem((NONE, 0u8), blocks, alloc) };
-    let (rpo_pos, blk_flags) = blk_meta.columns_mut();
-    let mut postorder = {  alloc::vec::Vec::with_capacity(blocks) };
-    let mut stack = {  alloc::vec::Vec::with_capacity(blocks * 2) };
-    {  stack.push((0, false)) };
+    let mut rpo_pos_col = alloc::vec![NONE; blocks];
+    let mut blk_flags_col = alloc::vec![0u8; blocks];
+    let (rpo_pos, blk_flags) = (&mut rpo_pos_col[..], &mut blk_flags_col[..]);
+    let mut postorder = { alloc::vec::Vec::with_capacity(blocks) };
+    let mut stack = { alloc::vec::Vec::with_capacity(blocks * 2) };
+    {
+        stack.push((0, false))
+    };
     while let Some((bb, done)) = stack.pop() {
         if done {
-            {  postorder.push(bb) };
+            {
+                postorder.push(bb)
+            };
             continue;
         }
         if has_flag8(blk_flags, bb, BLK_VISITED) {
             continue;
         }
         set_flag8(blk_flags, bb, BLK_VISITED, true);
-        {  stack.push((bb, true)) };
+        {
+            stack.push((bb, true))
+        };
         let range = view.block(Block(to_u32(bb)));
         if range.end > range.start {
             let term = range.end - 1;
@@ -804,7 +1126,9 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                 if let Item::Edge(edge) = item {
                     let succ = to_idx(edge.block);
                     if succ < blocks && !has_flag8(blk_flags, succ, BLK_VISITED) {
-                        {  stack.push((succ, false)) };
+                        {
+                            stack.push((succ, false))
+                        };
                     }
                 }
             });
@@ -857,15 +1181,21 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                     continue;
                 }
                 set_flag8(func_flags, param_vi, FUNC_LOOP_REPLACED_PARAM, true);
-                let root_vi = record_rep_with_converts(view, arg_vi, param_vi, head, &mut reps, wave_alloc);
+                let root_vi =
+                    record_rep_with_converts(view, arg_vi, param_vi, head, &mut reps, wave_alloc);
                 if view.op(root_vi) == Op::Param
                     && (root_vi < target_params.start || root_vi >= target_params.end)
                     && seen_pairs.len() < MAX_PARAM_PAIRS
                 {
                     let root_blk = block_of_inst(view, root_vi);
                     let root_rpo = at_u32(rpo_pos, root_blk);
-                    if root_rpo != NONE && root_rpo > target_rpo && seen_pairs.insert((root_vi, param_vi)) {
-                        {  pending.push((root_vi, param_vi, target_rpo)) };
+                    if root_rpo != NONE
+                        && root_rpo > target_rpo
+                        && seen_pairs.insert((root_vi, param_vi))
+                    {
+                        {
+                            pending.push((root_vi, param_vi, target_rpo))
+                        };
                     }
                 }
             }
@@ -924,13 +1254,24 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                         if arg_vi >= len || arg_vi == loop_param_vi || arg_vi == merge_param_vi {
                             continue;
                         }
-                        let root_vi =
-                            record_rep_with_converts(view, arg_vi, loop_param_vi, head, &mut reps, wave_alloc);
+                        let root_vi = record_rep_with_converts(
+                            view,
+                            arg_vi,
+                            loop_param_vi,
+                            head,
+                            &mut reps,
+                            wave_alloc,
+                        );
                         if view.op(root_vi) == Op::Param && seen_pairs.len() < MAX_PARAM_PAIRS {
                             let root_blk = block_of_inst(view, root_vi);
                             let root_rpo = at_u32(rpo_pos, root_blk);
-                            if root_rpo != NONE && root_rpo > hdr_rpo && seen_pairs.insert((root_vi, loop_param_vi)) {
-                                {  next_pending.push((root_vi, loop_param_vi, hdr_rpo)) };
+                            if root_rpo != NONE
+                                && root_rpo > hdr_rpo
+                                && seen_pairs.insert((root_vi, loop_param_vi))
+                            {
+                                {
+                                    next_pending.push((root_vi, loop_param_vi, hdr_rpo))
+                                };
                             }
                         }
                     }
@@ -945,7 +1286,10 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
 
 /// Schedules pure instruction segments inside every basic block using register-pressure-aware
 /// critical-path list scheduling.
-pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<SchedOutput<A>, SimplifyError> {
+pub fn schedule_dag<A: Allocator + Copy>(
+    view: View<'_>,
+    alloc: A,
+) -> Result<SchedOutput<A>, SimplifyError> {
     // Both Opt and Opt-LTO enter here. Opt takes the result only if the order
     // changed, including operand reordering that needs no further list moves.
     let chains = super::reassoc::try_reassociate(view, alloc)?;
@@ -953,8 +1297,8 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
         Some((func, count)) => (func.view(), *count),
         None => (view, 0),
     };
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     let mut stats = SchedStats { insts_reordered: reordered, ..SchedStats::default() };
@@ -965,962 +1309,1066 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
         return Ok(SchedOutput { func: view.to_func_in(alloc), stats });
     };
 
-    BrandedAlloc::scope(alloc, |balloc| {
-    // O(N) whole-function state packed into one single-slab SoA: use summary, global loop
-    // parameter replacement heads, per-block liveness stamps, per-segment pressure tables,
-    // and output value remapping. The walk below keeps `each`'s two arms on purpose: `use_block`/
-    // `last_use_inst` take every use (edge args included), `same_block_val_uses` takes operand
-    // uses only (it defines "feeds only the exit edges" below), and the Edge arm needs the target
-    // block for `has_loop`. Heuristic only: no instruction moves past the terminator.
-    let mut func_inst = FuncInstSoa::from_elem_in(
-        balloc,
-        FuncInstRow {
-            use_block: NONE,
-            last_use_inst: 0,
-            same_block_val_uses: 0,
-            seg_rem_uses: 0,
-            seg_stamp: 0,
-            rep_param_stamp: 0,
-            global_rep_head: usize::MAX,
-            val_map: NONE,
-            blk_last_use: 0,
-            blk_stamp: 0,
-            rem_non_exit_uses: 0,
-            flags: 0,
-        },
-        len,
-    );
-    let mut has_loop = false;
     {
-        let (use_block, last_use_inst, same_block_val_uses, _, _, _, _, _, _, _, _, _) =
-            func_inst.columns_mut();
-        for b in 0..blocks {
-            let b32 = to_u32(b);
-            let range = view.block(Block(b32));
-            for inst in range.start..range.end {
-                each(&view, inst, |item| match item {
-                    Item::Value(v) => {
-                        let vi = to_idx(v);
-                        if vi >= range.start && vi < range.end {
-                            if let Some(slot) = same_block_val_uses.get_mut(vi) {
-                                *slot = slot.saturating_add(1);
-                            }
-                        }
-                        record_use(v, b32, inst, use_block, last_use_inst);
-                    }
-                    Item::Edge(edge) => {
-                        if edge.block <= b32 {
-                            has_loop = true;
-                        }
-                        if let Some((start, count)) = edge.args {
-                            for k in 0..count {
-                                record_use(
-                                    at_u32(view.extra, start + k),
-                                    b32,
-                                    inst,
-                                    use_block,
-                                    last_use_inst,
-                                );
-                            }
-                        }
-                    }
-                });
-            }
-        }
-    }
-
-    // Whole-function loop-carried block-parameter replacement edges (computed once per function,
-    // O(V + E)) so multi-block loop bodies defer exit-only replacements even when the back-edge
-    // lives in a later latch block and an earlier exit block also reads the replaced parameter.
-    let global_rep_edges = collect_global_loop_reps(&view, &mut func_inst, balloc, wave_alloc);
-    if !global_rep_edges.is_empty() {
-        has_loop = true;
-    }
-
-    let mut blk_used = { alloc::vec::Vec::new() };
-    let mut cur_blk_stamp = 0u32;
-    let mut cur_stamp = 0u32;
-
-    let mut func = view.to_func_in(alloc);
-    func.ops.clear();
-    func.flags.clear();
-    func.tys.clear();
-    func.data.clear();
-    func.extra.clear();
-    func.attrs.clear();
-    func.locs.clear();
-    func.block_starts.clear();
-    func.block_kinds.clear();
-
-    let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
-
-    for b in 0..blocks {
-        let b32 = to_u32(b);
-        func.block_starts.push(to_u32(func.ops.len()));
-        func.block_kinds.push(at_u8(view.block_kinds, b));
-        let range = view.block(Block(b32));
-        let params_end = view.params(Block(b32)).end;
-        let term = range.end - 1;
-        let mut blk_uses_ready = false;
-
-        for inst in range.start..params_end {
-            let mapped = copy_remapped_with_fixups(&view, inst, func_inst.val_maps(), None, &mut func, &mut fixups);
-            set_at(func_inst.val_maps_mut(), inst, mapped);
-        }
-
-        // Partition `params_end..term` into maximal schedulable pure segments separated by barriers.
-        let mut cur = params_end;
-        let mut block_reordered = false;
-        while cur < term {
-            if !is_schedulable_pure(view.op(cur), Flags(at_u8(view.flags, cur))) {
-                let mapped = copy_remapped_with_fixups(&view, cur, func_inst.val_maps(), None, &mut func, &mut fixups);
-                set_at(func_inst.val_maps_mut(), cur, mapped);
-                cur += 1;
-                continue;
-            }
-            let seg_start = cur;
-            while cur < term && is_schedulable_pure(view.op(cur), Flags(at_u8(view.flags, cur))) {
-                cur += 1;
-            }
-            let seg_end = cur;
-            let seg_len = seg_end - seg_start;
-            // Skip trivial or huge segments (keeps compile time strictly bounded & O(N) on huge
-            // blocks; 512 covers large unrolled/SWAR hot bodies like `decode_exec_leaf_single`).
-            if seg_len < 4 || seg_len > 512 {
-                for inst in seg_start..seg_end {
-                    let mapped = copy_remapped_with_fixups(&view, inst, func_inst.val_maps(), None, &mut func, &mut fixups);
-                    set_at(func_inst.val_maps_mut(), inst, mapped);
-                }
-                continue;
-            }
-
-            // Build intra-segment SSA dependency DAG (`pred_rem`, `succs`, `height`)
-            // and register-pressure state (`region_live`, `seg_rem_uses`, `seg_live_out`).
-            cur_stamp += 1;
-            let mut seg = SegInstSoa::from_elem_in(
+        let allocator = alloc;
+        (|balloc| {
+            // O(N) whole-function state packed into one single-slab SoA: use summary, global loop
+            // parameter replacement heads, per-block liveness stamps, per-segment pressure tables,
+            // and output value remapping. The walk below keeps `each`'s two arms on purpose: `use_block`/
+            // `last_use_inst` take every use (edge args included), `same_block_val_uses` takes operand
+            // uses only (it defines "feeds only the exit edges" below), and the Edge arm needs the target
+            // block for `has_loop`. Heuristic only: no instruction moves past the terminator.
+            let mut func_inst = FuncInstSoa::from_elem_in(
                 balloc,
-                SegInstRow {
-                    pred_rem: 0,
-                    lat: 0,
-                    intra_val_uses: 0,
-                    height: 0,
-                    ready_at: 0,
-                    rep_head: usize::MAX,
-                    select_fam: None,
+                FuncInstRow {
+                    use_block: NONE,
+                    last_use_inst: 0,
+                    same_block_val_uses: 0,
+                    seg_rem_uses: 0,
+                    seg_stamp: 0,
+                    rep_param_stamp: 0,
+                    global_rep_head: usize::MAX,
+                    val_map: NONE,
+                    blk_last_use: 0,
+                    blk_stamp: 0,
+                    rem_non_exit_uses: 0,
                     flags: 0,
                 },
-                seg_len,
+                len,
             );
-            let mut succs = super::scratch_vec(seg_len, wave_alloc);
-            let mut op_starts = super::scratch_vec(seg_len + 1, wave_alloc);
-            let mut inst_ops = super::scratch_vec(seg_len * 2, wave_alloc);
-            let mut region_live = 0usize;
-
+            let mut has_loop = false;
             {
-                let (pred_rem, lats, intra_val_uses, _, _, _, _, seg_flags) = seg.columns_mut();
-                let (
-                    use_block,
-                    last_use_inst,
-                    _,
-                    seg_rem_uses,
-                    seg_stamp,
-                    _,
-                    _,
-                    _,
-                    _,
-                    _,
-                    rem_non_exit_uses,
-                    func_flags,
-                ) = func_inst.columns_mut();
-
-                for i in 0..seg_len {
-                    let orig = seg_start + i;
-                    let op = view.op(orig);
-                    let row = super::scratch_vec::<usize>(0, wave_alloc);
-                    { succs.push(row) };
-                    set_at(lats, i, op.estimated_latency());
-                    let mut fl = 0u16;
-                    if op == Op::Load {
-                        fl |= SEG_IS_LOAD;
-                    }
-                    if counts_for_live_pressure(Ty(at_u16(view.tys, orig)), op)
-                        && at_u32(use_block, orig) != NONE
-                    {
-                        fl |= SEG_DEFINES_LIVE;
-                    }
-                    set_at(seg_flags, i, fl);
-                }
-                for i in 0..seg_len {
-                    let inst = seg_start + i;
-                    let ops_begin = inst_ops.len();
-                    { op_starts.push(ops_begin) };
-                    // Operand-only: `inst` is a schedulable pure op (never a terminator), so it has
-                    // no targets; the terminator's edge args are counted in `use_block`/
-                    // `last_use_inst` above and the terminator never moves.
-                    for_each_operand_use(&view, inst, |v| {
-                        let vi = to_idx(v);
-                        if vi >= seg_start && vi < seg_end {
-                            let p = vi - seg_start;
-                            if let Some(slot) = intra_val_uses.get_mut(p) {
-                                *slot = slot.saturating_add(1);
-                            }
-                            if let Some(sp) = succs.get_mut(p) {
-                                // Successors arrive in instruction order, including repeated operands.
-                                if sp.last() != Some(&i) {
-                                    { sp.push(i) };
-                                    if let Some(pr) = pred_rem.get_mut(i) {
-                                        *pr += 1;
-                                    }
-                                }
-                            }
-                        }
-                        if counts_for_live_pressure(Ty(at_u16(view.tys, vi)), view.op(vi)) {
-                            let mut dup = false;
-                            for idx in ops_begin..inst_ops.len() {
-                                if at_usize(&inst_ops, idx) == vi {
-                                    dup = true;
-                                    break;
-                                }
-                            }
-                            if !dup {
-                                { inst_ops.push(vi) };
-                                if at_u32(seg_stamp, vi) != cur_stamp {
-                                    set_at(seg_stamp, vi, cur_stamp);
-                                    set_at(seg_rem_uses, vi, 1);
-                                    set_at(rem_non_exit_uses, vi, 0);
-                                    let ub = at_u32(use_block, vi);
-                                    let defined_outside_block =
-                                        vi < range.start || vi >= range.end;
-                                    let is_lo = (has_loop && defined_outside_block)
-                                        || (ub != NONE
-                                            && (ub != b32
-                                                || to_idx(at_u32(last_use_inst, vi)) >= seg_end));
-                                    set_flag8(func_flags, vi, FUNC_SEG_LIVE_OUT, is_lo);
-                                    if vi < seg_start || vi >= seg_end {
-                                        region_live += 1;
-                                    }
-                                } else if let Some(slot) = seg_rem_uses.get_mut(vi) {
-                                    *slot += 1;
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-            { op_starts.push(inst_ops.len()) };
-
-            // Identify intra-block addressing ops that AArch64 folds directly into same-block
-            // `Load`/`Store` instructions (`PtrAdd(base, iconst)` or
-            // `Shl(idx, 1|2|3) -> PtrAdd(base, shl) -> {Load, Store}+`, e.g. hash-table probe
-            // `Load` inside this segment + update `Store` at the segment barrier immediately
-            // after `seg_end`, lowered to `[base, idx, lsl #1/2/3]` with zero extra physical
-            // registers). Because every folded node is consumed strictly as a `Load`/`Store`
-            // address inside block `b` (never live-out of `b`), treating it as zero register
-            // pressure (`+0` on def, `-0` on any kill inside the segment) keeps `region_live`
-            // balanced while preventing phantom `+1/+2` spikes from blocking load hoisting.
-            let is_addr_only_consumer = |cons_orig: usize, ptr_orig: usize| -> bool {
-                match view.op(cons_orig).memory_role() {
-                    MemoryRole::Load => {
-                        let cat = to_idx(at_u32(view.data, cons_orig));
-                        to_idx(at_u32(view.extra, cat)) == ptr_orig
-                    }
-                    MemoryRole::Store => {
-                        let cat = to_idx(at_u32(view.data, cons_orig));
-                        to_idx(at_u32(view.extra, cat)) != ptr_orig
-                            && to_idx(at_u32(view.extra, cat + 1)) == ptr_orig
-                    }
-                    MemoryRole::None | MemoryRole::MaskedLoad | MemoryRole::MaskedStore
-                    | MemoryRole::Gather | MemoryRole::Scatter | MemoryRole::Memcpy
-                    | MemoryRole::Memmove | MemoryRole::Memset | MemoryRole::Memcmp
-                    | MemoryRole::AtomicLoad | MemoryRole::AtomicStore | MemoryRole::AtomicRmw
-                    | MemoryRole::Cmpxchg | MemoryRole::Fence | MemoryRole::GpuBarrier
-                    | MemoryRole::SlotLifetime | MemoryRole::FrameAlloc | MemoryRole::CallOrOpaque => false,
-                }
-            };
-            let is_live_out_of_block = |vi: usize| -> bool {
-                bit_get(&liv.live_out, b * liv.words, vi)
-            };
-            {
-                let (_, _, intra_val_uses, _, _, _, _, seg_flags) = seg.columns_mut();
-                let seg_stamp = func_inst.seg_stamps();
-                let seg_rem_uses = func_inst.seg_rem_uses();
-                let func_flags = func_inst.flags();
-                for p in 0..seg_len {
-                    let orig_p = seg_start + p;
-                    if view.op(orig_p) != Op::PtrAdd
-                        || at_u32(seg_stamp, orig_p) != cur_stamp
-                        || is_live_out_of_block(orig_p)
-                    {
-                        continue;
-                    }
-                    let pat = to_idx(at_u32(view.data, orig_p));
-                    let off = to_idx(at_u32(view.extra, pat + 1));
-                    if !is_folded_ptr_add_offset(&view, off) {
-                        continue;
-                    }
-                    let mut saw_use = false;
-                    let mut all_addr_uses = true;
-                    if let Some(sp) = succs.get(p) {
-                        for &cons in sp.iter() {
-                            saw_use = true;
-                            if !is_addr_only_consumer(seg_start + cons, orig_p) {
-                                all_addr_uses = false;
-                                break;
-                            }
-                        }
-                    }
-                    if all_addr_uses && has_flag8(func_flags, orig_p, FUNC_SEG_LIVE_OUT) {
-                        let orig_p32 = to_u32(orig_p);
-                        for post in seg_end..range.end {
-                            let mut uses_p = false;
-                            for_each_use(&view, post, |v| {
-                                if v == orig_p32 {
-                                    uses_p = true;
-                                }
-                            });
-                            if uses_p {
-                                saw_use = true;
-                                if !is_addr_only_consumer(post, orig_p) {
-                                    all_addr_uses = false;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if saw_use && all_addr_uses {
-                        set_flag16(seg_flags, p, SEG_FOLDED_ADDR, true);
-                    }
-                }
-                for s in 0..seg_len {
-                    let orig_s = seg_start + s;
-                    let rem_u = at_u32(seg_rem_uses, orig_s);
-                    if !is_folded_shl_shift(&view, orig_s)
-                        || at_u32(seg_stamp, orig_s) != cur_stamp
-                        || rem_u == 0
-                        || rem_u != at_u32(intra_val_uses, s)
-                        || has_flag8(func_flags, orig_s, FUNC_SEG_LIVE_OUT)
-                    {
-                        continue;
-                    }
-                    let Some(ss) = succs.get(s) else {
-                        continue;
-                    };
-                    if ss.is_empty() {
-                        continue;
-                    }
-                    let mut all_folded_ptr = true;
-                    for &cons in ss.iter() {
-                        let cons_orig = seg_start + cons;
-                        if view.op(cons_orig) != Op::PtrAdd
-                            || !has_flag16(seg_flags, cons, SEG_FOLDED_ADDR)
-                        {
-                            all_folded_ptr = false;
-                            break;
-                        }
-                        let pat = to_idx(at_u32(view.data, cons_orig));
-                        if to_idx(at_u32(view.extra, pat + 1)) != orig_s {
-                            all_folded_ptr = false;
-                            break;
-                        }
-                    }
-                    if all_folded_ptr {
-                        set_flag16(seg_flags, s, SEG_FOLDED_ADDR, true);
-                    }
-                }
-            }
-
-            // Count unread live-through GPR values across `seg_start..seg_end` (those defined
-            // before `seg_start`, still live at/after `seg_end` or out of block `b`, and NOT
-            // already counted in `region_live` via `seg_stamp == cur_stamp`).
-            let mut seg_live_through = 0usize;
-            {
-                let (_, _, _, _, seg_stamp, _, _, _, blk_last_use, blk_stamp, _, _) =
+                let (use_block, last_use_inst, same_block_val_uses, _, _, _, _, _, _, _, _, _) =
                     func_inst.columns_mut();
-                if !blk_uses_ready {
-                    blk_uses_ready = true;
-                    cur_blk_stamp += 1;
-                    blk_used.clear();
+                for b in 0..blocks {
+                    let b32 = to_u32(b);
+                    let range = view.block(Block(b32));
                     for inst in range.start..range.end {
-                        let inst32 = to_u32(inst);
-                        for_each_use(&view, inst, |v| {
-                            let vi = to_idx(v);
-                            if vi < len && is_gpr_live_pressure(&view, vi) {
-                                if at_u32(blk_stamp, vi) != cur_blk_stamp {
-                                    set_at(blk_stamp, vi, cur_blk_stamp);
-                                    {  blk_used.push(vi) };
+                        each(&view, inst, |item| match item {
+                            Item::Value(v) => {
+                                let vi = to_idx(v);
+                                if vi >= range.start && vi < range.end {
+                                    if let Some(slot) = same_block_val_uses.get_mut(vi) {
+                                        *slot = slot.saturating_add(1);
+                                    }
                                 }
-                                set_at(blk_last_use, vi, inst32);
+                                record_use(v, b32, inst, use_block, last_use_inst);
+                            }
+                            Item::Edge(edge) => {
+                                if edge.block <= b32 {
+                                    has_loop = true;
+                                }
+                                if let Some((start, count)) = edge.args {
+                                    for k in 0..count {
+                                        record_use(
+                                            at_u32(view.extra, start + k),
+                                            b32,
+                                            inst,
+                                            use_block,
+                                            last_use_inst,
+                                        );
+                                    }
+                                }
                             }
                         });
                     }
                 }
-                let out_base = b * liv.words;
-                for w in 0..liv.words {
-                    let mut word = at_u64(&liv.live_out, out_base + w);
-                    while word != 0 {
-                        let tz = to_idx(word.trailing_zeros());
-                        let vi = (w << 6) + tz;
-                        if !(vi >= seg_start && vi < range.end)
-                            && at_u32(seg_stamp, vi) != cur_stamp
-                        {
-                            seg_live_through += 1;
-                        }
-                        word &= word - 1;
-                    }
-                }
-                let seg_end32 = to_u32(seg_end);
-                for &vi in blk_used.iter() {
-                    if !(vi >= seg_start && vi < range.end)
-                        && at_u32(blk_last_use, vi) >= seg_end32
-                        && at_u32(seg_stamp, vi) != cur_stamp
-                        && !bit_get(&liv.live_out, out_base, vi)
-                    {
-                        seg_live_through += 1;
-                    }
-                }
             }
-            let seg_pressure_high = TOTAL_GPR_BUDGET
-                .saturating_sub(seg_live_through)
-                .min(REG_PRESSURE_HIGH);
 
-            // Bottom-up critical-path heights and block-exit-only classification.
-            // An instruction has `SEG_ONLY_FEEDS_EXIT` iff it has no non-edge `Item::Value`
-            // consumers in the remainder of this block (`seg_end..=term`) AND every intra-segment
-            // consumer also has `SEG_ONLY_FEEDS_EXIT` (uses in other blocks, such as cold
-            // bail-out stores, do NOT disqualify it!). `SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP` relaxes
-            // this only for a terminator-only `Op::Icmp` feeding `Op::Br`, so loop-carried IV
-            // updates (`PtrAdd`/`Add`/`Sub` feeding both `Icmp -> Br` and the back-edge) still
-            // register in `rep_head` and defer until all earlier readers of the IV parameter run.
-            // `SEG_EXIT_LEAF` marks segment-exit-only leaves (`only_feeds_exit && succs[i].is_empty()`).
-            // All ops keep their estimated latency height so post-kill loads (`ldrh`) fire
-            // immediately with full priority once the dying state is killed!
-            let mut term_cond_vi = usize::MAX;
-            if view.op(term) == Op::Br {
-                // Operand-only: the scan wants the `br`'s condition operand, not the values its
-                // targets are passed.
-                for_each_operand_use(&view, term, |v| term_cond_vi = to_idx(v));
+            // Whole-function loop-carried block-parameter replacement edges (computed once per function,
+            // O(V + E)) so multi-block loop bodies defer exit-only replacements even when the back-edge
+            // lives in a later latch block and an earlier exit block also reads the replaced parameter.
+            let global_rep_edges =
+                collect_global_loop_reps(&view, &mut func_inst, balloc, wave_alloc);
+            if !global_rep_edges.is_empty() {
+                has_loop = true;
             }
-            {
-                let (_, lats, intra_val_uses, height, _, _, _, seg_flags) = seg.columns_mut();
-                let same_block_val_uses = func_inst.same_block_val_uses();
-                for i in (0..seg_len).rev() {
-                    let orig = seg_start + i;
-                    let mut max_s = 0u32;
-                    let has_post_seg_val_use =
-                        at_u32(same_block_val_uses, orig) > at_u32(intra_val_uses, i);
-                    let mut feeds_block_val = has_post_seg_val_use;
-                    let is_term_only_icmp = orig == term_cond_vi
-                        && view.op(orig) == Op::Icmp
-                        && at_u32(intra_val_uses, i) == 0
-                        && at_u32(same_block_val_uses, orig) == 1;
-                    let mut feeds_non_term_icmp = !is_term_only_icmp && has_post_seg_val_use;
-                    let mut has_succ = false;
-                    if let Some(si) = succs.get(i) {
-                        has_succ = !si.is_empty();
-                        for &s in si.iter() {
-                            let sf = at_u16(seg_flags, s);
-                            if (sf & SEG_ONLY_FEEDS_EXIT) == 0 {
-                                feeds_block_val = true;
-                            }
-                            if (sf & SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP) == 0 {
-                                feeds_non_term_icmp = true;
-                            }
-                            let hs = at_u32(height, s);
-                            if hs > max_s {
-                                max_s = hs;
-                            }
-                        }
-                    }
-                    set_flag16(seg_flags, i, SEG_ONLY_FEEDS_EXIT, !feeds_block_val);
-                    set_flag16(
-                        seg_flags,
-                        i,
-                        SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP,
-                        !feeds_non_term_icmp,
+
+            let mut blk_used = { alloc::vec::Vec::new() };
+            let mut cur_blk_stamp = 0u32;
+            let mut cur_stamp = 0u32;
+
+            let mut func = view.to_func_in(alloc);
+            func.ops.clear();
+            func.flags.clear();
+            func.tys.clear();
+            func.data.clear();
+            func.extra.clear();
+            func.attrs.clear();
+            func.locs.clear();
+            func.block_starts.clear();
+            func.block_kinds.clear();
+
+            let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+
+            for b in 0..blocks {
+                let b32 = to_u32(b);
+                func.block_starts.push(to_u32(func.ops.len()));
+                func.block_kinds.push(at_u8(view.block_kinds, b));
+                let range = view.block(Block(b32));
+                let params_end = view.params(Block(b32)).end;
+                let term = range.end - 1;
+                let mut blk_uses_ready = false;
+
+                for inst in range.start..params_end {
+                    let mapped = copy_remapped_with_fixups(
+                        &view,
+                        inst,
+                        func_inst.val_maps(),
+                        None,
+                        &mut func,
+                        &mut fixups,
                     );
-                    if !feeds_block_val && !has_succ {
-                        set_flag16(seg_flags, i, SEG_EXIT_LEAF, true);
-                    }
-                    set_at(height, i, at_u32(lats, i) + max_s);
+                    set_at(func_inst.val_maps_mut(), inst, mapped);
                 }
-            }
 
-            // Collect block parameters replaced by `only_feeds_exit` values (or terminator-only
-            // IV updates `Add`/`Sub`/`PtrAdd` feeding `Icmp -> Br` and the back-edge) on the
-            // block's terminator edges (walking back through zero-cost convert chains such as
-            // `Load -> Zext`) so replacements wait until the replaced parameter has no other
-            // remaining segment readers, then schedule immediately at full priority.
-            let is_iv_update_op = |op: Op| matches!(op, Op::Add | Op::Sub | Op::PtrAdd);
-            let mut reps = Replacements::new(alloc, wave_alloc);
-            {
-                let (_, _, _, _, _, rep_head, _, seg_flags) = seg.columns_mut();
-                let (_, _, _, _, seg_stamp, rep_param_stamp, global_rep_head, _, _, _, _, _) =
-                    func_inst.columns_mut();
-                each(&view, term, |item| {
-                    if let Item::Edge(edge) = item {
-                        if let Some((start, count)) = edge.args {
-                            let target_params = view.params(Block(edge.block));
-                            for k in 0..count {
-                                let param_vi = target_params.start + k;
-                                if param_vi >= target_params.end
-                                    || at_u32(seg_stamp, param_vi) != cur_stamp
-                                {
-                                    continue;
-                                }
-                                let arg_vi = to_idx(at_u32(view.extra, start + k));
-                                if arg_vi < seg_start || arg_vi >= seg_end {
-                                    continue;
-                                }
-                                let mut node = arg_vi - seg_start;
-                                let nf = at_u16(seg_flags, node);
-                                let is_exit = (nf & SEG_ONLY_FEEDS_EXIT) != 0;
-                                let is_iv_term = !is_exit
-                                    && (nf & SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP) != 0
-                                    && is_iv_update_op(view.op(seg_start + node));
-                                if !is_exit && !is_iv_term {
-                                    continue;
-                                }
-                                if is_iv_term {
-                                    set_flag16(seg_flags, node, SEG_IV_TERM_UPDATE, true);
-                                }
-                                set_at(rep_param_stamp, param_vi, cur_stamp);
-                                if !reps.record(node, param_vi, rep_head, wave_alloc) {
-                                    continue;
-                                }
-                                while matches!(
-                                    view.op(seg_start + node),
-                                    Op::Zext | Op::Sext | Op::Trunc | Op::Bitcast
-                                ) {
-                                    let mut src_vi = usize::MAX;
-                                    // Operand-only: a convert has no targets; this wants its source.
-                                    for_each_operand_use(&view, seg_start + node, |v| {
-                                        src_vi = to_idx(v);
-                                    });
-                                    if src_vi >= seg_start && src_vi < seg_start + node {
-                                        let prev = src_vi - seg_start;
-                                        let pf = at_u16(seg_flags, prev);
-                                        let prev_exit = (pf & SEG_ONLY_FEEDS_EXIT) != 0;
-                                        let prev_iv_term = !prev_exit
-                                            && (pf & SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP) != 0
-                                            && is_iv_update_op(view.op(seg_start + prev));
-                                        if prev_exit || prev_iv_term {
-                                            if prev_iv_term {
-                                                set_flag16(
-                                                    seg_flags,
-                                                    prev,
-                                                    SEG_IV_TERM_UPDATE,
-                                                    true,
-                                                );
+                // Partition `params_end..term` into maximal schedulable pure segments separated by barriers.
+                let mut cur = params_end;
+                let mut block_reordered = false;
+                while cur < term {
+                    if !is_schedulable_pure(view.op(cur), Flags(at_u8(view.flags, cur))) {
+                        let mapped = copy_remapped_with_fixups(
+                            &view,
+                            cur,
+                            func_inst.val_maps(),
+                            None,
+                            &mut func,
+                            &mut fixups,
+                        );
+                        set_at(func_inst.val_maps_mut(), cur, mapped);
+                        cur += 1;
+                        continue;
+                    }
+                    let seg_start = cur;
+                    while cur < term
+                        && is_schedulable_pure(view.op(cur), Flags(at_u8(view.flags, cur)))
+                    {
+                        cur += 1;
+                    }
+                    let seg_end = cur;
+                    let seg_len = seg_end - seg_start;
+                    // Skip trivial or huge segments (keeps compile time strictly bounded & O(N) on huge
+                    // blocks; 512 covers large unrolled/SWAR hot bodies like `decode_exec_leaf_single`).
+                    if seg_len < 4 || seg_len > 512 {
+                        for inst in seg_start..seg_end {
+                            let mapped = copy_remapped_with_fixups(
+                                &view,
+                                inst,
+                                func_inst.val_maps(),
+                                None,
+                                &mut func,
+                                &mut fixups,
+                            );
+                            set_at(func_inst.val_maps_mut(), inst, mapped);
+                        }
+                        continue;
+                    }
+
+                    // Build intra-segment SSA dependency DAG (`pred_rem`, `succs`, `height`)
+                    // and register-pressure state (`region_live`, `seg_rem_uses`, `seg_live_out`).
+                    cur_stamp += 1;
+                    let mut seg = SegInstSoa::from_elem_in(
+                        balloc,
+                        SegInstRow {
+                            pred_rem: 0,
+                            lat: 0,
+                            intra_val_uses: 0,
+                            height: 0,
+                            ready_at: 0,
+                            rep_head: usize::MAX,
+                            select_fam: None,
+                            flags: 0,
+                        },
+                        seg_len,
+                    );
+                    let mut succs = super::scratch_vec(seg_len, wave_alloc);
+                    let mut op_starts = super::scratch_vec(seg_len + 1, wave_alloc);
+                    let mut inst_ops = super::scratch_vec(seg_len * 2, wave_alloc);
+                    let mut region_live = 0usize;
+
+                    {
+                        let (pred_rem, lats, intra_val_uses, _, _, _, _, seg_flags) =
+                            seg.columns_mut();
+                        let (
+                            use_block,
+                            last_use_inst,
+                            _,
+                            seg_rem_uses,
+                            seg_stamp,
+                            _,
+                            _,
+                            _,
+                            _,
+                            _,
+                            rem_non_exit_uses,
+                            func_flags,
+                        ) = func_inst.columns_mut();
+
+                        for i in 0..seg_len {
+                            let orig = seg_start + i;
+                            let op = view.op(orig);
+                            let row = super::scratch_vec::<usize>(0, wave_alloc);
+                            {
+                                succs.push(row)
+                            };
+                            set_at(lats, i, op.estimated_latency());
+                            let mut fl = 0u16;
+                            if op == Op::Load {
+                                fl |= SEG_IS_LOAD;
+                            }
+                            if counts_for_live_pressure(Ty(at_u16(view.tys, orig)), op)
+                                && at_u32(use_block, orig) != NONE
+                            {
+                                fl |= SEG_DEFINES_LIVE;
+                            }
+                            set_at(seg_flags, i, fl);
+                        }
+                        for i in 0..seg_len {
+                            let inst = seg_start + i;
+                            let ops_begin = inst_ops.len();
+                            {
+                                op_starts.push(ops_begin)
+                            };
+                            // Operand-only: `inst` is a schedulable pure op (never a terminator), so it has
+                            // no targets; the terminator's edge args are counted in `use_block`/
+                            // `last_use_inst` above and the terminator never moves.
+                            for_each_operand_use(&view, inst, |v| {
+                                let vi = to_idx(v);
+                                if vi >= seg_start && vi < seg_end {
+                                    let p = vi - seg_start;
+                                    if let Some(slot) = intra_val_uses.get_mut(p) {
+                                        *slot = slot.saturating_add(1);
+                                    }
+                                    if let Some(sp) = succs.get_mut(p) {
+                                        // Successors arrive in instruction order, including repeated operands.
+                                        if sp.last() != Some(&i) {
+                                            {
+                                                sp.push(i)
+                                            };
+                                            if let Some(pr) = pred_rem.get_mut(i) {
+                                                *pr += 1;
                                             }
-                                            node = prev;
-                                            if !reps.record(node, param_vi, rep_head, wave_alloc) {
-                                                break;
-                                            }
-                                            continue;
                                         }
                                     }
+                                }
+                                if counts_for_live_pressure(Ty(at_u16(view.tys, vi)), view.op(vi)) {
+                                    let mut dup = false;
+                                    for idx in ops_begin..inst_ops.len() {
+                                        if at_usize(&inst_ops, idx) == vi {
+                                            dup = true;
+                                            break;
+                                        }
+                                    }
+                                    if !dup {
+                                        {
+                                            inst_ops.push(vi)
+                                        };
+                                        if at_u32(seg_stamp, vi) != cur_stamp {
+                                            set_at(seg_stamp, vi, cur_stamp);
+                                            set_at(seg_rem_uses, vi, 1);
+                                            set_at(rem_non_exit_uses, vi, 0);
+                                            let ub = at_u32(use_block, vi);
+                                            let defined_outside_block =
+                                                vi < range.start || vi >= range.end;
+                                            let is_lo = (has_loop && defined_outside_block)
+                                                || (ub != NONE
+                                                    && (ub != b32
+                                                        || to_idx(at_u32(last_use_inst, vi))
+                                                            >= seg_end));
+                                            set_flag8(func_flags, vi, FUNC_SEG_LIVE_OUT, is_lo);
+                                            if vi < seg_start || vi >= seg_end {
+                                                region_live += 1;
+                                            }
+                                        } else if let Some(slot) = seg_rem_uses.get_mut(vi) {
+                                            *slot += 1;
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    }
+                    {
+                        op_starts.push(inst_ops.len())
+                    };
+
+                    // Identify intra-block addressing ops that AArch64 folds directly into same-block
+                    // `Load`/`Store` instructions (`PtrAdd(base, iconst)` or
+                    // `Shl(idx, 1|2|3) -> PtrAdd(base, shl) -> {Load, Store}+`, e.g. hash-table probe
+                    // `Load` inside this segment + update `Store` at the segment barrier immediately
+                    // after `seg_end`, lowered to `[base, idx, lsl #1/2/3]` with zero extra physical
+                    // registers). Because every folded node is consumed strictly as a `Load`/`Store`
+                    // address inside block `b` (never live-out of `b`), treating it as zero register
+                    // pressure (`+0` on def, `-0` on any kill inside the segment) keeps `region_live`
+                    // balanced while preventing phantom `+1/+2` spikes from blocking load hoisting.
+                    let is_addr_only_consumer = |cons_orig: usize, ptr_orig: usize| -> bool {
+                        match view.op(cons_orig).memory_role() {
+                            MemoryRole::Load => {
+                                let cat = to_idx(at_u32(view.data, cons_orig));
+                                to_idx(at_u32(view.extra, cat)) == ptr_orig
+                            }
+                            MemoryRole::Store => {
+                                let cat = to_idx(at_u32(view.data, cons_orig));
+                                to_idx(at_u32(view.extra, cat)) != ptr_orig
+                                    && to_idx(at_u32(view.extra, cat + 1)) == ptr_orig
+                            }
+                            MemoryRole::None
+                            | MemoryRole::MaskedLoad
+                            | MemoryRole::MaskedStore
+                            | MemoryRole::Gather
+                            | MemoryRole::Scatter
+                            | MemoryRole::Memcpy
+                            | MemoryRole::Memmove
+                            | MemoryRole::Memset
+                            | MemoryRole::Memcmp
+                            | MemoryRole::AtomicLoad
+                            | MemoryRole::AtomicStore
+                            | MemoryRole::AtomicRmw
+                            | MemoryRole::Cmpxchg
+                            | MemoryRole::Fence
+                            | MemoryRole::GpuBarrier
+                            | MemoryRole::SlotLifetime
+                            | MemoryRole::FrameAlloc
+                            | MemoryRole::CallOrOpaque => false,
+                        }
+                    };
+                    let is_live_out_of_block =
+                        |vi: usize| -> bool { bit_get(&liv.live_out, b * liv.words, vi) };
+                    {
+                        let (_, _, intra_val_uses, _, _, _, _, seg_flags) = seg.columns_mut();
+                        let seg_stamp = func_inst.seg_stamps();
+                        let seg_rem_uses = func_inst.seg_rem_uses();
+                        let func_flags = func_inst.flags();
+                        for p in 0..seg_len {
+                            let orig_p = seg_start + p;
+                            if view.op(orig_p) != Op::PtrAdd
+                                || at_u32(seg_stamp, orig_p) != cur_stamp
+                                || is_live_out_of_block(orig_p)
+                            {
+                                continue;
+                            }
+                            let pat = to_idx(at_u32(view.data, orig_p));
+                            let off = to_idx(at_u32(view.extra, pat + 1));
+                            if !is_folded_ptr_add_offset(&view, off) {
+                                continue;
+                            }
+                            let mut saw_use = false;
+                            let mut all_addr_uses = true;
+                            if let Some(sp) = succs.get(p) {
+                                for &cons in sp.iter() {
+                                    saw_use = true;
+                                    if !is_addr_only_consumer(seg_start + cons, orig_p) {
+                                        all_addr_uses = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            if all_addr_uses && has_flag8(func_flags, orig_p, FUNC_SEG_LIVE_OUT) {
+                                let orig_p32 = to_u32(orig_p);
+                                for post in seg_end..range.end {
+                                    let mut uses_p = false;
+                                    for_each_use(&view, post, |v| {
+                                        if v == orig_p32 {
+                                            uses_p = true;
+                                        }
+                                    });
+                                    if uses_p {
+                                        saw_use = true;
+                                        if !is_addr_only_consumer(post, orig_p) {
+                                            all_addr_uses = false;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if saw_use && all_addr_uses {
+                                set_flag16(seg_flags, p, SEG_FOLDED_ADDR, true);
+                            }
+                        }
+                        for s in 0..seg_len {
+                            let orig_s = seg_start + s;
+                            let rem_u = at_u32(seg_rem_uses, orig_s);
+                            if !is_folded_shl_shift(&view, orig_s)
+                                || at_u32(seg_stamp, orig_s) != cur_stamp
+                                || rem_u == 0
+                                || rem_u != at_u32(intra_val_uses, s)
+                                || has_flag8(func_flags, orig_s, FUNC_SEG_LIVE_OUT)
+                            {
+                                continue;
+                            }
+                            let Some(ss) = succs.get(s) else {
+                                continue;
+                            };
+                            if ss.is_empty() {
+                                continue;
+                            }
+                            let mut all_folded_ptr = true;
+                            for &cons in ss.iter() {
+                                let cons_orig = seg_start + cons;
+                                if view.op(cons_orig) != Op::PtrAdd
+                                    || !has_flag16(seg_flags, cons, SEG_FOLDED_ADDR)
+                                {
+                                    all_folded_ptr = false;
+                                    break;
+                                }
+                                let pat = to_idx(at_u32(view.data, cons_orig));
+                                if to_idx(at_u32(view.extra, pat + 1)) != orig_s {
+                                    all_folded_ptr = false;
                                     break;
                                 }
                             }
-                        }
-                    }
-                });
-                if !global_rep_edges.is_empty() {
-                    for i in 0..seg_len {
-                        let fl = at_u16(seg_flags, i);
-                        if (fl & SEG_ONLY_FEEDS_EXIT) == 0
-                            && (fl & SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP) != 0
-                            && is_iv_update_op(view.op(seg_start + i))
-                            && at_head(global_rep_head, seg_start + i) != usize::MAX
-                        {
-                            set_flag16(seg_flags, i, SEG_IV_TERM_UPDATE, true);
-                        }
-                    }
-                }
-            }
-
-            // Mark non-IV address-forming ops that directly feed an `Op::Load` (`PtrAdd`/`Add`),
-            // or sit 1 hop before such an `Op::PtrAdd` (`PtrAdd`/`Shl`/`Zext`), so moderate-pressure
-            // load hoisting unlocks address chains (e.g. `shl -> ptr_add -> load`) ahead of
-            // `delta == 0` bitwise ALU ops—including loads consumed at the entry of the fallthrough
-            // successor block (such as `lz77_scan_default_leaf`'s second hash-table probe).
-            {
-                let seg_flags = seg.flags_mut();
-                for u in (0..seg_len).rev() {
-                    if has_flag16(seg_flags, u, SEG_IV_TERM_UPDATE) {
-                        continue;
-                    }
-                    let op = view.op(seg_start + u);
-                    let direct_load_op = matches!(op, Op::PtrAdd | Op::Add);
-                    let pre_ptr_add_op = matches!(op, Op::PtrAdd | Op::Shl | Op::Zext);
-                    if !direct_load_op && !pre_ptr_add_op {
-                        continue;
-                    }
-                    if let Some(su) = succs.get(u) {
-                        for &v in su.iter() {
-                            let vf = at_u16(seg_flags, v);
-                            let feeds_load = direct_load_op
-                                && (vf & SEG_IS_LOAD) != 0
-                                && (vf & SEG_IV_TERM_UPDATE) == 0;
-                            let feeds_load_ptr_add = pre_ptr_add_op
-                                && view.op(seg_start + v) == Op::PtrAdd
-                                && (vf & SEG_IS_LOAD_ADDR) != 0;
-                            if feeds_load || feeds_load_ptr_add {
-                                set_flag16(seg_flags, u, SEG_IS_LOAD_ADDR, true);
-                                break;
+                            if all_folded_ptr {
+                                set_flag16(seg_flags, s, SEG_FOLDED_ADDR, true);
                             }
                         }
                     }
-                }
-            }
 
-            // Record each `Op::Select`'s underlying `Op::Icmp` operand pair so sibling selects
-            // sharing the same comparison (`(lhs, rhs)`) schedule contiguously for zero-`cset`
-            // shared-NZCV fusion in `isel`, and `x == 0`/`x != 0` selects fire before non-zero
-            // `(x, k)` select families so they reuse `subs`/`adds` flags without splitting `(x, k)`.
-            {
-                let (_, _, _, _, _, _, select_fam, seg_flags) = seg.columns_mut();
-                for i in 0..seg_len {
-                    if let Some((a, b, is_zero_eq)) = select_cmp_info(&view, seg_start + i) {
-                        set_at(select_fam, i, Some((a, b)));
-                        set_flag16(seg_flags, i, SEG_SELECT_ZERO_EQ, is_zero_eq);
-                    } else if is_zero_eq_icmp(&view, seg_start + i) {
-                        set_flag16(seg_flags, i, SEG_SELECT_ZERO_EQ, true);
-                    }
-                }
-            }
-            let mut active_cmp_family: Option<(u32, u32)> = None;
-
-            // Count unscheduled `!only_feeds_exit` segment readers per SSA value, excluding
-            // terminator-only IV updates (which replace a live parameter and defer until all
-            // other readers of that parameter finish, so they must not block those readers).
-            {
-                let seg_flags = seg.flags();
-                let rem_non_exit_uses = func_inst.rem_non_exit_uses_mut();
-                for i in 0..seg_len {
-                    if (at_u16(seg_flags, i) & (SEG_ONLY_FEEDS_EXIT | SEG_IV_TERM_UPDATE)) == 0 {
-                        let op_s = at_usize(&op_starts, i);
-                        let op_e = at_usize(&op_starts, i + 1);
-                        for idx in op_s..op_e {
-                            let vi = at_usize(&inst_ops, idx);
-                            if let Some(slot) = rem_non_exit_uses.get_mut(vi) {
-                                *slot = slot.saturating_add(1);
+                    // Count unread live-through GPR values across `seg_start..seg_end` (those defined
+                    // before `seg_start`, still live at/after `seg_end` or out of block `b`, and NOT
+                    // already counted in `region_live` via `seg_stamp == cur_stamp`).
+                    let mut seg_live_through = 0usize;
+                    {
+                        let (_, _, _, _, seg_stamp, _, _, _, blk_last_use, blk_stamp, _, _) =
+                            func_inst.columns_mut();
+                        if !blk_uses_ready {
+                            blk_uses_ready = true;
+                            cur_blk_stamp += 1;
+                            blk_used.clear();
+                            for inst in range.start..range.end {
+                                let inst32 = to_u32(inst);
+                                for_each_use(&view, inst, |v| {
+                                    let vi = to_idx(v);
+                                    if vi < len && is_gpr_live_pressure(&view, vi) {
+                                        if at_u32(blk_stamp, vi) != cur_blk_stamp {
+                                            set_at(blk_stamp, vi, cur_blk_stamp);
+                                            {
+                                                blk_used.push(vi)
+                                            };
+                                        }
+                                        set_at(blk_last_use, vi, inst32);
+                                    }
+                                });
                             }
                         }
-                    }
-                }
-            }
-
-            // Even ordinary loads can fault. Keep their original fault order while
-            // allowing independent arithmetic to move around them. Add these edges
-            // after computing SSA-use heuristics: ordering is not a value use.
-            let loads = (0..seg_len).filter(|&i| view.op(seg_start + i) == Op::Load);
-            let mut next_load = loads.skip(1);
-            for i in next_load.clone() {
-                let count = seg.pred_rems_mut().get_mut(i).ok_or(SimplifyError::Refused {
-                    inst: seg_start + i,
-                    what: "missing load predecessor count",
-                })?;
-                *count = count.checked_add(1).ok_or(SimplifyError::Refused {
-                    inst: seg_start + i,
-                    what: "load predecessor count overflow",
-                })?;
-            }
-
-            let mut ready = {  alloc::vec::Vec::with_capacity(seg_len) };
-            {
-                let pred_rem = seg.pred_rems();
-                for i in 0..seg_len {
-                    if at_u32(pred_rem, i) == 0 {
-                        {  ready.push(i) };
-                    }
-                }
-            }
-
-            let mut cycle = 0u32;
-            let mut emitted_pos = 0usize;
-            while !ready.is_empty() {
-                let high_pressure = region_live >= seg_pressure_high;
-                let total_live = region_live.saturating_add(seg_live_through);
-                let defer_exit_alu_active = total_live >= EXIT_ALU_DEFER_PRESSURE;
-                let allow_load_hoist = total_live < LOAD_HOIST_PRESSURE_LIMIT;
-                let best_idx = {
-                    let seg_flags = seg.flags();
-                    let heights = seg.heights();
-                    let ready_ats = seg.ready_ats();
-                    let select_fams = seg.select_fams();
-                    let is_deferred_exit_alu = |n: usize, delta: i32| -> bool {
-                        let nf = at_u16(seg_flags, n);
-                        defer_exit_alu_active
-                            && delta > 0
-                            && (nf & SEG_ONLY_FEEDS_EXIT) != 0
-                            && (nf & SEG_IS_LOAD) == 0
-                            && !(allow_load_hoist && (nf & SEG_IS_LOAD_ADDR) != 0)
-                    };
-                    let load_urgency = |n: usize| -> u8 {
-                        if !allow_load_hoist {
-                            return 0;
-                        }
-                        let nf = at_u16(seg_flags, n);
-                        if (nf & SEG_IS_LOAD) != 0 && (nf & SEG_IV_TERM_UPDATE) == 0 {
-                            2
-                        } else if (nf & SEG_IS_LOAD_ADDR) != 0 {
-                            1
-                        } else {
-                            0
-                        }
-                    };
-                    let kill_ctx = KillCtx {
-                        seg_start,
-                        cur_stamp,
-                        seg: &seg,
-                        func: &func_inst,
-                        op_starts: &op_starts,
-                        inst_ops: &inst_ops,
-                        rep_edges: &reps.edges,
-                        global_rep_edges: &global_rep_edges,
-                    };
-                    let fam_match = |n: usize| -> bool {
-                        active_cmp_family.is_some()
-                            && select_fams.get(n).copied().flatten() == active_cmp_family
-                    };
-                    let mut best_idx = 0usize;
-                    let first_node = at_usize(&ready, 0);
-                    let mut best_delta = calc_live_delta(
-                        &view,
-                        first_node,
-                        seg_start,
-                        seg_end,
-                        &seg,
-                        &func_inst,
-                        &op_starts,
-                        &inst_ops,
-                    );
-                    let mut best_blocks_kill = kill_ctx.blocks_operand_kill(first_node);
-                    let mut best_defer_exit_alu = is_deferred_exit_alu(first_node, best_delta);
-                    let mut best_load_urgency = load_urgency(first_node);
-                    let mut best_fam_match = fam_match(first_node);
-                    let mut best_zero_eq = has_flag16(seg_flags, first_node, SEG_SELECT_ZERO_EQ);
-                    for k in 1..ready.len() {
-                        let a = at_usize(&ready, k);
-                        let b_node = at_usize(&ready, best_idx);
-                        let da = calc_live_delta(
-                            &view,
-                            a,
-                            seg_start,
-                            seg_end,
-                            &seg,
-                            &func_inst,
-                            &op_starts,
-                            &inst_ops,
-                        );
-                        let db = best_delta;
-                        let ka = kill_ctx.blocks_operand_kill(a);
-                        let kb = best_blocks_kill;
-                        let ea = is_deferred_exit_alu(a, da);
-                        let eb = best_defer_exit_alu;
-                        let la = load_urgency(a);
-                        let lb = best_load_urgency;
-                        let fa = fam_match(a);
-                        let fb = best_fam_match;
-                        let za = has_flag16(seg_flags, a, SEG_SELECT_ZERO_EQ);
-                        let zb = best_zero_eq;
-                        let ha = at_u32(heights, a);
-                        let hb = at_u32(heights, b_node);
-                        let better = if high_pressure {
-                            // High register pressure: keep sibling `Op::Select`s on the active `Icmp`
-                            // family strictly contiguous (avoiding `cset` + duplicate `cmp`!), then
-                            // defer exit-only ops blocking an operand/replaced-param kill, then defer
-                            // pressure-increasing (`delta > 0`) non-`Load` exit-only ALU ops when
-                            // total live pressure >= `EXIT_ALU_DEFER_PRESSURE`, then rank strictly
-                            // draining ops (`delta < 0`) first, then urgent non-exit `Op::Load` /
-                            // load-addr precursors, then zero-eq `Op::Select`s, then remaining
-                            // `delta >= 0` ops by smallest `live_delta`, breaking ties by highest
-                            // `height`, then original index.
-                            let ra = high_pressure_rank(da, la, za);
-                            let rb = high_pressure_rank(db, lb, zb);
-                            if fa != fb {
-                                fa
-                            } else if ka != kb {
-                                !ka
-                            } else if ea != eb {
-                                !ea
-                            } else if ra != rb {
-                                ra < rb
-                            } else if da != db {
-                                da < db
-                            } else if ha != hb {
-                                ha > hb
-                            } else {
-                                a < b_node
-                            }
-                        } else {
-                            // Low register pressure: keep sibling `Op::Select`s on the active `Icmp`
-                            // family contiguous, then defer exit-only ops blocking an operand/param
-                            // kill, then defer pressure-increasing (`delta > 0`) non-`Load` exit-only
-                            // ALU ops, then prefer ready-now (`ready_at <= cycle`), highest
-                            // critical-path `height`, zero-eq `Select`, smallest `live_delta`,
-                            // earliest `ready_at`, then original index.
-                            let ra = at_u32(ready_ats, a);
-                            let rb = at_u32(ready_ats, b_node);
-                            let a_now = ra <= cycle;
-                            let b_now = rb <= cycle;
-                            if fa != fb {
-                                fa
-                            } else if ka != kb {
-                                !ka
-                            } else if ea != eb {
-                                !ea
-                            } else if a_now != b_now {
-                                a_now
-                            } else if ha != hb {
-                                ha > hb
-                            } else if za != zb {
-                                za
-                            } else if da != db {
-                                da < db
-                            } else if ra != rb {
-                                ra < rb
-                            } else {
-                                a < b_node
-                            }
-                        };
-                        if better {
-                            best_idx = k;
-                            best_delta = da;
-                            best_blocks_kill = ka;
-                            best_defer_exit_alu = ea;
-                            best_load_urgency = la;
-                            best_fam_match = fa;
-                            best_zero_eq = za;
-                        }
-                    }
-                    best_idx
-                };
-                let pick = ready.swap_remove(best_idx);
-                if pick != emitted_pos {
-                    block_reordered = true;
-                    stats.insts_reordered += 1;
-                }
-                emitted_pos += 1;
-                let orig = seg_start + pick;
-                if let Some(fam) = seg.select_fams().get(pick).copied().flatten() {
-                    active_cmp_family = Some(fam);
-                } else if matches!(view.op(orig), Op::Select | Op::Icmp | Op::Fcmp) {
-                    active_cmp_family = None;
-                }
-                let mapped = copy_remapped_with_fixups(&view, orig, func_inst.val_maps(), None, &mut func, &mut fixups);
-                set_at(func_inst.val_maps_mut(), orig, mapped);
-
-                // Update `region_live`, `rem_non_exit_uses`, and `seg_rem_uses` for the scheduled
-                // instruction.
-                {
-                    let seg_flags = seg.flags();
-                    let pf = at_u16(seg_flags, pick);
-                    if (pf & SEG_DEFINES_LIVE) != 0 && (pf & SEG_FOLDED_ADDR) == 0 {
-                        region_live += 1;
-                    }
-                    let pick_non_exit = (pf & (SEG_ONLY_FEEDS_EXIT | SEG_IV_TERM_UPDATE)) == 0;
-                    let (_, _, _, seg_rem_uses, _, _, _, _, _, _, rem_non_exit_uses, func_flags) =
-                        func_inst.columns_mut();
-                    let op_s = at_usize(&op_starts, pick);
-                    let op_e = at_usize(&op_starts, pick + 1);
-                    for idx in op_s..op_e {
-                        let vi = at_usize(&inst_ops, idx);
-                        if pick_non_exit {
-                            if let Some(rem_ne) = rem_non_exit_uses.get_mut(vi) {
-                                *rem_ne = rem_ne.saturating_sub(1);
-                            }
-                        }
-                        if let Some(rem) = seg_rem_uses.get_mut(vi) {
-                            if *rem > 0 {
-                                *rem -= 1;
-                                if *rem == 0
-                                    && !has_flag8(func_flags, vi, FUNC_SEG_LIVE_OUT)
-                                    && !is_folded_addr_inst(vi, seg_start, seg_end, seg_flags)
-                                    && counts_for_live_pressure(
-                                        Ty(at_u16(view.tys, vi)),
-                                        view.op(vi),
-                                    )
+                        let out_base = b * liv.words;
+                        for w in 0..liv.words {
+                            let mut word = at_u64(&liv.live_out, out_base + w);
+                            while word != 0 {
+                                let tz = to_idx(word.trailing_zeros());
+                                let vi = (w << 6) + tz;
+                                if !(vi >= seg_start && vi < range.end)
+                                    && at_u32(seg_stamp, vi) != cur_stamp
                                 {
-                                    region_live = region_live.saturating_sub(1);
+                                    seg_live_through += 1;
                                 }
+                                word &= word - 1;
+                            }
+                        }
+                        let seg_end32 = to_u32(seg_end);
+                        for &vi in blk_used.iter() {
+                            if !(vi >= seg_start && vi < range.end)
+                                && at_u32(blk_last_use, vi) >= seg_end32
+                                && at_u32(seg_stamp, vi) != cur_stamp
+                                && !bit_get(&liv.live_out, out_base, vi)
+                            {
+                                seg_live_through += 1;
                             }
                         }
                     }
-                }
+                    let seg_pressure_high =
+                        TOTAL_GPR_BUDGET.saturating_sub(seg_live_through).min(REG_PRESSURE_HIGH);
 
-                {
-                    let (pred_rem, lats, _, _, ready_at, _, _, _) = seg.columns_mut();
-                    // Release the ordering edge at issue. Only actual SSA edges
-                    // below must wait for the load result (e.g. pointer chasing).
-                    if view.op(seg_start + pick) == Op::Load {
-                        if let Some(s) = next_load.next() {
-                            let count = pred_rem.get_mut(s).ok_or(SimplifyError::Refused {
-                                inst: seg_start + s,
-                                what: "missing load successor count",
-                            })?;
-                            *count = count.checked_sub(1).ok_or(SimplifyError::Refused {
-                                inst: seg_start + s,
-                                what: "load ordering edge already released",
-                            })?;
-                            if *count == 0 {
-                                {  ready.push(s) };
+                    // Bottom-up critical-path heights and block-exit-only classification.
+                    // An instruction has `SEG_ONLY_FEEDS_EXIT` iff it has no non-edge `Item::Value`
+                    // consumers in the remainder of this block (`seg_end..=term`) AND every intra-segment
+                    // consumer also has `SEG_ONLY_FEEDS_EXIT` (uses in other blocks, such as cold
+                    // bail-out stores, do NOT disqualify it!). `SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP` relaxes
+                    // this only for a terminator-only `Op::Icmp` feeding `Op::Br`, so loop-carried IV
+                    // updates (`PtrAdd`/`Add`/`Sub` feeding both `Icmp -> Br` and the back-edge) still
+                    // register in `rep_head` and defer until all earlier readers of the IV parameter run.
+                    // `SEG_EXIT_LEAF` marks segment-exit-only leaves (`only_feeds_exit && succs[i].is_empty()`).
+                    // All ops keep their estimated latency height so post-kill loads (`ldrh`) fire
+                    // immediately with full priority once the dying state is killed!
+                    let mut term_cond_vi = usize::MAX;
+                    if view.op(term) == Op::Br {
+                        // Operand-only: the scan wants the `br`'s condition operand, not the values its
+                        // targets are passed.
+                        for_each_operand_use(&view, term, |v| term_cond_vi = to_idx(v));
+                    }
+                    {
+                        let (_, lats, intra_val_uses, height, _, _, _, seg_flags) =
+                            seg.columns_mut();
+                        let same_block_val_uses = func_inst.same_block_val_uses();
+                        for i in (0..seg_len).rev() {
+                            let orig = seg_start + i;
+                            let mut max_s = 0u32;
+                            let has_post_seg_val_use =
+                                at_u32(same_block_val_uses, orig) > at_u32(intra_val_uses, i);
+                            let mut feeds_block_val = has_post_seg_val_use;
+                            let is_term_only_icmp = orig == term_cond_vi
+                                && view.op(orig) == Op::Icmp
+                                && at_u32(intra_val_uses, i) == 0
+                                && at_u32(same_block_val_uses, orig) == 1;
+                            let mut feeds_non_term_icmp =
+                                !is_term_only_icmp && has_post_seg_val_use;
+                            let mut has_succ = false;
+                            if let Some(si) = succs.get(i) {
+                                has_succ = !si.is_empty();
+                                for &s in si.iter() {
+                                    let sf = at_u16(seg_flags, s);
+                                    if (sf & SEG_ONLY_FEEDS_EXIT) == 0 {
+                                        feeds_block_val = true;
+                                    }
+                                    if (sf & SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP) == 0 {
+                                        feeds_non_term_icmp = true;
+                                    }
+                                    let hs = at_u32(height, s);
+                                    if hs > max_s {
+                                        max_s = hs;
+                                    }
+                                }
+                            }
+                            set_flag16(seg_flags, i, SEG_ONLY_FEEDS_EXIT, !feeds_block_val);
+                            set_flag16(
+                                seg_flags,
+                                i,
+                                SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP,
+                                !feeds_non_term_icmp,
+                            );
+                            if !feeds_block_val && !has_succ {
+                                set_flag16(seg_flags, i, SEG_EXIT_LEAF, true);
+                            }
+                            set_at(height, i, at_u32(lats, i) + max_s);
+                        }
+                    }
+
+                    // Collect block parameters replaced by `only_feeds_exit` values (or terminator-only
+                    // IV updates `Add`/`Sub`/`PtrAdd` feeding `Icmp -> Br` and the back-edge) on the
+                    // block's terminator edges (walking back through zero-cost convert chains such as
+                    // `Load -> Zext`) so replacements wait until the replaced parameter has no other
+                    // remaining segment readers, then schedule immediately at full priority.
+                    let is_iv_update_op = |op: Op| matches!(op, Op::Add | Op::Sub | Op::PtrAdd);
+                    let mut reps = Replacements::new(alloc, wave_alloc);
+                    {
+                        let (_, _, _, _, _, rep_head, _, seg_flags) = seg.columns_mut();
+                        let (
+                            _,
+                            _,
+                            _,
+                            _,
+                            seg_stamp,
+                            rep_param_stamp,
+                            global_rep_head,
+                            _,
+                            _,
+                            _,
+                            _,
+                            _,
+                        ) = func_inst.columns_mut();
+                        each(&view, term, |item| {
+                            if let Item::Edge(edge) = item {
+                                if let Some((start, count)) = edge.args {
+                                    let target_params = view.params(Block(edge.block));
+                                    for k in 0..count {
+                                        let param_vi = target_params.start + k;
+                                        if param_vi >= target_params.end
+                                            || at_u32(seg_stamp, param_vi) != cur_stamp
+                                        {
+                                            continue;
+                                        }
+                                        let arg_vi = to_idx(at_u32(view.extra, start + k));
+                                        if arg_vi < seg_start || arg_vi >= seg_end {
+                                            continue;
+                                        }
+                                        let mut node = arg_vi - seg_start;
+                                        let nf = at_u16(seg_flags, node);
+                                        let is_exit = (nf & SEG_ONLY_FEEDS_EXIT) != 0;
+                                        let is_iv_term = !is_exit
+                                            && (nf & SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP) != 0
+                                            && is_iv_update_op(view.op(seg_start + node));
+                                        if !is_exit && !is_iv_term {
+                                            continue;
+                                        }
+                                        if is_iv_term {
+                                            set_flag16(seg_flags, node, SEG_IV_TERM_UPDATE, true);
+                                        }
+                                        set_at(rep_param_stamp, param_vi, cur_stamp);
+                                        if !reps.record(node, param_vi, rep_head, wave_alloc) {
+                                            continue;
+                                        }
+                                        while matches!(
+                                            view.op(seg_start + node),
+                                            Op::Zext | Op::Sext | Op::Trunc | Op::Bitcast
+                                        ) {
+                                            let mut src_vi = usize::MAX;
+                                            // Operand-only: a convert has no targets; this wants its source.
+                                            for_each_operand_use(&view, seg_start + node, |v| {
+                                                src_vi = to_idx(v);
+                                            });
+                                            if src_vi >= seg_start && src_vi < seg_start + node {
+                                                let prev = src_vi - seg_start;
+                                                let pf = at_u16(seg_flags, prev);
+                                                let prev_exit = (pf & SEG_ONLY_FEEDS_EXIT) != 0;
+                                                let prev_iv_term = !prev_exit
+                                                    && (pf & SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP) != 0
+                                                    && is_iv_update_op(view.op(seg_start + prev));
+                                                if prev_exit || prev_iv_term {
+                                                    if prev_iv_term {
+                                                        set_flag16(
+                                                            seg_flags,
+                                                            prev,
+                                                            SEG_IV_TERM_UPDATE,
+                                                            true,
+                                                        );
+                                                    }
+                                                    node = prev;
+                                                    if !reps.record(
+                                                        node, param_vi, rep_head, wave_alloc,
+                                                    ) {
+                                                        break;
+                                                    }
+                                                    continue;
+                                                }
+                                            }
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                        if !global_rep_edges.is_empty() {
+                            for i in 0..seg_len {
+                                let fl = at_u16(seg_flags, i);
+                                if (fl & SEG_ONLY_FEEDS_EXIT) == 0
+                                    && (fl & SEG_ONLY_FEEDS_EXIT_OR_TERM_ICMP) != 0
+                                    && is_iv_update_op(view.op(seg_start + i))
+                                    && at_head(global_rep_head, seg_start + i) != usize::MAX
+                                {
+                                    set_flag16(seg_flags, i, SEG_IV_TERM_UPDATE, true);
+                                }
                             }
                         }
                     }
-                    let finish = cycle.max(at_u32(ready_at, pick)) + at_u32(lats, pick);
-                    if let Some(sp) = succs.get(pick) {
-                        for &s in sp.iter() {
-                            if let Some(rs) = ready_at.get_mut(s) {
-                                if finish > *rs {
-                                    *rs = finish;
-                                }
+
+                    // Mark non-IV address-forming ops that directly feed an `Op::Load` (`PtrAdd`/`Add`),
+                    // or sit 1 hop before such an `Op::PtrAdd` (`PtrAdd`/`Shl`/`Zext`), so moderate-pressure
+                    // load hoisting unlocks address chains (e.g. `shl -> ptr_add -> load`) ahead of
+                    // `delta == 0` bitwise ALU ops—including loads consumed at the entry of the fallthrough
+                    // successor block (such as `lz77_scan_default_leaf`'s second hash-table probe).
+                    {
+                        let seg_flags = seg.flags_mut();
+                        for u in (0..seg_len).rev() {
+                            if has_flag16(seg_flags, u, SEG_IV_TERM_UPDATE) {
+                                continue;
                             }
-                            if let Some(pr) = pred_rem.get_mut(s) {
-                                *pr -= 1;
-                                if *pr == 0 {
-                                    {  ready.push(s) };
+                            let op = view.op(seg_start + u);
+                            let direct_load_op = matches!(op, Op::PtrAdd | Op::Add);
+                            let pre_ptr_add_op = matches!(op, Op::PtrAdd | Op::Shl | Op::Zext);
+                            if !direct_load_op && !pre_ptr_add_op {
+                                continue;
+                            }
+                            if let Some(su) = succs.get(u) {
+                                for &v in su.iter() {
+                                    let vf = at_u16(seg_flags, v);
+                                    let feeds_load = direct_load_op
+                                        && (vf & SEG_IS_LOAD) != 0
+                                        && (vf & SEG_IV_TERM_UPDATE) == 0;
+                                    let feeds_load_ptr_add = pre_ptr_add_op
+                                        && view.op(seg_start + v) == Op::PtrAdd
+                                        && (vf & SEG_IS_LOAD_ADDR) != 0;
+                                    if feeds_load || feeds_load_ptr_add {
+                                        set_flag16(seg_flags, u, SEG_IS_LOAD_ADDR, true);
+                                        break;
+                                    }
                                 }
                             }
                         }
+                    }
+
+                    // Record each `Op::Select`'s underlying `Op::Icmp` operand pair so sibling selects
+                    // sharing the same comparison (`(lhs, rhs)`) schedule contiguously for zero-`cset`
+                    // shared-NZCV fusion in `isel`, and `x == 0`/`x != 0` selects fire before non-zero
+                    // `(x, k)` select families so they reuse `subs`/`adds` flags without splitting `(x, k)`.
+                    {
+                        let (_, _, _, _, _, _, select_fam, seg_flags) = seg.columns_mut();
+                        for i in 0..seg_len {
+                            if let Some((a, b, is_zero_eq)) = select_cmp_info(&view, seg_start + i)
+                            {
+                                set_at(select_fam, i, Some((a, b)));
+                                set_flag16(seg_flags, i, SEG_SELECT_ZERO_EQ, is_zero_eq);
+                            } else if is_zero_eq_icmp(&view, seg_start + i) {
+                                set_flag16(seg_flags, i, SEG_SELECT_ZERO_EQ, true);
+                            }
+                        }
+                    }
+                    let mut active_cmp_family: Option<(u32, u32)> = None;
+
+                    // Count unscheduled `!only_feeds_exit` segment readers per SSA value, excluding
+                    // terminator-only IV updates (which replace a live parameter and defer until all
+                    // other readers of that parameter finish, so they must not block those readers).
+                    {
+                        let seg_flags = seg.flags();
+                        let rem_non_exit_uses = func_inst.rem_non_exit_uses_mut();
+                        for i in 0..seg_len {
+                            if (at_u16(seg_flags, i) & (SEG_ONLY_FEEDS_EXIT | SEG_IV_TERM_UPDATE))
+                                == 0
+                            {
+                                let op_s = at_usize(&op_starts, i);
+                                let op_e = at_usize(&op_starts, i + 1);
+                                for idx in op_s..op_e {
+                                    let vi = at_usize(&inst_ops, idx);
+                                    if let Some(slot) = rem_non_exit_uses.get_mut(vi) {
+                                        *slot = slot.saturating_add(1);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Even ordinary loads can fault. Keep their original fault order while
+                    // allowing independent arithmetic to move around them. Add these edges
+                    // after computing SSA-use heuristics: ordering is not a value use.
+                    let loads = (0..seg_len).filter(|&i| view.op(seg_start + i) == Op::Load);
+                    let mut next_load = loads.skip(1);
+                    for i in next_load.clone() {
+                        let count =
+                            seg.pred_rems_mut().get_mut(i).ok_or(SimplifyError::Refused {
+                                inst: seg_start + i,
+                                what: "missing load predecessor count",
+                            })?;
+                        *count = count.checked_add(1).ok_or(SimplifyError::Refused {
+                            inst: seg_start + i,
+                            what: "load predecessor count overflow",
+                        })?;
+                    }
+
+                    let mut ready = { alloc::vec::Vec::with_capacity(seg_len) };
+                    {
+                        let pred_rem = seg.pred_rems();
+                        for i in 0..seg_len {
+                            if at_u32(pred_rem, i) == 0 {
+                                {
+                                    ready.push(i)
+                                };
+                            }
+                        }
+                    }
+
+                    let mut cycle = 0u32;
+                    let mut emitted_pos = 0usize;
+                    while !ready.is_empty() {
+                        let high_pressure = region_live >= seg_pressure_high;
+                        let total_live = region_live.saturating_add(seg_live_through);
+                        let defer_exit_alu_active = total_live >= EXIT_ALU_DEFER_PRESSURE;
+                        let allow_load_hoist = total_live < LOAD_HOIST_PRESSURE_LIMIT;
+                        let best_idx = {
+                            let seg_flags = seg.flags();
+                            let heights = seg.heights();
+                            let ready_ats = seg.ready_ats();
+                            let select_fams = seg.select_fams();
+                            let is_deferred_exit_alu = |n: usize, delta: i32| -> bool {
+                                let nf = at_u16(seg_flags, n);
+                                defer_exit_alu_active
+                                    && delta > 0
+                                    && (nf & SEG_ONLY_FEEDS_EXIT) != 0
+                                    && (nf & SEG_IS_LOAD) == 0
+                                    && !(allow_load_hoist && (nf & SEG_IS_LOAD_ADDR) != 0)
+                            };
+                            let load_urgency = |n: usize| -> u8 {
+                                if !allow_load_hoist {
+                                    return 0;
+                                }
+                                let nf = at_u16(seg_flags, n);
+                                if (nf & SEG_IS_LOAD) != 0 && (nf & SEG_IV_TERM_UPDATE) == 0 {
+                                    2
+                                } else if (nf & SEG_IS_LOAD_ADDR) != 0 {
+                                    1
+                                } else {
+                                    0
+                                }
+                            };
+                            let kill_ctx = KillCtx {
+                                seg_start,
+                                cur_stamp,
+                                seg: &seg,
+                                func: &func_inst,
+                                op_starts: &op_starts,
+                                inst_ops: &inst_ops,
+                                rep_edges: &reps.edges,
+                                global_rep_edges: &global_rep_edges,
+                            };
+                            let fam_match = |n: usize| -> bool {
+                                active_cmp_family.is_some()
+                                    && select_fams.get(n).copied().flatten() == active_cmp_family
+                            };
+                            let mut best_idx = 0usize;
+                            let first_node = at_usize(&ready, 0);
+                            let mut best_delta = calc_live_delta(
+                                &view, first_node, seg_start, seg_end, &seg, &func_inst,
+                                &op_starts, &inst_ops,
+                            );
+                            let mut best_blocks_kill = kill_ctx.blocks_operand_kill(first_node);
+                            let mut best_defer_exit_alu =
+                                is_deferred_exit_alu(first_node, best_delta);
+                            let mut best_load_urgency = load_urgency(first_node);
+                            let mut best_fam_match = fam_match(first_node);
+                            let mut best_zero_eq =
+                                has_flag16(seg_flags, first_node, SEG_SELECT_ZERO_EQ);
+                            for k in 1..ready.len() {
+                                let a = at_usize(&ready, k);
+                                let b_node = at_usize(&ready, best_idx);
+                                let da = calc_live_delta(
+                                    &view, a, seg_start, seg_end, &seg, &func_inst, &op_starts,
+                                    &inst_ops,
+                                );
+                                let db = best_delta;
+                                let ka = kill_ctx.blocks_operand_kill(a);
+                                let kb = best_blocks_kill;
+                                let ea = is_deferred_exit_alu(a, da);
+                                let eb = best_defer_exit_alu;
+                                let la = load_urgency(a);
+                                let lb = best_load_urgency;
+                                let fa = fam_match(a);
+                                let fb = best_fam_match;
+                                let za = has_flag16(seg_flags, a, SEG_SELECT_ZERO_EQ);
+                                let zb = best_zero_eq;
+                                let ha = at_u32(heights, a);
+                                let hb = at_u32(heights, b_node);
+                                let better = if high_pressure {
+                                    // High register pressure: keep sibling `Op::Select`s on the active `Icmp`
+                                    // family strictly contiguous (avoiding `cset` + duplicate `cmp`!), then
+                                    // defer exit-only ops blocking an operand/replaced-param kill, then defer
+                                    // pressure-increasing (`delta > 0`) non-`Load` exit-only ALU ops when
+                                    // total live pressure >= `EXIT_ALU_DEFER_PRESSURE`, then rank strictly
+                                    // draining ops (`delta < 0`) first, then urgent non-exit `Op::Load` /
+                                    // load-addr precursors, then zero-eq `Op::Select`s, then remaining
+                                    // `delta >= 0` ops by smallest `live_delta`, breaking ties by highest
+                                    // `height`, then original index.
+                                    let ra = high_pressure_rank(da, la, za);
+                                    let rb = high_pressure_rank(db, lb, zb);
+                                    if fa != fb {
+                                        fa
+                                    } else if ka != kb {
+                                        !ka
+                                    } else if ea != eb {
+                                        !ea
+                                    } else if ra != rb {
+                                        ra < rb
+                                    } else if da != db {
+                                        da < db
+                                    } else if ha != hb {
+                                        ha > hb
+                                    } else {
+                                        a < b_node
+                                    }
+                                } else {
+                                    // Low register pressure: keep sibling `Op::Select`s on the active `Icmp`
+                                    // family contiguous, then defer exit-only ops blocking an operand/param
+                                    // kill, then defer pressure-increasing (`delta > 0`) non-`Load` exit-only
+                                    // ALU ops, then prefer ready-now (`ready_at <= cycle`), highest
+                                    // critical-path `height`, zero-eq `Select`, smallest `live_delta`,
+                                    // earliest `ready_at`, then original index.
+                                    let ra = at_u32(ready_ats, a);
+                                    let rb = at_u32(ready_ats, b_node);
+                                    let a_now = ra <= cycle;
+                                    let b_now = rb <= cycle;
+                                    if fa != fb {
+                                        fa
+                                    } else if ka != kb {
+                                        !ka
+                                    } else if ea != eb {
+                                        !ea
+                                    } else if a_now != b_now {
+                                        a_now
+                                    } else if ha != hb {
+                                        ha > hb
+                                    } else if za != zb {
+                                        za
+                                    } else if da != db {
+                                        da < db
+                                    } else if ra != rb {
+                                        ra < rb
+                                    } else {
+                                        a < b_node
+                                    }
+                                };
+                                if better {
+                                    best_idx = k;
+                                    best_delta = da;
+                                    best_blocks_kill = ka;
+                                    best_defer_exit_alu = ea;
+                                    best_load_urgency = la;
+                                    best_fam_match = fa;
+                                    best_zero_eq = za;
+                                }
+                            }
+                            best_idx
+                        };
+                        let pick = ready.swap_remove(best_idx);
+                        if pick != emitted_pos {
+                            block_reordered = true;
+                            stats.insts_reordered += 1;
+                        }
+                        emitted_pos += 1;
+                        let orig = seg_start + pick;
+                        if let Some(fam) = seg.select_fams().get(pick).copied().flatten() {
+                            active_cmp_family = Some(fam);
+                        } else if matches!(view.op(orig), Op::Select | Op::Icmp | Op::Fcmp) {
+                            active_cmp_family = None;
+                        }
+                        let mapped = copy_remapped_with_fixups(
+                            &view,
+                            orig,
+                            func_inst.val_maps(),
+                            None,
+                            &mut func,
+                            &mut fixups,
+                        );
+                        set_at(func_inst.val_maps_mut(), orig, mapped);
+
+                        // Update `region_live`, `rem_non_exit_uses`, and `seg_rem_uses` for the scheduled
+                        // instruction.
+                        {
+                            let seg_flags = seg.flags();
+                            let pf = at_u16(seg_flags, pick);
+                            if (pf & SEG_DEFINES_LIVE) != 0 && (pf & SEG_FOLDED_ADDR) == 0 {
+                                region_live += 1;
+                            }
+                            let pick_non_exit =
+                                (pf & (SEG_ONLY_FEEDS_EXIT | SEG_IV_TERM_UPDATE)) == 0;
+                            let (
+                                _,
+                                _,
+                                _,
+                                seg_rem_uses,
+                                _,
+                                _,
+                                _,
+                                _,
+                                _,
+                                _,
+                                rem_non_exit_uses,
+                                func_flags,
+                            ) = func_inst.columns_mut();
+                            let op_s = at_usize(&op_starts, pick);
+                            let op_e = at_usize(&op_starts, pick + 1);
+                            for idx in op_s..op_e {
+                                let vi = at_usize(&inst_ops, idx);
+                                if pick_non_exit {
+                                    if let Some(rem_ne) = rem_non_exit_uses.get_mut(vi) {
+                                        *rem_ne = rem_ne.saturating_sub(1);
+                                    }
+                                }
+                                if let Some(rem) = seg_rem_uses.get_mut(vi) {
+                                    if *rem > 0 {
+                                        *rem -= 1;
+                                        if *rem == 0
+                                            && !has_flag8(func_flags, vi, FUNC_SEG_LIVE_OUT)
+                                            && !is_folded_addr_inst(
+                                                vi, seg_start, seg_end, seg_flags,
+                                            )
+                                            && counts_for_live_pressure(
+                                                Ty(at_u16(view.tys, vi)),
+                                                view.op(vi),
+                                            )
+                                        {
+                                            region_live = region_live.saturating_sub(1);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        {
+                            let (pred_rem, lats, _, _, ready_at, _, _, _) = seg.columns_mut();
+                            // Release the ordering edge at issue. Only actual SSA edges
+                            // below must wait for the load result (e.g. pointer chasing).
+                            if view.op(seg_start + pick) == Op::Load {
+                                if let Some(s) = next_load.next() {
+                                    let count =
+                                        pred_rem.get_mut(s).ok_or(SimplifyError::Refused {
+                                            inst: seg_start + s,
+                                            what: "missing load successor count",
+                                        })?;
+                                    *count =
+                                        count.checked_sub(1).ok_or(SimplifyError::Refused {
+                                            inst: seg_start + s,
+                                            what: "load ordering edge already released",
+                                        })?;
+                                    if *count == 0 {
+                                        {
+                                            ready.push(s)
+                                        };
+                                    }
+                                }
+                            }
+                            let finish = cycle.max(at_u32(ready_at, pick)) + at_u32(lats, pick);
+                            if let Some(sp) = succs.get(pick) {
+                                for &s in sp.iter() {
+                                    if let Some(rs) = ready_at.get_mut(s) {
+                                        if finish > *rs {
+                                            *rs = finish;
+                                        }
+                                    }
+                                    if let Some(pr) = pred_rem.get_mut(s) {
+                                        *pr -= 1;
+                                        if *pr == 0 {
+                                            {
+                                                ready.push(s)
+                                            };
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        cycle += 1;
                     }
                 }
-                cycle += 1;
+                if block_reordered {
+                    stats.blocks_scheduled += 1;
+                }
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    term,
+                    func_inst.val_maps(),
+                    None,
+                    &mut func,
+                    &mut fixups,
+                );
+                set_at(func_inst.val_maps_mut(), term, mapped);
             }
-        }
-        if block_reordered {
-            stats.blocks_scheduled += 1;
-        }
-        let mapped = copy_remapped_with_fixups(&view, term, func_inst.val_maps(), None, &mut func, &mut fixups);
-        set_at(func_inst.val_maps_mut(), term, mapped);
-    }
 
-    apply_val_fixups(&mut func, func_inst.val_maps(), &fixups, "unmapped operand in schedule_dag")?;
-    verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-    Ok(SchedOutput { func, stats })
-    })
+            apply_val_fixups(
+                &mut func,
+                func_inst.val_maps(),
+                &fixups,
+                "unmapped operand in schedule_dag",
+            )?;
+            verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
+            Ok(SchedOutput { func, stats })
+        })(&allocator)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    
-use blaze_own::testing::TestHeap;
+
     use super::{
         REG_PRESSURE_HIGH, at_u16, at_u32, counts_for_live_pressure, counts_for_pressure,
         for_each_operand_use, for_each_use, schedule_dag, select_cmp_info, to_idx,
     };
     use crate::simplify::sound_tests::{must_ok, must_some};
     use crate::{
-        Block, Flags, Func, IntCond, Op, Ty, View, verify,
+        Block, Flags, Func, IntCond, Op, Ty, View,
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         eval::{self, Outcome, Val},
         func::{BlockKind, Conv, SlotKind},
+        verify,
     };
+    use alloc::alloc::Global;
 
     #[test]
     fn schedule_dag_interleaves_independent_mul_chains_and_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1945,7 +2393,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[out]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         assert!(sched.stats.blocks_scheduled >= 1);
         assert!(sched.stats.insts_reordered >= 1);
         // Verify first two ops in scheduled block are BOTH independent `Op::Mul`s (interleaved)!
@@ -1956,15 +2404,23 @@ use blaze_own::testing::TestHeap;
         );
 
         let args = [Val::Int(7), Val::Int(13), Val::Int(19), Val::Int(23)];
-        let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 1000, TestHeap)) else { panic!() };
-        let Outcome::Returned(r1) = must_ok(eval::run_in(sched.func.view(), &args, 1000, TestHeap)) else { panic!() };
+        let Outcome::Returned(r0) =
+            must_ok(eval::run_in(func.view(), &args, 1000, alloc::alloc::Global))
+        else {
+            panic!()
+        };
+        let Outcome::Returned(r1) =
+            must_ok(eval::run_in(sched.func.view(), &args, 1000, alloc::alloc::Global))
+        else {
+            panic!()
+        };
         assert_eq!(r0, r1);
     }
 
     fn operand_uses<'a>(
         view: &View<'_>,
-        wave_alloc: blaze_own::Alloc<'a>,
-    ) -> (crate::GuardedVec<'a, u32>, crate::GuardedVec<'a, crate::GuardedVec<'a, usize>>) {
+        wave_alloc: alloc::alloc::Global,
+    ) -> (crate::GuardedVec<u32>, crate::GuardedVec<crate::GuardedVec<usize>>) {
         let len = view.len();
         let mut rem_uses = crate::simplify::scratch_filled(len, 0u32, wave_alloc);
         let mut inst_ops = crate::simplify::scratch_vec(len, wave_alloc);
@@ -1973,20 +2429,24 @@ use blaze_own::testing::TestHeap;
             for_each_use(view, inst, |v| {
                 let vi = to_idx(v);
                 if !ops.contains(&vi) {
-                    {  ops.push(vi) };
+                    {
+                        ops.push(vi)
+                    };
                     if let Some(slot) = rem_uses.get_mut(vi) {
                         *slot += 1;
                     }
                 }
             });
-            {  inst_ops.push(ops) };
+            {
+                inst_ops.push(ops)
+            };
         }
         (rem_uses, inst_ops)
     }
 
     fn peak_live_in_block(view: View<'_>, block: Block) -> usize {
-        let wave_allocator = blaze_own::Erased::new(TestHeap);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc::alloc::Global;
+        let wave_alloc = alloc::alloc::Global;
         let (mut rem_uses, inst_ops) = operand_uses(&view, wave_alloc);
 
         let range = view.block(block);
@@ -2020,7 +2480,7 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn schedule_dag_bounds_register_pressure_on_wide_chains() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2082,7 +2542,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[out]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         assert!(sched.stats.blocks_scheduled >= 1);
 
         let peak = peak_live_in_block(sched.func.view(), Block(0));
@@ -2092,18 +2552,16 @@ use blaze_own::testing::TestHeap;
             REG_PRESSURE_HIGH + 1,
         );
 
-        let args = [
-            Val::Int(3),
-            Val::Int(5),
-            Val::Int(7),
-            Val::Int(11),
-            Val::Int(13),
-            Val::Int(17),
-        ];
-        let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 1000, TestHeap)) else {
+        let args =
+            [Val::Int(3), Val::Int(5), Val::Int(7), Val::Int(11), Val::Int(13), Val::Int(17)];
+        let Outcome::Returned(r0) =
+            must_ok(eval::run_in(func.view(), &args, 1000, alloc::alloc::Global))
+        else {
             panic!()
         };
-        let Outcome::Returned(r1) = must_ok(eval::run_in(sched.func.view(), &args, 1000, TestHeap)) else {
+        let Outcome::Returned(r1) =
+            must_ok(eval::run_in(sched.func.view(), &args, 1000, alloc::alloc::Global))
+        else {
             panic!()
         };
         assert_eq!(r0, r1);
@@ -2111,7 +2569,7 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn schedule_dag_drains_dying_temps_under_high_pressure() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2164,7 +2622,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[out]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let peak = peak_live_in_block(sched.func.view(), Block(0));
         assert!(
             peak <= REG_PRESSURE_HIGH + 1,
@@ -2182,10 +2640,14 @@ use blaze_own::testing::TestHeap;
             Val::Int(19),
             Val::Int(23),
         ];
-        let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 1000, TestHeap)) else {
+        let Outcome::Returned(r0) =
+            must_ok(eval::run_in(func.view(), &args, 1000, alloc::alloc::Global))
+        else {
             panic!()
         };
-        let Outcome::Returned(r1) = must_ok(eval::run_in(sched.func.view(), &args, 1000, TestHeap)) else {
+        let Outcome::Returned(r1) =
+            must_ok(eval::run_in(sched.func.view(), &args, 1000, alloc::alloc::Global))
+        else {
             panic!()
         };
         assert_eq!(r0, r1);
@@ -2197,7 +2659,7 @@ use blaze_own::testing::TestHeap;
         //    feeds ONLY the loop back-edge param, while `of_st_bits = and(of_state, mask)` is
         //    the dying use of `of_state`. Even when `load` appears BEFORE `of_st_bits` in input
         //    IR, `schedule_dag` must emit `of_st_bits` BEFORE `load` so `of_state` dies first.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2251,7 +2713,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -2274,11 +2736,16 @@ use blaze_own::testing::TestHeap;
         );
 
         for &(nv, st, mk) in &[(1u64, 0u64, 0xffu64), (5, 2, 0x3), (12, 7, 0x5)] {
-            let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(st)), Val::Int(u128::from(mk))];
-            let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap)) else {
+            let args =
+                [Val::Int(u128::from(nv)), Val::Int(u128::from(st)), Val::Int(u128::from(mk))];
+            let Outcome::Returned(r0) =
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+            else {
                 panic!()
             };
-            let Outcome::Returned(r1) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap)) else {
+            let Outcome::Returned(r1) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+            else {
                 panic!()
             };
             assert_eq!(r0, r1, "backedge load schedule mismatch on ({nv}, {st}, {mk})");
@@ -2286,7 +2753,7 @@ use blaze_own::testing::TestHeap;
 
         // 2. Soundness / negative check: a `Load` feeding `Br` condition MUST STILL be hoisted
         //    ahead of independent lower-height ALU ops!
-        let mut b2 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,
@@ -2315,7 +2782,7 @@ use blaze_own::testing::TestHeap;
         b2.ret(&[r_out]);
         let func2 = must_ok(b2.finish_checked());
 
-        let sched2 = must_ok(schedule_dag(func2.view(), TestHeap));
+        let sched2 = must_ok(schedule_dag(func2.view(), alloc::alloc::Global));
         let sv2 = sched2.func.view();
         must_ok(verify(sv2));
         let mut add_pos2 = None;
@@ -2341,7 +2808,7 @@ use blaze_own::testing::TestHeap;
         // `r2` and feeds non-edge work (`Add` -> `Store`). Even though `next_r2` appears first
         // in input IR and becomes ready-now before `rep_hi` (delayed behind a 2-mul chain),
         // `schedule_dag` must schedule `rep_hi` BEFORE `next_r2` so `r2` dies first.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2403,12 +2870,12 @@ use blaze_own::testing::TestHeap;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
-        let wave_allocator = blaze_own::Erased::new(TestHeap);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc::alloc::Global;
+        let wave_alloc = alloc::alloc::Global;
         let mut val_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
         for inst in 0..sv.len() {
             // Operand-only: separates the non-edge select from the edge-only one.
@@ -2438,17 +2905,16 @@ use blaze_own::testing::TestHeap;
         );
 
         for &rc_v in &[0u64, 1, 2, 3] {
-            let args = [
-                Val::Int(4),
-                Val::Int(u128::from(rc_v)),
-                Val::Int(11),
-                Val::Int(29),
-                Val::Int(47),
-            ];
-            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap)) else {
+            let args =
+                [Val::Int(4), Val::Int(u128::from(rc_v)), Val::Int(11), Val::Int(29), Val::Int(47)];
+            let Outcome::Returned(r_before) =
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
+            else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap)) else {
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+            else {
                 panic!()
             };
             assert_eq!(r_before, r_after, "edge-only select deferral mismatch on rc={rc_v}");
@@ -2462,7 +2928,7 @@ use blaze_own::testing::TestHeap;
         //    (so `total_val_uses[next_r2] > 0`, i.e. NOT globally edge-only!). Inside the loop
         //    block it is strictly live-out (`only_feeds_exit == true`), so `schedule_dag` must
         //    still defer `next_r2` until `rep_hi` kills `r2`.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2527,13 +2993,13 @@ use blaze_own::testing::TestHeap;
         b.ret(&[final_res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
         let loop_range = sv.block(Block(1));
-        let wave_allocator = blaze_own::Erased::new(TestHeap);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc::alloc::Global;
+        let wave_alloc = alloc::alloc::Global;
         let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
         for inst in loop_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
@@ -2562,19 +3028,15 @@ use blaze_own::testing::TestHeap;
         );
 
         for &rc_v in &[0u64, 1, 2, 3] {
-            let args = [
-                Val::Int(4),
-                Val::Int(u128::from(rc_v)),
-                Val::Int(11),
-                Val::Int(29),
-                Val::Int(47),
-            ];
+            let args =
+                [Val::Int(4), Val::Int(u128::from(rc_v)), Val::Int(11), Val::Int(29), Val::Int(47)];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -2584,16 +3046,11 @@ use blaze_own::testing::TestHeap;
         // 2. Mirrors `fse_pack_sequences_leaf`: a back-edge `Load` (`next_st`) replacing `st`
         //    must wait until `and(st, mask)` kills `st`, and the instant `st` is dead it must
         //    schedule at full load priority BEFORE unrelated low-height ALU (`u1 = xor(x, 7)`).
-        let mut b2 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,
-            &[
-                Param::of(Ty::I64),
-                Param::of(Ty::I64),
-                Param::of(Ty::I64),
-                Param::of(Ty::I64),
-            ],
+            &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)],
             &[Param::of(Ty::I64)],
         );
         b2.set_signature(sig2);
@@ -2642,7 +3099,7 @@ use blaze_own::testing::TestHeap;
         b2.ret(&[res2]);
         let func2 = must_ok(b2.finish_checked());
 
-        let sched2 = must_ok(schedule_dag(func2.view(), TestHeap));
+        let sched2 = must_ok(schedule_dag(func2.view(), alloc::alloc::Global));
         let sv2 = sched2.func.view();
         must_ok(verify(sv2));
 
@@ -2679,11 +3136,13 @@ use blaze_own::testing::TestHeap;
                 Val::Int(u128::from(xv)),
             ];
             let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func2.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func2.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r1) = must_ok(eval::run_in(sv2, &args, 10_000, TestHeap)) else {
+            let Outcome::Returned(r1) =
+                must_ok(eval::run_in(sv2, &args, 10_000, alloc::alloc::Global))
+            else {
                 panic!()
             };
             assert_eq!(r0, r1, "post-kill load hoist mismatch on ({nv}, {stv}, {mk}, {xv})");
@@ -2702,7 +3161,7 @@ use blaze_own::testing::TestHeap;
         //    - `loop_latch` (Block 3) holds the back-edge `jump loop_hdr(..., next_r2, ...)`.
         //    Whole-function loop-param replacement tracking must still defer `next_r2` until
         //    `rep_hi` executes inside `loop_body`.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2772,13 +3231,13 @@ use blaze_own::testing::TestHeap;
         b.ret(&[bail_res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
         let body_range = sv.block(Block(2));
-        let wave_allocator = blaze_own::Erased::new(TestHeap);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc::alloc::Global;
+        let wave_alloc = alloc::alloc::Global;
         let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
         for inst in body_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
@@ -2806,14 +3265,9 @@ use blaze_own::testing::TestHeap;
             "expected rep_hi Op::Select ({rep_hi_pos}) to run BEFORE multi-block back-edge next_r2 Op::Select ({next_r2_pos})"
         );
 
-        for &(nv, rc_v, r2_v) in &[
-            (4u64, 0u64, 47u64),
-            (4, 1, 47),
-            (4, 2, 47),
-            (4, 3, 47),
-            (0, 2, 47),
-            (4, 2, 0),
-        ] {
+        for &(nv, rc_v, r2_v) in
+            &[(4u64, 0u64, 47u64), (4, 1, 47), (4, 2, 47), (4, 3, 47), (0, 2, 47), (4, 2, 0)]
+        {
             let args = [
                 Val::Int(u128::from(nv)),
                 Val::Int(u128::from(rc_v)),
@@ -2822,11 +3276,12 @@ use blaze_own::testing::TestHeap;
                 Val::Int(u128::from(r2_v)),
             ];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -2839,7 +3294,7 @@ use blaze_own::testing::TestHeap;
         // 2. Multi-block convert chain (`Load -> Zext`) replacing a loop-header param `st` on a
         //    later latch block's back-edge where `raw_next` does not itself read `st`:
         //    `global_rep_head` must still defer `raw_next` until `st_bits = and(st, mask)` runs.
-        let mut b2 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,
@@ -2893,7 +3348,7 @@ use blaze_own::testing::TestHeap;
         b2.ret(&[bail_res2]);
         let func2 = must_ok(b2.finish_checked());
 
-        let sched2 = must_ok(schedule_dag(func2.view(), TestHeap));
+        let sched2 = must_ok(schedule_dag(func2.view(), alloc::alloc::Global));
         let sv2 = sched2.func.view();
         must_ok(verify(sv2));
 
@@ -2915,17 +3370,16 @@ use blaze_own::testing::TestHeap;
         );
 
         for &(nv, stv, mk) in &[(3u64, 15u64, 0xfu64), (0, 15, 0xf), (3, 0, 0xf)] {
-            let args = [
-                Val::Int(u128::from(nv)),
-                Val::Int(u128::from(stv)),
-                Val::Int(u128::from(mk)),
-            ];
+            let args =
+                [Val::Int(u128::from(nv)), Val::Int(u128::from(stv)), Val::Int(u128::from(mk))];
             let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func2.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func2.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r1) = must_ok(eval::run_in(sv2, &args, 10_000, TestHeap)) else {
+            let Outcome::Returned(r1) =
+                must_ok(eval::run_in(sv2, &args, 10_000, alloc::alloc::Global))
+            else {
                 panic!()
             };
             assert_eq!(
@@ -2950,7 +3404,7 @@ use blaze_own::testing::TestHeap;
         //   `hdr(l_r1, l_r2, l_r3, next_rem)` or exits.
         // Transitive `Op::Param` tracing in `collect_global_loop_reps` must link `next_r2 -> r2`
         // through `l_r2` and defer `next_r2` strictly after `r2_or_hi`.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3025,12 +3479,7 @@ use blaze_own::testing::TestHeap;
         let l_rem = b.param(Ty::I64);
         let next_rem = b.binary(Op::Sub, Flags::NONE, l_rem, c1);
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
-        b.br(
-            Flags::NONE,
-            cont,
-            (hdr, &[l_r1, l_r2, l_r3, next_rem]),
-            (exit_done, &[l_r1, l_r2]),
-        );
+        b.br(Flags::NONE, cont, (hdr, &[l_r1, l_r2, l_r3, next_rem]), (exit_done, &[l_r1, l_r2]));
 
         b.begin(exit_early);
         let early_acc = b.load(Ty::I64, Flags::NONE, out_p, 0, MemAttrs::aligned(3));
@@ -3046,15 +3495,15 @@ use blaze_own::testing::TestHeap;
         b.ret(&[done_res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
         let hdr_params = sv.params(Block(1));
         let r2_vi = hdr_params.start + 1;
         let body_range = sv.block(Block(2));
-        let wave_allocator = blaze_own::Erased::new(TestHeap);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc::alloc::Global;
+        let wave_alloc = alloc::alloc::Global;
         let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
         for inst in body_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
@@ -3091,14 +3540,7 @@ use blaze_own::testing::TestHeap;
             "expected r2_or_hi Op::Select ({r2_or_hi_pos}) to run BEFORE transitive latch-param next_r2 Op::Select ({next_r2_pos})"
         );
 
-        for &(nv, rc_v) in &[
-            (0u64, 2u64),
-            (1, 0),
-            (4, 0),
-            (4, 1),
-            (4, 2),
-            (4, 3),
-        ] {
+        for &(nv, rc_v) in &[(0u64, 2u64), (1, 0), (4, 0), (4, 1), (4, 2), (4, 3)] {
             let args = [
                 Val::Int(u128::from(nv)),
                 Val::Int(u128::from(rc_v)),
@@ -3107,11 +3549,12 @@ use blaze_own::testing::TestHeap;
                 Val::Int(47),
             ];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -3124,7 +3567,6 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn pressure_budget_accounts_for_live_through_loop_invariants() {
-
         // Mirrors `decode_exec_leaf_single`: a loop block with 16 live-through `Op::Param`s
         // (13 unread live-through + 3 read in segment) + 4 independent chains where each chain
         // opens 3 live temporaries before reducing them. Ignoring live-through pressure would
@@ -3132,7 +3574,7 @@ use blaze_own::testing::TestHeap;
         // live-through liveness factored into `seg_pressure_high`, `schedule_dag` still overlaps
         // chains for ILP (`peak_intra >= 4`) while draining early chains before opening all 4
         // simultaneously (`peak_intra <= 8`, total GPRs <= 24).
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3149,16 +3591,22 @@ use blaze_own::testing::TestHeap;
         let out_p = b.slot_addr(out_slot);
         let c0 = b.iconst(Ty::I64, 0);
         let c1 = b.iconst(Ty::I64, 1);
-        let mut ks = {  alloc::vec::Vec::with_capacity(12) };
+        let mut ks = { alloc::vec::Vec::with_capacity(12) };
         for i in 0u128..12 {
-            {  ks.push(b.iconst(Ty::I64, 3 + i * 2)) };
+            {
+                ks.push(b.iconst(Ty::I64, 3 + i * 2))
+            };
         }
-        let mut init_args = {  alloc::vec::Vec::with_capacity(16) };
+        let mut init_args = { alloc::vec::Vec::with_capacity(16) };
         for i in 0u128..15 {
             let off = b.iconst(Ty::I64, i + 1);
-            {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            {
+                init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+            };
         }
-        {  init_args.push(n) };
+        {
+            init_args.push(n)
+        };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -3168,7 +3616,7 @@ use blaze_own::testing::TestHeap;
         let y = b.param(Ty::I64);
         let rem = b.param(Ty::I64);
 
-        let mut chain_outs = {  alloc::vec::Vec::with_capacity(4) };
+        let mut chain_outs = { alloc::vec::Vec::with_capacity(4) };
         for j in 0..4 {
             let ka = must_some(ks.get(j * 3).copied());
             let kb = must_some(ks.get(j * 3 + 1).copied());
@@ -3178,7 +3626,9 @@ use blaze_own::testing::TestHeap;
             let c = b.binary(Op::Mul, Flags::NONE, x, kc);
             let ab = b.binary(Op::Add, Flags::NONE, a, bv);
             let w = b.binary(Op::Xor, Flags::NONE, ab, c);
-            {  chain_outs.push(w) };
+            {
+                chain_outs.push(w)
+            };
         }
         let w0 = must_some(chain_outs.get(0).copied());
         let w1 = must_some(chain_outs.get(1).copied());
@@ -3190,13 +3640,21 @@ use blaze_own::testing::TestHeap;
         let next_rem = b.binary(Op::Sub, Flags::NONE, rem, c1);
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, sum, out_p, 0, MemAttrs::aligned(3));
-        let mut back_args = {  alloc::vec::Vec::with_capacity(16) };
+        let mut back_args = { alloc::vec::Vec::with_capacity(16) };
         for &p in live_params.iter() {
-            {  back_args.push(p) };
+            {
+                back_args.push(p)
+            };
         }
-        {  back_args.push(x) };
-        {  back_args.push(y) };
-        {  back_args.push(next_rem) };
+        {
+            back_args.push(x)
+        };
+        {
+            back_args.push(y)
+        };
+        {
+            back_args.push(next_rem)
+        };
         let back_slice: &[crate::Value] = &back_args;
         b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[]));
 
@@ -3210,7 +3668,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -3218,8 +3676,8 @@ use blaze_own::testing::TestHeap;
         let loop_range = sv.block(Block(1));
         let seg_start = sv.params(Block(1)).end;
         let term = loop_range.end - 1;
-        let wave_allocator = blaze_own::Erased::new(TestHeap);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc::alloc::Global;
+        let wave_alloc = alloc::alloc::Global;
         let (mut rem_uses, inst_ops) = operand_uses(&sv, wave_alloc);
 
         let mut intra_live = 0usize;
@@ -3262,11 +3720,12 @@ use blaze_own::testing::TestHeap;
         for &(nv, sv_in) in &[(1u64, 7u64), (3, 19), (5, 41)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(sv_in))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -3285,7 +3744,7 @@ use blaze_own::testing::TestHeap;
         // The `Load` must still hoist to the top of the loop segment, while the exit-only
         // intermediate ALU extractions must wait until `of_val` runs so `e_of` and its extracted
         // children are not kept live simultaneously (peak intra-segment live <= 5 vs 6 if hoisted).
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3354,7 +3813,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -3419,8 +3878,8 @@ use blaze_own::testing::TestHeap;
         );
 
         // 3. Peak live intra-segment values stay strictly lower than early hoisting (<= 5 vs 6).
-        let wave_allocator = blaze_own::Erased::new(TestHeap);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc::alloc::Global;
+        let wave_alloc = alloc::alloc::Global;
         let (mut rem_uses, inst_ops) = operand_uses(&sv, wave_alloc);
         let mut intra_live = 0usize;
         let mut peak_intra = 0usize;
@@ -3467,11 +3926,12 @@ use blaze_own::testing::TestHeap;
                 Val::Int(u128::from(bits_v)),
             ];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -3484,7 +3944,6 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn schedule_dag_defers_exit_only_alu_under_high_live_through_after_early_trunc() {
-
         // Mirrors `decode_exec_leaf_single`: with `seg_live_through == 12` (total live pressure
         // >= `EXIT_ALU_DEFER_PRESSURE`), `e_of_lo = Trunc(e_of, I32)` schedules right after
         // `e_of = Load(...)`, dropping `rem_non_exit_uses[e_of]` to `0` while `e_of_lo` stays
@@ -3492,7 +3951,7 @@ use blaze_own::testing::TestHeap;
         // `blocks_operand_kill` clears for `e_of`, exit-only ALU ops (`e_of >> 56 -> Not` and
         // `e_of >> 32 -> And(0xffff) -> Add`) must defer behind the non-exit `Add` so peak live
         // stays bounded without pinning extra exit-only registers across the block body.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3517,16 +3976,28 @@ use blaze_own::testing::TestHeap;
         let c32 = b.iconst(Ty::I64, 32);
         let c56 = b.iconst(Ty::I64, 56);
         let mask16 = b.iconst(Ty::I64, 0xffff);
-        let mut init_args = {  alloc::vec::Vec::with_capacity(17) };
+        let mut init_args = { alloc::vec::Vec::with_capacity(17) };
         for i in 0u128..12 {
             let off = b.iconst(Ty::I64, i + 1);
-            {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            {
+                init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+            };
         }
-        {  init_args.push(bits_in) };
-        {  init_args.push(c0) };
-        {  init_args.push(c0) };
-        {  init_args.push(c0) };
-        {  init_args.push(n) };
+        {
+            init_args.push(bits_in)
+        };
+        {
+            init_args.push(c0)
+        };
+        {
+            init_args.push(c0)
+        };
+        {
+            init_args.push(c0)
+        };
+        {
+            init_args.push(n)
+        };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -3559,22 +4030,29 @@ use blaze_own::testing::TestHeap;
         let next_rem = b.binary(Op::Sub, Flags::NONE, rem, c1);
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, of_val_64, out_p, 0, MemAttrs::aligned(3));
-        let mut back_args = {  alloc::vec::Vec::with_capacity(17) };
+        let mut back_args = { alloc::vec::Vec::with_capacity(17) };
         for &p in live_params.iter() {
-            {  back_args.push(p) };
+            {
+                back_args.push(p)
+            };
         }
-        {  back_args.push(bits) };
-        {  back_args.push(next_of) };
-        {  back_args.push(not56) };
-        {  back_args.push(of_val_64) };
-        {  back_args.push(next_rem) };
+        {
+            back_args.push(bits)
+        };
+        {
+            back_args.push(next_of)
+        };
+        {
+            back_args.push(not56)
+        };
+        {
+            back_args.push(of_val_64)
+        };
+        {
+            back_args.push(next_rem)
+        };
         let back_slice: &[crate::Value] = &back_args;
-        b.br(
-            Flags::NONE,
-            cont,
-            (loop_blk, back_slice),
-            (exit_blk, &[next_of, not56, of_val_64]),
-        );
+        b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[next_of, not56, of_val_64]));
 
         b.begin(exit_blk);
         let out_of = b.param(Ty::I64);
@@ -3590,7 +4068,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -3663,8 +4141,8 @@ use blaze_own::testing::TestHeap;
             "expected non-exit Add ({of_val_i}) to run BEFORE deferred exit-only next_of Op::Add ({next_of_i})"
         );
 
-        let wave_allocator = blaze_own::Erased::new(TestHeap);
-        let wave_alloc = wave_allocator.handle();
+        let wave_allocator = alloc::alloc::Global;
+        let wave_alloc = alloc::alloc::Global;
         let (mut rem_uses, inst_ops) = operand_uses(&sv, wave_alloc);
         let mut intra_live = 0usize;
         let mut peak_intra = 0usize;
@@ -3710,11 +4188,12 @@ use blaze_own::testing::TestHeap;
                 Val::Int(u128::from(bits_v)),
             ];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -3732,7 +4211,7 @@ use blaze_own::testing::TestHeap;
         // (`ptr + 0/8/16/24`) must schedule back-to-back at the top of the loop segment for
         // `ldp` pairing / 4-way ILP, and `ptr_next` must schedule strictly AFTER all 4 loads so
         // `ptr` dies at `ptr_next` and coalesces into a single register with no edge trampoline.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -3818,7 +4297,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -3838,12 +4317,7 @@ use blaze_own::testing::TestHeap;
         }
         assert_eq!(load_count, 4);
         assert_eq!(
-            [
-                sv.op(seg_start),
-                sv.op(seg_start + 1),
-                sv.op(seg_start + 2),
-                sv.op(seg_start + 3),
-            ],
+            [sv.op(seg_start), sv.op(seg_start + 1), sv.op(seg_start + 2), sv.op(seg_start + 3),],
             [Op::Load, Op::Load, Op::Load, Op::Load],
             "expected all 4 loop loads to schedule back-to-back at the top of the loop segment"
         );
@@ -3857,11 +4331,13 @@ use blaze_own::testing::TestHeap;
         for &(sv_in, ex_in) in &[(0u64, 0u64), (7, 13), (0xdead_beef, 0xcafe_babe)] {
             let args = [Val::Int(u128::from(sv_in)), Val::Int(u128::from(ex_in))];
             let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r1) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap)) else {
+            let Outcome::Returned(r1) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+            else {
                 panic!()
             };
             assert_eq!(r0, r1, "xxh64 IV ptr_add schedule mismatch on ({sv_in:#x}, {ex_in:#x})");
@@ -3877,8 +4353,8 @@ use blaze_own::testing::TestHeap;
         // hoists ahead of `delta == 0` bitwise `And`/`Or` ALU ops (including at `total == 26`,
         // `seg_live_through = 18`). At `seg_live_through = 19` (total `27 >=
         // LOAD_HOIST_PRESSURE_LIMIT`), load hoisting backs off until pressure drains.
-        let build_loop = |live_through: usize| -> Func<TestHeap> {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let build_loop = |live_through: usize| -> Func<alloc::alloc::Global> {
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -3902,26 +4378,36 @@ use blaze_own::testing::TestHeap;
             let or_k2 = b.iconst(Ty::I64, 0x2468_ace1);
             let tbl_init = b.binary(Op::Xor, Flags::NONE, seed, or_k1);
             b.store(Flags::NONE, tbl_init, tbl_p, 0, MemAttrs::aligned(3));
-            let wave_allocator = blaze_own::Erased::new(TestHeap);
-            let wave_alloc = wave_allocator.handle();
+            let wave_allocator = alloc::alloc::Global;
+            let wave_alloc = alloc::alloc::Global;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {
+                    init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+                };
             }
-            {  init_args.push(tbl_p) };
+            {
+                init_args.push(tbl_p)
+            };
             for i in 0u128..7 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {
+                    init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+                };
             }
-            {  init_args.push(n) };
+            {
+                init_args.push(n)
+            };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                {  live_params.push(b.param(Ty::I64)) };
+                {
+                    live_params.push(b.param(Ty::I64))
+                };
             }
             let tbl_ptr = b.param(Ty::PTR);
             let a0 = b.param(Ty::I64);
@@ -3952,17 +4438,37 @@ use blaze_own::testing::TestHeap;
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                {  back_args.push(p) };
+                {
+                    back_args.push(p)
+                };
             }
-            {  back_args.push(tbl_ptr) };
-            {  back_args.push(mix_alu) };
-            {  back_args.push(mix_alu2) };
-            {  back_args.push(mix_load) };
-            {  back_args.push(mix_d) };
-            {  back_args.push(mix_all) };
-            {  back_args.push(final_sum) };
-            {  back_args.push(final_sum) };
-            {  back_args.push(next_rem) };
+            {
+                back_args.push(tbl_ptr)
+            };
+            {
+                back_args.push(mix_alu)
+            };
+            {
+                back_args.push(mix_alu2)
+            };
+            {
+                back_args.push(mix_load)
+            };
+            {
+                back_args.push(mix_d)
+            };
+            {
+                back_args.push(mix_all)
+            };
+            {
+                back_args.push(final_sum)
+            };
+            {
+                back_args.push(final_sum)
+            };
+            {
+                back_args.push(next_rem)
+            };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -3981,7 +4487,7 @@ use blaze_own::testing::TestHeap;
         //    >= `TOTAL_GPR_BUDGET`, `< LOAD_HOIST_PRESSURE_LIMIT`): `drain` (`delta = -1`) runs
         //    first, then `Op::Load` (`delta = +1`) hoists ahead of all `delta == 0` `And`/`Or`.
         let func = build_loop(14);
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -4014,11 +4520,12 @@ use blaze_own::testing::TestHeap;
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -4032,7 +4539,7 @@ use blaze_own::testing::TestHeap;
         //    < `LOAD_HOIST_PRESSURE_LIMIT`): `Op::Load` still hoists at `total_live == 26` so
         //    dual hash-table probes can both launch before bitwise ALU ops.
         let func_26 = build_loop(18);
-        let sched_26 = must_ok(schedule_dag(func_26.view(), TestHeap));
+        let sched_26 = must_ok(schedule_dag(func_26.view(), alloc::alloc::Global));
         let sv_26 = sched_26.func.view();
         must_ok(verify(sv_26));
         let seg_start_26 = sv_26.params(Block(1)).end;
@@ -4047,7 +4554,7 @@ use blaze_own::testing::TestHeap;
         //    >= `LOAD_HOIST_PRESSURE_LIMIT`): `Op::Load` must NOT hoist ahead of `delta == 0`
         //    ALU until pressure drops below `LOAD_HOIST_PRESSURE_LIMIT`.
         let func_hi = build_loop(19);
-        let sched_hi = must_ok(schedule_dag(func_hi.view(), TestHeap));
+        let sched_hi = must_ok(schedule_dag(func_hi.view(), alloc::alloc::Global));
         let sv_hi = sched_hi.func.view();
         must_ok(verify(sv_hi));
 
@@ -4081,8 +4588,8 @@ use blaze_own::testing::TestHeap;
         // `total_live >= LOAD_HOIST_PRESSURE_LIMIT`. (Single-use folded `Shl -> PtrAdd -> Load`
         // chains are tested in
         // `schedule_dag_folded_shl_ptradd_does_not_inflate_pressure_and_hoists_second_table_load`.)
-        let build_loop = |live_through: usize| -> Func<TestHeap> {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let build_loop = |live_through: usize| -> Func<alloc::alloc::Global> {
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4111,27 +4618,39 @@ use blaze_own::testing::TestHeap;
                 b.store(Flags::NONE, init_v, tbl_p, off, MemAttrs::aligned(3));
             }
             let init_idx = b.binary(Op::And, Flags::NONE, seed, c7);
-            let wave_allocator = blaze_own::Erased::new(TestHeap);
-            let wave_alloc = wave_allocator.handle();
+            let wave_allocator = alloc::alloc::Global;
+            let wave_alloc = alloc::alloc::Global;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {
+                    init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+                };
             }
-            {  init_args.push(tbl_p) };
-            {  init_args.push(init_idx) };
+            {
+                init_args.push(tbl_p)
+            };
+            {
+                init_args.push(init_idx)
+            };
             for i in 0u128..6 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {
+                    init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+                };
             }
-            {  init_args.push(n) };
+            {
+                init_args.push(n)
+            };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                {  live_params.push(b.param(Ty::I64)) };
+                {
+                    live_params.push(b.param(Ty::I64))
+                };
             }
             let tbl_ptr = b.param(Ty::PTR);
             let idx = b.param(Ty::I64);
@@ -4164,17 +4683,37 @@ use blaze_own::testing::TestHeap;
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                {  back_args.push(p) };
+                {
+                    back_args.push(p)
+                };
             }
-            {  back_args.push(tbl_ptr) };
-            {  back_args.push(idx) };
-            {  back_args.push(mix_alu) };
-            {  back_args.push(mix_alu2) };
-            {  back_args.push(mix_load) };
-            {  back_args.push(mix_d) };
-            {  back_args.push(mix_all) };
-            {  back_args.push(final_sum) };
-            {  back_args.push(next_rem) };
+            {
+                back_args.push(tbl_ptr)
+            };
+            {
+                back_args.push(idx)
+            };
+            {
+                back_args.push(mix_alu)
+            };
+            {
+                back_args.push(mix_alu2)
+            };
+            {
+                back_args.push(mix_load)
+            };
+            {
+                back_args.push(mix_d)
+            };
+            {
+                back_args.push(mix_all)
+            };
+            {
+                back_args.push(final_sum)
+            };
+            {
+                back_args.push(next_rem)
+            };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -4193,19 +4732,14 @@ use blaze_own::testing::TestHeap;
         //    -> 23 -> 24 -> 25, all `< LOAD_HOIST_PRESSURE_LIMIT`): `drain` (`delta = -1`) runs
         //    first, then `Shl`, `PtrAdd`, and `Op::Load` all hoist ahead of `delta == 0` `And`/`Or`.
         let func = build_loop(14);
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
         let loop_range = sv.block(Block(1));
         let seg_start = sv.params(Block(1)).end;
         assert_eq!(
-            [
-                sv.op(seg_start),
-                sv.op(seg_start + 1),
-                sv.op(seg_start + 2),
-                sv.op(seg_start + 3),
-            ],
+            [sv.op(seg_start), sv.op(seg_start + 1), sv.op(seg_start + 2), sv.op(seg_start + 3),],
             [Op::Xor, Op::Shl, Op::PtrAdd, Op::Load],
             "expected drain Xor followed by hoisted Shl -> PtrAdd -> Load ahead of delta == 0 And/Or"
         );
@@ -4226,11 +4760,12 @@ use blaze_own::testing::TestHeap;
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -4244,7 +4779,7 @@ use blaze_own::testing::TestHeap;
         //    -> 25 -> 26, all `< LOAD_HOIST_PRESSURE_LIMIT`): `Shl` (at 24), `PtrAdd` (at 25),
         //    and `Op::Load` (at `total_live == 26`) still hoist ahead of `delta == 0` `And`/`Or`.
         let func_26 = build_loop(16);
-        let sched_26 = must_ok(schedule_dag(func_26.view(), TestHeap));
+        let sched_26 = must_ok(schedule_dag(func_26.view(), alloc::alloc::Global));
         let sv_26 = sched_26.func.view();
         must_ok(verify(sv_26));
         let seg_start_26 = sv_26.params(Block(1)).end;
@@ -4263,7 +4798,7 @@ use blaze_own::testing::TestHeap;
         //    >= `LOAD_HOIST_PRESSURE_LIMIT`): `Shl`, `PtrAdd`, and `Op::Load` must NOT hoist ahead
         //    of `delta == 0` ALU until pressure drops below `LOAD_HOIST_PRESSURE_LIMIT`.
         let func_hi = build_loop(19);
-        let sched_hi = must_ok(schedule_dag(func_hi.view(), TestHeap));
+        let sched_hi = must_ok(schedule_dag(func_hi.view(), alloc::alloc::Global));
         let sv_hi = sched_hi.func.view();
         must_ok(verify(sv_hi));
 
@@ -4308,7 +4843,7 @@ use blaze_own::testing::TestHeap;
         //      `(rep_code, 2)` selects (even though `next_r1` replaces `r1` which `next_r2` reads).
         //   2. `rep_hi`, `rep_off`, and `next_r2` (family `(rep_code, 2)`) schedule contiguously
         //      with zero intervening `rep_code == 0` select.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4365,14 +4900,16 @@ use blaze_own::testing::TestHeap;
 
         let func = must_ok(b.finish());
         must_ok(verify(func.view()));
-        let out = must_ok(schedule_dag(func.view(), TestHeap));
+        let out = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = out.func.view();
         must_ok(verify(sv));
 
-        let mut select_fams = {  alloc::vec::Vec::new() };
+        let mut select_fams = { alloc::vec::Vec::new() };
         for inst in sv.block(Block(1)) {
             if let Some((_, _, is_zero_eq)) = select_cmp_info(&sv, inst) {
-                {  select_fams.push(is_zero_eq) };
+                {
+                    select_fams.push(is_zero_eq)
+                };
             }
         }
         assert_eq!(
@@ -4383,11 +4920,14 @@ use blaze_own::testing::TestHeap;
         );
 
         let args = [Val::Int(12), Val::Int(10), Val::Int(20), Val::Int(30)];
-        let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+        let Outcome::Returned(r_before) =
+            must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
         else {
             panic!()
         };
-        let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap)) else {
+        let Outcome::Returned(r_after) =
+            must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
+        else {
             panic!()
         };
         assert_eq!(r_before, r_after);
@@ -4402,8 +4942,8 @@ use blaze_own::testing::TestHeap;
         // `LOAD_HOIST_PRESSURE_LIMIT` (27) before either `PtrAdd`/`Load` runs. With
         // `is_folded_addr`, `Shl` and `PtrAdd` keep `total_live` flat (`25 -> 25 -> 25 -> 26 ->
         // 26 -> 27`), so BOTH L1 and L2 table loads hoist ahead of `delta == 0` `And`/`Or` ALU.
-        let build_dual_table_loop = |live_through: usize| -> Func<TestHeap> {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let build_dual_table_loop = |live_through: usize| -> Func<alloc::alloc::Global> {
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -4443,29 +4983,45 @@ use blaze_own::testing::TestHeap;
             let init_idx1 = b.binary(Op::And, Flags::NONE, seed, c7);
             let shifted_seed = b.binary(Op::Lshr, Flags::NONE, seed, c3);
             let init_idx2 = b.binary(Op::And, Flags::NONE, shifted_seed, c7);
-            let wave_allocator = blaze_own::Erased::new(TestHeap);
-            let wave_alloc = wave_allocator.handle();
+            let wave_allocator = alloc::alloc::Global;
+            let wave_alloc = alloc::alloc::Global;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {
+                    init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+                };
             }
-            {  init_args.push(tbl1_p) };
-            {  init_args.push(tbl2_p) };
-            {  init_args.push(init_idx1) };
-            {  init_args.push(init_idx2) };
+            {
+                init_args.push(tbl1_p)
+            };
+            {
+                init_args.push(tbl2_p)
+            };
+            {
+                init_args.push(init_idx1)
+            };
+            {
+                init_args.push(init_idx2)
+            };
             for i in 0u128..4 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {
+                    init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+                };
             }
-            {  init_args.push(n) };
+            {
+                init_args.push(n)
+            };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                {  live_params.push(b.param(Ty::I64)) };
+                {
+                    live_params.push(b.param(Ty::I64))
+                };
             }
             let long_tbl = b.param(Ty::PTR);
             let short_tbl = b.param(Ty::PTR);
@@ -4501,17 +5057,37 @@ use blaze_own::testing::TestHeap;
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                {  back_args.push(p) };
+                {
+                    back_args.push(p)
+                };
             }
-            {  back_args.push(long_tbl) };
-            {  back_args.push(short_tbl) };
-            {  back_args.push(idx1) };
-            {  back_args.push(idx2) };
-            {  back_args.push(mix_alu) };
-            {  back_args.push(mix_alu2) };
-            {  back_args.push(mix_loads) };
-            {  back_args.push(final_sum) };
-            {  back_args.push(next_rem) };
+            {
+                back_args.push(long_tbl)
+            };
+            {
+                back_args.push(short_tbl)
+            };
+            {
+                back_args.push(idx1)
+            };
+            {
+                back_args.push(idx2)
+            };
+            {
+                back_args.push(mix_alu)
+            };
+            {
+                back_args.push(mix_alu2)
+            };
+            {
+                back_args.push(mix_loads)
+            };
+            {
+                back_args.push(final_sum)
+            };
+            {
+                back_args.push(next_rem)
+            };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -4530,7 +5106,7 @@ use blaze_own::testing::TestHeap;
         //    `shl1` (25), `shl2` (25), `ptr1` (25), `load1` (25 -> 26), `ptr2` (26),
         //    `load2` (26 -> 27) ALL hoist strictly ahead of every `delta == 0` `And`/`Or` ALU op!
         let func_25 = build_dual_table_loop(16);
-        let sched_25 = must_ok(schedule_dag(func_25.view(), TestHeap));
+        let sched_25 = must_ok(schedule_dag(func_25.view(), alloc::alloc::Global));
         let sv_25 = sched_25.func.view();
         must_ok(verify(sv_25));
 
@@ -4564,12 +5140,12 @@ use blaze_own::testing::TestHeap;
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func_25.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func_25.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
             let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv_25, &args, 10_000, TestHeap))
+                must_ok(eval::run_in(sv_25, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
@@ -4584,7 +5160,7 @@ use blaze_own::testing::TestHeap;
         //    while `load2` (`delta == +1` at `total_live == 27`) waits behind `And`/`Or` until
         //    pressure drains back below `LOAD_HOIST_PRESSURE_LIMIT`.
         let func_26 = build_dual_table_loop(17);
-        let sched_26 = must_ok(schedule_dag(func_26.view(), TestHeap));
+        let sched_26 = must_ok(schedule_dag(func_26.view(), alloc::alloc::Global));
         let sv_26 = sched_26.func.view();
         must_ok(verify(sv_26));
         let mut first_load_26 = None;
@@ -4611,7 +5187,7 @@ use blaze_own::testing::TestHeap;
         // 3. `seg_live_through = 18`, `region_live = 9` -> `total_live = 27 >=
         //    LOAD_HOIST_PRESSURE_LIMIT`: neither `Load` hoists ahead of the first `And`/`Or`.
         let func_27 = build_dual_table_loop(18);
-        let sched_27 = must_ok(schedule_dag(func_27.view(), TestHeap));
+        let sched_27 = must_ok(schedule_dag(func_27.view(), alloc::alloc::Global));
         let sv_27 = sched_27.func.view();
         must_ok(verify(sv_27));
         let mut first_load_27 = None;
@@ -4634,7 +5210,6 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn schedule_dag_does_not_defer_draining_exit_recurrence_under_high_pressure() {
-
         // Mirrors `decode_exec_leaf_single` (`bits_consumed` / `next_ml_state` loop-carried
         // recurrences): with `seg_live_through == 16` (`total_live >= EXIT_ALU_DEFER_PRESSURE`):
         // - draining (`delta == -1`: `next_bits = Add(bits_state, delta_bits)`) and neutral
@@ -4644,7 +5219,7 @@ use blaze_own::testing::TestHeap;
         // - pressure-increasing (`delta == +1`: `ext_hi0 = Mul(shared_in, c5)` reading live-out
         //   `shared_in`) `only_feeds_exit` ops MUST still defer strictly after the non-exit chain
         //   (`w0 -> w1 -> w2`), even when placed first in input order with higher latency height.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -4664,22 +5239,38 @@ use blaze_own::testing::TestHeap;
         let c3 = b.iconst(Ty::I64, 3);
         let c5 = b.iconst(Ty::I64, 5);
         let c8 = b.iconst(Ty::I64, 8);
-        let mut init_args = {  alloc::vec::Vec::with_capacity(23) };
+        let mut init_args = { alloc::vec::Vec::with_capacity(23) };
         for i in 0u128..16 {
             let off = b.iconst(Ty::I64, i + 1);
-            {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            {
+                init_args.push(b.binary(Op::Add, Flags::NONE, seed, off))
+            };
         }
         let shared_init = b.binary(Op::Add, Flags::NONE, seed, c8);
         let delta_init = b.binary(Op::Add, Flags::NONE, seed, c5);
         let ml_init = b.binary(Op::Add, Flags::NONE, seed, c3);
         let work_init = b.binary(Op::Add, Flags::NONE, seed, c1);
-        {  init_args.push(shared_init) };
-        {  init_args.push(seed) };
-        {  init_args.push(delta_init) };
-        {  init_args.push(ml_init) };
-        {  init_args.push(work_init) };
-        {  init_args.push(c0) };
-        {  init_args.push(n) };
+        {
+            init_args.push(shared_init)
+        };
+        {
+            init_args.push(seed)
+        };
+        {
+            init_args.push(delta_init)
+        };
+        {
+            init_args.push(ml_init)
+        };
+        {
+            init_args.push(work_init)
+        };
+        {
+            init_args.push(c0)
+        };
+        {
+            init_args.push(n)
+        };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -4709,17 +5300,33 @@ use blaze_own::testing::TestHeap;
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, w2, out_p, 0, MemAttrs::aligned(3));
 
-        let mut back_args = {  alloc::vec::Vec::with_capacity(23) };
+        let mut back_args = { alloc::vec::Vec::with_capacity(23) };
         for &p in live_params.iter() {
-            {  back_args.push(p) };
+            {
+                back_args.push(p)
+            };
         }
-        {  back_args.push(shared_in) };
-        {  back_args.push(next_bits) };
-        {  back_args.push(w2) };
-        {  back_args.push(next_ml) };
-        {  back_args.push(w2) };
-        {  back_args.push(w2) };
-        {  back_args.push(next_rem) };
+        {
+            back_args.push(shared_in)
+        };
+        {
+            back_args.push(next_bits)
+        };
+        {
+            back_args.push(w2)
+        };
+        {
+            back_args.push(next_ml)
+        };
+        {
+            back_args.push(w2)
+        };
+        {
+            back_args.push(w2)
+        };
+        {
+            back_args.push(next_rem)
+        };
         let back_slice: &[crate::Value] = &back_args;
         b.br(
             Flags::NONE,
@@ -4745,7 +5352,7 @@ use blaze_own::testing::TestHeap;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let sched = must_ok(schedule_dag(func.view(), TestHeap));
+        let sched = must_ok(schedule_dag(func.view(), alloc::alloc::Global));
         let sv = sched.func.view();
         must_ok(verify(sv));
 
@@ -4798,11 +5405,12 @@ use blaze_own::testing::TestHeap;
         for &(nv, seed_v) in &[(1u64, 7u64), (4, 0x1234_5678), (7, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
             let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000, TestHeap))
+                must_ok(eval::run_in(func.view(), &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000, TestHeap))
+            let Outcome::Returned(r_after) =
+                must_ok(eval::run_in(sv, &args, 10_000, alloc::alloc::Global))
             else {
                 panic!()
             };

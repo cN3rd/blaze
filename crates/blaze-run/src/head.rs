@@ -40,14 +40,12 @@
 
 use core::fmt;
 
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
 
+use crate::TestId;
 use crate::guarded::GuardedVec;
 use crate::plan::{Address, Kept, Last, NotKept};
 use crate::postings::{Ask, FnName, ReadName};
-use crate::{TestId};
 
 /// What an outside read answered when the head was written: the digest of what it read.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -117,14 +115,19 @@ pub enum HeadError {
 impl fmt::Display for HeadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            HeadError::NotThisRecord => write!(f, "not a suite head record (magic `BZTH`, version {VERSION})"),
+            HeadError::NotThisRecord => {
+                write!(f, "not a suite head record (magic `BZTH`, version {VERSION})")
+            }
             HeadError::Length { tests, asks, reads, len } => write!(
                 f,
                 "suite head of {len} bytes, but its header counts {tests} rows of {ROW}, {asks} asks of {ASK} and \
                  {reads} reads of {READ} bytes after {HEADER}"
             ),
             HeadError::Outcome { row } => {
-                write!(f, "suite head row {row}: an unknown outcome or reason, padding not zero, or an address on a row with no pass")
+                write!(
+                    f,
+                    "suite head row {row}: an unknown outcome or reason, padding not zero, or an address on a row with no pass"
+                )
             }
             HeadError::Order { row } => write!(
                 f,
@@ -132,21 +135,42 @@ impl fmt::Display for HeadError {
                 row.saturating_sub(1)
             ),
             HeadError::AsksRange { row } => {
-                write!(f, "suite head row {row}: its asks do not start where the row before ended, or run past the table")
+                write!(
+                    f,
+                    "suite head row {row}: its asks do not start where the row before ended, or run past the table"
+                )
             }
-            HeadError::AskTag { ask } => write!(f, "suite head ask {ask}: an unknown ask tag or padding that is not zero"),
+            HeadError::AskTag { ask } => {
+                write!(f, "suite head ask {ask}: an unknown ask tag or padding that is not zero")
+            }
             HeadError::AskOrder { ask } => {
-                write!(f, "suite head ask {ask} is not after the ask before it in its test's range: sorted and each once (rule 25)")
+                write!(
+                    f,
+                    "suite head ask {ask} is not after the ask before it in its test's range: sorted and each once (rule 25)"
+                )
             }
-            HeadError::ReadMissing { ask } => write!(f, "suite head ask {ask} names a read the head's read table does not hold"),
+            HeadError::ReadMissing { ask } => {
+                write!(f, "suite head ask {ask} names a read the head's read table does not hold")
+            }
             HeadError::ReadOrder { read } => {
-                write!(f, "suite head read {read} is not after the read before it: sorted by name and each once (rule 25)")
+                write!(
+                    f,
+                    "suite head read {read} is not after the read before it: sorted by name and each once (rule 25)"
+                )
             }
             HeadError::TwoRows { test } => {
-                write!(f, "two suite head rows for test {} (rule 21: two values under one key)", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
+                write!(
+                    f,
+                    "two suite head rows for test {} (rule 21: two values under one key)",
+                    const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                )
             }
             HeadError::TwoDigests { read } => {
-                write!(f, "two digests for read {} in one suite head (rule 21: two values under one key)", const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?))
+                write!(
+                    f,
+                    "two digests for read {} in one suite head (rule 21: two values under one key)",
+                    const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                )
             }
             HeadError::Unanswered { test, read } => write!(
                 f,
@@ -154,7 +178,9 @@ impl fmt::Display for HeadError {
                 const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?),
                 const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?)
             ),
-            HeadError::TooMany { what, count } => write!(f, "suite head too large to encode ({count} {what})"),
+            HeadError::TooMany { what, count } => {
+                write!(f, "suite head too large to encode ({count} {what})")
+            }
         }
     }
 }
@@ -164,15 +190,17 @@ impl core::error::Error for HeadError {}
 /// The record's bytes for `rows` and `reads`, each in any order: rows sorted by test, each
 /// test's asks sorted and each once, reads sorted by name and each once, so equal input gives
 /// equal bytes. A test given twice, a read given two digests or a read asked and not given is
-/// refused. The buffers are in `alloc`.
-pub fn encode<'b>(rows: &[HeadRow<'_>], reads: &[(ReadName, ReadDigest)], alloc: Alloc<'b>) -> Result<GuardedVec<u8>, HeadError> {
-    encode_rows(rows, reads, alloc)
+/// refused.
+pub fn encode<'b>(
+    rows: &[HeadRow<'_>],
+    reads: &[(ReadName, ReadDigest)],
+) -> Result<GuardedVec<u8>, HeadError> {
+    encode_rows(rows, reads)
 }
 
 fn encode_rows<'b>(
     rows: &[HeadRow<'_>],
     reads: &[(ReadName, ReadDigest)],
-    alloc: Alloc<'b>,
 ) -> Result<GuardedVec<u8>, HeadError> {
     let tests = count(rows.len(), "rows")?;
     let mut order = CapVec::with_capacity(rows.len());
@@ -185,7 +213,7 @@ fn encode_rows<'b>(
             return Err(HeadError::TwoRows { test: left.test });
         }
     }
-    let mut table = GuardedVec::from_slice(reads, alloc);
+    let mut table = GuardedVec::from_slice(reads);
     table.sort_unstable();
     table.dedup();
     for (left, right) in table.iter().zip(table.iter().skip(1)) {
@@ -195,7 +223,7 @@ fn encode_rows<'b>(
     }
     let mut asks = CapVec::new();
     let mut ranges = CapVec::with_capacity(order.len());
-    let mut scratch = GuardedVec::new(alloc);
+    let mut scratch = GuardedVec::new();
     for row in order.as_slice() {
         scratch.clear();
         scratch.extend_from_slice(row.asks);
@@ -208,7 +236,10 @@ fn encode_rows<'b>(
             }
         }
         let start = count(asks.len(), "asks")?;
-        let end = asks.len().checked_add(scratch.len()).ok_or(HeadError::TooMany { what: "asks", count: usize::MAX })?;
+        let end = asks
+            .len()
+            .checked_add(scratch.len())
+            .ok_or(HeadError::TooMany { what: "asks", count: usize::MAX })?;
         let total = count(end, "asks")?;
         if end > isize::MAX.unsigned_abs() / ASK {
             return Err(HeadError::TooMany { what: "asks", count: end });
@@ -219,7 +250,7 @@ fn encode_rows<'b>(
     let (ask_count, read_count) = (count(asks.len(), "asks")?, count(table.len(), "reads")?);
     let (_, _, len) = table_ends(order.len(), asks.len(), table.len())
         .ok_or(HeadError::TooMany { what: "rows including asks and reads", count: order.len() })?;
-    let mut out = GuardedVec::with_capacity(len, alloc);
+    let mut out = GuardedVec::with_capacity(len);
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&tests.to_le_bytes());
@@ -288,7 +319,8 @@ impl<'r> Head<'r> {
         if bytes.len() < HEADER || !bytes.starts_with(&MAGIC) || le32(bytes, 4) != VERSION {
             return Err(HeadError::NotThisRecord);
         }
-        let (tests, asks, reads) = ((le32(bytes, 8) as usize), (le32(bytes, 12) as usize), (le32(bytes, 16) as usize));
+        let (tests, asks, reads) =
+            ((le32(bytes, 8) as usize), (le32(bytes, 12) as usize), (le32(bytes, 16) as usize));
         let Some((rows_end, asks_end, len)) = table_ends(tests, asks, reads) else {
             return Err(HeadError::Length { tests, asks, reads, len: bytes.len() });
         };
@@ -418,7 +450,11 @@ impl<'r> Head<'r> {
         let bytes = self.rows.chunks_exact(ROW).nth(at)?;
         let last = last_of(bytes)?;
         let kept = Kept { test: TestId(word(bytes, 0)), last, micros: le64(bytes, MICROS_AT) };
-        Some(RowRef { kept, start: (le32(bytes, START_AT) as usize), count: (le32(bytes, COUNT_AT) as usize) })
+        Some(RowRef {
+            kept,
+            start: (le32(bytes, START_AT) as usize),
+            count: (le32(bytes, COUNT_AT) as usize),
+        })
     }
 
     /// The read table's row of `name`, by one binary search.
@@ -560,11 +596,14 @@ pub(crate) fn le64(bytes: &[u8], at: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::{must_ok, must_some};
     use super::{Head, HeadError, HeadRow, ReadDigest, encode};
     use crate::guarded::GuardedVec;
-    use crate::plan::{Address, Asked, Basis, Config, Effect, Filter, Ignored, Kept, Last, NotKept, Outcome, Plan, ShouldPanic};
+    use crate::plan::{
+        Address, Asked, Basis, Config, Effect, Filter, Ignored, Kept, Last, NotKept, Outcome, Plan,
+        ShouldPanic,
+    };
     use crate::postings::{Ask, FnName, Postings, ReadName};
+    use crate::test_support::{must_ok, must_some};
     use crate::{Nanos, TestId};
 
     fn key(n: u64) -> [u8; 32] {
@@ -583,42 +622,64 @@ mod tests {
     /// `test head::tests::head_round_trips_in_any_order_and_refuses_every_truncation ... ok`
     #[test]
     fn head_round_trips_in_any_order_and_refuses_every_truncation() {
-        let (f0, f1, f2) = (Ask::Fn(FnName(key(1))), Ask::Fn(FnName(key(2))), Ask::Fn(FnName(key(3))));
+        let (f0, f1, f2) =
+            (Ask::Fn(FnName(key(1))), Ask::Fn(FnName(key(2))), Ask::Fn(FnName(key(3))));
         let (r0, r1) = (ReadName(key(100)), ReadName(key(101)));
-        let (t0, t1, t2, t3) = (TestId(key(200)), TestId(key(201)), TestId(key(202)), TestId(key(203)));
+        let (t0, t1, t2, t3) =
+            (TestId(key(200)), TestId(key(201)), TestId(key(202)), TestId(key(203)));
         let reads = [(r1, ReadDigest(key(51))), (r0, ReadDigest(key(50)))];
-        let a = HeadRow { test: t0, last: Last::Passed { address: Address(key(300)) }, micros: 40, asks: &[f2, f0, Ask::Read(r1)] };
-        let b = HeadRow { test: t1, last: Last::Unsettled { address: Address(key(301)) }, micros: 7, asks: &[f1] };
+        let a = HeadRow {
+            test: t0,
+            last: Last::Passed { address: Address(key(300)) },
+            micros: 40,
+            asks: &[f2, f0, Ask::Read(r1)],
+        };
+        let b = HeadRow {
+            test: t1,
+            last: Last::Unsettled { address: Address(key(301)) },
+            micros: 7,
+            asks: &[f1],
+        };
         let c = HeadRow { test: t2, last: Last::Failed, micros: 9, asks: &[Ask::Read(r0), f1, f1] };
         let d = HeadRow { test: t3, last: Last::NotKept(NotKept::Clock), micros: 0, asks: &[] };
-        let bytes = must_ok(encode(&[a, b, c, d], &reads, blaze_own::testing::heap().alloc()), "four rows encode");
+        let bytes = must_ok(encode(&[a, b, c, d], &reads), "four rows encode");
         // Another insertion order, asks reordered and repeated, reads reordered and repeated.
         let c2 = HeadRow { asks: &[f1, Ask::Read(r0)], ..c };
         let a2 = HeadRow { asks: &[Ask::Read(r1), f0, f2, f0], ..a };
-        let reads2 = [(r0, ReadDigest(key(50))), (r1, ReadDigest(key(51))), (r0, ReadDigest(key(50)))];
-        let again = must_ok(encode(&[d, c2, a2, b], &reads2, blaze_own::testing::heap().alloc()), "the same rows encode");
-        assert_eq!(bytes.as_slice(), again.as_slice(), "equal rows in another order give equal bytes");
+        let reads2 =
+            [(r0, ReadDigest(key(50))), (r1, ReadDigest(key(51))), (r0, ReadDigest(key(50)))];
+        let again = must_ok(encode(&[d, c2, a2, b], &reads2), "the same rows encode");
+        assert_eq!(
+            bytes.as_slice(),
+            again.as_slice(),
+            "equal rows in another order give equal bytes"
+        );
 
         // Open, then read back equals the input.
         let head = must_ok(Head::open(bytes.as_slice()), "written bytes open");
         assert_eq!(head.len(), 4);
-        for (row, asks) in [(a, &[f0, f2, Ask::Read(r1)][..]), (b, &[f1][..]), (c, &[f1, Ask::Read(r0)][..]), (d, &[][..])] {
+        for (row, asks) in [
+            (a, &[f0, f2, Ask::Read(r1)][..]),
+            (b, &[f1][..]),
+            (c, &[f1, Ask::Read(r0)][..]),
+            (d, &[][..]),
+        ] {
             let found = must_some(head.row(row.test), "every written test has a row");
             assert_eq!(Head::EMPTY.asks(found).len(), 0);
             assert_eq!(found.kept, Kept { test: row.test, last: row.last, micros: row.micros });
-            let mut back = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+            let mut back = GuardedVec::new();
             for ask in head.asks(found) {
                 back.push(ask);
             }
             assert_eq!(back.as_slice(), asks, "asks of {:?} sorted and each once", row.test);
         }
         assert!(head.row(TestId(key(250))).is_none());
-        let mut table = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut table = GuardedVec::new();
         for read in head.reads() {
             table.push(read);
         }
         assert_eq!(table.as_slice(), &[(r0, ReadDigest(key(50))), (r1, ReadDigest(key(51)))]);
-        let mut moved = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut moved = GuardedVec::new();
         let now = |name: ReadName| -> Result<ReadDigest, HeadError> {
             Ok(if name == r1 { ReadDigest(key(52)) } else { ReadDigest(key(50)) })
         };
@@ -631,7 +692,11 @@ mod tests {
                 true => HeadError::NotThisRecord,
                 false => HeadError::Length { tests: 4, asks: 6, reads: 2, len },
             };
-            assert_eq!(Head::open(&bytes.as_slice()[..len]).map(|h| h.len()), Err(want), "truncated at {len}");
+            assert_eq!(
+                Head::open(&bytes.as_slice()[..len]).map(|h| h.len()),
+                Err(want),
+                "truncated at {len}"
+            );
         }
         // A failure carrying an address is not this form.
         let mut bad = bytes.clone();
@@ -639,12 +704,15 @@ mod tests {
         bad[failed_row + 40] = 1;
         assert_eq!(Head::open(&bad).map(|h| h.len()), Err(HeadError::Outcome { row: 2 }));
         // Two values under one key are refused at the boundary.
-        assert_eq!(encode(&[a, a2], &reads, blaze_own::testing::heap().alloc()).map(|v| v.len()), Err(HeadError::TwoRows { test: t0 }));
+        assert_eq!(encode(&[a, a2], &reads).map(|v| v.len()), Err(HeadError::TwoRows { test: t0 }));
         assert_eq!(
-            encode(&[a], &[(r1, ReadDigest(key(51))), (r1, ReadDigest(key(9)))], blaze_own::testing::heap().alloc()).map(|v| v.len()),
+            encode(&[a], &[(r1, ReadDigest(key(51))), (r1, ReadDigest(key(9)))]).map(|v| v.len()),
             Err(HeadError::TwoDigests { read: r1 }),
         );
-        assert_eq!(encode(&[c], &[], blaze_own::testing::heap().alloc()).map(|v| v.len()), Err(HeadError::Unanswered { test: t2, read: r0 }));
+        assert_eq!(
+            encode(&[c], &[]).map(|v| v.len()),
+            Err(HeadError::Unanswered { test: t2, read: r0 })
+        );
 
         // The plan, started from the head with nothing moved: the pass stands, the unsettled pass
         // is looked up, the failure and the not-kept run again.
@@ -658,17 +726,42 @@ mod tests {
             skip: &[],
             fail_fast: crate::plan::FailFast::Off,
         };
-        let mut kept = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut kept = GuardedVec::new();
         head.kept_into(&mut kept);
-        let asked = [t0, t1, t2, t3].map(|test| Asked { test, path: "m::t", ignore: None, should_panic: ShouldPanic::No, bench: false });
-        let mut plan = must_ok(Plan::new(config, blaze_own::testing::heap().alloc()), "width 4");
-        let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
-        must_ok(plan.decide(&asked, kept.as_slice(), &[], &Postings::EMPTY, Nanos(0), &mut out), "the head's rows are sorted");
+        let asked = [t0, t1, t2, t3].map(|test| Asked {
+            test,
+            path: "m::t",
+            ignore: None,
+            should_panic: ShouldPanic::No,
+            bench: false,
+        });
+        let mut plan = must_ok(Plan::new(config), "width 4");
+        let mut out = GuardedVec::new();
+        must_ok(
+            plan.decide(&asked, kept.as_slice(), &[], &Postings::EMPTY, Nanos(0), &mut out),
+            "the head's rows are sorted",
+        );
         let effects = out.as_slice();
-        assert!(effects.contains(&Effect::Report { test: t0, outcome: Outcome::Cached(Basis::Unchanged) }), "{effects:?}");
-        assert!(effects.contains(&Effect::Look { test: t1 }), "an unsettled pass is looked up: {effects:?}");
-        assert!(!effects.contains(&Effect::Look { test: t0 }), "a settled pass with nothing moved is not: {effects:?}");
-        assert!(effects.iter().any(|e| matches!(e, Effect::Start { test, .. } if *test == t2)), "a failure runs: {effects:?}");
-        assert!(effects.iter().any(|e| matches!(e, Effect::Start { test, .. } if *test == t3)), "not kept runs: {effects:?}");
+        assert!(
+            effects
+                .contains(&Effect::Report { test: t0, outcome: Outcome::Cached(Basis::Unchanged) }),
+            "{effects:?}"
+        );
+        assert!(
+            effects.contains(&Effect::Look { test: t1 }),
+            "an unsettled pass is looked up: {effects:?}"
+        );
+        assert!(
+            !effects.contains(&Effect::Look { test: t0 }),
+            "a settled pass with nothing moved is not: {effects:?}"
+        );
+        assert!(
+            effects.iter().any(|e| matches!(e, Effect::Start { test, .. } if *test == t2)),
+            "a failure runs: {effects:?}"
+        );
+        assert!(
+            effects.iter().any(|e| matches!(e, Effect::Start { test, .. } if *test == t3)),
+            "not kept runs: {effects:?}"
+        );
     }
 }

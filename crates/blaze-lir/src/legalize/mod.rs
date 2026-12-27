@@ -24,24 +24,26 @@
 
 use core::fmt;
 
+use crate::{GuardedVec, guard_vec};
+use alloc::alloc::Global;
+use alloc::collections::TryReserveError;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::cap;
-use crate::{GuardedVec, guard_vec};
 
 use crate::{
-    Func, Op, Ty, View, VerifyError,
+    Func, Op, Ty, VerifyError, View,
     flags::{FloatCond, IntCond},
-    func::{Block, Conv, Ext, MemAttrsRec, NONE, ParamKind, ParamRec, RefId, RefKind, RefRec, SigId, SigRec},
+    func::{
+        Block, Conv, Ext, MemAttrsRec, NONE, ParamKind, ParamRec, RefId, RefKind, RefRec, SigId,
+        SigRec,
+    },
     op::{Field, Layout},
     ty::{Form, Scalar},
 };
 
 mod half;
-mod quad;
 mod parts;
+mod quad;
 pub use parts::VectorTarget;
 mod vector;
 
@@ -78,10 +80,10 @@ pub struct Legalized {
 }
 
 /// Why an output table could not grow.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum TableFailure {
     Limit(&'static str),
-    Allocation { table: &'static str, cause: AllocFailure },
+    Allocation { table: &'static str, cause: alloc::collections::TryReserveError },
 }
 
 impl fmt::Display for TableFailure {
@@ -95,7 +97,7 @@ impl fmt::Display for TableFailure {
 
 /// Why [`legalize`] refused a function. Every refusal names the form; the caller names the
 /// instance.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum LegalizeError {
     /// The routine an `f128` (or `f16`) operation needs was not bound by the caller.
     NoRoutine(SoftFloat),
@@ -116,7 +118,7 @@ impl LegalizeError {
         Self::Full { table: TableFailure::Limit(table) }
     }
 
-    fn allocation(table: &'static str, cause: AllocFailure) -> Self {
+    fn allocation(table: &'static str, cause: alloc::collections::TryReserveError) -> Self {
         Self::Full { table: TableFailure::Allocation { table, cause } }
     }
 }
@@ -125,9 +127,15 @@ impl fmt::Display for LegalizeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LegalizeError::NoRoutine(r) => {
-                write!(f, "legalize: the routine `{}` is not bound (compiler_builtins of the program)", r.symbol())
+                write!(
+                    f,
+                    "legalize: the routine `{}` is not bound (compiler_builtins of the program)",
+                    r.symbol()
+                )
             }
-            LegalizeError::Scalable => f.write_str("legalize: a scalable vector (refused before the Optimized tier)"),
+            LegalizeError::Scalable => {
+                f.write_str("legalize: a scalable vector (refused before the Optimized tier)")
+            }
             LegalizeError::Refused { inst, op, what } => {
                 write!(f, "legalize: instruction v{inst} (`{}`): {what}", op.name())
             }
@@ -143,7 +151,9 @@ impl core::error::Error for LegalizeError {
             Self::Full { table: TableFailure::Allocation { cause, .. } } => Some(cause),
             Self::Verify(error) => Some(error),
             Self::Full { table: TableFailure::Limit(_) }
-            | Self::NoRoutine(_) | Self::Scalable | Self::Refused { .. } => None,
+            | Self::NoRoutine(_)
+            | Self::Scalable
+            | Self::Refused { .. } => None,
         }
     }
 }
@@ -152,9 +162,9 @@ impl core::error::Error for LegalizeError {
 /// the module), its new columns in `alloc`, verified. A function with none of them is left
 /// as it is.
 pub fn legalize<'a>(
-    func: &mut Func<Alloc<'a>>,
+    func: &mut Func<alloc::alloc::Global>,
     routines: &dyn QuadRoutines,
-    alloc: Alloc<'a>,
+    alloc: alloc::alloc::Global,
 ) -> Result<Legalized, LegalizeError> {
     rewrite_for(func, Bindings::Local(routines), alloc, None)
 }
@@ -162,9 +172,9 @@ pub fn legalize<'a>(
 /// Preserve the selector's native vectors, or scalarize all vectors for a scalar tier.
 /// Resolve external places on demand so unused routines add no references.
 pub fn legalize_for<'a>(
-    func: &mut Func<Alloc<'a>>,
+    func: &mut Func<alloc::alloc::Global>,
     place: &dyn Fn(SoftFloat) -> Option<u32>,
-    alloc: Alloc<'a>,
+    alloc: alloc::alloc::Global,
     target: Option<&dyn VectorTarget>,
 ) -> Result<Legalized, LegalizeError> {
     rewrite_for(func, Bindings::External(place), alloc, target)
@@ -176,9 +186,9 @@ enum Bindings<'r> {
 }
 
 fn rewrite_for<'a>(
-    func: &mut Func<Alloc<'a>>,
+    func: &mut Func<alloc::alloc::Global>,
     routines: Bindings<'_>,
-    alloc: Alloc<'a>,
+    alloc: alloc::alloc::Global,
     target: Option<&dyn VectorTarget>,
 ) -> Result<Legalized, LegalizeError> {
     let made = {
@@ -265,23 +275,23 @@ const _: () = {
 };
 
 /// The output being made.
-pub(super) struct Out<'v, 'r, 'a> {
+pub(super) struct Out<'v, 'r> {
     view: View<'v>,
     routines: Bindings<'r>,
-    func: Func<Alloc<'a>>,
+    func: Func<alloc::alloc::Global>,
     /// Per input instruction: its output value (a scalar) or the row of `lanes` where its
     /// lanes start (a vector); [`NONE`] until made. A scalar may be a [`PENDING`] word (an
     /// `extract` of a lane not yet made).
-    map: GuardedVec<'a, u32>,
+    map: GuardedVec<u32>,
     /// Per-instruction representation, empty for the scalar-only tiers.
-    parts: GuardedVec<'a, parts::Part>,
+    parts: GuardedVec<parts::Part>,
     /// Vector slots hold register parts or lanes, followed by any boundary conversions.
-    lanes: GuardedVec<'a, u32>,
+    lanes: GuardedVec<u32>,
     /// Last scalar comparison emitted for each retained mask and lane.
-    mask_lanes: Map<(u32, u32), u32, FixedState, Alloc<'a>>,
+    mask_lanes: Map<(u32, u32), u32, FixedState, alloc::alloc::Global>,
     /// Per pending use: the input value and the lane.
-    pending: GuardedVec<'a, (u32, u32)>,
-    holes: GuardedVec<'a, Hole>,
+    pending: GuardedVec<(u32, u32)>,
+    holes: GuardedVec<Hole>,
     /// The `locs` word of the input instruction being rewritten.
     loc: u32,
     /// Unrepresentable generated operation. Discard the rewrite at the instruction boundary.
@@ -289,8 +299,12 @@ pub(super) struct Out<'v, 'r, 'a> {
     stats: Legalized,
 }
 
-impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
-    fn new(view: View<'v>, routines: Bindings<'r>, alloc: Alloc<'a>) -> Result<Out<'v, 'r, 'a>, LegalizeError> {
+impl<'v, 'r, 'a> Out<'v, 'r> {
+    fn new(
+        view: View<'v>,
+        routines: Bindings<'r>,
+        alloc: alloc::alloc::Global,
+    ) -> Result<Out<'v, 'r>, LegalizeError> {
         let mut func = view.to_func_in(alloc);
         func.ops.clear();
         func.flags.clear();
@@ -301,8 +315,9 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
         func.locs.clear();
         func.block_starts.clear();
         func.block_kinds.clear();
-        let mut map = guard_vec(cap::Vec::new(), alloc);
-        map.try_reserve_exact(view.len()).map_err(|cause| LegalizeError::allocation("value map", cause))?;
+        let mut map = guard_vec(alloc::vec::Vec::new(), alloc);
+        map.try_reserve_exact(view.len())
+            .map_err(|cause| LegalizeError::allocation("value map", cause))?;
         for _ in 0..view.len() {
             map.push(NONE);
         }
@@ -311,11 +326,11 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
             routines,
             func,
             map,
-            parts: guard_vec(cap::Vec::new(), alloc),
-            lanes: guard_vec(cap::Vec::new(), alloc),
+            parts: guard_vec(alloc::vec::Vec::new(), alloc),
+            lanes: guard_vec(alloc::vec::Vec::new(), alloc),
             mask_lanes: Map::with_hasher_in(FixedState::default(), alloc),
-            pending: guard_vec(cap::Vec::new(), alloc),
-            holes: guard_vec(cap::Vec::new(), alloc),
+            pending: guard_vec(alloc::vec::Vec::new(), alloc),
+            holes: guard_vec(alloc::vec::Vec::new(), alloc),
             loc: 0,
             bad_layout: None,
             stats: Legalized::default(),
@@ -328,8 +343,8 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
         }
         let view = self.view;
         for (b, &kind) in view.block_kinds.iter().enumerate() {
-            let full = LegalizeError::full("instructions");
-            let Ok(mut first) = u32::try_from(self.func.ops.len()) else { return Err(full) };
+            let full = || LegalizeError::full("instructions");
+            let Ok(mut first) = u32::try_from(self.func.ops.len()) else { return Err(full()) };
             self.func.block_starts.push(first);
             self.func.block_kinds.push(kind);
             let Ok(id) = u32::try_from(b) else { return Err(LegalizeError::full("blocks")) };
@@ -337,11 +352,16 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
             let params = view.params(block);
             // Emit the entire parameter prefix before inserting any conversions.
             for inst in params.clone() {
-                self.loc = *view.locs.get(inst).ok_or_else(|| self.refuse(inst, "missing location"))?;
-                let ty = Ty(*view.tys.get(inst).ok_or_else(|| self.refuse(inst, "missing type"))?);
+                self.loc =
+                    *view.locs.get(inst).ok_or_else(|| self.refuse(inst, "missing location"))?;
+                let ty =
+                    Ty(*view.tys.get(inst).ok_or_else(|| self.refuse(inst, "missing type"))?);
                 let (part, count) = self.param_layout(inst);
                 if b == 0 && part != ty {
-                    return Err(self.refuse(inst, "a vector parameter of the function (its signature is its ABI)"));
+                    return Err(self.refuse(
+                        inst,
+                        "a vector parameter of the function (its signature is its ABI)",
+                    ));
                 }
                 let flags = if part == ty { view.flags(inst).0 } else { 0 };
                 for _ in 0..count {
@@ -350,11 +370,13 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
             }
             // Record each parameter and its conversions contiguously in the slot map.
             for inst in params.clone() {
-                self.loc = *view.locs.get(inst).ok_or_else(|| self.refuse(inst, "missing location"))?;
-                let ty = Ty(*view.tys.get(inst).ok_or_else(|| self.refuse(inst, "missing type"))?);
+                self.loc =
+                    *view.locs.get(inst).ok_or_else(|| self.refuse(inst, "missing location"))?;
+                let ty =
+                    Ty(*view.tys.get(inst).ok_or_else(|| self.refuse(inst, "missing type"))?);
                 if !ty.is_vector() {
                     self.set(inst, first);
-                    first = first.checked_add(1).ok_or(full)?;
+                    first = first.checked_add(1).ok_or(full())?;
                     continue;
                 }
                 let (part, count) = self.param_layout(inst);
@@ -365,12 +387,13 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
                 }
                 for _ in 0..count {
                     self.push_lane(first);
-                    first = first.checked_add(1).ok_or(full)?;
+                    first = first.checked_add(1).ok_or(full())?;
                 }
                 self.pack_checked(inst)?;
             }
             for inst in params.end..view.block(block).end {
-                self.loc = *view.locs.get(inst).ok_or_else(|| self.refuse(inst, "missing location"))?;
+                self.loc =
+                    *view.locs.get(inst).ok_or_else(|| self.refuse(inst, "missing location"))?;
                 self.inst(inst)?;
                 self.pack_checked(inst)?;
             }
@@ -389,18 +412,21 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
     }
 
     /// Names every pending use, and hands back the output.
-    fn finish(mut self) -> Result<(Func<Alloc<'a>>, Legalized), LegalizeError> {
-        if self.func.ops.len() >= crate::index(PENDING) || self.func.extra.len() > crate::index(u32::MAX) {
+    fn finish(mut self) -> Result<(Func<alloc::alloc::Global>, Legalized), LegalizeError> {
+        if self.func.ops.len() >= crate::index(PENDING)
+            || self.func.extra.len() > crate::index(u32::MAX)
+        {
             return Err(LegalizeError::full("instructions"));
         }
         while let Some(hole) = self.holes.pop() {
-            let missing = LegalizeError::full("pending operand");
+            let missing = || LegalizeError::full("pending operand");
             let at = crate::index(hole.at);
             let word = if hole.data { self.func.data.get(at) } else { self.func.extra.get(at) };
-            let word = *word.ok_or(missing)?;
+            let word = *word.ok_or(missing())?;
             let value = self.resolve(word)?;
-            let slot = if hole.data { self.func.data.get_mut(at) } else { self.func.extra.get_mut(at) };
-            *slot.ok_or(missing)? = value;
+            let slot =
+                if hole.data { self.func.data.get_mut(at) } else { self.func.extra.get_mut(at) };
+            *slot.ok_or(missing())? = value;
         }
         Ok((self.func, self.stats))
     }
@@ -408,7 +434,7 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
     /// The output value a [`PENDING`] word stands for: a chain of aliases (an `extract` of a
     /// `splat` of a later value). Compress shared tails after checking for cycles.
     fn resolve(&mut self, first: u32) -> Result<u32, LegalizeError> {
-        let missing = LegalizeError::full("pending alias");
+        let missing = || LegalizeError::full("pending alias");
         let mut word = first;
         let mut steps = 0usize;
         while word & PENDING != 0 && word != NONE {
@@ -416,13 +442,19 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
                 return Err(self.refuse(0, "a use that names itself (a cycle of aliases)"));
             }
             steps += 1;
-            let (old, lane) = *self.pending.get(crate::index(word & !PENDING)).ok_or(missing)?;
-            let at = *self.map.get(crate::index(old)).ok_or(missing)?;
+            let (old, lane) = *self.pending.get(crate::index(word & !PENDING)).ok_or(missing())?;
+            let at = *self.map.get(crate::index(old)).ok_or(missing())?;
             if at == NONE {
-                return Err(self.refuse(crate::index(old), "a use of a value that is never defined"));
+                return Err(
+                    self.refuse(crate::index(old), "a use of a value that is never defined")
+                );
             }
             word = match self.view.ty(crate::Value(old)).is_vector() {
-                true => *self.lanes.get(crate::index(at)..).and_then(|s| s.get(crate::index(lane))).ok_or(missing)?,
+                true => *self
+                    .lanes
+                    .get(crate::index(at)..)
+                    .and_then(|s| s.get(crate::index(lane)))
+                    .ok_or(missing())?,
                 false => at,
             };
         }
@@ -433,10 +465,13 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
         // The final slot already contains the resolved word.
         let mut alias = first;
         for _ in 1..steps {
-            let (old, lane) = *self.pending.get(crate::index(alias & !PENDING)).ok_or(missing)?;
-            let at = self.map.get_mut(crate::index(old)).ok_or(missing)?;
+            let (old, lane) = *self.pending.get(crate::index(alias & !PENDING)).ok_or(missing())?;
+            let at = self.map.get_mut(crate::index(old)).ok_or(missing())?;
             let slot = if self.view.ty(crate::Value(old)).is_vector() {
-                self.lanes.get_mut(crate::index(*at)..).and_then(|s| s.get_mut(crate::index(lane))).ok_or(missing)?
+                self.lanes
+                    .get_mut(crate::index(*at)..)
+                    .and_then(|s| s.get_mut(crate::index(lane)))
+                    .ok_or(missing())?
             } else {
                 at
             };
@@ -493,7 +528,9 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
             if !self.ty_of(old).is_vector() {
                 return at;
             }
-            let Some(&word) = self.lanes.get(crate::index(at)..).and_then(|s| s.get(crate::index(lane))) else {
+            let Some(&word) =
+                self.lanes.get(crate::index(at)..).and_then(|s| s.get(crate::index(lane)))
+            else {
                 self.bad_layout = Some("missing vector lane");
                 return NONE;
             };
@@ -619,9 +656,20 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
                                 self.push_word(value);
                             }
                         }
-                        Field::Offset | Field::Rmw | Field::Ref | Field::Sig | Field::Slot
-                        | Field::Intrinsic | Field::Asm | Field::Block | Field::Target | Field::Values
-                        | Field::Blocks | Field::Mask | Field::Const | Field::Cases => {
+                        Field::Offset
+                        | Field::Rmw
+                        | Field::Ref
+                        | Field::Sig
+                        | Field::Slot
+                        | Field::Intrinsic
+                        | Field::Asm
+                        | Field::Block
+                        | Field::Target
+                        | Field::Values
+                        | Field::Blocks
+                        | Field::Mask
+                        | Field::Const
+                        | Field::Cases => {
                             self.bad_layout = Some("unexpected plain operation operand layout");
                             return NONE;
                         }
@@ -678,7 +726,12 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
     }
 
     /// A call of routine `r` with `args`: its one result.
-    pub(super) fn routine(&mut self, inst: usize, r: SoftFloat, args: &[u32]) -> Result<u32, LegalizeError> {
+    pub(super) fn routine(
+        &mut self,
+        inst: usize,
+        r: SoftFloat,
+        args: &[u32],
+    ) -> Result<u32, LegalizeError> {
         let callee = match &self.routines {
             Bindings::Local(rows) => rows.routine(r).ok_or(LegalizeError::NoRoutine(r))?,
             Bindings::External(resolve) => {
@@ -692,50 +745,74 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
                 if row == refs.len() {
                     refs.push(rec);
                 }
-                let Ok(id) = u32::try_from(row) else { return Err(LegalizeError::full("references")) };
+                let Ok(id) = u32::try_from(row) else {
+                    return Err(LegalizeError::full("references"));
+                };
                 RefId(id)
             }
         };
         if callee.index() >= self.func.refs.len() {
-            return Err(self.refuse(inst, "a routine bound to a reference the function does not have"));
+            return Err(
+                self.refuse(inst, "a routine bound to a reference the function does not have")
+            );
         }
         let (params, ret) = r.signature();
         if params.len() != args.len() {
-            return Err(self.refuse(inst, "a routine called with another number of arguments than it takes"));
+            return Err(self
+                .refuse(inst, "a routine called with another number of arguments than it takes"));
         }
         let sig = self.sig_of(params, ret)?;
         let start = self.extra_at();
         self.push_word(callee.0);
         self.push_word(sig.0);
-        let Ok(count) = u32::try_from(args.len()) else { return Err(LegalizeError::full("arguments")) };
+        let Ok(count) = u32::try_from(args.len()) else {
+            return Err(LegalizeError::full("arguments"));
+        };
         self.push_word(count);
         for &arg in args {
             self.push_value(arg);
         }
-        self.stats.calls = self.stats.calls.checked_add(1).ok_or(LegalizeError::full("routine calls"))?;
+        self.stats.calls =
+            self.stats.calls.checked_add(1).ok_or(LegalizeError::full("routine calls"))?;
         self.stats.routines |= r.bit();
         Ok(self.raw(Op::Call, 0, ret, start, 0))
     }
 
     /// The row of the C signature `(params) -> (ret)`, made once.
     fn sig_of(&mut self, params: &[Ty], ret: Ty) -> Result<SigId, LegalizeError> {
-        let full = LegalizeError::full("signature parameters");
-        let Ok(count) = u16::try_from(params.len()) else { return Err(full) };
-        let rec = |ty: Ty| ParamRec { facts: 0, ty: ty.0, ext: Ext::None.to_byte(), kind: ParamKind::Value.to_byte() };
+        let full = || LegalizeError::full("signature parameters");
+        let Ok(count) = u16::try_from(params.len()) else { return Err(full()) };
+        let rec = |ty: Ty| ParamRec {
+            facts: 0,
+            ty: ty.0,
+            ext: Ext::None.to_byte(),
+            kind: ParamKind::Value.to_byte(),
+        };
         for (row, have) in self.func.sigs.iter().enumerate() {
-            if have.conv != Conv::C.to_byte() || have.bits != 0 || usize::from(have.params) != params.len() || have.rets != 1 {
+            if have.conv != Conv::C.to_byte()
+                || have.bits != 0
+                || usize::from(have.params) != params.len()
+                || have.rets != 1
+            {
                 continue;
             }
-            let recs = self.func.sig_params.get(crate::index(have.first)..).ok_or(full)?;
-            let result = recs.get(params.len()).ok_or(full)?;
-            let same = params.iter().zip(recs).all(|(&ty, have)| *have == rec(ty)) && *result == rec(ret);
+            let recs = self.func.sig_params.get(crate::index(have.first)..).ok_or(full())?;
+            let result = recs.get(params.len()).ok_or(full())?;
+            let same =
+                params.iter().zip(recs).all(|(&ty, have)| *have == rec(ty)) && *result == rec(ret);
             if same {
-                let Ok(id) = u32::try_from(row) else { return Err(LegalizeError::full("signatures")) };
+                let Ok(id) = u32::try_from(row) else {
+                    return Err(LegalizeError::full("signatures"));
+                };
                 return Ok(SigId(id));
             }
         }
-        let Ok(row) = u32::try_from(self.func.sigs.len()) else { return Err(LegalizeError::full("signatures")) };
-        let Ok(first) = u32::try_from(self.func.sig_params.len()) else { return Err(LegalizeError::full("signature parameters")) };
+        let Ok(row) = u32::try_from(self.func.sigs.len()) else {
+            return Err(LegalizeError::full("signatures"));
+        };
+        let Ok(first) = u32::try_from(self.func.sig_params.len()) else {
+            return Err(LegalizeError::full("signature parameters"));
+        };
         for &ty in params {
             self.func.sig_params.push(rec(ty));
         }
@@ -757,27 +834,33 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
     /// never makes code wrong), the rest kept (each holds of every lane).
     pub(super) fn lane_attrs(&mut self, attrs: u32, offset: u32) -> Result<u32, LegalizeError> {
         let Some(row) = attrs.checked_sub(1) else { return Ok(0) };
-        let full = LegalizeError::full("memory attributes");
-        let rec = self.view.mem_attrs.get(crate::index(row)).ok_or(full)?;
+        let full = || LegalizeError::full("memory attributes");
+        let rec = self.view.mem_attrs.get(crate::index(row)).ok_or(full())?;
         let align = match offset {
             0 => rec.align,
             offset => {
-                let Ok(zeros) = u8::try_from(offset.trailing_zeros()) else { return Err(full) };
+                let Ok(zeros) = u8::try_from(offset.trailing_zeros()) else { return Err(full()) };
                 rec.align.min(zeros)
             }
         };
-        let lane = MemAttrsRec { range: 0, align, src_align: 0, pointee_align: rec.pointee_align, bits: rec.bits };
+        let lane = MemAttrsRec {
+            range: 0,
+            align,
+            src_align: 0,
+            pointee_align: rec.pointee_align,
+            bits: rec.bits,
+        };
         // A row that claims nothing is written as none (verify.rs, `mem_attrs`): a byte lane
         // at an odd offset keeps no alignment, and may keep nothing else.
         if lane == MemAttrsRec::default() {
             return Ok(0);
         }
         if let Some(row) = self.func.mem_attrs.iter().position(|have| *have == lane) {
-            let Ok(row) = u32::try_from(row) else { return Err(full) };
-            return row.checked_add(1).ok_or(full);
+            let Ok(row) = u32::try_from(row) else { return Err(full()) };
+            return row.checked_add(1).ok_or(full());
         }
         self.func.mem_attrs.push(lane);
-        let Ok(count) = u32::try_from(self.func.mem_attrs.len()) else { return Err(full) };
+        let Ok(count) = u32::try_from(self.func.mem_attrs.len()) else { return Err(full()) };
         Ok(count)
     }
 
@@ -809,13 +892,24 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
         let first = |k: usize| self.ty_of(self.word(inst, k)).is_vector();
         use vector::Lowering;
         match vector::lowering(op) {
-            Lowering::Extract | Lowering::Bitmask | Lowering::Bitcast | Lowering::Store
-            | Lowering::Conditional | Lowering::Reduce(_) => first(0),
+            Lowering::Extract
+            | Lowering::Bitmask
+            | Lowering::Bitcast
+            | Lowering::Store
+            | Lowering::Conditional
+            | Lowering::Reduce(_) => first(0),
             Lowering::Seeded(_) => first(1),
             Lowering::Asm => self.asm_reads_vector(inst),
-            Lowering::Uninit | Lowering::Vconst | Lowering::Splat | Lowering::Insert
-            | Lowering::Shuffle | Lowering::Swizzle | Lowering::Load | Lowering::Each
-            | Lowering::TargetIntrinsic | Lowering::Unsupported => false,
+            Lowering::Uninit
+            | Lowering::Vconst
+            | Lowering::Splat
+            | Lowering::Insert
+            | Lowering::Shuffle
+            | Lowering::Swizzle
+            | Lowering::Load
+            | Lowering::Each
+            | Lowering::TargetIntrinsic
+            | Lowering::Unsupported => false,
         }
     }
 
@@ -828,7 +922,8 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
         let (cond, mut args, n) = self.plain_args(inst, op)?;
         let [first, ..] = args;
         let src = self.ty_of(first);
-        let args = args.get_mut(..n).ok_or_else(|| self.refuse(inst, "too many scalar operands"))?;
+        let args =
+            args.get_mut(..n).ok_or_else(|| self.refuse(inst, "too many scalar operands"))?;
         for arg in args.iter_mut() {
             *arg = self.get(*arg, 0);
         }
@@ -850,9 +945,21 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
                     *args.get_mut(n).ok_or_else(unexpected)? = self.word(inst, k);
                     n += 1;
                 }
-                Field::Imm | Field::Offset | Field::Rmw | Field::Ref | Field::Sig | Field::Slot
-                | Field::Intrinsic | Field::Asm | Field::Block | Field::Target | Field::Values
-                | Field::Blocks | Field::Mask | Field::Const | Field::Cases => return Err(unexpected()),
+                Field::Imm
+                | Field::Offset
+                | Field::Rmw
+                | Field::Ref
+                | Field::Sig
+                | Field::Slot
+                | Field::Intrinsic
+                | Field::Asm
+                | Field::Block
+                | Field::Target
+                | Field::Values
+                | Field::Blocks
+                | Field::Mask
+                | Field::Const
+                | Field::Cases => return Err(unexpected()),
             }
         }
         if n == 0 {
@@ -923,11 +1030,17 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
     /// adds none), a block edge's vector argument becomes its lanes.
     fn rewrite(&mut self, inst: usize, fields: &[Field], piece: u32) -> Result<(), LegalizeError> {
         let view = self.view;
-        let invalid = self.refuse(inst, "malformed operand list");
-        let start = *view.data.get(inst).ok_or(invalid)?;
-        let words = view.extra.get(crate::index(start)..).ok_or(invalid)?;
-        let ty = Ty(*view.tys.get(inst).ok_or(invalid)?);
-        crate::op::rewrite_fields(words, fields, ty, view.tys, &mut Piece { out: self, inst, piece })
+        let invalid = || self.refuse(inst, "malformed operand list");
+        let start = *view.data.get(inst).ok_or(invalid())?;
+        let words = view.extra.get(crate::index(start)..).ok_or(invalid())?;
+        let ty = Ty(*view.tys.get(inst).ok_or(invalid())?);
+        crate::op::rewrite_fields(
+            words,
+            fields,
+            ty,
+            view.tys,
+            &mut Piece { out: self, inst, piece },
+        )
     }
 
     /// Match the destination's parameter partition without interleaving any instructions
@@ -957,13 +1070,13 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
 }
 
 /// Rename a single register part. Only block arguments change arity.
-struct Piece<'s, 'v, 'r, 'a> {
-    out: &'s mut Out<'v, 'r, 'a>,
+struct Piece<'s, 'v, 'r> {
+    out: &'s mut Out<'v, 'r>,
     inst: usize,
     piece: u32,
 }
 
-impl crate::op::RewriteSink for Piece<'_, '_, '_, '_> {
+impl crate::op::RewriteSink for Piece<'_, '_, '_> {
     type Error = LegalizeError;
 
     fn put_value(&mut self, value: u32) -> Result<(), Self::Error> {

@@ -24,20 +24,18 @@
 
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
 
 use super::{Compiled, Config, Effect, Error, FastRecord, Function, Parent, Row, State};
+#[cfg(test)]
+use crate::Plant;
 use crate::first_call::Symbol;
 use crate::guarded::GuardedVec;
 use crate::tier::Inlined;
-#[cfg(test)]
-use crate::Plant;
-use crate::{CodeRef, CompileError, Hooks, InstanceKey, Nanos, RecordKey, SlotId, ThreadId, Tier, Why};
+use crate::{
+    CodeRef, CompileError, Hooks, InstanceKey, Nanos, RecordKey, SlotId, ThreadId, Tier, Why,
+};
 
 /// The program's manifest as the parent reads it: which function a code record's symbol names.
 /// A pure lookup (the manifest is a record of this snapshot); `None` when it names none.
@@ -74,21 +72,21 @@ pub enum CompiledNamed<'r> {
 
 /// The parent's names: each instance's slot, the pairs the program was told, and the most slots
 /// the program's reservation holds. Looked up only, never iterated: no order reaches an output.
-pub(crate) struct Names<'a> {
-    by_instance: Map<InstanceKey, SlotId, FixedState, Alloc<'a>>,
-    told: Map<Symbol, SlotId, FixedState, Alloc<'a>>,
+pub(crate) struct Names {
+    by_instance: Map<InstanceKey, SlotId, FixedState>,
+    told: Map<Symbol, SlotId, FixedState>,
     most: u32,
 }
 
-impl<'a> Names<'a> {
+impl Names {
     /// The names of a parent started with `functions` in slots `0..`: no slot past them unless
     /// it was made by [`Parent::growing`].
-    pub(crate) fn new(functions: &[Function], most: u32, alloc: Alloc<'a>) -> Names<'a> {
-        let mut by_instance = Map::with_hasher_in(FixedState::default(), alloc);
+    pub(crate) fn new(functions: &[Function], most: u32) -> Names {
+        let mut by_instance = Map::with_hasher(FixedState::default());
         for (at, function) in (0..most).zip(functions.iter()) {
             by_instance.insert(function.instance, SlotId(at));
         }
-        Names { by_instance, told: Map::with_hasher_in(FixedState::default(), alloc), most }
+        Names { by_instance, told: Map::with_hasher(FixedState::default()), most }
     }
 
     /// Slots survive refusal. Only declarations staged by this call failed
@@ -103,7 +101,7 @@ impl<'a> Names<'a> {
     }
 }
 
-impl<'id, 'a> Parent<'id, 'a> {
+impl Parent {
     /// The parent of a program whose slots are made as symbols appear: `functions` (the run
     /// record's, or none) in slots `0..`, then each new instance [`Parent::declare`]d, up to
     /// `most_slots`, the slots the program's reservation holds.
@@ -111,15 +109,14 @@ impl<'id, 'a> Parent<'id, 'a> {
         functions: &[Function],
         config: Config,
         most_slots: u32,
-        alloc: &BrandedAlloc<'id, Alloc<'a>>,
-    ) -> Result<Parent<'id, 'a>, Error> {
+    ) -> Result<Parent, Error> {
         if (most_slots as usize) < functions.len() {
             return Err(Error::Config {
                 what: "a reservation of fewer slots than the functions it starts with",
                 value: u64::from(most_slots),
             });
         }
-        let mut parent = Parent::new(functions, config, alloc)?;
+        let mut parent = Parent::new(functions, config)?;
         parent.names.most = most_slots;
         Ok(parent)
     }
@@ -132,11 +129,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     /// `function`'s slot: the next one the first time its instance is declared, the same one
     /// every time after. Idempotent per instance; the new slot is `Unasked` and wanted by no one
     /// until a need, a start or a publish's callees name it.
-    pub fn declare<A: Allocator>(
-        &mut self,
-        function: Function,
-        alloc: &BrandedAlloc<'id, A>,
-    ) -> Result<SlotId, Error> {
+    pub fn declare(&mut self, function: Function) -> Result<SlotId, Error> {
         #[cfg(test)]
         let known = if self.plant == Plant::DeclareTwice {
             None
@@ -156,25 +149,27 @@ impl<'id, 'a> Parent<'id, 'a> {
             return Err(Error::Full { most: self.names.most });
         }
         let slot = SlotId(self.slots());
-        self.table.push(alloc, Row { function, state: State::Unasked, hooks: Hooks::NONE });
-        { let alloc = self.alloc; self.ids.insert(function.instance, function.code); }
+        self.table.push(Row { function, state: State::Unasked, hooks: Hooks::NONE });
+        {
+            self.ids.insert(function.instance, function.code);
+        }
         self.names.by_instance.insert(function.instance, slot);
         Ok(slot)
     }
 
     /// `symbol`'s slot, declared if its instance is new; the pair goes into `told` the first time
     /// the program is to learn it. `Ok(Err(symbol))` when the manifest does not resolve it.
-    fn name<A: Allocator>(
+    fn name(
         &mut self,
         symbol: Symbol,
         resolve: &impl Resolve,
-        alloc: &BrandedAlloc<'id, A>,
+
         told: &mut GuardedVec<Effect>,
     ) -> Result<Result<SlotId, Symbol>, Error> {
         let Some(function) = resolve.resolve(symbol) else {
             return Ok(Err(symbol));
         };
-        let slot = self.declare(function, alloc)?;
+        let slot = self.declare(function)?;
         if self.names.told.get(&symbol) != Some(&slot) {
             self.names.told.insert(symbol, slot);
             told.push(Effect::Declare { symbol, slot });
@@ -184,16 +179,16 @@ impl<'id, 'a> Parent<'id, 'a> {
 
     /// Names each of `targets` into `callees`, the new pairs into `told`; the first symbol the
     /// manifest does not resolve stops it.
-    fn name_all<A: Allocator>(
+    fn name_all(
         &mut self,
         targets: &[Symbol],
         resolve: &impl Resolve,
-        alloc: &BrandedAlloc<'id, A>,
+
         callees: &mut GuardedVec<SlotId>,
         told: &mut GuardedVec<Effect>,
     ) -> Result<Result<(), Symbol>, Error> {
         for target in targets {
-            match self.name(*target, resolve, alloc, told) {
+            match self.name(*target, resolve, told) {
                 Ok(Ok(slot)) => callees.push(slot),
                 Ok(Err(symbol)) => return Ok(Err(symbol)),
                 Err(error) => {
@@ -209,17 +204,17 @@ impl<'id, 'a> Parent<'id, 'a> {
     /// told (one [`Effect::Declare`] before anything else about it), then needed as
     /// [`Parent::need`] needs a slot. A symbol the manifest does not resolve is answered
     /// [`Effect::Unresolved`] and changes nothing.
-    pub fn need_symbol<A: Allocator>(
+    pub fn need_symbol(
         &mut self,
         thread: ThreadId,
         symbol: Symbol,
         resolve: &impl Resolve,
         now: Nanos,
-        alloc: &BrandedAlloc<'id, A>,
+
         out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         let first = out.len();
-        match self.name(symbol, resolve, alloc, out)? {
+        match self.name(symbol, resolve, out)? {
             Ok(slot) => {
                 if let Err(error) = self.need(thread, slot, now, out) {
                     self.names.discard_declarations(out, first);
@@ -236,12 +231,12 @@ impl<'id, 'a> Parent<'id, 'a> {
 
     /// [`Parent::looked`] for a store whose records name their targets by symbol: the record
     /// about to be published has each target declared and each new pair told first.
-    pub fn looked_named<A: Allocator>(
+    pub fn looked_named(
         &mut self,
         slot: SlotId,
         found: Option<Named<'_>>,
         resolve: &impl Resolve,
-        alloc: &BrandedAlloc<'id, A>,
+
         out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
@@ -256,11 +251,15 @@ impl<'id, 'a> Parent<'id, 'a> {
             Some(optimized) => (Tier::Optimized, optimized.code, optimized.targets),
             None => (Tier::Fast, found.fast, found.targets),
         };
-        let mut callees = GuardedVec::with_capacity_in(targets.len(), self.alloc);
-        let mut told = GuardedVec::new_in(self.alloc);
-        if let Err(symbol) = self.name_all(targets, resolve, alloc, &mut callees, &mut told)? {
+        let mut callees = GuardedVec::with_capacity(targets.len());
+        let mut told = GuardedVec::new();
+        if let Err(symbol) = self.name_all(targets, resolve, &mut callees, &mut told)? {
             out.extend_from_slice(&told);
-            let error = CompileError { function: self.instance(slot), slot, why: Why::Unresolved { symbol } };
+            let error = CompileError {
+                function: self.instance(slot),
+                slot,
+                why: Why::Unresolved { symbol },
+            };
             self.fail(slot, error, out);
             self.pump(out);
             return Ok(());
@@ -282,33 +281,41 @@ impl<'id, 'a> Parent<'id, 'a> {
 
     /// [`Parent::compiled`] for a compiler whose records name their targets by symbol: a record
     /// has each target declared and each new pair told before it is published.
-    pub fn compiled_named<A: Allocator>(
+    pub fn compiled_named(
         &mut self,
         slot: SlotId,
         ended: CompiledNamed<'_>,
         now: Nanos,
         resolve: &impl Resolve,
-        alloc: &BrandedAlloc<'id, A>,
+
         out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         let (code, targets) = match ended {
-            CompiledNamed::Need(keys) => return self.compiled(slot, Compiled::Need(keys), now, out),
-            CompiledNamed::Failed(why) => return self.compiled(slot, Compiled::Failed(why), now, out),
+            CompiledNamed::Need(keys) => {
+                return self.compiled(slot, Compiled::Need(keys), now, out);
+            }
+            CompiledNamed::Failed(why) => {
+                return self.compiled(slot, Compiled::Failed(why), now, out);
+            }
             CompiledNamed::Record { code, targets } => (code, targets),
         };
         self.check(slot)?;
         match self.state(slot) {
             State::Compiling { .. } | State::Failed { compiling: Some(_), .. } => {}
-            State::Unasked | State::Looking { .. } | State::Queued { .. } | State::Blocked { .. }
-            | State::Ready { .. } | State::Failed { compiling: None, .. } => return Err(Error::NotCompiling { slot }),
+            State::Unasked
+            | State::Looking { .. }
+            | State::Queued { .. }
+            | State::Blocked { .. }
+            | State::Ready { .. }
+            | State::Failed { compiling: None, .. } => return Err(Error::NotCompiling { slot }),
         }
-        let mut callees = GuardedVec::with_capacity_in(targets.len(), self.alloc);
-        let mut told = GuardedVec::new_in(self.alloc);
-        if let Err(symbol) = self.name_all(targets, resolve, alloc, &mut callees, &mut told)? {
+        let mut callees = GuardedVec::with_capacity(targets.len());
+        let mut told = GuardedVec::new();
+        if let Err(symbol) = self.name_all(targets, resolve, &mut callees, &mut told)? {
             out.extend_from_slice(&told);
             return self.compiled(slot, Compiled::Failed(Why::Unresolved { symbol }), now, out);
         }
-        let record = FastRecord { code, callees, reads: GuardedVec::new_in(self.alloc) };
+        let record = FastRecord { code, callees, reads: GuardedVec::new() };
         #[cfg(test)]
         let late = self.plant == Plant::PublishBeforeTell;
         #[cfg(not(test))]

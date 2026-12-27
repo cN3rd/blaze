@@ -20,10 +20,8 @@
 //! Only the HC12 test fixtures in blaze-cli's `engine_answer.rs` and
 //! `store/published.rs` still use `Deref` in the CLI. It panics on refusal.
 
-use blaze_own::cap::VecCompat;
-use blaze_id::ContentId;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
+use blaze_id::ContentId;
 
 use crate::cells::{CELL_BYTES, Cell, CellRead, read_cell, write_cell};
 use crate::condition::Var;
@@ -114,12 +112,12 @@ pub(crate) struct Whole<'a> {
 }
 
 /// Why the record could not be encoded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncodeError {
     Count(usize),
     Size,
     Alignment,
-    Alloc(blaze_own::AllocFailure),
+    Alloc(alloc::string::String),
 }
 
 impl core::fmt::Display for EncodeError {
@@ -133,42 +131,35 @@ impl core::fmt::Display for EncodeError {
     }
 }
 
-/// A record or split header that releases its buffer before the allocator can reset.
-/// Readers can borrow the bytes without taking ownership of the vector.
-pub struct Encoded<'a> {
+/// A record or split header. Readers can borrow its bytes without taking ownership.
+pub struct Encoded {
     bytes: Vec<u8>,
-    alloc: Alloc<'a>,
     error: Option<EncodeError>,
 }
 
-impl Drop for Encoded<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.bytes, Vec::new()));
-    }
-}
-
-impl<'a> Encoded<'a> {
-    fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let (bytes, error) = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) {
-            Ok(bytes) => (bytes, None),
-            Err(cause) => (Vec::new(), Some(EncodeError::Alloc(cause.into()))),
-        };
-        Self { bytes, alloc, error }
+impl Encoded {
+    fn with_capacity(capacity: usize) -> Self {
+        let mut bytes = Vec::new();
+        let error =
+            bytes.try_reserve(capacity).err().map(|e| EncodeError::Alloc(alloc::format!("{e}")));
+        Self { bytes, error }
     }
 
     fn append(&mut self, chunk: &[u8]) {
         if self.error.is_none() {
-            let result = { self.bytes.try_extend_from_slice(chunk) };
+            let result = self.bytes.try_reserve(chunk.len());
             if let Err(cause) = result {
-                self.error = Some(EncodeError::Alloc(cause));
+                self.error = Some(EncodeError::Alloc(alloc::format!("{cause}")));
+            } else {
+                self.bytes.extend_from_slice(chunk);
             }
         }
     }
 
     /// Borrow the complete record or return the reason it could not be written.
     pub fn try_as_slice(&self) -> Result<&[u8], EncodeError> {
-        match self.error {
-            Some(error) => Err(error),
+        match &self.error {
+            Some(error) => Err(error.clone()),
             None => Ok(self.bytes.as_slice()),
         }
     }
@@ -186,7 +177,7 @@ impl<'a> Encoded<'a> {
     }
 }
 
-impl core::ops::Deref for Encoded<'_> {
+impl core::ops::Deref for Encoded {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
@@ -198,15 +189,28 @@ impl core::ops::Deref for Encoded<'_> {
 /// task that answered `out` with these reads and this payload. For a consumer that reads
 /// records at a seam of its own (the cli's sharing choice, D115), so its tests take the drive's
 /// envelope instead of a copy of its form.
-pub fn write_plain<'a>(
+pub fn write_plain(
     name: Name,
     source: ContentId,
     out: ContentId,
     reads: &[(Name, ContentId)],
     payload: &[u8],
-    alloc: Alloc<'a>,
-) -> Encoded<'a> {
-    write_whole(&Whole { name, source, out, reads, cells: &[], parts: &[], paths: &[], findings: &[], payload, split: None }, payload.len(), alloc)
+) -> Encoded {
+    write_whole(
+        &Whole {
+            name,
+            source,
+            out,
+            reads,
+            cells: &[],
+            parts: &[],
+            paths: &[],
+            findings: &[],
+            payload,
+            split: None,
+        },
+        payload.len(),
+    )
 }
 
 /// What a record lists besides its reads and payload: its parts, the path of each file part,
@@ -223,26 +227,57 @@ pub struct Listed<'a> {
 /// the bytes a consumer puts for a task whose later readers walk its parts (the cli's
 /// `blaze engine-check` puts each file's outline so, and a later request that finds the file
 /// unchanged reads the outline back instead of reading the file).
-pub fn write_listed<'a>(
+pub fn write_listed(
     name: Name,
     source: ContentId,
     out: ContentId,
     reads: &[(Name, ContentId)],
     listed: &Listed<'_>,
     payload: &[u8],
-    alloc: Alloc<'a>,
-) -> Encoded<'a> {
+) -> Encoded {
     let Listed { parts, paths, findings } = *listed;
-    write_whole(&Whole { name, source, out, reads, cells: &[], parts, paths, findings, payload, split: None }, payload.len(), alloc)
+    write_whole(
+        &Whole {
+            name,
+            source,
+            out,
+            reads,
+            cells: &[],
+            parts,
+            paths,
+            findings,
+            payload,
+            split: None,
+        },
+        payload.len(),
+    )
 }
 
 /// The head of [`write_listed`]'s record for a payload of `payload_len` bytes: every byte before
 /// the payload, so the record is this head followed by the payload's bytes, equal to
 /// [`write_listed`]'s (blaze-cli engine_store.rs puts the two as two slices, never joined).
-pub fn write_listed_head<'a>(name: Name, source: ContentId, out: ContentId, reads: &[(Name, ContentId)], listed: &Listed<'_>, payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
+pub fn write_listed_head(
+    name: Name,
+    source: ContentId,
+    out: ContentId,
+    reads: &[(Name, ContentId)],
+    listed: &Listed<'_>,
+    payload_len: usize,
+) -> Encoded {
     let Listed { parts, paths, findings } = *listed;
-    let whole = Whole { name, source, out, reads, cells: &[], parts, paths, findings, payload: &[], split: None };
-    write_whole(&whole, payload_len, alloc)
+    let whole = Whole {
+        name,
+        source,
+        out,
+        reads,
+        cells: &[],
+        parts,
+        paths,
+        findings,
+        payload: &[],
+        split: None,
+    };
+    write_whole(&whole, payload_len)
 }
 
 /// The head of [`write_plain`]'s record for a payload of `payload_len` bytes: every byte before
@@ -250,21 +285,45 @@ pub fn write_listed_head<'a>(name: Name, source: ContentId, out: ContentId, read
 /// [`write_plain`]'s (one writer: [`write_whole`] is this head and the payload). For a writer
 /// that hands the store the head and the payload as two slices, never joined (blaze-cli
 /// engine_store.rs); read back by [`open`], or by [`open_parts`] over the two.
-pub fn write_plain_head<'a>(name: Name, source: ContentId, out: ContentId, reads: &[(Name, ContentId)], payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
-    let whole = Whole { name, source, out, reads, cells: &[], parts: &[], paths: &[], findings: &[], payload: &[], split: None };
-    write_whole(&whole, payload_len, alloc)
+pub fn write_plain_head(
+    name: Name,
+    source: ContentId,
+    out: ContentId,
+    reads: &[(Name, ContentId)],
+    payload_len: usize,
+) -> Encoded {
+    let whole = Whole {
+        name,
+        source,
+        out,
+        reads,
+        cells: &[],
+        parts: &[],
+        paths: &[],
+        findings: &[],
+        payload: &[],
+        split: None,
+    };
+    write_whole(&whole, payload_len)
 }
 
 /// The public result buffer is also the writer's destination. For a split record,
 /// `payload_len` describes the separately supplied bytes and `whole.payload` is empty.
-fn write_whole<'a>(whole: &Whole<'_>, payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
+fn write_whole(whole: &Whole<'_>, payload_len: usize) -> Encoded {
     // Reject unrepresentable lists before reserving storage or walking their entries.
     let refused = |len| {
-        let mut encoded = Encoded::with_capacity(0, alloc);
+        let mut encoded = Encoded::with_capacity(0);
         encoded.error = Some(EncodeError::Count(len));
         encoded
     };
-    for len in [payload_len, whole.reads.len(), whole.cells.len(), whole.parts.len(), whole.paths.len(), whole.findings.len()] {
+    for len in [
+        payload_len,
+        whole.reads.len(),
+        whole.cells.len(),
+        whole.parts.len(),
+        whole.paths.len(),
+        whole.findings.len(),
+    ] {
         if u32::try_from(len).is_err() {
             return refused(len);
         }
@@ -287,7 +346,7 @@ fn write_whole<'a>(whole: &Whole<'_>, payload_len: usize, alloc: Alloc<'a>) -> E
     }
     let aligned_head = head_len.saturating_add(PAYLOAD_ALIGN - 1) & !(PAYLOAD_ALIGN - 1);
     let cap = aligned_head.saturating_add(whole.payload.len());
-    let mut encoded = Encoded::with_capacity(cap, alloc);
+    let mut encoded = Encoded::with_capacity(cap);
     if encoded.error.is_some() {
         return encoded;
     }
@@ -355,11 +414,11 @@ fn write_whole<'a>(whole: &Whole<'_>, payload_len: usize, alloc: Alloc<'a>) -> E
 pub const PAYLOAD_ALIGN: usize = 16;
 
 #[cfg(test)]
-fn write_shape<'a>(name: Name, reads: &[(Name, ContentId)], cells: &[CellRead], alloc: Alloc<'a>) -> Encoded<'a> {
+fn write_shape(name: Name, reads: &[(Name, ContentId)], cells: &[CellRead]) -> Encoded {
     let cap = 46usize
         .saturating_add(reads.len().saturating_mul(NAME_BYTES))
         .saturating_add(cells.len().saturating_mul(SHAPE_CELL_BYTES));
-    let mut encoded = Encoded::with_capacity(cap, alloc);
+    let mut encoded = Encoded::with_capacity(cap);
     let mut w = Writer::new(MAGIC, |chunk| encoded.append(chunk));
     w.u8(SHAPE);
     w.name(name);
@@ -452,7 +511,18 @@ fn open_in<'a>(bytes: &'a [u8], payload: Option<&'a [u8]>) -> Result<Stored<'a>,
                 }
             };
             r.done()?;
-            Ok(Stored::Whole(WholeView { name, source, out, split, reads, cells, parts, paths, findings, payload }))
+            Ok(Stored::Whole(WholeView {
+                name,
+                source,
+                out,
+                split,
+                reads,
+                cells,
+                parts,
+                paths,
+                findings,
+                payload,
+            }))
         }
         SHAPE => {
             let name = r.name()?;
@@ -700,29 +770,27 @@ impl<'a> Iterator for Findings<'a> {
 #[cfg(test)]
 mod head_tests {
     use super::{
-        CELL_BYTES, Cell, CellRead, ContentId, DATA_FILE, EncodeError, Finding, Listed, Locate, MAGIC,
-        NAME_BYTES, Name, Part, PathOf, Stored, Whole, WireWhy, open, open_parts,
+        CELL_BYTES, Cell, CellRead, ContentId, DATA_FILE, EncodeError, Finding, Listed, Locate,
+        MAGIC, NAME_BYTES, Name, Part, PathOf, Stored, Whole, WireWhy, open, open_parts,
         write_listed_head, write_plain, write_plain_head, write_shape, write_whole,
     };
 
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn oversized_head_cannot_be_published_as_bytes() {
-        let heap = blaze_own::testing::heap();
         let zero = ContentId([0; 32]);
         let name = Name::units();
-        let head = write_plain_head(name, zero, zero, &[], usize::MAX, heap.alloc());
+        let head = write_plain_head(name, zero, zero, &[], usize::MAX);
         assert_eq!(head.try_as_slice(), Err(EncodeError::Count(usize::MAX)));
     }
 
     #[test]
     fn file_part_requires_zero_padding_after_edition() -> Result<(), EncodeError> {
-        let heap = blaze_own::testing::heap();
         let name = Name::units();
         let part = Part { name, locate: Locate::File { edition: DATA_FILE }, place: 0 };
         let listed = Listed { parts: &[part], paths: &[], findings: &[] };
         let zero = ContentId([0; 32]);
-        let head = write_listed_head(name, zero, zero, &[], &listed, 0, heap.alloc());
+        let head = write_listed_head(name, zero, zero, &[], &listed, 0);
         let head = head.try_as_slice()?;
         let Ok(Stored::Whole(record)) = open(head) else { panic!("expected whole record") };
         assert!(record.parts().eq([part]));
@@ -741,30 +809,42 @@ mod head_tests {
 
     #[test]
     fn shape_names_and_cell_keys_must_increase_strictly() -> Result<(), EncodeError> {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
         let name = Name::units();
         let a = (name, ContentId([1; 32]));
         let b = (Name::unit_graph(), ContentId([2; 32]));
         for reads in [[a, a], [b, a]] {
-            let bytes = { write_shape(name, &reads, &[], alloc) };
-            assert!(matches!(open(bytes.try_as_slice()?), Err(err) if err.why == WireWhy::Unsorted));
+            let bytes = { write_shape(name, &reads, &[]) };
+            assert!(
+                matches!(open(bytes.try_as_slice()?), Err(err) if err.why == WireWhy::Unsorted)
+            );
         }
         let first = CellRead { name, cell: Cell([1; CELL_BYTES]), saw: a.1 };
         let second = CellRead { cell: Cell([2; CELL_BYTES]), ..first };
         let conflict = CellRead { saw: b.1, ..first };
         for cells in [[first, first], [first, conflict], [second, first], [first, second]] {
-            let shape = { write_shape(name, &[a, b], &cells, alloc) };
+            let shape = { write_shape(name, &[a, b], &cells) };
             let whole = Whole {
-                name, source: a.1, out: b.1, reads: &[b, a], cells: &cells, parts: &[],
-                paths: &[], findings: &[], payload: &[], split: None,
+                name,
+                source: a.1,
+                out: b.1,
+                reads: &[b, a],
+                cells: &cells,
+                parts: &[],
+                paths: &[],
+                findings: &[],
+                payload: &[],
+                split: None,
             };
-            let head = { write_whole(&whole, 0, alloc) };
+            let head = { write_whole(&whole, 0) };
             let shape = shape.try_as_slice()?;
             let head = head.try_as_slice()?;
             if cells == [first, second] {
-                assert!(matches!(open(shape), Ok(Stored::Shape(view)) if view.names().eq([a.0, b.0])));
-                assert!(matches!(open(head), Ok(Stored::Whole(view)) if view.cells().eq(cells) && view.reads().eq([b, a])));
+                assert!(
+                    matches!(open(shape), Ok(Stored::Shape(view)) if view.names().eq([a.0, b.0]))
+                );
+                assert!(
+                    matches!(open(head), Ok(Stored::Whole(view)) if view.cells().eq(cells) && view.reads().eq([b, a]))
+                );
             } else {
                 assert!(matches!(open(shape), Err(err) if err.why == WireWhy::Unsorted));
                 assert!(matches!(open_parts(head, &[]), Err(err) if err.why == WireWhy::Unsorted));
@@ -775,7 +855,6 @@ mod head_tests {
 
     #[test]
     fn a_path_must_name_its_file_and_finding_ranges_must_be_ordered() -> Result<(), EncodeError> {
-        let heap = blaze_own::testing::heap();
         let name = Name::file(b"a.rs");
         let part = Part { name, locate: Locate::File { edition: 3 }, place: 0 };
         let zero = ContentId([0; 32]);
@@ -787,7 +866,7 @@ mod head_tests {
             (path, Finding { start: 5, ..finding }, Some(WireWhy::Unsorted)),
         ] {
             let listed = Listed { parts: &[part], paths: &[row], findings: &[span] };
-            let head = write_listed_head(name, zero, zero, &[], &listed, 0, heap.alloc());
+            let head = write_listed_head(name, zero, zero, &[], &listed, 0);
             let head = head.try_as_slice()?;
             assert_eq!(open(head).err().map(|err| err.why), error);
             assert_eq!(open_parts(head, &[]).err().map(|err| err.why), error);
@@ -796,11 +875,11 @@ mod head_tests {
     }
 
     #[test]
-    fn whole_and_split_records_reject_every_torn_prefix_and_extra_bytes() -> Result<(), EncodeError> {
-        let heap = blaze_own::testing::heap();
+    fn whole_and_split_records_reject_every_torn_prefix_and_extra_bytes() -> Result<(), EncodeError>
+    {
         let zero = ContentId([0; 32]);
         let payload = b"payload";
-        let bytes = write_plain(Name::units(), zero, zero, &[], payload, heap.alloc());
+        let bytes = write_plain(Name::units(), zero, zero, &[], payload);
         let bytes = bytes.try_as_slice()?;
         let (head, body) = bytes.split_at(bytes.len() - payload.len());
         for cut in 0..bytes.len() {
@@ -822,7 +901,9 @@ mod head_tests {
         // Magic, whole tag, owner name, source, output, split variable.
         let reads = MAGIC.len() + 1 + NAME_BYTES + 32 + 32 + 4;
         corrupt[reads..reads + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(matches!(open_parts(&corrupt, body), Err(err) if err.why == WireWhy::Count(u32::MAX)));
+        assert!(
+            matches!(open_parts(&corrupt, body), Err(err) if err.why == WireWhy::Count(u32::MAX))
+        );
         corrupt[MAGIC.len() + 1] = 0;
         assert!(matches!(open_parts(&corrupt, body), Err(err) if err.why == WireWhy::Kind(0)));
         corrupt[MAGIC.len()] = 0;
@@ -832,13 +913,14 @@ mod head_tests {
 
     #[test]
     fn shape_retains_read_names_and_cell_keys() -> Result<(), EncodeError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let name = Name::units();
         let reads = [(name, ContentId([3; 32]))];
         let cell = Cell([5; CELL_BYTES]);
         let cells = [CellRead::new(name, cell, crate::cells::Seen::Absent)];
-        let bytes = { write_shape(name, &reads, &cells, alloc) };
-        let Stored::Shape(shape) = crate::ok(open(bytes.try_as_slice()?)) else { panic!("expected shape") };
+        let bytes = { write_shape(name, &reads, &cells) };
+        let Stored::Shape(shape) = crate::ok(open(bytes.try_as_slice()?)) else {
+            panic!("expected shape")
+        };
         assert_eq!(shape.name, name);
         assert!(shape.names().eq([name]));
         assert!(shape.cells().eq([(name, cell)]));
@@ -850,20 +932,37 @@ mod head_tests {
     /// whole. CONTROL: a payload of another length than the head says is refused.
     #[test]
     fn a_plain_record_is_its_head_then_its_payload() -> Result<(), EncodeError> {
-        let heap = blaze_own::testing::heap();
         let reads = [(Name::units(), ContentId([3; 32]))];
         let bytes: [u8; 101] = core::array::from_fn(|at| crate::ok(u8::try_from(at)));
         for len in [0usize, 1, 15, 16, 17, 100] {
             let payload = &bytes[..len];
-            let whole = write_plain(Name::units(), ContentId([1; 32]), ContentId([2; 32]), &reads, payload, heap.alloc());
-            let head = write_plain_head(Name::units(), ContentId([1; 32]), ContentId([2; 32]), &reads, len, heap.alloc());
+            let whole =
+                write_plain(Name::units(), ContentId([1; 32]), ContentId([2; 32]), &reads, payload);
+            let head = write_plain_head(
+                Name::units(),
+                ContentId([1; 32]),
+                ContentId([2; 32]),
+                &reads,
+                len,
+            );
             let whole = whole.try_as_slice()?;
             let head = head.try_as_slice()?;
-            assert_eq!(whole.split_at(head.len()), (head, payload), "a payload of {len} bytes: head then payload is the record");
-            let (Ok(Stored::Whole(a)), Ok(Stored::Whole(b))) = (open(whole), open_parts(head, payload)) else { panic!("both open as whole records ({len} bytes)") };
+            assert_eq!(
+                whole.split_at(head.len()),
+                (head, payload),
+                "a payload of {len} bytes: head then payload is the record"
+            );
+            let (Ok(Stored::Whole(a)), Ok(Stored::Whole(b))) =
+                (open(whole), open_parts(head, payload))
+            else {
+                panic!("both open as whole records ({len} bytes)")
+            };
             assert_eq!((a.name, a.out, a.payload), (b.name, b.out, b.payload), "{len} bytes");
             assert!(a.reads().eq(b.reads()));
-            assert!(open_parts(head, &bytes[..=len]).is_err(), "control: a payload one byte longer than the head says is refused");
+            assert!(
+                open_parts(head, &bytes[..=len]).is_err(),
+                "control: a payload one byte longer than the head says is refused"
+            );
         }
         Ok(())
     }

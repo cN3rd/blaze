@@ -341,7 +341,10 @@ const _: () = {
             name = rest;
         }
         let (_, bucket) = seen.split_at_mut(slot);
-        assert!(matches!(bucket, [false, ..]), "duplicate rewrite rule name or name hash collision");
+        assert!(
+            matches!(bucket, [false, ..]),
+            "duplicate rewrite rule name or name hash collision"
+        );
         if let [entry, ..] = bucket {
             *entry = true;
         }
@@ -472,11 +475,8 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
             let has_nuw = view.flags(inst).contains(Flags::NUW);
 
             // Commutative constant canonicalization.
-            let (lhs, rconst, rconst_col) = if ca.is_some() && cb.is_none() {
-                (b, ca, ca_col)
-            } else {
-                (a, cb, cb_col)
-            };
+            let (lhs, rconst, rconst_col) =
+                if ca.is_some() && cb.is_none() { (b, ca, ca_col) } else { (a, cb, cb_col) };
 
             // Rules 1 & 30: `x + 0 => x` / `add_nuw x 0 => x`.
             if rconst == Some(0) {
@@ -601,11 +601,8 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
             let (cb_opt, cb_col) = env.resolve_const(b);
             let ca = ca_opt.map(|(c, _)| c & wmask);
             let cb = cb_opt.map(|(c, _)| c & wmask);
-            let (lhs, rconst, rconst_col) = if ca.is_some() && cb.is_none() {
-                (b, ca, ca_col)
-            } else {
-                (a, cb, cb_col)
-            };
+            let (lhs, rconst, rconst_col) =
+                if ca.is_some() && cb.is_none() { (b, ca, ca_col) } else { (a, cb, cb_col) };
 
             match rconst {
                 // Rule 4: `x * 0 => 0`.
@@ -692,11 +689,8 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
             let (cb_opt, cb_col) = env.resolve_const(b);
             let ca = ca_opt.map(|(c, _)| c & wmask);
             let cb = cb_opt.map(|(c, _)| c & wmask);
-            let (lhs, rconst, rconst_col) = if ca.is_some() && cb.is_none() {
-                (b, ca, ca_col)
-            } else {
-                (a, cb, cb_col)
-            };
+            let (lhs, rconst, rconst_col) =
+                if ca.is_some() && cb.is_none() { (b, ca, ca_col) } else { (a, cb, cb_col) };
 
             // Rule 11: `x ^ 0 => x`.
             if rconst == Some(0) {
@@ -724,11 +718,8 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
             let (cb_opt, cb_col) = env.resolve_const(b);
             let ca = ca_opt.map(|(c, _)| c & wmask);
             let cb = cb_opt.map(|(c, _)| c & wmask);
-            let (lhs, rconst, rconst_col) = if ca.is_some() && cb.is_none() {
-                (b, ca, ca_col)
-            } else {
-                (a, cb, cb_col)
-            };
+            let (lhs, rconst, rconst_col) =
+                if ca.is_some() && cb.is_none() { (b, ca, ca_col) } else { (a, cb, cb_col) };
 
             // Rule 14: `x & 0 => 0`.
             if rconst == Some(0) {
@@ -771,11 +762,8 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
             let (cb_opt, cb_col) = env.resolve_const(b);
             let ca = ca_opt.map(|(c, _)| c & wmask);
             let cb = cb_opt.map(|(c, _)| c & wmask);
-            let (rconst, rconst_col) = if ca.is_some() && cb.is_none() {
-                (ca, ca_col)
-            } else {
-                (cb, cb_col)
-            };
+            let (rconst, rconst_col) =
+                if ca.is_some() && cb.is_none() { (ca, ca_col) } else { (cb, cb_col) };
 
             // Rule 15: `x | ~0 => ~0`.
             if rconst == Some(wmask) {
@@ -914,29 +902,153 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
             }
             None
         }
-        Op::Param | Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null
-         | Op::Uninit | Op::Neg | Op::Sdiv | Op::Srem | Op::Ashr | Op::Rotl | Op::Rotr | Op::Umulhi
-         | Op::Smulhi | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat | Op::Umin | Op::Umax
-         | Op::Smin | Op::Smax | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-         | Op::UmulOverflow | Op::SmulOverflow | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev
-         | Op::Icmp | Op::Fcmp | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext | Op::Fptrunc | Op::FptoUi
-         | Op::FptoSi | Op::UitoFp | Op::SitoFp | Op::Bitcast | Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv
-         | Op::Frem | Op::FminNum | Op::FmaxNum | Op::Fminimum | Op::Fmaximum | Op::Fcopysign | Op::Fneg
-         | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma
-         | Op::Fmuladd | Op::Freeze | Op::Assume | Op::PtrAdd | Op::PtrAddr | Op::Expose | Op::FromExposed
-         | Op::PtrWithAddr | Op::FuncAddr | Op::DataAddr | Op::TlsAddr | Op::SlotAddr | Op::SlotLive
-         | Op::SlotDead | Op::Load | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp
-         | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::Splat
-         | Op::Extract | Op::Insert | Op::Shuffle | Op::Swizzle | Op::ReduceAdd | Op::ReduceMul
-         | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin
-         | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax | Op::Bitmask
-         | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::Call | Op::CallIndirect
-         | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress | Op::ReturnAddress
-         | Op::StackPointer | Op::Jump | Op::Br | Op::Switch | Op::Return | Op::Unreachable | Op::Trap
-         | Op::Resume | Op::Invoke | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect | Op::AsmBr
-         | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast | Op::GpuBarrier | Op::SubgroupOp
-         | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv | Op::TexSample | Op::RayQuery | Op::DynAlloca
-         | Op::StackSave | Op::StackRestore => None,
+        Op::Param
+        | Op::Iconst
+        | Op::IconstWide
+        | Op::Fconst
+        | Op::FconstWide
+        | Op::Vconst
+        | Op::Null
+        | Op::Uninit
+        | Op::Neg
+        | Op::Sdiv
+        | Op::Srem
+        | Op::Ashr
+        | Op::Rotl
+        | Op::Rotr
+        | Op::Umulhi
+        | Op::Smulhi
+        | Op::UaddSat
+        | Op::SaddSat
+        | Op::UsubSat
+        | Op::SsubSat
+        | Op::Umin
+        | Op::Umax
+        | Op::Smin
+        | Op::Smax
+        | Op::UaddOverflow
+        | Op::SaddOverflow
+        | Op::UsubOverflow
+        | Op::SsubOverflow
+        | Op::UmulOverflow
+        | Op::SmulOverflow
+        | Op::Clz
+        | Op::Ctz
+        | Op::Popcnt
+        | Op::Bswap
+        | Op::Bitrev
+        | Op::Icmp
+        | Op::Fcmp
+        | Op::Zext
+        | Op::Sext
+        | Op::Trunc
+        | Op::Fpext
+        | Op::Fptrunc
+        | Op::FptoUi
+        | Op::FptoSi
+        | Op::UitoFp
+        | Op::SitoFp
+        | Op::Bitcast
+        | Op::Fadd
+        | Op::Fsub
+        | Op::Fmul
+        | Op::Fdiv
+        | Op::Frem
+        | Op::FminNum
+        | Op::FmaxNum
+        | Op::Fminimum
+        | Op::Fmaximum
+        | Op::Fcopysign
+        | Op::Fneg
+        | Op::Fabs
+        | Op::Sqrt
+        | Op::Floor
+        | Op::Ceil
+        | Op::Ftrunc
+        | Op::Nearest
+        | Op::Fround
+        | Op::Fma
+        | Op::Fmuladd
+        | Op::Freeze
+        | Op::Assume
+        | Op::PtrAdd
+        | Op::PtrAddr
+        | Op::Expose
+        | Op::FromExposed
+        | Op::PtrWithAddr
+        | Op::FuncAddr
+        | Op::DataAddr
+        | Op::TlsAddr
+        | Op::SlotAddr
+        | Op::SlotLive
+        | Op::SlotDead
+        | Op::Load
+        | Op::Store
+        | Op::Memcpy
+        | Op::Memmove
+        | Op::Memset
+        | Op::Memcmp
+        | Op::AtomicLoad
+        | Op::AtomicStore
+        | Op::AtomicRmw
+        | Op::Cmpxchg
+        | Op::Fence
+        | Op::Splat
+        | Op::Extract
+        | Op::Insert
+        | Op::Shuffle
+        | Op::Swizzle
+        | Op::ReduceAdd
+        | Op::ReduceMul
+        | Op::ReduceAnd
+        | Op::ReduceOr
+        | Op::ReduceXor
+        | Op::ReduceUmin
+        | Op::ReduceUmax
+        | Op::ReduceSmin
+        | Op::ReduceSmax
+        | Op::ReduceFadd
+        | Op::ReduceFmul
+        | Op::ReduceFmin
+        | Op::ReduceFmax
+        | Op::Bitmask
+        | Op::MaskedLoad
+        | Op::MaskedStore
+        | Op::Gather
+        | Op::Scatter
+        | Op::Call
+        | Op::CallIndirect
+        | Op::TargetIntrinsic
+        | Op::Asm
+        | Op::Project
+        | Op::FrameAddress
+        | Op::ReturnAddress
+        | Op::StackPointer
+        | Op::Jump
+        | Op::Br
+        | Op::Switch
+        | Op::Return
+        | Op::Unreachable
+        | Op::Trap
+        | Op::Resume
+        | Op::Invoke
+        | Op::InvokeIndirect
+        | Op::TailCall
+        | Op::TailCallIndirect
+        | Op::AsmBr
+        | Op::Suspend
+        | Op::Cancelled
+        | Op::AddrSpaceCast
+        | Op::GpuBarrier
+        | Op::SubgroupOp
+        | Op::GpuBuiltin
+        | Op::GpuDiscard
+        | Op::GpuDeriv
+        | Op::TexSample
+        | Op::RayQuery
+        | Op::DynAlloca
+        | Op::StackSave
+        | Op::StackRestore => None,
     }
 }
 
@@ -1010,12 +1122,7 @@ fn match_and_or_not_select<E: VerifiedRuleEnv>(
     let b1 = env.resolve_alias(bo.value().0);
 
     // Check all 4 pairings of `(x, y)` from `a = (a0 & a1)` and `(x', ~y')` from `b = (b0 & b1)`.
-    let pairs = [
-        (a0, a1, b0, b1),
-        (a0, a1, b1, b0),
-        (a1, a0, b0, b1),
-        (a1, a0, b1, b0),
-    ];
+    let pairs = [(a0, a1, b0, b1), (a0, a1, b1, b0), (a1, a0, b0, b1), (a1, a0, b1, b0)];
     for (x, y, x2, y2) in pairs {
         let (x_eq, x_col) = env.vars_equal(x, x2);
         if !x_eq {
@@ -1043,18 +1150,17 @@ fn match_and_or_not_select<E: VerifiedRuleEnv>(
 
 #[cfg(test)]
 mod tests {
-        use crate::simplify::sound_tests::must_ok_msg;
     use crate::builder::{Builder, Param, Variadic};
     use crate::eval::{Outcome as LirOutcome, Val as LirVal, run_in as lir_run_in};
     use crate::func::{BlockKind, Conv};
+    use crate::simplify::sound_tests::must_ok_msg;
     use crate::{Flags, IntCond, Op, Ty};
-    use blaze_own::testing::heap;
 
     use super::super::{RuleFuel, apply_rules_owned as apply_rules};
 
     #[test]
     fn egraph_fires_verified_rules_end_to_end_with_exact_semantics() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -1093,22 +1199,21 @@ mod tests {
             out.stats.verified_rules_applied
         );
 
-        let cases: &[(u64, u64)] = &[
-            (0, 0),
-            (1, 0xFFFF),
-            (0x1234_5678_9ABC_DEF0, 0xAAAA_5555_AAAA_5555),
-            (u64::MAX, 42),
-        ];
+        let cases: &[(u64, u64)] =
+            &[(0, 0), (1, 0xFFFF), (0x1234_5678_9ABC_DEF0, 0xAAAA_5555_AAAA_5555), (u64::MAX, 42)];
         for &(vx, vy) in cases {
             let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
             let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000, alloc), "eval before");
-            let after = must_ok_msg(lir_run_in(out.func.view(), &args, 10_000, alloc), "eval after");
+            let after =
+                must_ok_msg(lir_run_in(out.func.view(), &args, 10_000, alloc), "eval after");
             assert_eq!(before, after);
             match after {
                 LirOutcome::Returned(vals) => {
                     assert_eq!(vals[0], LirVal::Int(u128::from(vx.wrapping_shl(3))));
                 }
-                other @ (LirOutcome::Trapped(_) | LirOutcome::Undefined { .. } | LirOutcome::OutOfFuel) => {
+                other @ (LirOutcome::Trapped(_)
+                | LirOutcome::Undefined { .. }
+                | LirOutcome::OutOfFuel) => {
                     panic!("unexpected outcome: {other:?}")
                 }
             }
@@ -1117,7 +1222,7 @@ mod tests {
 
     #[test]
     fn egraph_fires_assume_bce_elim_rule_28() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,

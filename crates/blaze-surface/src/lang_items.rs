@@ -18,15 +18,13 @@
 //! typically `core`, `alloc` and `std`; every read is noted, and a second definition is a
 //! refusal naming both.
 
+use alloc::vec::Vec;
 use core::fmt;
 #[cfg(test)]
 use core::mem::offset_of;
 
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
-
-use crate::scratch::ScratchVec;
 
 use crate::column::{Layout, RecordBytes, Text, at_of_record, field_at, text_in, text_of};
 
@@ -52,7 +50,10 @@ impl fmt::Display for LangNameError {
         match self {
             LangNameError::Empty => f.write_str("an empty lang item name"),
             LangNameError::TooLong { len } => {
-                write!(f, "a lang item name of {len} bytes, past the {MAX_LANG_NAME} a record holds")
+                write!(
+                    f,
+                    "a lang item name of {len} bytes, past the {MAX_LANG_NAME} a record holds"
+                )
             }
             LangNameError::Nul => f.write_str("a lang item name with a NUL byte"),
         }
@@ -121,7 +122,10 @@ impl fmt::Display for LangItemsError<'_> {
                 "the lang item `{name}` of the crate {krate:x} names {item:x}, an item of another crate"
             ),
             LangItemsError::TooLarge { bytes } => {
-                write!(f, "lang item tables with {bytes} name bytes exceed the record's offset limits")
+                write!(
+                    f,
+                    "lang item tables with {bytes} name bytes exceed the record's offset limits"
+                )
             }
         }
     }
@@ -153,33 +157,30 @@ blaze_format::record! {
     }
 }
 
-type LangRootOffsets = crate::RecordOffsets<
-    LangRoot, { blaze_format::declared::Reflected::<LangRoot>::COUNT },
->;
+type LangRootOffsets =
+    crate::RecordOffsets<LangRoot, { blaze_format::declared::Reflected::<LangRoot>::COUNT }>;
 
 /// The schema of a `LangItems` buffer.
 pub const LANG_SCHEMA: SchemaHash =
     schema_of(&[Part::Str("LangItems"), Part::U64(2), Part::Schema(LangRoot::SCHEMA)]);
 
-/// `krate`'s `LangItems` record of `items`, in any order, in `alloc`: equal bytes for every
+/// `krate`'s `LangItems` record of `items`, in any order: equal bytes for every
 /// order.
-pub fn build_lang_items<'a, 't>(
+pub fn build_lang_items<'t>(
     krate: CrateItemKey,
     items: &[(LangName<'t>, ItemKey)],
-    alloc: Alloc<'a>,
-) -> Result<RecordBytes<'a>, LangItemsError<'t>> {
-    build_lang_items_record(krate, items, alloc)
+) -> Result<RecordBytes, LangItemsError<'t>> {
+    build_lang_items_record(krate, items)
 }
 
-fn build_lang_items_record<'a, 't>(
+fn build_lang_items_record<'t>(
     krate: CrateItemKey,
     items: &[(LangName<'t>, ItemKey)],
-    alloc: Alloc<'a>,
-) -> Result<RecordBytes<'a>, LangItemsError<'t>> {
+) -> Result<RecordBytes, LangItemsError<'t>> {
     if let Some(&(name, item)) = items.iter().find(|(_, item)| !item.is_of(krate)) {
         return Err(LangItemsError::ForeignItem { krate, name, item });
     }
-    let mut entries: ScratchVec<'a, (LangName<'t>, ItemKey)> = ScratchVec::from_slice_in(items, alloc);
+    let mut entries: Vec<(LangName<'t>, ItemKey)> = (items).to_vec();
     entries.sort_unstable();
     if let Some(pair) = entries.windows(2).find(|pair| pair[0].0 == pair[1].0) {
         return Err(LangItemsError::Duplicate {
@@ -195,24 +196,35 @@ fn build_lang_items_record<'a, 't>(
     if u32::try_from(total).is_err() {
         return Err(LangItemsError::TooLarge { bytes: total });
     }
-    let mut rows: ScratchVec<'a, LangEntry> = ScratchVec::with_capacity_in(entries.len(), alloc);
-    let mut names: ScratchVec<'a, u8> = ScratchVec::with_capacity_in(total, alloc);
+    let mut rows: Vec<LangEntry> = Vec::with_capacity(entries.len());
+    let mut names: Vec<u8> = Vec::with_capacity(total);
     for &(name, item) in entries.iter() {
-        let at = u32::try_from(names.len()).map_err(|_| LangItemsError::TooLarge { bytes: total })?;
-        let len = u32::try_from(name.0.len()).map_err(|_| LangItemsError::TooLarge { bytes: total })?;
+        let at =
+            u32::try_from(names.len()).map_err(|_| LangItemsError::TooLarge { bytes: total })?;
+        let len =
+            u32::try_from(name.0.len()).map_err(|_| LangItemsError::TooLarge { bytes: total })?;
         names.extend_from_slice(name.0.as_bytes());
         rows.push(LangEntry { item: item.0, name_at: at, name_len: len });
     }
-    let mut out = Writer::new(WriterOpts { schema: LANG_SCHEMA, alloc: alloc, capacity: None });
+    let mut out =
+        Writer::new(WriterOpts { schema: LANG_SCHEMA, alloc: blaze_format::Own, capacity: None });
     let entries_at = out.push_slice(&rows);
     let names_at = out.push_slice(&names);
     let at = out.next::<LangRoot>();
     let root = LangRoot {
         krate: krate.0,
-        entries: Slice::between_as(field_at(at, const { LangRootOffsets::field("entries") }), entries_at, rows.len())
-            .map_err(|_| LangItemsError::TooLarge { bytes: total })?,
-        names: Slice::between_as(field_at(at, const { LangRootOffsets::field("names") }), names_at, names.len())
-            .map_err(|_| LangItemsError::TooLarge { bytes: total })?,
+        entries: Slice::between_as(
+            field_at(at, const { LangRootOffsets::field("entries") }),
+            entries_at,
+            rows.len(),
+        )
+        .map_err(|_| LangItemsError::TooLarge { bytes: total })?,
+        names: Slice::between_as(
+            field_at(at, const { LangRootOffsets::field("names") }),
+            names_at,
+            names.len(),
+        )
+        .map_err(|_| LangItemsError::TooLarge { bytes: total })?,
     };
     let written = out.push(&root);
     debug_assert_eq!(written, at);
@@ -250,12 +262,15 @@ impl<'a> LangItemsView<'a> {
             if usize::try_from(entry.name_at) != Ok(next) {
                 return Err(bad("lang item names are not packed consecutively"));
             }
-            let text = text_in(names, entry.text()).ok_or_else(|| bad("invalid lang item name span"))?;
+            let text =
+                text_in(names, entry.text()).ok_or_else(|| bad("invalid lang item name span"))?;
             let name = LangName::new(text).map_err(|_| bad("invalid lang item name"))?;
             if last.map_or(false, |last| last >= name) {
                 return Err(bad("lang items not sorted strictly by name"));
             }
-            next = next.checked_add(text.len()).ok_or_else(|| bad("lang item name offset overflow"))?;
+            next = next
+                .checked_add(text.len())
+                .ok_or_else(|| bad("lang item name offset overflow"))?;
             last = Some(name);
         }
         if next != names.len() {
@@ -270,7 +285,8 @@ impl<'a> LangItemsView<'a> {
 
     /// The item the crate defines as `name`.
     pub fn get(&self, name: LangName<'_>) -> Option<ItemKey> {
-        match self.entries.binary_search_by(|entry| self.name_of(entry).as_str().cmp(name.as_str())) {
+        match self.entries.binary_search_by(|entry| self.name_of(entry).as_str().cmp(name.as_str()))
+        {
             Ok(at) => Some(ItemKey(self.entries[at].item)),
             Err(_) => None,
         }
@@ -291,17 +307,21 @@ impl<'a> LangItemsView<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ContentId, CrateItemKey, ItemKey, LANG_SCHEMA, LangEntry, LangItemsView, LangName, LangRoot,
-        MAX_LANG_NAME, Writer, WriterOpts, build_lang_items, offset_of,
+        ContentId, CrateItemKey, ItemKey, LANG_SCHEMA, LangEntry, LangItemsView, LangName,
+        LangRoot, MAX_LANG_NAME, Writer, WriterOpts, build_lang_items, offset_of,
     };
     use blaze_format::Aligned;
-    use blaze_own::testing::heap;
+
     use crate::crate_graph::slice_field;
 
     const KRATE: CrateItemKey = CrateItemKey(ContentId([b'a'; 32]));
 
     fn record(entries: &[LangEntry], names: &[u8]) -> Aligned {
-        let mut out = Writer::new(WriterOpts { schema: LANG_SCHEMA, alloc: heap().alloc(), capacity: None });
+        let mut out = Writer::new(WriterOpts {
+            schema: LANG_SCHEMA,
+            alloc: blaze_format::Own,
+            capacity: None,
+        });
         let entries_at = out.push_slice(entries);
         let names_at = out.push_slice(names);
         let at = out.next::<LangRoot>();
@@ -323,14 +343,14 @@ mod tests {
         };
         let a = (ascii, ItemKey(KRATE.0));
         let b = (accented, ItemKey(other));
-        let Ok(record) = build_lang_items(KRATE, &[b, a], heap().alloc()) else { panic!("build language items") };
+        let Ok(record) = build_lang_items(KRATE, &[b, a]) else { panic!("build language items") };
         let bytes = Aligned::copy_from(&record);
         let Ok(view) = LangItemsView::read(&bytes) else { panic!("read language items") };
         assert!(view.iter().eq([a, b]));
         assert_eq!(view.get(a.0), Some(a.1));
         assert_eq!(view.get(b.0), Some(b.1));
         assert_eq!(view.get(missing), None);
-        let Ok(record) = build_lang_items(KRATE, &[], heap().alloc()) else { panic!("build empty language items") };
+        let Ok(record) = build_lang_items(KRATE, &[]) else { panic!("build empty language items") };
         let empty = Aligned::copy_from(&record);
         let Ok(view) = LangItemsView::read(&empty) else { panic!("read empty language items") };
         assert_eq!(view.get(a.0), None);
@@ -352,7 +372,11 @@ mod tests {
         assert!(LangItemsView::read(&record(&[first, gap], b"abc")).is_err());
         let overlap = LangEntry { name_len: 2, ..first };
         assert!(LangItemsView::read(&record(&[overlap, second], b"ab")).is_err());
-        for entry in [gap, LangEntry { name_at: u32::MAX, ..second }, LangEntry { name_len: u32::MAX, ..second }] {
+        for entry in [
+            gap,
+            LangEntry { name_at: u32::MAX, ..second },
+            LangEntry { name_len: u32::MAX, ..second },
+        ] {
             assert!(LangItemsView::read(&record(&[first, entry], b"ab")).is_err());
         }
     }

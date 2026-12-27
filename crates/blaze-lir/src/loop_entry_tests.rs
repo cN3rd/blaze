@@ -7,10 +7,9 @@
 //! it), never by a run of another compiler (LANE-RULES rule 9). Words are the convention's
 //! (loop_entry.rs "The convention"): integers zero-extended, an `f64` by its bits.
 
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
 use crate::{
-    tests::must_ok_msg,
     Block, Func, Op, Ty,
     builder::{Builder, Full, Param, Variadic},
     eval::{Val, run_in},
@@ -18,13 +17,14 @@ use crate::{
     func::{BlockKind, Conv},
     loop_entry::{LiveKey, LoopEntryError, Plant, entry_variant, entry_variant_planted},
     print,
+    tests::must_ok_msg,
 };
 
 const FUEL: u64 = 1_000_000;
 
 /// A built function, the header to enter, and its loop map's keys (sorted).
 struct Case {
-    func: Func<TestHeap>,
+    func: Func<alloc::alloc::Global>,
     header: Block,
     keys: alloc::vec::Vec<LiveKey>,
 }
@@ -40,7 +40,7 @@ struct Case {
 ///
 /// Live at block1: `n`, `i`, `s`. After `k` iterations: `i = k`, `s = k(k-1)/2`.
 fn sum_loop() -> Case {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -83,10 +83,11 @@ fn sum_loop() -> Case {
 /// DEMOTES it (loop_entry.rs), and a variant that does not store its new value
 /// ([`Plant::NoSpill`]) keeps the entry's bound for every later outer iteration.
 fn nested_loops() -> Case {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
-    let [entry, outer, pre, inner, body, latch, exit] = [(); 7].map(|_| b.create_block(BlockKind::Normal));
+    let [entry, outer, pre, inner, body, latch, exit] =
+        [(); 7].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
     let n = b.param(Ty::I64);
     let z = b.iconst(Ty::I64, 0);
@@ -117,7 +118,14 @@ fn nested_loops() -> Case {
     b.begin(exit);
     b.ret(&[acc]);
     let func = must_ok_msg(b.finish(), "nested builds");
-    let mut keys = vec![LiveKey(n.0), LiveKey(z.0), LiveKey(i.0), LiveKey(bound.0), LiveKey(j.0), LiveKey(a.0)];
+    let mut keys = vec![
+        LiveKey(n.0),
+        LiveKey(z.0),
+        LiveKey(i.0),
+        LiveKey(bound.0),
+        LiveKey(j.0),
+        LiveKey(a.0),
+    ];
     keys.sort();
     Case { func, header: inner, keys }
 }
@@ -135,7 +143,7 @@ fn nested_loops() -> Case {
 /// Live at block1: `n`, `i`, `x`. After `k` iterations: `i = k`, `x = 1.5 k` (exact in `f64`
 /// for the grid's `k`).
 fn float_loop() -> Case {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::F64)]);
     b.set_signature(sig);
     let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -165,11 +173,28 @@ fn float_loop() -> Case {
 
 /// Runs `case`'s function on `n` and its variant (made with `plant`) on the words `words`
 /// (by key); whether the two outcomes are equal, with both printed when they are not.
-fn agrees(case: &Case, plant: Plant, args: &[Val], words: &[Val]) -> Result<(), alloc::string::String> {
-    let whole = must_ok_msg(run_in(case.func.view(), args, FUEL, TestHeap), "the function runs");
-    let variant =
-        must_ok_msg(entry_variant_planted(case.func.view(), case.header, &case.keys, plant, TestHeap), "the variant is made");
-    let entered = must_ok_msg(run_in(variant.view(), words, FUEL, TestHeap), "the variant runs");
+fn agrees(
+    case: &Case,
+    plant: Plant,
+    args: &[Val],
+    words: &[Val],
+) -> Result<(), alloc::string::String> {
+    let whole = must_ok_msg(
+        run_in(case.func.view(), args, FUEL, alloc::alloc::Global),
+        "the function runs",
+    );
+    let variant = must_ok_msg(
+        entry_variant_planted(
+            case.func.view(),
+            case.header,
+            &case.keys,
+            plant,
+            alloc::alloc::Global,
+        ),
+        "the variant is made",
+    );
+    let entered =
+        must_ok_msg(run_in(variant.view(), words, FUEL, alloc::alloc::Global), "the variant runs");
     match whole == entered {
         true => Ok(()),
         false => Err(format!(
@@ -189,7 +214,14 @@ fn sum_words(n: u64, k: u64) -> [Val; 3] {
 fn nested_words(n: u64, i: u64, j: u64) -> [Val; 6] {
     let before: u64 = (0..i).map(|it| it * (it + 1) / 2).sum();
     let a = before + j * j.saturating_sub(1) / 2;
-    [Val::Int(n.into()), Val::Int(0), Val::Int(i.into()), Val::Int((i + 1).into()), Val::Int(j.into()), Val::Int(a.into())]
+    [
+        Val::Int(n.into()),
+        Val::Int(0),
+        Val::Int(i.into()),
+        Val::Int((i + 1).into()),
+        Val::Int(j.into()),
+        Val::Int(a.into()),
+    ]
 }
 
 /// Every `n < 12` and every header state of the run: the variant returns the function's
@@ -203,10 +235,12 @@ fn the_variant_entered_at_any_iteration_returns_the_whole_functions_answer() {
         let n = u64::from(limit);
         for step in 0..=limit {
             let k = u64::from(step);
-            agrees(&sum, Plant::None, &[Val::Int(n.into())], &sum_words(n, k)).unwrap_or_else(|e| panic!("sum: {e}"));
+            agrees(&sum, Plant::None, &[Val::Int(n.into())], &sum_words(n, k))
+                .unwrap_or_else(|e| panic!("sum: {e}"));
             let x = 1.5f64 * f64::from(step);
             let words = [Val::Int(n.into()), Val::Int(k.into()), Val::Int(x.to_bits().into())];
-            agrees(&float, Plant::None, &[Val::Int(n.into())], &words).unwrap_or_else(|e| panic!("float: {e}"));
+            agrees(&float, Plant::None, &[Val::Int(n.into())], &words)
+                .unwrap_or_else(|e| panic!("float: {e}"));
         }
         for i in 0..n {
             for j in 0..=i + 1 {
@@ -225,11 +259,20 @@ fn the_variant_entered_at_any_iteration_returns_the_whole_functions_answer() {
 fn a_planted_variant_is_caught() {
     let nested = nested_loops();
     let caught = (0u64..8).any(|n| {
-        (0..n).any(|i| (0..=i + 1).any(|j| agrees(&nested, Plant::NoSpill, &[Val::Int(n.into())], &nested_words(n, i, j)).is_err()))
+        (0..n).any(|i| {
+            (0..=i + 1).any(|j| {
+                agrees(&nested, Plant::NoSpill, &[Val::Int(n.into())], &nested_words(n, i, j))
+                    .is_err()
+            })
+        })
     });
     assert!(caught, "a variant that does not store `bound` again agreed on every state");
     let sum = sum_loop();
-    let caught = (1u64..8).any(|n| (0..n).any(|k| agrees(&sum, Plant::RowsRotated, &[Val::Int(n.into())], &sum_words(n, k)).is_err()));
+    let caught = (1u64..8).any(|n| {
+        (0..n).any(|k| {
+            agrees(&sum, Plant::RowsRotated, &[Val::Int(n.into())], &sum_words(n, k)).is_err()
+        })
+    });
     assert!(caught, "a variant taking its words a key late agreed on every state");
     println!("loop entry: NoSpill and RowsRotated caught");
 }
@@ -241,10 +284,12 @@ fn a_value_missing_from_the_loop_map_is_refused() {
     let sum = sum_loop();
     let n = sum.keys[0];
     let without: alloc::vec::Vec<LiveKey> = sum.keys[1..].to_vec();
-    let refused = entry_variant(sum.func.view(), sum.header, &without, TestHeap).map(|_| ());
+    let refused =
+        entry_variant(sum.func.view(), sum.header, &without, alloc::alloc::Global).map(|_| ());
     assert_eq!(refused, Err(LoopEntryError::NotInMap { value: n.0 }));
     let unsorted = [sum.keys[1], sum.keys[0], sum.keys[2]];
-    let refused = entry_variant(sum.func.view(), sum.header, &unsorted, TestHeap).map(|_| ());
+    let refused =
+        entry_variant(sum.func.view(), sum.header, &unsorted, alloc::alloc::Global).map(|_| ());
     assert_eq!(refused, Err(LoopEntryError::Unsorted { key: sum.keys[0].0 }));
     println!("loop entry: a missing value and an unsorted map refused");
 }

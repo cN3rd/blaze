@@ -22,15 +22,15 @@
 use core::alloc::Allocator;
 use core::cmp::Reverse;
 
-use blaze_own::Alloc;
-use blaze_own::cap;
+use alloc::alloc::Global;
 
 use super::{
+    at_u16, at_u32,
     dce::{NONE, for_each_use},
-    at_u16, at_u32, to_idx, to_u32,
+    to_idx, to_u32,
 };
-use crate::{Block, Op, Ty, View, cfg::CfgAnalysis, ty::Form};
 use crate::coroutine::{CoroutineError, try_filled, try_scratch_vec};
+use crate::{Block, Op, Ty, View, cfg::CfgAnalysis, ty::Form};
 
 /// Telemetry from [`pack_coroutine_frame_colored`].
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -51,14 +51,14 @@ pub struct CoroFrameSlot {
 }
 
 /// Graph-colored coroutine frame layout produced by [`pack_coroutine_frame_colored`].
-pub struct CoroFramePlan<'a> {
-    slots: crate::GuardedVec<'a, CoroFrameSlot>,
+pub struct CoroFramePlan {
+    slots: crate::GuardedVec<CoroFrameSlot>,
     pub total_bytes: u32,
     pub total_align: u32,
     pub stats: CoroFrameStats,
 }
 
-impl CoroFramePlan<'_> {
+impl CoroFramePlan {
     /// Slots sorted by byte offset, then instruction number.
     pub fn slots(&self) -> &[CoroFrameSlot] {
         self.slots.as_slice()
@@ -136,11 +136,7 @@ fn def_block_of(view: &View<'_>, block_of: &[u32], v: usize) -> u32 {
     let op = view.op(v);
     if matches!(op, Op::Invoke | Op::InvokeIndirect | Op::AsmBr) {
         let at = to_idx(at_u32(view.data, v));
-        if op == Op::AsmBr {
-            at_u32(view.extra, at + 1)
-        } else {
-            at_u32(view.extra, at + 2)
-        }
+        if op == Op::AsmBr { at_u32(view.extra, at + 1) } else { at_u32(view.extra, at + 2) }
     } else {
         at_u32(block_of, v)
     }
@@ -158,8 +154,8 @@ fn def_block_of(view: &View<'_>, block_of: &[u32], v: usize) -> u32 {
 fn suspend_depths<'a, A: Allocator + Copy>(
     view: &View<'_>,
     dom: &CfgAnalysis<A>,
-    wave_alloc: blaze_own::Alloc<'a>,
-) -> Result<crate::GuardedVec<'a, u32>, CoroutineError> {
+    wave_alloc: alloc::alloc::Global,
+) -> Result<crate::GuardedVec<u32>, CoroutineError> {
     let mut depth = try_filled(dom.blocks, 0u32, wave_alloc)?;
     let mut heads = try_filled(dom.blocks, NONE, wave_alloc)?;
     let mut next = try_filled(dom.blocks, NONE, wave_alloc)?;
@@ -240,14 +236,14 @@ fn set_conflict(conflicts: &mut [u64], rw: usize, a: usize, b: usize) {
 )]
 fn color_saved_values<'a>(
     view: &View<'_>,
-    dom: &CfgAnalysis<Alloc<'a>>,
+    dom: &CfgAnalysis<alloc::alloc::Global>,
     block_of: &[u32],
     saved_insts: &[u32],
     prefix_bytes: u32,
     prefix_align: u32,
     can_sync_complete: bool,
-    wave_alloc: Alloc<'a>,
-) -> Result<CoroFramePlan<'a>, CoroutineError> {
+    wave_alloc: alloc::alloc::Global,
+) -> Result<CoroFramePlan, CoroutineError> {
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -277,10 +273,13 @@ fn color_saved_values<'a>(
     let n = unique_saved.len();
     if n == 0 {
         let Ok(total) = u32::try_from(align_up(u64::from(prefix_bytes), base_align)) else {
-            return Err(CoroutineError::FramePacking { inst: 0, what: "coroutine frame size overflows u32" });
+            return Err(CoroutineError::FramePacking {
+                inst: 0,
+                what: "coroutine frame size overflows u32",
+            });
         };
         return Ok(CoroFramePlan {
-            slots: crate::guard_vec(cap::Vec::new(), wave_alloc),
+            slots: crate::guard_vec(alloc::vec::Vec::new(), wave_alloc),
             total_bytes: total,
             total_align: base_align,
             stats: CoroFrameStats {
@@ -310,7 +309,8 @@ fn color_saved_values<'a>(
     }
 
     // Group saved value ordinals by defining block in a flat CSR.
-    let mut def_off = try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32, wave_alloc)?;
+    let mut def_off =
+        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32, wave_alloc)?;
     for (ord, &db) in def_blks.iter().enumerate() {
         let dbi = to_idx(db);
         let Some(count) = dbi.checked_add(1).and_then(|index| def_off.get_mut(index)) else {
@@ -348,10 +348,13 @@ fn color_saved_values<'a>(
         naive_at = start + u64::from(size);
     }
     let Ok(naive_bytes) = u32::try_from(align_up(naive_at, total_align)) else {
-        return Err(CoroutineError::FramePacking { inst: 0, what: "naive coroutine frame size overflows u32" });
+        return Err(CoroutineError::FramePacking {
+            inst: 0,
+            what: "naive coroutine frame size overflows u32",
+        });
     };
 
-    let finish = |offsets: &[u32], total_bytes: u32| -> Result<CoroFramePlan<'a>, CoroutineError> {
+    let finish = |offsets: &[u32], total_bytes: u32| -> Result<CoroFramePlan, CoroutineError> {
         let mut slots = try_scratch_vec(n, wave_alloc)?;
         for i in 0..n {
             let (size, align) = at_pair(&sizes, i);
@@ -431,7 +434,7 @@ fn color_saved_values<'a>(
 
     // 2. Same-block def-before-first-use conflicts and non-defining use-block collection.
     let mut seen_blk = try_filled(n, NONE, wave_alloc)?;
-    let mut use_pairs = crate::guard_vec(cap::Vec::new(), wave_alloc);
+    let mut use_pairs = crate::guard_vec(alloc::vec::Vec::new(), wave_alloc);
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         if !dom.is_reachable(b_u32) {
@@ -439,7 +442,7 @@ fn color_saved_values<'a>(
         }
         let defs_start = to_idx(at_u32(&def_off, b));
         let defs_end = to_idx(at_u32(&def_off, b + 1));
-        let mut collected = Ok(());
+        let mut collected = None;
         for inst in view.block(Block(b_u32)) {
             for_each_use(view, inst, |used_v| {
                 let ord_u32 = at_u32_or(&saved_ord, to_idx(used_v), NONE);
@@ -454,8 +457,10 @@ fn color_saved_values<'a>(
                     return;
                 }
                 set_at(&mut seen_blk, ord, b_u32);
-                if collected.is_ok() {
-                    collected = use_pairs.try_push((ord_u32, b_u32)).map_err(|e| CoroutineError::Allocation(e.why));
+                if collected.is_none() {
+                    if let Err(error) = use_pairs.try_push((ord_u32, b_u32)) {
+                        collected = Some(CoroutineError::Allocation(error));
+                    }
                 }
 
                 for di in defs_start..defs_end {
@@ -466,7 +471,9 @@ fn color_saved_values<'a>(
                     }
                 }
             });
-            collected?;
+            if let Some(error) = collected.take() {
+                return Err(error);
+            }
         }
     }
 
@@ -557,7 +564,10 @@ fn color_saved_values<'a>(
     }
 
     let Ok(total_bytes) = u32::try_from(align_up(colored_end, total_align)) else {
-        return Err(CoroutineError::FramePacking { inst: 0, what: "colored coroutine frame size overflows u32" });
+        return Err(CoroutineError::FramePacking {
+            inst: 0,
+            what: "colored coroutine frame size overflows u32",
+        });
     };
 
     finish(&offsets, total_bytes)
@@ -565,12 +575,15 @@ fn color_saved_values<'a>(
 
 fn frame_cfg<'a>(
     view: &View<'_>,
-    wave_alloc: Alloc<'a>,
-) -> Result<(CfgAnalysis<Alloc<'a>>, crate::GuardedVec<'a, u32>), CoroutineError> {
+    wave_alloc: alloc::alloc::Global,
+) -> Result<(CfgAnalysis<alloc::alloc::Global>, crate::GuardedVec<u32>), CoroutineError> {
     let dom = CfgAnalysis::build(view, wave_alloc);
     // An incomplete graph would hide uses and let interfering spills share a slot.
     if !dom.dom_settled {
-        return Err(CoroutineError::FramePacking { inst: 0, what: "incomplete coroutine control flow" });
+        return Err(CoroutineError::FramePacking {
+            inst: 0,
+            what: "incomplete coroutine control flow",
+        });
     }
     let mut block_of = try_filled(view.len(), NONE, wave_alloc)?;
     for b in 0..view.blocks() {
@@ -593,8 +606,8 @@ pub(crate) fn pack_coroutine_frame_colored_for<'a>(
     saved_insts: &[u32],
     prefix_bytes: u32,
     prefix_align: u32,
-    wave_alloc: Alloc<'a>,
-) -> Result<CoroFramePlan<'a>, CoroutineError> {
+    wave_alloc: alloc::alloc::Global,
+) -> Result<CoroFramePlan, CoroutineError> {
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -604,10 +617,13 @@ pub(crate) fn pack_coroutine_frame_colored_for<'a>(
     let base_align = prefix_align.max(1);
     if saved_insts.is_empty() {
         let Ok(total) = u32::try_from(align_up(u64::from(prefix_bytes), base_align)) else {
-            return Err(CoroutineError::FramePacking { inst: 0, what: "coroutine frame size overflows u32" });
+            return Err(CoroutineError::FramePacking {
+                inst: 0,
+                what: "coroutine frame size overflows u32",
+            });
         };
         return Ok(CoroFramePlan {
-            slots: crate::guard_vec(cap::Vec::new(), wave_alloc),
+            slots: crate::guard_vec(alloc::vec::Vec::new(), wave_alloc),
             total_bytes: total,
             total_align: base_align,
             stats: CoroFrameStats {
@@ -639,8 +655,8 @@ pub fn pack_coroutine_frame_colored<'a>(
     view: View<'_>,
     prefix_bytes: u32,
     prefix_align: u32,
-    wave_alloc: Alloc<'a>,
-) -> Result<CoroFramePlan<'a>, CoroutineError> {
+    wave_alloc: alloc::alloc::Global,
+) -> Result<CoroFramePlan, CoroutineError> {
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -705,10 +721,10 @@ pub fn pack_coroutine_frame_colored<'a>(
     }
 
     // 3. Number saved values deterministically in ascending instruction order and color.
-    let mut saved_insts = crate::guard_vec(cap::Vec::new(), wave_alloc);
+    let mut saved_insts = crate::guard_vec(alloc::vec::Vec::new(), wave_alloc);
     for (v, &keep) in is_saved.iter().enumerate() {
         if keep {
-            saved_insts.try_push(to_u32(v)).map_err(|e| CoroutineError::Allocation(e.why))?;
+            saved_insts.try_push(to_u32(v)).map_err(|e| CoroutineError::Allocation(e))?;
         }
     }
 
@@ -726,19 +742,18 @@ pub fn pack_coroutine_frame_colored<'a>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
 
     use super::{CoroutineError, Op, Ty, View, pack_coroutine_frame_colored};
     use crate::{
-        tests::{must_ok, must_some},
         BlockKind, Flags, IntCond,
         builder::{Builder, Full, Param, Variadic},
         func::Conv,
+        tests::{must_ok, must_some},
     };
 
     #[test]
     fn frame_rejects_missing_blocks_bad_suspend_edges_and_bad_uses() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, resume, cancel] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -750,7 +765,7 @@ mod tests {
         b.begin(cancel);
         b.cancelled();
         let mut body = must_ok(b.finish_checked());
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         assert!(pack_coroutine_frame_colored(body.view(), 0, 1, alloc).is_ok());
         let missing = View { block_starts: &[], block_kinds: &[], ..body.view() };
         assert!(matches!(
@@ -781,7 +796,7 @@ mod tests {
         //      phase 2: v2 = v1 + 3; suspend 2 -> phase 3
         //      phase 3: v3 = v2 + 4; suspend 3 -> done
         //      done:    return v3
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -822,10 +837,22 @@ mod tests {
 
         let seq_coro = must_ok(b.finish_checked());
 
-        let plan = must_ok(pack_coroutine_frame_colored(seq_coro.view(), 16, 8, blaze_own::testing::heap().alloc()));
-        assert_eq!(plan.stats.saved_values, 4, "all 4 phase locals cross their respective suspends");
-        assert_eq!(plan.stats.naive_bytes, 16 + 4 * 8, "naive layout allocates 4 distinct 8-byte slots");
-        assert_eq!(plan.stats.colored_bytes, 16 + 8, "colored layout must pack all 4 phases into ONE 8-byte slot");
+        let plan =
+            must_ok(pack_coroutine_frame_colored(seq_coro.view(), 16, 8, alloc::alloc::Global));
+        assert_eq!(
+            plan.stats.saved_values, 4,
+            "all 4 phase locals cross their respective suspends"
+        );
+        assert_eq!(
+            plan.stats.naive_bytes,
+            16 + 4 * 8,
+            "naive layout allocates 4 distinct 8-byte slots"
+        );
+        assert_eq!(
+            plan.stats.colored_bytes,
+            16 + 8,
+            "colored layout must pack all 4 phases into ONE 8-byte slot"
+        );
         assert!(plan.stats.colored_bytes < plan.stats.naive_bytes);
         assert_eq!(plan.total_bytes, 24);
         assert_eq!(plan.total_align, 8);
@@ -833,13 +860,16 @@ mod tests {
         // Every one of the 4 non-overlapping phase locals shares exact offset 16!
         assert_eq!(plan.slots().len(), 4);
         for slot in plan.slots() {
-            assert_eq!(slot.offset, 16, "non-interfering await locals must share the same frame offset");
+            assert_eq!(
+                slot.offset, 16,
+                "non-interfering await locals must share the same frame offset"
+            );
             assert_eq!(slot.size, 8);
             assert_eq!(slot.align, 8);
         }
 
         // 2. Sync-capable coroutine: fast path returns directly without visiting `Op::Suspend`.
-        let mut sb = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut sb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let ssig = sb.sig(
             Conv::C,
             Variadic::No,
@@ -873,7 +903,8 @@ mod tests {
         sb.cancelled();
 
         let sync_coro = must_ok(sb.finish_checked());
-        let sync_plan = must_ok(pack_coroutine_frame_colored(sync_coro.view(), 0, 8, blaze_own::testing::heap().alloc()));
+        let sync_plan =
+            must_ok(pack_coroutine_frame_colored(sync_coro.view(), 0, 8, alloc::alloc::Global));
         assert!(sync_plan.stats.can_sync_complete, "fast path reaches Return with zero suspends");
         assert_eq!(sync_plan.stats.saved_values, 1);
         assert_eq!(sync_plan.stats.colored_bytes, 8);
@@ -884,7 +915,7 @@ mod tests {
         // Case 1: `v0` and `v1` are BOTH defined in entry before branching to disjoint suspends.
         // Even though no single suspend has both live, `entry` spills `v1` right after `v0` before
         // the branch, so `v0` and `v1` MUST NOT alias the same offset.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -916,11 +947,13 @@ mod tests {
         b.cancelled();
         let branch_coro = must_ok(b.finish_checked());
 
-        let plan = must_ok(pack_coroutine_frame_colored(branch_coro.view(), 16, 8, blaze_own::testing::heap().alloc()));
+        let plan =
+            must_ok(pack_coroutine_frame_colored(branch_coro.view(), 16, 8, alloc::alloc::Global));
         assert_eq!(plan.stats.saved_values, 2);
         assert_eq!(plan.slots().len(), 2);
         assert_ne!(
-            plan.slots()[0].offset, plan.slots()[1].offset,
+            plan.slots()[0].offset,
+            plan.slots()[1].offset,
             "values spilled in the same entry block before disjoint suspend arms must not alias"
         );
         assert_eq!(plan.total_bytes, 32);
@@ -928,7 +961,7 @@ mod tests {
         // Case 2: `v0` is live across suspend 0; in resume 0, `v1` is defined BEFORE `v0`'s first
         // use in resume 0 and lives across suspend 1. Because `spill(v1)` executes before
         // `fetch(v0)`, `v0` and `v1` MUST NOT alias the same offset.
-        let mut b2 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig2 = b2.sig(
             Conv::C,
             Variadic::No,
@@ -955,11 +988,17 @@ mod tests {
         b2.cancelled();
         let def_before_use = must_ok(b2.finish_checked());
 
-        let plan2 = must_ok(pack_coroutine_frame_colored(def_before_use.view(), 16, 8, blaze_own::testing::heap().alloc()));
+        let plan2 = must_ok(pack_coroutine_frame_colored(
+            def_before_use.view(),
+            16,
+            8,
+            alloc::alloc::Global,
+        ));
         assert_eq!(plan2.stats.saved_values, 2);
         assert_eq!(plan2.slots().len(), 2);
         assert_ne!(
-            plan2.slots()[0].offset, plan2.slots()[1].offset,
+            plan2.slots()[0].offset,
+            plan2.slots()[1].offset,
             "v1 spilled before v0's first reload in r0 must not alias v0"
         );
         assert_eq!(plan2.total_bytes, 32);

@@ -18,7 +18,8 @@ mod tests;
 
 /// The link names the evaluator runs as no effect: blaze-build `Target::link_name` of each of
 /// `ALL`.
-pub(super) const NO_EFFECT: [&[u8]; 4] = [b"llvm.aarch64.isb", b"llvm.aarch64.dmb", b"llvm.aarch64.dsb", b"llvm.aarch64.hint"];
+pub(super) const NO_EFFECT: [&[u8]; 4] =
+    [b"llvm.aarch64.isb", b"llvm.aarch64.dmb", b"llvm.aarch64.dsb", b"llvm.aarch64.hint"];
 
 /// Reflected IEEE 802.3 CRC-32 polynomial (`crc32b`/`crc32x`).
 const CRC32_IEEE_POLY: u32 = 0xEDB8_8320;
@@ -38,11 +39,14 @@ fn crc32_step(mut acc: u32, data: u64, bits: u32, poly: u32) -> u32 {
     acc
 }
 
-impl<A: Allocator + Clone> Run<'_, '_, A> {
+impl<A: Allocator + Clone> Run<'_, A> {
     /// Target intrinsic `inst`: one of [`NO_EFFECT`] does nothing and gives no value;
     /// AArch64 `FEAT_CRC32` intrinsics (`blaze.a64.crc32{,c}{b,x}`) execute exact ARM ARM
     /// reflected CRC-32 semantics; any other name is refused.
-    pub(super) fn target_intrinsic(&mut self, inst: usize) -> Result<Result<Option<Val>, Outcome<A>>, EvalError> {
+    pub(super) fn target_intrinsic(
+        &mut self,
+        inst: usize,
+    ) -> Result<Result<Option<Val>, Outcome<A>>, EvalError> {
         let mut o = self.view.operands(inst);
         let name = self.view.intrinsic_name(o.intrinsic());
         if NO_EFFECT.contains(&name) {
@@ -59,10 +63,18 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             b"blaze.a64.crc32h" | b"llvm.aarch64.crc32h" => Some((16u32, 32u32, CRC32_IEEE_POLY)),
             b"blaze.a64.crc32w" | b"llvm.aarch64.crc32w" => Some((32u32, 32u32, CRC32_IEEE_POLY)),
             b"blaze.a64.crc32x" | b"llvm.aarch64.crc32x" => Some((64u32, 32u32, CRC32_IEEE_POLY)),
-            b"blaze.a64.crc32cb" | b"llvm.aarch64.crc32cb" | b"llvm.x86.sse42.crc32.32.8" => Some((8u32, 32u32, CRC32_CASTAGNOLI_POLY)),
-            b"blaze.a64.crc32ch" | b"llvm.aarch64.crc32ch" | b"llvm.x86.sse42.crc32.32.16" => Some((16u32, 32u32, CRC32_CASTAGNOLI_POLY)),
-            b"blaze.a64.crc32cw" | b"llvm.aarch64.crc32cw" | b"llvm.x86.sse42.crc32.32.32" => Some((32u32, 32u32, CRC32_CASTAGNOLI_POLY)),
-            b"blaze.a64.crc32cx" | b"llvm.aarch64.crc32cx" => Some((64u32, 32u32, CRC32_CASTAGNOLI_POLY)),
+            b"blaze.a64.crc32cb" | b"llvm.aarch64.crc32cb" | b"llvm.x86.sse42.crc32.32.8" => {
+                Some((8u32, 32u32, CRC32_CASTAGNOLI_POLY))
+            }
+            b"blaze.a64.crc32ch" | b"llvm.aarch64.crc32ch" | b"llvm.x86.sse42.crc32.32.16" => {
+                Some((16u32, 32u32, CRC32_CASTAGNOLI_POLY))
+            }
+            b"blaze.a64.crc32cw" | b"llvm.aarch64.crc32cw" | b"llvm.x86.sse42.crc32.32.32" => {
+                Some((32u32, 32u32, CRC32_CASTAGNOLI_POLY))
+            }
+            b"blaze.a64.crc32cx" | b"llvm.aarch64.crc32cx" => {
+                Some((64u32, 32u32, CRC32_CASTAGNOLI_POLY))
+            }
             b"llvm.x86.sse42.crc32.64.64" => Some((64u32, 64u32, CRC32_CASTAGNOLI_POLY)),
             _ => None,
         };
@@ -117,7 +129,11 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             let (tbl, tbl_ty) = self.vec(inst, Op::TargetIntrinsic, tbl_v)?;
             let (mask, mask_ty) = self.vec(inst, Op::TargetIntrinsic, mask_v)?;
             let res_ty = self.result_ty(inst)?;
-            if tbl_ty.lanes() != 16 || tbl_ty.elem().bits(64) != 8 || mask_ty != tbl_ty || res_ty != tbl_ty {
+            if tbl_ty.lanes() != 16
+                || tbl_ty.elem().bits(64) != 8
+                || mask_ty != tbl_ty
+                || res_ty != tbl_ty
+            {
                 return Err(EvalError::Unsupported {
                     inst,
                     op: Op::TargetIntrinsic,
@@ -129,7 +145,8 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             let mut out = [0u8; 16];
             for (dest, m) in out.iter_mut().zip(mask_bytes) {
                 if m & 0x80 == 0 {
-                    *dest = *tbl_bytes.get(usize::from(m & 0x0f))
+                    *dest = *tbl_bytes
+                        .get(usize::from(m & 0x0f))
                         .ok_or_else(|| self.refuse(inst, "a shuffle lane outside the table"))?;
                 }
             }

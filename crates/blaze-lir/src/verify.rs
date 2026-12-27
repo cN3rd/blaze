@@ -23,21 +23,21 @@
 
 use core::{alloc::Allocator, fmt};
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
+use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use crate::{
-    GuardedVec, guard_vec,
+    GuardedVec,
     cfg::CfgAnalysis,
     flags::{Flags, Ordering},
     func::{
         AsmOperandKind, AsmPieceRec, Block, BlockKind, Conv, Ext, MemAttrsRec, NONE, ParamKind,
         PositionField, RefKind, SCOPE_IN, SigId, SigRec, SlotKind, Value, View,
     },
+    guard_vec,
     op::{
-        End, Field, GpuBuiltinKind, GpuDerivKind, Layout, Op, Operands, RayQueryKind, Res, SubgroupKind, TexSampleKind, Values,
-        WalkError, Word, gpu_barrier, walk,
+        End, Field, GpuBuiltinKind, GpuDerivKind, Layout, Op, Operands, RayQueryKind, Res,
+        SubgroupKind, TexSampleKind, Values, WalkError, Word, gpu_barrier, walk,
     },
     ty::{AddrSpace, Form, Scalar, Ty},
 };
@@ -185,7 +185,10 @@ impl<A: core::alloc::Allocator> VerifiedFunc<A> {
 
 /// Checks `view` all the way: [`structure`], then what it means, using `alloc` for scratch.
 /// The answer is the proof ([`Verified`]) every emitter takes.
-pub fn verify_in<A: Allocator>(view: View<'_>, alloc: A) -> core::result::Result<Verified<'_>, VerifyError> {
+pub fn verify_in<A: Allocator>(
+    view: View<'_>,
+    alloc: A,
+) -> core::result::Result<Verified<'_>, VerifyError> {
     structure(view)?;
     semantics(&view, &alloc)?;
     Ok(Verified { view })
@@ -225,8 +228,8 @@ pub fn structure(view: View<'_>) -> Result {
     structure_debug(&view)?;
     // Each instruction: its tag, its type, its operands, its attributes and location.
     let mut next_extra = 0usize;
-    for (at, ((((&byte, &raw_ty), &data), &attrs), &loc)) in view.ops.iter()
-        .zip(view.tys).zip(view.data).zip(view.attrs).zip(view.locs).enumerate()
+    for (at, ((((&byte, &raw_ty), &data), &attrs), &loc)) in
+        view.ops.iter().zip(view.tys).zip(view.data).zip(view.attrs).zip(view.locs).enumerate()
     {
         let Some(op) = Op::from_byte(byte) else {
             return Err(inst(&view, at, "a byte that names no operation"));
@@ -246,7 +249,11 @@ pub fn structure(view: View<'_>) -> Result {
         match info.layout {
             Layout::None => {
                 if data != 0 {
-                    return Err(inst(&view, at, "a `data` word where its operation has no operand"));
+                    return Err(inst(
+                        &view,
+                        at,
+                        "a `data` word where its operation has no operand",
+                    ));
                 }
             }
             Layout::Data(field) => {
@@ -255,11 +262,21 @@ pub fn structure(view: View<'_>) -> Result {
             }
             Layout::Extra(fields) => {
                 if crate::index(data) != next_extra {
-                    return Err(inst(&view, at, "operands that do not follow the instruction before's in `extra`"));
+                    return Err(inst(
+                        &view,
+                        at,
+                        "operands that do not follow the instruction before's in `extra`",
+                    ));
                 }
-                let words = view.extra.get(next_extra..).ok_or_else(|| inst(&view, at, "operands past the end of `extra`"))?;
-                let taken = walk(words, fields, ty, view.tys, &mut visit).map_err(|error| inst(&view, at, walk_rule(error)))?;
-                next_extra = next_extra.checked_add(taken).ok_or_else(|| inst(&view, at, "operand offset overflow"))?;
+                let words = view
+                    .extra
+                    .get(next_extra..)
+                    .ok_or_else(|| inst(&view, at, "operands past the end of `extra`"))?;
+                let taken = walk(words, fields, ty, view.tys, &mut visit)
+                    .map_err(|error| inst(&view, at, walk_rule(error)))?;
+                next_extra = next_extra
+                    .checked_add(taken)
+                    .ok_or_else(|| inst(&view, at, "operand offset overflow"))?;
             }
         }
         if !optional(attrs, view.mem_attrs.len()) {
@@ -284,9 +301,21 @@ fn inline_word(field: Field, data: u32) -> Word {
     match field {
         Field::Value => Word::Value(data),
         Field::Block => Word::Block(data),
-        Field::Imm | Field::Offset | Field::IntCond | Field::FloatCond | Field::Rmw
-        | Field::Ref | Field::Sig | Field::Slot | Field::Intrinsic | Field::Asm
-        | Field::Target | Field::Values | Field::Blocks | Field::Mask | Field::Const
+        Field::Imm
+        | Field::Offset
+        | Field::IntCond
+        | Field::FloatCond
+        | Field::Rmw
+        | Field::Ref
+        | Field::Sig
+        | Field::Slot
+        | Field::Intrinsic
+        | Field::Asm
+        | Field::Target
+        | Field::Values
+        | Field::Blocks
+        | Field::Mask
+        | Field::Const
         | Field::Cases => Word::Of(field, data),
     }
 }
@@ -297,13 +326,20 @@ fn check_ty(view: &View<'_>, ty: Ty) -> core::result::Result<(), &'static str> {
         return Err("a type of no known encoding");
     }
     match ty.compound_row() {
-        Some(row) if crate::index(row) >= view.compounds.len() => Err("a compound type past `compounds`"),
+        Some(row) if crate::index(row) >= view.compounds.len() => {
+            Err("a compound type past `compounds`")
+        }
         Some(_) | None => Ok(()),
     }
 }
 
 /// Whether one word of an operand names something that exists.
-fn index(view: &View<'_>, word: Word, values: usize, blocks: usize) -> core::result::Result<(), &'static str> {
+fn index(
+    view: &View<'_>,
+    word: Word,
+    values: usize,
+    blocks: usize,
+) -> core::result::Result<(), &'static str> {
     let ok = match word {
         Word::Value(value) => crate::index(value) < values,
         Word::Block(block) => crate::index(block) < blocks,
@@ -341,7 +377,11 @@ fn index(view: &View<'_>, word: Word, values: usize, blocks: usize) -> core::res
 fn structure_blocks(view: &View<'_>) -> Result {
     let n = view.ops.len();
     if view.block_starts.len() != view.block_kinds.len() {
-        return Err(row("block_kinds", view.block_kinds.len(), "a block column of another length than `block_starts`"));
+        return Err(row(
+            "block_kinds",
+            view.block_kinds.len(),
+            "a block column of another length than `block_starts`",
+        ));
     }
     if n == 0 || view.block_starts.is_empty() {
         return Err(func("no instructions or no blocks: a function has an entry block"));
@@ -355,7 +395,10 @@ fn structure_blocks(view: &View<'_>) -> Result {
             return Err(block(b, "a block that starts past the last instruction"));
         }
         if previous.is_some_and(|prev| start <= prev) {
-            return Err(block(b, "a block that does not start after the one before it: blocks are in layout order and none is empty"));
+            return Err(block(
+                b,
+                "a block that does not start after the one before it: blocks are in layout order and none is empty",
+            ));
         }
         previous = Some(start);
         if BlockKind::from_byte(kind).is_none() {
@@ -366,7 +409,9 @@ fn structure_blocks(view: &View<'_>) -> Result {
 }
 
 fn column_range<T>(column: &[T], first: u32, len: u32) -> Result<&[T]> {
-    column.get(crate::index(first)..).and_then(|tail| tail.get(..crate::index(len)))
+    column
+        .get(crate::index(first)..)
+        .and_then(|tail| tail.get(..crate::index(len)))
         .ok_or_else(|| func("a table range past its column"))
 }
 
@@ -390,7 +435,10 @@ fn structure_tables(view: &View<'_>) -> Result {
         }
     }
     for (r, rec) in view.sigs.iter().enumerate() {
-        if Conv::from_byte(rec.conv).is_none() || rec.bits & !SigRec::VARIADIC != 0 || rec.pad != [0; 2] {
+        if Conv::from_byte(rec.conv).is_none()
+            || rec.bits & !SigRec::VARIADIC != 0
+            || rec.pad != [0; 2]
+        {
             return Err(row("sigs", r, "a convention, bit or padding of no known meaning"));
         }
     }
@@ -408,10 +456,18 @@ fn structure_tables(view: &View<'_>) -> Result {
     }
     for (r, rec) in view.param_facts.iter().enumerate() {
         if !optional(rec.range, view.ranges.len()) || rec.pad != [0; 6] || rec.align >= 64 {
-            return Err(row("param_facts", r, "a range past `ranges`, padding or an alignment of no meaning"));
+            return Err(row(
+                "param_facts",
+                r,
+                "a range past `ranges`, padding or an alignment of no meaning",
+            ));
         }
         if *rec == crate::func::ParamFactsRec::default() {
-            return Err(row("param_facts", r, "facts that claim nothing, which are written as none"));
+            return Err(row(
+                "param_facts",
+                r,
+                "facts that claim nothing, which are written as none",
+            ));
         }
     }
     let mem_bits = MemAttrsRec::NAMED.iter().fold(0, |all, it| all | it.0);
@@ -423,7 +479,11 @@ fn structure_tables(view: &View<'_>) -> Result {
             return Err(row("mem_attrs", r, "an alignment past 2^63"));
         }
         if *rec == MemAttrsRec::default() {
-            return Err(row("mem_attrs", r, "attributes that claim nothing, which are written as none"));
+            return Err(row(
+                "mem_attrs",
+                r,
+                "attributes that claim nothing, which are written as none",
+            ));
         }
     }
     for (r, rec) in view.refs.iter().enumerate() {
@@ -432,7 +492,9 @@ fn structure_tables(view: &View<'_>) -> Result {
             Some(RefKind::Data) if crate::index(rec.place) >= view.datas.len() => {
                 return Err(row("refs", r, "data past `datas`"));
             }
-            Some(RefKind::Data | RefKind::Func | RefKind::Static | RefKind::Tls | RefKind::Vtable) => {}
+            Some(
+                RefKind::Data | RefKind::Func | RefKind::Static | RefKind::Tls | RefKind::Vtable,
+            ) => {}
         }
     }
     for (r, rec) in view.datas.iter().enumerate() {
@@ -451,11 +513,21 @@ fn structure_tables(view: &View<'_>) -> Result {
         let mut end = 0u64;
         for position in positions {
             let at = u64::from(position.offset);
-            if PositionField::from_word(position.field).is_none() || at + 4 > u64::from(rec.bytes_len) {
-                return Err(row("datas", r, "a source position of no known field, or past its data"));
+            if PositionField::from_word(position.field).is_none()
+                || at + 4 > u64::from(rec.bytes_len)
+            {
+                return Err(row(
+                    "datas",
+                    r,
+                    "a source position of no known field, or past its data",
+                ));
             }
             if at < end {
-                return Err(row("datas", r, "source positions not by ascending offset, or overlapping"));
+                return Err(row(
+                    "datas",
+                    r,
+                    "source positions not by ascending offset, or overlapping",
+                ));
             }
             end = at + 4;
         }
@@ -464,7 +536,8 @@ fn structure_tables(view: &View<'_>) -> Result {
         for reloc in relocs {
             let start = u64::from(reloc.offset);
             let i = positions.partition_point(|p| u64::from(p.offset) + 4 <= start);
-            if positions.get(i).is_some_and(|p| u64::from(p.offset) < start + u64::from(ptr_bytes)) {
+            if positions.get(i).is_some_and(|p| u64::from(p.offset) < start + u64::from(ptr_bytes))
+            {
                 return Err(row("datas", r, "a source position overlapping an address"));
             }
         }
@@ -488,7 +561,9 @@ fn structure_tables(view: &View<'_>) -> Result {
             return Err(row("asms", r, "an option of no known meaning"));
         }
         // A naked tail jump would leave a compiler-generated frame on the caller's stack.
-        if rec.options & crate::func::AsmRec::NAKED != 0 && view.head.attrs & crate::func::FnAttrs::NAKED == 0 {
+        if rec.options & crate::func::AsmRec::NAKED != 0
+            && view.head.attrs & crate::func::FnAttrs::NAKED == 0
+        {
             return Err(row("asms", r, "a `naked_asm!` block outside a naked function"));
         }
         if core::str::from_utf8(view.asm_str(rec.clobbers_first, rec.clobbers_len)).is_err() {
@@ -503,14 +578,23 @@ fn structure_tables(view: &View<'_>) -> Result {
                         return Err(row("asms", r, "template text that is not UTF-8"));
                     }
                     if piece.b == 0 || text_before {
-                        return Err(row("asms", r, "an empty text piece or two in a row, which are written as one"));
+                        return Err(row(
+                            "asms",
+                            r,
+                            "an empty text piece or two in a row, which are written as one",
+                        ));
                     }
                     text_before = true;
                 }
                 AsmPieceRec::OPERAND => {
-                    let modifier = char::from_u32(piece.b).filter(|it| piece.b == 0 || it.is_ascii_alphanumeric());
+                    let modifier = char::from_u32(piece.b)
+                        .filter(|it| piece.b == 0 || it.is_ascii_alphanumeric());
                     if piece.a >= rec.operands_len || modifier.is_none() {
-                        return Err(row("asms", r, "a template operand past its operands or a modifier that is not a letter or digit"));
+                        return Err(row(
+                            "asms",
+                            r,
+                            "a template operand past its operands or a modifier that is not a letter or digit",
+                        ));
                     }
                     text_before = false;
                 }
@@ -526,7 +610,11 @@ fn structure_tables(view: &View<'_>) -> Result {
                 || operand.class > 1
                 || operand.pad != [0; 2]
             {
-                return Err(row("asms", r, "an operand's register that is not UTF-8, or its class or padding of no meaning"));
+                return Err(row(
+                    "asms",
+                    r,
+                    "an operand's register that is not UTF-8, or its class or padding of no meaning",
+                ));
             }
             if matches!(kind, AsmOperandKind::Sym) && crate::index(operand.aux) >= view.refs.len() {
                 return Err(row("asms", r, "a `sym` operand naming no reference"));
@@ -542,7 +630,11 @@ fn structure_tables(view: &View<'_>) -> Result {
         };
         let sig = view.sig(SigId(id));
         if Conv::from_byte(sig.conv) == Some(Conv::BlazeResult) && !sig.is_blaze_result() {
-            return Err(row("sigs", r, "BlazeResult requires plain arguments and an optional GPR followed by i1 carry"));
+            return Err(row(
+                "sigs",
+                r,
+                "BlazeResult requires plain arguments and an optional GPR followed by i1 carry",
+            ));
         }
         let mut sret = false;
         for param in sig.params {
@@ -550,7 +642,11 @@ fn structure_tables(view: &View<'_>) -> Result {
                 Some(ParamKind::Value) => {}
                 Some(ParamKind::Sret | ParamKind::Byval) => {
                     if Ty(param.ty) != Ty::PTR {
-                        return Err(row("sigs", r, "a byval or sret parameter that is not a pointer"));
+                        return Err(row(
+                            "sigs",
+                            r,
+                            "a byval or sret parameter that is not a pointer",
+                        ));
                     }
                     if param.kind == ParamKind::Sret.to_byte() {
                         if sret {
@@ -585,7 +681,10 @@ fn tiles(ranges: impl Iterator<Item = (u32, u32)>, total: usize) -> bool {
 /// them: so one function has one encoding, and equal functions are equal bytes.
 fn canonical(view: &View<'_>) -> Result {
     let checks: [(&'static str, bool); 8] = [
-        ("compounds", tiles(view.compounds.iter().map(|it| (it.first, it.len)), view.compound_tys.len())),
+        (
+            "compounds",
+            tiles(view.compounds.iter().map(|it| (it.first, it.len)), view.compound_tys.len()),
+        ),
         (
             "sigs",
             tiles(
@@ -593,15 +692,52 @@ fn canonical(view: &View<'_>) -> Result {
                 view.sig_params.len(),
             ),
         ),
-        ("datas", tiles(view.datas.iter().map(|it| (it.bytes_first, it.bytes_len)), view.data_bytes.len())),
-        ("datas", tiles(view.datas.iter().map(|it| (it.relocs_first, it.relocs_len)), view.data_relocs.len())),
-        ("datas", tiles(view.datas.iter().map(|it| (it.positions_first, it.positions_len)), view.data_positions.len())),
-        ("intrinsics", tiles(view.intrinsics.iter().map(|it| (it.name_first, it.name_len)), view.names.len())),
-        ("asms", tiles(view.asms.iter().map(|it| (it.pieces_first, it.pieces_len)), view.asm_pieces.len())),
-        ("asms", tiles(view.asms.iter().map(|it| (it.operands_first, it.operands_len)), view.asm_operands.len())),
+        (
+            "datas",
+            tiles(
+                view.datas.iter().map(|it| (it.bytes_first, it.bytes_len)),
+                view.data_bytes.len(),
+            ),
+        ),
+        (
+            "datas",
+            tiles(
+                view.datas.iter().map(|it| (it.relocs_first, it.relocs_len)),
+                view.data_relocs.len(),
+            ),
+        ),
+        (
+            "datas",
+            tiles(
+                view.datas.iter().map(|it| (it.positions_first, it.positions_len)),
+                view.data_positions.len(),
+            ),
+        ),
+        (
+            "intrinsics",
+            tiles(view.intrinsics.iter().map(|it| (it.name_first, it.name_len)), view.names.len()),
+        ),
+        (
+            "asms",
+            tiles(
+                view.asms.iter().map(|it| (it.pieces_first, it.pieces_len)),
+                view.asm_pieces.len(),
+            ),
+        ),
+        (
+            "asms",
+            tiles(
+                view.asms.iter().map(|it| (it.operands_first, it.operands_len)),
+                view.asm_operands.len(),
+            ),
+        ),
     ];
     if let Some(&(table, _)) = checks.iter().find(|it| !it.1) {
-        return Err(row(table, 0, "rows that do not follow one another in their columns, in row order"));
+        return Err(row(
+            table,
+            0,
+            "rows that do not follow one another in their columns, in row order",
+        ));
     }
     // Only now are the pieces and operands safe to slice. Each block's text
     // contains its template, its operands' registers and then its clobbers.
@@ -614,9 +750,15 @@ fn canonical(view: &View<'_>) -> Result {
         let regs = column_range(view.asm_operands, rec.operands_first, rec.operands_len)?
             .iter()
             .map(|it| (it.reg_first, it.reg_len));
-        for (first, len) in pieces.chain(regs).chain(core::iter::once((rec.clobbers_first, rec.clobbers_len))) {
+        for (first, len) in
+            pieces.chain(regs).chain(core::iter::once((rec.clobbers_first, rec.clobbers_len)))
+        {
             if offset != u64::from(first) {
-                return Err(row("asms", 0, "asm text ranges that do not follow one another in row order"));
+                return Err(row(
+                    "asms",
+                    0,
+                    "asm text ranges that do not follow one another in row order",
+                ));
             }
             offset += u64::from(len);
         }
@@ -630,11 +772,18 @@ fn canonical(view: &View<'_>) -> Result {
 fn structure_debug(view: &View<'_>) -> Result {
     for (name, column) in [("span_scopes", view.span_scopes), ("span_inlined", view.span_inlined)] {
         if !column.is_empty() && column.len() != view.spans.len() {
-            return Err(row(name, column.len(), "a per-span column of another length than `spans`"));
+            return Err(row(
+                name,
+                column.len(),
+                "a per-span column of another length than `spans`",
+            ));
         }
     }
     for (r, &scope) in view.span_scopes.iter().enumerate() {
-        if scope.checked_sub(SCOPE_IN).is_some_and(|id| crate::index(id) >= view.scope_parents.len()) {
+        if scope
+            .checked_sub(SCOPE_IN)
+            .is_some_and(|id| crate::index(id) >= view.scope_parents.len())
+        {
             return Err(row("span_scopes", r, "a scope past `scope_parents`"));
         }
     }
@@ -658,7 +807,11 @@ fn structure_debug(view: &View<'_>) -> Result {
             || (rec.scope != NONE && crate::index(rec.scope) >= view.scope_parents.len())
             || rec.param > 1
         {
-            return Err(row("variables", r, "a slot or scope past its table, or a parameter flag of no meaning"));
+            return Err(row(
+                "variables",
+                r,
+                "a slot or scope past its table, or a parameter flag of no meaning",
+            ));
         }
     }
     Ok(())
@@ -765,8 +918,8 @@ fn block_id(b: usize) -> Result<u32> {
 }
 
 /// The block of each instruction, by layout.
-fn block_of<'a>(view: &View<'_>, scratch: Alloc<'a>) -> Result<GuardedVec<'a, u32>> {
-    let mut of = guard_vec({  Vec::from_iter(core::iter::repeat_n(0u32, view.len())) }, scratch);
+fn block_of<'a>(view: &View<'_>, scratch: alloc::alloc::Global) -> Result<GuardedVec<u32>> {
+    let mut of = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, view.len())) }, scratch);
     for b in 0..view.blocks() {
         let id = block_id(b)?;
         of.get_mut(view.block(Block(id))).ok_or_else(|| block(b, "invalid block range"))?.fill(id);
@@ -790,19 +943,33 @@ fn block_shapes(view: &View<'_>) -> Result {
             }
             let last = at + 1 == range.end;
             match (op.info().end, last) {
-                (End::Yes, false) => return Err(inst(view, at, "a terminator before its block's end")),
-                (End::No, true) => return Err(block(b, "a block whose last instruction is not a terminator")),
+                (End::Yes, false) => {
+                    return Err(inst(view, at, "a terminator before its block's end"));
+                }
+                (End::No, true) => {
+                    return Err(block(b, "a block whose last instruction is not a terminator"));
+                }
                 (End::Yes, true) | (End::No, false) => {}
             }
         }
-        if kind.is_landing() && (params.len() != 1 || view.tys.get(params.start) != Some(&Ty::PTR.0)) {
-            return Err(block(b, "a landing block whose parameters are not the one exception pointer"));
+        if kind.is_landing()
+            && (params.len() != 1 || view.tys.get(params.start) != Some(&Ty::PTR.0))
+        {
+            return Err(block(
+                b,
+                "a landing block whose parameters are not the one exception pointer",
+            ));
         }
         if b == 0 {
             if kind.is_landing() {
                 return Err(block(0, "an entry block that is a landing block"));
             }
-            let tys = view.tys.get(params).ok_or_else(|| block(b, "invalid parameter range"))?.iter().copied();
+            let tys = view
+                .tys
+                .get(params)
+                .ok_or_else(|| block(b, "invalid parameter range"))?
+                .iter()
+                .copied();
             if !tys.eq(own.params.iter().map(|it| it.ty)) {
                 return Err(block(0, "entry parameters that are not the signature's"));
             }
@@ -827,7 +994,10 @@ fn block_shapes(view: &View<'_>) -> Result {
                     if kind.is_landing() {
                         Some("a jump to a landing block, which only unwind edges reach")
                     } else if args.len() != params.len()
-                        || !args.iter().zip(params).all(|(arg, at)| Some(&view.ty(arg).0) == view.tys.get(at))
+                        || !args
+                            .iter()
+                            .zip(params)
+                            .all(|(arg, at)| Some(&view.ty(arg).0) == view.tys.get(at))
                     {
                         Some("arguments that are not their block's parameters")
                     } else {
@@ -836,11 +1006,13 @@ fn block_shapes(view: &View<'_>) -> Result {
                 }
                 EdgeKind::Normal => (kind.is_landing() || !params.is_empty())
                     .then_some("a return edge to a block with parameters or a landing block"),
-                EdgeKind::Unwind => (!kind.is_landing()).then_some("an unwind edge to a block that is not a landing block"),
+                EdgeKind::Unwind => (!kind.is_landing())
+                    .then_some("an unwind edge to a block that is not a landing block"),
                 EdgeKind::Label => (kind.is_landing() || !params.is_empty())
                     .then_some("a label to a block with parameters or a landing block"),
-                EdgeKind::Suspend => (kind.is_landing() || !params.is_empty())
-                    .then_some("a suspend whose resume or cancel block has parameters or is a landing block"),
+                EdgeKind::Suspend => (kind.is_landing() || !params.is_empty()).then_some(
+                    "a suspend whose resume or cancel block has parameters or is a landing block",
+                ),
             };
         });
         if let Some(rule) = bad {
@@ -857,8 +1029,8 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
     if !cfg.dom_settled {
         return Err(func("incomplete dominator analysis"));
     }
-    let arena = Erased::new(alloc);
-    let scratch = arena.handle();
+    let arena = alloc;
+    let scratch = alloc::alloc::Global;
     // A return edge defines a value at its destination. Include parallel edges
     // and unreachable predecessors too, unlike the deduplicated CFG.
     #[derive(Clone, Copy)]
@@ -867,7 +1039,10 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
         Ordinary,
         Return,
     }
-    let mut incoming = guard_vec({  Vec::from_iter(core::iter::repeat_n(Incoming::Empty, view.blocks())) }, scratch);
+    let mut incoming = guard_vec(
+        { Vec::from_iter(core::iter::repeat_n(Incoming::Empty, view.blocks())) },
+        scratch,
+    );
     for b in 0..view.blocks() {
         let b_u32 = block_id(b)?;
         let mut bad = None;
@@ -927,8 +1102,12 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
                 }
             }
             Layout::Extra(fields) => {
-                let words = view.extra.get(crate::index(data)..).ok_or_else(|| inst(view, at, "invalid operand offset"))?;
-                walk(words, fields, ty, view.tys, &mut visit).map_err(|error| inst(view, at, walk_rule(error)))?;
+                let words = view
+                    .extra
+                    .get(crate::index(data)..)
+                    .ok_or_else(|| inst(view, at, "invalid operand offset"))?;
+                walk(words, fields, ty, view.tys, &mut visit)
+                    .map_err(|error| inst(view, at, walk_rule(error)))?;
             }
         }
     }
@@ -938,7 +1117,11 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
     } else {
         for at in 0..view.len() {
             if view.op(at) == Op::GpuDiscard {
-                return Err(inst(view, at, "`gpu_discard` is only valid in `gpu_fragment` functions"));
+                return Err(inst(
+                    view,
+                    at,
+                    "`gpu_discard` is only valid in `gpu_fragment` functions",
+                ));
             }
         }
     }
@@ -967,9 +1150,10 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
     }
     let is_fragment = own_conv == Some(Conv::GpuFragment);
     let is_device_helper = own_conv == Some(Conv::GpuDevice);
-    let arena = Erased::new(alloc);
-    let scratch = arena.handle();
-    let mut val_level = guard_vec({  Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) }, scratch);
+    let arena = alloc;
+    let scratch = alloc::alloc::Global;
+    let mut val_level =
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) }, scratch);
     let mut required = guard_vec(Vec::new(), scratch);
     // Classify stage legality, result uniformity floors and convergence in one exhaustive pass.
     for (at, level) in val_level.iter_mut().enumerate() {
@@ -990,17 +1174,27 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 return Err(inst(view, at, "a host-only operation inside a GPU function"));
             }
             Op::GpuDiscard if !is_fragment => {
-                return Err(inst(view, at, "`gpu_discard` is only valid in `gpu_fragment` functions"));
+                return Err(inst(
+                    view,
+                    at,
+                    "`gpu_discard` is only valid in `gpu_fragment` functions",
+                ));
             }
             Op::GpuDeriv if !(is_fragment || is_device_helper) => {
-                return Err(inst(view, at, "`gpu_deriv` is only valid in `gpu_fragment` or `gpu_device` functions"));
+                return Err(inst(
+                    view,
+                    at,
+                    "`gpu_deriv` is only valid in `gpu_fragment` or `gpu_device` functions",
+                ));
             }
             Op::GpuDiscard => {}
-            Op::GpuDeriv => { required.push((at, SUBGROUP)) },
+            Op::GpuDeriv => required.push((at, SUBGROUP)),
             Op::GpuBarrier => {
                 let scope = *view.data.get(at).ok_or_else(|| func("missing barrier scope"))?;
                 let subgroup = (scope & gpu_barrier::SCOPE_MASK) == gpu_barrier::SCOPE_SUBGROUP;
-                { required.push((at, if subgroup { SUBGROUP } else { UNIFORM })) };
+                {
+                    required.push((at, if subgroup { SUBGROUP } else { UNIFORM }))
+                };
             }
             Op::TexSample => {
                 let mut o = view.operands(at);
@@ -1013,7 +1207,9 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                     ));
                 }
                 if implicit {
-                    { required.push((at, SUBGROUP)) };
+                    {
+                        required.push((at, SUBGROUP))
+                    };
                 }
             }
             Op::GpuBuiltin => {
@@ -1029,7 +1225,9 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 };
             }
             Op::SubgroupOp => {
-                { required.push((at, SUBGROUP)) };
+                {
+                    required.push((at, SUBGROUP))
+                };
                 let Some(kind) = SubgroupKind::from_word(view.operands(at).imm()) else {
                     return Err(inst(view, at, "a `subgroup_op` with an unknown kind"));
                 };
@@ -1051,7 +1249,8 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
             }
             Op::SlotAddr => {
                 let id = view.operands(at).slot();
-                let slot = view.slots.get(id.index()).ok_or_else(|| inst(view, at, "unknown slot"))?;
+                let slot =
+                    view.slots.get(id.index()).ok_or_else(|| inst(view, at, "unknown slot"))?;
                 if SlotKind::from_byte(slot.kind) != Some(SlotKind::WorkgroupShared) {
                     *level = VARYING;
                 }
@@ -1061,7 +1260,9 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 // nor a signature carries its attributes. Without a verified, freely movable
                 // PURE call, assume the helper could contain a workgroup barrier.
                 if !view.flags(at).contains(Flags::PURE) {
-                    { required.push((at, UNIFORM)) };
+                    {
+                        required.push((at, UNIFORM))
+                    };
                 }
                 if matches!(op, Op::Call | Op::CallIndirect) {
                     *level = VARYING;
@@ -1069,46 +1270,164 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
             }
             // Uniform operands do not imply uniform observations. Even identical atomic adds
             // to a shared counter can return a different old value in every lane.
-            Op::Uninit | Op::Load | Op::MaskedLoad | Op::Gather | Op::Memcmp
-            | Op::AtomicLoad | Op::AtomicRmw | Op::Cmpxchg
-            | Op::TargetIntrinsic | Op::Asm | Op::AsmBr | Op::RayQuery => *level = VARYING,
-            Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null | Op::Add
-            | Op::Sub | Op::Mul | Op::Neg | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem
-            | Op::And | Op::Or | Op::Xor | Op::Not | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl
-            | Op::Rotr | Op::Umulhi | Op::Smulhi | Op::UaddSat | Op::SaddSat | Op::UsubSat
-            | Op::SsubSat | Op::Umin | Op::Umax | Op::Smin | Op::Smax | Op::UaddOverflow
-            | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow | Op::UmulOverflow
-            | Op::SmulOverflow | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev
-            | Op::Icmp | Op::Fcmp | Op::Select | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext
-            | Op::Fptrunc | Op::FptoUi | Op::FptoSi | Op::UitoFp | Op::SitoFp | Op::Bitcast
-            | Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum
-            | Op::Fminimum | Op::Fmaximum | Op::Fcopysign | Op::Fneg | Op::Fabs | Op::Sqrt
-            | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma
-            | Op::Fmuladd | Op::Freeze | Op::Assume | Op::PtrAdd | Op::PtrAddr | Op::Expose
-            | Op::FromExposed | Op::PtrWithAddr | Op::FuncAddr | Op::DataAddr | Op::SlotLive
-            | Op::SlotDead | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset | Op::AtomicStore
-            | Op::Fence | Op::Splat | Op::Extract | Op::Insert | Op::Shuffle | Op::Swizzle
-            | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor
-            | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd
-            | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax | Op::Bitmask | Op::MaskedStore
-            | Op::Scatter | Op::Project | Op::Jump | Op::Br | Op::Switch | Op::Return
-            | Op::Unreachable | Op::Trap | Op::AddrSpaceCast => {}
+            Op::Uninit
+            | Op::Load
+            | Op::MaskedLoad
+            | Op::Gather
+            | Op::Memcmp
+            | Op::AtomicLoad
+            | Op::AtomicRmw
+            | Op::Cmpxchg
+            | Op::TargetIntrinsic
+            | Op::Asm
+            | Op::AsmBr
+            | Op::RayQuery => *level = VARYING,
+            Op::Iconst
+            | Op::IconstWide
+            | Op::Fconst
+            | Op::FconstWide
+            | Op::Vconst
+            | Op::Null
+            | Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Neg
+            | Op::Udiv
+            | Op::Sdiv
+            | Op::Urem
+            | Op::Srem
+            | Op::And
+            | Op::Or
+            | Op::Xor
+            | Op::Not
+            | Op::Shl
+            | Op::Lshr
+            | Op::Ashr
+            | Op::Rotl
+            | Op::Rotr
+            | Op::Umulhi
+            | Op::Smulhi
+            | Op::UaddSat
+            | Op::SaddSat
+            | Op::UsubSat
+            | Op::SsubSat
+            | Op::Umin
+            | Op::Umax
+            | Op::Smin
+            | Op::Smax
+            | Op::UaddOverflow
+            | Op::SaddOverflow
+            | Op::UsubOverflow
+            | Op::SsubOverflow
+            | Op::UmulOverflow
+            | Op::SmulOverflow
+            | Op::Clz
+            | Op::Ctz
+            | Op::Popcnt
+            | Op::Bswap
+            | Op::Bitrev
+            | Op::Icmp
+            | Op::Fcmp
+            | Op::Select
+            | Op::Zext
+            | Op::Sext
+            | Op::Trunc
+            | Op::Fpext
+            | Op::Fptrunc
+            | Op::FptoUi
+            | Op::FptoSi
+            | Op::UitoFp
+            | Op::SitoFp
+            | Op::Bitcast
+            | Op::Fadd
+            | Op::Fsub
+            | Op::Fmul
+            | Op::Fdiv
+            | Op::Frem
+            | Op::FminNum
+            | Op::FmaxNum
+            | Op::Fminimum
+            | Op::Fmaximum
+            | Op::Fcopysign
+            | Op::Fneg
+            | Op::Fabs
+            | Op::Sqrt
+            | Op::Floor
+            | Op::Ceil
+            | Op::Ftrunc
+            | Op::Nearest
+            | Op::Fround
+            | Op::Fma
+            | Op::Fmuladd
+            | Op::Freeze
+            | Op::Assume
+            | Op::PtrAdd
+            | Op::PtrAddr
+            | Op::Expose
+            | Op::FromExposed
+            | Op::PtrWithAddr
+            | Op::FuncAddr
+            | Op::DataAddr
+            | Op::SlotLive
+            | Op::SlotDead
+            | Op::Store
+            | Op::Memcpy
+            | Op::Memmove
+            | Op::Memset
+            | Op::AtomicStore
+            | Op::Fence
+            | Op::Splat
+            | Op::Extract
+            | Op::Insert
+            | Op::Shuffle
+            | Op::Swizzle
+            | Op::ReduceAdd
+            | Op::ReduceMul
+            | Op::ReduceAnd
+            | Op::ReduceOr
+            | Op::ReduceXor
+            | Op::ReduceUmin
+            | Op::ReduceUmax
+            | Op::ReduceSmin
+            | Op::ReduceSmax
+            | Op::ReduceFadd
+            | Op::ReduceFmul
+            | Op::ReduceFmin
+            | Op::ReduceFmax
+            | Op::Bitmask
+            | Op::MaskedStore
+            | Op::Scatter
+            | Op::Project
+            | Op::Jump
+            | Op::Br
+            | Op::Switch
+            | Op::Return
+            | Op::Unreachable
+            | Op::Trap
+            | Op::AddrSpaceCast => {}
         }
     }
     if skip_convergence_plant || required.is_empty() {
         return Ok(());
     }
-    let mut blk_level = guard_vec({  Vec::from_iter(core::iter::repeat_n(UNIFORM, view.blocks())) }, scratch);
+    let mut blk_level =
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.blocks())) }, scratch);
     verify_gpu_convergence(view, cfg, of, alloc, &mut val_level, &mut blk_level)?;
     for &(at, req) in required.iter() {
         let b = *of.get(at).ok_or_else(|| func("missing instruction block"))?;
-        if cfg.is_reachable(b) && *blk_level.get(crate::index(b)).ok_or_else(|| func("missing block level"))? > req {
+        if cfg.is_reachable(b)
+            && *blk_level.get(crate::index(b)).ok_or_else(|| func("missing block level"))? > req
+        {
             return Err(inst(view, at, "a convergent GPU operation inside divergent control flow"));
         }
         if cfg.is_reachable(b) && matches!(view.op(at), Op::CallIndirect | Op::TailCallIndirect) {
             let callee = view.operands(at).value();
             if *val_level.get(callee.index()).ok_or_else(|| func("missing callee level"))? > req {
-                return Err(inst(view, at, "a potentially convergent GPU call with a divergent callee"));
+                return Err(inst(
+                    view,
+                    at,
+                    "a potentially convergent GPU call with a divergent callee",
+                ));
             }
         }
     }
@@ -1141,14 +1460,17 @@ fn verify_gpu_convergence<A: Allocator>(
     val_level: &mut [u8],
     blk_level: &mut [u8],
 ) -> Result {
-    let arena = Erased::new(alloc);
-    let scratch = arena.handle();
-    let mut first = guard_vec({  Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) }, scratch);
+    let arena = alloc;
+    let scratch = alloc::alloc::Global;
+    let mut first =
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) }, scratch);
     let mut uses = guard_vec(Vec::new(), scratch);
     let mut invalid_link = false;
     let mut link = |def: usize, user: usize| {
         if let Some(head) = first.get_mut(def) {
-            { uses.push((user, *head)) };
+            {
+                uses.push((user, *head))
+            };
             *head = uses.len() - 1;
         } else {
             invalid_link = true;
@@ -1192,7 +1514,7 @@ fn verify_gpu_convergence<A: Allocator>(
     let Ok(exit) = u32::try_from(view.blocks()) else {
         return Err(func("GPU exit block overflow"));
     };
-    let mut next = guard_vec({  Vec::with_capacity(postdom.blocks) }, scratch);
+    let mut next = guard_vec({ Vec::with_capacity(postdom.blocks) }, scratch);
     for b in 0..postdom.blocks {
         let Ok(id) = u32::try_from(b) else {
             return Err(func("postdominator index overflow"));
@@ -1202,18 +1524,26 @@ fn verify_gpu_convergence<A: Allocator>(
     let mut work = guard_vec(Vec::new(), scratch);
     for level in [VARYING, SUBGROUP] {
         for (at, &seed) in val_level.iter().enumerate() {
-            if seed == level && cfg.is_reachable(*of.get(at).ok_or_else(|| func("missing instruction block"))?) {
-                { work.push(at) };
+            if seed == level
+                && cfg.is_reachable(*of.get(at).ok_or_else(|| func("missing instruction block"))?)
+            {
+                {
+                    work.push(at)
+                };
             }
         }
         while let Some(at) = work.pop() {
             let mut edge = *first.get(at).ok_or_else(|| func("missing GPU use list"))?;
             while edge != usize::MAX {
-                let &(user, following) = uses.get(edge).ok_or_else(|| func("invalid GPU use link"))?;
-                let current = val_level.get_mut(user).ok_or_else(|| func("missing GPU value level"))?;
+                let &(user, following) =
+                    uses.get(edge).ok_or_else(|| func("invalid GPU use link"))?;
+                let current =
+                    val_level.get_mut(user).ok_or_else(|| func("missing GPU value level"))?;
                 if *current < level {
                     *current = level;
-                    { work.push(user) };
+                    {
+                        work.push(user)
+                    };
                 }
                 edge = following;
             }
@@ -1236,15 +1566,22 @@ fn verify_gpu_convergence<A: Allocator>(
                 let mut c = unvisited_postdom(&mut next, succ)?;
                 // Compression can skip the stop itself. Stop at any ancestor of it.
                 while c != exit && !postdom.dominates(c, stop) {
-                    *blk_level.get_mut(crate::index(c)).ok_or_else(|| func("missing GPU block level"))? = level;
+                    *blk_level
+                        .get_mut(crate::index(c))
+                        .ok_or_else(|| func("missing GPU block level"))? = level;
                     let term = view.terminator(Block(c));
-                    let current = val_level.get_mut(term).ok_or_else(|| func("missing GPU value level"))?;
+                    let current =
+                        val_level.get_mut(term).ok_or_else(|| func("missing GPU value level"))?;
                     if *current < level {
                         *current = level;
-                        { work.push(term) };
+                        {
+                            work.push(term)
+                        };
                     }
                     let parent = postdom.idom(c);
-                    let link = next.get_mut(crate::index(c)).ok_or_else(|| func("invalid postdominator link"))?;
+                    let link = next
+                        .get_mut(crate::index(c))
+                        .ok_or_else(|| func("invalid postdominator link"))?;
                     *link = if parent == NONE { exit } else { parent };
                     c = unvisited_postdom(&mut next, c)?;
                 }
@@ -1256,7 +1593,13 @@ fn verify_gpu_convergence<A: Allocator>(
 
 /// Why the use of `value` at instruction `at` is not dominated by its definition, if it is
 /// not.
-fn dominance<A: Allocator>(view: &View<'_>, cfg: &CfgAnalysis<A>, of: &[u32], value: u32, at: usize) -> Option<&'static str> {
+fn dominance<A: Allocator>(
+    view: &View<'_>,
+    cfg: &CfgAnalysis<A>,
+    of: &[u32],
+    value: u32,
+    at: usize,
+) -> Option<&'static str> {
     let value = crate::index(value);
     let (Some(&use_block), Some(&defining_block)) = (of.get(at), of.get(value)) else {
         return Some("a value outside the block map");
@@ -1373,7 +1716,10 @@ pub(super) fn check_literal(
     ty: Ty,
     mut case: impl FnMut(u128),
 ) -> core::result::Result<(), &'static str> {
-    use crate::{arith::{mask, sext, wide_value}, op::ConstKind};
+    use crate::{
+        arith::{mask, sext, wide_value},
+        op::ConstKind,
+    };
 
     let need = |ok: bool, rule: &'static str| if ok { Ok(()) } else { Err(rule) };
     let ptr_bits = view.head.ptr_bits;
@@ -1393,21 +1739,33 @@ pub(super) fn check_literal(
     }
     match op.constant_kind() {
         ConstKind::Int => {
-            need(ty.is_scalar() && ty.is_int(), "an integer constant of a type that is not a scalar integer")?;
+            need(
+                ty.is_scalar() && ty.is_int(),
+                "an integer constant of a type that is not a scalar integer",
+            )?;
             let bits = ty.bits(ptr_bits);
             need(u128::from(o.imm()) <= mask(bits), "a constant with bits past its width")
         }
         ConstKind::WideInt => {
-            need(ty == Ty::I64 || ty == Ty::I128, "a wide constant of a type that is not i64 or i128")?;
+            need(
+                ty == Ty::I64 || ty == Ty::I128,
+                "a wide constant of a type that is not i64 or i128",
+            )?;
             let bits = ty.bits(ptr_bits);
             let signed = sext(wide_value(o.constant(), bits), bits);
             need(i32::try_from(signed).is_err(), "a wide constant that fits `iconst`'s word")
         }
         ConstKind::Float => {
             need(ty == Ty::F16 || ty == Ty::F32, "an `fconst` of a type that is not f16 or f32")?;
-            need(ty == Ty::F32 || o.imm() <= u32::from(u16::MAX), "an f16 constant with bits past its width")
+            need(
+                ty == Ty::F32 || o.imm() <= u32::from(u16::MAX),
+                "an f16 constant with bits past its width",
+            )
         }
-        ConstKind::WideFloat => need(ty == Ty::F64 || ty == Ty::F128, "an `fconst_wide` of a type that is not f64 or f128"),
+        ConstKind::WideFloat => need(
+            ty == Ty::F64 || ty == Ty::F128,
+            "an `fconst_wide` of a type that is not f64 or f128",
+        ),
         ConstKind::Vector => {
             need(
                 matches!(ty.form(), Form::Vector) && (ty.is_int() || ty.is_float()),
@@ -1432,7 +1790,10 @@ pub(super) fn check_literal(
         ConstKind::SlotAddr => {
             let slot = view.slots.get(o.slot().index()).ok_or("an address of an unknown slot")?;
             if SlotKind::from_byte(slot.kind) == Some(SlotKind::WorkgroupShared) {
-                need(ty == Ty::ptr_in(AddrSpace::Shared), "a `workgroup_shared` slot address must be `ptr(shared)`")
+                need(
+                    ty == Ty::ptr_in(AddrSpace::Shared),
+                    "a `workgroup_shared` slot address must be `ptr(shared)`",
+                )
             } else {
                 need(
                     ty == Ty::PTR || ty == Ty::ptr_in(AddrSpace::Local),
@@ -1440,7 +1801,9 @@ pub(super) fn check_literal(
                 )
             }
         }
-        ConstKind::Null => need(ty.is_scalar() && ty.is_ptr(), "a null of a type that is not a pointer"),
+        ConstKind::Null => {
+            need(ty.is_scalar() && ty.is_ptr(), "a null of a type that is not a pointer")
+        }
         ConstKind::Uninit => need(!ty.is_none(), "an `uninit` of no type"),
         ConstKind::None => Ok(()),
     }
@@ -1462,25 +1825,63 @@ fn types<A: Allocator>(
     let ptr_int = Ty::int(ptr_bits).unwrap_or(Ty::I64);
     match op {
         Op::Param => need(!ty.is_none(), "a parameter of no type"),
-        Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst
-        | Op::Null | Op::Uninit | Op::FuncAddr | Op::DataAddr | Op::TlsAddr | Op::SlotAddr => {
-            check_literal(view, o, op, ty, |_| {})
-        }
-        Op::Add | Op::Sub | Op::Mul | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::And | Op::Or | Op::Xor
-        | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr | Op::Umulhi | Op::Smulhi | Op::UaddSat
-        | Op::SaddSat | Op::UsubSat | Op::SsubSat | Op::Umin | Op::Umax | Op::Smin | Op::Smax => {
+        Op::Iconst
+        | Op::IconstWide
+        | Op::Fconst
+        | Op::FconstWide
+        | Op::Vconst
+        | Op::Null
+        | Op::Uninit
+        | Op::FuncAddr
+        | Op::DataAddr
+        | Op::TlsAddr
+        | Op::SlotAddr => check_literal(view, o, op, ty, |_| {}),
+        Op::Add
+        | Op::Sub
+        | Op::Mul
+        | Op::Udiv
+        | Op::Sdiv
+        | Op::Urem
+        | Op::Srem
+        | Op::And
+        | Op::Or
+        | Op::Xor
+        | Op::Shl
+        | Op::Lshr
+        | Op::Ashr
+        | Op::Rotl
+        | Op::Rotr
+        | Op::Umulhi
+        | Op::Smulhi
+        | Op::UaddSat
+        | Op::SaddSat
+        | Op::UsubSat
+        | Op::SsubSat
+        | Op::Umin
+        | Op::Umax
+        | Op::Smin
+        | Op::Smax => {
             let (a, b) = (o.value(), o.value());
-            need(is_int_ty(ty) && t(a) == ty && t(b) == ty, "integer operands and a result not all of one integer type")
+            need(
+                is_int_ty(ty) && t(a) == ty && t(b) == ty,
+                "integer operands and a result not all of one integer type",
+            )
         }
         Op::Neg | Op::Not | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev => {
             need(is_int_ty(ty) && t(o.value()) == ty, "an integer operand not of its result's type")
         }
-        Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow | Op::UmulOverflow
+        Op::UaddOverflow
+        | Op::SaddOverflow
+        | Op::UsubOverflow
+        | Op::SsubOverflow
+        | Op::UmulOverflow
         | Op::SmulOverflow => {
             let (a, b) = (o.value(), o.value());
             let members = view.members(ty);
             need(
-                is_int_ty(t(a)) && t(a) == t(b) && members == [t(a).0, t(a).with_elem(Scalar::I1).0],
+                is_int_ty(t(a))
+                    && t(a) == t(b)
+                    && members == [t(a).0, t(a).with_elem(Scalar::I1).0],
                 "an overflow operation whose result is not {T, i1} of its operands' type",
             )
         }
@@ -1488,7 +1889,9 @@ fn types<A: Allocator>(
             o.word();
             let (a, b) = (o.value(), o.value());
             need(
-                t(a) == t(b) && (is_int_ty(t(a)) || t(a).is_ptr()) && ty == t(a).with_elem(Scalar::I1),
+                t(a) == t(b)
+                    && (is_int_ty(t(a)) || t(a).is_ptr())
+                    && ty == t(a).with_elem(Scalar::I1),
                 "a comparison of operands of two types, or not integers or pointers, or not giving i1",
             )
         }
@@ -1503,169 +1906,328 @@ fn types<A: Allocator>(
         Op::Select => {
             let (c, a, b) = (o.value(), o.value(), o.value());
             need(t(a) == ty && t(b) == ty, "values of a select not of its type")?;
-            need(t(c) == Ty::I1 || (ty.is_vector() && t(c) == ty.with_elem(Scalar::I1)), "a select's condition that is not i1 or its lanes' i1")
+            need(
+                t(c) == Ty::I1 || (ty.is_vector() && t(c) == ty.with_elem(Scalar::I1)),
+                "a select's condition that is not i1 or its lanes' i1",
+            )
         }
         Op::Zext | Op::Sext | Op::Trunc => {
             let a = t(o.value());
             let (from, to) = (a.elem().bits(ptr_bits), ty.elem().bits(ptr_bits));
             let widens = if op == Op::Trunc { to < from } else { to > from };
-            need(is_int_ty(a) && is_int_ty(ty) && same_lanes(a, ty) && widens, "an integer conversion that does not change its width the way its operation says")
+            need(
+                is_int_ty(a) && is_int_ty(ty) && same_lanes(a, ty) && widens,
+                "an integer conversion that does not change its width the way its operation says",
+            )
         }
         Op::Fpext | Op::Fptrunc => {
             let a = t(o.value());
             let (from, to) = (a.elem().bits(ptr_bits), ty.elem().bits(ptr_bits));
             let widens = if op == Op::Fptrunc { to < from } else { to > from };
-            need(is_float_ty(a) && is_float_ty(ty) && same_lanes(a, ty) && widens, "a float conversion that does not change its width the way its operation says")
+            need(
+                is_float_ty(a) && is_float_ty(ty) && same_lanes(a, ty) && widens,
+                "a float conversion that does not change its width the way its operation says",
+            )
         }
         Op::FptoUi | Op::FptoSi => {
             let a = t(o.value());
-            need(is_float_ty(a) && is_int_ty(ty) && same_lanes(a, ty), "a float to integer conversion of other types")
+            need(
+                is_float_ty(a) && is_int_ty(ty) && same_lanes(a, ty),
+                "a float to integer conversion of other types",
+            )
         }
         Op::UitoFp | Op::SitoFp => {
             let a = t(o.value());
-            need(is_int_ty(a) && is_float_ty(ty) && same_lanes(a, ty), "an integer to float conversion of other types")
+            need(
+                is_int_ty(a) && is_float_ty(ty) && same_lanes(a, ty),
+                "an integer to float conversion of other types",
+            )
         }
         Op::Bitcast => {
             let a = t(o.value());
             need(
-                !a.is_ptr() && !ty.is_ptr() && !a.is_handle() && !ty.is_handle()
-                    && a.is_valid() && !a.is_none() && a.compound_row().is_none()
-                    && ty.compound_row().is_none() && !matches!(a.form(), Form::Scalable)
+                !a.is_ptr()
+                    && !ty.is_ptr()
+                    && !a.is_handle()
+                    && !ty.is_handle()
+                    && a.is_valid()
+                    && !a.is_none()
+                    && a.compound_row().is_none()
+                    && ty.compound_row().is_none()
+                    && !matches!(a.form(), Form::Scalable)
                     && !matches!(ty.form(), Form::Scalable)
                     && a.bits(ptr_bits) == ty.bits(ptr_bits),
                 "a bitcast between types of different widths, or involving a pointer or opaque handle",
             )
         }
-        Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum | Op::Fminimum
-        | Op::Fmaximum | Op::Fcopysign => {
+        Op::Fadd
+        | Op::Fsub
+        | Op::Fmul
+        | Op::Fdiv
+        | Op::Frem
+        | Op::FminNum
+        | Op::FmaxNum
+        | Op::Fminimum
+        | Op::Fmaximum
+        | Op::Fcopysign => {
             let (a, b) = (o.value(), o.value());
-            need(is_float_ty(ty) && t(a) == ty && t(b) == ty, "float operands and a result not all of one float type")
+            need(
+                is_float_ty(ty) && t(a) == ty && t(b) == ty,
+                "float operands and a result not all of one float type",
+            )
         }
-        Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround => {
+        Op::Fneg
+        | Op::Fabs
+        | Op::Sqrt
+        | Op::Floor
+        | Op::Ceil
+        | Op::Ftrunc
+        | Op::Nearest
+        | Op::Fround => {
             need(is_float_ty(ty) && t(o.value()) == ty, "a float operand not of its result's type")
         }
         Op::Fma | Op::Fmuladd => {
             let (a, b, c) = (o.value(), o.value(), o.value());
-            need(is_float_ty(ty) && t(a) == ty && t(b) == ty && t(c) == ty, "float operands and a result not all of one float type")
+            need(
+                is_float_ty(ty) && t(a) == ty && t(b) == ty && t(c) == ty,
+                "float operands and a result not all of one float type",
+            )
         }
         Op::Freeze => need(t(o.value()) == ty, "a freeze not of its operand's type"),
         Op::Assume => need(t(o.value()) == Ty::I1, "an assume of a value that is not i1"),
         Op::PtrAdd => {
             let (p, off) = (t(o.value()), t(o.value()));
-            need(p.is_ptr() && ty == p && is_int_ty(off) && (p.is_scalar() == off.is_scalar()) && same_lanes(p, off), "a ptr_add that is not a pointer plus an integer")
+            need(
+                p.is_ptr()
+                    && ty == p
+                    && is_int_ty(off)
+                    && (p.is_scalar() == off.is_scalar())
+                    && same_lanes(p, off),
+                "a ptr_add that is not a pointer plus an integer",
+            )
         }
         Op::PtrAddr | Op::Expose => {
             let p = t(o.value());
-            need(p.is_ptr() && ty == p.with_elem(ptr_int.elem()), "an address of a value that is not a pointer, or not of the pointer's width")
+            need(
+                p.is_ptr() && ty == p.with_elem(ptr_int.elem()),
+                "an address of a value that is not a pointer, or not of the pointer's width",
+            )
         }
         Op::FromExposed => {
             let a = t(o.value());
-            need(ty.is_ptr() && a == ty.with_elem(ptr_int.elem()), "a pointer from an integer not of the pointer's width")
+            need(
+                ty.is_ptr() && a == ty.with_elem(ptr_int.elem()),
+                "a pointer from an integer not of the pointer's width",
+            )
         }
         Op::PtrWithAddr => {
             let (p, a) = (t(o.value()), t(o.value()));
-            need(p.is_scalar() && p.is_ptr() && a == ptr_int && ty == p, "a ptr_with_addr not of a pointer and an address")
+            need(
+                p.is_scalar() && p.is_ptr() && a == ptr_int && ty == p,
+                "a ptr_with_addr not of a pointer and an address",
+            )
         }
         Op::SlotLive | Op::SlotDead => Ok(()),
         Op::Load => {
             let p = t(o.value());
-            need(p.is_scalar() && p.is_ptr() && ty.compound_row().is_none(), "a load from a value that is not a pointer, or of a compound")
+            need(
+                p.is_scalar() && p.is_ptr() && ty.compound_row().is_none(),
+                "a load from a value that is not a pointer, or of a compound",
+            )
         }
         Op::Store => {
             let (v, p) = (t(o.value()), t(o.value()));
-            need(p.is_scalar() && p.is_ptr() && !v.is_none() && v.compound_row().is_none(), "a store to a value that is not a pointer, or of a compound")
+            need(
+                p.is_scalar() && p.is_ptr() && !v.is_none() && v.compound_row().is_none(),
+                "a store to a value that is not a pointer, or of a compound",
+            )
         }
         Op::Memcpy | Op::Memmove => {
             let (d, s, n) = (t(o.value()), t(o.value()), t(o.value()));
-            need(d.is_scalar() && d.is_ptr() && s.is_scalar() && s.is_ptr() && n.is_scalar() && n.is_int(), "a copy not of two pointers and an integer length")
+            need(
+                d.is_scalar()
+                    && d.is_ptr()
+                    && s.is_scalar()
+                    && s.is_ptr()
+                    && n.is_scalar()
+                    && n.is_int(),
+                "a copy not of two pointers and an integer length",
+            )
         }
         Op::Memset => {
             let (d, byte, n) = (t(o.value()), t(o.value()), t(o.value()));
-            need(d.is_scalar() && d.is_ptr() && byte == Ty::I8 && n.is_scalar() && n.is_int(), "a memset not of a pointer, an i8 and an integer length")
+            need(
+                d.is_scalar() && d.is_ptr() && byte == Ty::I8 && n.is_scalar() && n.is_int(),
+                "a memset not of a pointer, an i8 and an integer length",
+            )
         }
         Op::Memcmp => {
             let (a, b, n) = (t(o.value()), t(o.value()), t(o.value()));
-            need(a.is_scalar() && a.is_ptr() && b.is_scalar() && b.is_ptr() && n.is_scalar() && n.is_int() && ty == Ty::I32, "a memcmp not of two pointers and a length, giving i32")
+            need(
+                a.is_scalar()
+                    && a.is_ptr()
+                    && b.is_scalar()
+                    && b.is_ptr()
+                    && n.is_scalar()
+                    && n.is_int()
+                    && ty == Ty::I32,
+                "a memcmp not of two pointers and a length, giving i32",
+            )
         }
         Op::AtomicLoad => {
             let p = t(o.value());
-            need(p.is_scalar() && p.is_ptr() && ty.is_scalar() && !ty.is_handle(), "an atomic load not of a scalar from a pointer")?;
-            need(!matches!(flags.ordering(), Some(Ordering::Release | Ordering::AcqRel)), "an atomic load that releases")
+            need(
+                p.is_scalar() && p.is_ptr() && ty.is_scalar() && !ty.is_handle(),
+                "an atomic load not of a scalar from a pointer",
+            )?;
+            need(
+                !matches!(flags.ordering(), Some(Ordering::Release | Ordering::AcqRel)),
+                "an atomic load that releases",
+            )
         }
         Op::AtomicStore => {
             let (v, p) = (t(o.value()), t(o.value()));
-            need(p.is_scalar() && p.is_ptr() && v.is_scalar() && !v.is_handle(), "an atomic store not of a scalar to a pointer")?;
-            need(!matches!(flags.ordering(), Some(Ordering::Acquire | Ordering::AcqRel)), "an atomic store that acquires")
+            need(
+                p.is_scalar() && p.is_ptr() && v.is_scalar() && !v.is_handle(),
+                "an atomic store not of a scalar to a pointer",
+            )?;
+            need(
+                !matches!(flags.ordering(), Some(Ordering::Acquire | Ordering::AcqRel)),
+                "an atomic store that acquires",
+            )
         }
         Op::AtomicRmw => {
             o.word();
             let (p, v) = (t(o.value()), t(o.value()));
-            need(p.is_scalar() && p.is_ptr() && v.is_scalar() && (v.is_int() || v.is_ptr()) && ty == v, "an atomic read-modify-write not of an integer at a pointer")
+            need(
+                p.is_scalar()
+                    && p.is_ptr()
+                    && v.is_scalar()
+                    && (v.is_int() || v.is_ptr())
+                    && ty == v,
+                "an atomic read-modify-write not of an integer at a pointer",
+            )
         }
         Op::Cmpxchg => {
             let (p, e, n) = (t(o.value()), t(o.value()), t(o.value()));
             need(
-                p.is_scalar() && p.is_ptr() && e == n && e.is_scalar() && (e.is_int() || e.is_ptr()) && view.members(ty) == [e.0, Ty::I1.0],
+                p.is_scalar()
+                    && p.is_ptr()
+                    && e == n
+                    && e.is_scalar()
+                    && (e.is_int() || e.is_ptr())
+                    && view.members(ty) == [e.0, Ty::I1.0],
                 "a cmpxchg not of an integer at a pointer, giving {T, i1}",
             )
         }
-        Op::Fence => need(flags.ordering() != Some(Ordering::Relaxed), "a relaxed fence, which orders nothing"),
-        Op::Splat => need(ty.is_vector() && t(o.value()) == ty.lane(), "a splat of a value that is not its vector's lane"),
+        Op::Fence => need(
+            flags.ordering() != Some(Ordering::Relaxed),
+            "a relaxed fence, which orders nothing",
+        ),
+        Op::Splat => need(
+            ty.is_vector() && t(o.value()) == ty.lane(),
+            "a splat of a value that is not its vector's lane",
+        ),
         Op::Extract => {
             let v = t(o.value());
             let lane = o.imm();
-            need(v.is_vector() && ty == v.lane() && lane < v.lanes(), "an extract of a lane its vector has not")
+            need(
+                v.is_vector() && ty == v.lane() && lane < v.lanes(),
+                "an extract of a lane its vector has not",
+            )
         }
         Op::Insert => {
             let (v, x) = (t(o.value()), t(o.value()));
             let lane = o.imm();
-            need(v.is_vector() && ty == v && x == v.lane() && lane < v.lanes(), "an insert of a lane its vector has not")
+            need(
+                v.is_vector() && ty == v && x == v.lane() && lane < v.lanes(),
+                "an insert of a lane its vector has not",
+            )
         }
         Op::Shuffle => {
             let (a, b) = (t(o.value()), t(o.value()));
             let mask = o.mask();
             need(
-                a == b && matches!(a.form(), Form::Vector) && matches!(ty.form(), Form::Vector) && ty.lane() == a.lane()
-                    && mask.len() == crate::index(ty.lanes()) && mask.iter().all(|&it| it < 2 * a.lanes()),
+                a == b
+                    && matches!(a.form(), Form::Vector)
+                    && matches!(ty.form(), Form::Vector)
+                    && ty.lane() == a.lane()
+                    && mask.len() == crate::index(ty.lanes())
+                    && mask.iter().all(|&it| it < 2 * a.lanes()),
                 "a shuffle whose lanes are not its operands' or its result's",
             )
         }
         Op::Swizzle => {
             let (a, b) = (t(o.value()), t(o.value()));
-            need(matches!(a.form(), Form::Vector) && is_int_ty(b) && same_lanes(a, b) && ty == a, "a swizzle not of a vector by integer lanes")
+            need(
+                matches!(a.form(), Form::Vector) && is_int_ty(b) && same_lanes(a, b) && ty == a,
+                "a swizzle not of a vector by integer lanes",
+            )
         }
-        Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin
-        | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax => {
+        Op::ReduceAdd
+        | Op::ReduceMul
+        | Op::ReduceAnd
+        | Op::ReduceOr
+        | Op::ReduceXor
+        | Op::ReduceUmin
+        | Op::ReduceUmax
+        | Op::ReduceSmin
+        | Op::ReduceSmax => {
             let v = t(o.value());
-            need(v.is_vector() && v.is_int() && ty == v.lane(), "a reduction not of an integer vector to its lane")
+            need(
+                v.is_vector() && v.is_int() && ty == v.lane(),
+                "a reduction not of an integer vector to its lane",
+            )
         }
         Op::ReduceFadd | Op::ReduceFmul => {
             let (s, v) = (t(o.value()), t(o.value()));
-            need(v.is_vector() && v.is_float() && s == v.lane() && ty == s, "a float reduction not of a start and a vector of its type")
+            need(
+                v.is_vector() && v.is_float() && s == v.lane() && ty == s,
+                "a float reduction not of a start and a vector of its type",
+            )
         }
         Op::ReduceFmin | Op::ReduceFmax => {
             let v = t(o.value());
-            need(v.is_vector() && v.is_float() && ty == v.lane(), "a float reduction not of a float vector to its lane")
+            need(
+                v.is_vector() && v.is_float() && ty == v.lane(),
+                "a float reduction not of a float vector to its lane",
+            )
         }
         Op::Bitmask => {
             let v = t(o.value());
             need(
-                matches!(v.form(), Form::Vector) && v.elem() == Scalar::I1 && ty.is_scalar()
-                    && ty.is_int() && ty.bits(ptr_bits) >= v.lanes(),
+                matches!(v.form(), Form::Vector)
+                    && v.elem() == Scalar::I1
+                    && ty.is_scalar()
+                    && ty.is_int()
+                    && ty.bits(ptr_bits) >= v.lanes(),
                 "a bitmask not of a fixed i1 vector to an integer wide enough",
             )
         }
         Op::MaskedLoad | Op::Gather => {
             let (p, m, pass) = (t(o.value()), t(o.value()), t(o.value()));
-            let addresses = if op == Op::Gather { p.is_ptr() && same_lanes(p, ty) } else { p == Ty::PTR };
-            need(ty.is_vector() && addresses && m == ty.with_elem(Scalar::I1) && pass == ty, "a masked load whose address, mask or pass-through is not its vector's")
+            let addresses =
+                if op == Op::Gather { p.is_ptr() && same_lanes(p, ty) } else { p == Ty::PTR };
+            need(
+                ty.is_vector() && addresses && m == ty.with_elem(Scalar::I1) && pass == ty,
+                "a masked load whose address, mask or pass-through is not its vector's",
+            )
         }
         Op::MaskedStore | Op::Scatter => {
             let (v, p, m) = (t(o.value()), t(o.value()), t(o.value()));
-            let addresses = if op == Op::Scatter { p.is_ptr() && same_lanes(p, v) } else { p == Ty::PTR };
-            need(v.is_vector() && addresses && m == v.with_elem(Scalar::I1), "a masked store whose address or mask is not its vector's")
+            let addresses =
+                if op == Op::Scatter { p.is_ptr() && same_lanes(p, v) } else { p == Ty::PTR };
+            need(
+                v.is_vector() && addresses && m == v.with_elem(Scalar::I1),
+                "a masked store whose address or mask is not its vector's",
+            )
         }
-        Op::Call | Op::CallIndirect | Op::Invoke | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect => {
+        Op::Call
+        | Op::CallIndirect
+        | Op::Invoke
+        | Op::InvokeIndirect
+        | Op::TailCall
+        | Op::TailCallIndirect => {
             let callee_ok = if matches!(op, Op::Call | Op::Invoke | Op::TailCall) {
                 RefKind::from_word(view.reference(o.reference()).kind) == Some(RefKind::Func)
             } else {
@@ -1693,9 +2255,14 @@ fn types<A: Allocator>(
             }
         }
         Op::TargetIntrinsic => {
-            let sig = SigId(view.intrinsics.get(o.intrinsic().index()).ok_or("an unknown intrinsic")?.sig);
+            let sig = SigId(
+                view.intrinsics.get(o.intrinsic().index()).ok_or("an unknown intrinsic")?.sig,
+            );
             arguments(view, sig, o.values())?;
-            need(returns(view, sig, ty), "an intrinsic's result that is not its signature's returns")
+            need(
+                returns(view, sig, ty),
+                "an intrinsic's result that is not its signature's returns",
+            )
         }
         Op::Asm | Op::AsmBr => {
             let asm = o.asm();
@@ -1709,12 +2276,16 @@ fn types<A: Allocator>(
             let operands = view.asm_operands_of(asm);
             need(
                 operands.iter().all(|it| {
-                    AsmOperandKind::from_byte(it.kind) != Some(AsmOperandKind::Label) || crate::index(it.aux) < labels_len
+                    AsmOperandKind::from_byte(it.kind) != Some(AsmOperandKind::Label)
+                        || crate::index(it.aux) < labels_len
                 }),
                 "an asm label operand past its `asm_br` labels",
             )?;
             let kinds = || operands.iter().filter_map(|it| AsmOperandKind::from_byte(it.kind));
-            need(inputs.len() == kinds().filter(|it| it.takes()).count(), "inputs that are not its asm block's")?;
+            need(
+                inputs.len() == kinds().filter(|it| it.takes()).count(),
+                "inputs that are not its asm block's",
+            )?;
             let outputs = kinds().filter(|it| it.gives()).count();
             let ok = match outputs {
                 0 => ty.is_none(),
@@ -1726,34 +2297,43 @@ fn types<A: Allocator>(
         Op::Project => {
             let v = t(o.value());
             let k = crate::index(o.imm());
-            need(view.members(v).get(k) == Some(&ty.0), "a projection of a member its compound has not")
+            need(
+                view.members(v).get(k) == Some(&ty.0),
+                "a projection of a member its compound has not",
+            )
         }
-        Op::FrameAddress | Op::ReturnAddress | Op::StackPointer => need(ty == Ty::PTR, "a machine address that is not a pointer"),
+        Op::FrameAddress | Op::ReturnAddress | Op::StackPointer => {
+            need(ty == Ty::PTR, "a machine address that is not a pointer")
+        }
         Op::Jump | Op::Unreachable | Op::Trap => Ok(()),
         Op::Br => need(t(o.value()) == Ty::I1, "a branch on a value that is not i1"),
         Op::Switch => {
-            let arena = Erased::new(alloc);
-            let scratch = arena.handle();
+            let arena = alloc;
+            let scratch = alloc::alloc::Global;
             let mut seen = guard_vec(Vec::new(), scratch);
-            check_literal(view, o, op, ty, |value| { seen.push(value) })?;
+            check_literal(view, o, op, ty, |value| seen.push(value))?;
             seen.sort_unstable();
             need(seen.windows(2).all(|it| it.first() != it.last()), "two cases of one value")
         }
         Op::Return => {
             let values = o.values();
             need(
-                values.len() == own.rets.len() && values.iter().zip(own.rets).all(|(v, r)| t(v).0 == r.ty),
+                values.len() == own.rets.len()
+                    && values.iter().zip(own.rets).all(|(v, r)| t(v).0 == r.ty),
                 "returns that are not its signature's",
             )
         }
-        Op::Resume => need(t(o.value()) == Ty::PTR, "a resume of a value that is not the exception pointer"),
+        Op::Resume => {
+            need(t(o.value()) == Ty::PTR, "a resume of a value that is not the exception pointer")
+        }
         Op::Suspend => {
             o.imm();
             o.block();
             o.block();
             let values = o.values();
             need(
-                values.len() == own.rets.len() && values.iter().zip(own.rets).all(|(v, r)| t(v).0 == r.ty),
+                values.len() == own.rets.len()
+                    && values.iter().zip(own.rets).all(|(v, r)| t(v).0 == r.ty),
                 "a suspend whose returns are not its signature's",
             )
         }
@@ -1768,10 +2348,14 @@ fn types<A: Allocator>(
         Op::GpuBarrier => {
             let imm = o.imm();
             need(
-                imm & !gpu_barrier::VALID_MASK == 0 && (imm & gpu_barrier::SCOPE_MASK) <= gpu_barrier::SCOPE_DEVICE,
+                imm & !gpu_barrier::VALID_MASK == 0
+                    && (imm & gpu_barrier::SCOPE_MASK) <= gpu_barrier::SCOPE_DEVICE,
                 "a `gpu_barrier` with unknown scope or memory bits",
             )?;
-            need(flags.ordering() != Some(Ordering::Relaxed), "a relaxed `gpu_barrier`, which orders nothing")
+            need(
+                flags.ordering() != Some(Ordering::Relaxed),
+                "a relaxed `gpu_barrier`, which orders nothing",
+            )
         }
         Op::SubgroupOp => {
             let Some(kind) = SubgroupKind::from_word(o.imm()) else {
@@ -1779,13 +2363,23 @@ fn types<A: Allocator>(
             };
             let vals = o.values();
             match kind {
-                SubgroupKind::Elect => need(vals.is_empty() && ty == Ty::I1, "`subgroup_op` elect takes 0 args and gives `i1`"),
+                SubgroupKind::Elect => need(
+                    vals.is_empty() && ty == Ty::I1,
+                    "`subgroup_op` elect takes 0 args and gives `i1`",
+                ),
                 SubgroupKind::Ballot => need(
-                    vals.len() == 1 && t(vals.get(0)) == Ty::I1 && (ty == Ty::I32 || ty == Ty::I64 || ty == Ty::vector(Scalar::I32, 4).unwrap_or(Ty::NONE)),
+                    vals.len() == 1
+                        && t(vals.get(0)) == Ty::I1
+                        && (ty == Ty::I32
+                            || ty == Ty::I64
+                            || ty == Ty::vector(Scalar::I32, 4).unwrap_or(Ty::NONE)),
                     "`subgroup_op` ballot takes `(i1)` and gives `i32`, `i64`, or `<4 x i32>`",
                 ),
                 SubgroupKind::Shuffle | SubgroupKind::ShuffleXor => need(
-                    vals.len() == 2 && t(vals.get(0)) == ty && t(vals.get(1)) == Ty::I32 && (is_int_ty(ty) || is_float_ty(ty)),
+                    vals.len() == 2
+                        && t(vals.get(0)) == ty
+                        && t(vals.get(1)) == Ty::I32
+                        && (is_int_ty(ty) || is_float_ty(ty)),
                     "`subgroup_op` shuffle takes `(T, i32)` and gives `T`",
                 ),
                 SubgroupKind::ReduceAdd
@@ -1803,7 +2397,9 @@ fn types<A: Allocator>(
                 return Err("a `gpu_builtin` with an unknown builtin kind");
             };
             let ok = match kind {
-                GpuBuiltinKind::GlobalId | GpuBuiltinKind::LocalId | GpuBuiltinKind::WorkgroupId => {
+                GpuBuiltinKind::GlobalId
+                | GpuBuiltinKind::LocalId
+                | GpuBuiltinKind::WorkgroupId => {
                     ty == Ty::vector(Scalar::I32, 4).unwrap_or(Ty::NONE) || ty == Ty::I32
                 }
                 GpuBuiltinKind::SubgroupId
@@ -1817,7 +2413,10 @@ fn types<A: Allocator>(
         }
         Op::GpuDiscard => Ok(()),
         Op::GpuDeriv => {
-            need(GpuDerivKind::from_word(o.imm()).is_some(), "a `gpu_deriv` with an unknown derivative mode")?;
+            need(
+                GpuDerivKind::from_word(o.imm()).is_some(),
+                "a `gpu_deriv` with an unknown derivative mode",
+            )?;
             let v = t(o.value());
             need(is_float_ty(ty) && v == ty, "a `gpu_deriv` operand not of its float result's type")
         }
@@ -1832,10 +2431,15 @@ fn types<A: Allocator>(
             need(samp == Ty::SAMPLER, "a `tex_sample` whose sampler operand is not `sampler`")?;
             need(!args.is_empty(), "a tex2d operation without coordinates")?;
             let coord = t(args.get(0));
-            need(coord.form() == Form::Vector && coord.lanes() == 2, "tex2d coordinates must be a fixed pair")?;
+            need(
+                coord.form() == Form::Vector && coord.lanes() == 2,
+                "tex2d coordinates must be a fixed pair",
+            )?;
             let args_ok = match kind {
                 TexSampleKind::Implicit => args.len() == 1 && is_float_ty(coord),
-                TexSampleKind::Lod => args.len() == 2 && is_float_ty(coord) && t(args.get(1)) == coord.lane(),
+                TexSampleKind::Lod => {
+                    args.len() == 2 && is_float_ty(coord) && t(args.get(1)) == coord.lane()
+                }
                 TexSampleKind::Grad => {
                     args.len() == 3
                         && is_float_ty(coord)
@@ -1843,21 +2447,32 @@ fn types<A: Allocator>(
                         && t(args.get(2)) == coord
                 }
                 TexSampleKind::Load => {
-                    is_int_ty(coord) && (args.len() == 1 || (args.len() == 2 && t(args.get(1)) == coord.lane()))
+                    is_int_ty(coord)
+                        && (args.len() == 1 || (args.len() == 2 && t(args.get(1)) == coord.lane()))
                 }
             };
             need(args_ok, "a `tex_sample` with mismatched coordinate/LOD/gradient operands")?;
-            need(is_float_ty(ty) || is_int_ty(ty), "a `tex_sample` result that is not a float or integer scalar/vector")
+            need(
+                is_float_ty(ty) || is_int_ty(ty),
+                "a `tex_sample` result that is not a float or integer scalar/vector",
+            )
         }
         Op::RayQuery => {
             let Some(kind) = RayQueryKind::from_word(o.imm()) else {
                 return Err("a `ray_query` with an unknown query kind");
             };
             let vals = o.values();
-            need(!vals.is_empty() && t(vals.get(0)) == Ty::TLAS, "a `ray_query` whose first operand is not `tlas`")?;
+            need(
+                !vals.is_empty() && t(vals.get(0)) == Ty::TLAS,
+                "a `ray_query` whose first operand is not `tlas`",
+            )?;
             match kind {
-                RayQueryKind::Occluded => need(ty == Ty::I1, "an occluded `ray_query` must return `i1`"),
-                RayQueryKind::Trace => need(!ty.is_none(), "a trace `ray_query` must return a value"),
+                RayQueryKind::Occluded => {
+                    need(ty == Ty::I1, "an occluded `ray_query` must return `i1`")
+                }
+                RayQueryKind::Trace => {
+                    need(!ty.is_none(), "a trace `ray_query` must return a value")
+                }
             }
         }
         Op::DynAlloca => {
@@ -1874,12 +2489,18 @@ fn types<A: Allocator>(
             )
         }
         Op::StackSave => need(ty == Ty::PTR, "a `stack_save` result that is not a pointer"),
-        Op::StackRestore => need(t(o.value()) == Ty::PTR, "a `stack_restore` operand that is not a pointer"),
+        Op::StackRestore => {
+            need(t(o.value()) == Ty::PTR, "a `stack_restore` operand that is not a pointer")
+        }
     }
 }
 
 /// Whether `args` are what `sig` takes: its parameters, and past them for a variadic one.
-fn arguments(view: &View<'_>, sig: SigId, args: Values<'_>) -> core::result::Result<(), &'static str> {
+fn arguments(
+    view: &View<'_>,
+    sig: SigId,
+    args: Values<'_>,
+) -> core::result::Result<(), &'static str> {
     let sig = view.sig(sig);
     let variadic = sig.bits & SigRec::VARIADIC != 0;
     let count_ok = match variadic {
@@ -1913,10 +2534,9 @@ mod tests {
         flags::IntCond,
         func::{CompoundRec, Ext},
     };
-    use blaze_own::testing::TestHeap;
 
-    fn begin_void(conv: Conv) -> Builder<TestHeap, Full> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn begin_void(conv: Conv) -> Builder<alloc::alloc::Global, Full> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(conv, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1924,9 +2544,9 @@ mod tests {
         b
     }
 
-    fn rejected_at(b: Builder<TestHeap, Full>, op: Op) -> VerifyError {
+    fn rejected_at(b: Builder<alloc::alloc::Global, Full>, op: Op) -> VerifyError {
         let f = must_ok(b.finish_unverified());
-        let err = must_err(verify_in(f.view(), TestHeap));
+        let err = must_err(verify_in(f.view(), alloc::alloc::Global));
         assert!(matches!(err.at, At::Inst { op: name, .. } if name == op.name()), "{err}");
         err
     }
@@ -1936,7 +2556,10 @@ mod tests {
         let mut missing = begin_void(Conv::BlazeResult);
         missing.ret(&[]);
         let f = must_ok(missing.finish_unverified());
-        assert!(matches!(must_err(verify_in(f.view(), TestHeap)).at, At::Row { table: "sigs", .. }));
+        assert!(matches!(
+            must_err(verify_in(f.view(), alloc::alloc::Global)).at,
+            At::Row { table: "sigs", .. }
+        ));
 
         let tag: &[Param] = &[Param::of(Ty::I1)];
         let signed = [Param { ext: Ext::Sext, ..Param::of(Ty::I8) }, Param::of(Ty::I1)];
@@ -1946,7 +2569,7 @@ mod tests {
             (Conv::C, Conv::BlazeResult, tag, tag),
             (Conv::BlazeResult, Conv::BlazeResult, &signed, &unsigned),
         ] {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let own = b.sig(caller, Variadic::No, &[], from);
             let target = b.sig(callee, Variadic::No, &[], to);
             b.set_signature(own);
@@ -2049,7 +2672,7 @@ mod tests {
             f.compound_tys.push(Ty::I64.0);
         }
         f.tys[call.index()] = must_some(Ty::compound(32767)).0;
-        let err = must_err(verify_in(f.view(), TestHeap));
+        let err = must_err(verify_in(f.view(), alloc::alloc::Global));
         assert_eq!(err.rule, "a call's result that is not its signature's returns");
     }
 
@@ -2088,18 +2711,14 @@ mod tests {
     fn asm_return_edge_cannot_share_its_target_with_a_parallel_label() {
         let mut b = begin_void(Conv::C);
         let target = b.create_block(BlockKind::Normal);
-        let label = AsmOperand {
-            kind: AsmOperandKind::Label,
-            reg: "",
-            reg_kind: RegKind::Reg,
-            aux: 0,
-        };
+        let label =
+            AsmOperand { kind: AsmOperandKind::Label, reg: "", reg_kind: RegKind::Reg, aux: 0 };
         let asm = b.asm_block(&[], &[label], 0, "");
         b.asm_br(asm, Ty::NONE, target, &[target], &[]);
         b.begin(target);
         b.ret(&[]);
         let f = must_ok(b.finish_unverified());
-        let error = must_err(verify_in(f.view(), TestHeap));
+        let error = must_err(verify_in(f.view(), alloc::alloc::Global));
         assert_eq!(error.at, At::Block(target.0));
         assert_eq!(error.rule, "a return edge to a block with another predecessor");
     }

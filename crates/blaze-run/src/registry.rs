@@ -13,15 +13,13 @@
 
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::BrandedAlloc;
-use blaze_own::soa;
+use alloc::vec::Vec;
 
-use crate::guarded::GuardedVec;
 #[cfg(test)]
 use crate::Plant;
+use crate::guarded::GuardedVec;
 use crate::{CheckoutKey, InstanceKey, Nanos, TestId};
 
 /// A process id.
@@ -41,18 +39,13 @@ pub struct Name {
     pub start: ProcessStart,
 }
 
-soa! {
-    unmanaged
-    /// One live run, as its file holds it: its name, the checkout it is of, the program's entry
-    /// instance and when it began, on the run's own clock. A read lists them as [`Entries`], by
-    /// columns: a viewer picks runs by checkout or program, scanning that column alone.
-    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-    pub struct Entry, Entries, EntryRef {
-        pub name: Name => names / names_mut,
-        pub checkout: CheckoutKey => checkouts / checkouts_mut,
-        pub program: InstanceKey => programs / programs_mut,
-        pub began: Nanos => begans / begans_mut,
-    }
+/// One live run, as its file holds it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Entry {
+    pub name: Name,
+    pub checkout: CheckoutKey,
+    pub program: InstanceKey,
+    pub began: Nanos,
 }
 
 /// The bytes of an entry: a version word, then the fields in order, little-endian.
@@ -63,7 +56,9 @@ const ENTRY_VERSION: u32 = 1;
 impl Entry {
     pub fn encode(&self) -> [u8; ENTRY_LEN] {
         let mut out = [0; ENTRY_LEN];
-        let fields = ENTRY_VERSION.to_le_bytes().into_iter()
+        let fields = ENTRY_VERSION
+            .to_le_bytes()
+            .into_iter()
             .chain(self.name.pid.0.to_le_bytes())
             .chain(self.name.start.0.to_le_bytes())
             .chain(self.checkout.0)
@@ -132,13 +127,21 @@ pub enum Effect {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Error {
     /// A run that registers twice.
-    Twice { name: Name },
+    Twice {
+        name: Name,
+    },
     NotRegistered,
     /// A file of the directory that is not an entry: named, with why (an old layout after an
     /// upgrade is reported so, and the file is the person's to remove: nothing is migrated).
-    BadEntry { name: Name, bad: Bad },
+    BadEntry {
+        name: Name,
+        bad: Bad,
+    },
     /// An entry whose bytes name another run than its file.
-    Misnamed { file: Name, holds: Name },
+    Misnamed {
+        file: Name,
+        holds: Name,
+    },
 }
 
 impl fmt::Display for Error {
@@ -149,7 +152,11 @@ impl fmt::Display for Error {
             }
             Error::NotRegistered => write!(f, "a run removed itself without registering"),
             Error::BadEntry { name, bad } => {
-                write!(f, "the live-run entry run-{}-{} is not one: {bad}", name.pid.0, name.start.0)
+                write!(
+                    f,
+                    "the live-run entry run-{}-{} is not one: {bad}",
+                    name.pid.0, name.start.0
+                )
             }
             Error::Misnamed { file, holds } => write!(
                 f,
@@ -190,11 +197,7 @@ impl Registry {
         }
     }
 
-    pub fn register(
-        &mut self,
-        entry: &Entry,
-        out: &mut GuardedVec<Effect>,
-    ) -> Result<(), Error> {
+    pub fn register(&mut self, entry: &Entry, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         if let Some(name) = self.me {
             return Err(Error::Twice { name });
         }
@@ -218,12 +221,11 @@ impl Registry {
 
     /// The directory as listed: the live runs pushed to `live`, which is then sorted by name;
     /// each entry of a dead process removed.
-    pub fn read<'id, P: Processes, A: Allocator>(
+    pub fn read<P: Processes>(
         &self,
         listing: &[(Name, &[u8])],
         processes: &P,
-        live: &mut Entries<'id>,
-        alloc: &BrandedAlloc<'id, A>,
+        live: &mut Vec<Entry>,
         out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         for (file, bytes) in listing {
@@ -233,16 +235,20 @@ impl Registry {
             }
             let now = processes.start_of(entry.name.pid);
             #[cfg(test)]
-            let alive = if self.plant == Plant::PidOnly { now.is_some() } else { now == Some(entry.name.start) };
+            let alive = if self.plant == Plant::PidOnly {
+                now.is_some()
+            } else {
+                now == Some(entry.name.start)
+            };
             #[cfg(not(test))]
             let alive = now == Some(entry.name.start);
             if alive {
-                live.push(alloc, entry);
+                live.push(entry);
             } else {
                 out.push(Effect::Remove { name: entry.name });
             }
         }
-        live.sort_by_key(alloc, |entry| *entry.name);
+        live.sort_by_key(|entry| entry.name);
         Ok(())
     }
 }
@@ -250,19 +256,40 @@ impl Registry {
 /// One thing a run says happened, for the viewer: plain data, keys and numbers only.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RunEvent {
-    Began { at: Nanos, program: InstanceKey, checkout: CheckoutKey },
+    Began {
+        at: Nanos,
+        program: InstanceKey,
+        checkout: CheckoutKey,
+    },
     /// A compile of the function started (it had no record).
-    Compiling { function: InstanceKey },
+    Compiling {
+        function: InstanceKey,
+    },
     /// The function's fast code is in its slot.
-    Published { function: InstanceKey },
+    Published {
+        function: InstanceKey,
+    },
     /// The function's optimized code is in its slot.
-    Tiered { function: InstanceKey },
+    Tiered {
+        function: InstanceKey,
+    },
     /// The function has no code; its callers fail.
-    Failed { function: InstanceKey },
-    TestPassed { test: TestId },
-    TestFailed { test: TestId },
+    Failed {
+        function: InstanceKey,
+    },
+    TestPassed {
+        test: TestId,
+    },
+    TestFailed {
+        test: TestId,
+    },
     /// The program's footprint at a sample.
-    Memory { at: Nanos, bytes: u64 },
-    Ended { at: Nanos, status: i32 },
+    Memory {
+        at: Nanos,
+        bytes: u64,
+    },
+    Ended {
+        at: Nanos,
+        status: i32,
+    },
 }
-

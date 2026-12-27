@@ -25,16 +25,14 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
 use crate::GuardedVec;
+use alloc::alloc::Global;
 
 use super::{
-    scratch_filled, scratch_vec,
     SimplifyError,
-    dce::{Edit, Incoming, NONE, incoming, rebuild, reachable},
+    dce::{Edit, Incoming, NONE, incoming, reachable, rebuild},
+    scratch_filled, scratch_vec, set_at, to_idx, to_u32,
     value_info::{ValFact, ValueInfo, eval_icmp_facts, scalar_int_width, width_mask},
-    set_at, to_idx, to_u32,
 };
 use crate::{
     Block, Flags, Func, IntCond, Op, Ty, View,
@@ -81,7 +79,11 @@ pub fn propagate<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Func<A
 }
 
 /// [`propagate`] with `plant` (a test's control; ignored outside tests).
-pub fn propagate_planted<A: Allocator + Copy>(view: View<'_>, plant: Plant, alloc: A) -> Result<Func<A>, SimplifyError> {
+pub fn propagate_planted<A: Allocator + Copy>(
+    view: View<'_>,
+    plant: Plant,
+    alloc: A,
+) -> Result<Func<A>, SimplifyError> {
     let mut work = 0u64;
     propagate_inner(view, plant, alloc, &mut work)
 }
@@ -102,13 +104,16 @@ fn propagate_inner<A: Allocator + Copy>(
     alloc: A,
     work: &mut u64,
 ) -> Result<Func<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     // The meet reads one argument per parameter. Prove edge arities and
     // operand dominance before a fold can erase evidence of malformed IR.
     crate::verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
     let len = view.len();
-    let invalid = || SimplifyError::Refused { inst: len, what: "invalid propagation table index or edge count" };
+    let invalid = || SimplifyError::Refused {
+        inst: len,
+        what: "invalid propagation table index or edge count",
+    };
     let Ok(_) = u32::try_from(len) else { return Err(invalid()) };
     let Ok(_) = core::alloc::Layout::array::<Alias>(len) else { return Err(invalid()) };
     let Ok(_) = core::alloc::Layout::array::<Option<u128>>(len) else { return Err(invalid()) };
@@ -134,21 +139,30 @@ fn propagate_inner<A: Allocator + Copy>(
             let edges = into.edges_into(b);
             for (k, param) in (params.start..params.end).enumerate() {
                 *param_index.get_mut(param).ok_or_else(invalid)? = to_u32(meets.len());
-                { meets.push(ParamMeet {
-                    block: to_u32(b),
-                    matched: 0,
-                    first: NONE,
-                    distinct: false,
-                    #[cfg(test)]
-                    visits: 0,
-                }) };
+                {
+                    meets.push(ParamMeet {
+                        block: to_u32(b),
+                        matched: 0,
+                        first: NONE,
+                        distinct: false,
+                        #[cfg(test)]
+                        visits: 0,
+                    })
+                };
                 let p = to_u32(param);
                 for &args in edges {
-                    let arg = *view.extra.get(to_idx(args).checked_add(k).ok_or_else(invalid)?).ok_or_else(invalid)?;
+                    let arg = *view
+                        .extra
+                        .get(to_idx(args).checked_add(k).ok_or_else(invalid)?)
+                        .ok_or_else(invalid)?;
                     if arg != p {
-                        let count = use_counts.get_mut(to_idx(arg).saturating_add(1)).ok_or_else(invalid)?;
+                        let count = use_counts
+                            .get_mut(to_idx(arg).saturating_add(1))
+                            .ok_or_else(invalid)?;
                         *count = count.checked_add(1).ok_or_else(invalid)?;
-                        { raw_edges.push((arg, p)) };
+                        {
+                            raw_edges.push((arg, p))
+                        };
                     }
                 }
                 queue.push(p, &mut in_work);
@@ -156,7 +170,9 @@ fn propagate_inner<A: Allocator + Copy>(
         }
         for inst in params.end..view.block(block).end {
             if view.op(inst) == Op::CallIndirect {
-                { call_indirects.push(to_u32(inst)) };
+                {
+                    call_indirects.push(to_u32(inst))
+                };
                 continue;
             }
             let Some((n, deps, seed)) = foldable_deps(&view, inst) else {
@@ -166,7 +182,9 @@ fn propagate_inner<A: Allocator + Copy>(
             for &d in deps.iter().take(usize::from(n)) {
                 let count = use_counts.get_mut(to_idx(d).saturating_add(1)).ok_or_else(invalid)?;
                 *count = count.checked_add(1).ok_or_else(invalid)?;
-                { raw_edges.push((d, u)) };
+                {
+                    raw_edges.push((d, u))
+                };
             }
             if seed {
                 queue.push(u, &mut in_work);
@@ -186,7 +204,8 @@ fn propagate_inner<A: Allocator + Copy>(
     for &(def, user) in raw_edges.iter() {
         let d = to_idx(def);
         let cursor = fill.get_mut(d).ok_or_else(invalid)?;
-        let slot = use_start.get(d).ok_or_else(invalid)?.checked_add(*cursor).ok_or_else(invalid)?;
+        let slot =
+            use_start.get(d).ok_or_else(invalid)?.checked_add(*cursor).ok_or_else(invalid)?;
         *use_list.get_mut(to_idx(slot)).ok_or_else(invalid)? = user;
         *cursor += 1;
     }
@@ -195,7 +214,9 @@ fn propagate_inner<A: Allocator + Copy>(
     for value in 0..len {
         let id = to_u32(value);
         let uses = *fill.get(value).ok_or_else(invalid)?;
-        { aliases.push(Alias { class: id, next: id, name: id, weight: 1 + u64::from(uses) }) };
+        {
+            aliases.push(Alias { class: id, next: id, name: id, weight: 1 + u64::from(uses) })
+        };
     }
     let mut facts = Facts {
         view,
@@ -205,7 +226,12 @@ fn propagate_inner<A: Allocator + Copy>(
         known: scratch_filled(len, Known::No, wave_alloc),
     };
     let mut users = Users {
-        param_index, meets, use_start, use_list, queue, in_work,
+        param_index,
+        meets,
+        use_start,
+        use_list,
+        queue,
+        in_work,
         #[cfg(test)]
         wake_work: 0,
     };
@@ -258,7 +284,9 @@ fn propagate_inner<A: Allocator + Copy>(
     let mut stands = scratch_vec(len, wave_alloc);
     let mut constant = scratch_filled(len, None, wave_alloc);
     for value in 0..len {
-        { stands.push(facts.resolve(to_u32(value))) };
+        {
+            stands.push(facts.resolve(to_u32(value)))
+        };
         if view.op(value) != Op::Param {
             if let Known::Int(it) | Known::Float(it) = at(&facts.known, value, Known::No) {
                 set_at(&mut constant, value, Some(it));
@@ -281,15 +309,15 @@ fn propagate_inner<A: Allocator + Copy>(
 
 /// Fixed-capacity FIFO ring buffer bounded by the value count (`in_work` guarantees at most
 /// `len` entries are queued at once).
-struct Queue<'a> {
-    buf: GuardedVec<'a, u32>,
+struct Queue {
+    buf: GuardedVec<u32>,
     head: usize,
     tail: usize,
     count: usize,
 }
 
-impl<'a> Queue<'a> {
-    fn new(len: usize, alloc: Alloc<'a>) -> Self {
+impl<'a> Queue {
+    fn new(len: usize, alloc: alloc::alloc::Global) -> Self {
         Self { buf: scratch_filled(len.max(1), 0u32, alloc), head: 0, tail: 0, count: 0 }
     }
 
@@ -340,9 +368,27 @@ fn dedup3(c: u32, a: u32, b: u32) -> (u8, [u32; 3]) {
 // Classify once for both dependency discovery and folding. A mismatched result
 // type cannot acquire a fact, even for an otherwise foldable opcode.
 enum Fold {
-    Opaque, Select, Freeze, Bitcast, FuncAddr, Overflow,
-    Iconst, IconstWide, Binary, Unary, Project, Icmp, Fcmp, Convert, FromFloat,
-    Fconst, FconstWide, FloatUnary, FloatBinary, FromInt, FloatConvert,
+    Opaque,
+    Select,
+    Freeze,
+    Bitcast,
+    FuncAddr,
+    Overflow,
+    Iconst,
+    IconstWide,
+    Binary,
+    Unary,
+    Project,
+    Icmp,
+    Fcmp,
+    Convert,
+    FromFloat,
+    Fconst,
+    FconstWide,
+    FloatUnary,
+    FloatBinary,
+    FromInt,
+    FloatConvert,
 }
 
 fn classify(op: Op, ty: Ty) -> Fold {
@@ -350,35 +396,160 @@ fn classify(op: Op, ty: Ty) -> Fold {
     let float = |kind| if ty.is_scalar() && ty.is_float() { kind } else { Fold::Opaque };
     let numeric = ty.is_scalar() && (ty.is_int() || ty.is_float());
     match op {
-        Op::Param | Op::Vconst | Op::Null | Op::Uninit | Op::Frem | Op::Sqrt | Op::Floor | Op::Ceil
-        | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd | Op::Expose
-        | Op::FromExposed | Op::PtrWithAddr | Op::TlsAddr | Op::AtomicLoad | Op::AtomicStore
-        | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::ReduceFmin | Op::ReduceFmax
-        | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::CallIndirect
-        | Op::TargetIntrinsic | Op::Asm | Op::FrameAddress | Op::ReturnAddress | Op::StackPointer
-        | Op::Resume | Op::Invoke | Op::InvokeIndirect | Op::TailCallIndirect | Op::AsmBr
-        | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast | Op::GpuBarrier | Op::SubgroupOp
-        | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv | Op::TexSample | Op::RayQuery
-        | Op::DynAlloca | Op::StackSave | Op::StackRestore | Op::ReduceAdd | Op::ReduceMul
-        | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax
-        | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::Jump
-        | Op::Br | Op::Switch | Op::Assume | Op::SlotAddr | Op::SlotLive | Op::SlotDead
-        | Op::PtrAdd | Op::Load | Op::Store | Op::Splat | Op::Insert | Op::Extract | Op::Shuffle
-        | Op::Swizzle | Op::Bitmask | Op::Call | Op::Return | Op::Trap | Op::Unreachable
-        | Op::TailCall | Op::DataAddr | Op::PtrAddr | Op::Memcmp | Op::Memcpy | Op::Memmove | Op::Memset => Fold::Opaque,
+        Op::Param
+        | Op::Vconst
+        | Op::Null
+        | Op::Uninit
+        | Op::Frem
+        | Op::Sqrt
+        | Op::Floor
+        | Op::Ceil
+        | Op::Ftrunc
+        | Op::Nearest
+        | Op::Fround
+        | Op::Fma
+        | Op::Fmuladd
+        | Op::Expose
+        | Op::FromExposed
+        | Op::PtrWithAddr
+        | Op::TlsAddr
+        | Op::AtomicLoad
+        | Op::AtomicStore
+        | Op::AtomicRmw
+        | Op::Cmpxchg
+        | Op::Fence
+        | Op::ReduceFmin
+        | Op::ReduceFmax
+        | Op::MaskedLoad
+        | Op::MaskedStore
+        | Op::Gather
+        | Op::Scatter
+        | Op::CallIndirect
+        | Op::TargetIntrinsic
+        | Op::Asm
+        | Op::FrameAddress
+        | Op::ReturnAddress
+        | Op::StackPointer
+        | Op::Resume
+        | Op::Invoke
+        | Op::InvokeIndirect
+        | Op::TailCallIndirect
+        | Op::AsmBr
+        | Op::Suspend
+        | Op::Cancelled
+        | Op::AddrSpaceCast
+        | Op::GpuBarrier
+        | Op::SubgroupOp
+        | Op::GpuBuiltin
+        | Op::GpuDiscard
+        | Op::GpuDeriv
+        | Op::TexSample
+        | Op::RayQuery
+        | Op::DynAlloca
+        | Op::StackSave
+        | Op::StackRestore
+        | Op::ReduceAdd
+        | Op::ReduceMul
+        | Op::ReduceAnd
+        | Op::ReduceOr
+        | Op::ReduceXor
+        | Op::ReduceUmin
+        | Op::ReduceUmax
+        | Op::ReduceSmin
+        | Op::ReduceSmax
+        | Op::ReduceFadd
+        | Op::ReduceFmul
+        | Op::Jump
+        | Op::Br
+        | Op::Switch
+        | Op::Assume
+        | Op::SlotAddr
+        | Op::SlotLive
+        | Op::SlotDead
+        | Op::PtrAdd
+        | Op::Load
+        | Op::Store
+        | Op::Splat
+        | Op::Insert
+        | Op::Extract
+        | Op::Shuffle
+        | Op::Swizzle
+        | Op::Bitmask
+        | Op::Call
+        | Op::Return
+        | Op::Trap
+        | Op::Unreachable
+        | Op::TailCall
+        | Op::DataAddr
+        | Op::PtrAddr
+        | Op::Memcmp
+        | Op::Memcpy
+        | Op::Memmove
+        | Op::Memset => Fold::Opaque,
         Op::Select => Fold::Select,
-        Op::Freeze => if numeric || ty == Ty::PTR { Fold::Freeze } else { Fold::Opaque },
-        Op::Bitcast => if numeric { Fold::Bitcast } else { Fold::Opaque },
-        Op::FuncAddr => if numeric { Fold::Opaque } else { Fold::FuncAddr },
-        Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-        | Op::UmulOverflow | Op::SmulOverflow => if numeric { Fold::Opaque } else { Fold::Overflow },
+        Op::Freeze => {
+            if numeric || ty == Ty::PTR {
+                Fold::Freeze
+            } else {
+                Fold::Opaque
+            }
+        }
+        Op::Bitcast => {
+            if numeric {
+                Fold::Bitcast
+            } else {
+                Fold::Opaque
+            }
+        }
+        Op::FuncAddr => {
+            if numeric {
+                Fold::Opaque
+            } else {
+                Fold::FuncAddr
+            }
+        }
+        Op::UaddOverflow
+        | Op::SaddOverflow
+        | Op::UsubOverflow
+        | Op::SsubOverflow
+        | Op::UmulOverflow
+        | Op::SmulOverflow => {
+            if numeric {
+                Fold::Opaque
+            } else {
+                Fold::Overflow
+            }
+        }
         Op::Iconst => int(Fold::Iconst),
         Op::IconstWide => int(Fold::IconstWide),
-        Op::Add | Op::Sub | Op::Mul | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::And
-        | Op::Or | Op::Xor | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr
-        | Op::Umulhi | Op::Smulhi | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat
-        | Op::Umin | Op::Umax | Op::Smin | Op::Smax => int(Fold::Binary),
-        Op::Neg | Op::Not | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev => int(Fold::Unary),
+        Op::Add
+        | Op::Sub
+        | Op::Mul
+        | Op::Udiv
+        | Op::Sdiv
+        | Op::Urem
+        | Op::Srem
+        | Op::And
+        | Op::Or
+        | Op::Xor
+        | Op::Shl
+        | Op::Lshr
+        | Op::Ashr
+        | Op::Rotl
+        | Op::Rotr
+        | Op::Umulhi
+        | Op::Smulhi
+        | Op::UaddSat
+        | Op::SaddSat
+        | Op::UsubSat
+        | Op::SsubSat
+        | Op::Umin
+        | Op::Umax
+        | Op::Smin
+        | Op::Smax => int(Fold::Binary),
+        Op::Neg | Op::Not | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev => {
+            int(Fold::Unary)
+        }
         Op::Project => int(Fold::Project),
         Op::Icmp => int(Fold::Icmp),
         Op::Fcmp => int(Fold::Fcmp),
@@ -387,8 +558,15 @@ fn classify(op: Op, ty: Ty) -> Fold {
         Op::Fconst => float(Fold::Fconst),
         Op::FconstWide => float(Fold::FconstWide),
         Op::Fneg | Op::Fabs => float(Fold::FloatUnary),
-        Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::FminNum | Op::FmaxNum
-        | Op::Fminimum | Op::Fmaximum | Op::Fcopysign => float(Fold::FloatBinary),
+        Op::Fadd
+        | Op::Fsub
+        | Op::Fmul
+        | Op::Fdiv
+        | Op::FminNum
+        | Op::FmaxNum
+        | Op::Fminimum
+        | Op::Fmaximum
+        | Op::Fcopysign => float(Fold::FloatBinary),
         Op::UitoFp | Op::SitoFp => float(Fold::FromInt),
         Op::Fpext | Op::Fptrunc => float(Fold::FloatConvert),
     }
@@ -426,8 +604,15 @@ fn foldable_deps(view: &View<'_>, inst: usize) -> Option<(u8, [u32; 3], bool)> {
             let (n, deps) = if a == b { (1, [a, 0, 0]) } else { (2, [a, b, 0]) };
             Some((n, deps, seed))
         }
-        Fold::Unary | Fold::FloatUnary | Fold::Project | Fold::Convert | Fold::FromInt
-        | Fold::FromFloat | Fold::FloatConvert | Fold::Bitcast | Fold::Freeze => {
+        Fold::Unary
+        | Fold::FloatUnary
+        | Fold::Project
+        | Fold::Convert
+        | Fold::FromInt
+        | Fold::FromFloat
+        | Fold::FloatConvert
+        | Fold::Bitcast
+        | Fold::Freeze => {
             let mut o = view.operands(inst);
             Some((1, [o.value().0, 0, 0], false))
         }
@@ -444,24 +629,26 @@ struct Alias {
 }
 
 /// The facts found so far.
-struct Facts<'v, 'a> {
+struct Facts<'v> {
     view: View<'v>,
     /// Poll arguments are supplied anew on resume, unlike saved SSA values.
     rebound: core::ops::Range<usize>,
     /// `Plant::FoldSubAsAdd`, in a test.
     plant: bool,
-    aliases: GuardedVec<'a, Alias>,
-    known: GuardedVec<'a, Known>,
+    aliases: GuardedVec<Alias>,
+    known: GuardedVec<Known>,
 }
 
-impl Facts<'_, '_> {
+impl Facts<'_> {
     fn decided(&self, value: usize) -> bool {
-        self.resolve(to_u32(value)) != to_u32(value) || at(&self.known, value, Known::No) != Known::No
+        self.resolve(to_u32(value)) != to_u32(value)
+            || at(&self.known, value, Known::No) != Known::No
     }
 
     /// Eager compression during the smaller ring's wake keeps every lookup O(1).
     fn resolve(&self, value: u32) -> u32 {
-        self.aliases.get(to_idx(value))
+        self.aliases
+            .get(to_idx(value))
             .and_then(|a| self.aliases.get(to_idx(a.class)))
             .map_or(value, |a| a.name)
     }
@@ -506,7 +693,7 @@ impl Facts<'_, '_> {
     /// Alias classes only merge and constants never change. A matched prefix
     /// therefore stays matched, even if its representative becomes a self edge.
     /// Retry only the first conflicting argument on each wake.
-    fn param(&self, param: usize, meet: &mut ParamMeet, into: &Incoming<'_>) -> Fact {
+    fn param(&self, param: usize, meet: &mut ParamMeet, into: &Incoming) -> Fact {
         let block = to_idx(meet.block);
         let Some(&start) = self.view.block_starts.get(block) else { return Fact::None };
         let Some(k) = param.checked_sub(to_idx(start)) else { return Fact::None };
@@ -523,7 +710,9 @@ impl Facts<'_, '_> {
             {
                 meet.visits += 1;
             }
-            let Some(&input) = self.view.extra.get(to_idx(args).saturating_add(k)) else { return Fact::None };
+            let Some(&input) = self.view.extra.get(to_idx(args).saturating_add(k)) else {
+                return Fact::None;
+            };
             let arg = self.resolve(input);
             if arg != to_u32(param) {
                 if meet.first == NONE {
@@ -566,12 +755,8 @@ impl Facts<'_, '_> {
         let width = ty.bits(ptr_bits);
         let mut o = view.operands(inst);
         match classify(op, ty) {
-            Fold::Fconst => {
-                Fact::Known(Known::Float(u128::from(o.imm()) & mask(width)))
-            }
-            Fold::FconstWide => {
-                Fact::Known(Known::Float(wide_value(o.constant(), width)))
-            }
+            Fold::Fconst => Fact::Known(Known::Float(u128::from(o.imm()) & mask(width))),
+            Fold::FconstWide => Fact::Known(Known::Float(wide_value(o.constant(), width))),
             Fold::FloatUnary => self
                 .float(o.value().0)
                 .and_then(|(a, _)| fold_float_unary(op, ty, a))
@@ -598,19 +783,18 @@ impl Facts<'_, '_> {
                 Some((a, _)) => Fact::Known(Known::Float(a)),
                 None => Fact::None,
             },
-            Fold::FuncAddr => view.data.get(inst).map_or(Fact::None, |&id| Fact::Known(Known::FuncRef(id))),
+            Fold::FuncAddr => {
+                view.data.get(inst).map_or(Fact::None, |&id| Fact::Known(Known::FuncRef(id)))
+            }
             Fold::Freeze if ty == Ty::PTR => match self.func_ref(o.value().0) {
                 Some(r) => Fact::Known(Known::FuncRef(r)),
                 None => Fact::None,
             },
-            Fold::Overflow => {
-                match (self.int(o.value().0), self.int(o.value().0)) {
-                    (Some((a, width)), Some((b, _))) => {
-                        overflow(op, a, b, width).map_or(Fact::None, |(value, flag)| Fact::Known(Known::Pair(value, flag)))
-                    }
-                    (None, None) | (None, Some(_)) | (Some(_), None) => Fact::None,
-                }
-            }
+            Fold::Overflow => match (self.int(o.value().0), self.int(o.value().0)) {
+                (Some((a, width)), Some((b, _))) => overflow(op, a, b, width)
+                    .map_or(Fact::None, |(value, flag)| Fact::Known(Known::Pair(value, flag))),
+                (None, None) | (None, Some(_)) | (Some(_), None) => Fact::None,
+            },
             Fold::Iconst => Fact::Known(Known::Int(iconst_value(o.imm(), width))),
             Fold::IconstWide => Fact::Known(Known::Int(wide_value(o.constant(), width))),
             Fold::Binary => {
@@ -655,7 +839,9 @@ impl Facts<'_, '_> {
                 }
             }
             Fold::Unary => match self.int(o.value().0) {
-                Some((a, _)) => unary(op, a, width).map_or(Fact::None, |v| Fact::Known(Known::Int(v))),
+                Some((a, _)) => {
+                    unary(op, a, width).map_or(Fact::None, |v| Fact::Known(Known::Int(v)))
+                }
                 None => Fact::None,
             },
             Fold::Project => {
@@ -663,13 +849,18 @@ impl Facts<'_, '_> {
                 match (at(&self.known, to_idx(pair), Known::No), o.imm()) {
                     (Known::Pair(value, _), 0) => Fact::Known(Known::Int(value)),
                     (Known::Pair(_, flag), 1) => Fact::Known(Known::Int(u128::from(flag))),
-                    (Known::Pair(..), 2..) | (Known::No | Known::Int(_) | Known::Float(_) | Known::FuncRef(_), _) => Fact::None,
+                    (Known::Pair(..), 2..)
+                    | (Known::No | Known::Int(_) | Known::Float(_) | Known::FuncRef(_), _) => {
+                        Fact::None
+                    }
                 }
             }
             Fold::Icmp => {
                 let cond = o.int_cond();
                 match (self.int(o.value().0), self.int(o.value().0)) {
-                    (Some((a, from)), Some((b, _))) => Fact::Known(Known::Int(u128::from(compare(cond, a, b, from)))),
+                    (Some((a, from)), Some((b, _))) => {
+                        Fact::Known(Known::Int(u128::from(compare(cond, a, b, from))))
+                    }
                     (None, None) | (None, Some(_)) | (Some(_), None) => Fact::None,
                 }
             }
@@ -683,25 +874,29 @@ impl Facts<'_, '_> {
             }
             Fold::Select => self.select(inst),
             Fold::Convert => match self.int(o.value().0) {
-                Some((a, from)) => convert(op, a, from, width).map_or(Fact::None, |v| Fact::Known(Known::Int(v))),
+                Some((a, from)) => {
+                    convert(op, a, from, width).map_or(Fact::None, |v| Fact::Known(Known::Int(v)))
+                }
                 None => Fact::None,
             },
             Fold::FromFloat => {
                 let src = o.value().0;
                 self.float(src)
-                    .and_then(|(a, from_ty)| fold_float_convert(op, from_ty, ty, view.head.ptr_bits, a))
+                    .and_then(|(a, from_ty)| {
+                        fold_float_convert(op, from_ty, ty, view.head.ptr_bits, a)
+                    })
                     .map_or(Fact::None, |r| Fact::Known(Known::Int(r)))
             }
             Fold::Bitcast => {
                 let src = o.value().0;
                 let from_ty = Ty(at(view.tys, to_idx(src), 0));
-                let src_bits = self
-                    .int(src)
-                    .map(|(v, _)| v)
-                    .or_else(|| self.float(src).map(|(v, _)| v));
+                let src_bits =
+                    self.int(src).map(|(v, _)| v).or_else(|| self.float(src).map(|(v, _)| v));
                 src_bits
                     .and_then(|a| fold_float_convert(op, from_ty, ty, ptr_bits, a))
-                    .map_or(Fact::None, |r| Fact::Known(if ty.is_float() { Known::Float(r) } else { Known::Int(r) }))
+                    .map_or(Fact::None, |r| {
+                        Fact::Known(if ty.is_float() { Known::Float(r) } else { Known::Int(r) })
+                    })
             }
             Fold::Freeze => match self.int(o.value().0) {
                 Some((a, _)) => Fact::Known(Known::Int(a)),
@@ -768,22 +963,22 @@ struct ParamMeet {
     visits: u64,
 }
 
-struct Users<'a> {
-    param_index: GuardedVec<'a, u32>,
-    meets: GuardedVec<'a, ParamMeet>,
-    use_start: GuardedVec<'a, u32>,
-    use_list: GuardedVec<'a, u32>,
-    queue: Queue<'a>,
-    in_work: GuardedVec<'a, bool>,
+struct Users {
+    param_index: GuardedVec<u32>,
+    meets: GuardedVec<ParamMeet>,
+    use_start: GuardedVec<u32>,
+    use_list: GuardedVec<u32>,
+    queue: Queue,
+    in_work: GuardedVec<bool>,
     #[cfg(test)]
     wake_work: u64,
 }
 
-impl Users<'_> {
+impl Users {
     /// Only equality can become newly true when two unknowns merge. Sub, And,
     /// Or, Xor, Select and parameter meets all read both sides of that equality.
     /// Uninit can only disable identities. Every other fold needs a known value.
-    fn alias(&mut self, facts: &mut Facts<'_, '_>, value: usize, other: u32) {
+    fn alias(&mut self, facts: &mut Facts<'_>, value: usize, other: u32) {
         let Some(from) = facts.aliases.get(value).map(|a| a.class) else { return };
         let Some(to) = facts.aliases.get(to_idx(other)).map(|a| a.class) else { return };
         if at(&facts.known, to_idx(other), Known::No) != Known::No {
@@ -818,7 +1013,7 @@ impl Users<'_> {
         }
     }
 
-    fn publish(&mut self, facts: &mut Facts<'_, '_>, value: usize, known: Known) {
+    fn publish(&mut self, facts: &mut Facts<'_>, value: usize, known: Known) {
         let Some(class) = facts.aliases.get(value).map(|a| a.class) else { return };
         set_at(&mut facts.known, value, known);
         self.wake(facts, class, class);
@@ -826,7 +1021,7 @@ impl Users<'_> {
 
     /// A known destination retires the whole source ring after this final
     /// wake. Later copies point directly to it without revisiting old users.
-    fn wake(&mut self, facts: &mut Facts<'_, '_>, source: u32, dest: u32) {
+    fn wake(&mut self, facts: &mut Facts<'_>, source: u32, dest: u32) {
         let Some(name) = facts.aliases.get(to_idx(dest)).map(|a| a.name) else { return };
         let retire = at(&facts.known, to_idx(name), Known::No) != Known::No;
         let mut member = source;
@@ -860,9 +1055,9 @@ impl Users<'_> {
 
 fn drain_worklist(
     view: &View<'_>,
-    into: &Incoming<'_>,
-    facts: &mut Facts<'_, '_>,
-    users: &mut Users<'_>,
+    into: &Incoming,
+    facts: &mut Facts<'_>,
+    users: &mut Users,
     any_stands: &mut bool,
     any_folded: &mut bool,
 ) {
@@ -885,7 +1080,8 @@ fn drain_worklist(
                 // suspension. Reject rebound names before any dependent fold.
                 // A select or edge reads Uninit once. Substituting it at
                 // every use would let those reads choose different bits.
-                if name != v_u32 && !facts.rebound.contains(&to_idx(name))
+                if name != v_u32
+                    && !facts.rebound.contains(&to_idx(name))
                     && view.op(to_idx(name)) != Op::Uninit
                 {
                     users.alias(facts, v, name);
@@ -895,7 +1091,10 @@ fn drain_worklist(
             Fact::Known(known) => {
                 users.publish(facts, v, known);
                 if matches!(known, Known::Int(_) | Known::Float(_))
-                    && !matches!(view.op(v), Op::Param | Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide)
+                    && !matches!(
+                        view.op(v),
+                        Op::Param | Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide
+                    )
                 {
                     *any_folded = true;
                 }
@@ -988,7 +1187,7 @@ fn try_collapse_terminator(
     view: &View<'_>,
     block: Block,
     inst: usize,
-    facts: &Facts<'_, '_>,
+    facts: &Facts<'_>,
     vi: Option<&ValueInfo<'_>>,
     jump: &mut [u32],
     any_jump: &mut bool,
@@ -1012,7 +1211,11 @@ fn try_collapse_terminator(
     } else if let Some(vi) = vi {
         let m = width_mask(width);
         let raw_idx = to_idx(raw);
-        let base = if vi.has_dom_analysis() { exact_const_fact(vi.base_fact(raw_idx), width) } else { None };
+        let base = if vi.has_dom_analysis() {
+            exact_const_fact(vi.base_fact(raw_idx), width)
+        } else {
+            None
+        };
         if let Some(c) = base {
             Some(c)
         } else {
@@ -1051,7 +1254,7 @@ fn fact_at_vi(vi: &ValueInfo<'_>, block: Block, inst: usize, work: &mut u64) -> 
 fn collapse_const_terminators(
     view: &View<'_>,
     reached: &[bool],
-    facts: &Facts<'_, '_>,
+    facts: &Facts<'_>,
     jump: &mut [u32],
     any_jump: &mut bool,
 ) {
@@ -1075,8 +1278,8 @@ fn collapse_const_terminators(
 fn fold_value_info_facts<A: Allocator + Copy>(
     view: &View<'_>,
     reached: &[bool],
-    facts: &mut Facts<'_, '_>,
-    users: &mut Users<'_>,
+    facts: &mut Facts<'_>,
+    users: &mut Users,
     any_folded: &mut bool,
     jump: &mut [u32],
     any_jump: &mut bool,
@@ -1120,106 +1323,146 @@ fn fold_value_info_facts<A: Allocator + Copy>(
         return false;
     }
 
-    BrandedAlloc::scope(alloc, |balloc| {
-    let vi = ValueInfo::analyze(*view, balloc);
-    #[cfg(test)]
     {
-        *work = work.saturating_add(vi.analyze_work());
-    }
-    let has_dom = vi.has_dom_analysis();
-    let mut changed = false;
-    for b in (0..view.blocks()).filter(|&b| at(reached, b, false)) {
-        let block = Block(to_u32(b));
-        let params = view.params(block);
-        for inst in params.end..view.block(block).end {
-            *work += 1;
-            let op = view.op(inst);
-            if op == Op::Icmp {
-                if view.flags(inst) != Flags::NONE || facts.decided(inst) {
-                    continue;
-                }
-                // Fast O(1) path: `vi.base_fact(inst)` was already evaluated at `block`.
-                let base = if has_dom { exact_const_fact(vi.base_fact(inst), 1) } else { None };
-                if let Some(val) = base {
-                    users.publish(facts, inst, Known::Int(val));
-                    *any_folded = true;
-                    changed = true;
-                    continue;
-                }
-                let mut o = view.operands(inst);
-                let cond = o.int_cond();
-                let lhs = o.value().0;
-                let rhs = o.value().0;
-                let width = scalar_int_width(Ty(at(view.tys, to_idx(lhs), 0)), view.head.ptr_bits);
-                if width == 0
-                    || width != scalar_int_width(Ty(at(view.tys, to_idx(rhs), 0)), view.head.ptr_bits)
-                {
-                    continue;
-                }
-                let rl = facts.resolve(lhs);
-                let rr = facts.resolve(rhs);
-                let folded = if rl == rr && to_idx(rl) < view.len() && view.op(to_idx(rl)) != Op::Uninit {
-                    Some(matches!(
-                        cond,
-                        IntCond::Eq | IntCond::Ule | IntCond::Uge | IntCond::Sle | IntCond::Sge
-                    ))
-                } else {
-                    let l_int = facts.int(rl);
-                    let r_int = facts.int(rr);
-                    if has_dom && l_int.is_none() && r_int.is_none() && rl == lhs && rr == rhs {
-                        // Already evaluated at `block` inside `vi.base_fact(inst)`.
-                        None
-                    } else {
-                        let m = width_mask(width);
-                        let fl = if let Some((c, _)) = l_int {
-                            ValFact::constant(c, m)
-                        } else {
-                            let f = fact_at_vi(&vi, block, to_idx(lhs), work);
-                            if rl != lhs { f.refine(fact_at_vi(&vi, block, to_idx(rl), work), m) } else { f }
-                        };
-                        let fr = if let Some((c, _)) = r_int {
-                            ValFact::constant(c, m)
-                        } else {
-                            let f = fact_at_vi(&vi, block, to_idx(rhs), work);
-                            if rr != rhs { f.refine(fact_at_vi(&vi, block, to_idx(rr), work), m) } else { f }
-                        };
-                        eval_icmp_facts(cond, width, fl, fr)
-                    }
-                };
-                if let Some(val) = folded {
-                    users.publish(facts, inst, Known::Int(u128::from(val)));
-                    *any_folded = true;
-                    changed = true;
-                }
-            } else if is_pure_scalar_int_foldable(op) {
-                if view.flags(inst) != Flags::NONE || facts.decided(inst) {
-                    continue;
-                }
-                let width = scalar_int_width(Ty(at(view.tys, inst, 0)), view.head.ptr_bits);
-                if width == 0 {
-                    continue;
-                }
-                // `inst` is evaluated in its own defining block `block`, so `vi.base_fact(inst)`
-                // already holds the exact block-refined fact in O(1).
-                let f = if has_dom { vi.base_fact(inst) } else { fact_at_vi(&vi, block, inst, work) };
-                if let Some(c) = exact_const_fact(f, width) {
-                    users.publish(facts, inst, Known::Int(c));
-                    *any_folded = true;
-                    changed = true;
-                }
-            } else if matches!(op, Op::Switch | Op::Br) {
-                try_collapse_terminator(view, block, inst, facts, Some(&vi), jump, any_jump, work);
+        let allocator = alloc;
+        (|balloc| {
+            let vi = ValueInfo::analyze(*view, balloc);
+            #[cfg(test)]
+            {
+                *work = work.saturating_add(vi.analyze_work());
             }
-        }
+            let has_dom = vi.has_dom_analysis();
+            let mut changed = false;
+            for b in (0..view.blocks()).filter(|&b| at(reached, b, false)) {
+                let block = Block(to_u32(b));
+                let params = view.params(block);
+                for inst in params.end..view.block(block).end {
+                    *work += 1;
+                    let op = view.op(inst);
+                    if op == Op::Icmp {
+                        if view.flags(inst) != Flags::NONE || facts.decided(inst) {
+                            continue;
+                        }
+                        // Fast O(1) path: `vi.base_fact(inst)` was already evaluated at `block`.
+                        let base =
+                            if has_dom { exact_const_fact(vi.base_fact(inst), 1) } else { None };
+                        if let Some(val) = base {
+                            users.publish(facts, inst, Known::Int(val));
+                            *any_folded = true;
+                            changed = true;
+                            continue;
+                        }
+                        let mut o = view.operands(inst);
+                        let cond = o.int_cond();
+                        let lhs = o.value().0;
+                        let rhs = o.value().0;
+                        let width =
+                            scalar_int_width(Ty(at(view.tys, to_idx(lhs), 0)), view.head.ptr_bits);
+                        if width == 0
+                            || width
+                                != scalar_int_width(
+                                    Ty(at(view.tys, to_idx(rhs), 0)),
+                                    view.head.ptr_bits,
+                                )
+                        {
+                            continue;
+                        }
+                        let rl = facts.resolve(lhs);
+                        let rr = facts.resolve(rhs);
+                        let folded = if rl == rr
+                            && to_idx(rl) < view.len()
+                            && view.op(to_idx(rl)) != Op::Uninit
+                        {
+                            Some(matches!(
+                                cond,
+                                IntCond::Eq
+                                    | IntCond::Ule
+                                    | IntCond::Uge
+                                    | IntCond::Sle
+                                    | IntCond::Sge
+                            ))
+                        } else {
+                            let l_int = facts.int(rl);
+                            let r_int = facts.int(rr);
+                            if has_dom
+                                && l_int.is_none()
+                                && r_int.is_none()
+                                && rl == lhs
+                                && rr == rhs
+                            {
+                                // Already evaluated at `block` inside `vi.base_fact(inst)`.
+                                None
+                            } else {
+                                let m = width_mask(width);
+                                let fl = if let Some((c, _)) = l_int {
+                                    ValFact::constant(c, m)
+                                } else {
+                                    let f = fact_at_vi(&vi, block, to_idx(lhs), work);
+                                    if rl != lhs {
+                                        f.refine(fact_at_vi(&vi, block, to_idx(rl), work), m)
+                                    } else {
+                                        f
+                                    }
+                                };
+                                let fr = if let Some((c, _)) = r_int {
+                                    ValFact::constant(c, m)
+                                } else {
+                                    let f = fact_at_vi(&vi, block, to_idx(rhs), work);
+                                    if rr != rhs {
+                                        f.refine(fact_at_vi(&vi, block, to_idx(rr), work), m)
+                                    } else {
+                                        f
+                                    }
+                                };
+                                eval_icmp_facts(cond, width, fl, fr)
+                            }
+                        };
+                        if let Some(val) = folded {
+                            users.publish(facts, inst, Known::Int(u128::from(val)));
+                            *any_folded = true;
+                            changed = true;
+                        }
+                    } else if is_pure_scalar_int_foldable(op) {
+                        if view.flags(inst) != Flags::NONE || facts.decided(inst) {
+                            continue;
+                        }
+                        let width = scalar_int_width(Ty(at(view.tys, inst, 0)), view.head.ptr_bits);
+                        if width == 0 {
+                            continue;
+                        }
+                        // `inst` is evaluated in its own defining block `block`, so `vi.base_fact(inst)`
+                        // already holds the exact block-refined fact in O(1).
+                        let f = if has_dom {
+                            vi.base_fact(inst)
+                        } else {
+                            fact_at_vi(&vi, block, inst, work)
+                        };
+                        if let Some(c) = exact_const_fact(f, width) {
+                            users.publish(facts, inst, Known::Int(c));
+                            *any_folded = true;
+                            changed = true;
+                        }
+                    } else if matches!(op, Op::Switch | Op::Br) {
+                        try_collapse_terminator(
+                            view,
+                            block,
+                            inst,
+                            facts,
+                            Some(&vi),
+                            jump,
+                            any_jump,
+                            work,
+                        );
+                    }
+                }
+            }
+            changed
+        })(&allocator)
     }
-    changed
-    })
 }
 
 #[cfg(test)]
 mod tests {
-    
-use blaze_own::testing::TestHeap;
 
     use super::propagate_counted;
     use crate::simplify::must_ok;
@@ -1231,9 +1474,10 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn saved_identities_do_not_read_the_next_polls_arguments() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
-            Conv::C, Variadic::No,
+            Conv::C,
+            Variadic::No,
             &[Param::of(Ty::PTR), Param::of(Ty::I32), Param::of(Ty::I1)],
             &[Param::of(Ty::I32), Param::of(Ty::I32)],
         );
@@ -1254,7 +1498,7 @@ use blaze_own::testing::TestHeap;
         b.begin(cancel);
         b.cancelled();
         let input = must_ok(b.finish_checked());
-        let (out, _) = must_ok(propagate_counted(input.view(), TestHeap));
+        let (out, _) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
         let view = out.view();
         let results = view.operands(view.terminator(resume)).values();
         assert_eq!(results.get(0), sum);
@@ -1263,7 +1507,7 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn staggered_constant_arguments_advance_one_prefix() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1286,7 +1530,7 @@ use blaze_own::testing::TestHeap;
         let doubled = b.binary(Op::Add, Flags::NONE, p, p);
         b.ret(&[doubled]);
         let input = must_ok(b.finish_checked());
-        let (out, work) = must_ok(propagate_counted(input.view(), TestHeap));
+        let (out, work) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
         let view = out.view();
         let result = view.operands(view.terminator(merge)).values().get(0);
         assert_eq!(view.op(result.index()), Op::Iconst);
@@ -1296,7 +1540,7 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn bottom_up_aliases_wake_dependent_when_constant_arrives() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1322,7 +1566,7 @@ use blaze_own::testing::TestHeap;
         let n = b.iconst(Ty::I32, 41);
         b.jump((next, &[n]));
         let input = must_ok(b.finish_checked());
-        let (out, work) = must_ok(propagate_counted(input.view(), TestHeap));
+        let (out, work) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
         let view = out.view();
         let result = view.operands(view.terminator(Block(1))).values().get(0);
         assert_eq!(view.op(result.index()), Op::Iconst);
@@ -1332,9 +1576,10 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn merged_unknown_chains_fold_param_select_and_comparison() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
-            Conv::C, Variadic::No,
+            Conv::C,
+            Variadic::No,
             &[Param::of(Ty::I32), Param::of(Ty::I32), Param::of(Ty::I1)],
             &[Param::of(Ty::I32)],
         );
@@ -1362,7 +1607,7 @@ use blaze_own::testing::TestHeap;
         let result = b.select(Flags::NONE, equal, joined, y);
         b.ret(&[result]);
         let input = must_ok(b.finish_checked());
-        let (out, _) = must_ok(propagate_counted(input.view(), TestHeap));
+        let (out, _) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
         let view = out.view();
         assert_eq!(view.operands(view.terminator(merge)).values().get(0), x);
         assert_eq!(view.op(equal.index()), Op::Iconst);
@@ -1374,9 +1619,10 @@ use blaze_own::testing::TestHeap;
 
     #[test]
     fn newly_self_referential_parameter_revisits_its_other_argument() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
-            Conv::C, Variadic::No,
+            Conv::C,
+            Variadic::No,
             &[Param::of(Ty::I32), Param::of(Ty::I1)],
             &[Param::of(Ty::I32)],
         );
@@ -1401,14 +1647,14 @@ use blaze_own::testing::TestHeap;
         b.begin(exit);
         b.ret(&[p]);
         let input = must_ok(b.finish_checked());
-        let (out, _) = must_ok(propagate_counted(input.view(), TestHeap));
+        let (out, _) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
         let view = out.view();
         assert_eq!(view.operands(view.terminator(exit)).values().get(0), x);
     }
 
     #[test]
     fn parameter_meets_256_distinct_definitions_of_one_constant() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1429,32 +1675,36 @@ use blaze_own::testing::TestHeap;
         let doubled = b.binary(Op::Add, Flags::NONE, p, p);
         b.ret(&[doubled]);
         let input = must_ok(b.finish_checked());
-        let (out, _) = must_ok(propagate_counted(input.view(), TestHeap));
+        let (out, _) = must_ok(propagate_counted(input.view(), alloc::alloc::Global));
         let view = out.view();
         let result = view.operands(view.terminator(merge)).values().get(0);
         assert_eq!(view.op(result.index()), Op::Iconst);
         assert_eq!(view.operands(result.index()).imm(), 14);
     }
 
-    fn build_switch_prop_cfg(k: usize) -> Func<TestHeap> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn build_switch_prop_cfg(k: usize) -> Func<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         let default_blk = b.create_block(BlockKind::Normal);
         let merge = b.create_block(BlockKind::Normal);
-        let mut case_blks = {  alloc::vec::Vec::with_capacity(k) };
+        let mut case_blks = { alloc::vec::Vec::with_capacity(k) };
         for _ in 0..k {
-            {  case_blks.push(b.create_block(BlockKind::Normal)) };
+            {
+                case_blks.push(b.create_block(BlockKind::Normal))
+            };
         }
 
         b.begin(entry);
         let scrut = b.param(Ty::I32);
         let c1 = b.iconst(Ty::I32, 1);
         let c2 = b.iconst(Ty::I32, 2);
-        let mut cases = {  alloc::vec::Vec::with_capacity(k) };
+        let mut cases = { alloc::vec::Vec::with_capacity(k) };
         for (i, &cb) in case_blks.iter().enumerate() {
-            {  cases.push((must_ok(u128::try_from(i)), (cb, &[][..]))) };
+            {
+                cases.push((must_ok(u128::try_from(i)), (cb, &[][..])))
+            };
         }
         b.switch(scrut, (default_blk, &[]), &cases);
 
@@ -1479,8 +1729,8 @@ use blaze_own::testing::TestHeap;
         func
     }
 
-    fn build_diamond_prop_cfg(depth: usize) -> Func<TestHeap> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn build_diamond_prop_cfg(depth: usize) -> Func<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1490,15 +1740,21 @@ use blaze_own::testing::TestHeap;
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         let cold = b.create_block(BlockKind::Normal);
-        let mut heads = {  alloc::vec::Vec::with_capacity(depth + 1) };
-        let mut lefts = {  alloc::vec::Vec::with_capacity(depth) };
-        let mut rights = {  alloc::vec::Vec::with_capacity(depth) };
+        let mut heads = { alloc::vec::Vec::with_capacity(depth + 1) };
+        let mut lefts = { alloc::vec::Vec::with_capacity(depth) };
+        let mut rights = { alloc::vec::Vec::with_capacity(depth) };
         for _ in 0..=depth {
-            {  heads.push(b.create_block(BlockKind::Normal)) };
+            {
+                heads.push(b.create_block(BlockKind::Normal))
+            };
         }
         for _ in 0..depth {
-            {  lefts.push(b.create_block(BlockKind::Normal)) };
-            {  rights.push(b.create_block(BlockKind::Normal)) };
+            {
+                lefts.push(b.create_block(BlockKind::Normal))
+            };
+            {
+                rights.push(b.create_block(BlockKind::Normal))
+            };
         }
 
         b.begin(entry);
@@ -1553,11 +1809,12 @@ use blaze_own::testing::TestHeap;
     fn propagate_linear_work_on_256_way_switch_and_deep_diamond_cfg() {
         // 64-way vs 256-way switch through full `propagate`.
         let sw64 = build_switch_prop_cfg(64);
-        let Ok((_, work_sw64)) = propagate_counted(sw64.view(), TestHeap) else {
+        let Ok((_, work_sw64)) = propagate_counted(sw64.view(), alloc::alloc::Global) else {
             panic!("propagate failed on 64-way switch");
         };
         let sw256 = build_switch_prop_cfg(256);
-        let Ok((out_sw256, work_sw256)) = propagate_counted(sw256.view(), TestHeap) else {
+        let Ok((out_sw256, work_sw256)) = propagate_counted(sw256.view(), alloc::alloc::Global)
+        else {
             panic!("propagate failed on 256-way switch");
         };
         // All 256 case `scrut == i` comparisons must fold to constants!
@@ -1581,11 +1838,11 @@ use blaze_own::testing::TestHeap;
 
         // 64-deep vs 256-deep diamond CFG through full `propagate`.
         let d64 = build_diamond_prop_cfg(64);
-        let Ok((_, work_d64)) = propagate_counted(d64.view(), TestHeap) else {
+        let Ok((_, work_d64)) = propagate_counted(d64.view(), alloc::alloc::Global) else {
             panic!("propagate failed on 64-deep diamond");
         };
         let d256 = build_diamond_prop_cfg(256);
-        let Ok((out_d256, work_d256)) = propagate_counted(d256.view(), TestHeap) else {
+        let Ok((out_d256, work_d256)) = propagate_counted(d256.view(), alloc::alloc::Global) else {
             panic!("propagate failed on 256-deep diamond");
         };
         // At depth 256+, `x < 100` folds to constant `1`, folding the final `select` to `c1`!

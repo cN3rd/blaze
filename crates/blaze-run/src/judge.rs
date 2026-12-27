@@ -221,7 +221,7 @@ impl Kind {
     }
 
     pub const fn rule(self) -> u16 {
-        JUDGE_RULE_FIRST + blaze_own::blaze_int::Cast::<u8, u16>::widen(self.code())
+        JUDGE_RULE_FIRST + (self.code() as u16)
     }
 
     /// Whether CI refuses a merge with it unless the pull request carries `Judge-changed: <test
@@ -322,13 +322,24 @@ pub enum Reach {
 /// What changed in the test's judge.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Changed {
-    TestDeleted { last: WasLast },
+    TestDeleted {
+        last: WasLast,
+    },
     IgnoreAdded,
-    ShouldPanicChanged { from: Panics, to: Panics },
+    ShouldPanicChanged {
+        from: Panics,
+        to: Panics,
+    },
     /// `to` is `None` when the tree's test has no run spec left.
-    BudgetLowered { from: Budget, to: Option<Budget> },
+    BudgetLowered {
+        from: Budget,
+        to: Option<Budget>,
+    },
     /// The least moved expectation the test read, and how many more it read.
-    ExpectationChanged { read: ReadName, more: u32 },
+    ExpectationChanged {
+        read: ReadName,
+        more: u32,
+    },
     JudgeAndCodeMoved,
 }
 
@@ -392,11 +403,20 @@ impl fmt::Display for JudgeRecordError {
                 f,
                 "judge-changed kind {code} is reserved (5 `ApproveChanged`, 6 `TapeDropped`) and not built in this version"
             ),
-            JudgeRecordError::Kind { code } => write!(f, "judge-changed kind {code} is unknown to this version"),
-            JudgeRecordError::Reach { tag } => write!(f, "judge-changed reach tag {tag} is unknown (0 gone, 1 entered, 2 unknown)"),
-            JudgeRecordError::Word { at } => write!(f, "judge-changed finding record: byte {at} is not one its kind allows"),
+            JudgeRecordError::Kind { code } => {
+                write!(f, "judge-changed kind {code} is unknown to this version")
+            }
+            JudgeRecordError::Reach { tag } => {
+                write!(f, "judge-changed reach tag {tag} is unknown (0 gone, 1 entered, 2 unknown)")
+            }
+            JudgeRecordError::Word { at } => {
+                write!(f, "judge-changed finding record: byte {at} is not one its kind allows")
+            }
             JudgeRecordError::NotCanonical => {
-                write!(f, "judge-changed finding record: a word its kind does not use is not zero (rule 21)")
+                write!(
+                    f,
+                    "judge-changed finding record: a word its kind does not use is not zero (rule 21)"
+                )
             }
         }
     }
@@ -443,9 +463,12 @@ impl JudgeFinding {
                 });
             }
             Changed::IgnoreAdded => write!(out, "test {test} gained #[ignore]")?,
-            Changed::ShouldPanicChanged { from, to } => {
-                write!(out, "test {test}'s should_panic went from {} to {}", from.words(), to.words())?
-            }
+            Changed::ShouldPanicChanged { from, to } => write!(
+                out,
+                "test {test}'s should_panic went from {} to {}",
+                from.words(),
+                to.words()
+            )?,
             Changed::BudgetLowered { from, to } => {
                 write!(out, "test {test}'s budget fell from ")?;
                 budget(out, from)?;
@@ -456,7 +479,11 @@ impl JudgeFinding {
                 }
             }
             Changed::ExpectationChanged { read, more } => {
-                write!(out, "test {test} read expectation {}, which changed", const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?))?;
+                write!(
+                    out,
+                    "test {test} read expectation {}, which changed",
+                    const_hex::display(read.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                )?;
                 if more > 0 {
                     write!(out, " (and {more} more)")?;
                 }
@@ -464,8 +491,14 @@ impl JudgeFinding {
             Changed::JudgeAndCodeMoved => write!(out, "test {test}'s own body moved")?,
         }
         match self.reach {
-            Reach::Entered(function) => write!(out, " in the change that moved function {} it entered", const_hex::display(function.0.first_chunk::<8>().ok_or(fmt::Error)?)),
-            Reach::Unknown => out.write_str(" in a change the head cannot place: it has no last run of the test"),
+            Reach::Entered(function) => write!(
+                out,
+                " in the change that moved function {} it entered",
+                const_hex::display(function.0.first_chunk::<8>().ok_or(fmt::Error)?)
+            ),
+            Reach::Unknown => {
+                out.write_str(" in a change the head cannot place: it has no last run of the test")
+            }
             // Only a deletion is gone, and it returned above.
             Reach::Gone => Ok(()),
         }
@@ -529,7 +562,14 @@ impl JudgeFinding {
 /// `256 cases, 256 seeds, 30.000 s`.
 fn budget(out: &mut dyn fmt::Write, budget: Budget) -> fmt::Result {
     let millis = budget.time.0 / 1_000_000;
-    write!(out, "{} cases, {} seeds, {}.{:03} s", budget.cases, budget.seeds, millis / 1_000, millis % 1_000)
+    write!(
+        out,
+        "{} cases, {} seeds, {}.{:03} s",
+        budget.cases,
+        budget.seeds,
+        millis / 1_000,
+        millis % 1_000
+    )
 }
 
 /// Writes a budget into side 0 (base) or 1 (tree) of the record's budget words.
@@ -553,7 +593,11 @@ fn get_budget<const SIDE: usize>(bytes: &[u8; RECORD]) -> Result<Budget, JudgeRe
 }
 
 fn word<const N: usize>(bytes: &[u8; RECORD], at: usize) -> Result<[u8; N], JudgeRecordError> {
-    bytes.get(at..).and_then(|tail| tail.first_chunk::<N>()).copied().ok_or(JudgeRecordError::Word { at })
+    bytes
+        .get(at..)
+        .and_then(|tail| tail.first_chunk::<N>())
+        .copied()
+        .ok_or(JudgeRecordError::Word { at })
 }
 
 fn panics(byte: u8, at: usize) -> Result<Panics, JudgeRecordError> {
@@ -568,10 +612,13 @@ fn panics(byte: u8, at: usize) -> Result<Panics, JudgeRecordError> {
 /// Opens one finding's record: the length, magic, version, kind code, reach tag and detail
 /// bytes checked, then the value encoded again and compared, so stray bytes are refused.
 pub fn open(bytes: &[u8]) -> Result<JudgeFinding, JudgeRecordError> {
-    if !bytes.starts_with(&MAGIC) || !bytes.get(4..).is_some_and(|tail| tail.starts_with(&VERSION.to_le_bytes())) {
+    if !bytes.starts_with(&MAGIC)
+        || !bytes.get(4..).is_some_and(|tail| tail.starts_with(&VERSION.to_le_bytes()))
+    {
         return Err(JudgeRecordError::NotThisRecord);
     }
-    let bytes: &[u8; RECORD] = bytes.try_into().map_err(|_| JudgeRecordError::Length { len: bytes.len() })?;
+    let bytes: &[u8; RECORD] =
+        bytes.try_into().map_err(|_| JudgeRecordError::Length { len: bytes.len() })?;
     let detail = bytes[DETAIL_AT];
     let changed = match bytes[KIND_AT] {
         0 => Changed::TestDeleted {
@@ -596,7 +643,10 @@ pub fn open(bytes: &[u8]) -> Result<JudgeFinding, JudgeRecordError> {
                 _ => return Err(JudgeRecordError::Word { at: DETAIL_AT }),
             },
         },
-        4 => Changed::ExpectationChanged { read: ReadName(word(bytes, READ_AT)?), more: u32::from_le_bytes(word(bytes, MORE_AT)?) },
+        4 => Changed::ExpectationChanged {
+            read: ReadName(word(bytes, READ_AT)?),
+            more: u32::from_le_bytes(word(bytes, MORE_AT)?),
+        },
         7 => Changed::JudgeAndCodeMoved,
         code => return Err(JudgeRecordError::Kind { code }),
     };
@@ -692,7 +742,7 @@ fn both_sides(
     base: &JudgeRow<'_>,
     tree: &JudgeRow<'_>,
     last: Option<RowRef>,
-    out: &mut Vec<JudgeFinding>
+    out: &mut Vec<JudgeFinding>,
 ) {
     let reach = match last {
         None => Reach::Unknown,
@@ -755,7 +805,9 @@ fn both_sides(
 fn entered_moved(change: &Change<'_>, row: RowRef, own: FnName) -> Option<FnName> {
     for ask in change.head.asks(row) {
         match ask {
-            Ask::Fn(function) if function != own && change.moved.binary_search(&function).is_ok() => {
+            Ask::Fn(function)
+                if function != own && change.moved.binary_search(&function).is_ok() =>
+            {
                 return Some(function);
             }
             Ask::Fn(_) => {}

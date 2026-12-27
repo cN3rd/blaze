@@ -24,14 +24,10 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use core::alloc::Allocator;
 use super::{
-    SimplifyError,
-    dce::{
-        EdgeEdit, EmitVal, NONE, ValFixup, apply_fixups_with, copy_recording_fixups,
-        dead,
-    },
-    at_u16, at_u32, set_at, to_idx, to_u32, trunc_u32,
+    SimplifyError, at_u16, at_u32,
+    dce::{EdgeEdit, EmitVal, NONE, ValFixup, apply_fixups_with, copy_recording_fixups, dead},
+    set_at, to_idx, to_u32, trunc_u32,
 };
 use crate::{
     Block, BlockKind, Func, IntCond, Op, Ty, View,
@@ -40,6 +36,7 @@ use crate::{
     func::{ParamKind, SigId},
     op::{ConstKind, MemoryRole},
 };
+use core::alloc::Allocator;
 
 /// Body equivalence alone cannot establish that callers see the same ABI and
 /// contracts. Resolve fact and range indices in their own function's tables.
@@ -48,8 +45,11 @@ pub(super) fn compatible_signatures(before: View<'_>, after: View<'_>) -> bool {
     use crate::func::FnAttrs;
     let Some(b) = before.try_sig(SigId(before.head.sig)) else { return false };
     let Some(a) = after.try_sig(SigId(after.head.sig)) else { return false };
-    let semantic = FnAttrs::NORETURN | FnAttrs::NOUNWIND | FnAttrs::NAKED
-        | FnAttrs::GPU_CONVERGENT | FnAttrs::PURE;
+    let semantic = FnAttrs::NORETURN
+        | FnAttrs::NOUNWIND
+        | FnAttrs::NAKED
+        | FnAttrs::GPU_CONVERGENT
+        | FnAttrs::PURE;
     if before.head.ptr_bits != after.head.ptr_bits
         || (before.head.attrs ^ after.head.attrs) & semantic != 0
         || crate::interp::same_sig(b, a) != Ok(true)
@@ -145,9 +145,16 @@ fn const_zero_or_int(view: &View<'_>, inst: usize) -> Option<(u128, bool)> {
             let end = at.checked_add(to_idx(ty.const_words()))?;
             wide_value(view.extra.get(at..end)?, width)
         }
-        ConstKind::None | ConstKind::Float | ConstKind::WideFloat | ConstKind::Vector
-        | ConstKind::Null | ConstKind::Uninit | ConstKind::FuncAddr | ConstKind::DataAddr
-        | ConstKind::SlotAddr | ConstKind::TlsAddr => return None,
+        ConstKind::None
+        | ConstKind::Float
+        | ConstKind::WideFloat
+        | ConstKind::Vector
+        | ConstKind::Null
+        | ConstKind::Uninit
+        | ConstKind::FuncAddr
+        | ConstKind::DataAddr
+        | ConstKind::SlotAddr
+        | ConstKind::TlsAddr => return None,
     };
     Some((v, false))
 }
@@ -167,8 +174,14 @@ fn eval_semantic_icmp(
             IntCond::Ne => Some(true),
             IntCond::Ugt if !is_ptr => Some(true),
             IntCond::Ule if !is_ptr => Some(false),
-            IntCond::Ult | IntCond::Ule | IntCond::Ugt | IntCond::Uge
-            | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+            IntCond::Ult
+            | IntCond::Ule
+            | IntCond::Ugt
+            | IntCond::Uge
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge => None,
         };
         if let Some(res) = folded {
             return Some((res, FoldKind::NonZero));
@@ -193,8 +206,16 @@ fn eval_semantic_icmp(
             IntCond::Eq if lo == hi && lo == k => Some(true),
             IntCond::Ne if k < lo || k > hi => Some(true),
             IntCond::Ne if lo == hi && lo == k => Some(false),
-            IntCond::Eq | IntCond::Ne | IntCond::Ult | IntCond::Ule | IntCond::Ugt
-            | IntCond::Uge | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => None,
+            IntCond::Eq
+            | IntCond::Ne
+            | IntCond::Ult
+            | IntCond::Ule
+            | IntCond::Ugt
+            | IntCond::Uge
+            | IntCond::Slt
+            | IntCond::Sle
+            | IntCond::Sgt
+            | IntCond::Sge => None,
         };
         if let Some(res) = folded {
             return Some((res, FoldKind::Range));
@@ -268,7 +289,9 @@ fn effect(view: &View<'_>, inst: usize, is_pure_callee: &impl Fn(u32) -> bool) -
         // establish a parameter promise (e.g. a nonzero divisor range).
         return if call_takes_ptr(view, inst) {
             Effect::MemoryCall
-        } else if flags.contains(crate::Flags::PURE) && sig.params.iter().all(|param| param.facts == 0) {
+        } else if flags.contains(crate::Flags::PURE)
+            && sig.params.iter().all(|param| param.facts == 0)
+        {
             Effect::TotalValueCall
         } else {
             Effect::ValueCall
@@ -279,11 +302,21 @@ fn effect(view: &View<'_>, inst: usize, is_pure_callee: &impl Fn(u32) -> bool) -
         MemoryRole::Load | MemoryRole::MaskedLoad | MemoryRole::Gather | MemoryRole::Memcmp => {
             flags.contains(crate::Flags::VOLATILE)
         }
-        MemoryRole::Store | MemoryRole::MaskedStore | MemoryRole::Scatter
-        | MemoryRole::Memcpy | MemoryRole::Memmove | MemoryRole::Memset
-        | MemoryRole::AtomicLoad | MemoryRole::AtomicStore | MemoryRole::AtomicRmw
-        | MemoryRole::Cmpxchg | MemoryRole::Fence | MemoryRole::GpuBarrier
-        | MemoryRole::SlotLifetime | MemoryRole::FrameAlloc | MemoryRole::CallOrOpaque => true,
+        MemoryRole::Store
+        | MemoryRole::MaskedStore
+        | MemoryRole::Scatter
+        | MemoryRole::Memcpy
+        | MemoryRole::Memmove
+        | MemoryRole::Memset
+        | MemoryRole::AtomicLoad
+        | MemoryRole::AtomicStore
+        | MemoryRole::AtomicRmw
+        | MemoryRole::Cmpxchg
+        | MemoryRole::Fence
+        | MemoryRole::GpuBarrier
+        | MemoryRole::SlotLifetime
+        | MemoryRole::FrameAlloc
+        | MemoryRole::CallOrOpaque => true,
     };
     if writes { Effect::Write } else { Effect::Other }
 }
@@ -346,14 +379,16 @@ struct AvailableCall {
 fn call_bucket(view: &View<'_>, inst: usize, alias: &[u32], span: u32, buckets: usize) -> usize {
     let at = to_idx(at_u32(view.data, inst));
     let argc = to_idx(at_u32(view.extra, at + 2));
-    let mut hash = blaze_fnv::Fnv1a64::new()
-        .u32_le(span)
-        .u32_le(at_u32(view.extra, at))
-        .u32_le(at_u32(view.extra, at + 1));
+    let mut hash = super::fnv64_bytes(super::FNV64_OFFSET, &span.to_le_bytes());
+    hash = super::fnv64_bytes(hash, &at_u32(view.extra, at).to_le_bytes());
+    hash = super::fnv64_bytes(hash, &at_u32(view.extra, at + 1).to_le_bytes());
     for k in 0..argc {
-        hash = hash.u32_le(resolve_alias(alias, at_u32(view.extra, at + 3 + k)));
+        hash = super::fnv64_bytes(
+            hash,
+            &resolve_alias(alias, at_u32(view.extra, at + 3 + k)).to_le_bytes(),
+        );
     }
-    let bits = hash.get();
+    let bits = hash;
     to_idx(trunc_u32(bits ^ (bits >> 32))) % buckets
 }
 
@@ -420,7 +455,7 @@ fn switch_covers_range(
     inst: usize,
     lo: u64,
     hi: u64,
-    alloc: blaze_own::Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> bool {
     if lo > hi {
         return false;
@@ -495,13 +530,14 @@ pub fn extract_param_proofs_from_view<'a>(
         let facts = view.facts(prec)?;
         let mut non_zero = (facts.bits & crate::func::ParamFactsRec::NONNULL) != 0;
         let no_alias = (facts.bits & crate::func::ParamFactsRec::NOALIAS) != 0;
-        let range = facts
-            .range
-            .checked_sub(1)
-            .and_then(|ri| view.ranges.get(to_idx(ri)))
-            .and_then(|r| {
+        let range =
+            facts.range.checked_sub(1).and_then(|ri| view.ranges.get(to_idx(ri))).and_then(|r| {
                 let ty = Ty(prec.ty);
-                if ty.is_scalar() && ty.is_int() && r.start <= r.end && r.end <= mask(ty.bits(view.head.ptr_bits)) {
+                if ty.is_scalar()
+                    && ty.is_int()
+                    && r.start <= r.end
+                    && r.end <= mask(ty.bits(view.head.ptr_bits))
+                {
                     let (Ok(lo), Ok(hi)) = (u64::try_from(r.start), u64::try_from(r.end)) else {
                         return None;
                     };
@@ -513,7 +549,12 @@ pub fn extract_param_proofs_from_view<'a>(
                     None
                 }
             });
-        (non_zero || no_alias || range.is_some()).then_some(ParamProof { param_idx, non_zero, range, no_alias })
+        (non_zero || no_alias || range.is_some()).then_some(ParamProof {
+            param_idx,
+            non_zero,
+            range,
+            no_alias,
+        })
     }))
 }
 
@@ -547,8 +588,8 @@ fn apply_proofs<A: Allocator + Copy>(
     alloc: A,
 ) -> Result<SemProofOutput<A>, SimplifyError> {
     let view = verified.view();
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     // Dominance across suspension does not preserve entry arguments: a
@@ -560,11 +601,14 @@ fn apply_proofs<A: Allocator + Copy>(
         });
     }
 
-    if core::alloc::Layout::array::<crate::GuardedVec<'_, u32>>(blocks).is_err()
+    if core::alloc::Layout::array::<crate::GuardedVec<u32>>(blocks).is_err()
         || core::alloc::Layout::array::<Option<(u64, u64)>>(len).is_err()
         || core::alloc::Layout::array::<AvailableCall>(len).is_err()
     {
-        return Err(SimplifyError::Refused { inst: 0, what: "semantic proof tables exceed address space" });
+        return Err(SimplifyError::Refused {
+            inst: 0,
+            what: "semantic proof tables exceed address space",
+        });
     }
     let mut stats = SemProofStats::default();
 
@@ -598,7 +642,10 @@ fn apply_proofs<A: Allocator + Copy>(
         }
         let ty = Ty(at_u16(view.tys, p_inst));
         if let Some((lo, hi)) = proof.range.filter(|&(lo, hi)| {
-            ty.is_scalar() && ty.is_int() && lo <= hi && u128::from(hi) <= mask(ty.bits(view.head.ptr_bits))
+            ty.is_scalar()
+                && ty.is_int()
+                && lo <= hi
+                && u128::from(hi) <= mask(ty.bits(view.head.ptr_bits))
         }) {
             let existing = val_range.get(p_inst).copied().flatten();
             let merged = match existing {
@@ -723,13 +770,17 @@ fn apply_proofs<A: Allocator + Copy>(
         }
     }
 
-    let mut hoist_into = super::scratch_vec::<crate::GuardedVec<'_, u32>>(blocks, wave_alloc);
+    let mut hoist_into = super::scratch_vec::<crate::GuardedVec<u32>>(blocks, wave_alloc);
     for _ in 0..blocks {
-        { hoist_into.push(super::scratch_vec(0, wave_alloc)) };
+        {
+            hoist_into.push(super::scratch_vec(0, wave_alloc))
+        };
     }
-    let mut effective_block = {  alloc::vec::Vec::with_capacity(len) };
+    let mut effective_block = { alloc::vec::Vec::with_capacity(len) };
     for v in 0..len {
-        {  effective_block.push(def_block_of(&view, &block_of, v)) };
+        {
+            effective_block.push(def_block_of(&view, &block_of, v))
+        };
     }
     let mut hoisted = super::scratch_filled(len, false, wave_alloc);
     let mut parent = super::scratch_filled(blocks, NONE, wave_alloc);
@@ -763,7 +814,9 @@ fn apply_proofs<A: Allocator + Copy>(
         }
 
         members.clear();
-        { members.push(header) };
+        {
+            members.push(header)
+        };
         let mut cursor = 0;
         let mut loop_writes = at_bool(&writes, h);
         while cursor < members.len() {
@@ -777,7 +830,9 @@ fn apply_proofs<A: Allocator + Copy>(
                 if member != header {
                     set_at(&mut parent, to_idx(member), header);
                     loop_writes |= at_bool(&writes, to_idx(member));
-                    { members.push(member) };
+                    {
+                        members.push(member)
+                    };
                 }
             }
         }
@@ -792,9 +847,9 @@ fn apply_proofs<A: Allocator + Copy>(
                 if at_bool(&hoisted, inst) {
                     continue;
                 }
-                let &kind = effects.get(inst).ok_or(SimplifyError::Refused {
-                    inst, what: "missing call effect",
-                })?;
+                let &kind = effects
+                    .get(inst)
+                    .ok_or(SimplifyError::Refused { inst, what: "missing call effect" })?;
                 if matches!(kind, Effect::Other | Effect::Write) {
                     if kind == Effect::Write || op_may_trap_or_diverge(view.op(inst)) {
                         unconditional = false;
@@ -825,10 +880,12 @@ fn apply_proofs<A: Allocator + Copy>(
                 }
                 set_at(&mut hoisted, inst, true);
                 set_at(&mut effective_block, inst, outside);
-                let dest = hoist_into.get_mut(to_idx(outside)).ok_or(SimplifyError::Refused {
-                    inst, what: "invalid hoist destination",
-                })?;
-                { dest.push(to_u32(inst)) };
+                let dest = hoist_into
+                    .get_mut(to_idx(outside))
+                    .ok_or(SimplifyError::Refused { inst, what: "invalid hoist destination" })?;
+                {
+                    dest.push(to_u32(inst))
+                };
             }
         }
     }
@@ -842,11 +899,15 @@ fn apply_proofs<A: Allocator + Copy>(
     let mut active = super::scratch_vec::<AvailableCall>(0, wave_alloc);
     let mut dstack = super::scratch_vec::<u32>(0, wave_alloc);
     if call_count != 0 {
-        { dstack.push(0) };
+        {
+            dstack.push(0)
+        };
     }
     while let Some(b) = dstack.pop() {
         for &child in dom.dom_children(b).iter().rev() {
-            { dstack.push(child) };
+            {
+                dstack.push(child)
+            };
         }
         while let Some(entry) = active.last() {
             if dom.dominates(entry.block, b) {
@@ -861,13 +922,21 @@ fn apply_proofs<A: Allocator + Copy>(
         // Only a Jump can receive hoists. It has no memory effect or result,
         // so processing the insertions after it is equivalent to just before.
         let original = range.filter(|&i| !at_bool(&hoisted, i));
-        let inserted = hoist_into.get(to_idx(b)).ok_or(SimplifyError::Refused {
-            inst: to_idx(memory_start), what: "invalid dominator block",
-        })?.iter().copied().map(to_idx);
+        let inserted = hoist_into
+            .get(to_idx(b))
+            .ok_or(SimplifyError::Refused {
+                inst: to_idx(memory_start),
+                what: "invalid dominator block",
+            })?
+            .iter()
+            .copied()
+            .map(to_idx);
         for inst in original.chain(inserted) {
-            let span = match effects.get(inst).copied().ok_or(SimplifyError::Refused {
-                inst, what: "missing call effect",
-            })? {
+            let span = match effects
+                .get(inst)
+                .copied()
+                .ok_or(SimplifyError::Refused { inst, what: "missing call effect" })?
+            {
                 Effect::Write => {
                     memory_start = to_u32(inst);
                     continue;
@@ -884,9 +953,9 @@ fn apply_proofs<A: Allocator + Copy>(
                 if link == NONE {
                     break;
                 }
-                let entry = active.get(to_idx(link)).ok_or(SimplifyError::Refused {
-                    inst, what: "invalid available call link",
-                })?;
+                let entry = active
+                    .get(to_idx(link))
+                    .ok_or(SimplifyError::Refused { inst, what: "invalid available call link" })?;
                 if entry.span == span
                     && same_call_signature_and_args(&view, to_idx(entry.inst), inst, &alias)
                 {
@@ -899,14 +968,11 @@ fn apply_proofs<A: Allocator + Copy>(
             }
             if !at_bool(&removed, inst) {
                 set_at(&mut heads, bucket, to_u32(active.len()));
-                let call = AvailableCall {
-                    inst: to_u32(inst),
-                    block: b,
-                    span,
-                    bucket,
-                    previous: head,
+                let call =
+                    AvailableCall { inst: to_u32(inst), block: b, span, bucket, previous: head };
+                {
+                    active.push(call)
                 };
-                { active.push(call) };
                 if at_bool(&hoisted, inst) {
                     stats.pure_calls_hoisted += 1;
                 }
@@ -920,10 +986,7 @@ fn apply_proofs<A: Allocator + Copy>(
         || stats.pure_calls_deduped > 0
         || stats.pure_calls_hoisted > 0;
     if !any_change {
-        return Ok(SemProofOutput {
-            func: view.to_func_in(alloc),
-            stats,
-        });
+        return Ok(SemProofOutput { func: view.to_func_in(alloc), stats });
     }
 
     // -------------------------------------------------------------------------
@@ -954,7 +1017,7 @@ fn apply_proofs<A: Allocator + Copy>(
             |v| EmitVal::resolve(val_map, resolve_alias(&alias, v)),
             None,
             func,
-            |fix| { val_fixups.push(fix) },
+            |fix| val_fixups.push(fix),
             edges,
         )
     };
@@ -1032,12 +1095,10 @@ fn apply_proofs<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
+    use alloc::alloc::Global;
     use core::cell::Cell;
 
-    use super::{
-        ParamProof, apply_semantic_proofs, to_idx,
-    };
+    use super::{ParamProof, apply_semantic_proofs, to_idx};
     use crate::simplify::sound_tests::{must_ok, must_some_msg};
     use crate::{
         Block, Flags, Func, IntCond, Op, Ty, View,
@@ -1048,7 +1109,7 @@ mod tests {
 
     #[test]
     fn reject_empty_and_malformed_suspending_bodies_before_proof_extraction() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let [entry, resume, cancel] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1060,15 +1121,15 @@ mod tests {
         b.begin(cancel);
         b.cancelled();
         let mut malformed = must_ok(b.finish_checked());
-        let empty = Func::new_in(malformed.head, TestHeap);
+        let empty = Func::new_in(malformed.head, alloc::alloc::Global);
         malformed.head.sig = u32::MAX;
         for view in [empty.view(), malformed.view()] {
             assert!(matches!(
-                apply_semantic_proofs(view, &[], |_| false, TestHeap),
+                apply_semantic_proofs(view, &[], |_| false, alloc::alloc::Global),
                 Err(super::SimplifyError::Verify(_))
             ));
             assert!(matches!(
-                super::apply_semantic_proofs_auto(view, TestHeap),
+                super::apply_semantic_proofs_auto(view, alloc::alloc::Global),
                 Err(super::SimplifyError::Verify(_))
             ));
         }
@@ -1082,7 +1143,7 @@ mod tests {
         //   let tag64 = zext tag as i64;
         //   if tag64 > 3 { trap(2); }
         //   Cases 0..=3 add 10, 20, 30 or 40 to q. The default traps.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1090,18 +1151,8 @@ mod tests {
             &[Param::of(Ty::I64)],
         );
         b.set_signature(sig);
-        let [
-            entry,
-            trap_zero,
-            after_div,
-            trap_range,
-            do_switch,
-            arm0,
-            arm1,
-            arm2,
-            arm3,
-            arm_def,
-        ] = [(); 10].map(|_| b.create_block(BlockKind::Normal));
+        let [entry, trap_zero, after_div, trap_range, do_switch, arm0, arm1, arm2, arm3, arm_def] =
+            [(); 10].map(|_| b.create_block(BlockKind::Normal));
 
         b.begin(entry);
         let nz = b.param(Ty::I64);
@@ -1128,12 +1179,7 @@ mod tests {
         b.switch(
             tag64,
             (arm_def, &[]),
-            &[
-                (0, (arm0, &[])),
-                (1, (arm1, &[])),
-                (2, (arm2, &[])),
-                (3, (arm3, &[])),
-            ],
+            &[(0, (arm0, &[])), (1, (arm1, &[])), (2, (arm2, &[])), (3, (arm3, &[]))],
         );
 
         b.begin(arm0);
@@ -1165,11 +1211,15 @@ mod tests {
             ParamProof { param_idx: 0, non_zero: true, range: None, no_alias: false },
             ParamProof { param_idx: 1, non_zero: false, range: Some((0, 3)), no_alias: false },
         ];
-        let out = must_ok(apply_semantic_proofs(func.view(), &proofs, |_| false, TestHeap));
+        let out =
+            must_ok(apply_semantic_proofs(func.view(), &proofs, |_| false, alloc::alloc::Global));
 
         assert_eq!(out.stats.nonzero_guards_elided, 1, "NonZero guard must be elided");
         assert_eq!(out.stats.range_checks_elided, 1, "enum range check must be elided");
-        assert_eq!(out.stats.switch_defaults_elided, 1, "4-case enum switch default must become Unreachable");
+        assert_eq!(
+            out.stats.switch_defaults_elided, 1,
+            "4-case enum switch default must become Unreachable"
+        );
 
         let ov = out.func.view();
         assert!(
@@ -1178,7 +1228,8 @@ mod tests {
         );
 
         // Verify the surviving `Op::Switch`'s default points to a `BlockKind::Cold` `Unreachable`-only block.
-        let sw_inst = must_some_msg((0..ov.len()).find(|&i| ov.op(i) == Op::Switch), "switch remains");
+        let sw_inst =
+            must_some_msg((0..ov.len()).find(|&i| ov.op(i) == Op::Switch), "switch remains");
         let def_blk = ov.extra[to_idx(ov.data[sw_inst]) + 1];
         assert_eq!(ov.block_kind(Block(def_blk)), BlockKind::Cold);
         let def_range = ov.block(Block(def_blk));
@@ -1188,16 +1239,20 @@ mod tests {
         // Semantic equivalence verified via `eval::run_in` across valid inputs.
         for &nz_v in &[1u128, 2, 4, 5, 10, 25] {
             for tag_v in 0u128..=3 {
-                let Outcome::Returned(orig) =
-                    must_ok(
-                        eval::run_in(func.view(), &[Val::Int(nz_v), Val::Int(tag_v)], 10_000, TestHeap),
-                    )
-                else {
+                let Outcome::Returned(orig) = must_ok(eval::run_in(
+                    func.view(),
+                    &[Val::Int(nz_v), Val::Int(tag_v)],
+                    10_000,
+                    alloc::alloc::Global,
+                )) else {
                     panic!("orig did not return");
                 };
-                let Outcome::Returned(opt) =
-                    must_ok(eval::run_in(ov, &[Val::Int(nz_v), Val::Int(tag_v)], 10_000, TestHeap))
-                else {
+                let Outcome::Returned(opt) = must_ok(eval::run_in(
+                    ov,
+                    &[Val::Int(nz_v), Val::Int(tag_v)],
+                    10_000,
+                    alloc::alloc::Global,
+                )) else {
                     panic!("opt did not return");
                 };
                 assert_eq!(orig, opt, "mismatch for nz={nz_v}, tag={tag_v}");
@@ -1207,7 +1262,7 @@ mod tests {
 
     #[test]
     fn callback_approved_sret_invalidates_pointer_reads() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let ptr = Param::of(Ty::PTR);
         let read_sig = b.sig(Conv::C, Variadic::No, &[ptr], &[Param::of(Ty::I64)]);
         b.set_signature(read_sig);
@@ -1224,7 +1279,8 @@ mod tests {
         let delta = b.binary(Op::Sub, Flags::NONE, after, before);
         b.ret(&[delta]);
         let caller = must_ok(b.finish_checked());
-        let out = must_ok(apply_semantic_proofs(caller.view(), &[], |_| true, TestHeap));
+        let out =
+            must_ok(apply_semantic_proofs(caller.view(), &[], |_| true, alloc::alloc::Global));
         assert_eq!(out.stats.pure_calls_deduped, 0);
     }
 
@@ -1234,7 +1290,7 @@ mod tests {
         const PURE_F: BodyId = BodyId([2; 32]);
 
         // Pure callee `f(x: i64) -> i64 = x * 3 + 7`.
-        let mut fb = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut fb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let f_sig = fb.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         fb.set_signature(f_sig);
         let f_entry = fb.create_block(BlockKind::Normal);
@@ -1259,7 +1315,7 @@ mod tests {
         //       } while i < n;
         //   }
         //   acc
-        let mut cb = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut cb = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let c_sig = cb.sig(
             Conv::C,
             Variadic::No,
@@ -1267,7 +1323,8 @@ mod tests {
             &[Param::of(Ty::I64)],
         );
         cb.set_signature(c_sig);
-        let callee_sig = cb.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let callee_sig =
+            cb.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         let f_ref = cb.reference(RefKind::Func, 0);
         let [entry, preheader, header, exit] = [(); 4].map(|_| cb.create_block(BlockKind::Normal));
 
@@ -1299,19 +1356,30 @@ mod tests {
 
         let caller = must_ok(cb.finish_checked());
 
-        let out = must_ok(apply_semantic_proofs(caller.view(), &[], |r| r == f_ref.0, TestHeap));
+        let out = must_ok(apply_semantic_proofs(
+            caller.view(),
+            &[],
+            |r| r == f_ref.0,
+            alloc::alloc::Global,
+        ));
         assert_eq!(out.stats.pure_calls_deduped, 1, "duplicate pure call must be deduped by GVN");
-        assert_eq!(out.stats.pure_calls_hoisted, 1, "loop-invariant pure call must be hoisted to preheader");
+        assert_eq!(
+            out.stats.pure_calls_hoisted, 1,
+            "loop-invariant pure call must be hoisted to preheader"
+        );
 
         let ov = out.func.view();
         let mut calls = (0..ov.len()).filter(|&k| ov.op(k) == Op::Call);
         let call = must_some_msg(calls.next(), "one pure call must remain");
         assert_eq!(calls.next(), None, "exactly one pure call must remain");
-        assert!(ov.block(Block(1)).contains(&call), "surviving pure call must be hoisted into preheader");
+        assert!(
+            ov.block(Block(1)).contains(&call),
+            "surviving pure call must be hoisted into preheader"
+        );
 
         // Verify via `eval::run_calls_in` that values match AND `f(x)` runs 0 times for n=0, ONCE for n>0!
         struct CountingBodies<'a> {
-            pure_f: &'a Func<TestHeap>,
+            pure_f: &'a Func<alloc::alloc::Global>,
             calls: Cell<u32>,
         }
         impl Bodies for CountingBodies<'_> {
@@ -1327,27 +1395,40 @@ mod tests {
 
         for &(xv, nv) in &[(10u128, 0u128), (10, 5), (4, 8), (0, 3), (7, 1)] {
             let orig_bodies = CountingBodies { pure_f: &pure_f, calls: Cell::new(0) };
-            let Outcome::Returned(orig_ret) =
-                must_ok(
-                    eval::run_calls_in(caller.view(), ROOT, &[Val::Int(xv), Val::Int(nv)], 100_000, &orig_bodies, TestHeap),
-                )
-            else {
+            let Outcome::Returned(orig_ret) = must_ok(eval::run_calls_in(
+                caller.view(),
+                ROOT,
+                &[Val::Int(xv), Val::Int(nv)],
+                100_000,
+                &orig_bodies,
+                alloc::alloc::Global,
+            )) else {
                 panic!("orig did not return");
             };
-            assert_eq!(u128::from(orig_bodies.calls.get()), 2 * nv, "orig must execute f(x) 2*N times");
+            assert_eq!(
+                u128::from(orig_bodies.calls.get()),
+                2 * nv,
+                "orig must execute f(x) 2*N times"
+            );
 
             let opt_bodies = CountingBodies { pure_f: &pure_f, calls: Cell::new(0) };
-            let Outcome::Returned(opt_ret) =
-                must_ok(
-                    eval::run_calls_in(ov, ROOT, &[Val::Int(xv), Val::Int(nv)], 100_000, &opt_bodies, TestHeap),
-                )
-            else {
+            let Outcome::Returned(opt_ret) = must_ok(eval::run_calls_in(
+                ov,
+                ROOT,
+                &[Val::Int(xv), Val::Int(nv)],
+                100_000,
+                &opt_bodies,
+                alloc::alloc::Global,
+            )) else {
                 panic!("opt did not return");
             };
             assert_eq!(opt_ret, orig_ret, "hoisted result mismatch for x={xv}, n={nv}");
             let want_calls = if nv == 0 { 0 } else { 1 };
-            assert_eq!(opt_bodies.calls.get(), want_calls, "hoisted loop must execute f(x) {want_calls} time(s)");
+            assert_eq!(
+                opt_bodies.calls.get(),
+                want_calls,
+                "hoisted loop must execute f(x) {want_calls} time(s)"
+            );
         }
     }
-
 }

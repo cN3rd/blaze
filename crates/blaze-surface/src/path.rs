@@ -5,13 +5,11 @@
 
 use core::fmt;
 
+use alloc::vec::Vec;
 use blaze_format::FormatError;
 use blaze_id::{ContentId, CrateItemKey, Portable};
-use blaze_own::cap::{BrandedVecIdx, Vec};
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
 
-use crate::column::{NONE, Strings, Text, at_of_record, check_text, count, text_of, wide};
+use crate::column::{NONE, Strings, Text, at_of_record, check_text, count, text_of};
 use crate::error::BuildError;
 use crate::kind::{Range, check_byte_enum};
 
@@ -46,14 +44,8 @@ pub(crate) enum PathTag {
 
 impl PathTag {
     /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 6] = [
-        Self::Plain,
-        Self::Crate,
-        Self::SelfMod,
-        Self::Super,
-        Self::Abs,
-        Self::DollarCrate,
-    ];
+    pub(crate) const ALL: [Self; 6] =
+        [Self::Plain, Self::Crate, Self::SelfMod, Self::Super, Self::Abs, Self::DollarCrate];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -157,16 +149,14 @@ impl PathKind {
     }
 }
 
-/// A path's segments or an extern crate's selective macro imports. Lists can
-/// move between builders, so each retains the grant that owns its storage.
-pub struct NameList<'alloc, N> {
+/// A path's segments or an extern crate's selective macro imports.
+pub struct NameList<N> {
     names: Vec<N>,
-    alloc: Alloc<'alloc>,
 }
 
-impl<'alloc, N> NameList<'alloc, N> {
-    pub fn from_iter_in(names: impl IntoIterator<Item = N>, alloc: Alloc<'alloc>) -> Self {
-        let mut list = Self { names: Vec::new(), alloc };
+impl<N> NameList<N> {
+    pub fn from_iter(names: impl IntoIterator<Item = N>) -> Self {
+        let mut list = Self { names: Vec::new() };
         list.names.extend(names);
         list
     }
@@ -176,17 +166,13 @@ impl<'alloc, N> NameList<'alloc, N> {
     }
 
     pub fn push(&mut self, name: N) {
-        {  self.names.push(name); }
+        {
+            self.names.push(name);
+        }
     }
 }
 
-impl<N> Drop for NameList<'_, N> {
-    fn drop(&mut self) {
-        {  self.names.clear(); self.names.shrink_to_fit(); }
-    }
-}
-
-impl<N> core::ops::Deref for NameList<'_, N> {
+impl<N> core::ops::Deref for NameList<N> {
     type Target = [N];
 
     fn deref(&self) -> &[N] {
@@ -194,15 +180,15 @@ impl<N> core::ops::Deref for NameList<'_, N> {
     }
 }
 
-impl<N: PartialEq> PartialEq for NameList<'_, N> {
+impl<N: PartialEq> PartialEq for NameList<N> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()
     }
 }
 
-impl<N: Eq> Eq for NameList<'_, N> {}
+impl<N: Eq> Eq for NameList<N> {}
 
-impl<N: fmt::Debug> fmt::Debug for NameList<'_, N> {
+impl<N: fmt::Debug> fmt::Debug for NameList<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_slice(), f)
     }
@@ -211,14 +197,14 @@ impl<N: fmt::Debug> fmt::Debug for NameList<'_, N> {
 /// A path as written: how it begins and its segments. `N` is a segment's name: `&str` read
 /// from a record, an interned symbol or a test's `&'static str` in a working form.
 #[derive(PartialEq, Eq, Debug)]
-pub struct Path<'alloc, N> {
+pub struct Path<N> {
     pub kind: PathKind,
-    pub segments: NameList<'alloc, N>,
+    pub segments: NameList<N>,
 }
 
-impl<'alloc, N> Path<'alloc, N> {
-    pub fn from_segments(kind: PathKind, segments: impl IntoIterator<Item = N>, alloc: Alloc<'alloc>) -> Self {
-        Path { kind, segments: NameList::from_iter_in(segments, alloc) }
+impl<N> Path<N> {
+    pub fn from_segments(kind: PathKind, segments: impl IntoIterator<Item = N>) -> Self {
+        Path { kind, segments: NameList::from_iter(segments) }
     }
 }
 
@@ -485,7 +471,10 @@ impl<'a> NameListView<'a> {
 
     pub fn contains(&self, name: &str) -> bool {
         let strings = self.strings;
-        self.names.iter().any(|text| unicode_normalization::UnicodeNormalization::nfd(text_of(strings, *text)).eq(unicode_normalization::UnicodeNormalization::nfd(name)))
+        self.names.iter().any(|text| {
+            unicode_normalization::UnicodeNormalization::nfd(text_of(strings, *text))
+                .eq(unicode_normalization::UnicodeNormalization::nfd(name))
+        })
     }
 }
 
@@ -528,48 +517,46 @@ blaze_format::record! {
 /// A record's paths while it is written: rows and their segments, in the order pushed. The
 /// writer pushes each path where the record's order reaches it, so the bytes are a function
 /// of the value written.
-pub(crate) struct PathTable<'id> {
-    pub(crate) rows: BrandedVecIdx<'id, PathRow, usize>,
-    pub(crate) segments: BrandedVecIdx<'id, Text, usize>,
+pub(crate) struct PathTable {
+    pub(crate) rows: Vec<PathRow>,
+    pub(crate) segments: Vec<Text>,
 }
 
-impl<'id> PathTable<'id> {
-    pub(crate) fn new_in<'cx, 'a>(
-        cx: &'cx BrandedAlloc<'id, Alloc<'a>>,
-    ) -> Self {
-        let paths = Self { rows: BrandedVecIdx::new(), segments: BrandedVecIdx::new() };
+impl PathTable {
+    pub(crate) fn new() -> Self {
+        let paths = Self { rows: Vec::new(), segments: Vec::new() };
         paths
     }
 
     /// Pushes `path`, its segments' text into `strings`; its row's index.
     pub(crate) fn push<N: AsRef<str>>(
         &mut self,
-        cx: &BrandedAlloc<'id, Alloc<'_>>,
-        path: &Path<'_, N>,
-        strings: &mut Strings<'_>,
+
+        path: &Path<N>,
+        strings: &mut Strings,
         table: &'static str,
     ) -> Result<u32, BuildError> {
         let index = count(self.rows.len(), table)?;
         let start = count(self.segments.len(), table)?;
         for segment in path.segments.iter() {
-            self.segments.push(cx, strings.push(segment.as_ref(), table)?);
+            self.segments.push(strings.push(segment.as_ref(), table)?);
         }
         let end = count(self.segments.len(), table)?;
         let (kind, depth, krate) = path.kind.to_record();
-        self.rows.push(cx, PathRow { segments: Range::new(start, end), krate, kind, depth, pad: 0 });
+        self.rows.push(PathRow { segments: Range::new(start, end), krate, kind, depth, pad: 0 });
         Ok(index)
     }
 
     /// [`PathTable::push`] of an optional path; [`NONE`] for none.
     pub(crate) fn push_opt<N: AsRef<str>>(
         &mut self,
-        cx: &BrandedAlloc<'id, Alloc<'_>>,
-        path: Option<&Path<'_, N>>,
-        strings: &mut Strings<'_>,
+
+        path: Option<&Path<N>>,
+        strings: &mut Strings,
         table: &'static str,
     ) -> Result<u32, BuildError> {
         match path {
-            Some(path) => self.push(cx, path, strings, table),
+            Some(path) => self.push(path, strings, table),
             None => Ok(NONE),
         }
     }
@@ -597,7 +584,7 @@ impl<'a> Paths<'a> {
         }
         for row in rows {
             let inside = row.segments.start <= row.segments.end
-                && wide(row.segments.end) <= segments.len();
+                && (row.segments.end as usize) <= segments.len();
             let canonical = row.pad == 0
                 && (row.kind == PathTag::Super || row.depth == 0)
                 && (row.kind == PathTag::DollarCrate || row.krate == ContentId([0; 32]));
@@ -613,7 +600,11 @@ impl<'a> Paths<'a> {
 
     /// The paths of a record [`Paths::read`] accepted before in this process, with no check
     /// (the in-place views' `trusted`, D114 rule 1).
-    pub(crate) fn trusted(rows: &'a [PathRow], segments: &'a [Text], strings: &'a str) -> Paths<'a> {
+    pub(crate) fn trusted(
+        rows: &'a [PathRow],
+        segments: &'a [Text],
+        strings: &'a str,
+    ) -> Paths<'a> {
         Paths { rows, segments, strings }
     }
 
@@ -625,15 +616,18 @@ impl<'a> Paths<'a> {
         row: &T,
         buffer: &[u8],
     ) -> Result<(), FormatError> {
-        match (index == NONE && optional) || wide(index) < self.rows.len() {
+        match (index == NONE && optional) || (index as usize) < self.rows.len() {
             true => Ok(()),
-            false => Err(FormatError::Invalid { at: at_of_record(row, buffer), what: "a path no row of its record is" }),
+            false => Err(FormatError::Invalid {
+                at: at_of_record(row, buffer),
+                what: "a path no row of its record is",
+            }),
         }
     }
 
     /// The path at `index`, which [`Paths::check`] accepted.
     pub(crate) fn get(&self, index: u32) -> PathView<'a> {
-        let row = &self.rows[wide(index)];
+        let row = &self.rows[(index as usize)];
         PathView {
             kind: PathKind::from_record(row.kind, row.depth, row.krate),
             segments: &self.segments[row.segments.to_usize()],
@@ -669,9 +663,9 @@ impl<'a> PathView<'a> {
         self.segments.iter().map(move |text| text_of(strings, *text))
     }
 
-    /// The path as a working form, its segments borrowed from the record, in `alloc`.
-    pub fn to_path<'alloc>(&self, alloc: Alloc<'alloc>) -> Path<'alloc, &'a str> {
-        Path::from_segments(self.kind, self.segments(), alloc)
+    /// The path as a working form, its segments borrowed from the record.
+    pub fn to_path(&self) -> Path<&'a str> {
+        Path::from_segments(self.kind, self.segments())
     }
 }
 

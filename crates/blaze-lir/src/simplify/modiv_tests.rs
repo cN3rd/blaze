@@ -1,6 +1,6 @@
 //! Differential tests for a rolling checksum of round-robin indices.
 
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
 use super::reduce_mod_ivs;
 use crate::tests::{must_ok, must_some};
@@ -25,8 +25,8 @@ enum Case {
     VaryingLen,
 }
 
-fn round_robin(case: Case, ty: Ty) -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn round_robin(case: Case, ty: Ty) -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let p = Param::of(ty);
     let sig = b.sig(Conv::C, Variadic::No, &[p; 3], &[p]);
     b.set_signature(sig);
@@ -50,7 +50,8 @@ fn round_robin(case: Case, ty: Ty) -> Func<TestHeap> {
     b.br(Flags::NONE, more, (check, &[]), (exit, &[acc]));
 
     b.begin(check);
-    let divisor = if case == Case::VaryingLen { b.binary(Op::Add, Flags::NONE, len, i) } else { len };
+    let divisor =
+        if case == Case::VaryingLen { b.binary(Op::Add, Flags::NONE, len, i) } else { len };
     let step = b.iconst(ty, if case == Case::DoubleStep { 2 } else { 1 });
     let next = b.binary(Op::Add, Flags::NONE, step, i);
     let empty = b.icmp(IntCond::Eq, divisor, zero);
@@ -89,11 +90,11 @@ fn count(v: View<'_>, op: Op) -> usize {
     (0..v.len()).filter(|&at| v.op(at) == op).count()
 }
 
-fn reduced(case: Case, ty: Ty) -> Func<TestHeap> {
+fn reduced(case: Case, ty: Ty) -> Func<alloc::alloc::Global> {
     let before = round_robin(case, ty);
-    let out = must_ok(reduce_mod_ivs(before.view(), TestHeap));
+    let out = must_ok(reduce_mod_ivs(before.view(), alloc::alloc::Global));
     let after = out.func.view();
-    must_ok(verify_in(after, TestHeap));
+    must_ok(verify_in(after, alloc::alloc::Global));
     assert_eq!(out.stats.rem_reduced, if case == Case::SharedStep { 2 } else { 1 });
     assert_eq!(after.params(Block(1)).len(), 3);
     let max = if ty == Ty::I32 { u64::from(u32::MAX) } else { u64::MAX };
@@ -103,7 +104,7 @@ fn reduced(case: Case, ty: Ty) -> Func<TestHeap> {
                 continue;
             }
             let args = [len, n, start].map(|x| Val::Int(u128::from(x)));
-            let run = |v| must_ok(run_in(v, &args, 4096, TestHeap));
+            let run = |v| must_ok(run_in(v, &args, 4096, alloc::alloc::Global));
             let expected = run(before.view());
             assert!(matches!(expected, Outcome::Returned(_)));
             assert_eq!(run(after), expected, "{case:?} {ty:?} len={len} start={start} n={n}");
@@ -171,8 +172,8 @@ fn unchanged_back_edge_keeps_the_current_remainder() {
 fn refuses_missing_nonzero_proof_nonunit_step_possible_wrap_and_variant_divisor() {
     for case in [Case::NoGuard, Case::DoubleStep, Case::SignedBound, Case::VaryingLen] {
         let before = round_robin(case, Ty::I64);
-        let out = must_ok(reduce_mod_ivs(before.view(), TestHeap));
-        must_ok(verify_in(out.func.view(), TestHeap));
+        let out = must_ok(reduce_mod_ivs(before.view(), alloc::alloc::Global));
+        must_ok(verify_in(out.func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.rem_reduced, 0, "{case:?}");
         assert_eq!(count(out.func.view(), Op::Urem), 1, "{case:?}");
     }

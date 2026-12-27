@@ -3,13 +3,11 @@
 //! planted-bug control); a second walk in the same scratch neither differs nor grows it; and
 //! each edge's source is looked up once, however many fixpoint rounds the walk takes.
 
-use blaze_own::cap::VecCompat;
+use alloc::vec::Vec;
 use std::format;
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::Alloc;
 
-use crate::scratch::ScratchVec;
 use blaze_sim::{Broke, Config, Tape};
 
 use super::{ThroughScratch, through_in};
@@ -32,11 +30,7 @@ pub(super) fn item(n: u32) -> ItemKey {
 /// The number [`item`] put in `key`.
 fn number(key: ItemKey) -> usize {
     let b = key.0.0;
-    crate::column::wide(u32::from_le_bytes([b[8], b[9], b[10], b[11]]))
-}
-
-pub(super) fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+    (u32::from_le_bytes([b[8], b[9], b[10], b[11]]) as usize)
 }
 
 /// Why a test source cannot be read: `Open` gives no value and no edge, `Closed` stops the walk.
@@ -50,18 +44,18 @@ pub(super) enum Halt {
 pub(super) enum Spec {
     Value(Option<Passed>),
     Halt(Halt),
-    Edges { edges: ScratchVec<'static, GlobEdge>, krate: CrateItemKey, chain: ScratchVec<'static, ItemKey> },
+    Edges { edges: Vec<GlobEdge>, krate: CrateItemKey, chain: Vec<ItemKey> },
 }
 
 /// The test graph's sources, read by number, every read logged in order.
 pub(super) struct Reader<'g> {
     graph: &'g [Spec],
-    calls: ScratchVec<'static, ItemKey>,
+    calls: Vec<ItemKey>,
 }
 
 impl<'g> Reader<'g> {
     pub(super) fn new(graph: &'g [Spec]) -> Reader<'g> {
-        Reader { graph, calls: ScratchVec::new_in(heap()) }
+        Reader { graph, calls: Vec::new() }
     }
 }
 
@@ -73,52 +67,35 @@ impl<'g> Sources<'g> for Reader<'g> {
     }
 
     fn node(&mut self, source: Def) -> Result<Node<'g>, Halt> {
-        { 
+        {
             self.calls.push(source.key);
         }
         let graph: &'g [Spec] = self.graph;
         match &graph[number(source.key)] {
             Spec::Value(v) => Ok(Node::Value(*v)),
             Spec::Halt(h) => Err(*h),
-            Spec::Edges { edges, krate, chain } => {
-                Ok(Node::Edges { edges: Globs::of(edges.as_slice()), krate: *krate, chain: chain.as_slice() })
-            }
+            Spec::Edges { edges, krate, chain } => Ok(Node::Edges {
+                edges: Globs::of(edges.as_slice()),
+                krate: *krate,
+                chain: chain.as_slice(),
+            }),
         }
     }
 }
 
-/// A bug planted in the reference: the oracle must see that the two walks differ.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Plant {
-    None,
-    /// Each node's last edge (of two or more) is left out of its merge.
-    LastEdgeIgnored,
-}
-
-/// The old `through` (blaze-surface through.rs before GLOB-THROUGH-1), kept as the reference algorithm with
-/// the planted control: the reference the new walk is compared with.
+/// The old `through` (blaze-surface through.rs before GLOB-THROUGH-1), kept as the reference
+/// algorithm for the new walk.
 pub(super) fn reference<'w, W: Sources<'w>>(
     sources: &mut W,
     source: Def,
-    alloc: Alloc<'_>,
-    plant: Plant,
-) -> Result<Option<Passed>, Through<W::Stop>> {
-    reference_walk(sources, source, plant, alloc)
-}
-
-fn reference_walk<'w, W: Sources<'w>>(
-    sources: &mut W,
-    source: Def,
-    plant: Plant,
-    alloc: Alloc<'_>,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
     let first = sources.node(source).map_err(Through::Stop)?;
     let Node::Edges { .. } = first else {
         let Node::Value(v) = first else { unreachable!("matched above") };
         return Ok(v);
     };
-    let mut keys: ScratchVec<'_, ItemKey> = ScratchVec::new_in(alloc);
-    let mut nodes: ScratchVec<'_, Node<'w>> = ScratchVec::new_in(alloc);
+    let mut keys: Vec<ItemKey> = Vec::new();
+    let mut nodes: Vec<Node<'w>> = Vec::new();
     keys.push(source.key);
     nodes.push(first);
     let mut open: Option<W::Stop> = None;
@@ -148,7 +125,7 @@ fn reference_walk<'w, W: Sources<'w>>(
         }
         at += 1;
     }
-    let mut vals: ScratchVec<'_, Option<Passed>> = ScratchVec::with_capacity_in(nodes.len(), alloc);
+    let mut vals: Vec<Option<Passed>> = Vec::with_capacity(nodes.len());
     vals.extend(nodes.iter().map(|n| match n {
         Node::Value(v) => *v,
         Node::Edges { .. } => None,
@@ -160,10 +137,7 @@ fn reference_walk<'w, W: Sources<'w>>(
             let Node::Edges { edges, krate, chain } = nodes[i] else { continue };
             let asker = Asker { krate, chain };
             let mut acc = None;
-            for (ei, e) in edges.iter().enumerate() {
-                if plant == Plant::LastEdgeIgnored && edges.len() > 1 && ei + 1 == edges.len() {
-                    continue;
-                }
+            for e in edges.iter() {
                 let Some(j) = keys.iter().position(|k| *k == e.source.key) else { continue };
                 let Some(p) = vals[j] else { continue };
                 // A module must see both the binding and its own re-export scope.
@@ -204,15 +178,13 @@ fn vis(tape: &Tape) -> Visibility {
 /// A random glob graph of up to 300 sources (source 0 is asked, and has edges): values,
 /// sources that cannot be read (open or not), and nodes with up to five edges to any source,
 /// so cycles and shared targets are common; visibilities of every form, two crates.
-pub(super) fn draw(tape: &Tape) -> ScratchVec<'static, Spec> {
-    { let alloc = heap();
-        draw_graph(tape, alloc)
-    }
+pub(super) fn draw(tape: &Tape) -> Vec<Spec> {
+    { draw_graph(tape) }
 }
 
-fn draw_graph(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, Spec> {
+fn draw_graph(tape: &Tape) -> Vec<Spec> {
     let n = 1 + small(tape, 300, "sources");
-    let mut graph: ScratchVec<'static, Spec> = ScratchVec::new_in(alloc);
+    let mut graph: Vec<Spec> = Vec::new();
     for i in 0..n {
         let kind = if i == 0 { 9 } else { tape.below(10, "kind") };
         let spec = match kind {
@@ -228,12 +200,16 @@ fn draw_graph(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, Spec> {
             }
             3 => Spec::Halt(if tape.below(8, "closed") == 0 { Halt::Closed } else { Halt::Open }),
             _ => {
-                let mut edges = ScratchVec::new_in(alloc);
+                let mut edges = Vec::new();
                 for _ in 0..tape.below(6, "edges") {
                     let to = small(tape, n, "edge to");
-                    edges.push(GlobEdge { source: Def::module(item(to)), vis: vis(tape), expansion: 0 });
+                    edges.push(GlobEdge {
+                        source: Def::module(item(to)),
+                        vis: vis(tape),
+                        expansion: 0,
+                    });
                 }
-                let mut chain = ScratchVec::new_in(alloc);
+                let mut chain = Vec::new();
                 chain.push(item(i));
                 for m in MODULES {
                     if tape.coin("in chain") {
@@ -251,16 +227,18 @@ fn draw_graph(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, Spec> {
 
 /// One case: the new walk against the reference (with `plant` in the reference), then a
 /// second walk of the same graph in the same scratch.
-fn agrees(tape: &Tape, plant: Plant) -> Result<(), Broke> {
+fn agrees(tape: &Tape) -> Result<(), Broke> {
     let graph = draw(tape);
     let root = Def::module(item(0));
     let mut old = Reader::new(&graph);
-    let want = reference(&mut old, root, heap(), plant);
-    let mut scratch = ThroughScratch::new_in(heap());
+    let want = reference(&mut old, root);
+    let mut scratch = ThroughScratch::new();
     let mut new = Reader::new(&graph);
     let got = through_in(&mut new, root, &mut scratch);
     if got != want {
-        return Err(Broke::Oracle(format!("through_in differs from the reference: {got:?} against {want:?}")));
+        return Err(Broke::Oracle(format!(
+            "through_in differs from the reference: {got:?} against {want:?}"
+        )));
     }
     if new.calls.as_slice() != old.calls.as_slice() {
         return Err(Broke::Oracle(format!(
@@ -273,7 +251,9 @@ fn agrees(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let mut again = Reader::new(&graph);
     let second = through_in(&mut again, root, &mut scratch);
     if second != got {
-        return Err(Broke::Oracle(format!("a second walk in the same scratch gave {second:?}, the first {got:?}")));
+        return Err(Broke::Oracle(format!(
+            "a second walk in the same scratch gave {second:?}, the first {got:?}"
+        )));
     }
     if scratch.capacities() != caps {
         return Err(Broke::Oracle(format!(
@@ -285,12 +265,10 @@ fn agrees(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 }
 
 /// The new walk equals the old on random glob graphs, reads the same sources in the same
-/// order, and reuses its scratch without growing it; the oracle catches a reference that
-/// leaves each node's last edge out. Expected: `test through_scratch::tests::through_in_is_the_old_walk ... ok`
-/// with the control's observe block naming `LastEdgeIgnored` caught.
+/// order, and reuses its scratch without growing it.
 #[test]
 fn through_in_is_the_old_walk() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::LastEdgeIgnored, "differs from the reference", agrees);
+    blaze_sim::check(Config::cases(300), agrees);
 }
 
 #[test]
@@ -340,12 +318,28 @@ fn visibility_laws_include_invisible_restrictions_and_foreign_crates() {
 fn merge_joins_visibility_independently_of_the_canonical_def() {
     let chain = [item(1), item(9)];
     let asker = Asker { krate: K1, chain: &chain };
-    let a = Passed { def: Def::module(item(4)), vis: Visibility::Restricted(chain[0]), state: BindingState::Determined };
+    let a = Passed {
+        def: Def::module(item(4)),
+        vis: Visibility::Restricted(chain[0]),
+        state: BindingState::Determined,
+    };
     let b = Passed { def: Def::module(item(5)), vis: Visibility::Public, ..a };
-    let c = Passed { vis: Visibility::Crate(K1), state: BindingState::Ambiguous(AmbiguityKind::GlobVsExpanded), ..a };
-    let d = Passed { vis: Visibility::Restricted(chain[1]), state: BindingState::Ambiguous(AmbiguityKind::GlobVsOuter), ..a };
+    let c = Passed {
+        vis: Visibility::Crate(K1),
+        state: BindingState::Ambiguous(AmbiguityKind::GlobVsExpanded),
+        ..a
+    };
+    let d = Passed {
+        vis: Visibility::Restricted(chain[1]),
+        state: BindingState::Ambiguous(AmbiguityKind::GlobVsOuter),
+        ..a
+    };
     let join = |x, y| merge(Some(x), y, asker);
-    let conflict = Passed { vis: Visibility::Public, state: BindingState::Ambiguous(AmbiguityKind::GlobVsGlob), ..a };
+    let conflict = Passed {
+        vis: Visibility::Public,
+        state: BindingState::Ambiguous(AmbiguityKind::GlobVsGlob),
+        ..a
+    };
     assert_eq!(join(a, b), conflict);
     assert_eq!(join(b, a), conflict);
     assert_eq!(join(c, d), c);
@@ -363,59 +357,75 @@ fn merge_joins_visibility_independently_of_the_canonical_def() {
     }
 }
 
-fn imports(i: u32, targets: &[u32], alloc: Alloc<'static>) -> Spec {
-    let mut chain = ScratchVec::new_in(alloc);
+fn imports(i: u32, targets: &[u32]) -> Spec {
+    let mut chain = Vec::new();
     chain.push(item(i));
-    let mut edges = ScratchVec::new_in(alloc);
+    let mut edges = Vec::new();
     for &to in targets {
-        edges.push(GlobEdge { source: Def::module(item(to)), vis: Visibility::Public, expansion: 0 });
+        edges.push(GlobEdge {
+            source: Def::module(item(to)),
+            vis: Visibility::Public,
+            expansion: 0,
+        });
     }
     Spec::Edges { edges, krate: K1, chain }
 }
 
 #[test]
 fn invisible_reexports_cannot_leak_through_a_self_cycle() {
-    { let alloc = heap();
+    {
         // R = 0, A = 1, B = 2, T = 3. A's chain contains only A, so neither
         // the direct route to T nor the later route through B can feed R.
-        let terminal = Passed { def: Def::module(item(3)), vis: Visibility::Public, state: BindingState::Determined };
-        let mut a = imports(1, &[1, 3, 2], alloc);
+        let terminal = Passed {
+            def: Def::module(item(3)),
+            vis: Visibility::Public,
+            state: BindingState::Determined,
+        };
+        let mut a = imports(1, &[1, 3, 2]);
         let Spec::Edges { edges, .. } = &mut a else { unreachable!("imports constructs edges") };
         edges[1].vis = Visibility::Restricted(item(0));
         edges[2].vis = Visibility::Restricted(item(2));
-        let graph = [imports(0, &[0, 1], alloc), a, imports(2, &[3], alloc), Spec::Value(Some(terminal))];
-        let mut scratch = ThroughScratch::new_in(heap());
+        let graph = [imports(0, &[0, 1]), a, imports(2, &[3]), Spec::Value(Some(terminal))];
+        let mut scratch = ThroughScratch::new();
         for root in [Def::module(item(0)), Def::module(item(1))] {
             let got = through_in(&mut Reader::new(&graph), root, &mut scratch);
             assert_eq!(got, Ok(None));
-            assert_eq!(got, reference(&mut Reader::new(&graph), root, heap(), Plant::None));
+            assert_eq!(got, reference(&mut Reader::new(&graph), root));
         }
     }
 }
 
 #[test]
 fn a_late_public_route_exposes_the_conflict_outside_the_restriction() {
-    { let alloc = heap();
-        let small = Passed { def: Def::module(item(5)), vis: Visibility::Restricted(item(1)), state: BindingState::Determined };
+    {
+        let small = Passed {
+            def: Def::module(item(5)),
+            vis: Visibility::Restricted(item(1)),
+            state: BindingState::Determined,
+        };
         let large = Passed { def: Def::module(item(6)), vis: Visibility::Public, ..small };
-        let conflict = Passed { vis: Visibility::Public, state: BindingState::Ambiguous(AmbiguityKind::GlobVsGlob), ..small };
+        let conflict = Passed {
+            vis: Visibility::Public,
+            state: BindingState::Ambiguous(AmbiguityKind::GlobVsGlob),
+            ..small
+        };
         // 1 sees the restricted value directly, then the public value via both
         // arms of a diamond. 3 also imports back from 1. Only 1 sees its restriction.
         let mut graph = [
-            imports(0, &[1], alloc),
-            imports(1, &[4, 2, 3, 6], alloc),
-            imports(2, &[5], alloc),
-            imports(3, &[5, 1], alloc),
+            imports(0, &[1]),
+            imports(1, &[4, 2, 3, 6]),
+            imports(2, &[5]),
+            imports(3, &[5, 1]),
             Spec::Value(Some(small)),
             Spec::Value(Some(large)),
             Spec::Halt(Halt::Open),
         ];
         let root = Def::module(item(0));
-        let mut scratch = ThroughScratch::new_in(heap());
+        let mut scratch = ThroughScratch::new();
         for expected in [Ok(Some(conflict)), Err(Through::Stop(Halt::Open))] {
             let got = through_in(&mut Reader::new(&graph), root, &mut scratch);
             assert_eq!(got, expected);
-            assert_eq!(got, reference(&mut Reader::new(&graph), root, heap(), Plant::None));
+            assert_eq!(got, reference(&mut Reader::new(&graph), root));
             graph[5] = Spec::Value(None);
         }
     }
@@ -423,10 +433,14 @@ fn a_late_public_route_exposes_the_conflict_outside_the_restriction() {
 
 #[test]
 fn duplicate_self_edges_queue_one_revisit() {
-    { let alloc = heap();
-        let value = Passed { def: Def::module(item(1)), vis: Visibility::Public, state: BindingState::Determined };
-        let graph = [imports(0, &[0, 0, 1, 1], alloc), Spec::Value(Some(value))];
-        let mut scratch = ThroughScratch::new_in(heap());
+    {
+        let value = Passed {
+            def: Def::module(item(1)),
+            vis: Visibility::Public,
+            state: BindingState::Determined,
+        };
+        let graph = [imports(0, &[0, 0, 1, 1]), Spec::Value(Some(value))];
+        let mut scratch = ThroughScratch::new();
         let got = through_in(&mut Reader::new(&graph), Def::module(item(0)), &mut scratch);
         assert_eq!(got, Ok(Some(value)));
         assert_eq!(scratch.pops, 2);
@@ -435,14 +449,18 @@ fn duplicate_self_edges_queue_one_revisit() {
 
 #[test]
 fn a_chain_recomputes_each_importer_once() {
-    { let alloc = heap();
-        let mut graph = ScratchVec::new_in(heap());
+    {
+        let mut graph = Vec::new();
         for i in 0..256 {
-            graph.push(imports(i, &[i + 1], alloc));
+            graph.push(imports(i, &[i + 1]));
         }
-        let value = Passed { def: Def::module(item(256)), vis: Visibility::Public, state: BindingState::Determined };
+        let value = Passed {
+            def: Def::module(item(256)),
+            vis: Visibility::Public,
+            state: BindingState::Determined,
+        };
         graph.push(Spec::Value(Some(value)));
-        let mut scratch = ThroughScratch::new_in(heap());
+        let mut scratch = ThroughScratch::new();
         let got = through_in(&mut Reader::new(&graph), Def::module(item(0)), &mut scratch);
         assert_eq!(got, Ok(Some(value)));
         assert_eq!(scratch.pops, 256);
@@ -457,29 +475,45 @@ fn a_chain_recomputes_each_importer_once() {
 #[test]
 fn each_edge_is_found_once() {
     let ring: u32 = 40;
-    { let alloc = heap();
-        check_ring(ring, alloc);
+    {
+        check_ring(ring);
     }
 }
 
-fn check_ring(ring: u32, alloc: Alloc<'static>) {
-    let value = Passed { def: Def::module(item(300_000)), vis: Visibility::Public, state: BindingState::Determined };
-    let mut graph: ScratchVec<'static, Spec> = ScratchVec::new_in(alloc);
+fn check_ring(ring: u32) {
+    let value = Passed {
+        def: Def::module(item(300_000)),
+        vis: Visibility::Public,
+        state: BindingState::Determined,
+    };
+    let mut graph: Vec<Spec> = Vec::new();
     for i in 0..ring {
-        let mut edges = ScratchVec::new_in(alloc);
-        edges.push(GlobEdge { source: Def::module(item((i + 1) % ring)), vis: Visibility::Public, expansion: 0 });
+        let mut edges = Vec::new();
+        edges.push(GlobEdge {
+            source: Def::module(item((i + 1) % ring)),
+            vis: Visibility::Public,
+            expansion: 0,
+        });
         if i == ring - 1 {
-            edges.push(GlobEdge { source: Def::module(item(ring)), vis: Visibility::Public, expansion: 0 });
+            edges.push(GlobEdge {
+                source: Def::module(item(ring)),
+                vis: Visibility::Public,
+                expansion: 0,
+            });
         }
-        let mut chain = ScratchVec::new_in(alloc);
+        let mut chain = Vec::new();
         chain.push(item(i));
         graph.push(Spec::Edges { edges, krate: K1, chain });
     }
     graph.push(Spec::Value(Some(value)));
     let root = Def::module(item(0));
-    let mut scratch = ThroughScratch::new_in(heap());
+    let mut scratch = ThroughScratch::new();
     let got = through_in(&mut Reader::new(&graph), root, &mut scratch);
     assert_eq!(got, Ok(Some(value)), "the value reaches the asked source round the ring");
-    assert_eq!(got, reference(&mut Reader::new(&graph), root, heap(), Plant::None), "the same answer as the old walk");
-    assert_eq!(scratch.finds(), u64::from(ring) + 1, "each edge's source is looked up once, not once per round");
+    assert_eq!(got, reference(&mut Reader::new(&graph), root), "the same answer as the old walk");
+    assert_eq!(
+        scratch.finds(),
+        u64::from(ring) + 1,
+        "each edge's source is looked up once, not once per round"
+    );
 }

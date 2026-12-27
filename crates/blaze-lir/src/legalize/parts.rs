@@ -39,10 +39,11 @@ fn partition(target: &dyn VectorTarget, ty: Ty) -> Ty {
     ty.lane()
 }
 
-impl Out<'_, '_, '_> {
+impl Out<'_, '_> {
     pub(super) fn plan(&mut self, target: &dyn VectorTarget) -> Result<(), LegalizeError> {
         let view = self.view;
-        self.parts.try_reserve_exact(view.len())
+        self.parts
+            .try_reserve_exact(view.len())
             .map_err(|cause| LegalizeError::allocation("vector partition plan", cause))?;
         // Borrow the empty output type column to query the actual selector with
         // candidate operand AND result types. No speculative instructions or copies.
@@ -70,7 +71,11 @@ impl Out<'_, '_, '_> {
             } else {
                 target.supports(&view, i)
             };
-            let ty = if part.is_vector() && !keep && !target.packable(part) { part.lane() } else { part };
+            let ty = if part.is_vector() && !keep && !target.packable(part) {
+                part.lane()
+            } else {
+                part
+            };
             self.parts.push(Part { ty, keep, pack: false, scalar_edge: false });
         }
         self.func.tys.clear();
@@ -90,7 +95,10 @@ impl Out<'_, '_, '_> {
                 if part != ty {
                     keep &= src.lanes() / input.lanes() == ty.lanes() / part.lanes();
                 } else if op != Op::Store
-                    && !matches!(vector::lowering(op), vector::Lowering::Reduce(_) | vector::Lowering::Seeded(_))
+                    && !matches!(
+                        vector::lowering(op),
+                        vector::Lowering::Reduce(_) | vector::Lowering::Seeded(_)
+                    )
                 {
                     keep &= src == input;
                 }
@@ -179,7 +187,8 @@ impl Out<'_, '_, '_> {
         let registers = self.kept(crate::index(value));
         if width.is_vector() {
             if self.part(crate::index(value)) != width {
-                return Err(self.refuse(param, "an incoming value cannot form the parameter's register type"));
+                return Err(self
+                    .refuse(param, "an incoming value cannot form the parameter's register type"));
             }
             Ok((if registers { 0 } else { lanes }, count))
         } else {
@@ -289,7 +298,9 @@ impl Out<'_, '_, '_> {
             return Ok(self.slot(old, 0));
         }
         if !self.kept(inst) {
-            return Err(self.refuse(inst, "a vector operand that cannot cross the instruction's ABI"));
+            return Err(
+                self.refuse(inst, "a vector operand that cannot cross the instruction's ABI")
+            );
         }
         Ok(self.piece(old, k))
     }

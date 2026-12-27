@@ -25,8 +25,8 @@
 //!
 //! # Collections
 //!
-//! Production collections use blaze-own with the caller's allocator. Test models use
-//! `alloc` collections as independent oracles and `blaze_own::testing::heap()` for the drive.
+//! Production collections use `alloc` collections. Test models use
+//! independent `alloc` collections as oracles.
 
 #![no_std]
 #![feature(variant_count)]
@@ -34,7 +34,6 @@
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
-#![feature(allocator_ext)]
 
 extern crate alloc;
 

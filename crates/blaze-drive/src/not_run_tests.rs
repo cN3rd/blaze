@@ -2,7 +2,7 @@
 
 use blaze_id::ContentId;
 
-use super::{by_cause, Cause, NotRunError};
+use super::{Cause, NotRunError, by_cause};
 use crate::key::{Kind, Name};
 use crate::task::{TaskFailure, Why};
 
@@ -15,9 +15,11 @@ fn waited(task: Name, on: Name) -> TaskFailure {
 }
 
 fn check_groups(failures: &[TaskFailure], expected: &[(Cause, &[Name])]) {
-    let alloc = blaze_own::testing::heap().alloc();
-    let groups = crate::ok(by_cause(failures, alloc));
-    let matches = groups.iter().map(|group| (group.cause, group.waited.as_slice())).eq(expected.iter().copied());
+    let groups = crate::ok(by_cause(failures));
+    let matches = groups
+        .iter()
+        .map(|group| (group.cause, group.waited.as_slice()))
+        .eq(expected.iter().copied());
     drop(groups);
     assert!(matches, "expected groups {expected:?} for {failures:?}");
 }
@@ -43,7 +45,10 @@ fn a_waited_task_comes_under_the_failure_its_chain_ends_at() {
     ];
     let mut under_script = [scope, reader];
     under_script.sort_unstable();
-    check_groups(&failures, &[(Cause::Failed(script), &under_script), (Cause::Dropped(dropped), &[orphan])]);
+    check_groups(
+        &failures,
+        &[(Cause::Failed(script), &under_script), (Cause::Dropped(dropped), &[orphan])],
+    );
 }
 
 #[test]
@@ -54,7 +59,10 @@ fn repeated_waits_resolve_in_name_order() {
     let second = name(Kind::Script, 4);
     let mut failures = [waited(reader, scope), waited(scope, second), waited(scope, first)];
     for _ in 0..2 {
-        check_groups(&failures, &[(Cause::Dropped(first), &[reader, scope]), (Cause::Dropped(second), &[scope])]);
+        check_groups(
+            &failures,
+            &[(Cause::Dropped(first), &[reader, scope]), (Cause::Dropped(second), &[scope])],
+        );
         failures.reverse();
     }
 }
@@ -66,21 +74,20 @@ fn a_ring_of_waits_is_refused() {
     let b = name(Kind::CrateScope, 2);
     let tail = name(Kind::CrateScope, 0);
     let failures = [waited(tail, a), waited(a, b), waited(b, a)];
-    let alloc = blaze_own::testing::heap().alloc();
-    let result = by_cause(&failures, alloc).map(|v| drop(v));
+
+    let result = by_cause(&failures).map(|v| drop(v));
     assert_eq!(result, Err(NotRunError::Cycle { at: a }));
 }
 
 #[test]
 fn a_secondary_wait_cannot_hide_a_ring() {
-    let alloc = blaze_own::testing::heap().alloc();
     let dropped = name(Kind::CrateScope, 0);
     let a = name(Kind::CrateScope, 1);
     let b = name(Kind::CrateScope, 2);
     for back in [a, b] {
         let mut failures = [waited(a, dropped), waited(a, b), waited(b, back)];
         for _ in 0..2 {
-            let result = by_cause(&failures, alloc).map(|groups| drop(groups));
+            let result = by_cause(&failures).map(|groups| drop(groups));
             assert_eq!(result, Err(NotRunError::Cycle { at: back }));
             failures.reverse();
         }

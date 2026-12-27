@@ -11,8 +11,12 @@ use super::{EvalError, Outcome, Resume, Run, Val, promises};
 use crate::{
     Flags, FloatCond, IntCond, Op, Scalar, Ty, Value,
     arith::{
-        binary, compare, convert, mask, overflow, wide_value,
-        float::{float_bin, float_cmp, float_convert, float_ternary, float_to_int, float_unary, int_to_float},
+        binary, compare, convert,
+        float::{
+            float_bin, float_cmp, float_convert, float_ternary, float_to_int, float_unary,
+            int_to_float,
+        },
+        mask, overflow, wide_value,
     },
     ty::Form,
 };
@@ -67,17 +71,47 @@ enum Kind {
 
 const fn kind(op: Op) -> Option<Kind> {
     Some(match op {
-        Op::Add | Op::Sub | Op::Mul | Op::And | Op::Or | Op::Xor | Op::Shl | Op::Lshr | Op::Ashr
-        | Op::Rotl | Op::Rotr | Op::Umulhi | Op::Smulhi | Op::Umin | Op::Umax | Op::Smin | Op::Smax
-        | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat => Kind::Lane(Arithmetic::Int),
+        Op::Add
+        | Op::Sub
+        | Op::Mul
+        | Op::And
+        | Op::Or
+        | Op::Xor
+        | Op::Shl
+        | Op::Lshr
+        | Op::Ashr
+        | Op::Rotl
+        | Op::Rotr
+        | Op::Umulhi
+        | Op::Smulhi
+        | Op::Umin
+        | Op::Umax
+        | Op::Smin
+        | Op::Smax
+        | Op::UaddSat
+        | Op::SaddSat
+        | Op::UsubSat
+        | Op::SsubSat => Kind::Lane(Arithmetic::Int),
         Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem => Kind::Lane(Arithmetic::Int),
         Op::Vconst => Kind::Constant,
-        Op::Neg | Op::Not | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev => Kind::Unary(Arithmetic::Int),
-        Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest
+        Op::Neg | Op::Not | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev => {
+            Kind::Unary(Arithmetic::Int)
+        }
+        Op::Fneg
+        | Op::Fabs
+        | Op::Sqrt
+        | Op::Floor
+        | Op::Ceil
+        | Op::Ftrunc
+        | Op::Nearest
         | Op::Fround => Kind::Unary(Arithmetic::Float),
         Op::Fma | Op::Fmuladd => Kind::Ternary,
-        Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-        | Op::UmulOverflow | Op::SmulOverflow => Kind::Overflow,
+        Op::UaddOverflow
+        | Op::SaddOverflow
+        | Op::UsubOverflow
+        | Op::SsubOverflow
+        | Op::UmulOverflow
+        | Op::SmulOverflow => Kind::Overflow,
         Op::Icmp => Kind::Compare(Arithmetic::Int),
         Op::Fcmp => Kind::Compare(Arithmetic::Float),
         Op::Select => Kind::Select,
@@ -85,8 +119,16 @@ const fn kind(op: Op) -> Option<Kind> {
         Op::Fpext | Op::Fptrunc => Kind::Cast(Cast::Float),
         Op::FptoSi | Op::FptoUi => Kind::Cast(Cast::ToInt),
         Op::SitoFp | Op::UitoFp => Kind::Cast(Cast::ToFloat),
-        Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum
-        | Op::Fminimum | Op::Fmaximum | Op::Fcopysign => Kind::Lane(Arithmetic::Float),
+        Op::Fadd
+        | Op::Fsub
+        | Op::Fmul
+        | Op::Fdiv
+        | Op::Frem
+        | Op::FminNum
+        | Op::FmaxNum
+        | Op::Fminimum
+        | Op::Fmaximum
+        | Op::Fcopysign => Kind::Lane(Arithmetic::Float),
         Op::Splat => Kind::Splat,
         Op::Insert => Kind::Insert,
         Op::Shuffle => Kind::Shuffle,
@@ -94,39 +136,108 @@ const fn kind(op: Op) -> Option<Kind> {
         Op::Bitcast => Kind::Bitcast,
         Op::Extract => Kind::Extract,
         Op::Bitmask => Kind::Bitmask,
-        Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor
-        | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax => Kind::Reduce(Arithmetic::Int),
-        Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax => Kind::Reduce(Arithmetic::Float),
-        Op::Param | Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Null
-        | Op::Uninit | Op::Freeze | Op::Assume | Op::PtrAdd | Op::PtrAddr | Op::Expose
-        | Op::FromExposed | Op::PtrWithAddr | Op::FuncAddr | Op::DataAddr | Op::TlsAddr | Op::SlotAddr
-        | Op::SlotLive | Op::SlotDead | Op::Load | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset
-        | Op::Memcmp | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence
-        | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::Call | Op::CallIndirect
-        | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress | Op::ReturnAddress
-        | Op::StackPointer | Op::Jump | Op::Br | Op::Switch | Op::Return | Op::Unreachable | Op::Trap
-        | Op::Resume | Op::Invoke | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect | Op::AsmBr
-        | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast | Op::GpuBarrier | Op::SubgroupOp
-        | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv | Op::TexSample | Op::RayQuery | Op::DynAlloca
-        | Op::StackSave | Op::StackRestore => return None,
+        Op::ReduceAdd
+        | Op::ReduceMul
+        | Op::ReduceAnd
+        | Op::ReduceOr
+        | Op::ReduceXor
+        | Op::ReduceUmin
+        | Op::ReduceUmax
+        | Op::ReduceSmin
+        | Op::ReduceSmax => Kind::Reduce(Arithmetic::Int),
+        Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax => {
+            Kind::Reduce(Arithmetic::Float)
+        }
+        Op::Param
+        | Op::Iconst
+        | Op::IconstWide
+        | Op::Fconst
+        | Op::FconstWide
+        | Op::Null
+        | Op::Uninit
+        | Op::Freeze
+        | Op::Assume
+        | Op::PtrAdd
+        | Op::PtrAddr
+        | Op::Expose
+        | Op::FromExposed
+        | Op::PtrWithAddr
+        | Op::FuncAddr
+        | Op::DataAddr
+        | Op::TlsAddr
+        | Op::SlotAddr
+        | Op::SlotLive
+        | Op::SlotDead
+        | Op::Load
+        | Op::Store
+        | Op::Memcpy
+        | Op::Memmove
+        | Op::Memset
+        | Op::Memcmp
+        | Op::AtomicLoad
+        | Op::AtomicStore
+        | Op::AtomicRmw
+        | Op::Cmpxchg
+        | Op::Fence
+        | Op::MaskedLoad
+        | Op::MaskedStore
+        | Op::Gather
+        | Op::Scatter
+        | Op::Call
+        | Op::CallIndirect
+        | Op::TargetIntrinsic
+        | Op::Asm
+        | Op::Project
+        | Op::FrameAddress
+        | Op::ReturnAddress
+        | Op::StackPointer
+        | Op::Jump
+        | Op::Br
+        | Op::Switch
+        | Op::Return
+        | Op::Unreachable
+        | Op::Trap
+        | Op::Resume
+        | Op::Invoke
+        | Op::InvokeIndirect
+        | Op::TailCall
+        | Op::TailCallIndirect
+        | Op::AsmBr
+        | Op::Suspend
+        | Op::Cancelled
+        | Op::AddrSpaceCast
+        | Op::GpuBarrier
+        | Op::SubgroupOp
+        | Op::GpuBuiltin
+        | Op::GpuDiscard
+        | Op::GpuDeriv
+        | Op::TexSample
+        | Op::RayQuery
+        | Op::DynAlloca
+        | Op::StackSave
+        | Op::StackRestore => return None,
     })
 }
 
-impl<A: Allocator + Clone> Run<'_, '_, A> {
+impl<A: Allocator + Clone> Run<'_, A> {
     /// Whether vector type `ty` is one the evaluator holds, or what refuses it.
     fn held(&self, inst: usize, op: Op, ty: Ty) -> Result<(), EvalError> {
         let refuse = |what| Err(EvalError::Unsupported { inst, op, what });
         match ty.form() {
             Form::Vector => {}
             Form::Scalable => return refuse("a scalable vector, whose length is the machine's"),
-            Form::Scalar | Form::Compound => return refuse("a vector operation on an operand that is not a vector"),
+            Form::Scalar | Form::Compound => {
+                return refuse("a vector operation on an operand that is not a vector");
+            }
         }
         if ty.elem() == Scalar::Ptr {
             return refuse("a vector of pointers");
         }
         match ty.bits(self.view.head.ptr_bits) <= MOST_BITS {
             true => Ok(()),
-            false => refuse("a vector wider than 128 bits: the evaluator holds a vector in one u128"),
+            false => {
+                refuse("a vector wider than 128 bits: the evaluator holds a vector in one u128")
+            }
         }
     }
 
@@ -137,7 +248,11 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
         match self.get(inst, value)? {
             Val::Int(bits) => Ok((bits & mask(ty.bits(self.view.head.ptr_bits)), ty)),
             Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
-                Err(EvalError::Unsupported { inst, op, what: "a vector operand that holds no bits" })
+                Err(EvalError::Unsupported {
+                    inst,
+                    op,
+                    what: "a vector operand that holds no bits",
+                })
             }
         }
     }
@@ -146,9 +261,15 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
     fn lane_operand(&self, inst: usize, op: Op, value: Value) -> Result<u128, EvalError> {
         let ty = self.view.ty(value);
         match self.get(inst, value)? {
-            Val::Int(bits) if ty.is_scalar() && !ty.is_ptr() => Ok(bits & mask(ty.bits(self.view.head.ptr_bits))),
+            Val::Int(bits) if ty.is_scalar() && !ty.is_ptr() => {
+                Ok(bits & mask(ty.bits(self.view.head.ptr_bits)))
+            }
             Val::Int(_) | Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
-                Err(EvalError::Unsupported { inst, op, what: "a lane operand that is not a scalar's bits" })
+                Err(EvalError::Unsupported {
+                    inst,
+                    op,
+                    what: "a lane operand that is not a scalar's bits",
+                })
             }
         }
     }
@@ -173,9 +294,17 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 self.set(inst, Val::Int(bits))?;
                 return Ok(Some(Resume::At(inst + 1)));
             }
-            Kind::Lane(_) | Kind::Unary(_) | Kind::Ternary | Kind::Compare(_)
-            | Kind::Cast(_) | Kind::Constant
-            | Kind::Splat | Kind::Insert | Kind::Shuffle | Kind::Swizzle | Kind::Bitcast => {
+            Kind::Lane(_)
+            | Kind::Unary(_)
+            | Kind::Ternary
+            | Kind::Compare(_)
+            | Kind::Cast(_)
+            | Kind::Constant
+            | Kind::Splat
+            | Kind::Insert
+            | Kind::Shuffle
+            | Kind::Swizzle
+            | Kind::Bitcast => {
                 if !ty.is_vector() {
                     return Ok(None);
                 }
@@ -204,15 +333,19 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             }
             Kind::Constant => wide_value(o.constant(), ty.bits(ptr_bits)),
             Kind::Lane(arithmetic) => {
-                let ((a, _), (b, _)) = (self.vec(inst, op, o.value())?, self.vec(inst, op, o.value())?);
+                let ((a, _), (b, _)) =
+                    (self.vec(inst, op, o.value())?, self.vec(inst, op, o.value())?);
                 let mut out = 0u128;
                 for i in 0..ty.lanes() {
                     let (x, y) = (lane(a, i, w), lane(b, i, w));
                     let r = match arithmetic {
-                        Arithmetic::Int => match promises::integer(inst, op, self.view.flags(inst), x, Some(y), w)? {
-                            Ok(value) => value,
-                            Err(outcome) => return Ok(Some(Resume::Done(outcome))),
-                        },
+                        Arithmetic::Int => {
+                            match promises::integer(inst, op, self.view.flags(inst), x, Some(y), w)?
+                            {
+                                Ok(value) => value,
+                                Err(outcome) => return Ok(Some(Resume::Done(outcome))),
+                            }
+                        }
                         Arithmetic::Float => float_bin(op, ty.lane(), x, y).map_err(refuse)?,
                     };
                     out = with_lane(out, i, w, r);
@@ -225,10 +358,12 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 for i in 0..ty.lanes() {
                     let x = lane(a, i, w);
                     let r = match arithmetic {
-                        Arithmetic::Int => match promises::integer(inst, op, self.view.flags(inst), x, None, w)? {
-                            Ok(value) => value,
-                            Err(outcome) => return Ok(Some(Resume::Done(outcome))),
-                        },
+                        Arithmetic::Int => {
+                            match promises::integer(inst, op, self.view.flags(inst), x, None, w)? {
+                                Ok(value) => value,
+                                Err(outcome) => return Ok(Some(Resume::Done(outcome))),
+                            }
+                        }
                         Arithmetic::Float => float_unary(op, ty.lane(), x).map_err(refuse)?,
                     };
                     out = with_lane(out, i, w, r);
@@ -241,8 +376,9 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 let (c, _) = self.vec(inst, op, o.value())?;
                 let mut out = 0;
                 for i in 0..ty.lanes() {
-                    let r = float_ternary(op, ty.lane(), lane(a, i, w), lane(b, i, w), lane(c, i, w))
-                        .map_err(refuse)?;
+                    let r =
+                        float_ternary(op, ty.lane(), lane(a, i, w), lane(b, i, w), lane(c, i, w))
+                            .map_err(refuse)?;
                     out = with_lane(out, i, w, r);
                 }
                 out
@@ -254,13 +390,20 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 for i in 0..ty.lanes() {
                     let x = lane(a, i, fw);
                     let r = match cast {
-                        Cast::Int => convert(op, x, fw, w).ok_or_else(|| refuse("an invalid integer conversion"))?,
-                        Cast::Float => float_convert(op, from.lane(), ty.lane(), x).map_err(refuse)?,
+                        Cast::Int => convert(op, x, fw, w)
+                            .ok_or_else(|| refuse("an invalid integer conversion"))?,
+                        Cast::Float => {
+                            float_convert(op, from.lane(), ty.lane(), x).map_err(refuse)?
+                        }
                         Cast::ToFloat => int_to_float(op, x, fw, ty.lane()).map_err(refuse)?,
                         Cast::ToInt => {
-                            let (value, valid) = float_to_int(op, from.lane(), x, w).map_err(refuse)?;
+                            let (value, valid) =
+                                float_to_int(op, from.lane(), x, w).map_err(refuse)?;
                             if !valid && self.view.flags(inst).contains(Flags::IN_RANGE) {
-                                return Ok(Some(Resume::Done(Outcome::Undefined { inst, why: promises::FLOAT_RANGE })));
+                                return Ok(Some(Resume::Done(Outcome::Undefined {
+                                    inst,
+                                    why: promises::FLOAT_RANGE,
+                                })));
                             }
                             value
                         }
@@ -316,7 +459,8 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             }
             // "Two vectors and the lanes of their concatenation to take."
             Kind::Shuffle => {
-                let ((a, from), (b, _)) = (self.vec(inst, op, o.value())?, self.vec(inst, op, o.value())?);
+                let ((a, from), (b, _)) =
+                    (self.vec(inst, op, o.value())?, self.vec(inst, op, o.value())?);
                 let n = from.lanes();
                 let mut out = 0u128;
                 for (i, &k) in (0u32..).zip(o.mask()) {
@@ -331,7 +475,8 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             // "The lanes of the first vector the second's lanes index (a table lookup); 0
             // for one out of range."
             Kind::Swizzle => {
-                let ((a, _), (index, by)) = (self.vec(inst, op, o.value())?, self.vec(inst, op, o.value())?);
+                let ((a, _), (index, by)) =
+                    (self.vec(inst, op, o.value())?, self.vec(inst, op, o.value())?);
                 let (n, iw) = (ty.lanes(), by.elem().bits(ptr_bits));
                 let mut out = 0u128;
                 for i in 0..n {
@@ -358,7 +503,9 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 lane(v, o.imm(), from.elem().bits(ptr_bits))
             }
             Kind::Reduce(arithmetic) => {
-                let fold = op.reduction_scalar_op().ok_or_else(|| refuse("a reduction without a scalar operation"))?;
+                let fold = op
+                    .reduction_scalar_op()
+                    .ok_or_else(|| refuse("a reduction without a scalar operation"))?;
                 let start = if matches!(op, Op::ReduceFadd | Op::ReduceFmul) {
                     Some(self.lane_operand(inst, op, o.value())?)
                 } else {
@@ -372,10 +519,18 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                     acc = match arithmetic {
                         Arithmetic::Int => match binary(fold, acc, x, w) {
                             Ok(value) => value,
-                            Err(Some(trap)) => return Ok(Some(Resume::Done(Outcome::Trapped(trap)))),
-                            Err(None) => return Err(refuse("an invalid integer reduction operation or lane width")),
+                            Err(Some(trap)) => {
+                                return Ok(Some(Resume::Done(Outcome::Trapped(trap))));
+                            }
+                            Err(None) => {
+                                return Err(refuse(
+                                    "an invalid integer reduction operation or lane width",
+                                ));
+                            }
                         },
-                        Arithmetic::Float => float_bin(fold, from.lane(), acc, x).map_err(refuse)?,
+                        Arithmetic::Float => {
+                            float_bin(fold, from.lane(), acc, x).map_err(refuse)?
+                        }
                     };
                 }
                 acc
@@ -393,7 +548,7 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
+    use alloc::alloc::Global;
 
     use super::{Flags, FloatCond, IntCond, Op, Outcome, Scalar, Ty, Val, Value};
     use crate::tests::{must_ok_msg, must_some};
@@ -403,8 +558,11 @@ mod tests {
         func::{BlockKind, Conv},
     };
 
-    fn run(ret: Ty, body: impl FnOnce(&mut Builder<TestHeap, Full>) -> Value) -> Outcome<TestHeap> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn run(
+        ret: Ty,
+        body: impl FnOnce(&mut Builder<alloc::alloc::Global, Full>) -> Value,
+    ) -> Outcome<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(ret)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -412,33 +570,46 @@ mod tests {
         let value = body(&mut b);
         b.ret(&[value]);
         let f = must_ok_msg(b.finish_checked(), "verified vector function");
-        must_ok_msg(run_in(f.view(), &[], 100, TestHeap), "supported vector operation")
+        must_ok_msg(run_in(f.view(), &[], 100, alloc::alloc::Global), "supported vector operation")
     }
 
     #[test]
     fn division_traps_in_later_lanes_and_signed_remainder_wraps() {
         let ty = must_some(Ty::vector(Scalar::I8, 2));
-        let divide = |op, divisor| run(ty, |b| {
-            let a = b.vconst(ty, &[0x8007]);
-            let d = b.vconst(ty, &[divisor]);
-            b.binary(op, Flags::NONE, a, d)
-        });
+        let divide = |op, divisor| {
+            run(ty, |b| {
+                let a = b.vconst(ty, &[0x8007]);
+                let d = b.vconst(ty, &[divisor]);
+                b.binary(op, Flags::NONE, a, d)
+            })
+        };
         for op in [Op::Sdiv, Op::Udiv, Op::Srem, Op::Urem] {
-            assert_eq!(divide(op, 2), Outcome::<TestHeap>::Trapped(Trap::DivByZero));
+            assert_eq!(divide(op, 2), Outcome::<alloc::alloc::Global>::Trapped(Trap::DivByZero));
         }
-        assert_eq!(divide(Op::Sdiv, 0xff02), Outcome::<TestHeap>::Trapped(Trap::DivOverflow));
-        assert_eq!(divide(Op::Srem, 0xff02), Outcome::Returned([Val::Int(1)].to_vec_in(TestHeap)));
+        assert_eq!(
+            divide(Op::Sdiv, 0xff02),
+            Outcome::<alloc::alloc::Global>::Trapped(Trap::DivOverflow)
+        );
+        assert_eq!(
+            divide(Op::Srem, 0xff02),
+            Outcome::Returned([Val::Int(1)].to_vec_in(alloc::alloc::Global))
+        );
     }
 
     #[test]
     fn integer_promises_apply_to_every_lane() {
         let ty = must_some(Ty::vector(Scalar::I8, 2));
-        let shift = |flags| run(ty, |b| {
-            let x = b.vconst(ty, &[0x0401]);
-            let count = b.vconst(ty, &[0x0801]);
-            b.binary(Op::Shl, flags, x, count)
-        });
-        assert_eq!(shift(Flags::NONE), Outcome::Returned([Val::Int(0x0402)].to_vec_in(TestHeap)));
+        let shift = |flags| {
+            run(ty, |b| {
+                let x = b.vconst(ty, &[0x0401]);
+                let count = b.vconst(ty, &[0x0801]);
+                b.binary(Op::Shl, flags, x, count)
+            })
+        };
+        assert_eq!(
+            shift(Flags::NONE),
+            Outcome::Returned([Val::Int(0x0402)].to_vec_in(alloc::alloc::Global))
+        );
         assert!(matches!(shift(Flags::IN_RANGE), Outcome::Undefined { .. }));
         let count = run(ty, |b| {
             let x = b.vconst(ty, &[1]);
@@ -461,21 +632,31 @@ mod tests {
             let counts = b.unary(Op::Popcnt, Flags::NONE, sum);
             let choice = b.select(Flags::NONE, smaller, counts, x);
             let chosen = b.select(Flags::NONE, flags, sum, choice);
-            let wide = b.convert(Op::Sext, Flags::NONE, must_some(Ty::vector(Scalar::I16, 2)), chosen);
+            let wide =
+                b.convert(Op::Sext, Flags::NONE, must_some(Ty::vector(Scalar::I16, 2)), chosen);
             b.convert(Op::Bitcast, Flags::NONE, Ty::I32, wide)
         });
-        assert_eq!(result, Outcome::Returned([Val::Int(0xff80_0002)].to_vec_in(TestHeap)));
+        assert_eq!(
+            result,
+            Outcome::Returned([Val::Int(0xff80_0002)].to_vec_in(alloc::alloc::Global))
+        );
     }
 
     #[test]
     fn float_casts_observe_each_lane_and_its_range_promise() {
         let ty = must_some(Ty::vector(Scalar::I8, 2));
-        let convert = |flags| run(ty, |b| {
-            let x = b.vconst(must_some(Ty::vector(Scalar::F16, 2)), &[0x5800_be00]); // -1.5, 128
-            let wide = b.convert(Op::Fpext, Flags::NONE, must_some(Ty::vector(Scalar::F32, 2)), x);
-            b.convert(Op::FptoSi, flags, ty, wide)
-        });
-        assert_eq!(convert(Flags::NONE), Outcome::Returned([Val::Int(0x7fff)].to_vec_in(TestHeap)));
+        let convert = |flags| {
+            run(ty, |b| {
+                let x = b.vconst(must_some(Ty::vector(Scalar::F16, 2)), &[0x5800_be00]); // -1.5, 128
+                let wide =
+                    b.convert(Op::Fpext, Flags::NONE, must_some(Ty::vector(Scalar::F32, 2)), x);
+                b.convert(Op::FptoSi, flags, ty, wide)
+            })
+        };
+        assert_eq!(
+            convert(Flags::NONE),
+            Outcome::Returned([Val::Int(0x7fff)].to_vec_in(alloc::alloc::Global))
+        );
         assert!(matches!(convert(Flags::IN_RANGE), Outcome::Undefined { .. }));
     }
 
@@ -490,6 +671,9 @@ mod tests {
             let v = b.ternary(Op::Fma, Flags::NONE, y, y, addend);
             b.convert(Op::ReduceFmin, Flags::NONE, Ty::F32, v)
         });
-        assert_eq!(result, Outcome::Returned([Val::Int(0x4000_0000)].to_vec_in(TestHeap)));
+        assert_eq!(
+            result,
+            Outcome::Returned([Val::Int(0x4000_0000)].to_vec_in(alloc::alloc::Global))
+        );
     }
 }

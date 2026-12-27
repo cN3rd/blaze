@@ -23,19 +23,15 @@
 
 use core::alloc::Allocator;
 
-
 use super::{
-    SimplifyError,
+    SimplifyError, at,
     dce::{
-        EmitVal, Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each, for_each_use,
-        push_mapped_extra,
+        EmitVal, Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each,
+        for_each_use, push_mapped_extra,
     },
-    at, idx_or_zero as to_idx, set_at, to_u32,
+    idx_or_zero as to_idx, set_at, to_u32,
 };
-use crate::{
-    Block, BlockKind, Flags, Func, Op, Ty, View,
-    verify,
-};
+use crate::{Block, BlockKind, Flags, Func, Op, Ty, View, verify};
 
 /// Telemetry returned by [`tail_duplicate_dispatch`].
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -65,18 +61,14 @@ enum DispatchKind {
     Direct { disp: usize },
     /// Two-block bounded dispatch: `guard` ends in `Op::Br(cond, decode, exit)` and `decode` ends
     /// in `Op::Switch`.
-    Bounded {
-        guard: usize,
-        decode: usize,
-        decode_is_then: bool,
-    },
+    Bounded { guard: usize, decode: usize, decode_is_then: bool },
 }
 
-struct DispatchPlan<'a> {
+struct DispatchPlan {
     kind: DispatchKind,
     /// Flat CSR of promoted dispatch definitions per target block (`prom_off.len() == blocks + 1`).
-    prom_off: crate::GuardedVec<'a, u32>,
-    prom_data: crate::GuardedVec<'a, u32>,
+    prom_off: crate::GuardedVec<u32>,
+    prom_data: crate::GuardedVec<u32>,
     dup_arms: [u32; MAX_DUPLICATED_ARMS],
     dup_count: usize,
 }
@@ -131,7 +123,7 @@ fn copy_switch_with_promoted<A: Allocator>(
     prom_off: &[u32],
     prom_data: &[u32],
     func: &mut Func<A>,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let src = to_idx(at(view.data, inst));
     let dst = to_u32(func.extra.len());
@@ -201,7 +193,7 @@ fn copy_br_for_guard<A: Allocator>(
     decode_override: Option<u32>,
     force_flags: Option<u8>,
     func: &mut Func<A>,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let hat = to_idx(at(view.data, guard_term));
     let cond_v = at(view.extra, hat);
@@ -299,8 +291,8 @@ fn collect_dup_arms_csr(
 fn build_promoted_csr<'a>(
     blocks: usize,
     prom_pairs: &mut [(u32, u32)],
-    alloc: blaze_own::Alloc<'a>,
-) -> (crate::GuardedVec<'a, u32>, crate::GuardedVec<'a, u32>) {
+    alloc: alloc::alloc::Global,
+) -> (crate::GuardedVec<u32>, crate::GuardedVec<u32>) {
     prom_pairs.sort_unstable();
     let mut prom_off = super::scratch_vec(blocks.saturating_add(1), alloc);
     let mut prom_data = super::scratch_vec(prom_pairs.len(), alloc);
@@ -334,8 +326,8 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     view: View<'_>,
     alloc: A,
 ) -> Result<TailDupOutput<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 5 {
@@ -389,14 +381,20 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     }
 
     // Build flat CSR `back_jump_off`/`back_jump_data` (arms per header, ascending order).
-    let mut back_jump_off = {  alloc::vec::Vec::with_capacity(blocks.saturating_add(1)) };
-    let mut back_jump_cur = {  alloc::vec::Vec::with_capacity(blocks) };
+    let mut back_jump_off = { alloc::vec::Vec::with_capacity(blocks.saturating_add(1)) };
+    let mut back_jump_cur = { alloc::vec::Vec::with_capacity(blocks) };
     let mut bj_acc = 0u32;
-    {  back_jump_off.push(0) };
+    {
+        back_jump_off.push(0)
+    };
     for b in 0..blocks {
-        {  back_jump_cur.push(bj_acc) };
+        {
+            back_jump_cur.push(bj_acc)
+        };
         bj_acc = bj_acc.saturating_add(at(&back_jump_deg, b));
-        {  back_jump_off.push(bj_acc) };
+        {
+            back_jump_off.push(bj_acc)
+        };
     }
     let mut back_jump_data = super::scratch_filled(total_back_jumps, 0u32, wave_alloc);
     for b in 1..blocks {
@@ -449,14 +447,20 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
         }
     }
 
-    let mut ext_use_off = {  alloc::vec::Vec::with_capacity(blocks.saturating_add(1)) };
-    let mut ext_use_cur = {  alloc::vec::Vec::with_capacity(blocks) };
+    let mut ext_use_off = { alloc::vec::Vec::with_capacity(blocks.saturating_add(1)) };
+    let mut ext_use_cur = { alloc::vec::Vec::with_capacity(blocks) };
     let mut eu_acc = 0u32;
-    {  ext_use_off.push(0) };
+    {
+        ext_use_off.push(0)
+    };
     for b in 0..blocks {
-        {  ext_use_cur.push(eu_acc) };
+        {
+            ext_use_cur.push(eu_acc)
+        };
         eu_acc = eu_acc.saturating_add(at(&ext_use_deg, b));
-        {  ext_use_off.push(eu_acc) };
+        {
+            ext_use_off.push(eu_acc)
+        };
     }
     let mut ext_use_val = super::scratch_filled(total_ext_uses, 0u32, wave_alloc);
     let mut ext_use_blk = super::scratch_filled(total_ext_uses, 0u32, wave_alloc);
@@ -484,7 +488,7 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     let mut sw_target_stamp = super::scratch_filled(blocks, 0u32, wave_alloc);
     let mut sw_stamp: u32 = 0;
     let mut prom_pairs = { alloc::vec::Vec::new() };
-    let mut plan: Option<DispatchPlan<'_>> = None;
+    let mut plan: Option<DispatchPlan> = None;
 
     for b in 1..blocks {
         let b_u32 = to_u32(b);
@@ -547,7 +551,9 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                 let ob_u32 = at(&ext_use_blk, idx);
                 let ob = to_idx(ob_u32);
                 if at(&sw_target_stamp, ob) == sw_stamp && at(&unique_pred, ob) == b_u32 {
-                    {  prom_pairs.push((ob_u32, v)) };
+                    {
+                        prom_pairs.push((ob_u32, v))
+                    };
                 } else {
                     escapes = true;
                     break;
@@ -707,14 +713,16 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                         if ob == guard || ob == dec {
                             continue;
                         }
-                        let sw_arm_ok = at(&sw_target_stamp, ob) == sw_stamp
-                            && at(&unique_pred, ob) == dec_u32;
+                        let sw_arm_ok =
+                            at(&sw_target_stamp, ob) == sw_stamp && at(&unique_pred, ob) == dec_u32;
                         let exit_ok = ob == exit_b
                             && is_guard_def
                             && at(&sw_target_stamp, ob) != sw_stamp
                             && at(&unique_pred, ob) == guard_u32;
                         if sw_arm_ok || exit_ok {
-                            {  prom_pairs.push((ob_u32, v)) };
+                            {
+                                prom_pairs.push((ob_u32, v))
+                            };
                         } else {
                             escapes = true;
                             break;
@@ -819,8 +827,8 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     let mut undo = { alloc::vec::Vec::new() };
     let mut arg_buf = { alloc::vec::Vec::new() };
     let mut pending_aliases = { alloc::vec::Vec::new() };
-    let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
-    let mut local_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut local_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
 
     let (entry_hdr, switch_blk) = match kind {
         DispatchKind::Direct { disp } => (disp, disp),
@@ -844,7 +852,14 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
 
         if let (true, DispatchKind::Bounded { decode_is_then, .. }) = (b == entry_hdr, &kind) {
             for inst in range.start..entry_hdr_term {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             let mapped = copy_br_for_guard(
@@ -866,7 +881,14 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
 
         if b == switch_blk {
             for inst in range.start..switch_blk_term {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             let mapped = copy_switch_with_promoted(
@@ -886,7 +908,14 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
         // Emit `b`'s own `Op::Param`s (permanent writes into `val_map`), then temporarily overlay
         // any promoted `Op::Param`s using the rollback undo log.
         for inst in range.start..params_end {
-            let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut fixups);
+            let mapped = copy_remapped_with_fixups(
+                &view,
+                inst,
+                &val_map,
+                Some(&blk_map),
+                &mut func,
+                &mut fixups,
+            );
             set_at(&mut val_map, inst, mapped);
         }
         for &pv in csr_slice(&prom_off, &prom_data, b) {
@@ -898,14 +927,23 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
             func.attrs.push(0);
             func.locs.push(0);
             let pvi = to_idx(pv);
-            {  undo.push((pvi, at(&val_map, pvi))) };
+            {
+                undo.push((pvi, at(&val_map, pvi)))
+            };
             set_at(&mut val_map, pvi, new_p);
         }
 
         if at(&dup_arm, b) {
             let term = range.end - 1;
             for inst in params_end..term {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut local_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut local_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             // Buffer `Jump` args before writing temporary header-param overlays (handles param swaps).
@@ -913,16 +951,22 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
             arg_buf.clear();
             for k in 0..entry_hdr_params.len() {
                 let raw_arg = at(view.extra, jat + 2 + k);
-                {  arg_buf.push(resolve_with_aliases(&val_map, &pending_aliases, raw_arg)) };
+                {
+                    arg_buf.push(resolve_with_aliases(&val_map, &pending_aliases, raw_arg))
+                };
             }
             for k in 0..entry_hdr_params.len() {
                 let pi = entry_hdr_params.start + k;
-                {  undo.push((pi, at(&val_map, pi))) };
+                {
+                    undo.push((pi, at(&val_map, pi)))
+                };
                 match arg_buf.get(k).copied().unwrap_or(EmitVal::Pending(to_u32(pi))) {
                     EmitVal::New(v) => set_at(&mut val_map, pi, v),
                     EmitVal::Pending(root_old) => {
                         set_at(&mut val_map, pi, NONE);
-                        {  pending_aliases.push((to_u32(pi), root_old)) };
+                        {
+                            pending_aliases.push((to_u32(pi), root_old))
+                        };
                     }
                 }
             }
@@ -930,8 +974,17 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                 DispatchKind::Direct { .. } => {
                     // Splice `disp`'s body + promoted `Op::Switch` directly into the tail of `arm`!
                     for d_inst in entry_hdr_params.end..entry_hdr_term {
-                        let mapped = copy_remapped_with_fixups(&view, d_inst, &val_map, Some(&blk_map), &mut func, &mut local_fixups);
-                        {  undo.push((d_inst, at(&val_map, d_inst))) };
+                        let mapped = copy_remapped_with_fixups(
+                            &view,
+                            d_inst,
+                            &val_map,
+                            Some(&blk_map),
+                            &mut func,
+                            &mut local_fixups,
+                        );
+                        {
+                            undo.push((d_inst, at(&val_map, d_inst)))
+                        };
                         set_at(&mut val_map, d_inst, mapped);
                     }
                     let mapped = copy_switch_with_promoted(
@@ -944,14 +997,25 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                         &mut func,
                         &mut local_fixups,
                     );
-                    {  undo.push((entry_hdr_term, at(&val_map, entry_hdr_term))) };
+                    {
+                        undo.push((entry_hdr_term, at(&val_map, entry_hdr_term)))
+                    };
                     set_at(&mut val_map, entry_hdr_term, mapped);
                 }
                 DispatchKind::Bounded { decode, decode_is_then, .. } => {
                     // 1. Splice `guard`'s loop-exit test + `Op::Br(cond, decode_k(), exit(args...))` into `arm`.
                     for g_inst in entry_hdr_params.end..entry_hdr_term {
-                        let mapped = copy_remapped_with_fixups(&view, g_inst, &val_map, Some(&blk_map), &mut func, &mut local_fixups);
-                        {  undo.push((g_inst, at(&val_map, g_inst))) };
+                        let mapped = copy_remapped_with_fixups(
+                            &view,
+                            g_inst,
+                            &val_map,
+                            Some(&blk_map),
+                            &mut func,
+                            &mut local_fixups,
+                        );
+                        {
+                            undo.push((g_inst, at(&val_map, g_inst)))
+                        };
                         set_at(&mut val_map, g_inst, mapped);
                     }
                     let dup_dec = at(&dup_decode_blk, b);
@@ -969,7 +1033,9 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                         &mut func,
                         &mut local_fixups,
                     );
-                    {  undo.push((entry_hdr_term, at(&val_map, entry_hdr_term))) };
+                    {
+                        undo.push((entry_hdr_term, at(&val_map, entry_hdr_term)))
+                    };
                     set_at(&mut val_map, entry_hdr_term, br_mapped);
 
                     // 2. Emit dedicated per-arm `decode_k` block immediately after `arm` with its own
@@ -979,27 +1045,47 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                     if !switch_blk_params.is_empty() {
                         let hat = to_idx(at(view.data, entry_hdr_term));
                         let t_argc = to_idx(at(view.extra, hat + 2));
-                        let dec_args_at = if decode_is_then { hat + 3 } else { hat + 3 + t_argc + 2 };
+                        let dec_args_at =
+                            if decode_is_then { hat + 3 } else { hat + 3 + t_argc + 2 };
                         arg_buf.clear();
                         for k in 0..switch_blk_params.len() {
                             let raw_arg = at(view.extra, dec_args_at + k);
-                            {  arg_buf.push(resolve_with_aliases(&val_map, &pending_aliases, raw_arg)) };
+                            {
+                                arg_buf.push(resolve_with_aliases(
+                                    &val_map,
+                                    &pending_aliases,
+                                    raw_arg,
+                                ))
+                            };
                         }
                         for k in 0..switch_blk_params.len() {
                             let pi = switch_blk_params.start + k;
-                            {  undo.push((pi, at(&val_map, pi))) };
+                            {
+                                undo.push((pi, at(&val_map, pi)))
+                            };
                             match arg_buf.get(k).copied().unwrap_or(EmitVal::Pending(to_u32(pi))) {
                                 EmitVal::New(v) => set_at(&mut val_map, pi, v),
                                 EmitVal::Pending(root_old) => {
                                     set_at(&mut val_map, pi, NONE);
-                                    {  pending_aliases.push((to_u32(pi), root_old)) };
+                                    {
+                                        pending_aliases.push((to_u32(pi), root_old))
+                                    };
                                 }
                             }
                         }
                     }
                     for d_inst in switch_blk_params.end..switch_blk_term {
-                        let mapped = copy_remapped_with_fixups(&view, d_inst, &val_map, Some(&blk_map), &mut func, &mut local_fixups);
-                        {  undo.push((d_inst, at(&val_map, d_inst))) };
+                        let mapped = copy_remapped_with_fixups(
+                            &view,
+                            d_inst,
+                            &val_map,
+                            Some(&blk_map),
+                            &mut func,
+                            &mut local_fixups,
+                        );
+                        {
+                            undo.push((d_inst, at(&val_map, d_inst)))
+                        };
                         set_at(&mut val_map, d_inst, mapped);
                     }
                     let sw_mapped = copy_switch_with_promoted(
@@ -1012,13 +1098,22 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                         &mut func,
                         &mut local_fixups,
                     );
-                    {  undo.push((switch_blk_term, at(&val_map, switch_blk_term))) };
+                    {
+                        undo.push((switch_blk_term, at(&val_map, switch_blk_term)))
+                    };
                     set_at(&mut val_map, switch_blk_term, sw_mapped);
                 }
             }
         } else {
             for inst in params_end..range.end {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
         }
@@ -1037,17 +1132,13 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
     Ok(TailDupOutput {
         func,
-        stats: TailDupStats {
-            dispatches_found: 1,
-            arms_duplicated: to_u32(dup_count),
-        },
+        stats: TailDupStats { dispatches_found: 1, arms_duplicated: to_u32(dup_count) },
     })
 }
 
 #[cfg(test)]
 mod tests {
-    
-use blaze_own::testing::TestHeap;
+
     use super::{BlockKind, Func, Op, Ty, tail_duplicate_dispatch, verify};
     use crate::simplify::sound_tests::must_ok;
     use crate::{
@@ -1056,6 +1147,7 @@ use blaze_own::testing::TestHeap;
         eval::{self, Outcome, Val},
         func::Conv,
     };
+    use alloc::alloc::Global;
 
     #[test]
     fn tail_duplicate_dispatch_duplicates_switch_into_vm_arms_and_matches_eval() {
@@ -1064,10 +1156,11 @@ use blaze_own::testing::TestHeap;
         //   1: acc ^= 7; state = 2
         //   2: acc += 11; state = 3
         //   3: acc += 1; state = 0 (until steps == 0 -> halt!)
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
-        let [entry, disp, op0, op1, op2, op3, halt] = [(); 7].map(|_| b.create_block(BlockKind::Normal));
+        let [entry, disp, op0, op1, op2, op3, halt] =
+            [(); 7].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
         let steps = b.param(Ty::I64);
         let z = b.iconst(Ty::I64, 0);
@@ -1095,7 +1188,12 @@ use blaze_own::testing::TestHeap;
             ],
         );
 
-        let arms = [(op0, Op::Add, k3, 1u128), (op1, Op::Xor, k7, 2), (op2, Op::Add, k11, 3), (op3, Op::Add, k1, 0)];
+        let arms = [
+            (op0, Op::Add, k3, 1u128),
+            (op1, Op::Xor, k7, 2),
+            (op2, Op::Add, k11, 3),
+            (op3, Op::Add, k1, 0),
+        ];
         for (blk, alu, kv, next_st) in arms {
             b.begin(blk);
             let r = b.param(Ty::I64);
@@ -1110,27 +1208,39 @@ use blaze_own::testing::TestHeap;
         b.ret(&[out]);
         let func = must_ok(b.finish_checked());
 
-        let dup = must_ok(tail_duplicate_dispatch(func.view(), TestHeap));
+        let dup = must_ok(tail_duplicate_dispatch(func.view(), alloc::alloc::Global));
         assert_eq!(dup.stats.dispatches_found, 1);
         assert_eq!(dup.stats.arms_duplicated, 4);
-        let sw_count = (0..dup.func.view().len()).filter(|&i| dup.func.view().op(i) == Op::Switch).count();
+        let sw_count =
+            (0..dup.func.view().len()).filter(|&i| dup.func.view().op(i) == Op::Switch).count();
         assert_eq!(sw_count, 5, "expected 1 initial + 4 per-arm Switch dispatches!");
 
         for &n in &[0u128, 1, 2, 3, 4, 15, 40] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, TestHeap)) else { panic!() };
-            let Outcome::Returned(c) = must_ok(eval::run_in(dup.func.view(), &[Val::Int(n)], 50_000, TestHeap)) else { panic!() };
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc::alloc::Global))
+            else {
+                panic!()
+            };
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                dup.func.view(),
+                &[Val::Int(n)],
+                50_000,
+                alloc::alloc::Global,
+            )) else {
+                panic!()
+            };
             assert_eq!(a, c, "taildup mismatch at n={n}");
         }
     }
 
-    fn build_bounded_bytecode_vm(decode_in_then: bool) -> Func<TestHeap> {
+    fn build_bounded_bytecode_vm(decode_in_then: bool) -> Func<alloc::alloc::Global> {
         // Exact 2-block bounded interpreter loop shape (`dispatch -> Br -> decode(Switch) -> arms -> dispatch`)
         // matching `opt_vs_llvm::lir_bytecode_vm`, reading opcodes from an embedded 32-byte datum.
         let opcodes: [u8; 32] = [
-            0, 2, 5, 1, 4, 3, 6, 7, 2, 0, 4, 6, 1, 5, 7, 3,
-            3, 6, 0, 4, 2, 7, 5, 1, 6, 1, 3, 0, 5, 2, 4, 7,
+            0, 2, 5, 1, 4, 3, 6, 7, 2, 0, 4, 6, 1, 5, 7, 3, 3, 6, 0, 4, 2, 7, 5, 1, 6, 1, 3, 0, 5,
+            2, 4, 7,
         ];
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let ops_data = b.data(&opcodes, 0, &[]);
@@ -1227,17 +1337,38 @@ use blaze_own::testing::TestHeap;
     fn tail_duplicate_dispatch_duplicates_bounded_2block_bytecode_vm_and_matches_eval() {
         for decode_in_then in [true, false] {
             let func = build_bounded_bytecode_vm(decode_in_then);
-            let dup = must_ok(tail_duplicate_dispatch(func.view(), TestHeap));
+            let dup = must_ok(tail_duplicate_dispatch(func.view(), alloc::alloc::Global));
             assert_eq!(dup.stats.dispatches_found, 1);
-            assert_eq!(dup.stats.arms_duplicated, 8, "expected all 8 bytecode arms duplicated (decode_in_then={decode_in_then})");
-            let sw_count = (0..dup.func.view().len()).filter(|&i| dup.func.view().op(i) == Op::Switch).count();
+            assert_eq!(
+                dup.stats.arms_duplicated, 8,
+                "expected all 8 bytecode arms duplicated (decode_in_then={decode_in_then})"
+            );
+            let sw_count =
+                (0..dup.func.view().len()).filter(|&i| dup.func.view().op(i) == Op::Switch).count();
             assert_eq!(sw_count, 9, "expected 1 initial + 8 per-arm Switch dispatches!");
             must_ok(verify(dup.func.view()));
 
             for &n in &[0u128, 1, 2, 3, 7, 16, 32] {
-                let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, TestHeap)) else { panic!() };
-                let Outcome::Returned(c) = must_ok(eval::run_in(dup.func.view(), &[Val::Int(n)], 50_000, TestHeap)) else { panic!() };
-                assert_eq!(a, c, "bounded 2-block taildup mismatch at n={n}, decode_in_then={decode_in_then}");
+                let Outcome::Returned(a) = must_ok(eval::run_in(
+                    func.view(),
+                    &[Val::Int(n)],
+                    50_000,
+                    alloc::alloc::Global,
+                )) else {
+                    panic!()
+                };
+                let Outcome::Returned(c) = must_ok(eval::run_in(
+                    dup.func.view(),
+                    &[Val::Int(n)],
+                    50_000,
+                    alloc::alloc::Global,
+                )) else {
+                    panic!()
+                };
+                assert_eq!(
+                    a, c,
+                    "bounded 2-block taildup mismatch at n={n}, decode_in_then={decode_in_then}"
+                );
             }
         }
     }
@@ -1246,17 +1377,19 @@ use blaze_own::testing::TestHeap;
     fn tail_duplicate_dispatch_handles_256_way_switch_mega_cfg_linearly() {
         // 256-way switch dispatch with heavy parallel edges (64 cases per arm) plus 64 non-dispatch
         // decoy switches beforehand to exercise the linear O(N + E) CSR candidate scan & O(1) rollback.
-        let alloc = TestHeap;
-        let mut b = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let alloc = alloc::alloc::Global;
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
 
         let entry = b.create_block(BlockKind::Normal);
-        let wave_allocator_decoys = blaze_own::Erased::new(alloc);
-        let wave_alloc_decoys = wave_allocator_decoys.handle();
-        let mut decoys = {  alloc::vec::Vec::with_capacity(32) };
+        let wave_allocator_decoys = alloc;
+        let wave_alloc_decoys = alloc::alloc::Global;
+        let mut decoys = { alloc::vec::Vec::with_capacity(32) };
         for _ in 0..32 {
-            {  decoys.push(b.create_block(BlockKind::Normal)) };
+            {
+                decoys.push(b.create_block(BlockKind::Normal))
+            };
         }
         let disp = b.create_block(BlockKind::Normal);
         let arms = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -1328,8 +1461,16 @@ use blaze_own::testing::TestHeap;
         must_ok(verify(dup.func.view()));
 
         for &n in &[0u128, 1, 4, 15, 32] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc)) else { panic!() };
-            let Outcome::Returned(c) = must_ok(eval::run_in(dup.func.view(), &[Val::Int(n)], 50_000, alloc)) else { panic!() };
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc))
+            else {
+                panic!()
+            };
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(dup.func.view(), &[Val::Int(n)], 50_000, alloc))
+            else {
+                panic!()
+            };
             assert_eq!(a, c, "256-way switch taildup mismatch at n={n}");
         }
     }

@@ -2,9 +2,9 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use alloc::vec::Vec;
 use crate::{GuardedVec, guard_vec};
+use alloc::alloc::Global;
+use alloc::vec::Vec;
 
 use super::{
     at,
@@ -26,8 +26,8 @@ pub(super) fn edge_args_in<'a>(
     view: &View<'_>,
     start: usize,
     count: usize,
-    alloc: Alloc<'a>,
-) -> Option<GuardedVec<'a, u32>> {
+    alloc: alloc::alloc::Global,
+) -> Option<GuardedVec<u32>> {
     let args = view.extra.get(start..start.checked_add(count)?)?;
     Some(guard_vec({ <[_]>::to_vec(args) }, alloc))
 }
@@ -54,13 +54,13 @@ pub(super) fn positive_const_bound(view: &View<'_>, bound: u32, is_signed: bool)
     }
 }
 
-pub(super) struct CfgInfo<'a, A: Allocator> {
-    pub(super) inst_block: GuardedVec<'a, u32>,
+pub(super) struct CfgInfo<A: Allocator> {
+    pub(super) inst_block: GuardedVec<u32>,
     pub(super) graph: CfgAnalysis<A>,
 }
 
-impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
-    pub(super) fn build(view: &View<'_>, alloc: A, scratch: Alloc<'a>) -> Self {
+impl<'a, A: Allocator + Copy> CfgInfo<A> {
+    pub(super) fn build(view: &View<'_>, alloc: A, scratch: alloc::alloc::Global) -> Self {
         Self { inst_block: scratch_owners(view, scratch), graph: CfgAnalysis::build(view, alloc) }
     }
 
@@ -91,8 +91,8 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         &self,
         header: u32,
         latches: &[u32],
-        alloc: Alloc<'a>,
-    ) -> Option<(GuardedVec<'a, bool>, GuardedVec<'a, u32>)> {
+        alloc: alloc::alloc::Global,
+    ) -> Option<(GuardedVec<bool>, GuardedVec<u32>)> {
         let mut inside = super::scratch_filled(self.graph.blocks, false, alloc);
         let mut members = super::scratch_vec(0, alloc);
         set_at(&mut inside, to_idx(header), true);
@@ -121,15 +121,15 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
     }
 }
 
-struct BrInfo<'a> {
+struct BrInfo {
     cond: u32,
     t_blk: u32,
-    t_args: GuardedVec<'a, u32>,
+    t_args: GuardedVec<u32>,
     e_blk: u32,
-    e_args: GuardedVec<'a, u32>,
+    e_args: GuardedVec<u32>,
 }
 
-fn read_br<'a>(view: &View<'_>, term: usize, alloc: Alloc<'a>) -> Option<BrInfo<'a>> {
+fn read_br<'a>(view: &View<'_>, term: usize, alloc: alloc::alloc::Global) -> Option<BrInfo> {
     if view.op(term) != Op::Br {
         return None;
     }
@@ -142,7 +142,11 @@ fn read_br<'a>(view: &View<'_>, term: usize, alloc: Alloc<'a>) -> Option<BrInfo<
     Some(BrInfo { cond, t_blk, t_args, e_blk, e_args })
 }
 
-fn read_jump<'a>(view: &View<'_>, term: usize, alloc: Alloc<'a>) -> Option<(u32, GuardedVec<'a, u32>)> {
+fn read_jump<'a>(
+    view: &View<'_>,
+    term: usize,
+    alloc: alloc::alloc::Global,
+) -> Option<(u32, GuardedVec<u32>)> {
     if view.op(term) != Op::Jump {
         return None;
     }
@@ -160,8 +164,8 @@ pub(super) fn read_header_edge<'a>(
     from: u32,
     header: u32,
     expected_argc: usize,
-    alloc: Alloc<'a>,
-) -> Option<(GuardedVec<'a, u32>, Option<(u32, bool, u32, GuardedVec<'a, u32>)>)> {
+    alloc: alloc::alloc::Global,
+) -> Option<(GuardedVec<u32>, Option<(u32, bool, u32, GuardedVec<u32>)>)> {
     let term = view.terminator(Block(from));
     if let Some((target, args)) = read_jump(view, term, alloc) {
         if target == header && args.len() == expected_argc {
@@ -186,8 +190,8 @@ pub(super) fn read_pretested_back_edge_to_header<'a>(
     header: u32,
     expected_argc: usize,
     in_loop: &[bool],
-    alloc: Alloc<'a>,
-) -> Option<GuardedVec<'a, u32>> {
+    alloc: alloc::alloc::Global,
+) -> Option<GuardedVec<u32>> {
     if latch == header {
         return None;
     }
@@ -200,13 +204,13 @@ pub(super) fn read_pretested_back_edge_to_header<'a>(
     Some(args)
 }
 
-pub(super) struct LoopExit<'a> {
+pub(super) struct LoopExit {
     pub(super) cond: u32,
     pub(super) stay_is_then: bool,
     pub(super) stay: u32,
-    pub(super) stay_args: GuardedVec<'a, u32>,
+    pub(super) stay_args: GuardedVec<u32>,
     pub(super) exit: u32,
-    pub(super) exit_args: GuardedVec<'a, u32>,
+    pub(super) exit_args: GuardedVec<u32>,
 }
 
 /// Normalize either polarity of a header or latch branch with one arm outside the loop.
@@ -214,8 +218,8 @@ pub(super) fn read_loop_exit<'a>(
     view: &View<'_>,
     block: u32,
     in_loop: &[bool],
-    alloc: Alloc<'a>,
-) -> Option<LoopExit<'a>> {
+    alloc: alloc::alloc::Global,
+) -> Option<LoopExit> {
     let br = read_br(view, view.terminator(Block(block)), alloc)?;
     let stay_is_then = at(in_loop, to_idx(br.t_blk));
     if stay_is_then == at(in_loop, to_idx(br.e_blk)) {

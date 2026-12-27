@@ -52,11 +52,10 @@
 use core::fmt::{self, Write};
 
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 
+use crate::TestId;
 use crate::plan::{Basis, Failure, Missed, NotKept, Outcome};
 use crate::result::{Captured, Ended, Failed, Finding, NotKeptWords, Refusal, Why};
-use crate::{TestId};
 
 /// The step trace of a timed-out or failed end-to-end test (test.md C, piece 18's formatter).
 pub mod steps;
@@ -99,7 +98,13 @@ impl Style {
     }
 
     pub const fn json() -> Style {
-        Style { format: Format::Json, width: 0, colour: false, shown: DEFAULT_SHOWN, verbose: false }
+        Style {
+            format: Format::Json,
+            width: 0,
+            colour: false,
+            shown: DEFAULT_SHOWN,
+            verbose: false,
+        }
     }
 }
 
@@ -149,11 +154,21 @@ impl fmt::Display for ReportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             ReportError::Write => f.write_str("the test report's writer refused a write"),
-            ReportError::TwoEntries { test } => write!(f, "test {} has two outcomes in one report", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)),
+            ReportError::TwoEntries { test } => write!(
+                f,
+                "test {} has two outcomes in one report",
+                const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)
+            ),
             ReportError::NoEntry { test } => {
-                write!(f, "a flaky finding names test {}, which has no outcome in this report", const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?))
+                write!(
+                    f,
+                    "a flaky finding names test {}, which has no outcome in this report",
+                    const_hex::display(test.0.first_chunk::<8>().ok_or(fmt::Error)?)
+                )
             }
-            ReportError::TooMany { count } => write!(f, "{count} rows in one test report: more than a u32 counts"),
+            ReportError::TooMany { count } => {
+                write!(f, "{count} rows in one test report: more than a u32 counts")
+            }
         }
     }
 }
@@ -280,7 +295,7 @@ fn shown<'o>(failed: &Failed<'o>, cap: usize) -> Result<(&'o [u8], u64), fmt::Er
             shown = rest;
         }
     }
-    Ok((shown, failed.output.total.saturating_sub(blaze_own::blaze_int::Cast::<usize, u64>::widen(shown.len()))))
+    Ok((shown, failed.output.total.saturating_sub((shown.len() as u64))))
 }
 
 fn failure_text(out: &mut dyn Write, style: Style, ending: &Ending<'_>) -> fmt::Result {
@@ -333,8 +348,12 @@ fn ended_text(out: &mut dyn Write, ended: &Ended<'_>, at: Option<&str>) -> fmt::
             seconds(out, after.0, 1_000_000_000)?;
             out.write_str(" after its start")
         }
-        Ended::Refused { refusal, what } => write!(out, "was refused by the sandbox: {} {what}", refusal_words(refusal)),
-        Ended::NoReport { code, torn: 0 } => write!(out, "exited with code {code} and wrote no report"),
+        Ended::Refused { refusal, what } => {
+            write!(out, "was refused by the sandbox: {} {what}", refusal_words(refusal))
+        }
+        Ended::NoReport { code, torn: 0 } => {
+            write!(out, "exited with code {code} and wrote no report")
+        }
         Ended::NoReport { code, torn } => {
             write!(out, "exited with code {code} after {torn} bytes of a report that did not open")
         }
@@ -451,16 +470,15 @@ impl Counts {
 /// Writes the summary: the failures, the passes not kept and the `Flaky` findings by name, in
 /// path order, then the counts. `entries` and `flaky` may come in any order (the order tests
 /// ended in): the bytes depend only on the set. `filtered_out` is [`crate::plan::Plan::filtered_out`].
-/// The orders are built in `alloc`.
+/// Builds the orders for the report.
 pub fn summary(
     out: &mut dyn Write,
     style: Style,
     entries: &[Entry<'_>],
     filtered_out: u32,
     flaky: &[Finding],
-    alloc: Alloc<'_>,
 ) -> Result<(), ReportError> {
-    summary_with(out, style, entries, filtered_out, flaky, &[], alloc)
+    summary_with(out, style, entries, filtered_out, flaky, &[])
 }
 
 /// A test the plan wanted run that could not be run at all (no code for its body yet, no runner
@@ -486,9 +504,8 @@ pub fn summary_with(
     filtered_out: u32,
     flaky: &[Finding],
     not_run: &[NotRun<'_>],
-    alloc: Alloc<'_>,
 ) -> Result<(), ReportError> {
-    write_summary(out, style, entries, filtered_out, flaky, not_run, alloc)
+    write_summary(out, style, entries, filtered_out, flaky, not_run)
 }
 
 fn write_summary(
@@ -498,9 +515,9 @@ fn write_summary(
     filtered_out: u32,
     flaky: &[Finding],
     not_run: &[NotRun<'_>],
-    alloc: Alloc<'_>,
 ) -> Result<(), ReportError> {
-    let not_run_count = u32::try_from(not_run.len()).map_err(|_| ReportError::TooMany { count: not_run.len() })?;
+    let not_run_count =
+        u32::try_from(not_run.len()).map_err(|_| ReportError::TooMany { count: not_run.len() })?;
     let mut not_run_order = <[_]>::to_vec(not_run);
     not_run_order.sort_unstable_by_key(|row| row.test);
     for count in [entries.len(), flaky.len()] {
@@ -537,7 +554,9 @@ fn write_summary(
     let mut paths = Vec::with_capacity(flaky.len());
     for finding in findings.iter() {
         let test = finding.flaky.test;
-        let row = ordered.binary_search_by_key(&test, |entry| entry.test).map_err(|_| ReportError::NoEntry { test })?;
+        let row = ordered
+            .binary_search_by_key(&test, |entry| entry.test)
+            .map_err(|_| ReportError::NoEntry { test })?;
         paths.push(ordered.get(row).ok_or(ReportError::NoEntry { test })?.path);
     }
     // A test not run has no outcome: in both lists, or twice in one, is two outcomes.
@@ -603,10 +622,16 @@ fn summary_text(
                 paint(out, style, RED, "FAILED")?;
                 writeln!(out, " {}: {}", entry.path, Why(why))?;
             }
-            Outcome::Passed { kept: Err(why), .. } if style.verbose => match entry.not_kept_detail {
-                Some(detail) if !detail.is_empty() => writeln!(out, "not kept {}: {}: {detail}", entry.path, NotKeptWords(why))?,
-                Some(_) | None => writeln!(out, "not kept {}: {}", entry.path, NotKeptWords(why))?,
-            },
+            Outcome::Passed { kept: Err(why), .. } if style.verbose => {
+                match entry.not_kept_detail {
+                    Some(detail) if !detail.is_empty() => {
+                        writeln!(out, "not kept {}: {}: {detail}", entry.path, NotKeptWords(why))?
+                    }
+                    Some(_) | None => {
+                        writeln!(out, "not kept {}: {}", entry.path, NotKeptWords(why))?
+                    }
+                }
+            }
             Outcome::Passed { kept: Err(_), .. }
             | Outcome::Cached(_)
             | Outcome::Passed { kept: Ok(()), .. }
@@ -751,8 +776,12 @@ fn summary_json(
                 None,
                 None,
             ),
-            Outcome::Passed { ran, kept } => ("passed", Some(missed_key(ran)), None, kept.err().map(not_kept_key), None),
-            Outcome::Failed { ran, why } => ("failed", Some(missed_key(ran)), None, None, Some(failure_key(why))),
+            Outcome::Passed { ran, kept } => {
+                ("passed", Some(missed_key(ran)), None, kept.err().map(not_kept_key), None)
+            }
+            Outcome::Failed { ran, why } => {
+                ("failed", Some(missed_key(ran)), None, None, Some(failure_key(why)))
+            }
             Outcome::Ignored => ("ignored", None, None, None, None),
             Outcome::Bench => ("bench", None, None, None, None),
         };
@@ -856,7 +885,12 @@ fn json_str(out: &mut dyn Write, text: &str) -> fmt::Result {
 }
 
 /// Reports the retained output of a passing test in the selected command format.
-pub fn passed_output(out: &mut dyn Write, format: Format, path: &str, output: Captured<'_>) -> fmt::Result {
+pub fn passed_output(
+    out: &mut dyn Write,
+    format: Format,
+    path: &str,
+    output: Captured<'_>,
+) -> fmt::Result {
     if output.total == 0 {
         return Ok(());
     }
@@ -908,7 +942,9 @@ fn escape(out: &mut dyn Write, text: &str) -> fmt::Result {
             '\n' => out.write_str("\\n")?,
             '\r' => out.write_str("\\r")?,
             '\t' => out.write_str("\\t")?,
-            ch if u32::from(ch) < 0x20 || ch == '\u{7f}' => write!(out, "\\u{:04x}", u32::from(ch))?,
+            ch if u32::from(ch) < 0x20 || ch == '\u{7f}' => {
+                write!(out, "\\u{:04x}", u32::from(ch))?
+            }
             ch => out.write_char(ch)?,
         }
     }

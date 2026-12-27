@@ -9,14 +9,14 @@
 //! the slot at 16; the split places it there and takes the rest as given.
 
 use crate::tests::{must_ok_msg, must_some_msg};
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
 use super::{PENDING, PREFIX, READY, STATE, agree, own_sig};
 use crate::{
     Block, BlockKind, Builder, Flags, Full, Func, IntCond, Op, Ty,
-    builder::MemAttrs,
+    builder::{MemAttrs, Param, Variadic},
     coroutine::{CoroutineError, Panics, Region, Saved, Shape, SlotName, StateField, split_in},
-    func::{SlotId, SlotKind},
+    func::{Conv, RefKind, SlotId, SlotKind},
 };
 
 /// What [`body`] builds besides the saved slot.
@@ -34,12 +34,13 @@ enum Extra {
 
 /// `let kept = upvar; suspend; return kept`, and `extra`. Gives the body, the saved slot, the
 /// value `upvar + cx`, and the scratch slot (when made).
-fn body(extra: Extra) -> (Func<TestHeap>, SlotId, crate::Value, Option<SlotId>) {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn body(extra: Extra) -> (Func<alloc::alloc::Global>, SlotId, crate::Value, Option<SlotId>) {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
     let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
     let kept = b.slot(8, 3, SlotKind::Named);
-    let scratch = matches!(extra, Extra::ScratchBefore | Extra::Escaped).then(|| b.slot(8, 3, SlotKind::Temp));
+    let scratch = matches!(extra, Extra::ScratchBefore | Extra::Escaped)
+        .then(|| b.slot(8, 3, SlotKind::Temp));
     b.begin(entry);
     let (state, cx) = (b.param(Ty::PTR), b.param(Ty::I64));
     let at = b.slot_addr(kept);
@@ -74,8 +75,10 @@ fn body(extra: Extra) -> (Func<TestHeap>, SlotId, crate::Value, Option<SlotId>) 
     (must_ok_msg(b.finish_checked(), "the body is LIR"), kept, sum, scratch)
 }
 
-const SHAPE: Shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
-const LAID: Region = Region { start: 16, end: 24, tag_offset: 24, tag_ty: Ty::I8, size: 32, align: 3 };
+const SHAPE: Shape =
+    Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
+const LAID: Region =
+    Region { start: 16, end: 24, tag_offset: 24, tag_ty: Ty::I8, size: 32, align: 3 };
 
 fn named(kept: SlotId) -> [SlotName; 1] {
     [SlotName { slot: kept, offset: 16 }]
@@ -88,12 +91,15 @@ fn named(kept: SlotId) -> [SlotName; 1] {
 fn a_split_inside_a_region_keeps_its_layout() {
     let (func, kept, _, _) = body(Extra::None);
     let split = must_ok_msg(
-        split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), TestHeap),
+        split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), alloc::alloc::Global),
         "the body splits into its region",
     );
     let l = split.layout();
     assert_eq!((l.size, l.align, l.tag_offset, l.tag_ty, l.points), (32, 3, 24, Ty::I8, 1));
-    assert_eq!(l.fields.as_slice(), &[StateField { what: Saved::Slot(kept), offset: 16, size: 8, align: 3, ty: Ty::NONE }]);
+    assert_eq!(
+        l.fields.as_slice(),
+        &[StateField { what: Saved::Slot(kept), offset: 16, size: 8, align: 3, ty: Ty::NONE }]
+    );
     if let Err(broke) = agree(func.view(), SHAPE, &split, [5, 9]) {
         panic!("{broke}");
     }
@@ -106,8 +112,11 @@ fn a_split_inside_a_region_keeps_its_layout() {
 #[test]
 fn a_builder_made_slot_across_a_suspend_is_refused() {
     let (func, kept, _, _) = body(Extra::None);
-    let got = split_in(func.view(), SHAPE, Panics::NONE, LAID, &[], TestHeap).err();
-    assert_eq!(got, Some(CoroutineError::UnnamedAcrossSuspend { slot: kept.0 }));
+    let got = split_in(func.view(), SHAPE, Panics::NONE, LAID, &[], alloc::alloc::Global).err();
+    assert_eq!(
+        format!("{:?}", got),
+        format!("{:?}", Some(CoroutineError::UnnamedAcrossSuspend { slot: kept.0 }))
+    );
     std::println!("a builder-made slot across a suspend is UnnamedAcrossSuspend");
 }
 
@@ -119,11 +128,15 @@ fn a_builder_made_slot_across_a_suspend_is_refused() {
 fn a_scratch_slot_before_the_suspend_is_not_kept() {
     let (func, kept, _, scratch) = body(Extra::ScratchBefore);
     let split = must_ok_msg(
-        split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), TestHeap),
+        split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), alloc::alloc::Global),
         "the scratch slot needs no name",
     );
     let scratch = must_some_msg(scratch, "made");
-    assert!(split.layout().fields.iter().all(|f| f.what != Saved::Slot(scratch)), "{:?}", split.layout().fields);
+    assert!(
+        split.layout().fields.iter().all(|f| f.what != Saved::Slot(scratch)),
+        "{:?}",
+        split.layout().fields
+    );
     if let Err(broke) = agree(func.view(), SHAPE, &split, [5, 9]) {
         panic!("{broke}");
     }
@@ -138,8 +151,12 @@ fn a_scratch_slot_before_the_suspend_is_not_kept() {
 fn an_escaped_scratch_slot_is_refused() {
     let (func, kept, _, scratch) = body(Extra::Escaped);
     let scratch = must_some_msg(scratch, "made");
-    let got = split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), TestHeap).err();
-    assert_eq!(got, Some(CoroutineError::UnnamedAcrossSuspend { slot: scratch.0 }));
+    let got =
+        split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), alloc::alloc::Global).err();
+    assert_eq!(
+        format!("{:?}", got),
+        format!("{:?}", Some(CoroutineError::UnnamedAcrossSuspend { slot: scratch.0 }))
+    );
     std::println!("an escaped scratch slot is UnnamedAcrossSuspend");
 }
 
@@ -149,8 +166,12 @@ fn an_escaped_scratch_slot_is_refused() {
 fn control_a_name_past_the_region_is_refused() {
     let (func, kept, _, _) = body(Extra::None);
     let short = Region { end: 23, ..LAID };
-    let got = split_in(func.view(), SHAPE, Panics::NONE, short, &named(kept), TestHeap).err();
-    assert_eq!(got, Some(CoroutineError::NameOutside { slot: kept.0, offset: 16 }));
+    let got =
+        split_in(func.view(), SHAPE, Panics::NONE, short, &named(kept), alloc::alloc::Global).err();
+    assert_eq!(
+        format!("{:?}", got),
+        format!("{:?}", Some(CoroutineError::NameOutside { slot: kept.0, offset: 16 }))
+    );
     std::println!("control: a name past the region is NameOutside");
 }
 
@@ -160,10 +181,14 @@ fn control_a_name_past_the_region_is_refused() {
 #[test]
 fn a_builder_value_across_a_suspend_is_refused() {
     let (func, kept, sum, _) = body(Extra::Value);
-    let got = split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), TestHeap).err();
-    assert_eq!(got, Some(CoroutineError::ValueAcrossSuspend { value: sum.0 }));
+    let got =
+        split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), alloc::alloc::Global).err();
+    assert_eq!(
+        format!("{:?}", got),
+        format!("{:?}", Some(CoroutineError::ValueAcrossSuspend { value: sum.0 }))
+    );
     let old = must_ok_msg(
-        crate::coroutine::split(func.view(), SHAPE, TestHeap),
+        crate::coroutine::split(func.view(), SHAPE, alloc::alloc::Global),
         "without a region the value is a field",
     );
     assert!(old.layout().fields.iter().any(|f| f.what == Saved::Value(sum)));
@@ -176,7 +201,14 @@ fn a_builder_value_across_a_suspend_is_refused() {
 fn a_region_with_another_tag_width_is_refused() {
     let (func, kept, _, _) = body(Extra::None);
     let wide = Region { tag_ty: Ty::I16, ..LAID };
-    assert_eq!(split_in(func.view(), SHAPE, Panics::NONE, wide, &named(kept), TestHeap).err(), Some(CoroutineError::RegionTag { points: 1 }));
+    assert_eq!(
+        format!(
+            "{:?}",
+            split_in(func.view(), SHAPE, Panics::NONE, wide, &named(kept), alloc::alloc::Global)
+                .err()
+        ),
+        format!("{:?}", Some(CoroutineError::RegionTag { points: 1 }))
+    );
     std::println!("a region with another tag width is RegionTag");
 }
 
@@ -188,8 +220,8 @@ fn a_region_with_another_tag_width_is_refused() {
 fn a_zero_suspend_invoke_cleanup_keeps_stack_slot_and_value_without_crossing() {
     use crate::builder::{Param, Variadic};
     use crate::func::{Conv, RefKind};
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let mut b = Builder::<_, Full>::new_in(64, a);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
@@ -220,7 +252,8 @@ fn a_zero_suspend_invoke_cleanup_keeps_stack_slot_and_value_without_crossing() {
     b.cancelled();
     let func = must_ok_msg(b.finish_checked(), "the body is LIR");
     // Begun in order: entry 0, normal 1, pad 2, unresumed 3.
-    let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
+    let shape =
+        Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
     let region = Region { start: 16, end: 16, tag_offset: 16, tag_ty: Ty::I8, size: 24, align: 3 };
     let split = must_ok_msg(
         split_in(func.view(), shape, Panics::NONE, region, &[], a),
@@ -236,17 +269,16 @@ fn a_zero_suspend_invoke_cleanup_keeps_stack_slot_and_value_without_crossing() {
 /// post-suspend `Cleanup` block is still refused as `ValueAcrossSuspend`.
 #[test]
 fn a_post_suspend_cleanup_accepts_post_suspend_values_and_refuses_pre_suspend_values() {
-    use crate::builder::{Param, Variadic};
-    use crate::func::{Conv, RefKind};
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let build = |use_pre_suspend: bool| {
         let mut b = Builder::<_, Full>::new_in(64, a);
         own_sig(&mut b);
         let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
         let observe = b.reference(RefKind::Func, 0);
         let may_unwind = b.reference(RefKind::Func, 1);
-        let [entry, resume, normal, cancel, unresumed] = [(); 5].map(|_| b.create_block(BlockKind::Normal));
+        let [entry, resume, normal, cancel, unresumed] =
+            [(); 5].map(|_| b.create_block(BlockKind::Normal));
         let pad = b.create_block(BlockKind::Cleanup);
         let kept = b.slot(8, 3, SlotKind::Named);
         let post = b.slot(8, 3, SlotKind::Temp);
@@ -282,7 +314,8 @@ fn a_post_suspend_cleanup_accepts_post_suspend_values_and_refuses_pre_suspend_va
         b.begin(unresumed);
         b.cancelled();
         let func = must_ok_msg(b.finish_checked(), "the body is LIR");
-        let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(4) };
+        let shape =
+            Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(4) };
         (func, shape, kept, pre_val)
     };
     let (func, shape, kept, _) = build(false);
@@ -295,15 +328,18 @@ fn a_post_suspend_cleanup_accepts_post_suspend_values_and_refuses_pre_suspend_va
     }
     let (func_bad, shape_bad, kept_bad, pre_val) = build(true);
     let err = split_in(func_bad.view(), shape_bad, Panics::NONE, LAID, &named(kept_bad), a).err();
-    assert_eq!(err, Some(CoroutineError::ValueAcrossSuspend { value: pre_val.0 }));
+    assert_eq!(
+        format!("{:?}", err),
+        format!("{:?}", Some(CoroutineError::ValueAcrossSuspend { value: pre_val.0 }))
+    );
 }
 
 /// Copying bytes between unnamed scratch slots via `Op::Memcpy` before a suspend does not
 /// escape either slot's address: neither counts as reached after the suspend.
 #[test]
 fn a_memcpy_between_scratch_slots_before_suspend_is_not_escaped() {
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let mut b = Builder::<_, Full>::new_in(64, a);
     own_sig(&mut b);
     let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -337,7 +373,10 @@ fn a_memcpy_between_scratch_slots_before_suspend_is_not_escaped() {
         split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), a),
         "memcpy between pre-suspend scratch slots must not escape them",
     );
-    assert_eq!(split.layout().fields.as_slice(), &[StateField { what: Saved::Slot(kept), offset: 16, size: 8, align: 3, ty: Ty::NONE }]);
+    assert_eq!(
+        split.layout().fields.as_slice(),
+        &[StateField { what: Saved::Slot(kept), offset: 16, size: 8, align: 3, ty: Ty::NONE }]
+    );
     must_ok_msg(crate::verify(split.poll().view()), "poll verifies");
     must_ok_msg(crate::verify(split.drop_fn().view()), "drop verifies");
 }
@@ -348,8 +387,8 @@ fn a_memcpy_between_scratch_slots_before_suspend_is_not_escaped() {
 /// untouched bytes is still refused as `UnnamedAcrossSuspend`.
 #[test]
 fn a_loop_slot_overwritten_after_resume_is_not_reached_unless_partial() {
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let build = |partial: bool| {
         let mut b = Builder::<_, Full>::new_in(64, a);
         own_sig(&mut b);
@@ -402,7 +441,8 @@ fn a_loop_slot_overwritten_after_resume_is_not_reached_unless_partial() {
         b.cancelled();
 
         let func = must_ok_msg(b.finish_checked(), "the body is LIR");
-        let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(6) };
+        let shape =
+            Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(6) };
         (func, shape, kept, scratch)
     };
     let (func, shape, kept, _) = build(false);
@@ -410,13 +450,19 @@ fn a_loop_slot_overwritten_after_resume_is_not_reached_unless_partial() {
         split_in(func.view(), shape, Panics::NONE, LAID, &named(kept), a),
         "fully overwritten loop scratch slot must not be marked live across suspend",
     );
-    assert_eq!(split.layout().fields.as_slice(), &[StateField { what: Saved::Slot(kept), offset: 16, size: 8, align: 3, ty: Ty::NONE }]);
+    assert_eq!(
+        split.layout().fields.as_slice(),
+        &[StateField { what: Saved::Slot(kept), offset: 16, size: 8, align: 3, ty: Ty::NONE }]
+    );
     if let Err(broke) = agree(func.view(), shape, &split, [2, 0]) {
         panic!("{broke}");
     }
     let (func_bad, shape_bad, kept_bad, scratch_bad) = build(true);
     let err = split_in(func_bad.view(), shape_bad, Panics::NONE, LAID, &named(kept_bad), a).err();
-    assert_eq!(err, Some(CoroutineError::UnnamedAcrossSuspend { slot: scratch_bad.0 }));
+    assert_eq!(
+        format!("{:?}", err),
+        format!("{:?}", Some(CoroutineError::UnnamedAcrossSuspend { slot: scratch_bad.0 }))
+    );
 }
 
 /// Pure, non-trapping SSA DAGs rooted at constants, `state_param`, and kept `slot_addr`s
@@ -425,8 +471,8 @@ fn a_loop_slot_overwritten_after_resume_is_not_reached_unless_partial() {
 /// agreeing with direct execution on every resume and cancel schedule.
 #[test]
 fn pure_rematerializable_dags_cross_suspend_without_state_fields() {
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let mut b = Builder::<_, Full>::new_in(64, a);
     own_sig(&mut b);
     let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -466,7 +512,10 @@ fn pure_rematerializable_dags_cross_suspend_without_state_fields() {
         split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept), a),
         "pure DAGs over constants, state_param, and kept slot_addr must rematerialize",
     );
-    assert_eq!(split.layout().fields.as_slice(), &[StateField { what: Saved::Slot(kept), offset: 16, size: 8, align: 3, ty: Ty::NONE }]);
+    assert_eq!(
+        split.layout().fields.as_slice(),
+        &[StateField { what: Saved::Slot(kept), offset: 16, size: 8, align: 3, ty: Ty::NONE }]
+    );
     if let Err(broke) = agree(func.view(), SHAPE, &split, [5, 9]) {
         panic!("{broke}");
     }
@@ -476,8 +525,8 @@ fn pure_rematerializable_dags_cross_suspend_without_state_fields() {
 /// (positive), and refused with `NamesOverlap` when both slots are live simultaneously (control).
 #[test]
 fn overlapping_named_slots_allowed_when_disjoint_and_refused_when_conflicting() {
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
 
     // Positive: `s0` lives across suspend 0 and ends via `slot_dead` before `s1` starts across
     // suspend 1; both share offset 16 inside the 32-byte laid region.
@@ -537,7 +586,8 @@ fn overlapping_named_slots_allowed_when_disjoint_and_refused_when_conflicting() 
     // rejected with `NamesOverlap`.
     let mut bad = Builder::<_, Full>::new_in(64, a);
     own_sig(&mut bad);
-    let [b_entry, b_resume, b_cancel, b_unresumed] = [(); 4].map(|_| bad.create_block(BlockKind::Normal));
+    let [b_entry, b_resume, b_cancel, b_unresumed] =
+        [(); 4].map(|_| bad.create_block(BlockKind::Normal));
     let a0 = bad.slot(8, 3, SlotKind::Named);
     let a1 = bad.slot(8, 3, SlotKind::Named);
     bad.begin(b_entry);

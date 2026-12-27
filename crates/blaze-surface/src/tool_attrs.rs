@@ -16,11 +16,10 @@
 //! in one [`State`]: unchecked (recorded, and the commands say so with one counted note, never
 //! as if it were checked), checked by a stage, or removed (an error whose fix deletes it).
 
-use blaze_own::Int;
-
 /// The tool namespaces, sorted: an attribute path of two or more segments whose first segment
 /// is one of these is inert.
-pub const TOOLS: [&str; 7] = ["blaze", "clippy", "diagnostic", "miri", "rust_analyzer", "rustdoc", "rustfmt"];
+pub const TOOLS: [&str; 7] =
+    ["blaze", "clippy", "diagnostic", "miri", "rust_analyzer", "rustdoc", "rustfmt"];
 
 /// blaze's own tool namespace.
 pub const BLAZE: &str = "blaze";
@@ -246,7 +245,7 @@ pub const NEAREST_DISTANCE: usize = 2;
 /// known name equals).
 pub fn classify(name: &str) -> BlazeAttr {
     if let Ok(i) = KNOWN.binary_search_by(|k| k.name.cmp(name)) {
-        return BlazeAttr::Known(i.saturate::<u16>());
+        return BlazeAttr::Known(u16::try_from(i).unwrap_or(u16::MAX));
     }
     let mut nearest: Option<(usize, u16)> = None;
     for (i, k) in (0u16..=u16::MAX).zip(KNOWN.iter()) {
@@ -292,7 +291,10 @@ mod tests {
 
     #[test]
     fn known_table_is_sorted_and_unique() {
-        assert!(KNOWN.windows(2).all(|w| w[0].name < w[1].name), "KNOWN must stay sorted and unique");
+        assert!(
+            KNOWN.windows(2).all(|w| w[0].name < w[1].name),
+            "KNOWN must stay sorted and unique"
+        );
     }
 
     #[test]
@@ -343,7 +345,11 @@ mod tests {
             };
             assert_eq!(
                 KNOWN[usize::from(idx)],
-                KnownAttr { name, state: State::Checked(Stage::Comptime), planned: Stage::Comptime },
+                KnownAttr {
+                    name,
+                    state: State::Checked(Stage::Comptime),
+                    planned: Stage::Comptime
+                },
             );
         }
     }

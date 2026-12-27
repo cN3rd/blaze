@@ -8,9 +8,8 @@
 
 use core::fmt;
 
-use blaze_id::ContentId;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
+use blaze_id::ContentId;
 
 use crate::condition::Condition;
 use crate::key::{Key, Name};
@@ -61,7 +60,11 @@ pub enum Why {
 impl fmt::Display for TaskFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.why {
-            Why::NotBuilt => write!(f, "{}: this task kind is not built on the new item layer yet (drive.md, \"Tasks and Need\")", self.name),
+            Why::NotBuilt => write!(
+                f,
+                "{}: this task kind is not built on the new item layer yet (drive.md, \"Tasks and Need\")",
+                self.name
+            ),
             Why::Panicked { used, limit } => write!(
                 f,
                 "{}: the task panicked (its message is above) with {used} of its frame's {limit} bytes used; it failed alone (rule 20)",
@@ -97,7 +100,7 @@ pub struct Input {
 
 /// A task to run.
 #[derive(Debug)]
-pub struct Task<'a> {
+pub struct Task {
     /// The job's name: what its record is of. Under a condition it is a fork's name
     /// (`key::at_condition`), and the item is [`Task::base`].
     pub name: Name,
@@ -130,7 +133,7 @@ pub struct Task<'a> {
 
 /// A finding to print: the caller places it with the file's line table.
 #[derive(Debug)]
-pub struct Print<'a> {
+pub struct Print {
     /// The item (a base name, never a fork's).
     pub name: Name,
     /// The other names whose records held this same finding, printed once under `name` (a

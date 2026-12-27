@@ -63,18 +63,16 @@ use core::fmt;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
-use blaze_own::blaze_int::Cast;
-use blaze_own::blaze_int::idx;
-use blaze_own::cap::VecDeque;
 
-use crate::guarded::{Guard, GuardedString, GuardedVec, guard};
+use alloc::collections::VecDeque;
+
+#[cfg(test)]
+use crate::Plant;
+use crate::guarded::{GuardedString, GuardedVec};
 use crate::plan::{Exit, Failure, NotKept, Ran};
 use crate::postings::{FnName, ReadName};
 use crate::result::{Captured, Ended, OUTPUT_CAP, Place, Refusal, Why};
 use crate::wire::{self, Frame, Message, Outcome, STREAM_CAP};
-#[cfg(test)]
-use crate::Plant;
 use crate::{Nanos, TestId};
 
 /// How long a child past its deadline has to write its stacks before its group is killed; also
@@ -223,11 +221,18 @@ pub enum Said {
 pub enum How {
     /// A whole report, then exit code 0, before the deadline.
     Reported(Said),
-    Signal { number: i32 },
+    Signal {
+        number: i32,
+    },
     /// Past its deadline: killed this long after its start.
-    TimedOut { after: Nanos },
+    TimedOut {
+        after: Nanos,
+    },
     /// Exited by itself with this code and no whole report; `torn` bytes came on descriptor 3.
-    NoReport { code: i32, torn: u64 },
+    NoReport {
+        code: i32,
+        torn: u64,
+    },
 }
 
 /// One test's run, ended: what the loop hands to the plan ([`Finished::ran`]), to the result
@@ -270,7 +275,12 @@ impl fmt::Display for Mismatch {
             How::TimedOut { .. } => "it was killed past its deadline",
             How::NoReport { .. } => "it exited with no whole report",
         };
-        write!(f, "test row {}: the plan's verdict \"{}\" does not fit how the run ended: {ended}", self.row, Why(self.why))
+        write!(
+            f,
+            "test row {}: the plan's verdict \"{}\" does not fit how the run ended: {ended}",
+            self.row,
+            Why(self.why)
+        )
     }
 }
 
@@ -317,7 +327,9 @@ impl Finished {
                 Ended::DidNotPanic
             }
             Failure::Refused => {
-                let How::Reported(Said::Refused { refusal }) = self.how else { return Err(mismatch) };
+                let How::Reported(Said::Refused { refusal }) = self.how else {
+                    return Err(mismatch);
+                };
                 Ended::Refused { refusal, what: message }
             }
             Failure::Signal { number } => {
@@ -369,9 +381,15 @@ impl fmt::Display for PoolError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             PoolError::NoWidth => f.write_str("a test pool of width 0 could never start a test"),
-            PoolError::TwoAsked { row } => write!(f, "test row {row} asked while it is queued or running"),
-            PoolError::NotForking { row } => write!(f, "test row {row} forked, but no fork was asked for it"),
-            PoolError::UnknownChild { child } => write!(f, "an event for child {}, which the test pool does not hold", child.0),
+            PoolError::TwoAsked { row } => {
+                write!(f, "test row {row} asked while it is queued or running")
+            }
+            PoolError::NotForking { row } => {
+                write!(f, "test row {row} forked, but no fork was asked for it")
+            }
+            PoolError::UnknownChild { child } => {
+                write!(f, "an event for child {}, which the test pool does not hold", child.0)
+            }
             PoolError::ExitedTwice { child } => write!(f, "child {} reaped twice", child.0),
             PoolError::Closed { child, stream } => {
                 let name = match stream {
@@ -395,8 +413,8 @@ struct Capture {
 }
 
 impl<'a> Capture {
-    fn new(alloc: Alloc<'a>) -> Capture {
-        Capture { tail: GuardedVec::new_in(alloc), total: 0, hasher: blake3::Hasher::new() }
+    fn new() -> Capture {
+        Capture { tail: GuardedVec::new(), total: 0, hasher: blake3::Hasher::new() }
     }
 
     fn take(&mut self, bytes: &[u8]) {
@@ -428,11 +446,17 @@ enum State {
     Forking,
     Running,
     /// Past its deadline, its stacks asked for, killed at `until`.
-    Dumping { until: Nanos },
+    Dumping {
+        until: Nanos,
+    },
     /// Its group killed at `at`.
-    Killed { at: Nanos },
+    Killed {
+        at: Nanos,
+    },
     /// Reaped at the deadline or later, before a tick requested stacks.
-    LateExit { at: Nanos },
+    LateExit {
+        at: Nanos,
+    },
 }
 
 struct Live {
@@ -464,31 +488,31 @@ struct Queued {
 }
 
 /// The zygote's children: at most `width` running at once.
-pub struct Pool<'a> {
+pub struct Pool {
     width: u32,
     /// Queued and live undecided rows. Reaping an already decided child cannot remove
     /// a later request for its row.
-    pending: Set<u32, FixedState, Alloc<'a>>,
-    queue: Guard<'a, VecDeque<Queued>>,
+    pending: Set<u32, FixedState>,
+    queue: VecDeque<Queued>,
     live: GuardedVec<Live>,
-    done: Guard<'a, VecDeque<Finished>>,
-    alloc: Alloc<'a>,
+    done: VecDeque<Finished>,
+
     #[cfg(test)]
     pub(crate) plant: Plant,
 }
 
-impl<'a> Pool<'a> {
-    pub fn new(width: u32, alloc: Alloc<'a>) -> Result<Pool<'a>, PoolError> {
+impl Pool {
+    pub fn new(width: u32) -> Result<Pool, PoolError> {
         if width == 0 {
             return Err(PoolError::NoWidth);
         }
         Ok(Pool {
             width,
-            pending: Set::with_hasher_in(FixedState::default(), alloc),
-            queue: guard(VecDeque::new(), alloc),
-            live: GuardedVec::new_in(alloc),
-            done: guard(VecDeque::new(), alloc),
-            alloc,
+            pending: Set::with_hasher(FixedState::default()),
+            queue: VecDeque::new(),
+            live: GuardedVec::new(),
+            done: VecDeque::new(),
+
             #[cfg(test)]
             plant: Plant::None,
         })
@@ -499,19 +523,21 @@ impl<'a> Pool<'a> {
         if !self.pending.insert(row) {
             return Err(PoolError::TwoAsked { row });
         }
-        { self.queue.0.push_back(Queued { row, test, budget }, self.alloc); }
+        {
+            self.queue.push_back(Queued { row, test, budget });
+        }
         Ok(())
     }
 
     /// Children running or being forked: what the width bounds.
     pub fn running(&self) -> usize {
-        self.pending.len() - self.queue.0.len()
+        self.pending.len() - self.queue.len()
     }
 
     /// Starts what fits.
     pub fn pump(&mut self, out: &mut impl Extend<Effect>) {
         while self.running() < (self.width as usize) {
-            let Some(next) = self.queue.0.pop_front() else { return };
+            let Some(next) = self.queue.pop_front() else { return };
             self.live.push(Live {
                 row: next.row,
                 test: next.test,
@@ -520,11 +546,11 @@ impl<'a> Pool<'a> {
                 started: Nanos(0),
                 deadline: Nanos(0),
                 state: State::Forking,
-                report: GuardedVec::new_in(self.alloc),
+                report: GuardedVec::new(),
                 report_total: 0,
                 report_open: true,
                 output_open: true,
-                capture: Capture::new(self.alloc),
+                capture: Capture::new(),
                 exited: None,
                 leftover: None,
                 decided: false,
@@ -535,7 +561,9 @@ impl<'a> Pool<'a> {
 
     /// The fork of `row` made `child` at `now`; its deadline starts.
     pub fn forked(&mut self, row: u32, child: ChildId, now: Nanos) -> Result<(), PoolError> {
-        let Some(live) = self.live.iter_mut().find(|live| live.row == row && live.state == State::Forking) else {
+        let Some(live) =
+            self.live.iter_mut().find(|live| live.row == row && live.state == State::Forking)
+        else {
             return Err(PoolError::NotForking { row });
         };
         live.child = child;
@@ -602,7 +630,13 @@ impl<'a> Pool<'a> {
     }
 
     /// `child` was reaped with `status`.
-    pub fn exited(&mut self, child: ChildId, status: Status, now: Nanos, out: &mut impl Extend<Effect>) -> Result<(), PoolError> {
+    pub fn exited(
+        &mut self,
+        child: ChildId,
+        status: Status,
+        now: Nanos,
+        out: &mut impl Extend<Effect>,
+    ) -> Result<(), PoolError> {
         let (at, live) = self.find(child)?;
         if live.exited.is_some() {
             return Err(PoolError::ExitedTwice { child });
@@ -650,10 +684,15 @@ impl<'a> Pool<'a> {
                     live.state = State::Killed { at: now };
                     out.extend([Effect::Kill { child: live.child }]);
                 }
-                State::Forking | State::Running | State::Dumping { .. } | State::Killed { .. } | State::LateExit { .. } => {}
+                State::Forking
+                | State::Running
+                | State::Dumping { .. }
+                | State::Killed { .. }
+                | State::LateExit { .. } => {}
             }
             let leftover_due = live.leftover.is_some_and(|due| now >= due);
-            let kill_due = matches!(live.state, State::Killed { at: killed } if now >= killed.after(GRACE));
+            let kill_due =
+                matches!(live.state, State::Killed { at: killed } if now >= killed.after(GRACE));
             if leftover_due || kill_due {
                 self.settle(at, now);
             }
@@ -689,16 +728,18 @@ impl<'a> Pool<'a> {
 
     /// The next result, in the order the runs ended.
     pub fn next_finished(&mut self) -> Option<Finished> {
-        self.done.0.pop_front()
+        self.done.pop_front()
     }
 
     /// Nothing queued, running or left to reap.
     pub fn idle(&self) -> bool {
-        self.queue.0.is_empty() && self.live.is_empty() && self.done.0.is_empty()
+        self.queue.is_empty() && self.live.is_empty() && self.done.is_empty()
     }
 
     fn settle_if_whole(&mut self, at: usize, now: Nanos) {
-        if self.live.get(at).is_some_and(|live| !live.decided && live.exited.is_some() && !live.report_open && !live.output_open) {
+        if self.live.get(at).is_some_and(|live| {
+            !live.decided && live.exited.is_some() && !live.report_open && !live.output_open
+        }) {
             self.settle(at, now);
             drop(self.live.remove_swap(at));
         }
@@ -706,7 +747,6 @@ impl<'a> Pool<'a> {
 
     /// Decides the run at `at` and hands its result on.
     fn settle(&mut self, at: usize, now: Nanos) {
-        let alloc = self.alloc;
         #[cfg(test)]
         let check_digest = self.plant != Plant::TrustTornReport;
         #[cfg(not(test))]
@@ -718,7 +758,7 @@ impl<'a> Pool<'a> {
         let Some(live) = self.live.get_mut(at) else { return };
         live.decided = true;
         self.pending.remove(&live.row);
-        let report = core::mem::replace(&mut live.report, GuardedVec::new_in(alloc));
+        let report = core::mem::replace(&mut live.report, GuardedVec::new());
         let timed_out = match live.state {
             State::Dumping { .. } => Some(now),
             State::Killed { at } | State::LateExit { at } => Some(at),
@@ -736,11 +776,11 @@ impl<'a> Pool<'a> {
             micros: now.0.saturating_sub(live.started.0) / 1_000,
             how: How::NoReport { code: 0, torn: live.report_total },
             keep: Ok(()),
-            entered: GuardedVec::new_in(alloc),
-            reads: GuardedVec::new_in(alloc),
-            stacks: GuardedVec::new_in(alloc),
-            text: GuardedString::new_in(alloc),
-            tail: GuardedVec::new_in(alloc),
+            entered: GuardedVec::new(),
+            reads: GuardedVec::new(),
+            stacks: GuardedVec::new(),
+            text: GuardedString::new(),
+            tail: GuardedVec::new(),
             total: 0,
             digest: [0; 32],
         };
@@ -756,10 +796,14 @@ impl<'a> Pool<'a> {
         finished.how = match (timed_out, live.exited, ended) {
             // The planted bug: the report of a run killed past its deadline counted.
             (Some(_), _, Some(report)) if killed_stands => take(&mut finished, &report),
-            (Some(killed), _, _) => How::TimedOut { after: Nanos(killed.0.saturating_sub(live.started.0)) },
+            (Some(killed), _, _) => {
+                How::TimedOut { after: Nanos(killed.0.saturating_sub(live.started.0)) }
+            }
             (None, Some(Status::Signaled { number }), _) => How::Signal { number },
             (None, Some(Status::Exited { code: 0 }), Some(report)) => take(&mut finished, &report),
-            (None, Some(Status::Exited { code }), _) => How::NoReport { code, torn: live.report_total },
+            (None, Some(Status::Exited { code }), _) => {
+                How::NoReport { code, torn: live.report_total }
+            }
             // Not reaped and not killed: only a leftover pipe's end decides that, after a reap.
             (None, None, _) => How::NoReport { code: -1, torn: live.report_total },
         };
@@ -767,7 +811,7 @@ impl<'a> Pool<'a> {
         finished.total = live.capture.total;
         finished.digest = *live.capture.hasher.finalize().as_bytes();
         finished.tail.extend_from_slice(live.capture.tail.as_slice());
-        self.done.0.push_back(finished, alloc);
+        self.done.push_back(finished);
     }
 }
 
@@ -786,8 +830,14 @@ fn read_stream(mut bytes: &[u8], row: u32, check_digest: bool, stacks_asked: boo
     while !bytes.is_empty() {
         let Some((message, rest)) = next_frame(bytes) else { return Read::Bad };
         match wire::open_with(message, check_digest) {
-            Ok(Message::Ended(report)) if report.row == row && ended.is_none() => ended = Some(report),
-            Ok(Message::Stacks(frames)) if frames.row == row && stacks.is_none() && stacks_asked => stacks = Some(frames),
+            Ok(Message::Ended(report)) if report.row == row && ended.is_none() => {
+                ended = Some(report)
+            }
+            Ok(Message::Stacks(frames))
+                if frames.row == row && stacks.is_none() && stacks_asked =>
+            {
+                stacks = Some(frames)
+            }
             Ok(Message::Ended(_) | Message::Stacks(_)) | Err(_) => return Read::Bad,
         }
         bytes = rest;

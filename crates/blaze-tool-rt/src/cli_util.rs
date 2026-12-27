@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use blaze_own::fixed::{FixedString, TextHead};
+use arrayvec::ArrayString;
 use blaze_report::frame::Choice;
 
 #[derive(Debug)]
@@ -66,17 +66,40 @@ pub fn choice(word: &str) -> Result<Choice, &'static str> {
     }
 }
 
-pub fn format_usage_text(display: &dyn fmt::Display) -> FixedString<160> {
-    let head = TextHead::<160>::shown(&display);
-    let mut out = FixedString::new();
-    let prefix = TextHead::<157>::of(head.kept());
-    let parts = if head.is_cut() { [prefix.kept(), "..."] } else { [head.kept(), ""] };
-    for part in parts {
-        if out.try_push_str(part).is_err() {
-            break;
+pub fn format_usage_text(display: &dyn fmt::Display) -> ArrayString<160> {
+    struct Head {
+        text: ArrayString<160>,
+        cut: bool,
+    }
+
+    impl fmt::Write for Head {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            if self.cut {
+                return Ok(());
+            }
+            let mut end = text.len().min(160 - self.text.len());
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            self.text.push_str(&text[..end]);
+            self.cut = end < text.len();
+            Ok(())
         }
     }
-    out
+
+    let mut head = Head { text: ArrayString::new(), cut: false };
+    if fmt::write(&mut head, format_args!("{display}")).is_err() {
+        head.cut = true;
+    }
+    if head.cut {
+        let mut end = head.text.len().min(157);
+        while !head.text.is_char_boundary(end) {
+            end -= 1;
+        }
+        head.text.truncate(end);
+        head.text.push_str("...");
+    }
+    head.text
 }
 
 #[cfg(test)]
@@ -91,5 +114,7 @@ mod tests {
         assert!(exact.as_str().ends_with('𐐀'));
         let cut = format_usage_text(&format_args!("{prefix}𐐀{}", 1));
         assert_eq!(cut.as_str().strip_suffix("..."), Some(prefix.as_str()));
+        let boundary = format_usage_text(&format_args!("{}𐐀", "a".repeat(157)));
+        assert_eq!(boundary.as_str(), format!("{}...", "a".repeat(157)));
     }
 }

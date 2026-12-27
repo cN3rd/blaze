@@ -7,8 +7,9 @@
 
 use core::fmt;
 
+use alloc::format;
+use alloc::string::String;
 use blaze_pack::{Blake3, PackRefused, PackView};
-use blaze_own::TextHead;
 
 use crate::record::{CrateRow, RecordRefused, Role, ToolchainView};
 use crate::{Hex, ToolchainId};
@@ -57,16 +58,33 @@ impl fmt::Display for ShelfAt {
     }
 }
 
-/// A toolchain crate's name in an error: its first 22 bytes (24 in all); the crate is named
+/// A toolchain crate's name in an error: its first 22 bytes; the crate is named
 /// exactly by its row and the pack's digest.
-pub type NameHead = TextHead<22>;
+pub type NameHead = String;
 
-/// The driver's words for a failed read, by their first 64 bytes (66 in all): the drivers say
+/// The driver's words for a failed read, by their first 64 bytes: the drivers say
 /// it in words (bstd's `FsKind::Driver`, a `std::io::Error`), so no typed form of it exists.
-pub type SaidHead = TextHead<64>;
+pub type SaidHead = String;
+
+fn head(text: &str, kept: usize) -> String {
+    let end = (0..=text.len().min(kept)).rev().find(|&at| text.is_char_boundary(at)).unwrap_or(0);
+    let mut head = String::new();
+    head.push_str(&text[..end]);
+    if end < text.len() {
+        head.push_str("...");
+    }
+    head
+}
+
+#[cfg(test)]
+#[test]
+fn diagnostic_head_keeps_whole_characters_and_marks_truncation() {
+    assert_eq!(head(&"é".repeat(12), 22), format!("{}...", "é".repeat(11)));
+    assert_eq!(head("exact", 5), "exact");
+}
 
 /// What is being opened: the manifest, or one crate's pack, by its row of the manifest.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum What {
     Manifest,
     Pack { index: u32, role: Role, name: NameHead },
@@ -75,7 +93,7 @@ pub enum What {
 impl What {
     /// The pack of `krate`.
     pub fn pack(krate: &CrateRow<'_>) -> What {
-        What::Pack { index: krate.index, role: krate.role, name: NameHead::of(krate.name) }
+        What::Pack { index: krate.index, role: krate.role, name: head(krate.name, 22) }
     }
 }
 
@@ -83,7 +101,9 @@ impl fmt::Display for What {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             What::Manifest => f.write_str("the toolchain manifest"),
-            What::Pack { index, role, name } => write!(f, "the sources of `{name}` (the manifest's crate {index}, role {role:?})"),
+            What::Pack { index, role, name } => {
+                write!(f, "the sources of `{name}` (the manifest's crate {index}, role {role:?})")
+            }
         }
     }
 }
@@ -98,9 +118,7 @@ pub enum ReadStep {
 }
 
 /// Why a toolchain or a crate of it could not be opened: each names the toolchain, the digest
-/// and the shelf looked on (rule 19). Small, and it owns nothing: the place is the shelf and the
-/// digest, a crate its row, the driver's words their head (it held a 1 KiB path inline until
-/// 2026-11-28, and every `Result<_, CliError>` reserved it).
+/// and the shelf looked on (rule 19). Diagnostic strings are bounded to their heads.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ToolchainError {
     pub toolchain: ToolchainId,
@@ -131,12 +149,19 @@ impl fmt::Display for ToolchainError {
         let file = Hex::of(&self.digest);
         write!(f, "toolchain {}: {} (file {file} on {}): ", self.toolchain, self.what, self.shelf)?;
         match &self.why {
-            Why::Absent => write!(f, "not there; this blaze needs its own toolchain installed, run `blaze-toolchain` from its tree or reinstall"),
-            Why::Size { found, expected } => write!(f, "{found} bytes, not the {expected} its manifest states"),
+            Why::Absent => write!(
+                f,
+                "not there; this blaze needs its own toolchain installed, run `blaze-toolchain` from its tree or reinstall"
+            ),
+            Why::Size { found, expected } => {
+                write!(f, "{found} bytes, not the {expected} its manifest states")
+            }
             Why::Digest { found } => write!(f, "its BLAKE3 is {}, not its name", Hex::of(found)),
             Why::Record(why) => write!(f, "{why}"),
-            Why::Pack(why) => write!(f, "{}", blaze_text::Shown(why)),
-            Why::Read { step: ReadStep::Size, said } => write!(f, "its size could not be read: {said}"),
+            Why::Pack(why) => write!(f, "{why}"),
+            Why::Read { step: ReadStep::Size, said } => {
+                write!(f, "its size could not be read: {said}")
+            }
             Why::Read { step: ReadStep::Read, said } => write!(f, "it could not be read: {said}"),
         }
     }
@@ -144,25 +169,33 @@ impl fmt::Display for ToolchainError {
 
 impl core::error::Error for ToolchainError {}
 
-// THE ERROR IS SMALL: it rides in blaze-cli's `CliError` (main.rs's size assert), blaze-world's
-// `WorldError` and blaze-ladder's `CratesError`. By hand: toolchain 32 + digest 32 + what 32
-// (`Pack`: name 24, index 4, role 1) + shelf 1 + why 224 (`Pack`'s blaze-fetch `PackRefused`,
-// 216 with its tag, whose `Submodule` holds two 97-byte `Cut`s; `Record` 72, `Read` 67) = 321,
-// 328 at alignment 8. The floor is `PackRefused`: below this bound it must shrink first.
+// The error rides in blaze-cli's `CliError`, blaze-world's `WorldError` and
+// blaze-ladder's `CratesError`; keep its inline size bounded.
 const _: () = assert!(core::mem::size_of::<ToolchainError>() <= 336);
 
 /// Reads `name` whole when its size is `expected`, or at most `most` when no size is stated.
-fn read_sized<S: Shelf>(shelf: &mut S, digest: &[u8; 32], expected: Option<u64>, most: u64) -> Result<S::Bytes, Why> {
+fn read_sized<S: Shelf>(
+    shelf: &mut S,
+    digest: &[u8; 32],
+    expected: Option<u64>,
+    most: u64,
+) -> Result<S::Bytes, Why> {
     let name = Hex::of(digest);
-    let size = shelf.size(name.as_str()).map_err(|said| Why::Read { step: ReadStep::Size, said: SaidHead::shown(&said) })?.ok_or(Why::Absent)?;
+    let size = shelf
+        .size(name.as_str())
+        .map_err(|said| Why::Read { step: ReadStep::Size, said: head(&format!("{said}"), 64) })?
+        .ok_or(Why::Absent)?;
     if let Some(expected) = expected.filter(|&expected| size != expected) {
         return Err(Why::Size { found: size, expected });
     }
     if size > most {
         return Err(Why::Size { found: size, expected: most });
     }
-    let bytes = shelf.read(name.as_str(), size).map_err(|said| Why::Read { step: ReadStep::Read, said: SaidHead::shown(&said) })?;
-    let read = u64::try_from(bytes.as_ref().len()).map_err(|why| Why::Read { step: ReadStep::Read, said: SaidHead::shown(&why) })?;
+    let bytes = shelf
+        .read(name.as_str(), size)
+        .map_err(|said| Why::Read { step: ReadStep::Read, said: head(&format!("{said}"), 64) })?;
+    let read = u64::try_from(bytes.as_ref().len())
+        .map_err(|why| Why::Read { step: ReadStep::Read, said: head(&format!("{why}"), 64) })?;
     if read != size {
         return Err(Why::Size { found: read, expected: size });
     }
@@ -172,7 +205,13 @@ fn read_sized<S: Shelf>(shelf: &mut S, digest: &[u8; 32], expected: Option<u64>,
 /// The manifest of toolchain `id` from `shelf`: open it with [`ToolchainView::open`] (done here
 /// once too, so the bytes returned are a checked record).
 pub fn open_manifest<S: Shelf>(shelf: &mut S, id: ToolchainId) -> Result<S::Bytes, ToolchainError> {
-    let error = |shelf: &S, why| ToolchainError { toolchain: id, what: What::Manifest, digest: id.0, shelf: shelf.at(), why };
+    let error = |shelf: &S, why| ToolchainError {
+        toolchain: id,
+        what: What::Manifest,
+        digest: id.0,
+        shelf: shelf.at(),
+        why,
+    };
     let bytes = read_sized(shelf, &id.0, None, MOST_MANIFEST).map_err(|why| error(shelf, why))?;
     ToolchainView::open(bytes.as_ref(), id).map_err(|why| error(shelf, Why::Record(why)))?;
     Ok(bytes)
@@ -181,7 +220,11 @@ pub fn open_manifest<S: Shelf>(shelf: &mut S, id: ToolchainId) -> Result<S::Byte
 /// The pack of `krate` from `shelf`, its length checked against the manifest's before it is
 /// read, then its BLAKE3 (`PackView::open`) and its name against its footer: read it after with
 /// `PackView::open_verified`.
-pub fn open_pack<S: Shelf>(shelf: &mut S, id: ToolchainId, krate: &CrateRow<'_>) -> Result<S::Bytes, ToolchainError> {
+pub fn open_pack<S: Shelf>(
+    shelf: &mut S,
+    id: ToolchainId,
+    krate: &CrateRow<'_>,
+) -> Result<S::Bytes, ToolchainError> {
     let error = |shelf: &S, why| ToolchainError {
         toolchain: id,
         what: What::pack(krate),
@@ -189,7 +232,8 @@ pub fn open_pack<S: Shelf>(shelf: &mut S, id: ToolchainId, krate: &CrateRow<'_>)
         shelf: shelf.at(),
         why,
     };
-    let bytes = read_sized(shelf, &krate.pack, Some(krate.pack_len), MOST_PACK).map_err(|why| error(shelf, why))?;
+    let bytes = read_sized(shelf, &krate.pack, Some(krate.pack_len), MOST_PACK)
+        .map_err(|why| error(shelf, why))?;
     let held = bytes.as_ref();
     let pack = PackView::open(held).map_err(|why| error(shelf, Why::Pack(why)))?;
     if crate::record::source_pack_kind(krate.pack_kind) != Some(pack.kind()) {
@@ -201,7 +245,9 @@ pub fn open_pack<S: Shelf>(shelf: &mut S, id: ToolchainId, krate: &CrateRow<'_>)
         .and_then(|start| held.get(start..))
         .ok_or_else(|| error(shelf, Why::Pack(PackRefused::Form { why: "missing pack footer" })))?
         .try_into()
-        .map_err(|_| error(shelf, Why::Pack(PackRefused::Form { why: "wrong pack footer length" })))?;
+        .map_err(|_| {
+            error(shelf, Why::Pack(PackRefused::Form { why: "wrong pack footer length" }))
+        })?;
     if footer != krate.pack {
         return Err(error(shelf, Why::Digest { found: footer }));
     }

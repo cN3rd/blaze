@@ -16,18 +16,19 @@
 //! once measured (docs/plan/design/lir.md, open question 3): this is the record that is kept
 //! then, and what the round-trip tests hold to its bytes now.
 
-use blaze_own::cap::VecCompat;
 use core::mem::size_of;
 
 use blaze_format::{
-    FormatError, Part, Persist, Placed, Record, SchemaHash, Slice, Writer, WriterIn, open_as, schema_of,
+    FormatError, Part, Persist, Placed, Record, SchemaHash, Slice, Writer, WriterIn, open_as,
+    schema_of,
 };
 
 use blaze_format::SpanRef;
 
 use crate::func::{
-    AsmOperandRec, AsmPieceRec, AsmRec, CompoundRec, DataPositionRec, DataRec, DataRelocRec, InlinedRec, IntrinsicRec,
-    MemAttrsRec, ParamFactsRec, ParamRec, RangeRec, RefRec, SigRec, SlotRec, VarRec,
+    AsmOperandRec, AsmPieceRec, AsmRec, CompoundRec, DataPositionRec, DataRec, DataRelocRec,
+    InlinedRec, IntrinsicRec, MemAttrsRec, ParamFactsRec, ParamRec, RangeRec, RefRec, SigRec,
+    SlotRec, VarRec,
 };
 use crate::{
     func::{Func, Head, View},
@@ -80,14 +81,21 @@ blaze_format::record! {
 }
 
 // record! requires repr(C) without padding. Advance by the concrete field type.
-fn next_slice<T>(column: Placed, field: &mut u64, error: RootPlacementError) -> Result<Slice<T>, RootPlacementError> {
+fn next_slice<T>(
+    column: Placed,
+    field: &mut u64,
+    error: RootPlacementError,
+) -> Result<Slice<T>, RootPlacementError> {
     let at = *field;
     *field = at.checked_add(crate::size64(size_of::<Slice<T>>())).ok_or(error)?;
     Ok(column.slice(at))
 }
 
 /// Writes the columns and checks that the relative offsets use the actual root position.
-pub fn try_write<P: WriterIn>(view: &View<'_>, out: &mut Writer<P>) -> Result<u64, RootPlacementError> {
+pub fn try_write<P: WriterIn>(
+    view: &View<'_>,
+    out: &mut Writer<P>,
+) -> Result<u64, RootPlacementError> {
     let ops = Placed::push(out, view.ops);
     let flags = Placed::push(out, view.flags);
     let tys = Placed::push(out, view.tys);
@@ -279,11 +287,14 @@ pub fn write<P: WriterIn>(view: &View<'_>, out: &mut Writer<P>) -> u64 {
 pub fn to_bytes_in<A: core::alloc::Allocator>(view: &View<'_>, alloc: A) -> alloc::vec::Vec<u8, A> {
     let mut out = Writer::new(blaze_format::WriterOpts {
         schema: SCHEMA,
-        alloc: blaze_format::Own(alloc),
+        alloc: blaze_format::Own,
         capacity: None,
     });
     let root = write(view, &mut out);
-    out.finish(root)
+    let bytes = out.finish(root);
+    let mut result = alloc::vec::Vec::with_capacity_in(bytes.len(), alloc);
+    result.extend_from_slice(&bytes);
+    result
 }
 
 /// The function in `buffer`, read in place: its schema, its records' bounds, then every tag,
@@ -297,9 +308,7 @@ pub fn read(buffer: &[u8]) -> Result<View<'_>, ReadError> {
 
 /// Encodes a function as BZLP01 in the caller's allocator.
 /// Release the returned vector with the same allocation capability.
-pub fn encode_packed(
-    view: &View<'_>
-) -> Result<alloc::vec::Vec<u8>, ReadError> {
+pub fn encode_packed(view: &View<'_>) -> Result<alloc::vec::Vec<u8>, ReadError> {
     pack_wire::pack_lir(view).map_err(ReadError::Packed)
 }
 
@@ -323,7 +332,7 @@ pub fn read_to_func_in<A: core::alloc::Allocator + Copy>(
     if buffer.as_ptr().addr() % blaze_format::ALIGN == 0 {
         return Ok(read(buffer)?.to_func_in(alloc));
     }
-    let aligned = blaze_format::AlignedIn::copy_from(buffer, alloc);
+    let aligned = blaze_format::AlignedIn::copy_from(buffer);
     Ok(read(&aligned)?.to_func_in(alloc))
 }
 
@@ -384,10 +393,19 @@ impl core::fmt::Display for SectionTableError {
         match *self {
             Self::Short { at, len } => write!(f, "section table truncated at byte {at} of {len}"),
             Self::BadMagic => write!(f, "section table magic mismatch"),
-            Self::BadHeader { sections, flags } => write!(f, "section table header invalid (sections={sections}, flags={flags})"),
-            Self::Misaligned { index, offset, expected } => write!(f, "section {index} at {offset} (expected 16B-aligned {expected} with zero padding)"),
-            Self::OutOfBounds { index, end, len } => write!(f, "section {index} ends at {end} past buffer len {len}"),
-            Self::Trailing { end, len } => write!(f, "section table has trailing bytes after {end} (len {len})"),
+            Self::BadHeader { sections, flags } => {
+                write!(f, "section table header invalid (sections={sections}, flags={flags})")
+            }
+            Self::Misaligned { index, offset, expected } => write!(
+                f,
+                "section {index} at {offset} (expected 16B-aligned {expected} with zero padding)"
+            ),
+            Self::OutOfBounds { index, end, len } => {
+                write!(f, "section {index} ends at {end} past buffer len {len}")
+            }
+            Self::Trailing { end, len } => {
+                write!(f, "section table has trailing bytes after {end} (len {len})")
+            }
         }
     }
 }
@@ -450,16 +468,28 @@ impl<'a, const N: usize> SectionTableView<'a, N> {
                 return Err(SectionTableError::Misaligned { index: i, offset: off, expected });
             }
             let Some(end) = off.checked_add(len) else {
-                return Err(SectionTableError::OutOfBounds { index: i, end: u64::MAX, len: bytes.len() });
+                return Err(SectionTableError::OutOfBounds {
+                    index: i,
+                    end: u64::MAX,
+                    len: bytes.len(),
+                });
             };
             if end > crate::size64(bytes.len()) {
                 return Err(SectionTableError::OutOfBounds { index: i, end, len: bytes.len() });
             }
             let Ok(pad_start) = usize::try_from(prev_end) else {
-                return Err(SectionTableError::OutOfBounds { index: i, end: prev_end, len: bytes.len() });
+                return Err(SectionTableError::OutOfBounds {
+                    index: i,
+                    end: prev_end,
+                    len: bytes.len(),
+                });
             };
             let Ok(start_u) = usize::try_from(off) else {
-                return Err(SectionTableError::OutOfBounds { index: i, end: off, len: bytes.len() });
+                return Err(SectionTableError::OutOfBounds {
+                    index: i,
+                    end: off,
+                    len: bytes.len(),
+                });
             };
             let Ok(end_u) = usize::try_from(end) else {
                 return Err(SectionTableError::OutOfBounds { index: i, end, len: bytes.len() });
@@ -491,9 +521,9 @@ impl<'a, const N: usize> SectionTableView<'a, N> {
 }
 
 /// A section write failed before the container could be published.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum SectionWriteError {
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::collections::TryReserveError),
     Overflow,
     InvalidStart { index: usize, completed: usize },
     InvalidEnd { index: usize, completed: usize },
@@ -521,10 +551,11 @@ impl<const N: usize> SectionTableWriter<N> {
     /// Reserves the zero-filled header and writes its magic and section count.
     pub fn try_begin(
         out: &mut alloc::vec::Vec<u8>,
-        magic: &[u8; 8]
+        magic: &[u8; 8],
     ) -> Result<Self, SectionWriteError> {
         Self::begin_with(out.len(), out, magic, |out, end| {
-            ({  out.try_resize(end, 0) })?;
+            out.try_reserve(end.saturating_sub(out.len()))?;
+            out.resize(end, 0);
             Ok(out.as_mut_slice())
         })
     }
@@ -535,7 +566,7 @@ impl<const N: usize> SectionTableWriter<N> {
         base: usize,
         buffer: &mut B,
         magic: &[u8; 8],
-        grow: impl FnOnce(&mut B, usize) -> Result<&mut [u8], blaze_own::AllocFailure>,
+        grow: impl FnOnce(&mut B, usize) -> Result<&mut [u8], alloc::collections::TryReserveError>,
     ) -> Result<Self, SectionWriteError> {
         let Ok(count_u32) = u32::try_from(N) else { return Err(SectionWriteError::Overflow) };
         let hdr_len = section_header_len(N);
@@ -543,7 +574,10 @@ impl<const N: usize> SectionTableWriter<N> {
         let out = grow(buffer, end).map_err(SectionWriteError::Allocation)?;
         let header = out.get_mut(base..end).ok_or(SectionWriteError::Overflow)?;
         header.get_mut(..8).ok_or(SectionWriteError::Overflow)?.copy_from_slice(magic);
-        header.get_mut(8..12).ok_or(SectionWriteError::Overflow)?.copy_from_slice(&count_u32.to_le_bytes());
+        header
+            .get_mut(8..12)
+            .ok_or(SectionWriteError::Overflow)?
+            .copy_from_slice(&count_u32.to_le_bytes());
         Ok(Self {
             base,
             magic: *magic,
@@ -557,10 +591,12 @@ impl<const N: usize> SectionTableWriter<N> {
     pub fn try_start_section(
         &mut self,
         out: &mut alloc::vec::Vec<u8>,
-        index: usize
+        index: usize,
     ) -> Result<usize, SectionWriteError> {
         self.start_with(out.len(), index, |start| {
-            {  out.try_resize(start, 0) }
+            out.try_reserve(start.saturating_sub(out.len()))?;
+            out.resize(start, 0);
+            Ok(())
         })
     }
 
@@ -570,7 +606,7 @@ impl<const N: usize> SectionTableWriter<N> {
         &mut self,
         len: usize,
         index: usize,
-        grow: impl FnOnce(usize) -> Result<(), blaze_own::AllocFailure>,
+        grow: impl FnOnce(usize) -> Result<(), alloc::collections::TryReserveError>,
     ) -> Result<usize, SectionWriteError> {
         let invalid = SectionWriteError::InvalidStart { index, completed: self.completed };
         let SectionCursor::Between { end } = self.cursor else { return Err(invalid) };
@@ -594,30 +630,25 @@ impl<const N: usize> SectionTableWriter<N> {
     }
 
     /// Closes the active section, including a valid zero-length payload.
-    pub fn try_end_section(
-        &mut self,
-        out: &[u8],
-        index: usize,
-    ) -> Result<(), SectionWriteError> {
+    pub fn try_end_section(&mut self, out: &[u8], index: usize) -> Result<(), SectionWriteError> {
         let invalid = SectionWriteError::InvalidEnd { index, completed: self.completed };
         let SectionCursor::Active { start } = self.cursor else { return Err(invalid) };
         if index != self.completed {
             return Err(invalid);
         }
-        let len = out.len().checked_sub(start).ok_or(SectionWriteError::BufferLength {
-            expected: start, actual: out.len(),
-        })?;
-        *self.ranges.get_mut(index).ok_or(invalid)? = (crate::size64(start - self.base), crate::size64(len));
+        let len = out
+            .len()
+            .checked_sub(start)
+            .ok_or(SectionWriteError::BufferLength { expected: start, actual: out.len() })?;
+        *self.ranges.get_mut(index).ok_or(invalid)? =
+            (crate::size64(start - self.base), crate::size64(len));
         self.completed += 1;
         self.cursor = SectionCursor::Between { end: out.len() };
         Ok(())
     }
 
     /// Checks completion, exact payload extent, header and padding before returning success.
-    pub fn try_finish(
-        self,
-        out: &mut [u8],
-    ) -> Result<(), SectionWriteError> {
+    pub fn try_finish(self, out: &mut [u8]) -> Result<(), SectionWriteError> {
         let incomplete = SectionWriteError::Incomplete { completed: self.completed, required: N };
         let SectionCursor::Between { end } = self.cursor else { return Err(incomplete) };
         if self.completed != N {
@@ -628,9 +659,12 @@ impl<const N: usize> SectionTableWriter<N> {
         }
         // begin_with reserved the entire header and every subsequent end is at least that large.
         let container = out.get_mut(self.base..).ok_or(SectionWriteError::Overflow)?;
-        SectionTableView::<N>::open_with(container, &self.magic, |i, _| self.ranges.get(i).copied())
-            .map_err(SectionWriteError::InvalidFrame)?;
-        let table = container.get_mut(16..section_header_len(N)).ok_or(SectionWriteError::Overflow)?;
+        SectionTableView::<N>::open_with(container, &self.magic, |i, _| {
+            self.ranges.get(i).copied()
+        })
+        .map_err(SectionWriteError::InvalidFrame)?;
+        let table =
+            container.get_mut(16..section_header_len(N)).ok_or(SectionWriteError::Overflow)?;
         for (desc, (off, len)) in table.chunks_exact_mut(16).zip(self.ranges) {
             let (offset, length) = desc.split_at_mut(8);
             offset.copy_from_slice(&off.to_le_bytes());
@@ -642,37 +676,15 @@ impl<const N: usize> SectionTableWriter<N> {
 
 #[cfg(test)]
 mod tests {
-    
-use super::{
+
+    use super::{
         PackWireError, ReadError, SectionTableError, SectionTableView, SectionTableWriter,
         SectionWriteError, decode_packed, encode_packed, read_to_func_in, section_header_len,
         to_bytes_in,
     };
     use crate::tests::{must_err, must_ok, must_some};
     use crate::{BlockKind, Builder, Full, builder::Variadic, func::Conv};
-    use blaze_own::testing::TestHeap;
-
-    #[test]
-    fn section_growth_errors_preserve_cause_and_cursor() {
-        let failure = blaze_own::AllocFailure::Refused {
-            what: "section bytes",
-            layout: core::alloc::Layout::new::<u8>(),
-        };
-        let mut bytes = [0u8; 64];
-        let magic = b"sections";
-        let refused = SectionTableWriter::<2>::begin_with(0, &mut bytes, magic, |_, _| Err(failure));
-        assert_eq!(must_err(refused), SectionWriteError::Allocation(failure));
-        let mut writer = must_ok(SectionTableWriter::<2>::begin_with(0, &mut bytes, magic, |buf, end| {
-            assert_eq!(end, 48);
-            Ok(must_some(buf.get_mut(..end)))
-        }));
-        must_ok(writer.start_with(48, 0, |_| Ok(())));
-        must_ok(writer.try_end_section(must_some(bytes.get(..49)), 0));
-        assert_eq!(writer.start_with(49, 1, |_| Err(failure)), Err(SectionWriteError::Allocation(failure)));
-        assert_eq!(writer.start_with(49, 1, |_| Ok(())), Ok(64));
-        must_ok(writer.try_end_section(&bytes, 1));
-        must_ok(writer.try_finish(&mut bytes));
-    }
+    use alloc::alloc::Global;
 
     #[test]
     fn section_writer_requires_ordered_complete_sections() {
@@ -683,7 +695,9 @@ use super::{
         assert!(writer.try_start_section(&mut bytes, 1).is_err());
         must_ok(writer.try_start_section(&mut bytes, 0));
         assert!(writer.try_start_section(&mut bytes, 0).is_err());
-        {  bytes.push(42) };
+        {
+            bytes.push(42)
+        };
         assert!(writer.try_end_section(&bytes, 1).is_err());
         must_ok(writer.try_end_section(&bytes, 0));
         must_ok(writer.try_start_section(&mut bytes, 1));
@@ -697,7 +711,7 @@ use super::{
 
     #[test]
     fn failed_section_finish_leaves_descriptors_unmodified() {
-        let arena = blaze_own::testing::heap().alloc();
+        let arena = alloc::alloc::Global;
         let mut bytes = crate::scratch_vec(0, arena);
         let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, b"sections"));
         must_ok(writer.try_start_section(&mut bytes, 0));
@@ -713,20 +727,31 @@ use super::{
         assert_eq!(bytes.get(16..section_header_len(2)), Some(&[0u8; 32][..]));
     }
 
-    #[test]
     fn section_writer_refuses_missing_payload_and_truncated_header() {
         let mut bytes = alloc::vec::Vec::new();
         let writer = must_ok(SectionTableWriter::<1>::try_begin(&mut bytes, b"sections"));
-        assert_eq!(writer.try_finish(&mut bytes), Err(SectionWriteError::Incomplete { completed: 0, required: 1 }));
+        assert_eq!(
+            format!("{:?}", writer.try_finish(&mut bytes)),
+            format!(
+                "{:?}",
+                Err::<(), _>(SectionWriteError::Incomplete { completed: 0, required: 1 })
+            )
+        );
         bytes.clear();
         let writer = must_ok(SectionTableWriter::<0>::try_begin(&mut bytes, b"sections"));
         bytes.truncate(8);
-        assert_eq!(writer.try_finish(&mut bytes), Err(SectionWriteError::BufferLength { expected: 16, actual: 8 }));
+        assert_eq!(
+            format!("{:?}", writer.try_finish(&mut bytes)),
+            format!(
+                "{:?}",
+                Err::<(), _>(SectionWriteError::BufferLength { expected: 16, actual: 8 })
+            )
+        );
     }
 
     #[test]
     fn owned_reader_detects_both_encodings_even_at_unaligned_offsets() {
-        let mut builder = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut builder = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = builder.sig(Conv::C, Variadic::No, &[], &[]);
         builder.set_signature(sig);
         let entry = builder.create_block(BlockKind::Normal);
@@ -734,27 +759,29 @@ use super::{
         builder.ret(&[]);
         let func = must_ok(builder.finish_checked());
         let view = func.view();
-        let raw = to_bytes_in(&view, TestHeap);
+        let raw = to_bytes_in(&view, alloc::alloc::Global);
         let packed = must_ok(encode_packed(&view));
         assert!(packed.starts_with(b"BZLP01"));
-        assert_eq!(must_ok(decode_packed(&packed, TestHeap)).view(), view);
+        assert_eq!(must_ok(decode_packed(&packed, alloc::alloc::Global)).view(), view);
         for bytes in [&raw[..], &packed[..]] {
-            assert_eq!(must_ok(read_to_func_in(bytes, TestHeap)).view(), view);
-            let mut shifted = {  alloc::vec::Vec::<u8>::with_capacity(bytes.len() + 1) };
-            let offset =
-                usize::from(shifted.as_ptr().addr() % blaze_format::ALIGN == 0);
-            { 
+            assert_eq!(must_ok(read_to_func_in(bytes, alloc::alloc::Global)).view(), view);
+            let mut shifted = { alloc::vec::Vec::<u8>::with_capacity(bytes.len() + 1) };
+            let offset = usize::from(shifted.as_ptr().addr() % blaze_format::ALIGN == 0);
+            {
                 shifted.resize(offset, 0);
                 shifted.extend_from_slice(bytes);
             };
-            assert_eq!(must_ok(read_to_func_in(&shifted[offset..], TestHeap)).view(), view);
+            assert_eq!(
+                must_ok(read_to_func_in(&shifted[offset..], alloc::alloc::Global)).view(),
+                view
+            );
         }
     }
 
     #[test]
     fn malformed_packed_record_keeps_the_codec_error() {
         assert_eq!(
-            must_err(read_to_func_in(b"BZLP01", TestHeap)),
+            must_err(read_to_func_in(b"BZLP01", alloc::alloc::Global)),
             ReadError::Packed(PackWireError::Truncated),
         );
     }

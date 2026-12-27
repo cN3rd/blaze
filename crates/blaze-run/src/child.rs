@@ -40,10 +40,11 @@ use core::fmt;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
 
 use crate::guarded::{GuardedString, GuardedVec};
-use crate::oscall::{Allowed, Asked, Class, MAX_READS_PER_TEST, Observe, Op, classify, first_reason};
+use crate::oscall::{
+    Allowed, Asked, Class, MAX_READS_PER_TEST, Observe, Op, classify, first_reason,
+};
 use crate::plan::NotKept;
 use crate::postings::{FnName, ReadName};
 use crate::result::{Place, Refusal, capped};
@@ -72,11 +73,20 @@ pub enum Step<'c> {
     OwnGroup,
     Signals,
     Descriptors,
-    TempFolder { path: &'c str },
-    Environment { vars: &'c [(&'c str, &'c str)], temp: &'c str },
+    TempFolder {
+        path: &'c str,
+    },
+    Environment {
+        vars: &'c [(&'c str, &'c str)],
+        temp: &'c str,
+    },
     /// Start the launcher's control thread (only when the spec names a socket).
-    Control { socket: &'c str },
-    Call { row: u32 },
+    Control {
+        socket: &'c str,
+    },
+    Call {
+        row: u32,
+    },
 }
 
 impl Step<'_> {
@@ -123,10 +133,17 @@ impl fmt::Display for ChildError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             ChildError::NotCanonical { path } => {
-                write!(f, "{path}: a test's temporary folder must be absolute without `.`, `..` or `//`")
+                write!(
+                    f,
+                    "{path}: a test's temporary folder must be absolute without `.`, `..` or `//`"
+                )
             }
-            ChildError::EnvOrder { at } => write!(f, "a test's environment is not sorted by name, each once, at {at}"),
-            ChildError::EnvTemp => f.write_str("a test's environment names TMPDIR, which names the test's own folder"),
+            ChildError::EnvOrder { at } => {
+                write!(f, "a test's environment is not sorted by name, each once, at {at}")
+            }
+            ChildError::EnvTemp => {
+                f.write_str("a test's environment names TMPDIR, which names the test's own folder")
+            }
             ChildError::Reported => f.write_str("a test child reports once"),
         }
     }
@@ -137,7 +154,8 @@ impl core::error::Error for ChildError<'_> {}
 /// A temporary path checked to be absolute and canonical.
 pub fn checked(path: &str) -> Result<&str, ChildError<'_>> {
     let Some(rest) = path.strip_prefix('/') else { return Err(ChildError::NotCanonical { path }) };
-    if rest.is_empty() || rest.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+    if rest.is_empty() || rest.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+    {
         return Err(ChildError::NotCanonical { path });
     }
     Ok(path)
@@ -176,20 +194,19 @@ enum At {
 }
 
 /// One forked child's machine.
-pub struct Child<'s, 'a> {
+pub struct Child<'s> {
     spec: Spec<'s>,
     at: At,
-    reads: Set<ReadName, FixedState, Alloc<'a>>,
+    reads: Set<ReadName, FixedState>,
     keep: Result<(), NotKept>,
     refused: Option<(Refusal, GuardedString)>,
-    alloc: Alloc<'a>,
 }
 
-impl<'s, 'a> Child<'s, 'a> {
+impl<'s> Child<'s> {
     /// The child of `spec`, its temporary path and environment checked: called in the zygote
     /// BEFORE the fork, so a refused spec fails before any process is made, and the child
     /// allocates nothing before its test runs.
-    pub fn new(spec: Spec<'s>, alloc: Alloc<'a>) -> Result<Child<'s, 'a>, ChildError<'s>> {
+    pub fn new(spec: Spec<'s>) -> Result<Child<'s>, ChildError<'s>> {
         checked(spec.temp)?;
         for (at, (a, b)) in spec.env.iter().zip(spec.env.iter().skip(1)).enumerate() {
             if a.0 >= b.0 {
@@ -202,10 +219,9 @@ impl<'s, 'a> Child<'s, 'a> {
         Ok(Child {
             spec,
             at: At::Step(0),
-            reads: Set::with_hasher_in(FixedState::default(), alloc),
+            reads: Set::with_hasher(FixedState::default()),
             keep: Ok(()),
             refused: None,
-            alloc,
         })
     }
 
@@ -251,7 +267,6 @@ impl<'s, 'a> Child<'s, 'a> {
         &mut self,
         ending: Ending<'_>,
         entered: &mut [FnName],
-        alloc: Alloc<'b>,
     ) -> Result<GuardedVec<u8>, ReportError<'s>> {
         if matches!(self.at, At::Reported) {
             return Err(ReportError::Child(ChildError::Reported));
@@ -264,15 +279,19 @@ impl<'s, 'a> Child<'s, 'a> {
         while let Some(&name) = entered.get(at) {
             if previous != Some(name) {
                 let len = entered.len();
-                let dst = entered.get_mut(unique).ok_or(ReportError::Wire(WireError::Buffer { len, least: unique + 1 }))?;
+                let dst = entered
+                    .get_mut(unique)
+                    .ok_or(ReportError::Wire(WireError::Buffer { len, least: unique + 1 }))?;
                 *dst = name;
                 previous = Some(name);
                 unique += 1;
             }
             at += 1;
         }
-        let entered = entered.get(..unique).ok_or(ReportError::Wire(WireError::Buffer { len: entered.len(), least: unique }))?;
-        let mut reads = GuardedVec::new_in(alloc);
+        let entered = entered
+            .get(..unique)
+            .ok_or(ReportError::Wire(WireError::Buffer { len: entered.len(), least: unique }))?;
+        let mut reads = GuardedVec::new();
         reads.try_reserve(self.reads.len()).map_err(|_| {
             ReportError::Wire(WireError::Buffer {
                 len: 0,
@@ -282,13 +301,22 @@ impl<'s, 'a> Child<'s, 'a> {
         reads.extend(self.reads.iter().copied());
         reads.sort_unstable();
         let outcome = match (&self.refused, ending) {
-            (Some((refusal, what)), _) => Outcome::Refused { refusal: *refusal, what: capped(what.as_str()) },
+            (Some((refusal, what)), _) => {
+                Outcome::Refused { refusal: *refusal, what: capped(what.as_str()) }
+            }
             (None, Ending::Returned) => Outcome::Returned,
-            (None, Ending::Panicked { message, at }) => Outcome::Panicked { message: capped(message), at },
+            (None, Ending::Panicked { message, at }) => {
+                Outcome::Panicked { message: capped(message), at }
+            }
         };
-        let report =
-            Report { row: self.spec.row, outcome, keep: self.keep, entered, reads: reads.as_slice() };
-        wire::encode(&report, alloc).map_err(ReportError::Wire)
+        let report = Report {
+            row: self.spec.row,
+            outcome,
+            keep: self.keep,
+            entered,
+            reads: reads.as_slice(),
+        };
+        wire::encode(&report).map_err(ReportError::Wire)
     }
 }
 
@@ -310,7 +338,7 @@ impl fmt::Display for ReportError<'_> {
 
 impl core::error::Error for ReportError<'_> {}
 
-impl<'a> Observe for Child<'_, 'a> {
+impl Observe for Child<'_> {
     fn saw(&mut self, op: Op<'_>) -> Allowed {
         let why = match classify(&op) {
             Class::Ask(asked) => {
@@ -329,7 +357,7 @@ impl<'a> Observe for Child<'_, 'a> {
             Class::Refused { refusal, what } => {
                 // The first refusal names the run; the test is ending.
                 if self.refused.is_none() {
-                    let text = GuardedString::from_str_in(capped(what), self.alloc);
+                    let text = GuardedString::from_str(capped(what));
                     self.refused = Some((refusal, text));
                 }
                 return Allowed::Stop;

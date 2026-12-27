@@ -30,12 +30,14 @@
 //! builder refuses too: a caught unwind goes on in ordinary code, which nothing here has
 //! been shown to split right).
 
-use blaze_own::Alloc;
-use blaze_own::cap;
-use crate::{guard_vec, GuardedVec};
+use crate::{GuardedVec, guard_vec};
+use alloc::alloc::Global;
 use core::alloc::Allocator;
 
-use super::{CoroutineError, DIRECT, Emit, PANICKED, Plant, REMADE, Shape, Split, try_filled, split_planted_with};
+use super::{
+    CoroutineError, DIRECT, Emit, PANICKED, Plant, REMADE, Shape, Split, split_planted_with,
+    try_filled,
+};
 use crate::{Block, Op, Ty, View, func::BlockKind, func::NONE};
 
 /// The two finished tags `poll` may go to a block of [`Panics`] on, by rising tag.
@@ -75,12 +77,12 @@ impl Panics {
 }
 
 /// What [`super::read`] learns of a body's unwind edges.
-pub(super) struct Unwinds<'s> {
+pub(super) struct Unwinds {
     /// The landing blocks of the body's `invoke`s, rising, each once: the cleanup paths'
     /// entries.
-    pub(super) landings: GuardedVec<'s, u32>,
+    pub(super) landings: GuardedVec<u32>,
     /// Per block: the `invoke` whose normal block it is, [`NONE`] for another.
-    pub(super) invoked: GuardedVec<'s, u32>,
+    pub(super) invoked: GuardedVec<u32>,
 }
 
 /// Reads the body's `invoke`s: their landing blocks, and per normal block its `invoke`. An
@@ -89,10 +91,10 @@ pub(super) struct Unwinds<'s> {
 pub(super) fn unwinds<'s>(
     view: &View<'_>,
     defined_in: &mut [u32],
-    alloc: Alloc<'s>,
-) -> Result<Unwinds<'s>, CoroutineError> {
+    alloc: alloc::alloc::Global,
+) -> Result<Unwinds, CoroutineError> {
     let blocks = view.blocks();
-    let mut landings = guard_vec(cap::Vec::new(), alloc);
+    let mut landings = guard_vec(alloc::vec::Vec::new(), alloc);
     let mut invoked = try_filled(blocks, NONE, alloc)?;
     for b in 0..blocks {
         let at = view.terminator(Block(super::index_word(b)?));
@@ -113,7 +115,7 @@ pub(super) fn unwinds<'s>(
         }
         *defined_in.get_mut(at).ok_or(CoroutineError::TooLarge)? = normal.0;
         *invoked.get_mut(normal.index()).ok_or(CoroutineError::TooLarge)? = super::index_word(at)?;
-        landings.try_push(unwind.0).map_err(|e| CoroutineError::Allocation(e.why))?;
+        landings.try_push(unwind.0).map_err(|e| CoroutineError::Allocation(e))?;
     }
     landings.sort_unstable();
     landings.dedup();
@@ -134,7 +136,9 @@ pub(super) fn check_panics(view: &View<'_>, panics: Panics) -> Result<(), Corout
 pub(super) fn poll_roots(panics: Panics) -> ([u32; 3], usize) {
     let mut roots = [0u32; 3];
     let mut n = 1;
-    for (slot, block) in roots.iter_mut().skip(1).zip([panics.returned, panics.panicked].into_iter().flatten()) {
+    for (slot, block) in
+        roots.iter_mut().skip(1).zip([panics.returned, panics.panicked].into_iter().flatten())
+    {
         *slot = block.0;
         n += 1;
     }
@@ -142,17 +146,24 @@ pub(super) fn poll_roots(panics: Panics) -> ([u32; 3], usize) {
 }
 
 /// Refuses a suspend in a cleanup block (`cleanup` per block).
-pub(super) fn no_suspend_in_cleanup(view: &View<'_>, cleanup: &[bool]) -> Result<(), CoroutineError> {
+pub(super) fn no_suspend_in_cleanup(
+    view: &View<'_>,
+    cleanup: &[bool],
+) -> Result<(), CoroutineError> {
     for (b, _) in cleanup.iter().enumerate().filter(|it| *it.1) {
         let at = view.terminator(Block(super::index_word(b)?));
         if view.op(at) == Op::Suspend {
-            return Err(CoroutineError::Refused { inst: super::index_word(at)?, op: Op::Suspend, why: "a suspension in a cleanup path" });
+            return Err(CoroutineError::Refused {
+                inst: super::index_word(at)?,
+                op: Op::Suspend,
+                why: "a suspension in a cleanup path",
+            });
         }
     }
     Ok(())
 }
 
-impl<A: Allocator> Emit<'_, '_, '_, A> {
+impl<A: Allocator> Emit<'_, '_, A> {
     /// Stores the body's `invoke` value `invoke` to its field, if it has one, at the head of
     /// the invoke's normal block (the current one). The stored word names the body's value
     /// and is fixed up once every block is copied: the normal block may come before the
@@ -167,13 +178,14 @@ impl<A: Allocator> Emit<'_, '_, '_, A> {
         if Ty(*view.tys.get(invoke).ok_or(CoroutineError::TooLarge)?) == Ty::I1 {
             // `zext`'s one operand is its `data` word.
             let byte = self.push(Op::Zext, Ty::I8, &[super::index_word(invoke)?], loc)?;
-            self.fixups.try_push((byte, true)).map_err(|e| CoroutineError::Allocation(e.why))?;
+            self.fixups.try_push((byte, true)).map_err(|e| CoroutineError::Allocation(e))?;
             let _ = self.push(Op::Store, Ty::NONE, &[byte, state, home], loc)?;
         } else {
             // `store`'s first operand is the first word it puts in `extra`.
             let first = super::index_word(self.func.extra.len())?;
-            let _ = self.push(Op::Store, Ty::NONE, &[super::index_word(invoke)?, state, home], loc)?;
-            self.fixups.try_push((first, false)).map_err(|e| CoroutineError::Allocation(e.why))?;
+            let _ =
+                self.push(Op::Store, Ty::NONE, &[super::index_word(invoke)?, state, home], loc)?;
+            self.fixups.try_push((first, false)).map_err(|e| CoroutineError::Allocation(e))?;
         }
         Ok(())
     }

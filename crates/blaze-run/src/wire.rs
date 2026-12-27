@@ -35,14 +35,13 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::blaze_int::idx;
-
 use crate::guarded::GuardedVec;
 use crate::head::{le32, word};
 use crate::plan::NotKept;
 use crate::postings::{FnName, ReadName};
-use crate::result::{Place, Refusal, TEXT_CAP, not_kept_number, not_kept_of, refusal_number, refusal_of};
+use crate::result::{
+    Place, Refusal, TEXT_CAP, not_kept_number, not_kept_of, refusal_number, refusal_of,
+};
 
 pub const MAGIC: [u8; 4] = *b"BZTE";
 pub const VERSION: u32 = 1;
@@ -77,9 +76,15 @@ const REFUSED: u8 = 2;
 pub enum Outcome<'r> {
     Returned,
     /// Its panic, with the message (cut to [`TEXT_CAP`] by `result::capped`) and where.
-    Panicked { message: &'r str, at: Option<Place> },
+    Panicked {
+        message: &'r str,
+        at: Option<Place>,
+    },
     /// A launcher wrapper refused an operation the sandbox does not allow, and stopped the test.
-    Refused { refusal: Refusal, what: &'r str },
+    Refused {
+        refusal: Refusal,
+        what: &'r str,
+    },
 }
 
 /// A child's report, to encode: the outcome and the asks (the functions it entered, the
@@ -194,19 +199,40 @@ pub enum WireError {
 impl fmt::Display for WireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            WireError::Short { len, least } => write!(f, "a test report of {len} bytes; its form needs at least {least}"),
-            WireError::NotThis => f.write_str("not a test report: the magic is not `BZTE`"),
-            WireError::Version { found } => write!(f, "a test report of version {found}; this parent reads {VERSION}"),
-            WireError::Tag { at, byte } => write!(f, "a test report's tag {byte} at offset {at} is not one of the form's"),
-            WireError::NotZero { at } => write!(f, "a test report's byte at offset {at} must be zero"),
-            WireError::TooLong { what, len, cap } => write!(f, "a test report's {what} is {len}, over its cap {cap}"),
-            WireError::Length { want, len } => write!(f, "a test report of {len} bytes; its lengths say {want}"),
-            WireError::Digest => f.write_str("a test report's digest does not match its bytes: it was torn or changed"),
-            WireError::Order { what, at } => {
-                write!(f, "a test report's {what} at index {at} is not after the one before it (sorted, each once)")
+            WireError::Short { len, least } => {
+                write!(f, "a test report of {len} bytes; its form needs at least {least}")
             }
-            WireError::NotUtf8 { at } => write!(f, "a test report's text at offset {at} is not UTF-8"),
-            WireError::Buffer { len, least } => write!(f, "a buffer of {len} bytes for a message of {least}"),
+            WireError::NotThis => f.write_str("not a test report: the magic is not `BZTE`"),
+            WireError::Version { found } => {
+                write!(f, "a test report of version {found}; this parent reads {VERSION}")
+            }
+            WireError::Tag { at, byte } => {
+                write!(f, "a test report's tag {byte} at offset {at} is not one of the form's")
+            }
+            WireError::NotZero { at } => {
+                write!(f, "a test report's byte at offset {at} must be zero")
+            }
+            WireError::TooLong { what, len, cap } => {
+                write!(f, "a test report's {what} is {len}, over its cap {cap}")
+            }
+            WireError::Length { want, len } => {
+                write!(f, "a test report of {len} bytes; its lengths say {want}")
+            }
+            WireError::Digest => f.write_str(
+                "a test report's digest does not match its bytes: it was torn or changed",
+            ),
+            WireError::Order { what, at } => {
+                write!(
+                    f,
+                    "a test report's {what} at index {at} is not after the one before it (sorted, each once)"
+                )
+            }
+            WireError::NotUtf8 { at } => {
+                write!(f, "a test report's text at offset {at} is not UTF-8")
+            }
+            WireError::Buffer { len, least } => {
+                write!(f, "a buffer of {len} bytes for a message of {least}")
+            }
         }
     }
 }
@@ -243,9 +269,9 @@ fn sorted<T: Ord>(items: &[T], what: &'static str) -> Result<(), WireError> {
     }
 }
 
-/// The report's bytes, in `alloc`. Refuses a list or a text over its cap and a list not sorted
+/// The report's bytes. Refuses a list or a text over its cap and a list not sorted
 /// or with a name twice (the child sorts them first: `child::Asks`).
-pub fn encode<'b>(report: &Report<'_>, alloc: Alloc<'b>) -> Result<GuardedVec<u8>, WireError> {
+pub fn encode<'b>(report: &Report<'_>) -> Result<GuardedVec<u8>, WireError> {
     let (outcome, place, refusal, text) = match report.outcome {
         Outcome::Returned => (RETURNED, None, 0, ""),
         Outcome::Panicked { message, at } => (PANICKED, at, 0, message),
@@ -258,8 +284,9 @@ pub fn encode<'b>(report: &Report<'_>, alloc: Alloc<'b>) -> Result<GuardedVec<u8
     sorted(report.reads, "outside read")?;
     let body_len = ENDED_FIXED + NAME * (report.entered.len() + report.reads.len()) + text.len();
     let first = head(KIND_ENDED, report.row, wire_len("body", body_len, ENDED_BODY_CAP)?);
-    let mut body = GuardedVec::new_in(alloc);
-    body.try_reserve(HEADER + body_len).map_err(|_| WireError::Buffer { len: 0, least: HEADER + body_len })?;
+    let mut body = GuardedVec::new();
+    body.try_reserve(HEADER + body_len)
+        .map_err(|_| WireError::Buffer { len: 0, least: HEADER + body_len })?;
     // The header first, its digest filled in once the body is written.
     body.extend_from_slice(&first);
     body.extend_from_slice(&[0; 32]);
@@ -394,7 +421,9 @@ pub(crate) fn open_with(bytes: &[u8], check_digest: bool) -> Result<Message<'_>,
 
 fn open_ended(row: u32, body: &[u8]) -> Result<TestEnded<'_>, WireError> {
     let len = body.len();
-    let (body, payload) = body.split_first_chunk::<ENDED_FIXED>().ok_or(WireError::Short { len, least: ENDED_FIXED })?;
+    let (body, payload) = body
+        .split_first_chunk::<ENDED_FIXED>()
+        .ok_or(WireError::Short { len, least: ENDED_FIXED })?;
     let at = |offset: usize| HEADER + offset;
     let text_len = (le32(body, 4) as usize);
     let entered = (le32(body, 8) as usize);
@@ -430,7 +459,8 @@ fn open_ended(row: u32, body: &[u8]) -> Result<TestEnded<'_>, WireError> {
     let (read_bytes, text_bytes) = rest.split_at_checked(NAME * reads).ok_or(mismatch)?;
     in_order(entered_bytes, "entered function")?;
     in_order(read_bytes, "outside read")?;
-    let text = core::str::from_utf8(text_bytes).map_err(|error| WireError::NotUtf8 { at: at(names_end + error.valid_up_to()) })?;
+    let text = core::str::from_utf8(text_bytes)
+        .map_err(|error| WireError::NotUtf8 { at: at(names_end + error.valid_up_to()) })?;
     let outcome = match outcome_tag {
         RETURNED if text_len == 0 && refusal_tag == 0 => Outcome::Returned,
         RETURNED if refusal_tag != 0 => return Err(WireError::NotZero { at: at(2) }),
@@ -453,7 +483,9 @@ fn in_order(names: &[u8], what: &'static str) -> Result<(), WireError> {
 
 fn open_stacks(row: u32, body: &[u8]) -> Result<Stacks<'_>, WireError> {
     let len = body.len();
-    let (body, frames) = body.split_first_chunk::<STACKS_FIXED>().ok_or(WireError::Short { len, least: STACKS_FIXED })?;
+    let (body, frames) = body
+        .split_first_chunk::<STACKS_FIXED>()
+        .ok_or(WireError::Short { len, least: STACKS_FIXED })?;
     let count = (le32(body, 0) as usize);
     if count > FRAMES_CAP {
         return Err(WireError::TooLong { what: "frame count", len: count, cap: FRAMES_CAP });

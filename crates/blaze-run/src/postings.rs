@@ -14,11 +14,9 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
-
+use crate::TestId;
 use crate::guarded::GuardedVec;
 use crate::head::le32;
-use crate::{TestId};
 
 /// A function instance by its stable name: its item and type arguments, never its code. An edit
 /// of the body leaves the name and moves the code identity it is answered by. Becomes the front
@@ -83,15 +81,28 @@ pub enum PostingsError {
 impl fmt::Display for PostingsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            PostingsError::NotThisRecord => write!(f, "not a postings record (magic `BZPS`, version {VERSION})"),
+            PostingsError::NotThisRecord => {
+                write!(f, "not a postings record (magic `BZPS`, version {VERSION})")
+            }
             PostingsError::Length { rows, len } => {
-                write!(f, "postings record of {len} bytes, but its header counts {rows} rows of {ROW} bytes after {HEADER}")
+                write!(
+                    f,
+                    "postings record of {len} bytes, but its header counts {rows} rows of {ROW} bytes after {HEADER}"
+                )
             }
-            PostingsError::Tag { row } => write!(f, "postings row {row}: an unknown ask tag or padding that is not zero"),
+            PostingsError::Tag { row } => {
+                write!(f, "postings row {row}: an unknown ask tag or padding that is not zero")
+            }
             PostingsError::Order { row } => {
-                write!(f, "postings row {row} is not after row {}: rows are sorted and each once (rule 25)", row.saturating_sub(1))
+                write!(
+                    f,
+                    "postings row {row} is not after row {}: rows are sorted and each once (rule 25)",
+                    row.saturating_sub(1)
+                )
             }
-            PostingsError::TooMany { rows } => write!(f, "postings record too large to encode ({rows} rows)"),
+            PostingsError::TooMany { rows } => {
+                write!(f, "postings record too large to encode ({rows} rows)")
+            }
         }
     }
 }
@@ -99,22 +110,26 @@ impl fmt::Display for PostingsError {
 impl core::error::Error for PostingsError {}
 
 /// The record's bytes for `pairs`, in any order and with repeats: sorted and each once, so equal
-/// sets give equal bytes. The buffer is in `alloc`.
-pub fn encode<'b>(pairs: &[(Ask, TestId)], alloc: Alloc<'b>) -> Result<GuardedVec<u8>, PostingsError> {
+/// sets give equal bytes.
+pub fn encode<'b>(pairs: &[(Ask, TestId)]) -> Result<GuardedVec<u8>, PostingsError> {
     let mut scratch;
     let rows = if pairs.iter().zip(pairs.iter().skip(1)).all(|(a, b)| a < b) {
         pairs
     } else {
-        scratch = GuardedVec::from_slice(pairs, alloc);
+        scratch = GuardedVec::from_slice(pairs);
         scratch.sort_unstable();
         scratch.dedup();
         scratch.as_slice()
     };
-    let count = u32::try_from(rows.len()).map_err(|_| PostingsError::TooMany { rows: rows.len() })?;
-    let len = rows.len().checked_mul(ROW).and_then(|n| n.checked_add(HEADER))
+    let count =
+        u32::try_from(rows.len()).map_err(|_| PostingsError::TooMany { rows: rows.len() })?;
+    let len = rows
+        .len()
+        .checked_mul(ROW)
+        .and_then(|n| n.checked_add(HEADER))
         .filter(|&n| isize::try_from(n).is_ok())
         .ok_or(PostingsError::TooMany { rows: rows.len() })?;
-    let mut out = { GuardedVec::with_capacity(len, alloc) };
+    let mut out = { GuardedVec::with_capacity(len) };
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&count.to_le_bytes());
@@ -141,7 +156,8 @@ impl<'r> Postings<'r> {
     /// Checks the header, the length, every row's tag and padding, and that the rows are sorted
     /// and each once. Nothing is checked again on a lookup.
     pub fn open(bytes: &'r [u8]) -> Result<Postings<'r>, PostingsError> {
-        let (header, body) = bytes.split_first_chunk::<HEADER>().ok_or(PostingsError::NotThisRecord)?;
+        let (header, body) =
+            bytes.split_first_chunk::<HEADER>().ok_or(PostingsError::NotThisRecord)?;
         if !header.starts_with(&MAGIC) || le32(header, 4) != VERSION {
             return Err(PostingsError::NotThisRecord);
         }
@@ -193,8 +209,14 @@ impl<'r> Postings<'r> {
 impl fmt::Display for Ask {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Ask::Fn(FnName(name)) => write!(f, "function {}", const_hex::display(name.first_chunk::<8>().ok_or(fmt::Error)?)),
-            Ask::Read(ReadName(name)) => write!(f, "read {}", const_hex::display(name.first_chunk::<8>().ok_or(fmt::Error)?)),
+            Ask::Fn(FnName(name)) => write!(
+                f,
+                "function {}",
+                const_hex::display(name.first_chunk::<8>().ok_or(fmt::Error)?)
+            ),
+            Ask::Read(ReadName(name)) => {
+                write!(f, "read {}", const_hex::display(name.first_chunk::<8>().ok_or(fmt::Error)?))
+            }
         }
     }
 }

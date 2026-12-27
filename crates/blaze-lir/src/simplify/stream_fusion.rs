@@ -25,16 +25,14 @@
 
 use core::alloc::Allocator;
 
-
 use super::{
-    SimplifyError,
+    SimplifyError, at,
     dce::{
         EmitVal, Item, NONE, ValFixup, apply_val_fixups, coalesce_cfg, copy_remapped_with_fixups,
-        dead, each, for_each_operand_use, for_each_use, push_emit_val,
-        push_inst_at, push_unary_emit,
+        dead, each, for_each_operand_use, for_each_use, push_emit_val, push_inst_at,
+        push_unary_emit,
     },
-    propagate,
-    at, set_at, to_idx, to_u32,
+    propagate, set_at, to_idx, to_u32,
 };
 use crate::{
     Block, BlockKind, Flags, Func, IntCond, Op, Ty, View,
@@ -113,11 +111,7 @@ fn match_bool_tag(view: &View<'_>, tag_inst: u32) -> Option<(u32, u128, u128)> {
     }
     if view.op(ti) == Op::Zext {
         let src = at(view.data, ti);
-        if Ty(at(view.tys, to_idx(src))) == Ty::I1 {
-            Some((src, 1, 0))
-        } else {
-            None
-        }
+        if Ty(at(view.tys, to_idx(src))) == Ty::I1 { Some((src, 1, 0)) } else { None }
     } else if view.op(ti) == Op::Select {
         let start = to_idx(at(view.data, ti));
         let cond = *view.extra.get(start)?;
@@ -149,8 +143,7 @@ fn match_bool_not(view: &View<'_>, val: u32) -> Option<u32> {
         let b = *view.extra.get(start.checked_add(1)?)?;
         if const_int(view, to_idx(b)) == Some(1) && Ty(at(view.tys, to_idx(a))) == Ty::I1 {
             Some(a)
-        } else if const_int(view, to_idx(a)) == Some(1) && Ty(at(view.tys, to_idx(b))) == Ty::I1
-        {
+        } else if const_int(view, to_idx(a)) == Some(1) && Ty(at(view.tys, to_idx(b))) == Ty::I1 {
             Some(b)
         } else {
             None
@@ -243,7 +236,9 @@ enum TagRewrite {
         f_argc: usize,
     },
     /// Replace `Br(Xor(inner, 1) | Not(inner), then, else)` with `Br(inner, else, then)`.
-    FlipBr { inner: u32 },
+    FlipBr {
+        inner: u32,
+    },
 }
 
 fn push_zero_const<A: Allocator>(func: &mut Func<A>, ty: Ty, loc: u32) -> u32 {
@@ -251,7 +246,11 @@ fn push_zero_const<A: Allocator>(func: &mut Func<A>, ty: Ty, loc: u32) -> u32 {
 }
 
 /// Resolves which `(target_blk, args_start, argc)` a `Switch` instruction jumps to for `val`.
-fn resolve_switch_target(view: &View<'_>, sw_inst: usize, val: u128) -> Option<(u32, usize, usize)> {
+fn resolve_switch_target(
+    view: &View<'_>,
+    sw_inst: usize,
+    val: u128,
+) -> Option<(u32, usize, usize)> {
     let start = to_idx(at(view.data, sw_inst));
     let scrutinee = *view.extra.get(start)?;
     let def_blk = *view.extra.get(start.checked_add(1)?)?;
@@ -283,13 +282,15 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
     view: View<'_>,
     alloc: A,
 ) -> Result<(Func<A>, u32, u32, bool), SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let len = view.len();
     let blocks = view.blocks();
     let mut rewrites = super::scratch_vec::<TagRewrite>(len, wave_alloc);
     for _ in 0..len {
-        { rewrites.push(TagRewrite::None) };
+        {
+            rewrites.push(TagRewrite::None)
+        };
     }
 
     let mut tag_folds = 0u32;
@@ -301,10 +302,9 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
     let mut stable = |v: u32| {
         let i = to_idx(v);
         let op = view.op(i);
-        strict_op(op) || op == Op::Freeze || at(
-            defined.get_or_insert_with(|| known_defined(&view, |_| false, wave_alloc)),
-            i,
-        )
+        strict_op(op)
+            || op == Op::Freeze
+            || at(defined.get_or_insert_with(|| known_defined(&view, |_| false, wave_alloc)), i)
     };
 
     for inst in 0..len {
@@ -320,8 +320,7 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
             if !matches!(cc, IntCond::Eq | IntCond::Ne) {
                 continue;
             }
-            let (Some(&lhs), Some(&rhs)) =
-                (view.extra.get(start + 1), view.extra.get(start + 2))
+            let (Some(&lhs), Some(&rhs)) = (view.extra.get(start + 1), view.extra.get(start + 2))
             else {
                 continue;
             };
@@ -360,13 +359,8 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
             if !stable(cond) {
                 continue;
             }
-            let (
-                Some((t_blk, t_args_start, t_argc)),
-                Some((f_blk, f_args_start, f_argc)),
-            ) = (
-                resolve_switch_target(&view, inst, kt),
-                resolve_switch_target(&view, inst, kf),
-            )
+            let (Some((t_blk, t_args_start, t_argc)), Some((f_blk, f_args_start, f_argc))) =
+                (resolve_switch_target(&view, inst, kt), resolve_switch_target(&view, inst, kf))
             else {
                 continue;
             };
@@ -412,7 +406,7 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
     func.block_kinds.clear();
 
     let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
 
     for b in 0..blocks {
         func.block_starts.push(to_u32(func.ops.len()));
@@ -423,12 +417,26 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
             let rw = rewrites.get(inst).copied().unwrap_or(TagRewrite::None);
             match rw {
                 TagRewrite::None => {
-                    let mapped =
-                        copy_remapped_with_fixups(&view, inst, &val_map, None, &mut func, &mut fixups);
+                    let mapped = copy_remapped_with_fixups(
+                        &view,
+                        inst,
+                        &val_map,
+                        None,
+                        &mut func,
+                        &mut fixups,
+                    );
                     set_at(&mut val_map, inst, mapped);
                 }
                 TagRewrite::ConstBool(val) => {
-                    let c = push_inst_at(&mut func, Op::Iconst, Flags::NONE, Ty::I1, u32::from(val), 0, loc);
+                    let c = push_inst_at(
+                        &mut func,
+                        Op::Iconst,
+                        Flags::NONE,
+                        Ty::I1,
+                        u32::from(val),
+                        0,
+                        loc,
+                    );
                     set_at(&mut val_map, inst, c);
                 }
                 TagRewrite::Alias(orig_cond) => {
@@ -439,11 +447,17 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
                     if mapped_c != NONE {
                         set_at(&mut val_map, inst, mapped_c);
                     } else {
-                        let k0 = push_inst_at(&mut func, Op::Iconst, Flags::NONE, Ty::I1, 0, 0, loc);
+                        let k0 =
+                            push_inst_at(&mut func, Op::Iconst, Flags::NONE, Ty::I1, 0, 0, loc);
                         let x_at = to_u32(func.extra.len());
-                        push_emit_val(&mut func, EmitVal::resolve(&val_map, orig_cond), &mut fixups);
+                        push_emit_val(
+                            &mut func,
+                            EmitVal::resolve(&val_map, orig_cond),
+                            &mut fixups,
+                        );
                         func.extra.push(k0);
-                        let id = push_inst_at(&mut func, Op::Xor, Flags::NONE, Ty::I1, x_at, 0, loc);
+                        let id =
+                            push_inst_at(&mut func, Op::Xor, Flags::NONE, Ty::I1, x_at, 0, loc);
                         set_at(&mut val_map, inst, id);
                     }
                 }
@@ -539,12 +553,33 @@ fn strict_op(op: Op) -> bool {
     (is_stream_pure_op(op) && op != Op::Select)
         || matches!(
             op,
-            Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::Fdiv | Op::Frem
-                | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow
-                | Op::SsubOverflow | Op::UmulOverflow | Op::SmulOverflow
-                | Op::FptoUi | Op::FptoSi | Op::Fma | Op::Fmuladd | Op::Sqrt
-                | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround
-                | Op::PtrAdd | Op::PtrAddr | Op::PtrWithAddr | Op::FromExposed | Op::Expose
+            Op::Udiv
+                | Op::Sdiv
+                | Op::Urem
+                | Op::Srem
+                | Op::Fdiv
+                | Op::Frem
+                | Op::UaddOverflow
+                | Op::SaddOverflow
+                | Op::UsubOverflow
+                | Op::SsubOverflow
+                | Op::UmulOverflow
+                | Op::SmulOverflow
+                | Op::FptoUi
+                | Op::FptoSi
+                | Op::Fma
+                | Op::Fmuladd
+                | Op::Sqrt
+                | Op::Floor
+                | Op::Ceil
+                | Op::Ftrunc
+                | Op::Nearest
+                | Op::Fround
+                | Op::PtrAdd
+                | Op::PtrAddr
+                | Op::PtrWithAddr
+                | Op::FromExposed
+                | Op::Expose
                 | Op::DynAlloca
         )
 }
@@ -568,15 +603,17 @@ pub(crate) fn strict_operands(view: &View<'_>, inst: usize, mut visit: impl FnMu
 pub(crate) fn known_defined<'a>(
     view: &View<'_>,
     has_pred: impl Fn(usize) -> bool,
-    wave_alloc: blaze_own::Alloc<'a>,
-) -> crate::GuardedVec<'a, bool> {
+    wave_alloc: alloc::alloc::Global,
+) -> crate::GuardedVec<bool> {
     let mut defined = super::scratch_filled(view.len(), true, wave_alloc);
     let mut work = super::scratch_vec(0, wave_alloc);
     let mut heads = super::scratch_filled(view.len(), None::<usize>, wave_alloc);
     let mut links = super::scratch_vec(0, wave_alloc);
     let mut forwards = |src: u32, dst: usize| {
         let i = to_idx(src);
-        { links.push((dst, at(&heads, i))) };
+        {
+            links.push((dst, at(&heads, i)))
+        };
         set_at(&mut heads, i, Some(links.len() - 1));
     };
     let entry = view.sig(SigId(view.head.sig)).params;
@@ -587,23 +624,34 @@ pub(crate) fn known_defined<'a>(
         for inst in view.block(block) {
             let op = view.op(inst);
             // Entry parameters start at instruction zero and may carry Uninit from a caller.
-            let defined_param = op == Op::Param && if b == 0 {
-                view.facts(&at(entry, inst)).is_some_and(|f| f.bits & ParamFactsRec::NOUNDEF != 0)
-            } else {
-                normal_params
-            };
+            let defined_param = op == Op::Param
+                && if b == 0 {
+                    view.facts(&at(entry, inst))
+                        .is_some_and(|f| f.bits & ParamFactsRec::NOUNDEF != 0)
+                } else {
+                    normal_params
+                };
             if op == Op::Select {
                 let start = to_idx(at(view.data, inst));
                 forwards(at(view.extra, start + 1), inst);
                 forwards(at(view.extra, start + 2), inst);
             } else if !(strict_op(op)
                 || defined_param
-                || matches!(op, Op::Freeze | Op::Vconst | Op::SlotAddr | Op::FuncAddr
-                    | Op::DataAddr | Op::TlsAddr))
+                || matches!(
+                    op,
+                    Op::Freeze
+                        | Op::Vconst
+                        | Op::SlotAddr
+                        | Op::FuncAddr
+                        | Op::DataAddr
+                        | Op::TlsAddr
+                ))
             {
                 set_at(&mut defined, inst, false);
                 if !Ty(at(view.tys, inst)).is_none() {
-                    { work.push(inst) };
+                    {
+                        work.push(inst)
+                    };
                 }
             }
         }
@@ -624,7 +672,9 @@ pub(crate) fn known_defined<'a>(
             let (dst, tail) = at(&links, i);
             if at(&defined, dst) {
                 set_at(&mut defined, dst, false);
-                { work.push(dst) };
+                {
+                    work.push(dst)
+                };
             }
             next = tail;
         }
@@ -735,8 +785,8 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
     view: View<'_>,
     alloc: A,
 ) -> Result<(Func<A>, bool), SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 3 || len == 0 {
@@ -836,8 +886,14 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
                 return None;
             }
             check_pure_arm(
-                &view, blk, b32, &pred_count, &sole_pred, &used_outside_block,
-                &defined, &mut observed,
+                &view,
+                blk,
+                b32,
+                &pred_count,
+                &sole_pred,
+                &used_outside_block,
+                &defined,
+                &mut observed,
             )
         };
         let then_arm = arm(t_blk, t_argc);
@@ -873,8 +929,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
             else {
                 continue;
             };
-            if tj != fj || tj == b32 || tc != fc
-                || tn.saturating_add(fn_count) > MAX_DIAMOND_INSTS
+            if tj != fj || tj == b32 || tc != fc || tn.saturating_add(fn_count) > MAX_DIAMOND_INSTS
             {
                 continue;
             }
@@ -934,13 +989,13 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
     func.block_kinds.clear();
 
     let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
 
     let copy_pure_stripped = |v: &View<'_>,
                               inst: usize,
                               vmap: &[u32],
                               f: &mut Func<A>,
-                              fx: &mut crate::GuardedVec<'_, ValFixup>|
+                              fx: &mut crate::GuardedVec<ValFixup>|
      -> u32 {
         let mapped = copy_remapped_with_fixups(v, inst, vmap, None, f, fx);
         // Drop any UB promise flags (`nsw`/`nuw`/`exact`/`in_range`/fast-math) when speculating!
@@ -998,14 +1053,22 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
         // All join values must follow the same edge even when a parameter
         // or select forwarded unspecified bits into the branch.
         if dp.argc > 1 && !at(&defined, to_idx(dp.pred)) {
-            pred_emit = EmitVal::New(push_unary_emit(&mut func, Op::Freeze, Ty::I1, pred_emit, &mut fixups));
+            pred_emit = EmitVal::New(push_unary_emit(
+                &mut func,
+                Op::Freeze,
+                Ty::I1,
+                pred_emit,
+                &mut fixups,
+            ));
         }
         let mut merged_args = super::scratch_vec::<EmitVal>(dp.argc, wave_alloc);
         for k in 0..dp.argc {
             let tv = at(view.extra, dp.t_args_start + k);
             let fv = at(view.extra, dp.f_args_start + k);
             if tv == fv {
-                { merged_args.push(EmitVal::resolve(&val_map, tv)) };
+                {
+                    merged_args.push(EmitVal::resolve(&val_map, tv))
+                };
                 continue;
             }
             // Algebraic reduction canonicalization:
@@ -1018,24 +1081,30 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
                 push_emit_val(&mut func, pred_emit, &mut fixups);
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, delta), &mut fixups);
                 func.extra.push(z);
-                let masked = push_inst_at(&mut func, Op::Select, Flags::NONE, acc_ty, sel_at, 0, loc);
+                let masked =
+                    push_inst_at(&mut func, Op::Select, Flags::NONE, acc_ty, sel_at, 0, loc);
                 let bin_at = to_u32(func.extra.len());
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, fv), &mut fixups);
                 func.extra.push(masked);
                 let combined = push_inst_at(&mut func, acc_op, Flags::NONE, acc_ty, bin_at, 0, loc);
-                { merged_args.push(EmitVal::New(combined)) };
+                {
+                    merged_args.push(EmitVal::New(combined))
+                };
             } else if let Some((acc_op, delta, acc_ty)) = match_masked_accum(&view, fv, tv) {
                 let z = push_zero_const(&mut func, acc_ty, loc);
                 let sel_at = to_u32(func.extra.len());
                 push_emit_val(&mut func, pred_emit, &mut fixups);
                 func.extra.push(z);
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, delta), &mut fixups);
-                let masked = push_inst_at(&mut func, Op::Select, Flags::NONE, acc_ty, sel_at, 0, loc);
+                let masked =
+                    push_inst_at(&mut func, Op::Select, Flags::NONE, acc_ty, sel_at, 0, loc);
                 let bin_at = to_u32(func.extra.len());
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, tv), &mut fixups);
                 func.extra.push(masked);
                 let combined = push_inst_at(&mut func, acc_op, Flags::NONE, acc_ty, bin_at, 0, loc);
-                { merged_args.push(EmitVal::New(combined)) };
+                {
+                    merged_args.push(EmitVal::New(combined))
+                };
             } else {
                 let ty = Ty(at(view.tys, to_idx(tv)));
                 let sel_at = to_u32(func.extra.len());
@@ -1043,7 +1112,9 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, tv), &mut fixups);
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, fv), &mut fixups);
                 let sel = push_inst_at(&mut func, Op::Select, Flags::NONE, ty, sel_at, 0, loc);
-                { merged_args.push(EmitVal::New(sel)) };
+                {
+                    merged_args.push(EmitVal::New(sel))
+                };
             }
         }
 
@@ -1128,7 +1199,7 @@ pub fn fuse_streams<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
+    use alloc::alloc::Global;
 
     use super::fuse_streams;
     use crate::simplify::sound_tests::{must_ok, must_some};
@@ -1142,7 +1213,7 @@ mod tests {
     #[test]
     fn tag_alias_requires_a_stable_condition() {
         for noundef in [false, true] {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let mut input = Param::of(Ty::I1);
             if noundef {
                 input.facts.bits = ParamFactsRec::NOUNDEF;
@@ -1159,14 +1230,17 @@ mod tests {
             let diff = b.binary(Op::Xor, Flags::NONE, matched, matched);
             b.ret(&[diff]);
             let original = must_ok(b.finish_checked());
-            let (_, folds, _, _) = must_ok(super::fold_option_tags_and_branches(original.view(), TestHeap));
+            let (_, folds, _, _) = must_ok(super::fold_option_tags_and_branches(
+                original.view(),
+                alloc::alloc::Global,
+            ));
             assert_eq!(folds, u32::from(noundef));
         }
     }
 
     #[test]
     fn tag_match_keeps_the_first_polls_decision() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let mut input = Param::of(Ty::I1);
         input.facts.bits = ParamFactsRec::NOUNDEF;
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), input], &[Param::of(Ty::I1)]);
@@ -1186,7 +1260,7 @@ mod tests {
         b.begin(cancel);
         b.cancelled();
         let original = must_ok(b.finish_checked());
-        let fused = must_ok(fuse_streams(original.view(), TestHeap));
+        let fused = must_ok(fuse_streams(original.view(), alloc::alloc::Global));
         // With p = 1 then p = 0, returning the rebound p would lose the saved true result.
         assert_eq!(fused.stats.tag_checks_folded, 0);
         let view = fused.func.view();
@@ -1196,7 +1270,7 @@ mod tests {
     #[test]
     fn diamond_join_shares_one_branch_decision() {
         for direct in [false, true] {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I32)]);
             b.set_signature(sig);
             let [entry, take, join] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -1214,7 +1288,8 @@ mod tests {
             let sum = b.binary(Op::Add, Flags::NONE, a, c);
             b.ret(&[sum]);
             let original = must_ok(b.finish_checked());
-            let (folded, changed) = must_ok(super::fold_one_pure_filter_diamond(original.view(), TestHeap));
+            let (folded, changed) =
+                must_ok(super::fold_one_pure_filter_diamond(original.view(), alloc::alloc::Global));
             assert_eq!(changed, !direct);
             if changed {
                 let v = folded.view();
@@ -1232,7 +1307,7 @@ mod tests {
 
     #[test]
     fn fusion_rejects_a_dangling_edge_before_analysis() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let [entry, exit] = [(); 2].map(|_| b.create_block(BlockKind::Normal));
@@ -1242,13 +1317,16 @@ mod tests {
         b.ret(&[]);
         let mut original = must_ok(b.finish_checked());
         *must_some(original.extra.first_mut()) = u32::MAX;
-        assert!(matches!(fuse_streams(original.view(), TestHeap), Err(super::SimplifyError::Verify(_))));
+        assert!(matches!(
+            fuse_streams(original.view(), alloc::alloc::Global),
+            Err(super::SimplifyError::Verify(_))
+        ));
     }
 
     #[test]
     fn never_speculate_not_of_a_possibly_uninitialized_select() {
         for select_in_arm in [false, true] {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let mut input_param = Param::of(Ty::I32);
             input_param.facts.bits = ParamFactsRec::NOUNDEF;
             let sig = b.sig(
@@ -1263,19 +1341,11 @@ mod tests {
             let c = b.param(Ty::I1);
             let x = b.param(Ty::I32);
             let unknown = b.uninit(Ty::I32);
-            let input = if select_in_arm {
-                x
-            } else {
-                b.select(Flags::NONE, c, x, unknown)
-            };
+            let input = if select_in_arm { x } else { b.select(Flags::NONE, c, x, unknown) };
             b.br(Flags::NONE, c, (take, &[]), (join, &[x]));
 
             b.begin(take);
-            let value = if select_in_arm {
-                b.select(Flags::NONE, c, x, unknown)
-            } else {
-                input
-            };
+            let value = if select_in_arm { b.select(Flags::NONE, c, x, unknown) } else { input };
             let inverted = b.unary(Op::Not, Flags::NONE, value);
             b.jump((join, &[inverted]));
 
@@ -1284,12 +1354,12 @@ mod tests {
             b.ret(&[result]);
 
             let original = must_ok(b.finish_checked());
-            let fused = must_ok(fuse_streams(original.view(), TestHeap));
+            let fused = must_ok(fuse_streams(original.view(), alloc::alloc::Global));
             assert_eq!(fused.stats.filter_diamonds_folded, 0);
             for (cond, want) in [(0, 7u32), (1, !7u32)] {
                 let args = [Val::Int(cond), Val::Int(7)];
                 for view in [original.view(), fused.func.view()] {
-                    let outcome = must_ok(eval::run_in(view, &args, 64, TestHeap));
+                    let outcome = must_ok(eval::run_in(view, &args, 64, alloc::alloc::Global));
                     assert!(matches!(outcome, Outcome::Returned(vals)
                         if vals.as_slice() == [Val::Int(u128::from(want))]));
                 }
@@ -1300,12 +1370,13 @@ mod tests {
     #[test]
     fn entry_argument_may_forward_uninit_unless_noundef() {
         for noundef in [false, true] {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let mut input = Param::of(Ty::I32);
             if noundef {
                 input.facts.bits = ParamFactsRec::NOUNDEF;
             }
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1), input], &[Param::of(Ty::I32)]);
+            let sig =
+                b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1), input], &[Param::of(Ty::I32)]);
             b.set_signature(sig);
             let [entry, take, join] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
             b.begin(entry);
@@ -1320,10 +1391,15 @@ mod tests {
             let result = b.param(Ty::I32);
             b.ret(&[result]);
             let original = must_ok(b.finish_checked());
-            let fused = must_ok(fuse_streams(original.view(), TestHeap));
+            let fused = must_ok(fuse_streams(original.view(), alloc::alloc::Global));
             assert_eq!(fused.stats.filter_diamonds_folded, u32::from(noundef));
             let arg = if noundef { Val::Int(7) } else { Val::Uninit };
-            let outcome = must_ok(eval::run_in(fused.func.view(), &[Val::Int(0), arg], 64, TestHeap));
+            let outcome = must_ok(eval::run_in(
+                fused.func.view(),
+                &[Val::Int(0), arg],
+                64,
+                alloc::alloc::Global,
+            ));
             assert!(matches!(outcome, Outcome::Returned(vals) if vals.as_slice() == [Val::Int(0)]));
         }
     }
@@ -1331,7 +1407,7 @@ mod tests {
     #[test]
     fn only_speculate_not_when_the_backedge_preserves_definedness() {
         for pass_uninit in [false, true] {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
             b.set_signature(sig);
             let [entry, header, take, join, exit] =
@@ -1361,9 +1437,9 @@ mod tests {
             let value = b.param(Ty::I32);
             b.ret(&[value]);
             let original = must_ok(b.finish_checked());
-            let fused = must_ok(fuse_streams(original.view(), TestHeap));
+            let fused = must_ok(fuse_streams(original.view(), alloc::alloc::Global));
             assert_eq!(fused.stats.filter_diamonds_folded, u32::from(!pass_uninit));
-            let outcome = must_ok(eval::run_in(fused.func.view(), &[], 64, TestHeap));
+            let outcome = must_ok(eval::run_in(fused.func.view(), &[], 64, alloc::alloc::Global));
             assert!(matches!(outcome, Outcome::Returned(vals) if vals.as_slice() == [Val::Int(7)]));
         }
     }

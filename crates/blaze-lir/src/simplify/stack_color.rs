@@ -2,14 +2,18 @@
 //! A marker resets the backing bytes, so even a redundant dead marker must
 //! conflict with every other slot that could be live at that instruction.
 
-use blaze_own::Alloc;
+use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use super::{
-    AliasAnalysis, to_idx, to_u32,
+    AliasAnalysis,
     dce::{NONE, constant_of, for_each_use},
+    to_idx, to_u32,
 };
-use crate::{Block, Flags, Func, Op, VerifyError, View, cfg::for_each_succ, func::SlotKind, guard_vec, verify_in};
+use crate::{
+    Block, Flags, Func, Op, VerifyError, View, cfg::for_each_succ, func::SlotKind, guard_vec,
+    verify_in,
+};
 
 const WIDTH: usize = 64;
 // At most 512 KiB of conflict bits and 32 MiB of block inputs.
@@ -28,8 +32,8 @@ struct Scopes {
 /// back edges. Only changes enqueue work, independent of CFG layout.
 pub fn color_stack<'a>(
     view: View<'_>,
-    alloc: Alloc<'a>,
-) -> Result<Option<Func<Alloc<'a>>>, VerifyError> {
+    alloc: alloc::alloc::Global,
+) -> Result<Option<Func<alloc::alloc::Global>>, VerifyError> {
     if view.slots.len() < 2 || !view.ops.contains(&Op::SlotLive.to_byte()) {
         return Ok(None);
     }
@@ -42,7 +46,8 @@ pub fn color_stack<'a>(
         return Ok(None);
     }
     let alias = AliasAnalysis::analyze(&view, alloc);
-    let mut ids = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) }, alloc);
+    let mut ids =
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) }, alloc);
     let mut selected = 0usize;
     for inst in 0..view.len() {
         if view.op(inst) != Op::SlotLive {
@@ -52,7 +57,9 @@ pub fn color_stack<'a>(
         let row = view.slots.get(to_idx(slot)).ok_or_else(invalid)?;
         let candidate = ids.get_mut(to_idx(slot)).ok_or_else(invalid)?;
         // An absolute PtrWithAddr replacement need not follow relocated storage.
-        if *candidate == NONE && row.size != 0 && alias.slot_escape(slot).is_const_only()
+        if *candidate == NONE
+            && row.size != 0
+            && alias.slot_escape(slot).is_const_only()
             && matches!(SlotKind::from_byte(row.kind), Some(SlotKind::Named | SlotKind::Temp))
         {
             *candidate = to_u32(selected);
@@ -68,7 +75,8 @@ pub fn color_stack<'a>(
 
     let words = crate::arith::ceil_div_usize(selected, WIDTH);
     let bit = |id: usize| 1u64 << (id % WIDTH);
-    let mut conflicts = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, selected * words)) }, alloc);
+    let mut conflicts =
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, selected * words)) }, alloc);
     let mut rejected = [0u64; MAX_WORDS];
     let mut incoming = guard_vec(
         { Vec::from_iter(core::iter::repeat_n(Scopes::default(), view.blocks() * words)) },
@@ -85,14 +93,19 @@ pub fn color_stack<'a>(
     work.push(0u32);
     while let Some(block) = work.pop() {
         let start = to_idx(block).checked_mul(words).ok_or_else(invalid)?;
-        state.copy_from_slice(incoming.get(start..).and_then(|tail| tail.get(..words)).ok_or_else(invalid)?);
+        state.copy_from_slice(
+            incoming.get(start..).and_then(|tail| tail.get(..words)).ok_or_else(invalid)?,
+        );
         for inst in view.block(Block(block)) {
             let op = view.op(inst);
             if matches!(op, Op::SlotLive | Op::SlotDead) {
-                let id = *ids.get(to_idx(*view.data.get(inst).ok_or_else(invalid)?)).ok_or_else(invalid)?;
+                let id = *ids
+                    .get(to_idx(*view.data.get(inst).ok_or_else(invalid)?))
+                    .ok_or_else(invalid)?;
                 if id != NONE {
                     let id = to_idx(id);
-                    let row = conflicts.get_mut(id * words..(id + 1) * words).ok_or_else(invalid)?;
+                    let row =
+                        conflicts.get_mut(id * words..(id + 1) * words).ok_or_else(invalid)?;
                     for (mask, scope) in row.iter_mut().zip(state.iter()) {
                         *mask |= scope.open;
                     }
@@ -119,7 +132,8 @@ pub fn color_stack<'a>(
                             // successful access. Require the original byte extent.
                             let size = i64::from(view.slots.get(to_idx(slot))?.size);
                             let fits = |offset: i64, width: i64| {
-                                alias.resolve_slot_ptr_const(value, offset)
+                                alias
+                                    .resolve_slot_ptr_const(value, offset)
                                     .is_some_and(|(_, off)| off >= 0 && off <= size - width)
                             };
                             let bounded = if matches!(op, Op::Load | Op::Store) {
@@ -131,7 +145,8 @@ pub fn color_stack<'a>(
                                 };
                                 let _ = operands.value();
                                 let offset = i64::from(operands.offset());
-                                ty.small_copy_bytes(view.head.ptr_bits).is_some_and(|width| fits(offset, width))
+                                ty.small_copy_bytes(view.head.ptr_bits)
+                                    .is_some_and(|width| fits(offset, width))
                             } else if matches!(op, Op::Memcpy | Op::Memmove | Op::Memset) {
                                 let mut operands = view.operands(inst);
                                 let _ = operands.value();
@@ -151,12 +166,15 @@ pub fn color_stack<'a>(
                 };
                 let mut complete = true;
                 for_each_use(&view, inst, |value| complete &= inspect(value).is_some());
-                if !complete { return Err(invalid()); }
+                if !complete {
+                    return Err(invalid());
+                }
             }
         }
         let mut complete = true;
         for_each_succ(&view, block, |succ| {
-            let Some(target) = to_idx(succ).checked_mul(words)
+            let Some(target) = to_idx(succ)
+                .checked_mul(words)
                 .and_then(|start| incoming.get_mut(start..))
                 .and_then(|tail| tail.get_mut(..words))
             else {
@@ -174,17 +192,17 @@ pub fn color_stack<'a>(
                 work.push(succ);
             }
         });
-        if !complete { return Err(invalid()); }
+        if !complete {
+            return Err(invalid());
+        }
     }
 
     // A color's bit names its first slot. Keep the largest member in place
     // since growing an earlier slot could push an intervening aligned slot
     // across a padding boundary.
     // Verified slot alignments are exponents in 0..32.
-    let mut colors = guard_vec(
-        { Vec::from_iter(core::iter::repeat_n(0u64, to_idx(u32::BITS) * words)) },
-        alloc,
-    );
+    let mut colors =
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, to_idx(u32::BITS) * words)) }, alloc);
     let mut color_of = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, selected)) }, alloc);
     let mut owner = guard_vec({ Vec::from_iter(core::iter::repeat_n(0usize, selected)) }, alloc);
     let mut merged = false;
@@ -208,7 +226,8 @@ pub fn color_stack<'a>(
                 if color == NONE {
                     *conflicts.get_mut(other * words + id / WIDTH).ok_or_else(invalid)? |= bit(id);
                 } else {
-                    *forbidden.get_mut(to_idx(color) / WIDTH).ok_or_else(invalid)? |= bit(to_idx(color));
+                    *forbidden.get_mut(to_idx(color) / WIDTH).ok_or_else(invalid)? |=
+                        bit(to_idx(color));
                 }
                 rest &= rest - 1;
             }
@@ -244,7 +263,8 @@ pub fn color_stack<'a>(
     // reference rows and control flow, including unreachable blocks.
     let mut out = view.to_func_in(alloc);
     out.slots.clear();
-    let mut remap = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) }, alloc);
+    let mut remap =
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) }, alloc);
     for (slot, &row) in view.slots.iter().enumerate() {
         let id = *ids.get(slot).ok_or_else(invalid)?;
         if id != NONE {
@@ -274,7 +294,8 @@ pub fn color_stack<'a>(
     for inst in 0..view.len() {
         if matches!(view.op(inst), Op::SlotAddr | Op::SlotLive | Op::SlotDead) {
             let slot = *view.data.get(inst).ok_or_else(invalid)?;
-            *out.data.get_mut(inst).ok_or_else(invalid)? = *remap.get(to_idx(slot)).ok_or_else(invalid)?;
+            *out.data.get_mut(inst).ok_or_else(invalid)? =
+                *remap.get(to_idx(slot)).ok_or_else(invalid)?;
         }
     }
     for var in out.variables.iter_mut() {
@@ -288,16 +309,16 @@ pub fn color_stack<'a>(
 mod tests {
     use super::{NONE, color_stack};
     use crate::{
-        simplify::sound_tests::{must_ok_msg, must_some_msg},
         BlockKind, Builder, Flags, Full, Op, Ty,
         builder::{MemAttrs, Param, Variadic},
         eval::{Outcome, Val, run_in},
         func::{Conv, SlotKind, VarRec},
+        simplify::sound_tests::{must_ok_msg, must_some_msg},
     };
 
     #[test]
     fn reuse_across_words_respects_live_in_conflicts() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         // Exercise a partial final word, an exact word boundary, and a
         // reusable color whose own index lies beyond the first word.
         for (held, disjoint) in [(0u32, 80u32), (64, 64), (65, 128)] {
@@ -337,7 +358,7 @@ mod tests {
 
     #[test]
     fn marker_order_can_reverse_slot_order_across_words() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
@@ -371,7 +392,7 @@ mod tests {
 
     #[test]
     fn reuse_requires_disjoint_explicit_lifetimes() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         for (overlap, implicit) in [(false, false), (true, false), (false, true)] {
             let mut b = Builder::<_, Full>::new_in(64, alloc);
             let word = Param::of(Ty::I64);

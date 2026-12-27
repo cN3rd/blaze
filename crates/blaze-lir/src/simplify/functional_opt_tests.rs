@@ -9,8 +9,7 @@
 //! 4. `promote_heap_to_stack` -> `rewrite_local_aos_to_soa` -> `auto_vectorize_loops` splitting
 //!    a non-escaping 64B AoS buffer into unit-stride hot columns and dropping cold stores.
 
-use blaze_own::Erased;
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
 use crate::tests::{must_ok, must_ok_msg, must_some};
 use crate::{
@@ -71,8 +70,8 @@ impl Bodies for PureBank<'_> {
 }
 
 /// Builds a `#[blaze::pure]` (`FnAttrs::PURE`, `Inline::Never`) function: `fn(a: i64, b: i64) -> i64 { (a * 3) ^ (b + 7) }`.
-fn build_pure_math_fn() -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn build_pure_math_fn() -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -95,8 +94,8 @@ fn build_pure_math_fn() -> Func<TestHeap> {
 }
 
 /// Builds a pointer-taking `#[blaze::pure]` (`FnAttrs::PURE`, `Inline::Never`) function: `fn(p: ptr) -> i64 { *p }`.
-fn build_pure_load_fn() -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn build_pure_load_fn() -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     b.set_attrs(FnAttrs::default().with_pure().with_inline(Inline::Never));
@@ -115,10 +114,10 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
 
     // 1. Verify `FnAttrs::PURE` persists, round-trips through text print/parse, and surfaces in `FnSummary::is_pure`.
     assert!(FnAttrs(pure_fn.view().head.attrs).is_pure());
-    let summary = FnSummary::compute(pure_fn.view(), &TestHeap);
+    let summary = FnSummary::compute(pure_fn.view(), &alloc::alloc::Global);
     assert!(summary.is_pure, "FnSummary::is_pure must reflect FnAttrs::PURE");
-    let bytes = persist::to_bytes_in(&pure_fn.view(), TestHeap);
-    let aligned = blaze_format::AlignedIn::copy_from(&bytes, TestHeap);
+    let bytes = persist::to_bytes_in(&pure_fn.view(), alloc::alloc::Global);
+    let aligned = blaze_format::AlignedIn::copy_from(&bytes);
     let rt_view = must_ok_msg(persist::read(&aligned), "persisted FnAttrs::PURE LIR reads cleanly");
     assert!(FnAttrs(rt_view.head.attrs).is_pure());
     let text = print(pure_fn.view());
@@ -128,7 +127,7 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     // 2. Build a loop with a memory `Op::Store` BEFORE a `Flags::PURE` call inside the loop body,
     //    plus a duplicate `Flags::PURE` call after another store, plus a dead unused `Flags::PURE` call.
     let loop_fn = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -202,24 +201,51 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     assert_eq!(count_op_in_block(loop_fn.view(), 2, Op::Call), 2);
 
     // 2a. `dce::dead` eliminates the unused `Flags::PURE` call in entry (`3 -> 2`).
-    let after_dce = must_ok(dead(loop_fn.view(), TestHeap));
+    let after_dce = must_ok(dead(loop_fn.view(), alloc::alloc::Global));
     assert_eq!(count_op(after_dce.view(), Op::Call), 2, "dead() must DCE unused Flags::PURE call");
 
     // 2b. `semproof::apply_semantic_proofs_auto` deduplicates across stores AND hoists OUT of the loop body (`2 -> 0` in loop)!
-    let after_sem = must_ok(apply_semantic_proofs_auto(after_dce.view(), TestHeap));
-    assert_eq!(after_sem.stats.pure_calls_deduped, 1, "semproof must CSE duplicate Flags::PURE call across store");
-    assert_eq!(after_sem.stats.pure_calls_hoisted, 1, "semproof must hoist Flags::PURE call out of loop body across store");
+    let after_sem = must_ok(apply_semantic_proofs_auto(after_dce.view(), alloc::alloc::Global));
+    assert_eq!(
+        after_sem.stats.pure_calls_deduped, 1,
+        "semproof must CSE duplicate Flags::PURE call across store"
+    );
+    assert_eq!(
+        after_sem.stats.pure_calls_hoisted, 1,
+        "semproof must hoist Flags::PURE call out of loop body across store"
+    );
     assert_eq!(count_op(after_sem.func.view(), Op::Call), 1);
-    assert_eq!(count_op_in_block(after_sem.func.view(), 0, Op::Call), 1, "hoisted call must live in entry preheader");
-    assert_eq!(count_op_in_block(after_sem.func.view(), 2, Op::Call), 0, "loop body must contain 0 calls");
+    assert_eq!(
+        count_op_in_block(after_sem.func.view(), 0, Op::Call),
+        1,
+        "hoisted call must live in entry preheader"
+    );
+    assert_eq!(
+        count_op_in_block(after_sem.func.view(), 2, Op::Call),
+        0,
+        "loop body must contain 0 calls"
+    );
 
     // 2c. `licm::hoist_loop_invariants` and `aegraph_optimize` ALSO hoist & CSE `Flags::PURE` out of the loop across stores!
-    let (after_licm, licm_hoisted) = must_ok(hoist_loop_invariants(after_dce.view(), TestHeap));
-    assert!(licm_hoisted >= 1, "hoist_loop_invariants must hoist Flags::PURE call out of loop across stores");
-    assert_eq!(count_op_in_block(after_licm.view(), 2, Op::Call), 0, "hoist_loop_invariants must leave 0 calls in loop body");
-    let erased = Erased::new(TestHeap);
-    let after_eg = must_ok(aegraph_optimize(after_licm.view(), AegraphOpts::new(true), erased.handle()));
-    assert_eq!(count_op(after_eg.func.view(), Op::Call), 1, "aegraph + LICM must collapse 2 pure calls across stores to 1");
+    let (after_licm, licm_hoisted) =
+        must_ok(hoist_loop_invariants(after_dce.view(), alloc::alloc::Global));
+    assert!(
+        licm_hoisted >= 1,
+        "hoist_loop_invariants must hoist Flags::PURE call out of loop across stores"
+    );
+    assert_eq!(
+        count_op_in_block(after_licm.view(), 2, Op::Call),
+        0,
+        "hoist_loop_invariants must leave 0 calls in loop body"
+    );
+    let erased = alloc::alloc::Global;
+    let after_eg =
+        must_ok(aegraph_optimize(after_licm.view(), AegraphOpts::new(true), alloc::alloc::Global));
+    assert_eq!(
+        count_op(after_eg.func.view(), Op::Call),
+        1,
+        "aegraph + LICM must collapse 2 pure calls across stores to 1"
+    );
     assert_eq!(
         count_op_in_block(after_eg.func.view(), 0, Op::Call),
         1,
@@ -227,7 +253,8 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     );
 
     // 2d. `pre::eliminate_partial_redundancies` ALSO eliminates redundant `Flags::PURE` calls across stores!
-    let (after_pre, pre_stats) = must_ok(eliminate_partial_redundancies(after_dce.view(), TestHeap));
+    let (after_pre, pre_stats) =
+        must_ok(eliminate_partial_redundancies(after_dce.view(), alloc::alloc::Global));
     assert!(
         pre_stats.redundancies_eliminated >= 1,
         "pre must eliminate duplicate Flags::PURE call across store"
@@ -237,11 +264,46 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     // Bit-exact `eval::run_calls_in` equivalence across ALL 4 transformed IRs!
     for &(n, a, bv) in &[(0u128, 10u128, 20u128), (1, 7, 13), (5, 42, 99), (12, 123, 456)] {
         let args = [Val::Int(n), Val::Int(a), Val::Int(bv)];
-        let orig = must_ok(eval::run_calls_in(loop_fn.view(), root_id, &args, FUEL, &bank, TestHeap));
-        let dce_v = must_ok(eval::run_calls_in(after_dce.view(), root_id, &args, FUEL, &bank, TestHeap));
-        let sem_v = must_ok(eval::run_calls_in(after_sem.func.view(), root_id, &args, FUEL, &bank, TestHeap));
-        let eg_v = must_ok(eval::run_calls_in(after_eg.func.view(), root_id, &args, FUEL, &bank, TestHeap));
-        let pre_v = must_ok(eval::run_calls_in(after_pre.view(), root_id, &args, FUEL, &bank, TestHeap));
+        let orig = must_ok(eval::run_calls_in(
+            loop_fn.view(),
+            root_id,
+            &args,
+            FUEL,
+            &bank,
+            alloc::alloc::Global,
+        ));
+        let dce_v = must_ok(eval::run_calls_in(
+            after_dce.view(),
+            root_id,
+            &args,
+            FUEL,
+            &bank,
+            alloc::alloc::Global,
+        ));
+        let sem_v = must_ok(eval::run_calls_in(
+            after_sem.func.view(),
+            root_id,
+            &args,
+            FUEL,
+            &bank,
+            alloc::alloc::Global,
+        ));
+        let eg_v = must_ok(eval::run_calls_in(
+            after_eg.func.view(),
+            root_id,
+            &args,
+            FUEL,
+            &bank,
+            alloc::alloc::Global,
+        ));
+        let pre_v = must_ok(eval::run_calls_in(
+            after_pre.view(),
+            root_id,
+            &args,
+            FUEL,
+            &bank,
+            alloc::alloc::Global,
+        ));
         assert_eq!(dce_v, orig, "dead mismatch at ({n},{a},{bv})");
         assert_eq!(sem_v, orig, "semproof mismatch at ({n},{a},{bv})");
         assert_eq!(eg_v, orig, "egraph mismatch at ({n},{a},{bv})");
@@ -250,7 +312,7 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
 
     // 3. Negative soundness control: pointer-taking `Flags::PURE` call across a store MUST NOT be CSE'd!
     let ptr_pure_fn = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         let pl_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -270,19 +332,59 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
         b.ret(&[sum]);
         must_ok(b.finish_checked())
     };
-    let want_ptr = must_ok(eval::run_calls_in(ptr_pure_fn.view(), root_id, &[Val::Int(10)], FUEL, &bank, TestHeap));
-    let sem_ptr = must_ok(apply_semantic_proofs_auto(ptr_pure_fn.view(), TestHeap)).func;
-    let eg_ptr = must_ok(aegraph_optimize(ptr_pure_fn.view(), AegraphOpts::new(true), erased.handle()))
-        .func;
-    let (pre_ptr, _) = must_ok(eliminate_partial_redundancies(ptr_pure_fn.view(), TestHeap));
-    assert_eq!(must_ok(eval::run_calls_in(sem_ptr.view(), root_id, &[Val::Int(10)], FUEL, &bank, TestHeap)), want_ptr);
-    assert_eq!(must_ok(eval::run_calls_in(eg_ptr.view(), root_id, &[Val::Int(10)], FUEL, &bank, TestHeap)), want_ptr);
-    assert_eq!(must_ok(eval::run_calls_in(pre_ptr.view(), root_id, &[Val::Int(10)], FUEL, &bank, TestHeap)), want_ptr);
+    let want_ptr = must_ok(eval::run_calls_in(
+        ptr_pure_fn.view(),
+        root_id,
+        &[Val::Int(10)],
+        FUEL,
+        &bank,
+        alloc::alloc::Global,
+    ));
+    let sem_ptr =
+        must_ok(apply_semantic_proofs_auto(ptr_pure_fn.view(), alloc::alloc::Global)).func;
+    let eg_ptr =
+        must_ok(aegraph_optimize(ptr_pure_fn.view(), AegraphOpts::new(true), alloc::alloc::Global))
+            .func;
+    let (pre_ptr, _) =
+        must_ok(eliminate_partial_redundancies(ptr_pure_fn.view(), alloc::alloc::Global));
+    assert_eq!(
+        must_ok(eval::run_calls_in(
+            sem_ptr.view(),
+            root_id,
+            &[Val::Int(10)],
+            FUEL,
+            &bank,
+            alloc::alloc::Global
+        )),
+        want_ptr
+    );
+    assert_eq!(
+        must_ok(eval::run_calls_in(
+            eg_ptr.view(),
+            root_id,
+            &[Val::Int(10)],
+            FUEL,
+            &bank,
+            alloc::alloc::Global
+        )),
+        want_ptr
+    );
+    assert_eq!(
+        must_ok(eval::run_calls_in(
+            pre_ptr.view(),
+            root_id,
+            &[Val::Int(10)],
+            FUEL,
+            &bank,
+            alloc::alloc::Global
+        )),
+        want_ptr
+    );
 
     // 4. Whole-program LTO propagation: unflagged `Op::Call` to `FnAttrs::PURE` callee gets `Flags::PURE`
     //    stamped automatically by `lto_optimize_module_opt` and hoisted out of a loop with stores!
     let lto_caller = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -328,8 +430,8 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
         must_ok(b.finish_checked())
     };
     let mut module = [
-        ModuleBody { id: root_id, func: lto_caller.view().to_func_in(TestHeap) },
-        ModuleBody { id: pure_id, func: pure_fn.view().to_func_in(TestHeap) },
+        ModuleBody { id: root_id, func: lto_caller.view().to_func_in(alloc::alloc::Global) },
+        ModuleBody { id: pure_id, func: pure_fn.view().to_func_in(alloc::alloc::Global) },
     ];
     let lto_out = must_ok(lto_optimize_module_opt(
         &mut module,
@@ -337,8 +439,13 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
         &NoWeights,
         &NoIndirectProfiles,
         InlinePolicy::default(),
-        OptLtoOpts { auto_vectorize: false, scalar_unroll: false, superopt: None, ..OptLtoOpts::default() },
-        TestHeap,
+        OptLtoOpts {
+            auto_vectorize: false,
+            scalar_unroll: false,
+            superopt: None,
+            ..OptLtoOpts::default()
+        },
+        alloc::alloc::Global,
     ));
     let opt_caller = lto_out.bodies[0].func.view();
     must_ok(verify(opt_caller));
@@ -355,8 +462,22 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     assert!(Flags(opt_caller.flags[call_inst]).contains(Flags::PURE));
     for &(n, a, bv) in &[(0u128, 5u128, 9u128), (1, 5, 9), (8, 17, 23)] {
         let args = [Val::Int(n), Val::Int(a), Val::Int(bv)];
-        let want = must_ok(eval::run_calls_in(lto_caller.view(), root_id, &args, FUEL, &bank, TestHeap));
-        let got = must_ok(eval::run_calls_in(opt_caller, root_id, &args, FUEL, &bank, TestHeap));
+        let want = must_ok(eval::run_calls_in(
+            lto_caller.view(),
+            root_id,
+            &args,
+            FUEL,
+            &bank,
+            alloc::alloc::Global,
+        ));
+        let got = must_ok(eval::run_calls_in(
+            opt_caller,
+            root_id,
+            &args,
+            FUEL,
+            &bank,
+            alloc::alloc::Global,
+        ));
         assert_eq!(got, want, "LTO pure hoist mismatch at ({n},{a},{bv})");
     }
 }
@@ -408,7 +529,7 @@ impl Bodies for HigherOrderBank<'_> {
 #[test]
 fn whole_program_defunc_collapses_higher_order_combinator_to_zero_indirect_calls() {
     let inc_fn = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let e = b.create_block(BlockKind::Normal);
@@ -420,7 +541,7 @@ fn whole_program_defunc_collapses_higher_order_combinator_to_zero_indirect_calls
         must_ok(b.finish_checked())
     };
     let mul_fn = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let e = b.create_block(BlockKind::Normal);
@@ -433,7 +554,7 @@ fn whole_program_defunc_collapses_higher_order_combinator_to_zero_indirect_calls
     };
     // Higher-order combinator: `fn apply_twice(f: fn(i64) -> i64, x: i64) -> i64 { f(f(x)) }`.
     let apply_twice = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -453,7 +574,7 @@ fn whole_program_defunc_collapses_higher_order_combinator_to_zero_indirect_calls
     };
     // Driver passing closed closure choice `select(flag, inc_fn, mul_fn)` into `apply_twice`!
     let driver = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -501,10 +622,10 @@ fn whole_program_defunc_collapses_higher_order_combinator_to_zero_indirect_calls
     assert_eq!(count_op(apply_twice.view(), Op::CallIndirect), 2);
 
     let mut module = [
-        ModuleBody { id: driver_id, func: driver.view().to_func_in(TestHeap) },
-        ModuleBody { id: apply_id, func: apply_twice.view().to_func_in(TestHeap) },
-        ModuleBody { id: inc_id, func: inc_fn.view().to_func_in(TestHeap) },
-        ModuleBody { id: mul_id, func: mul_fn.view().to_func_in(TestHeap) },
+        ModuleBody { id: driver_id, func: driver.view().to_func_in(alloc::alloc::Global) },
+        ModuleBody { id: apply_id, func: apply_twice.view().to_func_in(alloc::alloc::Global) },
+        ModuleBody { id: inc_id, func: inc_fn.view().to_func_in(alloc::alloc::Global) },
+        ModuleBody { id: mul_id, func: mul_fn.view().to_func_in(alloc::alloc::Global) },
     ];
 
     let lto = must_ok(lto_optimize_module_opt(
@@ -513,8 +634,13 @@ fn whole_program_defunc_collapses_higher_order_combinator_to_zero_indirect_calls
         &NoWeights,
         &NoIndirectProfiles,
         InlinePolicy::default(),
-        OptLtoOpts { auto_vectorize: false, scalar_unroll: false, superopt: None, ..OptLtoOpts::default() },
-        TestHeap,
+        OptLtoOpts {
+            auto_vectorize: false,
+            scalar_unroll: false,
+            superopt: None,
+            ..OptLtoOpts::default()
+        },
+        alloc::alloc::Global,
     ));
 
     let opt_driver = lto.bodies[0].func.view();
@@ -546,8 +672,22 @@ fn whole_program_defunc_collapses_higher_order_combinator_to_zero_indirect_calls
     for flag in [0u128, 1] {
         for x in [0u128, 1, 7, 42, 100] {
             let args = [Val::Int(flag), Val::Int(x)];
-            let before = must_ok(eval::run_calls_in(driver.view(), driver_id, &args, FUEL, &bank, TestHeap));
-            let after = must_ok(eval::run_calls_in(opt_driver, driver_id, &args, FUEL, &bank, TestHeap));
+            let before = must_ok(eval::run_calls_in(
+                driver.view(),
+                driver_id,
+                &args,
+                FUEL,
+                &bank,
+                alloc::alloc::Global,
+            ));
+            let after = must_ok(eval::run_calls_in(
+                opt_driver,
+                driver_id,
+                &args,
+                FUEL,
+                &bank,
+                alloc::alloc::Global,
+            ));
             assert_eq!(after, before, "defunc+inline mismatch on flag={flag}, x={x}");
             let expected = if flag == 1 { x + 6 } else { x * 25 };
             assert_eq!(after, Outcome::Returned(alloc::vec![Val::Int(expected)]));
@@ -576,7 +716,7 @@ fn stream_fusion_collapses_option_iterator_and_filter_map_fold_to_4x_simd() {
     //   exit():
     //     return acc
     let iter_fn = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -630,21 +770,26 @@ fn stream_fusion_collapses_option_iterator_and_filter_map_fold_to_4x_simd() {
     // Before `fuse_streams`: 6 blocks, 1 `Op::Switch`, and `auto_vectorize_loops` cannot vectorize!
     assert_eq!(iter_fn.view().blocks(), 6);
     assert_eq!(count_op(iter_fn.view(), Op::Switch), 1);
-    let before_vec = must_ok(auto_vectorize_loops(iter_fn.view(), TestHeap));
+    let before_vec = must_ok(auto_vectorize_loops(iter_fn.view(), alloc::alloc::Global));
     assert_eq!(before_vec.stats.loops_vectorized, 0);
 
     // After `fuse_streams`: collapses Option `Switch` + filter diamond into a clean 4-block
     // (`entry -> header -> body -> header`, `exit`) branchless `HeaderBody` loop!
-    let fused = must_ok(fuse_streams(iter_fn.view(), TestHeap));
+    let fused = must_ok(fuse_streams(iter_fn.view(), alloc::alloc::Global));
     let fv = fused.func.view();
     must_ok(verify(fv));
     assert!(fused.stats.tag_checks_folded >= 1, "must fold Option-tag Switch");
     assert!(fused.stats.filter_diamonds_folded >= 1, "must fold pure filter diamond");
     assert_eq!(count_op(fv, Op::Switch), 0, "no Option Switch may remain!\n{}", print(fv));
-    assert_eq!(fv.blocks(), 4, "must collapse to canonical 4-block entry/header/body/exit!\n{}", print(fv));
+    assert_eq!(
+        fv.blocks(),
+        4,
+        "must collapse to canonical 4-block entry/header/body/exit!\n{}",
+        print(fv)
+    );
 
     // And now `auto_vectorize_loops` IMMEDIATELY vectorizes the fused `.filter().map().fold()` loop!
-    let after_vec = must_ok(auto_vectorize_loops(fv, TestHeap));
+    let after_vec = must_ok(auto_vectorize_loops(fv, alloc::alloc::Global));
     assert_eq!(
         after_vec.stats.loops_vectorized,
         1,
@@ -664,7 +809,7 @@ fn stream_fusion_collapses_option_iterator_and_filter_map_fold_to_4x_simd() {
     // Build an in-LIR harness allocating a 32-element i32 array with mixed positive/zero/negative
     // values and calling `callee(arr, n)` to prove bit-exact `eval` equivalence across all lengths!
     let harness = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let h_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I32)]);
         let k_sig = b.sig(
             Conv::C,
@@ -721,7 +866,7 @@ fn stream_fusion_collapses_option_iterator_and_filter_map_fold_to_4x_simd() {
             &[Val::Int(n)],
             FUEL,
             &OneCallee(iter_fn.view()),
-            TestHeap,
+            alloc::alloc::Global,
         ));
         let after_sf = must_ok(eval::run_calls_in(
             harness.view(),
@@ -729,7 +874,7 @@ fn stream_fusion_collapses_option_iterator_and_filter_map_fold_to_4x_simd() {
             &[Val::Int(n)],
             FUEL,
             &OneCallee(fv),
-            TestHeap,
+            alloc::alloc::Global,
         ));
         let expected: u128 = (6..n).map(|k| (k - 5) * 3).sum();
         assert_eq!(orig, Outcome::Returned(alloc::vec![Val::Int(expected)]));
@@ -743,7 +888,7 @@ fn local_aos_to_soa_splits_heap_promoted_buffer_and_unlocks_simd() {
     // populating 2 hot fields (`f0`, `f4`) + 6 cold fields in Loop 1, summing `f0 + f4` in Loop 2,
     // and calling `dealloc(p)`!
     let heap_aos = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         let alloc_sig = b.sig(
             Conv::C,
@@ -827,7 +972,7 @@ fn local_aos_to_soa_splits_heap_promoted_buffer_and_unlocks_simd() {
             1 => AllocRole::Dealloc { ptr_arg: 0 },
             _ => AllocRole::EscapingCall,
         },
-        TestHeap,
+        alloc::alloc::Global,
     ));
     assert_eq!(esc.stats.promoted_to_stack, 1);
     assert_eq!(esc.stats.deallocs_elided, 1);
@@ -836,13 +981,13 @@ fn local_aos_to_soa_splits_heap_promoted_buffer_and_unlocks_simd() {
 
     // Step 2: `rewrite_local_aos_to_soa` splits the promoted local AoS slot into 2 contiguous
     //         columns and ELIDES all 6 dead cold-field stores (`8 -> 2` stores)!
-    let soa = must_ok(rewrite_local_aos_to_soa(esc.func.view(), TestHeap));
+    let soa = must_ok(rewrite_local_aos_to_soa(esc.func.view(), alloc::alloc::Global));
     assert_eq!(soa.stats.columns_created, 2);
     assert_eq!(soa.stats.bandwidth_saved_pct, 75);
     assert_eq!(count_op(soa.func.view(), Op::Store), 2, "6 cold-field stores must be eliminated!");
 
     // Step 3: `auto_vectorize_loops` immediately vectorizes the resulting unit-stride column loop!
-    let vec_out = must_ok(auto_vectorize_loops(soa.func.view(), TestHeap));
+    let vec_out = must_ok(auto_vectorize_loops(soa.func.view(), alloc::alloc::Global));
     must_ok(verify(vec_out.func.view()));
     assert!(
         vec_out.stats.loops_vectorized >= 1,
@@ -857,8 +1002,10 @@ fn local_aos_to_soa_splits_heap_promoted_buffer_and_unlocks_simd() {
 
     // Step 4: Bit-exact `eval::run_in` equivalence across all lengths `0..=20`!
     for &n in &[0u128, 1, 2, 5, 8, 12, 16, 20] {
-        let r_esc = must_ok(eval::run_in(esc.func.view(), &[Val::Int(n)], FUEL, TestHeap));
-        let r_soa = must_ok(eval::run_in(soa.func.view(), &[Val::Int(n)], FUEL, TestHeap));
+        let r_esc =
+            must_ok(eval::run_in(esc.func.view(), &[Val::Int(n)], FUEL, alloc::alloc::Global));
+        let r_soa =
+            must_ok(eval::run_in(soa.func.view(), &[Val::Int(n)], FUEL, alloc::alloc::Global));
         let expected: u128 = (0..n).map(|k| (k * 7 + 3) + (k * 11 + 5)).sum();
         assert_eq!(r_esc, Outcome::Returned(alloc::vec![Val::Int(expected)]));
         assert_eq!(r_soa, r_esc, "local AoS->SoA mismatch at n={n}");

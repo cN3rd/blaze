@@ -11,13 +11,9 @@
 //! Every probe is counted ([`Table::ops`]): the linearity test reads the machine's bookkeeping
 //! as a count, not a time.
 
-use core::alloc::Allocator;
 use core::cell::Cell;
 
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::Erased;
 
 use crate::key::{Key, Name};
 
@@ -65,15 +61,22 @@ impl Hashed for u64 {
 /// `0x00..=0x7F`, so probes filter mismatches in L1 cache without touching entries.
 const EMPTY: u8 = 0x80;
 
+fn filled<T: Clone>(value: T, len: usize) -> Result<CapVec<T>, TableError> {
+    let mut entries = CapVec::new();
+    entries.try_reserve_exact(len).map_err(|e| TableError::Alloc(alloc::format!("{e}")))?;
+    entries.resize(len, value);
+    Ok(entries)
+}
+
 #[inline]
 fn h2(hash: u64) -> u8 {
     let [top, ..] = hash.to_be_bytes();
     top >> 1
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableError {
-    Alloc(AllocFailure),
+    Alloc(alloc::string::String),
     Capacity,
     Inconsistent,
 }
@@ -95,7 +98,7 @@ impl TableIndices {
         }
     }
 
-    fn set(&mut self, bucket: usize, entry: usize, alloc: Alloc<'_>) -> Result<(), TableError> {
+    fn set(&mut self, bucket: usize, entry: usize) -> Result<(), TableError> {
         match self {
             Self::U32(indices) => {
                 if let Ok(compact) = u32::try_from(entry) {
@@ -105,7 +108,9 @@ impl TableIndices {
                     }
                 }
                 // Widen before publishing the new control byte.
-                let mut wide = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(indices.len()).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
+                let mut wide = CapVec::new();
+                wide.try_reserve(indices.len())
+                    .map_err(|e| TableError::Alloc(alloc::format!("{e}")))?;
                 for &index in indices.iter() {
                     let Ok(index) = usize::try_from(index) else {
                         drop(wide);
@@ -120,7 +125,9 @@ impl TableIndices {
                 *slot = entry;
                 drop(core::mem::replace(self, Self::Usize(wide)));
             }
-            Self::Usize(indices) => *indices.get_mut(bucket).ok_or(TableError::Inconsistent)? = entry,
+            Self::Usize(indices) => {
+                *indices.get_mut(bucket).ok_or(TableError::Inconsistent)? = entry
+            }
         }
         Ok(())
     }
@@ -139,49 +146,29 @@ enum Probe {
     Empty { bucket: usize, tag: u8 },
 }
 
-/// Borrow one allocator for all bucket storage, even if its clones are distinct.
-struct Buckets<A: Allocator> {
+struct Buckets {
     /// EMPTY or the 7-bit H2 fingerprint of the occupant's hash.
     ctrl: CapVec<u8>,
     /// Dense entry index for each occupied bucket.
     indices: TableIndices,
     /// Reused list of buckets to shift, so a panicking hash leaves the table intact.
     shifts: CapVec<usize>,
-    alloc: A,
 }
 
-impl<A: Allocator> Drop for Buckets<A> {
-    fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        let alloc = erased.handle();
-        self.ctrl.clear(); self.ctrl.shrink_to_fit();
-        drop(core::mem::replace(&mut self.indices, TableIndices::U32(CapVec::new())));
-        self.shifts.clear(); self.shifts.shrink_to_fit();
-    }
-}
-
-pub struct Table<K, V, A: Allocator + Clone> {
-    buckets: Buckets<A>,
+pub struct Table<K, V> {
+    buckets: Buckets,
     entries: CapVec<(K, V)>,
     ops: Cell<u64>,
 }
 
-impl<K, V, A: Allocator + Clone> Drop for Table<K, V, A> {
-    fn drop(&mut self) {
-        let erased = Erased::new(&self.buckets.alloc);
-        drop(core::mem::replace(&mut self.entries, CapVec::new()));
-    }
-}
-
-impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
-    pub fn new_in(alloc: A) -> Table<K, V, A> {
+impl<K: Hashed, V> Table<K, V> {
+    pub fn new() -> Table<K, V> {
         Table {
             entries: CapVec::new(),
             buckets: Buckets {
                 ctrl: CapVec::new(),
                 indices: TableIndices::U32(CapVec::new()),
                 shifts: CapVec::new(),
-                alloc,
             },
             ops: Cell::new(0),
         }
@@ -263,10 +250,8 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
                 Ok(Some(core::mem::replace(&mut pair.1, value)))
             }
             Probe::Empty { bucket, tag } => {
-                let erased = Erased::new(&self.buckets.alloc);
-                let alloc = erased.handle();
                 let slot = self.buckets.ctrl.get_mut(bucket).ok_or(TableError::Inconsistent)?;
-                ({ self.buckets.indices.set(bucket, self.entries.len(), alloc) })?;
+                self.buckets.indices.set(bucket, self.entries.len())?;
                 self.entries.push((key, value));
                 *slot = tag;
                 Ok(None)
@@ -277,24 +262,27 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
     fn grow(&mut self) -> Result<(), TableError> {
         let size = self.buckets.ctrl.len().checked_mul(2).ok_or(TableError::Capacity)?.max(16);
         let target_entries = size / 4 * 3;
-        let erased = Erased::new(&self.buckets.alloc);
-        let alloc = erased.handle();
-        let additional = target_entries.checked_sub(self.entries.len()).ok_or(TableError::Capacity)?;
+        let additional =
+            target_entries.checked_sub(self.entries.len()).ok_or(TableError::Capacity)?;
         // At most one shift per remaining entry. Removal cannot allocate midway through eviction.
         self.buckets.shifts.clear();
-        self.entries.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
-        self.buckets.shifts.try_reserve(target_entries).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
+        self.entries
+            .try_reserve(additional)
+            .map_err(|e| TableError::Alloc(alloc::format!("{e}")))?;
+        self.buckets
+            .shifts
+            .try_reserve(target_entries)
+            .map_err(|e| TableError::Alloc(alloc::format!("{e}")))?;
         // The same bucket owner handles refused growth and unwinding from a key's hash.
         let mut next = Buckets {
-            ctrl: { blaze_own::cap::try_from_elem(EMPTY, size) }.map_err(TableError::Alloc)?,
+            ctrl: filled(EMPTY, size)?,
             indices: TableIndices::U32(CapVec::new()),
             shifts: CapVec::new(),
-            alloc: &self.buckets.alloc,
         };
         let indices = {
             match &self.buckets.indices {
-                TableIndices::U32(_) => TableIndices::U32(blaze_own::cap::try_from_elem(0, size).map_err(TableError::Alloc)?),
-                TableIndices::Usize(_) => TableIndices::Usize(blaze_own::cap::try_from_elem(0, size).map_err(TableError::Alloc)?),
+                TableIndices::U32(_) => TableIndices::U32(filled(0, size)?),
+                TableIndices::Usize(_) => TableIndices::Usize(filled(0, size)?),
             }
         };
         drop(core::mem::replace(&mut next.indices, indices));
@@ -303,14 +291,16 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
         for (idx, (key, _)) in self.entries.iter().enumerate() {
             let h = key.hash();
             let mut at = home(h, mask);
-            let bucket = (0..size).find_map(|_| {
-                self.tick();
-                let bucket = at;
-                at = at.wrapping_add(1) & mask;
-                (next.ctrl.get(bucket) == Some(&EMPTY)).then_some(bucket)
-            }).ok_or(TableError::Inconsistent)?;
+            let bucket = (0..size)
+                .find_map(|_| {
+                    self.tick();
+                    let bucket = at;
+                    at = at.wrapping_add(1) & mask;
+                    (next.ctrl.get(bucket) == Some(&EMPTY)).then_some(bucket)
+                })
+                .ok_or(TableError::Inconsistent)?;
             *next.ctrl.get_mut(bucket).ok_or(TableError::Inconsistent)? = h2(h);
-            ({ next.indices.set(bucket, idx, alloc) })?;
+            next.indices.set(bucket, idx)?;
         }
         // Both swaps precede teardown of the old arrays.
         core::mem::swap(&mut self.buckets.ctrl, &mut next.ctrl);
@@ -383,11 +373,8 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
 
     /// Every entry in dense order. Dropping a partial drain releases the rest.
     pub fn take_all(&mut self) -> impl Iterator<Item = (K, V)> + '_ {
-        let erased = Erased::new(&self.buckets.alloc);
-        let alloc = erased.handle();
         drop(core::mem::replace(&mut self.buckets.ctrl, CapVec::new()));
         drop(core::mem::replace(&mut self.buckets.indices, TableIndices::U32(CapVec::new())));
-        let owner = &self.buckets.alloc;
         let mut entries = core::mem::replace(&mut self.entries, CapVec::new());
         entries.reverse();
         core::iter::from_fn(move || entries.pop())
@@ -395,11 +382,11 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
 }
 
 /// A set over [`Table`].
-pub struct Set<K, A: Allocator + Clone>(Table<K, (), A>);
+pub struct Set<K>(Table<K, ()>);
 
-impl<K: Hashed, A: Allocator + Clone> Set<K, A> {
-    pub fn new_in(alloc: A) -> Set<K, A> {
-        Set(Table::new_in(alloc))
+impl<K: Hashed> Set<K> {
+    pub fn new() -> Set<K> {
+        Set(Table::new())
     }
 
     /// Whether `key` was not in the set.
@@ -437,7 +424,6 @@ mod tests {
     use alloc::collections::BTreeMap;
     use alloc::format;
 
-    use blaze_own::Alloc;
     use blaze_sim::{Broke, Config as SimConfig, check};
 
     use super::Table;
@@ -445,24 +431,27 @@ mod tests {
     use super::TableIndices;
 
     #[test]
+    fn oversized_bucket_storage_is_refused() {
+        assert!(matches!(super::filled(0u8, usize::MAX), Err(super::TableError::Alloc(_))));
+    }
+
+    #[test]
     #[cfg(target_pointer_width = "64")]
     fn widening_preserves_bucket_indices() -> Result<(), core::num::TryFromIntError> {
-        
-
-        let alloc = blaze_own::testing::heap().alloc();
         let limit = usize::try_from(u32::MAX)?;
         {
-            let mut indices = TableIndices::U32(alloc::vec::Vec::from_iter(core::iter::repeat_n(0, 3)));
-            let first = indices.set(0, limit - 1, alloc);
+            let mut indices =
+                TableIndices::U32(alloc::vec::Vec::from_iter(core::iter::repeat_n(0, 3)));
+            let first = indices.set(0, limit - 1);
             let compact = matches!(&indices, TableIndices::U32(_));
-            let second = indices.set(1, limit, alloc);
+            let second = indices.set(1, limit);
             let widened = matches!(&indices, TableIndices::Usize(_));
-            let third = indices.set(2, limit + 1, alloc);
+            let third = indices.set(2, limit + 1);
             let before = [indices.at(0), indices.at(1), indices.at(2)];
             let copied = indices.copy_bucket(2, 0);
             let after = indices.at(0);
             drop(indices);
-            assert_eq!([first, second, third], [Ok(()); 3]);
+            assert!(first.is_ok() && second.is_ok() && third.is_ok());
             assert!(compact);
             assert!(widened);
             assert_eq!(before, [Some(limit - 1), Some(limit), Some(limit + 1)]);
@@ -477,7 +466,7 @@ mod tests {
     #[test]
     fn the_table_is_a_map() {
         check(SimConfig::cases(500), |tape| {
-            let mut table: Table<u32, u32, Alloc<'static>> = Table::new_in(blaze_own::testing::heap().alloc());
+            let mut table: Table<u32, u32> = Table::new();
             let mut model = BTreeMap::new();
             for step in 0..crate::ok(u32::try_from(tape.index(400, "steps"))) {
                 let key = crate::ok(u32::try_from(tape.index(64, "key")));
@@ -495,7 +484,9 @@ mod tests {
                 }
                 for probe in 0..64 {
                     if table.get(&probe) != model.get(&probe) {
-                        return Err(Broke::Oracle(format!("get {probe} differs after step {step}")));
+                        return Err(Broke::Oracle(format!(
+                            "get {probe} differs after step {step}"
+                        )));
                     }
                 }
             }
@@ -508,7 +499,7 @@ mod tests {
 
     #[test]
     fn compact_table_respects_75_percent_load_and_take_all() {
-        let mut table: Table<u64, u64, Alloc<'static>> = Table::new_in(blaze_own::testing::heap().alloc());
+        let mut table: Table<u64, u64> = Table::new();
         // 12 entries fit in a 16-bucket table at 75% load factor without growing to 32.
         for i in 0..12u64 {
             assert_eq!(table.insert(i, i * 10), Ok(None));

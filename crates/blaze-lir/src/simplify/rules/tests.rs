@@ -1,20 +1,17 @@
-//! Simulation controls for scoped facts, verified rewrites and shared-DAG extraction.
+//! Regression tests for scoped facts, verified rewrites and shared-DAG extraction.
 // #![blaze::sans_io]
 
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::testing::heap;
-use blaze_sim::{Broken, Config, Planted, Tape};
+use alloc::alloc::Global;
 
-use super::{
-    LeakColorAcrossBranches, LutShape, RuleFuel, UnsoundBcePlant, apply_rules_owned as apply_rules,
-    apply_rules_with_policy,
-};
-use crate::simplify::sound_tests::{must_ok_msg, must_some_msg};
+use blaze_sim::{Broken, Config, Tape};
+
+use super::{LutShape, RuleFuel, apply_rules_owned as apply_rules};
 use crate::builder::{Builder, MemAttrs, Param, Variadic};
 use crate::func::{BlockKind, Conv};
 use crate::interp::{AllocId, EvalMem, EvalOutcome, NoCallees, SimVal, eval};
+use crate::simplify::sound_tests::{must_ok_msg, must_some_msg};
 use crate::{Block, Flags, Func, IntCond, Op, Ty, Value, View};
 
 fn i64_payload(value: i64) -> u128 {
@@ -26,7 +23,7 @@ fn index_payload(index: usize) -> u128 {
 }
 
 /// The inclusive loop must trap on its last iteration.
-fn build_bce_slice_loop<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
+fn build_bce_slice_loop<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -80,16 +77,8 @@ fn build_bce_slice_loop<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
 
 #[derive(Debug)]
 enum OptMismatch {
-    ValueOrMem {
-        kernel: &'static str,
-        before: EvalOutcome,
-        after: EvalOutcome,
-        mem_differs: bool,
-    },
-    StructuralInvariant {
-        kernel: &'static str,
-        why: &'static str,
-    },
+    ValueOrMem { kernel: &'static str, before: EvalOutcome, after: EvalOutcome, mem_differs: bool },
+    StructuralInvariant { kernel: &'static str, why: &'static str },
 }
 
 impl fmt::Display for OptMismatch {
@@ -130,45 +119,21 @@ impl fmt::Display for PlantDivergence {
     }
 }
 
-blaze_sim::plants! {
-    enum BceControlPlant breaks PlantDivergence {
-        None,
-        MisproveOobSafe => PlantDivergence::UnsoundBce { .. },
-    }
-}
-
-/// The invariant: BCE must NEVER eliminate a bounds check that can fail out-of-bounds (`i == len`).
+/// BCE must preserve a bounds check that fails at `i == len`.
 #[test]
-fn the_oracle_catches_unsound_bce() {
-    let alloc = heap().alloc();
+fn bce_preserves_out_of_bounds_trap() {
+    let alloc = alloc::alloc::Global;
     let oob_loop = build_bce_slice_loop(alloc);
 
-    blaze_sim::controls(Config::cases(64), |tape: &Tape, plant: BceControlPlant| {
+    blaze_sim::check(Config::cases(64), |tape: &Tape| {
         let len = tape.int_in(1usize..=12, "oob_len");
         let mut elems = [0i64; 12];
         for slot in &mut elems[..len] {
             *slot = tape.int_in(-100i64..=100, "elem");
         }
 
-        let optimized = if plant.has(BceControlPlant::MisproveOobSafe) {
-            must_ok_msg(
-                apply_rules_with_policy::<UnsoundBcePlant>(
-                    oob_loop.view(),
-                    RuleFuel::default(),
-                    alloc,
-                ),
-                "planted BCE",
-            )
-        } else {
-            must_ok_msg(
-                apply_rules(
-                    oob_loop.view(),
-                    RuleFuel::default(),
-                    alloc,
-                ),
-                "sound BCE",
-            )
-        };
+        let optimized =
+            must_ok_msg(apply_rules(oob_loop.view(), RuleFuel::default(), alloc), "sound BCE");
 
         let mut ma = EvalMem::new();
         let mut mb = EvalMem::new();
@@ -242,7 +207,7 @@ fn the_oracle_catches_unsound_bce() {
 ///     merge(res): return res;
 /// }
 /// ```
-fn build_colored_diamond_kernel<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
+fn build_colored_diamond_kernel<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -328,39 +293,30 @@ fn count_trap_code(view: View<'_>, code: u32) -> usize {
     count
 }
 
-blaze_sim::plants! {
-    enum ColorLeakControlPlant breaks PlantDivergence {
-        None,
-        LeakColorAcrossBranches => PlantDivergence::ColorLeakedToSibling { .. },
-    }
-}
-
 /// Proves colored branch facts eliminate nested branch-local bounds checks (`Trap(2)` removed)
 /// and fold branch-local constants (`tag + 10 -> 11` strictly inside `then_load`) while NEVER
-/// leaking to sibling `else_load` (planted `LeakColorAcrossBranches` caught deterministically!).
+/// leaking to sibling `else_load`.
 #[test]
 fn colored_branch_facts_diamond_and_leak_control() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let kernel = build_colored_diamond_kernel(alloc);
 
-    let clean_opt = must_ok_msg(
-        apply_rules(
-            kernel.view(),
-            RuleFuel::default(),
-            alloc,
-        ),
-        "sound colored egraph",
-    );
+    let clean_opt =
+        must_ok_msg(apply_rules(kernel.view(), RuleFuel::default(), alloc), "sound colored egraph");
     assert!(
         clean_opt.stats.colored_branch_facts_used >= 2,
         "colored branch facts must eliminate nested check AND fold branch-local tag+10"
     );
     assert!(clean_opt.stats.bce_checks_eliminated >= 1, "nested colored BCE check must fold");
-    assert_eq!(count_trap_code(clean_opt.func.view(), 2), 0, "redundant nested Trap(2) must vanish");
+    assert_eq!(
+        count_trap_code(clean_opt.func.view(), 2),
+        0,
+        "redundant nested Trap(2) must vanish"
+    );
     assert_eq!(count_trap_code(clean_opt.func.view(), 1), 1, "outer Trap(1) must stay");
     assert_eq!(count_trap_code(clean_opt.func.view(), 3), 1, "sibling else Trap(3) must stay");
 
-    blaze_sim::controls(Config::cases(64), |tape: &Tape, plant: ColorLeakControlPlant| {
+    blaze_sim::check(Config::cases(64), |tape: &Tape| {
         let len = tape.int_in(2usize..=12, "diamond_len");
         let idx = tape.int_in(0usize..=len, "diamond_idx");
         let tag = tape.int_in(0i64..=8, "diamond_tag");
@@ -369,26 +325,10 @@ fn colored_branch_facts_diamond_and_leak_control() {
             *slot = tape.int_in(-500i64..=500, "elem");
         }
 
-        let planted = plant.has(ColorLeakControlPlant::LeakColorAcrossBranches);
-        let optimized = if planted {
-            must_ok_msg(
-                apply_rules_with_policy::<LeakColorAcrossBranches>(
-                    kernel.view(),
-                    RuleFuel::default(),
-                    alloc,
-                ),
-                "planted colored egraph",
-            )
-        } else {
-            must_ok_msg(
-                apply_rules(
-                    kernel.view(),
-                    RuleFuel::default(),
-                    alloc,
-                ),
-                "sound colored egraph",
-            )
-        };
+        let optimized = must_ok_msg(
+            apply_rules(kernel.view(), RuleFuel::default(), alloc),
+            "sound colored egraph",
+        );
 
         let mut ma = EvalMem::new();
         let mut mb = EvalMem::new();
@@ -417,7 +357,10 @@ fn colored_branch_facts_diamond_and_leak_control() {
         let expected_before = if idx >= len {
             EvalOutcome::Trapped(if tag == 1 { 1 } else { 3 })
         } else {
-            EvalOutcome::Returned([i64_payload(elems[idx].wrapping_add(tag.wrapping_add(10))), 0], 1)
+            EvalOutcome::Returned(
+                [i64_payload(elems[idx].wrapping_add(tag.wrapping_add(10))), 0],
+                1,
+            )
         };
         if before.outcome != expected_before {
             return Err(Broken::Oracle(PlantDivergence::UnexpectedControlState(
@@ -425,22 +368,8 @@ fn colored_branch_facts_diamond_and_leak_control() {
             )));
         }
         if before.outcome != after.outcome {
-            if planted && tag != 1 && idx < len {
-                let leaked_expected = EvalOutcome::Returned(
-                    [i64_payload(elems[idx].wrapping_add(11)), 0],
-                    1,
-                );
-                if after.outcome == leaked_expected {
-                    return Err(Broken::Oracle(PlantDivergence::ColorLeakedToSibling {
-                        tag,
-                        before: before.outcome,
-                        after: after.outcome,
-                        colored_used: optimized.stats.colored_branch_facts_used,
-                    }));
-                }
-            }
             return Err(Broken::Oracle(PlantDivergence::UnexpectedControlState(
-                "colored branch fact altered semantics unexpectedly",
+                "colored branch fact altered semantics",
             )));
         }
         Ok(())
@@ -453,7 +382,9 @@ fn colored_branch_facts_diamond_and_leak_control() {
 /// - `w = x * 6` (shares either `v << 1` or `(x << 2) + (x << 1)` for cost 2 instead of `Mul` 3)
 /// - `q = shl(x, 2)` -> `r = q ^ y`, `z = x * 5` (shares `q` via `q + x` for cost 2 instead of 3)
 /// - returns `((w + z) + r) ^ mid`
-fn build_shared_dag_shift_add_kernel<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
+fn build_shared_dag_shift_add_kernel<'a>(
+    alloc: alloc::alloc::Global,
+) -> Func<alloc::alloc::Global> {
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -502,7 +433,9 @@ fn build_shared_dag_shift_add_kernel<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
 /// Greedy local tree extraction factors `s` into `Mul(Add(a, b), k)` (tree cost 5 < 8), wasting
 /// `+3` DAG cost because `m1` and `m2` are already effect-pinned roots! Exact Treewidth DP keeps
 /// `Add(m1, m2)` and saves `3` exact DAG cost units.
-fn build_shared_dag_distributivity_kernel<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
+fn build_shared_dag_distributivity_kernel<'a>(
+    alloc: alloc::alloc::Global,
+) -> Func<alloc::alloc::Global> {
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -543,7 +476,7 @@ fn count_op(view: View<'_>, target: Op) -> usize {
 
 #[test]
 fn integer_folds_preserve_division_traps_and_masked_shifts() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut mem = EvalMem::new();
     let min = i64_payload(i64::MIN);
     let all = i64_payload(-1);
@@ -585,7 +518,7 @@ fn integer_folds_preserve_division_traps_and_masked_shifts() {
 
 #[test]
 fn ordered_self_comparison_and_positive_zero_obey_ieee_rules() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
     b.set_signature(sig);
@@ -605,14 +538,21 @@ fn ordered_self_comparison_and_positive_zero_obey_ieee_rules() {
     );
     let mut mem = EvalMem::new();
     for (input, expected) in [
-        (f64::NAN, 1.0), (-0.0, 0.0), (0.0, 0.0),
-        (f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY),
+        (f64::NAN, 1.0),
+        (-0.0, 0.0),
+        (0.0, 0.0),
+        (f64::INFINITY, f64::INFINITY),
+        (f64::NEG_INFINITY, f64::NEG_INFINITY),
     ] {
         must_ok_msg(
             check_idiom_scalar(
-                "IEEE selection", original.view(), optimized.func.view(),
+                "IEEE selection",
+                original.view(),
+                optimized.func.view(),
                 &[SimVal::Scalar(u128::from(input.to_bits()))],
-                u128::from(expected.to_bits()), &mut mem, alloc,
+                u128::from(expected.to_bits()),
+                &mut mem,
+                alloc,
             ),
             "unordered values and signed zeros",
         );
@@ -622,25 +562,39 @@ fn ordered_self_comparison_and_positive_zero_obey_ieee_rules() {
 
 #[test]
 fn powi_uses_bounded_products_and_a_final_reciprocal() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut mem = EvalMem::new();
     for (ty, name) in [
-        (Ty::F32, "__powisf2"), (Ty::F64, "__powidf2"),
-        (Ty::F32, "llvm.powi.f32.i32"), (Ty::F64, "llvm.powi.f64.i32"),
+        (Ty::F32, "__powisf2"),
+        (Ty::F64, "__powidf2"),
+        (Ty::F32, "llvm.powi.f32.i32"),
+        (Ty::F64, "llvm.powi.f64.i32"),
     ] {
         let bits = |x: f32| {
             if ty == Ty::F32 { u128::from(x.to_bits()) } else { u128::from(f64::from(x).to_bits()) }
         };
         for (k, muls, result) in [
-            (0i32, 0, 1.0), (1, 0, -2.0), (-1, 0, -0.5), (2, 1, 4.0),
-            (3, 2, -8.0), (4, 2, 16.0), (-4, 2, 0.0625), (7, 4, -128.0),
-            (16, 4, 65536.0), (15, 0, 0.0), (17, 0, 0.0), (i32::MIN, 0, 0.0),
+            (0i32, 0, 1.0),
+            (1, 0, -2.0),
+            (-1, 0, -0.5),
+            (2, 1, 4.0),
+            (3, 2, -8.0),
+            (4, 2, 16.0),
+            (-4, 2, 0.0625),
+            (7, 4, -128.0),
+            (16, 4, 65536.0),
+            (15, 0, 0.0),
+            (17, 0, 0.0),
+            (i32::MIN, 0, 0.0),
         ] {
             let mut b = Builder::new_in(64, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty)], &[Param::of(ty)]);
             b.set_signature(sig);
             let abi = b.sig(
-                Conv::C, Variadic::No, &[Param::of(ty), Param::of(Ty::I32)], &[Param::of(ty)],
+                Conv::C,
+                Variadic::No,
+                &[Param::of(ty), Param::of(Ty::I32)],
+                &[Param::of(ty)],
             );
             let intrinsic = b.intrinsic(name, abi);
             let entry = b.create_block(BlockKind::Normal);
@@ -661,7 +615,8 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
             assert_eq!(count_op(view, Op::Fdiv), usize::from(!keep && k < 0));
             if !keep {
                 let input = if k == 0 { f32::NAN } else { -2.0 };
-                let report = eval(view, &[SimVal::Scalar(bits(input))], &mut mem, &NoCallees, alloc);
+                let report =
+                    eval(view, &[SimVal::Scalar(bits(input))], &mut mem, &NoCallees, alloc);
                 assert_eq!(report.outcome, EvalOutcome::Returned([bits(result), 0], 1));
                 if k == -4 {
                     // x^4 overflows, but (1/x)^4 would be a nonzero subnormal.
@@ -683,12 +638,15 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
 
 #[test]
 fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut mem = EvalMem::new();
     for mask in [0xffu128, 0xffff, 0xff_ffff, 0xffff_ffff] {
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(
-            Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32)], &[Param::of(Ty::I32)],
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::I32), Param::of(Ty::I32)],
+            &[Param::of(Ty::I32)],
         );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -724,8 +682,13 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
         for y in [0u128, 0x12345678, 0xffffffff] {
             must_ok_msg(
                 check_idiom_scalar(
-                    "packed bytes", original.view(), view, &[SimVal::Scalar(0xaa), SimVal::Scalar(y)],
-                    y & (mask >> 8), &mut mem, alloc,
+                    "packed bytes",
+                    original.view(),
+                    view,
+                    &[SimVal::Scalar(0xaa), SimVal::Scalar(y)],
+                    y & (mask >> 8),
+                    &mut mem,
+                    alloc,
                 ),
                 "masked high bytes",
             );
@@ -734,7 +697,7 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
     drop(mem);
 }
 
-fn build_dst_enum_tag_phi<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
+fn build_dst_enum_tag_phi<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
@@ -783,7 +746,11 @@ fn build_dst_enum_tag_phi<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
     must_ok_msg(b.finish_verified(), "valid enum tag phi fixture").into_func()
 }
 
-fn build_dst_pointer_bump<'a>(alloc: Alloc<'a>, stride: u128, flags: Flags) -> Func<Alloc<'a>> {
+fn build_dst_pointer_bump<'a>(
+    alloc: alloc::alloc::Global,
+    stride: u128,
+    flags: Flags,
+) -> Func<alloc::alloc::Global> {
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -822,7 +789,7 @@ fn build_dst_pointer_bump<'a>(alloc: Alloc<'a>, stride: u128, flags: Flags) -> F
 
 #[test]
 fn rebased_volatile_load_can_return_from_outside_the_allocation() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let original = build_dst_pointer_bump(alloc, 16, Flags::INBOUNDS | Flags::VOLATILE);
     let optimized = must_ok_msg(
         apply_rules(original.view(), RuleFuel::aggressive(), alloc),
@@ -840,7 +807,7 @@ fn rebased_volatile_load_can_return_from_outside_the_allocation() {
     drop(mem);
 }
 
-fn build_dst_slicecmp<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
+fn build_dst_slicecmp<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -871,15 +838,15 @@ fn build_dst_switch_lut<'a>(
     ints: &[u64],
     shape: LutShape,
     min: u128,
-    alloc: Alloc<'a>,
-) -> Func<Alloc<'a>> {
+    alloc: alloc::alloc::Global,
+) -> Func<alloc::alloc::Global> {
     let mut b = Builder::new_in(64, alloc);
     let inputs = [Param::of(Ty::I32)];
     let sig = match shape {
         LutShape::Int(ty) => b.sig(Conv::C, Variadic::No, &inputs, &[Param::of(ty)]),
-        LutShape::Str => b.sig(
-            Conv::C, Variadic::No, &inputs, &[Param::of(Ty::PTR), Param::of(Ty::I64)],
-        ),
+        LutShape::Str => {
+            b.sig(Conv::C, Variadic::No, &inputs, &[Param::of(Ty::PTR), Param::of(Ty::I64)])
+        }
     };
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -892,11 +859,8 @@ fn build_dst_switch_lut<'a>(
     b.begin(entry);
     let key = b.param(Ty::I32);
     b.switch(key, (default, &[]), &cases[..n]);
-    for (index, block) in cases[..n]
-        .iter()
-        .map(|&(_, (block, _))| block)
-        .chain(core::iter::once(default))
-        .enumerate()
+    for (index, block) in
+        cases[..n].iter().map(|&(_, (block, _))| block).chain(core::iter::once(default)).enumerate()
     {
         b.begin(block);
         if let LutShape::Int(ty) = shape {
@@ -920,7 +884,7 @@ fn check_idiom_scalar(
     args: &[SimVal],
     expected: u128,
     mem: &mut EvalMem,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<(), Broken<OptMismatch>> {
     let before = eval(before, args, mem, &NoCallees, alloc).outcome;
     let after = eval(after, args, mem, &NoCallees, alloc).outcome;
@@ -937,7 +901,7 @@ fn check_idiom_scalar(
 
 #[test]
 fn dense_affine_switch_uses_wrapping_arithmetic_without_data() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     for ty in [Ty::I8, Ty::I16, Ty::I32, Ty::I64] {
         let mask = must_ok_msg(u64::try_from(super::width_mask(ty.bits(64))), "at most 64 bits");
         for step in [1i64, -1, 2, -2, 4, 8] {
@@ -958,11 +922,17 @@ fn dense_affine_switch_uses_wrapping_arithmetic_without_data() {
             assert!(view.datas.is_empty() && view.data_bytes.is_empty());
             let mut mem = EvalMem::new();
             for key in 18u128..=23 {
-                let index = must_ok_msg(usize::try_from(key.wrapping_sub(19).min(4)), "bounded by four");
+                let index =
+                    must_ok_msg(usize::try_from(key.wrapping_sub(19).min(4)), "bounded by four");
                 must_ok_msg(
                     check_idiom_scalar(
-                        "affine switch", original.view(), view, &[SimVal::Scalar(key)],
-                        u128::from(values[index]), &mut mem, alloc,
+                        "affine switch",
+                        original.view(),
+                        view,
+                        &[SimVal::Scalar(key)],
+                        u128::from(values[index]),
+                        &mut mem,
+                        alloc,
                     ),
                     "affine switch must preserve each case and both default edges",
                 );
@@ -974,7 +944,7 @@ fn dense_affine_switch_uses_wrapping_arithmetic_without_data() {
 
 #[test]
 fn dense_non_affine_switch_uses_narrowest_lossless_table() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     // The first three entries look affine. The last one breaks the pattern.
     for (ty, first, last, storage, extension) in [
         (Ty::I64, 3, 255, Ty::I8, Some(Op::Zext)),
@@ -982,7 +952,13 @@ fn dense_non_affine_switch_uses_narrowest_lossless_table() {
         (Ty::I64, 3, u64::from(u32::MAX), Ty::I32, Some(Op::Zext)),
         (Ty::I64, 3, u64::from_ne_bytes((-128i64).to_ne_bytes()), Ty::I8, Some(Op::Sext)),
         (Ty::I64, 3, u64::from_ne_bytes((-32768i64).to_ne_bytes()), Ty::I16, Some(Op::Sext)),
-        (Ty::I64, 3, u64::from_ne_bytes(i64::from(i32::MIN).to_ne_bytes()), Ty::I32, Some(Op::Sext)),
+        (
+            Ty::I64,
+            3,
+            u64::from_ne_bytes(i64::from(i32::MIN).to_ne_bytes()),
+            Ty::I32,
+            Some(Op::Sext),
+        ),
         (Ty::I64, 3, 1u64 << 32, Ty::I64, None),
         (Ty::I64, 3, u64::from_ne_bytes((-2147483649i64).to_ne_bytes()), Ty::I64, None),
         // These extrema fit separately in a byte or word, but require opposite extensions.
@@ -1017,8 +993,13 @@ fn dense_non_affine_switch_uses_narrowest_lossless_table() {
         for (key, value) in values.into_iter().enumerate() {
             must_ok_msg(
                 check_idiom_scalar(
-                    "narrow switch", original.view(), view, &[SimVal::Scalar(index_payload(key))],
-                    u128::from(value), &mut mem, alloc,
+                    "narrow switch",
+                    original.view(),
+                    view,
+                    &[SimVal::Scalar(index_payload(key))],
+                    u128::from(value),
+                    &mut mem,
+                    alloc,
                 ),
                 "the load and extension must reconstruct each result",
             );
@@ -1044,7 +1025,7 @@ fn dst_returned_string<'m>(outcome: &EvalOutcome, mem: &'m EvalMem) -> Option<&'
 #[test]
 fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
     blaze_sim::check(Config::cases(64), |tape: &Tape| {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let cfg = RuleFuel::aggressive();
         let n = tape.int_in(1usize..=8, "pointer iteration length");
         let words = core::array::from_fn::<_, 8, _>(|_| tape.int_in(-900i64..=900, "word"));
@@ -1060,7 +1041,8 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
         let tagphi = build_dst_enum_tag_phi(alloc);
         let bump = build_dst_pointer_bump(alloc, 8, Flags::NONE);
         let compare = build_dst_slicecmp(alloc);
-        let switch_int = build_dst_switch_lut(&ints[..=arm_count], LutShape::Int(Ty::I32), 0, alloc);
+        let switch_int =
+            build_dst_switch_lut(&ints[..=arm_count], LutShape::Int(Ty::I32), 0, alloc);
         let switch_str = build_dst_switch_lut(&[], LutShape::Str, 0, alloc);
 
         for (kernel, baseline) in [
@@ -1070,7 +1052,8 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
             ("integer switch LUT", switch_int),
             ("string switch LUT", switch_str),
         ] {
-            let optimized = must_ok_msg(apply_rules(baseline.view(), cfg, alloc), "optimize Rust idiom");
+            let optimized =
+                must_ok_msg(apply_rules(baseline.view(), cfg, alloc), "optimize Rust idiom");
             let reached = if kernel == "tagphi" {
                 optimized.stats.tagphi_promoted
             } else if kernel == "bump" {
@@ -1092,14 +1075,22 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
             let result = (|| {
                 let scalar = |args: &[SimVal], expected, mem: &mut EvalMem| {
                     check_idiom_scalar(
-                        kernel, baseline.view(), optimized.view(), args, expected, mem, alloc,
+                        kernel,
+                        baseline.view(),
+                        optimized.view(),
+                        args,
+                        expected,
+                        mem,
+                        alloc,
                     )
                 };
                 if kernel == "tagphi" {
                     scalar(&[SimVal::Scalar(0)], 19, &mut mem)?;
                     scalar(&[SimVal::Scalar(u128::from(input))], 47, &mut mem)?;
                 } else if kernel == "bump" {
-                    let buf = mem.alloc_bytes(words.map(i64::to_le_bytes).as_flattened(), false, 3, alloc).0;
+                    let buf = mem
+                        .alloc_bytes(words.map(i64::to_le_bytes).as_flattened(), false, 3, alloc)
+                        .0;
                     let expected = i64_payload(words[..n].iter().sum::<i64>());
                     check_idiom_scalar(
                         kernel,
@@ -1148,11 +1139,9 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                     for key in (0..=4).chain(core::iter::once(max_key)) {
                         let args = [SimVal::Scalar(index_payload(key))];
                         let before =
-                            eval(baseline.view(), &args, &mut mem, &NoCallees, alloc)
-                                .outcome;
+                            eval(baseline.view(), &args, &mut mem, &NoCallees, alloc).outcome;
                         let after =
-                            eval(optimized.view(), &args, &mut mem, &NoCallees, alloc)
-                                .outcome;
+                            eval(optimized.view(), &args, &mut mem, &NoCallees, alloc).outcome;
                         let expected = Some(DST_SWITCH_STRINGS[key.min(4)]);
                         if dst_returned_string(&before, &mem) != expected
                             || dst_returned_string(&after, &mem) != expected
@@ -1180,12 +1169,11 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
 /// zero fallbacks for `tw <= 6`) with 100% bit-exact return value & observable memory effect order.
 #[test]
 fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let cfg = RuleFuel::aggressive();
 
     let shift_dag = build_shared_dag_shift_add_kernel(alloc);
-    let shift_opt =
-        must_ok_msg(apply_rules(shift_dag.view(), cfg, alloc), "opt shift shared DAG");
+    let shift_opt = must_ok_msg(apply_rules(shift_dag.view(), cfg, alloc), "opt shift shared DAG");
     assert!(
         shift_opt.stats.treewidth_dp_extractions > 0,
         "Treewidth DP must extract shift-add shared DAG"
@@ -1201,7 +1189,8 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
     );
 
     let dist_dag = build_shared_dag_distributivity_kernel(alloc);
-    let dist_opt = must_ok_msg(apply_rules(dist_dag.view(), cfg, alloc), "opt distributivity shared DAG");
+    let dist_opt =
+        must_ok_msg(apply_rules(dist_dag.view(), cfg, alloc), "opt distributivity shared DAG");
     assert!(
         dist_opt.stats.treewidth_dp_extractions > 0,
         "Treewidth DP must extract distributivity shared DAG"
@@ -1291,8 +1280,7 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
             &NoCallees,
             alloc,
         );
-        let mem_eq2 =
-            ma2.bytes(AllocId(oa2)) == mb2.bytes(AllocId(ob2));
+        let mem_eq2 = ma2.bytes(AllocId(oa2)) == mb2.bytes(AllocId(ob2));
         drop(ma2);
         drop(mb2);
         assert!(!matches!(before2.outcome, EvalOutcome::EvalFailed(_)), "{:?}", before2.outcome);

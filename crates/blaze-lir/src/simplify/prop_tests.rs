@@ -5,7 +5,7 @@
 //! fold (`Plant::FoldSubAsAdd`) as the control, are the soundness harness's
 //! (src/simplify/sound_tests.rs, over `crate::random::pass_input`).
 
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
 use super::{dead, must_ok, propagate};
 use crate::{
@@ -24,8 +24,11 @@ use crate::{
 const FUEL: u64 = 100_000;
 
 /// A one-block function of `ty` with no parameters returning what `body` makes.
-fn one_block(ty: Ty, body: impl FnOnce(&mut Builder<TestHeap, Full>) -> Value) -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn one_block(
+    ty: Ty,
+    body: impl FnOnce(&mut Builder<alloc::alloc::Global, Full>) -> Value,
+) -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(ty)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -39,7 +42,7 @@ fn ops(view: View<'_>) -> Vec<Op> {
     (0..view.len()).map(|i| view.op(i)).collect()
 }
 
-fn returned_int(out: &Outcome<TestHeap>) -> u128 {
+fn returned_int(out: &Outcome<alloc::alloc::Global>) -> u128 {
     match out {
         Outcome::Returned(vals) => match vals.as_slice() {
             [Val::Int(v)] => *v,
@@ -60,15 +63,18 @@ fn a_sub_of_constants_folds_to_the_evaluators_value() {
         let (five, seven) = (b.iconst(Ty::I8, 5), b.iconst(Ty::I8, 7));
         b.binary(Op::Sub, Flags::NONE, five, seven)
     });
-    let out = must_ok(dead(must_ok(propagate(func.view(), TestHeap)).view(), TestHeap));
+    let out = must_ok(dead(
+        must_ok(propagate(func.view(), alloc::alloc::Global)).view(),
+        alloc::alloc::Global,
+    ));
     assert_eq!(ops(out.view()), [Op::Iconst, Op::Return], "{}", print(out.view()));
-    let ran = must_ok(run_in(out.view(), &[], FUEL, TestHeap));
+    let ran = must_ok(run_in(out.view(), &[], FUEL, alloc::alloc::Global));
     assert_eq!(returned_int(&ran), 254);
 }
 
 #[test]
 fn propagation_rejects_missing_arguments_even_on_an_untaken_edge() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -81,7 +87,10 @@ fn propagation_rejects_missing_arguments_even_on_an_untaken_edge() {
     let param = b.param(Ty::I32);
     b.ret(&[param]);
     let invalid = must_ok(b.finish_unverified());
-    assert!(matches!(propagate(invalid.view(), TestHeap), Err(super::SimplifyError::Verify(_))));
+    assert!(matches!(
+        propagate(invalid.view(), alloc::alloc::Global),
+        Err(super::SimplifyError::Verify(_))
+    ));
 }
 
 #[test]
@@ -104,11 +113,11 @@ fn propagation_preserves_i64_traps_and_masked_shifts() {
             let y = b.iconst(Ty::I64, rhs);
             b.binary(op, Flags::NONE, x, y)
         });
-        let out = must_ok(propagate(func.view(), TestHeap));
-        let ran = must_ok(run_in(out.view(), &[], FUEL, TestHeap));
+        let out = must_ok(propagate(func.view(), alloc::alloc::Global));
+        let ran = must_ok(run_in(out.view(), &[], FUEL, alloc::alloc::Global));
         match expected {
             Some(value) => assert_eq!(returned_int(&ran), value),
-            None => assert_eq!(ran, Outcome::<TestHeap>::Trapped(Trap::DivOverflow)),
+            None => assert_eq!(ran, Outcome::<alloc::alloc::Global>::Trapped(Trap::DivOverflow)),
         }
     }
 }
@@ -121,10 +130,13 @@ fn a_division_by_zero_stays_and_traps() {
         let (seven, zero) = (b.iconst(Ty::I32, 7), b.iconst(Ty::I32, 0));
         b.binary(Op::Udiv, Flags::NONE, seven, zero)
     });
-    let out = must_ok(dead(must_ok(propagate(func.view(), TestHeap)).view(), TestHeap));
+    let out = must_ok(dead(
+        must_ok(propagate(func.view(), alloc::alloc::Global)).view(),
+        alloc::alloc::Global,
+    ));
     assert!(ops(out.view()).contains(&Op::Udiv), "{}", print(out.view()));
-    let ran = must_ok(run_in(out.view(), &[], FUEL, TestHeap));
-    assert_eq!(ran, Outcome::<TestHeap>::Trapped(Trap::DivByZero));
+    let ran = must_ok(run_in(out.view(), &[], FUEL, alloc::alloc::Global));
+    assert_eq!(ran, Outcome::<alloc::alloc::Global>::Trapped(Trap::DivByZero));
 }
 
 /// `add nsw` of `100 + 100` in `i8` overflows: a promise broken, undefined; the flag keeps the
@@ -136,7 +148,7 @@ fn a_flagged_add_is_not_folded() {
         let hundred = b.iconst(Ty::I8, 100);
         b.binary(Op::Add, Flags::NSW, hundred, hundred)
     });
-    let out = must_ok(propagate(func.view(), TestHeap));
+    let out = must_ok(propagate(func.view(), alloc::alloc::Global));
     assert!(ops(out.view()).contains(&Op::Add), "{}", print(out.view()));
 }
 
@@ -144,7 +156,7 @@ fn a_flagged_add_is_not_folded() {
 /// Expected: `test simplify::prop_tests::a_br_on_a_constant_becomes_a_jump ... ok`.
 #[test]
 fn a_br_on_a_constant_becomes_a_jump() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let [entry, yes, no] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -158,10 +170,10 @@ fn a_br_on_a_constant_becomes_a_jump() {
     let two = b.iconst(Ty::I32, 2);
     b.ret(&[two]);
     let func = must_ok(b.finish_checked());
-    let out = must_ok(dead(func.view(), TestHeap));
+    let out = must_ok(dead(func.view(), alloc::alloc::Global));
     assert_eq!(out.view().blocks(), 2, "{}", print(out.view()));
     assert!(!ops(out.view()).contains(&Op::Br), "{}", print(out.view()));
-    let ran = must_ok(run_in(out.view(), &[], FUEL, TestHeap));
+    let ran = must_ok(run_in(out.view(), &[], FUEL, alloc::alloc::Global));
     assert_eq!(returned_int(&ran), 1);
 }
 
@@ -170,7 +182,7 @@ fn a_br_on_a_constant_becomes_a_jump() {
 /// Expected: `test simplify::prop_tests::an_invariant_loop_parameter_is_a_copy ... ok`.
 #[test]
 fn an_invariant_loop_parameter_is_a_copy() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -191,12 +203,15 @@ fn an_invariant_loop_parameter_is_a_copy() {
     let sum = b.binary(Op::Add, Flags::NONE, i, inv);
     b.ret(&[sum]);
     let func = must_ok(b.finish_checked());
-    let out = must_ok(dead(must_ok(propagate(func.view(), TestHeap)).view(), TestHeap));
+    let out = must_ok(dead(
+        must_ok(propagate(func.view(), alloc::alloc::Global)).view(),
+        alloc::alloc::Global,
+    ));
     let params = ops(out.view()).iter().filter(|&&op| op == Op::Param).count();
     assert_eq!(params, 2, "{}", print(out.view()));
     let args = [Val::Int(40)];
-    let before = must_ok(run_in(func.view(), &args, FUEL, TestHeap));
-    let after = must_ok(run_in(out.view(), &args, FUEL, TestHeap));
+    let before = must_ok(run_in(func.view(), &args, FUEL, alloc::alloc::Global));
+    let after = must_ok(run_in(out.view(), &args, FUEL, alloc::alloc::Global));
     assert_eq!(before, after);
     assert_eq!(returned_int(&after), 43);
 }
@@ -205,7 +220,7 @@ fn an_invariant_loop_parameter_is_a_copy() {
 /// constant to its own users (tests the CSR worklist's `stands` relay).
 #[test]
 fn a_stands_relay_chain_folds_dependent_instructions() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let [entry, then, other, join] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -231,7 +246,10 @@ fn a_stands_relay_chain_folds_dependent_instructions() {
     let plus_one = b.binary(Op::Add, Flags::NONE, sel, k);
     b.ret(&[plus_one]);
     let func = must_ok(b.finish_checked());
-    let out = must_ok(dead(must_ok(propagate(func.view(), TestHeap)).view(), TestHeap));
+    let out = must_ok(dead(
+        must_ok(propagate(func.view(), alloc::alloc::Global)).view(),
+        alloc::alloc::Global,
+    ));
     assert_eq!(
         ops(out.view()),
         [Op::Param, Op::Br, Op::Jump, Op::Jump, Op::Iconst, Op::Return],
@@ -239,7 +257,7 @@ fn a_stands_relay_chain_folds_dependent_instructions() {
         print(out.view())
     );
     for c in [0u128, 1] {
-        let ran = must_ok(run_in(out.view(), &[Val::Int(c)], FUEL, TestHeap));
+        let ran = must_ok(run_in(out.view(), &[Val::Int(c)], FUEL, alloc::alloc::Global));
         assert_eq!(returned_int(&ran), 5);
     }
 }
@@ -247,8 +265,13 @@ fn a_stands_relay_chain_folds_dependent_instructions() {
 /// No-op fast paths for `propagate` and `dead` on a function with nothing to fold or remove.
 #[test]
 fn noop_function_preserves_ir_and_semantics() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I32), Param::of(Ty::I32)],
+        &[Param::of(Ty::I32)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -256,11 +279,11 @@ fn noop_function_preserves_ir_and_semantics() {
     let sum = b.binary(Op::Add, Flags::NONE, x, y);
     b.ret(&[sum]);
     let func = must_ok(b.finish_checked());
-    let prop = must_ok(propagate(func.view(), TestHeap));
-    let cleaned = must_ok(dead(prop.view(), TestHeap));
+    let prop = must_ok(propagate(func.view(), alloc::alloc::Global));
+    let cleaned = must_ok(dead(prop.view(), alloc::alloc::Global));
     assert_eq!(ops(cleaned.view()), ops(func.view()));
     let args = [Val::Int(17), Val::Int(25)];
-    let ran = must_ok(run_in(cleaned.view(), &args, FUEL, TestHeap));
+    let ran = must_ok(run_in(cleaned.view(), &args, FUEL, alloc::alloc::Global));
     assert_eq!(returned_int(&ran), 42);
 }
 
@@ -275,9 +298,12 @@ fn a_long_constant_chain_folds_completely() {
         }
         acc
     });
-    let out = must_ok(dead(must_ok(propagate(func.view(), TestHeap)).view(), TestHeap));
+    let out = must_ok(dead(
+        must_ok(propagate(func.view(), alloc::alloc::Global)).view(),
+        alloc::alloc::Global,
+    ));
     assert_eq!(ops(out.view()), [Op::Iconst, Op::Return], "{}", print(out.view()));
-    let ran = must_ok(run_in(out.view(), &[], FUEL, TestHeap));
+    let ran = must_ok(run_in(out.view(), &[], FUEL, alloc::alloc::Global));
     assert_eq!(returned_int(&ran), 512);
 }
 
@@ -285,7 +311,7 @@ fn a_long_constant_chain_folds_completely() {
 /// bit 22 of `a` is `1`, so `a == 0` folds to `false` (and `a != 0` to `true`) on the true edge.
 #[test]
 fn xor_range_folds_eq_zero_and_ne_zero_on_true_branch() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -328,9 +354,9 @@ fn xor_range_folds_eq_zero_and_ne_zero_on_true_branch() {
     b.ret(&[miss_v]);
 
     let func = must_ok(b.finish_checked());
-    let prop = must_ok(propagate(func.view(), TestHeap));
+    let prop = must_ok(propagate(func.view(), alloc::alloc::Global));
     must_ok(verify(prop.view()));
-    let cleaned = must_ok(dead(prop.view(), TestHeap));
+    let cleaned = must_ok(dead(prop.view(), alloc::alloc::Global));
     must_ok(verify(cleaned.view()));
 
     // Only the initial XOR-range `icmp` and `br` remain: both `a == 0` and `a != 0` folded.
@@ -348,8 +374,8 @@ fn xor_range_folds_eq_zero_and_ne_zero_on_true_branch() {
     ];
     for &[av, pv, tv] in cases {
         let args = [Val::Int(av), Val::Int(pv), Val::Int(tv)];
-        let before = must_ok(run_in(func.view(), &args, FUEL, TestHeap));
-        let after = must_ok(run_in(cleaned.view(), &args, FUEL, TestHeap));
+        let before = must_ok(run_in(func.view(), &args, FUEL, alloc::alloc::Global));
+        let after = must_ok(run_in(cleaned.view(), &args, FUEL, alloc::alloc::Global));
         assert_eq!(before, after, "mismatch on args ({av:#x}, {pv:#x}, {tv:#x})");
     }
 }
@@ -358,7 +384,7 @@ fn xor_range_folds_eq_zero_and_ne_zero_on_true_branch() {
 /// plus `Zext` widening of `a` before comparing against `0`, all fold `== 0` to `false`.
 #[test]
 fn xor_range_ule_and_inverted_uge_false_branch_with_zext_fold_eq_zero() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -390,7 +416,10 @@ fn xor_range_ule_and_inverted_uge_false_branch_with_zext_fold_eq_zero() {
     b.ret(&[miss_v]);
 
     let func = must_ok(b.finish_checked());
-    let cleaned = must_ok(dead(must_ok(propagate(func.view(), TestHeap)).view(), TestHeap));
+    let cleaned = must_ok(dead(
+        must_ok(propagate(func.view(), alloc::alloc::Global)).view(),
+        alloc::alloc::Global,
+    ));
     must_ok(verify(cleaned.view()));
     assert!(!ops(cleaned.view()).contains(&Op::Select), "{}", print(cleaned.view()));
     assert_eq!(
@@ -400,10 +429,11 @@ fn xor_range_ule_and_inverted_uge_false_branch_with_zext_fold_eq_zero() {
         print(cleaned.view())
     );
 
-    for (av, yv) in [(0u128, 0u128), (0x40_0001, 0), (0x40_0001, 0x80_0000), (0xc0_0007, 0x80_0000)] {
+    for (av, yv) in [(0u128, 0u128), (0x40_0001, 0), (0x40_0001, 0x80_0000), (0xc0_0007, 0x80_0000)]
+    {
         let args = [Val::Int(av), Val::Int(yv)];
-        let before = must_ok(run_in(func.view(), &args, FUEL, TestHeap));
-        let after = must_ok(run_in(cleaned.view(), &args, FUEL, TestHeap));
+        let before = must_ok(run_in(func.view(), &args, FUEL, alloc::alloc::Global));
+        let after = must_ok(run_in(cleaned.view(), &args, FUEL, alloc::alloc::Global));
         assert_eq!(before, after, "mismatch on ({av:#x}, {yv:#x})");
     }
 }
@@ -413,7 +443,7 @@ fn xor_range_ule_and_inverted_uge_false_branch_with_zext_fold_eq_zero() {
 /// proven nonzero, folding `prev_entry == 0` -> `false`.
 #[test]
 fn xor_range_two_pred_merge_both_proven_nonzero_folds_param_eq_zero() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -421,9 +451,11 @@ fn xor_range_two_pred_merge_both_proven_nonzero_folds_param_eq_zero() {
         &[Param::of(Ty::I32)],
     );
     b.set_signature(sig);
-    let [entry, check1, hit, zero_blk, ok_blk, miss] = [(); 6].map(|_| b.create_block(BlockKind::Normal));
+    let [entry, check1, hit, zero_blk, ok_blk, miss] =
+        [(); 6].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
-    let (pl0, y0, pl1, y1) = (b.param(Ty::I32), b.param(Ty::I32), b.param(Ty::I32), b.param(Ty::I32));
+    let (pl0, y0, pl1, y1) =
+        (b.param(Ty::I32), b.param(Ty::I32), b.param(Ty::I32), b.param(Ty::I32));
     let bit22 = b.iconst(Ty::I32, 0x40_0000);
     let max_lo = b.iconst(Ty::I32, 0x3f_ffff);
     let el0 = b.binary(Op::Or, Flags::NONE, y0, bit22);
@@ -455,9 +487,9 @@ fn xor_range_two_pred_merge_both_proven_nonzero_folds_param_eq_zero() {
     b.ret(&[mret]);
 
     let func = must_ok(b.finish_checked());
-    let prop = must_ok(propagate(func.view(), TestHeap));
+    let prop = must_ok(propagate(func.view(), alloc::alloc::Global));
     must_ok(verify(prop.view()));
-    let cleaned = must_ok(dead(prop.view(), TestHeap));
+    let cleaned = must_ok(dead(prop.view(), alloc::alloc::Global));
     must_ok(verify(cleaned.view()));
 
     // Only the 2 tag-match `icmp`/`br`s remain; `prev_entry == 0` folded and `zero_blk` vanished.
@@ -474,8 +506,8 @@ fn xor_range_two_pred_merge_both_proven_nonzero_folds_param_eq_zero() {
     ];
     for &[a0, b0, a1, b1] in cases {
         let args = [Val::Int(a0), Val::Int(b0), Val::Int(a1), Val::Int(b1)];
-        let before = must_ok(run_in(func.view(), &args, FUEL, TestHeap));
-        let after = must_ok(run_in(cleaned.view(), &args, FUEL, TestHeap));
+        let before = must_ok(run_in(func.view(), &args, FUEL, alloc::alloc::Global));
+        let after = must_ok(run_in(cleaned.view(), &args, FUEL, alloc::alloc::Global));
         assert_eq!(before, after, "mismatch on {args:?}");
     }
 }
@@ -484,7 +516,7 @@ fn xor_range_two_pred_merge_both_proven_nonzero_folds_param_eq_zero() {
 /// <u 0x400000` can hold when `a == 0` (`y = 0`); `a == 0` MUST NOT fold.
 #[test]
 fn xor_range_bit_below_bound_does_not_fold_eq_zero() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -515,7 +547,10 @@ fn xor_range_bit_below_bound_does_not_fold_eq_zero() {
     b.ret(&[mret]);
 
     let func = must_ok(b.finish_checked());
-    let cleaned = must_ok(dead(must_ok(propagate(func.view(), TestHeap)).view(), TestHeap));
+    let cleaned = must_ok(dead(
+        must_ok(propagate(func.view(), alloc::alloc::Global)).view(),
+        alloc::alloc::Global,
+    ));
     must_ok(verify(cleaned.view()));
 
     // `a == 0` must NOT fold: both `icmp`s and the `select` stay intact.
@@ -528,9 +563,11 @@ fn xor_range_bit_below_bound_does_not_fold_eq_zero() {
     assert!(ops(cleaned.view()).contains(&Op::Select), "{}", print(cleaned.view()));
 
     // On `(a = 0, y = 0)`: `(0 ^ 0x200000) < 0x400000` is true AND `a == 0` is true -> returns 111.
-    let ran_zero = must_ok(run_in(cleaned.view(), &[Val::Int(0), Val::Int(0)], FUEL, TestHeap));
+    let ran_zero =
+        must_ok(run_in(cleaned.view(), &[Val::Int(0), Val::Int(0)], FUEL, alloc::alloc::Global));
     assert_eq!(returned_int(&ran_zero), 111);
-    let ran_nz = must_ok(run_in(cleaned.view(), &[Val::Int(1), Val::Int(0)], FUEL, TestHeap));
+    let ran_nz =
+        must_ok(run_in(cleaned.view(), &[Val::Int(1), Val::Int(0)], FUEL, alloc::alloc::Global));
     assert_eq!(returned_int(&ran_nz), 222);
 }
 
@@ -538,7 +575,7 @@ fn xor_range_bit_below_bound_does_not_fold_eq_zero() {
 /// `0` into the merge parameter; `p == 0` in the merge block MUST NOT fold.
 #[test]
 fn xor_range_two_pred_merge_with_zero_edge_does_not_fold_param_eq_zero() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -546,7 +583,8 @@ fn xor_range_two_pred_merge_with_zero_edge_does_not_fold_param_eq_zero() {
         &[Param::of(Ty::I32)],
     );
     b.set_signature(sig);
-    let [entry, fallback, hit, zero_blk, ok_blk] = [(); 5].map(|_| b.create_block(BlockKind::Normal));
+    let [entry, fallback, hit, zero_blk, ok_blk] =
+        [(); 5].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
     let (pl0, y0) = (b.param(Ty::I32), b.param(Ty::I32));
     let bit22 = b.iconst(Ty::I32, 0x40_0000);
@@ -573,7 +611,10 @@ fn xor_range_two_pred_merge_with_zero_edge_does_not_fold_param_eq_zero() {
     b.ret(&[p]);
 
     let func = must_ok(b.finish_checked());
-    let cleaned = must_ok(dead(must_ok(propagate(func.view(), TestHeap)).view(), TestHeap));
+    let cleaned = must_ok(dead(
+        must_ok(propagate(func.view(), alloc::alloc::Global)).view(),
+        alloc::alloc::Global,
+    ));
     must_ok(verify(cleaned.view()));
 
     // Both `icmp`s and both `br`s must remain since `fallback` passes `0`.
@@ -591,9 +632,15 @@ fn xor_range_two_pred_merge_with_zero_edge_does_not_fold_param_eq_zero() {
     );
 
     // Fallback edge passes 0 -> returns 55; XOR-range hit passes 0x40_0010 -> returns 0x40_0010.
-    let via_zero = must_ok(run_in(cleaned.view(), &[Val::Int(0), Val::Int(0)], FUEL, TestHeap));
+    let via_zero =
+        must_ok(run_in(cleaned.view(), &[Val::Int(0), Val::Int(0)], FUEL, alloc::alloc::Global));
     assert_eq!(returned_int(&via_zero), 55);
-    let via_hit = must_ok(run_in(cleaned.view(), &[Val::Int(0x40_0010), Val::Int(0)], FUEL, TestHeap));
+    let via_hit = must_ok(run_in(
+        cleaned.view(),
+        &[Val::Int(0x40_0010), Val::Int(0)],
+        FUEL,
+        alloc::alloc::Global,
+    ));
     assert_eq!(returned_int(&via_hit), 0x40_0010);
 }
 
@@ -604,7 +651,7 @@ fn xor_range_two_pred_merge_with_zero_edge_does_not_fold_param_eq_zero() {
 fn prop_folds_packed_enum_tag_trunc_and_collapses_switch() {
     // Case 1: tag == 0 via `Shl(Zext(x_i8 -> i16), 8)` -> `Trunc(-> i8)` -> `Switch`.
     let func0 = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let [entry, arm0, arm1, default_blk] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -631,12 +678,12 @@ fn prop_folds_packed_enum_tag_trunc_and_collapses_switch() {
         must_ok(b.finish_checked())
     };
 
-    let prop0 = must_ok(propagate(func0.view(), TestHeap));
+    let prop0 = must_ok(propagate(func0.view(), alloc::alloc::Global));
     must_ok(verify(prop0.view()));
     assert!(!ops(prop0.view()).contains(&Op::Trunc), "{}", print(prop0.view()));
     assert!(!ops(prop0.view()).contains(&Op::Switch), "{}", print(prop0.view()));
 
-    let cleaned0 = must_ok(dead(prop0.view(), TestHeap));
+    let cleaned0 = must_ok(dead(prop0.view(), alloc::alloc::Global));
     must_ok(verify(cleaned0.view()));
     assert!(!ops(cleaned0.view()).contains(&Op::Trunc), "{}", print(cleaned0.view()));
     assert!(!ops(cleaned0.view()).contains(&Op::Switch), "{}", print(cleaned0.view()));
@@ -644,15 +691,15 @@ fn prop_folds_packed_enum_tag_trunc_and_collapses_switch() {
 
     for xv in [0u128, 1, 42, 255] {
         let args = [Val::Int(xv)];
-        let before = must_ok(run_in(func0.view(), &args, FUEL, TestHeap));
-        let after = must_ok(run_in(cleaned0.view(), &args, FUEL, TestHeap));
+        let before = must_ok(run_in(func0.view(), &args, FUEL, alloc::alloc::Global));
+        let after = must_ok(run_in(cleaned0.view(), &args, FUEL, alloc::alloc::Global));
         assert_eq!(before, after, "tag-0 mismatch on x={xv}");
         assert_eq!(returned_int(&after), xv);
     }
 
     // Case 2: tag == 1 via `Or(Shl(Zext(x_i8 -> i16), 8), 1)` -> `Trunc(-> i8)` -> `Switch`.
     let func1 = {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let [entry, arm0, arm1, default_blk] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -683,12 +730,12 @@ fn prop_folds_packed_enum_tag_trunc_and_collapses_switch() {
         must_ok(b.finish_checked())
     };
 
-    let prop1 = must_ok(propagate(func1.view(), TestHeap));
+    let prop1 = must_ok(propagate(func1.view(), alloc::alloc::Global));
     must_ok(verify(prop1.view()));
     assert!(!ops(prop1.view()).contains(&Op::Trunc), "{}", print(prop1.view()));
     assert!(!ops(prop1.view()).contains(&Op::Switch), "{}", print(prop1.view()));
 
-    let cleaned1 = must_ok(dead(prop1.view(), TestHeap));
+    let cleaned1 = must_ok(dead(prop1.view(), alloc::alloc::Global));
     must_ok(verify(cleaned1.view()));
     assert!(!ops(cleaned1.view()).contains(&Op::Trunc), "{}", print(cleaned1.view()));
     assert!(!ops(cleaned1.view()).contains(&Op::Switch), "{}", print(cleaned1.view()));
@@ -696,8 +743,8 @@ fn prop_folds_packed_enum_tag_trunc_and_collapses_switch() {
 
     for xv in [0u128, 1, 42, 255] {
         let args = [Val::Int(xv)];
-        let before = must_ok(run_in(func1.view(), &args, FUEL, TestHeap));
-        let after = must_ok(run_in(cleaned1.view(), &args, FUEL, TestHeap));
+        let before = must_ok(run_in(func1.view(), &args, FUEL, alloc::alloc::Global));
+        let after = must_ok(run_in(cleaned1.view(), &args, FUEL, alloc::alloc::Global));
         assert_eq!(before, after, "tag-1 mismatch on x={xv}");
         assert_eq!(returned_int(&after), xv + 100);
     }
@@ -707,7 +754,7 @@ fn prop_folds_packed_enum_tag_trunc_and_collapses_switch() {
 /// so `Trunc(-> i8)` and the downstream `Switch` MUST remain live.
 #[test]
 fn prop_does_not_fold_unknown_packed_enum_tag() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -739,18 +786,26 @@ fn prop_does_not_fold_unknown_packed_enum_tag() {
     b.ret(&[vd]);
 
     let func = must_ok(b.finish_checked());
-    let prop = must_ok(propagate(func.view(), TestHeap));
+    let prop = must_ok(propagate(func.view(), alloc::alloc::Global));
     must_ok(verify(prop.view()));
-    let cleaned = must_ok(dead(prop.view(), TestHeap));
+    let cleaned = must_ok(dead(prop.view(), alloc::alloc::Global));
     must_ok(verify(cleaned.view()));
 
-    assert!(ops(cleaned.view()).contains(&Op::Trunc), "unknown tag trunc must stay:\n{}", print(cleaned.view()));
-    assert!(ops(cleaned.view()).contains(&Op::Switch), "unknown tag switch must stay:\n{}", print(cleaned.view()));
+    assert!(
+        ops(cleaned.view()).contains(&Op::Trunc),
+        "unknown tag trunc must stay:\n{}",
+        print(cleaned.view())
+    );
+    assert!(
+        ops(cleaned.view()).contains(&Op::Switch),
+        "unknown tag switch must stay:\n{}",
+        print(cleaned.view())
+    );
 
     for (xv, tv, want) in [(0u128, 0u128, 0u128), (42, 0, 42), (42, 1, 99), (255, 1, 99)] {
         let args = [Val::Int(xv), Val::Int(tv)];
-        let before = must_ok(run_in(func.view(), &args, FUEL, TestHeap));
-        let after = must_ok(run_in(cleaned.view(), &args, FUEL, TestHeap));
+        let before = must_ok(run_in(func.view(), &args, FUEL, alloc::alloc::Global));
+        let after = must_ok(run_in(cleaned.view(), &args, FUEL, alloc::alloc::Global));
         assert_eq!(before, after, "mismatch on (x={xv}, tag={tv})");
         assert_eq!(returned_int(&after), want);
     }
@@ -766,18 +821,26 @@ fn prop_folds_float_int_conversions_and_fdiv_bit_exact_against_eval() {
         let denom_f = b.convert(Op::UitoFp, Flags::NONE, Ty::F64, denom_i);
         b.binary(Op::Fdiv, Flags::NONE, one, denom_f)
     });
-    let prop = must_ok(propagate(func.view(), TestHeap));
+    let prop = must_ok(propagate(func.view(), alloc::alloc::Global));
     must_ok(verify(prop.view()));
-    let cleaned = must_ok(dead(prop.view(), TestHeap));
+    let cleaned = must_ok(dead(prop.view(), alloc::alloc::Global));
     must_ok(verify(cleaned.view()));
 
     let cleaned_ops = ops(cleaned.view());
-    assert!(!cleaned_ops.contains(&Op::UitoFp), "UitoFp must fold away:\n{}", print(cleaned.view()));
+    assert!(
+        !cleaned_ops.contains(&Op::UitoFp),
+        "UitoFp must fold away:\n{}",
+        print(cleaned.view())
+    );
     assert!(!cleaned_ops.contains(&Op::Fdiv), "Fdiv must fold away:\n{}", print(cleaned.view()));
-    assert!(cleaned_ops.contains(&Op::FconstWide), "expected FconstWide:\n{}", print(cleaned.view()));
+    assert!(
+        cleaned_ops.contains(&Op::FconstWide),
+        "expected FconstWide:\n{}",
+        print(cleaned.view())
+    );
 
-    let before = must_ok(run_in(func.view(), &[], FUEL, TestHeap));
-    let after = must_ok(run_in(cleaned.view(), &[], FUEL, TestHeap));
+    let before = must_ok(run_in(func.view(), &[], FUEL, alloc::alloc::Global));
+    let after = must_ok(run_in(cleaned.view(), &[], FUEL, alloc::alloc::Global));
     assert_eq!(before, after);
     assert_eq!(returned_int(&after), 0x3ca0_0000_0000_0000u128);
 
@@ -803,15 +866,12 @@ fn prop_folds_float_int_conversions_and_fdiv_bit_exact_against_eval() {
 
     for &(op, src_ty, dst_ty, bits) in cases {
         let cfunc = one_block(dst_ty, |b| {
-            let src = if src_ty.is_float() {
-                b.fconst(src_ty, bits)
-            } else {
-                b.iconst(src_ty, bits)
-            };
+            let src =
+                if src_ty.is_float() { b.fconst(src_ty, bits) } else { b.iconst(src_ty, bits) };
             b.convert(op, Flags::NONE, dst_ty, src)
         });
-        let cprop = must_ok(propagate(cfunc.view(), TestHeap));
-        let cclean = must_ok(dead(cprop.view(), TestHeap));
+        let cprop = must_ok(propagate(cfunc.view(), alloc::alloc::Global));
+        let cclean = must_ok(dead(cprop.view(), alloc::alloc::Global));
         must_ok(verify(cclean.view()));
 
         assert!(
@@ -819,8 +879,11 @@ fn prop_folds_float_int_conversions_and_fdiv_bit_exact_against_eval() {
             "op {op:?} ({src_ty:?} -> {dst_ty:?}, {bits:#x}) failed to fold:\n{}",
             print(cclean.view())
         );
-        let expect = must_ok(run_in(cfunc.view(), &[], FUEL, TestHeap));
-        let got = must_ok(run_in(cclean.view(), &[], FUEL, TestHeap));
-        assert_eq!(expect, got, "bit-exact mismatch for {op:?} ({src_ty:?} -> {dst_ty:?}, {bits:#x})");
+        let expect = must_ok(run_in(cfunc.view(), &[], FUEL, alloc::alloc::Global));
+        let got = must_ok(run_in(cclean.view(), &[], FUEL, alloc::alloc::Global));
+        assert_eq!(
+            expect, got,
+            "bit-exact mismatch for {op:?} ({src_ty:?} -> {dst_ty:?}, {bits:#x})"
+        );
     }
 }

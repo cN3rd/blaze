@@ -54,9 +54,6 @@
 
 use core::fmt;
 
-use blaze_own::AllocFailure;
-use blaze_own::blaze_int::idx;
-
 use crate::TestId;
 use crate::guarded::GuardedVec;
 use crate::head::le32;
@@ -86,8 +83,8 @@ pub const MOST_CORPUS: usize = 4_096;
 /// The longest test path, in bytes.
 pub const MOST_PATH: usize = 1_024;
 // Each encoded count or length is checked against its cap before writing.
-const _: () = assert!(MOST_REGRESSION <= idx(u32::MAX) && MOST_CORPUS <= idx(u32::MAX));
-const _: () = assert!(MOST_PATH <= idx(u32::MAX) && MOST_TAPE_BYTES <= idx(u32::MAX));
+const _: () = assert!(MOST_REGRESSION <= u32::MAX as usize && MOST_CORPUS <= u32::MAX as usize);
+const _: () = assert!(MOST_PATH <= u32::MAX as usize && MOST_TAPE_BYTES <= u32::MAX as usize);
 /// A searched entry's length: two u64 seeds.
 const SEARCHED_BYTES: usize = 16;
 
@@ -220,11 +217,15 @@ pub enum Field {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PathProblem {
     Empty,
-    TooLong { len: usize },
+    TooLong {
+        len: usize,
+    },
     NotUtf8,
     /// A space, a control character or `#` at byte `at`: the path would not be one token of a
     /// kept line.
-    Separator { at: usize },
+    Separator {
+        at: usize,
+    },
 }
 
 /// Why a tapes record was not written or not read. Each names the field, the entry and the rule.
@@ -239,7 +240,7 @@ pub enum TapesError {
     /// A reserved header byte is not zero.
     Padding { at: usize },
     /// Encoding could not reserve the output space for the record.
-    Reserve(AllocFailure),
+    Reserve { size: usize, additional: usize, reason: &'static str },
     /// The record ends inside `field`. Its length is `len`.
     Cut { field: Field, len: usize },
     /// More bytes after the last entry.
@@ -263,31 +264,60 @@ impl fmt::Display for TapesError {
         match *self {
             TapesError::NotThisRecord => write!(f, "not a tapes record (magic `BZTP`)"),
             TapesError::Version { found } => {
-                write!(f, "tapes record of version {found}, where this blaze reads version {VERSION} alone")
+                write!(
+                    f,
+                    "tapes record of version {found}, where this blaze reads version {VERSION} alone"
+                )
             }
             TapesError::Kind { byte } => {
-                write!(f, "tapes record kind {byte}: none of failing (0), regression (1), corpus (2), searched (3)")
+                write!(
+                    f,
+                    "tapes record kind {byte}: none of failing (0), regression (1), corpus (2), searched (3)"
+                )
             }
-            TapesError::Padding { at } => write!(f, "tapes record header byte {at} is reserved and not zero"),
-            TapesError::Reserve(cause) => write!(f, "cannot reserve space for the tapes record: {cause}"),
-            TapesError::Cut { field, len } => write!(f, "tapes record of {len} bytes ends inside {field:?}"),
+            TapesError::Padding { at } => {
+                write!(f, "tapes record header byte {at} is reserved and not zero")
+            }
+            TapesError::Reserve { size, additional, reason } => write!(
+                f,
+                "cannot reserve {additional} bytes for a tapes record of {size} bytes: {reason}"
+            ),
+            TapesError::Cut { field, len } => {
+                write!(f, "tapes record of {len} bytes ends inside {field:?}")
+            }
             TapesError::Trailing { end, len } => {
-                write!(f, "tapes record's last entry ends at byte {end} but the record has {len} bytes")
+                write!(
+                    f,
+                    "tapes record's last entry ends at byte {end} but the record has {len} bytes"
+                )
             }
             TapesError::Count { kind, count } => {
                 let (least, most) = kind.counts();
-                write!(f, "{} tapes record of {count} entries, where it holds {least} to {most}", kind.name())
+                write!(
+                    f,
+                    "{} tapes record of {count} entries, where it holds {least} to {most}",
+                    kind.name()
+                )
             }
-            TapesError::Path { problem } => write!(f, "tapes record's test path: {problem:?} (1 to {MOST_PATH} bytes of UTF-8, one token: no space, control or `#`)"),
+            TapesError::Path { problem } => write!(
+                f,
+                "tapes record's test path: {problem:?} (1 to {MOST_PATH} bytes of UTF-8, one token: no space, control or `#`)"
+            ),
             TapesError::TapeTooLong { tape, len } => {
-                write!(f, "tapes record entry {tape}: a tape of {len} bytes, over the cap of {MOST_TAPE_BYTES}")
+                write!(
+                    f,
+                    "tapes record entry {tape}: a tape of {len} bytes, over the cap of {MOST_TAPE_BYTES}"
+                )
             }
             TapesError::NotTapeText { tape, at, byte } => write!(
                 f,
                 "tapes record entry {tape}, byte {at} ({byte:#04x}): not in blaze-sim text.rs's tape form (digits, space, `*`)"
             ),
             TapesError::SeedRange { tape } => {
-                write!(f, "searched record entry {tape}: not 16 bytes of a seed range `first < end`")
+                write!(
+                    f,
+                    "searched record entry {tape}: not 16 bytes of a seed range `first < end`"
+                )
             }
             TapesError::Order { tape } => write!(
                 f,
@@ -297,14 +327,7 @@ impl fmt::Display for TapesError {
     }
 }
 
-impl core::error::Error for TapesError {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        if let Self::Reserve(cause) = self {
-            return Some(cause);
-        }
-        None
-    }
-}
+impl core::error::Error for TapesError {}
 
 /// Appends the bytes of `rec` to `out`. The same checks as [`open`] are made, by [`open`] itself
 /// on what was written (one checker for both sides); on an error `out` is left as it was given.
@@ -319,7 +342,9 @@ pub fn encode(rec: &TapesRecord<'_>, out: &mut GuardedVec<u8>) -> Result<(), Tap
     let path = rec.path.as_bytes();
     let path_len = match u32::try_from(path.len()) {
         Ok(n) if (n as usize) <= MOST_PATH => n,
-        Ok(_) | Err(_) => return Err(TapesError::Path { problem: PathProblem::TooLong { len: path.len() } }),
+        Ok(_) | Err(_) => {
+            return Err(TapesError::Path { problem: PathProblem::TooLong { len: path.len() } });
+        }
     };
     let mut size = HEADER + path.len();
     for (tape, entry) in rec.tapes.iter().enumerate() {
@@ -328,15 +353,19 @@ pub fn encode(rec: &TapesRecord<'_>, out: &mut GuardedVec<u8>) -> Result<(), Tap
         }
         // Even capped corpus entries together can exceed a 32-bit address space.
         for additional in [ENTRY_HEAD, entry.tape.len()] {
-            size = size.checked_add(additional).ok_or(TapesError::Reserve(AllocFailure::CapacityOverflow {
-                what: "tapes record",
-                len: size,
+            size = size.checked_add(additional).ok_or(TapesError::Reserve {
+                size,
                 additional,
-            }))?;
+                reason: "length overflow",
+            })?;
         }
     }
     let start = out.len();
-    out.try_reserve(size).map_err(TapesError::Reserve)?;
+    out.try_reserve(size).map_err(|_| TapesError::Reserve {
+        size: out.len(),
+        additional: size,
+        reason: "allocation failed",
+    })?;
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.push(rec.kind.byte());
@@ -356,7 +385,8 @@ pub fn encode(rec: &TapesRecord<'_>, out: &mut GuardedVec<u8>) -> Result<(), Tap
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(entry.tape);
     }
-    let appended = out.as_slice().get(start..).ok_or(TapesError::Cut { field: Field::Header, len: out.len() });
+    let appended =
+        out.as_slice().get(start..).ok_or(TapesError::Cut { field: Field::Header, len: out.len() });
     if let Err(error) = appended.and_then(open) {
         out.truncate(start);
         return Err(error);
@@ -383,7 +413,8 @@ pub fn open(bytes: &[u8]) -> Result<TapesView<'_>, TapesError> {
         return Err(TapesError::NotThisRecord);
     }
     let cut = |field| TapesError::Cut { field, len: bytes.len() };
-    let (header, payload) = bytes.split_first_chunk::<HEADER>().ok_or_else(|| cut(Field::Header))?;
+    let (header, payload) =
+        bytes.split_first_chunk::<HEADER>().ok_or_else(|| cut(Field::Header))?;
     let version = le32(header, 4);
     if version != VERSION {
         return Err(TapesError::Version { found: version });
@@ -406,17 +437,20 @@ pub fn open(bytes: &[u8]) -> Result<TapesView<'_>, TapesError> {
     if path_len > MOST_PATH {
         return Err(TapesError::Path { problem: PathProblem::TooLong { len: path_len } });
     }
-    let (path_bytes, entries) = payload.split_at_checked(path_len).ok_or_else(|| cut(Field::Path))?;
+    let (path_bytes, entries) =
+        payload.split_at_checked(path_len).ok_or_else(|| cut(Field::Path))?;
     let path = test_path(path_bytes)?;
     let mut rest = entries;
     let mut before: Option<&[u8]> = None;
     for tape in 0..count {
-        let (entry, tail) = rest.split_first_chunk::<ENTRY_HEAD>().ok_or_else(|| cut(Field::EntryHead { tape }))?;
+        let (entry, tail) =
+            rest.split_first_chunk::<ENTRY_HEAD>().ok_or_else(|| cut(Field::EntryHead { tape }))?;
         let len = (le32(entry, 4) as usize);
         if len > MOST_TAPE_BYTES {
             return Err(TapesError::TapeTooLong { tape, len });
         }
-        let (body, next) = tail.split_at_checked(len).ok_or_else(|| cut(Field::EntryBytes { tape }))?;
+        let (body, next) =
+            tail.split_at_checked(len).ok_or_else(|| cut(Field::EntryBytes { tape }))?;
         rest = next;
         match kind {
             TapeKind::Searched => {
@@ -494,7 +528,13 @@ impl<'r> TapesView<'r> {
         for (slot, entry) in buf.iter_mut().zip(self.entries()) {
             *slot = entry;
         }
-        Some(TapesRecord { kind: self.kind, test: self.test, address: self.address, path: self.path, tapes: buf })
+        Some(TapesRecord {
+            kind: self.kind,
+            test: self.test,
+            address: self.address,
+            path: self.path,
+            tapes: buf,
+        })
     }
 }
 
@@ -530,7 +570,12 @@ impl ExactSizeIterator for Entries<'_> {}
 
 /// `Ok` when every byte is in text.rs's alphabet; else the first other byte and where it is.
 fn tape_text(bytes: &[u8]) -> Result<(), (usize, u8)> {
-    match bytes.iter().copied().enumerate().find(|&(_, b)| !(b.is_ascii_digit() || b == b' ' || b == b'*')) {
+    match bytes
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|&(_, b)| !(b.is_ascii_digit() || b == b' ' || b == b'*'))
+    {
         Some((at, byte)) => Err((at, byte)),
         None => Ok(()),
     }
@@ -552,11 +597,13 @@ fn test_path(bytes: &[u8]) -> Result<&str, TapesError> {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::{must_ok, must_some};
-    use super::{Entry, Field, PathProblem, SeedRange, TapeKind, TapesError, TapesRecord, encode, open};
+    use super::{
+        Entry, Field, PathProblem, SeedRange, TapeKind, TapesError, TapesRecord, encode, open,
+    };
     use crate::TestId;
     use crate::guarded::GuardedVec;
     use crate::plan::Address;
+    use crate::test_support::{must_ok, must_some};
 
     fn key(n: u64) -> [u8; 32] {
         let mut out = [0; 32];
@@ -567,10 +614,13 @@ mod tests {
     /// Encodes `rec`, opens it, checks every field and entry, encodes the view again and checks
     /// the bytes are equal; returns the bytes.
     fn round_trip(rec: &TapesRecord<'_>) -> GuardedVec<u8> {
-        let mut bytes = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut bytes = GuardedVec::new();
         must_ok(encode(rec, &mut bytes), "a well-formed record encodes");
         let view = must_ok(open(bytes.as_slice()), "written bytes open");
-        assert_eq!((view.kind(), view.test(), view.address(), view.path(), view.len()), (rec.kind, rec.test, rec.address, rec.path, rec.tapes.len()));
+        assert_eq!(
+            (view.kind(), view.test(), view.address(), view.path(), view.len()),
+            (rec.kind, rec.test, rec.address, rec.path, rec.tapes.len())
+        );
         for (i, (got, want)) in view.entries().zip(rec.tapes.iter()).enumerate() {
             assert_eq!(got, *want, "entry {i} of the {:?} record", rec.kind);
             assert_eq!(view.tape(i), Some(*want));
@@ -578,13 +628,23 @@ mod tests {
         assert_eq!(view.tape(rec.tapes.len()), None);
         let mut buf = [Entry { primitives: 0, tape: &[] }; 8];
         let again_rec = must_some(view.record(&mut buf), "at most 8 entries in this test");
-        let mut again = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut again = GuardedVec::new();
         must_ok(encode(&again_rec, &mut again), "the view encodes");
-        assert_eq!(again.as_slice(), bytes.as_slice(), "the {:?} record round-trips byte-equal", rec.kind);
+        assert_eq!(
+            again.as_slice(),
+            bytes.as_slice(),
+            "the {:?} record round-trips byte-equal",
+            rec.kind
+        );
         // Cut at every length: refused by name, never a panic and never a shorter record.
         for len in 0..bytes.len() {
             let cut = open(&bytes.as_slice()[..len]).map(|v| v.len());
-            assert!(cut.is_err(), "the {:?} record cut at {len} of {} opened: {cut:?}", rec.kind, bytes.len());
+            assert!(
+                cut.is_err(),
+                "the {:?} record cut at {len} of {} opened: {cut:?}",
+                rec.kind,
+                bytes.len()
+            );
             if (4..88).contains(&len) {
                 assert_eq!(cut, Err(TapesError::Cut { field: Field::Header, len }));
             }
@@ -603,17 +663,28 @@ mod tests {
     fn each_reader_refuses_the_other_records_bytes_by_magic() {
         use crate::postings::{self, Ask, FnName, Postings, PostingsError};
         assert_ne!(super::MAGIC, postings::MAGIC, "one magic per record kind");
-        let (test, address, path) = (TestId(key(7)), Address(key(9)), "blaze_run::tapes::tests::magic");
+        let (test, address, path) =
+            (TestId(key(7)), Address(key(9)), "blaze_run::tapes::tests::magic");
         let failing = [Entry { primitives: 1, tape: b"1" }];
-        let mut tapes = GuardedVec::new_in(blaze_own::testing::heap().alloc());
-        must_ok(encode(&TapesRecord { kind: TapeKind::Failing, test, address, path, tapes: &failing }, &mut tapes), "a well-formed record encodes");
-        let posted = must_ok(postings::encode(&[(Ask::Fn(FnName(key(1))), test)], blaze_own::testing::heap().alloc()), "one row encodes");
+        let mut tapes = GuardedVec::new();
+        must_ok(
+            encode(
+                &TapesRecord { kind: TapeKind::Failing, test, address, path, tapes: &failing },
+                &mut tapes,
+            ),
+            "a well-formed record encodes",
+        );
+        let posted =
+            must_ok(postings::encode(&[(Ask::Fn(FnName(key(1))), test)]), "one row encodes");
         // Controls: each reader opens its own record.
         assert_eq!(open(tapes.as_slice()).map(|v| v.len()), Ok(1));
         assert_eq!(Postings::open(posted.as_slice()).map(|p| p.len()), Ok(1));
         // Each refuses the other's by its magic, before any later field is read.
         assert_eq!(open(posted.as_slice()).map(|v| v.len()), Err(TapesError::NotThisRecord));
-        assert_eq!(Postings::open(tapes.as_slice()).map(|p| p.len()), Err(PostingsError::NotThisRecord));
+        assert_eq!(
+            Postings::open(tapes.as_slice()).map(|p| p.len()),
+            Err(PostingsError::NotThisRecord)
+        );
     }
 
     /// Every kind of tapes record round-trips byte-equal; the record cut at each length is
@@ -626,7 +697,8 @@ mod tests {
     /// `test tapes::tests::tapes_round_trip_and_a_cut_record_is_refused ... ok`
     #[test]
     fn tapes_round_trip_and_a_cut_record_is_refused() {
-        let (test, address, path) = (TestId(key(7)), Address(key(9)), "blaze_run::tapes::tests::planted");
+        let (test, address, path) =
+            (TestId(key(7)), Address(key(9)), "blaze_run::tapes::tests::planted");
         // The least tape of W1-3's planted failure, in text.rs's one form.
         let least = blaze_sim::text::print(&[2, 0, 0, 0, 255]);
         assert_eq!(least, "2 0*3 255");
@@ -638,7 +710,10 @@ mod tests {
         let view = must_ok(open(bytes.as_slice()), "opens");
         let entry = must_some(view.tape(0), "one entry");
         assert_eq!((view.path(), entry.primitives, entry.text()), (path, 1, Some("2 0*3 255")));
-        let values = must_ok(blaze_sim::text::parse(must_some(entry.text(), "tape text")), "text.rs parses its own form");
+        let values = must_ok(
+            blaze_sim::text::parse(must_some(entry.text(), "tape text")),
+            "text.rs parses its own form",
+        );
         assert_eq!(values.as_slice(), &[2, 0, 0, 0, 255]);
 
         // Regression: three tapes, two primitives versions, sorted by bytes; the empty (calm)
@@ -648,23 +723,52 @@ mod tests {
             Entry { primitives: 1, tape: b"1 0*4 9" },
             Entry { primitives: 2, tape: b"17" },
         ];
-        round_trip(&TapesRecord { kind: TapeKind::Regression, test, address, path, tapes: &regression });
+        round_trip(&TapesRecord {
+            kind: TapeKind::Regression,
+            test,
+            address,
+            path,
+            tapes: &regression,
+        });
         round_trip(&TapesRecord { kind: TapeKind::Regression, test, address, path, tapes: &[] });
-        let corpus = [Entry { primitives: 1, tape: b"3" }, Entry { primitives: 1, tape: b"3 4" }, Entry { primitives: 1, tape: b"4" }];
+        let corpus = [
+            Entry { primitives: 1, tape: b"3" },
+            Entry { primitives: 1, tape: b"3 4" },
+            Entry { primitives: 1, tape: b"4" },
+        ];
         round_trip(&TapesRecord { kind: TapeKind::Corpus, test, address, path, tapes: &corpus });
         let seeds = SeedRange { first: 0, end: 256 }.to_bytes();
         let searched = [Entry { primitives: 1, tape: &seeds }];
-        let bytes = round_trip(&TapesRecord { kind: TapeKind::Searched, test, address, path, tapes: &searched });
-        assert_eq!(must_ok(open(bytes.as_slice()), "opens").searched(), Some(SeedRange { first: 0, end: 256 }));
+        let bytes = round_trip(&TapesRecord {
+            kind: TapeKind::Searched,
+            test,
+            address,
+            path,
+            tapes: &searched,
+        });
+        assert_eq!(
+            must_ok(open(bytes.as_slice()), "opens").searched(),
+            Some(SeedRange { first: 0, end: 256 })
+        );
 
         // An unsorted pair: refused by encode, and by open when the bytes are swapped by hand.
-        let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
-        let unsorted = [Entry { primitives: 1, tape: b"1 3" }, Entry { primitives: 1, tape: b"1 2" }];
-        let refused = encode(&TapesRecord { kind: TapeKind::Regression, test, address, path, tapes: &unsorted }, &mut out);
+        let mut out = GuardedVec::new();
+        let unsorted =
+            [Entry { primitives: 1, tape: b"1 3" }, Entry { primitives: 1, tape: b"1 2" }];
+        let refused = encode(
+            &TapesRecord { kind: TapeKind::Regression, test, address, path, tapes: &unsorted },
+            &mut out,
+        );
         assert_eq!(refused, Err(TapesError::Order { tape: 1 }));
         assert!(out.is_empty(), "a refused record leaves nothing written");
         let sorted = [unsorted[1], unsorted[0]];
-        must_ok(encode(&TapesRecord { kind: TapeKind::Regression, test, address, path, tapes: &sorted }, &mut out), "sorted encodes");
+        must_ok(
+            encode(
+                &TapesRecord { kind: TapeKind::Regression, test, address, path, tapes: &sorted },
+                &mut out,
+            ),
+            "sorted encodes",
+        );
         let mut swapped = out.clone();
         let first = 88 + path.len() + 8;
         let second = first + 3 + 8;
@@ -673,50 +777,80 @@ mod tests {
         assert_eq!(open(&swapped).map(|v| v.len()), Err(TapesError::Order { tape: 1 }));
         // One tape twice, even under two versions, is two values under one key (rule 21).
         let twice = [Entry { primitives: 1, tape: b"5" }, Entry { primitives: 2, tape: b"5" }];
-        let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut out = GuardedVec::new();
         assert_eq!(
-            encode(&TapesRecord { kind: TapeKind::Corpus, test, address, path, tapes: &twice }, &mut out),
+            encode(
+                &TapesRecord { kind: TapeKind::Corpus, test, address, path, tapes: &twice },
+                &mut out
+            ),
             Err(TapesError::Order { tape: 1 })
         );
 
         // Caps and forms, each by name.
-        let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut out = GuardedVec::new();
         assert_eq!(
-            encode(&TapesRecord { kind: TapeKind::Failing, test, address, path, tapes: &[] }, &mut out),
+            encode(
+                &TapesRecord { kind: TapeKind::Failing, test, address, path, tapes: &[] },
+                &mut out
+            ),
             Err(TapesError::Count { kind: TapeKind::Failing, count: 0 })
         );
         // 65 tapes, sorted (four-digit numbers sort as text in numeric order).
-        let mut texts = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut texts = GuardedVec::new();
         for n in 0..65u64 {
             texts.push(blaze_sim::text::print(&[1_000 + n]));
         }
-        let mut many = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut many = GuardedVec::new();
         for text in texts.iter() {
             many.push(Entry { primitives: 1, tape: text.as_bytes() });
         }
         assert_eq!(
-            encode(&TapesRecord { kind: TapeKind::Regression, test, address, path, tapes: many.as_slice() }, &mut out),
+            encode(
+                &TapesRecord {
+                    kind: TapeKind::Regression,
+                    test,
+                    address,
+                    path,
+                    tapes: many.as_slice()
+                },
+                &mut out
+            ),
             Err(TapesError::Count { kind: TapeKind::Regression, count: 65 })
         );
         let binary = [Entry { primitives: 1, tape: &[1, 2] }];
         assert_eq!(
-            encode(&TapesRecord { kind: TapeKind::Corpus, test, address, path, tapes: &binary }, &mut out),
+            encode(
+                &TapesRecord { kind: TapeKind::Corpus, test, address, path, tapes: &binary },
+                &mut out
+            ),
             Err(TapesError::NotTapeText { tape: 0, at: 0, byte: 1 })
         );
         let empty_range = SeedRange { first: 9, end: 9 }.to_bytes();
         let backwards = [Entry { primitives: 1, tape: &empty_range }];
         assert_eq!(
-            encode(&TapesRecord { kind: TapeKind::Searched, test, address, path, tapes: &backwards }, &mut out),
+            encode(
+                &TapesRecord { kind: TapeKind::Searched, test, address, path, tapes: &backwards },
+                &mut out
+            ),
             Err(TapesError::SeedRange { tape: 0 })
         );
         assert_eq!(
-            encode(&TapesRecord { kind: TapeKind::Failing, test, address, path: "a b", tapes: &failing }, &mut out),
+            encode(
+                &TapesRecord {
+                    kind: TapeKind::Failing,
+                    test,
+                    address,
+                    path: "a b",
+                    tapes: &failing
+                },
+                &mut out
+            ),
             Err(TapesError::Path { problem: PathProblem::Separator { at: 1 } })
         );
         assert!(out.is_empty(), "no refused record left bytes behind");
 
         // Another version, kind or trailing bytes are not this record.
-        let mut good = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut good = GuardedVec::new();
         must_ok(encode(&rec, &mut good), "encodes");
         let mut other = good.clone();
         other[4] = 2;
@@ -726,7 +860,10 @@ mod tests {
         assert_eq!(open(&other).map(|v| v.len()), Err(TapesError::Kind { byte: 4 }));
         let mut other = good.clone();
         other.push(b'0');
-        assert_eq!(open(&other).map(|v| v.len()), Err(TapesError::Trailing { end: good.len(), len: good.len() + 1 }));
+        assert_eq!(
+            open(&other).map(|v| v.len()),
+            Err(TapesError::Trailing { end: good.len(), len: good.len() + 1 })
+        );
         assert_eq!(open(b"BZTH").map(|v| v.len()), Err(TapesError::NotThisRecord));
     }
 }

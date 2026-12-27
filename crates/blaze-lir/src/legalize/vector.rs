@@ -13,13 +13,9 @@
 //! as the integer of its width (`Out::asm`).
 
 use super::{LegalizeError, Out};
-use crate::{
-    Flags, Op, Ty,
-    flags::IntCond,
-    ty::Scalar,
-};
+use crate::{Flags, Op, Ty, flags::IntCond, ty::Scalar};
 
-impl Out<'_, '_, '_> {
+impl Out<'_, '_> {
     /// Input `inst`, an operation with a vector result or a vector operand, unrolled.
     pub(super) fn vector(&mut self, inst: usize, op: Op, ty: Ty) -> Result<(), LegalizeError> {
         let view = self.view;
@@ -43,7 +39,8 @@ impl Out<'_, '_, '_> {
                 }
             }
             Lowering::Insert => {
-                let (vector, value, at) = (self.word(inst, 0), self.word(inst, 1), self.word(inst, 2));
+                let (vector, value, at) =
+                    (self.word(inst, 0), self.word(inst, 1), self.word(inst, 2));
                 if at >= n {
                     return Err(self.refuse(inst, "an `insert` past the vector's last lane"));
                 }
@@ -69,16 +66,22 @@ impl Out<'_, '_, '_> {
             Lowering::Shuffle => {
                 let mut operands = view.operands(inst);
                 let (a, b) = (operands.value().0, operands.value().0);
-                let mask = operands.try_mask().ok_or_else(|| self.refuse(inst, "truncated shuffle mask"))?;
+                let mask = operands
+                    .try_mask()
+                    .ok_or_else(|| self.refuse(inst, "truncated shuffle mask"))?;
                 if mask.len() != crate::index(n) {
-                    return Err(self.refuse(inst, "a `shuffle` whose mask is not as long as its result"));
+                    return Err(
+                        self.refuse(inst, "a `shuffle` whose mask is not as long as its result")
+                    );
                 }
                 let from_a = self.ty_of(a).lanes();
                 self.begin_lanes(inst);
                 for &index in mask {
                     let it = match index {
                         index if index < from_a => self.get(a, index),
-                        index if index - from_a < self.ty_of(b).lanes() => self.get(b, index - from_a),
+                        index if index - from_a < self.ty_of(b).lanes() => {
+                            self.get(b, index - from_a)
+                        }
                         _ => return Err(self.refuse(inst, "a `shuffle` lane past both vectors")),
                     };
                     self.push_lane(it);
@@ -116,7 +119,9 @@ impl Out<'_, '_, '_> {
                 let vector = self.word(inst, 0);
                 let lanes = self.ty_of(vector).lanes();
                 if ty.bits(self.ptr_bits()) < lanes || !ty.is_int() {
-                    return Err(self.refuse(inst, "a `bitmask` whose integer is narrower than its lanes"));
+                    return Err(
+                        self.refuse(inst, "a `bitmask` whose integer is narrower than its lanes")
+                    );
                 }
                 let acc = self.pack(inst, vector, 0, ty)?;
                 self.set(inst, acc);
@@ -128,21 +133,31 @@ impl Out<'_, '_, '_> {
             Lowering::Asm => self.asm(inst, ty)?,
             Lowering::TargetIntrinsic => self.sha256_target_intrinsic(inst, ty)?,
             Lowering::Each => self.lane_by_lane(inst, op, flags, ty)?,
-            Lowering::Unsupported => return Err(self.refuse(inst, "a vector operation legalize does not scalarize")),
+            Lowering::Unsupported => {
+                return Err(self.refuse(inst, "a vector operation legalize does not scalarize"));
+            }
         }
         Ok(())
     }
 
     /// An operation done lane by lane: each lane the scalar operation over the operands'
     /// lanes (a scalar operand, a `select`'s `i1` condition, used by every lane).
-    fn lane_by_lane(&mut self, inst: usize, op: Op, flags: u8, ty: Ty) -> Result<(), LegalizeError> {
+    fn lane_by_lane(
+        &mut self,
+        inst: usize,
+        op: Op,
+        flags: u8,
+        ty: Ty,
+    ) -> Result<(), LegalizeError> {
         let (cond, operands, count) = self.plain_args(inst, op)?;
         let [first, ..] = operands;
         let src = if op == Op::Select { ty.lane() } else { self.ty_of(first).lane() };
         self.begin_lanes(inst);
         for k in 0..ty.lanes() {
             let mut args = [0u32; 3];
-            let args = args.get_mut(..count).ok_or_else(|| self.refuse(inst, "too many vector operands"))?;
+            let args = args
+                .get_mut(..count)
+                .ok_or_else(|| self.refuse(inst, "too many vector operands"))?;
             for (arg, operand) in args.iter_mut().zip(operands) {
                 let lane = match self.ty_of(operand).is_vector() {
                     true => k,
@@ -163,14 +178,19 @@ impl Out<'_, '_, '_> {
             return Err(self.refuse(inst, "a vector constant of pointers"));
         }
         let width = lane.bits(self.ptr_bits());
-        let words = self.view.operands(inst).try_constant()
+        let words = self
+            .view
+            .operands(inst)
+            .try_constant()
             .ok_or_else(|| self.refuse(inst, "truncated vector constant"))?;
         self.begin_lanes(inst);
         for k in 0..ty.lanes() {
             let mut bits = 0u128;
             for i in 0..width {
                 let at = k * width + i;
-                let word = words.get(crate::index(at / 32)).ok_or_else(|| self.refuse(inst, "short vector constant"))?;
+                let word = words
+                    .get(crate::index(at / 32))
+                    .ok_or_else(|| self.refuse(inst, "short vector constant"))?;
                 if (*word >> (at % 32)) & 1 == 1 {
                     bits |= 1 << i;
                 }
@@ -225,30 +245,60 @@ impl Out<'_, '_, '_> {
     fn lane_bytes(&self, inst: usize, ty: Ty) -> Result<u32, LegalizeError> {
         match ty.elem() {
             Scalar::I1 => Err(self.refuse(inst, "a load of a vector of `i1` (its lanes are bits)")),
-            elem @ (Scalar::None | Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64 | Scalar::I128
-            | Scalar::F16 | Scalar::F32 | Scalar::F64 | Scalar::F128 | Scalar::Ptr | Scalar::Tex2d
-            | Scalar::Sampler | Scalar::Tlas) => Ok(elem.bits(self.ptr_bits()) / 8),
+            elem @ (Scalar::None
+            | Scalar::I8
+            | Scalar::I16
+            | Scalar::I32
+            | Scalar::I64
+            | Scalar::I128
+            | Scalar::F16
+            | Scalar::F32
+            | Scalar::F64
+            | Scalar::F128
+            | Scalar::Ptr
+            | Scalar::Tex2d
+            | Scalar::Sampler
+            | Scalar::Tlas) => Ok(elem.bits(self.ptr_bits()) / 8),
         }
     }
 
     /// The offset of lane `k` from an access at `offset`.
-    fn lane_offset(&self, inst: usize, offset: u32, k: u32, size: u32) -> Result<(u32, u32), LegalizeError> {
-        let overflow = self.refuse(inst, "a vector access whose lane offsets do not fit an `i32`");
-        let from = k.checked_mul(size).ok_or(overflow)?;
-        let Ok(delta) = i32::try_from(from) else { return Err(overflow) };
-        let at = i32::from_ne_bytes(offset.to_ne_bytes()).checked_add(delta).ok_or(overflow)?;
+    fn lane_offset(
+        &self,
+        inst: usize,
+        offset: u32,
+        k: u32,
+        size: u32,
+    ) -> Result<(u32, u32), LegalizeError> {
+        let overflow =
+            || self.refuse(inst, "a vector access whose lane offsets do not fit an `i32`");
+        let from = k.checked_mul(size).ok_or(overflow())?;
+        let Ok(delta) = i32::try_from(from) else { return Err(overflow()) };
+        let at = i32::from_ne_bytes(offset.to_ne_bytes()).checked_add(delta).ok_or(overflow())?;
         Ok((u32::from_ne_bytes(at.to_ne_bytes()), from))
     }
 
     /// `load <n x T>`: one load per register or scalar lane.
-    pub(super) fn load(&mut self, inst: usize, flags: u8, ty: Ty, part: Ty) -> Result<(), LegalizeError> {
+    pub(super) fn load(
+        &mut self,
+        inst: usize,
+        flags: u8,
+        ty: Ty,
+        part: Ty,
+    ) -> Result<(), LegalizeError> {
         if flags & Flags::VOLATILE.0 != 0 {
-            return Err(self.refuse(inst, "a volatile vector access (one access may not become several)"));
+            return Err(
+                self.refuse(inst, "a volatile vector access (one access may not become several)")
+            );
         }
         let size = self.lane_bytes(inst, ty)? * part.lanes();
         let (ptr, offset) = (self.word(inst, 0), self.word(inst, 1));
         let ptr = self.get(ptr, 0);
-        let attrs = *self.view.attrs.get(inst).ok_or_else(|| self.refuse(inst, "missing memory attributes"))?;
+        let attrs = *self
+            .view
+            .attrs
+            .get(inst)
+            .ok_or_else(|| self.refuse(inst, "missing memory attributes"))?;
         if part.is_vector() {
             self.start_parts(inst);
         } else {
@@ -274,16 +324,23 @@ impl Out<'_, '_, '_> {
         // and wider masks split only at whole words on our little-endian targets.
         let (word, size, count) = if ty.elem() == Scalar::I1 {
             let bits = ty.lanes().clamp(8, 64);
-            let int = Ty::int(bits).ok_or_else(|| self.refuse(inst, "unsupported packed mask width"))?;
+            let int =
+                Ty::int(bits).ok_or_else(|| self.refuse(inst, "unsupported packed mask width"))?;
             (Some(int), bits / 8, crate::arith::ceil_div_u32(ty.lanes(), bits))
         } else {
             (None, self.lane_bytes(inst, ty)? * part.lanes(), ty.lanes() / part.lanes())
         };
         if flags & Flags::VOLATILE.0 != 0 && count > 1 {
-            return Err(self.refuse(inst, "a volatile vector access (one access may not become several)"));
+            return Err(
+                self.refuse(inst, "a volatile vector access (one access may not become several)")
+            );
         }
         let ptr = self.get(ptr, 0);
-        let attrs = *self.view.attrs.get(inst).ok_or_else(|| self.refuse(inst, "missing memory attributes"))?;
+        let attrs = *self
+            .view
+            .attrs
+            .get(inst)
+            .ok_or_else(|| self.refuse(inst, "missing memory attributes"))?;
         for k in 0..count {
             let (at, from) = self.lane_offset(inst, offset, k, size)?;
             let lane_attrs = self.lane_attrs(attrs, from)?;
@@ -327,7 +384,9 @@ impl Out<'_, '_, '_> {
         }
         let total = ty.bits(ptr_bits);
         let Some(int) = Ty::int(total) else {
-            return Err(self.refuse(inst, "a `bitcast` between vector shapes of more than 128 bits"));
+            return Err(
+                self.refuse(inst, "a `bitcast` between vector shapes of more than 128 bits")
+            );
         };
         let whole = match src.is_vector() {
             true => self.pack(inst, from, 0, int)?,
@@ -378,7 +437,12 @@ impl Out<'_, '_, '_> {
                 Some(acc) => self.emit(Op::Or, 0, int, 0, &[acc, it]),
             });
         }
-        acc.ok_or(self.refuse(inst, "a vector of no lanes as one integer (a `bitcast`, an `asm!` operand)"))
+        acc.ok_or(
+            self.refuse(
+                inst,
+                "a vector of no lanes as one integer (a `bitcast`, an `asm!` operand)",
+            ),
+        )
     }
 
     /// Input `inst`'s result, a vector of type `ty`, as the lanes of output integer `whole` (of
@@ -427,14 +491,18 @@ impl Out<'_, '_, '_> {
     fn asm(&mut self, inst: usize, ty: Ty) -> Result<(), LegalizeError> {
         let view = self.view;
         let flags = view.flags(inst).0;
-        let attrs = *view.attrs.get(inst).ok_or_else(|| self.refuse(inst, "missing asm attributes"))?;
+        let attrs =
+            *view.attrs.get(inst).ok_or_else(|| self.refuse(inst, "missing asm attributes"))?;
         let mut operands = view.operands(inst);
         let id = operands.asm().0;
-        let inputs = operands.try_values().ok_or_else(|| self.refuse(inst, "invalid asm operands"))?;
-        let whole = |out: &Self, vector: Ty| match vector.bits(out.ptr_bits()) {
+        let inputs =
+            operands.try_values().ok_or_else(|| self.refuse(inst, "invalid asm operands"))?;
+        let whole = |out: &Self, vector: Ty| {
+            match vector.bits(out.ptr_bits()) {
             64 => Ok(Ty::I64),
             128 => Ok(Ty::I128),
             _ => Err(out.refuse(inst, "a vector `asm!` operand of other than 64 or 128 bits (a `vreg` holds a `d` or a `q`)")),
+        }
         };
         // The operands first (each pack is instructions of its own), then the block's words.
         let mut renamed = [0u32; 32];
@@ -525,18 +593,22 @@ impl Out<'_, '_, '_> {
                 b"llvm.aarch64.crypto.sha256su0" | b"blaze.a64.sha256su0" => Kind::Su0,
                 b"llvm.aarch64.crypto.sha256su1" | b"blaze.a64.sha256su1" => Kind::Su1,
                 _ => {
-                    return Err(self.refuse(inst, "a vector `target_intrinsic` legalize does not scalarize"));
+                    return Err(self
+                        .refuse(inst, "a vector `target_intrinsic` legalize does not scalarize"));
                 }
             };
             let vals = o.values();
             let want = if kind == Kind::Su0 { 2 } else { 3 };
             if vals.len() != want || ty.lanes() != 4 || ty.lane() != Ty::I32 {
-                return Err(self.refuse(inst, "a SHA-256 `target_intrinsic` with unexpected shape or arity"));
+                return Err(self
+                    .refuse(inst, "a SHA-256 `target_intrinsic` with unexpected shape or arity"));
             }
             let mut ids = [0u32; 3];
             for (slot, v) in ids.iter_mut().zip(vals.iter()) {
                 if self.ty_of(v.0) != ty {
-                    return Err(self.refuse(inst, "a SHA-256 `target_intrinsic` operand not `<4 x i32>`"));
+                    return Err(
+                        self.refuse(inst, "a SHA-256 `target_intrinsic` operand not `<4 x i32>`")
+                    );
                 }
                 *slot = v.0;
             }
@@ -656,10 +728,7 @@ pub(super) fn lowering(op: Op) -> Lowering {
         Op::ReduceFmul => Lowering::Seeded(Op::Fmul),
         Op::ReduceFmin => Lowering::Reduce(Op::FminNum),
         Op::ReduceFmax => Lowering::Reduce(Op::FmaxNum),
-        Op::MaskedLoad
-        | Op::MaskedStore
-        | Op::Gather
-        | Op::Scatter => Lowering::Conditional,
+        Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter => Lowering::Conditional,
         Op::Add
         | Op::Sub
         | Op::Mul

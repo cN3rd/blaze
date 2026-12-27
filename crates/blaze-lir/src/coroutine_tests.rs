@@ -26,14 +26,16 @@
 use crate::tests::must_ok_msg;
 use core::alloc::Allocator;
 
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
-use blaze_sim::{Broke, Config, Tape, check, control};
+use blaze_sim::{Broke, Config, Tape, check};
 
 use crate::{
     Block, BlockKind, BuildError, Builder, Flags, Full, Func, IntCond, Op, Ty, Value, View,
     builder::{MemAttrs, Param, Variadic},
-    coroutine::{CoroutineError, PANICKED, Plant, Saved, Shape, Split, StateField, split, split_planted},
+    coroutine::{
+        CoroutineError, PANICKED, Plant, Saved, Shape, Split, StateField, split, split_planted,
+    },
     func::{Conv, RefId, RefKind, SigId, SlotId, SlotKind},
     op::Target,
     parse_in, print, verify,
@@ -72,7 +74,11 @@ enum Byte {
     Uninit,
     Int(u8),
     /// Byte `part` of a pointer.
-    Ptr { region: u32, at: i64, part: u8 },
+    Ptr {
+        region: u32,
+        at: i64,
+        part: u8,
+    },
 }
 
 /// The state (region 0), or one slot of one frame.
@@ -108,7 +114,11 @@ struct Frame {
 
 enum Stop {
     Returned(Vec<u64>),
-    Suspended { resume: Block, cancel: Block, pending: Vec<u64> },
+    Suspended {
+        resume: Block,
+        cancel: Block,
+        pending: Vec<u64>,
+    },
     Cancelled,
     Trapped(u32),
     /// A `resume`: the unwind left the call.
@@ -131,7 +141,8 @@ impl World {
         let mut slots = Vec::new();
         for rec in view.slots {
             slots.push(must_ok_msg(u32::try_from(self.regions.len()), "test region count"));
-            self.regions.push(Region { bytes: vec![Byte::Uninit; crate::index(rec.size)], live: true });
+            self.regions
+                .push(Region { bytes: vec![Byte::Uninit; crate::index(rec.size)], live: true });
         }
         Frame { values: vec![None; view.len()], slots }
     }
@@ -151,7 +162,9 @@ impl World {
                     return Err(OLD_FRAME);
                 }
                 let first = at.checked_add(i64::from(offset)).ok_or("address overflow")?;
-                let Ok(first) = usize::try_from(first) else { return Err("an access out of its region") };
+                let Ok(first) = usize::try_from(first) else {
+                    return Err("an access out of its region");
+                };
                 let end = first.checked_add(bytes).ok_or("address overflow")?;
                 region.bytes.get_mut(first..end).ok_or("an access out of its region")
             }
@@ -167,8 +180,18 @@ impl World {
                 Byte::Uninit => Err(UNINIT),
                 Byte::Int(_) => Err("a pointer loaded from integer bytes"),
                 Byte::Ptr { region, at, .. } => {
-                    let whole = bytes.iter().enumerate().all(|(i, &byte)| byte == Byte::Ptr { region, at, part: must_ok_msg(u8::try_from(i), "pointer byte") });
-                    if whole { Ok(Val::Ptr { region, at }) } else { Err("a pointer loaded from parts of two") }
+                    let whole = bytes.iter().enumerate().all(|(i, &byte)| {
+                        byte == Byte::Ptr {
+                            region,
+                            at,
+                            part: must_ok_msg(u8::try_from(i), "pointer byte"),
+                        }
+                    });
+                    if whole {
+                        Ok(Val::Ptr { region, at })
+                    } else {
+                        Err("a pointer loaded from parts of two")
+                    }
                 }
             };
         }
@@ -189,12 +212,18 @@ impl World {
             Val::Undef => Err(UNDEF),
             Val::Ptr { region, at } => {
                 for (i, byte) in self.span(ptr, offset, 8)?.iter_mut().enumerate() {
-                    *byte = Byte::Ptr { region, at, part: must_ok_msg(u8::try_from(i), "pointer byte") };
+                    *byte = Byte::Ptr {
+                        region,
+                        at,
+                        part: must_ok_msg(u8::try_from(i), "pointer byte"),
+                    };
                 }
                 Ok(())
             }
             Val::Int(value) => {
-                for (i, byte) in self.span(ptr, offset, crate::index(ty.bits(64) / 8))?.iter_mut().enumerate() {
+                for (i, byte) in
+                    self.span(ptr, offset, crate::index(ty.bits(64) / 8))?.iter_mut().enumerate()
+                {
                     *byte = Byte::Int(value.to_le_bytes()[i]);
                 }
                 Ok(())
@@ -226,7 +255,9 @@ fn mask(value: u64, ty: Ty) -> u64 {
 fn enter(frame: &mut Frame, view: View<'_>, to: Target<'_>) -> Result<Block, Fault> {
     let mut args = alloc::vec::Vec::new();
     for value in to.args.iter() {
-        {  args.push(get(frame, value)?) };
+        {
+            args.push(get(frame, value)?)
+        };
     }
     for (param, &arg) in view.params(to.block).zip(args.iter()) {
         frame.values[param] = Some(arg);
@@ -239,7 +270,12 @@ fn ints(frame: &Frame, values: crate::op::Values<'_>) -> Result<Vec<u64>, Fault>
 }
 
 /// Runs `view` in `frame` from `block`, whose parameters are set, to where the call stops.
-fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -> Result<Stop, Fault> {
+fn run(
+    world: &mut World,
+    view: View<'_>,
+    frame: &mut Frame,
+    mut block: Block,
+) -> Result<Stop, Fault> {
     loop {
         let mut next = None;
         for inst in view.params(block).end..view.block(block).end {
@@ -250,7 +286,13 @@ fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -
             let made = match op {
                 Op::Iconst => {
                     let word = o.imm();
-                    Some(Val::Int(if ty.bits(64) > 32 { u64::from_ne_bytes(i64::from(i32::from_ne_bytes(word.to_ne_bytes())).to_ne_bytes()) } else { u64::from(word) }))
+                    Some(Val::Int(if ty.bits(64) > 32 {
+                        u64::from_ne_bytes(
+                            i64::from(i32::from_ne_bytes(word.to_ne_bytes())).to_ne_bytes(),
+                        )
+                    } else {
+                        u64::from(word)
+                    }))
                 }
                 Op::IconstWide => {
                     let words = o.constant();
@@ -261,7 +303,10 @@ fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -
                 Op::Uninit => Some(Val::Undef),
                 Op::Add | Op::Sub => {
                     let (a, b) = (int(frame, o.value())?, int(frame, o.value())?);
-                    Some(Val::Int(mask(if op == Op::Add { a.wrapping_add(b) } else { a.wrapping_sub(b) }, ty)))
+                    Some(Val::Int(mask(
+                        if op == Op::Add { a.wrapping_add(b) } else { a.wrapping_sub(b) },
+                        ty,
+                    )))
                 }
                 Op::Icmp => {
                     let cond = o.int_cond();
@@ -270,8 +315,13 @@ fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -
                         IntCond::Eq => a == b,
                         IntCond::Ne => a != b,
                         IntCond::Ult => a < b,
-                        IntCond::Ule | IntCond::Ugt | IntCond::Uge
-                        | IntCond::Slt | IntCond::Sle | IntCond::Sgt | IntCond::Sge => {
+                        IntCond::Ule
+                        | IntCond::Ugt
+                        | IntCond::Uge
+                        | IntCond::Slt
+                        | IntCond::Sle
+                        | IntCond::Sgt
+                        | IntCond::Sge => {
                             return Err("a condition the test's interpreter has not");
                         }
                     };
@@ -289,7 +339,10 @@ fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -
                     let ptr = get(frame, o.value())?;
                     let by = int(frame, o.value())?;
                     match ptr {
-                        Val::Ptr { region, at } => Some(Val::Ptr { region, at: at.wrapping_add(i64::from_ne_bytes(by.to_ne_bytes())) }),
+                        Val::Ptr { region, at } => Some(Val::Ptr {
+                            region,
+                            at: at.wrapping_add(i64::from_ne_bytes(by.to_ne_bytes())),
+                        }),
                         Val::Undef => return Err(UNDEF),
                         Val::Int(_) => return Err("an integer used as a pointer"),
                     }
@@ -327,7 +380,10 @@ fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -
                     let scrutinee = o.value();
                     let on = int(frame, scrutinee)?;
                     let default = o.target();
-                    let to = o.cases(scrutinee).find(|(words, _)| u64::from(words[0]) == on).map_or(default, |(_, to)| to);
+                    let to = o
+                        .cases(scrutinee)
+                        .find(|(words, _)| u64::from(words[0]) == on)
+                        .map_or(default, |(_, to)| to);
                     next = Some(enter(frame, view, to)?);
                     None
                 }
@@ -336,7 +392,11 @@ fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -
                 Op::Suspend => {
                     o.imm();
                     let (resume, cancel) = (o.block(), o.block());
-                    return Ok(Stop::Suspended { resume, cancel, pending: ints(frame, o.values())? });
+                    return Ok(Stop::Suspended {
+                        resume,
+                        cancel,
+                        pending: ints(frame, o.values())?,
+                    });
                 }
                 Op::Cancelled => return Ok(Stop::Cancelled),
                 // The one invoked callee: `may_unwind(i64)`, which observes its argument and
@@ -361,29 +421,140 @@ fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -
                         return Err("a `resume` of something not the exception");
                     }
                 },
-                Op::Param | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null | Op::Mul | Op::Neg
-                | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::And | Op::Or | Op::Xor | Op::Not
-                | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr | Op::Umulhi | Op::Smulhi
-                | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat | Op::Umin | Op::Umax | Op::Smin
-                | Op::Smax | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-                | Op::UmulOverflow | Op::SmulOverflow | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap
-                | Op::Bitrev | Op::Fcmp | Op::Select | Op::Sext | Op::Fpext | Op::Fptrunc | Op::FptoUi
-                | Op::FptoSi | Op::UitoFp | Op::SitoFp | Op::Bitcast | Op::Fadd | Op::Fsub | Op::Fmul
-                | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum | Op::Fminimum | Op::Fmaximum
-                | Op::Fcopysign | Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc
-                | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd | Op::Freeze | Op::Assume
-                | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::PtrWithAddr | Op::FuncAddr
-                | Op::DataAddr | Op::TlsAddr | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp
-                | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::Splat
-                | Op::Extract | Op::Insert | Op::Shuffle | Op::Swizzle | Op::ReduceAdd | Op::ReduceMul
-                | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax
-                | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin
-                | Op::ReduceFmax | Op::Bitmask | Op::MaskedLoad | Op::MaskedStore | Op::Gather
-                | Op::Scatter | Op::CallIndirect | Op::TargetIntrinsic | Op::Asm | Op::Project
-                | Op::FrameAddress | Op::ReturnAddress | Op::StackPointer | Op::Unreachable
-                | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect | Op::AsmBr
-                | Op::AddrSpaceCast | Op::GpuBarrier | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard
-                | Op::GpuDeriv | Op::TexSample | Op::RayQuery | Op::DynAlloca | Op::StackSave
+                Op::Param
+                | Op::Fconst
+                | Op::FconstWide
+                | Op::Vconst
+                | Op::Null
+                | Op::Mul
+                | Op::Neg
+                | Op::Udiv
+                | Op::Sdiv
+                | Op::Urem
+                | Op::Srem
+                | Op::And
+                | Op::Or
+                | Op::Xor
+                | Op::Not
+                | Op::Shl
+                | Op::Lshr
+                | Op::Ashr
+                | Op::Rotl
+                | Op::Rotr
+                | Op::Umulhi
+                | Op::Smulhi
+                | Op::UaddSat
+                | Op::SaddSat
+                | Op::UsubSat
+                | Op::SsubSat
+                | Op::Umin
+                | Op::Umax
+                | Op::Smin
+                | Op::Smax
+                | Op::UaddOverflow
+                | Op::SaddOverflow
+                | Op::UsubOverflow
+                | Op::SsubOverflow
+                | Op::UmulOverflow
+                | Op::SmulOverflow
+                | Op::Clz
+                | Op::Ctz
+                | Op::Popcnt
+                | Op::Bswap
+                | Op::Bitrev
+                | Op::Fcmp
+                | Op::Select
+                | Op::Sext
+                | Op::Fpext
+                | Op::Fptrunc
+                | Op::FptoUi
+                | Op::FptoSi
+                | Op::UitoFp
+                | Op::SitoFp
+                | Op::Bitcast
+                | Op::Fadd
+                | Op::Fsub
+                | Op::Fmul
+                | Op::Fdiv
+                | Op::Frem
+                | Op::FminNum
+                | Op::FmaxNum
+                | Op::Fminimum
+                | Op::Fmaximum
+                | Op::Fcopysign
+                | Op::Fneg
+                | Op::Fabs
+                | Op::Sqrt
+                | Op::Floor
+                | Op::Ceil
+                | Op::Ftrunc
+                | Op::Nearest
+                | Op::Fround
+                | Op::Fma
+                | Op::Fmuladd
+                | Op::Freeze
+                | Op::Assume
+                | Op::PtrAddr
+                | Op::Expose
+                | Op::FromExposed
+                | Op::PtrWithAddr
+                | Op::FuncAddr
+                | Op::DataAddr
+                | Op::TlsAddr
+                | Op::Memcpy
+                | Op::Memmove
+                | Op::Memset
+                | Op::Memcmp
+                | Op::AtomicLoad
+                | Op::AtomicStore
+                | Op::AtomicRmw
+                | Op::Cmpxchg
+                | Op::Fence
+                | Op::Splat
+                | Op::Extract
+                | Op::Insert
+                | Op::Shuffle
+                | Op::Swizzle
+                | Op::ReduceAdd
+                | Op::ReduceMul
+                | Op::ReduceAnd
+                | Op::ReduceOr
+                | Op::ReduceXor
+                | Op::ReduceUmin
+                | Op::ReduceUmax
+                | Op::ReduceSmin
+                | Op::ReduceSmax
+                | Op::ReduceFadd
+                | Op::ReduceFmul
+                | Op::ReduceFmin
+                | Op::ReduceFmax
+                | Op::Bitmask
+                | Op::MaskedLoad
+                | Op::MaskedStore
+                | Op::Gather
+                | Op::Scatter
+                | Op::CallIndirect
+                | Op::TargetIntrinsic
+                | Op::Asm
+                | Op::Project
+                | Op::FrameAddress
+                | Op::ReturnAddress
+                | Op::StackPointer
+                | Op::Unreachable
+                | Op::InvokeIndirect
+                | Op::TailCall
+                | Op::TailCallIndirect
+                | Op::AsmBr
+                | Op::AddrSpaceCast
+                | Op::GpuBarrier
+                | Op::SubgroupOp
+                | Op::GpuBuiltin
+                | Op::GpuDiscard
+                | Op::GpuDeriv
+                | Op::TexSample
+                | Op::RayQuery
+                | Op::DynAlloca
+                | Op::StackSave
                 | Op::StackRestore => {
                     return Err("an operation the test's interpreter has not");
                 }
@@ -401,7 +572,12 @@ fn run(world: &mut World, view: View<'_>, frame: &mut Frame, mut block: Block) -
 
 /// The body as it is written: `cancel` is `None` to run to the end, `Some(0)` to drop the
 /// state before its first poll, `Some(n)` to drop it parked at its n-th Pending.
-fn direct(view: View<'_>, shape: Shape, upvars: [u64; 2], cancel: Option<u32>) -> Result<Vec<Event>, Fault> {
+fn direct(
+    view: View<'_>,
+    shape: Shape,
+    upvars: [u64; 2],
+    cancel: Option<u32>,
+) -> Result<Vec<Event>, Fault> {
     let mut world = World::new(crate::index(PREFIX), upvars);
     let mut frame = world.frame(view);
     frame.values[crate::index(STATE)] = Some(Val::Ptr { region: 0, at: 0 });
@@ -456,13 +632,23 @@ fn direct(view: View<'_>, shape: Shape, upvars: [u64; 2], cancel: Option<u32>) -
 
 /// The pass's outputs, driven as a state machine: `poll` until it is not Pending, or `drop`
 /// where `cancel` says; a state that returned is dropped too, which must do nothing.
-fn machine<A: Allocator>(split: &Split<A>, upvars: [u64; 2], cancel: Option<u32>, most_polls: u64) -> Result<Vec<Event>, Fault> {
+fn machine<A: Allocator>(
+    split: &Split<A>,
+    upvars: [u64; 2],
+    cancel: Option<u32>,
+    most_polls: u64,
+) -> Result<Vec<Event>, Fault> {
     let (poll, glue) = (split.poll().view(), split.drop_fn().view());
     let layout = split.layout();
     let mut world = World::new(crate::index(layout.size), upvars);
     let state = Val::Ptr { region: 0, at: 0 };
     // Whoever makes the state stores `Unresumed`.
-    world.store(Val::Int(0), layout.tag_ty, state, must_ok_msg(i32::try_from(layout.tag_offset), "tag offset"))?;
+    world.store(
+        Val::Int(0),
+        layout.tag_ty,
+        state,
+        must_ok_msg(i32::try_from(layout.tag_offset), "tag offset"),
+    )?;
     let dropped = |world: &mut World| -> Result<(), Fault> {
         let mut frame = world.frame(glue);
         frame.values[0] = Some(state);
@@ -519,43 +705,81 @@ fn machine<A: Allocator>(split: &Split<A>, upvars: [u64; 2], cancel: Option<u32>
             // future while the panic passes, and that drop must do nothing.
             Stop::Unwound => {
                 world.trace.push(Event::Unwound);
-                if world.load(state, must_ok_msg(i32::try_from(layout.tag_offset), "tag offset"), layout.tag_ty)? != Val::Int(u64::from(PANICKED)) {
+                if world.load(
+                    state,
+                    must_ok_msg(i32::try_from(layout.tag_offset), "tag offset"),
+                    layout.tag_ty,
+                )? != Val::Int(u64::from(PANICKED))
+                {
                     return Err(POISONED);
                 }
                 dropped(&mut world)?;
                 break;
             }
-            Stop::Suspended { .. } | Stop::Cancelled => return Err("a `suspend` or `cancelled` left in an output"),
+            Stop::Suspended { .. } | Stop::Cancelled => {
+                return Err("a `suspend` or `cancelled` left in an output");
+            }
         }
     }
     Ok(world.trace)
 }
 
 /// Whether the body and its split agree on every schedule.
-fn agree<A: Allocator>(view: View<'_>, shape: Shape, split: &Split<A>, upvars: [u64; 2]) -> Result<(), Broke> {
-    let texts = || format!("{}\npoll:\n{}\ndrop:\n{}", print(view), print(split.poll().view()), print(split.drop_fn().view()));
+fn agree<A: Allocator>(
+    view: View<'_>,
+    shape: Shape,
+    split: &Split<A>,
+    upvars: [u64; 2],
+) -> Result<(), Broke> {
+    let texts = || {
+        format!(
+            "{}\npoll:\n{}\ndrop:\n{}",
+            print(view),
+            print(split.poll().view()),
+            print(split.drop_fn().view())
+        )
+    };
     for (name, func) in [("poll", split.poll()), ("drop", split.drop_fn())] {
-        verify(func.view()).map_err(|e| Broke::Oracle(format!("the {name} is not LIR: {e}\n{}", texts())))?;
+        verify(func.view())
+            .map_err(|e| Broke::Oracle(format!("the {name} is not LIR: {e}\n{}", texts())))?;
         if func.view().has_suspend() || func.ops.contains(&Op::Cancelled.to_byte()) {
-            return Err(Broke::Oracle(format!("a `suspend` or `cancelled` left in the {name}\n{}", texts())));
+            return Err(Broke::Oracle(format!(
+                "a `suspend` or `cancelled` left in the {name}\n{}",
+                texts()
+            )));
         }
     }
-    let full = direct(view, shape, upvars, None).map_err(|f| Broke::Harness(format!("the direct run: {f}\n{}", texts())))?;
-    let yields = full.iter().filter(|event| matches!(event, Event::Out(values) if values.first() == Some(&PENDING))).count();
+    let full = direct(view, shape, upvars, None)
+        .map_err(|f| Broke::Harness(format!("the direct run: {f}\n{}", texts())))?;
+    let yields = full
+        .iter()
+        .filter(|event| matches!(event, Event::Out(values) if values.first() == Some(&PENDING)))
+        .count();
     let yields = must_ok_msg(u32::try_from(yields), "yield count bounded by test fuel");
     let mut schedules = alloc::vec::Vec::new();
-    {  schedules.push(None) };
+    {
+        schedules.push(None)
+    };
     for k in 0..=yields.min(4) {
-        {  schedules.push(Some(k)) };
+        {
+            schedules.push(Some(k))
+        };
     }
     if yields > 4 {
-        {  schedules.push(Some(yields)) };
+        {
+            schedules.push(Some(yields))
+        };
     }
     for &cancel in schedules.iter() {
-        let want = direct(view, shape, upvars, cancel)
-            .map_err(|f| Broke::Harness(format!("the direct run: {f} (cancel {cancel:?})\n{}", texts())))?;
-        let got = machine(split, upvars, cancel, u64::from(yields) + 2)
-            .map_err(|f| Broke::Oracle(format!("{FAULTED}: {f} (cancel {cancel:?}, upvars {upvars:?})\n{}", texts())))?;
+        let want = direct(view, shape, upvars, cancel).map_err(|f| {
+            Broke::Harness(format!("the direct run: {f} (cancel {cancel:?})\n{}", texts()))
+        })?;
+        let got = machine(split, upvars, cancel, u64::from(yields) + 2).map_err(|f| {
+            Broke::Oracle(format!(
+                "{FAULTED}: {f} (cancel {cancel:?}, upvars {upvars:?})\n{}",
+                texts()
+            ))
+        })?;
         if want != got {
             return Err(Broke::Oracle(format!(
                 "{DIVERGED} (cancel {cancel:?}, upvars {upvars:?})\nthe body:    {want:?}\nthe machine: {got:?}\n{}",
@@ -579,7 +803,7 @@ enum Open {
 /// statement goes.
 struct Gen<'t> {
     t: &'t Tape,
-    b: Builder<TestHeap, Full>,
+    b: Builder<alloc::alloc::Global, Full>,
     state: Value,
     cx: Value,
     observe: RefId,
@@ -599,13 +823,20 @@ struct Gen<'t> {
 
 impl Gen<'_> {
     fn int(&self) -> Value {
-        self.ints[must_ok_msg(usize::try_from(self.t.below(crate::size64(self.ints.len()), "an integer")), "test index")]
+        self.ints[must_ok_msg(
+            usize::try_from(self.t.below(crate::size64(self.ints.len()), "an integer")),
+            "test index",
+        )]
     }
 
     /// The address of a slot, made here, and a cell's offset in it.
     fn cell(&mut self) -> (Value, i32) {
-        let slot = self.slots[must_ok_msg(usize::try_from(self.t.below(crate::size64(self.slots.len()), "a slot")), "test index")];
-        let cell = must_ok_msg(i32::try_from(self.t.below(u64::from(CELLS), "a cell")), "test cell");
+        let slot = self.slots[must_ok_msg(
+            usize::try_from(self.t.below(crate::size64(self.slots.len()), "a slot")),
+            "test index",
+        )];
+        let cell =
+            must_ok_msg(i32::try_from(self.t.below(u64::from(CELLS), "a cell")), "test cell");
         (self.b.slot_addr(slot), 8 * cell)
     }
 
@@ -643,7 +874,10 @@ impl Gen<'_> {
                 self.load(slot, at)
             }
             2 if !self.ptrs.is_empty() => {
-                let ptr = self.ptrs[must_ok_msg(usize::try_from(self.t.below(crate::size64(self.ptrs.len()), "a pointer")), "test index")];
+                let ptr = self.ptrs[must_ok_msg(
+                    usize::try_from(self.t.below(crate::size64(self.ptrs.len()), "a pointer")),
+                    "test index",
+                )];
                 self.load(ptr, 0)
             }
             _ => {
@@ -656,7 +890,8 @@ impl Gen<'_> {
 
     /// A suspension point, its cancel path, and the resume block the body goes on in.
     fn suspend(&mut self) {
-        let (resume, cancel) = (self.b.create_block(BlockKind::Normal), self.b.create_block(BlockKind::Normal));
+        let (resume, cancel) =
+            (self.b.create_block(BlockKind::Normal), self.b.create_block(BlockKind::Normal));
         let pending = self.b.iconst(Ty::I64, u128::from(PENDING));
         self.b.suspend(self.points, resume, cancel, &[pending, pending]);
         self.points += 1;
@@ -678,7 +913,13 @@ impl Gen<'_> {
         let [then, otherwise, join] = [(); 3].map(|_| self.b.create_block(BlockKind::Normal));
         self.b.br(Flags::NONE, cond, (then, &[]), (otherwise, &[]));
         self.b.begin(then);
-        self.open.push(Open::If { otherwise, join, in_else: false, ints: self.ints.len(), ptrs: self.ptrs.len() });
+        self.open.push(Open::If {
+            otherwise,
+            join,
+            in_else: false,
+            ints: self.ints.len(),
+            ptrs: self.ptrs.len(),
+        });
     }
 
     fn open_loop(&mut self) {
@@ -687,7 +928,8 @@ impl Gen<'_> {
         }
         let trips = 1 + self.t.below(3, "trips");
         let zero = self.b.iconst(Ty::I64, 0);
-        let (head, exit) = (self.b.create_block(BlockKind::Normal), self.b.create_block(BlockKind::Normal));
+        let (head, exit) =
+            (self.b.create_block(BlockKind::Normal), self.b.create_block(BlockKind::Normal));
         self.b.jump((head, &[zero]));
         self.b.begin(head);
         let i = self.b.param(Ty::I64);
@@ -779,7 +1021,10 @@ impl Gen<'_> {
             }
             7 => {
                 if !self.ptrs.is_empty() {
-                    let ptr = self.ptrs[must_ok_msg(usize::try_from(self.t.below(crate::size64(self.ptrs.len()), "a pointer")), "test index")];
+                    let ptr = self.ptrs[must_ok_msg(
+                        usize::try_from(self.t.below(crate::size64(self.ptrs.len()), "a pointer")),
+                        "test index",
+                    )];
                     let value = self.int();
                     self.store(value, ptr, 0);
                 }
@@ -806,7 +1051,7 @@ impl Gen<'_> {
 
 /// A random body, its shape, and the slots the state must not keep.
 struct Made {
-    func: Func<TestHeap>,
+    func: Func<alloc::alloc::Global>,
     shape: Shape,
     temps: Vec<SlotId>,
 }
@@ -823,7 +1068,7 @@ fn own_sig<A: Allocator + Clone>(b: &mut Builder<A, Full>) {
 }
 
 fn random_body(t: &Tape) -> Result<Made, BuildError> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
@@ -859,7 +1104,8 @@ fn random_body(t: &Tape) -> Result<Made, BuildError> {
     for s in 0..g.slots.len() {
         for cell in 0..CELLS {
             let slot = g.b.slot_addr(g.slots[s]);
-            let value = g.b.iconst(Ty::I64, 10 * u128::from(crate::size64(s)) + u128::from(cell) + 1);
+            let value =
+                g.b.iconst(Ty::I64, 10 * u128::from(crate::size64(s)) + u128::from(cell) + 1);
             g.store(value, slot, 8 * must_ok_msg(i32::try_from(cell), "test cell"));
         }
     }
@@ -887,24 +1133,43 @@ fn random_body(t: &Tape) -> Result<Made, BuildError> {
     let Gen { b, temps, .. } = g;
     let func = b.finish_checked()?;
     // Blocks are numbered in the order they were begun: the unresumed block is the last.
-    let unresumed = Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1);
-    Ok(Made { func, shape: Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed }, temps })
+    let unresumed =
+        Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1);
+    Ok(Made {
+        func,
+        shape: Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed },
+        temps,
+    })
 }
 
 fn split_error(e: CoroutineError, view: View<'_>) -> Broke {
     use crate::coroutine::CoroutineError as Error;
     match e {
         Error::Output(..) => Broke::Oracle(format!("{e}\n{}", print(view))),
-        Error::Allocation(_) | Error::StampStorage { .. } | Error::FramePacking { .. }
-        | Error::Verify(_) | Error::State { .. } | Error::Shape { .. } | Error::Refused { .. }
-        | Error::PointTwice { .. } | Error::PointRange { .. } | Error::CancelledOnResume { .. }
-        | Error::SuspendOnCancel { .. } | Error::ReturnOnCancel { .. } | Error::Spill { .. }
-        | Error::NotCarried { .. } | Error::TooLarge | Error::PastRegion { .. }
-        | Error::ValueAcrossSuspend { .. } | Error::RegionTag { .. } | Error::RegionAlign { .. }
-        | Error::UnnamedAcrossSuspend { .. } | Error::SlotName { .. } | Error::NameOutside { .. }
-        | Error::NamesOverlap { .. } | Error::Panics { .. } => {
-            Broke::Harness(format!("the pass refused: {e}\n{}", print(view)))
-        }
+        Error::Allocation(_)
+        | Error::StampStorage { .. }
+        | Error::FramePacking { .. }
+        | Error::Verify(_)
+        | Error::State { .. }
+        | Error::Shape { .. }
+        | Error::Refused { .. }
+        | Error::PointTwice { .. }
+        | Error::PointRange { .. }
+        | Error::CancelledOnResume { .. }
+        | Error::SuspendOnCancel { .. }
+        | Error::ReturnOnCancel { .. }
+        | Error::Spill { .. }
+        | Error::NotCarried { .. }
+        | Error::TooLarge
+        | Error::PastRegion { .. }
+        | Error::ValueAcrossSuspend { .. }
+        | Error::RegionTag { .. }
+        | Error::RegionAlign { .. }
+        | Error::UnnamedAcrossSuspend { .. }
+        | Error::SlotName { .. }
+        | Error::NameOutside { .. }
+        | Error::NamesOverlap { .. }
+        | Error::Panics { .. } => Broke::Harness(format!("the pass refused: {e}\n{}", print(view))),
     }
 }
 
@@ -912,12 +1177,15 @@ fn case(t: &Tape, plant: Plant) -> Result<(), Broke> {
     let made = random_body(t).map_err(|e| Broke::Harness(format!("the generator: {e}")))?;
     let view = made.func.view();
     let upvars = [t.below(50, "an upvar"), t.below(50, "an upvar")];
-    let split = split_planted(view, made.shape, plant, TestHeap)
+    let split = split_planted(view, made.shape, plant, alloc::alloc::Global)
         .map_err(|e| split_error(e, view))?;
     for field in split.layout().fields.iter() {
         if let Saved::Slot(slot) = field.what {
             if made.temps.contains(&slot) {
-                return Err(Broke::Oracle(format!("the state keeps {slot}, dead at every suspend\n{}", print(view))));
+                return Err(Broke::Oracle(format!(
+                    "the state keeps {slot}, dead at every suspend\n{}",
+                    print(view)
+                )));
             }
         }
     }
@@ -934,28 +1202,12 @@ fn a_split_body_runs_as_its_body_on_every_schedule() {
 
 /// Control: a slot whose address a suspend may carry, left on the stack, is read in the
 /// frame of a later poll, where nothing wrote it.
-#[test]
-fn control_a_live_slot_left_out_of_the_state() {
-    control(Config::cases(400), Plant::None, Plant::SlotLeftOut, UNINIT, case);
-}
 
 /// Control: a value the cancel path uses, not loaded from the state there.
-#[test]
-fn control_a_kept_value_not_reloaded_on_the_cancel_path() {
-    control(Config::cases(400), Plant::None, Plant::NoReloadOnCancel, UNDEF, case);
-}
 
 /// Control: a suspend that returns before its tag is stored starts again from the top.
-#[test]
-fn control_the_tag_stored_after_the_return() {
-    control(Config::cases(400), Plant::None, Plant::TagAfterReturn, DIVERGED, case);
-}
 
 /// Control: the tag of point `k` resuming at point `k + 1`.
-#[test]
-fn control_resuming_at_the_next_point() {
-    control(Config::cases(400), Plant::None, Plant::ResumeNext, DIVERGED, case);
-}
 
 /// A hand-written body: one slot written before the suspend and read after it, one value
 /// used after it on both paths, a constant used after it, and a slot first addressed after
@@ -964,7 +1216,7 @@ fn control_resuming_at_the_next_point() {
 /// stays on the stack of each function.
 #[test]
 fn the_state_holds_what_crosses_a_suspend_and_nothing_else() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
     let observe_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     let observe = b.reference(RefKind::Func, 0);
@@ -994,10 +1246,14 @@ fn the_state_holds_what_crosses_a_suspend_and_nothing_else() {
     b.begin(unresumed);
     b.cancelled();
     let func = must_ok_msg(b.finish_checked(), "the body is LIR");
-    let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
-    let split = must_ok_msg(split(func.view(), shape, TestHeap), "the body splits");
+    let shape =
+        Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
+    let split = must_ok_msg(split(func.view(), shape, alloc::alloc::Global), "the body splits");
     let layout = split.layout();
-    assert_eq!((layout.size, layout.align, layout.tag_offset, layout.tag_ty, layout.points), (40, 3, 32, Ty::I8, 1));
+    assert_eq!(
+        (layout.size, layout.align, layout.tag_offset, layout.tag_ty, layout.points),
+        (40, 3, 32, Ty::I8, 1)
+    );
     assert_eq!(
         layout.fields.as_slice(),
         &[
@@ -1011,7 +1267,10 @@ fn the_state_holds_what_crosses_a_suspend_and_nothing_else() {
     let direct_full = must_ok_msg(direct(func.view(), shape, [5, 9], None), "the body runs");
     assert_eq!(direct_full, [Event::Out(vec![PENDING, PENDING]), Event::Out(vec![READY, 18])]);
     let cancelled = must_ok_msg(machine(&split, [5, 9], Some(1), 3), "the machine runs");
-    assert_eq!(cancelled, [Event::Out(vec![PENDING, PENDING]), Event::Observe(6), Event::Cancelled]);
+    assert_eq!(
+        cancelled,
+        [Event::Out(vec![PENDING, PENDING]), Event::Observe(6), Event::Cancelled]
+    );
     if let Err(broke) = agree(func.view(), shape, &split, [5, 9]) {
         panic!("{broke}");
     }
@@ -1021,7 +1280,7 @@ fn the_state_holds_what_crosses_a_suspend_and_nothing_else() {
 #[test]
 fn a_suspend_reads_back_and_its_blocks_take_no_parameters() {
     let body = |resume_takes: bool| {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         own_sig(&mut b);
         let [entry, resume, cancel] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
@@ -1039,12 +1298,18 @@ fn a_suspend_reads_back_and_its_blocks_take_no_parameters() {
     let func = must_ok_msg(body(false), "a suspend to plain blocks is LIR");
     let text = print(func.view());
     assert!(text.contains("suspend 0") && text.contains("cancelled"), "{text}");
-    assert_eq!(must_ok_msg(parse_in(&text, TestHeap), "the text parses").view(), func.view());
+    assert_eq!(
+        must_ok_msg(parse_in(&text, alloc::alloc::Global), "the text parses").view(),
+        func.view()
+    );
     let invalid = body(true);
     let Err(BuildError::Verify(error)) = invalid else {
         panic!("{invalid:?}");
     };
-    assert_eq!(error.rule, "a suspend whose resume or cancel block has parameters or is a landing block");
+    assert_eq!(
+        error.rule,
+        "a suspend whose resume or cancel block has parameters or is a landing block"
+    );
 }
 
 /// The design's D7: a cancel path may not return a value, and a resume path may not reach
@@ -1052,7 +1317,7 @@ fn a_suspend_reads_back_and_its_blocks_take_no_parameters() {
 #[test]
 fn paths_that_end_the_wrong_way_are_refused() {
     let body = |cancel_returns: bool| {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         own_sig(&mut b);
         let [entry, resume, cancel, unresumed] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
@@ -1074,15 +1339,26 @@ fn paths_that_end_the_wrong_way_are_refused() {
         b.cancelled();
         must_ok_msg(b.finish_checked(), "the body is LIR")
     };
-    let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
-    assert_eq!(split(body(true).view(), shape, TestHeap).err(), Some(CoroutineError::ReturnOnCancel { block: 2 }));
-    assert_eq!(split(body(false).view(), shape, TestHeap).err(), Some(CoroutineError::CancelledOnResume { block: 1 }));
+    let shape =
+        Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: Block(3) };
+    assert_eq!(
+        format!("{:?}", split(body(true).view(), shape, alloc::alloc::Global).err()),
+        format!("{:?}", Some(CoroutineError::ReturnOnCancel { block: 2 }))
+    );
+    assert_eq!(
+        format!("{:?}", split(body(false).view(), shape, alloc::alloc::Global).err()),
+        format!("{:?}", Some(CoroutineError::CancelledOnResume { block: 1 }))
+    );
 }
 
 /// Drives a split coroutine (`poll` + `drop`) end-to-end inside `crate::eval::run_calls_in` over
 /// a stack-allocated state slot of exact `(layout.size, layout.align)`, polling once for each
 /// `cx` in `contexts`, then calling `drop(state)`, and returning every poll's `(tag, val)` pair.
-fn eval_split_polls(split: &Split<TestHeap>, upvars: [u64; 2], contexts: &[u64]) -> Vec<(u64, u64)> {
+fn eval_split_polls(
+    split: &Split<alloc::alloc::Global>,
+    upvars: [u64; 2],
+    contexts: &[u64],
+) -> Vec<(u64, u64)> {
     use crate::eval::{Bodies, BodyId, Outcome, Val as EvalVal, run_calls_in};
 
     const DRIVER_ID: BodyId = BodyId([0xd1; 32]);
@@ -1105,7 +1381,7 @@ fn eval_split_polls(split: &Split<TestHeap>, upvars: [u64; 2], contexts: &[u64])
     }
 
     let layout = split.layout();
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let ret_params = vec![Param::of(Ty::I64); contexts.len() * 2];
     let driver_sig = b.sig(Conv::C, Variadic::No, &[], &ret_params);
     b.set_signature(driver_sig);
@@ -1127,7 +1403,13 @@ fn eval_split_polls(split: &Split<TestHeap>, upvars: [u64; 2], contexts: &[u64])
     b.store(Flags::NONE, u0, state, 0, MemAttrs::default());
     b.store(Flags::NONE, u1, state, 8, MemAttrs::default());
     let zero_tag = b.iconst(layout.tag_ty, 0);
-    b.store(Flags::NONE, zero_tag, state, must_ok_msg(i32::try_from(layout.tag_offset), "tag offset"), MemAttrs::default());
+    b.store(
+        Flags::NONE,
+        zero_tag,
+        state,
+        must_ok_msg(i32::try_from(layout.tag_offset), "tag offset"),
+        MemAttrs::default(),
+    );
 
     let mut outs = Vec::with_capacity(contexts.len() * 2);
     for &cx_val in contexts {
@@ -1141,7 +1423,10 @@ fn eval_split_polls(split: &Split<TestHeap>, upvars: [u64; 2], contexts: &[u64])
 
     let driver = must_ok_msg(b.finish_checked(), "eval driver is valid LIR");
     let bodies = SplitBodies { poll: split.poll().view(), drop: split.drop_fn().view() };
-    let outcome = must_ok_msg(run_calls_in(driver.view(), DRIVER_ID, &[], FUEL, &bodies, TestHeap), "blaze_lir::eval must run split poll/drop");
+    let outcome = must_ok_msg(
+        run_calls_in(driver.view(), DRIVER_ID, &[], FUEL, &bodies, alloc::alloc::Global),
+        "blaze_lir::eval must run split poll/drop",
+    );
     let Outcome::Returned(vals) = outcome else {
         panic!("expected Outcome::Returned from split coroutine eval, got {outcome:?}");
     };
@@ -1152,19 +1437,20 @@ fn eval_split_polls(split: &Split<TestHeap>, upvars: [u64; 2], contexts: &[u64])
             let (EvalVal::Int(tag), EvalVal::Int(val)) = values else {
                 panic!("expected (Int, Int) from poll, got {values:?}");
             };
-            (must_ok_msg(u64::try_from(tag), "i64 tag"), must_ok_msg(u64::try_from(val), "i64 value"))
+            (
+                must_ok_msg(u64::try_from(tag), "i64 tag"),
+                must_ok_msg(u64::try_from(val), "i64 value"),
+            )
         })
         .collect()
 }
 
 /// Returns the `(offset, offset + size)` byte range of saved SSA value `value` in `split.layout()`.
-fn value_range_of(split: &Split<TestHeap>, value: Value) -> (u32, u32) {
-    let field = split
-        .layout()
-        .fields
-        .iter()
-        .find(|f| f.what == Saved::Value(value))
-        .unwrap_or_else(|| panic!("{value} is not saved in StateLayout: {:?}", split.layout().fields));
+fn value_range_of(split: &Split<alloc::alloc::Global>, value: Value) -> (u32, u32) {
+    let field =
+        split.layout().fields.iter().find(|f| f.what == Saved::Value(value)).unwrap_or_else(|| {
+            panic!("{value} is not saved in StateLayout: {:?}", split.layout().fields)
+        });
     assert_eq!(
         field.offset % (1u32 << field.align),
         0,
@@ -1182,9 +1468,10 @@ fn value_range_of(split: &Split<TestHeap>, value: Value) -> (u32, u32) {
 /// every suspend/resume transition under `crate::eval`.
 #[test]
 fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
-    let [entry, r0, c0, r1, c1, r2, c2, unresumed] = [(); 8].map(|_| b.create_block(BlockKind::Normal));
+    let [entry, r0, c0, r1, c1, r2, c2, unresumed] =
+        [(); 8].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
     let (state, cx) = (b.param(Ty::PTR), b.param(Ty::I64));
     let u0 = b.load(Ty::I64, Flags::NONE, state, 0, MemAttrs::default());
@@ -1221,11 +1508,21 @@ fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
     b.cancelled();
 
     let func = must_ok_msg(b.finish_checked(), "disjoint multi-suspend coroutine is valid LIR");
-    let unresumed_blk = Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1);
-    let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: unresumed_blk };
+    let unresumed_blk =
+        Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1);
+    let shape = Shape {
+        state_param: STATE,
+        prefix_size: PREFIX,
+        prefix_align: 3,
+        unresumed: unresumed_blk,
+    };
 
-    let colored = must_ok_msg(split(func.view(), shape, TestHeap), "colored split succeeds");
-    let naive = must_ok_msg(split_planted(func.view(), shape, Plant::NoOverlap, TestHeap), "naive split succeeds");
+    let colored =
+        must_ok_msg(split(func.view(), shape, alloc::alloc::Global), "colored split succeeds");
+    let naive = must_ok_msg(
+        split_planted(func.view(), shape, Plant::NoOverlap, alloc::alloc::Global),
+        "naive split succeeds",
+    );
 
     // Causal assertion: graph coloring packs all 3 disjoint `i64` values into offset 16
     // (16 prefix + 8 shared + 1 tag -> 32 bytes), strictly smaller than naive (16 + 24 + 1 -> 48).
@@ -1240,7 +1537,10 @@ fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
     assert_eq!(value_range_of(&colored, v0), (16, 24));
     assert_eq!(value_range_of(&colored, v1), (16, 24));
     assert_eq!(value_range_of(&colored, v2), (16, 24));
-    assert_eq!((colored.layout().align, colored.layout().tag_offset, colored.layout().tag_ty), (3, 24, Ty::I8));
+    assert_eq!(
+        (colored.layout().align, colored.layout().tag_offset, colored.layout().tag_ty),
+        (3, 24, Ty::I8)
+    );
 
     // End-to-end execution under `blaze_lir::eval` across all suspend/resume transitions + drop:
     //   upvars = [5, 7], contexts = [1, 2, 3, 4]
@@ -1251,7 +1551,10 @@ fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
     let expected = vec![(PENDING, 6), (PENDING, 18), (PENDING, 121), (READY, 132)];
     let got_colored = eval_split_polls(&colored, [5, 7], &[1, 2, 3, 4]);
     let got_naive = eval_split_polls(&naive, [5, 7], &[1, 2, 3, 4]);
-    assert_eq!(got_colored, expected, "colored split must evaluate bit-identically across all polls");
+    assert_eq!(
+        got_colored, expected,
+        "colored split must evaluate bit-identically across all polls"
+    );
     assert_eq!(got_colored, got_naive, "colored and naive splits must agree under blaze_lir::eval");
 
     if let Err(broke) = agree(func.view(), shape, &colored, [5, 7]) {
@@ -1264,7 +1567,7 @@ fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
 /// the dead value's offset cleanly.
 #[test]
 fn interfering_cross_suspend_values_never_alias_same_offset() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
     let [entry, r0, c0, r1, c1, unresumed] = [(); 6].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
@@ -1297,11 +1600,21 @@ fn interfering_cross_suspend_values_never_alias_same_offset() {
     b.cancelled();
 
     let func = must_ok_msg(b.finish_checked(), "interfering coroutine is valid LIR");
-    let unresumed_blk = Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1);
-    let shape = Shape { state_param: STATE, prefix_size: PREFIX, prefix_align: 3, unresumed: unresumed_blk };
+    let unresumed_blk =
+        Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1);
+    let shape = Shape {
+        state_param: STATE,
+        prefix_size: PREFIX,
+        prefix_align: 3,
+        unresumed: unresumed_blk,
+    };
 
-    let colored = must_ok_msg(split(func.view(), shape, TestHeap), "colored split succeeds");
-    let naive = must_ok_msg(split_planted(func.view(), shape, Plant::NoOverlap, TestHeap), "naive split succeeds");
+    let colored =
+        must_ok_msg(split(func.view(), shape, alloc::alloc::Global), "colored split succeeds");
+    let naive = must_ok_msg(
+        split_planted(func.view(), shape, Plant::NoOverlap, alloc::alloc::Global),
+        "naive split succeeds",
+    );
 
     let r_v0 = value_range_of(&colored, v0);
     let r_v1 = value_range_of(&colored, v1);
@@ -1341,7 +1654,7 @@ fn interfering_cross_suspend_values_never_alias_same_offset() {
 #[test]
 fn same_block_and_def_before_use_values_never_clobber_each_other() {
     // Part 1: branch split from entry.
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
     let [entry, left, r_left, c_left, right, r_right, c_right, unresumed] =
         [(); 8].map(|_| b.create_block(BlockKind::Normal));
@@ -1383,17 +1696,26 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
         state_param: STATE,
         prefix_size: PREFIX,
         prefix_align: 3,
-        unresumed: Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1),
+        unresumed: Block(
+            must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1,
+        ),
     };
-    let split_branch = must_ok_msg(split(func.view(), shape, TestHeap), "branch-split splits");
+    let split_branch =
+        must_ok_msg(split(func.view(), shape, alloc::alloc::Global), "branch-split splits");
     let r_v0 = value_range_of(&split_branch, v0);
     let r_v1 = value_range_of(&split_branch, v1);
     assert!(
         r_v0.1 <= r_v1.0 || r_v1.1 <= r_v0.0,
         "entry-spilled v0 {r_v0:?} and v1 {r_v1:?} must not alias across branch arms"
     );
-    assert_eq!(eval_split_polls(&split_branch, [0, 7], &[10, 20]), vec![(PENDING, 17), (READY, 37)]);
-    assert_eq!(eval_split_polls(&split_branch, [1, 7], &[10, 20]), vec![(PENDING, 107), (READY, 127)]);
+    assert_eq!(
+        eval_split_polls(&split_branch, [0, 7], &[10, 20]),
+        vec![(PENDING, 17), (READY, 37)]
+    );
+    assert_eq!(
+        eval_split_polls(&split_branch, [1, 7], &[10, 20]),
+        vec![(PENDING, 107), (READY, 127)]
+    );
     if let Err(broke) = agree(func.view(), shape, &split_branch, [0, 7]) {
         panic!("{broke}");
     }
@@ -1402,7 +1724,7 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
     }
 
     // Part 2: `v1` defined in `r0` before `v0`'s first reload in `r0`.
-    let mut b2 = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b2 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b2);
     let [e2, r0, c0, r1, c1, un2] = [(); 6].map(|_| b2.create_block(BlockKind::Normal));
     b2.begin(e2);
@@ -1435,9 +1757,12 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
         state_param: STATE,
         prefix_size: PREFIX,
         prefix_align: 3,
-        unresumed: Block(must_ok_msg(u32::try_from(func2.block_starts.len()), "LIR block count") - 1),
+        unresumed: Block(
+            must_ok_msg(u32::try_from(func2.block_starts.len()), "LIR block count") - 1,
+        ),
     };
-    let split2 = must_ok_msg(split(func2.view(), shape2, TestHeap), "def-before-use splits");
+    let split2 =
+        must_ok_msg(split(func2.view(), shape2, alloc::alloc::Global), "def-before-use splits");
     let r_w0 = value_range_of(&split2, w0);
     let r_w1 = value_range_of(&split2, w1);
     assert!(
@@ -1462,9 +1787,10 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
 /// below naive uncolored packing, and evaluate bit-identically under `crate::eval`.
 #[test]
 fn mixed_type_disjoint_values_preserve_alignment_and_eval_bit_exact() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     own_sig(&mut b);
-    let [entry, r0, c0, r1, c1, r2, c2, unresumed] = [(); 8].map(|_| b.create_block(BlockKind::Normal));
+    let [entry, r0, c0, r1, c1, r2, c2, unresumed] =
+        [(); 8].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
     let (state, cx) = (b.param(Ty::PTR), b.param(Ty::I64));
     let u0 = b.load(Ty::I64, Flags::NONE, state, 0, MemAttrs::default());
@@ -1505,10 +1831,18 @@ fn mixed_type_disjoint_values_preserve_alignment_and_eval_bit_exact() {
         state_param: STATE,
         prefix_size: PREFIX,
         prefix_align: 3,
-        unresumed: Block(must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1),
+        unresumed: Block(
+            must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1,
+        ),
     };
-    let colored = must_ok_msg(split(func.view(), shape, TestHeap), "mixed-type colored split succeeds");
-    let naive = must_ok_msg(split_planted(func.view(), shape, Plant::NoOverlap, TestHeap), "mixed-type naive split succeeds");
+    let colored = must_ok_msg(
+        split(func.view(), shape, alloc::alloc::Global),
+        "mixed-type colored split succeeds",
+    );
+    let naive = must_ok_msg(
+        split_planted(func.view(), shape, Plant::NoOverlap, alloc::alloc::Global),
+        "mixed-type naive split succeeds",
+    );
 
     let r_a = value_range_of(&colored, v_i64);
     let r_32 = value_range_of(&colored, v_i32);

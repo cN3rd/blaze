@@ -27,12 +27,14 @@
 //! it may be read back from memory or a callee after the resume), is never read after a
 //! suspension, so its bytes need not outlive the poll that wrote them.
 
-use blaze_own::Alloc;
-use blaze_own::cap;
-use crate::{guard_vec, GuardedVec};
+use crate::{GuardedVec, guard_vec};
+use alloc::alloc::Global;
 use core::alloc::Allocator;
 
-use super::{Body, CoroutineError, Panics, Plant, Shape, Split, View, try_filled, index_word, successors, zero_words};
+use super::{
+    Body, CoroutineError, Panics, Plant, Shape, Split, View, index_word, successors, try_filled,
+    zero_words,
+};
 use crate::func::{NONE, SlotId};
 use crate::op::MemoryRole;
 use crate::{Block, Op, Ty};
@@ -55,8 +57,15 @@ pub struct Region {
 impl Region {
     /// Named fields are bounded by `end` in `kept_by_name`. Keep the entire tag
     /// after that interval, including any fields without a corresponding LIR slot.
-    pub(super) fn validate_tag(self, prefix_size: u32, ty: Ty, tag_align: u8, points: u32) -> Result<(), CoroutineError> {
-        let bytes = 1u32.checked_shl(u32::from(tag_align)).ok_or(CoroutineError::RegionTag { points })?;
+    pub(super) fn validate_tag(
+        self,
+        prefix_size: u32,
+        ty: Ty,
+        tag_align: u8,
+        points: u32,
+    ) -> Result<(), CoroutineError> {
+        let bytes =
+            1u32.checked_shl(u32::from(tag_align)).ok_or(CoroutineError::RegionTag { points })?;
         if self.tag_ty != ty
             || prefix_size > self.start
             || self.start > self.end
@@ -100,7 +109,10 @@ pub fn split_in<A: Allocator + Clone>(
 /// cancel target reaches a read of the slot before any full-slot overwrite or `slot_dead`.
 /// Thus a non-dropping loop local written and read only before `.await` — and overwritten on
 /// the next iteration after resume — is not falsely treated as live across the suspension.
-pub(super) fn reached_after<'s>(body: &Body<'_, 's>, alloc: Alloc<'s>) -> Result<GuardedVec<'s, bool>, CoroutineError> {
+pub(super) fn reached_after<'s>(
+    body: &Body<'_>,
+    alloc: alloc::alloc::Global,
+) -> Result<GuardedVec<bool>, CoroutineError> {
     let view = &body.view;
     let blocks = view.blocks();
     let slots = view.slots.len();
@@ -134,13 +146,15 @@ pub(super) fn reached_after<'s>(body: &Body<'_, 's>, alloc: Alloc<'s>) -> Result
                     || (matches!(op, Op::Memcpy | Op::Memmove | Op::Memcmp) && (k == 0 || k == 1))
                     || (op == Op::Memset && k == 0);
                 if !through && view.op(crate::index(v)) == Op::SlotAddr {
-                    match view.data.get(crate::index(v)).and_then(|&s| out.get_mut(crate::index(s))) {
+                    match view.data.get(crate::index(v)).and_then(|&s| out.get_mut(crate::index(s)))
+                    {
                         Some(escaped) => *escaped = true,
                         None => escape = Err(CoroutineError::TooLarge),
                     }
                 }
                 k = k.saturating_add(1);
-            }).ok_or(CoroutineError::TooLarge)?;
+            })
+            .ok_or(CoroutineError::TooLarge)?;
             escape?;
         }
     }
@@ -176,16 +190,20 @@ pub(super) fn reached_after<'s>(body: &Body<'_, 's>, alloc: Alloc<'s>) -> Result
         Ok(start..end)
     };
     let mut queued = try_filled(blocks, false, alloc)?;
-    let mut work: GuardedVec<'s, Block> = guard_vec(cap::Vec::new(), alloc);
-    let enqueue = |b: Block, src: &[u64], live_in: &mut [u64], queued: &mut [bool],
-                   work: &mut GuardedVec<'s, Block>| -> Result<(), CoroutineError> {
+    let mut work: GuardedVec<Block> = guard_vec(alloc::vec::Vec::new(), alloc);
+    let enqueue = |b: Block,
+                   src: &[u64],
+                   live_in: &mut [u64],
+                   queued: &mut [bool],
+                   work: &mut GuardedVec<Block>|
+     -> Result<(), CoroutineError> {
         let bi = b.index();
         if held(bi)? {
             let row = live_in.get_mut(row_range(bi)?).ok_or(CoroutineError::TooLarge)?;
             let pending = queued.get_mut(bi).ok_or(CoroutineError::TooLarge)?;
             if union_into(row, src) && !*pending {
                 *pending = true;
-                work.try_push(b).map_err(|e| CoroutineError::Allocation(e.why))?;
+                work.try_push(b).map_err(|e| CoroutineError::Allocation(e))?;
             }
         }
         Ok(())
@@ -242,7 +260,10 @@ pub(super) fn reached_after<'s>(body: &Body<'_, 's>, alloc: Alloc<'s>) -> Result
                     let off = o.imm();
                     if let (Some(s), Some(&raw_ty)) = (slot_of(ptr)?, view.tys.get(val.index())) {
                         let bits = Ty(raw_ty).bits(ptr_bits);
-                        if off == 0 && bits >= 8 && slot_size(s).is_some_and(|size| bits / 8 >= size) {
+                        if off == 0
+                            && bits >= 8
+                            && slot_size(s).is_some_and(|size| bits / 8 >= size)
+                        {
                             bit_clear(&mut cur, s)?;
                         }
                     }
@@ -273,7 +294,10 @@ pub(super) fn reached_after<'s>(body: &Body<'_, 's>, alloc: Alloc<'s>) -> Result
                 }
                 MemoryRole::SlotLifetime => {
                     if op == Op::SlotDead {
-                        bit_clear(&mut cur, crate::index(*view.data.get(at).ok_or(CoroutineError::TooLarge)?))?;
+                        bit_clear(
+                            &mut cur,
+                            crate::index(*view.data.get(at).ok_or(CoroutineError::TooLarge)?),
+                        )?;
                     }
                 }
                 MemoryRole::None
@@ -312,14 +336,14 @@ pub(super) fn reached_after<'s>(body: &Body<'_, 's>, alloc: Alloc<'s>) -> Result
 /// name. Refused too: a name of no slot or of one slot twice, a name outside the region or
 /// misaligned for its slot, and two overlapping named slots whose LIR storage lifetimes conflict.
 pub(super) fn kept_by_name<'s>(
-    body: &Body<'_, 's>,
-    live: &super::overlap::Addressed<'s>,
+    body: &Body<'_>,
+    live: &super::overlap::Addressed,
     lir_kept: &[bool],
     region: Region,
     names: &[SlotName],
     plant: Plant,
-    alloc: Alloc<'s>,
-) -> Result<(GuardedVec<'s, bool>, GuardedVec<'s, u32>, GuardedVec<'s, u64>), CoroutineError> {
+    alloc: alloc::alloc::Global,
+) -> Result<(GuardedVec<bool>, GuardedVec<u32>, GuardedVec<u64>), CoroutineError> {
     let view = &body.view;
     let slots = view.slots.len();
     let mut kept = try_filled(slots, false, alloc)?;
@@ -328,12 +352,12 @@ pub(super) fn kept_by_name<'s>(
     for n in names {
         let i = n.slot.index();
         let invalid = CoroutineError::SlotName { slot: n.slot.0 };
-        let offset = at.get_mut(i).ok_or(invalid)?;
-        let keep = kept.get_mut(i).ok_or(invalid)?;
+        let offset = at.get_mut(i).ok_or(CoroutineError::SlotName { slot: n.slot.0 })?;
+        let keep = kept.get_mut(i).ok_or(CoroutineError::SlotName { slot: n.slot.0 })?;
         if *keep {
             return Err(invalid);
         }
-        let rec = view.slots.get(i).ok_or(invalid)?;
+        let rec = view.slots.get(i).ok_or(CoroutineError::SlotName { slot: n.slot.0 })?;
         let end = u64::from(n.offset) + u64::from(rec.size);
         let aligned = rec.align < 32 && n.offset % (1u32 << rec.align) == 0;
         if n.offset < region.start || end > u64::from(region.end) || !aligned {
@@ -360,14 +384,19 @@ pub(super) fn kept_by_name<'s>(
     by_offset.sort_unstable();
     for (i, &(off_a, slot_a, size)) in by_offset.iter().enumerate() {
         let end_a = u64::from(off_a) + u64::from(size);
-        let ord_a = crate::index(*ordinal.get(crate::index(slot_a)).ok_or(CoroutineError::TooLarge)?);
+        let ord_a =
+            crate::index(*ordinal.get(crate::index(slot_a)).ok_or(CoroutineError::TooLarge)?);
         let start = ord_a.checked_mul(rw).ok_or(CoroutineError::TooLarge)?;
-        let row = conflicts.get(start..).and_then(|tail| tail.get(..rw)).ok_or(CoroutineError::TooLarge)?;
+        let row = conflicts
+            .get(start..)
+            .and_then(|tail| tail.get(..rw))
+            .ok_or(CoroutineError::TooLarge)?;
         for &(off_b, slot_b, _) in by_offset.iter().skip(i + 1) {
             if u64::from(off_b) >= end_a {
                 break;
             }
-            let ord_b = crate::index(*ordinal.get(crate::index(slot_b)).ok_or(CoroutineError::TooLarge)?);
+            let ord_b =
+                crate::index(*ordinal.get(crate::index(slot_b)).ok_or(CoroutineError::TooLarge)?);
             if *row.get(ord_b / 64).ok_or(CoroutineError::TooLarge)? & (1u64 << (ord_b % 64)) != 0 {
                 return Err(CoroutineError::NamesOverlap { a: slot_a, b: slot_b });
             }
@@ -377,7 +406,9 @@ pub(super) fn kept_by_name<'s>(
     if lir_kept.len() != slots || reached.len() != slots {
         return Err(CoroutineError::TooLarge);
     }
-    for (i, ((&live, &named), &read)) in lir_kept.iter().zip(kept.iter()).zip(reached.iter()).enumerate() {
+    for (i, ((&live, &named), &read)) in
+        lir_kept.iter().zip(kept.iter()).zip(reached.iter()).enumerate()
+    {
         if live && !named && read {
             return Err(CoroutineError::UnnamedAcrossSuspend { slot: index_word(i)? });
         }
@@ -386,7 +417,11 @@ pub(super) fn kept_by_name<'s>(
 }
 
 /// The offsets of the kept slots in slot order (what `overlap::offsets` gives without a region).
-pub(super) fn placed<'s>(kept: &[bool], at: &[u32], alloc: Alloc<'s>) -> Result<GuardedVec<'s, u32>, CoroutineError> {
+pub(super) fn placed<'s>(
+    kept: &[bool],
+    at: &[u32],
+    alloc: alloc::alloc::Global,
+) -> Result<GuardedVec<u32>, CoroutineError> {
     let mut out = super::try_scratch_vec(kept.iter().filter(|&&keep| keep).count(), alloc)?;
     out.extend_from_iter(kept.iter().zip(at.iter()).filter(|it| *it.0).map(|it| *it.1));
     Ok(out)

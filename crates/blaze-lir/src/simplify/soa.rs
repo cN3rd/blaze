@@ -10,22 +10,17 @@
 
 use core::alloc::Allocator;
 
-
 use super::{
+    SimplifyError, at,
     counted::{CfgInfo, read_header_edge},
-    decode::{IntMode::ZeroIndex, disjoint_field},
-    SimplifyError,
     dce::{
         EmitVal, Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, dead, each,
-        map_data_val, push_emit_val,
-        push_iconst_at, push_inst_at,
+        map_data_val, push_emit_val, push_iconst_at, push_inst_at,
     },
-    at, idx_or_zero as to_idx, set_at, to_u32,
+    decode::{IntMode::ZeroIndex, disjoint_field},
+    idx_or_zero as to_idx, set_at, to_u32,
 };
-use crate::{
-    Block, BlockKind, Flags, Func, Op, Ty, View,
-    func::MemAttrsRec,
-};
+use crate::{Block, BlockKind, Flags, Func, Op, Ty, View, func::MemAttrsRec};
 
 /// Maximum recursion depth for affine address matching (Rule 18: bounded progress).
 const MAX_ADDR_DEPTH: u32 = 8;
@@ -78,11 +73,13 @@ fn decompose_iv_int<A: Allocator + Copy>(
     if Ty(*view.tys.get(to_idx(val))?) != Ty::I64 {
         return None;
     }
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let mut frames = super::scratch_vec::<IvFrame>(16, wave_alloc);
     let mut vals = super::scratch_vec::<(u64, i64)>(16, wave_alloc);
-    { frames.push(IvFrame::Eval { val, depth: start_depth }) };
+    {
+        frames.push(IvFrame::Eval { val, depth: start_depth })
+    };
 
     while let Some(frame) = frames.pop() {
         match frame {
@@ -91,13 +88,17 @@ fn decompose_iv_int<A: Allocator + Copy>(
                     return None;
                 }
                 if cur == iv_inst {
-                    { vals.push((1, 0)) };
+                    {
+                        vals.push((1, 0))
+                    };
                     continue;
                 }
                 let vi = to_idx(cur);
                 if let Some(c) = ZeroIndex.const_u64(view, vi) {
                     let ci = i64::try_from(c).ok()?;
-                    { vals.push((0, ci)) };
+                    {
+                        vals.push((0, ci))
+                    };
                     continue;
                 }
                 // Column addresses are rebuilt from a zero-extended IV in i64.
@@ -107,7 +108,9 @@ fn decompose_iv_int<A: Allocator + Copy>(
                 }
                 let op = view.op(vi);
                 if op == Op::Zext && at(view.data, vi) == iv_inst {
-                    { vals.push((1, 0)) };
+                    {
+                        vals.push((1, 0))
+                    };
                     continue;
                 }
                 let combine = if op == Op::Mul {
@@ -130,33 +133,50 @@ fn decompose_iv_int<A: Allocator + Copy>(
                 };
                 let idx = to_idx(at(view.data, vi));
                 let (l, r) = (at(view.extra, idx), at(view.extra, idx + 1));
-                { frames.push(combine) };
+                {
+                    frames.push(combine)
+                };
                 if op != Op::Shl {
-                    { frames.push(IvFrame::Eval { val: r, depth: depth + 1 }) };
+                    {
+                        frames.push(IvFrame::Eval { val: r, depth: depth + 1 })
+                    };
                 }
-                { frames.push(IvFrame::Eval { val: l, depth: depth + 1 }) };
+                {
+                    frames.push(IvFrame::Eval { val: l, depth: depth + 1 })
+                };
             }
             IvFrame::CombineMul => {
                 let (sr, cr) = vals.pop()?;
                 let (sl, cl) = vals.pop()?;
                 if sr == 0 && cr >= 0 {
                     let factor = u64::try_from(cr).ok()?;
-                    { vals.push((sl.checked_mul(factor)?, cl.checked_mul(cr)?)) };
+                    {
+                        vals.push((sl.checked_mul(factor)?, cl.checked_mul(cr)?))
+                    };
                 } else if sl == 0 && cl >= 0 {
                     let factor = u64::try_from(cl).ok()?;
-                    { vals.push((sr.checked_mul(factor)?, cr.checked_mul(cl)?)) };
+                    {
+                        vals.push((sr.checked_mul(factor)?, cr.checked_mul(cl)?))
+                    };
                 } else {
                     return None;
                 }
             }
             IvFrame::CombineShl(factor) => {
                 let (sl, cl) = vals.pop()?;
-                { vals.push((sl.checked_mul(factor)?, cl.checked_mul(i64::try_from(factor).ok()?)?)) };
+                {
+                    vals.push((
+                        sl.checked_mul(factor)?,
+                        cl.checked_mul(i64::try_from(factor).ok()?)?,
+                    ))
+                };
             }
             IvFrame::CombineAdd => {
                 let (sr, cr) = vals.pop()?;
                 let (sl, cl) = vals.pop()?;
-                { vals.push((sl.checked_add(sr)?, cl.checked_add(cr)?)) };
+                {
+                    vals.push((sl.checked_add(sr)?, cl.checked_add(cr)?))
+                };
             }
             IvFrame::CombineSub => {
                 let (sr, cr) = vals.pop()?;
@@ -164,7 +184,9 @@ fn decompose_iv_int<A: Allocator + Copy>(
                 if sr != 0 {
                     return None;
                 }
-                { vals.push((sl, cl.checked_sub(cr)?)) };
+                {
+                    vals.push((sl, cl.checked_sub(cr)?))
+                };
             }
             IvFrame::CombineOr => {
                 let (sr, cr) = vals.pop()?;
@@ -180,7 +202,9 @@ fn decompose_iv_int<A: Allocator + Copy>(
                 if !disjoint_field(stride, offset_bits, u64::try_from(field).ok()?) {
                     return None;
                 }
-                { vals.push((stride, offset.checked_add(field)?)) };
+                {
+                    vals.push((stride, offset.checked_add(field)?))
+                };
             }
         }
     }
@@ -191,18 +215,18 @@ fn decompose_iv_int<A: Allocator + Copy>(
 #[cfg(test)]
 mod tests {
     use super::{decompose_iv_int, rewrite_local_aos_to_soa};
-    use blaze_own::testing::TestHeap;
     use crate::{
-        simplify::sound_tests::must_ok,
         BlockKind, Flags, IntCond, Op, Ty,
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         func::{Conv, SlotKind},
+        simplify::sound_tests::must_ok,
     };
+    use alloc::alloc::Global;
 
     #[test]
     fn column_stride_must_not_unwrap_a_wrapped_index() {
         for (start, columns) in [(0u128, 1), (1u128 << 60, 0)] {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let slot = b.slot(32, 3, SlotKind::Named);
@@ -229,14 +253,14 @@ mod tests {
             b.begin(exit);
             b.ret(&[value]);
             let func = must_ok(b.finish_checked());
-            let result = must_ok(rewrite_local_aos_to_soa(func.view(), TestHeap));
+            let result = must_ok(rewrite_local_aos_to_soa(func.view(), alloc::alloc::Global));
             assert_eq!(result.stats.columns_created, columns);
         }
     }
 
     #[test]
     fn or_checks_both_the_stride_and_existing_offset() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -253,7 +277,7 @@ mod tests {
         let overlap = b.binary(Op::Or, Flags::NONE, base, eight);
         b.ret(&[good]);
         let func = must_ok(b.finish_checked());
-        let index = |v| decompose_iv_int(&func.view(), v, i.0, 0, TestHeap);
+        let index = |v| decompose_iv_int(&func.view(), v, i.0, 0, alloc::alloc::Global);
         assert_eq!(index(good.0), Some((24, 6)));
         assert_eq!(index(repeated.0), None);
         assert_eq!(index(overlap.0), None);
@@ -263,9 +287,9 @@ mod tests {
 /// Require a unique latch and entry edge, including their argument lists.
 fn find_counted_loops<'a, A: Allocator + Copy>(
     view: &View<'_>,
-    cfg: &CfgInfo<'_, A>,
-    wave_alloc: blaze_own::Alloc<'a>,
-) -> crate::GuardedVec<'a, CountedLoop> {
+    cfg: &CfgInfo<A>,
+    wave_alloc: alloc::alloc::Global,
+) -> crate::GuardedVec<CountedLoop> {
     let mut loops = super::scratch_vec(0, wave_alloc);
     let mut latches = super::scratch_vec(0, wave_alloc);
     for &header in &cfg.graph.rpo {
@@ -278,12 +302,20 @@ fn find_counted_loops<'a, A: Allocator + Copy>(
         }
         let Some(pre) = cfg.loop_entries(header, &mut latches) else { continue };
         let &[latch] = latches.as_slice() else { continue };
-        let Some((initial, _)) = read_header_edge(view, pre, header, params.len(), wave_alloc) else { continue };
-        let Some((back, _)) = read_header_edge(view, latch, header, params.len(), wave_alloc) else { continue };
+        let Some((initial, _)) = read_header_edge(view, pre, header, params.len(), wave_alloc)
+        else {
+            continue;
+        };
+        let Some((back, _)) = read_header_edge(view, latch, header, params.len(), wave_alloc)
+        else {
+            continue;
+        };
         for ((param, &init), &step) in params.zip(initial.iter()).zip(back.iter()) {
             let Some(&ty) = view.tys.get(param) else { break };
             let ty = Ty(ty);
-            if (ty != Ty::I64 && ty != Ty::I32) || ZeroIndex.const_u64(view, to_idx(init)) != Some(0) {
+            if (ty != Ty::I64 && ty != Ty::I32)
+                || ZeroIndex.const_u64(view, to_idx(init)) != Some(0)
+            {
                 continue;
             }
             let next = to_idx(step);
@@ -296,7 +328,9 @@ fn find_counted_loops<'a, A: Allocator + Copy>(
             if (a == iv_inst && ZeroIndex.const_u64(view, to_idx(b)) == Some(1))
                 || (b == iv_inst && ZeroIndex.const_u64(view, to_idx(a)) == Some(1))
             {
-                { loops.push(CountedLoop { iv_inst, header, latch }) };
+                {
+                    loops.push(CountedLoop { iv_inst, header, latch })
+                };
                 break;
             }
         }
@@ -312,7 +346,7 @@ fn push_bin_emit<A: Allocator>(
     a: EmitVal,
     b: EmitVal,
     loc: u32,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let idx = to_u32(func.extra.len());
     push_emit_val(func, a, fixups);
@@ -418,8 +452,8 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
     view: View<'_>,
     alloc: A,
 ) -> Result<SoaOutput<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 || len == 0 || view.slots.is_empty() {
@@ -654,15 +688,19 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                 fi
             } else {
                 let fi = fields.len();
-                { fields.push(LocalFieldSpec {
-                    offset: off_u32,
-                    size: f_size,
-                    ty: access_ty,
-                    loaded: !is_store,
-                }) };
+                {
+                    fields.push(LocalFieldSpec {
+                        offset: off_u32,
+                        size: f_size,
+                        ty: access_ty,
+                        loaded: !is_store,
+                    })
+                };
                 fi
             };
-            { accesses.push(LocalAosAccess { inst, iv_inst, field_idx, is_store }) };
+            {
+                accesses.push(LocalAosAccess { inst, iv_inst, field_idx, is_store })
+            };
         }
 
         if !slot_ok {
@@ -682,7 +720,9 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         for (fi, &f) in fields.iter().enumerate() {
             if f.loaded {
                 set_at(&mut field_to_col, fi, to_u32(hot_fields.len()));
-                { hot_fields.push(f) };
+                {
+                    hot_fields.push(f)
+                };
                 hot_bytes = hot_bytes.saturating_add(u64::from(f.size));
             }
         }
@@ -722,7 +762,9 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                 break;
             };
             let align_log2 = align.min(slot_rec.align);
-            { col_sizes.push((col_bytes, align_log2)) };
+            {
+                col_sizes.push((col_bytes, align_log2))
+            };
         }
         if !sizes_ok {
             continue;
@@ -759,7 +801,7 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
         }
 
         let mut val_map = super::scratch_filled(v_len, NONE, wave_alloc);
-        let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+        let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
         let mut col_bases = super::scratch_vec::<u32>(hot_fields.len(), wave_alloc);
         let mut loads_here = 0u32;
 
@@ -770,7 +812,8 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
             let params_end = v.params(Block(to_u32(b))).end;
 
             for inst in range.start..params_end {
-                let mapped = copy_remapped_with_fixups(&v, inst, &val_map, None, &mut func, &mut fixups);
+                let mapped =
+                    copy_remapped_with_fixups(&v, inst, &val_map, None, &mut func, &mut fixups);
                 set_at(&mut val_map, inst, mapped);
             }
 
@@ -778,8 +821,11 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
             if b == 0 {
                 for k in 0..hot_fields.len() {
                     let cs = first_col_slot.saturating_add(to_u32(k));
-                    let addr = push_inst_at(&mut func, Op::SlotAddr, Flags::NONE, Ty::PTR, cs, 0, 0);
-                    { col_bases.push(addr) };
+                    let addr =
+                        push_inst_at(&mut func, Op::SlotAddr, Flags::NONE, Ty::PTR, cs, 0, 0);
+                    {
+                        col_bases.push(addr)
+                    };
                 }
             }
 
@@ -809,8 +855,17 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                 let iv64 = if iv_ty == Ty::I64 {
                     EmitVal::resolve(&val_map, acc.iv_inst)
                 } else {
-                    let zext_data = map_data_val(func.ops.len(), &val_map, acc.iv_inst, &mut fixups);
-                    EmitVal::New(push_inst_at(&mut func, Op::Zext, Flags::NONE, Ty::I64, zext_data, 0, loc))
+                    let zext_data =
+                        map_data_val(func.ops.len(), &val_map, acc.iv_inst, &mut fixups);
+                    EmitVal::New(push_inst_at(
+                        &mut func,
+                        Op::Zext,
+                        Flags::NONE,
+                        Ty::I64,
+                        zext_data,
+                        0,
+                        loc,
+                    ))
                 };
 
                 let byte_off = if field.size == 1 {
@@ -852,11 +907,16 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
                     loc,
                     &mut fixups,
                 );
-                let Some((&attr, &(_, align))) = v.attrs.get(inst).zip(col_sizes.get(to_idx(col_idx))) else {
+                let Some((&attr, &(_, align))) =
+                    v.attrs.get(inst).zip(col_sizes.get(to_idx(col_idx)))
+                else {
                     return Err(SimplifyError::Refused { inst, what: "invalid local SoA column" });
                 };
-                let mem_attr = column_mem_attr(&v, attr, align, &mut func)
-                    .ok_or(SimplifyError::Refused { inst, what: "invalid local SoA memory attribute" })?;
+                let mem_attr =
+                    column_mem_attr(&v, attr, align, &mut func).ok_or(SimplifyError::Refused {
+                        inst,
+                        what: "invalid local SoA memory attribute",
+                    })?;
                 if acc.is_store {
                     let old_val = at(v.extra, to_idx(at(v.data, inst)));
                     let st_at = to_u32(func.extra.len());
@@ -892,7 +952,12 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
             }
         }
 
-        apply_val_fixups(&mut func, &val_map, &fixups, "unmapped operand in rewrite_local_aos_to_soa")?;
+        apply_val_fixups(
+            &mut func,
+            &val_map,
+            &fixups,
+            "unmapped operand in rewrite_local_aos_to_soa",
+        )?;
         let cleaned = dead(func.view(), alloc)?;
         crate::verify::verify_in(cleaned.view(), cleaned.allocator())
             .map_err(SimplifyError::Verify)?;

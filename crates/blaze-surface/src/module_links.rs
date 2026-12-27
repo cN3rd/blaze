@@ -49,21 +49,18 @@
 //! the glob sources whose traits are in scope too (module keys, sorted); the findings, 16 bytes
 //! each, sorted (the `use`'s index u32, the failed segment u32, the reason and ambiguity bytes).
 
-use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
-use hashbrown::HashMap as Map;
-use blaze_id::{ContentId, ItemKey};
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-
-use crate::scratch::{ScratchVec, scratch_map};
+use blaze_id::{ContentId, ItemKey};
+use hashbrown::HashMap as Map;
 
 use crate::column::RecordBytes;
 use crate::error::BuildError;
-use crate::kind::{Def, DefKind, DefKindTag, MacroShapes, Namespace, Origin, Visibility, VisibilityTag, usize_of};
+use crate::kind::{
+    Def, DefKind, DefKindTag, MacroShapes, Namespace, Origin, Visibility, VisibilityTag,
+};
 use crate::module_scope::Unresolved;
 use crate::path::{PathKind, PathTag};
 
@@ -191,7 +188,11 @@ const fn refused(what: &'static str) -> TableRefused {
 enum To {
     Def(Def),
     /// A written path: its start and its segments at `segs[at..at + len]` of the builder.
-    Path { kind: PathKind, at: usize, len: usize },
+    Path {
+        kind: PathKind,
+        at: usize,
+        len: usize,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -224,9 +225,8 @@ struct GlobRow {
 pub struct LinksBuilder<'n> {
     module: ItemKey,
     table: Table,
-    // These columns must stay covariant in 'n. The scope writer combines long-lived
-    // module names with a locally borrowed textual table. ScratchVec's cleanup
-    // function takes its element type as input and would make 'n invariant.
+    // Keep these columns covariant in 'n: the scope writer combines long-lived
+    // module names with a locally borrowed textual table.
     names: Vec<NameRow<'n>>,
     globs: Vec<GlobRow>,
     segs: Vec<&'n str>,
@@ -256,8 +256,28 @@ impl<'n> LinksBuilder<'n> {
 
     /// The cell `(ns, name)` (its key `cell`) is the definition `def`.
     #[expect(clippy::too_many_arguments, reason = "one row's fields, each named at the call")]
-    pub fn def(&mut self, cell: [u8; CELL], ns: Namespace, name: &'n str, def: Def, vis: Visibility, origin: Origin, expansion: u16) {
-        self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis, origin, expansion, order: 0, first: 0, written: None });
+    pub fn def(
+        &mut self,
+        cell: [u8; CELL],
+        ns: Namespace,
+        name: &'n str,
+        def: Def,
+        vis: Visibility,
+        origin: Origin,
+        expansion: u16,
+    ) {
+        self.names.push(NameRow {
+            cell,
+            ns,
+            name,
+            to: To::Def(def),
+            vis,
+            origin,
+            expansion,
+            order: 0,
+            first: 0,
+            written: None,
+        });
     }
 
     /// The cell `(ns, name)` is the definition `def`, whose visibility is the `pub(in kind
@@ -273,17 +293,47 @@ impl<'n> LinksBuilder<'n> {
         kind: PathKind,
         segments: I,
         origin: Origin,
-        expansion: u16
+        expansion: u16,
     ) {
         let written = Some(self.take_path(kind, segments));
-        self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis: Visibility::Public, origin, expansion, order: 0, first: 0, written });
+        self.names.push(NameRow {
+            cell,
+            ns,
+            name,
+            to: To::Def(def),
+            vis: Visibility::Public,
+            origin,
+            expansion,
+            order: 0,
+            first: 0,
+            written,
+        });
     }
 
     /// A `Textual` row: `name`'s last `macro_rules!` in the module's textual sequence, at place
     /// `order` there; `first` is the place of its first one (a child whose mark is at or before
     /// it sees none of them).
-    pub fn textual(&mut self, cell: [u8; CELL], name: &'n str, def: Def, expansion: u16, order: u32, first: u32) {
-        let row = NameRow { cell, ns: Namespace::Macros, name, to: To::Def(def), vis: Visibility::Public, origin: Origin::Declared, expansion, order, first, written: None };
+    pub fn textual(
+        &mut self,
+        cell: [u8; CELL],
+        name: &'n str,
+        def: Def,
+        expansion: u16,
+        order: u32,
+        first: u32,
+    ) {
+        let row = NameRow {
+            cell,
+            ns: Namespace::Macros,
+            name,
+            to: To::Def(def),
+            vis: Visibility::Public,
+            origin: Origin::Declared,
+            expansion,
+            order,
+            first,
+            written: None,
+        };
         self.names.push(row);
     }
 
@@ -315,10 +365,21 @@ impl<'n> LinksBuilder<'n> {
         segments: I,
         vis: Visibility,
         origin: Origin,
-        expansion: u16
+        expansion: u16,
     ) {
         let to = self.take_path(kind, segments);
-        self.names.push(NameRow { cell, ns, name, to, vis, origin, expansion, order: 0, first: 0, written: None });
+        self.names.push(NameRow {
+            cell,
+            ns,
+            name,
+            to,
+            vis,
+            origin,
+            expansion,
+            order: 0,
+            first: 0,
+            written: None,
+        });
     }
 
     /// A glob link whose source the writer knows by identity (a module or an enum).
@@ -327,7 +388,13 @@ impl<'n> LinksBuilder<'n> {
     }
 
     /// A glob link as written: `use kind segments::*`.
-    pub fn glob_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, vis: Visibility, expansion: u16) {
+    pub fn glob_path<I: IntoIterator<Item = &'n str>>(
+        &mut self,
+        kind: PathKind,
+        segments: I,
+        vis: Visibility,
+        expansion: u16,
+    ) {
         let to = self.take_path(kind, segments);
         self.globs.push(GlobRow { to, vis, expansion });
     }
@@ -341,13 +408,12 @@ impl<'n> LinksBuilder<'n> {
     /// The record. Two rows of one cell are refused (`Twice`): the writer keeps one binding a
     /// cell (rustc's `Duplicate` is the solve's finding, not a second row), and two names under
     /// one key is a collision of the key, never a merge (rule 21).
-    pub fn write<'o>(&self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError> {
-        self.write_record(alloc)
+    pub fn write(&self) -> Result<RecordBytes, BuildError> {
+        self.write_record()
     }
 
-    fn write_record<'o>(&self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError>
-    {
-        let mut order: ScratchVec<'o, usize> = ScratchVec::with_capacity_in(self.names.len(), alloc);
+    fn write_record(&self) -> Result<RecordBytes, BuildError> {
+        let mut order: Vec<usize> = Vec::with_capacity(self.names.len());
         for i in 0..self.names.len() {
             order.push(i);
         }
@@ -358,16 +424,18 @@ impl<'n> LinksBuilder<'n> {
                 return Err(BuildError::Twice { table: "ModuleLinks names", key: cell_id(cell) });
             }
         }
-        let mut tail: ScratchVec<'o, u8> = ScratchVec::new_in(alloc);
-        let mut interned = scratch_map(alloc);
-        let mut scratch: ScratchVec<'o, u8> = ScratchVec::new_in(alloc);
-        let mut spans: ScratchVec<'o, (u32, u32)> = ScratchVec::new_in(alloc);
-        let mut rows: ScratchVec<'o, u8> = ScratchVec::with_capacity_in(self.names.len() * LINK_ROW, alloc);
+        let mut tail: Vec<u8> = Vec::new();
+        let mut interned =
+            hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut scratch: Vec<u8> = Vec::new();
+        let mut spans: Vec<(u32, u32)> = Vec::new();
+        let mut rows: Vec<u8> = Vec::with_capacity(self.names.len() * LINK_ROW);
         for &i in order.iter() {
             let r = self.names[i];
-            let name = intern(&mut tail, &mut interned.0, r.name)?;
+            let name = intern(&mut tail, &mut interned, r.name)?;
             // A definition has no path of its own: its list slot holds a written visibility's.
-            let list = self.segment_list(r.written.unwrap_or(r.to), &mut tail, &mut interned.0, &mut spans, alloc)?;
+            let list =
+                self.segment_list(r.written.unwrap_or(r.to), &mut tail, &mut interned, &mut spans)?;
             let mut row = [0u8; LINK_ROW];
             row[..CELL].copy_from_slice(&r.cell);
             row[16] = r.ns.byte();
@@ -397,7 +465,7 @@ impl<'n> LinksBuilder<'n> {
             rows.extend_from_slice(&row);
         }
         // Assign tail offsets only after canonicalizing the set of logical links.
-        let mut globs: ScratchVec<'o, ([u8; KEY], &GlobRow)> = ScratchVec::with_capacity_in(self.globs.len(), alloc);
+        let mut globs: Vec<([u8; KEY], &GlobRow)> = Vec::with_capacity(self.globs.len());
         for g in self.globs.iter() {
             let mut row = [0u8; GLOB_ROW];
             code_link(&mut row, g.to, g.vis, g.expansion);
@@ -416,7 +484,7 @@ impl<'n> LinksBuilder<'n> {
             scratch.clear();
             for (digest, g) in globs.iter() {
                 scratch.extend_from_slice(digest);
-                let list = self.segment_list(g.to, &mut tail, &mut interned.0, &mut spans, alloc)?;
+                let list = self.segment_list(g.to, &mut tail, &mut interned, &mut spans)?;
                 let mut row = [0u8; GLOB_ROW];
                 code_link(&mut row, g.to, g.vis, g.expansion);
                 row[32..36].copy_from_slice(&list.0.to_le_bytes());
@@ -425,7 +493,7 @@ impl<'n> LinksBuilder<'n> {
             }
             ContentId::of(GLOB_LINKS_DOMAIN, &scratch)
         };
-        let mut out = RecordBytes::new_in(alloc);
+        let mut out = RecordBytes::new();
         out.extend_from_slice(&LINKS_MAGIC);
         out.extend_from_slice(&LINKS_FORM.to_le_bytes());
         out.extend_from_slice(&self.module.0.0);
@@ -441,13 +509,12 @@ impl<'n> LinksBuilder<'n> {
     }
 
     /// A path link's segment list written into the tail (4-aligned); `(0, 0)` for a `Def`.
-    fn segment_list<'o>(
+    fn segment_list(
         &self,
         to: To,
-        tail: &mut ScratchVec<'o, u8>,
+        tail: &mut Vec<u8>,
         interned: &mut Map<&'n str, (u32, u32), foldhash::fast::FixedState>,
-        spans: &mut ScratchVec<'o, (u32, u32)>,
-        alloc: Alloc<'_>,
+        spans: &mut Vec<(u32, u32)>,
     ) -> Result<(u32, u32), BuildError> {
         let To::Path { at, len, .. } = to else { return Ok((0, 0)) };
         spans.clear();
@@ -466,7 +533,7 @@ impl<'n> LinksBuilder<'n> {
     }
 
     /// The text of a path link's segments, length-prefixed, for its digest.
-    fn path_part(&self, scratch: &mut ScratchVec<'_, u8>, to: To) -> Result<(), BuildError> {
+    fn path_part(&self, scratch: &mut Vec<u8>, to: To) -> Result<(), BuildError> {
         if let To::Path { at, len, .. } = to {
             scratch.extend_from_slice(&len32(len, "ModuleLinks path")?.to_le_bytes());
             for &s in self.segs[at..at + len].iter() {
@@ -488,14 +555,18 @@ fn len32(n: usize, table: &'static str) -> Result<u32, BuildError> {
     u32::try_from(n).map_err(|_| BuildError::TooLarge { table })
 }
 
-fn text_part(scratch: &mut ScratchVec<'_, u8>, text: &str) -> Result<(), BuildError> {
+fn text_part(scratch: &mut Vec<u8>, text: &str) -> Result<(), BuildError> {
     scratch.extend_from_slice(&len32(text.len(), "ModuleLinks name")?.to_le_bytes());
     scratch.extend_from_slice(text.as_bytes());
     Ok(())
 }
 
 /// `text` in the tail, written once: its (offset, length).
-fn intern<'n>(tail: &mut ScratchVec<'_, u8>, interned: &mut Map<&'n str, (u32, u32), foldhash::fast::FixedState>, text: &'n str) -> Result<(u32, u32), BuildError> {
+fn intern<'n>(
+    tail: &mut Vec<u8>,
+    interned: &mut Map<&'n str, (u32, u32), foldhash::fast::FixedState>,
+    text: &'n str,
+) -> Result<(u32, u32), BuildError> {
     if let Some(&span) = interned.get(&text) {
         return Ok(span);
     }
@@ -554,7 +625,12 @@ fn head_of(bytes: &[u8], magic: [u8; 4], form: u32, head: usize) -> Result<(), T
 }
 
 /// The row of `cell` among `n` rows of `width` bytes sorted by their first 16: a binary search.
-pub(crate) fn find_cell<'b>(rows: &'b [u8], width: usize, n: usize, cell: &[u8; CELL]) -> Option<&'b [u8]> {
+pub(crate) fn find_cell<'b>(
+    rows: &'b [u8],
+    width: usize,
+    n: usize,
+    cell: &[u8; CELL],
+) -> Option<&'b [u8]> {
     let (mut lo, mut hi) = (0usize, n);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
@@ -660,17 +736,25 @@ impl<'b> Segments<'b> {
 }
 
 fn str_at(tail: &[u8], at: u32, len: u32) -> Result<&str, TableRefused> {
-    let (at, len) = (usize_of(at), usize_of(len));
-    let end = at.checked_add(len).filter(|&e| e <= tail.len()).ok_or(refused("a name past the record's tail"))?;
+    let (at, len) = ((at as usize), (len as usize));
+    let end = at
+        .checked_add(len)
+        .filter(|&e| e <= tail.len())
+        .ok_or(refused("a name past the record's tail"))?;
     core::str::from_utf8(&tail[at..end]).map_err(|_| refused("a name that is not UTF-8"))
 }
 
 fn target_of<'b>(row: &'b [u8], tail: &'b [u8]) -> Result<TargetView<'b>, TableRefused> {
     match row[17] {
         TAG_DEF => {
-            let kind = DefKindTag::from_byte(row[18]).ok_or(refused("a byte that is no definition kind"))?;
-            let shapes = MacroShapes::from_byte(row[19]).ok_or(refused("a byte that is no set of macro call shapes"))?;
-            Ok(TargetView::Def(Def { key: ItemKey(key_at(row, 48)), kind: DefKind::from_record(kind, shapes) }))
+            let kind = DefKindTag::from_byte(row[18])
+                .ok_or(refused("a byte that is no definition kind"))?;
+            let shapes = MacroShapes::from_byte(row[19])
+                .ok_or(refused("a byte that is no set of macro call shapes"))?;
+            Ok(TargetView::Def(Def {
+                key: ItemKey(key_at(row, 48)),
+                kind: DefKind::from_record(kind, shapes),
+            }))
         }
         TAG_PATH => {
             let tag = PathTag::from_byte(row[18]).ok_or(refused("a byte that is no path start"))?;
@@ -683,8 +767,8 @@ fn target_of<'b>(row: &'b [u8], tail: &'b [u8]) -> Result<TargetView<'b>, TableR
 
 /// The segment list a row's bytes 32..40 name in the tail.
 fn segments_of<'b>(row: &[u8], tail: &'b [u8]) -> Result<Segments<'b>, TableRefused> {
-    let at = usize_of(u32_at(row, 32));
-    let end = usize_of(u32_at(row, 36))
+    let at = (u32_at(row, 32) as usize);
+    let end = (u32_at(row, 36) as usize)
         .checked_mul(8)
         .and_then(|l| at.checked_add(l))
         .filter(|&e| e <= tail.len())
@@ -693,7 +777,8 @@ fn segments_of<'b>(row: &[u8], tail: &'b [u8]) -> Result<Segments<'b>, TableRefu
 }
 
 fn vis_at(row: &[u8], tag_at: usize, key: usize) -> Result<Visibility, TableRefused> {
-    let tag = VisibilityTag::from_byte(row[tag_at]).ok_or(refused("a byte that is no visibility"))?;
+    let tag =
+        VisibilityTag::from_byte(row[tag_at]).ok_or(refused("a byte that is no visibility"))?;
     Ok(Visibility::from_record(tag, key_at(row, key)))
 }
 
@@ -702,12 +787,18 @@ impl<'b> LinksView<'b> {
     /// (torn) is refused. The rows' order is [`LinksView::check`]'s, once a fetch.
     pub fn open(bytes: &'b [u8]) -> Result<LinksView<'b>, TableRefused> {
         head_of(bytes, LINKS_MAGIC, LINKS_FORM, LINKS_HEAD)?;
-        let n_rows = usize_of(u32_at(bytes, 40));
-        let n_globs = usize_of(u32_at(bytes, 44));
-        let tail_len = usize_of(u32_at(bytes, 48));
+        let n_rows = (u32_at(bytes, 40) as usize);
+        let n_globs = (u32_at(bytes, 44) as usize);
+        let tail_len = (u32_at(bytes, 48) as usize);
         let table = Table::from_byte(bytes[52]).ok_or(refused("a byte that is no table"))?;
-        let rows_end = n_rows.checked_mul(LINK_ROW).and_then(|r| r.checked_add(LINKS_HEAD)).ok_or(refused("a row count past the record (torn)"))?;
-        let globs_end = n_globs.checked_mul(GLOB_ROW).and_then(|g| g.checked_add(rows_end)).ok_or(refused("a glob count past the record (torn)"))?;
+        let rows_end = n_rows
+            .checked_mul(LINK_ROW)
+            .and_then(|r| r.checked_add(LINKS_HEAD))
+            .ok_or(refused("a row count past the record (torn)"))?;
+        let globs_end = n_globs
+            .checked_mul(GLOB_ROW)
+            .and_then(|g| g.checked_add(rows_end))
+            .ok_or(refused("a glob count past the record (torn)"))?;
         if globs_end.checked_add(tail_len) != Some(bytes.len()) {
             return Err(refused("a record whose length is not its counts' (torn)"));
         }
@@ -770,7 +861,8 @@ impl<'b> LinksView<'b> {
 
     fn view_of(&self, row: &'b [u8]) -> Result<LinkView<'b>, TableRefused> {
         let ns = Namespace::from_byte(row[16]).ok_or(refused("a byte that is no namespace"))?;
-        let origin = Origin::from_byte(row[21]).ok_or(refused("a byte that is no binding origin"))?;
+        let origin =
+            Origin::from_byte(row[21]).ok_or(refused("a byte that is no binding origin"))?;
         let vis = if row[20] == VIS_WRITTEN {
             if row[17] != TAG_DEF {
                 return Err(refused("a written visibility on a row that is no definition"));
@@ -800,7 +892,11 @@ impl<'b> LinksView<'b> {
             return Err(refused("a glob link past the record's list"));
         }
         let row = &self.globs[i * GLOB_ROW..(i + 1) * GLOB_ROW];
-        Ok(GlobView { to: target_of(row, self.tail)?, vis: vis_at(row, 20, 80)?, expansion: u16::from_le_bytes([row[22], row[23]]) })
+        Ok(GlobView {
+            to: target_of(row, self.tail)?,
+            vis: vis_at(row, 20, 80)?,
+            expansion: u16::from_le_bytes([row[22], row[23]]),
+        })
     }
 }
 
@@ -812,51 +908,58 @@ pub fn links_part(bytes: &[u8], cell: [u8; CELL]) -> Result<CellSeen, TableRefus
 /// A module's `Imports` as its writer fills it: its own named `use` items resolved to final
 /// definitions (column RESOLVED), its traits in scope (column TRAITS), the glob sources whose
 /// traits it reads by a part read of their TRAITS, and the findings.
-pub struct ImportsBuilder<'a> {
+pub struct ImportsBuilder {
     module: ItemKey,
-    rows: ScratchVec<'a, ([u8; CELL], Namespace, Def, Visibility, u32)>,
-    traits: ScratchVec<'a, ItemKey>,
-    sources: ScratchVec<'a, ItemKey>,
-    findings: ScratchVec<'a, (u32, u32, Unresolved)>,
+    rows: Vec<([u8; CELL], Namespace, Def, Visibility, u32)>,
+    traits: Vec<ItemKey>,
+    sources: Vec<ItemKey>,
+    findings: Vec<(u32, u32, Unresolved)>,
     unknown: u32,
 }
 
-impl<'a> ImportsBuilder<'a> {
-    pub fn new_in(module: ItemKey, alloc: Alloc<'a>) -> ImportsBuilder<'a> {
+impl ImportsBuilder {
+    pub fn new(module: ItemKey) -> ImportsBuilder {
         ImportsBuilder {
             module,
-            rows: ScratchVec::new_in(alloc),
-            traits: ScratchVec::new_in(alloc),
-            sources: ScratchVec::new_in(alloc),
-            findings: ScratchVec::new_in(alloc),
+            rows: Vec::new(),
+            traits: Vec::new(),
+            sources: Vec::new(),
+            findings: Vec::new(),
             unknown: 0,
         }
     }
 
     /// The `use` at `index` binds the cell `(ns, ..)` (key `cell`) to `def`, as visible as `vis`.
-    pub fn resolved(&mut self, cell: [u8; CELL], ns: Namespace, def: Def, vis: Visibility, index: u32) {
-        { 
+    pub fn resolved(
+        &mut self,
+        cell: [u8; CELL],
+        ns: Namespace,
+        def: Def,
+        vis: Visibility,
+        index: u32,
+    ) {
+        {
             self.rows.push((cell, ns, def, vis, index));
         }
     }
 
     /// A trait whose methods are in scope here (declared, imported, `as _`).
     pub fn trait_in_scope(&mut self, def: ItemKey) {
-        { 
+        {
             self.traits.push(def);
         }
     }
 
     /// A glob's source module or enum: its traits are in scope here too.
     pub fn glob_source(&mut self, source: ItemKey) {
-        { 
+        {
             self.sources.push(source);
         }
     }
 
     /// The `use` at `index` failed at `segment`.
     pub fn finding(&mut self, index: u32, segment: u32, why: Unresolved) {
-        { 
+        {
             self.findings.push((index, segment, why));
         }
     }
@@ -867,12 +970,11 @@ impl<'a> ImportsBuilder<'a> {
         self.unknown = self.unknown.saturating_add(1);
     }
 
-    pub fn write<'o>(&mut self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError> {
-        self.write_record(alloc)
+    pub fn write(&mut self) -> Result<RecordBytes, BuildError> {
+        self.write_record()
     }
 
-    fn write_record<'o>(&mut self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError>
-    {
+    fn write_record(&mut self) -> Result<RecordBytes, BuildError> {
         self.rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         for pair in self.rows.windows(2) {
             if pair[0].0 == pair[1].0 {
@@ -880,7 +982,10 @@ impl<'a> ImportsBuilder<'a> {
             }
         }
         if self.rows.iter().any(|r| r.0 == TRAITS_CELL) {
-            return Err(BuildError::Twice { table: "Imports rows (the TRAITS cell)", key: cell_id(TRAITS_CELL) });
+            return Err(BuildError::Twice {
+                table: "Imports rows (the TRAITS cell)",
+                key: cell_id(TRAITS_CELL),
+            });
         }
         self.traits.sort_unstable();
         self.traits.dedup();
@@ -888,7 +993,7 @@ impl<'a> ImportsBuilder<'a> {
         self.sources.dedup();
         self.findings.sort_unstable();
         self.findings.dedup();
-        let mut scratch: ScratchVec<'o, u8> = ScratchVec::new_in(alloc);
+        let mut scratch: Vec<u8> = Vec::new();
         for t in self.traits.iter() {
             scratch.extend_from_slice(&t.0.0);
         }
@@ -897,7 +1002,7 @@ impl<'a> ImportsBuilder<'a> {
             scratch.extend_from_slice(&s.0.0);
         }
         let traits_digest = ContentId::of(TRAITS_DOMAIN, &scratch);
-        let mut out = RecordBytes::new_in(alloc);
+        let mut out = RecordBytes::new();
         out.extend_from_slice(&IMPORTS_MAGIC);
         out.extend_from_slice(&IMPORTS_FORM.to_le_bytes());
         out.extend_from_slice(&self.module.0.0);
@@ -974,12 +1079,15 @@ pub struct ImportView {
 impl<'b> ImportsView<'b> {
     pub fn open(bytes: &'b [u8]) -> Result<ImportsView<'b>, TableRefused> {
         head_of(bytes, IMPORTS_MAGIC, IMPORTS_FORM, IMPORTS_HEAD)?;
-        let n = [40usize, 44, 48, 52].map(|at| usize_of(u32_at(bytes, at)));
+        let n = [40usize, 44, 48, 52].map(|at| (u32_at(bytes, at) as usize));
         let widths = [IMPORT_ROW, KEY, KEY, FINDING];
         let mut ends = [0usize; 4];
         let mut at = IMPORTS_HEAD;
         for i in 0..4 {
-            at = n[i].checked_mul(widths[i]).and_then(|l| at.checked_add(l)).ok_or(refused("a count past the record (torn)"))?;
+            at = n[i]
+                .checked_mul(widths[i])
+                .and_then(|l| at.checked_add(l))
+                .ok_or(refused("a count past the record (torn)"))?;
             ends[i] = at;
         }
         if at != bytes.len() {
@@ -1022,10 +1130,14 @@ impl<'b> ImportsView<'b> {
     }
 
     pub fn get(&self, cell: [u8; CELL]) -> Result<Option<ImportView>, TableRefused> {
-        let Some(row) = find_cell(self.rows, IMPORT_ROW, self.n_rows, &cell) else { return Ok(None) };
+        let Some(row) = find_cell(self.rows, IMPORT_ROW, self.n_rows, &cell) else {
+            return Ok(None);
+        };
         let ns = Namespace::from_byte(row[16]).ok_or(refused("a byte that is no namespace"))?;
-        let kind = DefKindTag::from_byte(row[17]).ok_or(refused("a byte that is no definition kind"))?;
-        let shapes = MacroShapes::from_byte(row[18]).ok_or(refused("a byte that is no set of macro call shapes"))?;
+        let kind =
+            DefKindTag::from_byte(row[17]).ok_or(refused("a byte that is no definition kind"))?;
+        let shapes = MacroShapes::from_byte(row[18])
+            .ok_or(refused("a byte that is no set of macro call shapes"))?;
         Ok(Some(ImportView {
             ns,
             def: Def { key: ItemKey(key_at(row, 32)), kind: DefKind::from_record(kind, shapes) },
@@ -1046,9 +1158,12 @@ impl<'b> ImportsView<'b> {
     }
 
     /// The findings: each failed `use`'s index, the segment it failed at, and why.
-    pub fn findings(&self) -> impl Iterator<Item = Result<(u32, u32, Unresolved), TableRefused>> + 'b {
+    pub fn findings(
+        &self,
+    ) -> impl Iterator<Item = Result<(u32, u32, Unresolved), TableRefused>> + 'b {
         self.findings.chunks_exact(FINDING).map(|f| {
-            let why = Unresolved::from_record_bytes(f[8], f[9]).ok_or(refused("a byte that is no unresolved reason"))?;
+            let why = Unresolved::from_record_bytes(f[8], f[9])
+                .ok_or(refused("a byte that is no unresolved reason"))?;
             Ok((u32_at(f, 0), u32_at(f, 4), why))
         })
     }
@@ -1062,11 +1177,10 @@ pub fn imports_part(bytes: &[u8], cell: [u8; CELL]) -> Result<CellSeen, TableRef
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, BuildError, CELL, CellSeen, ContentId, DECLARED_VIS, Def, DefKind, DropWith, ImportsBuilder,
-        ImportsView, ItemKey, KEY, LinksBuilder, LinksView, Namespace, Origin, PathKind, TRAITS_CELL,
-        Table, TargetView, Unresolved, Visibility, imports_part, links_part, refused,
+        BuildError, CELL, CellSeen, ContentId, DECLARED_VIS, Def, DefKind, ImportsBuilder,
+        ImportsView, ItemKey, KEY, LinksBuilder, LinksView, Namespace, Origin, PathKind,
+        TRAITS_CELL, Table, TargetView, Unresolved, Visibility, imports_part, links_part, refused,
     };
-    use blaze_own::LinearGuard;
 
     fn cell(n: u8) -> [u8; CELL] {
         let mut c = [0u8; CELL];
@@ -1086,17 +1200,25 @@ mod tests {
         // As in the scope writer, shorten the module's name lifetime to a local borrow.
         fn with_local_name<'n>(table: LinksBuilder<'static>, name: &'n str) -> LinksBuilder<'n> {
             let mut table: LinksBuilder<'n> = table;
-            table.path(cell(1), Namespace::Values, name, PathKind::SelfMod, ["inner", name], Visibility::Public, Origin::Import, 0);
+            table.path(
+                cell(1),
+                Namespace::Values,
+                name,
+                PathKind::SelfMod,
+                ["inner", name],
+                Visibility::Public,
+                Origin::Import,
+                0,
+            );
             table
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut b = LinksBuilder::new(module(1), Table::Outline);
             let def = Def { key: module(9), kind: DefKind::Other };
             b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
             let mut b = with_local_name(b, "one");
-            let Ok(bytes) = b.write(alloc) else { panic!("failed to write links") };
+            let Ok(bytes) = b.write() else { panic!("failed to write links") };
             let Ok(view) = LinksView::open(&bytes) else { panic!("failed to open links") };
             assert_eq!(view.check(), Ok(()));
             let Ok(Some(row)) = view.get(cell(3)) else { panic!("expected link in cell 3") };
@@ -1111,22 +1233,30 @@ mod tests {
             let mut long = bytes.clone();
             long.push(0);
             assert!(links_part(&long, cell(3)).is_err());
-            assert_eq!(links_part(&bytes[..10], cell(3)), Err(refused("a record shorter than its head (torn)")));
+            assert_eq!(
+                links_part(&bytes[..10], cell(3)),
+                Err(refused("a record shorter than its head (torn)"))
+            );
             // With a glob link, a missing cell is the glob links' digest.
             b.glob_path(PathKind::Super(1), [], Visibility::Public, 0);
-            let Ok(with_glob) = b.write(alloc) else { panic!("failed to write links with a glob") };
-            let Ok(CellSeen::Is(globs)) = links_part(&with_glob, cell(2)) else { panic!("the globs' digest") };
+            let Ok(with_glob) = b.write() else { panic!("failed to write links with a glob") };
+            let Ok(CellSeen::Is(globs)) = links_part(&with_glob, cell(2)) else {
+                panic!("the globs' digest")
+            };
             assert_ne!(globs, row.digest);
-            assert_eq!(links_part(&with_glob, cell(3)), Ok(CellSeen::Is(row.digest)), "a found cell is unmoved by a glob");
+            assert_eq!(
+                links_part(&with_glob, cell(3)),
+                Ok(CellSeen::Is(row.digest)),
+                "a found cell is unmoved by a glob"
+            );
             // Two rows of one cell are refused.
             b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
-            assert!(matches!(b.write(alloc), Err(BuildError::Twice { .. })));
+            assert!(matches!(b.write(), Err(BuildError::Twice { .. })));
         }
     }
 
     #[test]
     fn glob_order_and_repetition_preserve_the_entire_record() -> Result<(), BuildError> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut a = LinksBuilder::new(module(1), Table::Outline);
             let mut b = LinksBuilder::new(module(1), Table::Outline);
@@ -1136,18 +1266,23 @@ mod tests {
             for name in ["beta", "alpha", "beta"] {
                 b.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0);
             }
-            assert_eq!(&*a.write(alloc)?, &*b.write(alloc)?);
+            assert_eq!(&*a.write()?, &*b.write()?);
         }
         Ok(())
     }
 
     #[test]
     fn import_digest_depends_only_on_the_role_of_the_index() -> Result<(), BuildError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let part = |index| -> Result<_, BuildError> {
-            let mut b = ImportsBuilder::new_in(module(1), alloc);
-            b.resolved(cell(5), Namespace::Types, Def { key: module(7), kind: DefKind::Trait }, Visibility::Public, index);
-            Ok(imports_part(&b.write(alloc)?, cell(5)))
+            let mut b = ImportsBuilder::new(module(1));
+            b.resolved(
+                cell(5),
+                Namespace::Types,
+                Def { key: module(7), kind: DefKind::Trait },
+                Visibility::Public,
+                index,
+            );
+            Ok(imports_part(&b.write()?, cell(5)))
         };
         let first = part(0)?;
         assert!(matches!(first, Ok(CellSeen::Is(_))));
@@ -1161,13 +1296,18 @@ mod tests {
     /// Expected line: `test module_links::tests::an_imports_cell_and_its_traits_column ... ok`.
     #[test]
     fn an_imports_cell_and_its_traits_column() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = ImportsBuilder::new_in(module(1), alloc);
-        b.resolved(cell(5), Namespace::Types, Def { key: module(7), kind: DefKind::Trait }, Visibility::Public, 0);
+        let mut b = ImportsBuilder::new(module(1));
+        b.resolved(
+            cell(5),
+            Namespace::Types,
+            Def { key: module(7), kind: DefKind::Trait },
+            Visibility::Public,
+            0,
+        );
         b.trait_in_scope(module(7));
         b.glob_source(module(8));
         b.finding(1, 0, Unresolved::NotFound);
-        let Ok(bytes) = b.write(alloc) else { panic!("failed to write imports") };
+        let Ok(bytes) = b.write() else { panic!("failed to write imports") };
         let Ok(view) = ImportsView::open(&bytes) else { panic!("failed to open imports") };
         let Ok(Some(row)) = view.get(cell(5)) else { panic!("expected import in cell 5") };
         assert_eq!(imports_part(&bytes, cell(5)), Ok(CellSeen::Is(row.digest)));

@@ -1,15 +1,13 @@
 //! [`Local`] and [`LocalTable`]: an item as a small number inside one task (docs/plan/design/
 //! bottom.md, point 3).
 
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
 
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
-
-use crate::scratch::{ScratchMap, ScratchVec, scratch_map};
 
 use crate::error::SurfaceError;
 
@@ -93,42 +91,42 @@ impl<T> fmt::Debug for Local<T> {
 
 /// A task's numbering of the items it asks about: an [`ItemKey`] gets a [`Local`] the first
 /// time it is interned, and the same one after; a `Local` maps back to its key. It lives as
-/// long as the task, in the allocator the task names (its frame), and is never kept.
-pub struct LocalTable<'a, T> {
-    keys: ScratchVec<'a, ItemKey>,
-    locals: ScratchMap<'a, ItemKey, u32>,
+/// long as the task and is never kept.
+pub struct LocalTable<T> {
+    keys: Vec<ItemKey>,
+    locals: hashbrown::HashMap<ItemKey, u32, foldhash::fast::FixedState>,
     of: PhantomData<fn() -> T>,
 }
 
-impl<'a, T> LocalTable<'a, T> {
-    /// An empty table in `alloc`. It allocates nothing until its first intern.
-    pub fn new_in(alloc: Alloc<'a>) -> LocalTable<'a, T> {
+impl<T> LocalTable<T> {
+    /// An empty table. It allocates nothing until its first intern.
+    pub fn new() -> LocalTable<T> {
         LocalTable {
-            keys: ScratchVec::new_in(alloc),
-            locals: scratch_map(alloc),
+            keys: Vec::new(),
+            locals: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             of: PhantomData,
         }
     }
 
     /// The local of `key`, numbered now if the task has not asked about it before.
     pub fn intern(&mut self, key: ItemKey) -> Result<Local<T>, SurfaceError> {
-        if let Some(&index) = self.locals.0.get(&key) {
+        if let Some(&index) = self.locals.get(&key) {
             return Ok(Local { index, of: PhantomData });
         }
         let index = u32::try_from(self.keys.len()).map_err(|_| SurfaceError::LocalsFull)?;
         if index == u32::MAX {
             return Err(SurfaceError::LocalsFull);
         }
-        { let alloc = self.keys.alloc();
+        {
             self.keys.push(key);
-            self.locals.0.insert(key, index);
+            self.locals.insert(key, index);
         }
         Ok(Local { index, of: PhantomData })
     }
 
     /// The local of `key`, if the task has asked about it.
     pub fn get(&self, key: ItemKey) -> Option<Local<T>> {
-        self.locals.0.get(&key).map(|&index| Local { index, of: PhantomData })
+        self.locals.get(&key).map(|&index| Local { index, of: PhantomData })
     }
 
     /// The key of `local`, refused when it is no number of this table.

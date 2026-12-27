@@ -15,13 +15,12 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
+use alloc::alloc::Global;
 
 use super::{
-    SimplifyError,
+    SimplifyError, at_u16, at_u32,
     dce::{Item, NONE, constant_of, copy_remapped_checked, each, for_each_use, scratch_owners},
-    at_u16, at_u32, to_idx, to_u32,
+    to_idx, to_u32,
 };
 use crate::{
     Block, Flags, Func, Op, Ty, View,
@@ -127,15 +126,15 @@ pub fn summarize_escape<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Escape
         return EscapeSummary::default();
     }
 
-    let allocator = Erased::new(alloc);
-    let sources = escape_sources(view, allocator.handle());
+    let allocator = alloc;
+    let sources = escape_sources(view, alloc::alloc::Global);
     EscapeSummary { param_escapes: sources.local | sources.calls, returns_fresh_alloc: false }
 }
 
 /// Direct calls can be refined by LTO. Keep their contribution separate even when the
 /// same parameter also escapes locally, and retain the provenance needed to filter arguments.
-pub(crate) struct EscapeSources<'a> {
-    pub(crate) taint: crate::GuardedVec<'a, u64>,
+pub(crate) struct EscapeSources {
+    pub(crate) taint: crate::GuardedVec<u64>,
     pub(crate) local: u64,
     pub(crate) calls: u64,
 }
@@ -146,7 +145,7 @@ fn propagate<T: Copy + Eq>(
     view: &View<'_>,
     state: &mut [T],
     empty: T,
-    wave_alloc: blaze_own::Alloc<'_>,
+    wave_alloc: alloc::alloc::Global,
     mut join: impl FnMut(T, T, usize) -> T,
 ) -> Option<()> {
     let mut heads = super::scratch_filled(view.len(), usize::MAX, wave_alloc);
@@ -165,7 +164,9 @@ fn propagate<T: Copy + Eq>(
         let data = at_u32(view.data, inst);
         let at = to_idx(data);
         match op {
-            Op::PtrAdd | Op::PtrWithAddr | Op::Extract | Op::Swizzle => link(at_u32(view.extra, at), inst),
+            Op::PtrAdd | Op::PtrWithAddr | Op::Extract | Op::Swizzle => {
+                link(at_u32(view.extra, at), inst)
+            }
             Op::Freeze | Op::Bitcast | Op::AddrSpaceCast | Op::Splat => link(data, inst),
             Op::Select | Op::Insert | Op::Shuffle => {
                 let first = at + usize::from(op == Op::Select);
@@ -184,31 +185,154 @@ fn propagate<T: Copy + Eq>(
                     }
                 }
             }),
-            Op::Param | Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null
-            | Op::Uninit | Op::Add | Op::Sub | Op::Mul | Op::Neg | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem
-            | Op::And | Op::Or | Op::Xor | Op::Not | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr
-            | Op::Umulhi | Op::Smulhi | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat | Op::Umin
-            | Op::Umax | Op::Smin | Op::Smax | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow
-            | Op::SsubOverflow | Op::UmulOverflow | Op::SmulOverflow | Op::Clz | Op::Ctz | Op::Popcnt
-            | Op::Bswap | Op::Bitrev | Op::Icmp | Op::Fcmp | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext
-            | Op::Fptrunc | Op::FptoUi | Op::FptoSi | Op::UitoFp | Op::SitoFp | Op::Fadd | Op::Fsub
-            | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum | Op::Fminimum | Op::Fmaximum
-            | Op::Fcopysign | Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc
-            | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd | Op::Assume | Op::PtrAddr | Op::Expose
-            | Op::FromExposed | Op::FuncAddr | Op::DataAddr | Op::TlsAddr | Op::SlotAddr | Op::SlotLive
-            | Op::SlotDead | Op::Load | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp
-            | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::ReduceAdd
-            | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax
-            | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin
-            | Op::ReduceFmax | Op::Bitmask | Op::MaskedStore | Op::Scatter | Op::Call | Op::CallIndirect
-            | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress | Op::ReturnAddress
-            | Op::StackPointer | Op::Return | Op::Unreachable | Op::Trap | Op::Resume | Op::Invoke
-            | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect | Op::AsmBr | Op::Suspend
-            | Op::Cancelled | Op::GpuBarrier | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard
-            | Op::GpuDeriv | Op::TexSample | Op::RayQuery | Op::DynAlloca | Op::StackSave | Op::StackRestore => {}
+            Op::Param
+            | Op::Iconst
+            | Op::IconstWide
+            | Op::Fconst
+            | Op::FconstWide
+            | Op::Vconst
+            | Op::Null
+            | Op::Uninit
+            | Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Neg
+            | Op::Udiv
+            | Op::Sdiv
+            | Op::Urem
+            | Op::Srem
+            | Op::And
+            | Op::Or
+            | Op::Xor
+            | Op::Not
+            | Op::Shl
+            | Op::Lshr
+            | Op::Ashr
+            | Op::Rotl
+            | Op::Rotr
+            | Op::Umulhi
+            | Op::Smulhi
+            | Op::UaddSat
+            | Op::SaddSat
+            | Op::UsubSat
+            | Op::SsubSat
+            | Op::Umin
+            | Op::Umax
+            | Op::Smin
+            | Op::Smax
+            | Op::UaddOverflow
+            | Op::SaddOverflow
+            | Op::UsubOverflow
+            | Op::SsubOverflow
+            | Op::UmulOverflow
+            | Op::SmulOverflow
+            | Op::Clz
+            | Op::Ctz
+            | Op::Popcnt
+            | Op::Bswap
+            | Op::Bitrev
+            | Op::Icmp
+            | Op::Fcmp
+            | Op::Zext
+            | Op::Sext
+            | Op::Trunc
+            | Op::Fpext
+            | Op::Fptrunc
+            | Op::FptoUi
+            | Op::FptoSi
+            | Op::UitoFp
+            | Op::SitoFp
+            | Op::Fadd
+            | Op::Fsub
+            | Op::Fmul
+            | Op::Fdiv
+            | Op::Frem
+            | Op::FminNum
+            | Op::FmaxNum
+            | Op::Fminimum
+            | Op::Fmaximum
+            | Op::Fcopysign
+            | Op::Fneg
+            | Op::Fabs
+            | Op::Sqrt
+            | Op::Floor
+            | Op::Ceil
+            | Op::Ftrunc
+            | Op::Nearest
+            | Op::Fround
+            | Op::Fma
+            | Op::Fmuladd
+            | Op::Assume
+            | Op::PtrAddr
+            | Op::Expose
+            | Op::FromExposed
+            | Op::FuncAddr
+            | Op::DataAddr
+            | Op::TlsAddr
+            | Op::SlotAddr
+            | Op::SlotLive
+            | Op::SlotDead
+            | Op::Load
+            | Op::Store
+            | Op::Memcpy
+            | Op::Memmove
+            | Op::Memset
+            | Op::Memcmp
+            | Op::AtomicLoad
+            | Op::AtomicStore
+            | Op::AtomicRmw
+            | Op::Cmpxchg
+            | Op::Fence
+            | Op::ReduceAdd
+            | Op::ReduceMul
+            | Op::ReduceAnd
+            | Op::ReduceOr
+            | Op::ReduceXor
+            | Op::ReduceUmin
+            | Op::ReduceUmax
+            | Op::ReduceSmin
+            | Op::ReduceSmax
+            | Op::ReduceFadd
+            | Op::ReduceFmul
+            | Op::ReduceFmin
+            | Op::ReduceFmax
+            | Op::Bitmask
+            | Op::MaskedStore
+            | Op::Scatter
+            | Op::Call
+            | Op::CallIndirect
+            | Op::TargetIntrinsic
+            | Op::Asm
+            | Op::Project
+            | Op::FrameAddress
+            | Op::ReturnAddress
+            | Op::StackPointer
+            | Op::Return
+            | Op::Unreachable
+            | Op::Trap
+            | Op::Resume
+            | Op::Invoke
+            | Op::InvokeIndirect
+            | Op::TailCall
+            | Op::TailCallIndirect
+            | Op::AsmBr
+            | Op::Suspend
+            | Op::Cancelled
+            | Op::GpuBarrier
+            | Op::SubgroupOp
+            | Op::GpuBuiltin
+            | Op::GpuDiscard
+            | Op::GpuDeriv
+            | Op::TexSample
+            | Op::RayQuery
+            | Op::DynAlloca
+            | Op::StackSave
+            | Op::StackRestore => {}
         }
     }
-    if !complete { return None; }
+    if !complete {
+        return None;
+    }
     let mut queued = super::scratch_filled(state.len(), false, wave_alloc);
     let mut work = super::scratch_vec(0, wave_alloc);
     for (i, (&value, pending)) in state.iter().zip(queued.iter_mut()).enumerate() {
@@ -239,7 +363,7 @@ fn propagate<T: Copy + Eq>(
 }
 
 /// Compute once for a nonempty function, before consulting any callee summaries.
-pub(crate) fn escape_sources<'a>(view: View<'_>, alloc: Alloc<'a>) -> EscapeSources<'a> {
+pub(crate) fn escape_sources<'a>(view: View<'_>, alloc: alloc::alloc::Global) -> EscapeSources {
     let len = view.len();
     // Per-SSA-value bitmask of entry parameters (0..64) from which this value may be derived.
     let mut taint = super::scratch_filled(len, 0u64, alloc);
@@ -262,9 +386,18 @@ pub(crate) fn escape_sources<'a>(view: View<'_>, alloc: Alloc<'a>) -> EscapeSour
         let op = view.op(inst);
         // A volatile access observes the address itself. A callee using one
         // cannot authorize relocation of its caller's allocation.
-        if matches!(op, Op::Load | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset
-            | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg)
-            && view.flags(inst).contains(Flags::VOLATILE)
+        if matches!(
+            op,
+            Op::Load
+                | Op::Store
+                | Op::Memcpy
+                | Op::Memmove
+                | Op::Memset
+                | Op::AtomicLoad
+                | Op::AtomicStore
+                | Op::AtomicRmw
+                | Op::Cmpxchg
+        ) && view.flags(inst).contains(Flags::VOLATILE)
         {
             for_each_use(&view, inst, |v| param_escapes |= at_u64(&taint, to_idx(v)));
         }
@@ -293,8 +426,14 @@ pub(crate) fn escape_sources<'a>(view: View<'_>, alloc: Alloc<'a>) -> EscapeSour
             }
             Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp => {}
             // Pointer propagation ops handled in Phase 1.
-            Op::PtrAdd | Op::Freeze | Op::AddrSpaceCast | Op::Splat | Op::Extract | Op::Insert
-            | Op::Shuffle | Op::Swizzle => {}
+            Op::PtrAdd
+            | Op::Freeze
+            | Op::AddrSpaceCast
+            | Op::Splat
+            | Op::Extract
+            | Op::Insert
+            | Op::Shuffle
+            | Op::Swizzle => {}
             Op::PtrWithAddr => {
                 // Relocating the provenance does not relocate the absolute address.
                 let ptr = at_u32(view.extra, to_idx(at_u32(view.data, inst)));
@@ -508,15 +647,12 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
     classify_ref: impl Fn(u32) -> AllocRole,
     alloc: A,
 ) -> Result<EscapeOutput<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 || len == 0 {
-        return Ok(EscapeOutput {
-            func: view.to_func_in(alloc),
-            stats: EscapeStats::default(),
-        });
+        return Ok(EscapeOutput { func: view.to_func_in(alloc), stats: EscapeStats::default() });
     }
 
     let inst_block = scratch_owners(&view, wave_alloc);
@@ -564,12 +700,14 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
                 u32_to_u8(al.trailing_zeros())
             }
         };
-        cands.try_push(Candidate {
-            inst,
-            block: at_u32(&inst_block, inst),
-            size: u128_to_u32(sz),
-            align_log2,
-        }).map_err(|failure| SimplifyError::allocation(inst, "escape candidates", failure.why))?;
+        cands
+            .try_push(Candidate {
+                inst,
+                block: at_u32(&inst_block, inst),
+                size: u128_to_u32(sz),
+                align_log2,
+            })
+            .map_err(|failure| SimplifyError::allocation(inst, "escape candidates", failure))?;
     }
 
     if cands.is_empty() {
@@ -592,7 +730,8 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
         for k in 0..components.len() {
             for &b in components.component(k) {
                 *component.get_mut(to_idx(b)).ok_or(SimplifyError::Refused {
-                    inst: 0, what: "invalid escape analysis component block",
+                    inst: 0,
+                    what: "invalid escape analysis component block",
                 })? = to_u32(k);
             }
         }
@@ -614,7 +753,8 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
             }
         }
         join_origin(dst, src, &mut escaped)
-    }).ok_or(SimplifyError::Refused { inst: 0, what: "invalid escape analysis provenance edge" })?;
+    })
+    .ok_or(SimplifyError::Refused { inst: 0, what: "invalid escape analysis provenance edge" })?;
 
     // Step 3 (Phase B): Sound escape verification and dealloc matching on stabilized origins.
     let mut dealloc_cand = super::scratch_filled(len, NONE, wave_alloc);
@@ -685,7 +825,9 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
                         for k in 0..argc {
                             let arg = at_u32(view.extra, at + 3 + k);
                             if k == ptr_arg {
-                                if let Origin::Cand { id, is_base } = at_origin(&origin, to_idx(arg)) {
+                                if let Origin::Cand { id, is_base } =
+                                    at_origin(&origin, to_idx(arg))
+                                {
                                     if !is_base || !Ty(at_u16(view.tys, inst)).is_none() {
                                         set_at(&mut escaped, to_idx(id), true);
                                     } else {
@@ -720,7 +862,8 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
                                         at_origin(&origin, to_idx(arg)),
                                         Origin::Cand { id: aid, .. } if aid == id
                                     );
-                                    let distinct = cands.get(to_idx(id))
+                                    let distinct = cands
+                                        .get(to_idx(id))
                                         .and_then(|c| component.get(to_idx(c.block)))
                                         .zip(component.get(tb))
                                         .is_some_and(|(&a, &b)| a != NONE && b != NONE && a != b);
@@ -734,28 +877,152 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
                 });
             }
             // Even equality against null can observe a failed allocation.
-            Op::PtrWithAddr | Op::Extract | Op::Swizzle | Op::Bitcast | Op::AddrSpaceCast | Op::Splat
-            | Op::Insert | Op::Shuffle | Op::MaskedLoad | Op::Gather | Op::Param | Op::Iconst | Op::IconstWide
-            | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null | Op::Uninit | Op::Add | Op::Sub | Op::Mul
-            | Op::Neg | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::And | Op::Or | Op::Xor | Op::Not
-            | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr | Op::Umulhi | Op::Smulhi | Op::UaddSat
-            | Op::SaddSat | Op::UsubSat | Op::SsubSat | Op::Umin | Op::Umax | Op::Smin | Op::Smax
-            | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow | Op::UmulOverflow
-            | Op::SmulOverflow | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev | Op::Icmp | Op::Fcmp
-            | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext | Op::Fptrunc | Op::FptoUi | Op::FptoSi | Op::UitoFp
-            | Op::SitoFp | Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum
-            | Op::Fminimum | Op::Fmaximum | Op::Fcopysign | Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor
-            | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd | Op::Assume
-            | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::FuncAddr | Op::DataAddr | Op::TlsAddr
-            | Op::SlotAddr | Op::SlotLive | Op::SlotDead | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw
-            | Op::Cmpxchg | Op::Fence | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr
-            | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd
-            | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax | Op::Bitmask | Op::MaskedStore | Op::Scatter
-            | Op::CallIndirect | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress
-            | Op::ReturnAddress | Op::StackPointer | Op::Return | Op::Unreachable | Op::Trap | Op::Resume
-            | Op::Invoke | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect | Op::AsmBr | Op::Suspend
-            | Op::Cancelled | Op::GpuBarrier | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv
-            | Op::TexSample | Op::RayQuery | Op::DynAlloca | Op::StackSave | Op::StackRestore => {
+            Op::PtrWithAddr
+            | Op::Extract
+            | Op::Swizzle
+            | Op::Bitcast
+            | Op::AddrSpaceCast
+            | Op::Splat
+            | Op::Insert
+            | Op::Shuffle
+            | Op::MaskedLoad
+            | Op::Gather
+            | Op::Param
+            | Op::Iconst
+            | Op::IconstWide
+            | Op::Fconst
+            | Op::FconstWide
+            | Op::Vconst
+            | Op::Null
+            | Op::Uninit
+            | Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Neg
+            | Op::Udiv
+            | Op::Sdiv
+            | Op::Urem
+            | Op::Srem
+            | Op::And
+            | Op::Or
+            | Op::Xor
+            | Op::Not
+            | Op::Shl
+            | Op::Lshr
+            | Op::Ashr
+            | Op::Rotl
+            | Op::Rotr
+            | Op::Umulhi
+            | Op::Smulhi
+            | Op::UaddSat
+            | Op::SaddSat
+            | Op::UsubSat
+            | Op::SsubSat
+            | Op::Umin
+            | Op::Umax
+            | Op::Smin
+            | Op::Smax
+            | Op::UaddOverflow
+            | Op::SaddOverflow
+            | Op::UsubOverflow
+            | Op::SsubOverflow
+            | Op::UmulOverflow
+            | Op::SmulOverflow
+            | Op::Clz
+            | Op::Ctz
+            | Op::Popcnt
+            | Op::Bswap
+            | Op::Bitrev
+            | Op::Icmp
+            | Op::Fcmp
+            | Op::Zext
+            | Op::Sext
+            | Op::Trunc
+            | Op::Fpext
+            | Op::Fptrunc
+            | Op::FptoUi
+            | Op::FptoSi
+            | Op::UitoFp
+            | Op::SitoFp
+            | Op::Fadd
+            | Op::Fsub
+            | Op::Fmul
+            | Op::Fdiv
+            | Op::Frem
+            | Op::FminNum
+            | Op::FmaxNum
+            | Op::Fminimum
+            | Op::Fmaximum
+            | Op::Fcopysign
+            | Op::Fneg
+            | Op::Fabs
+            | Op::Sqrt
+            | Op::Floor
+            | Op::Ceil
+            | Op::Ftrunc
+            | Op::Nearest
+            | Op::Fround
+            | Op::Fma
+            | Op::Fmuladd
+            | Op::Assume
+            | Op::PtrAddr
+            | Op::Expose
+            | Op::FromExposed
+            | Op::FuncAddr
+            | Op::DataAddr
+            | Op::TlsAddr
+            | Op::SlotAddr
+            | Op::SlotLive
+            | Op::SlotDead
+            | Op::AtomicLoad
+            | Op::AtomicStore
+            | Op::AtomicRmw
+            | Op::Cmpxchg
+            | Op::Fence
+            | Op::ReduceAdd
+            | Op::ReduceMul
+            | Op::ReduceAnd
+            | Op::ReduceOr
+            | Op::ReduceXor
+            | Op::ReduceUmin
+            | Op::ReduceUmax
+            | Op::ReduceSmin
+            | Op::ReduceSmax
+            | Op::ReduceFadd
+            | Op::ReduceFmul
+            | Op::ReduceFmin
+            | Op::ReduceFmax
+            | Op::Bitmask
+            | Op::MaskedStore
+            | Op::Scatter
+            | Op::CallIndirect
+            | Op::TargetIntrinsic
+            | Op::Asm
+            | Op::Project
+            | Op::FrameAddress
+            | Op::ReturnAddress
+            | Op::StackPointer
+            | Op::Return
+            | Op::Unreachable
+            | Op::Trap
+            | Op::Resume
+            | Op::Invoke
+            | Op::InvokeIndirect
+            | Op::TailCall
+            | Op::TailCallIndirect
+            | Op::AsmBr
+            | Op::Suspend
+            | Op::Cancelled
+            | Op::GpuBarrier
+            | Op::SubgroupOp
+            | Op::GpuBuiltin
+            | Op::GpuDiscard
+            | Op::GpuDeriv
+            | Op::TexSample
+            | Op::RayQuery
+            | Op::DynAlloca
+            | Op::StackSave
+            | Op::StackRestore => {
                 for_each_use(&view, inst, |v| mark_escaped(v, &origin, &mut escaped));
             }
         }
@@ -851,16 +1118,15 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
 
     use super::{AllocRole, Flags, Op, Ty, promote_heap_to_stack, summarize_escape};
     use crate::{
-        tests::{must_ok, must_some},
         BlockKind,
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         eval::{self, Outcome, Val},
         flags::Ordering,
         func::{Conv, RefKind},
+        tests::{must_ok, must_some},
     };
 
     #[test]
@@ -873,7 +1139,7 @@ mod tests {
         //   ly = load p + 8
         //   dealloc(p)
         //   return lx + ly
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -918,7 +1184,7 @@ mod tests {
                 AllocRole::EscapingCall
             }
         };
-        let promoted = must_ok(promote_heap_to_stack(func.view(), classify, TestHeap));
+        let promoted = must_ok(promote_heap_to_stack(func.view(), classify, alloc::alloc::Global));
         assert_eq!(promoted.stats.allocations_analyzed, 1);
         assert_eq!(promoted.stats.promoted_to_stack, 1);
         assert_eq!(promoted.stats.deallocs_elided, 1);
@@ -931,22 +1197,34 @@ mod tests {
         assert_eq!((0..pv.len()).filter(|&i| pv.op(i) == Op::Call).count(), 0);
 
         // Chain SROA -> propagate -> dead to eliminate ALL memory ops and stack slots!
-        let sroaed = must_ok(super::super::sroa::scalar_replace(promoted.func.view(), TestHeap));
-        let proped = must_ok(super::super::propagate(sroaed.view(), TestHeap));
-        let folded = must_ok(super::super::dead(proped.view(), TestHeap));
+        let sroaed =
+            must_ok(super::super::sroa::scalar_replace(promoted.func.view(), alloc::alloc::Global));
+        let proped = must_ok(super::super::propagate(sroaed.view(), alloc::alloc::Global));
+        let folded = must_ok(super::super::dead(proped.view(), alloc::alloc::Global));
         assert!(folded.slots.is_empty(), "SROA should eliminate the promoted stack slot");
         let fv = folded.view();
-        assert_eq!((0..fv.len()).filter(|&i| matches!(fv.op(i), Op::Load | Op::Store | Op::SlotAddr | Op::Call)).count(), 0);
+        assert_eq!(
+            (0..fv.len())
+                .filter(|&i| matches!(fv.op(i), Op::Load | Op::Store | Op::SlotAddr | Op::Call))
+                .count(),
+            0
+        );
 
         for &(a, c) in &[(0u128, 0u128), (7, 35), (123_456, 789_012), (u128::from(u64::MAX), 1)] {
-            let Outcome::Returned(r_stack) =
-                must_ok(eval::run_in(promoted.func.view(), &[Val::Int(a), Val::Int(c)], 10_000, TestHeap))
-            else {
+            let Outcome::Returned(r_stack) = must_ok(eval::run_in(
+                promoted.func.view(),
+                &[Val::Int(a), Val::Int(c)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("promoted stack version did not return");
             };
-            let Outcome::Returned(r_reg) =
-                must_ok(eval::run_in(folded.view(), &[Val::Int(a), Val::Int(c)], 10_000, TestHeap))
-            else {
+            let Outcome::Returned(r_reg) = must_ok(eval::run_in(
+                folded.view(),
+                &[Val::Int(a), Val::Int(c)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("folded register version did not return");
             };
             let expected = a.wrapping_add(c) & u128::from(u64::MAX);
@@ -958,7 +1236,7 @@ mod tests {
     #[test]
     fn escaping_allocations_are_not_promoted() {
         // Case 1: pointer returned directly from the function.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
         let alloc_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::PTR)]);
@@ -979,7 +1257,7 @@ mod tests {
                     AllocRole::EscapingCall
                 }
             },
-            TestHeap,
+            alloc::alloc::Global,
         ));
         assert_eq!(out_ret.stats.allocations_analyzed, 1);
         assert_eq!(out_ret.stats.promoted_to_stack, 0);
@@ -987,7 +1265,7 @@ mod tests {
         assert!(out_ret.func.slots.is_empty());
 
         // Case 2: pointer stored as a value into a caller-provided pointer.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let alloc_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::PTR)]);
@@ -1010,7 +1288,7 @@ mod tests {
                     AllocRole::EscapingCall
                 }
             },
-            TestHeap,
+            alloc::alloc::Global,
         ));
         assert_eq!(out_store.stats.allocations_analyzed, 1);
         assert_eq!(out_store.stats.promoted_to_stack, 0);
@@ -1022,7 +1300,7 @@ mod tests {
         let ptrs = must_some(Ty::vector(crate::Scalar::Ptr, 2));
         let mask_ty = ptrs.with_elem(crate::Scalar::I1);
         for returned in [false, true] {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let args = [Param::of(ptrs), Param::of(Ty::PTR), Param::of(mask_ty)];
             let results = [Param::of(ptrs)];
             let sig = b.sig(Conv::C, Variadic::No, &args, if returned { &results } else { &[] });
@@ -1039,13 +1317,16 @@ mod tests {
                 b.ret(&[]);
             }
             let f = must_ok(b.finish_checked());
-            assert_eq!(summarize_escape(f.view(), TestHeap).param_escapes, u64::from(returned));
+            assert_eq!(
+                summarize_escape(f.view(), alloc::alloc::Global).param_escapes,
+                u64::from(returned)
+            );
         }
     }
 
     #[test]
     fn summarize_escape_distinguishes_readonly_and_escaping_params() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1088,7 +1369,7 @@ mod tests {
         b.ret(&[ret_p]);
         let func = must_ok(b.finish_checked());
 
-        let summary = summarize_escape(func.view(), TestHeap);
+        let summary = summarize_escape(func.view(), alloc::alloc::Global);
         assert_eq!(summary.param_escapes & (1 << 0), 0, "read-only param 0 must not escape");
         assert_ne!(summary.param_escapes & (1 << 1), 0, "returned param 1 must escape");
         assert_ne!(summary.param_escapes & (1 << 2), 0, "stored-value param 2 must escape");

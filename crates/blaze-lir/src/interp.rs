@@ -5,8 +5,9 @@
 use core::num::NonZeroU8;
 use core::ops::Range;
 
-use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::Alloc;
+use alloc::alloc::Global;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use crate::arith::{self, float, mask as width_mask, sext as sign_extend};
 use crate::func::{DataId, MemAttrsRec, RefId, RefKind, SigId};
@@ -16,8 +17,15 @@ use crate::ty::{Form, Scalar};
 use crate::{Block, Flags, Op, Ty, Value, View};
 
 /// Compound rows belong to the defining body. By-value aggregates require a private copy.
-pub(crate) fn same_sig(a: crate::func::Sig<'_>, b: crate::func::Sig<'_>) -> Result<bool, &'static str> {
-    if a.conv != b.conv || a.bits != b.bits || a.params.len() != b.params.len() || a.rets.len() != b.rets.len() {
+pub(crate) fn same_sig(
+    a: crate::func::Sig<'_>,
+    b: crate::func::Sig<'_>,
+) -> Result<bool, &'static str> {
+    if a.conv != b.conv
+        || a.bits != b.bits
+        || a.params.len() != b.params.len()
+        || a.rets.len() != b.rets.len()
+    {
         return Ok(false);
     }
     for (x, y) in a.params.iter().chain(a.rets).zip(b.params.iter().chain(b.rets)) {
@@ -173,12 +181,13 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 }
 
 impl SliceAliasTracker {
-    fn check_aliases(&self, alloc: Alloc<'_>) -> Result<(), EvalOutcome> {
+    fn check_aliases(&self, alloc: alloc::alloc::Global) -> Result<(), EvalOutcome> {
         // Tokens index the registration order. Sort only a temporary index of live ranges.
         let mut active = guard_vec(Vec::new(), alloc);
         for slice in self.slices.iter() {
             if slice.active && !slice.range.is_empty() {
-                let Ok(_) = active.try_push((slice.alloc.0, slice.range.start, slice.range.end)) else {
+                let Ok(_) = active.try_push((slice.alloc.0, slice.range.start, slice.range.end))
+                else {
                     return Err(EvalOutcome::EvalFailed("alias index allocation failed"));
                 };
             }
@@ -211,7 +220,13 @@ impl EvalMem {
     }
 
     fn allocate(
-        &mut self, len: usize, state: ByteState, readonly: bool, align: u8, ptr_bits: u32, alloc: Alloc<'_>,
+        &mut self,
+        len: usize,
+        state: ByteState,
+        readonly: bool,
+        align: u8,
+        ptr_bits: u32,
+        alloc: alloc::alloc::Global,
     ) -> Result<AllocId, EvalOutcome> {
         // u32::MAX is reserved for pointers without provenance.
         let Ok(raw_id) = u32::try_from(self.bufs.len()) else {
@@ -225,11 +240,8 @@ impl EvalMem {
         let alignment = 1u64.checked_shl(u32::from(align)).ok_or(exhausted)?;
         let next = self.next_base?;
         let rem = next.checked_rem(alignment).ok_or(exhausted)?;
-        let base = if rem == 0 {
-            next
-        } else {
-            next.checked_add(alignment - rem).ok_or(exhausted)?
-        };
+        let base =
+            if rem == 0 { next } else { next.checked_add(alignment - rem).ok_or(exhausted)? };
         let end = base.checked_add(crate::size64(len).max(1)).ok_or(exhausted)?;
         if u128::from(end) > width_mask(ptr_bits) {
             return Err(exhausted);
@@ -238,15 +250,39 @@ impl EvalMem {
             let Ok(_) = self.bufs.try_reserve(1) else {
                 return Err(EvalOutcome::EvalFailed("allocation table exhausted"));
             };
-            let Ok(bytes) = blaze_own::cap::try_from_elem(0, len) else {
+            let Ok(bytes) = ({
+                let item = 0;
+                let len = len;
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| {
+                    out.resize(len, item);
+                    out
+                })
+            }) else {
                 return Err(EvalOutcome::EvalFailed("allocation bytes exhausted"));
             };
             let bytes = guard_vec(bytes, alloc);
-            let Ok(states) = blaze_own::cap::try_from_elem(state, len) else {
+            let Ok(states) = ({
+                let item = state;
+                let len = len;
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| {
+                    out.resize(len, item);
+                    out
+                })
+            }) else {
                 return Err(EvalOutcome::EvalFailed("byte states exhausted"));
             };
             let states = guard_vec(states, alloc);
-            let Ok(provenance) = blaze_own::cap::try_from_elem(None, len) else {
+            let Ok(provenance) = ({
+                let item = None;
+                let len = len;
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| {
+                    out.resize(len, item);
+                    out
+                })
+            }) else {
                 return Err(EvalOutcome::EvalFailed("pointer provenance exhausted"));
             };
             self.bufs.push(Buffer {
@@ -271,7 +307,14 @@ impl EvalMem {
         Ok(())
     }
 
-    fn seed(&mut self, len: usize, state: ByteState, readonly: bool, align: u8, alloc: Alloc<'_>) -> AllocId {
+    fn seed(
+        &mut self,
+        len: usize,
+        state: ByteState,
+        readonly: bool,
+        align: u8,
+        alloc: alloc::alloc::Global,
+    ) -> AllocId {
         // The guest pointer width is unknown until frame entry.
         match self.allocate(len, state, readonly, align, 64, alloc) {
             Ok(id) => id,
@@ -283,17 +326,28 @@ impl EvalMem {
     }
 
     /// Allocation failure reserves no buffer and returns u32::MAX. Evaluation reports the cause.
-    pub fn alloc_buf(&mut self, len: usize, alloc: Alloc<'_>) -> u32 {
+    pub fn alloc_buf(&mut self, len: usize, alloc: alloc::alloc::Global) -> u32 {
         self.seed(len, ByteState::Init, false, 16, alloc).0
     }
 
-    pub fn alloc_bytes(&mut self, bytes: &[u8], readonly: bool, align: u8, alloc: Alloc<'_>) -> AllocId {
+    pub fn alloc_bytes(
+        &mut self,
+        bytes: &[u8],
+        readonly: bool,
+        align: u8,
+        alloc: alloc::alloc::Global,
+    ) -> AllocId {
         self.alloc_bytes_with_state(bytes, ByteState::Init, readonly, align, alloc)
     }
 
     /// Seed external memory. Alignment is a base-two exponent. Failure follows `alloc_buf`.
     pub fn alloc_bytes_with_state(
-        &mut self, bytes: &[u8], state: ByteState, readonly: bool, align: u8, alloc: Alloc<'_>,
+        &mut self,
+        bytes: &[u8],
+        state: ByteState,
+        readonly: bool,
+        align: u8,
+        alloc: alloc::alloc::Global,
     ) -> AllocId {
         let id = self.seed(bytes.len(), state, readonly, align, alloc);
         if let Some(buf) = self.bufs.as_mut_slice().get_mut(crate::index(id.0)) {
@@ -311,7 +365,7 @@ impl EvalMem {
         &mut self,
         id: AllocId,
         offset: usize,
-        len: usize
+        len: usize,
     ) -> Result<usize, EvalOutcome> {
         let offset = bounded(i64::try_from(offset))?;
         let range = self.range(id.0, offset, len, 0, true)?;
@@ -329,12 +383,22 @@ impl EvalMem {
     }
 
     fn range(
-        &self, id: u32, offset: i64, len: usize, align: u8, write: bool,
+        &self,
+        id: u32,
+        offset: i64,
+        len: usize,
+        align: u8,
+        write: bool,
     ) -> Result<Range<usize>, EvalOutcome> {
-        let buf = self.bufs.get(crate::index(id)).filter(|b| b.alive)
+        let buf = self
+            .bufs
+            .get(crate::index(id))
+            .filter(|b| b.alive)
             .ok_or(ub(UbKind::DanglingPointer))?;
         let start = bounded(usize::try_from(offset))?;
-        let end = start.checked_add(len).filter(|&end| end <= buf.bytes.len())
+        let end = start
+            .checked_add(len)
+            .filter(|&end| end <= buf.bytes.len())
             .ok_or(EvalOutcome::OutOfBounds)?;
         if self.ptr_addr(id, offset).trailing_zeros() < u32::from(align) {
             return Err(ub(UbKind::MisalignedAccess));
@@ -346,7 +410,13 @@ impl EvalMem {
     }
 
     fn bulk_range(
-        &self, id: u32, offset: i64, len: usize, align: u8, write: bool, ptr_bits: u32,
+        &self,
+        id: u32,
+        offset: i64,
+        len: usize,
+        align: u8,
+        write: bool,
+        ptr_bits: u32,
     ) -> Result<Range<usize>, EvalOutcome> {
         if len != 0 {
             return self.range(id, offset, len, align, write);
@@ -403,14 +473,22 @@ fn pointer(value: SimVal) -> Result<(u32, i64), EvalOutcome> {
 impl Buffer {
     fn kill(&mut self) {
         self.alive = false;
-        self.bytes.clear(); self.bytes.shrink_to_fit();
-        self.states.clear(); self.states.shrink_to_fit();
-        self.provenance.clear(); self.provenance.shrink_to_fit();
+        self.bytes.clear();
+        self.bytes.shrink_to_fit();
+        self.states.clear();
+        self.states.shrink_to_fit();
+        self.provenance.clear();
+        self.provenance.shrink_to_fit();
     }
 
     fn hash_bytes(&self, hash: &mut blake3::Hasher, range: &Range<usize>) {
-        for ((&state, &byte), &tag) in self.states.iter().zip(self.bytes.iter())
-            .zip(self.provenance.iter()).skip(range.start).take(range.len())
+        for ((&state, &byte), &tag) in self
+            .states
+            .iter()
+            .zip(self.bytes.iter())
+            .zip(self.provenance.iter())
+            .skip(range.start)
+            .take(range.len())
         {
             match state {
                 ByteState::Uninit => {
@@ -505,8 +583,11 @@ fn lane(value: SimVal, index: usize, width: u32) -> Result<u128, EvalOutcome> {
 
 fn vector_shape(ty: Ty, ptr_bits: u32) -> Result<(usize, u32), EvalOutcome> {
     let width = ty.lane().bits(ptr_bits);
-    if ty.form() != Form::Vector || ty.is_ptr() || ty.is_handle()
-        || ty.bits(ptr_bits) > 256 || !(1..=128).contains(&width)
+    if ty.form() != Form::Vector
+        || ty.is_ptr()
+        || ty.is_handle()
+        || ty.bits(ptr_bits) > 256
+        || !(1..=128).contains(&width)
     {
         return Err(EvalOutcome::EvalFailed("unsupported vector shape"));
     }
@@ -514,7 +595,9 @@ fn vector_shape(ty: Ty, ptr_bits: u32) -> Result<(usize, u32), EvalOutcome> {
 }
 
 fn map_lanes(
-    ty: Ty, ptr_bits: u32, mut f: impl FnMut(usize) -> Result<u128, EvalOutcome>,
+    ty: Ty,
+    ptr_bits: u32,
+    mut f: impl FnMut(usize) -> Result<u128, EvalOutcome>,
 ) -> Result<SimVal, EvalOutcome> {
     if !ty.is_vector() {
         return f(0).map(SimVal::Scalar);
@@ -541,21 +624,30 @@ impl From<IntError> for EvalOutcome {
         match error {
             IntError::Trap(_) | IntError::StrictOverflow => EvalOutcome::ArithTrap,
             IntError::Promise(kind) => ub(kind),
-            IntError::InvalidOperation => EvalOutcome::EvalFailed("invalid integer operation or width"),
+            IntError::InvalidOperation => {
+                EvalOutcome::EvalFailed("invalid integer operation or width")
+            }
         }
     }
 }
 
 pub(crate) fn int_bin(
-    op: Op, flags: Flags, a: u128, b: u128, width: u32, strict: bool,
+    op: Op,
+    flags: Flags,
+    a: u128,
+    b: u128,
+    width: u32,
+    strict: bool,
 ) -> Result<u128, IntError> {
     if !(1..=128).contains(&width) {
         return Err(IntError::InvalidOperation);
     }
     let mask = width_mask(width);
     let (a, b) = (a & mask, b & mask);
-    let binary = |op| arith::binary(op, a, b, width)
-        .map_err(|trap| trap.map_or(IntError::InvalidOperation, IntError::Trap));
+    let binary = |op| {
+        arith::binary(op, a, b, width)
+            .map_err(|trap| trap.map_or(IntError::InvalidOperation, IntError::Trap))
+    };
     // Promises only change which inputs are defined. Keep the actual arithmetic in arith.
     if flags != Flags::NONE || strict {
         let check = |signed, unsigned| {
@@ -584,8 +676,10 @@ pub(crate) fn int_bin(
             if b == 0 && flags.contains(Flags::NONZERO) {
                 return Err(IntError::Promise(UbKind::ZeroViolation));
             }
-            if matches!(op, Op::Sdiv | Op::Srem) && flags.contains(Flags::NSW)
-                && a == 1 << (width - 1) && b == mask
+            if matches!(op, Op::Sdiv | Op::Srem)
+                && flags.contains(Flags::NSW)
+                && a == 1 << (width - 1)
+                && b == mask
             {
                 return Err(IntError::Promise(UbKind::SignedOverflow));
             }
@@ -608,7 +702,9 @@ pub(crate) fn int_bin(
                 if flags.contains(Flags::NUW) && a > mask >> n {
                     return Err(IntError::Promise(UbKind::UnsignedOverflow));
                 }
-                if flags.contains(Flags::NSW) && sign_extend(a << n, width) >> n != sign_extend(a, width) {
+                if flags.contains(Flags::NSW)
+                    && sign_extend(a << n, width) >> n != sign_extend(a, width)
+                {
                     return Err(IntError::Promise(UbKind::SignedOverflow));
                 }
             } else if flags.contains(Flags::EXACT) && a & width_mask(n) != 0 {
@@ -619,7 +715,13 @@ pub(crate) fn int_bin(
     binary(op)
 }
 
-pub(crate) fn int_unary(op: Op, flags: Flags, a: u128, width: u32, strict: bool) -> Result<u128, IntError> {
+pub(crate) fn int_unary(
+    op: Op,
+    flags: Flags,
+    a: u128,
+    width: u32,
+    strict: bool,
+) -> Result<u128, IntError> {
     if !(1..=128).contains(&width) {
         return Err(IntError::InvalidOperation);
     }
@@ -660,17 +762,27 @@ impl EvalMem {
     }
 
     fn ptr_offset(
-        &self, id: u32, offset: i64, delta: i128, ptr_bits: u32, flags: Flags,
+        &self,
+        id: u32,
+        offset: i64,
+        delta: i128,
+        ptr_bits: u32,
+        flags: Flags,
     ) -> Result<i64, EvalOutcome> {
         let start = i128::from(offset);
         if flags.contains(Flags::INBOUNDS) && delta != 0 {
             if sign_extend(u128::from_ne_bytes(delta.to_ne_bytes()), ptr_bits) != delta {
                 return Err(ub(UbKind::OutOfBoundsPtrAdd));
             }
-            let buf = self.bufs.get(crate::index(id)).filter(|b| b.alive)
+            let buf = self
+                .bufs
+                .get(crate::index(id))
+                .filter(|b| b.alive)
                 .ok_or(ub(UbKind::DanglingPointer))?;
             let bounds = 0..=i128::from(crate::size64(buf.bytes.len()));
-            if !bounds.contains(&start) || !start.checked_add(delta).is_some_and(|end| bounds.contains(&end)) {
+            if !bounds.contains(&start)
+                || !start.checked_add(delta).is_some_and(|end| bounds.contains(&end))
+            {
                 return Err(ub(UbKind::OutOfBoundsPtrAdd));
             }
         }
@@ -678,15 +790,20 @@ impl EvalMem {
     }
 
     fn queue_data(
-        &mut self, view: View<'_>, reference: RefId, data_bufs: &mut DataBuffers,
-        pending: &mut Vec<(DataId, u32)>, alloc: Alloc<'_>,
+        &mut self,
+        view: View<'_>,
+        reference: RefId,
+        data_bufs: &mut DataBuffers,
+        pending: &mut Vec<(DataId, u32)>,
+        alloc: alloc::alloc::Global,
     ) -> Result<u32, EvalOutcome> {
         let reference = view.reference(reference);
         if RefKind::from_word(reference.kind) != Some(RefKind::Data) {
             return Err(EvalOutcome::EvalFailed("unsupported data relocation target"));
         }
         let data = DataId(reference.place);
-        let record = view.datas.get(data.index()).ok_or(EvalOutcome::EvalFailed("missing data record"))?;
+        let record =
+            view.datas.get(data.index()).ok_or(EvalOutcome::EvalFailed("missing data record"))?;
         let key: (*const u8, *const crate::func::DataRec) = (view.ops.as_ptr(), record);
         if let Some(&id) = data_bufs.get(&key) {
             return Ok(id);
@@ -698,9 +815,11 @@ impl EvalMem {
         let Ok(align) = u8::try_from(record.align) else {
             return Err(EvalOutcome::EvalFailed("invalid data alignment"));
         };
-        let id = self.allocate(bytes.len(), ByteState::Init, true, align, view.head.ptr_bits, alloc)?.0;
+        let id =
+            self.allocate(bytes.len(), ByteState::Init, true, align, view.head.ptr_bits, alloc)?.0;
         // Publish before visiting edges. Cycles and long chains consume no host stack.
-        let buf = self.bufs.as_mut_slice().get_mut(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?;
+        let buf =
+            self.bufs.as_mut_slice().get_mut(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?;
         buf.bytes.as_mut_slice().copy_from_slice(bytes);
         buf.is_static_data = true;
         {
@@ -711,29 +830,55 @@ impl EvalMem {
     }
 
     fn materialize_data(
-        &mut self, view: View<'_>, reference: RefId, data_bufs: &mut DataBuffers, alloc: Alloc<'_>,
+        &mut self,
+        view: View<'_>,
+        reference: RefId,
+        data_bufs: &mut DataBuffers,
+        alloc: alloc::alloc::Global,
     ) -> Result<u32, EvalOutcome> {
         let mut pending = guard_vec(Vec::new(), alloc);
         let id = self.queue_data(view, reference, data_bufs, &mut pending, alloc)?;
         let width = view.head.ptr_bits;
         let ptr_len = crate::index(width) / 8;
-        let tag_width = NonZeroU8::new(bounded(u8::try_from(width))?).ok_or(EvalOutcome::OutOfBounds)?;
+        let tag_width =
+            NonZeroU8::new(bounded(u8::try_from(width))?).ok_or(EvalOutcome::OutOfBounds)?;
         while let Some((data, owner)) = pending.pop() {
             for reloc in view.data_relocs_of(data) {
-                let target = self.queue_data(view, RefId(reloc.target), data_bufs, &mut pending, alloc)?;
-                let offset = pointer_offset(u128::from_ne_bytes(i128::from(reloc.addend).to_ne_bytes()), width)?;
+                let target =
+                    self.queue_data(view, RefId(reloc.target), data_bufs, &mut pending, alloc)?;
+                let offset = pointer_offset(
+                    u128::from_ne_bytes(i128::from(reloc.addend).to_ne_bytes()),
+                    width,
+                )?;
                 let address = self.ptr_addr(target, offset).to_le_bytes();
                 let start = crate::index(reloc.offset);
                 let range = start..start.checked_add(ptr_len).ok_or(EvalOutcome::OutOfBounds)?;
-                let buf = self.bufs.as_mut_slice().get_mut(crate::index(owner)).ok_or(EvalOutcome::OutOfBounds)?;
-                if buf.provenance.as_slice().get(range.clone()).ok_or(EvalOutcome::OutOfBounds)?.iter().any(Option::is_some) {
+                let buf = self
+                    .bufs
+                    .as_mut_slice()
+                    .get_mut(crate::index(owner))
+                    .ok_or(EvalOutcome::OutOfBounds)?;
+                if buf
+                    .provenance
+                    .as_slice()
+                    .get(range.clone())
+                    .ok_or(EvalOutcome::OutOfBounds)?
+                    .iter()
+                    .any(Option::is_some)
+                {
                     return Err(EvalOutcome::EvalFailed("overlapping pointer relocations"));
                 }
-                buf.bytes.as_mut_slice().get_mut(range.clone()).ok_or(EvalOutcome::OutOfBounds)?
+                buf.bytes
+                    .as_mut_slice()
+                    .get_mut(range.clone())
+                    .ok_or(EvalOutcome::OutOfBounds)?
                     .copy_from_slice(address.get(..ptr_len).ok_or(EvalOutcome::OutOfBounds)?);
-                let tags = buf.provenance.as_mut_slice().get_mut(range).ok_or(EvalOutcome::OutOfBounds)?;
+                let tags =
+                    buf.provenance.as_mut_slice().get_mut(range).ok_or(EvalOutcome::OutOfBounds)?;
                 for (byte, tag) in tags.iter_mut().enumerate() {
-                    *tag = Some(PointerByte { alloc: target, offset,
+                    *tag = Some(PointerByte {
+                        alloc: target,
+                        offset,
                         byte: bounded(u8::try_from(byte))?,
                         width: tag_width,
                     });
@@ -754,7 +899,11 @@ impl EvalMem {
     }
 
     fn load(
-        &self, id: u32, range: &Range<usize>, ty: Ty, ptr_bits: u32,
+        &self,
+        id: u32,
+        range: &Range<usize>,
+        ty: Ty,
+        ptr_bits: u32,
     ) -> Result<SimVal, EvalOutcome> {
         let buf = self.bufs.get(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?;
         let data = buf.bytes.as_slice().get(range.clone()).ok_or(EvalOutcome::OutOfBounds)?;
@@ -773,7 +922,8 @@ impl EvalMem {
                 }
             }
             if bits % 8 != 0 {
-                *bytes.get_mut(crate::index(bits / 8)).ok_or(EvalOutcome::OutOfBounds)? &= (1u8 << (bits % 8)) - 1;
+                *bytes.get_mut(crate::index(bits / 8)).ok_or(EvalOutcome::OutOfBounds)? &=
+                    (1u8 << (bits % 8)) - 1;
             }
             return Ok(SimVal::Vec { bytes, init_mask, ty });
         }
@@ -782,17 +932,24 @@ impl EvalMem {
         }
         let raw = read_bits(data, 0, bits)?;
         if ty.is_ptr() {
-            let provenance = buf.provenance.as_slice().get(range.clone()).ok_or(EvalOutcome::OutOfBounds)?;
+            let provenance =
+                buf.provenance.as_slice().get(range.clone()).ok_or(EvalOutcome::OutOfBounds)?;
             if let Some(&Some(first)) = provenance.first() {
                 if provenance.iter().enumerate().all(|(byte, p)| {
-                    p.is_some_and(|tag| usize::from(tag.byte) == byte && u32::from(tag.width.get()) == bits
-                        && tag.alloc == first.alloc && tag.offset == first.offset)
+                    p.is_some_and(|tag| {
+                        usize::from(tag.byte) == byte
+                            && u32::from(tag.width.get()) == bits
+                            && tag.alloc == first.alloc
+                            && tag.offset == first.offset
+                    })
                 }) {
                     return Ok(SimVal::Ptr { alloc: first.alloc, offset: first.offset });
                 }
             }
             if provenance.iter().any(Option::is_some) {
-                return Err(EvalOutcome::EvalFailed("pointer reconstructed from partial provenance"));
+                return Err(EvalOutcome::EvalFailed(
+                    "pointer reconstructed from partial provenance",
+                ));
             }
             return Ok(SimVal::Ptr { alloc: u32::MAX, offset: pointer_offset(raw, bits)? });
         }
@@ -800,9 +957,16 @@ impl EvalMem {
     }
 
     fn check_load(
-        &self, view: View<'_>, id: u32, ty: Ty, attrs: MemAttrsRec, value: SimVal,
+        &self,
+        view: View<'_>,
+        id: u32,
+        ty: Ty,
+        attrs: MemAttrsRec,
+        value: SimVal,
     ) -> Result<(), EvalOutcome> {
-        if attrs.bits & MemAttrsRec::INVARIANT != 0 && !self.bufs.get(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?.readonly {
+        if attrs.bits & MemAttrsRec::INVARIANT != 0
+            && !self.bufs.get(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?.readonly
+        {
             return Err(EvalOutcome::EvalFailed("invariance of mutable memory is unchecked"));
         }
         let ptr_bits = view.head.ptr_bits;
@@ -810,7 +974,8 @@ impl EvalMem {
             if !ty.is_scalar() || !ty.is_int() {
                 return Err(EvalOutcome::EvalFailed("range on a non-integer load"));
             }
-            let rec = view.range(attrs.range).ok_or(EvalOutcome::EvalFailed("missing load range"))?;
+            let rec =
+                view.range(attrs.range).ok_or(EvalOutcome::EvalFailed("missing load range"))?;
             let mask = width_mask(ty.bits(ptr_bits));
             let span = rec.end.wrapping_sub(rec.start) & mask;
             if scalar(value)?.wrapping_sub(rec.start) & mask > span {
@@ -831,13 +996,18 @@ impl EvalMem {
     }
 
     fn store(
-        &mut self, id: u32, range: &Range<usize>, value: SimVal, bits: u32,
+        &mut self,
+        id: u32,
+        range: &Range<usize>,
+        value: SimVal,
+        bits: u32,
     ) -> Result<(), EvalOutcome> {
         let mut bytes = [0; 32];
         let ptr = match value {
             SimVal::Ptr { alloc, offset } if matches!(bits, 32 | 64) => {
                 write_bits(&mut bytes, 0, bits, u128::from(self.ptr_addr(alloc, offset)))?;
-                let width = NonZeroU8::new(bounded(u8::try_from(bits))?).ok_or(EvalOutcome::OutOfBounds)?;
+                let width =
+                    NonZeroU8::new(bounded(u8::try_from(bits))?).ok_or(EvalOutcome::OutOfBounds)?;
                 (alloc != u32::MAX).then_some((alloc, offset, width))
             }
             SimVal::Vec { bytes: data, init_mask, .. } => {
@@ -853,22 +1023,29 @@ impl EvalMem {
                 None
             }
             SimVal::Poison(kind) => return Err(ub(kind)),
-            SimVal::Ptr { .. } | SimVal::Scalar(_) => return Err(EvalOutcome::EvalFailed("invalid scalar store width")),
+            SimVal::Ptr { .. } | SimVal::Scalar(_) => {
+                return Err(EvalOutcome::EvalFailed("invalid scalar store width"));
+            }
         };
         self.record_writes(range.len())?;
-        let buf = self.bufs.as_mut_slice().get_mut(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?;
-        buf.bytes.as_mut_slice().get_mut(range.clone()).ok_or(EvalOutcome::OutOfBounds)?
+        let buf =
+            self.bufs.as_mut_slice().get_mut(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?;
+        buf.bytes
+            .as_mut_slice()
+            .get_mut(range.clone())
+            .ok_or(EvalOutcome::OutOfBounds)?
             .copy_from_slice(bytes.get(..range.len()).ok_or(EvalOutcome::OutOfBounds)?);
         let state = if value == SimVal::Uninit { ByteState::Uninit } else { ByteState::Init };
-        buf.states.as_mut_slice().get_mut(range.clone()).ok_or(EvalOutcome::OutOfBounds)?.fill(state);
-        let tags = buf.provenance.as_mut_slice().get_mut(range.clone()).ok_or(EvalOutcome::OutOfBounds)?;
+        buf.states
+            .as_mut_slice()
+            .get_mut(range.clone())
+            .ok_or(EvalOutcome::OutOfBounds)?
+            .fill(state);
+        let tags =
+            buf.provenance.as_mut_slice().get_mut(range.clone()).ok_or(EvalOutcome::OutOfBounds)?;
         for (byte, tag) in tags.iter_mut().enumerate() {
             *tag = if let Some((alloc, offset, width)) = ptr {
-                Some(PointerByte {
-                    alloc, offset,
-                    byte: bounded(u8::try_from(byte))?,
-                    width,
-                })
+                Some(PointerByte { alloc, offset, byte: bounded(u8::try_from(byte))?, width })
             } else {
                 None
             };
@@ -877,15 +1054,24 @@ impl EvalMem {
     }
 
     fn record_writes(&mut self, bytes: usize) -> Result<(), EvalOutcome> {
-        self.writes = self.writes.checked_add(crate::size64(bytes))
+        self.writes = self
+            .writes
+            .checked_add(crate::size64(bytes))
             .ok_or(EvalOutcome::EvalFailed("memory write count overflow"))?;
         Ok(())
     }
 
     fn transfer(
-        &mut self, op: Op, dst: u32, to: &Range<usize>, src: u32, from: &Range<usize>,
+        &mut self,
+        op: Op,
+        dst: u32,
+        to: &Range<usize>,
+        src: u32,
+        from: &Range<usize>,
     ) -> Result<(), EvalOutcome> {
-        if to.len() != from.len() { return Err(EvalOutcome::OutOfBounds); }
+        if to.len() != from.len() {
+            return Err(EvalOutcome::OutOfBounds);
+        }
         let len = to.len();
         let overlap = dst == src && overlaps(to, from);
         if op == Op::Memcpy && overlap {
@@ -899,11 +1085,16 @@ impl EvalMem {
             let byte = *source.bytes.get(j).ok_or(EvalOutcome::OutOfBounds)?;
             let state = *source.states.get(j).ok_or(EvalOutcome::OutOfBounds)?;
             let provenance = *source.provenance.get(j).ok_or(EvalOutcome::OutOfBounds)?;
-            let dest = self.bufs.as_mut_slice().get_mut(crate::index(dst)).ok_or(EvalOutcome::OutOfBounds)?;
+            let dest = self
+                .bufs
+                .as_mut_slice()
+                .get_mut(crate::index(dst))
+                .ok_or(EvalOutcome::OutOfBounds)?;
             let j = to.start + i;
             *dest.bytes.as_mut_slice().get_mut(j).ok_or(EvalOutcome::OutOfBounds)? = byte;
             *dest.states.as_mut_slice().get_mut(j).ok_or(EvalOutcome::OutOfBounds)? = state;
-            *dest.provenance.as_mut_slice().get_mut(j).ok_or(EvalOutcome::OutOfBounds)? = provenance;
+            *dest.provenance.as_mut_slice().get_mut(j).ok_or(EvalOutcome::OutOfBounds)? =
+                provenance;
         }
         Ok(())
     }
@@ -914,7 +1105,9 @@ fn initialized(value: SimVal, ptr_bits: u32) -> Result<SimVal, EvalOutcome> {
         SimVal::Uninit => Err(ub(UbKind::Uninitialized)),
         SimVal::Poison(kind) => Err(ub(kind)),
         SimVal::Vec { init_mask, ty, .. }
-            if byte_mask(crate::index(crate::arith::ceil_div_u32(ty.bits(ptr_bits), 8))) & !init_mask != 0 =>
+            if byte_mask(crate::index(crate::arith::ceil_div_u32(ty.bits(ptr_bits), 8)))
+                & !init_mask
+                != 0 =>
         {
             Err(ub(UbKind::Uninitialized))
         }
@@ -936,7 +1129,10 @@ fn freeze(value: SimVal, ty: Ty, ptr_bits: u32) -> Result<SimVal, EvalOutcome> {
             }
             Ok(SimVal::Vec {
                 bytes,
-                init_mask: byte_mask(crate::index(crate::arith::ceil_div_u32(ty.bits(ptr_bits), 8))),
+                init_mask: byte_mask(crate::index(crate::arith::ceil_div_u32(
+                    ty.bits(ptr_bits),
+                    8,
+                ))),
                 ty,
             })
         }
@@ -949,7 +1145,10 @@ fn sim_value(vals: &[SimVal], v: Value) -> Result<SimVal, EvalOutcome> {
 }
 
 fn take_edge(
-    view: View<'_>, target: Target<'_>, vals: &mut [SimVal], scratch: &mut crate::GuardedVec<'_, SimVal>,
+    view: View<'_>,
+    target: Target<'_>,
+    vals: &mut [SimVal],
+    scratch: &mut crate::GuardedVec<SimVal>,
 ) -> Result<Block, EvalOutcome> {
     scratch.clear();
     for arg in target.args.iter() {
@@ -975,50 +1174,55 @@ fn body_key(view: View<'_>) -> BodyKey {
         (values.as_ptr().cast::<u8>(), values.len())
     }
 
-    (view.head.ptr_bits, view.head.sig, view.head.attrs, [
-        column(view.ops),
-        column(view.flags),
-        column(view.tys),
-        column(view.data),
-        column(view.extra),
-        column(view.attrs),
-        column(view.locs),
-        column(view.block_starts),
-        column(view.block_kinds),
-        column(view.compounds),
-        column(view.compound_tys),
-        column(view.sigs),
-        column(view.sig_params),
-        column(view.param_facts),
-        column(view.mem_attrs),
-        column(view.ranges),
-        column(view.refs),
-        column(view.datas),
-        column(view.data_bytes),
-        column(view.data_relocs),
-        column(view.data_positions),
-        column(view.intrinsics),
-        column(view.slots),
-        column(view.asms),
-        column(view.asm_pieces),
-        column(view.asm_operands),
-        column(view.names),
-        column(view.asm_text),
-        column(view.spans),
-        column(view.span_scopes),
-        column(view.span_inlined),
-        column(view.variables),
-        column(view.scope_parents),
-        column(view.inlined),
-        column(view.features),
-    ])
+    (
+        view.head.ptr_bits,
+        view.head.sig,
+        view.head.attrs,
+        [
+            column(view.ops),
+            column(view.flags),
+            column(view.tys),
+            column(view.data),
+            column(view.extra),
+            column(view.attrs),
+            column(view.locs),
+            column(view.block_starts),
+            column(view.block_kinds),
+            column(view.compounds),
+            column(view.compound_tys),
+            column(view.sigs),
+            column(view.sig_params),
+            column(view.param_facts),
+            column(view.mem_attrs),
+            column(view.ranges),
+            column(view.refs),
+            column(view.datas),
+            column(view.data_bytes),
+            column(view.data_relocs),
+            column(view.data_positions),
+            column(view.intrinsics),
+            column(view.slots),
+            column(view.asms),
+            column(view.asm_pieces),
+            column(view.asm_operands),
+            column(view.names),
+            column(view.asm_text),
+            column(view.spans),
+            column(view.span_scopes),
+            column(view.span_inlined),
+            column(view.variables),
+            column(view.scope_parents),
+            column(view.inlined),
+            column(view.features),
+        ],
+    )
 }
 
-struct CallFrame<'v, 'a> {
+struct CallFrame<'v> {
     view: View<'v>,
-    vals: crate::GuardedVec<'a, SimVal>,
-    second: crate::GuardedVec<'a, Option<SimVal>>,
-    uses: crate::GuardedVec<'a, u8>,
+    vals: crate::GuardedVec<SimVal>,
+    second: crate::GuardedVec<Option<SimVal>>,
+    uses: crate::GuardedVec<u8>,
     first_slot: usize,
     block: Block,
     next: usize,
@@ -1054,36 +1258,52 @@ pub fn supports_body(view: View<'_>) -> bool {
     let ptr_bits = view.head.ptr_bits;
     let signature = |id| {
         let sig = view.sig(id);
-        sig.rets.len() <= 2 && sig.params.iter().chain(sig.rets).all(|p| {
-            p.kind != crate::func::ParamKind::Byval.to_byte() && supported_value(Ty(p.ty), ptr_bits)
-        })
+        sig.rets.len() <= 2
+            && sig.params.iter().chain(sig.rets).all(|p| {
+                p.kind != crate::func::ParamKind::Byval.to_byte()
+                    && supported_value(Ty(p.ty), ptr_bits)
+            })
     };
-    signature(SigId(view.head.sig)) && (0..view.len()).all(|i| {
-        let op = view.op(i);
-        if !supports_op(op) || view.flags(i).contains(Flags::VOLATILE)
-            || unmodelled_float_flags(op, view.flags(i))
-        {
-            return false;
-        }
-        if op == Op::Load && view.mem_attrs(i).is_some_and(|a| a.bits & MemAttrsRec::INVARIANT != 0) {
-            return false;
-        }
-        if matches!(op, Op::Call | Op::TailCall) {
-            let mut operands = view.operands(i);
-            let _ = operands.reference();
-            // Verified variadic calls can supply extra arguments, but frame entry
-            // binds exactly one argument per declared parameter.
-            let id = operands.sig();
-            return operands.values().len() == view.sig(id).params.len() && signature(id);
-        }
-        let Ok(index) = u32::try_from(i) else { return false };
-        let ty = view.ty(Value(index));
-        if matches!(op, Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-        | Op::UmulOverflow | Op::SmulOverflow) {
-            return view.members(ty).iter().all(|&member| supported_value(Ty(member), ptr_bits));
-        }
-        ty.is_none() || supported_value(ty, ptr_bits)
-    })
+    signature(SigId(view.head.sig))
+        && (0..view.len()).all(|i| {
+            let op = view.op(i);
+            if !supports_op(op)
+                || view.flags(i).contains(Flags::VOLATILE)
+                || unmodelled_float_flags(op, view.flags(i))
+            {
+                return false;
+            }
+            if op == Op::Load
+                && view.mem_attrs(i).is_some_and(|a| a.bits & MemAttrsRec::INVARIANT != 0)
+            {
+                return false;
+            }
+            if matches!(op, Op::Call | Op::TailCall) {
+                let mut operands = view.operands(i);
+                let _ = operands.reference();
+                // Verified variadic calls can supply extra arguments, but frame entry
+                // binds exactly one argument per declared parameter.
+                let id = operands.sig();
+                return operands.values().len() == view.sig(id).params.len() && signature(id);
+            }
+            let Ok(index) = u32::try_from(i) else { return false };
+            let ty = view.ty(Value(index));
+            if matches!(
+                op,
+                Op::UaddOverflow
+                    | Op::SaddOverflow
+                    | Op::UsubOverflow
+                    | Op::SsubOverflow
+                    | Op::UmulOverflow
+                    | Op::SmulOverflow
+            ) {
+                return view
+                    .members(ty)
+                    .iter()
+                    .all(|&member| supported_value(Ty(member), ptr_bits));
+            }
+            ty.is_none() || supported_value(ty, ptr_bits)
+        })
 }
 
 fn unmodelled_float_flags(op: Op, flags: Flags) -> bool {
@@ -1095,47 +1315,194 @@ fn unmodelled_float_flags(op: Op, flags: Flags) -> bool {
 /// every direct call to a signature-compatible body in the same closed program.
 fn supports_op(op: Op) -> bool {
     match op {
-        Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null | Op::Uninit
-        | Op::Freeze | Op::Assume | Op::SlotAddr | Op::SlotLive | Op::SlotDead | Op::PtrAdd | Op::Load
-        | Op::Store | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext | Op::Fptrunc | Op::FptoUi | Op::FptoSi
-        | Op::UitoFp | Op::SitoFp | Op::Bitcast | Op::Icmp | Op::Fcmp | Op::Select | Op::Splat | Op::Insert
-        | Op::Extract | Op::Shuffle | Op::Swizzle | Op::Bitmask | Op::Call | Op::Project | Op::Return | Op::Trap
-        | Op::Unreachable | Op::Param | Op::TailCall | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow
-        | Op::SsubOverflow | Op::UmulOverflow | Op::SmulOverflow | Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor
-        | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma | Op::Add | Op::Sub | Op::Mul | Op::Udiv
-        | Op::Sdiv | Op::Urem | Op::Srem | Op::And | Op::Or | Op::Xor | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl
-        | Op::Rotr | Op::Umin | Op::Umax | Op::Smin | Op::Smax | Op::Umulhi | Op::Smulhi | Op::UaddSat
-        | Op::UsubSat | Op::SaddSat | Op::SsubSat | Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem
-        | Op::FminNum | Op::FmaxNum | Op::Fminimum | Op::Fmaximum | Op::Fcopysign | Op::Neg | Op::Not | Op::Clz
-        | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev
-        | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin
-        | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin
-        | Op::ReduceFmax | Op::Jump | Op::Br | Op::Switch => true,
+        Op::Iconst
+        | Op::IconstWide
+        | Op::Fconst
+        | Op::FconstWide
+        | Op::Vconst
+        | Op::Null
+        | Op::Uninit
+        | Op::Freeze
+        | Op::Assume
+        | Op::SlotAddr
+        | Op::SlotLive
+        | Op::SlotDead
+        | Op::PtrAdd
+        | Op::Load
+        | Op::Store
+        | Op::Zext
+        | Op::Sext
+        | Op::Trunc
+        | Op::Fpext
+        | Op::Fptrunc
+        | Op::FptoUi
+        | Op::FptoSi
+        | Op::UitoFp
+        | Op::SitoFp
+        | Op::Bitcast
+        | Op::Icmp
+        | Op::Fcmp
+        | Op::Select
+        | Op::Splat
+        | Op::Insert
+        | Op::Extract
+        | Op::Shuffle
+        | Op::Swizzle
+        | Op::Bitmask
+        | Op::Call
+        | Op::Project
+        | Op::Return
+        | Op::Trap
+        | Op::Unreachable
+        | Op::Param
+        | Op::TailCall
+        | Op::UaddOverflow
+        | Op::SaddOverflow
+        | Op::UsubOverflow
+        | Op::SsubOverflow
+        | Op::UmulOverflow
+        | Op::SmulOverflow
+        | Op::Fneg
+        | Op::Fabs
+        | Op::Sqrt
+        | Op::Floor
+        | Op::Ceil
+        | Op::Ftrunc
+        | Op::Nearest
+        | Op::Fround
+        | Op::Fma
+        | Op::Add
+        | Op::Sub
+        | Op::Mul
+        | Op::Udiv
+        | Op::Sdiv
+        | Op::Urem
+        | Op::Srem
+        | Op::And
+        | Op::Or
+        | Op::Xor
+        | Op::Shl
+        | Op::Lshr
+        | Op::Ashr
+        | Op::Rotl
+        | Op::Rotr
+        | Op::Umin
+        | Op::Umax
+        | Op::Smin
+        | Op::Smax
+        | Op::Umulhi
+        | Op::Smulhi
+        | Op::UaddSat
+        | Op::UsubSat
+        | Op::SaddSat
+        | Op::SsubSat
+        | Op::Fadd
+        | Op::Fsub
+        | Op::Fmul
+        | Op::Fdiv
+        | Op::Frem
+        | Op::FminNum
+        | Op::FmaxNum
+        | Op::Fminimum
+        | Op::Fmaximum
+        | Op::Fcopysign
+        | Op::Neg
+        | Op::Not
+        | Op::Clz
+        | Op::Ctz
+        | Op::Popcnt
+        | Op::Bswap
+        | Op::Bitrev
+        | Op::ReduceAdd
+        | Op::ReduceMul
+        | Op::ReduceAnd
+        | Op::ReduceOr
+        | Op::ReduceXor
+        | Op::ReduceUmin
+        | Op::ReduceUmax
+        | Op::ReduceSmin
+        | Op::ReduceSmax
+        | Op::ReduceFadd
+        | Op::ReduceFmul
+        | Op::ReduceFmin
+        | Op::ReduceFmax
+        | Op::Jump
+        | Op::Br
+        | Op::Switch => true,
         // Fmuladd is refused when fused and separate rounding would disagree.
-        Op::Fmuladd | Op::DataAddr | Op::PtrAddr | Op::Memcmp | Op::Memcpy | Op::Memmove | Op::Memset
-        | Op::Expose | Op::FromExposed | Op::PtrWithAddr | Op::FuncAddr | Op::TlsAddr | Op::AtomicLoad
-        | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::MaskedLoad | Op::MaskedStore
-        | Op::Gather | Op::Scatter | Op::CallIndirect | Op::TargetIntrinsic | Op::Asm | Op::FrameAddress
-        | Op::ReturnAddress | Op::StackPointer | Op::Resume | Op::Invoke | Op::InvokeIndirect
-        | Op::TailCallIndirect | Op::AsmBr | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast | Op::GpuBarrier
-        | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv | Op::TexSample | Op::RayQuery
-        | Op::DynAlloca | Op::StackSave | Op::StackRestore => false,
+        Op::Fmuladd
+        | Op::DataAddr
+        | Op::PtrAddr
+        | Op::Memcmp
+        | Op::Memcpy
+        | Op::Memmove
+        | Op::Memset
+        | Op::Expose
+        | Op::FromExposed
+        | Op::PtrWithAddr
+        | Op::FuncAddr
+        | Op::TlsAddr
+        | Op::AtomicLoad
+        | Op::AtomicStore
+        | Op::AtomicRmw
+        | Op::Cmpxchg
+        | Op::Fence
+        | Op::MaskedLoad
+        | Op::MaskedStore
+        | Op::Gather
+        | Op::Scatter
+        | Op::CallIndirect
+        | Op::TargetIntrinsic
+        | Op::Asm
+        | Op::FrameAddress
+        | Op::ReturnAddress
+        | Op::StackPointer
+        | Op::Resume
+        | Op::Invoke
+        | Op::InvokeIndirect
+        | Op::TailCallIndirect
+        | Op::AsmBr
+        | Op::Suspend
+        | Op::Cancelled
+        | Op::AddrSpaceCast
+        | Op::GpuBarrier
+        | Op::SubgroupOp
+        | Op::GpuBuiltin
+        | Op::GpuDiscard
+        | Op::GpuDeriv
+        | Op::TexSample
+        | Op::RayQuery
+        | Op::DynAlloca
+        | Op::StackSave
+        | Op::StackRestore => false,
     }
 }
 
 impl<'m, C: CalleeProvider> Interpreter<'m, C> {
-    fn volatile_access(&mut self, op: Op, id: u32, range: &Range<usize>) -> Result<(), EvalOutcome> {
+    fn volatile_access(
+        &mut self,
+        op: Op,
+        id: u32,
+        range: &Range<usize>,
+    ) -> Result<(), EvalOutcome> {
         self.volatile.update(&[op.to_byte()]);
         self.volatile.update(&id.to_le_bytes());
         self.volatile.update(&crate::size64(range.start).to_le_bytes());
         self.volatile.update(&crate::size64(range.len()).to_le_bytes());
-        self.mem.bufs.get(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?.hash_bytes(&mut self.volatile, range);
+        self.mem
+            .bufs
+            .get(crate::index(id))
+            .ok_or(EvalOutcome::OutOfBounds)?
+            .hash_bytes(&mut self.volatile, range);
         Ok(())
     }
 
     fn enter<'v, 'a>(
-        &mut self, verified: crate::Verified<'v>, args: &[SimVal], alloc: Alloc<'a>,
-    ) -> Result<CallFrame<'v, 'a>, EvalOutcome> {
+        &mut self,
+        verified: crate::Verified<'v>,
+        args: &[SimVal],
+        alloc: alloc::alloc::Global,
+    ) -> Result<CallFrame<'v>, EvalOutcome> {
         let view = verified.view();
         let ptr_bits = view.head.ptr_bits;
         self.mem.check_layout(ptr_bits)?;
@@ -1147,25 +1514,59 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 }
             }
         }
-        let mut vals = guard_vec({
-            let Ok(values) = blaze_own::cap::try_from_elem(SimVal::Uninit, view.len()) else {
-                return Err(EvalOutcome::EvalFailed("frame allocation failed"));
-            };
-            values
-        }, alloc);
+        let mut vals = guard_vec(
+            {
+                let Ok(values) = ({
+                    let item = SimVal::Uninit;
+                    let len = view.len();
+                    let mut out = alloc::vec::Vec::new();
+                    out.try_reserve(len).map(|()| {
+                        out.resize(len, item);
+                        out
+                    })
+                }) else {
+                    return Err(EvalOutcome::EvalFailed("frame allocation failed"));
+                };
+                values
+            },
+            alloc,
+        );
         let second = guard_vec(Vec::<Option<SimVal>>::new(), alloc);
         // Mark freeze and ordinary uses separately so each load checks its users in O(1).
-        let mut uses = guard_vec({
-            let Ok(values) = blaze_own::cap::try_from_elem(0u8, view.len()) else {
-                return Err(EvalOutcome::EvalFailed("frame allocation failed"));
-            };
-            values
-        }, alloc);
+        let mut uses = guard_vec(
+            {
+                let Ok(values) = ({
+                    let item = 0u8;
+                    let len = view.len();
+                    let mut out = alloc::vec::Vec::new();
+                    out.try_reserve(len).map(|()| {
+                        out.resize(len, item);
+                        out
+                    })
+                }) else {
+                    return Err(EvalOutcome::EvalFailed("frame allocation failed"));
+                };
+                values
+            },
+            alloc,
+        );
         // Frame slots form a contiguous allocation range before any heap or static allocations.
         let first_slot = self.mem.bufs.len();
         for slot in view.slots {
-            let id = self.mem.allocate(crate::index(slot.size), ByteState::Uninit, false, slot.align, ptr_bits, alloc)?;
-            self.mem.bufs.as_mut_slice().get_mut(crate::index(id.0)).ok_or(EvalOutcome::OutOfBounds)?.is_stack_slot = true;
+            let id = self.mem.allocate(
+                crate::index(slot.size),
+                ByteState::Uninit,
+                false,
+                slot.align,
+                ptr_bits,
+                alloc,
+            )?;
+            self.mem
+                .bufs
+                .as_mut_slice()
+                .get_mut(crate::index(id.0))
+                .ok_or(EvalOutcome::OutOfBounds)?
+                .is_stack_slot = true;
         }
         for inst in 0..view.len() {
             let mut valid_uses = true;
@@ -1176,7 +1577,8 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 } else {
                     valid_uses = false;
                 }
-            }).ok_or(EvalOutcome::EvalFailed("invalid SSA operands"))?;
+            })
+            .ok_or(EvalOutcome::EvalFailed("invalid SSA operands"))?;
             if !valid_uses {
                 return Err(EvalOutcome::EvalFailed("missing SSA use"));
             }
@@ -1188,9 +1590,13 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         for (p, &arg) in params.zip(args) {
             let ty = view.ty(Value(bounded(u32::try_from(p))?));
             *vals.as_mut_slice().get_mut(p).ok_or(EvalOutcome::OutOfBounds)? = match arg {
-                SimVal::Ptr { alloc, offset } if ty.is_scalar() && ty.is_ptr() => {
-                    SimVal::Ptr { alloc, offset: pointer_offset(u128::from_ne_bytes(i128::from(offset).to_ne_bytes()), ptr_bits)? }
-                }
+                SimVal::Ptr { alloc, offset } if ty.is_scalar() && ty.is_ptr() => SimVal::Ptr {
+                    alloc,
+                    offset: pointer_offset(
+                        u128::from_ne_bytes(i128::from(offset).to_ne_bytes()),
+                        ptr_bits,
+                    )?,
+                },
                 SimVal::Scalar(raw) if ty.is_scalar() && !ty.is_ptr() => {
                     SimVal::Scalar(raw & width_mask(ty.bits(ptr_bits)))
                 }
@@ -1200,7 +1606,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                     let len = crate::index(crate::arith::ceil_div_u32(bits, 8));
                     bytes.get_mut(len..).ok_or(EvalOutcome::OutOfBounds)?.fill(0);
                     if bits % 8 != 0 {
-                        *bytes.get_mut(crate::index(bits / 8)).ok_or(EvalOutcome::OutOfBounds)? &= (1u8 << (bits % 8)) - 1;
+                        *bytes
+                            .get_mut(crate::index(bits / 8))
+                            .ok_or(EvalOutcome::OutOfBounds)? &= (1u8 << (bits % 8)) - 1;
                     }
                     SimVal::Vec { bytes, init_mask: init_mask & byte_mask(len), ty }
                 }
@@ -1211,12 +1619,21 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
             };
         }
         Ok(CallFrame {
-            view, vals, second, uses, first_slot, block: Block(0), next: view.params(Block(0)).end,
+            view,
+            vals,
+            second,
+            uses,
+            first_slot,
+            block: Block(0),
+            next: view.params(Block(0)).end,
         })
     }
 
     fn run<'v>(
-        &mut self, entry: crate::Verified<'v>, args: &[SimVal], alloc: Alloc<'_>,
+        &mut self,
+        entry: crate::Verified<'v>,
+        args: &[SimVal],
+        alloc: alloc::alloc::Global,
     ) -> Result<Returns, EvalOutcome>
     where
         'm: 'v,
@@ -1254,20 +1671,37 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 let width = ty.lane().bits(ptr_bits);
                 let mut vector = ty.is_vector();
                 let attrs = view.mem_attrs(inst).copied().unwrap_or_default();
-                if op != Op::Load && (attrs.range != 0 || attrs.bits != 0 || attrs.pointee_align != 0) {
+                if op != Op::Load
+                    && (attrs.range != 0 || attrs.bits != 0 || attrs.pointee_align != 0)
+                {
                     return Err(EvalOutcome::EvalFailed("load promise on another operation"));
                 }
                 let result = match op {
-                    Op::Iconst => SimVal::Scalar(arith::iconst_value(*view.data.get(inst).ok_or(EvalOutcome::OutOfBounds)?, width)),
-                    Op::Fconst => SimVal::Scalar(u128::from(*view.data.get(inst).ok_or(EvalOutcome::OutOfBounds)?) & width_mask(width)),
-                    Op::IconstWide | Op::FconstWide => SimVal::Scalar(arith::wide_value(o.constant(), width)),
+                    Op::Iconst => SimVal::Scalar(arith::iconst_value(
+                        *view.data.get(inst).ok_or(EvalOutcome::OutOfBounds)?,
+                        width,
+                    )),
+                    Op::Fconst => SimVal::Scalar(
+                        u128::from(*view.data.get(inst).ok_or(EvalOutcome::OutOfBounds)?)
+                            & width_mask(width),
+                    ),
+                    Op::IconstWide | Op::FconstWide => {
+                        SimVal::Scalar(arith::wide_value(o.constant(), width))
+                    }
                     Op::Vconst => {
                         vector_shape(ty, ptr_bits)?;
                         let mut bytes = [0; 32];
                         for (dst, word) in bytes.chunks_exact_mut(4).zip(o.constant()) {
                             dst.copy_from_slice(&word.to_le_bytes());
                         }
-                        SimVal::Vec { bytes, init_mask: byte_mask(crate::index(crate::arith::ceil_div_u32(ty.bits(ptr_bits), 8))), ty }
+                        SimVal::Vec {
+                            bytes,
+                            init_mask: byte_mask(crate::index(crate::arith::ceil_div_u32(
+                                ty.bits(ptr_bits),
+                                8,
+                            ))),
+                            ty,
+                        }
                     }
                     Op::Null => SimVal::Ptr { alloc: u32::MAX, offset: 0 },
                     Op::Uninit => SimVal::Uninit,
@@ -1279,16 +1713,31 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         SimVal::Uninit
                     }
                     Op::DataAddr => {
-                        let id = self.mem.materialize_data(view, o.reference(), self.data_bufs, alloc)?;
+                        let id = self.mem.materialize_data(
+                            view,
+                            o.reference(),
+                            self.data_bufs,
+                            alloc,
+                        )?;
                         SimVal::Ptr { alloc: id, offset: 0 }
                     }
-                    Op::SlotAddr => SimVal::Ptr { alloc: bounded(u32::try_from(
-                        first_slot.checked_add(o.slot().index()).ok_or(EvalOutcome::OutOfBounds)?
-                    ))?, offset: 0 },
+                    Op::SlotAddr => SimVal::Ptr {
+                        alloc: bounded(u32::try_from(
+                            first_slot
+                                .checked_add(o.slot().index())
+                                .ok_or(EvalOutcome::OutOfBounds)?,
+                        ))?,
+                        offset: 0,
+                    },
                     Op::SlotLive | Op::SlotDead => {
                         let slot = o.slot().index();
                         let index = first_slot.checked_add(slot).ok_or(EvalOutcome::OutOfBounds)?;
-                        let buf = self.mem.bufs.as_mut_slice().get_mut(index).ok_or(EvalOutcome::OutOfBounds)?;
+                        let buf = self
+                            .mem
+                            .bufs
+                            .as_mut_slice()
+                            .get_mut(index)
+                            .ok_or(EvalOutcome::OutOfBounds)?;
                         buf.alive = op == Op::SlotLive;
                         buf.bytes.as_mut_slice().fill(0);
                         buf.states.as_mut_slice().fill(ByteState::Uninit);
@@ -1299,7 +1748,8 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         let (id, offset) = pointer(sim_value(vals.as_slice(), o.value())?)?;
                         let delta = o.value();
                         let delta_width = view.ty(delta).bits(ptr_bits);
-                        let delta = sign_extend(scalar(sim_value(vals.as_slice(), delta)?)?, delta_width);
+                        let delta =
+                            sign_extend(scalar(sim_value(vals.as_slice(), delta)?)?, delta_width);
                         let next = self.mem.ptr_offset(id, offset, delta, ptr_bits, flags)?;
                         if flags.contains(Flags::NUW) {
                             let mask = width_mask(ptr_bits);
@@ -1313,7 +1763,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                     }
                     Op::PtrAddr => {
                         let (id, offset) = pointer(sim_value(vals.as_slice(), o.value())?)?;
-                        SimVal::Scalar(u128::from(self.mem.ptr_addr(id, offset)) & width_mask(ptr_bits))
+                        SimVal::Scalar(
+                            u128::from(self.mem.ptr_addr(id, offset)) & width_mask(ptr_bits),
+                        )
                     }
                     Op::Load | Op::Store => {
                         let value = (op == Op::Store).then(|| o.value());
@@ -1327,8 +1779,20 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             return Err(EvalOutcome::EvalFailed("unsupported memory width"));
                         }
                         let (id, off) = pointer(sim_value(vals.as_slice(), o.value())?)?;
-                        let off = self.mem.ptr_offset(id, off, i128::from(o.offset()), ptr_bits, flags)?;
-                        let range = self.mem.range(id, off, crate::index(crate::arith::ceil_div_u32(bits, 8)), attrs.align, value.is_some())?;
+                        let off = self.mem.ptr_offset(
+                            id,
+                            off,
+                            i128::from(o.offset()),
+                            ptr_bits,
+                            flags,
+                        )?;
+                        let range = self.mem.range(
+                            id,
+                            off,
+                            crate::index(crate::arith::ceil_div_u32(bits, 8)),
+                            attrs.align,
+                            value.is_some(),
+                        )?;
                         if let Some(v) = value {
                             self.mem.store(id, &range, sim_value(vals.as_slice(), v)?, bits)?;
                             if flags.contains(Flags::VOLATILE) {
@@ -1342,7 +1806,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             }
                             // A freeze can fix unspecified bytes, but it cannot discharge
                             // a no-undef promise made by the load itself.
-                            if *uses.get(inst).ok_or(EvalOutcome::OutOfBounds)? != 1 || attrs.bits & MemAttrsRec::NOUNDEF != 0 {
+                            if *uses.get(inst).ok_or(EvalOutcome::OutOfBounds)? != 1
+                                || attrs.bits & MemAttrsRec::NOUNDEF != 0
+                            {
                                 initialized(value, ptr_bits)?;
                             }
                             self.mem.check_load(view, id, ty, attrs, value)?;
@@ -1352,20 +1818,50 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                     Op::Memcmp => {
                         let (dst, dst_off) = pointer(sim_value(vals.as_slice(), o.value())?)?;
                         let (src, src_off) = pointer(sim_value(vals.as_slice(), o.value())?)?;
-                        let len = bounded(usize::try_from(scalar(sim_value(vals.as_slice(), o.value())?)?))?;
-                        let to = self.mem.bulk_range(dst, dst_off, len, attrs.align, false, ptr_bits)?;
-                        let from = self.mem.bulk_range(src, src_off, len, attrs.src_align, false, ptr_bits)?;
+                        let len = bounded(usize::try_from(scalar(sim_value(
+                            vals.as_slice(),
+                            o.value(),
+                        )?)?))?;
+                        let to =
+                            self.mem.bulk_range(dst, dst_off, len, attrs.align, false, ptr_bits)?;
+                        let from = self.mem.bulk_range(
+                            src,
+                            src_off,
+                            len,
+                            attrs.src_align,
+                            false,
+                            ptr_bits,
+                        )?;
                         if len == 0 {
                             SimVal::Scalar(0)
                         } else {
-                            let dst = self.mem.bufs.get(crate::index(dst)).ok_or(EvalOutcome::OutOfBounds)?;
-                            let src = self.mem.bufs.get(crate::index(src)).ok_or(EvalOutcome::OutOfBounds)?;
+                            let dst = self
+                                .mem
+                                .bufs
+                                .get(crate::index(dst))
+                                .ok_or(EvalOutcome::OutOfBounds)?;
+                            let src = self
+                                .mem
+                                .bufs
+                                .get(crate::index(src))
+                                .ok_or(EvalOutcome::OutOfBounds)?;
                             check_byte_states([
-                                dst.states.as_slice().get(to.clone()).ok_or(EvalOutcome::OutOfBounds)?,
-                                src.states.as_slice().get(from.clone()).ok_or(EvalOutcome::OutOfBounds)?,
+                                dst.states
+                                    .as_slice()
+                                    .get(to.clone())
+                                    .ok_or(EvalOutcome::OutOfBounds)?,
+                                src.states
+                                    .as_slice()
+                                    .get(from.clone())
+                                    .ok_or(EvalOutcome::OutOfBounds)?,
                             ])?;
-                            let order = dst.bytes.as_slice().get(to).ok_or(EvalOutcome::OutOfBounds)?
-                                .cmp(src.bytes.as_slice().get(from).ok_or(EvalOutcome::OutOfBounds)?);
+                            let order =
+                                dst.bytes.as_slice().get(to).ok_or(EvalOutcome::OutOfBounds)?.cmp(
+                                    src.bytes
+                                        .as_slice()
+                                        .get(from)
+                                        .ok_or(EvalOutcome::OutOfBounds)?,
+                                );
                             SimVal::Scalar(match order {
                                 core::cmp::Ordering::Less => u128::from(u32::MAX),
                                 core::cmp::Ordering::Equal => 0,
@@ -1376,20 +1872,47 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                     Op::Memcpy | Op::Memmove | Op::Memset => {
                         let (dst, off) = pointer(sim_value(vals.as_slice(), o.value())?)?;
                         let source = sim_value(vals.as_slice(), o.value())?;
-                        let len = bounded(usize::try_from(scalar(sim_value(vals.as_slice(), o.value())?)?))?;
+                        let len = bounded(usize::try_from(scalar(sim_value(
+                            vals.as_slice(),
+                            o.value(),
+                        )?)?))?;
                         let to = self.mem.bulk_range(dst, off, len, attrs.align, true, ptr_bits)?;
                         if op == Op::Memset {
                             let [byte, ..] = scalar(source)?.to_le_bytes();
                             if len != 0 {
                                 self.mem.record_writes(len)?;
-                                let buf = self.mem.bufs.as_mut_slice().get_mut(crate::index(dst)).ok_or(EvalOutcome::OutOfBounds)?;
-                                buf.bytes.as_mut_slice().get_mut(to.clone()).ok_or(EvalOutcome::OutOfBounds)?.fill(byte);
-                                buf.states.as_mut_slice().get_mut(to.clone()).ok_or(EvalOutcome::OutOfBounds)?.fill(ByteState::Init);
-                                buf.provenance.as_mut_slice().get_mut(to.clone()).ok_or(EvalOutcome::OutOfBounds)?.fill(None);
+                                let buf = self
+                                    .mem
+                                    .bufs
+                                    .as_mut_slice()
+                                    .get_mut(crate::index(dst))
+                                    .ok_or(EvalOutcome::OutOfBounds)?;
+                                buf.bytes
+                                    .as_mut_slice()
+                                    .get_mut(to.clone())
+                                    .ok_or(EvalOutcome::OutOfBounds)?
+                                    .fill(byte);
+                                buf.states
+                                    .as_mut_slice()
+                                    .get_mut(to.clone())
+                                    .ok_or(EvalOutcome::OutOfBounds)?
+                                    .fill(ByteState::Init);
+                                buf.provenance
+                                    .as_mut_slice()
+                                    .get_mut(to.clone())
+                                    .ok_or(EvalOutcome::OutOfBounds)?
+                                    .fill(None);
                             }
                         } else {
                             let (src, off) = pointer(source)?;
-                            let from = self.mem.bulk_range(src, off, len, attrs.src_align, false, ptr_bits)?;
+                            let from = self.mem.bulk_range(
+                                src,
+                                off,
+                                len,
+                                attrs.src_align,
+                                false,
+                                ptr_bits,
+                            )?;
                             if len != 0 && flags.contains(Flags::VOLATILE) {
                                 self.volatile_access(Op::Load, src, &from)?;
                             }
@@ -1400,18 +1923,50 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         }
                         SimVal::Uninit
                     }
-                    Op::Add | Op::Sub | Op::Mul | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::And | Op::Or
-                    | Op::Xor | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr | Op::Umin | Op::Umax
-                    | Op::Smin | Op::Smax | Op::Umulhi | Op::Smulhi | Op::UaddSat | Op::UsubSat | Op::SaddSat
+                    Op::Add
+                    | Op::Sub
+                    | Op::Mul
+                    | Op::Udiv
+                    | Op::Sdiv
+                    | Op::Urem
+                    | Op::Srem
+                    | Op::And
+                    | Op::Or
+                    | Op::Xor
+                    | Op::Shl
+                    | Op::Lshr
+                    | Op::Ashr
+                    | Op::Rotl
+                    | Op::Rotr
+                    | Op::Umin
+                    | Op::Umax
+                    | Op::Smin
+                    | Op::Smax
+                    | Op::Umulhi
+                    | Op::Smulhi
+                    | Op::UaddSat
+                    | Op::UsubSat
+                    | Op::SaddSat
                     | Op::SsubSat => {
                         let a = sim_value(vals.as_slice(), o.value())?;
                         let b = sim_value(vals.as_slice(), o.value())?;
                         map_lanes(ty, ptr_bits, |i| {
-                            int_bin(op, flags, lane(a, i, width)?, lane(b, i, width)?, width, self.config.strict_overflow_traps)
-                                .map_err(EvalOutcome::from)
+                            int_bin(
+                                op,
+                                flags,
+                                lane(a, i, width)?,
+                                lane(b, i, width)?,
+                                width,
+                                self.config.strict_overflow_traps,
+                            )
+                            .map_err(EvalOutcome::from)
                         })?
                     }
-                    Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow | Op::UmulOverflow
+                    Op::UaddOverflow
+                    | Op::SaddOverflow
+                    | Op::UsubOverflow
+                    | Op::SsubOverflow
+                    | Op::UmulOverflow
                     | Op::SmulOverflow => {
                         let lhs = o.value();
                         let input = view.ty(lhs);
@@ -1421,8 +1976,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         let b = sim_value(vals.as_slice(), o.value())?;
                         let mut flags = [0; 32];
                         let value = map_lanes(input, ptr_bits, |i| {
-                            let (bits, overflow) = arith::overflow(op, lane(a, i, w)?, lane(b, i, w)?, w)
-                                .ok_or(IntError::InvalidOperation)?;
+                            let (bits, overflow) =
+                                arith::overflow(op, lane(a, i, w)?, lane(b, i, w)?, w)
+                                    .ok_or(IntError::InvalidOperation)?;
                             write_bits(&mut flags, i, 1, u128::from(overflow))?;
                             Ok(bits)
                         })?;
@@ -1432,12 +1988,23 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             };
                             second.resize(view.len(), None);
                         }
-                        let overflow = map_lanes(input.with_elem(Scalar::I1), ptr_bits, |i| read_bits(&flags, i, 1))?;
-                        *second.as_mut_slice().get_mut(inst).ok_or(EvalOutcome::OutOfBounds)? = Some(overflow);
+                        let overflow = map_lanes(input.with_elem(Scalar::I1), ptr_bits, |i| {
+                            read_bits(&flags, i, 1)
+                        })?;
+                        *second.as_mut_slice().get_mut(inst).ok_or(EvalOutcome::OutOfBounds)? =
+                            Some(overflow);
                         value
                     }
-                    Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum
-                    | Op::Fminimum | Op::Fmaximum | Op::Fcopysign => {
+                    Op::Fadd
+                    | Op::Fsub
+                    | Op::Fmul
+                    | Op::Fdiv
+                    | Op::Frem
+                    | Op::FminNum
+                    | Op::FmaxNum
+                    | Op::Fminimum
+                    | Op::Fmaximum
+                    | Op::Fcopysign => {
                         let a = sim_value(vals.as_slice(), o.value())?;
                         let b = sim_value(vals.as_slice(), o.value())?;
                         map_lanes(ty, ptr_bits, |i| {
@@ -1445,11 +2012,18 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                                 .map_err(EvalOutcome::EvalFailed)
                         })?
                     }
-                    Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest
+                    Op::Fneg
+                    | Op::Fabs
+                    | Op::Sqrt
+                    | Op::Floor
+                    | Op::Ceil
+                    | Op::Ftrunc
+                    | Op::Nearest
                     | Op::Fround => {
                         let a = sim_value(vals.as_slice(), o.value())?;
                         map_lanes(ty, ptr_bits, |i| {
-                            float::float_unary(op, ty.lane(), lane(a, i, width)?).map_err(EvalOutcome::EvalFailed)
+                            float::float_unary(op, ty.lane(), lane(a, i, width)?)
+                                .map_err(EvalOutcome::EvalFailed)
                         })?
                     }
                     Op::Fma | Op::Fmuladd => {
@@ -1457,23 +2031,37 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         let b = sim_value(vals.as_slice(), o.value())?;
                         let c = sim_value(vals.as_slice(), o.value())?;
                         map_lanes(ty, ptr_bits, |i| {
-                            float::float_ternary(op, ty.lane(), lane(a, i, width)?, lane(b, i, width)?, lane(c, i, width)?)
-                                .map_err(EvalOutcome::EvalFailed)
+                            float::float_ternary(
+                                op,
+                                ty.lane(),
+                                lane(a, i, width)?,
+                                lane(b, i, width)?,
+                                lane(c, i, width)?,
+                            )
+                            .map_err(EvalOutcome::EvalFailed)
                         })?
                     }
                     Op::Neg | Op::Not | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev => {
                         let a = sim_value(vals.as_slice(), o.value())?;
                         map_lanes(ty, ptr_bits, |i| {
-                            int_unary(op, flags, lane(a, i, width)?, width, self.config.strict_overflow_traps)
-                                .map_err(EvalOutcome::from)
+                            int_unary(
+                                op,
+                                flags,
+                                lane(a, i, width)?,
+                                width,
+                                self.config.strict_overflow_traps,
+                            )
+                            .map_err(EvalOutcome::from)
                         })?
                     }
                     Op::Zext | Op::Sext | Op::Trunc => {
                         let a = o.value();
                         let from = view.ty(a).lane().bits(ptr_bits);
                         map_lanes(ty, ptr_bits, |i| {
-                            let bits = lane(sim_value(vals.as_slice(), a)?, i, from)? & width_mask(from);
-                            arith::convert(op, bits, from, width).ok_or(EvalOutcome::EvalFailed("invalid conversion"))
+                            let bits =
+                                lane(sim_value(vals.as_slice(), a)?, i, from)? & width_mask(from);
+                            arith::convert(op, bits, from, width)
+                                .ok_or(EvalOutcome::EvalFailed("invalid conversion"))
                         })?
                     }
                     Op::Fpext | Op::Fptrunc | Op::FptoUi | Op::FptoSi | Op::UitoFp | Op::SitoFp => {
@@ -1490,9 +2078,11 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                                 }
                                 Ok(value)
                             } else if matches!(op, Op::UitoFp | Op::SitoFp) {
-                                float::int_to_float(op, bits, from_width, ty.lane()).map_err(EvalOutcome::EvalFailed)
+                                float::int_to_float(op, bits, from_width, ty.lane())
+                                    .map_err(EvalOutcome::EvalFailed)
                             } else {
-                                float::float_convert(op, from, ty.lane(), bits).map_err(EvalOutcome::EvalFailed)
+                                float::float_convert(op, from, ty.lane(), bits)
+                                    .map_err(EvalOutcome::EvalFailed)
                             }
                         })?
                     }
@@ -1507,13 +2097,26 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             vector_shape(ty, ptr_bits)?;
                         }
                         match initialized(sim_value(vals.as_slice(), a)?, ptr_bits)? {
-                            SimVal::Vec { bytes, init_mask, .. } if ty.is_vector() => SimVal::Vec { bytes, init_mask, ty },
-                            SimVal::Vec { bytes, .. } => SimVal::Scalar(read_bits(&bytes, 0, width)?),
+                            SimVal::Vec { bytes, init_mask, .. } if ty.is_vector() => {
+                                SimVal::Vec { bytes, init_mask, ty }
+                            }
+                            SimVal::Vec { bytes, .. } => {
+                                SimVal::Scalar(read_bits(&bytes, 0, width)?)
+                            }
                             SimVal::Scalar(bits) if ty.is_vector() => {
                                 let mut bytes = [0; 32];
-                                let len = crate::index(crate::arith::ceil_div_u32(from.bits(ptr_bits), 8));
-                                bytes.get_mut(..len).ok_or(EvalOutcome::OutOfBounds)?
-                                    .copy_from_slice(bits.to_le_bytes().get(..len).ok_or(EvalOutcome::OutOfBounds)?);
+                                let len = crate::index(crate::arith::ceil_div_u32(
+                                    from.bits(ptr_bits),
+                                    8,
+                                ));
+                                bytes
+                                    .get_mut(..len)
+                                    .ok_or(EvalOutcome::OutOfBounds)?
+                                    .copy_from_slice(
+                                        bits.to_le_bytes()
+                                            .get(..len)
+                                            .ok_or(EvalOutcome::OutOfBounds)?,
+                                    );
                                 SimVal::Vec { bytes, init_mask: byte_mask(len), ty }
                             }
                             value @ SimVal::Scalar(_) => value,
@@ -1534,19 +2137,25 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         }
                         map_lanes(ty, ptr_bits, |i| {
                             let bits = |v: Value| match sim_value(vals.as_slice(), v)? {
-                                SimVal::Ptr { alloc, offset } => Ok(u128::from(self.mem.ptr_addr(alloc, offset))),
-                                SimVal::Scalar(_) | SimVal::Vec { .. } | SimVal::Poison(_) | SimVal::Uninit => {
-                                    lane(sim_value(vals.as_slice(), v)?, i, w)
+                                SimVal::Ptr { alloc, offset } => {
+                                    Ok(u128::from(self.mem.ptr_addr(alloc, offset)))
                                 }
+                                SimVal::Scalar(_)
+                                | SimVal::Vec { .. }
+                                | SimVal::Poison(_)
+                                | SimVal::Uninit => lane(sim_value(vals.as_slice(), v)?, i, w),
                             };
                             let x = bits(a)?;
                             let y = bits(b)?;
                             let cond = if let Some(cond) = int {
                                 arith::compare(cond, x & width_mask(w), y & width_mask(w), w)
                             } else if let Some(cond) = float {
-                                float::float_cmp(cond, a_ty.lane(), x, y).map_err(EvalOutcome::EvalFailed)?
+                                float::float_cmp(cond, a_ty.lane(), x, y)
+                                    .map_err(EvalOutcome::EvalFailed)?
                             } else {
-                                return Err(EvalOutcome::EvalFailed("missing comparison predicate"));
+                                return Err(EvalOutcome::EvalFailed(
+                                    "missing comparison predicate",
+                                ));
                             };
                             Ok(u128::from(cond))
                         })?
@@ -1557,8 +2166,14 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         let a = sim_value(vals.as_slice(), o.value())?;
                         let b = sim_value(vals.as_slice(), o.value())?;
                         if view.ty(cond).is_vector() {
-                            map_lanes(ty, ptr_bits, |i| lane(if lane(c, i, 1)? != 0 { a } else { b }, i, width))?
-                        } else if scalar(c)? != 0 { a } else { b }
+                            map_lanes(ty, ptr_bits, |i| {
+                                lane(if lane(c, i, 1)? != 0 { a } else { b }, i, width)
+                            })?
+                        } else if scalar(c)? != 0 {
+                            a
+                        } else {
+                            b
+                        }
                     }
                     Op::Splat => {
                         let a = scalar(sim_value(vals.as_slice(), o.value())?)?;
@@ -1577,11 +2192,15 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                                 return Err(EvalOutcome::EvalFailed("insert requires a vector"));
                             }
                         };
-                        let start = index.checked_mul(crate::index(w)).filter(|&i| i < 256)
+                        let start = index
+                            .checked_mul(crate::index(w))
+                            .filter(|&i| i < 256)
                             .ok_or(EvalOutcome::OutOfBounds)?;
                         // A write to one bit cannot initialize its neighbors.
                         if w == 1 && init_mask & (1 << (start / 8)) == 0 {
-                            return Err(EvalOutcome::EvalFailed("partial initialization of a packed mask"));
+                            return Err(EvalOutcome::EvalFailed(
+                                "partial initialization of a packed mask",
+                            ));
                         }
                         write_bits(&mut bytes, start, w, value)?;
                         init_mask |= byte_mask(crate::index(w) / 8) << (start / 8);
@@ -1591,7 +2210,11 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         let v = o.value();
                         vector_shape(view.ty(v), ptr_bits)?;
                         vector = true;
-                        SimVal::Scalar(lane(sim_value(vals.as_slice(), v)?, crate::index(o.imm()), width)?)
+                        SimVal::Scalar(lane(
+                            sim_value(vals.as_slice(), v)?,
+                            crate::index(o.imm()),
+                            width,
+                        )?)
                     }
                     Op::Shuffle => {
                         let a = o.value();
@@ -1600,8 +2223,11 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         let (lanes, w) = vector_shape(view.ty(a), ptr_bits)?;
                         map_lanes(ty, ptr_bits, |i| {
                             let j = crate::index(*mask.get(i).ok_or(EvalOutcome::OutOfBounds)?);
-                            if j < lanes { lane(sim_value(vals.as_slice(), a)?, j, w) }
-                            else { lane(sim_value(vals.as_slice(), b)?, j - lanes, w) }
+                            if j < lanes {
+                                lane(sim_value(vals.as_slice(), a)?, j, w)
+                            } else {
+                                lane(sim_value(vals.as_slice(), b)?, j - lanes, w)
+                            }
                         })?
                     }
                     Op::Swizzle => {
@@ -1632,9 +2258,19 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         vector = true;
                         SimVal::Scalar(mask)
                     }
-                    Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin
-                    | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul
-                    | Op::ReduceFmin | Op::ReduceFmax => {
+                    Op::ReduceAdd
+                    | Op::ReduceMul
+                    | Op::ReduceAnd
+                    | Op::ReduceOr
+                    | Op::ReduceXor
+                    | Op::ReduceUmin
+                    | Op::ReduceUmax
+                    | Op::ReduceSmin
+                    | Op::ReduceSmax
+                    | Op::ReduceFadd
+                    | Op::ReduceFmul
+                    | Op::ReduceFmin
+                    | Op::ReduceFmax => {
                         let start = if matches!(op, Op::ReduceFadd | Op::ReduceFmul) {
                             Some(scalar(sim_value(vals.as_slice(), o.value())?)?)
                         } else {
@@ -1642,7 +2278,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         };
                         let v = o.value();
                         let (lanes, w) = vector_shape(view.ty(v), ptr_bits)?;
-                        let op = op.reduction_scalar_op().ok_or(EvalOutcome::EvalFailed("invalid reduction"))?;
+                        let op = op
+                            .reduction_scalar_op()
+                            .ok_or(EvalOutcome::EvalFailed("invalid reduction"))?;
                         let (mut sum, first) = match start {
                             Some(value) => (value, 0),
                             None => (lane(sim_value(vals.as_slice(), v)?, 0, w)?, 1),
@@ -1650,19 +2288,30 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         for i in first..lanes {
                             let value = lane(sim_value(vals.as_slice(), v)?, i, w)?;
                             sum = if ty.is_float() {
-                                float::float_bin(op, ty, sum, value).map_err(EvalOutcome::EvalFailed)?
+                                float::float_bin(op, ty, sum, value)
+                                    .map_err(EvalOutcome::EvalFailed)?
                             } else {
-                                int_bin(op, Flags::NONE, sum, value, w, self.config.strict_overflow_traps)?
+                                int_bin(
+                                    op,
+                                    Flags::NONE,
+                                    sum,
+                                    value,
+                                    w,
+                                    self.config.strict_overflow_traps,
+                                )?
                             };
                         }
                         vector = true;
                         SimVal::Scalar(sum)
                     }
                     Op::Call | Op::TailCall => {
-                        if op == Op::Call && callers.len() >= crate::index(self.config.max_call_depth) {
+                        if op == Op::Call
+                            && callers.len() >= crate::index(self.config.max_call_depth)
+                        {
                             return Err(EvalOutcome::OutOfFuel);
                         }
-                        let callee = callees.lookup_callee_from(view, o.reference())
+                        let callee = callees
+                            .lookup_callee_from(view, o.reference())
                             .ok_or(EvalOutcome::EvalFailed("missing direct callee"))?;
                         let key = body_key(callee);
                         let verified = match proofs.get(&key) {
@@ -1687,7 +2336,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         scratch.clear();
                         for arg in o.values().iter() {
                             let Ok(_) = scratch.try_push(sim_value(vals.as_slice(), arg)?) else {
-                                return Err(EvalOutcome::EvalFailed("call argument allocation failed"));
+                                return Err(EvalOutcome::EvalFailed(
+                                    "call argument allocation failed",
+                                ));
                             };
                         }
                         if op == Op::TailCall {
@@ -1695,7 +2346,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             active = self.enter(verified, scratch.as_slice(), alloc)?;
                         } else {
                             let Ok(_) = callers.try_reserve(1) else {
-                                return Err(EvalOutcome::EvalFailed("call stack allocation failed"));
+                                return Err(EvalOutcome::EvalFailed(
+                                    "call stack allocation failed",
+                                ));
                             };
                             active.next = inst + 1;
                             let child = self.enter(verified, scratch.as_slice(), alloc)?;
@@ -1706,12 +2359,17 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                     Op::Project => {
                         let v = o.value();
                         let index = crate::index(o.imm());
-                        let other = second.get(v.index()).copied().flatten()
+                        let other = second
+                            .get(v.index())
+                            .copied()
+                            .flatten()
                             .ok_or(EvalOutcome::EvalFailed("missing compound value"))?;
                         match index {
                             0 => sim_value(vals.as_slice(), v)?,
                             1 => other,
-                            2.. => return Err(EvalOutcome::EvalFailed("compound member out of range")),
+                            2.. => {
+                                return Err(EvalOutcome::EvalFailed("compound member out of range"));
+                            }
                         }
                     }
                     Op::Jump | Op::Br | Op::Switch => {
@@ -1726,7 +2384,10 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             let tag = o.value();
                             let value = scalar(sim_value(vals.as_slice(), tag)?)?;
                             let default = o.target();
-                            o.cases(tag).find_map(|(words, t)| (arith::wide_value(words, 128) == value).then_some(t))
+                            o.cases(tag)
+                                .find_map(|(words, t)| {
+                                    (arith::wide_value(words, 128) == value).then_some(t)
+                                })
                                 .unwrap_or(default)
                         };
                         active.block = take_edge(view, target, vals.as_mut_slice(), &mut scratch)?;
@@ -1749,15 +2410,25 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         // Only ordinary calls suspend, with next set just past the call.
                         let call = caller.next.checked_sub(1).ok_or(EvalOutcome::OutOfBounds)?;
                         let [first, other] = values;
-                        *caller.vals.as_mut_slice().get_mut(call).ok_or(EvalOutcome::OutOfBounds)? = first;
+                        *caller
+                            .vals
+                            .as_mut_slice()
+                            .get_mut(call)
+                            .ok_or(EvalOutcome::OutOfBounds)? = first;
                         if returns.len() == 2 {
                             if caller.second.is_empty() {
                                 let Ok(_) = caller.second.try_reserve(caller.view.len()) else {
-                                    return Err(EvalOutcome::EvalFailed("compound allocation failed"));
+                                    return Err(EvalOutcome::EvalFailed(
+                                        "compound allocation failed",
+                                    ));
                                 };
                                 caller.second.resize(caller.view.len(), None);
                             }
-                            *caller.second.as_mut_slice().get_mut(call).ok_or(EvalOutcome::OutOfBounds)? = Some(other);
+                            *caller
+                                .second
+                                .as_mut_slice()
+                                .get_mut(call)
+                                .ok_or(EvalOutcome::OutOfBounds)? = Some(other);
                         }
                         let result_id = Value(bounded(u32::try_from(call))?);
                         self.vec_ops += u64::from(caller.view.ty(result_id).is_vector());
@@ -1766,13 +2437,44 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                     }
                     Op::Trap => return Err(EvalOutcome::Trapped(o.imm())),
                     Op::Unreachable => return Err(ub(UbKind::Unreachable)),
-                    Op::Param | Op::Expose | Op::FromExposed | Op::PtrWithAddr | Op::FuncAddr | Op::TlsAddr
-                    | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::MaskedLoad
-                    | Op::MaskedStore | Op::Gather | Op::Scatter | Op::CallIndirect | Op::TargetIntrinsic
-                    | Op::Asm | Op::FrameAddress | Op::ReturnAddress | Op::StackPointer | Op::Resume | Op::Invoke
-                    | Op::InvokeIndirect | Op::TailCallIndirect | Op::AsmBr | Op::Suspend | Op::Cancelled
-                    | Op::AddrSpaceCast | Op::GpuBarrier | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard
-                    | Op::GpuDeriv | Op::TexSample | Op::RayQuery | Op::DynAlloca | Op::StackSave
+                    Op::Param
+                    | Op::Expose
+                    | Op::FromExposed
+                    | Op::PtrWithAddr
+                    | Op::FuncAddr
+                    | Op::TlsAddr
+                    | Op::AtomicLoad
+                    | Op::AtomicStore
+                    | Op::AtomicRmw
+                    | Op::Cmpxchg
+                    | Op::Fence
+                    | Op::MaskedLoad
+                    | Op::MaskedStore
+                    | Op::Gather
+                    | Op::Scatter
+                    | Op::CallIndirect
+                    | Op::TargetIntrinsic
+                    | Op::Asm
+                    | Op::FrameAddress
+                    | Op::ReturnAddress
+                    | Op::StackPointer
+                    | Op::Resume
+                    | Op::Invoke
+                    | Op::InvokeIndirect
+                    | Op::TailCallIndirect
+                    | Op::AsmBr
+                    | Op::Suspend
+                    | Op::Cancelled
+                    | Op::AddrSpaceCast
+                    | Op::GpuBarrier
+                    | Op::SubgroupOp
+                    | Op::GpuBuiltin
+                    | Op::GpuDiscard
+                    | Op::GpuDeriv
+                    | Op::TexSample
+                    | Op::RayQuery
+                    | Op::DynAlloca
+                    | Op::StackSave
                     | Op::StackRestore => {
                         return Err(EvalOutcome::EvalFailed("unsupported LIR operation"));
                     }
@@ -1787,21 +2489,40 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
 
 /// Verify and evaluate a function with the default limits.
 pub fn eval<C: CalleeProvider>(
-    view: View<'_>, args: &[SimVal], mem: &mut EvalMem, callees: &C, alloc: Alloc<'_>,
+    view: View<'_>,
+    args: &[SimVal],
+    mem: &mut EvalMem,
+    callees: &C,
+    alloc: alloc::alloc::Global,
 ) -> EvalReport {
     eval_with_config(view, args, mem, callees, InterpConfig::default(), alloc)
 }
 
 /// Verify and evaluate a function. All its callees share the same step budget.
 pub fn eval_with_config<C: CalleeProvider>(
-    view: View<'_>, args: &[SimVal], mem: &mut EvalMem, callees: &C, config: InterpConfig, alloc: Alloc<'_>,
+    view: View<'_>,
+    args: &[SimVal],
+    mem: &mut EvalMem,
+    callees: &C,
+    config: InterpConfig,
+    alloc: alloc::alloc::Global,
 ) -> EvalReport {
     let writes_before = mem.writes;
     let mut data_bufs = DataBuffers::new();
     let mut interpreter = Interpreter {
-        mem, data_bufs: &mut data_bufs, callees, config, steps: 0, vec_ops: 0, volatile: blake3::Hasher::new(),
+        mem,
+        data_bufs: &mut data_bufs,
+        callees,
+        config,
+        steps: 0,
+        vec_ops: 0,
+        volatile: blake3::Hasher::new(),
     };
-    let aliases = if config.check_slice_aliasing { interpreter.mem.aliases.check_aliases(alloc) } else { Ok(()) };
+    let aliases = if config.check_slice_aliasing {
+        interpreter.mem.aliases.check_aliases(alloc)
+    } else {
+        Ok(())
+    };
     let result = aliases.and_then(|()| {
         let first = interpreter.mem.bufs.len();
         let result = crate::verify_in(view, alloc)
@@ -1818,7 +2539,12 @@ pub fn eval_with_config<C: CalleeProvider>(
         Ok((values, count)) => {
             let mut bits = [0; 2];
             if values.iter().take(count).zip(&mut bits).all(|(&value, dst)| {
-                if let SimVal::Scalar(raw) = value { *dst = raw; true } else { false }
+                if let SimVal::Scalar(raw) = value {
+                    *dst = raw;
+                    true
+                } else {
+                    false
+                }
             }) {
                 EvalOutcome::Returned(bits, count)
             } else {
@@ -1839,30 +2565,38 @@ pub fn eval_with_config<C: CalleeProvider>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, AllocId, ByteState, CalleeProvider, EvalMem, EvalOutcome, Flags, IntError,
-        InterpConfig, MemAttrsRec, NoCallees, Op, RefId, RefKind, Scalar, SimVal, Ty, UbKind, View,
-        arith, eval, eval_with_config, int_bin, supports_body, supports_op, ub, unmodelled_float_flags,
+        AllocId, ByteState, CalleeProvider, EvalMem, EvalOutcome, Flags, IntError, InterpConfig,
+        MemAttrsRec, NoCallees, Op, RefId, RefKind, Scalar, SimVal, Ty, UbKind, View, arith, eval,
+        eval_with_config, int_bin, supports_body, supports_op, ub, unmodelled_float_flags,
         width_mask,
     };
-    use crate::tests::{must_ok_msg, must_some};
     use crate::builder::{Builder, MemAttrs, Param, Variadic};
     use crate::func::{BlockKind, Conv};
-    use blaze_own::testing::heap;
+    use crate::tests::{must_ok_msg, must_some};
 
     #[test]
     fn signed_remainder_checks_the_overflow_promise_at_lane_width() {
         for width in 1..=128 {
             let min = 1u128 << (width - 1);
             let neg_one = width_mask(width);
-            assert_eq!(int_bin(Op::Umulhi, Flags::NONE, neg_one, neg_one, width, false), Ok(neg_one - 1));
+            assert_eq!(
+                int_bin(Op::Umulhi, Flags::NONE, neg_one, neg_one, width, false),
+                Ok(neg_one - 1)
+            );
             assert_eq!(int_bin(Op::Smulhi, Flags::NONE, neg_one, neg_one, width, false), Ok(0));
             assert_eq!(
                 int_bin(Op::Sdiv, Flags::NONE, min, neg_one, width, false),
                 Err(IntError::Trap(arith::Trap::DivOverflow)),
             );
             for op in [Op::Sdiv, Op::Srem, Op::Udiv, Op::Urem] {
-                assert_eq!(int_bin(op, Flags::NONE, min, 0, width, false), Err(IntError::Trap(arith::Trap::DivByZero)));
-                assert_eq!(int_bin(op, Flags::NONZERO, min, 0, width, false), Err(IntError::Promise(UbKind::ZeroViolation)));
+                assert_eq!(
+                    int_bin(op, Flags::NONE, min, 0, width, false),
+                    Err(IntError::Trap(arith::Trap::DivByZero))
+                );
+                assert_eq!(
+                    int_bin(op, Flags::NONZERO, min, 0, width, false),
+                    Err(IntError::Promise(UbKind::ZeroViolation))
+                );
             }
             for op in [Op::Shl, Op::Lshr, Op::Ashr, Op::Rotl, Op::Rotr] {
                 assert_eq!(int_bin(op, Flags::NONE, min, u128::from(width), width, false), Ok(min));
@@ -1877,7 +2611,7 @@ mod tests {
 
     #[test]
     fn vector_overflow_projects_independent_wrapped_values_and_mask_bits() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32), Param::of(Ty::I8)]);
         b.set_signature(sig);
@@ -1903,7 +2637,7 @@ mod tests {
     fn half_float_arithmetic_and_reductions_use_shared_rounding() {
         assert!(unmodelled_float_flags(Op::Fmul, Flags::NNAN));
         assert!(!unmodelled_float_flags(Op::FptoSi, Flags::IN_RANGE));
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(64, alloc);
         let half = Param::of(Ty::F16);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[half, half]);
@@ -1925,7 +2659,7 @@ mod tests {
 
     #[test]
     fn freeze_does_not_weaken_a_loads_initialization_promise() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         for (bits, expected) in [
             (0, EvalOutcome::Returned([0, 0], 1)),
             (MemAttrsRec::NOUNDEF, ub(UbKind::Uninitialized)),
@@ -1950,7 +2684,7 @@ mod tests {
 
     #[test]
     fn exclusive_slice_overlap_blocks_entry_until_release() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
@@ -1977,7 +2711,7 @@ mod tests {
 
     #[test]
     fn preflight_rejects_extra_variadic_arguments_before_frame_entry() {
-        let mut b = Builder::new_in(64, heap().alloc());
+        let mut b = Builder::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         let target_sig = b.sig(Conv::C, Variadic::Yes, &[Param::of(Ty::I32)], &[]);
         b.set_signature(sig);
@@ -2000,7 +2734,7 @@ mod tests {
 
     #[test]
     fn depth_counts_only_suspended_callers() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         for tail in [false, true] {
             let mut b = Builder::new_in(64, alloc);
             let word = Param::of(Ty::I32);
@@ -2032,10 +2766,24 @@ mod tests {
             let mut mem = EvalMem::new();
             let depth = if tail { 0 } else { 64 };
             let config = InterpConfig { max_call_depth: depth, ..InterpConfig::default() };
-            let report = eval_with_config(body.view(), &[SimVal::Scalar(64)], &mut mem, &provider, config, alloc);
+            let report = eval_with_config(
+                body.view(),
+                &[SimVal::Scalar(64)],
+                &mut mem,
+                &provider,
+                config,
+                alloc,
+            );
             assert_eq!(report.outcome, EvalOutcome::Returned([u128::from(depth), 0], 1));
             if !tail {
-                let report = eval_with_config(body.view(), &[SimVal::Scalar(65)], &mut mem, &provider, config, alloc);
+                let report = eval_with_config(
+                    body.view(),
+                    &[SimVal::Scalar(65)],
+                    &mut mem,
+                    &provider,
+                    config,
+                    alloc,
+                );
                 assert_eq!(report.outcome, EvalOutcome::OutOfFuel);
             }
         }
@@ -2043,7 +2791,7 @@ mod tests {
 
     #[test]
     fn repeated_calls_share_a_data_address() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let ptr = Param::of(Ty::PTR);
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[ptr]);
@@ -2075,7 +2823,7 @@ mod tests {
 
     #[test]
     fn direct_calls_share_the_entry_step_budget() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let word = Param::of(Ty::I32);
         let mut b = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[word], &[word, word]);
@@ -2109,7 +2857,13 @@ mod tests {
         b.ret(&[x]);
         let wrong = must_ok_msg(b.finish_verified(), "verified incompatible callee");
         let mut mem = EvalMem::new();
-        let result = eval(caller.view(), &[SimVal::Scalar(2)], &mut mem, &OneCallee(target, wrong.view()), alloc);
+        let result = eval(
+            caller.view(),
+            &[SimVal::Scalar(2)],
+            &mut mem,
+            &OneCallee(target, wrong.view()),
+            alloc,
+        );
         assert_eq!(result.outcome, EvalOutcome::EvalFailed("callee signature mismatch"));
         for view in [caller.view(), double.view()] {
             assert!(supports_body(view));
@@ -2120,14 +2874,18 @@ mod tests {
         }
 
         // Call, add, callee return, two projections, caller return. Parameters consume no steps.
-        for (max_steps, expected) in [
-            (5, EvalOutcome::OutOfFuel),
-            (6, EvalOutcome::Returned([42, 21], 2)),
-        ] {
+        for (max_steps, expected) in
+            [(5, EvalOutcome::OutOfFuel), (6, EvalOutcome::Returned([42, 21], 2))]
+        {
             let mut mem = EvalMem::new();
             let config = InterpConfig { max_steps, ..InterpConfig::default() };
             let report = eval_with_config(
-                caller.view(), &[SimVal::Scalar(21)], &mut mem, &callees, config, alloc,
+                caller.view(),
+                &[SimVal::Scalar(21)],
+                &mut mem,
+                &callees,
+                config,
+                alloc,
             );
             assert_eq!(report.outcome, expected);
             assert_eq!(report.steps_executed, max_steps);
@@ -2138,9 +2896,9 @@ mod tests {
     /// The refinement: an overlapping memcpy is rejected before its first byte changes.
     #[test]
     fn bulk_copy_preserves_provenance_and_rejects_overlap() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         for op in [Op::Memcpy, Op::Memmove] {
-            let mut b: Builder<Alloc<'_>> = Builder::new_in(64, alloc);
+            let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I16)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -2159,7 +2917,10 @@ mod tests {
             let arg = SimVal::Ptr { alloc: id.0, offset: 0 };
             let report = eval(func.view(), &[arg], &mut mem, &NoCallees, alloc);
             if op == Op::Memcpy {
-                assert_eq!(report.outcome, EvalOutcome::UndefinedBehavior(UbKind::OverlappingMemcpy));
+                assert_eq!(
+                    report.outcome,
+                    EvalOutcome::UndefinedBehavior(UbKind::OverlappingMemcpy)
+                );
                 assert_eq!(report.mem_writes, 0);
                 assert_eq!(mem.bytes(id), Some(&[1, 2, 3][..]));
             } else {
@@ -2172,7 +2933,7 @@ mod tests {
 
     #[test]
     fn a_future_slot_cannot_be_named_by_an_argument_and_live_only_resets_at_execution() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(32, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
@@ -2192,14 +2953,20 @@ mod tests {
         let func = must_ok_msg(b.finish_verified(), "verified slot restart");
         let mut mem = EvalMem::new();
         let args = [SimVal::Ptr { alloc: 0, offset: 0 }];
-        assert_eq!(eval(func.view(), &args, &mut mem, &NoCallees, alloc).outcome, ub(UbKind::DanglingPointer));
+        assert_eq!(
+            eval(func.view(), &args, &mut mem, &NoCallees, alloc).outcome,
+            ub(UbKind::DanglingPointer)
+        );
         assert_eq!(mem.alloc_bytes(&[17], false, 0, alloc), AllocId(0));
-        assert_eq!(eval(func.view(), &args, &mut mem, &NoCallees, alloc).outcome, EvalOutcome::Returned([17, 0], 1));
+        assert_eq!(
+            eval(func.view(), &args, &mut mem, &NoCallees, alloc).outcome,
+            EvalOutcome::Returned([17, 0], 1)
+        );
     }
 
     #[test]
     fn data_relocations_have_target_width_and_aligned_addresses() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(32, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
@@ -2215,13 +2982,16 @@ mod tests {
         b.ret(&[value]);
         let func = must_ok_msg(b.finish_verified(), "verified relocation");
         let mut mem = EvalMem::new();
-        assert_eq!(eval(func.view(), &[], &mut mem, &NoCallees, alloc).outcome, EvalOutcome::Returned([7, 0], 1));
+        assert_eq!(
+            eval(func.view(), &[], &mut mem, &NoCallees, alloc).outcome,
+            EvalOutcome::Returned([7, 0], 1)
+        );
         assert_eq!(mem.ptr_addr(1, 0) & ((1 << 18) - 1), 0);
     }
 
     #[test]
     fn data_relocations_cannot_overlap() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut b = Builder::new_in(32, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
         b.set_signature(sig);
@@ -2242,7 +3012,7 @@ mod tests {
 
     #[test]
     fn wrapped_ranges_nonnull_and_pointee_alignment_are_load_promises() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let range = MemAttrs { range: Some((254, 1)), ..MemAttrs::default() };
         let nonnull = MemAttrs { bits: MemAttrsRec::NONNULL, ..MemAttrs::default() };
         let aligned = MemAttrs { pointee_align: 2, ..MemAttrs::default() };
@@ -2252,7 +3022,12 @@ mod tests {
             (Ty::I8, range, 2, ub(UbKind::AssumedFalse)),
             (Ty::PTR, nonnull, 0, ub(UbKind::AssumedFalse)),
             (Ty::PTR, aligned, 1, ub(UbKind::MisalignedAccess)),
-            (Ty::I8, invariant, 0, EvalOutcome::EvalFailed("invariance of mutable memory is unchecked")),
+            (
+                Ty::I8,
+                invariant,
+                0,
+                EvalOutcome::EvalFailed("invariance of mutable memory is unchecked"),
+            ),
         ] {
             let mut b = Builder::new_in(32, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(ty)]);
@@ -2272,13 +3047,19 @@ mod tests {
 
     #[test]
     fn partial_pointer_bytes_cannot_be_reinterpreted_at_a_narrower_width() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut mem = EvalMem::new();
         let id = mem.alloc_buf(8, alloc);
         let ptr = SimVal::Ptr { alloc: id, offset: 1 };
         assert_eq!(mem.ptr_offset(id, -1, 1, 32, Flags::NONE), Ok(0));
-        assert_eq!(mem.ptr_offset(id, -1, 1, 32, Flags::INBOUNDS), Err(ub(UbKind::OutOfBoundsPtrAdd)));
-        assert_eq!(mem.ptr_offset(id, 0, 1 << 32, 32, Flags::INBOUNDS), Err(ub(UbKind::OutOfBoundsPtrAdd)));
+        assert_eq!(
+            mem.ptr_offset(id, -1, 1, 32, Flags::INBOUNDS),
+            Err(ub(UbKind::OutOfBoundsPtrAdd))
+        );
+        assert_eq!(
+            mem.ptr_offset(id, 0, 1 << 32, 32, Flags::INBOUNDS),
+            Err(ub(UbKind::OutOfBoundsPtrAdd))
+        );
         assert!(mem.store(id, &(0..8), ptr, 256).is_err());
         assert!(mem.store(id, &(0..8), SimVal::Scalar(1), 256).is_err());
         must_ok_msg(mem.store(id, &(0..8), ptr, 64), "stored pointer");
@@ -2299,9 +3080,9 @@ mod tests {
 
     #[test]
     fn float_and_int_conversions_round_trip_and_saturate() {
-        let alloc = heap().alloc();
+        let alloc = alloc::alloc::Global;
         let eval_one = |op: Op, from_ty: Ty, to_ty: Ty, input_bits: u128| -> u128 {
-            let mut b: Builder<Alloc<'_>> = Builder::new_in(64, alloc);
+            let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(from_ty)], &[Param::of(to_ty)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -2311,7 +3092,8 @@ mod tests {
             b.ret(&[y]);
             let func = must_ok_msg(b.finish_verified(), "verified conversion");
             let mut mem = EvalMem::new();
-            let report = eval(func.view(), &[SimVal::Scalar(input_bits)], &mut mem, &NoCallees, alloc);
+            let report =
+                eval(func.view(), &[SimVal::Scalar(input_bits)], &mut mem, &NoCallees, alloc);
             let EvalOutcome::Returned([bits, _], 1) = report.outcome else {
                 panic!("{op:?} {from_ty:?}->{to_ty:?} unexpected outcome: {:?}", report.outcome);
             };
@@ -2320,25 +3102,68 @@ mod tests {
 
         assert_eq!(eval_one(Op::Fpext, Ty::F16, Ty::F128, 1), 16359u128 << 112);
         assert_eq!(eval_one(Op::Fptrunc, Ty::F128, Ty::F16, 16359u128 << 112), 1);
-        assert_eq!(eval_one(Op::FptoSi, Ty::F128, Ty::I64, 16446u128 << 112), u128::from(i64::MAX.unsigned_abs()));
+        assert_eq!(
+            eval_one(Op::FptoSi, Ty::F128, Ty::I64, 16446u128 << 112),
+            u128::from(i64::MAX.unsigned_abs())
+        );
         assert_eq!(eval_one(Op::UitoFp, Ty::I8, Ty::F16, 1), 0x3c00);
         // u32 -> f64, i64 -> f64, i128 -> f64, u128 -> f64
-        assert_eq!(eval_one(Op::UitoFp, Ty::I32, Ty::F64, u128::from(u32::MAX)), u128::from(f64::from(u32::MAX).to_bits()));
-        assert_eq!(eval_one(Op::SitoFp, Ty::I64, Ty::F64, u128::from(u64::from_ne_bytes((-42i64).to_ne_bytes()))), u128::from((-42.0f64).to_bits()));
-        assert_eq!(eval_one(Op::SitoFp, Ty::I8, Ty::F32, u128::from(u8::from_ne_bytes((-5i8).to_ne_bytes()))), u128::from((-5.0f32).to_bits()));
+        assert_eq!(
+            eval_one(Op::UitoFp, Ty::I32, Ty::F64, u128::from(u32::MAX)),
+            u128::from(f64::from(u32::MAX).to_bits())
+        );
+        assert_eq!(
+            eval_one(
+                Op::SitoFp,
+                Ty::I64,
+                Ty::F64,
+                u128::from(u64::from_ne_bytes((-42i64).to_ne_bytes()))
+            ),
+            u128::from((-42.0f64).to_bits())
+        );
+        assert_eq!(
+            eval_one(
+                Op::SitoFp,
+                Ty::I8,
+                Ty::F32,
+                u128::from(u8::from_ne_bytes((-5i8).to_ne_bytes()))
+            ),
+            u128::from((-5.0f32).to_bits())
+        );
         // Exactly -2^127, then 2^128 - 1 rounded up to 2^128 in binary64.
-        assert_eq!(eval_one(Op::SitoFp, Ty::I128, Ty::F64, 1u128 << 127), u128::from(0xc7e0_0000_0000_0000u64));
-        assert_eq!(eval_one(Op::UitoFp, Ty::I128, Ty::F64, u128::MAX), u128::from(0x47f0_0000_0000_0000u64));
+        assert_eq!(
+            eval_one(Op::SitoFp, Ty::I128, Ty::F64, 1u128 << 127),
+            u128::from(0xc7e0_0000_0000_0000u64)
+        );
+        assert_eq!(
+            eval_one(Op::UitoFp, Ty::I128, Ty::F64, u128::MAX),
+            u128::from(0x47f0_0000_0000_0000u64)
+        );
 
         // f64 -> i64, f64 -> u64, f64 -> i128, f64 -> u128 (including NaN & saturation)
-        assert_eq!(eval_one(Op::FptoSi, Ty::F64, Ty::I64, u128::from((-42.9f64).to_bits())), u128::from(u64::from_ne_bytes((-42i64).to_ne_bytes())));
+        assert_eq!(
+            eval_one(Op::FptoSi, Ty::F64, Ty::I64, u128::from((-42.9f64).to_bits())),
+            u128::from(u64::from_ne_bytes((-42i64).to_ne_bytes()))
+        );
         assert_eq!(eval_one(Op::FptoUi, Ty::F64, Ty::I64, u128::from(42.9f64.to_bits())), 42u128);
-        assert_eq!(eval_one(Op::FptoSi, Ty::F64, Ty::I128, u128::from(f64::MIN.to_bits())), 1u128 << 127);
-        assert_eq!(eval_one(Op::FptoUi, Ty::F64, Ty::I128, u128::from(f64::MAX.to_bits())), u128::MAX);
+        assert_eq!(
+            eval_one(Op::FptoSi, Ty::F64, Ty::I128, u128::from(f64::MIN.to_bits())),
+            1u128 << 127
+        );
+        assert_eq!(
+            eval_one(Op::FptoUi, Ty::F64, Ty::I128, u128::from(f64::MAX.to_bits())),
+            u128::MAX
+        );
         assert_eq!(eval_one(Op::FptoSi, Ty::F64, Ty::I128, u128::from(f64::NAN.to_bits())), 0u128);
 
         // f32 <-> f64
-        assert_eq!(eval_one(Op::Fpext, Ty::F32, Ty::F64, u128::from(1.25f32.to_bits())), u128::from(1.25f64.to_bits()));
-        assert_eq!(eval_one(Op::Fptrunc, Ty::F64, Ty::F32, u128::from(1.25f64.to_bits())), u128::from(1.25f32.to_bits()));
+        assert_eq!(
+            eval_one(Op::Fpext, Ty::F32, Ty::F64, u128::from(1.25f32.to_bits())),
+            u128::from(1.25f64.to_bits())
+        );
+        assert_eq!(
+            eval_one(Op::Fptrunc, Ty::F64, Ty::F32, u128::from(1.25f64.to_bits())),
+            u128::from(1.25f32.to_bits())
+        );
     }
 }

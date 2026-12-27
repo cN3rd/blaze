@@ -1,12 +1,9 @@
 //! [`KeyIndex`]: a page of a crate's index of its items' keys, one per module, so finding an
 //! item from its key ([`crate::Items::place`], blaze-id's `resolve`) is one probe.
 
-
+use alloc::vec::Vec;
 use blaze_format::{FormatError, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::Alloc;
-
-use crate::scratch::ScratchVec;
 
 use crate::column::{Column, RecordBytes, check_increasing, finish_with, key_of_word, key_word};
 use crate::error::BuildError;
@@ -33,7 +30,8 @@ blaze_format::record! {
 }
 
 type KeyIndexRootOffsets = crate::RecordOffsets<
-    KeyIndexRoot, { blaze_format::declared::Reflected::<KeyIndexRoot>::COUNT },
+    KeyIndexRoot,
+    { blaze_format::declared::Reflected::<KeyIndexRoot>::COUNT },
 >;
 
 /// Where an item of a key index page is, and the item it is in. The parent is here because a
@@ -49,20 +47,19 @@ pub struct KeyEntry {
 /// The writer of a module's [`KeyIndex`] page: the keys of its items (and of the items inside
 /// them: variants, fields, associated items). Sorted by key at the end; two places for one key
 /// are refused.
-pub struct KeyIndex<'a> {
+pub struct KeyIndex {
     module: ItemKey,
-    rows: ScratchVec<'a, KeyRow>,
-    alloc: Alloc<'a>,
+    rows: Vec<KeyRow>,
 }
 
-impl<'a> KeyIndex<'a> {
-    pub fn new_in(module: ItemKey, alloc: Alloc<'a>) -> KeyIndex<'a> {
-        KeyIndex { module, rows: ScratchVec::new_in(alloc), alloc }
+impl KeyIndex {
+    pub fn new(module: ItemKey) -> KeyIndex {
+        KeyIndex { module, rows: Vec::new() }
     }
 
     pub fn entry(&mut self, entry: KeyEntry) {
         let (place, origin, index) = entry.place.to_record();
-        { 
+        {
             self.rows.push(KeyRow {
                 key: entry.key.0,
                 parent: key_word(entry.parent),
@@ -74,19 +71,26 @@ impl<'a> KeyIndex<'a> {
         }
     }
 
-    pub fn finish(mut self) -> Result<RecordBytes<'a>, BuildError> {
-        self.rows.sort_unstable_by_key(|row| (row.key, row.parent, row.origin, row.index, row.place));
+    pub fn finish(mut self) -> Result<RecordBytes, BuildError> {
+        self.rows
+            .sort_unstable_by_key(|row| (row.key, row.parent, row.origin, row.index, row.place));
         self.rows.dedup_by(|a, b| a == b);
         if let Some(pair) = self.rows.windows(2).find(|pair| pair[0].key == pair[1].key) {
             return Err(BuildError::Twice { table: "KeyIndex rows", key: pair[1].key });
         }
         crate::column::count(self.rows.len(), "KeyIndex rows")?;
-        let mut out = Writer::new(WriterOpts { schema: <KeyIndexRoot as blaze_format::Record>::SCHEMA, alloc: self.alloc, capacity: None });
+        let mut out = Writer::new(WriterOpts {
+            schema: <KeyIndexRoot as blaze_format::Record>::SCHEMA,
+            alloc: blaze_format::Own,
+            capacity: None,
+        });
         let rows = Column::push(&mut out, &self.rows);
-        finish_with(out, "KeyIndex", |at| Ok(KeyIndexRoot {
-            module: self.module.0,
-            rows: rows.try_slice(at, const { KeyIndexRootOffsets::field("rows") })?,
-        }))
+        finish_with(out, "KeyIndex", |at| {
+            Ok(KeyIndexRoot {
+                module: self.module.0,
+                rows: rows.try_slice(at, const { KeyIndexRootOffsets::field("rows") })?,
+            })
+        })
     }
 }
 

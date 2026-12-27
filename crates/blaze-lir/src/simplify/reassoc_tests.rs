@@ -1,12 +1,12 @@
 //! Check both the dependency path and the result of the rewritten expression.
 
+use alloc::alloc::Global;
 use blaze_ids::ContentId;
-use blaze_own::testing::TestHeap;
 
 use super::{
-    AegraphOpts, AlgebraicLawTable, CallAlgebraicSpec, aegraph_optimize_with_laws,
-    defined_param, reassociate_with_laws, simplify_with_laws,
+    AegraphOpts, AlgebraicLawTable, CallAlgebraicSpec, aegraph_optimize_with_laws, defined_param,
     reassoc::reassociate,
+    reassociate_with_laws, simplify_with_laws,
     sound_tests::must_ok,
     validate::{ValidationOpts, validate_equivalence},
 };
@@ -19,12 +19,12 @@ use crate::{
     print, verify,
 };
 
-fn entry() -> (Builder<TestHeap, Full>, [Value; 4]) {
+fn entry() -> (Builder<alloc::alloc::Global, Full>, [Value; 4]) {
     entry_with(Param::of(Ty::I64))
 }
 
-fn entry_with(i: Param) -> (Builder<TestHeap, Full>, [Value; 4]) {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+fn entry_with(i: Param) -> (Builder<alloc::alloc::Global, Full>, [Value; 4]) {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[i; 4], &[i]);
     b.set_signature(sig);
     let start = b.create_block(BlockKind::Normal);
@@ -33,7 +33,7 @@ fn entry_with(i: Param) -> (Builder<TestHeap, Full>, [Value; 4]) {
     (b, args)
 }
 
-fn chain(op: Op, flags: Flags, immediate: bool) -> Func<TestHeap> {
+fn chain(op: Op, flags: Flags, immediate: bool) -> Func<alloc::alloc::Global> {
     let (mut b, [e, a, f, w]) = entry();
     let five = b.iconst(Ty::I64, 5);
     let late = b.binary(Op::Rotl, Flags::NONE, a, five);
@@ -48,11 +48,14 @@ fn chain(op: Op, flags: Flags, immediate: bool) -> Func<TestHeap> {
     must_ok(b.finish_checked())
 }
 
-fn rewrite(before: &Func<TestHeap>) -> Func<TestHeap> {
-    let after = must_ok(reassociate(before.view(), TestHeap));
+fn rewrite(before: &Func<alloc::alloc::Global>) -> Func<alloc::alloc::Global> {
+    let after = must_ok(reassociate(before.view(), alloc::alloc::Global));
     must_ok(verify(after.view()));
     let report = crate::simplify::validate::test_report(validate_equivalence(
-        before.view(), after.view(), ValidationOpts::default_fast(), TestHeap,
+        before.view(),
+        after.view(),
+        ValidationOpts::default_fast(),
+        alloc::alloc::Global,
     ));
     assert!(report.is_valid(), "{:?}", &report);
     after
@@ -152,7 +155,9 @@ fn unreachable_self_reference_is_not_a_tree() {
     assert_eq!(root, this);
     b.ret(&[root]);
     let before = must_ok(b.finish_checked());
-    assert!(must_ok(super::reassoc::try_reassociate(before.view(), TestHeap)).is_none());
+    assert!(
+        must_ok(super::reassoc::try_reassociate(before.view(), alloc::alloc::Global)).is_none()
+    );
 }
 
 #[test]
@@ -161,7 +166,9 @@ fn integer_promises_prevent_reassociation() {
     // entirely, including any change to which intermediate carries the promise.
     for (op, flags) in [(Op::Add, Flags::NSW), (Op::Add, Flags::NUW), (Op::Or, Flags::DISJOINT)] {
         let before = chain(op, flags, false);
-        assert!(must_ok(super::reassoc::try_reassociate(before.view(), TestHeap)).is_none());
+        assert!(
+            must_ok(super::reassoc::try_reassociate(before.view(), alloc::alloc::Global)).is_none()
+        );
     }
 }
 
@@ -220,7 +227,7 @@ fn carried_leaf_guard_refuses_forcing_param_after_dependent_leaf() {
     b.ret(&[sum]);
     let before = must_ok(b.finish_checked());
     assert!(
-        must_ok(super::reassoc::try_reassociate(before.view(), TestHeap)).is_none(),
+        must_ok(super::reassoc::try_reassociate(before.view(), alloc::alloc::Global)).is_none(),
         "must not regress `((p + k) + e) + final_round(p)`"
     );
 }
@@ -301,7 +308,9 @@ fn duplicate_carried_param_is_not_forced_last() {
     b.begin(exit);
     b.ret(&[sum]);
     let before = must_ok(b.finish_checked());
-    assert!(must_ok(super::reassoc::try_reassociate(before.view(), TestHeap)).is_none());
+    assert!(
+        must_ok(super::reassoc::try_reassociate(before.view(), alloc::alloc::Global)).is_none()
+    );
 }
 
 const ROOT: BodyId = BodyId([1; 32]);
@@ -352,7 +361,11 @@ fn ambiguous_call_evidence_never_grants_a_law() {
     }
 }
 
-fn binary_call(b: &mut Builder<TestHeap, Full>, flags: Flags, args: [Value; 2]) -> Value {
+fn binary_call(
+    b: &mut Builder<alloc::alloc::Global, Full>,
+    flags: Flags,
+    args: [Value; 2],
+) -> Value {
     let p = defined_param(Ty::I64);
     let sig = b.sig(Conv::C, Variadic::No, &[p; 2], &[p]);
     let callee = b.reference(RefKind::Func, 0);
@@ -372,7 +385,7 @@ fn call_args(view: View<'_>, value: Value, flags: Flags) -> [Value; 2] {
     [args.get(0), args.get(1)]
 }
 
-fn call_chain(flags: Flags) -> Func<TestHeap> {
+fn call_chain(flags: Flags) -> Func<alloc::alloc::Global> {
     let (mut b, [a, b_arg, c, d]) = entry_with(defined_param(Ty::I64));
     let first = binary_call(&mut b, flags, [d, b_arg]);
     let second = binary_call(&mut b, flags, [first, c]);
@@ -396,13 +409,21 @@ fn associative_calls_balance_but_only_commutative_chains_sort() {
     let comm = AlgebraicLaws::COMMUTATIVE;
     for (laws, order) in [(assoc, [3, 1, 2, 0]), (assoc | comm, [0, 1, 2, 3])] {
         let specs = [call_spec(laws)];
-        let after = must_ok(reassociate_with_laws(before.view(), bound(before.view(), &specs), TestHeap));
+        let after = must_ok(reassociate_with_laws(
+            before.view(),
+            bound(before.view(), &specs),
+            alloc::alloc::Global,
+        ));
         assert_eq!(balanced_leaves(after.view()), order.map(Value));
     }
     for (flags, laws) in [(Flags::PURE, AlgebraicLaws::NONE), (Flags::NONE, assoc | comm)] {
         let input = call_chain(flags);
         let specs = [call_spec(laws)];
-        let after = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &specs), TestHeap));
+        let after = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &specs),
+            alloc::alloc::Global,
+        ));
         assert_eq!(print(input.view()), print(after.view()));
     }
 }
@@ -425,15 +446,19 @@ fn associative_tree_stops_at_an_impure_child_or_different_callee() {
         b.ret(&[result]);
         let input = must_ok(b.finish_checked());
         let rows = [call_spec(assoc), spec_for(OTHER, assoc)];
-        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows), TestHeap));
+        let out = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
+        ));
         assert_eq!(print(input.view()), print(out.view()));
     }
 }
 
 #[test]
 fn binary_folds_require_the_verified_side_and_constant() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let left = AlgebraicLaws::LEFT_IDENTITY;
     let right = AlgebraicLaws::RIGHT_IDENTITY;
     let idem = AlgebraicLaws::IDEMPOTENT;
@@ -461,7 +486,11 @@ fn binary_folds_require_the_verified_side_and_constant() {
         b.ret(&[result]);
         let input = must_ok(b.finish_checked());
         let specs = [call_spec(laws)];
-        let direct = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &specs), TestHeap));
+        let direct = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &specs),
+            alloc::alloc::Global,
+        ));
         let direct_view = direct.view();
         must_ok(verify(direct_view));
         if folds {
@@ -471,7 +500,10 @@ fn binary_folds_require_the_verified_side_and_constant() {
             assert_eq!(print(direct_view), print(input.view()));
         }
         let out = must_ok(aegraph_optimize_with_laws(
-            input.view(), AegraphOpts::new(true), bound(input.view(), &specs), alloc,
+            input.view(),
+            AegraphOpts::new(true),
+            bound(input.view(), &specs),
+            alloc,
         ));
         let view = out.func.view();
         must_ok(verify(view));
@@ -503,7 +535,11 @@ fn idempotence_follows_aliases_without_regrouping() {
         let root = binary_call(&mut b, Flags::PURE, [inner, last]);
         b.ret(&[root]);
         let input = must_ok(b.finish_checked());
-        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows), TestHeap));
+        let out = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
+        ));
         let view = out.view();
         must_ok(verify(view));
         if repeated {
@@ -528,7 +564,11 @@ fn idempotence_follows_a_predecessor_alias() {
         let r = binary_call(&mut b, Flags::PURE, [t, last]);
         b.ret(&[r]);
         let input = must_ok(b.finish_checked());
-        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows), TestHeap));
+        let out = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
+        ));
         let view = out.view();
         must_ok(verify(view));
         let result = returned(view, exit);
@@ -560,7 +600,11 @@ fn reverse_layout_preserves_predecessor_aliases_and_tree_operands() {
         assert_eq!(binary_call(&mut b, Flags::PURE, [first, x]), t);
         b.jump((consumer, &[]));
         let input = must_ok(b.finish_checked());
-        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows), TestHeap));
+        let out = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
+        ));
         let view = out.view();
         must_ok(verify(view));
         let result = returned(view, consumer);
@@ -576,7 +620,7 @@ fn reverse_layout_preserves_predecessor_aliases_and_tree_operands() {
 
 #[test]
 fn aegraph_orders_a_binary_call_only_with_commutativity_and_purity() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let assoc = AlgebraicLaws::ASSOCIATIVE;
     let ac = assoc | AlgebraicLaws::COMMUTATIVE;
     for (flags, laws, expected) in [
@@ -591,7 +635,10 @@ fn aegraph_orders_a_binary_call_only_with_commutativity_and_purity() {
         let input = must_ok(b.finish_checked());
         let specs = [call_spec(laws)];
         let out = must_ok(aegraph_optimize_with_laws(
-            input.view(), AegraphOpts::new(true), bound(input.view(), &specs), heap.alloc(),
+            input.view(),
+            AegraphOpts::new(true),
+            bound(input.view(), &specs),
+            alloc::alloc::Global,
         ));
         let view = out.func.view();
         must_ok(verify(view));
@@ -601,7 +648,7 @@ fn aegraph_orders_a_binary_call_only_with_commutativity_and_purity() {
 
 #[test]
 fn aegraph_merges_reversed_calls_only_for_the_verified_callee() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let (mut b, [x, y, _, _]) = entry_with(defined_param(Ty::I64));
     let xy = binary_call(&mut b, Flags::PURE, [x, y]);
     let yx = binary_call(&mut b, Flags::PURE, [y, x]);
@@ -613,7 +660,10 @@ fn aegraph_merges_reversed_calls_only_for_the_verified_callee() {
     for (callee, laws, expected) in [(CALLEE, ac, 1), (CALLEE, assoc, 2), (OTHER, ac, 2)] {
         let specs = [spec_for(callee, laws)];
         let out = must_ok(aegraph_optimize_with_laws(
-            input.view(), AegraphOpts::new(true), bound(input.view(), &specs), heap.alloc(),
+            input.view(),
+            AegraphOpts::new(true),
+            bound(input.view(), &specs),
+            alloc::alloc::Global,
         ));
         let view = out.func.view();
         must_ok(verify(view));
@@ -626,7 +676,12 @@ fn simplify_uses_the_callers_laws_for_external_calls() {
     let input = call_chain(Flags::PURE);
     let specs = [call_spec(AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::COMMUTATIVE)];
     let out = must_ok(simplify_with_laws(
-        input.view(), ROOT, &External, TRIVIAL, AlgebraicLawTable::new(&specs), TestHeap,
+        input.view(),
+        ROOT,
+        &External,
+        TRIVIAL,
+        AlgebraicLawTable::new(&specs),
+        alloc::alloc::Global,
     ));
     assert_eq!(balanced_leaves(out.func().view()), [0, 1, 2, 3].map(Value));
 }
@@ -637,15 +692,20 @@ fn identical_reference_slots_in_different_bodies_do_not_share_laws() {
     let second = call_chain(Flags::PURE);
     let rows = [call_spec(AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::COMMUTATIVE)];
     let table = bound(first.view(), &rows);
-    let optimized = must_ok(reassociate_with_laws(first.view(), table, TestHeap));
+    let optimized = must_ok(reassociate_with_laws(first.view(), table, alloc::alloc::Global));
     assert_eq!(balanced_leaves(optimized.view()), [0, 1, 2, 3].map(Value));
     for view in [second.view(), View { refs: first.view().refs, ..second.view() }] {
-        let unchanged = must_ok(reassociate_with_laws(view, table, TestHeap));
+        let unchanged = must_ok(reassociate_with_laws(view, table, alloc::alloc::Global));
         assert_eq!(print(view), print(unchanged.view()));
     }
     // Even byte-identical LIR can have different targets in the two roots.
     let out = must_ok(simplify_with_laws(
-        first.view(), SECOND_ROOT, &External, TRIVIAL, table, TestHeap,
+        first.view(),
+        SECOND_ROOT,
+        &External,
+        TRIVIAL,
+        table,
+        alloc::alloc::Global,
     ));
     assert_eq!(print(first.view()), print(out.func().view()));
 }
@@ -665,7 +725,12 @@ fn simplify_folds_verified_call_and_preserves_unverified_duplicates() {
     let input = must_ok(b.finish_checked());
     let rows = [call_spec(AlgebraicLaws::IDEMPOTENT), spec_for(OTHER, AlgebraicLaws::NONE)];
     let out = must_ok(simplify_with_laws(
-        input.view(), ROOT, &External, TRIVIAL, AlgebraicLawTable::new(&rows), TestHeap,
+        input.view(),
+        ROOT,
+        &External,
+        TRIVIAL,
+        AlgebraicLawTable::new(&rows),
+        alloc::alloc::Global,
     ));
     let view = out.func().view();
     must_ok(verify(view));
@@ -687,7 +752,7 @@ fn simplify_folds_verified_call_and_preserves_unverified_duplicates() {
 
 #[test]
 fn commutative_calls_fold_one_sided_identities_in_one_pass() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     for side in [AlgebraicLaws::RIGHT_IDENTITY, AlgebraicLaws::LEFT_IDENTITY] {
         let (mut b, [x, _, _, _]) = entry_with(defined_param(Ty::I64));
         let e = b.iconst(Ty::I64, 17);
@@ -696,14 +761,21 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
         b.ret(&[result]);
         let input = must_ok(b.finish_checked());
         let rows = [call_spec(AlgebraicLaws::COMMUTATIVE | side)];
-        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows), TestHeap));
+        let out = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
+        ));
         let view = out.view();
         must_ok(verify(view));
         assert_eq!(returned(view, Block(0)), x);
         assert!(!(0..view.len()).any(|i| view.op(i) == Op::Call));
 
         let first = must_ok(aegraph_optimize_with_laws(
-            input.view(), AegraphOpts::new(true), bound(input.view(), &rows), heap.alloc(),
+            input.view(),
+            AegraphOpts::new(true),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
         ));
         assert!(first.stats.rewrites > 0);
         let view = first.func.view();
@@ -711,7 +783,10 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
         assert_eq!(returned(view, Block(0)), x);
         assert!(!(0..view.len()).any(|i| view.op(i) == Op::Call));
         let second = must_ok(aegraph_optimize_with_laws(
-            view, AegraphOpts::new(true), bound(view, &rows), heap.alloc(),
+            view,
+            AegraphOpts::new(true),
+            bound(view, &rows),
+            alloc::alloc::Global,
         ));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
@@ -720,7 +795,7 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
 
 #[test]
 fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let assoc_idem = AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::IDEMPOTENT;
     for laws in [assoc_idem, assoc_idem | AlgebraicLaws::COMMUTATIVE] {
         let (mut b, [x, y, _, _]) = entry_with(defined_param(Ty::I64));
@@ -731,7 +806,10 @@ fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
         let input = must_ok(b.finish_checked());
         let rows = [call_spec(laws)];
         let first = must_ok(aegraph_optimize_with_laws(
-            input.view(), AegraphOpts::new(true), bound(input.view(), &rows), heap.alloc(),
+            input.view(),
+            AegraphOpts::new(true),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
         ));
         assert!(first.stats.rewrites > 0);
         let view = first.func.view();
@@ -739,7 +817,10 @@ fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
         assert_eq!(call_args(view, returned(view, Block(0)), Flags::PURE), [x, y]);
         assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Call).count(), 1);
         let second = must_ok(aegraph_optimize_with_laws(
-            view, AegraphOpts::new(true), bound(view, &rows), heap.alloc(),
+            view,
+            AegraphOpts::new(true),
+            bound(view, &rows),
+            alloc::alloc::Global,
         ));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
@@ -748,7 +829,7 @@ fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
 
 #[test]
 fn associative_idempotent_calls_collapse_repeated_words_in_one_pass() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let rows = [call_spec(AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::IDEMPOTENT)];
     for balanced in [true, false] {
         // Reverse SSA order to catch accidental commutation.
@@ -764,7 +845,10 @@ fn associative_idempotent_calls_collapse_repeated_words_in_one_pass() {
         b.ret(&[root]);
         let input = must_ok(b.finish_checked());
         let first = must_ok(aegraph_optimize_with_laws(
-            input.view(), AegraphOpts::new(true), bound(input.view(), &rows), heap.alloc(),
+            input.view(),
+            AegraphOpts::new(true),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
         ));
         assert!(first.stats.rewrites > 0);
         assert_eq!(Ok(first.stats.insts_after), u32::try_from(first.func.ops.len()));
@@ -773,7 +857,10 @@ fn associative_idempotent_calls_collapse_repeated_words_in_one_pass() {
         assert_eq!(call_args(view, returned(view, Block(0)), Flags::PURE), [x, y]);
         assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Call).count(), 1);
         let second = must_ok(aegraph_optimize_with_laws(
-            view, AegraphOpts::new(true), bound(view, &rows), heap.alloc(),
+            view,
+            AegraphOpts::new(true),
+            bound(view, &rows),
+            alloc::alloc::Global,
         ));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
@@ -793,7 +880,11 @@ fn associative_identity_removal_respects_the_unverified_end() {
         b.ret(&[root]);
         let input = must_ok(b.finish_checked());
         let rows = [call_spec(AlgebraicLaws::ASSOCIATIVE | side)];
-        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows), TestHeap));
+        let out = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
+        ));
         let view = out.view();
         must_ok(verify(view));
         let [a, b] = call_args(view, returned(view, Block(0)), Flags::PURE);
@@ -817,7 +908,11 @@ fn internal_identity_exposes_duplicate_leaves_and_eliminates_the_root() {
     let laws = AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::IDEMPOTENT;
     for side in [AlgebraicLaws::LEFT_IDENTITY, AlgebraicLaws::RIGHT_IDENTITY] {
         let rows = [call_spec(laws | side)];
-        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows), TestHeap));
+        let out = must_ok(reassociate_with_laws(
+            input.view(),
+            bound(input.view(), &rows),
+            alloc::alloc::Global,
+        ));
         let view = out.view();
         must_ok(verify(view));
         assert_eq!(returned(view, exit), x);
@@ -827,7 +922,7 @@ fn internal_identity_exposes_duplicate_leaves_and_eliminates_the_root() {
 
 #[test]
 fn balanced_call_trees_are_fixed_points() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let (mut b, [x, y, z, _]) = entry_with(defined_param(Ty::I64));
     let inner = binary_call(&mut b, Flags::PURE, [z, y]);
     let root = binary_call(&mut b, Flags::PURE, [inner, x]);
@@ -837,18 +932,30 @@ fn balanced_call_trees_are_fixed_points() {
         for laws in [assoc, assoc | AlgebraicLaws::COMMUTATIVE] {
             let rows = [call_spec(laws)];
             let view = input.view();
-            let first = must_ok(reassociate_with_laws(view, bound(view, &rows), TestHeap));
+            let first =
+                must_ok(reassociate_with_laws(view, bound(view, &rows), alloc::alloc::Global));
             assert_ne!(print(view), print(first.view()));
-            assert!(must_ok(super::reassoc::try_reassociate_with_laws(
-                first.view(), bound(first.view(), &rows), TestHeap,
-            )).is_none());
+            assert!(
+                must_ok(super::reassoc::try_reassociate_with_laws(
+                    first.view(),
+                    bound(first.view(), &rows),
+                    alloc::alloc::Global,
+                ))
+                .is_none()
+            );
             let out = must_ok(aegraph_optimize_with_laws(
-                view, AegraphOpts::new(true), bound(view, &rows), heap.alloc(),
+                view,
+                AegraphOpts::new(true),
+                bound(view, &rows),
+                alloc::alloc::Global,
             ));
             assert!(out.stats.rewrites > 0);
             let balanced = out.func.view();
             let second = must_ok(aegraph_optimize_with_laws(
-                balanced, AegraphOpts::new(true), bound(balanced, &rows), heap.alloc(),
+                balanced,
+                AegraphOpts::new(true),
+                bound(balanced, &rows),
+                alloc::alloc::Global,
             ));
             assert_eq!(second.stats.rewrites, 0);
             assert_eq!(print(balanced), print(second.func.view()));

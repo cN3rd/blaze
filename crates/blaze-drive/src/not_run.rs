@@ -9,8 +9,6 @@
 //! The caller names each cause by its item and maps each waited task to its crate (blaze-cli,
 //! main.rs's failure printing); this file only groups, sans IO.
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
 use alloc::vec::Vec;
 
 use crate::key::Name;
@@ -33,10 +31,10 @@ pub struct NotRun {
 }
 
 /// Grouping requires storage and an acyclic chain of waits.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotRunError {
     Cycle { at: Name },
-    Alloc(AllocFailure),
+    Alloc(alloc::string::String),
 }
 
 impl core::fmt::Display for NotRunError {
@@ -44,7 +42,10 @@ impl core::fmt::Display for NotRunError {
         match self {
             NotRunError::Alloc(error) => write!(f, "grouping waited tasks: {error}"),
             NotRunError::Cycle { at } => {
-                write!(f, "the failed tasks wait on each other in a ring through {at}: no cause can be named (not_run.rs, rule 3)")
+                write!(
+                    f,
+                    "the failed tasks wait on each other in a ring through {at}: no cause can be named (not_run.rs, rule 3)"
+                )
             }
         }
     }
@@ -53,9 +54,8 @@ impl core::fmt::Display for NotRunError {
 /// The waited tasks of `failures`, grouped by cause: groups sorted by cause, each group's tasks
 /// sorted and without repeats. A cause with no waited task makes no group. `O(n log n)`
 /// for `n` failures regardless of chain depth.
-/// Release the returned groups with `drop_with_alloc_elems(alloc)` to free each waited list.
-pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun>, NotRunError> {
-    let sorted = { waited_pairs(failures, alloc) }?;
+pub fn by_cause(failures: &[TaskFailure]) -> Result<Vec<NotRun>, NotRunError> {
+    let sorted = waited_pairs(failures)?;
     let pairs = sorted;
     let mut result = Vec::<NotRun>::new();
     for &(cause, name) in pairs.iter() {
@@ -66,14 +66,14 @@ pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun
             continue;
         }
         // Reserve before creating the list so insertion cannot allocate while it is unowned.
-        ({ result.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(NotRunError::Alloc)?;
-        let waited = { blaze_own::cap::try_to_vec(&[name]) }.map_err(NotRunError::Alloc)?;
+        result.try_reserve(1).map_err(|e| NotRunError::Alloc(alloc::format!("{e}")))?;
+        let waited = alloc::vec![name];
         result.push(NotRun { cause, waited });
     }
     Ok(result)
 }
 
-fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause, Name)>, NotRunError> {
+fn waited_pairs(failures: &[TaskFailure]) -> Result<Vec<(Cause, Name)>, NotRunError> {
     #[derive(Clone, Copy)]
     enum State {
         Unvisited,
@@ -83,7 +83,6 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
 
     // Keep traversal state with its edge. The sorted edge array stays fixed
     // throughout the walk, so the path can hold direct references to its cells.
-    type Edge = (Name, Option<Name>, core::cell::Cell<State>);
     let mut on = Vec::new();
     for failure in failures {
         let waited = match failure.why {
@@ -96,7 +95,6 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
     on.sort_unstable_by_key(|edge| (edge.0, edge.1));
     // Resolve every outgoing edge before publishing a task's preferred cause.
     // Following only the first edge hides rings through a later wait.
-    type Frame<'a> = (&'a Edge, &'a [Edge], Option<Cause>);
     let mut path = Vec::new();
     let mut pairs = Vec::new();
     let edges = |name: Name| {
@@ -113,7 +111,8 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
         root.2.set(State::Visiting);
         path.push((root, pending, None));
         while let Some((task, remaining, preferred)) = path.pop() {
-            let Some((edge, rest)) = remaining.split_first().filter(|(edge, _)| edge.0 == task.0) else {
+            let Some((edge, rest)) = remaining.split_first().filter(|(edge, _)| edge.0 == task.0)
+            else {
                 if let Some(cause) = preferred {
                     task.2.set(State::Done(cause));
                 }

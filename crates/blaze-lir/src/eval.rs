@@ -39,22 +39,22 @@ use calls::Resume;
 pub use calls::{Bodies, BodyId, run_calls_in};
 #[cfg(test)]
 mod calls_tests;
+mod floats;
 mod promises;
 #[cfg(test)]
 mod promises_tests;
-mod floats;
 pub use floats::agree;
 #[cfg(test)]
-mod floats_tests;
-#[cfg(test)]
 mod float_tests;
-mod vector;
+#[cfg(test)]
+mod floats_tests;
 mod memory;
+mod vector;
 use memory::Memory;
-mod target;
+mod data;
 #[cfg(test)]
 mod memory_tests;
-mod data;
+mod target;
 pub use crate::body::{Datum, DatumId, DatumReloc};
 #[cfg(test)]
 mod data_tests;
@@ -84,7 +84,10 @@ pub enum Outcome<A: Allocator> {
     Returned(Vec<Val, A>),
     Trapped(Trap),
     /// Undefined behaviour at instruction `inst`: what any backend may do anything for.
-    Undefined { inst: usize, why: &'static str },
+    Undefined {
+        inst: usize,
+        why: &'static str,
+    },
     /// The run took more than its fuel of instructions.
     OutOfFuel,
 }
@@ -98,21 +101,33 @@ impl<A: Allocator, B: Allocator> PartialEq<Outcome<B>> for Outcome<A> {
                 a == b && x == y
             }
             (Outcome::OutOfFuel, Outcome::OutOfFuel) => true,
-            (Outcome::Returned(_), Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel)
-            | (Outcome::Trapped(_), Outcome::Returned(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel)
-            | (Outcome::Undefined { .. }, Outcome::Returned(_) | Outcome::Trapped(_) | Outcome::OutOfFuel)
-            | (Outcome::OutOfFuel, Outcome::Returned(_) | Outcome::Trapped(_) | Outcome::Undefined { .. }) => false,
+            (
+                Outcome::Returned(_),
+                Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel,
+            )
+            | (
+                Outcome::Trapped(_),
+                Outcome::Returned(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel,
+            )
+            | (
+                Outcome::Undefined { .. },
+                Outcome::Returned(_) | Outcome::Trapped(_) | Outcome::OutOfFuel,
+            )
+            | (
+                Outcome::OutOfFuel,
+                Outcome::Returned(_) | Outcome::Trapped(_) | Outcome::Undefined { .. },
+            ) => false,
         }
     }
 }
 
 /// What the evaluator does not model, or a function it cannot run as given.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 pub enum EvalError {
     /// The root or a resolved callee failed verification in its own body.
     InvalidBody { body: BodyId, error: crate::VerifyError },
     /// Reserving storage for a block transfer or return failed.
-    Allocation { inst: usize, op: Op, cause: blaze_own::AllocFailure },
+    Allocation { inst: usize, op: Op, cause: alloc::collections::TryReserveError },
     /// Instruction `inst`'s operation, or this use of it, is outside the modeled core.
     Unsupported { inst: usize, op: Op, what: &'static str },
     /// The entry block takes `want` parameters and the run was given `given`.
@@ -125,20 +140,33 @@ pub enum EvalError {
 
 impl core::fmt::Display for EvalError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match *self {
+        match self {
             EvalError::InvalidBody { body, error } => write!(f, "body {body:?}: {error}"),
-            EvalError::Allocation { inst, op, cause } => write!(f, "instruction {inst} (`{}`): {cause}", op.name()),
+            EvalError::Allocation { inst, op, cause } => {
+                write!(f, "instruction {inst} (`{}`): {cause}", op.name())
+            }
             EvalError::Unsupported { inst, op, what } => {
-                write!(f, "instruction {inst} (`{}`): the evaluator does not model {what}", op.name())
+                write!(
+                    f,
+                    "instruction {inst} (`{}`): the evaluator does not model {what}",
+                    op.name()
+                )
             }
             EvalError::Args { want, given } => {
                 write!(f, "the entry block takes {want} parameters and the run gave {given}")
             }
             EvalError::Unset { inst, value } => {
-                write!(f, "instruction {inst} reads {value}, which nothing set: an unverified function")
+                write!(
+                    f,
+                    "instruction {inst} reads {value}, which nothing set: an unverified function"
+                )
             }
             EvalError::Depth { inst } => {
-                write!(f, "instruction {inst} calls past the evaluator's bound of {} frames", calls::MAX_DEPTH)
+                write!(
+                    f,
+                    "instruction {inst} calls past the evaluator's bound of {} frames",
+                    calls::MAX_DEPTH
+                )
             }
         }
     }
@@ -149,30 +177,33 @@ impl core::error::Error for EvalError {
         match self {
             Self::InvalidBody { error, .. } => Some(error),
             Self::Allocation { cause, .. } => Some(cause),
-            Self::Unsupported { .. } | Self::Args { .. } | Self::Unset { .. } | Self::Depth { .. } => None,
+            Self::Unsupported { .. }
+            | Self::Args { .. }
+            | Self::Unset { .. }
+            | Self::Depth { .. } => None,
         }
     }
 }
 
 /// One run of a function and the functions it calls: the running body's view and values,
 /// every frame's slots, and the callers waiting on a call.
-struct Run<'a, 's, A: Allocator + Clone> {
+struct Run<'a, A: Allocator + Clone> {
     view: View<'a>,
-    values: crate::GuardedVec<'s, Option<Val>>,
+    values: crate::GuardedVec<Option<Val>>,
     /// Every open frame's stack slots (eval/memory.rs).
-    memory: Memory<'s, A>,
+    memory: Memory<A>,
     /// The id of the running frame's slot 0 in `memory`.
     base: u32,
     /// The values of the calls that returned several, which a `Val::Tuple` names; kept for
     /// the run, bounded by its fuel.
-    tuples: crate::GuardedVec<'s, Val>,
+    tuples: crate::GuardedVec<Val>,
     alloc: A,
     /// The running body, as `bodies` names it.
     body: BodyId,
     /// Cache the proof with the exact immutable view it covers.
-    verified: crate::GuardedVec<'s, (BodyId, crate::Verified<'a>)>,
+    verified: crate::GuardedVec<(BodyId, crate::Verified<'a>)>,
     /// The callers waiting on a call, the innermost last: fewer than `calls::MAX_DEPTH`.
-    frames: crate::GuardedVec<'s, calls::Frame<'a, 's>>,
+    frames: crate::GuardedVec<calls::Frame<'a>>,
     /// What a direct `call` runs.
     bodies: &'a dyn Bodies,
 }
@@ -189,9 +220,13 @@ pub fn run_in<A: Allocator + Clone>(
     run_calls_in(view, BodyId([0; 32]), args, fuel, &calls::NoBodies, alloc)
 }
 
-impl<A: Allocator + Clone> Run<'_, '_, A> {
+impl<A: Allocator + Clone> Run<'_, A> {
     fn result_ty(&self, inst: usize) -> Result<crate::Ty, EvalError> {
-        self.view.tys.get(inst).copied().map(crate::Ty)
+        self.view
+            .tys
+            .get(inst)
+            .copied()
+            .map(crate::Ty)
             .ok_or_else(|| self.refuse(inst, "a missing result type"))
     }
 
@@ -211,12 +246,20 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
         let op = self.view.op(inst);
         let ty = self.view.ty(value);
         if !ty.is_scalar() || !ty.is_int() {
-            return Err(EvalError::Unsupported { inst, op, what: "an operand that is not a scalar integer" });
+            return Err(EvalError::Unsupported {
+                inst,
+                op,
+                what: "an operand that is not a scalar integer",
+            });
         }
         match self.get(inst, value)? {
             Val::Int(it) => Ok((it, ty.bits(self.view.head.ptr_bits))),
             Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
-                Err(EvalError::Unsupported { inst, op, what: "an integer operand that holds no integer" })
+                Err(EvalError::Unsupported {
+                    inst,
+                    op,
+                    what: "an integer operand that holds no integer",
+                })
             }
         }
     }
@@ -273,10 +316,31 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 let width = self.width(inst)?;
                 Val::Int(wide_value(o.constant(), width))
             }
-            Op::Add | Op::Sub | Op::Mul | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::And
-            | Op::Or | Op::Xor | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr
-            | Op::Umulhi | Op::Smulhi | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat
-            | Op::Umin | Op::Umax | Op::Smin | Op::Smax => {
+            Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Udiv
+            | Op::Sdiv
+            | Op::Urem
+            | Op::Srem
+            | Op::And
+            | Op::Or
+            | Op::Xor
+            | Op::Shl
+            | Op::Lshr
+            | Op::Ashr
+            | Op::Rotl
+            | Op::Rotr
+            | Op::Umulhi
+            | Op::Smulhi
+            | Op::UaddSat
+            | Op::SaddSat
+            | Op::UsubSat
+            | Op::SsubSat
+            | Op::Umin
+            | Op::Umax
+            | Op::Smin
+            | Op::Smax => {
                 let width = self.width(inst)?;
                 let ((a, _), (b, _)) = (self.int(inst, o.value())?, self.int(inst, o.value())?);
                 match promises::integer(inst, op, self.view.flags(inst), a, Some(b), width)? {
@@ -292,8 +356,12 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                     Err(outcome) => return Ok(Resume::Done(outcome)),
                 }
             }
-            Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-            | Op::UmulOverflow | Op::SmulOverflow => {
+            Op::UaddOverflow
+            | Op::SaddOverflow
+            | Op::UsubOverflow
+            | Op::SsubOverflow
+            | Op::UmulOverflow
+            | Op::SmulOverflow => {
                 let ((a, width), (b, _)) = (self.int(inst, o.value())?, self.int(inst, o.value())?);
                 let (value, flag) = overflow(op, a, b, width)
                     .ok_or_else(|| self.refuse(inst, "an invalid overflow operation"))?;
@@ -302,10 +370,13 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             Op::Project => match (self.get(inst, o.value())?, o.imm()) {
                 (Val::Pair(value, _), 0) => Val::Int(value),
                 (Val::Pair(_, flag), 1) => Val::Int(u128::from(flag)),
-                (Val::Tuple { at, len }, k) if k < len => at.checked_add(k)
-                    .and_then(|index| self.tuples.get(crate::index(index))).copied()
+                (Val::Tuple { at, len }, k) if k < len => at
+                    .checked_add(k)
+                    .and_then(|index| self.tuples.get(crate::index(index)))
+                    .copied()
                     .ok_or_else(|| self.refuse(inst, "a tuple outside this run"))?,
-                (Val::Pair(..), 2..) | (Val::Tuple { .. }, _)
+                (Val::Pair(..), 2..)
+                | (Val::Tuple { .. }, _)
                 | (Val::Int(_) | Val::Ptr { .. } | Val::Uninit, _) => {
                     return Err(EvalError::Unsupported {
                         inst,
@@ -333,13 +404,19 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             Op::Zext | Op::Sext | Op::Trunc => {
                 let width = self.width(inst)?;
                 let (a, from) = self.int(inst, o.value())?;
-                Val::Int(convert(op, a, from, width)
-                    .ok_or_else(|| self.refuse(inst, "an invalid integer conversion"))?)
+                Val::Int(
+                    convert(op, a, from, width)
+                        .ok_or_else(|| self.refuse(inst, "an invalid integer conversion"))?,
+                )
             }
             Op::Freeze => {
                 let value = self.get(inst, o.value())?;
                 if value == Val::Uninit {
-                    return Err(EvalError::Unsupported { inst, op, what: "a `freeze` of `uninit`, whose bits LIR leaves open" });
+                    return Err(EvalError::Unsupported {
+                        inst,
+                        op,
+                        what: "a `freeze` of `uninit`, whose bits LIR leaves open",
+                    });
                 }
                 value
             }
@@ -362,7 +439,9 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                     });
                 };
                 if self.view.head.ptr_bits == 32 && size_u32 > i32::MAX.unsigned_abs() {
-                    return Err(self.refuse(inst, "a dynamic allocation larger than target isize::MAX"));
+                    return Err(
+                        self.refuse(inst, "a dynamic allocation larger than target isize::MAX")
+                    );
                 }
                 let Ok(align_log2) = u8::try_from(align.trailing_zeros()) else {
                     return Err(self.refuse(inst, "a dynamic alignment beyond u8"));
@@ -378,7 +457,9 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             }
             Op::StackSave => {
                 let Some(token) = self.memory.stack_save(self.base) else {
-                    return Err(self.refuse(inst, "a `stack_save` past the evaluator's slot id limit"));
+                    return Err(
+                        self.refuse(inst, "a `stack_save` past the evaluator's slot id limit")
+                    );
                 };
                 token
             }
@@ -394,7 +475,11 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             }
             Op::PtrAdd => {
                 let Val::Ptr { slot, offset } = self.get(inst, o.value())? else {
-                    return Err(EvalError::Unsupported { inst, op, what: "a pointer not into a slot" });
+                    return Err(EvalError::Unsupported {
+                        inst,
+                        op,
+                        what: "a pointer not into a slot",
+                    });
                 };
                 let (by, width) = self.int(inst, o.value())?;
                 let by = sext(by, width);
@@ -446,17 +531,44 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 }
                 return Ok(Resume::At(inst + 1));
             }
-            Op::Null | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::PtrWithAddr => self.pointer(inst, op)?,
+            Op::Null | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::PtrWithAddr => {
+                self.pointer(inst, op)?
+            }
             Op::DataAddr | Op::TlsAddr | Op::FuncAddr => self.address_of(inst)?,
             Op::Uninit => match self.result_ty(inst)?.is_scalar() {
                 true => Val::Uninit,
                 false => return Err(self.refuse(inst, "an `uninit` of a vector or compound")),
             },
-            Op::Fconst | Op::FconstWide | Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem
-            | Op::FminNum | Op::FmaxNum | Op::Fminimum | Op::Fmaximum | Op::Fcopysign | Op::Fneg
-            | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround
-            | Op::Fma | Op::Fmuladd | Op::Fcmp | Op::Fpext | Op::Fptrunc | Op::FptoUi | Op::FptoSi
-            | Op::UitoFp | Op::SitoFp | Op::Bitcast => match self.float(inst, op)? {
+            Op::Fconst
+            | Op::FconstWide
+            | Op::Fadd
+            | Op::Fsub
+            | Op::Fmul
+            | Op::Fdiv
+            | Op::Frem
+            | Op::FminNum
+            | Op::FmaxNum
+            | Op::Fminimum
+            | Op::Fmaximum
+            | Op::Fcopysign
+            | Op::Fneg
+            | Op::Fabs
+            | Op::Sqrt
+            | Op::Floor
+            | Op::Ceil
+            | Op::Ftrunc
+            | Op::Nearest
+            | Op::Fround
+            | Op::Fma
+            | Op::Fmuladd
+            | Op::Fcmp
+            | Op::Fpext
+            | Op::Fptrunc
+            | Op::FptoUi
+            | Op::FptoSi
+            | Op::UitoFp
+            | Op::SitoFp
+            | Op::Bitcast => match self.float(inst, op)? {
                 Some(value) => value,
                 None => return undefined(promises::FLOAT_RANGE),
             },
@@ -482,7 +594,8 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
                 let scrutinee = o.value();
                 let (value, _) = self.int(inst, scrutinee)?;
                 let default = o.target();
-                let next = o.cases(scrutinee)
+                let next = o
+                    .cases(scrutinee)
                     .find(|(words, _)| wide_value(words, 128) == value)
                     .map_or(default, |(_, to)| to);
                 return self.enter(inst, next);
@@ -490,16 +603,11 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             Op::Return => {
                 let values = o.values();
                 let mut out = Vec::new_in(self.alloc.clone());
-                if out.try_reserve_exact(values.len()).is_err() {
-                    // This is an exact reservation in an empty Vec. A valid layout
-                    // means refusal, the only other cause is capacity overflow.
-                    let what = "evaluator return values";
-                    let cause = match core::alloc::Layout::array::<Val>(values.len()) {
-                        Ok(layout) => blaze_own::AllocFailure::Refused { what, layout },
-                        Err(_) => blaze_own::AllocFailure::CapacityOverflow { what, len: 0, additional: values.len() },
-                    };
-                    return Err(EvalError::Allocation { inst, op, cause });
-                }
+                out.try_reserve_exact(values.len()).map_err(|cause| EvalError::Allocation {
+                    inst,
+                    op,
+                    cause,
+                })?;
                 for value in values.iter() {
                     let result = self.get(inst, value)?;
                     if self.frames.is_empty() && matches!(result, Val::Tuple { .. }) {
@@ -511,18 +619,58 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             }
             Op::Trap => return Ok(Resume::Done(Outcome::Trapped(Trap::Code(o.imm())))),
             Op::Unreachable => return undefined("`unreachable` reached"),
-            Op::Resume | Op::Invoke | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect
-            | Op::AsmBr | Op::Suspend | Op::Cancelled | Op::GpuDiscard => {
+            Op::Resume
+            | Op::Invoke
+            | Op::InvokeIndirect
+            | Op::TailCall
+            | Op::TailCallIndirect
+            | Op::AsmBr
+            | Op::Suspend
+            | Op::Cancelled
+            | Op::GpuDiscard => {
                 return Err(self.refuse(inst, "this terminator"));
             }
-            Op::Param | Op::AddrSpaceCast | Op::FrameAddress | Op::ReturnAddress | Op::StackPointer
-            | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::AtomicLoad
-            | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::Asm | Op::GpuBarrier
-            | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDeriv | Op::TexSample | Op::RayQuery
-            | Op::Vconst | Op::Splat | Op::Extract | Op::Insert | Op::Shuffle | Op::Swizzle
-            | Op::Bitmask | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr
-            | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax
-            | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax => {
+            Op::Param
+            | Op::AddrSpaceCast
+            | Op::FrameAddress
+            | Op::ReturnAddress
+            | Op::StackPointer
+            | Op::MaskedLoad
+            | Op::MaskedStore
+            | Op::Gather
+            | Op::Scatter
+            | Op::AtomicLoad
+            | Op::AtomicStore
+            | Op::AtomicRmw
+            | Op::Cmpxchg
+            | Op::Fence
+            | Op::Asm
+            | Op::GpuBarrier
+            | Op::SubgroupOp
+            | Op::GpuBuiltin
+            | Op::GpuDeriv
+            | Op::TexSample
+            | Op::RayQuery
+            | Op::Vconst
+            | Op::Splat
+            | Op::Extract
+            | Op::Insert
+            | Op::Shuffle
+            | Op::Swizzle
+            | Op::Bitmask
+            | Op::ReduceAdd
+            | Op::ReduceMul
+            | Op::ReduceAnd
+            | Op::ReduceOr
+            | Op::ReduceXor
+            | Op::ReduceUmin
+            | Op::ReduceUmax
+            | Op::ReduceSmin
+            | Op::ReduceSmax
+            | Op::ReduceFadd
+            | Op::ReduceFmul
+            | Op::ReduceFmin
+            | Op::ReduceFmax => {
                 return Err(self.refuse(inst, "this operation"));
             }
         };
@@ -541,8 +689,11 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
             });
         }
         let mut args = crate::guard_vec(alloc::vec::Vec::new(), self.memory.grant);
-        args.try_reserve_exact(to.args.len())
-            .map_err(|cause| EvalError::Allocation { inst, op: self.view.op(inst), cause })?;
+        args.try_reserve_exact(to.args.len()).map_err(|cause| EvalError::Allocation {
+            inst,
+            op: self.view.op(inst),
+            cause,
+        })?;
         for value in to.args.iter() {
             args.push(self.get(inst, value)?);
         }
@@ -556,11 +707,15 @@ impl<A: Allocator + Clone> Run<'_, '_, A> {
 
 #[test]
 fn from_exposed_cannot_restore_an_empty_stack() {
-    use blaze_own::testing::TestHeap;
-    use crate::{BlockKind, Ty, builder::{Builder, Full, Variadic}, func::Conv};
+    use crate::{
+        BlockKind, Ty,
+        builder::{Builder, Full, Variadic},
+        func::Conv,
+    };
+    use alloc::alloc::Global;
 
     for with_save in [false, true] {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -573,17 +728,18 @@ fn from_exposed_cannot_restore_an_empty_stack() {
         b.stack_restore(forged);
         b.ret(&[]);
         let f = crate::tests::must_ok_msg(b.finish_checked(), "stack restore builds");
-        let outcome = crate::tests::must_ok_msg(run_in(f.view(), &[], 16, TestHeap), "stack restore runs");
+        let outcome = crate::tests::must_ok_msg(
+            run_in(f.view(), &[], 16, alloc::alloc::Global),
+            "stack restore runs",
+        );
         assert!(matches!(outcome, Outcome::Undefined { .. }));
     }
 }
 
 #[test]
 fn stack_restore_keeps_only_active_saves_of_the_current_frame() {
-    use blaze_own::testing::TestHeap;
-
-    let scratch = blaze_own::Erased::new(TestHeap);
-    let mut memory = Memory::new_in(TestHeap, scratch.handle());
+    let scratch = alloc::alloc::Global;
+    let mut memory = Memory::new_in(alloc::alloc::Global, alloc::alloc::Global);
     let root = memory.next;
     let guessed = Val::Ptr { slot: root, offset: 0 };
     assert_eq!(memory.reserve_inputs(&[guessed]), Some(()));

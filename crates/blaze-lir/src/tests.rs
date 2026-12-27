@@ -6,8 +6,8 @@
 //! The generator draws a plan of plain numbers first and builds it after, so one plan builds
 //! the same function into either sink.
 
+use alloc::alloc::Global;
 use blaze_format::{Aligned, SpanRef};
-use blaze_own::testing::TestHeap;
 use blaze_ids::ContentId;
 use blaze_sim::{Config, Tape};
 
@@ -18,8 +18,8 @@ use crate::{
     },
     flags::{AtomicRmw, FlagClass, Flags, FloatCond, IntCond, Ordering},
     func::{
-        AsmId, AsmOperandKind, Block, BlockKind, Conv, Ext, FnAttrs, Func, IntrinsicId, MemAttrsRec,
-        ParamFactsRec, ParamKind, RefId, RefKind, SigId, SlotId, SlotKind, Value,
+        AsmId, AsmOperandKind, Block, BlockKind, Conv, Ext, FnAttrs, Func, IntrinsicId,
+        MemAttrsRec, ParamFactsRec, ParamKind, RefId, RefKind, SigId, SlotId, SlotKind, Value,
     },
     op::Op,
     parse_in, persist, print,
@@ -153,8 +153,8 @@ struct Tables {
 }
 
 /// Builds a plan into a sink.
-struct Gen<S: Sink<TestHeap>> {
-    b: Builder<TestHeap, S>,
+struct Gen<S: Sink<alloc::alloc::Global>> {
+    b: Builder<alloc::alloc::Global, S>,
     pool: Vec<(Value, Ty)>,
     /// How many of `pool` are the entry block's, which dominate every block.
     entry: usize,
@@ -164,9 +164,9 @@ struct Gen<S: Sink<TestHeap>> {
     rets: Vec<Ty>,
 }
 
-impl<S: DefaultSink<TestHeap>> Gen<S> {
+impl<S: DefaultSink<alloc::alloc::Global>> Gen<S> {
     fn new(plan: &Plan) -> Gen<S> {
-        let mut b = Builder::<TestHeap, S>::new_in(plan.ptr_bits, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, S>::new_in(plan.ptr_bits, alloc::alloc::Global);
         let params: Vec<Param> = plan.params.iter().map(|&w| param(pick(&TYS, w), w)).collect();
         let rets: Vec<Ty> = plan.rets.iter().map(|&w| pick(&TYS, w)).collect();
         let ret_params: Vec<Param> = rets.iter().map(|&ty| Param::of(ty)).collect();
@@ -195,7 +195,12 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                 AsmPiece::Operand { index: 1, modifier: Some('e') },
             ],
             &[
-                AsmOperand { kind: AsmOperandKind::Out, reg: "reg", reg_kind: RegKind::Class, aux: 0 },
+                AsmOperand {
+                    kind: AsmOperandKind::Out,
+                    reg: "reg",
+                    reg_kind: RegKind::Class,
+                    aux: 0,
+                },
                 AsmOperand { kind: AsmOperandKind::In, reg: "rax", reg_kind: RegKind::Reg, aux: 0 },
             ],
             crate::func::AsmRec::PURE | crate::func::AsmRec::NOMEM,
@@ -246,7 +251,7 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
             crate::ty::Form::Vector => {
                 let n = crate::index(ty.const_words());
                 let bits = ty.bits(self.b.ptr_bits());
-                let mut words = crate::guard_filled(n, seed, blaze_own::testing::heap().alloc());
+                let mut words = crate::guard_filled(n, seed, alloc::alloc::Global);
                 let spare = 32 * ty.const_words() - bits;
                 if spare > 0 {
                     words[n - 1] &= u32::MAX >> spare;
@@ -259,7 +264,12 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                     Scalar::F16 | Scalar::F32 | Scalar::F64 | Scalar::F128 => {
                         self.b.fconst(ty, u128::from(seed) * 0x9e37_79b9_7f4a_7c15)
                     }
-                    Scalar::I1 | Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64 | Scalar::I128 => {
+                    Scalar::I1
+                    | Scalar::I8
+                    | Scalar::I16
+                    | Scalar::I32
+                    | Scalar::I64
+                    | Scalar::I128 => {
                         let value = match seed % 4 {
                             0 => u128::from(seed),
                             1 => (u128::from(seed) << 40) | 0xffff,
@@ -268,7 +278,9 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                         };
                         self.b.iconst(ty, value)
                     }
-                    Scalar::None | Scalar::Tex2d | Scalar::Sampler | Scalar::Tlas => self.b.uninit(ty),
+                    Scalar::None | Scalar::Tex2d | Scalar::Sampler | Scalar::Tlas => {
+                        self.b.uninit(ty)
+                    }
                 }
             }
         };
@@ -292,8 +304,22 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                 let ty = pick(&INTS, a);
                 let op = pick(
                     &[
-                        Op::Add, Op::Sub, Op::Mul, Op::And, Op::Or, Op::Xor, Op::Shl, Op::Lshr, Op::Ashr,
-                        Op::Rotl, Op::Rotr, Op::Umin, Op::Smax, Op::UaddSat, Op::SsubSat, Op::Umulhi,
+                        Op::Add,
+                        Op::Sub,
+                        Op::Mul,
+                        Op::And,
+                        Op::Or,
+                        Op::Xor,
+                        Op::Shl,
+                        Op::Lshr,
+                        Op::Ashr,
+                        Op::Rotl,
+                        Op::Rotr,
+                        Op::Umin,
+                        Op::Smax,
+                        Op::UaddSat,
+                        Op::SsubSat,
+                        Op::Umulhi,
                     ],
                     x,
                 );
@@ -301,7 +327,8 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                 let made = self.b.binary(op, Self::flags(op.info().flags, y >> 8), l, r);
                 self.keep(made);
                 if y & 1 == 0 {
-                    let unary = pick(&[Op::Neg, Op::Not, Op::Clz, Op::Ctz, Op::Popcnt, Op::Bitrev], y >> 3);
+                    let unary =
+                        pick(&[Op::Neg, Op::Not, Op::Clz, Op::Ctz, Op::Popcnt, Op::Bitrev], y >> 3);
                     let made = self.b.unary(unary, Self::flags(unary.info().flags, x), made);
                     self.keep(made);
                 }
@@ -335,13 +362,23 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
             5 => {
                 let ty = pick(&FLOATS, a);
                 let op = pick(
-                    &[Op::Fadd, Op::Fsub, Op::Fmul, Op::Fdiv, Op::Frem, Op::FminNum, Op::Fmaximum, Op::Fcopysign],
+                    &[
+                        Op::Fadd,
+                        Op::Fsub,
+                        Op::Fmul,
+                        Op::Fdiv,
+                        Op::Frem,
+                        Op::FminNum,
+                        Op::Fmaximum,
+                        Op::Fcopysign,
+                    ],
                     x,
                 );
                 let (l, r) = (self.value(ty, y), self.value(ty, x));
                 let made = self.b.binary(op, Self::flags(FlagClass::Float, y >> 4), l, r);
                 self.keep(made);
-                let unary = pick(&[Op::Fneg, Op::Fabs, Op::Sqrt, Op::Floor, Op::Nearest, Op::Fround], y);
+                let unary =
+                    pick(&[Op::Fneg, Op::Fabs, Op::Sqrt, Op::Floor, Op::Nearest, Op::Fround], y);
                 let made = self.b.unary(unary, Self::flags(FlagClass::Float, x), made);
                 self.keep(made);
                 let made = self.b.ternary(Op::Fma, Flags::NONE, made, l, r);
@@ -351,8 +388,12 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                 let ty = pick(&SCALAR_INTS, a);
                 let op = pick(
                     &[
-                        Op::UaddOverflow, Op::SaddOverflow, Op::UsubOverflow, Op::SsubOverflow,
-                        Op::UmulOverflow, Op::SmulOverflow,
+                        Op::UaddOverflow,
+                        Op::SaddOverflow,
+                        Op::UsubOverflow,
+                        Op::SsubOverflow,
+                        Op::UmulOverflow,
+                        Op::SmulOverflow,
                     ],
                     x,
                 );
@@ -428,7 +469,13 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                 let v = self.value(Ty::I64, x);
                 self.b.atomic_store(volatile.with_ordering(store_ord), v, p, attrs);
                 let rmw_ord = pick(&Ordering::ALL, y);
-                let made = self.b.atomic_rmw(pick(&AtomicRmw::ALL, a), Flags::NONE.with_ordering(rmw_ord), p, v, attrs);
+                let made = self.b.atomic_rmw(
+                    pick(&AtomicRmw::ALL, a),
+                    Flags::NONE.with_ordering(rmw_ord),
+                    p,
+                    v,
+                    attrs,
+                );
                 self.keep(made);
                 let weak = if y & 2 == 0 { Flags::NONE } else { Flags::WEAK };
                 let failure = pick(&[Ordering::SeqCst, Ordering::Relaxed, Ordering::Acquire], y);
@@ -436,7 +483,10 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                 let pair = self.b.cmpxchg(flags, p, v, made, attrs);
                 let made = self.b.project(pair, 1);
                 self.keep(made);
-                let fence = pick(&[Ordering::SeqCst, Ordering::Acquire, Ordering::Release, Ordering::AcqRel], a);
+                let fence = pick(
+                    &[Ordering::SeqCst, Ordering::Acquire, Ordering::Release, Ordering::AcqRel],
+                    a,
+                );
                 let scope = if x & 4 == 0 { Flags::NONE } else { Flags::SINGLE_THREAD };
                 self.b.fence(scope.with_ordering(fence));
             }
@@ -477,7 +527,12 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                 self.keep(made);
                 let start = self.value(Ty::F64, y);
                 let vector = self.value(V2F64, x);
-                let made = self.b.reduce_ordered(Op::ReduceFadd, Self::flags(FlagClass::Float, a), start, vector);
+                let made = self.b.reduce_ordered(
+                    Op::ReduceFadd,
+                    Self::flags(FlagClass::Float, a),
+                    start,
+                    vector,
+                );
                 self.keep(made);
             }
             12 => {
@@ -508,7 +563,9 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                 let v = self.value(ty, y);
                 let made = self.b.unary(Op::Freeze, Flags::NONE, v);
                 self.keep(made);
-                let made = self.b.machine(pick(&[Op::FrameAddress, Op::ReturnAddress, Op::StackPointer], y));
+                let made = self
+                    .b
+                    .machine(pick(&[Op::FrameAddress, Op::ReturnAddress, Op::StackPointer], y));
                 self.keep(made);
             }
         }
@@ -517,13 +574,19 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
     /// The arguments block `to` takes.
     fn args(&mut self, to: usize, seed: u32) -> Vec<Value> {
         let tys = self.block_params[to].clone();
-        tys.iter().enumerate().map(|(i, &ty)| self.value(ty, seed.wrapping_add(must_ok(u32::try_from(i))))).collect()
+        tys.iter()
+            .enumerate()
+            .map(|(i, &ty)| self.value(ty, seed.wrapping_add(must_ok(u32::try_from(i)))))
+            .collect()
     }
 
     fn ret(&mut self, seed: u32) {
         let rets = self.rets.clone();
-        let values: Vec<Value> =
-            rets.iter().enumerate().map(|(i, &ty)| self.value(ty, seed.wrapping_add(must_ok(u32::try_from(i))))).collect();
+        let values: Vec<Value> = rets
+            .iter()
+            .enumerate()
+            .map(|(i, &ty)| self.value(ty, seed.wrapping_add(must_ok(u32::try_from(i)))))
+            .collect();
         self.b.ret(&values);
     }
 
@@ -572,15 +635,25 @@ impl<S: DefaultSink<TestHeap>> Gen<S> {
                         (u128::from(k) * 3 + (u128::from(bits) % 2), to, self.args(to, k))
                     })
                     .collect();
-                let cases: Vec<(u128, (Block, &[Value]))> =
-                    cases.iter().map(|(value, to, args)| (*value, (self.blocks[*to], &args[..]))).collect();
+                let cases: Vec<(u128, (Block, &[Value]))> = cases
+                    .iter()
+                    .map(|(value, to, args)| (*value, (self.blocks[*to], &args[..])))
+                    .collect();
                 self.b.switch(scrutinee, (self.blocks[default], &args), &cases);
             }
             4 => {
                 let arg = self.value(Ty::I64, term[1]);
                 let normal = self.b.create_block(BlockKind::Normal);
-                let unwind = self.b.create_block(pick(&[BlockKind::Cleanup, BlockKind::Terminate], term[2]));
-                let made = self.b.invoke(Flags::NONE, self.t.callee, self.t.callee_sig, &[arg], normal, unwind);
+                let unwind =
+                    self.b.create_block(pick(&[BlockKind::Cleanup, BlockKind::Terminate], term[2]));
+                let made = self.b.invoke(
+                    Flags::NONE,
+                    self.t.callee,
+                    self.t.callee_sig,
+                    &[arg],
+                    normal,
+                    unwind,
+                );
                 invoked = Some((normal, unwind, made));
             }
             _ => self.ret(term[1]),
@@ -605,7 +678,13 @@ fn facts(deref: u64, size: u32, range: Option<(u128, u128)>, align: u8, bits: u8
     Facts { deref, size, range, align, bits }
 }
 
-fn mem(align: u8, src_align: u8, pointee_align: u8, bits: u8, range: Option<(u128, u128)>) -> MemAttrs {
+fn mem(
+    align: u8,
+    src_align: u8,
+    pointee_align: u8,
+    bits: u8,
+    range: Option<(u128, u128)>,
+) -> MemAttrs {
     MemAttrs { align, src_align, pointee_align, bits, range }
 }
 
@@ -627,7 +706,7 @@ fn param(ty: Ty, word: u32) -> Param {
     param
 }
 
-fn build<S: DefaultSink<TestHeap>>(plan: &Plan) -> Builder<TestHeap, S> {
+fn build<S: DefaultSink<alloc::alloc::Global>>(plan: &Plan) -> Builder<alloc::alloc::Global, S> {
     let mut made = Gen::<S>::new(plan);
     for i in 0..plan.blocks.len() {
         made.block(plan, i);
@@ -635,7 +714,7 @@ fn build<S: DefaultSink<TestHeap>>(plan: &Plan) -> Builder<TestHeap, S> {
     made.b
 }
 
-fn generated(plan: &Plan) -> Func<TestHeap> {
+fn generated(plan: &Plan) -> Func<alloc::alloc::Global> {
     match build::<Full>(plan).finish_checked() {
         Ok(func) => func,
         Err(error) => panic!("the generator made LIR the builder refuses: {error}"),
@@ -647,11 +726,15 @@ fn a_record_reads_back_as_the_function() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let func = generated(&plan(tape));
         let view = func.view();
-        let bytes = persist::to_bytes_in(&view, TestHeap);
+        let bytes = persist::to_bytes_in(&view, alloc::alloc::Global);
         let aligned = Aligned::copy_from(&bytes);
         let read = must_ok_msg(persist::read(&aligned), "a record written reads");
         assert_eq!(read, view);
-        assert_eq!(persist::to_bytes_in(&read, TestHeap), bytes, "a record read and written again is the same bytes");
+        assert_eq!(
+            persist::to_bytes_in(&read, alloc::alloc::Global),
+            bytes,
+            "a record read and written again is the same bytes"
+        );
         must_ok_msg(verify(read), "a record read is the function verified");
     });
 }
@@ -661,7 +744,7 @@ fn the_text_form_reads_back_as_the_function() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let func = generated(&plan(tape));
         let text = print(func.view());
-        let parsed = match parse_in(&text, TestHeap) {
+        let parsed = match parse_in(&text, alloc::alloc::Global) {
             Ok(parsed) => parsed,
             Err(error) => panic!("{error}\n{text}"),
         };
@@ -675,7 +758,8 @@ fn the_walk_requests_what_the_function_refers_to() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let plan = plan(tape);
         let func = generated(&plan);
-        let requests = must_ok_msg(build::<RequestsOnly>(&plan).finish(), "the walk of a valid lowering").0;
+        let requests =
+            must_ok_msg(build::<RequestsOnly>(&plan).finish(), "the walk of a valid lowering").0;
         assert_eq!(requests.refs, func.refs);
         assert_eq!(requests.datas, func.datas);
         assert_eq!(requests.data_bytes, func.data_bytes);
@@ -683,7 +767,10 @@ fn the_walk_requests_what_the_function_refers_to() {
         assert_eq!(requests.intrinsics, func.intrinsics);
         assert_eq!(requests.names, func.names);
         assert_eq!(requests.tys, func.tys, "the walk types every value as the build does");
-        assert!(requests.ops.is_empty() && requests.extra.is_empty(), "the walk makes no instructions");
+        assert!(
+            requests.ops.is_empty() && requests.extra.is_empty(),
+            "the walk makes no instructions"
+        );
     });
 }
 
@@ -691,8 +778,9 @@ fn the_walk_requests_what_the_function_refers_to() {
 fn corrupted_bytes_are_refused_without_a_panic() {
     blaze_sim::check(Config::DEFAULT, |tape| {
         let func = generated(&plan(tape));
-        let mut bytes = persist::to_bytes_in(&func.view(), TestHeap);
-        let flips = tape.vec(1..=4, "flips", |tape| (tape.int::<u32>("flip at"), tape.int::<u8>("flip bits")));
+        let mut bytes = persist::to_bytes_in(&func.view(), alloc::alloc::Global);
+        let flips = tape
+            .vec(1..=4, "flips", |tape| (tape.int::<u32>("flip at"), tape.int::<u8>("flip bits")));
         for (at, byte) in flips {
             let at = crate::index(at) % bytes.len();
             bytes[at] ^= byte | 1;
@@ -701,7 +789,10 @@ fn corrupted_bytes_are_refused_without_a_panic() {
         if let Ok(view) = persist::read(&aligned) {
             if verify(view).is_ok() {
                 let text = print(view);
-                assert_eq!(parse_in(&text, TestHeap).map(|it| print(it.view())).as_deref(), Ok(text.as_str()));
+                assert_eq!(
+                    parse_in(&text, alloc::alloc::Global).map(|it| print(it.view())).as_deref(),
+                    Ok(text.as_str())
+                );
             }
         }
     });
@@ -735,14 +826,22 @@ fn corrupted_columns_case(tape: &Tape) {
 }
 
 /// The function of the text form's example, built by hand.
-fn example() -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+fn example() -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     b.set_attrs(FnAttrs(FnAttrs::NOUNWIND));
     b.mem(mem(3, 0, 0, MemAttrsRec::NOUNDEF, None));
-    let (entry, trap, done) =
-        (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Cold), b.create_block(BlockKind::Normal));
+    let (entry, trap, done) = (
+        b.create_block(BlockKind::Normal),
+        b.create_block(BlockKind::Cold),
+        b.create_block(BlockKind::Normal),
+    );
     b.begin(entry);
     let (x, y) = (b.param(Ty::I64), b.param(Ty::I64));
     let sum = b.overflow(Op::UaddOverflow, x, y);
@@ -779,12 +878,12 @@ block2 normal:
 fn the_example_prints_as_written_and_parses_as_built() {
     let built = example();
     assert_eq!(print(built.view()), EXAMPLE);
-    let parsed = must_ok_msg(parse_in(EXAMPLE, TestHeap), "the example parses");
+    let parsed = must_ok_msg(parse_in(EXAMPLE, alloc::alloc::Global), "the example parses");
     assert_eq!(parsed.view(), built.view());
 }
 
 /// The rule `verify` refuses `func` by.
-fn refused(func: &Func<TestHeap>) -> &'static str {
+fn refused(func: &Func<alloc::alloc::Global>) -> &'static str {
     match verify(func.view()) {
         Ok(_) => panic!("LIR that breaks a rule verified:\n{}", print(func.view())),
         Err(error) => error.rule,
@@ -795,7 +894,7 @@ fn refused(func: &Func<TestHeap>) -> &'static str {
 fn naked_asm_requires_a_naked_function() {
     use crate::func::AsmRec;
 
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     b.set_attrs(FnAttrs(FnAttrs::NAKED));
@@ -811,7 +910,7 @@ fn naked_asm_requires_a_naked_function() {
 
 #[test]
 fn a_use_its_value_does_not_dominate_is_refused() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let [entry, left, right, join] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -838,7 +937,9 @@ fn each_broken_rule_is_refused() {
     let base = example();
     must_ok_msg(verify(base.view()), "the control verifies");
     // The last instruction of an operation.
-    let at = |func: &Func<TestHeap>, op: Op| must_some_msg(func.ops.iter().rposition(|&it| it == op.to_byte()), "the operation");
+    let at = |func: &Func<alloc::alloc::Global>, op: Op| {
+        must_some_msg(func.ops.iter().rposition(|&it| it == op.to_byte()), "the operation")
+    };
 
     let mut func = base.clone();
     let br = at(&func, Op::Br);
@@ -867,7 +968,10 @@ fn each_broken_rule_is_refused() {
 
     let mut func = base.clone();
     func.block_kinds[1] = BlockKind::Cleanup.to_byte();
-    assert_eq!(refused(&func), "a landing block whose parameters are not the one exception pointer");
+    assert_eq!(
+        refused(&func),
+        "a landing block whose parameters are not the one exception pointer"
+    );
 
     let mut func = base.clone();
     let br = at(&func, Op::Br);
@@ -896,7 +1000,7 @@ fn each_broken_rule_is_refused() {
 
 #[test]
 fn a_jump_to_a_landing_block_is_refused() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let (entry, landing) = (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Cleanup));
@@ -915,7 +1019,7 @@ fn a_jump_to_a_landing_block_is_refused() {
 
 #[test]
 fn atomics_refuse_orderings_their_operation_cannot_have() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -932,7 +1036,7 @@ fn atomics_refuse_orderings_their_operation_cannot_have() {
 
 #[test]
 fn the_builder_names_its_misuse() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -940,20 +1044,26 @@ fn the_builder_names_its_misuse() {
     b.iconst(Ty::I32, 3);
     b.param(Ty::I32);
     b.ret(&[]);
-    assert_eq!(b.finish().map(|_| ()), Err(BuildError::LateParam { block: Block(0) }));
+    assert_eq!(
+        format!("{:?}", b.finish().map(|_| ())),
+        format!("{:?}", Err::<(), _>(BuildError::LateParam { block: Block(0) }))
+    );
 
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let (entry, never) = (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal));
     b.begin(entry);
     b.jump((never, &[]));
-    assert_eq!(b.finish().map(|_| ()), Err(BuildError::Unbegun { block: never }));
+    assert_eq!(
+        format!("{:?}", b.finish().map(|_| ())),
+        format!("{:?}", Err::<(), _>(BuildError::Unbegun { block: never }))
+    );
 }
 
 #[test]
 fn constants_take_the_narrowest_form() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -980,7 +1090,7 @@ fn constants_take_the_narrowest_form() {
 /// after it print `!m0` (`align 2`) and the test fails.
 #[test]
 fn the_access_cap_lowers_later_accesses_only() {
-    let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -996,11 +1106,20 @@ fn the_access_cap_lowers_later_accesses_only() {
     b.ret(&[]);
     let func = must_ok_msg(b.finish_checked(), "the capped function is valid");
     let text = print(func.view());
-    assert!(text.contains("mem m0 = align 2 src_align 0"), "the access before the cap keeps its alignment:\n{text}");
-    assert!(text.contains("v1 = load i32 v0, 0 !m0\n"), "the access before the cap claims its alignment:\n{text}");
+    assert!(
+        text.contains("mem m0 = align 2 src_align 0"),
+        "the access before the cap keeps its alignment:\n{text}"
+    );
+    assert!(
+        text.contains("v1 = load i32 v0, 0 !m0\n"),
+        "the access before the cap claims its alignment:\n{text}"
+    );
     // A capped claim of `align 0` is the default attributes: no mem row, no `!m` on the access.
     // Without the cap these would claim `align 2` (`!m0`).
-    assert!(text.contains("v2 = load i32 v0, 1\n"), "an access after the cap claims at most the cap:\n{text}");
+    assert!(
+        text.contains("v2 = load i32 v0, 1\n"),
+        "an access after the cap claims at most the cap:\n{text}"
+    );
     assert!(
         text.contains("store v1, v0, 5\n") && text.contains("store v2, v0, 9\n"),
         "a later wider cap raised the claim:\n{text}"

@@ -18,10 +18,9 @@
 //! the copy and no use waits on a fixup. The output is verified ([`verify`]) before it is
 //! returned.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use super::{SimplifyError, to_idx, to_u32, trunc_u32, trunc_u64};
+use super::{SimplifyError, at, to_idx, to_u32, trunc_u32, trunc_u64};
 use crate::{
     Block, Flags, Func, Op, Ty, View,
     arith::{sext, wide_value},
@@ -63,9 +62,23 @@ pub(super) fn each(view: &View<'_>, inst: usize, mut f: impl FnMut(Item)) {
         Layout::None => return,
         Layout::Data(Field::Value) => return f(Item::Value(data)),
         Layout::Data(
-            Field::Block | Field::Imm | Field::Offset | Field::IntCond | Field::FloatCond
-            | Field::Rmw | Field::Ref | Field::Sig | Field::Slot | Field::Intrinsic | Field::Asm
-            | Field::Target | Field::Values | Field::Blocks | Field::Mask | Field::Const | Field::Cases,
+            Field::Block
+            | Field::Imm
+            | Field::Offset
+            | Field::IntCond
+            | Field::FloatCond
+            | Field::Rmw
+            | Field::Ref
+            | Field::Sig
+            | Field::Slot
+            | Field::Intrinsic
+            | Field::Asm
+            | Field::Target
+            | Field::Values
+            | Field::Blocks
+            | Field::Mask
+            | Field::Const
+            | Field::Cases,
         ) => return,
         Layout::Extra(fields) => fields,
     };
@@ -85,9 +98,18 @@ pub(super) fn each(view: &View<'_>, inst: usize, mut f: impl FnMut(Item)) {
     };
     for &field in fields {
         match field {
-            Field::Value | Field::Block | Field::Imm | Field::Offset | Field::IntCond
-            | Field::FloatCond | Field::Rmw | Field::Ref | Field::Sig | Field::Slot
-            | Field::Intrinsic | Field::Asm => {
+            Field::Value
+            | Field::Block
+            | Field::Imm
+            | Field::Offset
+            | Field::IntCond
+            | Field::FloatCond
+            | Field::Rmw
+            | Field::Ref
+            | Field::Sig
+            | Field::Slot
+            | Field::Intrinsic
+            | Field::Asm => {
                 let Some((&word, rest)) = words.split_first() else { return };
                 if field == Field::Value {
                     scrutinee = Some(word);
@@ -98,7 +120,9 @@ pub(super) fn each(view: &View<'_>, inst: usize, mut f: impl FnMut(Item)) {
                 words = rest;
             }
             Field::Target => {
-                if !target(&mut words, &mut f) { return }
+                if !target(&mut words, &mut f) {
+                    return;
+                }
             }
             Field::Values | Field::Blocks | Field::Mask => {
                 let Some((&count, tail)) = words.split_first() else { return };
@@ -128,7 +152,9 @@ pub(super) fn each(view: &View<'_>, inst: usize, mut f: impl FnMut(Item)) {
                 for _ in 0..count {
                     let Some(rest) = words.get(width..) else { return };
                     words = rest;
-                    if !target(&mut words, &mut f) { return }
+                    if !target(&mut words, &mut f) {
+                        return;
+                    }
                 }
             }
         }
@@ -146,7 +172,9 @@ pub(super) fn for_each_use(view: &View<'_>, inst: usize, mut f: impl FnMut(u32))
         Item::Value(v) => f(v),
         Item::Edge(edge) => {
             if let Some((start, count)) = edge.args {
-                let Some(args) = view.extra.get(start..).and_then(|tail| tail.get(..count)) else { return };
+                let Some(args) = view.extra.get(start..).and_then(|tail| tail.get(..count)) else {
+                    return;
+                };
                 for &arg in args {
                     f(arg);
                 }
@@ -173,7 +201,11 @@ pub(super) fn for_each_operand_use(view: &View<'_>, inst: usize, mut f: impl FnM
 
 /// Per block, whether an edge path from the entry reaches it; a terminator with a `jump`
 /// choice (`jump[inst] != NONE`) has only that target as an edge. A work list.
-pub(super) fn reachable<'a>(view: &View<'_>, jump: &[u32], wave_alloc: blaze_own::Alloc<'a>) -> crate::GuardedVec<'a, bool> {
+pub(super) fn reachable<'a>(
+    view: &View<'_>,
+    jump: &[u32],
+    wave_alloc: alloc::alloc::Global,
+) -> crate::GuardedVec<bool> {
     let mut seen = super::scratch_filled(view.blocks(), false, wave_alloc);
     let mut work = super::scratch_vec(view.blocks(), wave_alloc);
     let Some(entry) = seen.first_mut() else { return seen };
@@ -184,9 +216,13 @@ pub(super) fn reachable<'a>(view: &View<'_>, jump: &[u32], wave_alloc: blaze_own
         let chosen = jump.get(end).copied().unwrap_or(NONE);
         each(view, end, |item| {
             if let Item::Edge(edge) = item {
-                if chosen != NONE && edge.ordinal != chosen { return }
+                if chosen != NONE && edge.ordinal != chosen {
+                    return;
+                }
                 if let Some(slot) = seen.get_mut(to_idx(edge.block)) {
-                    if *slot { return }
+                    if *slot {
+                        return;
+                    }
                     *slot = true;
                     work.push(edge.block);
                 }
@@ -198,15 +234,15 @@ pub(super) fn reachable<'a>(view: &View<'_>, jump: &[u32], wave_alloc: blaze_own
 
 /// The edges into each block from the reached blocks, as their arguments' places in `extra`
 /// (CSR), and whether every such edge is a target with arguments.
-pub(crate) struct Incoming<'a> {
-    starts: crate::GuardedVec<'a, u32>,
-    args: crate::GuardedVec<'a, u32>,
+pub(crate) struct Incoming {
+    starts: crate::GuardedVec<u32>,
+    args: crate::GuardedVec<u32>,
     /// Per block: every edge into it is a target with arguments, and it is not the entry: its
     /// parameters may be dropped with their arguments.
-    pub(crate) targets_only: crate::GuardedVec<'a, bool>,
+    pub(crate) targets_only: crate::GuardedVec<bool>,
 }
 
-impl Incoming<'_> {
+impl Incoming {
     /// Where the arguments of each edge into `block` start in `extra`.
     pub(crate) fn edges_into(&self, block: usize) -> &[u32] {
         let Some([start, end, ..]) = self.starts.get(block..) else { return &[] };
@@ -218,75 +254,110 @@ pub(crate) fn incoming<'a>(
     view: &View<'_>,
     reached: &[bool],
     jump: &[u32],
-    alloc: blaze_own::Alloc<'a>,
-) -> Result<Incoming<'a>, SimplifyError> {
+    alloc: alloc::alloc::Global,
+) -> Result<Incoming, SimplifyError> {
     let blocks = view.blocks();
     if reached.len() != blocks || jump.len() != view.len() {
         return Err(SimplifyError::Refused { inst: 0, what: "incomplete incoming edge inputs" });
     }
     let offsets = blocks.checked_add(1).ok_or(SimplifyError::Refused {
-        inst: 0, what: "incoming edge offset count exceeds address space",
+        inst: 0,
+        what: "incoming edge offset count exceeds address space",
     })?;
     if core::alloc::Layout::array::<u32>(offsets).is_err() {
-        return Err(SimplifyError::Refused { inst: 0, what: "incoming edge offsets exceed allocation range" });
+        return Err(SimplifyError::Refused {
+            inst: 0,
+            what: "incoming edge offsets exceed allocation range",
+        });
     }
     let mut starts = crate::guard_vec(
-        ({ blaze_own::cap::try_from_elem(0u32, offsets) })
-            .map_err(|cause| SimplifyError::allocation(0, "incoming edge offsets", cause))?,
+        ({
+            {
+                let item = 0u32;
+                let len = offsets;
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| {
+                    out.resize(len, item);
+                    out
+                })
+            }
+        })
+        .map_err(|cause| SimplifyError::allocation(0, "incoming edge offsets", cause))?,
         alloc,
     );
     let mut args = super::scratch_vec(0, alloc);
     let mut targets_only = crate::guard_vec(
-        ({ blaze_own::cap::try_from_elem(true, blocks) })
-            .map_err(|cause| SimplifyError::allocation(0, "incoming edge kinds", cause))?,
+        ({
+            {
+                let item = true;
+                let len = blocks;
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| {
+                    out.resize(len, item);
+                    out
+                })
+            }
+        })
+        .map_err(|cause| SimplifyError::allocation(0, "incoming edge kinds", cause))?,
         alloc,
     );
     super::set_at(&mut targets_only, 0, false);
     let mut allocation = Ok(());
     let mut invalid = None;
-    let complete = crate::cfg::build_csr::<u32, _>(&mut starts, &mut args, |v, n| {
-        // build_csr requests a final resize to zero on failure. Preserve
-        // the original refusal when it observes the missing storage.
-        if allocation.is_ok() {
-            allocation = v.try_resize(n, 0u32);
-        }
-    }, |emit| {
-        for b in 0..blocks {
-            if reached.get(b) != Some(&true) {
-                continue;
+    let complete = crate::cfg::build_csr::<u32, _>(
+        &mut starts,
+        &mut args,
+        |v, n| {
+            // build_csr requests a final resize to zero on failure. Preserve
+            // the original refusal when it observes the missing storage.
+            if allocation.is_ok() {
+                allocation = v.try_resize(n, 0u32);
             }
-            let term = view.terminator(Block(to_u32(b)));
-            let chosen = jump.get(term).copied().unwrap_or(NONE);
-            each(view, term, |item| {
-                if let Item::Edge(edge) = item {
-                    if chosen != NONE && edge.ordinal != chosen {
-                        return;
-                    }
-                    let to = to_idx(edge.block);
-                    if to >= blocks {
-                        invalid = Some(term);
-                        return;
-                    }
-                    match edge.args {
-                        Some((at, _)) => emit(to, to_u32(at)),
-                        None => super::set_at(&mut targets_only, to, false),
-                    }
+        },
+        |emit| {
+            for b in 0..blocks {
+                if reached.get(b) != Some(&true) {
+                    continue;
                 }
-            });
-        }
-    });
+                let term = view.terminator(Block(to_u32(b)));
+                let chosen = jump.get(term).copied().unwrap_or(NONE);
+                each(view, term, |item| {
+                    if let Item::Edge(edge) = item {
+                        if chosen != NONE && edge.ordinal != chosen {
+                            return;
+                        }
+                        let to = to_idx(edge.block);
+                        if to >= blocks {
+                            invalid = Some(term);
+                            return;
+                        }
+                        match edge.args {
+                            Some((at, _)) => emit(to, to_u32(at)),
+                            None => super::set_at(&mut targets_only, to, false),
+                        }
+                    }
+                });
+            }
+        },
+    );
     allocation.map_err(|cause| SimplifyError::allocation(0, "incoming edge arguments", cause))?;
     if let Some(inst) = invalid {
         return Err(SimplifyError::Refused { inst, what: "incoming edge outside the block table" });
     }
     if !complete {
-        return Err(SimplifyError::Refused { inst: 0, what: "incoming edge count exceeds CSR bounds" });
+        return Err(SimplifyError::Refused {
+            inst: 0,
+            what: "incoming edge count exceeds CSR bounds",
+        });
     }
     Ok(Incoming { starts, args, targets_only })
 }
 
 /// Per instruction, its block.
-pub(super) fn scratch_owners<'a>(view: &View<'_>, alloc: blaze_own::Alloc<'a>) -> crate::GuardedVec<'a, u32> {
+pub(super) fn scratch_owners<'a>(
+    view: &View<'_>,
+    alloc: alloc::alloc::Global,
+) -> crate::GuardedVec<u32> {
     let mut owner = super::scratch_filled(view.len(), NONE, alloc);
     for b in 0..view.blocks() {
         if let Some(slots) = owner.get_mut(view.block(Block(to_u32(b)))) {
@@ -306,45 +377,50 @@ pub(super) fn constant_of(view: &View<'_>, value: u32) -> Option<u128> {
 }
 
 /// What a rewrite keeps and changes: [`rebuild`]'s input.
-pub(super) struct Edit<'a> {
+pub(super) struct Edit {
     /// Per block: it stays.
-    pub(super) block_kept: crate::GuardedVec<'a, bool>,
+    pub(super) block_kept: crate::GuardedVec<bool>,
     /// Per instruction: it stays (a parameter's arguments go with it).
-    pub(super) inst_kept: crate::GuardedVec<'a, bool>,
+    pub(super) inst_kept: crate::GuardedVec<bool>,
     /// Per value: the value every use of it reads instead, itself if none; never a value
     /// that itself stands for another.
-    pub(super) stands: crate::GuardedVec<'a, u32>,
+    pub(super) stands: crate::GuardedVec<u32>,
     /// Per instruction: the integer it becomes (an `iconst` or `iconst_wide` of its type).
-    pub(super) constant: crate::GuardedVec<'a, Option<u128>>,
+    pub(super) constant: crate::GuardedVec<Option<u128>>,
     /// Per instruction: [`NONE`], or for a `br` or `switch` the target ([`Edge::ordinal`])
     /// it becomes a `jump` to.
-    pub(super) jump: crate::GuardedVec<'a, u32>,
+    pub(super) jump: crate::GuardedVec<u32>,
     /// Per instruction: [`NONE`], or for a `call_indirect` the `RefId` (of `RefKind::Func`)
     /// it devirtualizes into a direct `call` of.
-    pub(super) devirt: crate::GuardedVec<'a, u32>,
+    pub(super) devirt: crate::GuardedVec<u32>,
     /// Per block: [`NONE`], or the sole-predecessor block `B` coalesced into this block across
     /// its `jump` terminator (dropping this block's `jump` and `B`'s parameters).
-    pub(super) merge_next: crate::GuardedVec<'a, u32>,
+    pub(super) merge_next: crate::GuardedVec<u32>,
     /// Per instruction: `Some([a, b, c])` when an `fadd(fmul(a, b), c)` with `Flags::CONTRACT`
     /// is fused into a single hardware `Op::Fma(a, b, c)`.
-    pub(super) fma_fuse: crate::GuardedVec<'a, Option<[u32; 3]>>,
+    pub(super) fma_fuse: crate::GuardedVec<Option<[u32; 3]>>,
     /// Per instruction: bitmask ANDed into `view.flags[inst]` (`0xFF` keeps all flags; GVN
     /// clears promise flags not shared by all merged duplicates, matching LLVM's `andIRFlags`).
-    pub(super) flags_and: crate::GuardedVec<'a, u8>,
+    pub(super) flags_and: crate::GuardedVec<u8>,
 }
 
 /// The function `view` with `edit` made, in `alloc`, verified.
-pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, alloc: A) -> Result<Func<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+pub(super) fn rebuild<A: Allocator + Copy>(
+    view: View<'_>,
+    edit: &Edit,
+    alloc: A,
+) -> Result<Func<A>, SimplifyError> {
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     if edit.block_kept.first() != Some(&true) {
         return Err(SimplifyError::Refused { inst: 0, what: "a rewrite without the entry block" });
     }
     let blocks = view.blocks();
     let len = view.len();
-    let invalid = SimplifyError::Refused { inst: 0, what: "rewrite index outside the function columns" };
+    let invalid =
+        || SimplifyError::Refused { inst: 0, what: "rewrite index outside the function columns" };
     if edit.block_kept.len() != blocks || edit.inst_kept.len() != len || edit.stands.len() != len {
-        return Err(invalid);
+        return Err(invalid());
     }
     let mut func = view.to_func_in(alloc);
     func.ops.clear();
@@ -379,8 +455,10 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
         let mut out = Out { view, edit, stands: &edit.stands, new_inst, new_block, func };
         for b in (0..blocks).filter(|&b| edit.block_kept.get(b) == Some(&true)) {
             out.func.block_starts.push(to_u32(out.func.ops.len()));
-            out.func.block_kinds.push(*view.block_kinds.get(b).ok_or(invalid)?);
-            for inst in view.block(Block(to_u32(b))).filter(|&inst| edit.inst_kept.get(inst) == Some(&true)) {
+            out.func.block_kinds.push(*view.block_kinds.get(b).ok_or(invalid())?);
+            for inst in
+                view.block(Block(to_u32(b))).filter(|&inst| edit.inst_kept.get(inst) == Some(&true))
+            {
                 out.inst(inst)?;
             }
         }
@@ -391,23 +469,25 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
 
     // Coalescing path: merge `A -> Jump(B, args)` chains into single blocks.
     let mut merged_into_pred = super::scratch_filled(blocks, false, wave_alloc);
-    let mut resolved_stands = {  alloc::vec::Vec::with_capacity(len) };
-    {  resolved_stands.extend_from_slice(&edit.stands) };
+    let mut resolved_stands = { alloc::vec::Vec::with_capacity(len) };
+    {
+        resolved_stands.extend_from_slice(&edit.stands)
+    };
 
     for a in 0..blocks {
-        if !*edit.block_kept.get(a).ok_or(invalid)? {
+        if !*edit.block_kept.get(a).ok_or(invalid())? {
             continue;
         }
-        let b = *edit.merge_next.get(a).ok_or(invalid)?;
+        let b = *edit.merge_next.get(a).ok_or(invalid())?;
         if b == NONE {
             continue;
         }
         let b_idx = to_idx(b);
-        *merged_into_pred.get_mut(b_idx).ok_or(invalid)? = true;
+        *merged_into_pred.get_mut(b_idx).ok_or(invalid())? = true;
         // Redirect `B`'s parameters to `A`'s `Jump` arguments.
         let term = view.terminator(Block(to_u32(a)));
-        let jump_at = to_idx(*view.data.get(term).ok_or(invalid)?);
-        let Some([_, count, tail @ ..]) = view.extra.get(jump_at..) else { return Err(invalid) };
+        let jump_at = to_idx(*view.data.get(term).ok_or(invalid())?);
+        let Some([_, count, tail @ ..]) = view.extra.get(jump_at..) else { return Err(invalid()) };
         let arg_count = to_idx(*count);
         let params = view.params(Block(b));
         if params.len() != arg_count {
@@ -416,27 +496,30 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
                 what: "a coalesced jump given another number of arguments than its target's parameters",
             });
         }
-        let slots = resolved_stands.get_mut(params).ok_or(invalid)?;
-        for (slot, &arg) in slots.iter_mut().zip(tail.get(..arg_count).ok_or(invalid)?) {
-            *slot = *edit.stands.get(to_idx(arg)).ok_or(invalid)?;
+        let slots = resolved_stands.get_mut(params).ok_or(invalid())?;
+        for (slot, &arg) in slots.iter_mut().zip(tail.get(..arg_count).ok_or(invalid())?) {
+            *slot = *edit.stands.get(to_idx(arg)).ok_or(invalid())?;
         }
     }
     // Compress the entire path. Updating only v revisits every suffix of a reverse-layout chain.
     for v in 0..len {
-        let mut cur = *resolved_stands.get(v).ok_or(invalid)?;
+        let mut cur = *resolved_stands.get(v).ok_or(invalid())?;
         let mut steps = 0;
-        while *resolved_stands.get(to_idx(cur)).ok_or(invalid)? != cur {
+        while *resolved_stands.get(to_idx(cur)).ok_or(invalid())? != cur {
             if steps == len {
-                return Err(SimplifyError::Refused { inst: v, what: "cyclic coalesced parameter aliases" });
+                return Err(SimplifyError::Refused {
+                    inst: v,
+                    what: "cyclic coalesced parameter aliases",
+                });
             }
             steps += 1;
-            cur = *resolved_stands.get(to_idx(cur)).ok_or(invalid)?;
+            cur = *resolved_stands.get(to_idx(cur)).ok_or(invalid())?;
         }
         let root = cur;
         cur = to_u32(v);
-        while *resolved_stands.get(to_idx(cur)).ok_or(invalid)? != root {
-            let next = *resolved_stands.get(to_idx(cur)).ok_or(invalid)?;
-            *resolved_stands.get_mut(to_idx(cur)).ok_or(invalid)? = root;
+        while *resolved_stands.get(to_idx(cur)).ok_or(invalid())? != root {
+            let next = *resolved_stands.get(to_idx(cur)).ok_or(invalid())?;
+            *resolved_stands.get_mut(to_idx(cur)).ok_or(invalid())? = root;
             cur = next;
         }
     }
@@ -446,20 +529,22 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
     let mut next_block = 0u32;
     let mut next_inst = 0u32;
     for head in 0..blocks {
-        if !*edit.block_kept.get(head).ok_or(invalid)? || *merged_into_pred.get(head).ok_or(invalid)? {
+        if !*edit.block_kept.get(head).ok_or(invalid())?
+            || *merged_into_pred.get(head).ok_or(invalid())?
+        {
             continue;
         }
-        *new_block.get_mut(head).ok_or(invalid)? = next_block;
+        *new_block.get_mut(head).ok_or(invalid())? = next_block;
         next_block += 1;
         let mut cur = head;
         for _ in 0..blocks {
             let range = view.block(Block(to_u32(cur)));
             let start = if cur == head { range.start } else { view.params(Block(to_u32(cur))).end };
-            let next = *edit.merge_next.get(cur).ok_or(invalid)?;
+            let next = *edit.merge_next.get(cur).ok_or(invalid())?;
             let end = if next != NONE { range.end - 1 } else { range.end };
             for inst in start..end {
-                if *edit.inst_kept.get(inst).ok_or(invalid)? {
-                    *new_inst.get_mut(inst).ok_or(invalid)? = next_inst;
+                if *edit.inst_kept.get(inst).ok_or(invalid())? {
+                    *new_inst.get_mut(inst).ok_or(invalid())? = next_inst;
                     next_inst += 1;
                 }
             }
@@ -472,19 +557,21 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
 
     let mut out = Out { view, edit, stands: &resolved_stands, new_inst, new_block, func };
     for head in 0..blocks {
-        if !*edit.block_kept.get(head).ok_or(invalid)? || *merged_into_pred.get(head).ok_or(invalid)? {
+        if !*edit.block_kept.get(head).ok_or(invalid())?
+            || *merged_into_pred.get(head).ok_or(invalid())?
+        {
             continue;
         }
         out.func.block_starts.push(to_u32(out.func.ops.len()));
-        out.func.block_kinds.push(*view.block_kinds.get(head).ok_or(invalid)?);
+        out.func.block_kinds.push(*view.block_kinds.get(head).ok_or(invalid())?);
         let mut cur = head;
         for _ in 0..blocks {
             let range = view.block(Block(to_u32(cur)));
             let start = if cur == head { range.start } else { view.params(Block(to_u32(cur))).end };
-            let next = *edit.merge_next.get(cur).ok_or(invalid)?;
+            let next = *edit.merge_next.get(cur).ok_or(invalid())?;
             let end = if next != NONE { range.end - 1 } else { range.end };
             for inst in start..end {
-                if *edit.inst_kept.get(inst).ok_or(invalid)? {
+                if *edit.inst_kept.get(inst).ok_or(invalid())? {
                     out.inst(inst)?;
                 }
             }
@@ -500,16 +587,16 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
 }
 
 /// The output being made by [`rebuild`].
-struct Out<'v, 'e, 'a, 's, A: Allocator + Copy> {
+struct Out<'v, 'e, A: Allocator + Copy> {
     view: View<'v>,
-    edit: &'e Edit<'a>,
+    edit: &'e Edit,
     stands: &'e [u32],
-    new_inst: crate::GuardedVec<'s, u32>,
-    new_block: crate::GuardedVec<'s, u32>,
+    new_inst: crate::GuardedVec<u32>,
+    new_block: crate::GuardedVec<u32>,
     func: Func<A>,
 }
 
-impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
+impl<A: Allocator + Copy> Out<'_, '_, A> {
     fn raw(&mut self, op: Op, flags: u8, ty: u16, data: u32, attrs: u32, loc: u32) {
         self.func.ops.push(op.to_byte());
         self.func.flags.push(flags);
@@ -523,36 +610,53 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
     fn value(&self, inst: usize, value: u32) -> Result<u32, SimplifyError> {
         let mapped = self.stands.get(to_idx(value)).and_then(|&v| self.new_inst.get(to_idx(v)));
         match mapped.copied().unwrap_or(NONE) {
-            NONE => Err(SimplifyError::Refused { inst, what: "a use of a value the rewrite removed" }),
+            NONE => {
+                Err(SimplifyError::Refused { inst, what: "a use of a value the rewrite removed" })
+            }
             it => Ok(it),
         }
     }
 
     /// Appends the target to `block` with the arguments at `extra[at..at + n]`, the arguments
     /// of removed parameters left out.
-    fn target(&mut self, inst: usize, block: u32, at: usize, n: usize) -> Result<(), SimplifyError> {
+    fn target(
+        &mut self,
+        inst: usize,
+        block: u32,
+        at: usize,
+        n: usize,
+    ) -> Result<(), SimplifyError> {
         let to = self.new_block.get(to_idx(block)).copied().unwrap_or(NONE);
         if to == NONE {
-            return Err(SimplifyError::Refused { inst, what: "an edge to a block the rewrite removed" });
+            return Err(SimplifyError::Refused {
+                inst,
+                what: "an edge to a block the rewrite removed",
+            });
         }
         let params = self.view.params(Block(block));
         if params.len() != n {
-            return Err(SimplifyError::Refused { inst, what: "a target given another number of arguments than its parameters" });
+            return Err(SimplifyError::Refused {
+                inst,
+                what: "a target given another number of arguments than its parameters",
+            });
         }
         self.func.extra.push(to);
         let count_at = self.func.extra.len();
         self.func.extra.push(0);
         let mut kept = 0u32;
-        let invalid = SimplifyError::Refused { inst, what: "target arguments outside the rewrite columns" };
-        let args = self.view.extra.get(at..).and_then(|tail| tail.get(..n)).ok_or(invalid)?;
-        for (&keep, &arg) in self.edit.inst_kept.get(params).ok_or(invalid)?.iter().zip(args) {
+        let invalid = || SimplifyError::Refused {
+            inst,
+            what: "target arguments outside the rewrite columns",
+        };
+        let args = self.view.extra.get(at..).and_then(|tail| tail.get(..n)).ok_or(invalid())?;
+        for (&keep, &arg) in self.edit.inst_kept.get(params).ok_or(invalid())?.iter().zip(args) {
             if keep {
                 let value = self.value(inst, arg)?;
                 self.func.extra.push(value);
                 kept += 1;
             }
         }
-        *self.func.extra.get_mut(count_at).ok_or(invalid)? = kept;
+        *self.func.extra.get_mut(count_at).ok_or(invalid())? = kept;
         Ok(())
     }
 
@@ -560,9 +664,10 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
     fn rewrite(&mut self, inst: usize, fields: &[Field]) -> Result<(), SimplifyError> {
         let view = self.view;
         let words = view.extra;
-        let invalid = SimplifyError::Refused { inst, what: "operand outside the rewrite columns" };
-        let word = |i: usize| words.get(i).copied().ok_or(invalid);
-        let mut at = to_idx(*view.data.get(inst).ok_or(invalid)?);
+        let invalid =
+            || SimplifyError::Refused { inst, what: "operand outside the rewrite columns" };
+        let word = |i: usize| words.get(i).copied().ok_or(invalid());
+        let mut at = to_idx(*view.data.get(inst).ok_or(invalid())?);
         let mut scrutinee = None;
         for &field in fields {
             match field {
@@ -573,9 +678,12 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
                     at += 1;
                 }
                 Field::Block => {
-                    let to = *self.new_block.get(to_idx(word(at)?)).ok_or(invalid)?;
+                    let to = *self.new_block.get(to_idx(word(at)?)).ok_or(invalid())?;
                     if to == NONE {
-                        return Err(SimplifyError::Refused { inst, what: "an edge to a block the rewrite removed" });
+                        return Err(SimplifyError::Refused {
+                            inst,
+                            what: "an edge to a block the rewrite removed",
+                        });
                     }
                     self.func.extra.push(to);
                     at += 1;
@@ -611,9 +719,12 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
                     let n = to_idx(word(at)?);
                     self.func.extra.push(to_u32(n));
                     for k in 0..n {
-                        let to = *self.new_block.get(to_idx(word(at + 1 + k)?)).ok_or(invalid)?;
+                        let to = *self.new_block.get(to_idx(word(at + 1 + k)?)).ok_or(invalid())?;
                         if to == NONE {
-                            return Err(SimplifyError::Refused { inst, what: "an edge to a block the rewrite removed" });
+                            return Err(SimplifyError::Refused {
+                                inst,
+                                what: "an edge to a block the rewrite removed",
+                            });
                         }
                         self.func.extra.push(to);
                     }
@@ -621,23 +732,26 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
                 }
                 Field::Mask => {
                     let n = to_idx(word(at)?);
-                    let end = (at + 1).checked_add(n).ok_or(invalid)?;
-                    self.func.extra.extend_from_slice(words.get(at..end).ok_or(invalid)?);
+                    let end = (at + 1).checked_add(n).ok_or(invalid())?;
+                    self.func.extra.extend_from_slice(words.get(at..end).ok_or(invalid())?);
                     at = end;
                 }
                 Field::Const => {
-                    let n = to_idx(Ty(*view.tys.get(inst).ok_or(invalid)?).const_words());
-                    self.func.extra.extend_from_slice(words.get(at..at + n).ok_or(invalid)?);
+                    let n = to_idx(Ty(*view.tys.get(inst).ok_or(invalid())?).const_words());
+                    self.func.extra.extend_from_slice(words.get(at..at + n).ok_or(invalid())?);
                     at += n;
                 }
                 Field::Cases => {
-                    let v = scrutinee.ok_or(invalid)?;
-                    let width = to_idx(Ty(*view.tys.get(to_idx(v)).ok_or(invalid)?).const_words());
+                    let v = scrutinee.ok_or(invalid())?;
+                    let width =
+                        to_idx(Ty(*view.tys.get(to_idx(v)).ok_or(invalid())?).const_words());
                     let n = to_idx(word(at)?);
                     self.func.extra.push(to_u32(n));
                     at += 1;
                     for _ in 0..n {
-                        self.func.extra.extend_from_slice(words.get(at..at + width).ok_or(invalid)?);
+                        self.func
+                            .extra
+                            .extend_from_slice(words.get(at..at + width).ok_or(invalid())?);
                         at += width;
                         let (block, args) = (word(at)?, to_idx(word(at + 1)?));
                         self.target(inst, block, at + 2, args)?;
@@ -674,7 +788,9 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
             return self.raw(Op::Iconst, 0, ty.0, trunc_u32(trunc_u64(value)), 0, loc);
         }
         match i32::try_from(sext(value, bits)) {
-            Ok(small) => self.raw(Op::Iconst, 0, ty.0, u32::from_ne_bytes(small.to_ne_bytes()), 0, loc),
+            Ok(small) => {
+                self.raw(Op::Iconst, 0, ty.0, u32::from_ne_bytes(small.to_ne_bytes()), 0, loc)
+            }
             Err(_) => {
                 let start = to_u32(self.func.extra.len());
                 for word in 0..ty.const_words() {
@@ -689,12 +805,14 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
     fn inst(&mut self, inst: usize) -> Result<(), SimplifyError> {
         let view = self.view;
         let op = view.op(inst);
-        let invalid = SimplifyError::Refused { inst, what: "instruction outside the rewrite columns" };
-        let flags = *view.flags.get(inst).ok_or(invalid)? & self.edit.flags_and.get(inst).copied().unwrap_or(u8::MAX);
-        let ty = *view.tys.get(inst).ok_or(invalid)?;
-        let attrs = *view.attrs.get(inst).ok_or(invalid)?;
-        let loc = *view.locs.get(inst).ok_or(invalid)?;
-        if let Some(value) = *self.edit.constant.get(inst).ok_or(invalid)? {
+        let invalid =
+            || SimplifyError::Refused { inst, what: "instruction outside the rewrite columns" };
+        let flags = *view.flags.get(inst).ok_or(invalid())?
+            & self.edit.flags_and.get(inst).copied().unwrap_or(u8::MAX);
+        let ty = *view.tys.get(inst).ok_or(invalid())?;
+        let attrs = *view.attrs.get(inst).ok_or(invalid())?;
+        let loc = *view.locs.get(inst).ok_or(invalid())?;
+        if let Some(value) = *self.edit.constant.get(inst).ok_or(invalid())? {
             self.constant(Ty(ty), value, loc);
             return Ok(());
         }
@@ -711,12 +829,12 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
             self.raw(Op::Fma, fma_flags, ty, start, 0, loc);
             return Ok(());
         }
-        let target_ref = *self.edit.devirt.get(inst).ok_or(invalid)?;
+        let target_ref = *self.edit.devirt.get(inst).ok_or(invalid())?;
         if target_ref != NONE {
             let words = view.extra;
-            let at = to_idx(*view.data.get(inst).ok_or(invalid)?);
-            let Some([_, sig, count, tail @ ..]) = words.get(at..) else { return Err(invalid) };
-            let args = tail.get(..to_idx(*count)).ok_or(invalid)?;
+            let at = to_idx(*view.data.get(inst).ok_or(invalid())?);
+            let Some([_, sig, count, tail @ ..]) = words.get(at..) else { return Err(invalid()) };
+            let args = tail.get(..to_idx(*count)).ok_or(invalid())?;
             let start = to_u32(self.func.extra.len());
             self.func.extra.push(target_ref);
             self.func.extra.push(*sig);
@@ -728,7 +846,7 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
             self.raw(Op::Call, flags, ty, start, attrs, loc);
             return Ok(());
         }
-        let chosen = *self.edit.jump.get(inst).ok_or(invalid)?;
+        let chosen = *self.edit.jump.get(inst).ok_or(invalid())?;
         if chosen != NONE {
             let mut taken = None;
             each(&view, inst, |item| {
@@ -739,7 +857,10 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
                 }
             });
             let Some(Edge { block, args: Some((at, n)), .. }) = taken else {
-                return Err(SimplifyError::Refused { inst, what: "a jump to a target the terminator does not have" });
+                return Err(SimplifyError::Refused {
+                    inst,
+                    what: "a jump to a target the terminator does not have",
+                });
             };
             let start = to_u32(self.func.extra.len());
             self.target(inst, block, at, n)?;
@@ -748,12 +869,28 @@ impl<A: Allocator + Copy> Out<'_, '_, '_, '_, A> {
         }
         let data = match op.info().layout {
             Layout::None => 0,
-            Layout::Data(Field::Value) => self.value(inst, *view.data.get(inst).ok_or(invalid)?)?,
+            Layout::Data(Field::Value) => {
+                self.value(inst, *view.data.get(inst).ok_or(invalid())?)?
+            }
             Layout::Data(
-                Field::Block | Field::Imm | Field::Offset | Field::IntCond | Field::FloatCond
-                | Field::Rmw | Field::Ref | Field::Sig | Field::Slot | Field::Intrinsic | Field::Asm
-                | Field::Target | Field::Values | Field::Blocks | Field::Mask | Field::Const | Field::Cases,
-            ) => *view.data.get(inst).ok_or(invalid)?,
+                Field::Block
+                | Field::Imm
+                | Field::Offset
+                | Field::IntCond
+                | Field::FloatCond
+                | Field::Rmw
+                | Field::Ref
+                | Field::Sig
+                | Field::Slot
+                | Field::Intrinsic
+                | Field::Asm
+                | Field::Target
+                | Field::Values
+                | Field::Blocks
+                | Field::Mask
+                | Field::Const
+                | Field::Cases,
+            ) => *view.data.get(inst).ok_or(invalid())?,
             Layout::Extra(fields) => {
                 let start = to_u32(self.func.extra.len());
                 self.rewrite(inst, fields)?;
@@ -774,7 +911,7 @@ pub(super) fn frozen_load(view: &View<'_>, inst: usize) -> Option<usize> {
     let source = to_idx(*view.data.get(inst)?);
     (view.checked_op(source)? == Op::Load
         && !view.mem_attrs(source).is_some_and(|a| a.bits & crate::func::MemAttrsRec::NOUNDEF != 0))
-        .then_some(source)
+    .then_some(source)
 }
 
 /// Whether an instruction of `op` whose value nothing uses may go: it writes nothing, calls
@@ -1094,7 +1231,10 @@ pub(super) fn dead_with_branches<A: Allocator + Copy>(
 /// exist solely to feed `Op::Assume` (e.g. `core::simd::Mask::from_simd` / `assert_unchecked`
 /// precondition checks) are eliminated right before machine code generation after all LIR
 /// analyses have already consumed them.
-pub fn dead_strip_assumes<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Func<A>, SimplifyError> {
+pub fn dead_strip_assumes<A: Allocator + Copy>(
+    view: View<'_>,
+    alloc: A,
+) -> Result<Func<A>, SimplifyError> {
     dead_inner(view, true, |_| None, alloc)
 }
 
@@ -1118,8 +1258,8 @@ fn dead_inner<A: Allocator + Copy>(
     alloc: A,
 ) -> Result<Func<A>, SimplifyError> {
     verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let len = view.len();
     let mut jump = super::scratch_filled(len, NONE, wave_alloc);
     let mut any_jump = false;
@@ -1132,7 +1272,9 @@ fn dead_inner<A: Allocator + Copy>(
             None => trivial(&view, end),
         };
         if chosen != NONE {
-            *jump.get_mut(end).ok_or(SimplifyError::Refused { inst: end, what: "missing terminator" })? = chosen;
+            *jump
+                .get_mut(end)
+                .ok_or(SimplifyError::Refused { inst: end, what: "missing terminator" })? = chosen;
             any_jump = true;
         }
     }
@@ -1142,9 +1284,14 @@ fn dead_inner<A: Allocator + Copy>(
     let mut live = super::scratch_filled(len, false, wave_alloc);
     let mut live_count = 0usize;
     let mut work = super::scratch_vec(len, wave_alloc);
-    let mark = |live: &mut [bool], work: &mut crate::GuardedVec<'_, u32>, live_count: &mut usize, value: u32| {
+    let mark = |live: &mut [bool],
+                work: &mut crate::GuardedVec<u32>,
+                live_count: &mut usize,
+                value: u32| {
         if let Some(slot) = live.get_mut(to_idx(value)) {
-            if *slot { return }
+            if *slot {
+                return;
+            }
             *slot = true;
             *live_count += 1;
             work.push(value);
@@ -1177,11 +1324,13 @@ fn dead_inner<A: Allocator + Copy>(
         let at = to_idx(value);
         if view.op(at) == Op::Param {
             // A live parameter makes its argument on every edge into its block live.
-            let invalid = SimplifyError::Refused { inst: at, what: "missing live parameter or argument" };
-            let b = to_idx(*owner.get(at).ok_or(invalid)?);
-            let k = at.checked_sub(view.block(Block(to_u32(b))).start).ok_or(invalid)?;
+            let invalid =
+                || SimplifyError::Refused { inst: at, what: "missing live parameter or argument" };
+            let b = to_idx(*owner.get(at).ok_or(invalid())?);
+            let k = at.checked_sub(view.block(Block(to_u32(b))).start).ok_or(invalid())?;
             for &args in into.edges_into(b) {
-                let arg = *view.extra.get(to_idx(args)..).and_then(|tail| tail.get(k)).ok_or(invalid)?;
+                let arg =
+                    *view.extra.get(to_idx(args)..).and_then(|tail| tail.get(k)).ok_or(invalid())?;
                 mark(&mut live, &mut work, &mut live_count, arg);
             }
             continue;
@@ -1239,10 +1388,13 @@ fn dead_inner<A: Allocator + Copy>(
 
 /// Coalesces single-predecessor `jump` chains (`A -> Jump(B, args)` when `B` has `A` as its
 /// sole reached predecessor) without altering any live computation, in `alloc`, verified.
-pub fn coalesce_cfg<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Func<A>, SimplifyError> {
+pub fn coalesce_cfg<A: Allocator + Copy>(
+    view: View<'_>,
+    alloc: A,
+) -> Result<Func<A>, SimplifyError> {
     verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
     let no_jumps = super::scratch_filled(len, NONE, wave_alloc);
@@ -1280,8 +1432,11 @@ pub fn coalesce_cfg<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
     for b in 0..blocks {
         if reached.get(b) == Some(&true) {
             let range = view.block(Block(to_u32(b)));
-            let invalid = SimplifyError::Refused { inst: range.start, what: "invalid block range" };
-            inst_kept.get_mut(range).ok_or(invalid)?.fill(true);
+            let start = range.start;
+            inst_kept
+                .get_mut(range)
+                .ok_or(SimplifyError::Refused { inst: start, what: "invalid block range" })?
+                .fill(true);
         }
     }
     let edit = Edit {
@@ -1326,7 +1481,8 @@ impl EmitVal {
     /// Resolves `old_val` through `val_map`, returning `Pending(old_val)` when not yet emitted.
     #[inline]
     pub(crate) fn resolve(val_map: &[u32], old_val: u32) -> Self {
-        let mapped = val_map.get(usize::try_from(old_val).unwrap_or(usize::MAX)).copied().unwrap_or(NONE);
+        let mapped =
+            val_map.get(usize::try_from(old_val).unwrap_or(usize::MAX)).copied().unwrap_or(NONE);
         if mapped == NONE { Self::Pending(old_val) } else { Self::New(mapped) }
     }
 }
@@ -1336,7 +1492,7 @@ impl EmitVal {
 pub(crate) fn push_emit_val<A: Allocator>(
     func: &mut Func<A>,
     val: EmitVal,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     match val {
         EmitVal::New(v) => func.extra.push(v),
@@ -1355,7 +1511,7 @@ pub(crate) fn push_mapped_extra<A: Allocator>(
     func: &mut Func<A>,
     val_map: &[u32],
     old_val: u32,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     push_emit_val(func, EmitVal::resolve(val_map, old_val), fixups);
 }
@@ -1367,7 +1523,7 @@ pub(crate) fn map_data_val(
     out_inst: usize,
     val_map: &[u32],
     old_val: u32,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     match EmitVal::resolve(val_map, old_val) {
         EmitVal::New(v) => v,
@@ -1384,7 +1540,7 @@ pub(crate) fn map_data_val(
 pub(crate) fn emit_data_val(
     out_inst: usize,
     val: EmitVal,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     match val {
         EmitVal::New(v) => v,
@@ -1438,7 +1594,13 @@ pub(super) fn push_inst<A: Allocator>(
     push_inst_at(func, op, flags, ty, data, attrs, 0)
 }
 
-pub(super) fn push_raw_inst<A: Allocator>(func: &mut Func<A>, op: Op, flags: Flags, ty: Ty, data: u32) -> u32 {
+pub(super) fn push_raw_inst<A: Allocator>(
+    func: &mut Func<A>,
+    op: Op,
+    flags: Flags,
+    ty: Ty,
+    data: u32,
+) -> u32 {
     push_inst_at(func, op, flags, ty, data, 0, 0)
 }
 
@@ -1490,7 +1652,14 @@ pub(super) fn push_bin_at<A: Allocator>(
     push_inst_at(func, op, flags, ty, idx, 0, loc)
 }
 
-pub(super) fn push_bin<A: Allocator>(func: &mut Func<A>, op: Op, flags: Flags, ty: Ty, a: u32, b: u32) -> u32 {
+pub(super) fn push_bin<A: Allocator>(
+    func: &mut Func<A>,
+    op: Op,
+    flags: Flags,
+    ty: Ty,
+    a: u32,
+    b: u32,
+) -> u32 {
     push_bin_at(func, op, flags, ty, a, b, 0)
 }
 
@@ -1509,7 +1678,12 @@ pub(super) fn push_icmp_at<A: Allocator>(
     push_inst_at(func, Op::Icmp, Flags::NONE, ty, idx, 0, loc)
 }
 
-pub(super) fn push_icmp<A: Allocator>(func: &mut Func<A>, cond: crate::IntCond, a: u32, b: u32) -> u32 {
+pub(super) fn push_icmp<A: Allocator>(
+    func: &mut Func<A>,
+    cond: crate::IntCond,
+    a: u32,
+    b: u32,
+) -> u32 {
     push_icmp_at(func, cond, Ty::I1, a, b, 0)
 }
 
@@ -1555,7 +1729,7 @@ pub(crate) fn push_unary_emit<A: Allocator>(
     op: Op,
     ty: Ty,
     a: EmitVal,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let data = emit_data_val(func.ops.len(), a, fixups);
     push_raw_inst(func, op, Flags::NONE, ty, data)
@@ -1569,7 +1743,7 @@ pub(crate) fn push_bin_emit<A: Allocator>(
     ty: Ty,
     a: EmitVal,
     b: EmitVal,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let idx = u32::try_from(func.extra.len()).unwrap_or(u32::MAX);
     push_emit_val(func, a, fixups);
@@ -1583,7 +1757,7 @@ pub(crate) fn push_icmp_emit<A: Allocator>(
     cond: crate::IntCond,
     a: EmitVal,
     b: EmitVal,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let idx = u32::try_from(func.extra.len()).unwrap_or(u32::MAX);
     func.extra.push(cond.word());
@@ -1597,7 +1771,7 @@ pub(crate) fn push_jump_emit<A: Allocator>(
     func: &mut Func<A>,
     target: u32,
     args: &[EmitVal],
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     let idx = u32::try_from(func.extra.len()).unwrap_or(u32::MAX);
     func.extra.push(target);
@@ -1616,7 +1790,7 @@ pub(crate) fn push_br_emit<A: Allocator>(
     t_args: &[EmitVal],
     e_blk: u32,
     e_args: &[EmitVal],
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     let idx = u32::try_from(func.extra.len()).unwrap_or(u32::MAX);
     push_emit_val(func, cond, fixups);
@@ -1636,9 +1810,9 @@ pub(crate) fn push_br_emit<A: Allocator>(
 /// Drains `local_fixups` into `outer_fixups`, rewriting any `old_val` matching an `(from, to)`
 /// alias entry (latest entry wins) to `to`.
 pub(crate) fn forward_fixups_with_aliases(
-    local_fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    local_fixups: &mut crate::GuardedVec<ValFixup>,
     aliases: &[(u32, u32)],
-    outer_fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    outer_fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     for fix in local_fixups.iter().copied() {
         let remap = |v: u32| -> u32 {
@@ -1680,10 +1854,11 @@ impl ValFixup {
             EmitVal::New(value) => value,
             EmitVal::Pending(_) => return false,
         };
-        to_idx(value) < func.ops.len() && match self {
-            Self::Data { inst, .. } => inst < func.data.len(),
-            Self::Extra { pos, .. } => pos < func.extra.len(),
-        }
+        to_idx(value) < func.ops.len()
+            && match self {
+                Self::Data { inst, .. } => inst < func.data.len(),
+                Self::Extra { pos, .. } => pos < func.extra.len(),
+            }
     }
 
     /// Returns false only when the definition still needs to be emitted.
@@ -1738,10 +1913,16 @@ pub(super) fn copy_with_source_fixups<A: Allocator>(
     inst: usize,
     val_map: &[u32],
     func: &mut Func<A>,
-    fixups: &mut crate::GuardedVec<'_, (ValFixup, usize)>,
+    fixups: &mut crate::GuardedVec<(ValFixup, usize)>,
 ) -> u32 {
     copy_recording_fixups(
-        view, inst, |v| EmitVal::resolve(val_map, v), None, func, |fix| fixups.push((fix, inst)), EdgeEdit::Keep,
+        view,
+        inst,
+        |v| EmitVal::resolve(val_map, v),
+        None,
+        func,
+        |fix| fixups.push((fix, inst)),
+        EdgeEdit::Keep,
     )
 }
 
@@ -1768,7 +1949,7 @@ pub(crate) fn resolve_or_forward_fixups<A: Allocator>(
     func: &mut Func<A>,
     local_map: &[u32],
     local_fixups: &[ValFixup],
-    outer_fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    outer_fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
     for &fix in local_fixups {
         if !fix.try_apply(func, local_map) {
@@ -1782,9 +1963,16 @@ pub(crate) fn resolve_or_forward_fixups<A: Allocator>(
 pub(super) enum EdgeEdit<'a> {
     Keep,
     /// Replace the target at this ordinal with an already mapped block.
-    Redirect { ordinal: u32, block: u32, drop_args: bool },
+    Redirect {
+        ordinal: u32,
+        block: u32,
+        drop_args: bool,
+    },
     /// Append old values to edges entering this original exit block.
-    Append { exit: u32, values: &'a [u32] },
+    Append {
+        exit: u32,
+        values: &'a [u32],
+    },
     /// Sorted (target ordinal, old value) pairs. Two arms to the same
     /// block may pass different arguments, even on a single terminator.
     AppendByOrdinal(&'a [(u32, u32)]),
@@ -1844,7 +2032,9 @@ where
                 arm_args = current_args;
                 self.edges = EdgeEdit::AppendByOrdinal(remaining);
             }
-            EdgeEdit::Keep | EdgeEdit::Redirect { .. } | EdgeEdit::Append { .. } => self.put_block(block)?,
+            EdgeEdit::Keep | EdgeEdit::Redirect { .. } | EdgeEdit::Append { .. } => {
+                self.put_block(block)?
+            }
         }
         self.extra.push(to_u32(args.len() + appended.len() + arm_args.len()));
         for &arg in args {
@@ -1885,8 +2075,11 @@ pub(super) fn copy_remapped_impl<A: Allocator, E>(
 ) -> Result<u32, E> {
     let op = view.op(inst);
     let (Some(&flags), Some(&ty), Some(&attr), Some(&loc), Some(&inst_data)) = (
-        view.flags.get(inst), view.tys.get(inst), view.attrs.get(inst),
-        view.locs.get(inst), view.data.get(inst),
+        view.flags.get(inst),
+        view.tys.get(inst),
+        view.attrs.get(inst),
+        view.locs.get(inst),
+        view.data.get(inst),
     ) else {
         return Ok(NONE);
     };
@@ -1896,16 +2089,30 @@ pub(super) fn copy_remapped_impl<A: Allocator, E>(
         Layout::Data(Field::Value) => map_val(inst_data, false, new_inst)?,
         Layout::Data(Field::Block) => map_blk(inst_data, false, new_inst)?,
         Layout::Data(
-            Field::Imm | Field::Offset | Field::IntCond | Field::FloatCond | Field::Rmw
-            | Field::Ref | Field::Sig | Field::Slot | Field::Intrinsic | Field::Asm
-            | Field::Target | Field::Values | Field::Blocks | Field::Mask | Field::Const | Field::Cases,
+            Field::Imm
+            | Field::Offset
+            | Field::IntCond
+            | Field::FloatCond
+            | Field::Rmw
+            | Field::Ref
+            | Field::Sig
+            | Field::Slot
+            | Field::Intrinsic
+            | Field::Asm
+            | Field::Target
+            | Field::Values
+            | Field::Blocks
+            | Field::Mask
+            | Field::Const
+            | Field::Cases,
         ) => inst_data,
         Layout::Extra(fields) => {
             let src = super::to_idx(inst_data);
             let start = func.extra.len();
             let dst = to_u32(start);
             let error: core::marker::PhantomData<E> = core::marker::PhantomData;
-            let mut sink = RemapSink { extra: &mut func.extra, map_val, map_blk, edges, ordinal: 0, error };
+            let mut sink =
+                RemapSink { extra: &mut func.extra, map_val, map_blk, edges, ordinal: 0, error };
             let Some(words) = view.extra.get(src..) else { return Ok(NONE) };
             if let Err(error) = rewrite_fields(words, fields, Ty(ty), view.tys, &mut sink) {
                 sink.extra.truncate(start);
@@ -1926,7 +2133,7 @@ pub(crate) fn copy_remapped_with_fixups<A: Allocator>(
     val_map: &[u32],
     blk_map: Option<&[u32]>,
     func: &mut Func<A>,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     copy_remapped_with_edges(view, inst, val_map, blk_map, func, fixups, EdgeEdit::Keep)
 }
@@ -1939,11 +2146,17 @@ pub(super) fn copy_remapped_with_edges<A: Allocator>(
     val_map: &[u32],
     blk_map: Option<&[u32]>,
     func: &mut Func<A>,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
     edges: EdgeEdit<'_>,
 ) -> u32 {
     copy_recording_fixups(
-        view, inst, |v| EmitVal::resolve(val_map, v), blk_map, func, |fix| fixups.push(fix), edges,
+        view,
+        inst,
+        |v| EmitVal::resolve(val_map, v),
+        blk_map,
+        func,
+        |fix| fixups.push(fix),
+        edges,
     )
 }
 
@@ -1975,10 +2188,8 @@ pub(super) fn emit_folded_br<A: Allocator>(
     direct_exit: Option<u32>,
     escaped_vals: &[u32],
     func: &mut Func<A>,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) {
-    use super::at;
-
     let (tgt_old, args_start, argc) = br_arm_target(view, br_inst, take_then, to_idx);
     let appended = if direct_exit == Some(tgt_old) { escaped_vals } else { &[] };
     let dst_at = to_u32(func.extra.len());
@@ -2003,7 +2214,7 @@ pub(super) fn copy_with_exit_args<A: Allocator>(
     direct_exit: Option<u32>,
     escaped_vals: &[u32],
     func: &mut Func<A>,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
     let edges = match direct_exit {
         Some(exit) => EdgeEdit::Append { exit, values: escaped_vals },
@@ -2063,12 +2274,16 @@ pub(crate) fn copy_remapped_checked<A: Allocator>(
         inst,
         func,
         |v, _, _| match val_map.get(usize::try_from(v).unwrap_or(usize::MAX)).copied() {
-            Some(NONE) | None => Err(SimplifyError::Refused { inst, what: "a use of an unmapped value" }),
+            Some(NONE) | None => {
+                Err(SimplifyError::Refused { inst, what: "a use of an unmapped value" })
+            }
             Some(mapped) => Ok(mapped),
         },
         |b, _, _| match blk_map {
             Some(m) => match m.get(usize::try_from(b).unwrap_or(usize::MAX)).copied() {
-                Some(NONE) | None => Err(SimplifyError::Refused { inst, what: "an edge to an unmapped block" }),
+                Some(NONE) | None => {
+                    Err(SimplifyError::Refused { inst, what: "an edge to an unmapped block" })
+                }
                 Some(mapped) => Ok(mapped),
             },
             None => Ok(b),
@@ -2076,14 +2291,17 @@ pub(crate) fn copy_remapped_checked<A: Allocator>(
         EdgeEdit::Keep,
     )?;
     if mapped == NONE {
-        return Err(SimplifyError::Refused { inst, what: "unrepresentable instruction or missing input column" });
+        return Err(SimplifyError::Refused {
+            inst,
+            what: "unrepresentable instruction or missing input column",
+        });
     }
     Ok(mapped)
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
+    use alloc::alloc::Global;
 
     use super::{
         EdgeEdit, NONE, ValFixup, apply_source_fixups, apply_val_fixups, copy_remapped_checked,
@@ -2099,7 +2317,7 @@ mod tests {
 
     #[test]
     fn dead_keeps_the_freeze_of_a_retained_load() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2109,13 +2327,13 @@ mod tests {
         let _discarded = b.unary(Op::Freeze, Flags::NONE, byte);
         b.ret(&[]);
         let input = must_ok(b.finish_checked());
-        let out = must_ok(dead(input.view(), TestHeap));
+        let out = must_ok(dead(input.view(), alloc::alloc::Global));
         assert_eq!(out.view(), input.view());
     }
 
     #[test]
     fn incoming_refuses_each_failed_column_and_bad_targets() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2126,16 +2344,16 @@ mod tests {
         b.ret(&[]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        let provider = blaze_own::Erased::new(TestHeap);
-        assert!(incoming(&view, &[true], &[NONE; 2], provider.handle()).is_err());
+        let provider = alloc::alloc::Global;
+        assert!(incoming(&view, &[true], &[NONE; 2], provider).is_err());
         let mut bad = view;
         bad.extra = &[2, 0, 0];
-        assert!(incoming(&bad, &[true; 2], &[NONE; 2], provider.handle()).is_err());
+        assert!(incoming(&bad, &[true; 2], &[NONE; 2], provider).is_err());
     }
 
     #[test]
     fn failed_operand_remap_leaves_output_intact() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64); 2], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2145,7 +2363,7 @@ mod tests {
         b.ret(&[x]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        let mut out = view.to_func_in(TestHeap);
+        let mut out = view.to_func_in(alloc::alloc::Global);
         assert!(copy_remapped_checked(&view, view.terminator(entry), &[], None, &mut out).is_err());
         assert_eq!(out.view(), view);
         let first = ValFixup::Extra { pos: 1, old_val: 0 };
@@ -2158,7 +2376,10 @@ mod tests {
         ] {
             assert!(apply_val_fixups(&mut out, &map, &[first, second], "bad fixup").is_err());
             assert_eq!(out.view(), view);
-            assert!(apply_source_fixups(&mut out, &map, &[(first, 0), (second, 1)], "bad fixup").is_err());
+            assert!(
+                apply_source_fixups(&mut out, &map, &[(first, 0), (second, 1)], "bad fixup")
+                    .is_err()
+            );
             assert_eq!(out.view(), view);
         }
         must_ok(apply_val_fixups(&mut out, &map, &[first], "valid fixup"));
@@ -2167,7 +2388,7 @@ mod tests {
 
     #[test]
     fn block_fixups_point_to_output_words_after_edge_arguments() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I1)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -2183,12 +2404,14 @@ mod tests {
         b.ret(&[flag]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        let mut out = view.to_func_in(TestHeap);
+        let mut out = view.to_func_in(alloc::alloc::Global);
         let start = out.extra.len();
-        let scratch = blaze_own::Erased::new(TestHeap);
-        let mut sites = super::super::scratch_vec(0, scratch.handle());
+        let scratch = alloc::alloc::Global;
+        let mut sites = super::super::scratch_vec(0, alloc::alloc::Global);
         must_ok(copy_remapped_impl::<_, core::convert::Infallible>(
-            &view, view.terminator(entry), &mut out,
+            &view,
+            view.terminator(entry),
+            &mut out,
             |v, _, _| Ok(v),
             |block, extra, pos| {
                 sites.push((block, extra, pos));
@@ -2202,12 +2425,12 @@ mod tests {
 
     #[test]
     fn dead_eliminates_trap_free_const_div_rem_and_preserves_trapping_div_rem() {
-        let alloc = TestHeap;
+        let alloc = alloc::alloc::Global;
 
         // 1. Dead trap-free constant divisors (`Udiv(x, 1)`, wide `Udiv(x, 1<<32)`, `Urem(x, 8)`,
         //    `Sdiv(x, 1)`, `Sdiv(x, -2)`, `Srem(x, 4)`, including `Flags::EXACT | Flags::NONZERO`)
         //    must all be eliminated by `dead()`.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2253,8 +2476,12 @@ mod tests {
         //    - `Udiv(x, 0)`, `Urem(x, 0)`, `Sdiv(x, 0)`, `Srem(x, 0)` (div-by-zero)
         //    - `Sdiv(x, -1)`, `Srem(x, -1)` (signed MIN / -1 overflow hazard)
         //    - `Udiv(x, y)` (unknown runtime divisor `y`)
-        let check_preserved = |op: Op, rhs_const: Option<u128>, test_x: u64, test_y: u64, expect_trap: Option<Trap>| {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let check_preserved = |op: Op,
+                               rhs_const: Option<u128>,
+                               test_x: u64,
+                               test_y: u64,
+                               expect_trap: Option<Trap>| {
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
@@ -2276,14 +2503,17 @@ mod tests {
 
             let out = must_ok(dead(f.view(), alloc));
             let count = (0..out.view().len()).filter(|&i| out.view().op(i) == op).count();
-            assert_eq!(count, 1, "expected potentially-trapping dead {op:?} (rhs={rhs_const:?}) preserved");
+            assert_eq!(
+                count, 1,
+                "expected potentially-trapping dead {op:?} (rhs={rhs_const:?}) preserved"
+            );
 
             let args = [Val::Int(u128::from(test_x)), Val::Int(u128::from(test_y))];
             let before = must_ok(eval::run_in(f.view(), &args, 10_000, alloc));
             let after = must_ok(eval::run_in(out.view(), &args, 10_000, alloc));
             assert_eq!(before, after);
             if let Some(trap) = expect_trap {
-                assert_eq!(after, Outcome::<TestHeap>::Trapped(trap));
+                assert_eq!(after, Outcome::<alloc::alloc::Global>::Trapped(trap));
             }
         };
 
@@ -2299,7 +2529,7 @@ mod tests {
 
         // 3. `i1` edge case: in `i1`, `1` is signed `-1` (`MIN / -1` overflows for `sdiv`),
         //    so dead `sdiv i1 x, 1` is preserved while dead `udiv i1 x, 1` is removed.
-        let mut bi1 = Builder::<TestHeap, Full>::new_in(64, alloc);
+        let mut bi1 = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig_i1 = bi1.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[Param::of(Ty::I1)]);
         bi1.set_signature(sig_i1);
         let e = bi1.create_block(BlockKind::Normal);
@@ -2311,8 +2541,10 @@ mod tests {
         bi1.ret(&[x1]);
         let fi1 = must_ok(bi1.finish_checked());
         let out_i1 = must_ok(dead(fi1.view(), alloc));
-        let udiv_cnt = (0..out_i1.view().len()).filter(|&i| out_i1.view().op(i) == Op::Udiv).count();
-        let sdiv_cnt = (0..out_i1.view().len()).filter(|&i| out_i1.view().op(i) == Op::Sdiv).count();
+        let udiv_cnt =
+            (0..out_i1.view().len()).filter(|&i| out_i1.view().op(i) == Op::Udiv).count();
+        let sdiv_cnt =
+            (0..out_i1.view().len()).filter(|&i| out_i1.view().op(i) == Op::Sdiv).count();
         assert_eq!(udiv_cnt, 0, "expected dead `udiv i1 x, 1` removed");
         assert_eq!(sdiv_cnt, 1, "expected dead `sdiv i1 x, 1` (signed -1) preserved");
     }

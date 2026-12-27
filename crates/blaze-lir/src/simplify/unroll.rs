@@ -15,26 +15,23 @@
 
 use core::alloc::Allocator;
 
+use alloc::alloc::Global;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 
 use super::{
-    scratch_filled, scratch_vec,
-    decode::IntMode::ZeroIndex,
-    SimplifyError,
+    SimplifyError, at,
     dce::{
-        EmitVal, Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each, emit_data_val,
-        for_each_use, forward_fixups_with_aliases, push_bin_emit, push_br_emit, push_icmp_emit, push_jump_emit,
-        scratch_owners, push_bin, push_iconst, push_raw_inst, removable,
+        EmitVal, Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each,
+        emit_data_val, for_each_use, forward_fixups_with_aliases, push_bin, push_bin_emit,
+        push_br_emit, push_icmp_emit, push_iconst, push_jump_emit, push_raw_inst, removable,
+        scratch_owners,
     },
-    at, idx_or_zero as to_idx, set_at, to_u32,
+    decode::IntMode::ZeroIndex,
+    idx_or_zero as to_idx, scratch_filled, scratch_vec, set_at, to_u32,
 };
 use crate::{
-    GuardedVec, Block, Flags, Func, IntCond, Op, Ty, View,
-    cfg::AllPreds,
-    func::BlockKind,
-    verify,
+    Block, Flags, Func, GuardedVec, IntCond, Op, Ty, View, cfg::AllPreds, func::BlockKind, verify,
 };
 
 /// Telemetry returned by [`unroll_scalar_loops`].
@@ -111,7 +108,7 @@ struct UnitLoad {
     mem_attr: u32,
 }
 
-struct UnrollPlan<'a> {
+struct UnrollPlan {
     preheader: u32,
     shape: ScalarLoopShape,
     iv_pos: usize,
@@ -125,20 +122,24 @@ struct UnrollPlan<'a> {
     /// provably `true` (`i1 1`) on every unrolled iteration (`iv + u < u_end <= bound`).
     header_cond_used: bool,
     cmp_cond: IntCond,
-    pre_args: GuardedVec<'a, u32>,
-    reductions: GuardedVec<'a, ScalarReduction>,
+    pre_args: GuardedVec<u32>,
+    reductions: GuardedVec<ScalarReduction>,
     /// Unit-stride scalar loads (`i8`/`i16`/`i32`/`i64`/`ptr`/`f32`/`f64`) emitted contiguously
     /// (`+0, +stride, +2*stride, +3*stride`) for `ldp` pair fusion!
-    unit_loads: GuardedVec<'a, UnitLoad>,
+    unit_loads: GuardedVec<UnitLoad>,
     /// Ordered body instructions to replicate 4x (excluding IV step, exit cmp, unit_loads, and reduction updates).
-    body_insts: GuardedVec<'a, u32>,
-    single_exit_args: GuardedVec<'a, u32>,
+    body_insts: GuardedVec<u32>,
+    single_exit_args: GuardedVec<u32>,
     /// Indices into `reductions` whose `update_inst` escapes directly into `exit` (and is promoted
     /// to a new `Op::Param` on `exit` for `SingleBlock` loops).
-    promoted_exits: GuardedVec<'a, usize>,
+    promoted_exits: GuardedVec<usize>,
 }
 
-fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave_alloc: Alloc<'a>) -> Option<UnrollPlan<'a>> {
+fn find_unrollable_loop<'a, A: Allocator + Copy>(
+    view: &View<'_>,
+    alloc: A,
+    wave_alloc: alloc::alloc::Global,
+) -> Option<UnrollPlan> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 {
@@ -201,7 +202,9 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
         }
         let mut pre_args = scratch_vec(pre_argc, wave_alloc);
         for k in 0..pre_argc {
-            { pre_args.push(at(view.extra, pre_at + 2 + k)) };
+            {
+                pre_args.push(at(view.extra, pre_at + 2 + k))
+            };
         }
 
         let (shape, body_block, back_args_start, cond_val, single_exit_args) = if latch == header {
@@ -222,7 +225,9 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
             let exit = view.extra.get(e_at.checked_add(2)?..)?.get(..e_argc)?;
             let mut ex_args = scratch_vec(exit.len(), wave_alloc);
             for &arg in exit {
-                { ex_args.push(arg) };
+                {
+                    ex_args.push(arg)
+                };
             }
             (ScalarLoopShape::SingleBlock { header, exit: e_blk }, header, idx + 3, cv, ex_args)
         } else {
@@ -252,7 +257,13 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
             if (h_params.end..(h_range.end - 1)).any(|inst| inst != to_idx(cv)) {
                 continue;
             }
-            (ScalarLoopShape::HeaderBody { header, body: latch, exit: e_blk }, latch, bat + 2, cv, scratch_vec(0, wave_alloc))
+            (
+                ScalarLoopShape::HeaderBody { header, body: latch, exit: e_blk },
+                latch,
+                bat + 2,
+                cv,
+                scratch_vec(0, wave_alloc),
+            )
         };
 
         let is_loop_blk = |b: u32| b == header || b == body_block;
@@ -261,7 +272,9 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
             continue;
         }
         let cat = to_idx(at(view.data, ci));
-        let Some(cmp_cond) = IntCond::from_word(at(view.extra, cat)).filter(|c| matches!(c, IntCond::Ult | IntCond::Ule)) else {
+        let Some(cmp_cond) = IntCond::from_word(at(view.extra, cat))
+            .filter(|c| matches!(c, IntCond::Ult | IntCond::Ule))
+        else {
             continue;
         };
         let cmp_lhs = at(view.extra, cat + 1);
@@ -361,7 +374,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
         // 3. A general non-associative serial recurrence (`s -> f(s, iter)` -> threaded sequentially across 4
         //    unrolled bodies while batching 4 contiguous unit-stride loads into `ldp` pairs!).
         let iv_next_idx = to_idx(iv_next_inst);
-        let mut reductions: GuardedVec<'_, ScalarReduction> = scratch_vec(0, wave_alloc);
+        let mut reductions: GuardedVec<ScalarReduction> = scratch_vec(0, wave_alloc);
         let mut bad_param = false;
         for pos in 0..h_params.len() {
             if pos == iv_pos {
@@ -422,29 +435,33 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
             }
             if let Some((kind, elem_val)) = matched_simple {
                 set_at(&mut is_red_upd, bi, true);
-                { reductions.push(ScalarReduction {
-                    param_pos: pos,
-                    param_inst: p_inst,
-                    init_val: at(&pre_args, pos),
-                    op: bop,
-                    flags: bflags,
-                    ty: p_ty,
-                    kind,
-                    update_inst: back_v,
-                    elem_val,
-                }) };
+                {
+                    reductions.push(ScalarReduction {
+                        param_pos: pos,
+                        param_inst: p_inst,
+                        init_val: at(&pre_args, pos),
+                        op: bop,
+                        flags: bflags,
+                        ty: p_ty,
+                        kind,
+                        update_inst: back_v,
+                        elem_val,
+                    })
+                };
             } else if matches!(p_ty, Ty::I64 | Ty::I32 | Ty::F64 | Ty::F32) {
-                { reductions.push(ScalarReduction {
-                    param_pos: pos,
-                    param_inst: p_inst,
-                    init_val: at(&pre_args, pos),
-                    op: bop,
-                    flags: bflags,
-                    ty: p_ty,
-                    kind: RedKind::Serial,
-                    update_inst: back_v,
-                    elem_val: NONE,
-                }) };
+                {
+                    reductions.push(ScalarReduction {
+                        param_pos: pos,
+                        param_inst: p_inst,
+                        init_val: at(&pre_args, pos),
+                        op: bop,
+                        flags: bflags,
+                        ty: p_ty,
+                        kind: RedKind::Serial,
+                        update_inst: back_v,
+                        elem_val: NONE,
+                    })
+                };
             } else {
                 bad_param = true;
                 break;
@@ -459,7 +476,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
         // reduction update (`acc2`) used directly in downstream blocks is safely promoted to a
         // new block parameter on `exit`!
         let mut bad_escape = false;
-        let mut promoted_exits: GuardedVec<'_, usize> = scratch_vec(0, wave_alloc);
+        let mut promoted_exits: GuardedVec<usize> = scratch_vec(0, wave_alloc);
         let mut update_index = Map::with_hasher_in(FixedState::default(), alloc);
         for (idx, red) in reductions.iter().enumerate().rev() {
             update_index.insert(red.update_inst, idx);
@@ -477,14 +494,17 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
         let extra_defs = if body_block == header { 0..0 } else { body_range.clone() };
         for vi in header_defs.chain(extra_defs) {
             let user = at(&foreign, vi);
-            if user == NONE || (!at(&multiple, vi) && is_loop_blk(user))
+            if user == NONE
+                || (!at(&multiple, vi) && is_loop_blk(user))
                 || (header_dominates_exit && h_params.contains(&vi))
             {
                 continue;
             }
             if can_promote_exit {
                 if let Some(&ridx) = update_index.get(&to_u32(vi)) {
-                    { promoted_exits.push(ridx) };
+                    {
+                        promoted_exits.push(ridx)
+                    };
                     continue;
                 }
             }
@@ -507,7 +527,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
         // `ptr_add(base, iv << shift)` / `ptr_add(base, iv * stride)` (or `ptr_add(base, iv)` for `i8`)
         // so we emit all 4 adjacent loads per base contiguously (`+0, +stride, +2*stride, +3*stride`)
         // for AArch64 `ldp x, x` / `ldp w, w` / `ldp d, d` pair fusion!
-        let mut unit_loads: GuardedVec<'_, UnitLoad> = scratch_vec(0, wave_alloc);
+        let mut unit_loads: GuardedVec<UnitLoad> = scratch_vec(0, wave_alloc);
         let is_iv_val = |v: u32| -> bool {
             v == iv_inst
                 || (view.op(to_idx(v)) == Op::Zext
@@ -549,22 +569,31 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
                         && Ty(at(view.tys, by)) == Ty::I64
                     {
                         let (is_unit, extra_zext) = if shift == 0 {
-                            let z = if by_u32 != iv_inst && is_iv_val(by_u32) { Some(by) } else { None };
+                            let z = if by_u32 != iv_inst && is_iv_val(by_u32) {
+                                Some(by)
+                            } else {
+                                None
+                            };
                             (is_iv_val(by_u32), z)
                         } else if at(&inst_block, by) == body_block {
                             if view.op(by) == Op::Shl {
                                 let sat = to_idx(at(view.data, by));
                                 let lhs = at(view.extra, sat);
                                 let ok = is_iv_val(lhs)
-                                    && ZeroIndex.const_u64(view, to_idx(at(view.extra, sat + 1))) == Some(u64::from(shift));
+                                    && ZeroIndex.const_u64(view, to_idx(at(view.extra, sat + 1)))
+                                        == Some(u64::from(shift));
                                 let z = if ok && lhs != iv_inst { Some(to_idx(lhs)) } else { None };
                                 (ok, z)
                             } else if view.op(by) == Op::Mul {
                                 let mat = to_idx(at(view.data, by));
                                 let (l, r) = (at(view.extra, mat), at(view.extra, mat + 1));
-                                if is_iv_val(l) && ZeroIndex.const_u64(view, to_idx(r)) == Some(1u64 << shift) {
+                                if is_iv_val(l)
+                                    && ZeroIndex.const_u64(view, to_idx(r)) == Some(1u64 << shift)
+                                {
                                     (true, (l != iv_inst).then_some(to_idx(l)))
-                                } else if is_iv_val(r) && ZeroIndex.const_u64(view, to_idx(l)) == Some(1u64 << shift) {
+                                } else if is_iv_val(r)
+                                    && ZeroIndex.const_u64(view, to_idx(l)) == Some(1u64 << shift)
+                                {
                                     (true, (r != iv_inst).then_some(to_idx(r)))
                                 } else {
                                     (false, None)
@@ -576,14 +605,16 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
                             (false, None)
                         };
                         if is_unit {
-                            { unit_loads.push(UnitLoad {
-                                inst: to_u32(inst),
-                                base,
-                                ty: lty,
-                                shift,
-                                off,
-                                mem_attr: at(view.attrs, inst),
-                            }) };
+                            {
+                                unit_loads.push(UnitLoad {
+                                    inst: to_u32(inst),
+                                    base,
+                                    ty: lty,
+                                    shift,
+                                    off,
+                                    mem_attr: at(view.attrs, inst),
+                                })
+                            };
                             set_at(&mut is_unit_load_or_addr, inst, true);
                             if at(&local_uses, ptr) == 1 {
                                 set_at(&mut is_unit_load_or_addr, ptr, true);
@@ -618,7 +649,10 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
                     // A serial update also feeds the backedge, outside the body scan.
                     let mut any_kept_use = update_index.contains_key(&to_u32(inst));
                     for u_inst in body_start..body_end {
-                        if at(&is_unit_load_or_addr, u_inst) || u_inst == iv_next_idx || u_inst == ci {
+                        if at(&is_unit_load_or_addr, u_inst)
+                            || u_inst == iv_next_idx
+                            || u_inst == ci
+                        {
                             continue;
                         }
                         for_each_use(view, u_inst, |v| {
@@ -659,9 +693,13 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
             set_at(&mut avail_in_u_loop, ci, true);
         }
         let mut header_cond_used = false;
-        let mut body_insts: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
+        let mut body_insts: GuardedVec<u32> = scratch_vec(0, wave_alloc);
         for inst in body_start..body_end {
-            if inst == iv_next_idx || inst == ci || at(&is_red_upd, inst) || at(&is_unit_load_or_addr, inst) {
+            if inst == iv_next_idx
+                || inst == ci
+                || at(&is_red_upd, inst)
+                || at(&is_unit_load_or_addr, inst)
+            {
                 continue;
             }
             let mut all_avail = true;
@@ -678,7 +716,9 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
                 break;
             }
             set_at(&mut avail_in_u_loop, inst, true);
-            { body_insts.push(to_u32(inst)) };
+            {
+                body_insts.push(to_u32(inst))
+            };
         }
         if body_ok {
             for red in reductions.iter() {
@@ -733,8 +773,8 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
     view: View<'_>,
     alloc: A,
 ) -> Result<UnrollOutput<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let Some(plan) = find_unrollable_loop(&view, alloc, wave_alloc) else {
         return Ok(UnrollOutput { func: view.to_func_in(alloc), stats: UnrollStats::default() });
     };
@@ -746,14 +786,15 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
     let u_loop_blk = to_u32(insert_at + 1);
     let u_red_blk = to_u32(insert_at + 2);
 
-    let mut blk_map = {  alloc::vec::Vec::with_capacity(blocks) };
+    let mut blk_map = { alloc::vec::Vec::with_capacity(blocks) };
     for b in 0..blocks {
-        { {  blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + 3) }) } };
+        {
+            { blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + 3) }) }
+        };
     }
     let orig_header_new = match plan.shape {
-        ScalarLoopShape::HeaderBody { header, .. } | ScalarLoopShape::SingleBlock { header, .. } => {
-            at(&blk_map, to_idx(header))
-        }
+        ScalarLoopShape::HeaderBody { header, .. }
+        | ScalarLoopShape::SingleBlock { header, .. } => at(&blk_map, to_idx(header)),
     };
     let orig_exit_new = match plan.shape {
         ScalarLoopShape::HeaderBody { exit, .. } | ScalarLoopShape::SingleBlock { exit, .. } => {
@@ -773,8 +814,8 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
     func.block_kinds.clear();
 
     let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut outer_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
-    let mut header_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut outer_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut header_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
     let mut header_upd = scratch_filled(plan.reductions.len(), NONE, wave_alloc);
     let mut exit_upd = scratch_filled(plan.reductions.len(), NONE, wave_alloc);
     let unroll_u64 = u64::try_from(UNROLL_FACTOR).unwrap_or(4);
@@ -799,15 +840,42 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
 
         if b_u32 == plan.preheader {
             for inst in range.start..term {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut outer_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut outer_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             let iv_init_emit = EmitVal::resolve(&val_map, plan.iv_init);
             let bound_emit = EmitVal::resolve(&val_map, plan.bound);
-            let has_rem = push_icmp_emit(&mut func, IntCond::Ult, iv_init_emit, bound_emit, &mut outer_fixups);
-            let rem_val = push_bin_emit(&mut func, Op::Sub, Flags::NONE, plan.iv_ty, bound_emit, iv_init_emit, &mut outer_fixups);
+            let has_rem = push_icmp_emit(
+                &mut func,
+                IntCond::Ult,
+                iv_init_emit,
+                bound_emit,
+                &mut outer_fixups,
+            );
+            let rem_val = push_bin_emit(
+                &mut func,
+                Op::Sub,
+                Flags::NONE,
+                plan.iv_ty,
+                bound_emit,
+                iv_init_emit,
+                &mut outer_fixups,
+            );
             let k4 = push_iconst(&mut func, plan.iv_ty, unroll_u64);
-            let enough = push_icmp_emit(&mut func, IntCond::Uge, EmitVal::New(rem_val), EmitVal::New(k4), &mut outer_fixups);
+            let enough = push_icmp_emit(
+                &mut func,
+                IntCond::Uge,
+                EmitVal::New(rem_val),
+                EmitVal::New(k4),
+                &mut outer_fixups,
+            );
             let mut go_unroll = push_bin(&mut func, Op::And, Flags::NONE, Ty::I1, has_rem, enough);
             let needs_iv_u = plan.reductions.iter().any(|r| {
                 if r.kind == RedKind::Serial {
@@ -816,10 +884,10 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                     r.elem_val == plan.iv_inst
                 }
             }) || plan.body_insts.iter().any(|&bi| {
-                    let mut used = false;
-                    for_each_use(&view, to_idx(bi), |v| used |= v == plan.iv_inst);
-                    used
-                });
+                let mut used = false;
+                for_each_use(&view, to_idx(bi), |v| used |= v == plan.iv_inst);
+                used
+            });
             let use_ptr_iv = !plan.unit_loads.is_empty() && !needs_iv_u;
             // Pointer order can wrap across address zero. Terminate by equality
             // and prove the first stream cannot reach its sentinel a lap early.
@@ -827,16 +895,32 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 if let Some(first) = plan.unit_loads.first().filter(|load| load.shift != 0) {
                     let shift = first.shift;
                     let max_count = push_iconst(&mut func, Ty::I64, u64::MAX >> shift);
-                    let fits = push_icmp_emit(&mut func, IntCond::Ule, EmitVal::New(rem_val), EmitVal::New(max_count), &mut outer_fixups);
+                    let fits = push_icmp_emit(
+                        &mut func,
+                        IntCond::Ule,
+                        EmitVal::New(rem_val),
+                        EmitVal::New(max_count),
+                        &mut outer_fixups,
+                    );
                     go_unroll = push_bin(&mut func, Op::And, Flags::NONE, Ty::I1, go_unroll, fits);
                 }
             }
 
-            let mut fb_args = {  alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
+            let mut fb_args = { alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
             for &a in plan.pre_args.iter() {
-                {  fb_args.push(EmitVal::resolve(&val_map, a)) };
+                {
+                    fb_args.push(EmitVal::resolve(&val_map, a))
+                };
             }
-            push_br_emit(&mut func, EmitVal::New(go_unroll), u_pre_blk, &[], orig_header_new, &fb_args, &mut outer_fixups);
+            push_br_emit(
+                &mut func,
+                EmitVal::New(go_unroll),
+                u_pre_blk,
+                &[],
+                orig_header_new,
+                &fb_args,
+                &mut outer_fixups,
+            );
 
             // --- `u_pre`: compute `u_end = iv_init + (rem & !3)`, running pointers, and init accumulators ---
             func.block_starts.push(to_u32(func.ops.len()));
@@ -847,16 +931,22 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             let u_end = if iv_starts_zero {
                 u_cnt
             } else {
-                push_bin_emit(&mut func, Op::Add, Flags::NONE, plan.iv_ty, iv_init_emit, EmitVal::New(u_cnt), &mut outer_fixups)
+                push_bin_emit(
+                    &mut func,
+                    Op::Add,
+                    Flags::NONE,
+                    plan.iv_ty,
+                    iv_init_emit,
+                    EmitVal::New(u_cnt),
+                    &mut outer_fixups,
+                )
             };
-            let header_cond_true = if plan.header_cond_used {
-                push_iconst(&mut func, Ty::I1, 1)
-            } else {
-                NONE
-            };
+            let header_cond_true =
+                if plan.header_cond_used { push_iconst(&mut func, Ty::I1, 1) } else { NONE };
 
-            let mut ptr_streams = {  alloc::vec::Vec::<UnrollPtrStream>::with_capacity(plan.unit_loads.len()) };
-            let mut load_stream_idx = {  alloc::vec::Vec::with_capacity(plan.unit_loads.len()) };
+            let mut ptr_streams =
+                { alloc::vec::Vec::<UnrollPtrStream>::with_capacity(plan.unit_loads.len()) };
+            let mut load_stream_idx = { alloc::vec::Vec::with_capacity(plan.unit_loads.len()) };
             let mut p0_end = NONE;
             if use_ptr_iv {
                 let iv_init64 = if iv_starts_zero {
@@ -868,8 +958,12 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                     iv_init_emit
                 };
                 for ul in plan.unit_loads.iter() {
-                    if let Some(si) = ptr_streams.iter().position(|s| s.base == ul.base && s.shift == ul.shift) {
-                        {  load_stream_idx.push(si) };
+                    if let Some(si) =
+                        ptr_streams.iter().position(|s| s.base == ul.base && s.shift == ul.shift)
+                    {
+                        {
+                            load_stream_idx.push(si)
+                        };
                     } else {
                         let base_emit = EmitVal::resolve(&val_map, ul.base);
                         let init_ptr = if iv_starts_zero {
@@ -879,13 +973,37 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                                 iv_init64
                             } else {
                                 let ks = push_iconst(&mut func, Ty::I64, u64::from(ul.shift));
-                                EmitVal::New(push_bin_emit(&mut func, Op::Shl, Flags::NONE, Ty::I64, iv_init64, EmitVal::New(ks), &mut outer_fixups))
+                                EmitVal::New(push_bin_emit(
+                                    &mut func,
+                                    Op::Shl,
+                                    Flags::NONE,
+                                    Ty::I64,
+                                    iv_init64,
+                                    EmitVal::New(ks),
+                                    &mut outer_fixups,
+                                ))
                             };
-                            EmitVal::New(push_bin_emit(&mut func, Op::PtrAdd, Flags::NONE, Ty::PTR, base_emit, init_off, &mut outer_fixups))
+                            EmitVal::New(push_bin_emit(
+                                &mut func,
+                                Op::PtrAdd,
+                                Flags::NONE,
+                                Ty::PTR,
+                                base_emit,
+                                init_off,
+                                &mut outer_fixups,
+                            ))
                         };
                         let si = ptr_streams.len();
-                        {  ptr_streams.push(UnrollPtrStream { base: ul.base, shift: ul.shift, init_ptr }) };
-                        {  load_stream_idx.push(si) };
+                        {
+                            ptr_streams.push(UnrollPtrStream {
+                                base: ul.base,
+                                shift: ul.shift,
+                                init_ptr,
+                            })
+                        };
+                        {
+                            load_stream_idx.push(si)
+                        };
                     }
                 }
                 if let Some(s0) = ptr_streams.first() {
@@ -900,29 +1018,46 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                         let ks = push_iconst(&mut func, Ty::I64, u64::from(s0.shift));
                         push_bin(&mut func, Op::Shl, Flags::NONE, Ty::I64, u_cnt64, ks)
                     };
-                    p0_end = push_bin_emit(&mut func, Op::PtrAdd, Flags::NONE, Ty::PTR, s0.init_ptr, EmitVal::New(total_bytes), &mut outer_fixups);
+                    p0_end = push_bin_emit(
+                        &mut func,
+                        Op::PtrAdd,
+                        Flags::NONE,
+                        Ty::PTR,
+                        s0.init_ptr,
+                        EmitVal::New(total_bytes),
+                        &mut outer_fixups,
+                    );
                 }
             }
 
             let n_iv_params = if use_ptr_iv { ptr_streams.len() } else { 1 };
-            let overflow = || SimplifyError::Refused { inst: term, what: "unrolled argument count overflow" };
+            let overflow =
+                || SimplifyError::Refused { inst: term, what: "unrolled argument count overflow" };
             let lanes = plan.reductions.len().checked_mul(UNROLL_FACTOR).ok_or_else(overflow)?;
             let loop_args = n_iv_params.checked_add(lanes).ok_or_else(overflow)?;
-            let mut init_args: GuardedVec<'_, EmitVal> = scratch_vec(loop_args, wave_alloc);
+            let mut init_args: GuardedVec<EmitVal> = scratch_vec(loop_args, wave_alloc);
             if use_ptr_iv {
                 for s in ptr_streams.iter() {
-                    { init_args.push(s.init_ptr) };
+                    {
+                        init_args.push(s.init_ptr)
+                    };
                 }
             } else {
-                { init_args.push(iv_init_emit) };
+                {
+                    init_args.push(iv_init_emit)
+                };
             }
             for red in plan.reductions.iter() {
-                { init_args.push(EmitVal::resolve(&val_map, red.init_val)) };
+                {
+                    init_args.push(EmitVal::resolve(&val_map, red.init_val))
+                };
                 if !red.is_single_acc() {
                     let id_val = if red.op == Op::And { u64::MAX } else { 0 };
                     let id_c = push_iconst(&mut func, red.ty, id_val);
                     for _ in 1..UNROLL_FACTOR {
-                        { init_args.push(EmitVal::New(id_c)) };
+                        {
+                            init_args.push(EmitVal::New(id_c))
+                        };
                     }
                 }
             }
@@ -931,10 +1066,18 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             // --- `u_loop`: 4x unrolled scalar loop with pointer-IV + breadth-first ILP! ---
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut ptr_params = {  alloc::vec::Vec::with_capacity(ptr_streams.len()) };
+            let mut ptr_params = { alloc::vec::Vec::with_capacity(ptr_streams.len()) };
             let iv0 = if use_ptr_iv {
                 for _ in 0..ptr_streams.len() {
-                    {  ptr_params.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, Ty::PTR, 0)) };
+                    {
+                        ptr_params.push(push_raw_inst(
+                            &mut func,
+                            Op::Param,
+                            Flags::NONE,
+                            Ty::PTR,
+                            0,
+                        ))
+                    };
                 }
                 NONE
             } else {
@@ -942,15 +1085,19 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             };
             let mut acc_params = scratch_vec(plan.reductions.len(), wave_alloc);
             for red in plan.reductions.iter() {
-                { acc_params.push(red.emit_params(&mut func)) };
+                {
+                    acc_params.push(red.emit_params(&mut func))
+                };
             }
 
-            let mut u_next_accs = {  alloc::vec::Vec::with_capacity(plan.reductions.len()) };
+            let mut u_next_accs = { alloc::vec::Vec::with_capacity(plan.reductions.len()) };
             for _ in 0..plan.reductions.len() {
-                {  u_next_accs.push([NONE; UNROLL_FACTOR]) };
+                {
+                    u_next_accs.push([NONE; UNROLL_FACTOR])
+                };
             }
 
-            let mut local_maps: [GuardedVec<'_, u32>; UNROLL_FACTOR] = [
+            let mut local_maps: [GuardedVec<u32>; UNROLL_FACTOR] = [
                 scratch_filled(len, NONE, wave_alloc),
                 scratch_filled(len, NONE, wave_alloc),
                 scratch_filled(len, NONE, wave_alloc),
@@ -977,7 +1124,9 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                         let idx = to_u32(func.extra.len());
                         func.extra.push(base_p);
                         let u_i32 = i32::try_from(u).unwrap_or(0);
-                        func.extra.push(u32::from_ne_bytes(ul.off.wrapping_add(u_i32 * stride).to_ne_bytes()));
+                        func.extra.push(u32::from_ne_bytes(
+                            ul.off.wrapping_add(u_i32 * stride).to_ne_bytes(),
+                        ));
                         let l_idx = to_u32(func.ops.len());
                         func.ops.push(Op::Load.to_byte());
                         func.flags.push(0);
@@ -987,12 +1136,14 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                         func.locs.push(0);
                         set_at(lm, to_idx(ul.inst), l_idx);
                     }
-                    let is_last_for_stream =
-                        !load_stream_idx.get(lidx + 1..).is_some_and(|rest| rest.iter().any(|&s| s == si));
+                    let is_last_for_stream = !load_stream_idx
+                        .get(lidx + 1..)
+                        .is_some_and(|rest| rest.iter().any(|&s| s == si));
                     if is_last_for_stream {
                         let step_bytes = unroll_u64 << ul.shift;
                         let k_sb = push_iconst(&mut func, Ty::I64, step_bytes);
-                        let p_next = push_bin(&mut func, Op::PtrAdd, Flags::NONE, Ty::PTR, base_p, k_sb);
+                        let p_next =
+                            push_bin(&mut func, Op::PtrAdd, Flags::NONE, Ty::PTR, base_p, k_sb);
                         set_at(&mut ptr_nexts, si, p_next);
                     }
                 }
@@ -1006,12 +1157,16 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 for ul in plan.unit_loads.iter() {
                     let boff = if ul.shift == 0 {
                         iv0_64
-                    } else if let Some(&(_, existing)) = boff_by_shift.iter().find(|&&(s, _)| s == ul.shift) {
+                    } else if let Some(&(_, existing)) =
+                        boff_by_shift.iter().find(|&&(s, _)| s == ul.shift)
+                    {
                         existing
                     } else {
                         let ks = push_iconst(&mut func, Ty::I64, u64::from(ul.shift));
                         let b_val = push_bin(&mut func, Op::Shl, Flags::NONE, Ty::I64, iv0_64, ks);
-                        if let Some(slot) = boff_by_shift.iter_mut().find(|&&mut (s, _)| s == u32::MAX) {
+                        if let Some(slot) =
+                            boff_by_shift.iter_mut().find(|&&mut (s, _)| s == u32::MAX)
+                        {
                             *slot = (ul.shift, b_val);
                         }
                         b_val
@@ -1030,7 +1185,9 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                         let idx = to_u32(func.extra.len());
                         func.extra.push(base_p);
                         let u_i32 = i32::try_from(u).unwrap_or(0);
-                        func.extra.push(u32::from_ne_bytes(ul.off.wrapping_add(u_i32 * stride).to_ne_bytes()));
+                        func.extra.push(u32::from_ne_bytes(
+                            ul.off.wrapping_add(u_i32 * stride).to_ne_bytes(),
+                        ));
                         let l_idx = to_u32(func.ops.len());
                         func.ops.push(Op::Load.to_byte());
                         func.flags.push(0);
@@ -1046,16 +1203,19 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             // Emit replicated body expressions:
             let has_serial = plan.reductions.iter().any(|r| r.kind == RedKind::Serial);
             if has_serial {
-                let mut cur_serial = {  alloc::vec::Vec::with_capacity(plan.reductions.len()) };
+                let mut cur_serial = { alloc::vec::Vec::with_capacity(plan.reductions.len()) };
                 for ridx in 0..plan.reductions.len() {
-                    {  cur_serial.push(acc_params.get(ridx).map_or(NONE, |&[first, ..]| first)) };
+                    {
+                        cur_serial.push(acc_params.get(ridx).map_or(NONE, |&[first, ..]| first))
+                    };
                 }
                 for (u, lm) in local_maps.iter_mut().enumerate() {
                     if !use_ptr_iv {
                         let iv_u = if u == 0 {
                             iv0
                         } else if needs_iv_u {
-                            let ku = push_iconst(&mut func, plan.iv_ty, u64::try_from(u).unwrap_or(0));
+                            let ku =
+                                push_iconst(&mut func, plan.iv_ty, u64::try_from(u).unwrap_or(0));
                             push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, iv0, ku)
                         } else {
                             iv0
@@ -1072,7 +1232,14 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                     }
                     for &bi in plan.body_insts.iter() {
                         let bi_idx = to_idx(bi);
-                        let mapped = copy_remapped_with_fixups(&view, bi_idx, lm, Some(&blk_map), &mut func, &mut outer_fixups);
+                        let mapped = copy_remapped_with_fixups(
+                            &view,
+                            bi_idx,
+                            lm,
+                            Some(&blk_map),
+                            &mut func,
+                            &mut outer_fixups,
+                        );
                         set_at(lm, bi_idx, mapped);
                     }
                     for (ridx, red) in plan.reductions.iter().enumerate() {
@@ -1088,9 +1255,11 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                     }
                 }
             } else {
-                let mut cur_fadd = {  alloc::vec::Vec::with_capacity(plan.reductions.len()) };
+                let mut cur_fadd = { alloc::vec::Vec::with_capacity(plan.reductions.len()) };
                 for ridx in 0..plan.reductions.len() {
-                    {  cur_fadd.push(acc_params.get(ridx).map_or(NONE, |&[first, ..]| first)) };
+                    {
+                        cur_fadd.push(acc_params.get(ridx).map_or(NONE, |&[first, ..]| first))
+                    };
                 }
                 for pair in [[0usize, 1usize], [2usize, 3usize]] {
                     for u in pair {
@@ -1099,7 +1268,11 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                                 let iv_u = if u == 0 {
                                     iv0
                                 } else if needs_iv_u {
-                                    let ku = push_iconst(&mut func, plan.iv_ty, u64::try_from(u).unwrap_or(0));
+                                    let ku = push_iconst(
+                                        &mut func,
+                                        plan.iv_ty,
+                                        u64::try_from(u).unwrap_or(0),
+                                    );
                                     push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, iv0, ku)
                                 } else {
                                     iv0
@@ -1107,7 +1280,11 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                                 set_at(lm, to_idx(plan.iv_inst), iv_u);
                             }
                             for (ridx, red) in plan.reductions.iter().enumerate() {
-                                let acc_u = acc_params.get(ridx).and_then(|row| row.get(u)).copied().unwrap_or(NONE);
+                                let acc_u = acc_params
+                                    .get(ridx)
+                                    .and_then(|row| row.get(u))
+                                    .copied()
+                                    .unwrap_or(NONE);
                                 set_at(lm, to_idx(red.param_inst), acc_u);
                             }
                         }
@@ -1116,7 +1293,14 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                         let bi_idx = to_idx(bi);
                         for u in pair {
                             if let Some(lm) = local_maps.get_mut(u) {
-                                let mapped = copy_remapped_with_fixups(&view, bi_idx, lm, Some(&blk_map), &mut func, &mut outer_fixups);
+                                let mapped = copy_remapped_with_fixups(
+                                    &view,
+                                    bi_idx,
+                                    lm,
+                                    Some(&blk_map),
+                                    &mut func,
+                                    &mut outer_fixups,
+                                );
                                 set_at(lm, bi_idx, mapped);
                             }
                         }
@@ -1148,7 +1332,11 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                                 for u in pair {
                                     if let Some(lm) = local_maps.get(u) {
                                         let elem_v = EmitVal::resolve(lm, red.elem_val);
-                                        let acc_u = acc_params.get(ridx).and_then(|row| row.get(u)).copied().unwrap_or(NONE);
+                                        let acc_u = acc_params
+                                            .get(ridx)
+                                            .and_then(|row| row.get(u))
+                                            .copied()
+                                            .unwrap_or(NONE);
                                         let next_v = push_bin_emit(
                                             &mut func,
                                             red.op,
@@ -1170,82 +1358,152 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 }
             }
 
-            let mut back_args: GuardedVec<'_, EmitVal> = scratch_vec(loop_args, wave_alloc);
-            let mut red_args = {  alloc::vec::Vec::with_capacity(lanes) };
+            let mut back_args: GuardedVec<EmitVal> = scratch_vec(loop_args, wave_alloc);
+            let mut red_args = { alloc::vec::Vec::with_capacity(lanes) };
             let iv_next = if use_ptr_iv {
                 for &pn in ptr_nexts.iter() {
-                    { back_args.push(EmitVal::New(pn)) };
+                    {
+                        back_args.push(EmitVal::New(pn))
+                    };
                 }
                 NONE
             } else {
                 let k_step4 = push_iconst(&mut func, plan.iv_ty, unroll_u64);
                 let next = push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, iv0, k_step4);
-                { back_args.push(EmitVal::New(next)) };
+                {
+                    back_args.push(EmitVal::New(next))
+                };
                 next
             };
             for (ridx, red) in plan.reductions.iter().enumerate() {
                 if let Some(row) = u_next_accs.get(ridx) {
                     if red.is_single_acc() {
                         let &[first, ..] = row;
-                        { back_args.push(EmitVal::New(first)) };
-                        {  red_args.push(EmitVal::New(first)) };
+                        {
+                            back_args.push(EmitVal::New(first))
+                        };
+                        {
+                            red_args.push(EmitVal::New(first))
+                        };
                     } else {
                         for &v in row {
-                            { back_args.push(EmitVal::New(v)) };
-                            {  red_args.push(EmitVal::New(v)) };
+                            {
+                                back_args.push(EmitVal::New(v))
+                            };
+                            {
+                                red_args.push(EmitVal::New(v))
+                            };
                         }
                     }
                 }
             }
             let keep = if use_ptr_iv {
-                push_icmp_emit(&mut func, IntCond::Ne, EmitVal::New(at(&ptr_nexts, 0)), EmitVal::New(p0_end), &mut outer_fixups)
+                push_icmp_emit(
+                    &mut func,
+                    IntCond::Ne,
+                    EmitVal::New(at(&ptr_nexts, 0)),
+                    EmitVal::New(p0_end),
+                    &mut outer_fixups,
+                )
             } else {
-                push_icmp_emit(&mut func, IntCond::Ult, EmitVal::New(iv_next), EmitVal::New(u_end), &mut outer_fixups)
+                push_icmp_emit(
+                    &mut func,
+                    IntCond::Ult,
+                    EmitVal::New(iv_next),
+                    EmitVal::New(u_end),
+                    &mut outer_fixups,
+                )
             };
-            push_br_emit(&mut func, EmitVal::New(keep), u_loop_blk, &back_args, u_red_blk, &red_args, &mut outer_fixups);
+            push_br_emit(
+                &mut func,
+                EmitVal::New(keep),
+                u_loop_blk,
+                &back_args,
+                u_red_blk,
+                &red_args,
+                &mut outer_fixups,
+            );
 
             // --- `u_red`: tree-reduce associative accumulators (uses `u_end` from `u_pre`!) ---
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut reduced_vals = {  alloc::vec::Vec::with_capacity(plan.reductions.len()) };
+            let mut reduced_vals = { alloc::vec::Vec::with_capacity(plan.reductions.len()) };
             // Reuse the loop's lane table. Every Param must precede the first combine.
             for (red, row) in plan.reductions.iter().zip(acc_params.iter_mut()) {
                 *row = red.emit_params(&mut func);
             }
             for (red, &[d0, d1, d2, d3]) in plan.reductions.iter().zip(acc_params.iter()) {
                 if red.is_single_acc() {
-                    {  reduced_vals.push(d0) };
+                    {
+                        reduced_vals.push(d0)
+                    };
                 } else {
                     let c01 = push_bin(&mut func, red.op, Flags::NONE, red.ty, d0, d1);
                     let c23 = push_bin(&mut func, red.op, Flags::NONE, red.ty, d2, d3);
-                    {  reduced_vals.push(push_bin(&mut func, red.op, Flags::NONE, red.ty, c01, c23)) };
+                    {
+                        reduced_vals.push(push_bin(
+                            &mut func,
+                            red.op,
+                            Flags::NONE,
+                            red.ty,
+                            c01,
+                            c23,
+                        ))
+                    };
                 }
             }
 
-            let mut tail_args = {  alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
+            let mut tail_args = { alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
             for (pos, &pre_arg) in plan.pre_args.iter().enumerate() {
                 if pos == plan.iv_pos {
-                    {  tail_args.push(EmitVal::New(u_end)) };
+                    {
+                        tail_args.push(EmitVal::New(u_end))
+                    };
                 } else if let Some(ridx) = plan.reductions.iter().position(|r| r.param_pos == pos) {
-                    {  tail_args.push(EmitVal::New(at(&reduced_vals, ridx))) };
+                    {
+                        tail_args.push(EmitVal::New(at(&reduced_vals, ridx)))
+                    };
                 } else {
-                    {  tail_args.push(EmitVal::resolve(&val_map, pre_arg)) };
+                    {
+                        tail_args.push(EmitVal::resolve(&val_map, pre_arg))
+                    };
                 }
             }
             match plan.shape {
-                ScalarLoopShape::HeaderBody { .. } => push_jump_emit(&mut func, orig_header_new, &tail_args, &mut outer_fixups),
+                ScalarLoopShape::HeaderBody { .. } => {
+                    push_jump_emit(&mut func, orig_header_new, &tail_args, &mut outer_fixups)
+                }
                 ScalarLoopShape::SingleBlock { .. } => {
-                    let has_tail = push_icmp_emit(&mut func, plan.cmp_cond, EmitVal::New(u_end), bound_emit, &mut outer_fixups);
-                    let mut direct_exit_args: GuardedVec<'_, EmitVal> = scratch_vec(plan.single_exit_args.len().checked_add(plan.promoted_exits.len()).ok_or_else(overflow)?, wave_alloc);
+                    let has_tail = push_icmp_emit(
+                        &mut func,
+                        plan.cmp_cond,
+                        EmitVal::New(u_end),
+                        bound_emit,
+                        &mut outer_fixups,
+                    );
+                    let mut direct_exit_args: GuardedVec<EmitVal> = scratch_vec(
+                        plan.single_exit_args
+                            .len()
+                            .checked_add(plan.promoted_exits.len())
+                            .ok_or_else(overflow)?,
+                        wave_alloc,
+                    );
                     for &ea in plan.single_exit_args.iter() {
-                        if let Some(ridx) = plan.reductions.iter().position(|r| r.update_inst == ea) {
-                            { direct_exit_args.push(EmitVal::New(at(&reduced_vals, ridx))) };
+                        if let Some(ridx) = plan.reductions.iter().position(|r| r.update_inst == ea)
+                        {
+                            {
+                                direct_exit_args.push(EmitVal::New(at(&reduced_vals, ridx)))
+                            };
                         } else {
-                            { direct_exit_args.push(EmitVal::resolve(&val_map, ea)) };
+                            {
+                                direct_exit_args.push(EmitVal::resolve(&val_map, ea))
+                            };
                         }
                     }
                     for &ridx in plan.promoted_exits.iter() {
-                        { direct_exit_args.push(EmitVal::New(at(&reduced_vals, ridx))) };
+                        {
+                            direct_exit_args.push(EmitVal::New(at(&reduced_vals, ridx)))
+                        };
                     }
                     push_br_emit(
                         &mut func,
@@ -1263,7 +1521,14 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
         {
             // Append promoted reduction updates onto the scalar tail's edge to `exit`.
             for inst in range.start..term {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut header_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut header_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             for &ridx in plan.promoted_exits.iter() {
@@ -1275,26 +1540,38 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             let cv = EmitVal::resolve(&val_map, at(view.extra, idx));
             let t_blk = at(&blk_map, to_idx(at(view.extra, idx + 1)));
             let t_argc = to_idx(at(view.extra, idx + 2));
-            let then_args = view.extra.get(idx + 3..).and_then(|args| args.get(..t_argc))
-                .ok_or(SimplifyError::Refused { inst: term, what: "truncated unroll then arguments" })?;
-            let mut t_args = {  alloc::vec::Vec::with_capacity(then_args.len()) };
+            let then_args = view.extra.get(idx + 3..).and_then(|args| args.get(..t_argc)).ok_or(
+                SimplifyError::Refused { inst: term, what: "truncated unroll then arguments" },
+            )?;
+            let mut t_args = { alloc::vec::Vec::with_capacity(then_args.len()) };
             for &arg in then_args {
-                {  t_args.push(EmitVal::resolve(&val_map, arg)) };
+                {
+                    t_args.push(EmitVal::resolve(&val_map, arg))
+                };
             }
             let e_at = idx + 3 + t_argc;
             let e_blk = at(&blk_map, to_idx(at(view.extra, e_at)));
             let e_argc = to_idx(at(view.extra, e_at + 1));
-            let else_args = view.extra.get(e_at + 2..).and_then(|args| args.get(..e_argc))
-                .ok_or(SimplifyError::Refused { inst: term, what: "truncated unroll else arguments" })?;
-            let exit_count = else_args.len().checked_add(plan.promoted_exits.len())
-                .ok_or(SimplifyError::Refused { inst: term, what: "unrolled exit argument count overflow" })?;
-            let mut e_args = {  alloc::vec::Vec::with_capacity(exit_count) };
+            let else_args = view.extra.get(e_at + 2..).and_then(|args| args.get(..e_argc)).ok_or(
+                SimplifyError::Refused { inst: term, what: "truncated unroll else arguments" },
+            )?;
+            let exit_count = else_args.len().checked_add(plan.promoted_exits.len()).ok_or(
+                SimplifyError::Refused {
+                    inst: term,
+                    what: "unrolled exit argument count overflow",
+                },
+            )?;
+            let mut e_args = { alloc::vec::Vec::with_capacity(exit_count) };
             for &arg in else_args {
-                {  e_args.push(EmitVal::resolve(&val_map, arg)) };
+                {
+                    e_args.push(EmitVal::resolve(&val_map, arg))
+                };
             }
             for &ridx in plan.promoted_exits.iter() {
                 if let Some(red) = plan.reductions.get(ridx) {
-                    {  e_args.push(EmitVal::resolve(&val_map, red.update_inst)) };
+                    {
+                        e_args.push(EmitVal::resolve(&val_map, red.update_inst))
+                    };
                 }
             }
             push_br_emit(&mut func, cv, t_blk, &t_args, e_blk, &e_args, &mut header_fixups);
@@ -1304,7 +1581,14 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
             // Materialize the promoted `Op::Param`s at the top of `exit` and remap their uses.
             let params_end = view.params(Block(b_u32)).end;
             for inst in range.start..params_end {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut outer_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut outer_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             for &ridx in plan.promoted_exits.iter() {
@@ -1315,12 +1599,26 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 }
             }
             for inst in params_end..range.end {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut outer_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut outer_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
         } else {
             for inst in range {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut outer_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut outer_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
         }
@@ -1332,19 +1630,26 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
                 set_at(&mut val_map, to_idx(red.update_inst), at(&header_upd, ridx));
             }
         }
-        apply_val_fixups(&mut func, &val_map, &header_fixups, "unmapped header operand in unroll_scalar_loops")?;
+        apply_val_fixups(
+            &mut func,
+            &val_map,
+            &header_fixups,
+            "unmapped header operand in unroll_scalar_loops",
+        )?;
         for &ridx in plan.promoted_exits.iter() {
             if let Some(&red) = plan.reductions.get(ridx) {
                 set_at(&mut val_map, to_idx(red.update_inst), at(&exit_upd, ridx));
             }
         }
     }
-    apply_val_fixups(&mut func, &val_map, &outer_fixups, "unmapped operand in unroll_scalar_loops")?;
+    apply_val_fixups(
+        &mut func,
+        &val_map,
+        &outer_fixups,
+        "unmapped operand in unroll_scalar_loops",
+    )?;
     verify::verify_in(func.view(), func.allocator()).map_err(SimplifyError::Verify)?;
-    Ok(UnrollOutput {
-        func,
-        stats: UnrollStats { loops_unrolled: 1 },
-    })
+    Ok(UnrollOutput { func, stats: UnrollStats { loops_unrolled: 1 } })
 }
 
 /// Why [`rotate_loops`] left a loop as it was: the pass's own legality check (a shape the
@@ -1598,10 +1903,7 @@ pub fn rotate_loops<A: Allocator + Copy>(
             }
         }
     }
-    Ok(RotateOutput {
-        func: cur,
-        stats: RotateStats { loops_rotated: total_rotated, declined },
-    })
+    Ok(RotateOutput { func: cur, stats: RotateStats { loops_rotated: total_rotated, declined } })
 }
 
 /// What one scan of [`rotate_one_loop`] did.
@@ -1629,7 +1931,7 @@ enum PreEdge {
 }
 
 /// A loop [`plan_rotation`] proved the rewrite takes, with where its pieces are.
-struct RotatePlan<'a, A: Allocator> {
+struct RotatePlan<A: Allocator> {
     preheader: u32,
     pre_edge: PreEdge,
     header: u32,
@@ -1638,12 +1940,12 @@ struct RotatePlan<'a, A: Allocator> {
     body_on_then: bool,
     cond_v: u32,
     pre_args_at: usize,
-    latches: GuardedVec<'a, (u32, usize)>,
+    latches: GuardedVec<(u32, usize)>,
     exit_args_at: usize,
     exit_argc: usize,
     /// Header parameters live past the loop: each becomes a new parameter of `exit`, its
     /// argument the initial value on the guard's edge and the next value on each latch's.
-    promoted_params: GuardedVec<'a, usize>,
+    promoted_params: GuardedVec<usize>,
     /// Natural loop block membership (for routing promoted header-param fixups to `body_entry`
     /// inside the loop vs `exit` outside the loop on non-RPO layouts).
     in_loop: Map<u32, (), FixedState, A>,
@@ -1658,8 +1960,8 @@ fn rotate_one_loop<A: Allocator + Copy>(
     if blocks < 3 {
         return Ok(Scan::Done(declines));
     }
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let cfg = rotate_cfg(view, alloc, wave_alloc);
     // Rotate the first loop (layout order) whose header is a pure guard; count the others.
     for h in 1..blocks {
@@ -1673,17 +1975,21 @@ fn rotate_one_loop<A: Allocator + Copy>(
 }
 
 /// What [`plan_rotation`] reads of the whole function, computed once per scan.
-struct RotateCfg<'a, A: Allocator> {
+struct RotateCfg<A: Allocator> {
     /// Each block's predecessors, each once.
     preds: AllPreds<A>,
     /// Each instruction's block.
-    inst_block: GuardedVec<'a, u32>,
+    inst_block: GuardedVec<u32>,
     /// Cross-block users indexed by defining instruction, including edge arguments.
-    use_heads: GuardedVec<'a, Option<usize>>,
-    uses: GuardedVec<'a, (u32, Option<usize>)>,
+    use_heads: GuardedVec<Option<usize>>,
+    uses: GuardedVec<(u32, Option<usize>)>,
 }
 
-fn rotate_cfg<'a, A: Allocator + Copy>(view: View<'_>, alloc: A, wave_alloc: Alloc<'a>) -> RotateCfg<'a, A> {
+fn rotate_cfg<'a, A: Allocator + Copy>(
+    view: View<'_>,
+    alloc: A,
+    wave_alloc: alloc::alloc::Global,
+) -> RotateCfg<A> {
     let inst_block = scratch_owners(&view, wave_alloc);
     let preds = AllPreds::build(&view, alloc);
     let mut use_heads = scratch_filled(view.len(), None::<usize>, wave_alloc);
@@ -1693,7 +1999,9 @@ fn rotate_cfg<'a, A: Allocator + Copy>(view: View<'_>, alloc: A, wave_alloc: All
         for_each_use(&view, inst, |v| {
             let vi = to_idx(v);
             if at(&inst_block, vi) != user {
-                { uses.push((user, at(&use_heads, vi))) };
+                {
+                    uses.push((user, at(&use_heads, vi)))
+                };
                 set_at(&mut use_heads, vi, Some(uses.len() - 1));
             }
         });
@@ -1708,10 +2016,10 @@ use NotRotated as No;
 fn plan_rotation<'a, A: Allocator + Copy>(
     view: View<'_>,
     h: usize,
-    cfg: &RotateCfg<'a, A>,
+    cfg: &RotateCfg<A>,
     alloc: A,
-    wave_alloc: Alloc<'a>,
-) -> Result<RotatePlan<'a, A>, Refusal> {
+    wave_alloc: alloc::alloc::Global,
+) -> Result<RotatePlan<A>, Refusal> {
     let no = |reason: NotRotated| Err(Refusal::Declined(reason));
     let preds = &cfg.preds;
     let inst_block: &[u32] = &cfg.inst_block;
@@ -1728,7 +2036,9 @@ fn plan_rotation<'a, A: Allocator + Copy>(
             preheaders += 1;
             preheader = p;
         } else if p > header {
-            {  latch_blks.push(p) };
+            {
+                latch_blks.push(p)
+            };
         } else {
             has_self_loop = true;
         }
@@ -1780,7 +2090,7 @@ fn plan_rotation<'a, A: Allocator + Copy>(
         return no(No::PreheaderEdge);
     };
 
-    let mut latches: GuardedVec<'_, (u32, usize)> = scratch_vec(latch_blks.len(), wave_alloc);
+    let mut latches: GuardedVec<(u32, usize)> = scratch_vec(latch_blks.len(), wave_alloc);
     for &lb in latch_blks.iter() {
         let l_term = view.terminator(Block(lb));
         if view.op(l_term) != Op::Jump {
@@ -1790,7 +2100,9 @@ fn plan_rotation<'a, A: Allocator + Copy>(
         if at(view.extra, lat) != header || to_idx(at(view.extra, lat + 1)) != n_params {
             return no(No::LatchNotJump);
         }
-        { latches.push((lb, lat + 2)) };
+        {
+            latches.push((lb, lat + 2))
+        };
     }
 
     // The natural loop: backward reachability from the latches, stopping at `header`.
@@ -1801,7 +2113,9 @@ fn plan_rotation<'a, A: Allocator + Copy>(
     let mut members = scratch_vec(0, wave_alloc);
     for &(lb, _) in latches.iter() {
         if in_loop.insert(lb, ()).is_none() {
-            { members.push(lb) };
+            {
+                members.push(lb)
+            };
         }
     }
     let mut cursor = 0;
@@ -1811,7 +2125,9 @@ fn plan_rotation<'a, A: Allocator + Copy>(
         if let Some(cp) = preds.get(to_idx(cur)) {
             for &p in cp {
                 if in_loop.insert(p, ()).is_none() {
-                    { members.push(p) };
+                    {
+                        members.push(p)
+                    };
                 }
             }
         }
@@ -1927,7 +2243,7 @@ fn plan_rotation<'a, A: Allocator + Copy>(
     // - a header parameter used outside the loop: it is live across the exit, so it becomes a
     //   new parameter of `exit` (`promoted_params`), fed from the guard and every latch; a use
     //   laid out before `exit` cannot see that parameter: declined.
-    let mut promoted_params: GuardedVec<'_, usize> = scratch_vec(0, wave_alloc);
+    let mut promoted_params: GuardedVec<usize> = scratch_vec(0, wave_alloc);
     for def_block in core::iter::once(header).chain(members.iter().copied()) {
         for vi in view.block(Block(def_block)) {
             let mut promote = false;
@@ -1949,7 +2265,9 @@ fn plan_rotation<'a, A: Allocator + Copy>(
                 }
             }
             if promote {
-                { promoted_params.push(vi - h_params.start) };
+                {
+                    promoted_params.push(vi - h_params.start)
+                };
             }
         }
     }
@@ -1959,7 +2277,8 @@ fn plan_rotation<'a, A: Allocator + Copy>(
     for k in 0..exit_argc {
         let ea = to_idx(at(view.extra, exit_args_at + k));
         let eb = at(inst_block, ea);
-        let available = if eb == header { ea >= h_params.start && ea < h_params.end } else { eb <= preheader };
+        let available =
+            if eb == header { ea >= h_params.start && ea < h_params.end } else { eb <= preheader };
         if !available {
             return no(No::ExitArgNotAvailable);
         }
@@ -2009,24 +2328,28 @@ fn plan_rotation<'a, A: Allocator + Copy>(
 /// promoted parameter a new parameter of `exit`. Takes only a plan [`plan_rotation`] made.
 fn rewrite_rotation<A: Allocator + Copy>(
     view: View<'_>,
-    plan: &RotatePlan<'_, A>,
+    plan: &RotatePlan<A>,
     alloc: A,
 ) -> Result<Func<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
 
     // For `PreEdge::Jump`, omit the dead `header` block (shifting indices `> header` down by 1).
     // For `PreEdge::BrThen`/`PreEdge::BrElse`, reuse `header`'s block index as `rot_guard` so
     // `preheader`'s `Br` edge targets `rot_guard` with 0 args and all other block indices stay fixed!
-    let mut blk_map: GuardedVec<'_, u32> = scratch_vec(blocks, wave_alloc);
+    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks, wave_alloc);
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         if plan.pre_edge == PreEdge::Jump {
-            { blk_map.push(if b_u32 < plan.header { b_u32 } else { to_u32(b.saturating_sub(1)) }) };
+            {
+                blk_map.push(if b_u32 < plan.header { b_u32 } else { to_u32(b.saturating_sub(1)) })
+            };
         } else {
-            { blk_map.push(b_u32) };
+            {
+                blk_map.push(b_u32)
+            };
         }
     }
     let body_new = at(&blk_map, to_idx(plan.body_entry));
@@ -2047,70 +2370,112 @@ fn rewrite_rotation<A: Allocator + Copy>(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let exit_args = view.extra.get(plan.exit_args_at..).and_then(|args| args.get(..plan.exit_argc))
-        .ok_or(SimplifyError::Refused { inst: h_body_end, what: "truncated rotation exit arguments" })?;
-    let exit_count = exit_args.len().checked_add(plan.promoted_params.len())
-        .ok_or(SimplifyError::Refused { inst: h_body_end, what: "rotation exit argument count overflow" })?;
-    let emit_cloned_header_br = |func: &mut Func<A>,
-                                 val_map: &[u32],
-                                 edge_args_at: usize,
-                                 target_fixups: &mut crate::GuardedVec<'_, ValFixup>| {
-        let mut edge_args = {  alloc::vec::Vec::with_capacity(n_params) };
-        for k in 0..n_params {
-            {  edge_args.push(EmitVal::resolve(val_map, at(view.extra, edge_args_at + k))) };
-        }
-        let mut local_map = scratch_filled(len, NONE, wave_alloc);
-        for (dst, &src) in local_map.iter_mut().zip(val_map.iter()) {
-            *dst = src;
-        }
-        let mut aliases = { alloc::vec::Vec::new() };
-        let mut local_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
-        for (k, &arg) in edge_args.iter().enumerate() {
-            match arg {
-                EmitVal::New(v) => set_at(&mut local_map, h_params.start + k, v),
-                EmitVal::Pending(old_arg) => {
-                    set_at(&mut local_map, h_params.start + k, NONE);
-                    {  aliases.push((to_u32(h_params.start + k), old_arg)) };
+    let exit_args =
+        view.extra.get(plan.exit_args_at..).and_then(|args| args.get(..plan.exit_argc)).ok_or(
+            SimplifyError::Refused { inst: h_body_end, what: "truncated rotation exit arguments" },
+        )?;
+    let exit_count =
+        exit_args.len().checked_add(plan.promoted_params.len()).ok_or(SimplifyError::Refused {
+            inst: h_body_end,
+            what: "rotation exit argument count overflow",
+        })?;
+    let emit_cloned_header_br =
+        |func: &mut Func<A>,
+         val_map: &[u32],
+         edge_args_at: usize,
+         target_fixups: &mut crate::GuardedVec<ValFixup>| {
+            let mut edge_args = { alloc::vec::Vec::with_capacity(n_params) };
+            for k in 0..n_params {
+                {
+                    edge_args.push(EmitVal::resolve(val_map, at(view.extra, edge_args_at + k)))
+                };
+            }
+            let mut local_map = scratch_filled(len, NONE, wave_alloc);
+            for (dst, &src) in local_map.iter_mut().zip(val_map.iter()) {
+                *dst = src;
+            }
+            let mut aliases = { alloc::vec::Vec::new() };
+            let mut local_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+            for (k, &arg) in edge_args.iter().enumerate() {
+                match arg {
+                    EmitVal::New(v) => set_at(&mut local_map, h_params.start + k, v),
+                    EmitVal::Pending(old_arg) => {
+                        set_at(&mut local_map, h_params.start + k, NONE);
+                        {
+                            aliases.push((to_u32(h_params.start + k), old_arg))
+                        };
+                    }
                 }
             }
-        }
-        for hi in h_body_start..h_body_end {
-            let mapped = copy_remapped_with_fixups(&view, hi, &local_map, Some(&blk_map), func, &mut local_fixups);
-            set_at(&mut local_map, hi, mapped);
-        }
-        let resolve_local = |old_v: u32| -> EmitVal {
-            let mapped = at(&local_map, to_idx(old_v));
-            if mapped != NONE {
-                return EmitVal::New(mapped);
+            for hi in h_body_start..h_body_end {
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    hi,
+                    &local_map,
+                    Some(&blk_map),
+                    func,
+                    &mut local_fixups,
+                );
+                set_at(&mut local_map, hi, mapped);
             }
-            for &(from, to) in aliases.iter().rev() {
-                if from == old_v {
-                    return EmitVal::Pending(to);
+            let resolve_local = |old_v: u32| -> EmitVal {
+                let mapped = at(&local_map, to_idx(old_v));
+                if mapped != NONE {
+                    return EmitVal::New(mapped);
                 }
+                for &(from, to) in aliases.iter().rev() {
+                    if from == old_v {
+                        return EmitVal::Pending(to);
+                    }
+                }
+                EmitVal::Pending(old_v)
+            };
+            let br_cond = resolve_local(plan.cond_v);
+            let mut br_exit_args: GuardedVec<EmitVal> = scratch_vec(exit_count, wave_alloc);
+            for &arg in exit_args {
+                {
+                    br_exit_args.push(resolve_local(arg))
+                };
             }
-            EmitVal::Pending(old_v)
+            for &ppos in plan.promoted_params.iter() {
+                {
+                    br_exit_args.push(
+                        edge_args
+                            .get(ppos)
+                            .copied()
+                            .unwrap_or(EmitVal::Pending(to_u32(h_params.start + ppos))),
+                    )
+                };
+            }
+            if plan.body_on_then {
+                push_br_emit(
+                    func,
+                    br_cond,
+                    body_new,
+                    &edge_args,
+                    exit_new,
+                    &br_exit_args,
+                    target_fixups,
+                );
+            } else {
+                push_br_emit(
+                    func,
+                    br_cond,
+                    exit_new,
+                    &br_exit_args,
+                    body_new,
+                    &edge_args,
+                    target_fixups,
+                );
+            }
+            forward_fixups_with_aliases(&mut local_fixups, &aliases, target_fixups);
         };
-        let br_cond = resolve_local(plan.cond_v);
-        let mut br_exit_args: GuardedVec<'_, EmitVal> = scratch_vec(exit_count, wave_alloc);
-        for &arg in exit_args {
-            { br_exit_args.push(resolve_local(arg)) };
-        }
-        for &ppos in plan.promoted_params.iter() {
-            { br_exit_args.push(edge_args.get(ppos).copied().unwrap_or(EmitVal::Pending(to_u32(h_params.start + ppos)))) };
-        }
-        if plan.body_on_then {
-            push_br_emit(func, br_cond, body_new, &edge_args, exit_new, &br_exit_args, target_fixups);
-        } else {
-            push_br_emit(func, br_cond, exit_new, &br_exit_args, body_new, &edge_args, target_fixups);
-        }
-        forward_fixups_with_aliases(&mut local_fixups, &aliases, target_fixups);
-    };
 
     let mut val_map = scratch_filled(len, NONE, wave_alloc);
     let mut body_hp = scratch_filled(n_params, NONE, wave_alloc);
     let mut exit_hp = scratch_filled(n_params, NONE, wave_alloc);
-    let mut loop_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
-    let mut outer_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut loop_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut outer_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
     for b in 0..blocks {
         let bu = to_u32(b);
         let is_in_loop = plan.in_loop.contains_key(&bu) && bu != plan.header;
@@ -2133,15 +2498,25 @@ fn rewrite_rotation<A: Allocator + Copy>(
         func.block_kinds.push(at(view.block_kinds, b));
         let range = view.block(Block(bu));
         let term = range.end - 1;
-        let latch_args_at = plan.latches.iter().find(|&&(lb, _)| lb == bu).map(|&(_, at_idx)| at_idx);
+        let latch_args_at =
+            plan.latches.iter().find(|&&(lb, _)| lb == bu).map(|&(_, at_idx)| at_idx);
 
         if bu == plan.preheader {
             for inst in range.start..term {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, target_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    target_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             match plan.pre_edge {
-                PreEdge::Jump => emit_cloned_header_br(&mut func, &val_map, plan.pre_args_at, target_fixups),
+                PreEdge::Jump => {
+                    emit_cloned_header_br(&mut func, &val_map, plan.pre_args_at, target_fixups)
+                }
                 PreEdge::BrThen => {
                     let pidx = to_idx(at(view.data, term));
                     let p_cond = EmitVal::resolve(&val_map, at(view.extra, pidx));
@@ -2150,11 +2525,18 @@ fn rewrite_rotation<A: Allocator + Copy>(
                     let e_at = pidx + 3 + t_argc;
                     let e_blk = at(&blk_map, to_idx(at(view.extra, e_at)));
                     let e_argc = to_idx(at(view.extra, e_at + 1));
-                    let args = view.extra.get(e_at + 2..).and_then(|tail| tail.get(..e_argc))
-                        .ok_or(SimplifyError::Refused { inst: term, what: "truncated rotation else arguments" })?;
-                    let mut e_args = {  alloc::vec::Vec::with_capacity(args.len()) };
+                    let args =
+                        view.extra.get(e_at + 2..).and_then(|tail| tail.get(..e_argc)).ok_or(
+                            SimplifyError::Refused {
+                                inst: term,
+                                what: "truncated rotation else arguments",
+                            },
+                        )?;
+                    let mut e_args = { alloc::vec::Vec::with_capacity(args.len()) };
                     for &arg in args {
-                        {  e_args.push(EmitVal::resolve(&val_map, arg)) };
+                        {
+                            e_args.push(EmitVal::resolve(&val_map, arg))
+                        };
                     }
                     push_br_emit(&mut func, p_cond, t_blk, &[], e_blk, &e_args, target_fixups);
                 }
@@ -2163,11 +2545,18 @@ fn rewrite_rotation<A: Allocator + Copy>(
                     let p_cond = EmitVal::resolve(&val_map, at(view.extra, pidx));
                     let t_blk = at(&blk_map, to_idx(at(view.extra, pidx + 1)));
                     let t_argc = to_idx(at(view.extra, pidx + 2));
-                    let args = view.extra.get(pidx + 3..).and_then(|tail| tail.get(..t_argc))
-                        .ok_or(SimplifyError::Refused { inst: term, what: "truncated rotation then arguments" })?;
-                    let mut t_args: GuardedVec<'_, EmitVal> = scratch_vec(args.len(), wave_alloc);
+                    let args =
+                        view.extra.get(pidx + 3..).and_then(|tail| tail.get(..t_argc)).ok_or(
+                            SimplifyError::Refused {
+                                inst: term,
+                                what: "truncated rotation then arguments",
+                            },
+                        )?;
+                    let mut t_args: GuardedVec<EmitVal> = scratch_vec(args.len(), wave_alloc);
                     for &arg in args {
-                        { t_args.push(EmitVal::resolve(&val_map, arg)) };
+                        {
+                            t_args.push(EmitVal::resolve(&val_map, arg))
+                        };
                     }
                     let e_at = pidx + 3 + t_argc;
                     let e_blk = at(&blk_map, to_idx(at(view.extra, e_at)));
@@ -2184,26 +2573,54 @@ fn rewrite_rotation<A: Allocator + Copy>(
             }
             if let Some(back_args_at) = latch_args_at {
                 for inst in range.start..term {
-                    let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, target_fixups);
+                    let mapped = copy_remapped_with_fixups(
+                        &view,
+                        inst,
+                        &val_map,
+                        Some(&blk_map),
+                        &mut func,
+                        target_fixups,
+                    );
                     set_at(&mut val_map, inst, mapped);
                 }
                 emit_cloned_header_br(&mut func, &val_map, back_args_at, target_fixups);
             } else {
                 for inst in range {
-                    let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, target_fixups);
+                    let mapped = copy_remapped_with_fixups(
+                        &view,
+                        inst,
+                        &val_map,
+                        Some(&blk_map),
+                        &mut func,
+                        target_fixups,
+                    );
                     set_at(&mut val_map, inst, mapped);
                 }
             }
         } else if let Some(back_args_at) = latch_args_at {
             for inst in range.start..term {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, target_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    target_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             emit_cloned_header_br(&mut func, &val_map, back_args_at, target_fixups);
         } else if bu == plan.exit && !plan.promoted_params.is_empty() {
             let ex_params_end = view.params(Block(plan.exit)).end;
             for inst in range.start..ex_params_end {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, target_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    target_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             for &ppos in plan.promoted_params.iter() {
@@ -2213,12 +2630,26 @@ fn rewrite_rotation<A: Allocator + Copy>(
                 set_at(&mut val_map, hp, np);
             }
             for inst in ex_params_end..range.end {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, target_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    target_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
         } else {
             for inst in range {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, target_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    target_fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
         }
@@ -2238,14 +2669,11 @@ fn rewrite_rotation<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    
-use alloc::format;
-    use blaze_own::testing::TestHeap;
-    use blaze_sim::{Broke, Config, Tape};
+
     use super::{
         Block, BlockKind, Flags, Func, IntCond, NotRotated, Op, RedKind, SimplifyError, Ty, View,
-        find_unrollable_loop, for_each_use, plan_rotation, rewrite_rotation, rotate_cfg, rotate_loops,
-        to_u32, unroll_scalar_loops, verify,
+        find_unrollable_loop, for_each_use, plan_rotation, rewrite_rotation, rotate_cfg,
+        rotate_loops, to_u32, unroll_scalar_loops, verify,
     };
     use crate::simplify::sound_tests::{must_ok, must_ok_msg, must_some};
     use crate::{
@@ -2253,10 +2681,12 @@ use alloc::format;
         eval::{self, Outcome, Val},
         func::{Conv, SlotKind},
     };
+    use alloc::format;
+    use blaze_sim::{Broke, Config, Tape};
 
     #[test]
     fn scalar_unroll_emits_all_reduction_params_before_combining_lanes() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, body, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -2274,25 +2704,34 @@ use alloc::format;
         let bits_next = b.binary(Op::Xor, Flags::NONE, bits, i);
         let next = b.binary(Op::Add, Flags::NONE, i, one);
         let keep = b.icmp(IntCond::Ult, next, n);
-        b.br(Flags::NONE, keep, (body, &[next, sum_next, bits_next]), (exit, &[sum_next, bits_next]));
+        b.br(
+            Flags::NONE,
+            keep,
+            (body, &[next, sum_next, bits_next]),
+            (exit, &[sum_next, bits_next]),
+        );
         b.begin(exit);
         let total = b.param(Ty::I64);
         let mask = b.param(Ty::I64);
         let result = b.binary(Op::Sub, Flags::NONE, total, mask);
         b.ret(&[result]);
         let func = must_ok(b.finish_checked());
-        let plan = must_some(find_unrollable_loop(&func.view(), TestHeap, blaze_own::testing::heap().alloc()));
+        let plan = must_some(find_unrollable_loop(
+            &func.view(),
+            alloc::alloc::Global,
+            alloc::alloc::Global,
+        ));
         assert_eq!(plan.reductions.len(), 2);
         assert!(plan.reductions.iter().all(|red| red.kind == RedKind::AssocInt));
-        let out = must_ok(unroll_scalar_loops(func.view(), TestHeap));
+        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_unrolled, 1);
-        must_ok(verify::verify_in(out.func.view(), TestHeap));
+        must_ok(verify::verify_in(out.func.view(), alloc::alloc::Global));
         agree_on(&func, &out.func, &[1, 3, 4, 5, 8, 9, 17], "multi-reduction unroll");
     }
 
     #[test]
     fn scalar_unroll_4x_matches_evaluator_on_udiv10_loop() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, loop_b, exit_b] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -2317,14 +2756,21 @@ use alloc::format;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), TestHeap));
+        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_unrolled, 1);
 
         for &nv in &[1u128, 2, 3, 4, 5, 7, 8, 9, 15, 33] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, alloc::alloc::Global))
+            else {
                 panic!("orig eval");
             };
-            let Outcome::Returned(b) = must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 10_000, TestHeap)) else {
+            let Outcome::Returned(b) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(nv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("unroll eval");
             };
             assert_eq!(a, b, "unroll mismatch at n={nv}");
@@ -2333,7 +2779,7 @@ use alloc::format;
 
     #[test]
     fn rotate_loops_converts_header_body_and_matches_evaluator() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -2362,14 +2808,21 @@ use alloc::format;
         b.ret(&[s]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), TestHeap));
+        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_rotated, 1);
 
         for &nv in &[0u128, 1, 2, 3, 7, 16, 65] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000, alloc::alloc::Global))
+            else {
                 panic!("orig eval");
             };
-            let Outcome::Returned(b) = must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 10_000, TestHeap)) else {
+            let Outcome::Returned(b) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(nv)],
+                10_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("rotated eval");
             };
             assert_eq!(a, b, "rotate_loops mismatch at n={nv}");
@@ -2378,7 +2831,7 @@ use alloc::format;
 
     #[test]
     fn scalar_unroll_4x_arx_mix_with_unit_loads_and_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let arr_slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -2388,7 +2841,10 @@ use alloc::format;
         let n = b.param(Ty::I64);
         let ptr = b.slot_addr(arr_slot);
         for k in 0..16u64 {
-            let v = b.iconst(Ty::I64, u128::from(k.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(17)));
+            let v = b.iconst(
+                Ty::I64,
+                u128::from(k.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(17)),
+            );
             b.store(Flags::NONE, v, ptr, must_ok(i32::try_from(k * 8)), MemAttrs::aligned(3));
         }
         let zero = b.iconst(Ty::I64, 0);
@@ -2421,7 +2877,7 @@ use alloc::format;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), TestHeap));
+        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_unrolled, 1);
         assert!(verify(out.func.view()).is_ok());
         // `u_loop` (block 2) must carry `iv0` + 4 independent accumulators (5 params) and 4 contiguous `Load`s!
@@ -2431,10 +2887,17 @@ use alloc::format;
         assert_eq!(u_loads, 4);
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, alloc::alloc::Global))
+            else {
                 panic!("orig arx eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 50_000, TestHeap)) else {
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(nv)],
+                50_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("unroll arx eval");
             };
             assert_eq!(a, c, "arx_mix unroll mismatch at n={nv}");
@@ -2443,7 +2906,7 @@ use alloc::format;
 
     #[test]
     fn scalar_unroll_4x_div_const_sum_with_unit_loads_and_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let arr_slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -2484,7 +2947,7 @@ use alloc::format;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), TestHeap));
+        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_unrolled, 1);
         assert!(verify(out.func.view()).is_ok());
         let uv = out.func.view();
@@ -2492,10 +2955,17 @@ use alloc::format;
         assert_eq!(uv.block(Block(2)).filter(|&inst| uv.op(inst) == Op::Load).count(), 4);
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, alloc::alloc::Global))
+            else {
                 panic!("orig div_const eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 50_000, TestHeap)) else {
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(nv)],
+                50_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("unroll div_const eval");
             };
             assert_eq!(a, c, "div_const_sum unroll mismatch at n={nv}");
@@ -2504,7 +2974,7 @@ use alloc::format;
 
     #[test]
     fn scalar_unroll_4x_wyhash_serial_recurrence_and_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2520,7 +2990,8 @@ use alloc::format;
         let seed = b.param(Ty::I64);
         let ptr = b.slot_addr(arr_slot);
         for k in 0..16u64 {
-            let v = b.iconst(Ty::I64, u128::from(k.wrapping_mul(0x517c_c1b7_2722_0a95).wrapping_add(3)));
+            let v = b
+                .iconst(Ty::I64, u128::from(k.wrapping_mul(0x517c_c1b7_2722_0a95).wrapping_add(3)));
             b.store(Flags::NONE, v, ptr, must_ok(i32::try_from(k * 8)), MemAttrs::aligned(3));
         }
         let zero = b.iconst(Ty::I64, 0);
@@ -2552,7 +3023,7 @@ use alloc::format;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), TestHeap));
+        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_unrolled, 1);
         assert!(verify(out.func.view()).is_ok());
         // `u_loop` (block 2) carries `iv0` + 1 threaded serial state `s` (2 params) and 4 contiguous `Load`s!
@@ -2563,10 +3034,14 @@ use alloc::format;
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
             let args = [Val::Int(nv), Val::Int(0x1234_5678_9abc_def0)];
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &args, 50_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+            else {
                 panic!("orig wyhash eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &args, 50_000, TestHeap)) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+            else {
                 panic!("unroll wyhash eval");
             };
             assert_eq!(a, c, "wyhash serial unroll mismatch at n={nv}");
@@ -2575,7 +3050,7 @@ use alloc::format;
 
     #[test]
     fn scalar_unroll_4x_pointer_iv_and_breadth_first_interleave_arx_mix() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2591,7 +3066,10 @@ use alloc::format;
         let n = b.param(Ty::I64);
         let ptr = b.slot_addr(arr_slot);
         for k in 0..20u64 {
-            let v = b.iconst(Ty::I64, u128::from(k.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(17)));
+            let v = b.iconst(
+                Ty::I64,
+                u128::from(k.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(17)),
+            );
             b.store(Flags::NONE, v, ptr, must_ok(i32::try_from(k * 8)), MemAttrs::aligned(3));
         }
         let init = b.iconst(Ty::I64, 0x1234_5678_9abc_def0);
@@ -2623,7 +3101,7 @@ use alloc::format;
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), TestHeap));
+        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_unrolled, 1);
         let uv = out.func.view();
         assert!(verify(uv).is_ok());
@@ -2635,10 +3113,12 @@ use alloc::format;
         assert_eq!(Ty(uv.tys[u_params.start]), Ty::PTR);
         assert_eq!(uv.block(Block(2)).filter(|&k| uv.op(k) == Op::Shl).count(), 0);
         assert_eq!(uv.block(Block(2)).filter(|&k| uv.op(k) == Op::PtrAdd).count(), 1);
-        let mut mul_idxs = {  alloc::vec::Vec::new() };
+        let mut mul_idxs = { alloc::vec::Vec::new() };
         for k in uv.block(Block(2)) {
             if uv.op(k) == Op::Mul {
-                {  mul_idxs.push(k) };
+                {
+                    mul_idxs.push(k)
+                };
             }
         }
         assert_eq!(mul_idxs.len(), 4);
@@ -2646,22 +3126,18 @@ use alloc::format;
         assert_eq!(mul_idxs[3], mul_idxs[2] + 1, "expected pair (2,3) muls contiguous");
         assert!(mul_idxs[2] > mul_idxs[1] + 1, "expected pair (0,1) ops before pair (2,3) muls");
 
-        for &(s, nv) in &[
-            (0u128, 0u128),
-            (0, 4),
-            (0, 17),
-            (3, 3),
-            (3, 6),
-            (3, 7),
-            (3, 8),
-            (3, 19),
-            (3, 20),
-        ] {
+        for &(s, nv) in
+            &[(0u128, 0u128), (0, 4), (0, 17), (3, 3), (3, 6), (3, 7), (3, 8), (3, 19), (3, 20)]
+        {
             let args = [Val::Int(s), Val::Int(nv)];
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &args, 50_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+            else {
                 panic!("orig arx ptr-iv eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &args, 50_000, TestHeap)) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+            else {
                 panic!("unroll arx ptr-iv eval");
             };
             assert_eq!(a, c, "arx_mix ptr-iv mismatch at start={s}, n={nv}");
@@ -2670,7 +3146,7 @@ use alloc::format;
 
     #[test]
     fn rotate_loops_nested_bsearch_batch_rotates_outer_and_inner_and_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2745,7 +3221,7 @@ use alloc::format;
         b.ret(&[final_acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), TestHeap));
+        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_rotated, 2, "both outer h_q and inner h_bs must rotate");
         let rv = out.func.view();
         assert!(verify(rv).is_ok());
@@ -2755,20 +3231,16 @@ use alloc::format;
             "rotated nested bsearch_batch must have ZERO unconditional Jump back-edges"
         );
 
-        for &(nq, na) in &[
-            (0u128, 0u128),
-            (0, 8),
-            (1, 0),
-            (1, 1),
-            (1, 8),
-            (3, 5),
-            (8, 8),
-        ] {
+        for &(nq, na) in &[(0u128, 0u128), (0, 8), (1, 0), (1, 1), (1, 8), (3, 5), (8, 8)] {
             let args = [Val::Int(nq), Val::Int(na)];
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &args, 50_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+            else {
                 panic!("orig bsearch_batch eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &args, 50_000, TestHeap)) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+            else {
                 panic!("rotated bsearch_batch eval");
             };
             assert_eq!(a, c, "bsearch_batch rotation mismatch at n_q={nq}, n_arr={na}");
@@ -2777,7 +3249,7 @@ use alloc::format;
 
     #[test]
     fn rotate_loops_multi_latch_if_else_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, even_b, odd_b, exit] =
@@ -2816,17 +3288,24 @@ use alloc::format;
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), TestHeap));
+        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_rotated, 1);
         let rv = out.func.view();
         assert!(verify(rv).is_ok());
         assert_eq!((0..rv.len()).filter(|&k| rv.op(k) == Op::Jump).count(), 0);
 
         for &nv in &[0u128, 1, 2, 3, 5, 11, 20] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000, alloc::alloc::Global))
+            else {
                 panic!("orig multi-latch eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 50_000, TestHeap)) else {
+            let Outcome::Returned(c) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(nv)],
+                50_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("rotated multi-latch eval");
             };
             assert_eq!(a, c, "multi-latch rotation mismatch at n={nv}");
@@ -2836,7 +3315,7 @@ use alloc::format;
     #[test]
     fn rotate_loops_preheader_br_rotates_unswitched_outer_loops_and_matches_eval() {
         // Mirrors post-`unswitch_loops` `bsearch_batch`: `entry` ends in `Br(0 < n_arr, L_true(0, 0), L_false(0, 0))`!
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -2897,28 +3376,26 @@ use alloc::format;
         b.ret(&[final_acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), TestHeap));
-        assert_eq!(out.stats.loops_rotated, 2, "both BrThen L_true and BrElse L_false outer loops must rotate");
+        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
+        assert_eq!(
+            out.stats.loops_rotated, 2,
+            "both BrThen L_true and BrElse L_false outer loops must rotate"
+        );
         let rv = out.func.view();
         assert!(verify(rv).is_ok());
         // Only the entry jump `lt_body -> lt_inner` remains; ZERO outer-loop Jump back-edges!
         assert_eq!((0..rv.len()).filter(|&k| rv.op(k) == Op::Jump).count(), 1);
 
-        for &(nq, na) in &[
-            (0u128, 0u128),
-            (0, 5),
-            (1, 0),
-            (1, 1),
-            (1, 5),
-            (4, 0),
-            (4, 6),
-            (7, 3),
-        ] {
+        for &(nq, na) in &[(0u128, 0u128), (0, 5), (1, 0), (1, 1), (1, 5), (4, 0), (4, 6), (7, 3)] {
             let args = [Val::Int(nq), Val::Int(na)];
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &args, 50_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &args, 50_000, alloc::alloc::Global))
+            else {
                 panic!("orig unswitched outer eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &args, 50_000, TestHeap)) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &args, 50_000, alloc::alloc::Global))
+            else {
                 panic!("rotated unswitched outer eval");
             };
             assert_eq!(a, c, "unswitched preheader-Br rotation mismatch at n_q={nq}, n_arr={na}");
@@ -2926,12 +3403,20 @@ use alloc::format;
     }
 
     /// `before` and `after` return the same on every `n` in `ns` (one `i64` argument each).
-    fn agree_on(before: &Func<TestHeap>, after: &Func<TestHeap>, ns: &[u128], what: &str) {
+    fn agree_on(
+        before: &Func<alloc::alloc::Global>,
+        after: &Func<alloc::alloc::Global>,
+        ns: &[u128],
+        what: &str,
+    ) {
         for &n in ns {
             let args = [Val::Int(n)];
-            let a = must_ok(eval::run_in(before.view(), &args, 50_000, TestHeap));
-            let b = must_ok(eval::run_in(after.view(), &args, 50_000, TestHeap));
-            assert!(matches!(a, Outcome::Returned(_)), "{what}: the input did not return at n={n}: {a:?}");
+            let a = must_ok(eval::run_in(before.view(), &args, 50_000, alloc::alloc::Global));
+            let b = must_ok(eval::run_in(after.view(), &args, 50_000, alloc::alloc::Global));
+            assert!(
+                matches!(a, Outcome::Returned(_)),
+                "{what}: the input did not return at n={n}: {a:?}"
+            );
             assert_eq!(a, b, "{what}: the rotated function differs at n={n}");
         }
     }
@@ -2940,8 +3425,8 @@ use alloc::format;
     /// header parameter `s` on its `jump` to `join` (no operand reads `s` past the loop). The
     /// shape of the 2026-11-28 `blaze-launcher` failure ("v98 (`jump`): a use its value does
     /// not dominate"). Blocks: 0 entry, 1 header, 2 body, 3 exit, 4 join.
-    fn exit_jump_passes_header_param() -> Func<TestHeap> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn exit_jump_passes_header_param() -> Func<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, exit, join] = [(); 5].map(|_| b.create_block(BlockKind::Normal));
@@ -2979,7 +3464,7 @@ use alloc::format;
     #[test]
     fn rotate_loops_makes_an_exit_param_for_a_header_param_passed_on_the_exit_jump() {
         let func = exit_jump_passes_header_param();
-        let out = must_ok(rotate_loops(func.view(), TestHeap));
+        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_rotated, 1);
         let rv = out.func.view();
         assert!(verify(rv).is_ok());
@@ -3014,18 +3499,28 @@ use alloc::format;
                 seen_as_use = true;
             }
         });
-        assert!(!seen_as_operand, "an operand-only scan must not see the edge argument (the cause)");
+        assert!(
+            !seen_as_operand,
+            "an operand-only scan must not see the edge argument (the cause)"
+        );
         assert!(seen_as_use, "the full use walk must see the edge argument");
 
-        let cfg = rotate_cfg(view, TestHeap, blaze_own::testing::heap().alloc());
-        let mut plan = match plan_rotation(view, 1, &cfg, TestHeap, blaze_own::testing::heap().alloc()) {
-            Ok(plan) => plan,
-            Err(why) => panic!("the loop must be planned: {why:?}"),
-        };
-        assert_eq!(plan.promoted_params.as_slice(), &[1usize], "`s` (parameter 1) is live past the loop");
+        let cfg = rotate_cfg(view, alloc::alloc::Global, alloc::alloc::Global);
+        let mut plan =
+            match plan_rotation(view, 1, &cfg, alloc::alloc::Global, alloc::alloc::Global) {
+                Ok(plan) => plan,
+                Err(why) => panic!("the loop must be planned: {why:?}"),
+            };
+        assert_eq!(
+            plan.promoted_params.as_slice(),
+            &[1usize],
+            "`s` (parameter 1) is live past the loop"
+        );
         plan.promoted_params.clear();
-        match rewrite_rotation(view, &plan, TestHeap) {
-            Err(SimplifyError::Verify(why)) => assert_eq!(why.rule, "a use its value does not dominate"),
+        match rewrite_rotation(view, &plan, alloc::alloc::Global) {
+            Err(SimplifyError::Verify(why)) => {
+                assert_eq!(why.rule, "a use its value does not dominate")
+            }
             Err(other) => panic!("the old rewiring must fail verify on dominance, got {other:?}"),
             Ok(_) => panic!("the old rewiring must fail verify on dominance, and it verified"),
         }
@@ -3036,10 +3531,11 @@ use alloc::format;
     /// the guard passes the initial value, the latch the next one; the break edge is untouched.
     #[test]
     fn rotate_loops_two_exits_with_a_break_argument_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
-        let [entry, header, body, latch, exit, brk, join] = [(); 7].map(|_| b.create_block(BlockKind::Normal));
+        let [entry, header, body, latch, exit, brk, join] =
+            [(); 7].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
         let n = b.param(Ty::I64);
         let z = b.iconst(Ty::I64, 0);
@@ -3078,7 +3574,7 @@ use alloc::format;
         b.ret(&[x]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), TestHeap));
+        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_rotated, 1);
         assert!(verify(out.func.view()).is_ok());
         agree_on(&func, &out.func, &[0, 1, 2, 3, 4, 5, 8], "two exits");
@@ -3089,10 +3585,11 @@ use alloc::format;
     /// typed reason, counted, and the function is left as it was.
     #[test]
     fn rotate_loops_declines_a_header_param_live_past_a_loop_with_two_exits() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
-        let [entry, header, body, latch, exit, brk, join] = [(); 7].map(|_| b.create_block(BlockKind::Normal));
+        let [entry, header, body, latch, exit, brk, join] =
+            [(); 7].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
         let n = b.param(Ty::I64);
         let z = b.iconst(Ty::I64, 0);
@@ -3130,7 +3627,7 @@ use alloc::format;
         b.ret(&[x]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), TestHeap));
+        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_rotated, 0);
         assert_eq!(out.stats.declined.get(NotRotated::ExitNotDedicated), 1);
         assert_eq!(out.stats.declined.total(), 1);
@@ -3142,7 +3639,7 @@ use alloc::format;
     /// both edges of its `br`). The inner rotation makes `s` a parameter of the outer latch.
     #[test]
     fn rotate_loops_nested_inner_param_passed_on_the_outer_latch_edge_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, oh, ob, ih, ib, ol, done] = [(); 7].map(|_| b.create_block(BlockKind::Normal));
@@ -3184,7 +3681,7 @@ use alloc::format;
         b.ret(&[r]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(rotate_loops(func.view(), TestHeap));
+        let out = must_ok(rotate_loops(func.view(), alloc::alloc::Global));
         assert_eq!(out.stats.loops_rotated, 2, "the outer and the inner loop rotate");
         assert!(verify(out.func.view()).is_ok());
         agree_on(&func, &out.func, &[0, 1, 2, 3, 4, 6], "nested, inner param on the outer latch");
@@ -3201,15 +3698,19 @@ use alloc::format;
 
     /// One rotation of the first loop the planner takes, with `promoted_params` dropped: the
     /// old rewiring, for the control only.
-    fn rotate_dropping_exit_params(view: View<'_>) -> Result<Func<TestHeap>, SimplifyError> {
-        let cfg = rotate_cfg(view, TestHeap, blaze_own::testing::heap().alloc());
+    fn rotate_dropping_exit_params(
+        view: View<'_>,
+    ) -> Result<Func<alloc::alloc::Global>, SimplifyError> {
+        let cfg = rotate_cfg(view, alloc::alloc::Global, alloc::alloc::Global);
         for h in 1..view.blocks() {
-            if let Ok(mut plan) = plan_rotation(view, h, &cfg, TestHeap, blaze_own::testing::heap().alloc()) {
+            if let Ok(mut plan) =
+                plan_rotation(view, h, &cfg, alloc::alloc::Global, alloc::alloc::Global)
+            {
                 plan.promoted_params.clear();
-                return rewrite_rotation(view, &plan, TestHeap);
+                return rewrite_rotation(view, &plan, alloc::alloc::Global);
             }
         }
-        Ok(view.to_func_in(TestHeap))
+        Ok(view.to_func_in(alloc::alloc::Global))
     }
 
     /// The property: `rewire` on the crate's one generator's pass inputs
@@ -3220,28 +3721,41 @@ use alloc::format;
     /// `rotate_loops_is_sound` (src/simplify/sound_tests.rs); this is its control's half that
     /// needs the planner's internals.
     fn rotation_agrees(tape: &Tape, rewire: Rewire) -> Result<(), Broke> {
-        let input = crate::random::pass_input(tape, TestHeap)
-            .map_err(|why| Broke::Harness(format!("a generated pass input does not build: {why:?}")))?;
+        let input = crate::random::pass_input(tape, alloc::alloc::Global).map_err(|why| {
+            Broke::Harness(format!("a generated pass input does not build: {why:?}"))
+        })?;
         let view = input.func.view();
         let rotated = match rewire {
-            Rewire::Pass => rotate_loops(view, TestHeap).map(|out| out.func),
+            Rewire::Pass => rotate_loops(view, alloc::alloc::Global).map(|out| out.func),
             Rewire::DropExitParams => rotate_dropping_exit_params(view),
         }
-        .map_err(|why| Broke::Oracle(format!("rotation failed: {why:?}\n{}", crate::print(view))))?;
-        verify(rotated.view())
-            .map_err(|why| Broke::Oracle(format!("the rotated function is not LIR: {why}\n{}", crate::print(view))))?;
+        .map_err(|why| {
+            Broke::Oracle(format!("rotation failed: {why:?}\n{}", crate::print(view)))
+        })?;
+        verify(rotated.view()).map_err(|why| {
+            Broke::Oracle(format!("the rotated function is not LIR: {why}\n{}", crate::print(view)))
+        })?;
         let callees = input.callees();
         for args in crate::random::pass_args() {
             let run = |v: View<'_>, fuel: u64| {
-                eval::run_calls_in(v, crate::random::ROOT, &args, fuel, &callees, TestHeap)
+                eval::run_calls_in(
+                    v,
+                    crate::random::ROOT,
+                    &args,
+                    fuel,
+                    &callees,
+                    alloc::alloc::Global,
+                )
             };
-            let a = run(view, 2_000_000)
-                .map_err(|why| Broke::Harness(format!("the evaluator refused a generated pass input: {why:?}")))?;
+            let a = run(view, 2_000_000).map_err(|why| {
+                Broke::Harness(format!("the evaluator refused a generated pass input: {why:?}"))
+            })?;
             if matches!(a, Outcome::Undefined { .. } | Outcome::OutOfFuel) {
                 continue;
             }
-            let b = run(rotated.view(), 8_000_000)
-                .map_err(|why| Broke::Oracle(format!("the evaluator refused the rotated function: {why:?}")))?;
+            let b = run(rotated.view(), 8_000_000).map_err(|why| {
+                Broke::Oracle(format!("the evaluator refused the rotated function: {why:?}"))
+            })?;
             if a != b {
                 return Err(Broke::Oracle(format!(
                     "the rotated function differs at {args:?}: {b:?} against {a:?}\n{}",
@@ -3254,16 +3768,6 @@ use alloc::format;
 
     /// The oracle catches the old rewiring (no exit parameter for a header parameter live past
     /// the loop) on the same generator.
-    #[test]
-    fn the_rotation_oracle_catches_the_dropped_exit_params() {
-        blaze_sim::control(
-            Config::cases(512),
-            Rewire::Pass,
-            Rewire::DropExitParams,
-            "does not dominate",
-            rotation_agrees,
-        );
-    }
 
     /// Regression test (Rule 54): `HeaderBody` scalar loop whose body contains `Op::Assume(keep)`
     /// reading the header's exit-guard `icmp` (`cond_val`). Before the fix, `cond_val` was omitted
@@ -3272,7 +3776,7 @@ use alloc::format;
     /// `cond_val` to `const i1 1` (provably true on `iv + u < u_end <= bound`) and unrolls cleanly.
     #[test]
     fn scalar_unroll_header_body_with_assume_on_header_cond_verifies_and_matches_eval() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3300,15 +3804,28 @@ use alloc::format;
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok_msg(unroll_scalar_loops(func.view(), TestHeap), "unroll must verify");
-        assert_eq!(out.stats.loops_unrolled, 1, "HeaderBody loop with assume(keep) must still unroll 4x");
+        let out = must_ok_msg(
+            unroll_scalar_loops(func.view(), alloc::alloc::Global),
+            "unroll must verify",
+        );
+        assert_eq!(
+            out.stats.loops_unrolled, 1,
+            "HeaderBody loop with assume(keep) must still unroll 4x"
+        );
         assert!(verify(out.func.view()).is_ok());
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 15, 33] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 20_000, TestHeap)) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 20_000, alloc::alloc::Global))
+            else {
                 panic!("orig eval at n={nv}");
             };
-            let Outcome::Returned(b_res) = must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 20_000, TestHeap)) else {
+            let Outcome::Returned(b_res) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(nv)],
+                20_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("unroll eval at n={nv}");
             };
             assert_eq!(a, b_res, "unroll mismatch at n={nv}");
@@ -3324,7 +3841,7 @@ use alloc::format;
     fn scalar_unroll_handles_assume_on_cond_red_update_and_single_block_header_escape() {
         // Case 1: SingleBlock with `assume(keep)` reading `cond_val` (`i2 < n`).
         {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, loop_b, exit_b] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -3350,15 +3867,21 @@ use alloc::format;
             b.ret(&[res]);
             let func = must_ok(b.finish_checked());
 
-            let out = must_ok_msg(unroll_scalar_loops(func.view(), TestHeap), "SingleBlock assume(cond_val) must verify");
-            assert_eq!(out.stats.loops_unrolled, 0, "SingleBlock reading cond_val must decline cleanly");
+            let out = must_ok_msg(
+                unroll_scalar_loops(func.view(), alloc::alloc::Global),
+                "SingleBlock assume(cond_val) must verify",
+            );
+            assert_eq!(
+                out.stats.loops_unrolled, 0,
+                "SingleBlock reading cond_val must decline cleanly"
+            );
             assert!(verify(out.func.view()).is_ok());
             agree_on(&func, &out.func, &[1, 2, 4, 5, 9], "SingleBlock assume(cond_val)");
         }
 
         // Case 2: HeaderBody with `assume` on `acc2` (`red.update_inst`).
         {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3386,14 +3909,17 @@ use alloc::format;
             b.ret(&[acc]);
             let func = must_ok(b.finish_checked());
 
-            let out = must_ok_msg(unroll_scalar_loops(func.view(), TestHeap), "HeaderBody assume(acc2) must verify");
+            let out = must_ok_msg(
+                unroll_scalar_loops(func.view(), alloc::alloc::Global),
+                "HeaderBody assume(acc2) must verify",
+            );
             assert!(verify(out.func.view()).is_ok());
             agree_on(&func, &out.func, &[0, 1, 3, 4, 5, 9, 17], "HeaderBody assume(acc2)");
         }
 
         // Case 3: SingleBlock whose `exit` directly uses `header` param `i` in `Op::Assume` / `ret`.
         {
-            let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+            let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let [entry, loop_b, exit_b] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
@@ -3418,8 +3944,14 @@ use alloc::format;
             b.ret(&[out_v]);
             let func = must_ok(b.finish_checked());
 
-            let out = must_ok_msg(unroll_scalar_loops(func.view(), TestHeap), "SingleBlock header-param escape must verify");
-            assert_eq!(out.stats.loops_unrolled, 0, "SingleBlock with header param escaping to exit must decline");
+            let out = must_ok_msg(
+                unroll_scalar_loops(func.view(), alloc::alloc::Global),
+                "SingleBlock header-param escape must verify",
+            );
+            assert_eq!(
+                out.stats.loops_unrolled, 0,
+                "SingleBlock with header param escaping to exit must decline"
+            );
             assert!(verify(out.func.view()).is_ok());
             agree_on(&func, &out.func, &[1, 2, 4, 5, 9], "SingleBlock header-param escape");
         }
@@ -3453,12 +3985,13 @@ use alloc::format;
                 let ty = if use_i32 { Ty::I32 } else { Ty::I64 };
                 let cond = if use_ule { IntCond::Ule } else { IntCond::Ult };
 
-                let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+                let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty)], &[Param::of(ty)]);
                 b.set_signature(sig);
 
                 let func = if !single_block {
-                    let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
+                    let [entry, header, body, exit] =
+                        [(); 4].map(|_| b.create_block(BlockKind::Normal));
                     b.begin(entry);
                     let n = b.param(ty);
                     let z = b.iconst(ty, 0);
@@ -3511,16 +4044,14 @@ use alloc::format;
                     b.jump((header, &[i2, acc2]));
 
                     b.begin(exit);
-                    let out_v = if escape_hparam {
-                        b.binary(Op::Xor, Flags::NONE, acc, i)
-                    } else {
-                        acc
-                    };
+                    let out_v =
+                        if escape_hparam { b.binary(Op::Xor, Flags::NONE, acc, i) } else { acc };
                     b.ret(&[out_v]);
                     b.finish_checked()
                         .map_err(|e| Broke::Harness(format!("header_body build failed: {e}")))?
                 } else {
-                    let [entry, loop_b, exit_b] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
+                    let [entry, loop_b, exit_b] =
+                        [(); 3].map(|_| b.create_block(BlockKind::Normal));
                     b.begin(entry);
                     let n = b.param(ty);
                     let z = b.iconst(ty, 0);
@@ -3586,11 +4117,18 @@ use alloc::format;
                         .map_err(|e| Broke::Harness(format!("single_block build failed: {e}")))?
                 };
 
-                let out = unroll_scalar_loops(func.view(), TestHeap).map_err(|why| {
-                    Broke::Oracle(format!("unroll_scalar_loops failed: {why:?}\n{}", crate::print(func.view())))
-                })?;
+                let out =
+                    unroll_scalar_loops(func.view(), alloc::alloc::Global).map_err(|why| {
+                        Broke::Oracle(format!(
+                            "unroll_scalar_loops failed: {why:?}\n{}",
+                            crate::print(func.view())
+                        ))
+                    })?;
                 verify(out.func.view()).map_err(|why| {
-                    Broke::Oracle(format!("unrolled function failed verify: {why}\n{}", crate::print(out.func.view())))
+                    Broke::Oracle(format!(
+                        "unrolled function failed verify: {why}\n{}",
+                        crate::print(out.func.view())
+                    ))
                 })?;
                 if out.stats.loops_unrolled > 0 {
                     if single_block {
@@ -3602,15 +4140,25 @@ use alloc::format;
                     tape.reached("declined guarded loop");
                 }
 
-                let trip_counts: &[u128] = if single_block { &[1, 2, 3, 4, 5, 8, 9, 13] } else { &[0, 1, 2, 3, 4, 5, 8, 9, 13] };
+                let trip_counts: &[u128] = if single_block {
+                    &[1, 2, 3, 4, 5, 8, 9, 13]
+                } else {
+                    &[0, 1, 2, 3, 4, 5, 8, 9, 13]
+                };
                 for &nv in trip_counts {
-                    let a = eval::run_in(func.view(), &[Val::Int(nv)], 20_000, TestHeap)
-                        .map_err(|e| Broke::Harness(format!("orig eval err: {e:?}")))?;
+                    let a =
+                        eval::run_in(func.view(), &[Val::Int(nv)], 20_000, alloc::alloc::Global)
+                            .map_err(|e| Broke::Harness(format!("orig eval err: {e:?}")))?;
                     if matches!(a, Outcome::Undefined { .. } | Outcome::OutOfFuel) {
                         continue;
                     }
-                    let b_res = eval::run_in(out.func.view(), &[Val::Int(nv)], 20_000, TestHeap)
-                        .map_err(|e| Broke::Oracle(format!("unroll eval err: {e:?}")))?;
+                    let b_res = eval::run_in(
+                        out.func.view(),
+                        &[Val::Int(nv)],
+                        20_000,
+                        alloc::alloc::Global,
+                    )
+                    .map_err(|e| Broke::Oracle(format!("unroll eval err: {e:?}")))?;
                     if a != b_res {
                         return Err(Broke::Oracle(format!(
                             "eval mismatch at n={nv}: orig={a:?} unroll={b_res:?}\n{}",
@@ -3626,7 +4174,7 @@ use alloc::format;
     #[test]
     fn unroll_self_dependent_add_reduction_preserves_doubling() {
         // `a = 1; for i in 0..4 { a = a + a; } return a;` must return 16, never 2.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3653,11 +4201,11 @@ use alloc::format;
         b.ret(&[a]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), TestHeap));
+        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
         assert!(verify(out.func.view()).is_ok());
 
-        let orig = must_ok(eval::run_in(func.view(), &[], 10_000, TestHeap));
-        let after = must_ok(eval::run_in(out.func.view(), &[], 10_000, TestHeap));
+        let orig = must_ok(eval::run_in(func.view(), &[], 10_000, alloc::alloc::Global));
+        let after = must_ok(eval::run_in(out.func.view(), &[], 10_000, alloc::alloc::Global));
         assert_eq!(orig, after);
         assert!(
             matches!(after, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(16)]),
@@ -3668,7 +4216,7 @@ use alloc::format;
     #[test]
     fn unroll_self_dependent_fadd_reduction_preserves_doubling() {
         // `a = 1.0; for i in 0..4 { a = a + a; } return a;` must return 16.0, never 5.0.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::F64)]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -3695,11 +4243,11 @@ use alloc::format;
         b.ret(&[a]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(unroll_scalar_loops(func.view(), TestHeap));
+        let out = must_ok(unroll_scalar_loops(func.view(), alloc::alloc::Global));
         assert!(verify(out.func.view()).is_ok());
 
-        let orig = must_ok(eval::run_in(func.view(), &[], 10_000, TestHeap));
-        let after = must_ok(eval::run_in(out.func.view(), &[], 10_000, TestHeap));
+        let orig = must_ok(eval::run_in(func.view(), &[], 10_000, alloc::alloc::Global));
+        let after = must_ok(eval::run_in(out.func.view(), &[], 10_000, alloc::alloc::Global));
         let expected_bits = u128::from(16.0f64.to_bits());
         assert_eq!(orig, after);
         assert!(

@@ -30,15 +30,14 @@ use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 
 use super::{
-    decode::IntMode::Narrow,
-    SimplifyError,
+    SimplifyError, at,
     dce::{
-        EmitVal, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups,
-        for_each_operand_use, for_each_use, forward_fixups_with_aliases, push_bin_emit, push_br_emit,
-        push_icmp_emit, push_jump_emit,
-        scratch_owners, push_bin, push_iconst, push_raw_inst,
+        EmitVal, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, for_each_operand_use,
+        for_each_use, forward_fixups_with_aliases, push_bin, push_bin_emit, push_br_emit,
+        push_icmp_emit, push_iconst, push_jump_emit, push_raw_inst, scratch_owners,
     },
-    at, set_at, to_idx, to_u32,
+    decode::IntMode::Narrow,
+    set_at, to_idx, to_u32,
 };
 use crate::{
     Block, Flags, Func, IntCond, Op, Ty, View,
@@ -74,11 +73,7 @@ pub struct ModuloSchedOpts {
 impl ModuloSchedOpts {
     /// Apple Silicon M5 defaults (24 GPRs / 28 FPRs headroom, >= 3 cycles compute chain).
     pub const fn apple_m5() -> Self {
-        Self {
-            max_gprs: 24,
-            max_fprs: 28,
-            min_compute_latency: 3,
-        }
+        Self { max_gprs: 24, max_fprs: 28, min_compute_latency: 3 }
     }
 }
 
@@ -143,13 +138,13 @@ struct PipelinePlan<'a> {
     exit_args: &'a [u32],
     /// `HeaderBody` header parameter positions directly used outside the loop (promoted to
     /// new `Op::Param`s on `exit` when `exit` has `header` as its sole predecessor).
-    promoted_header_params: crate::GuardedVec<'a, usize>,
+    promoted_header_params: crate::GuardedVec<usize>,
     /// Ordered Stage-0 instructions (pure address computation + `stage0_loads`).
-    stage0_insts: crate::GuardedVec<'a, u32>,
+    stage0_insts: crate::GuardedVec<u32>,
     /// Ordered Stage-0 `Op::Load` instruction indices whose results cross from Stage 0 to Stage 1.
-    stage0_loads: crate::GuardedVec<'a, u32>,
+    stage0_loads: crate::GuardedVec<u32>,
     /// Ordered Stage-1 instructions (compute, reductions and remaining memory accesses).
-    stage1_insts: crate::GuardedVec<'a, u32>,
+    stage1_insts: crate::GuardedVec<u32>,
     res_mii: u32,
     rec_mii: u32,
 }
@@ -157,11 +152,7 @@ struct PipelinePlan<'a> {
 /// Apple M5 intra-iteration latency model (cycles).
 #[inline]
 fn m5_op_latency(op: Op) -> u32 {
-    if matches!(op, Op::Udiv | Op::Urem | Op::Fdiv) {
-        6
-    } else {
-        op.estimated_latency()
-    }
+    if matches!(op, Op::Udiv | Op::Urem | Op::Fdiv) { 6 } else { op.estimated_latency() }
 }
 
 #[inline]
@@ -193,10 +184,7 @@ fn is_fp_scalar(ty: Ty) -> bool {
 
 #[inline]
 fn is_scalar_value_ty(ty: Ty) -> bool {
-    matches!(
-        ty,
-        Ty::I1 | Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::PTR | Ty::F32 | Ty::F64
-    )
+    matches!(ty, Ty::I1 | Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::PTR | Ty::F32 | Ty::F64)
 }
 
 /// Estimates peak live GPRs and FPRs across the planned steady-state `kernel`.
@@ -215,8 +203,8 @@ fn estimate_kernel_register_pressure<A: Allocator + Copy>(
     body: core::ops::Range<usize>,
     alloc: A,
 ) -> (u32, u32) {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let mut inv_gprs = 0u32;
     let mut inv_fprs = 0u32;
     let mut seen_inv: Set<u32, FixedState, A> = Set::with_hasher_in(FixedState::default(), alloc);
@@ -337,7 +325,7 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
     view: &'a View<'_>,
     opts: ModuloSchedOpts,
     alloc: A,
-    wave_alloc: blaze_own::Alloc<'a>,
+    wave_alloc: alloc::alloc::Global,
 ) -> Option<PipelinePlan<'a>> {
     let blocks = view.blocks();
     let len = view.len();
@@ -346,9 +334,7 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
     }
 
     // Borrow only complete argument runs.
-    let args_at = |start: usize, count: usize| {
-        view.extra.get(start..)?.get(..count)
-    };
+    let args_at = |start: usize, count: usize| view.extra.get(start..)?.get(..count);
     let inst_block = scratch_owners(view, wave_alloc);
     let preds = AllPreds::build(view, alloc);
     // A definition can have at most one other user block inside either loop
@@ -446,77 +432,78 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
         };
 
         // Match either `SingleBlock` (rotated do-while) or `HeaderBody` (2-block loop).
-        let (shape, body_block, exit_block, back_args_start, cond_val, exit_args) = if latch == header {
-            let h_term = view.terminator(Block(header));
-            if view.op(h_term) != Op::Br {
-                continue;
-            }
-            let idx = to_idx(*view.data.get(h_term)?);
-            let cv = *view.extra.get(idx)?;
-            let t_blk = *view.extra.get(idx.checked_add(1)?)?;
-            let t_argc = to_idx(*view.extra.get(idx.checked_add(2)?)?);
-            let e_at = idx.checked_add(3)?.checked_add(t_argc)?;
-            let e_blk = *view.extra.get(e_at)?;
-            let e_argc = to_idx(*view.extra.get(e_at.checked_add(1)?)?);
-            if t_blk != header || e_blk == header || t_argc != h_params.len() {
-                continue;
-            }
-            let ex = args_at(e_at.checked_add(2)?, e_argc)?;
-            (
-                LoopShape::SingleBlock { header, exit: e_blk },
-                header,
-                e_blk,
-                idx.checked_add(3)?,
-                cv,
-                ex,
-            )
-        } else {
-            let latch_single = preds.get(to_idx(latch)) == Some(&[header]);
-            if !latch_single
-                || view.block_kind(Block(latch)) != BlockKind::Normal
-                || !view.params(Block(latch)).is_empty()
-            {
-                continue;
-            }
-            let h_term = view.terminator(Block(header));
-            let b_term = view.terminator(Block(latch));
-            if view.op(h_term) != Op::Br || view.op(b_term) != Op::Jump {
-                continue;
-            }
-            let hat = to_idx(*view.data.get(h_term)?);
-            let cv = *view.extra.get(hat)?;
-            let t_blk = *view.extra.get(hat.checked_add(1)?)?;
-            let t_argc = to_idx(*view.extra.get(hat.checked_add(2)?)?);
-            let e_at = hat.checked_add(3)?.checked_add(t_argc)?;
-            let e_blk = *view.extra.get(e_at)?;
-            let e_argc = to_idx(*view.extra.get(e_at.checked_add(1)?)?);
-            let bat = to_idx(*view.data.get(b_term)?);
-            if t_blk != latch || t_argc != 0 || e_blk == header || e_blk == latch {
-                continue;
-            }
-            if *view.extra.get(bat)? != header
-                || to_idx(*view.extra.get(bat.checked_add(1)?)?) != h_params.len()
-            {
-                continue;
-            }
-            let h_range = view.block(Block(header));
-            if (h_params.end..(h_range.end - 1)).any(|inst| inst != to_idx(cv)) {
-                continue;
-            }
-            let ex = args_at(e_at.checked_add(2)?, e_argc)?;
-            // Reject if `exit_args` passes the branch condition itself.
-            if ex.iter().any(|&a| a == cv) {
-                continue;
-            }
-            (
-                LoopShape::HeaderBody { header, body: latch, exit: e_blk },
-                latch,
-                e_blk,
-                bat.checked_add(2)?,
-                cv,
-                ex,
-            )
-        };
+        let (shape, body_block, exit_block, back_args_start, cond_val, exit_args) =
+            if latch == header {
+                let h_term = view.terminator(Block(header));
+                if view.op(h_term) != Op::Br {
+                    continue;
+                }
+                let idx = to_idx(*view.data.get(h_term)?);
+                let cv = *view.extra.get(idx)?;
+                let t_blk = *view.extra.get(idx.checked_add(1)?)?;
+                let t_argc = to_idx(*view.extra.get(idx.checked_add(2)?)?);
+                let e_at = idx.checked_add(3)?.checked_add(t_argc)?;
+                let e_blk = *view.extra.get(e_at)?;
+                let e_argc = to_idx(*view.extra.get(e_at.checked_add(1)?)?);
+                if t_blk != header || e_blk == header || t_argc != h_params.len() {
+                    continue;
+                }
+                let ex = args_at(e_at.checked_add(2)?, e_argc)?;
+                (
+                    LoopShape::SingleBlock { header, exit: e_blk },
+                    header,
+                    e_blk,
+                    idx.checked_add(3)?,
+                    cv,
+                    ex,
+                )
+            } else {
+                let latch_single = preds.get(to_idx(latch)) == Some(&[header]);
+                if !latch_single
+                    || view.block_kind(Block(latch)) != BlockKind::Normal
+                    || !view.params(Block(latch)).is_empty()
+                {
+                    continue;
+                }
+                let h_term = view.terminator(Block(header));
+                let b_term = view.terminator(Block(latch));
+                if view.op(h_term) != Op::Br || view.op(b_term) != Op::Jump {
+                    continue;
+                }
+                let hat = to_idx(*view.data.get(h_term)?);
+                let cv = *view.extra.get(hat)?;
+                let t_blk = *view.extra.get(hat.checked_add(1)?)?;
+                let t_argc = to_idx(*view.extra.get(hat.checked_add(2)?)?);
+                let e_at = hat.checked_add(3)?.checked_add(t_argc)?;
+                let e_blk = *view.extra.get(e_at)?;
+                let e_argc = to_idx(*view.extra.get(e_at.checked_add(1)?)?);
+                let bat = to_idx(*view.data.get(b_term)?);
+                if t_blk != latch || t_argc != 0 || e_blk == header || e_blk == latch {
+                    continue;
+                }
+                if *view.extra.get(bat)? != header
+                    || to_idx(*view.extra.get(bat.checked_add(1)?)?) != h_params.len()
+                {
+                    continue;
+                }
+                let h_range = view.block(Block(header));
+                if (h_params.end..(h_range.end - 1)).any(|inst| inst != to_idx(cv)) {
+                    continue;
+                }
+                let ex = args_at(e_at.checked_add(2)?, e_argc)?;
+                // Reject if `exit_args` passes the branch condition itself.
+                if ex.iter().any(|&a| a == cv) {
+                    continue;
+                }
+                (
+                    LoopShape::HeaderBody { header, body: latch, exit: e_blk },
+                    latch,
+                    e_blk,
+                    bat.checked_add(2)?,
+                    cv,
+                    ex,
+                )
+            };
 
         let is_loop_blk = |b: u32| b == header || b == body_block;
 
@@ -617,22 +604,44 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
                     } else if op.info().flags.meanings_only(fl).0 != 0
                         || matches!(
                             op,
-                            Op::Trap | Op::Unreachable | Op::Assume | Op::Cancelled
-                                | Op::FrameAddress | Op::ReturnAddress | Op::StackPointer
-                                | Op::StackSave | Op::Sdiv | Op::Srem | Op::GpuDiscard
-                                | Op::SubgroupOp | Op::GpuDeriv | Op::Expose | Op::FromExposed
+                            Op::Trap
+                                | Op::Unreachable
+                                | Op::Assume
+                                | Op::Cancelled
+                                | Op::FrameAddress
+                                | Op::ReturnAddress
+                                | Op::StackPointer
+                                | Op::StackSave
+                                | Op::Sdiv
+                                | Op::Srem
+                                | Op::GpuDiscard
+                                | Op::SubgroupOp
+                                | Op::GpuDeriv
+                                | Op::Expose
+                                | Op::FromExposed
                         )
                     {
                         body_ok = false;
                         break;
                     }
                 }
-                MemoryRole::MaskedLoad | MemoryRole::MaskedStore | MemoryRole::Gather
-                | MemoryRole::Scatter | MemoryRole::Memcpy | MemoryRole::Memmove
-                | MemoryRole::Memset | MemoryRole::Memcmp | MemoryRole::AtomicLoad
-                | MemoryRole::AtomicStore | MemoryRole::AtomicRmw | MemoryRole::Cmpxchg
-                | MemoryRole::Fence | MemoryRole::GpuBarrier | MemoryRole::SlotLifetime
-                | MemoryRole::FrameAlloc | MemoryRole::CallOrOpaque => {
+                MemoryRole::MaskedLoad
+                | MemoryRole::MaskedStore
+                | MemoryRole::Gather
+                | MemoryRole::Scatter
+                | MemoryRole::Memcpy
+                | MemoryRole::Memmove
+                | MemoryRole::Memset
+                | MemoryRole::Memcmp
+                | MemoryRole::AtomicLoad
+                | MemoryRole::AtomicStore
+                | MemoryRole::AtomicRmw
+                | MemoryRole::Cmpxchg
+                | MemoryRole::Fence
+                | MemoryRole::GpuBarrier
+                | MemoryRole::SlotLifetime
+                | MemoryRole::FrameAlloc
+                | MemoryRole::CallOrOpaque => {
                     body_ok = false;
                     break;
                 }
@@ -670,12 +679,15 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
                 let ptr_ok = if !is_loop_blk(at(&inst_block, pi)) {
                     true
                 } else {
-                    pi == to_idx(iv_inst) || (body.contains(&pi) && at(&is_pure_iv_addr, pi - body_start))
+                    pi == to_idx(iv_inst)
+                        || (body.contains(&pi) && at(&is_pure_iv_addr, pi - body_start))
                 };
                 if !ptr_ok || stage0_loads.len() == MAX_STAGE0_LOADS {
                     break;
                 }
-                { stage0_loads.push(to_u32(inst)) };
+                {
+                    stage0_loads.push(to_u32(inst))
+                };
             } else if op == Op::Store {
                 break;
             } else if is_pure_addr_op(op) && inst != to_idx(iv_next_inst) && inst != ci {
@@ -683,7 +695,8 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
                 // Pattern match on this address op's own inputs (a non-terminator: no edges).
                 for_each_operand_use(view, inst, |v| {
                     let vi = to_idx(v);
-                    if is_loop_blk(at(&inst_block, vi)) && v != iv_inst
+                    if is_loop_blk(at(&inst_block, vi))
+                        && v != iv_inst
                         && !(body.contains(&vi) && at(&is_pure_iv_addr, vi - body_start))
                     {
                         ok = false;
@@ -725,7 +738,8 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
         let can_promote = preds.get(to_idx(exit_block)) == Some(&[header]) && exit_block > header;
         // Visit each definition once. The only non-parameter header value in
         // HeaderBody is the compare, which cannot escape.
-        let header_end = if header == body_block { h_params.end } else { view.terminator(Block(header)) };
+        let header_end =
+            if header == body_block { h_params.end } else { view.terminator(Block(header)) };
         for vi in (h_params.start..header_end).chain(body.clone()) {
             let (lo, hi) = at(&users, vi);
             if lo == NONE || (lo == hi && is_loop_blk(lo)) {
@@ -741,10 +755,15 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
                         bad_escape = true;
                         break;
                     }
-                    { promoted_header_params.push(vi - h_params.start) };
+                    {
+                        promoted_header_params.push(vi - h_params.start)
+                    };
                 }
                 LoopShape::SingleBlock { .. } => {
-                    if body.contains(&vi) && !at(&is_stage0_load, vi - body_start) && vi != to_idx(iv_next_inst) {
+                    if body.contains(&vi)
+                        && !at(&is_stage0_load, vi - body_start)
+                        && vi != to_idx(iv_next_inst)
+                    {
                         set_at(&mut in_stage1, vi - body_start, true);
                     }
                 }
@@ -768,12 +787,18 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
                 continue;
             }
             let bi = to_idx(bv);
-            if bi >= body_start && bi < body_end && !at(&is_stage0_load, bi - body_start) && bi != to_idx(iv_next_inst) {
+            if bi >= body_start
+                && bi < body_end
+                && !at(&is_stage0_load, bi - body_start)
+                && bi != to_idx(iv_next_inst)
+            {
                 set_at(&mut in_stage1, bi - body_start, true);
             }
         }
         for inst in body.clone() {
-            if matches!(view.op(inst), Op::Store | Op::Load) && !at(&is_stage0_load, inst - body_start) {
+            if matches!(view.op(inst), Op::Store | Op::Load)
+                && !at(&is_stage0_load, inst - body_start)
+            {
                 set_at(&mut in_stage1, inst - body_start, true);
             }
         }
@@ -784,7 +809,11 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
                     bad_escape = true;
                     break;
                 }
-                if ei >= body_start && ei < body_end && !at(&is_stage0_load, ei - body_start) && ei != to_idx(iv_next_inst) {
+                if ei >= body_start
+                    && ei < body_end
+                    && !at(&is_stage0_load, ei - body_start)
+                    && ei != to_idx(iv_next_inst)
+                {
                     set_at(&mut in_stage1, ei - body_start, true);
                 }
             }
@@ -800,7 +829,11 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
             // the back-edge and exit args are the Stage-1 roots seeded above.
             for_each_operand_use(view, inst, |v| {
                 let vi = to_idx(v);
-                if vi >= body_start && vi < body_end && !at(&is_stage0_load, vi - body_start) && vi != to_idx(iv_next_inst) {
+                if vi >= body_start
+                    && vi < body_end
+                    && !at(&is_stage0_load, vi - body_start)
+                    && vi != to_idx(iv_next_inst)
+                {
                     set_at(&mut in_stage1, vi - body_start, true);
                 }
             });
@@ -810,10 +843,14 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
         let mut stage1_insts = super::scratch_vec::<u32>(0, wave_alloc);
         for inst in body_start..body_end {
             if at(&in_stage0, inst - body_start) {
-                { stage0_insts.push(to_u32(inst)) };
+                {
+                    stage0_insts.push(to_u32(inst))
+                };
             }
             if at(&in_stage1, inst - body_start) {
-                { stage1_insts.push(to_u32(inst)) };
+                {
+                    stage1_insts.push(to_u32(inst))
+                };
             }
         }
         if stage1_insts.is_empty() {
@@ -864,7 +901,10 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
         for inst in body_start..body_end {
             let op = view.op(inst);
             let ty = Ty(at(view.tys, inst));
-            if matches!(op.constant_kind(), ConstKind::Int | ConstKind::WideInt | ConstKind::Float | ConstKind::WideFloat) {
+            if matches!(
+                op.constant_kind(),
+                ConstKind::Int | ConstKind::WideInt | ConstKind::Float | ConstKind::WideFloat
+            ) {
                 continue;
             }
             if matches!(op.memory_role(), MemoryRole::Load | MemoryRole::Store) {
@@ -978,8 +1018,8 @@ fn pipeline_one_loop<A: Allocator + Copy>(
     opts: ModuloSchedOpts,
     alloc: A,
 ) -> Result<Option<(Func<A>, ModuloSchedStats)>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let Some(plan) = find_pipelinable_loop(&view, opts, alloc, wave_alloc) else {
         return Ok(None);
     };
@@ -988,7 +1028,9 @@ fn pipeline_one_loop<A: Allocator + Copy>(
     let len = view.len();
     let combined_count = |base: usize, extra: usize| {
         base.checked_add(extra)
-            .filter(|&n| u32::try_from(n).is_ok() && core::alloc::Layout::array::<EmitVal>(n).is_ok())
+            .filter(|&n| {
+                u32::try_from(n).is_ok() && core::alloc::Layout::array::<EmitVal>(n).is_ok()
+            })
             .ok_or(SimplifyError::Refused {
                 inst: to_idx(plan.iv_inst),
                 what: "pipeline argument count exceeds LIR or allocation limits",
@@ -1050,7 +1092,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
     func.block_kinds.clear();
 
     let mut val_map = crate::simplify::scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -1064,7 +1106,14 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(at(view.block_kinds, b));
             for inst in range.start..term {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             match plan.pre_edge {
@@ -1078,22 +1127,42 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                     let e_at = pat + 3 + t_argc;
                     let e_blk = at(&blk_map, to_idx(at(view.extra, e_at)));
                     let e_argc = to_idx(at(view.extra, e_at + 1));
-                    let mut e_args = {  alloc::vec::Vec::with_capacity(e_argc) };
+                    let mut e_args = { alloc::vec::Vec::with_capacity(e_argc) };
                     for k in 0..e_argc {
-                        {  e_args.push(EmitVal::resolve(&val_map, at(view.extra, e_at + 2 + k))) };
+                        {
+                            e_args.push(EmitVal::resolve(&val_map, at(view.extra, e_at + 2 + k)))
+                        };
                     }
-                    push_br_emit(&mut func, cond_emit, entry_target_blk, &[], e_blk, &e_args, &mut fixups);
+                    push_br_emit(
+                        &mut func,
+                        cond_emit,
+                        entry_target_blk,
+                        &[],
+                        e_blk,
+                        &e_args,
+                        &mut fixups,
+                    );
                 }
                 PreheaderEdge::BrElse => {
                     let pat = to_idx(at(view.data, term));
                     let cond_emit = EmitVal::resolve(&val_map, at(view.extra, pat));
                     let t_blk = at(&blk_map, to_idx(at(view.extra, pat + 1)));
                     let t_argc = to_idx(at(view.extra, pat + 2));
-                    let mut t_args = {  alloc::vec::Vec::with_capacity(t_argc) };
+                    let mut t_args = { alloc::vec::Vec::with_capacity(t_argc) };
                     for k in 0..t_argc {
-                        {  t_args.push(EmitVal::resolve(&val_map, at(view.extra, pat + 3 + k))) };
+                        {
+                            t_args.push(EmitVal::resolve(&val_map, at(view.extra, pat + 3 + k)))
+                        };
                     }
-                    push_br_emit(&mut func, cond_emit, t_blk, &t_args, entry_target_blk, &[], &mut fixups);
+                    push_br_emit(
+                        &mut func,
+                        cond_emit,
+                        t_blk,
+                        &t_args,
+                        entry_target_blk,
+                        &[],
+                        &mut fixups,
+                    );
                 }
             }
             continue;
@@ -1107,79 +1176,130 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             if has_guard {
                 func.block_starts.push(to_u32(func.ops.len()));
                 func.block_kinds.push(BlockKind::Normal.to_byte());
-                let has_any = push_icmp_emit(&mut func, IntCond::Ult, iv_init_emit, bound_emit, &mut fixups);
+                let has_any =
+                    push_icmp_emit(&mut func, IntCond::Ult, iv_init_emit, bound_emit, &mut fixups);
                 let mut g_exit_args = super::scratch_vec(exit_count, wave_alloc);
                 for &ea in plan.exit_args {
                     let ei = to_idx(ea);
                     if ei >= h_params.start && ei < h_params.end {
                         let pos = ei - h_params.start;
-                        { g_exit_args.push(EmitVal::resolve(&val_map, at(plan.pre_args, pos))) };
+                        {
+                            g_exit_args.push(EmitVal::resolve(&val_map, at(plan.pre_args, pos)))
+                        };
                     } else {
-                        { g_exit_args.push(EmitVal::resolve(&val_map, ea)) };
+                        {
+                            g_exit_args.push(EmitVal::resolve(&val_map, ea))
+                        };
                     }
                 }
                 for &pos in plan.promoted_header_params.iter() {
-                    { g_exit_args.push(EmitVal::resolve(&val_map, at(plan.pre_args, pos))) };
+                    {
+                        g_exit_args.push(EmitVal::resolve(&val_map, at(plan.pre_args, pos)))
+                    };
                 }
-                push_br_emit(&mut func, EmitVal::New(has_any), prologue_blk, &[], exit_blk_new, &g_exit_args, &mut fixups);
+                push_br_emit(
+                    &mut func,
+                    EmitVal::New(has_any),
+                    prologue_blk,
+                    &[],
+                    exit_blk_new,
+                    &g_exit_args,
+                    &mut fixups,
+                );
             }
 
             // 2. `prologue`: executes Stage 0 for iteration `0` (`val_0 = load(ptr_0)`),
             //    then branches to `kernel` (if `>= 2` iterations) or `epilogue` (`n == 1`).
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut pro_map = crate::guard_vec({  val_map.clone() }, wave_alloc);
+            let mut pro_map = crate::guard_vec({ val_map.clone() }, wave_alloc);
             let mut pro_aliases = { alloc::vec::Vec::new() };
-            let mut pro_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+            let mut pro_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
             for pos in 0..plan.pre_args.len() {
                 let pa = at(plan.pre_args, pos);
                 let mapped_pa = at(&val_map, to_idx(pa));
                 set_at(&mut pro_map, h_params.start + pos, mapped_pa);
                 if mapped_pa == NONE {
-                    {  pro_aliases.push((to_u32(h_params.start + pos), pa)) };
+                    {
+                        pro_aliases.push((to_u32(h_params.start + pos), pa))
+                    };
                 }
             }
             for &s0 in plan.stage0_insts.iter() {
                 let si = to_idx(s0);
-                let mapped = copy_remapped_with_fixups(&view, si, &pro_map, Some(&blk_map), &mut func, &mut pro_fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    si,
+                    &pro_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut pro_fixups,
+                );
                 set_at(&mut pro_map, si, mapped);
             }
             forward_fixups_with_aliases(&mut pro_fixups, &pro_aliases, &mut fixups);
             let k1 = push_iconst(&mut func, plan.iv_ty, 1);
             let iv_1 = push_bin_emit(
-                &mut func, Op::Add, Flags::NONE, plan.iv_ty, iv_init_emit, EmitVal::New(k1), &mut fixups,
+                &mut func,
+                Op::Add,
+                Flags::NONE,
+                plan.iv_ty,
+                iv_init_emit,
+                EmitVal::New(k1),
+                &mut fixups,
             );
-            let has_two = push_icmp_emit(&mut func, IntCond::Ult, EmitVal::New(iv_1), bound_emit, &mut fixups);
-            let mut pro_out = {  alloc::vec::Vec::with_capacity(stage_count) };
+            let has_two = push_icmp_emit(
+                &mut func,
+                IntCond::Ult,
+                EmitVal::New(iv_1),
+                bound_emit,
+                &mut fixups,
+            );
+            let mut pro_out = { alloc::vec::Vec::with_capacity(stage_count) };
             for &pa in plan.pre_args {
-                {  pro_out.push(EmitVal::resolve(&val_map, pa)) };
+                {
+                    pro_out.push(EmitVal::resolve(&val_map, pa))
+                };
             }
             for &ld in plan.stage0_loads.iter() {
-                {  pro_out.push(EmitVal::New(at(&pro_map, to_idx(ld)))) };
+                {
+                    pro_out.push(EmitVal::New(at(&pro_map, to_idx(ld))))
+                };
             }
-            push_br_emit(&mut func, EmitVal::New(has_two), kernel_blk, &pro_out, epilogue_blk, &pro_out, &mut fixups);
+            push_br_emit(
+                &mut func,
+                EmitVal::New(has_two),
+                kernel_blk,
+                &pro_out,
+                epilogue_blk,
+                &pro_out,
+                &mut fixups,
+            );
 
             // 3. `kernel`: steady-state software-pipelined loop body.
             //    Stops while `i + 1` is still in bounds so `ptr[n]` is NEVER loaded!
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut k_params = {  alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
+            let mut k_params = { alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
             for pos in 0..plan.pre_args.len() {
                 let p_ty = Ty(at(view.tys, h_params.start + pos));
-                {  k_params.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, p_ty, 0)) };
+                {
+                    k_params.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, p_ty, 0))
+                };
             }
-            let mut k_loaded = {  alloc::vec::Vec::with_capacity(plan.stage0_loads.len()) };
+            let mut k_loaded = { alloc::vec::Vec::with_capacity(plan.stage0_loads.len()) };
             for &ld in plan.stage0_loads.iter() {
                 let l_ty = Ty(at(view.tys, to_idx(ld)));
-                {  k_loaded.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, l_ty, 0)) };
+                {
+                    k_loaded.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, l_ty, 0))
+                };
             }
             let k1 = push_iconst(&mut func, plan.iv_ty, 1);
             let i_k = at(&k_params, plan.iv_pos);
             let i_next = push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, i_k, k1);
 
-
             // Emit Stage 1 for iteration `i_k` consuming prefetched `k_loaded`.
-            let mut s1_map = crate::guard_vec({  val_map.clone() }, wave_alloc);
+            let mut s1_map = crate::guard_vec({ val_map.clone() }, wave_alloc);
             for pos in 0..plan.pre_args.len() {
                 set_at(&mut s1_map, h_params.start + pos, at(&k_params, pos));
             }
@@ -1190,54 +1310,96 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             // Start the next iteration as soon as the current one's memory accesses
             // finish. This preserves fault order and all loop-carried dependences,
             // including wrapping addresses and stores with a runtime vector width.
-            let split = plan.stage1_insts.iter()
+            let split = plan
+                .stage1_insts
+                .iter()
                 .rposition(|&i| matches!(view.op(to_idx(i)), Op::Load | Op::Store))
                 .map_or(0, |pos| pos + 1);
             let (prefix, suffix) = plan.stage1_insts.split_at(split);
-            let mut s0_map = crate::guard_vec({  val_map.clone() }, wave_alloc);
+            let mut s0_map = crate::guard_vec({ val_map.clone() }, wave_alloc);
             set_at(&mut s0_map, to_idx(plan.iv_inst), i_next);
-            for (insts, stage0) in [(prefix, false), (plan.stage0_insts.as_slice(), true), (suffix, false)] {
+            for (insts, stage0) in
+                [(prefix, false), (plan.stage0_insts.as_slice(), true), (suffix, false)]
+            {
                 let map = if stage0 { &mut s0_map } else { &mut s1_map };
                 for &inst in insts {
                     let si = to_idx(inst);
-                    let mapped = copy_remapped_with_fixups(&view, si, map, Some(&blk_map), &mut func, &mut fixups);
+                    let mapped = copy_remapped_with_fixups(
+                        &view,
+                        si,
+                        map,
+                        Some(&blk_map),
+                        &mut func,
+                        &mut fixups,
+                    );
                     set_at(map, si, mapped);
                 }
             }
 
             let i_next2 = push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, i_next, k1);
-            let keep_kernel = push_icmp_emit(&mut func, IntCond::Ult, EmitVal::New(i_next2), bound_emit, &mut fixups);
-            let mut k_out = {  alloc::vec::Vec::with_capacity(stage_count) };
+            let keep_kernel = push_icmp_emit(
+                &mut func,
+                IntCond::Ult,
+                EmitVal::New(i_next2),
+                bound_emit,
+                &mut fixups,
+            );
+            let mut k_out = { alloc::vec::Vec::with_capacity(stage_count) };
             for pos in 0..plan.pre_args.len() {
                 if pos == plan.iv_pos {
-                    {  k_out.push(EmitVal::New(i_next)) };
+                    {
+                        k_out.push(EmitVal::New(i_next))
+                    };
                 } else {
-                    {  k_out.push(EmitVal::resolve(&s1_map, at(plan.back_args, pos))) };
+                    {
+                        k_out.push(EmitVal::resolve(&s1_map, at(plan.back_args, pos)))
+                    };
                 }
             }
             for &ld in plan.stage0_loads.iter() {
-                {  k_out.push(EmitVal::New(at(&s0_map, to_idx(ld)))) };
+                {
+                    k_out.push(EmitVal::New(at(&s0_map, to_idx(ld))))
+                };
             }
-            push_br_emit(&mut func, EmitVal::New(keep_kernel), kernel_blk, &k_out, epilogue_blk, &k_out, &mut fixups);
+            push_br_emit(
+                &mut func,
+                EmitVal::New(keep_kernel),
+                kernel_blk,
+                &k_out,
+                epilogue_blk,
+                &k_out,
+                &mut fixups,
+            );
 
             // 4. `epilogue`: finishes Stage 1 for the final iteration `n - 1` using the last
             //    already-loaded value(s) — zero extra loads!
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut e_params = {  alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
+            let mut e_params = { alloc::vec::Vec::with_capacity(plan.pre_args.len()) };
             for pos in 0..plan.pre_args.len() {
                 let p_ty = Ty(at(view.tys, h_params.start + pos));
-                {  e_params.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, p_ty, 0)) };
+                {
+                    e_params.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, p_ty, 0))
+                };
             }
-            let mut e_loaded = {  alloc::vec::Vec::with_capacity(plan.stage0_loads.len()) };
+            let mut e_loaded = { alloc::vec::Vec::with_capacity(plan.stage0_loads.len()) };
             for &ld in plan.stage0_loads.iter() {
                 let l_ty = Ty(at(view.tys, to_idx(ld)));
-                {  e_loaded.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, l_ty, 0)) };
+                {
+                    e_loaded.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, l_ty, 0))
+                };
             }
             let ek1 = push_iconst(&mut func, plan.iv_ty, 1);
-            let i_after = push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, at(&e_params, plan.iv_pos), ek1);
+            let i_after = push_bin(
+                &mut func,
+                Op::Add,
+                Flags::NONE,
+                plan.iv_ty,
+                at(&e_params, plan.iv_pos),
+                ek1,
+            );
 
-            let mut e_map = crate::guard_vec({  val_map.clone() }, wave_alloc);
+            let mut e_map = crate::guard_vec({ val_map.clone() }, wave_alloc);
             for pos in 0..plan.pre_args.len() {
                 set_at(&mut e_map, h_params.start + pos, at(&e_params, pos));
             }
@@ -1247,7 +1409,14 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             set_at(&mut e_map, to_idx(plan.iv_next_inst), i_after);
             for &s1 in plan.stage1_insts.iter() {
                 let si = to_idx(s1);
-                let mapped = copy_remapped_with_fixups(&view, si, &e_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    si,
+                    &e_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut e_map, si, mapped);
             }
 
@@ -1263,9 +1432,13 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                             } else {
                                 EmitVal::resolve(&e_map, at(plan.back_args, pos))
                             };
-                            { epi_exit_args.push(fin) };
+                            {
+                                epi_exit_args.push(fin)
+                            };
                         } else {
-                            { epi_exit_args.push(EmitVal::resolve(&val_map, ea)) };
+                            {
+                                epi_exit_args.push(EmitVal::resolve(&val_map, ea))
+                            };
                         }
                     }
                     for &pos in plan.promoted_header_params.iter() {
@@ -1274,12 +1447,16 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                         } else {
                             EmitVal::resolve(&e_map, at(plan.back_args, pos))
                         };
-                        { epi_exit_args.push(fin) };
+                        {
+                            epi_exit_args.push(fin)
+                        };
                     }
                 }
                 LoopShape::SingleBlock { .. } => {
                     for &ea in plan.exit_args {
-                        { epi_exit_args.push(EmitVal::resolve(&e_map, ea)) };
+                        {
+                            epi_exit_args.push(EmitVal::resolve(&e_map, ea))
+                        };
                     }
                     // For SingleBlock where `exit` had `header` as sole predecessor, `epilogue`
                     // now dominates `exit`, so expose epilogue's values in `val_map`.
@@ -1307,7 +1484,14 @@ fn pipeline_one_loop<A: Allocator + Copy>(
         if b_u32 == exit_blk && !plan.promoted_header_params.is_empty() {
             let params_end = view.params(Block(b_u32)).end;
             for inst in range.start..params_end {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
             for &pos in plan.promoted_header_params.iter() {
@@ -1316,12 +1500,26 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                 set_at(&mut val_map, h_params.start + pos, new_p);
             }
             for inst in params_end..range.end {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
         } else {
             for inst in range {
-                let mapped = copy_remapped_with_fixups(&view, inst, &val_map, Some(&blk_map), &mut func, &mut fixups);
+                let mapped = copy_remapped_with_fixups(
+                    &view,
+                    inst,
+                    &val_map,
+                    Some(&blk_map),
+                    &mut func,
+                    &mut fixups,
+                );
                 set_at(&mut val_map, inst, mapped);
             }
         }
@@ -1368,11 +1566,9 @@ pub fn swing_modulo_schedule<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
+    use alloc::alloc::Global;
 
-    use super::{
-        Flags, Func, IntCond, ModuloSchedOpts, Op, Ty, swing_modulo_schedule, verify,
-    };
+    use super::{Flags, Func, IntCond, ModuloSchedOpts, Op, Ty, swing_modulo_schedule, verify};
     use crate::tests::must_ok;
     use crate::{
         builder::{Builder, Full, MemAttrs, Param, Variadic},
@@ -1385,8 +1581,11 @@ mod tests {
     /// `acc = rotr((acc ^ load(p[i])) * 0x9e3779b97f4a7c15, 17)`
     /// over `0..n` (so `n == 16` sits at the exact end of the 128-byte slot; any speculative
     /// out-of-bounds read of `p[16]` immediately traps in `eval::run_in`!).
-    fn build_crypto_mix_header_body(cond: IntCond, store_first: bool) -> Func<TestHeap> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn build_crypto_mix_header_body(
+        cond: IntCond,
+        store_first: bool,
+    ) -> Func<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -1396,7 +1595,8 @@ mod tests {
         let n = b.param(Ty::I64);
         let p = b.slot_addr(slot);
         for k in 0..16u64 {
-            let v = b.iconst(Ty::I64, u128::from(k.wrapping_mul(0x517c_c1b7_2722_0a95) ^ 0x1234_5678));
+            let v =
+                b.iconst(Ty::I64, u128::from(k.wrapping_mul(0x517c_c1b7_2722_0a95) ^ 0x1234_5678));
             b.store(Flags::NONE, v, p, must_ok(i32::try_from(k * 8)), MemAttrs::aligned(3));
         }
         let zero = b.iconst(Ty::I64, 0);
@@ -1433,8 +1633,8 @@ mod tests {
     }
 
     /// Rotated single-block (do-while) form of the same crypto-mix loop.
-    fn build_crypto_mix_single_block() -> Func<TestHeap> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn build_crypto_mix_single_block() -> Func<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -1444,7 +1644,8 @@ mod tests {
         let n = b.param(Ty::I64);
         let p = b.slot_addr(slot);
         for k in 0..16u64 {
-            let v = b.iconst(Ty::I64, u128::from(k.wrapping_mul(0x94d0_49bb_1331_11eb) ^ 0xdead_beef));
+            let v =
+                b.iconst(Ty::I64, u128::from(k.wrapping_mul(0x94d0_49bb_1331_11eb) ^ 0xdead_beef));
             b.store(Flags::NONE, v, p, must_ok(i32::try_from(k * 8)), MemAttrs::aligned(3));
         }
         let zero = b.iconst(Ty::I64, 0);
@@ -1478,61 +1679,95 @@ mod tests {
     #[test]
     fn sms_declines_same_iteration_store_before_load() {
         let func = build_crypto_mix_header_body(IntCond::Ult, true);
-        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5(), TestHeap));
+        let out = must_ok(swing_modulo_schedule(
+            func.view(),
+            ModuloSchedOpts::apple_m5(),
+            alloc::alloc::Global,
+        ));
         assert_eq!(out.stats.loads_hoisted, 0);
     }
 
     #[test]
     fn sms_declines_inclusive_bound_that_may_be_max() {
         let func = build_crypto_mix_header_body(IntCond::Ule, false);
-        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5(), TestHeap));
+        let out = must_ok(swing_modulo_schedule(
+            func.view(),
+            ModuloSchedOpts::apple_m5(),
+            alloc::alloc::Global,
+        ));
         assert_eq!(out.stats.loops_pipelined, 0);
     }
 
     #[test]
     fn sms_pipelines_crypto_mix_header_body_exact_no_oob() {
         let func = build_crypto_mix_header_body(IntCond::Ult, false);
-        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5(), TestHeap));
+        let out = must_ok(swing_modulo_schedule(
+            func.view(),
+            ModuloSchedOpts::apple_m5(),
+            alloc::alloc::Global,
+        ));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
         assert_eq!(out.stats.loads_hoisted, 1);
         assert!(out.stats.res_mii >= 1);
-        assert!(out.stats.rec_mii >= 5, "expected xor+mul+rotr RecMII >= 5, got {}", out.stats.rec_mii);
+        assert!(
+            out.stats.rec_mii >= 5,
+            "expected xor+mul+rotr RecMII >= 5, got {}",
+            out.stats.rec_mii
+        );
 
         // Verify bit-exact equivalence across every edge case including exact slot boundary n=16!
         for &n in &[0u128, 1, 2, 3, 7, 16] {
-            let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, TestHeap)) else {
+            let Outcome::Returned(orig) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc::alloc::Global))
+            else {
                 panic!("original eval failed at n={n}");
             };
-            let Outcome::Returned(piped) =
-                must_ok(eval::run_in(out.func.view(), &[Val::Int(n)], 50_000, TestHeap))
-            else {
+            let Outcome::Returned(piped) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(n)],
+                50_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("pipelined eval failed (possible OOB load!) at n={n}");
             };
             assert_eq!(orig, piped, "crypto-mix HeaderBody mismatch at n={n}");
         }
 
         // Idempotence: a second SMS pass must not re-pipeline the steady-state kernel.
-        let second = must_ok(swing_modulo_schedule(out.func.view(), ModuloSchedOpts::apple_m5(), TestHeap));
+        let second = must_ok(swing_modulo_schedule(
+            out.func.view(),
+            ModuloSchedOpts::apple_m5(),
+            alloc::alloc::Global,
+        ));
         assert_eq!(second.stats.loops_pipelined, 0);
     }
 
     #[test]
     fn sms_pipelines_rotated_single_block_exact_no_oob() {
         let func = build_crypto_mix_single_block();
-        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5(), TestHeap));
+        let out = must_ok(swing_modulo_schedule(
+            func.view(),
+            ModuloSchedOpts::apple_m5(),
+            alloc::alloc::Global,
+        ));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
         assert_eq!(out.stats.loads_hoisted, 1);
         assert!(out.stats.rec_mii >= 5);
 
         for &n in &[0u128, 1, 2, 3, 7, 16] {
-            let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, TestHeap)) else {
+            let Outcome::Returned(orig) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc::alloc::Global))
+            else {
                 panic!("original rotated eval failed at n={n}");
             };
-            let Outcome::Returned(piped) =
-                must_ok(eval::run_in(out.func.view(), &[Val::Int(n)], 50_000, TestHeap))
-            else {
+            let Outcome::Returned(piped) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(n)],
+                50_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("pipelined rotated eval failed at n={n}");
             };
             assert_eq!(orig, piped, "crypto-mix SingleBlock mismatch at n={n}");
@@ -1542,18 +1777,17 @@ mod tests {
     #[test]
     fn sms_respects_register_pressure_ceiling() {
         let func = build_crypto_mix_header_body(IntCond::Ult, false);
-        let tight = ModuloSchedOpts {
-            max_gprs: 3,
-            max_fprs: 28,
-            min_compute_latency: 3,
-        };
-        let out = must_ok(swing_modulo_schedule(func.view(), tight, TestHeap));
-        assert_eq!(out.stats.loops_pipelined, 0, "must refuse to pipeline when register budget is exceeded");
+        let tight = ModuloSchedOpts { max_gprs: 3, max_fprs: 28, min_compute_latency: 3 };
+        let out = must_ok(swing_modulo_schedule(func.view(), tight, alloc::alloc::Global));
+        assert_eq!(
+            out.stats.loops_pipelined, 0,
+            "must refuse to pipeline when register budget is exceeded"
+        );
     }
 
     #[test]
     fn sms_pipelines_inplace_load_compute_store_loop() {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let slot = b.slot(16 * 8, 3, SlotKind::Temp);
@@ -1595,17 +1829,26 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5(), TestHeap));
+        let out = must_ok(swing_modulo_schedule(
+            func.view(),
+            ModuloSchedOpts::apple_m5(),
+            alloc::alloc::Global,
+        ));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
 
         for &n in &[0u128, 1, 2, 3, 7, 16] {
-            let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, TestHeap)) else {
+            let Outcome::Returned(orig) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000, alloc::alloc::Global))
+            else {
                 panic!("orig inplace eval failed at n={n}");
             };
-            let Outcome::Returned(piped) =
-                must_ok(eval::run_in(out.func.view(), &[Val::Int(n)], 50_000, TestHeap))
-            else {
+            let Outcome::Returned(piped) = must_ok(eval::run_in(
+                out.func.view(),
+                &[Val::Int(n)],
+                50_000,
+                alloc::alloc::Global,
+            )) else {
                 panic!("piped inplace eval failed at n={n}");
             };
             assert_eq!(orig, piped, "inplace load+compute+store mismatch at n={n}");

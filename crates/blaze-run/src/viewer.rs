@@ -10,9 +10,6 @@
 
 use core::fmt;
 
-use blaze_own::AllocFailure;
-use blaze_own::blaze_int::Cast;
-
 use crate::guarded::GuardedVec;
 
 use crate::{Hooks, SlotId};
@@ -37,17 +34,40 @@ pub enum Request {
 /// Why bytes are not a request: each names the byte it is at.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Bad {
-    Truncated { at: usize },
+    Truncated {
+        at: usize,
+    },
     /// A head in a longer form than its value needs, or an indefinite length.
-    NotDeterministic { at: usize },
-    Unexpected { at: usize, wanted: &'static str },
-    Version { found: u64 },
-    Kind { found: u64 },
-    TooLarge { at: usize, what: &'static str, found: u64 },
+    NotDeterministic {
+        at: usize,
+    },
+    Unexpected {
+        at: usize,
+        wanted: &'static str,
+    },
+    Version {
+        found: u64,
+    },
+    Kind {
+        found: u64,
+    },
+    TooLarge {
+        at: usize,
+        what: &'static str,
+        found: u64,
+    },
     /// Hooks with a bit no hook has ([`Hooks::ALL`]).
-    NoSuchHook { at: usize, found: u64 },
-    TooMany { slots: u64, most: usize },
-    Trailing { at: usize },
+    NoSuchHook {
+        at: usize,
+        found: u64,
+    },
+    TooMany {
+        slots: u64,
+        most: usize,
+    },
+    Trailing {
+        at: usize,
+    },
 }
 
 impl fmt::Display for Bad {
@@ -55,15 +75,23 @@ impl fmt::Display for Bad {
         match *self {
             Bad::Truncated { at } => write!(f, "a viewer request ends at byte {at}, mid-value"),
             Bad::NotDeterministic { at } => {
-                write!(f, "a viewer request's head at byte {at} is not in its shortest definite form")
+                write!(
+                    f,
+                    "a viewer request's head at byte {at} is not in its shortest definite form"
+                )
             }
-            Bad::Unexpected { at, wanted } => write!(f, "a viewer request has no {wanted} at byte {at}"),
+            Bad::Unexpected { at, wanted } => {
+                write!(f, "a viewer request has no {wanted} at byte {at}")
+            }
             Bad::Version { found } => {
                 write!(f, "a viewer request of schema {found}, where this blaze speaks {VERSION}")
             }
             Bad::Kind { found } => write!(f, "a viewer request of unknown kind {found}"),
             Bad::TooLarge { at, what, found } => {
-                write!(f, "a viewer request exceeds the limit for {what} at byte {at} (found {found})")
+                write!(
+                    f,
+                    "a viewer request exceeds the limit for {what} at byte {at} (found {found})"
+                )
             }
             Bad::NoSuchHook { at, found } => write!(
                 f,
@@ -73,7 +101,9 @@ impl fmt::Display for Bad {
             Bad::TooMany { slots, most } => {
                 write!(f, "a viewer request names {slots} slots, past the cap of {most}")
             }
-            Bad::Trailing { at } => write!(f, "a viewer request goes on past its value, at byte {at}"),
+            Bad::Trailing { at } => {
+                write!(f, "a viewer request goes on past its value, at byte {at}")
+            }
         }
     }
 }
@@ -162,7 +192,11 @@ impl Reader<'_> {
 
 /// The request in `bytes`, its slots pushed to `slots`: at most `most_slots` of them, refused
 /// before any is taken.
-pub fn read(bytes: &[u8], most_slots: usize, slots: &mut GuardedVec<SlotId>) -> Result<Request, Bad> {
+pub fn read(
+    bytes: &[u8],
+    most_slots: usize,
+    slots: &mut GuardedVec<SlotId>,
+) -> Result<Request, Bad> {
     let mut reader = Reader { bytes, at: 0 };
     reader.array(5, "request of five fields")?;
     let found = reader.head(UINT, "schema version")?;
@@ -175,7 +209,8 @@ pub fn read(bytes: &[u8], most_slots: usize, slots: &mut GuardedVec<SlotId>) -> 
     }
     let at = reader.at;
     let found = reader.head(UINT, "hooks")?;
-    let hooks = Hooks(u16::try_from(found).map_err(|_| Bad::TooLarge { at, what: "hooks", found })?);
+    let hooks =
+        Hooks(u16::try_from(found).map_err(|_| Bad::TooLarge { at, what: "hooks", found })?);
     if hooks.0 & !Hooks::ALL.0 != 0 {
         return Err(Bad::NoSuchHook { at, found });
     }
@@ -195,19 +230,21 @@ pub fn read(bytes: &[u8], most_slots: usize, slots: &mut GuardedVec<SlotId>) -> 
     if len > ((bytes.len() - reader.at) as u64) {
         return Err(Bad::Truncated { at: bytes.len() });
     }
-    let count = usize::try_from(len).map_err(|_| Bad::TooLarge { at, what: "slot count", found: len })?;
-    slots.try_reserve(count).map_err(|cause| Bad::TooLarge {
+    let count =
+        usize::try_from(len).map_err(|_| Bad::TooLarge { at, what: "slot count", found: len })?;
+    slots.try_reserve(count).map_err(|_| Bad::TooLarge {
         at,
-        what: match cause {
-            AllocFailure::CapacityOverflow { .. } => "slot storage capacity",
-            AllocFailure::Refused { .. } => "slot storage (allocator refused request)",
-        },
+        what: "cannot reserve slot storage",
         found: len,
     })?;
     for _ in 0..len {
         let at = reader.at;
         let found = reader.head(UINT, "slot")?;
-        slots.push(SlotId(u32::try_from(found).map_err(|_| Bad::TooLarge { at, what: "slot", found })?));
+        slots.push(SlotId(u32::try_from(found).map_err(|_| Bad::TooLarge {
+            at,
+            what: "slot",
+            found,
+        })?));
     }
     if reader.at != bytes.len() {
         return Err(Bad::Trailing { at: reader.at });
@@ -313,19 +350,18 @@ impl ViewerLifecycle {
 
 #[cfg(test)]
 mod presence_tests {
-    use blaze_own::blaze_int::Cast;
 
     use super::{
-        ARRAY, Bad, OpenDecision, OpenExplore, OpenInput, TRUE, ViewerAction, ViewerLifecycle, decide_open, head, read,
+        ARRAY, Bad, OpenDecision, OpenExplore, OpenInput, TRUE, ViewerAction, ViewerLifecycle,
+        decide_open, head, read,
     };
     use crate::guarded::GuardedVec;
 
     #[test]
     fn a_truncated_slot_array_cannot_reserve_its_declared_length() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut bytes = GuardedVec::from_slice_in(&[0x85, 1, 0, 1, TRUE], alloc);
+        let mut bytes = GuardedVec::from_slice(&[0x85, 1, 0, 1, TRUE]);
         head(ARRAY, (usize::MAX as u64), &mut bytes);
-        let mut slots = GuardedVec::new_in(alloc);
+        let mut slots = GuardedVec::new();
         assert_eq!(read(&bytes, usize::MAX, &mut slots), Err(Bad::Truncated { at: bytes.len() }));
         assert!(slots.is_empty());
     }
@@ -333,19 +369,35 @@ mod presence_tests {
     #[test]
     fn open_decision_opens_only_when_requested_and_zero_viewers() {
         assert_eq!(
-            decide_open(OpenInput { requested: OpenExplore::No, active_viewers: 0, viewer_reachable: true }),
+            decide_open(OpenInput {
+                requested: OpenExplore::No,
+                active_viewers: 0,
+                viewer_reachable: true
+            }),
             OpenDecision::NotRequested
         );
         assert_eq!(
-            decide_open(OpenInput { requested: OpenExplore::Open, active_viewers: 0, viewer_reachable: true }),
+            decide_open(OpenInput {
+                requested: OpenExplore::Open,
+                active_viewers: 0,
+                viewer_reachable: true
+            }),
             OpenDecision::OpenBrowser
         );
         assert_eq!(
-            decide_open(OpenInput { requested: OpenExplore::Open, active_viewers: 1, viewer_reachable: true }),
+            decide_open(OpenInput {
+                requested: OpenExplore::Open,
+                active_viewers: 1,
+                viewer_reachable: true
+            }),
             OpenDecision::AlreadyOpen { active_viewers: 1 }
         );
         assert_eq!(
-            decide_open(OpenInput { requested: OpenExplore::Open, active_viewers: 0, viewer_reachable: false }),
+            decide_open(OpenInput {
+                requested: OpenExplore::Open,
+                active_viewers: 0,
+                viewer_reachable: false
+            }),
             OpenDecision::SuppressedViewerUnavailable
         );
     }

@@ -16,20 +16,13 @@
 //! members are solved together, and which modules that was depends on the schedule): two
 //! builders of one module write equal bytes whatever their order.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::mem::{align_of, size_of};
 
+use alloc::vec::Vec;
 use blaze_format::zero_copy::align_up;
 use blaze_format::{ALIGN, FormatError, HEADER_LEN, Record, Slice, Writer};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
-use blaze_own::cap::{BrandedVecIdx, Vec};
-use blaze_own::Alloc;
-use blaze_own::BrandedAlloc;
-use blaze_own::DropWith;
-use blaze_own::Int;
-
-use crate::scratch::{scoped_vec, scratch_map};
 
 use crate::column::{
     Column, NONE, RecordBytes, Strings, Text, at_of_record, check_increasing, check_text,
@@ -243,7 +236,10 @@ impl Unresolved {
     /// The reason from its two record bytes (a finding of an `Imports` record); `None` for a
     /// byte that is no reason or no ambiguity kind.
     pub(crate) fn from_record_bytes(tag: u8, kind: u8) -> Option<Unresolved> {
-        Some(Unresolved::from_record(UnresolvedTag::from_byte(tag)?, AmbiguityKind::from_byte(kind)?))
+        Some(Unresolved::from_record(
+            UnresolvedTag::from_byte(tag)?,
+            AmbiguityKind::from_byte(kind)?,
+        ))
     }
 
     pub(crate) fn to_record(self) -> (UnresolvedTag, AmbiguityKind) {
@@ -298,8 +294,12 @@ impl RefusedWhy {
             RefusedWhy::BuildScriptOutputs => {
                 "unknown: a macro call that could write it was refused: `env!(\"OUT_DIR\")` of a package whose build script's outputs are missing (the build script has not run)"
             }
-            RefusedWhy::UnknownEnv => "unknown: a macro call that could write it was refused: an `env!` of a variable this build could not answer",
-            RefusedWhy::Expansion => "unknown: a macro call that could write it was refused (the crate's notes say why)",
+            RefusedWhy::UnknownEnv => {
+                "unknown: a macro call that could write it was refused: an `env!` of a variable this build could not answer"
+            }
+            RefusedWhy::Expansion => {
+                "unknown: a macro call that could write it was refused (the crate's notes say why)"
+            }
         }
     }
 }
@@ -334,17 +334,25 @@ pub enum ScopeError<N, P> {
 }
 
 impl<'a> ScopeError<&'a str, PathView<'a>> {
-    fn into_owned_path<'alloc>(self, alloc: Alloc<'alloc>) -> ScopeError<&'a str, Path<'alloc, &'a str>> {
+    fn into_owned_path(self) -> ScopeError<&'a str, Path<&'a str>> {
         use ScopeError as E;
         match self {
-            E::Import { site, path, segment, why } => E::Import { site, path: path.to_path(alloc), segment, why },
-            E::Macro { call, path, segment, why } => E::Macro { call, path: path.to_path(alloc), segment, why },
+            E::Import { site, path, segment, why } => {
+                E::Import { site, path: path.to_path(), segment, why }
+            }
+            E::Macro { call, path, segment, why } => {
+                E::Macro { call, path: path.to_path(), segment, why }
+            }
             E::ExternCrate { name } => E::ExternCrate { name },
-            E::RestrictedNotAncestor { path } => E::RestrictedNotAncestor { path: path.to_path(alloc) },
+            E::RestrictedNotAncestor { path } => E::RestrictedNotAncestor { path: path.to_path() },
             E::Duplicate { ns, name, first, second } => E::Duplicate { ns, name, first, second },
             E::WiderReexport { site, ns, name, def } => E::WiderReexport { site, ns, name, def },
-            E::Ambiguous { site, ns, name, kind, first, second } => E::Ambiguous { site, ns, name, kind, first, second },
-            E::Inconsistent { site, ns, name, early, last } => E::Inconsistent { site, ns, name, early, last },
+            E::Ambiguous { site, ns, name, kind, first, second } => {
+                E::Ambiguous { site, ns, name, kind, first, second }
+            }
+            E::Inconsistent { site, ns, name, early, last } => {
+                E::Inconsistent { site, ns, name, early, last }
+            }
             E::RecursionLimit { call } => E::RecursionLimit { call },
             E::Refused { call, name, why } => E::Refused { call, name, why },
         }
@@ -356,16 +364,14 @@ impl<'a> ScopeError<&'a str, PathView<'a>> {
 ///
 /// `bindings` is sorted by namespace then name, one entry per pair; `marks` by child. `errors`
 /// is in the order the module's text and expansions are written in.
-/// Grow and release the outer columns with one allocator. Error paths retain
-/// their own grants.
 #[derive(PartialEq, Debug)]
-pub struct ScopeBuilder<'alloc, N> {
+pub struct ScopeBuilder<N> {
     pub module: ItemKey,
     /// The module's own bindings: no name reached through a glob is here.
     pub bindings: Vec<ScopeEntry<N>>,
     /// The module's glob edges, sorted by source, one per source.
     pub globs: Vec<GlobEdge>,
-    pub errors: Vec<ScopeError<N, Path<'alloc, N>>>,
+    pub errors: Vec<ScopeError<N, Path<N>>>,
     /// The `macro_rules!` defined in this module and in its `#[macro_use]` children, in the
     /// order they are visible: what a `#[macro_use]` on this module carries out to the parent
     /// (its `TextualOut`), and, by [`ScopeBuilder::marks`], each child's textual entry.
@@ -382,7 +388,7 @@ pub struct ScopeBuilder<'alloc, N> {
     pub macro_exports: Vec<TextualDef<N>>,
 }
 
-impl<N> ScopeBuilder<'_, N> {
+impl<N> ScopeBuilder<N> {
     /// The empty scope of `module`.
     pub fn new(module: ItemKey) -> Self {
         ScopeBuilder {
@@ -398,7 +404,7 @@ impl<N> ScopeBuilder<'_, N> {
     }
 }
 
-impl<N: Ord + Copy> ScopeBuilder<'_, N> {
+impl<N: Ord + Copy> ScopeBuilder<N> {
     /// The binding of `name` in `ns`, by one binary search.
     pub fn get(&self, ns: Namespace, name: N) -> Option<&Binding> {
         self.bindings
@@ -763,7 +769,8 @@ blaze_format::record! {
 }
 
 type ModuleScopeRootOffsets = crate::RecordOffsets<
-    ModuleScopeRoot, { blaze_format::declared::Reflected::<ModuleScopeRoot>::COUNT },
+    ModuleScopeRoot,
+    { blaze_format::declared::Reflected::<ModuleScopeRoot>::COUNT },
 >;
 
 const TABLE: &str = "ModuleScope";
@@ -802,24 +809,24 @@ pub const GLOBS_DOMAIN: &str = "blaze surface globs 2";
 /// The digest of a module's glob edges (in order), its crate and its chain of modules from
 /// itself up to its crate's root: everything a lookup through its edges reads of it besides
 /// its names. A finished scope holds no undetermined binding, so there is none to digest.
-pub fn globs_digest(edges: &[GlobEdge], krate: CrateItemKey, chain: &[ItemKey], alloc: Alloc<'_>) -> ContentId {
-    BrandedAlloc::scope(alloc, |cx| {
-        let mut bytes = scoped_vec(cx, 0);
+pub fn globs_digest(edges: &[GlobEdge], krate: CrateItemKey, chain: &[ItemKey]) -> ContentId {
+    {
+        let mut bytes = Vec::with_capacity(0);
         for e in edges {
             let (kind, shape) = e.source.kind.to_record();
             let (vis, vis_key) = e.vis.to_record();
-            bytes.extend_from_slice(cx, &e.source.key.0.0);
-            bytes.extend_from_slice(cx, &[kind.byte(), shape.byte(), vis.byte()]);
-            bytes.extend_from_slice(cx, &vis_key.0);
-            bytes.extend_from_slice(cx, &e.expansion.to_le_bytes());
+            bytes.extend_from_slice(&e.source.key.0.0);
+            bytes.extend_from_slice(&[kind.byte(), shape.byte(), vis.byte()]);
+            bytes.extend_from_slice(&vis_key.0);
+            bytes.extend_from_slice(&e.expansion.to_le_bytes());
         }
-        bytes.push(cx, 0xff);
-        bytes.extend_from_slice(cx, &krate.0.0);
+        bytes.push(0xff);
+        bytes.extend_from_slice(&krate.0.0);
         for m in chain {
-            bytes.extend_from_slice(cx, &m.0.0);
+            bytes.extend_from_slice(&m.0.0);
         }
         ContentId::of(GLOBS_DOMAIN, &bytes)
-    })
+    }
 }
 
 /// The domain of a `TextualEntry` or `TextualOut` digest.
@@ -828,22 +835,22 @@ pub const TEXTUAL_DOMAIN: &str = "blaze surface textual 2";
 /// The digest of a textual scope (`macro_rules!` in the order they are visible): what a
 /// `TextualEntry` or `TextualOut` read saw. One function for every answerer, so a read list
 /// written by one driver holds against another's answers.
-pub fn textual_digest<N: AsRef<str>>(defs: &[TextualDef<N>], alloc: Alloc<'_>) -> ContentId {
-    BrandedAlloc::scope(alloc, |cx| {
-        let mut bytes = scoped_vec(cx, 0);
+pub fn textual_digest<N: AsRef<str>>(defs: &[TextualDef<N>]) -> ContentId {
+    {
+        let mut bytes = Vec::with_capacity(0);
         for d in defs {
             let name = d.name.as_ref();
-            bytes.extend_from_slice(cx, &name.len().widen_to::<u64>().to_le_bytes());
-            bytes.extend_from_slice(cx, name.as_bytes());
-            bytes.extend_from_slice(cx, &d.def.0.0);
-            bytes.extend_from_slice(cx, &d.expansion.to_le_bytes());
-            bytes.push(cx, d.shapes.byte());
+            bytes.extend_from_slice(&(name.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.extend_from_slice(&d.def.0.0);
+            bytes.extend_from_slice(&d.expansion.to_le_bytes());
+            bytes.push(d.shapes.byte());
         }
         ContentId::of(TEXTUAL_DOMAIN, &bytes)
-    })
+    }
 }
 
-impl<N: AsRef<str> + Copy> ScopeBuilder<'_, N> {
+impl<N: AsRef<str> + Copy> ScopeBuilder<N> {
     /// Serialized byte length of [`Self::write`] with zero heap allocation (exact for up to 64
     /// distinct restricted visibility targets; a proven upper bound above 64).
     pub fn encoded_len(&self) -> usize {
@@ -934,87 +941,96 @@ impl<N: AsRef<str> + Copy> ScopeBuilder<'_, N> {
         align_up(pos, ALIGN).unwrap_or(usize::MAX)
     }
 
-    /// The [`ModuleScope`] record of this scope, in `alloc`. The bindings are sorted by
+    /// The [`ModuleScope`] record of this scope. The bindings are sorted by
     /// namespace and name and the marks by child, so the order they are in moves no byte; two
     /// bindings of one slot are refused.
-    pub fn write<'b>(&self, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
-        self.write_sorted(true, alloc)
+    pub fn write(&self) -> Result<RecordBytes, BuildError> {
+        self.write_sorted(true)
     }
 
     /// Writes this scope reusing `scratch` as the `blaze_format::Writer` buffer (zero buffer
     /// reallocation once `scratch` holds the largest scope) and appends the finished record bytes
     /// directly onto `out`, returning the number of bytes appended.
-    pub fn write_into<'b>(
+    pub fn write_into(
         &self,
-        scratch: &mut RecordBytes<'b>,
-        out: &mut RecordBytes<'_>,
-        alloc: Alloc<'b>,
+        scratch: &mut RecordBytes,
+        out: &mut RecordBytes,
     ) -> Result<usize, BuildError> {
-        self.write_sorted_into(true, scratch, out, alloc)
+        self.write_sorted_into(true, scratch, out)
     }
 
     /// [`ScopeBuilder::write`], with the planted bug of the order test: `sort` off.
-    pub(crate) fn write_sorted<'b>(&self, sort: bool, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
-        let mut buf = RecordBytes::with_capacity_in(self.encoded_len().max(HEADER_LEN), alloc);
-        self.write_sorted_with_buffer(sort, &mut buf, alloc)?;
+    pub(crate) fn write_sorted(&self, sort: bool) -> Result<RecordBytes, BuildError> {
+        let mut buf = RecordBytes::with_capacity(self.encoded_len().max(HEADER_LEN));
+        self.write_sorted_with_buffer(sort, &mut buf)?;
         Ok(buf)
     }
 
-    fn write_sorted_into<'b>(
+    fn write_sorted_into(
         &self,
         sort: bool,
-        scratch: &mut RecordBytes<'b>,
-        out: &mut RecordBytes<'_>,
-        alloc: Alloc<'b>,
+        scratch: &mut RecordBytes,
+        out: &mut RecordBytes,
     ) -> Result<usize, BuildError> {
-        self.write_sorted_with_buffer(sort, scratch, alloc)?;
+        self.write_sorted_with_buffer(sort, scratch)?;
         out.extend_from_slice(scratch);
         Ok(scratch.len())
     }
 
-    fn write_sorted_with_buffer<'b>(&self, sort: bool, buf: &mut RecordBytes<'b>, alloc: Alloc<'b>) -> Result<(), BuildError> {
-        BrandedAlloc::scope(alloc, |cx| self.write_record(sort, buf, cx))
+    fn write_sorted_with_buffer(
+        &self,
+        sort: bool,
+        buf: &mut RecordBytes,
+    ) -> Result<(), BuildError> {
+        self.write_record(sort, buf)
     }
 
-    fn write_record<'b>(&self, sort: bool, buf: &mut RecordBytes<'b>, cx: &BrandedAlloc<'_, Alloc<'b>>) -> Result<(), BuildError> {
-        let alloc = *cx.alloc();
-        let mut strings = Strings::new_in(alloc);
-        let mut paths = PathTable::new_in(cx);
-        let mut vis_keys = scoped_vec(cx, 0);
+    fn write_record(&self, sort: bool, buf: &mut RecordBytes) -> Result<(), BuildError> {
+        let mut strings = Strings::new();
+        let mut paths = PathTable::new();
+        let mut vis_keys = Vec::with_capacity(0);
         // Only the vector sets serialization order. Index first occurrences across all three columns.
-        let mut vis_index = scratch_map::<ContentId, u16>(alloc);
+        let mut vis_index =
+            hashbrown::HashMap::<ContentId, u16, foldhash::fast::FixedState>::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            );
         let mut intern_vis = |vis: Visibility| -> Result<(VisibilityTag, u16), BuildError> {
             let (tag, key) = vis.to_record();
             if tag == VisibilityTag::Public && key == ZERO {
                 return Ok((tag, NO_VIS_KEY));
             }
-            if let Some(&idx) = vis_index.0.get(&key) {
+            if let Some(&idx) = vis_index.get(&key) {
                 return Ok((tag, idx));
             }
-            let idx = u16::try_from(vis_keys.len()).ok().filter(|&n| n < NO_VIS_KEY)
+            let idx = u16::try_from(vis_keys.len())
+                .ok()
+                .filter(|&n| n < NO_VIS_KEY)
                 .ok_or(BuildError::TooLarge { table: "ModuleScope vis_keys" })?;
-            vis_keys.push(cx, key);
-            vis_index.0.insert(key, idx);
+            vis_keys.push(key);
+            vis_index.insert(key, idx);
             Ok((tag, idx))
         };
 
-        let mut order = scoped_vec(cx, self.bindings.len());
-        order.extend_from_iter(cx, 0..self.bindings.len());
+        let mut order = Vec::with_capacity(self.bindings.len());
+        order.extend(0..self.bindings.len());
         let bindings = &self.bindings;
         let slot = |at: &usize| (bindings[*at].ns, bindings[*at].name.as_ref());
         if sort {
             order.sort_unstable_by(|a, b| slot(a).cmp(&slot(b)));
         }
         if let Some(pair) = order.windows(2).find(|pair| slot(&pair[0]) == slot(&pair[1])) {
-            return Err(BuildError::Twice { table: "ModuleScope bindings", key: bindings[pair[1]].binding.def.key.0 });
+            return Err(BuildError::Twice {
+                table: "ModuleScope bindings",
+                key: bindings[pair[1]].binding.def.key.0,
+            });
         }
-        let mut rows = scoped_vec(cx, order.len());
+        let mut rows = Vec::with_capacity(order.len());
         for &at in order.iter() {
             let e = bindings[at];
             let (def, def_kind, shape) = def_parts(Some(e.binding.def));
             let (vis, vis_key) = intern_vis(e.binding.vis)?;
             let (state, ambiguity) = e.binding.state.to_record();
-            rows.push(cx, BindingRow {
+            rows.push(BindingRow {
                 name: strings.push(e.name.as_ref(), TABLE)?,
                 def,
                 expansion: e.binding.expansion,
@@ -1030,42 +1046,50 @@ impl<N: AsRef<str> + Copy> ScopeBuilder<'_, N> {
             });
         }
 
-        let mut errors = scoped_vec(cx, self.errors.len());
+        let mut errors = Vec::with_capacity(self.errors.len());
         for error in self.errors.iter() {
-            errors.push(cx, error_row(cx, error, &mut paths, &mut strings)?);
+            errors.push(error_row(error, &mut paths, &mut strings)?);
         }
-        let mut textual = scoped_vec(cx, self.textual.len());
-        textual_rows(cx, &self.textual, &mut strings, &mut textual)?;
-        let mut macro_exports = scoped_vec(cx, self.macro_exports.len());
-        textual_rows(cx, &self.macro_exports, &mut strings, &mut macro_exports)?;
+        let mut textual = Vec::with_capacity(self.textual.len());
+        textual_rows(&self.textual, &mut strings, &mut textual)?;
+        let mut macro_exports = Vec::with_capacity(self.macro_exports.len());
+        textual_rows(&self.macro_exports, &mut strings, &mut macro_exports)?;
 
-        let mut glob_order = scoped_vec(cx, self.globs.len());
-        glob_order.extend_from_iter(cx, 0..self.globs.len());
+        let mut glob_order = Vec::with_capacity(self.globs.len());
+        glob_order.extend(0..self.globs.len());
         if sort {
             glob_order.sort_unstable_by_key(|&i| self.globs.get(i).map(|g| g.source.key.0));
         }
-        let mut globs = scoped_vec(cx, glob_order.len());
+        let mut globs = Vec::with_capacity(glob_order.len());
         for edge in glob_order.iter().filter_map(|&i| self.globs.get(i)) {
             let (source, def_kind, shape) = def_parts(Some(edge.source));
             let (vis, vis_key) = intern_vis(edge.vis)?;
-            globs.push(cx, GlobRow { source, expansion: edge.expansion, vis_key, def_kind, shape, vis, pad: 0 });
+            globs.push(GlobRow {
+                source,
+                expansion: edge.expansion,
+                vis_key,
+                def_kind,
+                shape,
+                vis,
+                pad: 0,
+            });
         }
         if let Some(pair) = globs.windows(2).find(|pair| pair[0].source == pair[1].source) {
             return Err(BuildError::Twice { table: "ModuleScope globs", key: pair[1].source });
         }
-        let mut marks = scoped_vec(cx, self.marks.len());
-        marks.extend_from_iter(cx, self.marks.iter().map(|m| MarkRow { len: m.len, child: m.child.0 }));
+        let mut marks = Vec::with_capacity(self.marks.len());
+        marks.extend(self.marks.iter().map(|m| MarkRow { len: m.len, child: m.child.0 }));
         if sort {
             marks.sort_unstable_by_key(|m| m.child);
         }
         if let Some(pair) = marks.windows(2).find(|pair| pair[0].child == pair[1].child) {
             return Err(BuildError::Twice { table: "ModuleScope marks", key: pair[1].child });
         }
-        let mut traits = scoped_vec(cx, self.traits.len());
+        let mut traits = Vec::with_capacity(self.traits.len());
         for t in self.traits.iter() {
             let (def, def_kind, shape) = def_parts(Some(t.def));
             let (vis, vis_key) = intern_vis(t.vis)?;
-            traits.push(cx, TraitRow {
+            traits.push(TraitRow {
                 index: t.site.index,
                 expansion: key_word(t.site.expansion),
                 def,
@@ -1078,7 +1102,7 @@ impl<N: AsRef<str> + Copy> ScopeBuilder<'_, N> {
             });
         }
 
-        let taken = core::mem::replace(buf, RecordBytes::new_in(alloc));
+        let taken = core::mem::replace(buf, RecordBytes::new());
         let mut out = Writer::with_buffer(<ModuleScopeRoot as Record>::SCHEMA, taken);
         let text = Column::push(&mut out, strings.bytes());
         let bindings = Column::push(&mut out, &rows);
@@ -1091,61 +1115,124 @@ impl<N: AsRef<str> + Copy> ScopeBuilder<'_, N> {
         let path_rows = Column::push(&mut out, &paths.rows);
         let segments = Column::push(&mut out, &paths.segments);
         let vis_keys = Column::push(&mut out, &vis_keys);
-        *buf = finish_with(out, "ModuleScopeRoot", |at| Ok(ModuleScopeRoot {
-            module: self.module.0,
-            bindings: bindings.try_slice(at, const { ModuleScopeRootOffsets::field("bindings") })?,
-            globs: globs.try_slice(at, const { ModuleScopeRootOffsets::field("globs") })?,
-            errors: errors.try_slice(at, const { ModuleScopeRootOffsets::field("errors") })?,
-            textual: textual.try_slice(at, const { ModuleScopeRootOffsets::field("textual") })?,
-            marks: marks.try_slice(at, const { ModuleScopeRootOffsets::field("marks") })?,
-            traits: traits.try_slice(at, const { ModuleScopeRootOffsets::field("traits") })?,
-            macro_exports: macro_exports.try_slice(at, const { ModuleScopeRootOffsets::field("macro_exports") })?,
-            paths: path_rows.try_slice(at, const { ModuleScopeRootOffsets::field("paths") })?,
-            segments: segments.try_slice(at, const { ModuleScopeRootOffsets::field("segments") })?,
-            strings: text.try_slice(at, const { ModuleScopeRootOffsets::field("strings") })?,
-            vis_keys: vis_keys.try_slice(at, const { ModuleScopeRootOffsets::field("vis_keys") })?,
-        }))?;
+        *buf = finish_with(out, "ModuleScopeRoot", |at| {
+            Ok(ModuleScopeRoot {
+                module: self.module.0,
+                bindings: bindings
+                    .try_slice(at, const { ModuleScopeRootOffsets::field("bindings") })?,
+                globs: globs.try_slice(at, const { ModuleScopeRootOffsets::field("globs") })?,
+                errors: errors.try_slice(at, const { ModuleScopeRootOffsets::field("errors") })?,
+                textual: textual
+                    .try_slice(at, const { ModuleScopeRootOffsets::field("textual") })?,
+                marks: marks.try_slice(at, const { ModuleScopeRootOffsets::field("marks") })?,
+                traits: traits.try_slice(at, const { ModuleScopeRootOffsets::field("traits") })?,
+                macro_exports: macro_exports
+                    .try_slice(at, const { ModuleScopeRootOffsets::field("macro_exports") })?,
+                paths: path_rows.try_slice(at, const { ModuleScopeRootOffsets::field("paths") })?,
+                segments: segments
+                    .try_slice(at, const { ModuleScopeRootOffsets::field("segments") })?,
+                strings: text.try_slice(at, const { ModuleScopeRootOffsets::field("strings") })?,
+                vis_keys: vis_keys
+                    .try_slice(at, const { ModuleScopeRootOffsets::field("vis_keys") })?,
+            })
+        })?;
         Ok(())
     }
 }
 
-fn textual_rows<'id, N: AsRef<str>>(
-    cx: &BrandedAlloc<'id, Alloc<'_>>,
+fn textual_rows<N: AsRef<str>>(
     defs: &[TextualDef<N>],
-    strings: &mut Strings<'_>,
-    rows: &mut BrandedVecIdx<'id, TextualRow, usize>,
+    strings: &mut Strings,
+    rows: &mut Vec<TextualRow>,
 ) -> Result<(), BuildError> {
     for d in defs {
-        rows.push(cx, TextualRow { name: strings.push(d.name.as_ref(), TABLE)?, def: d.def.0, expansion: d.expansion, shapes: d.shapes, pad: 0 });
+        rows.push(TextualRow {
+            name: strings.push(d.name.as_ref(), TABLE)?,
+            def: d.def.0,
+            expansion: d.expansion,
+            shapes: d.shapes,
+            pad: 0,
+        });
     }
     Ok(())
 }
 
-fn error_row<'id, N: AsRef<str>>(
-    cx: &BrandedAlloc<'id, Alloc<'_>>,
-    error: &ScopeError<N, Path<'_, N>>,
-    paths: &mut PathTable<'id>,
-    strings: &mut Strings<'_>,
+fn error_row<N: AsRef<str>>(
+    error: &ScopeError<N, Path<N>>,
+    paths: &mut PathTable,
+    strings: &mut Strings,
 ) -> Result<ErrorRow, BuildError> {
     use ScopeError as E;
     let (tag, site, name, ns, why, ambiguity, first, second) = match error {
-        E::Import { site, why, .. } => (ErrorTag::Import, Some(Site::Import(*site)), None, Namespace::Types, Some(*why), None, None, None),
-        E::Macro { call, why, .. } => (ErrorTag::Macro, Some(Site::Call(*call)), None, Namespace::Types, Some(*why), None, None, None),
-        E::ExternCrate { name } => (ErrorTag::ExternCrate, None, Some(name), Namespace::Types, None, None, None, None),
-        E::RestrictedNotAncestor { .. } => (ErrorTag::RestrictedNotAncestor, None, None, Namespace::Types, None, None, None, None),
+        E::Import { site, why, .. } => (
+            ErrorTag::Import,
+            Some(Site::Import(*site)),
+            None,
+            Namespace::Types,
+            Some(*why),
+            None,
+            None,
+            None,
+        ),
+        E::Macro { call, why, .. } => (
+            ErrorTag::Macro,
+            Some(Site::Call(*call)),
+            None,
+            Namespace::Types,
+            Some(*why),
+            None,
+            None,
+            None,
+        ),
+        E::ExternCrate { name } => {
+            (ErrorTag::ExternCrate, None, Some(name), Namespace::Types, None, None, None, None)
+        }
+        E::RestrictedNotAncestor { .. } => {
+            (ErrorTag::RestrictedNotAncestor, None, None, Namespace::Types, None, None, None, None)
+        }
         E::Duplicate { ns, name, first, second } => {
             (ErrorTag::Duplicate, None, Some(name), *ns, None, None, Some(*first), Some(*second))
         }
-        E::WiderReexport { site, ns, name, def } => {
-            (ErrorTag::WiderReexport, Some(Site::Import(*site)), Some(name), *ns, None, None, Some(*def), None)
-        }
-        E::Ambiguous { site, ns, name, kind, first, second } => {
-            (ErrorTag::Ambiguous, Some(*site), Some(name), *ns, None, Some(*kind), Some(*first), Some(*second))
-        }
-        E::Inconsistent { site, ns, name, early, last } => {
-            (ErrorTag::Inconsistent, Some(*site), Some(name), *ns, None, None, Some(*early), Some(*last))
-        }
-        E::RecursionLimit { call } => (ErrorTag::RecursionLimit, Some(Site::Call(*call)), None, Namespace::Types, None, None, None, None),
+        E::WiderReexport { site, ns, name, def } => (
+            ErrorTag::WiderReexport,
+            Some(Site::Import(*site)),
+            Some(name),
+            *ns,
+            None,
+            None,
+            Some(*def),
+            None,
+        ),
+        E::Ambiguous { site, ns, name, kind, first, second } => (
+            ErrorTag::Ambiguous,
+            Some(*site),
+            Some(name),
+            *ns,
+            None,
+            Some(*kind),
+            Some(*first),
+            Some(*second),
+        ),
+        E::Inconsistent { site, ns, name, early, last } => (
+            ErrorTag::Inconsistent,
+            Some(*site),
+            Some(name),
+            *ns,
+            None,
+            None,
+            Some(*early),
+            Some(*last),
+        ),
+        E::RecursionLimit { call } => (
+            ErrorTag::RecursionLimit,
+            Some(Site::Call(*call)),
+            None,
+            Namespace::Types,
+            None,
+            None,
+            None,
+            None,
+        ),
         E::Refused { call, name, why } => {
             let tag = match why {
                 RefusedWhy::BuildScriptOutputs => ErrorTag::RefusedScript,
@@ -1166,7 +1253,8 @@ fn error_row<'id, N: AsRef<str>>(
         | E::RecursionLimit { .. }
         | E::Refused { .. } => 0,
     };
-    let (why, why_kind) = why.map_or((UnresolvedTag::NotFound, AmbiguityKind::GlobVsGlob), Unresolved::to_record);
+    let (why, why_kind) =
+        why.map_or((UnresolvedTag::NotFound, AmbiguityKind::GlobVsGlob), Unresolved::to_record);
     let ambiguity = ambiguity.unwrap_or(why_kind);
     let (site, site_key, site_index) = site_parts(site);
     let (first, first_kind, first_shape) = def_parts(first);
@@ -1175,7 +1263,7 @@ fn error_row<'id, N: AsRef<str>>(
         Some(name) => strings.push(name.as_ref(), TABLE)?,
         None => NO_TEXT,
     };
-    let path = paths.push_opt(cx, error.path(), strings, TABLE)?;
+    let path = paths.push_opt(error.path(), strings, TABLE)?;
     Ok(ErrorRow {
         name,
         path,
@@ -1198,17 +1286,17 @@ fn error_row<'id, N: AsRef<str>>(
     })
 }
 
-impl<'alloc, 'a> ScopeBuilder<'alloc, &'a str> {
+impl<'a> ScopeBuilder<&'a str> {
     /// The working form of a [`ModuleScope`] record, its names borrowed from the record, in
     /// `alloc`: equal to the scope that wrote it.
-    pub fn from(view: &ScopeView<'a>, alloc: Alloc<'alloc>) -> Self {
+    pub fn from(view: &ScopeView<'a>) -> Self {
         let mut out = ScopeBuilder::new(view.module());
         out.bindings.extend(view.bindings());
         out.globs.extend(view.globs());
         let errors = view.errors();
         out.errors.reserve(errors.len());
         for error in errors {
-            out.errors.push(error.into_owned_path(alloc));
+            out.errors.push(error.into_owned_path());
         }
         out.textual.extend(view.textual());
         out.marks.extend(view.marks());
@@ -1230,13 +1318,25 @@ const _: () = assert!(core::mem::size_of::<ScopeView<'static>>() <= 32);
 const _: () = assert!(core::mem::size_of::<Option<ScopeView<'static>>>() <= 40);
 
 pub(crate) fn vis_of(vis_keys: &[ContentId], vis: VisibilityTag, idx: u16) -> Visibility {
-    let key = if idx == NO_VIS_KEY { ZERO } else { vis_keys.get(usize::from(idx)).copied().unwrap_or(ZERO) };
+    let key = if idx == NO_VIS_KEY {
+        ZERO
+    } else {
+        vis_keys.get(usize::from(idx)).copied().unwrap_or(ZERO)
+    };
     Visibility::from_record(vis, key)
 }
 
-fn check_vis_key<T: Record>(vis_keys: &[ContentId], idx: u16, row: &T, buffer: &[u8]) -> Result<(), FormatError> {
+fn check_vis_key<T: Record>(
+    vis_keys: &[ContentId],
+    idx: u16,
+    row: &T,
+    buffer: &[u8],
+) -> Result<(), FormatError> {
     if idx != NO_VIS_KEY && usize::from(idx) >= vis_keys.len() {
-        return Err(FormatError::Invalid { at: at_of_record(row, buffer), what: "visibility key index out of range" });
+        return Err(FormatError::Invalid {
+            at: at_of_record(row, buffer),
+            what: "visibility key index out of range",
+        });
     }
     Ok(())
 }
@@ -1248,7 +1348,12 @@ impl<'a> ScopeView<'a> {
     pub fn read(buffer: &'a [u8]) -> Result<ScopeView<'a>, FormatError> {
         let root = blaze_format::open::<ModuleScopeRoot>(buffer)?;
         let strings = root.strings.as_str(buffer)?;
-        let paths = Paths::read(root.paths.follow(buffer)?, root.segments.follow(buffer)?, strings, buffer)?;
+        let paths = Paths::read(
+            root.paths.follow(buffer)?,
+            root.segments.follow(buffer)?,
+            strings,
+            buffer,
+        )?;
         let bindings = root.bindings.follow(buffer)?;
         let globs = root.globs.follow(buffer)?;
         let traits = root.traits.follow(buffer)?;
@@ -1267,18 +1372,26 @@ impl<'a> ScopeView<'a> {
         for row in globs {
             check_vis_key(vis_keys, row.vis_key, row, buffer)?;
         }
-        check_increasing(globs, buffer, "glob edges out of order or two of one source", |row| row.source)?;
+        check_increasing(globs, buffer, "glob edges out of order or two of one source", |row| {
+            row.source
+        })?;
         for row in traits {
             check_vis_key(vis_keys, row.vis_key, row, buffer)?;
         }
         for row in errors {
             check_text(strings, row.name, row, buffer)?;
-            let has_path = matches!(row.tag, ErrorTag::Import | ErrorTag::Macro | ErrorTag::RestrictedNotAncestor);
+            let has_path = matches!(
+                row.tag,
+                ErrorTag::Import | ErrorTag::Macro | ErrorTag::RestrictedNotAncestor
+            );
             match has_path {
                 true => paths.check(row.path, false, row, buffer)?,
                 false if row.path == NONE => {}
                 false => {
-                    return Err(FormatError::Invalid { at: at_of_record(row, buffer), what: "a path on an error that has none" });
+                    return Err(FormatError::Invalid {
+                        at: at_of_record(row, buffer),
+                        what: "a path on an error that has none",
+                    });
                 }
             }
         }
@@ -1304,7 +1417,11 @@ impl<'a> ScopeView<'a> {
             name: text_of(self.strings, row.name),
             binding: Binding {
                 def: def_of(row.def, row.def_kind, row.shape),
-                vis: vis_of(blaze_format::field!(self.root, ModuleScopeRoot, vis_keys).items().as_slice(), row.vis, row.vis_key),
+                vis: vis_of(
+                    blaze_format::field!(self.root, ModuleScopeRoot, vis_keys).items().as_slice(),
+                    row.vis,
+                    row.vis_key,
+                ),
                 origin: row.origin,
                 expansion: row.expansion,
                 state: BindingState::from_record(row.state, row.ambiguity),
@@ -1328,7 +1445,8 @@ impl<'a> ScopeView<'a> {
                 row.ns.cmp(&ns).then_with(|| {
                     // Inside `strings`: `read` checked every binding's name (`check_text`).
                     let range = row.name.range();
-                    let probe_prefix = blaze_format::rows::prefix_in(strings, range.start, range.len());
+                    let probe_prefix =
+                        blaze_format::rows::prefix_in(strings, range.start, range.len());
                     blaze_format::rows::order_by_prefix(probe_prefix, &strings[range], want, name)
                 })
             })
@@ -1344,14 +1462,16 @@ impl<'a> ScopeView<'a> {
 
     /// The glob edges, by source.
     pub fn globs(&self) -> impl ExactSizeIterator<Item = GlobEdge> + 'a {
-        let vis_keys = blaze_format::field!(self.root, ModuleScopeRoot, vis_keys).items().as_slice();
-        blaze_format::field!(self.root, ModuleScopeRoot, globs).items().as_slice().iter().map(move |row| GlobEdge {
-            source: def_of(row.source, row.def_kind, row.shape),
-            vis: vis_of(vis_keys, row.vis, row.vis_key),
-            expansion: row.expansion,
-        })
+        let vis_keys =
+            blaze_format::field!(self.root, ModuleScopeRoot, vis_keys).items().as_slice();
+        blaze_format::field!(self.root, ModuleScopeRoot, globs).items().as_slice().iter().map(
+            move |row| GlobEdge {
+                source: def_of(row.source, row.def_kind, row.shape),
+                vis: vis_of(vis_keys, row.vis, row.vis_key),
+                expansion: row.expansion,
+            },
+        )
     }
-
 
     /// The errors of user code, in the order the module's text and expansions are written in.
     pub fn errors(&self) -> impl ExactSizeIterator<Item = ScopeError<&'a str, PathView<'a>>> + 'a {
@@ -1361,41 +1481,78 @@ impl<'a> ScopeView<'a> {
             blaze_format::field!(self.root, ModuleScopeRoot, segments).items().as_slice(),
             strings,
         );
-        blaze_format::field!(self.root, ModuleScopeRoot, errors).items().as_slice().iter().map(move |row| {
-            use ScopeError as E;
-            let name = text_of(strings, row.name);
-            let why = Unresolved::from_record(row.why, row.ambiguity);
-            let first = def_of(row.first, row.first_kind, row.first_shape);
-            let second = def_of(row.second, row.second_kind, row.second_shape);
-            let site = match row.site {
-                SiteTag::Call => Site::Call(ItemKey(row.site_key)),
-                SiteTag::Import | SiteTag::None => Site::Import(use_site_of(row)),
-            };
-            match row.tag {
-                ErrorTag::Import => E::Import { site: use_site_of(row), path: paths.get(row.path), segment: row.segment, why },
-                ErrorTag::Macro => E::Macro { call: ItemKey(row.site_key), path: paths.get(row.path), segment: row.segment, why },
-                ErrorTag::ExternCrate => E::ExternCrate { name },
-                ErrorTag::RestrictedNotAncestor => E::RestrictedNotAncestor { path: paths.get(row.path) },
-                ErrorTag::Duplicate => E::Duplicate { ns: row.ns, name, first, second },
-                ErrorTag::WiderReexport => E::WiderReexport { site: use_site_of(row), ns: row.ns, name, def: first },
-                ErrorTag::Ambiguous => E::Ambiguous { site, ns: row.ns, name, kind: row.ambiguity, first, second },
-                ErrorTag::Inconsistent => E::Inconsistent { site, ns: row.ns, name, early: first, last: second },
-                ErrorTag::RecursionLimit => E::RecursionLimit { call: ItemKey(row.site_key) },
-                ErrorTag::RefusedScript => E::Refused { call: ItemKey(row.site_key), name, why: RefusedWhy::BuildScriptOutputs },
-                ErrorTag::RefusedEnv => E::Refused { call: ItemKey(row.site_key), name, why: RefusedWhy::UnknownEnv },
-                ErrorTag::RefusedExpansion => E::Refused { call: ItemKey(row.site_key), name, why: RefusedWhy::Expansion },
-            }
-        })
+        blaze_format::field!(self.root, ModuleScopeRoot, errors).items().as_slice().iter().map(
+            move |row| {
+                use ScopeError as E;
+                let name = text_of(strings, row.name);
+                let why = Unresolved::from_record(row.why, row.ambiguity);
+                let first = def_of(row.first, row.first_kind, row.first_shape);
+                let second = def_of(row.second, row.second_kind, row.second_shape);
+                let site = match row.site {
+                    SiteTag::Call => Site::Call(ItemKey(row.site_key)),
+                    SiteTag::Import | SiteTag::None => Site::Import(use_site_of(row)),
+                };
+                match row.tag {
+                    ErrorTag::Import => E::Import {
+                        site: use_site_of(row),
+                        path: paths.get(row.path),
+                        segment: row.segment,
+                        why,
+                    },
+                    ErrorTag::Macro => E::Macro {
+                        call: ItemKey(row.site_key),
+                        path: paths.get(row.path),
+                        segment: row.segment,
+                        why,
+                    },
+                    ErrorTag::ExternCrate => E::ExternCrate { name },
+                    ErrorTag::RestrictedNotAncestor => {
+                        E::RestrictedNotAncestor { path: paths.get(row.path) }
+                    }
+                    ErrorTag::Duplicate => E::Duplicate { ns: row.ns, name, first, second },
+                    ErrorTag::WiderReexport => {
+                        E::WiderReexport { site: use_site_of(row), ns: row.ns, name, def: first }
+                    }
+                    ErrorTag::Ambiguous => {
+                        E::Ambiguous { site, ns: row.ns, name, kind: row.ambiguity, first, second }
+                    }
+                    ErrorTag::Inconsistent => {
+                        E::Inconsistent { site, ns: row.ns, name, early: first, last: second }
+                    }
+                    ErrorTag::RecursionLimit => E::RecursionLimit { call: ItemKey(row.site_key) },
+                    ErrorTag::RefusedScript => E::Refused {
+                        call: ItemKey(row.site_key),
+                        name,
+                        why: RefusedWhy::BuildScriptOutputs,
+                    },
+                    ErrorTag::RefusedEnv => E::Refused {
+                        call: ItemKey(row.site_key),
+                        name,
+                        why: RefusedWhy::UnknownEnv,
+                    },
+                    ErrorTag::RefusedExpansion => {
+                        E::Refused { call: ItemKey(row.site_key), name, why: RefusedWhy::Expansion }
+                    }
+                }
+            },
+        )
     }
 
     /// The module's `macro_rules!` sequence, in the order they are visible.
     pub fn textual(&self) -> impl ExactSizeIterator<Item = TextualDef<&'a str>> + 'a {
-        textual_of(self.strings, blaze_format::field!(self.root, ModuleScopeRoot, textual).items().as_slice())
+        textual_of(
+            self.strings,
+            blaze_format::field!(self.root, ModuleScopeRoot, textual).items().as_slice(),
+        )
     }
 
     /// Where each `mod` child's line falls in [`ScopeView::textual`], by child.
     pub fn marks(&self) -> impl ExactSizeIterator<Item = TextualMark> + 'a {
-        blaze_format::field!(self.root, ModuleScopeRoot, marks).items().as_slice().iter().map(|row| TextualMark { child: ItemKey(row.child), len: row.len })
+        blaze_format::field!(self.root, ModuleScopeRoot, marks)
+            .items()
+            .as_slice()
+            .iter()
+            .map(|row| TextualMark { child: ItemKey(row.child), len: row.len })
     }
 
     /// The textual mark of `child`, by one binary search.
@@ -1407,42 +1564,61 @@ impl<'a> ScopeView<'a> {
 
     /// The `use .. as _` imports, in the module's tree order.
     pub fn traits(&self) -> impl ExactSizeIterator<Item = AnonImport> + 'a {
-        let vis_keys = blaze_format::field!(self.root, ModuleScopeRoot, vis_keys).items().as_slice();
-        blaze_format::field!(self.root, ModuleScopeRoot, traits).items().as_slice().iter().map(move |row| AnonImport {
-            site: UseSite { expansion: key_of_word(row.expansion), index: row.index },
-            def: def_of(row.def, row.def_kind, row.shape),
-            vis: vis_of(vis_keys, row.vis, row.vis_key),
-        })
+        let vis_keys =
+            blaze_format::field!(self.root, ModuleScopeRoot, vis_keys).items().as_slice();
+        blaze_format::field!(self.root, ModuleScopeRoot, traits).items().as_slice().iter().map(
+            move |row| AnonImport {
+                site: UseSite { expansion: key_of_word(row.expansion), index: row.index },
+                def: def_of(row.def, row.def_kind, row.shape),
+                vis: vis_of(vis_keys, row.vis, row.vis_key),
+            },
+        )
     }
 
     /// The `#[macro_export]` `macro_rules!` this module's expansions wrote, in tree order.
     pub fn macro_exports(&self) -> impl ExactSizeIterator<Item = TextualDef<&'a str>> + 'a {
-        textual_of(self.strings, blaze_format::field!(self.root, ModuleScopeRoot, macro_exports).items().as_slice())
+        textual_of(
+            self.strings,
+            blaze_format::field!(self.root, ModuleScopeRoot, macro_exports).items().as_slice(),
+        )
     }
 }
 
-fn textual_of<'a>(strings: &'a str, rows: &'a [TextualRow]) -> impl ExactSizeIterator<Item = TextualDef<&'a str>> + 'a {
-    rows.iter().map(move |row| TextualDef { name: text_of(strings, row.name), def: ItemKey(row.def), expansion: row.expansion, shapes: row.shapes })
+fn textual_of<'a>(
+    strings: &'a str,
+    rows: &'a [TextualRow],
+) -> impl ExactSizeIterator<Item = TextualDef<&'a str>> + 'a {
+    rows.iter().map(move |row| TextualDef {
+        name: text_of(strings, row.name),
+        def: ItemKey(row.def),
+        expansion: row.expansion,
+        shapes: row.shapes,
+    })
 }
 
 /// `ScopeView::get`'s prefix-first probe against its scalar twin, the probe it replaced.
 #[cfg(test)]
 mod prefix_probe {
     use blaze_format::AlignedIn;
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
+
     use blaze_id::{ContentId, ItemKey};
     use blaze_sim::{Broke, Config, Tape};
 
     use super::{ScopeBuilder, ScopeView};
-    use crate::kind::{Binding, BindingState, Def, DefKind, Namespace, Origin, ScopeEntry, Visibility};
+    use crate::kind::{
+        Binding, BindingState, Def, DefKind, Namespace, Origin, ScopeEntry, Visibility,
+    };
 
     impl ScopeView<'_> {
         /// The twin: the probe `get` made before, `(ns, &str)` compared whole at every step.
         fn get_whole(&self, ns: Namespace, name: &str) -> Option<Binding> {
             let strings = self.strings;
             let rows = self.rows();
-            let at = rows.binary_search_by(|row| (row.ns, super::text_of(strings, row.name)).cmp(&(ns, name))).ok()?;
+            let at = rows
+                .binary_search_by(|row| {
+                    (row.ns, super::text_of(strings, row.name)).cmp(&(ns, name))
+                })
+                .ok()?;
             Some(self.decode(&rows[at]).binding)
         }
     }
@@ -1450,42 +1626,55 @@ mod prefix_probe {
     /// A name of up to twelve characters from a small alphabet with a two-byte one in it: names
     /// share their first eight bytes often, end inside another's prefix, and some are empty.
     fn drawn_name(tape: &Tape) -> String {
-        tape.vec(0..=12, "name", |tape| ['a', 'b', '_', 'é'][tape.index(4, "char")]).into_iter().collect()
+        tape.vec(0..=12, "name", |tape| ['a', 'b', '_', 'é'][tape.index(4, "char")])
+            .into_iter()
+            .collect()
     }
 
     /// Every drawn binding is found by both probes, and every drawn query (bound or not, in each
     /// namespace) gets one answer from both. Prints nothing.
     #[test]
     fn get_answers_what_the_whole_name_probe_does() {
-        let heap = blaze_own::testing::heap().alloc();
-        blaze_sim::check(Config::cases(400), |tape| { 
+        blaze_sim::check(Config::cases(400), |tape| {
             let names: Vec<String> = tape.vec(0..=40, "names", drawn_name);
             let spaces = [Namespace::Types, Namespace::Values, Namespace::Macros];
             let mut builder = ScopeBuilder::<&str>::new(ItemKey(ContentId([9; 32])));
-            let mut bound = crate::scratch::ScratchVec::new_in(heap);
+            let mut bound = Vec::new();
             for (n, name) in names.iter().enumerate() {
                 let ns = spaces[tape.index(3, "ns")];
                 if bound.contains(&(ns, name.as_str())) {
                     continue;
                 }
                 bound.push((ns, name.as_str()));
-                let byte = u8::try_from(n).map_err(|why| Broke::Oracle(format!("name index {n}: {why}")))?;
+                let byte = u8::try_from(n)
+                    .map_err(|why| Broke::Oracle(format!("name index {n}: {why}")))?;
                 let key = ItemKey(ContentId([byte; 32]));
-                let binding = Binding { def: Def { key, kind: DefKind::Other }, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined };
+                let binding = Binding {
+                    def: Def { key, kind: DefKind::Other },
+                    vis: Visibility::Public,
+                    origin: Origin::Declared,
+                    expansion: 0,
+                    state: BindingState::Determined,
+                };
                 builder.bindings.push(ScopeEntry { ns, name: name.as_str(), binding });
             }
-            let bytes = builder.write_sorted(true, heap).map_err(|why| Broke::Oracle(format!("{why:?}")))?;
-            let buffer = AlignedIn::copy_from(&bytes, heap);
+            let bytes =
+                builder.write_sorted(true).map_err(|why| Broke::Oracle(format!("{why:?}")))?;
+            let buffer = AlignedIn::copy_from(&bytes);
             let view = ScopeView::read(&buffer).map_err(|why| Broke::Oracle(format!("{why}")))?;
             let queries: Vec<String> = tape.vec(0..=12, "queries", drawn_name);
             for ns in spaces {
                 for query in queries.iter().chain(&names) {
                     let (fast, whole) = (view.get(ns, query), view.get_whole(ns, query));
                     if fast != whole {
-                        return Err(Broke::Oracle(format!("{ns:?} {query:?}: prefix-first {fast:?}, whole {whole:?}")));
+                        return Err(Broke::Oracle(format!(
+                            "{ns:?} {query:?}: prefix-first {fast:?}, whole {whole:?}"
+                        )));
                     }
                     if bound.contains(&(ns, query.as_str())) != fast.is_some() {
-                        return Err(Broke::Oracle(format!("{ns:?} {query:?}: bound is not found, or unbound is")));
+                        return Err(Broke::Oracle(format!(
+                            "{ns:?} {query:?}: bound is not found, or unbound is"
+                        )));
                     }
                 }
             }
@@ -1500,8 +1689,8 @@ mod prefix_probe {
             Namespace, Origin, Path, RecordBytes, ScopeBuilder, ScopeEntry, ScopeError, TextualDef,
             Unresolved, UseSite, Visibility,
         };
-        let heap = blaze_own::testing::heap().alloc();
-        { let alloc = heap;
+
+        {
             let mut builder = ScopeBuilder::<&str>::new(ItemKey(ContentId([3; 32])));
             let vis_mod = ItemKey(ContentId([7; 32]));
             builder.bindings.push(ScopeEntry {
@@ -1534,28 +1723,39 @@ mod prefix_probe {
             });
             builder.errors.push(ScopeError::Import {
                 site: UseSite { expansion: None, index: 0 },
-                path: Path::from_segments(crate::path::PathKind::Plain, ["missing_mod", "missing_item"], alloc),
+                path: Path::from_segments(
+                    crate::path::PathKind::Plain,
+                    ["missing_mod", "missing_item"],
+                ),
                 segment: 1,
                 why: Unresolved::NotFound,
             });
             builder.errors.push(ScopeError::ExternCrate { name: "absent_extern_crate" });
 
-            let expected = match builder.write(heap) {
+            let expected = match builder.write() {
                 Ok(bytes) => bytes,
                 Err(why) => panic!("write: {why:?}"),
             };
-            assert_eq!(builder.encoded_len(), expected.len(), "encoded_len must match exact serialized length");
+            assert_eq!(
+                builder.encoded_len(),
+                expected.len(),
+                "encoded_len must match exact serialized length"
+            );
 
-            let mut scratch = RecordBytes::with_capacity_in(builder.encoded_len(), heap);
+            let mut scratch = RecordBytes::with_capacity(builder.encoded_len());
             let scratch_ptr = scratch.as_ptr();
-            let mut dst = RecordBytes::with_capacity_in(builder.encoded_len(), heap);
+            let mut dst = RecordBytes::with_capacity(builder.encoded_len());
             let dst_ptr = dst.as_ptr();
-            let written = match builder.write_into(&mut scratch, &mut dst, heap) {
+            let written = match builder.write_into(&mut scratch, &mut dst) {
                 Ok(len) => len,
                 Err(why) => panic!("write_into: {why:?}"),
             };
             assert_eq!(written, expected.len());
-            assert_eq!(dst.as_slice(), expected.as_slice(), "write_into must be byte-identical to write");
+            assert_eq!(
+                dst.as_slice(),
+                expected.as_slice(),
+                "write_into must be byte-identical to write"
+            );
             assert_eq!(scratch.as_ptr(), scratch_ptr, "scratch must not reallocate");
             assert_eq!(dst.as_ptr(), dst_ptr, "pre-sized dst must not reallocate");
         }

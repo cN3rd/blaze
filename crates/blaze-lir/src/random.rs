@@ -26,10 +26,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::cap;
 use crate::{GuardedVec, guard_vec};
+use alloc::alloc::Global;
 use blaze_sim::Tape;
 
 use crate::{
@@ -189,7 +187,9 @@ fn word_offset(index: impl TryInto<i32>) -> Result<i32, BuildError> {
 }
 
 fn draw_offset(tape: &Tape, size: u32, room: u32, label: &'static str) -> Result<i32, BuildError> {
-    let slots = room.checked_div(size).filter(|&n| n != 0)
+    let slots = room
+        .checked_div(size)
+        .filter(|&n| n != 0)
         .ok_or_else(|| generation_error("access does not fit memory slot"))?;
     let offset = u64::from(size) * tape.below(u64::from(slots), label);
     let Ok(offset) = i32::try_from(offset) else {
@@ -200,14 +200,21 @@ fn draw_offset(tape: &Tape, size: u32, room: u32, label: &'static str) -> Result
 
 /// Select from a nonempty set of candidates. Only the caller's explicit choice
 /// of a new constant (or an empty set) should consume a constant draw.
-fn select_value(tape: &Tape, pool: &[(Value, Ty)], ty: Ty, odds: u64, new_at: u64) -> Result<Option<Value>, BuildError> {
+fn select_value(
+    tape: &Tape,
+    pool: &[(Value, Ty)],
+    ty: Ty,
+    odds: u64,
+    new_at: u64,
+) -> Result<Option<Value>, BuildError> {
     let mut candidates = pool.iter().filter(|it| it.1 == ty);
     let count = candidates.clone().count();
     if count == 0 || tape.below(odds, "a new constant") == new_at {
         return Ok(None);
     }
     let k = draw_index(tape, count, "which value")?;
-    candidates.nth(k)
+    candidates
+        .nth(k)
         .map(|&(value, _)| Some(value))
         .ok_or_else(|| generation_error("selected value missing from typed pool"))
 }
@@ -216,19 +223,19 @@ fn select_value(tape: &Tape, pool: &[(Value, Ty)], ty: Ty, odds: u64, new_at: u6
 struct Flat<'v, A: Allocator + Copy> {
     vocab: &'v Vocab,
     b: Builder<A, Full>,
-    scratch: Alloc<'v>,
-    blocks: GuardedVec<'v, Block>,
-    block_params: GuardedVec<'v, GuardedVec<'v, Ty>>,
+    scratch: alloc::alloc::Global,
+    blocks: GuardedVec<Block>,
+    block_params: GuardedVec<GuardedVec<Ty>>,
     /// Which blocks loop on themselves, by index.
-    loops: GuardedVec<'v, bool>,
+    loops: GuardedVec<bool>,
     /// The current block's integers: the entry's, its parameters, what it made.
-    pool: GuardedVec<'v, (Value, Ty)>,
+    pool: GuardedVec<(Value, Ty)>,
     /// What the current block made, mixed into the accumulator before it ends. Cleared as each
     /// block opens: what a terminator's arguments made after the mix is the old block's, and
     /// may not dominate the next one (src/tiers.rs keeps the first finding as a test).
-    made: GuardedVec<'v, Value>,
+    made: GuardedVec<Value>,
     /// Which blocks an edge of a reached block goes to.
-    reached: GuardedVec<'v, bool>,
+    reached: GuardedVec<bool>,
     data: Value,
     acc: Value,
     counters: Value,
@@ -269,7 +276,9 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
             }
             false => {
                 let k = draw_index(tape, self.pool.len(), "which value")?;
-                self.pool.get(k).map(|it| it.0)
+                self.pool
+                    .get(k)
+                    .map(|it| it.0)
                     .ok_or_else(|| generation_error("selected value missing from pool"))
             }
         }
@@ -349,7 +358,8 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
                 let ty = *tape.one_of(self.vocab.stored, "load type");
                 let size = ty.bits(64) / 8;
                 let at = draw_offset(tape, size, DATA, "load offset")?;
-                let value = self.b.load(ty, Flags::NONE, self.data, at, MemAttrs::aligned(log2(size)));
+                let value =
+                    self.b.load(ty, Flags::NONE, self.data, at, MemAttrs::aligned(log2(size)));
                 self.keep(value);
             }
             Draw::Store => {
@@ -393,11 +403,17 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
     }
 
     /// The arguments block `to` takes, from the pool.
-    fn args(&mut self, tape: &Tape, to: usize) -> Result<GuardedVec<'v, Value>, BuildError> {
-        let tys = self.block_params.get(to).ok_or_else(|| generation_error("missing block parameters"))?;
+    fn args(&mut self, tape: &Tape, to: usize) -> Result<GuardedVec<Value>, BuildError> {
+        let tys = self
+            .block_params
+            .get(to)
+            .ok_or_else(|| generation_error("missing block parameters"))?;
         let mut args = crate::scratch_vec(tys.len(), self.scratch);
         for at in 0..tys.len() {
-            let ty = *self.block_params.get(to).and_then(|params| params.get(at))
+            let ty = *self
+                .block_params
+                .get(to)
+                .and_then(|params| params.get(at))
                 .ok_or_else(|| generation_error("missing parameter type"))?;
             let value = self.of(tape, ty)?;
             args.push(value);
@@ -410,7 +426,10 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
     /// induction from the entry): no block is unreachable.
     fn forward(&mut self, tape: &Tape, from: usize, first: bool) -> Result<usize, BuildError> {
         let next = from.checked_add(1).ok_or_else(|| generation_error("block index overflow"))?;
-        let tail = self.reached.get_mut(next..).ok_or_else(|| generation_error("missing successor list"))?;
+        let tail = self
+            .reached
+            .get_mut(next..)
+            .ok_or_else(|| generation_error("missing successor list"))?;
         let delta = if first && tail.first() == Some(&false) {
             0
         } else {
@@ -427,20 +446,21 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
     /// Block `at`, after its parameters and counter: its body and its end.
     fn block(&mut self, tape: &Tape, at: usize) -> Result<(), BuildError> {
         let last = at + 1 == self.blocks.len();
-        let counted = match *self.loops.get(at).ok_or_else(|| generation_error("missing loop flag"))? {
-            true => {
-                let attrs = MemAttrs::aligned(3);
-                let offset = word_offset(at)?;
-                let count = self.b.load(Ty::I64, Flags::NONE, self.counters, offset, attrs);
-                let zero = self.b.iconst(Ty::I64, 0);
-                let again = self.b.icmp(IntCond::Ne, count, zero);
-                let one = self.b.iconst(Ty::I64, 1);
-                let less = self.b.binary(Op::Sub, Flags::NONE, count, one);
-                self.b.store(Flags::NONE, less, self.counters, offset, attrs);
-                Some(again)
-            }
-            false => None,
-        };
+        let counted =
+            match *self.loops.get(at).ok_or_else(|| generation_error("missing loop flag"))? {
+                true => {
+                    let attrs = MemAttrs::aligned(3);
+                    let offset = word_offset(at)?;
+                    let count = self.b.load(Ty::I64, Flags::NONE, self.counters, offset, attrs);
+                    let zero = self.b.iconst(Ty::I64, 0);
+                    let again = self.b.icmp(IntCond::Ne, count, zero);
+                    let one = self.b.iconst(Ty::I64, 1);
+                    let less = self.b.binary(Op::Sub, Flags::NONE, count, one);
+                    self.b.store(Flags::NONE, less, self.counters, offset, attrs);
+                    Some(again)
+                }
+                false => None,
+            };
         let ops = tape.int_in(0usize..=12, "operations");
         for _ in 0..ops {
             self.op(tape)?;
@@ -460,7 +480,9 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
         }
         // A trap only where the next block has a predecessor already.
         match tape.below(8, "terminator") {
-            0 if self.reached.get(at + 1) == Some(&true) => self.b.trap(tape.int_in(0u32..=3, "trap code")),
+            0 if self.reached.get(at + 1) == Some(&true) => {
+                self.b.trap(tape.int_in(0u32..=3, "trap code"))
+            }
             0..=3 => {
                 let on = self.forward(tape, at, true)?;
                 let args = self.args(tape, on)?;
@@ -484,11 +506,13 @@ impl<'v, A: Allocator + Copy> Flat<'v, A> {
                 for case in 0..cases {
                     let on = self.forward(tape, at, false)?;
                     // Small, distinct case values, so drawn scrutinees meet them.
-                    let value = u128::from(crate::size64(case)) * 3 + u128::from(tape.below(3, "case"));
+                    let value =
+                        u128::from(crate::size64(case)) * 3 + u128::from(tape.below(3, "case"));
                     let args = self.args(tape, on)?;
                     targets.push((value, on, args));
                 }
-                let mut cases: GuardedVec<'_, (u128, (Block, &[Value]))> = crate::scratch_vec(targets.len(), self.scratch);
+                let mut cases: GuardedVec<(u128, (Block, &[Value]))> =
+                    crate::scratch_vec(targets.len(), self.scratch);
                 for (value, on, args) in targets.iter() {
                     cases.push((*value, (self.block_id(*on)?, args)));
                 }
@@ -512,7 +536,7 @@ const OVERFLOW: [Op; 6] = [
 /// A generated function paired with arguments allocated by the same allocator.
 pub struct FlatProgram<A: Allocator> {
     func: Func<A>,
-    args: cap::Vec<Val>,
+    args: alloc::vec::Vec<Val>,
 }
 
 impl<A: Allocator> FlatProgram<A> {
@@ -530,7 +554,10 @@ impl<A: Allocator> FlatProgram<A> {
         A: Copy,
     {
         {
-            {  self.args.clear(); self.args.shrink_to_fit() }
+            {
+                self.args.clear();
+                self.args.shrink_to_fit()
+            }
         }
         let empty = Func::new_in(self.func.head, *self.func.allocator());
         core::mem::replace(&mut self.func, empty)
@@ -539,7 +566,10 @@ impl<A: Allocator> FlatProgram<A> {
 
 impl<A: Allocator> Drop for FlatProgram<A> {
     fn drop(&mut self) {
-        {  self.args.clear(); self.args.shrink_to_fit() }
+        {
+            self.args.clear();
+            self.args.shrink_to_fit()
+        }
     }
 }
 
@@ -547,15 +577,23 @@ impl<A: Allocator> Drop for FlatProgram<A> {
 /// by construction, so a refusal is the generator's bug. Up to 6 blocks of up to 12
 /// operations, forward edges plus counted self-loops (a counter in a stack slot, run at most 6
 /// times), every value mixed into an accumulator slot the last block returns.
-pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result<FlatProgram<A>, BuildError> {
+pub fn flat<A: Allocator + Copy>(
+    tape: &Tape,
+    vocab: &Vocab,
+    alloc: A,
+) -> Result<FlatProgram<A>, BuildError> {
     // Switch terminators draw from stored even in a vocabulary without loads or stores.
-    if vocab.ints.is_empty() || vocab.stored.is_empty() || vocab.draws.is_empty()
+    if vocab.ints.is_empty()
+        || vocab.stored.is_empty()
+        || vocab.draws.is_empty()
         || (vocab.draws.contains(&Draw::Binary) && vocab.binary.is_empty())
         || (vocab.draws.contains(&Draw::Unary) && vocab.unary.is_empty())
     {
         return Err(generation_error("empty selectable list in flat vocabulary"));
     }
-    if vocab.draws.contains(&Draw::Binary) && vocab.binary.iter().any(|op| !FULL.binary.contains(op)) {
+    if vocab.draws.contains(&Draw::Binary)
+        && vocab.binary.iter().any(|op| !FULL.binary.contains(op))
+    {
         return Err(generation_error("invalid binary integer operation in flat vocabulary"));
     }
     if vocab.draws.contains(&Draw::Unary)
@@ -575,9 +613,10 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
     if vocab.stored.iter().any(|ty| ty.bits(64) % 8 != 0) {
         return Err(generation_error("flat memory accesses require whole bytes"));
     }
-    let arena = Erased::new(alloc);
-    let scratch = arena.handle();
-    let params = tape.vec(0..=vocab.most_params, "parameters", |tape| *tape.one_of(vocab.ints, "parameter"));
+    let arena = alloc;
+    let scratch = alloc::alloc::Global;
+    let params =
+        tape.vec(0..=vocab.most_params, "parameters", |tape| *tape.one_of(vocab.ints, "parameter"));
     let n = tape.int_in(1usize..=6, "blocks");
     let mut b = Builder::<A, Full>::new_in(64, alloc);
     let mut sig_params = crate::scratch_vec(params.len(), scratch);
@@ -595,16 +634,17 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
         blocks.push(b.create_block(BlockKind::Normal));
     }
     let mut block_params = crate::scratch_vec(n, scratch);
-    block_params.push(guard_vec({  <[_]>::to_vec(&params) }, scratch));
+    block_params.push(guard_vec({ <[_]>::to_vec(&params) }, scratch));
     for _ in 1..n {
-        let drawn = tape.vec(0..=3, "block parameters", |tape| *tape.one_of(vocab.ints, "block parameter"));
-        block_params.push(guard_vec({  <[_]>::to_vec(&drawn) }, scratch));
+        let drawn =
+            tape.vec(0..=3, "block parameters", |tape| *tape.one_of(vocab.ints, "block parameter"));
+        block_params.push(guard_vec({ <[_]>::to_vec(&drawn) }, scratch));
     }
     let mut loops = crate::scratch_vec(n, scratch);
     for at in 0..n {
         loops.push(at > 0 && at + 1 < n && tape.bool("loops"));
     }
-    let mut args = guard_vec(cap::Vec::new(), scratch);
+    let mut args = guard_vec(alloc::vec::Vec::new(), scratch);
     args.try_reserve_exact(params.len()).map_err(|cause| BuildError::Allocation {
         inst: b.view().len(),
         table: "flat program arguments",
@@ -621,7 +661,8 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
     for &ty in params.iter() {
         entry.push((b.param(ty), ty));
     }
-    let (data, acc, counters) = (b.slot_addr(data_slot), b.slot_addr(acc_slot), b.slot_addr(counter_slot));
+    let (data, acc, counters) =
+        (b.slot_addr(data_slot), b.slot_addr(acc_slot), b.slot_addr(counter_slot));
     let zero = b.iconst(Ty::I64, 0);
     for at in 0..DATA / 8 {
         b.store(Flags::NONE, zero, data, word_offset(at)?, MemAttrs::aligned(3));
@@ -641,7 +682,7 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
         block_params,
         loops,
         pool: entry,
-        made: guard_vec(cap::Vec::new(), scratch),
+        made: guard_vec(alloc::vec::Vec::new(), scratch),
         reached,
         data,
         acc,
@@ -656,7 +697,8 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
         g.b.begin(block);
         g.pool.truncate(entry_len);
         g.made.clear();
-        let params = g.block_params.get(at).ok_or_else(|| generation_error("missing block parameters"))?;
+        let params =
+            g.block_params.get(at).ok_or_else(|| generation_error("missing block parameters"))?;
         for &ty in params.iter() {
             let value = g.b.param(ty);
             g.pool.push((value, ty));
@@ -668,15 +710,7 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
         return Err(generation_error("a block no edge reaches"));
     }
     let func = g.b.finish_checked()?;
-    let args = {
-        { 
-            blaze_own::cap::try_to_vec(args.as_slice()).map_err(|cause| BuildError::Allocation {
-                inst: func.view().len(),
-                table: "flat program arguments",
-                cause,
-            })?
-        }
-    };
+    let args = { args.to_vec() };
     Ok(FlatProgram { func, args })
 }
 
@@ -758,9 +792,18 @@ pub fn pass_args() -> [[Val; 3]; 10] {
     let [a, b, c, d, e, f, g, h, i, j] = WORDS;
     // For row k, use (3k + 1) mod 10 and (7k + 5) mod 10 for x and y.
     [
-        (a, b, f), (b, e, c), (c, h, j), (d, a, g), (e, d, d),
-        (f, g, a), (g, j, h), (h, c, e), (i, f, b), (j, i, i),
-    ].map(|(n, x, y)| [Val::Int(n), Val::Int(x), Val::Int(y & 0xffff_ffff)])
+        (a, b, f),
+        (b, e, c),
+        (c, h, j),
+        (d, a, g),
+        (e, d, d),
+        (f, g, a),
+        (g, j, h),
+        (h, c, e),
+        (i, f, b),
+        (j, i, i),
+    ]
+    .map(|(n, x, y)| [Val::Int(n), Val::Int(x), Val::Int(y & 0xffff_ffff)])
 }
 
 blaze_sim::points! {
@@ -866,8 +909,18 @@ const PASS_BINARY: [Op; 21] = [
 ];
 
 fn pass_sigs<A: Allocator + Copy>(b: &mut Builder<A, Full>) -> (SigId, SigId) {
-    let pure = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
-    let log = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let pure = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
+    let log = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     (pure, log)
 }
 
@@ -912,7 +965,7 @@ struct Structured<'t, A: Allocator + Copy> {
     b: Builder<A, Full>,
     /// The values that dominate the point being built, with their types. A region that
     /// branches truncates it back on leaving: what it made does not dominate its join.
-    pool: GuardedVec<'t, (Value, Ty)>,
+    pool: GuardedVec<(Value, Ty)>,
     /// The running `i64` result: every region takes it and hands on its successor.
     acc: Value,
     /// The entry's pointers, which dominate every block: `mem` and `alias` (`mem + 8`, the
@@ -923,9 +976,9 @@ struct Structured<'t, A: Allocator + Copy> {
     trace: Value,
     /// `i64` values a loop may run below: the entry's `umin(n, c)` and constants, and every
     /// enclosing loop's counter (a triangular nest).
-    bounds: GuardedVec<'t, Value>,
+    bounds: GuardedVec<Value>,
     /// Out-of-bounds blocks, filled after the return: each takes the index and traps.
-    cold: GuardedVec<'t, Block>,
+    cold: GuardedVec<Block>,
     /// Regions left to draw: bounds the function's size.
     regions: u32,
     pure_sig: SigId,
@@ -1056,7 +1109,9 @@ impl<A: Allocator + Copy> Structured<'_, A> {
             }
             1 => {
                 let ty = self.int_ty("unary type");
-                let op = *self.tape.one_of(&[Op::Neg, Op::Not, Op::Clz, Op::Ctz, Op::Popcnt, Op::Bswap], "unary");
+                let op = *self
+                    .tape
+                    .one_of(&[Op::Neg, Op::Not, Op::Clz, Op::Ctz, Op::Popcnt, Op::Bswap], "unary");
                 let a = self.of(ty)?;
                 let v = self.b.unary(op, Flags::NONE, a);
                 self.keep(v);
@@ -1182,7 +1237,8 @@ impl<A: Allocator + Copy> Structured<'_, A> {
         if self.tape.below(3, "narrow bitwise reduction diamond") == 0 {
             self.tape.reach(Shape::NarrowBitwiseReduction);
             let rty = *self.tape.one_of(&[Ty::I1, Ty::I8, Ty::I16], "narrow reduction type");
-            let rop = *self.tape.one_of(&[Op::And, Op::Or, Op::Xor, Op::Add], "narrow reduction op");
+            let rop =
+                *self.tape.one_of(&[Op::And, Op::Or, Op::Xor, Op::Add], "narrow reduction op");
             let acc0_n = self.of(rty)?;
             let then = self.b.create_block(BlockKind::Normal);
             let join = self.b.create_block(BlockKind::Normal);
@@ -1344,7 +1400,8 @@ impl<A: Allocator + Copy> Structured<'_, A> {
             }
             Some(c) if cty == Ty::I64 => Some(self.b.binary(Op::Xor, Flags::NONE, c, self.acc)),
             Some(c) => {
-                let rop = *self.tape.one_of(&[Op::And, Op::Or, Op::Xor, Op::Add], "narrow carried op");
+                let rop =
+                    *self.tape.one_of(&[Op::And, Op::Or, Op::Xor, Op::Add], "narrow carried op");
                 let rhs = self.b.convert(Op::Trunc, Flags::NONE, cty, self.acc);
                 Some(self.b.binary(rop, Flags::NONE, c, rhs))
             }
@@ -1370,7 +1427,10 @@ impl<A: Allocator + Copy> Structured<'_, A> {
             None if shape == 2 => {
                 let bit = self.b.binary(Op::And, Flags::NONE, i, one);
                 let odd = self.b.icmp(IntCond::Eq, bit, one);
-                let (first, second) = (self.b.create_block(BlockKind::Normal), self.b.create_block(BlockKind::Normal));
+                let (first, second) = (
+                    self.b.create_block(BlockKind::Normal),
+                    self.b.create_block(BlockKind::Normal),
+                );
                 self.b.br(Flags::NONE, odd, (first, &[]), (second, &[]));
                 self.b.begin(first);
                 let i2 = self.b.binary(Op::Add, Flags::NONE, i, one);
@@ -1549,7 +1609,8 @@ impl<A: Allocator + Copy> Structured<'_, A> {
                     key += 1;
                     case
                 });
-                let active = cases.get(..arms).ok_or_else(|| generation_error("too many switch arms"))?;
+                let active =
+                    cases.get(..arms).ok_or_else(|| generation_error("too many switch arms"))?;
                 self.b.switch(s, (default, &[]), active);
             }
             true => {
@@ -1679,11 +1740,12 @@ fn permute_non_entry_blocks<A: Allocator + Copy>(
         return Err(generation_error("invalid block permutation length or entry"));
     }
 
-    let arena = Erased::new(alloc);
-    let scratch = arena.handle();
+    let arena = alloc;
+    let scratch = alloc::alloc::Global;
     let mut blk_map = crate::guard_filled(blocks, crate::simplify::dce::NONE, scratch);
     for (new_idx, &old_blk) in order.iter().enumerate() {
-        let slot = blk_map.get_mut(crate::index(old_blk))
+        let slot = blk_map
+            .get_mut(crate::index(old_blk))
             .ok_or(BuildError::NoSuchBlock { block: Block(old_blk) })?;
         if *slot != crate::simplify::dce::NONE {
             return Err(BuildError::Begun { block: Block(old_blk) });
@@ -1706,14 +1768,16 @@ fn permute_non_entry_blocks<A: Allocator + Copy>(
     out.block_kinds.clear();
 
     let mut val_map = crate::guard_filled(len, crate::simplify::dce::NONE, scratch);
-    let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, scratch);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, scratch);
 
     for &old_blk in order {
         let Ok(start) = u32::try_from(out.ops.len()) else {
             return Err(BuildError::Full { table: "instructions" });
         };
         out.block_starts.push(start);
-        let &kind = view.block_kinds.get(crate::index(old_blk))
+        let &kind = view
+            .block_kinds
+            .get(crate::index(old_blk))
             .ok_or_else(|| generation_error("missing block kind in permutation"))?;
         out.block_kinds.push(kind);
         for inst in view.block(Block(old_blk)) {
@@ -1725,7 +1789,9 @@ fn permute_non_entry_blocks<A: Allocator + Copy>(
                 &mut out,
                 &mut fixups,
             );
-            *val_map.get_mut(inst).ok_or_else(|| generation_error("invalid permuted instruction"))? = mapped;
+            *val_map
+                .get_mut(inst)
+                .ok_or_else(|| generation_error("invalid permuted instruction"))? = mapped;
         }
     }
     for fixup in fixups.iter() {
@@ -1800,8 +1866,8 @@ pub fn pass_input<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<PassInpu
     }
     let eight = b.iconst(Ty::I64, 8);
     let alias = b.ptr_add(Flags::NONE, mem, eight);
-    let arena = Erased::new(alloc);
-    let scratch = arena.handle();
+    let arena = alloc;
+    let scratch = alloc::alloc::Global;
     let mut bounds = crate::scratch_vec(8, scratch);
     for _ in 0..tape.int_in(1usize..=2, "bounds of n") {
         let c = b.iconst(Ty::I64, u128::from(tape.int_in(0..=MOST_TRIPS, "a bound's cap")));
@@ -1835,7 +1901,7 @@ pub fn pass_input<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<PassInpu
         arr,
         trace,
         bounds,
-        cold: guard_vec(cap::Vec::new(), scratch),
+        cold: guard_vec(alloc::vec::Vec::new(), scratch),
         regions: tape.int_in(1u32..=8, "regions in all"),
         pure_sig,
         log_sig,

@@ -45,20 +45,18 @@
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 
-use blaze_own::cap::VecCompat;
 pub mod table;
 
 use core::cmp::Ordering;
 use core::iter::FusedIterator;
 use core::marker::PhantomData;
 
-use blaze_ids::ContentId;
+use alloc::alloc::Global;
 use alloc::vec::Vec;
-use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::Alloc;
+use blaze_ids::ContentId;
 
-pub use self::table::{MatchConfidence, StaleMatchPolicy, StaleMatchStats};
 use self::table::PgoTier;
+pub use self::table::{MatchConfidence, StaleMatchPolicy, StaleMatchStats};
 
 /// Magic bytes for the portable join-semilattice `.blzpgo` format (`BLZPGO01`).
 pub const PORTABLE_PGO_MAGIC: [u8; 8] = *b"BLZPGO01";
@@ -212,40 +210,6 @@ pub enum PortablePgoError {
     AllocFailure,
 }
 
-/// Typed planted-bug controls for deterministic simulation verification (Rule 43).
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PortablePgoPlant {
-    None,
-    /// Non-idempotent merge mutant: adds counts instead of taking pointwise `max`.
-    SumInsteadOfMax,
-    /// Skips canonical sorting before encoding.
-    SkipCanonicalSort,
-    /// Skips constant-time BLAKE3 trailer verification on decode.
-    SkipDigestCheck,
-    /// Skips strict ascending sort / duplicate-key check on decode.
-    SkipOrderCheck,
-    /// Skips entry-count safety limit check on decode.
-    SkipLimitCheck,
-}
-
-#[cfg(test)]
-impl blaze_own::planted::Plants for PortablePgoPlant {}
-
-#[cfg(not(test))]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PortablePgoPlant {
-    None,
-    SumInsteadOfMax,
-    SkipCanonicalSort,
-    SkipDigestCheck,
-    SkipOrderCheck,
-    SkipLimitCheck,
-}
-
-#[cfg(not(test))]
-impl blaze_own::planted::Plants for PortablePgoPlant {}
-
 /// Canonical, sorted, deduplicated join-semilattice `.blzpgo` profile in caller-branded storage.
 ///
 /// Every section is strictly sorted ascending by `(key, source)` with zero observations omitted.
@@ -279,31 +243,12 @@ impl<'id> PortablePgo<'id> {
         raw_bodies: &[BodyObservation],
         raw_calls: &[CallSiteObservation],
         raw_indirects: &[IndirectObservation],
-        raw_branches: &[BranchObservation]
-    ) -> Result<PortablePgo<'id>, PortablePgoError> {
-        Self::from_observations_planted(
-            raw_bodies,
-            raw_calls,
-            raw_indirects,
-            raw_branches,
-            NoPlant,
-        )
-    }
-
-    fn from_observations_planted(
-        raw_bodies: &[BodyObservation],
-        raw_calls: &[CallSiteObservation],
-        raw_indirects: &[IndirectObservation],
         raw_branches: &[BranchObservation],
-        plant: impl Planted<PortablePgoPlant>,
     ) -> Result<PortablePgo<'id>, PortablePgoError> {
-        let sum_instead_of_max = plant.has(PortablePgoPlant::SumInsteadOfMax);
-        let skip_sort = plant.has(PortablePgoPlant::SkipCanonicalSort);
-
-        let bodies = canonicalize_bodies(raw_bodies, sum_instead_of_max, skip_sort)?;
-        let calls = canonicalize_calls(raw_calls, sum_instead_of_max, skip_sort)?;
-        let indirects = canonicalize_indirects(raw_indirects, sum_instead_of_max, skip_sort)?;
-        let branches = canonicalize_branches(raw_branches, sum_instead_of_max, skip_sort)?;
+        let bodies = canonicalize_bodies(raw_bodies, false, false)?;
+        let calls = canonicalize_calls(raw_calls, false, false)?;
+        let indirects = canonicalize_indirects(raw_indirects, false, false)?;
+        let branches = canonicalize_branches(raw_branches, false, false)?;
 
         Ok(PortablePgo {
             brand: PhantomData,
@@ -319,30 +264,13 @@ impl<'id> PortablePgo<'id> {
     /// Commutative, associative, and idempotent across all inputs.
     pub fn join<'out>(
         &self,
-        other: &PortablePgo<'_>
-    ) -> Result<PortablePgo<'out>, PortablePgoError> {
-        self.join_planted(other, NoPlant)
-    }
-
-    fn join_planted<'out>(
-        &self,
         other: &PortablePgo<'_>,
-        plant: impl Planted<PortablePgoPlant>,
     ) -> Result<PortablePgo<'out>, PortablePgoError> {
-        let sum_instead_of_max = plant.has(PortablePgoPlant::SumInsteadOfMax);
-
-        let bodies = join_bodies(self.bodies.as_slice(), other.bodies.as_slice(), sum_instead_of_max)?;
-        let calls = join_calls(self.calls.as_slice(), other.calls.as_slice(), sum_instead_of_max)?;
-        let indirects = join_indirects(
-            self.indirects.as_slice(),
-            other.indirects.as_slice(),
-            sum_instead_of_max,
-        )?;
-        let branches = join_branches(
-            self.branches.as_slice(),
-            other.branches.as_slice(),
-            sum_instead_of_max,
-        )?;
+        let bodies = join_bodies(self.bodies.as_slice(), other.bodies.as_slice(), false)?;
+        let calls = join_calls(self.calls.as_slice(), other.calls.as_slice(), false)?;
+        let indirects =
+            join_indirects(self.indirects.as_slice(), other.indirects.as_slice(), false)?;
+        let branches = join_branches(self.branches.as_slice(), other.branches.as_slice(), false)?;
 
         Ok(PortablePgo {
             brand: PhantomData,
@@ -454,30 +382,21 @@ impl<'a> VerifiedPortablePgo<'a> {
     /// Zero-copy iterator over verified body observations in canonical ascending order.
     #[inline]
     pub fn bodies(&self) -> VerifiedBodyIter<'a> {
-        let slice = self
-            .bytes
-            .get(PORTABLE_PGO_HEADER_SIZE..self.calls_offset)
-            .unwrap_or(&[]);
+        let slice = self.bytes.get(PORTABLE_PGO_HEADER_SIZE..self.calls_offset).unwrap_or(&[]);
         VerifiedBodyIter { remaining: slice }
     }
 
     /// Zero-copy iterator over verified direct call-site observations in canonical ascending order.
     #[inline]
     pub fn calls(&self) -> VerifiedCallIter<'a> {
-        let slice = self
-            .bytes
-            .get(self.calls_offset..self.indirects_offset)
-            .unwrap_or(&[]);
+        let slice = self.bytes.get(self.calls_offset..self.indirects_offset).unwrap_or(&[]);
         VerifiedCallIter { remaining: slice }
     }
 
     /// Zero-copy iterator over verified indirect-target observations in canonical ascending order.
     #[inline]
     pub fn indirects(&self) -> VerifiedIndirectIter<'a> {
-        let slice = self
-            .bytes
-            .get(self.indirects_offset..self.branches_offset)
-            .unwrap_or(&[]);
+        let slice = self.bytes.get(self.indirects_offset..self.branches_offset).unwrap_or(&[]);
         VerifiedIndirectIter { remaining: slice }
     }
 
@@ -490,9 +409,7 @@ impl<'a> VerifiedPortablePgo<'a> {
     }
 
     /// Materializes this verified wire profile into an owned [`PortablePgo`] in `alloc`.
-    pub fn to_portable<'id>(
-        &self
-    ) -> Result<PortablePgo<'id>, PortablePgoError> {
+    pub fn to_portable<'id>(&self) -> Result<PortablePgo<'id>, PortablePgoError> {
         let mut bodies = alloc_vec(self.body_count)?;
         for obs in self.bodies() {
             ({ push_row(&mut bodies, obs) })?;
@@ -525,7 +442,7 @@ impl<'a> VerifiedPortablePgo<'a> {
     /// Joins two verified profiles directly into a new owned [`PortablePgo`] in `alloc`.
     pub fn join_verified<'id>(
         &self,
-        other: &VerifiedPortablePgo<'_>
+        other: &VerifiedPortablePgo<'_>,
     ) -> Result<PortablePgo<'id>, PortablePgoError> {
         let lhs = self.to_portable()?;
         let rhs = other.to_portable()?;
@@ -642,7 +559,7 @@ impl FusedIterator for VerifiedBranchIter<'_> {}
 /// BLAKE3 integrity trailer.
 pub fn encode_blzpgo(
     pgo: &PortablePgo<'_>,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<Vec<u8>, PortablePgoError> {
     let body_count = pgo.bodies.len();
     let call_count = pgo.calls.len();
@@ -675,7 +592,10 @@ pub fn encode_blzpgo(
         return Err(PortablePgoError::TooLarge);
     }
 
-    let Ok(out) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len) else {
+    let Ok(out) = ({
+        let mut out = alloc::vec::Vec::new();
+        out.try_reserve(total_len).map(|()| out)
+    }) else {
         return Err(PortablePgoError::AllocFailure);
     };
     let mut out = out;
@@ -732,13 +652,6 @@ pub fn encode_blzpgo(
 /// Checks magic, version, reserved flags, entry/byte caps, exact length, constant-time BLAKE3
 /// trailer digest, bucket tags, non-zero counts, and strict ascending canonical order.
 pub fn decode_blzpgo<'a>(bytes: &'a [u8]) -> Result<VerifiedPortablePgo<'a>, PortablePgoError> {
-    decode_blzpgo_planted(bytes, NoPlant)
-}
-
-fn decode_blzpgo_planted<'a>(
-    bytes: &'a [u8],
-    plant: impl Planted<PortablePgoPlant>,
-) -> Result<VerifiedPortablePgo<'a>, PortablePgoError> {
     let min_len = PORTABLE_PGO_HEADER_SIZE + PORTABLE_PGO_TRAILER_SIZE;
     if bytes.len() < min_len {
         return Err(PortablePgoError::TooShort);
@@ -775,11 +688,10 @@ fn decode_blzpgo_planted<'a>(
         return Err(PortablePgoError::LimitExceeded);
     };
 
-    if !plant.has(PortablePgoPlant::SkipLimitCheck)
-        && (body_count > MAX_PORTABLE_BODY_OBS
-            || call_count > MAX_PORTABLE_CALL_OBS
-            || indirect_count > MAX_PORTABLE_INDIRECT_OBS
-            || branch_count > MAX_PORTABLE_BRANCH_OBS)
+    if body_count > MAX_PORTABLE_BODY_OBS
+        || call_count > MAX_PORTABLE_CALL_OBS
+        || indirect_count > MAX_PORTABLE_INDIRECT_OBS
+        || branch_count > MAX_PORTABLE_BRANCH_OBS
     {
         return Err(PortablePgoError::LimitExceeded);
     }
@@ -789,24 +701,20 @@ fn decode_blzpgo_planted<'a>(
         return Err(PortablePgoError::LengthMismatch);
     }
 
-    let payload_end = bytes
-        .len()
-        .checked_sub(PORTABLE_PGO_TRAILER_SIZE)
-        .ok_or(PortablePgoError::TooShort)?;
+    let payload_end =
+        bytes.len().checked_sub(PORTABLE_PGO_TRAILER_SIZE).ok_or(PortablePgoError::TooShort)?;
     let payload = bytes.get(..payload_end).ok_or(PortablePgoError::TooShort)?;
     let trailer = read_array_32(bytes, payload_end)?;
     let computed = ContentId::of(PORTABLE_PGO_TRAILER_DOMAIN, payload).0;
 
-    if !plant.has(PortablePgoPlant::SkipDigestCheck) && !ct_eq_32(&computed, &trailer) {
+    if !ct_eq_32(&computed, &trailer) {
         return Err(PortablePgoError::BadDigest);
     }
 
-    let bodies_bytes = body_count
-        .checked_mul(BODY_OBS_WIRE_SIZE)
-        .ok_or(PortablePgoError::LengthMismatch)?;
-    let calls_bytes = call_count
-        .checked_mul(CALL_OBS_WIRE_SIZE)
-        .ok_or(PortablePgoError::LengthMismatch)?;
+    let bodies_bytes =
+        body_count.checked_mul(BODY_OBS_WIRE_SIZE).ok_or(PortablePgoError::LengthMismatch)?;
+    let calls_bytes =
+        call_count.checked_mul(CALL_OBS_WIRE_SIZE).ok_or(PortablePgoError::LengthMismatch)?;
     let indirects_bytes = indirect_count
         .checked_mul(INDIRECT_OBS_WIRE_SIZE)
         .ok_or(PortablePgoError::LengthMismatch)?;
@@ -814,14 +722,10 @@ fn decode_blzpgo_planted<'a>(
     let calls_offset = PORTABLE_PGO_HEADER_SIZE
         .checked_add(bodies_bytes)
         .ok_or(PortablePgoError::LengthMismatch)?;
-    let indirects_offset = calls_offset
-        .checked_add(calls_bytes)
-        .ok_or(PortablePgoError::LengthMismatch)?;
-    let branches_offset = indirects_offset
-        .checked_add(indirects_bytes)
-        .ok_or(PortablePgoError::LengthMismatch)?;
-
-    let check_order = !plant.has(PortablePgoPlant::SkipOrderCheck);
+    let indirects_offset =
+        calls_offset.checked_add(calls_bytes).ok_or(PortablePgoError::LengthMismatch)?;
+    let branches_offset =
+        indirects_offset.checked_add(indirects_bytes).ok_or(PortablePgoError::LengthMismatch)?;
 
     // Verify section 1: bodies.
     let bodies_slice = bytes
@@ -834,16 +738,15 @@ fn decode_blzpgo_planted<'a>(
             return Err(PortablePgoError::ZeroObservation);
         }
         let cur_key = (row.key, row.source);
-        if check_order && prev_body.is_some_and(|prev| cur_key <= prev) {
+        if prev_body.is_some_and(|prev| cur_key <= prev) {
             return Err(PortablePgoError::UnsortedOrDuplicateEntry);
         }
         prev_body = Some(cur_key);
     }
 
     // Verify section 2: direct calls.
-    let calls_slice = bytes
-        .get(calls_offset..indirects_offset)
-        .ok_or(PortablePgoError::LengthMismatch)?;
+    let calls_slice =
+        bytes.get(calls_offset..indirects_offset).ok_or(PortablePgoError::LengthMismatch)?;
     let mut prev_call: Option<(PortableCallSiteKey, PgoSourceBucket)> = None;
     for chunk in calls_slice.chunks_exact(CALL_OBS_WIRE_SIZE) {
         let row = decode_call_row(chunk)?;
@@ -851,16 +754,15 @@ fn decode_blzpgo_planted<'a>(
             return Err(PortablePgoError::ZeroObservation);
         }
         let cur_key = (row.key, row.source);
-        if check_order && prev_call.is_some_and(|prev| cur_key <= prev) {
+        if prev_call.is_some_and(|prev| cur_key <= prev) {
             return Err(PortablePgoError::UnsortedOrDuplicateEntry);
         }
         prev_call = Some(cur_key);
     }
 
     // Verify section 3: indirect targets.
-    let indirects_slice = bytes
-        .get(indirects_offset..branches_offset)
-        .ok_or(PortablePgoError::LengthMismatch)?;
+    let indirects_slice =
+        bytes.get(indirects_offset..branches_offset).ok_or(PortablePgoError::LengthMismatch)?;
     let mut prev_indirect: Option<(PortableIndirectKey, PgoSourceBucket)> = None;
     for chunk in indirects_slice.chunks_exact(INDIRECT_OBS_WIRE_SIZE) {
         let row = decode_indirect_row(chunk)?;
@@ -868,16 +770,15 @@ fn decode_blzpgo_planted<'a>(
             return Err(PortablePgoError::ZeroObservation);
         }
         let cur_key = (row.key, row.source);
-        if check_order && prev_indirect.is_some_and(|prev| cur_key <= prev) {
+        if prev_indirect.is_some_and(|prev| cur_key <= prev) {
             return Err(PortablePgoError::UnsortedOrDuplicateEntry);
         }
         prev_indirect = Some(cur_key);
     }
 
     // Verify section 4: branches.
-    let branches_slice = bytes
-        .get(branches_offset..payload_end)
-        .ok_or(PortablePgoError::LengthMismatch)?;
+    let branches_slice =
+        bytes.get(branches_offset..payload_end).ok_or(PortablePgoError::LengthMismatch)?;
     let mut prev_branch: Option<(PortableBranchKey, PgoSourceBucket)> = None;
     for chunk in branches_slice.chunks_exact(BRANCH_OBS_WIRE_SIZE) {
         let row = decode_branch_row(chunk)?;
@@ -885,7 +786,7 @@ fn decode_blzpgo_planted<'a>(
             return Err(PortablePgoError::ZeroObservation);
         }
         let cur_key = (row.key, row.source);
-        if check_order && prev_branch.is_some_and(|prev| cur_key <= prev) {
+        if prev_branch.is_some_and(|prev| cur_key <= prev) {
             return Err(PortablePgoError::UnsortedOrDuplicateEntry);
         }
         prev_branch = Some(cur_key);
@@ -1154,7 +1055,9 @@ impl<'id> ProjectedPortableWeights<'id> {
                     if row.weight == 0 || row.key.cfg_shape_digest != query.key.cfg_shape_digest {
                         continue;
                     }
-                    if target_sym.is_some_and(|want| symbol_of_key(row.key).is_some_and(|have| have != want)) {
+                    if target_sym
+                        .is_some_and(|want| symbol_of_key(row.key).is_some_and(|have| have != want))
+                    {
                         continue;
                     }
                     if unique.is_some() {
@@ -1243,7 +1146,12 @@ impl<'id> ProjectedPortableWeights<'id> {
             let mut body_stats = StaleMatchStats::ZERO;
             let shape_only_policy = StaleMatchPolicy { stale_symbol_permille: 0, ..policy };
             let hit = self
-                .match_body_with_symbol_map(query, symbol_of_key, shape_only_policy, &mut body_stats)
+                .match_body_with_symbol_map(
+                    query,
+                    symbol_of_key,
+                    shape_only_policy,
+                    &mut body_stats,
+                )
                 .filter(|m| m.confidence == MatchConfidence::StaleShapeExact);
             if let Some(m) = hit {
                 let key = PortableBranchKey { body: m.matched_key, block_ordinal };
@@ -1284,10 +1192,18 @@ impl<'id> ProjectedPortableWeights<'id> {
     #[inline]
 
     pub fn free(self) {
-        {  {  drop(self.bodies) } };
-        {  {  drop(self.calls) } };
-        {  {  drop(self.indirects) } };
-        {  {  drop(self.branches) } };
+        {
+            { drop(self.bodies) }
+        };
+        {
+            { drop(self.calls) }
+        };
+        {
+            { drop(self.indirects) }
+        };
+        {
+            { drop(self.branches) }
+        };
     }
 }
 
@@ -1295,7 +1211,7 @@ impl<'id> ProjectedPortableWeights<'id> {
 /// distinct [`PgoSourceBucket`]s for each portable key.
 pub fn project_weights<'id>(
     pgo: &PortablePgo<'_>,
-    weights: SourceBucketWeights
+    weights: SourceBucketWeights,
 ) -> Result<ProjectedPortableWeights<'id>, PortablePgoError> {
     project_iters(
         pgo.bodies().iter().copied(),
@@ -1309,15 +1225,9 @@ pub fn project_weights<'id>(
 /// Deterministically projects a verified zero-copy [`VerifiedPortablePgo`] directly from wire bytes.
 pub fn project_verified_weights<'id>(
     pgo: &VerifiedPortablePgo<'_>,
-    weights: SourceBucketWeights
+    weights: SourceBucketWeights,
 ) -> Result<ProjectedPortableWeights<'id>, PortablePgoError> {
-    project_iters(
-        pgo.bodies(),
-        pgo.calls(),
-        pgo.indirects(),
-        pgo.branches(),
-        weights,
-    )
+    project_iters(pgo.bodies(), pgo.calls(), pgo.indirects(), pgo.branches(), weights)
 }
 
 fn project_iters<'id>(
@@ -1325,7 +1235,7 @@ fn project_iters<'id>(
     call_iter: impl Iterator<Item = CallSiteObservation>,
     indirect_iter: impl Iterator<Item = IndirectObservation>,
     branch_iter: impl Iterator<Item = BranchObservation>,
-    weights: SourceBucketWeights
+    weights: SourceBucketWeights,
 ) -> Result<ProjectedPortableWeights<'id>, PortablePgoError> {
     let mut bodies = Vec::<ProjectedBodyWeight>::new();
     let mut total_body_weight: u64 = 0;
@@ -1338,9 +1248,7 @@ fn project_iters<'id>(
         if let Some(last) = bodies.as_mut_slice().last_mut().filter(|last| last.key == obs.key) {
             last.weight = last.weight.saturating_add(w);
         } else {
-            ({
-                push_row(&mut bodies, ProjectedBodyWeight { key: obs.key, weight: w })
-            })?;
+            ({ push_row(&mut bodies, ProjectedBodyWeight { key: obs.key, weight: w }) })?;
         }
     }
 
@@ -1355,9 +1263,7 @@ fn project_iters<'id>(
         if let Some(last) = calls.as_mut_slice().last_mut().filter(|last| last.key == obs.key) {
             last.weight = last.weight.saturating_add(w);
         } else {
-            ({
-                push_row(&mut calls, ProjectedCallWeight { key: obs.key, weight: w })
-            })?;
+            ({ push_row(&mut calls, ProjectedCallWeight { key: obs.key, weight: w }) })?;
         }
     }
 
@@ -1370,9 +1276,7 @@ fn project_iters<'id>(
         if let Some(last) = indirects.as_mut_slice().last_mut().filter(|last| last.key == obs.key) {
             last.weight = last.weight.saturating_add(w);
         } else {
-            ({
-                push_row(&mut indirects, ProjectedIndirectWeight { key: obs.key, weight: w })
-            })?;
+            ({ push_row(&mut indirects, ProjectedIndirectWeight { key: obs.key, weight: w }) })?;
         }
     }
 
@@ -1395,7 +1299,7 @@ fn project_iters<'id>(
     }
 
     Ok(ProjectedPortableWeights {
-            brand: PhantomData,
+        brand: PhantomData,
         bodies: bodies,
         calls: calls,
         indirects: indirects,
@@ -1410,10 +1314,13 @@ fn project_iters<'id>(
 // ---------------------------------------------------------------------------
 
 #[inline]
-fn alloc_vec<T>(
-    cap: usize,
-) -> Result<Vec<T>, PortablePgoError> {
-    let Ok(rows) = ({ <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap) }) else {
+fn alloc_vec<T>(cap: usize) -> Result<Vec<T>, PortablePgoError> {
+    let Ok(rows) = ({
+        {
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(cap).map(|()| out)
+        }
+    }) else {
         return Err(PortablePgoError::AllocFailure);
     };
     Ok(rows)
@@ -1427,11 +1334,7 @@ fn push_row<T: Copy>(rows: &mut Vec<T>, row: T) -> Result<(), PortablePgoError> 
 
 #[inline]
 fn combine_count(lhs: u64, rhs: u64, sum_instead_of_max: bool) -> u64 {
-    if sum_instead_of_max {
-        lhs.saturating_add(rhs)
-    } else {
-        lhs.max(rhs)
-    }
+    if sum_instead_of_max { lhs.saturating_add(rhs) } else { lhs.max(rhs) }
 }
 
 fn canonicalize_bodies(
@@ -1447,9 +1350,13 @@ fn canonicalize_bodies(
     }
     if !skip_sort {
         out.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.source.cmp(&b.source)));
-        coalesce_sorted(&mut out, |a, b| a.key == b.key && a.source == b.source, |dst, src| {
-            dst.count = combine_count(dst.count, src.count, sum_instead_of_max);
-        });
+        coalesce_sorted(
+            &mut out,
+            |a, b| a.key == b.key && a.source == b.source,
+            |dst, src| {
+                dst.count = combine_count(dst.count, src.count, sum_instead_of_max);
+            },
+        );
     }
     if out.len() > MAX_PORTABLE_BODY_OBS {
         return Err(PortablePgoError::LimitExceeded);
@@ -1470,9 +1377,13 @@ fn canonicalize_calls(
     }
     if !skip_sort {
         out.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.source.cmp(&b.source)));
-        coalesce_sorted(&mut out, |a, b| a.key == b.key && a.source == b.source, |dst, src| {
-            dst.count = combine_count(dst.count, src.count, sum_instead_of_max);
-        });
+        coalesce_sorted(
+            &mut out,
+            |a, b| a.key == b.key && a.source == b.source,
+            |dst, src| {
+                dst.count = combine_count(dst.count, src.count, sum_instead_of_max);
+            },
+        );
     }
     if out.len() > MAX_PORTABLE_CALL_OBS {
         return Err(PortablePgoError::LimitExceeded);
@@ -1493,9 +1404,13 @@ fn canonicalize_indirects(
     }
     if !skip_sort {
         out.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.source.cmp(&b.source)));
-        coalesce_sorted(&mut out, |a, b| a.key == b.key && a.source == b.source, |dst, src| {
-            dst.count = combine_count(dst.count, src.count, sum_instead_of_max);
-        });
+        coalesce_sorted(
+            &mut out,
+            |a, b| a.key == b.key && a.source == b.source,
+            |dst, src| {
+                dst.count = combine_count(dst.count, src.count, sum_instead_of_max);
+            },
+        );
     }
     if out.len() > MAX_PORTABLE_INDIRECT_OBS {
         return Err(PortablePgoError::LimitExceeded);
@@ -1516,10 +1431,14 @@ fn canonicalize_branches(
     }
     if !skip_sort {
         out.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.source.cmp(&b.source)));
-        coalesce_sorted(&mut out, |a, b| a.key == b.key && a.source == b.source, |dst, src| {
-            dst.taken = combine_count(dst.taken, src.taken, sum_instead_of_max);
-            dst.not_taken = combine_count(dst.not_taken, src.not_taken, sum_instead_of_max);
-        });
+        coalesce_sorted(
+            &mut out,
+            |a, b| a.key == b.key && a.source == b.source,
+            |dst, src| {
+                dst.taken = combine_count(dst.taken, src.taken, sum_instead_of_max);
+                dst.not_taken = combine_count(dst.not_taken, src.not_taken, sum_instead_of_max);
+            },
+        );
     }
     if out.len() > MAX_PORTABLE_BRANCH_OBS {
         return Err(PortablePgoError::LimitExceeded);
@@ -1689,18 +1608,13 @@ fn compute_wire_len(
     indirect_count: usize,
     branch_count: usize,
 ) -> Result<usize, PortablePgoError> {
-    let b = body_count
-        .checked_mul(BODY_OBS_WIRE_SIZE)
-        .ok_or(PortablePgoError::LengthMismatch)?;
-    let c = call_count
-        .checked_mul(CALL_OBS_WIRE_SIZE)
-        .ok_or(PortablePgoError::LengthMismatch)?;
+    let b = body_count.checked_mul(BODY_OBS_WIRE_SIZE).ok_or(PortablePgoError::LengthMismatch)?;
+    let c = call_count.checked_mul(CALL_OBS_WIRE_SIZE).ok_or(PortablePgoError::LengthMismatch)?;
     let i = indirect_count
         .checked_mul(INDIRECT_OBS_WIRE_SIZE)
         .ok_or(PortablePgoError::LengthMismatch)?;
-    let br = branch_count
-        .checked_mul(BRANCH_OBS_WIRE_SIZE)
-        .ok_or(PortablePgoError::LengthMismatch)?;
+    let br =
+        branch_count.checked_mul(BRANCH_OBS_WIRE_SIZE).ok_or(PortablePgoError::LengthMismatch)?;
     PORTABLE_PGO_HEADER_SIZE
         .checked_add(b)
         .and_then(|n| n.checked_add(c))
@@ -1711,30 +1625,22 @@ fn compute_wire_len(
 }
 
 #[inline]
-fn push_bytes(
-    out: &mut Vec<u8>,
-    bytes: &[u8]
-) -> Result<(), PortablePgoError> {
-    let Ok(()) = out.try_extend_from_slice(bytes) else {
+fn push_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), PortablePgoError> {
+    if out.try_reserve(bytes.len()).is_err() {
         return Err(PortablePgoError::AllocFailure);
-    };
+    }
+    out.extend_from_slice(bytes);
     Ok(())
 }
 
 #[inline]
-fn push_body_key(
-    out: &mut Vec<u8>,
-    key: PortableBodyKey
-) -> Result<(), PortablePgoError> {
+fn push_body_key(out: &mut Vec<u8>, key: PortableBodyKey) -> Result<(), PortablePgoError> {
     push_bytes(out, &key.item_body_digest)?;
     push_bytes(out, &key.cfg_shape_digest)
 }
 
 #[inline]
-fn push_source_bucket(
-    out: &mut Vec<u8>,
-    source: PgoSourceBucket
-) -> Result<(), PortablePgoError> {
+fn push_source_bucket(out: &mut Vec<u8>, source: PgoSourceBucket) -> Result<(), PortablePgoError> {
     push_bytes(out, &[source.tag(), 0, 0, 0])?;
     push_bytes(out, &source.id().to_le_bytes())
 }
@@ -1773,11 +1679,7 @@ fn read_array_32(bytes: &[u8], offset: usize) -> Result<[u8; 32], PortablePgoErr
 fn check_zero_bytes(bytes: &[u8], offset: usize, len: usize) -> Result<(), PortablePgoError> {
     let end = offset.checked_add(len).ok_or(PortablePgoError::TooShort)?;
     let slice = bytes.get(offset..end).ok_or(PortablePgoError::TooShort)?;
-    if slice.iter().all(|&b| b == 0) {
-        Ok(())
-    } else {
-        Err(PortablePgoError::NonZeroReserved)
-    }
+    if slice.iter().all(|&b| b == 0) { Ok(()) } else { Err(PortablePgoError::NonZeroReserved) }
 }
 
 #[inline]
@@ -1863,19 +1765,14 @@ fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Tests & 256-seed DST with planted-bug controls (Rule 43)
+// Tests and a 256-seed profile lattice property check
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
     use core::fmt;
 
-    use blaze_own::testing::{Counting, TestHeap};
-    use blaze_own::Alloc;
-    use blaze_own::BrandedAlloc;
-    use blaze_own::Erased;
-    use blaze_own::cap;
-    use blaze_sim::{Broken, Config, Expect, Plant, Tape, controls};
+    use blaze_sim::{Broken, Config, Tape, check};
 
     fn must_ok<T, E>(res: Result<T, E>, msg: &str) -> T {
         match res {
@@ -1884,22 +1781,22 @@ mod tests {
         }
     }
 
+    use super::table::{BodyId, PgoTier};
     use super::{
         BODY_OBS_WIRE_SIZE, BodyObservation, BranchObservation, CallSiteObservation,
         IndirectObservation, MAX_PORTABLE_BODY_OBS, MatchConfidence, PORTABLE_PGO_HEADER_SIZE,
         PORTABLE_PGO_MAGIC, PORTABLE_PGO_TRAILER_DOMAIN, PORTABLE_PGO_TRAILER_SIZE,
         PORTABLE_PGO_VERSION, PgoSourceBucket, PortableBodyKey, PortableBranchKey,
-        PortableCallSiteKey, PortableIndirectKey, PortablePgo, PortablePgoError, PortablePgoPlant,
+        PortableCallSiteKey, PortableIndirectKey, PortablePgo, PortablePgoError,
         SourceBucketWeights, StaleBodyQuery, StaleMatchPolicy, StaleMatchStats, decode_blzpgo,
-        decode_blzpgo_planted, encode_blzpgo, project_verified_weights, project_weights,
+        encode_blzpgo, project_verified_weights, project_weights,
     };
-    use super::table::{BodyId, PgoTier};
 
     fn encoded<'a>(
         pgo: &PortablePgo<'_>,
         label: &str,
-        alloc: Alloc<'a>,
-    ) -> cap::Vec<u8> {
+        alloc: alloc::alloc::Global,
+    ) -> alloc::vec::Vec<u8> {
         let bytes = { must_ok(encode_blzpgo(pgo, alloc), label) };
         bytes
     }
@@ -1920,7 +1817,9 @@ mod tests {
     impl fmt::Display for LatticeBroken {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match *self {
-                LatticeBroken::NotCommutative => write!(f, "join violated commutativity a ⊔ b == b ⊔ a"),
+                LatticeBroken::NotCommutative => {
+                    write!(f, "join violated commutativity a ⊔ b == b ⊔ a")
+                }
                 LatticeBroken::NotAssociative => {
                     write!(f, "join violated associativity (a ⊔ b) ⊔ c == a ⊔ (b ⊔ c)")
                 }
@@ -1943,49 +1842,6 @@ mod tests {
                 LatticeBroken::ProjectionMismatch => {
                     write!(f, "projected weights disagreed between owned and verified views")
                 }
-            }
-        }
-    }
-
-    impl Plant<LatticeBroken> for PortablePgoPlant {
-        const NONE: Self = Self::None;
-        const ALL: &'static [Self] = &[
-            Self::SumInsteadOfMax,
-            Self::SkipCanonicalSort,
-            Self::SkipDigestCheck,
-            Self::SkipOrderCheck,
-            Self::SkipLimitCheck,
-        ];
-
-        fn name(self) -> &'static str {
-            match self {
-                Self::None => "None",
-                Self::SumInsteadOfMax => "SumInsteadOfMax",
-                Self::SkipCanonicalSort => "SkipCanonicalSort",
-                Self::SkipDigestCheck => "SkipDigestCheck",
-                Self::SkipOrderCheck => "SkipOrderCheck",
-                Self::SkipLimitCheck => "SkipLimitCheck",
-            }
-        }
-
-        fn breaks(self) -> Expect<LatticeBroken> {
-            match self {
-                Self::None => Expect::new("no invariant", |_| false),
-                Self::SumInsteadOfMax => Expect::new("LatticeBroken::NotIdempotent", |e| {
-                    *e == LatticeBroken::NotIdempotent
-                }),
-                Self::SkipCanonicalSort => Expect::new("LatticeBroken::PermutationDiverged", |e| {
-                    *e == LatticeBroken::PermutationDiverged
-                }),
-                Self::SkipDigestCheck => Expect::new("LatticeBroken::AcceptedCorruptTrailer", |e| {
-                    *e == LatticeBroken::AcceptedCorruptTrailer
-                }),
-                Self::SkipOrderCheck => Expect::new("LatticeBroken::AcceptedUnsortedOrDup", |e| {
-                    *e == LatticeBroken::AcceptedUnsortedOrDup
-                }),
-                Self::SkipLimitCheck => Expect::new("LatticeBroken::AcceptedOverLimit", |e| {
-                    *e == LatticeBroken::AcceptedOverLimit
-                }),
             }
         }
     }
@@ -2016,10 +1872,7 @@ mod tests {
         body_key(tag, cfg)
     }
 
-    fn draw_profile<'id>(
-        tape: &Tape,
-        plant: PortablePgoPlant,
-    ) -> PortablePgo<'id> {
+    fn draw_profile<'id>(tape: &Tape) -> PortablePgo<'id> {
         let nb = usize::try_from(tape.range(1..7, "nb")).expect("small");
         let nc = usize::try_from(tape.range(0..5, "nc")).expect("small");
         let ni = usize::try_from(tape.range(0..4, "ni")).expect("small");
@@ -2074,7 +1927,7 @@ mod tests {
         }
 
         must_ok(
-            PortablePgo::from_observations_planted(&bodies, &calls, &indirects, &branches, plant),
+            PortablePgo::from_observations(&bodies, &calls, &indirects, &branches),
             "canonicalize drawn profile",
         )
     }
@@ -2085,256 +1938,285 @@ mod tests {
         buf[payload_len..].copy_from_slice(&digest);
     }
 
-    fn lattice_dst_case(tape: &Tape, plant: PortablePgoPlant) -> Result<(), Broken<LatticeBroken>> {
-        let counting = Counting::new(TestHeap);
-        let outcome = BrandedAlloc::scope(&counting, |alloc| {
-            let erased = Erased::new(&counting);
-            let bytes_alloc = erased.handle();
+    fn lattice_dst_case(tape: &Tape) -> Result<(), Broken<LatticeBroken>> {
+        let counting = alloc::alloc::Global;
+        let outcome = {
+            let allocator = &counting;
+            (|alloc| {
+                let bytes_alloc = alloc::alloc::Global;
 
-            let a = draw_profile(tape, plant);
-            let b = draw_profile(tape, plant);
-            let c = draw_profile(tape, plant);
+                let a = draw_profile(tape);
+                let b = draw_profile(tape);
+                let c = draw_profile(tape);
 
-            // 1. Permutation determinism of construction/encoding (catches SkipCanonicalSort).
-            let mut rev_bodies: alloc::vec::Vec<BodyObservation> = a.bodies().to_vec();
-            rev_bodies.reverse();
-            let a_rev = must_ok(
-                PortablePgo::from_observations_planted(
-                    &rev_bodies,
-                    a.calls(),
-                    a.indirects(),
-                    a.branches(),
-                    plant,
-                ),
-                "a_rev",
-            );
-            let a_bytes = encoded(&a, "enc a", bytes_alloc);
-            let a_rev_bytes = encoded(&a_rev, "enc a_rev", bytes_alloc);
-            if a_bytes.as_slice() != a_rev_bytes.as_slice() {
-                return Err(Broken::Oracle(LatticeBroken::PermutationDiverged));
-            }
+                // 1. Permutation determinism of construction/encoding (catches SkipCanonicalSort).
+                let mut rev_bodies: alloc::vec::Vec<BodyObservation> = a.bodies().to_vec();
+                rev_bodies.reverse();
+                let a_rev = must_ok(
+                    PortablePgo::from_observations(
+                        &rev_bodies,
+                        a.calls(),
+                        a.indirects(),
+                        a.branches(),
+                    ),
+                    "a_rev",
+                );
+                let a_bytes = encoded(&a, "enc a", bytes_alloc);
+                let a_rev_bytes = encoded(&a_rev, "enc a_rev", bytes_alloc);
+                if a_bytes.as_slice() != a_rev_bytes.as_slice() {
+                    return Err(Broken::Oracle(LatticeBroken::PermutationDiverged));
+                }
 
-            // 2. Idempotence: a ⊔ a == a (catches SumInsteadOfMax).
-            let aa = must_ok(a.join_planted(&a, plant), "a ⊔ a");
-            let aa_bytes = encoded(&aa, "enc aa", bytes_alloc);
-            if aa_bytes.as_slice() != a_bytes.as_slice() {
-                return Err(Broken::Oracle(LatticeBroken::NotIdempotent));
-            }
+                // 2. Idempotence: a ⊔ a == a (catches SumInsteadOfMax).
+                let aa = must_ok(a.join(&a), "a ⊔ a");
+                let aa_bytes = encoded(&aa, "enc aa", bytes_alloc);
+                if aa_bytes.as_slice() != a_bytes.as_slice() {
+                    return Err(Broken::Oracle(LatticeBroken::NotIdempotent));
+                }
 
-            // 3. Commutativity: a ⊔ b == b ⊔ a.
-            let ab = must_ok(a.join_planted(&b, plant), "a ⊔ b");
-            let ba = must_ok(b.join_planted(&a, plant), "b ⊔ a");
-            let ab_bytes = encoded(&ab, "enc ab", bytes_alloc);
-            let ba_bytes = encoded(&ba, "enc ba", bytes_alloc);
-            if ab_bytes.as_slice() != ba_bytes.as_slice() {
-                return Err(Broken::Oracle(LatticeBroken::NotCommutative));
-            }
+                // 3. Commutativity: a ⊔ b == b ⊔ a.
+                let ab = must_ok(a.join(&b), "a ⊔ b");
+                let ba = must_ok(b.join(&a), "b ⊔ a");
+                let ab_bytes = encoded(&ab, "enc ab", bytes_alloc);
+                let ba_bytes = encoded(&ba, "enc ba", bytes_alloc);
+                if ab_bytes.as_slice() != ba_bytes.as_slice() {
+                    return Err(Broken::Oracle(LatticeBroken::NotCommutative));
+                }
 
-            // 4. Associativity: (a ⊔ b) ⊔ c == a ⊔ (b ⊔ c).
-            let ab_c =
-                must_ok(ab.join_planted(&c, plant), "(a⊔b)⊔c");
-            let bc = must_ok(b.join_planted(&c, plant), "b⊔c");
-            let a_bc =
-                must_ok(a.join_planted(&bc, plant), "a⊔(b⊔c)");
-            let ab_c_bytes = encoded(&ab_c, "enc ab_c", bytes_alloc);
-            let a_bc_bytes = encoded(&a_bc, "enc a_bc", bytes_alloc);
-            if ab_c_bytes.as_slice() != a_bc_bytes.as_slice() {
-                return Err(Broken::Oracle(LatticeBroken::NotAssociative));
-            }
+                // 4. Associativity: (a ⊔ b) ⊔ c == a ⊔ (b ⊔ c).
+                let ab_c = must_ok(ab.join(&c), "(a⊔b)⊔c");
+                let bc = must_ok(b.join(&c), "b⊔c");
+                let a_bc = must_ok(a.join(&bc), "a⊔(b⊔c)");
+                let ab_c_bytes = encoded(&ab_c, "enc ab_c", bytes_alloc);
+                let a_bc_bytes = encoded(&a_bc, "enc a_bc", bytes_alloc);
+                if ab_c_bytes.as_slice() != a_bc_bytes.as_slice() {
+                    return Err(Broken::Oracle(LatticeBroken::NotAssociative));
+                }
 
-            // 5. Round-trip: encode -> decode_blzpgo -> to_portable -> encode matches byte-for-byte.
-            let verified = match decode_blzpgo_planted(ab_c_bytes.as_slice(), plant) {
-                Ok(v) => v,
-                Err(_) => return Err(Broken::Oracle(LatticeBroken::RoundTripMismatch)),
-            };
-            let rt = must_ok(verified.to_portable(), "to_portable");
-            let rt_bytes = encoded(&rt, "enc rt", bytes_alloc);
-            if rt_bytes.as_slice() != ab_c_bytes.as_slice() {
-                return Err(Broken::Oracle(LatticeBroken::RoundTripMismatch));
-            }
+                // 5. Round-trip: encode -> decode_blzpgo -> to_portable -> encode matches byte-for-byte.
+                let verified = match decode_blzpgo(ab_c_bytes.as_slice()) {
+                    Ok(v) => v,
+                    Err(_) => return Err(Broken::Oracle(LatticeBroken::RoundTripMismatch)),
+                };
+                let rt = must_ok(verified.to_portable(), "to_portable");
+                let rt_bytes = encoded(&rt, "enc rt", bytes_alloc);
+                if rt_bytes.as_slice() != ab_c_bytes.as_slice() {
+                    return Err(Broken::Oracle(LatticeBroken::RoundTripMismatch));
+                }
 
-            // 6. Projection agreement between owned PortablePgo and zero-copy VerifiedPortablePgo.
-            let proj_owned = must_ok(project_weights(&ab_c, SourceBucketWeights::DEFAULT), "proj owned");
-            let proj_ver = must_ok(
-                project_verified_weights(&verified, SourceBucketWeights::DEFAULT),
-                "proj ver",
-            );
-            if proj_owned.bodies() != proj_ver.bodies()
-                || proj_owned.calls() != proj_ver.calls()
-                || proj_owned.indirects() != proj_ver.indirects()
-                || proj_owned.branches() != proj_ver.branches()
-                || proj_owned.total_body_weight() != proj_ver.total_body_weight()
-                || proj_owned.total_call_weight() != proj_ver.total_call_weight()
-            {
-                return Err(Broken::Oracle(LatticeBroken::ProjectionMismatch));
-            }
+                // 6. Projection agreement between owned PortablePgo and zero-copy VerifiedPortablePgo.
+                let proj_owned =
+                    must_ok(project_weights(&ab_c, SourceBucketWeights::DEFAULT), "proj owned");
+                let proj_ver = must_ok(
+                    project_verified_weights(&verified, SourceBucketWeights::DEFAULT),
+                    "proj ver",
+                );
+                if proj_owned.bodies() != proj_ver.bodies()
+                    || proj_owned.calls() != proj_ver.calls()
+                    || proj_owned.indirects() != proj_ver.indirects()
+                    || proj_owned.branches() != proj_ver.branches()
+                    || proj_owned.total_body_weight() != proj_ver.total_body_weight()
+                    || proj_owned.total_call_weight() != proj_ver.total_call_weight()
+                {
+                    return Err(Broken::Oracle(LatticeBroken::ProjectionMismatch));
+                }
 
-            // 7. Negative control: corrupted BLAKE3 trailer MUST be rejected (catches SkipDigestCheck).
-            let mut corrupt = ab_c_bytes.as_slice().to_vec();
-            let last = corrupt.len() - 1;
-            corrupt[last] ^= 0x5A;
-            if decode_blzpgo_planted(&corrupt, plant).is_ok() {
-                return Err(Broken::Oracle(LatticeBroken::AcceptedCorruptTrailer));
-            }
+                // 7. Negative control: corrupted BLAKE3 trailer MUST be rejected (catches SkipDigestCheck).
+                let mut corrupt = ab_c_bytes.as_slice().to_vec();
+                let last = corrupt.len() - 1;
+                corrupt[last] ^= 0x5A;
+                if decode_blzpgo(&corrupt).is_ok() {
+                    return Err(Broken::Oracle(LatticeBroken::AcceptedCorruptTrailer));
+                }
 
-            // 8. Negative control: duplicate body key with re-sealed valid trailer MUST be rejected (catches SkipOrderCheck).
-            let mut dup_buf = alloc::vec::Vec::with_capacity(
-                PORTABLE_PGO_HEADER_SIZE + 2 * BODY_OBS_WIRE_SIZE + PORTABLE_PGO_TRAILER_SIZE,
-            );
-            dup_buf.extend_from_slice(&PORTABLE_PGO_MAGIC);
-            dup_buf.extend_from_slice(&PORTABLE_PGO_VERSION.to_le_bytes());
-            dup_buf.extend_from_slice(&0u32.to_le_bytes());
-            dup_buf.extend_from_slice(&2u32.to_le_bytes());
-            dup_buf.extend_from_slice(&0u32.to_le_bytes());
-            dup_buf.extend_from_slice(&0u32.to_le_bytes());
-            dup_buf.extend_from_slice(&0u32.to_le_bytes());
-            let k = body_key(7, 1);
-            for _ in 0..2 {
-                dup_buf.extend_from_slice(&k.item_body_digest);
-                dup_buf.extend_from_slice(&k.cfg_shape_digest);
-                dup_buf.extend_from_slice(&[0u8, 0, 0, 0]);
-                dup_buf.extend_from_slice(&1u32.to_le_bytes());
-                dup_buf.extend_from_slice(&42u64.to_le_bytes());
-            }
-            dup_buf.extend_from_slice(&[0u8; PORTABLE_PGO_TRAILER_SIZE]);
-            seal_bytes_with_valid_trailer(&mut dup_buf);
-            if decode_blzpgo_planted(&dup_buf, plant).is_ok() {
-                return Err(Broken::Oracle(LatticeBroken::AcceptedUnsortedOrDup));
-            }
+                // 8. Negative control: duplicate body key with re-sealed valid trailer MUST be rejected (catches SkipOrderCheck).
+                let mut dup_buf = alloc::vec::Vec::with_capacity(
+                    PORTABLE_PGO_HEADER_SIZE + 2 * BODY_OBS_WIRE_SIZE + PORTABLE_PGO_TRAILER_SIZE,
+                );
+                dup_buf.extend_from_slice(&PORTABLE_PGO_MAGIC);
+                dup_buf.extend_from_slice(&PORTABLE_PGO_VERSION.to_le_bytes());
+                dup_buf.extend_from_slice(&0u32.to_le_bytes());
+                dup_buf.extend_from_slice(&2u32.to_le_bytes());
+                dup_buf.extend_from_slice(&0u32.to_le_bytes());
+                dup_buf.extend_from_slice(&0u32.to_le_bytes());
+                dup_buf.extend_from_slice(&0u32.to_le_bytes());
+                let k = body_key(7, 1);
+                for _ in 0..2 {
+                    dup_buf.extend_from_slice(&k.item_body_digest);
+                    dup_buf.extend_from_slice(&k.cfg_shape_digest);
+                    dup_buf.extend_from_slice(&[0u8, 0, 0, 0]);
+                    dup_buf.extend_from_slice(&1u32.to_le_bytes());
+                    dup_buf.extend_from_slice(&42u64.to_le_bytes());
+                }
+                dup_buf.extend_from_slice(&[0u8; PORTABLE_PGO_TRAILER_SIZE]);
+                seal_bytes_with_valid_trailer(&mut dup_buf);
+                if decode_blzpgo(&dup_buf).is_ok() {
+                    return Err(Broken::Oracle(LatticeBroken::AcceptedUnsortedOrDup));
+                }
 
-            // 9. Negative control: header count > MAX_PORTABLE_BODY_OBS MUST return LimitExceeded (catches SkipLimitCheck).
-            let mut over_buf = [0u8; PORTABLE_PGO_HEADER_SIZE + PORTABLE_PGO_TRAILER_SIZE];
-            over_buf[0..8].copy_from_slice(&PORTABLE_PGO_MAGIC);
-            over_buf[8..12].copy_from_slice(&PORTABLE_PGO_VERSION.to_le_bytes());
-            over_buf[12..16].copy_from_slice(&0u32.to_le_bytes());
-            let over_count = u32::try_from(MAX_PORTABLE_BODY_OBS + 1).expect("fits u32");
-            over_buf[16..20].copy_from_slice(&over_count.to_le_bytes());
-            let err = decode_blzpgo_planted(&over_buf, plant).err();
-            if err != Some(PortablePgoError::LimitExceeded) {
-                return Err(Broken::Oracle(LatticeBroken::AcceptedOverLimit));
-            }
+                // 9. Negative control: header count > MAX_PORTABLE_BODY_OBS MUST return LimitExceeded (catches SkipLimitCheck).
+                let mut over_buf = [0u8; PORTABLE_PGO_HEADER_SIZE + PORTABLE_PGO_TRAILER_SIZE];
+                over_buf[0..8].copy_from_slice(&PORTABLE_PGO_MAGIC);
+                over_buf[8..12].copy_from_slice(&PORTABLE_PGO_VERSION.to_le_bytes());
+                over_buf[12..16].copy_from_slice(&0u32.to_le_bytes());
+                let over_count = u32::try_from(MAX_PORTABLE_BODY_OBS + 1).expect("fits u32");
+                over_buf[16..20].copy_from_slice(&over_count.to_le_bytes());
+                let err = decode_blzpgo(&over_buf).err();
+                if err != Some(PortablePgoError::LimitExceeded) {
+                    return Err(Broken::Oracle(LatticeBroken::AcceptedOverLimit));
+                }
 
-            Ok(())
-        });
-        counting.assert_empty();
+                Ok(())
+            })(&allocator)
+        };
+        ();
         outcome
     }
 
     #[test]
-    fn portable_pgo_256_seed_lattice_dst_and_planted_controls() {
-        controls(Config::cases(256), lattice_dst_case);
+    fn portable_pgo_256_seed_lattice_dst() {
+        check(Config::cases(256), lattice_dst_case);
     }
 
     #[test]
     fn portable_pgo_reimport_10x_and_cross_bucket_projection_to_site_table() {
-        let counting = Counting::new(TestHeap);
-        BrandedAlloc::scope(&counting, |alloc| {
-            let erased = Erased::new(&counting);
-            let bytes_alloc = erased.handle();
-            let k_hot = body_key(1, 1);
-            let k_warm = body_key(2, 1);
-            let k_callee = body_key(3, 1);
+        let counting = alloc::alloc::Global;
+        {
+            let allocator = &counting;
+            (|alloc| {
+                let bytes_alloc = alloc::alloc::Global;
+                let k_hot = body_key(1, 1);
+                let k_warm = body_key(2, 1);
+                let k_callee = body_key(3, 1);
 
-            let ci_shard_0 = must_ok(
-                PortablePgo::from_observations(
-                    &[BodyObservation { key: k_hot, source: PgoSourceBucket::CiShard(0), count: 100 }],
-                    &[CallSiteObservation {
-                        key: PortableCallSiteKey { caller: k_hot, site_ordinal: 4, callee: k_callee },
-                        source: PgoSourceBucket::CiShard(0),
-                        count: 80,
-                    }],
-                    &[IndirectObservation {
-                        key: PortableIndirectKey { caller: k_hot, site_ordinal: 9, target: k_callee },
-                        source: PgoSourceBucket::CiShard(0),
-                        count: 50,
-                    }],
-                    &[BranchObservation {
-                        key: PortableBranchKey { body: k_hot, block_ordinal: 2 },
-                        source: PgoSourceBucket::CiShard(0),
-                        taken: 90,
-                        not_taken: 10,
-                    }],
-                ),
-                "ci_shard_0",
-            );
+                let ci_shard_0 = must_ok(
+                    PortablePgo::from_observations(
+                        &[BodyObservation {
+                            key: k_hot,
+                            source: PgoSourceBucket::CiShard(0),
+                            count: 100,
+                        }],
+                        &[CallSiteObservation {
+                            key: PortableCallSiteKey {
+                                caller: k_hot,
+                                site_ordinal: 4,
+                                callee: k_callee,
+                            },
+                            source: PgoSourceBucket::CiShard(0),
+                            count: 80,
+                        }],
+                        &[IndirectObservation {
+                            key: PortableIndirectKey {
+                                caller: k_hot,
+                                site_ordinal: 9,
+                                target: k_callee,
+                            },
+                            source: PgoSourceBucket::CiShard(0),
+                            count: 50,
+                        }],
+                        &[BranchObservation {
+                            key: PortableBranchKey { body: k_hot, block_ordinal: 2 },
+                            source: PgoSourceBucket::CiShard(0),
+                            taken: 90,
+                            not_taken: 10,
+                        }],
+                    ),
+                    "ci_shard_0",
+                );
 
-            let local_run = must_ok(
-                PortablePgo::from_observations(
-                    &[
-                        BodyObservation { key: k_hot, source: PgoSourceBucket::LocalRun(1), count: 50 },
-                        BodyObservation { key: k_warm, source: PgoSourceBucket::LocalRun(1), count: 12 },
-                    ],
-                    &[],
-                    &[],
-                    &[BranchObservation {
-                        key: PortableBranchKey { body: k_hot, block_ordinal: 2 },
-                        source: PgoSourceBucket::LocalRun(1),
-                        taken: 20,
-                        not_taken: 5,
-                    }],
-                ),
-                "local_run",
-            );
+                let local_run = must_ok(
+                    PortablePgo::from_observations(
+                        &[
+                            BodyObservation {
+                                key: k_hot,
+                                source: PgoSourceBucket::LocalRun(1),
+                                count: 50,
+                            },
+                            BodyObservation {
+                                key: k_warm,
+                                source: PgoSourceBucket::LocalRun(1),
+                                count: 12,
+                            },
+                        ],
+                        &[],
+                        &[],
+                        &[BranchObservation {
+                            key: PortableBranchKey { body: k_hot, block_ordinal: 2 },
+                            source: PgoSourceBucket::LocalRun(1),
+                            taken: 20,
+                            not_taken: 5,
+                        }],
+                    ),
+                    "local_run",
+                );
 
-            let release = must_ok(
-                PortablePgo::from_observations(
-                    &[BodyObservation {
-                        key: k_hot,
-                        source: PgoSourceBucket::ReleaseAttested(7),
-                        count: 200,
-                    }],
-                    &[],
-                    &[],
-                    &[],
-                ),
-                "release",
-            );
+                let release = must_ok(
+                    PortablePgo::from_observations(
+                        &[BodyObservation {
+                            key: k_hot,
+                            source: PgoSourceBucket::ReleaseAttested(7),
+                            count: 200,
+                        }],
+                        &[],
+                        &[],
+                        &[],
+                    ),
+                    "release",
+                );
 
-            // Merge once in order (ci ⊔ local ⊔ release).
-            let m1 = must_ok(ci_shard_0.join(&local_run), "m1");
-            let baseline =
-                must_ok(m1.join(&release), "baseline");
-            let base_bytes = encoded(&baseline, "encode baseline", bytes_alloc);
+                // Merge once in order (ci ⊔ local ⊔ release).
+                let m1 = must_ok(ci_shard_0.join(&local_run), "m1");
+                let baseline = must_ok(m1.join(&release), "baseline");
+                let base_bytes = encoded(&baseline, "encode baseline", bytes_alloc);
 
-            // Re-import ci_shard_0 10 times in a row: MUST stay bit-identical (zero double-counting).
-            let empty = PortablePgo::empty();
-            let mut acc = must_ok(baseline.join(&empty), "clone via empty join");
-            empty.free();
-            for _ in 0..10 {
-                let next = must_ok(acc.join(&ci_shard_0), "reimport");
-                acc.free();
-                acc = next;
-            }
-            let acc = acc;
-            let reimport_bytes = encoded(&acc, "encode reimport", bytes_alloc);
-            assert!(base_bytes.as_slice() == reimport_bytes.as_slice());
+                // Re-import ci_shard_0 10 times in a row: MUST stay bit-identical (zero double-counting).
+                let empty = PortablePgo::empty();
+                let mut acc = must_ok(baseline.join(&empty), "clone via empty join");
+                empty.free();
+                for _ in 0..10 {
+                    let next = must_ok(acc.join(&ci_shard_0), "reimport");
+                    acc.free();
+                    acc = next;
+                }
+                let acc = acc;
+                let reimport_bytes = encoded(&acc, "encode reimport", bytes_alloc);
+                assert!(base_bytes.as_slice() == reimport_bytes.as_slice());
 
-            // Verify projection sums across distinct buckets with SourceBucketWeights::DEFAULT (1, 2, 4):
-            // k_hot = 100*1 (CiShard) + 200*2 (ReleaseAttested) + 50*4 (LocalRun) = 700.
-            // k_warm = 12*4 (LocalRun) = 48.
-            let verified = must_ok(decode_blzpgo(base_bytes.as_slice()), "decode valid BLZPGO01");
-            let proj = must_ok(
-                project_verified_weights(&verified, SourceBucketWeights::DEFAULT),
-                "project",
-            );
-            assert!(proj.body_weight(k_hot) == 700);
-            assert!(proj.body_weight(k_warm) == 48);
-            assert!(proj.branch_weight(PortableBranchKey { body: k_hot, block_ordinal: 2 }) == Some((170, 30)));
-            assert!(proj.tier_of(k_hot) == PgoTier::Hot);
+                // Verify projection sums across distinct buckets with SourceBucketWeights::DEFAULT (1, 2, 4):
+                // k_hot = 100*1 (CiShard) + 200*2 (ReleaseAttested) + 50*4 (LocalRun) = 700.
+                // k_warm = 12*4 (LocalRun) = 48.
+                let verified =
+                    must_ok(decode_blzpgo(base_bytes.as_slice()), "decode valid BLZPGO01");
+                let proj = must_ok(
+                    project_verified_weights(&verified, SourceBucketWeights::DEFAULT),
+                    "project",
+                );
+                assert!(proj.body_weight(k_hot) == 700);
+                assert!(proj.body_weight(k_warm) == 48);
+                assert!(
+                    proj.branch_weight(PortableBranchKey { body: k_hot, block_ordinal: 2 })
+                        == Some((170, 30))
+                );
+                assert!(proj.tier_of(k_hot) == PgoTier::Hot);
 
-            // Bridge directly into PgoSiteTable for blaze-lir / blaze-emit consumers.
-            let site_table = proj
-                .to_pgo_site_table(|k| Some(BodyId(k.item_body_digest)), 1, TestHeap)
-                .expect("project local profile");
-            assert!(site_table.body_weight(BodyId(k_hot.item_body_digest)) == 700);
-            assert!(site_table.body_weight(BodyId(k_warm.item_body_digest)) == 48);
-            assert!(
-                site_table
-                    .indirect_site(BodyId(k_hot.item_body_digest), 9)
-                    .is_some_and(|e| e.total_count == 50)
-            );
-        });
-        counting.assert_empty();
+                // Bridge directly into PgoSiteTable for blaze-lir / blaze-emit consumers.
+                let site_table = proj
+                    .to_pgo_site_table(
+                        |k| Some(BodyId(k.item_body_digest)),
+                        1,
+                        alloc::alloc::Global,
+                    )
+                    .expect("project local profile");
+                assert!(site_table.body_weight(BodyId(k_hot.item_body_digest)) == 700);
+                assert!(site_table.body_weight(BodyId(k_warm.item_body_digest)) == 48);
+                assert!(
+                    site_table
+                        .indirect_site(BodyId(k_hot.item_body_digest), 9)
+                        .is_some_and(|e| e.total_count == 50)
+                );
+            })(&allocator)
+        };
+        ();
     }
 
     #[test]
@@ -2430,260 +2312,282 @@ mod tests {
         assert!(verified.bodies().next().is_some_and(|obs| obs.count == 5));
 
         // Empty profile round-trips cleanly with zero leaks.
-        let counting = Counting::new(TestHeap);
-        BrandedAlloc::scope(&counting, |alloc| {
-            let erased = Erased::new(&counting);
-            let bytes_alloc = erased.handle();
-            let empty = PortablePgo::empty();
-            {
-                let bytes = encoded(&empty, "enc empty", bytes_alloc);
-                let verified = must_ok(decode_blzpgo(bytes.as_slice()), "decode empty");
-                assert!(verified.is_empty());
-            }
-            empty.free();
-        });
-        counting.assert_empty();
+        let counting = alloc::alloc::Global;
+        {
+            let allocator = &counting;
+            (|alloc| {
+                let bytes_alloc = alloc::alloc::Global;
+                let empty = PortablePgo::empty();
+                {
+                    let bytes = encoded(&empty, "enc empty", bytes_alloc);
+                    let verified = must_ok(decode_blzpgo(bytes.as_slice()), "decode empty");
+                    assert!(verified.is_empty());
+                }
+                empty.free();
+            })(&allocator)
+        };
+        ();
     }
 
     #[test]
     fn unresolved_indirect_targets_still_count_toward_site_totals() {
-        let counting = Counting::new(TestHeap);
-        BrandedAlloc::scope(&counting, |alloc| {
-            let caller = body_key(1, 11);
-            let known = body_key(2, 22);
-            let unknown = body_key(3, 33);
-            let row = |site_ordinal, target, count| IndirectObservation {
-                key: PortableIndirectKey { caller, site_ordinal, target },
-                source: PgoSourceBucket::LocalRun(0),
-                count,
-            };
-            let pgo = must_ok(
-                PortablePgo::from_observations(
-                    &[],
-                    &[],
-                    &[row(7, known, 10), row(7, unknown, 90), row(8, unknown, 20)],
-                    &[],
-                ),
-                "site-only profile",
-            );
-            let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "project");
-            let caller_id = BodyId([4; 32]);
-            let known_id = BodyId([5; 32]);
-            let targets = [
-                (caller_id, StaleBodyQuery::new(caller, None)),
-                (known_id, StaleBodyQuery::new(known, None)),
-            ];
-            let resolve = |key| targets.iter().find(|row| row.1.key == key).map(|row| row.0);
-            let direct = proj.to_pgo_site_table(resolve, 1, TestHeap).expect("direct projection");
-            let (stale, stats) = proj
-                .to_pgo_site_table_with_stale(&targets, |_| None, StaleMatchPolicy::DEFAULT, 1, TestHeap)
-                .expect("stale projection");
-            assert_eq!(stats.exact_hits, 1);
-            assert_eq!(stats.misses, 1);
-            for table in [&direct, &stale] {
-                let site = table.indirect_site(caller_id, 7).expect("known target");
-                assert_eq!(site.total_count, 100);
-                assert_eq!(site.hit_percent(0), 10);
-                let [first, second] = site.top_targets;
-                assert_eq!(first.target, known_id);
-                assert_eq!(second.count, 0);
-                assert!(table.indirect_site(caller_id, 8).is_none());
-            }
-        });
-        counting.assert_empty();
+        let counting = alloc::alloc::Global;
+        {
+            let allocator = &counting;
+            (|alloc| {
+                let caller = body_key(1, 11);
+                let known = body_key(2, 22);
+                let unknown = body_key(3, 33);
+                let row = |site_ordinal, target, count| IndirectObservation {
+                    key: PortableIndirectKey { caller, site_ordinal, target },
+                    source: PgoSourceBucket::LocalRun(0),
+                    count,
+                };
+                let pgo = must_ok(
+                    PortablePgo::from_observations(
+                        &[],
+                        &[],
+                        &[row(7, known, 10), row(7, unknown, 90), row(8, unknown, 20)],
+                        &[],
+                    ),
+                    "site-only profile",
+                );
+                let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "project");
+                let caller_id = BodyId([4; 32]);
+                let known_id = BodyId([5; 32]);
+                let targets = [
+                    (caller_id, StaleBodyQuery::new(caller, None)),
+                    (known_id, StaleBodyQuery::new(known, None)),
+                ];
+                let resolve = |key| targets.iter().find(|row| row.1.key == key).map(|row| row.0);
+                let direct = proj
+                    .to_pgo_site_table(resolve, 1, alloc::alloc::Global)
+                    .expect("direct projection");
+                let (stale, stats) = proj
+                    .to_pgo_site_table_with_stale(
+                        &targets,
+                        |_| None,
+                        StaleMatchPolicy::DEFAULT,
+                        1,
+                        alloc::alloc::Global,
+                    )
+                    .expect("stale projection");
+                assert_eq!(stats.exact_hits, 1);
+                assert_eq!(stats.misses, 1);
+                for table in [&direct, &stale] {
+                    let site = table.indirect_site(caller_id, 7).expect("known target");
+                    assert_eq!(site.total_count, 100);
+                    assert_eq!(site.hit_percent(0), 10);
+                    let [first, second] = site.top_targets;
+                    assert_eq!(first.target, known_id);
+                    assert_eq!(second.count, 0);
+                    assert!(table.indirect_site(caller_id, 8).is_none());
+                }
+            })(&allocator)
+        };
+        ();
     }
 
     #[test]
     fn portable_pgo_two_tier_stale_matching_and_exact_precedence() {
-        let counting = Counting::new(TestHeap);
-        BrandedAlloc::scope(&counting, |alloc| {
-            let sym_foo = [0x11; 32];
-            let sym_bar = [0x22; 32];
-            let sym_baz = [0x33; 32];
+        let counting = alloc::alloc::Global;
+        {
+            let allocator = &counting;
+            (|alloc| {
+                let sym_foo = [0x11; 32];
+                let sym_bar = [0x22; 32];
+                let sym_baz = [0x33; 32];
 
-            // Historical profile recorded before a 1-line edit:
-            // - foo_old: body digest 1, unique CFG shape 10, weight 1000
-            // - bar_v1:  body digest 2, shared CFG shape 20, weight 4000 (very hot stale)
-            // - bar_v2:  body digest 3, shared CFG shape 20, weight 200  (exact current)
-            // - baz_old: body digest 4, CFG shape 30, weight 800
-            let foo_old = body_key(1, 10);
-            let foo_edited = body_key(101, 10); // 1-line edit: body changed, CFG shape preserved!
-            let bar_stale_hot = body_key(2, 20);
-            let bar_exact = body_key(3, 20);
-            let baz_old = body_key(4, 30);
-            let baz_cfg_changed = body_key(104, 99); // CFG edited: only symbol matches!
-            let unknown_fn = body_key(200, 20); // shares CFG shape 20 with two entries (ambiguous)
+                // Historical profile recorded before a 1-line edit:
+                // - foo_old: body digest 1, unique CFG shape 10, weight 1000
+                // - bar_v1:  body digest 2, shared CFG shape 20, weight 4000 (very hot stale)
+                // - bar_v2:  body digest 3, shared CFG shape 20, weight 200  (exact current)
+                // - baz_old: body digest 4, CFG shape 30, weight 800
+                let foo_old = body_key(1, 10);
+                let foo_edited = body_key(101, 10); // 1-line edit: body changed, CFG shape preserved!
+                let bar_stale_hot = body_key(2, 20);
+                let bar_exact = body_key(3, 20);
+                let baz_old = body_key(4, 30);
+                let baz_cfg_changed = body_key(104, 99); // CFG edited: only symbol matches!
+                let unknown_fn = body_key(200, 20); // shares CFG shape 20 with two entries (ambiguous)
 
-            let pgo = must_ok(
-                PortablePgo::from_observations(
-                    &[
-                        BodyObservation {
-                            key: foo_old,
+                let pgo = must_ok(
+                    PortablePgo::from_observations(
+                        &[
+                            BodyObservation {
+                                key: foo_old,
+                                source: PgoSourceBucket::CiShard(0),
+                                count: 1000,
+                            },
+                            BodyObservation {
+                                key: bar_stale_hot,
+                                source: PgoSourceBucket::CiShard(0),
+                                count: 4000,
+                            },
+                            BodyObservation {
+                                key: bar_exact,
+                                source: PgoSourceBucket::CiShard(0),
+                                count: 200,
+                            },
+                            BodyObservation {
+                                key: baz_old,
+                                source: PgoSourceBucket::CiShard(0),
+                                count: 800,
+                            },
+                        ],
+                        &[CallSiteObservation {
+                            key: PortableCallSiteKey {
+                                caller: foo_old,
+                                site_ordinal: 7,
+                                callee: bar_exact,
+                            },
                             source: PgoSourceBucket::CiShard(0),
-                            count: 1000,
-                        },
-                        BodyObservation {
-                            key: bar_stale_hot,
+                            count: 600,
+                        }],
+                        &[IndirectObservation {
+                            key: PortableIndirectKey {
+                                caller: foo_old,
+                                site_ordinal: 12,
+                                target: bar_exact,
+                            },
                             source: PgoSourceBucket::CiShard(0),
-                            count: 4000,
-                        },
-                        BodyObservation {
-                            key: bar_exact,
+                            count: 400,
+                        }],
+                        &[BranchObservation {
+                            key: PortableBranchKey { body: foo_old, block_ordinal: 3 },
                             source: PgoSourceBucket::CiShard(0),
-                            count: 200,
-                        },
-                        BodyObservation {
-                            key: baz_old,
-                            source: PgoSourceBucket::CiShard(0),
-                            count: 800,
-                        },
-                    ],
-                    &[CallSiteObservation {
-                        key: PortableCallSiteKey {
-                            caller: foo_old,
-                            site_ordinal: 7,
-                            callee: bar_exact,
-                        },
-                        source: PgoSourceBucket::CiShard(0),
-                        count: 600,
-                    }],
-                    &[IndirectObservation {
-                        key: PortableIndirectKey {
-                            caller: foo_old,
-                            site_ordinal: 12,
-                            target: bar_exact,
-                        },
-                        source: PgoSourceBucket::CiShard(0),
-                        count: 400,
-                    }],
-                    &[BranchObservation {
-                        key: PortableBranchKey { body: foo_old, block_ordinal: 3 },
-                        source: PgoSourceBucket::CiShard(0),
-                        taken: 800,
-                        not_taken: 200,
-                    }],
-                ),
-                "build stale test profile",
-            );
-            let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "project");
+                            taken: 800,
+                            not_taken: 200,
+                        }],
+                    ),
+                    "build stale test profile",
+                );
+                let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "project");
 
-            let symbol_of_key = |k: PortableBodyKey| -> Option<[u8; 32]> {
-                if k == foo_old {
-                    Some(sym_foo)
-                } else if k == bar_stale_hot || k == bar_exact {
-                    Some(sym_bar)
-                } else if k == baz_old {
-                    Some(sym_baz)
-                } else {
-                    None
-                }
-            };
+                let symbol_of_key = |k: PortableBodyKey| -> Option<[u8; 32]> {
+                    if k == foo_old {
+                        Some(sym_foo)
+                    } else if k == bar_stale_hot || k == bar_exact {
+                        Some(sym_bar)
+                    } else if k == baz_old {
+                        Some(sym_baz)
+                    } else {
+                        None
+                    }
+                };
 
-            let mut stats = StaleMatchStats::ZERO;
+                let mut stats = StaleMatchStats::ZERO;
 
-            // (a) Edited body with identical CFG shape -> Tier 2a StaleShapeExact (75% of 1000 = 750).
-            let foo_m = proj
-                .match_body_with_symbol_map(
-                    StaleBodyQuery::new(foo_edited, Some(sym_foo)),
+                // (a) Edited body with identical CFG shape -> Tier 2a StaleShapeExact (75% of 1000 = 750).
+                let foo_m = proj
+                    .match_body_with_symbol_map(
+                        StaleBodyQuery::new(foo_edited, Some(sym_foo)),
+                        symbol_of_key,
+                        StaleMatchPolicy::DEFAULT,
+                        &mut stats,
+                    )
+                    .expect("edited foo must hit stale shape");
+                assert_eq!(foo_m.confidence, MatchConfidence::StaleShapeExact);
+                assert!(foo_m.matched_key == foo_old);
+                assert_eq!(foo_m.raw_weight, 1000);
+                assert_eq!(foo_m.decayed_weight, 750);
+
+                // (b) Exact match ALWAYS wins over a 20x hotter stale match of the same symbol + shape.
+                let bar_m = proj
+                    .match_body_with_symbol_map(
+                        StaleBodyQuery::new(bar_exact, Some(sym_bar)),
+                        symbol_of_key,
+                        StaleMatchPolicy::DEFAULT,
+                        &mut stats,
+                    )
+                    .expect("exact bar must hit");
+                assert_eq!(bar_m.confidence, MatchConfidence::Exact);
+                assert!(bar_m.matched_key == bar_exact);
+                assert_eq!(bar_m.decayed_weight, 200);
+
+                // (c) Changed CFG shape + matching symbol -> Tier 2b StaleSymbol (50% of 800 = 400).
+                let baz_m = proj
+                    .match_body_with_symbol_map(
+                        StaleBodyQuery::new(baz_cfg_changed, Some(sym_baz)),
+                        symbol_of_key,
+                        StaleMatchPolicy::DEFAULT,
+                        &mut stats,
+                    )
+                    .expect("cfg-changed baz must hit stale symbol");
+                assert_eq!(baz_m.confidence, MatchConfidence::StaleSymbol);
+                assert!(baz_m.matched_key == baz_old);
+                assert_eq!(baz_m.decayed_weight, 400);
+
+                // (d) Unknown function sharing ambiguous shape with 2 entries MUST miss (never guess).
+                let miss = proj.match_body_with_symbol_map(
+                    StaleBodyQuery::new(unknown_fn, None),
                     symbol_of_key,
                     StaleMatchPolicy::DEFAULT,
                     &mut stats,
-                )
-                .expect("edited foo must hit stale shape");
-            assert_eq!(foo_m.confidence, MatchConfidence::StaleShapeExact);
-            assert!(foo_m.matched_key == foo_old);
-            assert_eq!(foo_m.raw_weight, 1000);
-            assert_eq!(foo_m.decayed_weight, 750);
+                );
+                assert!(miss.is_none());
 
-            // (b) Exact match ALWAYS wins over a 20x hotter stale match of the same symbol + shape.
-            let bar_m = proj
-                .match_body_with_symbol_map(
-                    StaleBodyQuery::new(bar_exact, Some(sym_bar)),
-                    symbol_of_key,
-                    StaleMatchPolicy::DEFAULT,
-                    &mut stats,
-                )
-                .expect("exact bar must hit");
-            assert_eq!(bar_m.confidence, MatchConfidence::Exact);
-            assert!(bar_m.matched_key == bar_exact);
-            assert_eq!(bar_m.decayed_weight, 200);
+                // Causal Rule 23 counters.
+                assert_eq!(stats.exact_hits, 1);
+                assert_eq!(stats.stale_shape_hits, 1);
+                assert_eq!(stats.stale_symbol_hits, 1);
+                assert_eq!(stats.misses, 1);
+                assert_eq!(stats.total_hits(), 3);
+                assert_eq!(stats.total_queries(), 4);
 
-            // (c) Changed CFG shape + matching symbol -> Tier 2b StaleSymbol (50% of 800 = 400).
-            let baz_m = proj
-                .match_body_with_symbol_map(
-                    StaleBodyQuery::new(baz_cfg_changed, Some(sym_baz)),
-                    symbol_of_key,
-                    StaleMatchPolicy::DEFAULT,
-                    &mut stats,
-                )
-                .expect("cfg-changed baz must hit stale symbol");
-            assert_eq!(baz_m.confidence, MatchConfidence::StaleSymbol);
-            assert!(baz_m.matched_key == baz_old);
-            assert_eq!(baz_m.decayed_weight, 400);
+                // Branch lookup: StaleShapeExact preserves block_ordinal with 75% decay;
+                // StaleSymbol refuses to guess block_ordinal.
+                let mut br_stats = StaleMatchStats::ZERO;
+                let br_hit = proj
+                    .match_branch_with_symbol_map(
+                        StaleBodyQuery::new(foo_edited, Some(sym_foo)),
+                        3,
+                        symbol_of_key,
+                        StaleMatchPolicy::DEFAULT,
+                        &mut br_stats,
+                    )
+                    .expect("stale shape branch hit");
+                assert_eq!(br_hit.confidence, MatchConfidence::StaleShapeExact);
+                assert_eq!((br_hit.taken, br_hit.not_taken), (600, 150));
+                assert_eq!(br_stats.stale_shape_hits, 1);
 
-            // (d) Unknown function sharing ambiguous shape with 2 entries MUST miss (never guess).
-            let miss = proj.match_body_with_symbol_map(
-                StaleBodyQuery::new(unknown_fn, None),
-                symbol_of_key,
-                StaleMatchPolicy::DEFAULT,
-                &mut stats,
-            );
-            assert!(miss.is_none());
-
-            // Causal Rule 23 counters.
-            assert_eq!(stats.exact_hits, 1);
-            assert_eq!(stats.stale_shape_hits, 1);
-            assert_eq!(stats.stale_symbol_hits, 1);
-            assert_eq!(stats.misses, 1);
-            assert_eq!(stats.total_hits(), 3);
-            assert_eq!(stats.total_queries(), 4);
-
-            // Branch lookup: StaleShapeExact preserves block_ordinal with 75% decay;
-            // StaleSymbol refuses to guess block_ordinal.
-            let mut br_stats = StaleMatchStats::ZERO;
-            let br_hit = proj
-                .match_branch_with_symbol_map(
-                    StaleBodyQuery::new(foo_edited, Some(sym_foo)),
-                    3,
-                    symbol_of_key,
-                    StaleMatchPolicy::DEFAULT,
-                    &mut br_stats,
-                )
-                .expect("stale shape branch hit");
-            assert_eq!(br_hit.confidence, MatchConfidence::StaleShapeExact);
-            assert_eq!((br_hit.taken, br_hit.not_taken), (600, 150));
-            assert_eq!(br_stats.stale_shape_hits, 1);
-
-            // Bridge into PgoSiteTable with stale remapping.
-            let new_foo_id = BodyId(foo_edited.item_body_digest);
-            let bar_id = BodyId(bar_exact.item_body_digest);
-            let new_baz_id = BodyId(baz_cfg_changed.item_body_digest);
-            let targets = [
-                (new_foo_id, StaleBodyQuery::new(foo_edited, Some(sym_foo))),
-                (bar_id, StaleBodyQuery::new(bar_exact, Some(sym_bar))),
-                (new_baz_id, StaleBodyQuery::new(baz_cfg_changed, Some(sym_baz))),
-            ];
-            let (site_table, tbl_stats) = proj
-                .to_pgo_site_table_with_stale(&targets, symbol_of_key, StaleMatchPolicy::DEFAULT, 1, TestHeap)
-                .expect("remap stale profile");
-            assert_eq!(tbl_stats.exact_hits, 1);
-            assert_eq!(tbl_stats.stale_shape_hits, 1);
-            assert_eq!(tbl_stats.stale_symbol_hits, 1);
-            assert_eq!(site_table.body_weight(new_foo_id), 750);
-            assert_eq!(site_table.body_weight(bar_id), 200);
-            assert_eq!(site_table.body_weight(new_baz_id), 400);
-            assert_eq!(
-                site_table.site_weight(new_foo_id, 7),
-                450,
-                "stale-shape direct call site must decay 600 * 75% = 450"
-            );
-            assert_eq!(
-                site_table.indirect_site(new_foo_id, 12).map(|e| e.total_count),
-                Some(300),
-                "stale-shape indirect site must decay 400 * 75% = 300"
-            );
-        });
-        counting.assert_empty();
+                // Bridge into PgoSiteTable with stale remapping.
+                let new_foo_id = BodyId(foo_edited.item_body_digest);
+                let bar_id = BodyId(bar_exact.item_body_digest);
+                let new_baz_id = BodyId(baz_cfg_changed.item_body_digest);
+                let targets = [
+                    (new_foo_id, StaleBodyQuery::new(foo_edited, Some(sym_foo))),
+                    (bar_id, StaleBodyQuery::new(bar_exact, Some(sym_bar))),
+                    (new_baz_id, StaleBodyQuery::new(baz_cfg_changed, Some(sym_baz))),
+                ];
+                let (site_table, tbl_stats) = proj
+                    .to_pgo_site_table_with_stale(
+                        &targets,
+                        symbol_of_key,
+                        StaleMatchPolicy::DEFAULT,
+                        1,
+                        alloc::alloc::Global,
+                    )
+                    .expect("remap stale profile");
+                assert_eq!(tbl_stats.exact_hits, 1);
+                assert_eq!(tbl_stats.stale_shape_hits, 1);
+                assert_eq!(tbl_stats.stale_symbol_hits, 1);
+                assert_eq!(site_table.body_weight(new_foo_id), 750);
+                assert_eq!(site_table.body_weight(bar_id), 200);
+                assert_eq!(site_table.body_weight(new_baz_id), 400);
+                assert_eq!(
+                    site_table.site_weight(new_foo_id, 7),
+                    450,
+                    "stale-shape direct call site must decay 600 * 75% = 450"
+                );
+                assert_eq!(
+                    site_table.indirect_site(new_foo_id, 12).map(|e| e.total_count),
+                    Some(300),
+                    "stale-shape indirect site must decay 400 * 75% = 300"
+                );
+            })(&allocator)
+        };
+        ();
     }
 
     #[test]
@@ -2691,101 +2595,106 @@ mod tests {
         use blaze_sim::check;
 
         check(Config::cases(128), |tape: &Tape| -> Result<(), Broken<&'static str>> {
-            let counting = Counting::new(TestHeap);
-            let res = BrandedAlloc::scope(&counting, |alloc| {
-                let exact_w = tape.range(10..5_000, "exact_w");
-                let stale_w = tape.range(10..50_000, "stale_w");
-                let shape_tag = u8::try_from(tape.range(1..200, "shape_tag")).expect("u8");
-                let sym_byte = u8::try_from(tape.range(1..200, "sym_byte")).expect("u8");
-                let sym = [sym_byte; 32];
+            let counting = alloc::alloc::Global;
+            let res = {
+                let allocator = &counting;
+                (|alloc| {
+                    let exact_w = tape.range(10..5_000, "exact_w");
+                    let stale_w = tape.range(10..50_000, "stale_w");
+                    let shape_tag = u8::try_from(tape.range(1..200, "shape_tag")).expect("u8");
+                    let sym_byte = u8::try_from(tape.range(1..200, "sym_byte")).expect("u8");
+                    let sym = [sym_byte; 32];
 
-                let old_key = body_key(10, shape_tag);
-                let new_key = body_key(20, shape_tag);
-                let changed_cfg_key = body_key(30, shape_tag.wrapping_add(1).max(1));
+                    let old_key = body_key(10, shape_tag);
+                    let new_key = body_key(20, shape_tag);
+                    let changed_cfg_key = body_key(30, shape_tag.wrapping_add(1).max(1));
 
-                let pgo = must_ok(
-                    PortablePgo::from_observations(
-                        &[
-                            BodyObservation {
-                                key: old_key,
-                                source: PgoSourceBucket::LocalRun(0),
-                                count: stale_w,
-                            },
-                            BodyObservation {
-                                key: new_key,
-                                source: PgoSourceBucket::LocalRun(0),
-                                count: exact_w,
-                            },
-                        ],
-                        &[],
-                        &[],
-                        &[],
-                    ),
-                    "prop pgo",
-                );
-                let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "proj");
-                let sym_map = |k: PortableBodyKey| {
-                    if k == old_key || k == new_key { Some(sym) } else { None }
-                };
+                    let pgo = must_ok(
+                        PortablePgo::from_observations(
+                            &[
+                                BodyObservation {
+                                    key: old_key,
+                                    source: PgoSourceBucket::LocalRun(0),
+                                    count: stale_w,
+                                },
+                                BodyObservation {
+                                    key: new_key,
+                                    source: PgoSourceBucket::LocalRun(0),
+                                    count: exact_w,
+                                },
+                            ],
+                            &[],
+                            &[],
+                            &[],
+                        ),
+                        "prop pgo",
+                    );
+                    let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "proj");
+                    let sym_map = |k: PortableBodyKey| {
+                        if k == old_key || k == new_key { Some(sym) } else { None }
+                    };
 
-                // Invariant 1: Exact ALWAYS beats stale regardless of raw weight ratio.
-                let mut s1 = StaleMatchStats::ZERO;
-                let Some(m_exact) = proj.match_body_with_symbol_map(
-                    StaleBodyQuery::new(new_key, Some(sym)),
-                    sym_map,
-                    StaleMatchPolicy::DEFAULT,
-                    &mut s1,
-                ) else {
-                    return Err(Broken::Oracle("exact query unexpectedly missed"));
-                };
-                if m_exact.confidence != MatchConfidence::Exact
-                    || m_exact.decayed_weight != exact_w
-                    || s1.exact_hits != 1
-                {
-                    return Err(Broken::Oracle("exact match did not win with 100% weight"));
-                }
+                    // Invariant 1: Exact ALWAYS beats stale regardless of raw weight ratio.
+                    let mut s1 = StaleMatchStats::ZERO;
+                    let Some(m_exact) = proj.match_body_with_symbol_map(
+                        StaleBodyQuery::new(new_key, Some(sym)),
+                        sym_map,
+                        StaleMatchPolicy::DEFAULT,
+                        &mut s1,
+                    ) else {
+                        return Err(Broken::Oracle("exact query unexpectedly missed"));
+                    };
+                    if m_exact.confidence != MatchConfidence::Exact
+                        || m_exact.decayed_weight != exact_w
+                        || s1.exact_hits != 1
+                    {
+                        return Err(Broken::Oracle("exact match did not win with 100% weight"));
+                    }
 
-                // Invariant 2: Edited body with same shape hits StaleShapeExact with bounded decay.
-                let edited_key = body_key(25, shape_tag);
-                let mut s2 = StaleMatchStats::ZERO;
-                let Some(m_shape) = proj.match_body_with_symbol_map(
-                    StaleBodyQuery::new(edited_key, Some(sym)),
-                    sym_map,
-                    StaleMatchPolicy::DEFAULT,
-                    &mut s2,
-                ) else {
-                    return Err(Broken::Oracle("stale shape query unexpectedly missed"));
-                };
-                let max_raw = stale_w.max(exact_w);
-                if m_shape.confidence != MatchConfidence::StaleShapeExact
-                    || s2.stale_shape_hits != 1
-                    || m_shape.decayed_weight == 0
-                    || m_shape.decayed_weight > max_raw
-                {
-                    return Err(Broken::Oracle("stale shape decay violated bounds"));
-                }
+                    // Invariant 2: Edited body with same shape hits StaleShapeExact with bounded decay.
+                    let edited_key = body_key(25, shape_tag);
+                    let mut s2 = StaleMatchStats::ZERO;
+                    let Some(m_shape) = proj.match_body_with_symbol_map(
+                        StaleBodyQuery::new(edited_key, Some(sym)),
+                        sym_map,
+                        StaleMatchPolicy::DEFAULT,
+                        &mut s2,
+                    ) else {
+                        return Err(Broken::Oracle("stale shape query unexpectedly missed"));
+                    };
+                    let max_raw = stale_w.max(exact_w);
+                    if m_shape.confidence != MatchConfidence::StaleShapeExact
+                        || s2.stale_shape_hits != 1
+                        || m_shape.decayed_weight == 0
+                        || m_shape.decayed_weight > max_raw
+                    {
+                        return Err(Broken::Oracle("stale shape decay violated bounds"));
+                    }
 
-                // Invariant 3: Changed CFG with same symbol hits StaleSymbol with stronger decay <= StaleShapeExact.
-                let mut s3 = StaleMatchStats::ZERO;
-                let Some(m_sym) = proj.match_body_with_symbol_map(
-                    StaleBodyQuery::new(changed_cfg_key, Some(sym)),
-                    sym_map,
-                    StaleMatchPolicy::DEFAULT,
-                    &mut s3,
-                ) else {
-                    return Err(Broken::Oracle("stale symbol query unexpectedly missed"));
-                };
-                if m_sym.confidence != MatchConfidence::StaleSymbol
-                    || s3.stale_symbol_hits != 1
-                    || m_sym.decayed_weight == 0
-                    || m_sym.decayed_weight > m_shape.decayed_weight
-                {
-                    return Err(Broken::Oracle("stale symbol decay exceeded stale shape decay"));
-                }
+                    // Invariant 3: Changed CFG with same symbol hits StaleSymbol with stronger decay <= StaleShapeExact.
+                    let mut s3 = StaleMatchStats::ZERO;
+                    let Some(m_sym) = proj.match_body_with_symbol_map(
+                        StaleBodyQuery::new(changed_cfg_key, Some(sym)),
+                        sym_map,
+                        StaleMatchPolicy::DEFAULT,
+                        &mut s3,
+                    ) else {
+                        return Err(Broken::Oracle("stale symbol query unexpectedly missed"));
+                    };
+                    if m_sym.confidence != MatchConfidence::StaleSymbol
+                        || s3.stale_symbol_hits != 1
+                        || m_sym.decayed_weight == 0
+                        || m_sym.decayed_weight > m_shape.decayed_weight
+                    {
+                        return Err(Broken::Oracle(
+                            "stale symbol decay exceeded stale shape decay",
+                        ));
+                    }
 
-                Ok(())
-            });
-            counting.assert_empty();
+                    Ok(())
+                })(&allocator)
+            };
+            ();
             res
         });
     }

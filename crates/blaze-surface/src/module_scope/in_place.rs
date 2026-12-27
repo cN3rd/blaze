@@ -10,8 +10,10 @@
 use blaze_format::field;
 use blaze_id::{ContentId, ItemKey};
 
-use super::{ErrorTag, GlobEdge, GlobRow, ModuleScopeRoot, RefusedWhy, ScopeView, TextualDef, def_of, vis_of};
-use crate::column::{text_of, wide};
+use super::{
+    ErrorTag, GlobEdge, GlobRow, ModuleScopeRoot, RefusedWhy, ScopeView, TextualDef, def_of, vis_of,
+};
+use crate::column::text_of;
 
 /// A scope's glob edges as a lookup through globs walks them: the working form's slice
 /// ([`Globs::of`]) or a record's rows read in place ([`ScopeView::edges`]). Each edge is made
@@ -119,35 +121,46 @@ impl<'a> ScopeView<'a> {
 
     /// The glob edges as a lookup walks them, read in place.
     pub fn edges(&self) -> Globs<'a> {
-        Globs(Of::Rows(field!(self.root, ModuleScopeRoot, globs).items().as_slice(), field!(self.root, ModuleScopeRoot, vis_keys).items().as_slice()))
+        Globs(Of::Rows(
+            field!(self.root, ModuleScopeRoot, globs).items().as_slice(),
+            field!(self.root, ModuleScopeRoot, vis_keys).items().as_slice(),
+        ))
     }
 
     /// The first refused macro call of the scope (in the order the errors are written) and why:
     /// the rows' tags are read, nothing else of an error is decoded.
     pub fn refused(&self) -> Option<(ItemKey, RefusedWhy)> {
-        field!(self.root, ModuleScopeRoot, errors).items().as_slice().iter().find_map(|row| match row.tag {
-            ErrorTag::RefusedScript => Some((ItemKey(row.site_key), RefusedWhy::BuildScriptOutputs)),
-            ErrorTag::RefusedEnv => Some((ItemKey(row.site_key), RefusedWhy::UnknownEnv)),
-            ErrorTag::RefusedExpansion => Some((ItemKey(row.site_key), RefusedWhy::Expansion)),
-            ErrorTag::Import
-            | ErrorTag::Macro
-            | ErrorTag::ExternCrate
-            | ErrorTag::RestrictedNotAncestor
-            | ErrorTag::Duplicate
-            | ErrorTag::WiderReexport
-            | ErrorTag::Ambiguous
-            | ErrorTag::Inconsistent
-            | ErrorTag::RecursionLimit => None,
+        field!(self.root, ModuleScopeRoot, errors).items().as_slice().iter().find_map(|row| {
+            match row.tag {
+                ErrorTag::RefusedScript => {
+                    Some((ItemKey(row.site_key), RefusedWhy::BuildScriptOutputs))
+                }
+                ErrorTag::RefusedEnv => Some((ItemKey(row.site_key), RefusedWhy::UnknownEnv)),
+                ErrorTag::RefusedExpansion => Some((ItemKey(row.site_key), RefusedWhy::Expansion)),
+                ErrorTag::Import
+                | ErrorTag::Macro
+                | ErrorTag::ExternCrate
+                | ErrorTag::RestrictedNotAncestor
+                | ErrorTag::Duplicate
+                | ErrorTag::WiderReexport
+                | ErrorTag::Ambiguous
+                | ErrorTag::Inconsistent
+                | ErrorTag::RecursionLimit => None,
+            }
         })
     }
 
     /// The latest `macro_rules!` named `name` visible at the end of the module's textual
     /// scope (`child: None`) or at the `mod` line of `child` (none: nothing of the module is).
-    pub fn textual_before(&self, child: Option<ItemKey>, name: &str) -> Option<TextualDef<&'a str>> {
+    pub fn textual_before(
+        &self,
+        child: Option<ItemKey>,
+        name: &str,
+    ) -> Option<TextualDef<&'a str>> {
         let textual = field!(self.root, ModuleScopeRoot, textual).items().as_slice();
         let end = match child {
             None => textual.len(),
-            Some(c) => self.mark(c).map_or(0, wide),
+            Some(c) => self.mark(c).map_or(0, |len| len as usize),
         };
         let strings = self.strings;
         let row = textual.iter().take(end).rev().find(|row| text_of(strings, row.name) == name)?;

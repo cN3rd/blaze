@@ -25,18 +25,16 @@ use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
 use super::{
-    scratch_filled, scratch_vec,
-    decode::IntMode::Narrow,
-    SimplifyError,
+    SimplifyError, at_u16, at_u32,
     dce::{
         EmitVal, Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each,
-        map_data_val, push_bin_emit,
-        push_bin, push_iconst, push_inst,
+        map_data_val, push_bin, push_bin_emit, push_iconst, push_inst,
     },
-    at_u16, at_u32, set_at, to_idx, to_u32,
+    decode::IntMode::Narrow,
+    scratch_filled, scratch_vec, set_at, to_idx, to_u32,
 };
 use crate::{
-    GuardedVec, Block, BlockKind, Flags, Func, IntCond, Op, Ty, View,
+    Block, BlockKind, Flags, Func, GuardedVec, IntCond, Op, Ty, View,
     builder::{Builder, Full, MemAttrs, Param, Variadic},
     cfg::CfgAnalysis,
     func::{Conv, Ext, FnAttrs, IntrinsicId, IntrinsicRec, ParamKind, ParamRec, SigRec},
@@ -88,13 +86,13 @@ struct StridedLoad {
 }
 
 /// Prefetch plan attached to a single counted loop body.
-struct LoopPrefetchPlan<'a> {
+struct LoopPrefetchPlan {
     iv: u32,
     bound: u32,
     lookahead_delta: u64,
-    strided: GuardedVec<'a, StridedLoad>,
+    strided: GuardedVec<StridedLoad>,
     /// Original loads of loop-carried successor pointers, in body order.
-    links: GuardedVec<'a, usize>,
+    links: GuardedVec<usize>,
 }
 
 /// Checks whether `val` is `iv`, `iv << k`, or `iv * c` (for `c >= 1`).
@@ -151,15 +149,17 @@ fn emit_addr_with_off<A: Allocator>(
     base: EmitVal,
     off_val: u32,
     load_off: i32,
-    fixups: &mut crate::GuardedVec<'_, ValFixup>,
+    fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
-    let ptr = push_bin_emit(func, Op::PtrAdd, Flags::NONE, Ty::PTR, base, EmitVal::New(off_val), fixups);
+    let ptr =
+        push_bin_emit(func, Op::PtrAdd, Flags::NONE, Ty::PTR, base, EmitVal::New(off_val), fixups);
     emit_field_addr(func, ptr, load_off)
 }
 
 fn emit_field_addr<A: Allocator>(func: &mut Func<A>, ptr: u32, load_off: i32) -> u32 {
     if load_off != 0 {
-        let extra = push_iconst(func, Ty::I64, u64::from_ne_bytes(i64::from(load_off).to_ne_bytes()));
+        let extra =
+            push_iconst(func, Ty::I64, u64::from_ne_bytes(i64::from(load_off).to_ne_bytes()));
         push_bin(func, Op::PtrAdd, Flags::NONE, Ty::PTR, ptr, extra)
     } else {
         ptr
@@ -180,7 +180,10 @@ pub(super) fn ensure_prefetch_intrinsic<A: Allocator>(func: &mut Func<A>) -> Int
         kind: ParamKind::Value.to_byte(),
     };
     let compatible = |sig: &SigRec| {
-        sig.conv == c_conv && sig.bits == 0 && sig.params == 1 && sig.rets == 0
+        sig.conv == c_conv
+            && sig.bits == 0
+            && sig.params == 1
+            && sig.rets == 0
             && func.sig_params.get(to_idx(sig.first)) == Some(&pointer)
     };
     for (row, rec) in func.intrinsics.iter().enumerate() {
@@ -220,11 +223,7 @@ pub(super) fn ensure_prefetch_intrinsic<A: Allocator>(func: &mut Func<A>) -> Int
     let name_first = to_u32(func.names.len());
     func.names.extend_from_slice(want);
     let id = to_u32(func.intrinsics.len());
-    func.intrinsics.push(IntrinsicRec {
-        name_first,
-        name_len: to_u32(want.len()),
-        sig: sig_row,
-    });
+    func.intrinsics.push(IntrinsicRec { name_first, name_len: to_u32(want.len()), sig: sig_row });
     IntrinsicId(id)
 }
 
@@ -237,12 +236,16 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
     lookahead: u64,
     alloc: A,
 ) -> Result<PrefetchOutput<A>, SimplifyError> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
+    let wave_allocator = alloc;
+    let wave_alloc = alloc::alloc::Global;
     let blocks = view.blocks();
     let len = view.len();
-    if lookahead == 0 || len < 4 || view.head.ptr_bits != 64 || view.head.attrs & FnAttrs::COLD != 0 {
-        return Ok(PrefetchOutput { func: view.to_func_in(alloc), stats: PrefetchStats::default() });
+    if lookahead == 0 || len < 4 || view.head.ptr_bits != 64 || view.head.attrs & FnAttrs::COLD != 0
+    {
+        return Ok(PrefetchOutput {
+            func: view.to_func_in(alloc),
+            stats: PrefetchStats::default(),
+        });
     }
 
     let mut inst_block = scratch_filled(len, 0u32, wave_alloc);
@@ -339,9 +342,13 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
         let b_target = at_u32(view.extra, bjat);
         let (latch, latch_jump) = if b_target == hdr {
             (body, bterm)
-        } else if at_u32(&pred_counts, to_idx(b_target)) == 1 && view.params(Block(b_target)).is_empty() {
+        } else if at_u32(&pred_counts, to_idx(b_target)) == 1
+            && view.params(Block(b_target)).is_empty()
+        {
             let lterm = view.terminator(Block(b_target));
-            if view.op(lterm) == Op::Jump && at_u32(view.extra, to_idx(at_u32(view.data, lterm))) == hdr {
+            if view.op(lterm) == Op::Jump
+                && at_u32(view.extra, to_idx(at_u32(view.data, lterm))) == hdr
+            {
                 (b_target, lterm)
             } else {
                 continue;
@@ -379,8 +386,10 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
         // Skip loops that already carry a software prefetch intrinsic (idempotent).
         let already_prefetched = (brange.start..bterm).any(|inst| {
             view.op(inst) == Op::TargetIntrinsic
-                && view.intrinsic_name(IntrinsicId(at_u32(view.extra, to_idx(at_u32(view.data, inst)))))
-                    == PREFETCH_READ_L1_INTRINSIC.as_bytes()
+                && view.intrinsic_name(IntrinsicId(at_u32(
+                    view.extra,
+                    to_idx(at_u32(view.data, inst)),
+                ))) == PREFETCH_READ_L1_INTRINSIC.as_bytes()
         });
         if already_prefetched {
             continue;
@@ -398,12 +407,14 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
         };
 
         for inst in brange.start..bterm {
-            if view.op(inst) != Op::Load || Flags(at_u8(view.flags, inst)).contains(Flags::VOLATILE) {
+            if view.op(inst) != Op::Load || Flags(at_u8(view.flags, inst)).contains(Flags::VOLATILE)
+            {
                 continue;
             }
             let lat = to_idx(at_u32(view.data, inst));
             let ptr_v = to_idx(at_u32(view.extra, lat));
-            let load_off = i32::from_ne_bytes(at_u32(view.extra, lat.saturating_add(1)).to_ne_bytes());
+            let load_off =
+                i32::from_ne_bytes(at_u32(view.extra, lat.saturating_add(1)).to_ne_bytes());
             // p = phi(..., next), next = load.ptr(p + field). Requiring the same parameter
             // slot on the backedge excludes unrelated pointer-valued fields.
             if links.len() < MAX_PREFETCHES_PER_LOOP
@@ -411,7 +422,9 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
                 && Ty(at_u16(view.tys, inst)) == Ty::PTR
                 && at_u32(view.extra, ljat + 2 + (ptr_v - hparams.start)) == to_u32(inst)
             {
-                { links.push(inst) };
+                {
+                    links.push(inst)
+                };
             }
             if view.op(ptr_v) != Op::PtrAdd {
                 continue;
@@ -426,7 +439,9 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
             if let Some(scale) = decompose_iv_scale(&view, off_v, iv) {
                 let stream = StridedLoad { base, scale, load_off };
                 if seen.insert(stream) {
-                    { strided.push(stream) };
+                    {
+                        strided.push(stream)
+                    };
                     if strided.len() == MAX_PREFETCHES_PER_LOOP {
                         break;
                     }
@@ -439,17 +454,22 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
         }
 
         set_at(&mut planned_body, body_i, plans.len());
-        {  plans.push(LoopPrefetchPlan {
-            iv,
-            bound,
-            lookahead_delta: lookahead.saturating_mul(step),
-            strided,
-            links,
-        }) };
+        {
+            plans.push(LoopPrefetchPlan {
+                iv,
+                bound,
+                lookahead_delta: lookahead.saturating_mul(step),
+                strided,
+                links,
+            })
+        };
     }
 
     if plans.is_empty() {
-        return Ok(PrefetchOutput { func: view.to_func_in(alloc), stats: PrefetchStats::default() });
+        return Ok(PrefetchOutput {
+            func: view.to_func_in(alloc),
+            stats: PrefetchStats::default(),
+        });
     }
 
     // Rebuild instruction columns, inserting clamped lookahead prefetches at each planned body head.
@@ -467,7 +487,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
     func.block_kinds.clear();
 
     let mut val_map = scratch_filled(len, NONE, wave_alloc);
-    let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
+    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, wave_alloc);
     let mut stats = PrefetchStats::default();
 
     for b in 0..blocks {
@@ -497,18 +517,31 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
                 &mut fixups,
             );
             let remaining = push_bin_emit(
-                &mut func, Op::Sub, Flags::NONE, Ty::I64, EmitVal::New(last_idx), iv_new, &mut fixups,
+                &mut func,
+                Op::Sub,
+                Flags::NONE,
+                Ty::I64,
+                EmitVal::New(last_idx),
+                iv_new,
+                &mut fixups,
             );
             let delta = push_bin(&mut func, Op::Umin, Flags::NONE, Ty::I64, k_la, remaining);
             let i_pf = push_bin_emit(
-                &mut func, Op::Add, Flags::NONE, Ty::I64, iv_new, EmitVal::New(delta), &mut fixups,
+                &mut func,
+                Op::Add,
+                Flags::NONE,
+                Ty::I64,
+                iv_new,
+                EmitVal::New(delta),
+                &mut fixups,
             );
 
             for s in plan.strided.iter() {
                 // An earlier trap or diverging call can prevent the original
                 // PtrAdd. The speculative hint must not demand defined bits.
                 let data = map_data_val(func.ops.len(), &val_map, s.base, &mut fixups);
-                let s_base = EmitVal::New(push_inst(&mut func, Op::Freeze, Flags::NONE, Ty::PTR, data, 0));
+                let s_base =
+                    EmitVal::New(push_inst(&mut func, Op::Freeze, Flags::NONE, Ty::PTR, data, 0));
                 let s_off = emit_scaled_offset(&mut func, i_pf, s.scale);
                 let s_ptr = emit_addr_with_off(&mut func, s_base, s_off, s.load_off, &mut fixups);
                 push_prefetch(&mut func, prefetch_id, s_ptr);
@@ -516,17 +549,21 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
             }
         }
 
-        let mut links = plan.into_iter().flat_map(|p| p.links.iter())
+        let mut links = plan
+            .into_iter()
+            .flat_map(|p| p.links.iter())
             .take(MAX_PREFETCHES_PER_LOOP - inserted_here);
         let mut next_link = links.next().copied();
         for inst in range {
-            let mapped = copy_remapped_with_fixups(&view, inst, &val_map, None, &mut func, &mut fixups);
+            let mapped =
+                copy_remapped_with_fixups(&view, inst, &val_map, None, &mut func, &mut fixups);
             set_at(&mut val_map, inst, mapped);
             if next_link == Some(inst) {
                 // Only issue a non-faulting hint. The final successor may be null, so the
                 // offset must not carry INBOUNDS and the successor must not be dereferenced.
                 let lat = to_idx(at_u32(view.data, inst));
-                let off = i32::from_ne_bytes(at_u32(view.extra, lat.saturating_add(1)).to_ne_bytes());
+                let off =
+                    i32::from_ne_bytes(at_u32(view.extra, lat.saturating_add(1)).to_ne_bytes());
                 let addr = emit_field_addr(&mut func, mapped, off);
                 push_prefetch(&mut func, prefetch_id, addr);
                 inserted_here += 1;
@@ -555,9 +592,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
 /// - `bits = (m * 0x0002_0408_1020_4081) >> 56` (exact 8-bit mask in 1 multiply + 1 shift)
 ///
 /// Runs identically in both `eval::run_calls_in` and native AArch64/x86-64 opt codegen.
-pub fn build_swisstable_probe_16b<A: Allocator + Copy>(
-    alloc: A,
-) -> Result<Func<A>, SimplifyError> {
+pub fn build_swisstable_probe_16b<A: Allocator + Copy>(alloc: A) -> Result<Func<A>, SimplifyError> {
     let mut b = Builder::<A, Full>::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -688,12 +723,13 @@ pub fn build_fast_utoa_u64<A: Allocator + Copy>(alloc: A) -> Result<Func<A>, Sim
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
+    use alloc::alloc::Global;
 
     use super::{
-        BlockKind, Builder, Conv, Flags, FnAttrs, Full, Func, IntCond, IntrinsicId, MemAttrs, Narrow,
-        Op, PREFETCH_READ_L1_INTRINSIC, Param, PrefetchStats, Ty, Variadic, View, build_fast_utoa_u64,
-        build_swisstable_probe_16b, insert_software_prefetch, to_idx, to_u32, verify,
+        BlockKind, Builder, Conv, Flags, FnAttrs, Full, Func, IntCond, IntrinsicId, MemAttrs,
+        Narrow, Op, PREFETCH_READ_L1_INTRINSIC, Param, PrefetchStats, Ty, Variadic, View,
+        build_fast_utoa_u64, build_swisstable_probe_16b, insert_software_prefetch, to_idx, to_u32,
+        verify,
     };
     use crate::simplify::sound_tests::{must_ok, must_ok_msg, must_some};
     use crate::{
@@ -706,7 +742,7 @@ mod tests {
     const FUEL: u64 = 100_000;
 
     struct SingleCallee<'a> {
-        func: &'a Func<TestHeap>,
+        func: &'a Func<alloc::alloc::Global>,
     }
 
     impl Bodies for SingleCallee<'_> {
@@ -722,7 +758,7 @@ mod tests {
     fn gather_prefetch_hints_only_the_index_stream_without_speculative_loads() {
         // `fn gather_sum(table: *const u64, data: *const u64, n: u64) -> u64`
         //   for i in 0..n { acc += data[table[i]]; }
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -762,7 +798,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(insert_software_prefetch(func.view(), 4, TestHeap));
+        let out = must_ok(insert_software_prefetch(func.view(), 4, alloc::alloc::Global));
         must_ok_msg(verify(out.func.view()), "prefetched gather loop must verify");
         assert_eq!(out.stats.loops_prefetched, 1);
         assert_eq!(out.stats.prefetches_inserted, 1);
@@ -780,9 +816,10 @@ mod tests {
 
         // Clamp the distance before the addition, even if i + lookahead would wrap.
         for distance in [4, u64::MAX] {
-            let result = must_ok(insert_software_prefetch(func.view(), distance, TestHeap));
+            let result =
+                must_ok(insert_software_prefetch(func.view(), distance, alloc::alloc::Global));
             let v = result.func.view();
-            must_ok(verify::verify_in(v, TestHeap));
+            must_ok(verify::verify_in(v, alloc::alloc::Global));
             let clamp = must_some(v.block(body).find(|&k| v.op(k) == Op::Umin));
             let mut operands = v.operands(clamp);
             assert_eq!(Narrow.const_u64(&v, to_idx(operands.value().0)), Some(distance));
@@ -794,15 +831,18 @@ mod tests {
         }
 
         // Idempotence: a second pass must not insert duplicate prefetches.
-        let again = must_ok(insert_software_prefetch(out.func.view(), 4, TestHeap));
+        let again = must_ok(insert_software_prefetch(out.func.view(), 4, alloc::alloc::Global));
         assert_eq!(again.stats.loops_prefetched, 0);
         assert_eq!(again.stats.prefetches_inserted, 0);
     }
 
-    fn pointer_walk(inverted: bool, hint: Flags, flags: Flags) -> Func<TestHeap> {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn pointer_walk(inverted: bool, hint: Flags, flags: Flags) -> Func<alloc::alloc::Global> {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(
-            Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::PTR)],
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::I64)],
+            &[Param::of(Ty::PTR)],
         );
         b.set_signature(sig);
         let [entry, hdr, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -835,9 +875,9 @@ mod tests {
     fn prefetches_successor_field_without_speculative_load() {
         for (inverted, hot) in [(false, Flags::EXPECT_TRUE), (true, Flags::EXPECT_FALSE)] {
             let f = pointer_walk(inverted, hot, Flags::NONE);
-            let out = must_ok(insert_software_prefetch(f.view(), 8, TestHeap));
+            let out = must_ok(insert_software_prefetch(f.view(), 8, alloc::alloc::Global));
             let v = out.func.view();
-            must_ok(verify::verify_in(v, TestHeap));
+            must_ok(verify::verify_in(v, alloc::alloc::Global));
             assert_eq!(out.stats.prefetches_inserted, 1);
             assert_eq!((0..v.len()).filter(|&k| v.op(k) == Op::Load).count(), 1);
             let link = must_some((0..v.len()).find(|&k| v.op(k) == Op::Load));
@@ -856,9 +896,9 @@ mod tests {
 
     #[test]
     fn cold_or_volatile_walk_has_no_prefetch_overhead() {
-        let unchanged = |f: &Func<TestHeap>| {
-            let out = must_ok(insert_software_prefetch(f.view(), 8, TestHeap));
-            must_ok(verify::verify_in(out.func.view(), TestHeap));
+        let unchanged = |f: &Func<alloc::alloc::Global>| {
+            let out = must_ok(insert_software_prefetch(f.view(), 8, alloc::alloc::Global));
+            must_ok(verify::verify_in(out.func.view(), alloc::alloc::Global));
             assert_eq!(out.stats, PrefetchStats::default());
             assert!(out.func.intrinsics.is_empty());
             assert_eq!(out.func.ops.len(), f.ops.len());
@@ -876,8 +916,8 @@ mod tests {
         unchanged(&f);
     }
 
-    fn eval_swisstable_probe(probe: &Func<TestHeap>, ctrl: [u8; 16], h2: u8) -> u64 {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn eval_swisstable_probe(probe: &Func<alloc::alloc::Global>, ctrl: [u8; 16], h2: u8) -> u64 {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let caller_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[Param::of(Ty::I64)]);
         let probe_sig = b.sig(
             Conv::C,
@@ -909,7 +949,7 @@ mod tests {
                 &[Val::Int(u128::from(h2))],
                 FUEL,
                 &bodies,
-                TestHeap,
+                alloc::alloc::Global,
             ),
             "evaluator runs swisstable_probe_16b",
         );
@@ -924,7 +964,7 @@ mod tests {
 
     #[test]
     fn swisstable_probe_16b_matches_exact_bitmask() {
-        let probe = must_ok(build_swisstable_probe_16b(TestHeap));
+        let probe = must_ok(build_swisstable_probe_16b(alloc::alloc::Global));
         must_ok_msg(verify(probe.view()), "swisstable_probe_16b must verify");
 
         let ref_mask = |ctrl: [u8; 16], h2: u8| -> u64 {
@@ -944,16 +984,16 @@ mod tests {
             // Adjacent `h2` and `h2 ^ 1` (catches naive SWAR cross-byte borrow bugs!).
             (
                 [
-                    0x42, 0x43, 0x42, 0x41, 0x80, 0xFE, 0x00, 0x42,
-                    0x43, 0x42, 0x43, 0xFF, 0x7F, 0x42, 0x43, 0x42,
+                    0x42, 0x43, 0x42, 0x41, 0x80, 0xFE, 0x00, 0x42, 0x43, 0x42, 0x43, 0xFF, 0x7F,
+                    0x42, 0x43, 0x42,
                 ],
                 0x42,
             ),
             // Boundary lanes: 0, 7, 8, 15.
             (
                 [
-                    0x19, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x19,
-                    0x19, 0x80, 0x81, 0xFE, 0xFF, 0x18, 0x1A, 0x19,
+                    0x19, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x19, 0x19, 0x80, 0x81, 0xFE, 0xFF,
+                    0x18, 0x1A, 0x19,
                 ],
                 0x19,
             ),
@@ -963,8 +1003,8 @@ mod tests {
             // Alternating pattern.
             (
                 [
-                    0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5,
-                    0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5,
+                    0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A,
+                    0xA5, 0x5A, 0xA5,
                 ],
                 0xA5,
             ),
@@ -984,8 +1024,8 @@ mod tests {
         }
     }
 
-    fn eval_fast_utoa(utoa: &Func<TestHeap>, val: u64, expected: &[u8]) {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+    fn eval_fast_utoa(utoa: &Func<alloc::alloc::Global>, val: u64, expected: &[u8]) {
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let caller_sig = b.sig(
             Conv::C,
             Variadic::No,
@@ -1026,7 +1066,7 @@ mod tests {
                 &[Val::Int(u128::from(val))],
                 FUEL,
                 &bodies,
-                TestHeap,
+                alloc::alloc::Global,
             ),
             "evaluator runs fast_utoa_u64",
         );
@@ -1046,7 +1086,7 @@ mod tests {
 
     #[test]
     fn fast_utoa_u64_formats_zero_small_and_u64_max() {
-        let utoa = must_ok(build_fast_utoa_u64(TestHeap));
+        let utoa = must_ok(build_fast_utoa_u64(alloc::alloc::Global));
         must_ok_msg(verify(utoa.view()), "fast_utoa_u64 must verify");
 
         eval_fast_utoa(&utoa, 0, b"0");

@@ -18,13 +18,14 @@
 
 use core::fmt;
 
+use alloc::string::String;
+use alloc::vec::Vec;
 use blaze_id::ContentId;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use blaze_own::Alloc;
-use alloc::vec::Vec;
 use blaze_unit_graph::record::{self, NotItsCfg, Source};
 use blaze_unit_graph::{
-    Ask, ExternalRecords, LeftOut, Open, OutsidePatch, Package, Pass, Records, Resolution, Resolver, Scratch, SourceError, StoreSources, TargetDesc, Text, UnitError,
+    Ask, ExternalRecords, LeftOut, Open, OutsidePatch, Package, Pass, Records, Resolution,
+    Resolver, SourceError, StoreSources, TargetDesc, UnitError,
 };
 
 /// The most passes of the resolution: each pass asks for the packages one level deeper, so the
@@ -32,27 +33,37 @@ use blaze_unit_graph::{
 pub const MOST_PASSES: u32 = 256;
 
 /// What the task is handed.
-pub struct UnitGraphInputs<'i, 'a> {
+pub struct UnitGraphInputs<'i> {
     pub lock: &'i [u8],
     /// The digest of what the workspace's layout read (its manifests and listings, in order).
     pub workspace_read: ContentId,
     /// Each member's lock id and facts.
-    pub members: &'i [(LockId, Package<'a>)],
+    pub members: &'i [(LockId, Package)],
     /// Each non-member checkout path package's lock id and facts (from `[patch.*]` or path
     /// dependencies outside `workspace.members`).
-    pub path_packages: &'i [(LockId, Package<'a>)],
+    pub path_packages: &'i [(LockId, Package)],
     /// Root `[patch.*]` entries whose `path` left the layout's anchor: refused with
     /// `UnitError::PathOutsideAnchor` if reached while unanswered.
-    pub outside_patches: &'i [OutsidePatch<'a>],
+    pub outside_patches: &'i [OutsidePatch],
     pub resolver: Resolver,
-    pub target: &'i TargetDesc<'a>,
-    pub host: &'i TargetDesc<'a>,
-    pub ask: &'i Ask<'a>,
+    pub target: &'i TargetDesc,
+    pub host: &'i TargetDesc,
+    pub ask: &'i Ask,
 }
 
 /// The task's source: the digest of its inputs, computed before any work (rule 65).
-pub fn source(inputs: &UnitGraphInputs<'_, '_>) -> ContentId {
-    let UnitGraphInputs { lock, workspace_read, members, path_packages, outside_patches, resolver, target, host, ask } = inputs;
+pub fn source(inputs: &UnitGraphInputs<'_>) -> ContentId {
+    let UnitGraphInputs {
+        lock,
+        workspace_read,
+        members,
+        path_packages,
+        outside_patches,
+        resolver,
+        target,
+        host,
+        ask,
+    } = inputs;
     let mut s = Source::new();
     s.lock(lock);
     s.workspace(&workspace_read.0);
@@ -67,12 +78,14 @@ pub fn source(inputs: &UnitGraphInputs<'_, '_>) -> ContentId {
 
 /// Why the task failed: each names the thing.
 #[derive(Debug)]
-pub enum UnitGraphTaskError<'a> {
-    InvalidLockId { id: LockId },
+pub enum UnitGraphTaskError {
+    InvalidLockId {
+        id: LockId,
+    },
     SessionClosed,
     /// The lock's plan (blaze-fetch's) refused it.
-    Source(SourceError<'a>),
-    Resolve(UnitError<'a>),
+    Source(SourceError),
+    Resolve(UnitError),
     Cfg(NotItsCfg),
     Passes,
     TooManyNotFetched,
@@ -80,21 +93,38 @@ pub enum UnitGraphTaskError<'a> {
     /// the lock's, an archive that does not unpack, no manifest): no graph is made from the
     /// rest (blaze-unit-graph's `Pass::Partial`; states.md 35). Each `name version`, sorted
     /// by lock id, with the findings that say why, in the order asked.
-    Missing { packages: Scratch<'a, Text<'a>>, findings: Scratch<'a, SourceError<'a>> },
+    Missing {
+        packages: Vec<String>,
+        findings: Vec<SourceError>,
+    },
 }
 
-impl fmt::Display for UnitGraphTaskError<'_> {
+impl fmt::Display for UnitGraphTaskError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            UnitGraphTaskError::InvalidLockId { id } => write!(f, "package {} is absent, mismatched or bound twice in the supplied lock", id.0),
-            UnitGraphTaskError::SessionClosed => write!(f, "only a unit graph session waiting for sources can be resumed"),
+            UnitGraphTaskError::InvalidLockId { id } => write!(
+                f,
+                "package {} is absent, mismatched or bound twice in the supplied lock",
+                id.0
+            ),
+            UnitGraphTaskError::SessionClosed => {
+                write!(f, "only a unit graph session waiting for sources can be resumed")
+            }
             UnitGraphTaskError::Source(e) => write!(f, "{e}"),
             UnitGraphTaskError::Resolve(e) => write!(f, "{e}"),
             UnitGraphTaskError::Cfg(e) => write!(f, "{e}"),
-            UnitGraphTaskError::Passes => write!(f, "the unit graph did not settle in {MOST_PASSES} passes"),
-            UnitGraphTaskError::TooManyNotFetched => write!(f, "the count of unfetched packages exceeded u32::MAX"),
+            UnitGraphTaskError::Passes => {
+                write!(f, "the unit graph did not settle in {MOST_PASSES} passes")
+            }
+            UnitGraphTaskError::TooManyNotFetched => {
+                write!(f, "the count of unfetched packages exceeded u32::MAX")
+            }
             UnitGraphTaskError::Missing { packages, findings } => {
-                write!(f, "the unit graph reached {} package(s) whose sources could not be read, so no graph is made (rule 3):", packages.len())?;
+                write!(
+                    f,
+                    "the unit graph reached {} package(s) whose sources could not be read, so no graph is made (rule 3):",
+                    packages.len()
+                )?;
                 for (i, package) in packages.iter().enumerate() {
                     write!(f, "{} {package}", if i == 0 { "" } else { "," })?;
                 }
@@ -111,42 +141,40 @@ impl fmt::Display for UnitGraphTaskError<'_> {
 /// finding a dependency whose sources could not be read (not fetched, refused, no manifest),
 /// in the order asked: a package the graph never reached (a graph that reaches one is
 /// [`UnitGraphTaskError::Missing`]); the task maps each finding to a finding record naming it.
-pub struct UnitGraphMade<'a> {
-    pub record: Scratch<'a, u8>,
-    pub findings: Scratch<'a, SourceError<'a>>,
+pub struct UnitGraphMade {
+    pub record: Vec<u8>,
+    pub findings: Vec<SourceError>,
     /// The roots' targets left out by `required-features` (also in the record): the task
     /// says each as a note, never quietly (rule 3).
-    pub left_out: Scratch<'a, LeftOut<'a>>,
+    pub left_out: Vec<LeftOut>,
 }
 
-/// As [`UnitGraphMade`], with the encoded graph record allocated in a separate allocator `'r`
-/// (e.g. the global heap so it can be handed without copying) while transient findings and
-/// left-out entries live in the session's scratch allocator `'a`.
-pub struct UnitGraphMadeIn<'a, 'r> {
-    pub record: Scratch<'r, u8>,
-    pub findings: Scratch<'a, SourceError<'a>>,
-    pub left_out: Scratch<'a, LeftOut<'a>>,
+/// As [`UnitGraphMade`], with the encoded graph record handed to the caller without copying.
+pub struct UnitGraphMadeIn {
+    pub record: Vec<u8>,
+    pub findings: Vec<SourceError>,
+    pub left_out: Vec<LeftOut>,
 }
 
 /// What one entry of the task answered (drive.md). The task holds
 /// nothing between entries: each replays the resolution from the roots over the records it was
 /// handed, so the reach is fetched level by level (tempo: 9 deep).
-pub enum Entry<'a> {
+pub enum Entry {
     /// The graph, whole: every package it reached was read from its record.
-    Made(UnitGraphMade<'a>),
+    Made(UnitGraphMade),
     /// The `Fetch` subjects (record keys) of the packages this level reached whose records it
     /// was not handed, sorted, each once: the task is entered again once they settle.
-    Need(Scratch<'a, ContentId>),
+    Need(Vec<ContentId>),
     /// `count` packages it reached had a `Fetch` that failed this command (`Task::failed`).
     /// No record is kept: an incomplete graph must never stand by its key, so the next command
     /// asks again.
     NotFetched { count: u32 },
 }
 
-/// As [`Entry`], with [`UnitGraphMadeIn`] holding the encoded record in `'r`.
-pub enum SessionEntry<'a, 'r> {
-    Made(UnitGraphMadeIn<'a, 'r>),
-    Need(Scratch<'a, ContentId>),
+/// As [`Entry`], with [`UnitGraphMadeIn`] holding the encoded record.
+pub enum SessionEntry {
+    Made(UnitGraphMadeIn),
+    Need(Vec<ContentId>),
     NotFetched { count: u32 },
 }
 
@@ -165,32 +193,30 @@ pub struct Unheld<'s> {
 /// Keeps the lock's fetch plan, opened source pack views, laid-out git workspaces, and parsed
 /// dependency manifests across `Entry::Need` waves so each crate manifest and git commit
 /// workspace is parsed once rather than once per dependency level.
-pub struct UnitGraphSession<'l, 'b, 'a> {
-    lock: &'l Lock<'a>,
-    target: &'l TargetDesc<'a>,
-    host: &'l TargetDesc<'a>,
-    sources: StoreSources<'l, 'b, 'a, ExternalRecords>,
-    res: Resolution<'l, 'a>,
+pub struct UnitGraphSession<'l, 'b> {
+    lock: &'l Lock,
+    target: &'l TargetDesc,
+    host: &'l TargetDesc,
+    sources: StoreSources<'l, 'b, ExternalRecords>,
+    res: Resolution<'l>,
     /// Empty on the first step, then packages requested via `SessionEntry::Need`.
     /// Taking the wave closes the session until a new wave is ready, including on unwind.
     /// Preserving them across cold fetch handoffs lets re-entry load newly fetched packages
     /// without burning an extra resolution pass.
-    /// The guard releases IDs in the session allocator even if the caller abandons a wave.
-    pending: Option<Scratch<'a, LockId>>,
-    findings: Scratch<'a, SourceError<'a>>,
+    /// The pending wave owns its IDs even if the caller abandons it.
+    pending: Option<Vec<LockId>>,
+    findings: Vec<SourceError>,
     not_fetched: u32,
     passes: u32,
-    alloc: Alloc<'a>,
 }
 
-impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
+impl<'l, 'b> UnitGraphSession<'l, 'b> {
     /// Initializes a discovery session over `lock` and `inputs` once.
     pub fn new(
-        inputs: &UnitGraphInputs<'l, 'a>,
-        lock: &'l Lock<'a>,
+        inputs: &UnitGraphInputs<'l>,
+        lock: &'l Lock,
         open: Open<'b>,
-        alloc: Alloc<'a>,
-    ) -> Result<UnitGraphSession<'l, 'b, 'a>, UnitGraphTaskError<'a>> {
+    ) -> Result<UnitGraphSession<'l, 'b>, UnitGraphTaskError> {
         for &id in inputs.ask.roots.iter() {
             if id.index() >= lock.packages.len() {
                 return Err(UnitGraphTaskError::InvalidLockId { id });
@@ -200,8 +226,13 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         // member's facts while retaining its member flag, or bypass a pinned fetch.
         let bindings = inputs.members.iter().chain(inputs.path_packages.iter());
         for (id, package) in bindings.clone() {
-            let locked = lock.packages.get(id.index()).ok_or(UnitGraphTaskError::InvalidLockId { id: *id })?;
-            if !matches!(locked.source, LockSource::Path) || package.name.as_str() != locked.name.as_str() {
+            let locked = lock
+                .packages
+                .get(id.index())
+                .ok_or(UnitGraphTaskError::InvalidLockId { id: *id })?;
+            if !matches!(locked.source, LockSource::Path)
+                || package.name.as_str() != locked.name.as_str()
+            {
                 return Err(UnitGraphTaskError::InvalidLockId { id: *id });
             }
         }
@@ -209,13 +240,18 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         let mut ids = Vec::new();
         ids.extend(bindings.map(|(id, _)| *id));
         ids.sort_unstable();
-        let duplicate = ids.iter().zip(ids.iter().skip(1)).find_map(|(left, right)| (left == right).then_some(*left));
+        let duplicate = ids
+            .iter()
+            .zip(ids.iter().skip(1))
+            .find_map(|(left, right)| (left == right).then_some(*left));
         drop(ids);
         if let Some(id) = duplicate {
             return Err(UnitGraphTaskError::InvalidLockId { id });
         }
-        let sources = StoreSources::new(lock, ExternalRecords, open, alloc).map_err(UnitGraphTaskError::Source)?;
-        let mut res = Resolution::new(lock, inputs.target, inputs.host, inputs.ask, inputs.resolver, alloc);
+        let sources =
+            StoreSources::new(lock, ExternalRecords, open).map_err(UnitGraphTaskError::Source)?;
+        let mut res =
+            Resolution::new(lock, inputs.target, inputs.host, inputs.ask, inputs.resolver);
         for (is_member, (id, package)) in inputs
             .members
             .iter()
@@ -238,11 +274,10 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
             host: inputs.host,
             sources,
             res,
-            pending: Some({ Scratch::from_iter([], alloc) }),
-            findings: { Scratch::from_iter([], alloc) },
+            pending: Some({ Vec::new() }),
+            findings: { Vec::new() },
             not_fetched: 0,
             passes: 0,
-            alloc,
         })
     }
 
@@ -254,24 +289,27 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         &mut self,
         records: &mut R,
         unheld: Unheld<'_>,
-    ) -> Result<Entry<'a>, UnitGraphTaskError<'a>> {
-        match self.step_encoded(records, unheld, self.alloc)? {
-            SessionEntry::Made(made) => Ok(Entry::Made(UnitGraphMade { record: made.record, findings: made.findings, left_out: made.left_out })),
+    ) -> Result<Entry, UnitGraphTaskError> {
+        match self.step_encoded(records, unheld)? {
+            SessionEntry::Made(made) => Ok(Entry::Made(UnitGraphMade {
+                record: made.record,
+                findings: made.findings,
+                left_out: made.left_out,
+            })),
             SessionEntry::Need(needs) => Ok(Entry::Need(needs)),
             SessionEntry::NotFetched { count } => Ok(Entry::NotFetched { count }),
         }
     }
 
-    fn finish_missing(&mut self, missing: &[LockId]) -> UnitGraphTaskError<'a> {
-        let alloc = self.alloc;
-        let mut packages = { Scratch::from_iter([], alloc) };
+    fn finish_missing(&mut self, missing: &[LockId]) -> UnitGraphTaskError {
+        let mut packages = { Vec::new() };
         for &id in missing {
             let Some(locked) = self.lock.packages.get(id.index()) else {
                 return UnitGraphTaskError::InvalidLockId { id };
             };
-            packages.push(blaze_own::text::format(alloc, format_args!("{} {}", locked.name, locked.version)));
+            packages.push(alloc::format!("{} {}", locked.name, locked.version));
         }
-        let findings = core::mem::replace(&mut self.findings, { Scratch::from_iter([], alloc) });
+        let findings = core::mem::replace(&mut self.findings, { Vec::new() });
         UnitGraphTaskError::Missing { packages, findings }
     }
 
@@ -283,21 +321,27 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         needs: &[LockId],
         records: &mut R,
         unheld: Unheld<'_>,
-    ) -> Result<Scratch<'a, ContentId>, UnitGraphTaskError<'a>> {
-        let alloc = self.alloc;
-        let mut asks = { Scratch::from_iter([], alloc) };
-        let mut still_pending = { Scratch::from_iter([], alloc) };
+    ) -> Result<Vec<ContentId>, UnitGraphTaskError> {
+        let mut asks = { Vec::new() };
+        let mut still_pending = { Vec::new() };
         for &id in needs {
             if id.index() >= self.lock.packages.len() {
                 return Err(UnitGraphTaskError::InvalidLockId { id });
             }
             let package = match self.sources.package_with(id, records) {
                 Ok(package) => Some(package),
-                Err(SourceError::NotFetched { key, .. }) if unheld.failed.binary_search(&ContentId(key)).is_ok() => {
-                    self.not_fetched = self.not_fetched.checked_add(1).ok_or(UnitGraphTaskError::TooManyNotFetched)?;
+                Err(SourceError::NotFetched { key, .. })
+                    if unheld.failed.binary_search(&ContentId(key)).is_ok() =>
+                {
+                    self.not_fetched = self
+                        .not_fetched
+                        .checked_add(1)
+                        .ok_or(UnitGraphTaskError::TooManyNotFetched)?;
                     None
                 }
-                Err(SourceError::NotFetched { key, .. }) if unheld.refused.binary_search(&ContentId(key)).is_err() => {
+                Err(SourceError::NotFetched { key, .. })
+                    if unheld.refused.binary_search(&ContentId(key)).is_err() =>
+                {
                     asks.push(ContentId(key));
                     still_pending.push(id);
                     continue;
@@ -318,16 +362,12 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         Ok(asks)
     }
 
-    /// As [`Self::step`], encoding the finished graph record directly into `record_alloc` (e.g.
-    /// the global heap so it can be handed without copying) while all transient resolution and
-    /// manifest-layout state stays in the session's scratch allocator.
-    pub fn step_encoded<'r, R: Records<'b>>(
+    /// As [`Self::step`], encoding the finished graph record for the caller.
+    pub fn step_encoded<R: Records<'b>>(
         &mut self,
         records: &mut R,
         unheld: Unheld<'_>,
-        record_alloc: Alloc<'r>,
-    ) -> Result<SessionEntry<'a, 'r>, UnitGraphTaskError<'a>> {
-        let alloc = self.alloc;
+    ) -> Result<SessionEntry, UnitGraphTaskError> {
         let pending = self.pending.take().ok_or(UnitGraphTaskError::SessionClosed)?;
         if !pending.is_empty() {
             let asks = self.feed_needs(pending.as_slice(), records, unheld)?;
@@ -345,9 +385,14 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
                     if self.not_fetched > 0 {
                         return Ok(SessionEntry::NotFetched { count: self.not_fetched });
                     }
-                    let record = record::encode(&graph, self.target, self.host, record_alloc).map_err(UnitGraphTaskError::Cfg)?;
-                    let findings = core::mem::replace(&mut self.findings, { Scratch::from_iter([], alloc) });
-                    return Ok(SessionEntry::Made(UnitGraphMadeIn { record, findings, left_out: graph.left_out }));
+                    let record = record::encode(&graph, self.target, self.host)
+                        .map_err(UnitGraphTaskError::Cfg)?;
+                    let findings = core::mem::replace(&mut self.findings, { Vec::new() });
+                    return Ok(SessionEntry::Made(UnitGraphMadeIn {
+                        record,
+                        findings,
+                        left_out: graph.left_out,
+                    }));
                 }
                 Pass::Partial(partial) => {
                     // A package not fetched this command is asked again by the next one.
@@ -377,38 +422,41 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
 /// Runs one entry of the task over `lock` (the lock `inputs.lock` is the text of). `records`
 /// holds the records of the `Fetch` jobs the task was handed; a package whose record it lacks
 /// is asked for unless its subject is in `unheld`.
-pub fn run<'b, 'a, R: Records<'b>>(
-    inputs: &UnitGraphInputs<'_, 'a>,
-    lock: &Lock<'a>,
+pub fn run<'b, R: Records<'b>>(
+    inputs: &UnitGraphInputs<'_>,
+    lock: &Lock,
     mut records: R,
     open: Open<'b>,
     unheld: Unheld<'_>,
-    alloc: Alloc<'a>,
-) -> Result<Entry<'a>, UnitGraphTaskError<'a>> {
-    let mut session = UnitGraphSession::new(inputs, lock, open, alloc)?;
+) -> Result<Entry, UnitGraphTaskError> {
+    let mut session = UnitGraphSession::new(inputs, lock, open)?;
     session.step(&mut records, unheld)
 }
 
 #[cfg(test)]
 mod session_tests {
     use super::{
-        Alloc, ContentId, Entry, ExternalRecords, LockId, OutsidePatch,
-        Records, Scratch, Text, Unheld, UnitGraphInputs, UnitGraphSession, UnitGraphTaskError,
-        run, source,
+        ContentId, Entry, ExternalRecords, LockId, OutsidePatch, Records, Unheld, UnitGraphInputs,
+        UnitGraphSession, UnitGraphTaskError, run, source,
     };
+    use alloc::string::String;
+    use alloc::vec::Vec;
     use blaze_fetch::SourceId;
-    use blaze_fetch::pack::{Builder, FOOTER, Fixed, HEADER, Kind as PackKind, Limits, Mode, PackView, ROW};
-    use blaze_manifest::layout::{Entry as LayoutEntry, Layout, Need as LayoutNeed, Pass as LayoutPass};
+    use blaze_fetch::pack::{
+        Builder, FOOTER, Fixed, HEADER, Kind as PackKind, Limits, Mode, PackView, ROW,
+    };
+    use blaze_manifest::layout::{
+        Entry as LayoutEntry, Layout, Need as LayoutNeed, Pass as LayoutPass,
+    };
     use blaze_manifest::lock::Lock;
-    use blaze_own::FixedVec;
     use blaze_unit_graph::{Ask, CfgAtom, Package, Resolver, TargetDesc};
 
-    fn make_pack<'a>(bytes: &'a mut [u8], sha256: [u8; 32], files: &[(&str, &[u8])], alloc: Alloc<'_>) -> &'a [u8] {
+    fn make_pack<'a>(bytes: &'a mut [u8], sha256: [u8; 32], files: &[(&str, &[u8])]) -> &'a [u8] {
         let total: usize = files.iter().map(|(_, b)| b.len()).sum();
         let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
         let sink = Fixed::new(bytes);
         let total = crate::ok(u64::try_from(total));
-        let mut b = crate::ok(Builder::with_sink(PackKind::Crate, sha256, limits, total, sink, alloc));
+        let mut b = crate::ok(Builder::with_sink(PackKind::Crate, sha256, limits, total, sink));
         for &(path, bytes) in files {
             crate::ok(b.file(path, Mode::File, bytes));
         }
@@ -416,15 +464,17 @@ mod session_tests {
         bytes.split_at(crate::ok(usize::try_from(written))).0
     }
 
-    fn member_from_toml<'a>(toml_text: &str, alloc: Alloc<'a>) -> Package<'a> {
-        let mut layout = crate::ok(Layout::new("", alloc));
+    fn member_from_toml(toml_text: &str) -> Package {
+        let mut layout = crate::ok(Layout::new(""));
         loop {
             match crate::ok(layout.pass()) {
-                LayoutPass::Done(units) => return Package::from_member(&units.members[0], alloc),
+                LayoutPass::Done(units) => return Package::from_member(&units.members[0]),
                 LayoutPass::Need(needs) => {
                     for need in needs.iter() {
                         match need {
-                            LayoutNeed::Manifest(path) if path == "Cargo.toml" => crate::ok(layout.manifest(path, Some(toml_text))),
+                            LayoutNeed::Manifest(path) if path == "Cargo.toml" => {
+                                crate::ok(layout.manifest(path, Some(toml_text)))
+                            }
                             LayoutNeed::Manifest(path) => crate::ok(layout.manifest(path, None)),
                             LayoutNeed::Listing(dir) if dir == "src" => {
                                 let entries = [LayoutEntry { name: "lib.rs", is_dir: false }];
@@ -447,18 +497,19 @@ mod session_tests {
 
     #[test]
     fn rule_21_keys_the_facts_handed_to_resolution() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let text = |s: &str| Text::from_str_in(s, alloc);
+        let text = |s: &str| String::from(s);
         let lock_bytes = b"version = 4\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n";
-        let lock = crate::ok(Lock::read(lock_bytes, alloc));
+        let lock = crate::ok(Lock::read(lock_bytes));
         let Some(id) = lock.named("app").next() else { panic!("missing app in fixture lock") };
-        let app = member_from_toml("[package]\nname = \"app\"\nversion = \"1.0.0\"\n[features]\nfast = []\n", alloc);
+        let app = member_from_toml(
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[features]\nfast = []\n",
+        );
         let members = [(id, app)];
-        let atom = CfgAtom::pair("target_os", "macos", alloc);
-        let target = TargetDesc::new("aarch64-apple-darwin", [atom.clone()], alloc);
+        let atom = CfgAtom::pair("target_os", "macos");
+        let target = TargetDesc::new("aarch64-apple-darwin", [atom.clone()]);
         let ask = Ask {
-            roots: { Scratch::from_iter([id], alloc) },
-            features: { Scratch::from_iter([], alloc) },
+            roots: { Vec::from_iter([id]) },
+            features: { Vec::new() },
             all_features: false,
             no_default_features: false,
             tests: false,
@@ -474,10 +525,16 @@ mod session_tests {
             host: &target,
             ask: &ask,
         };
-        let encode = |i: &UnitGraphInputs<'_, 'static>| {
-            match crate::ok(run(i, &lock, ExternalRecords, PackView::open_source_put, Unheld { failed: &[], refused: &[] }, alloc)) {
-                Entry::Made(made) => made.record,
-                Entry::Need(_) | Entry::NotFetched { .. } => panic!("checkout-only fixture must settle"),
+        let encode = |i: &UnitGraphInputs<'_>| match crate::ok(run(
+            i,
+            &lock,
+            ExternalRecords,
+            PackView::open_source_put,
+            Unheld { failed: &[], refused: &[] },
+        )) {
+            Entry::Made(made) => made.record,
+            Entry::Need(_) | Entry::NotFetched { .. } => {
+                panic!("checkout-only fixture must settle")
             }
         };
         let first = encode(&inputs);
@@ -489,33 +546,44 @@ mod session_tests {
             UnitGraphInputs { members: &mismatched, ..inputs },
         ] {
             assert!(matches!(
-                UnitGraphSession::new(&bad, &lock, PackView::open_source_put, alloc),
+                UnitGraphSession::new(&bad, &lock, PackView::open_source_put),
                 Err(UnitGraphTaskError::InvalidLockId { id: rejected }) if rejected == id
             ));
         }
         let invalid = [(LockId(1), members[0].1.clone())];
         assert!(matches!(
-            UnitGraphSession::new(&UnitGraphInputs { members: &invalid, ..inputs }, &lock, PackView::open_source_put, alloc),
+            UnitGraphSession::new(
+                &UnitGraphInputs { members: &invalid, ..inputs },
+                &lock,
+                PackView::open_source_put
+            ),
             Err(UnitGraphTaskError::InvalidLockId { id: LockId(1) })
         ));
         let mut expanded = members.clone();
         for name in ["one", "two", "three", "four", "five"] {
-            expanded[0].1.bins.push(blaze_unit_graph::Bin { name: text(name), root: text("src/main.rs"), required_features: { Scratch::from_iter([], alloc) } });
+            expanded[0].1.bins.push(blaze_unit_graph::Bin {
+                name: text(name),
+                root: text("src/main.rs"),
+                required_features: { Vec::new() },
+            });
         }
         let larger = UnitGraphInputs { members: &expanded, ..inputs };
         assert!(encode(&larger).len() > first.len());
-        assert_ne!(first.as_slice(), encode(&UnitGraphInputs { resolver: Resolver::V3, ..inputs }).as_slice());
-        let duplicate_cfg = TargetDesc::new(&target.triple, [atom.clone(), atom], alloc);
+        assert_ne!(
+            first.as_slice(),
+            encode(&UnitGraphInputs { resolver: Resolver::V3, ..inputs }).as_slice()
+        );
+        let duplicate_cfg = TargetDesc::new(&target.triple, [atom.clone(), atom]);
         let replay = UnitGraphInputs { target: &duplicate_cfg, host: &duplicate_cfg, ..inputs };
         assert_eq!(source(&inputs), source(&replay));
         assert_eq!(first.as_slice(), encode(&replay).as_slice());
 
         // Baseline and variants, four patches, five platforms in both roles, six requests.
-        let mut seen = FixedVec::<ContentId, { 11 + 4 + 5 * 2 + 6 }>::new();
-        let mut distinct = |i: &UnitGraphInputs<'_, '_>, field: &'static str| {
+        let mut seen = Vec::new();
+        let mut distinct = |i: &UnitGraphInputs<'_>, field: &'static str| {
             let key = source(i);
             assert!(!seen.as_slice().contains(&key), "source collision changing {field}");
-            assert!(seen.try_push(key).is_ok(), "missing fixture capacity for {field}");
+            seen.push(key);
         };
         distinct(&inputs, "baseline");
         distinct(&larger, "member targets");
@@ -524,28 +592,47 @@ mod session_tests {
         distinct(&UnitGraphInputs { resolver: Resolver::V1, ..inputs }, "resolver 1");
         distinct(&UnitGraphInputs { resolver: Resolver::V3, ..inputs }, "resolver 3");
         distinct(&UnitGraphInputs { members: &[], ..inputs }, "members");
-        distinct(&UnitGraphInputs { members: &[(LockId(1), members[0].1.clone())], ..inputs }, "member id");
-        distinct(&UnitGraphInputs { members: &[], path_packages: &members, ..inputs }, "path binding");
-        distinct(&UnitGraphInputs { members: &[], path_packages: &expanded, ..inputs }, "path targets");
-        distinct(&UnitGraphInputs { members: &[], path_packages: &[(LockId(1), members[0].1.clone())], ..inputs }, "path id");
-        for (src, package, path) in [("s", "a", "p"), ("t", "a", "p"), ("s", "b", "p"), ("s", "a", "q")] {
-            let patch = OutsidePatch { source: text(src), package: text(package), path: text(path) };
+        distinct(
+            &UnitGraphInputs { members: &[(LockId(1), members[0].1.clone())], ..inputs },
+            "member id",
+        );
+        distinct(
+            &UnitGraphInputs { members: &[], path_packages: &members, ..inputs },
+            "path binding",
+        );
+        distinct(
+            &UnitGraphInputs { members: &[], path_packages: &expanded, ..inputs },
+            "path targets",
+        );
+        distinct(
+            &UnitGraphInputs {
+                members: &[],
+                path_packages: &[(LockId(1), members[0].1.clone())],
+                ..inputs
+            },
+            "path id",
+        );
+        for (src, package, path) in
+            [("s", "a", "p"), ("t", "a", "p"), ("s", "b", "p"), ("s", "a", "q")]
+        {
+            let patch =
+                OutsidePatch { source: text(src), package: text(package), path: text(path) };
             distinct(&UnitGraphInputs { outside_patches: &[patch], ..inputs }, "outside patch");
         }
         for platform in [
             TargetDesc { triple: text("other"), ..target.clone() },
-            TargetDesc::new(&target.triple, [], alloc),
-            TargetDesc::new(&target.triple, [CfgAtom::flag("target_os", alloc)], alloc),
-            TargetDesc::new(&target.triple, [CfgAtom::pair("target_os", "linux", alloc)], alloc),
-            TargetDesc::new(&target.triple, [CfgAtom::pair("other", "macos", alloc)], alloc),
+            TargetDesc::new(&target.triple, []),
+            TargetDesc::new(&target.triple, [CfgAtom::flag("target_os")]),
+            TargetDesc::new(&target.triple, [CfgAtom::pair("target_os", "linux")]),
+            TargetDesc::new(&target.triple, [CfgAtom::pair("other", "macos")]),
         ] {
             distinct(&UnitGraphInputs { target: &platform, ..inputs }, "target");
             distinct(&UnitGraphInputs { host: &platform, ..inputs }, "host");
         }
         for request in [
-            Ask { roots: { Scratch::from_iter([LockId(1)], alloc) }, ..ask.clone() },
-            Ask { features: { Scratch::from_iter([text("fast")], alloc) }, ..ask.clone() },
-            Ask { features: { Scratch::from_iter([text("slow")], alloc) }, ..ask.clone() },
+            Ask { roots: { Vec::from_iter([LockId(1)]) }, ..ask.clone() },
+            Ask { features: { Vec::from_iter([text("fast")]) }, ..ask.clone() },
+            Ask { features: { Vec::from_iter([text("slow")]) }, ..ask.clone() },
             Ask { all_features: true, ..ask.clone() },
             Ask { no_default_features: true, ..ask.clone() },
             Ask { tests: true, ..ask.clone() },
@@ -559,14 +646,15 @@ mod session_tests {
     /// and produces byte-identical graph bytes to stateless `run`.
     #[test]
     fn stateful_session_parses_each_level_once_and_matches_stateless_run() {
-        let alloc = blaze_own::testing::heap().alloc();
         const LOCK_TEXT: &str = "version = 4\n\n\
              [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"mid\"]\n\n\
              [[package]]\nname = \"mid\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\ndependencies = [\"leaf\"]\n\n\
              [[package]]\nname = \"leaf\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n";
-        let lock = crate::ok(Lock::read(LOCK_TEXT.as_bytes(), alloc));
+        let lock = crate::ok(Lock::read(LOCK_TEXT.as_bytes()));
         let Some(app_id) = lock.named("app").next() else { panic!("missing app in fixture lock") };
-        let app_pkg = member_from_toml("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nmid = \"1\"\n", alloc);
+        let app_pkg = member_from_toml(
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nmid = \"1\"\n",
+        );
 
         let mid_toml = "[package]\nname = \"mid\"\nversion = \"1.0.0\"\nedition = \"2021\"\n[dependencies]\nleaf = \"1\"\n";
         let leaf_toml = b"[package]\nname = \"leaf\"\nversion = \"1.0.0\"\nedition = \"2021\"\n";
@@ -579,15 +667,29 @@ mod session_tests {
         let mut mid_bytes = [0; PACK_BYTES];
         let mut leaf_bytes = [0; PACK_BYTES];
         let mid_pack = {
-            make_pack(&mut mid_bytes, mid_sha, &[("Cargo.toml", mid_toml.as_bytes()), ("src/lib.rs", b"pub fn m() {}\n")], alloc)
+            make_pack(
+                &mut mid_bytes,
+                mid_sha,
+                &[("Cargo.toml", mid_toml.as_bytes()), ("src/lib.rs", b"pub fn m() {}\n")],
+            )
         };
         let leaf_pack = {
-            make_pack(&mut leaf_bytes, leaf_sha, &[("Cargo.toml", leaf_toml), ("src/lib.rs", b"pub fn l() {}\n")], alloc)
+            make_pack(
+                &mut leaf_bytes,
+                leaf_sha,
+                &[("Cargo.toml", leaf_toml), ("src/lib.rs", b"pub fn l() {}\n")],
+            )
         };
 
-        let target = TargetDesc::new("aarch64-apple-darwin", [CfgAtom::flag("unix", alloc)], alloc);
-        let roots = { Scratch::from_iter([app_id], alloc) };
-        let ask = Ask { roots, features: { Scratch::from_iter([], alloc) }, all_features: false, no_default_features: false, tests: false };
+        let target = TargetDesc::new("aarch64-apple-darwin", [CfgAtom::flag("unix")]);
+        let roots = { Vec::from_iter([app_id]) };
+        let ask = Ask {
+            roots,
+            features: { Vec::new() },
+            all_features: false,
+            no_default_features: false,
+            tests: false,
+        };
         let members = [(app_id, app_pkg)];
         let inputs = UnitGraphInputs {
             lock: LOCK_TEXT.as_bytes(),
@@ -602,9 +704,9 @@ mod session_tests {
         };
 
         let Some(mid_id) = lock.named("mid").next() else { panic!("missing mid in fixture lock") };
-        let injected = [(mid_id, member_from_toml(mid_toml, alloc))];
+        let injected = [(mid_id, member_from_toml(mid_toml))];
         assert!(matches!(
-            UnitGraphSession::new(&UnitGraphInputs { path_packages: &injected, ..inputs }, &lock, PackView::open_source_put, alloc),
+            UnitGraphSession::new(&UnitGraphInputs { path_packages: &injected, ..inputs }, &lock, PackView::open_source_put),
             Err(UnitGraphTaskError::InvalidLockId { id }) if id == mid_id
         ));
 
@@ -628,7 +730,8 @@ mod session_tests {
         }
 
         let unheld = Unheld { failed: &[], refused: &[] };
-        let mut session = crate::ok(UnitGraphSession::new(&inputs, &lock, PackView::open_source_put, alloc));
+        let mut session =
+            crate::ok(UnitGraphSession::new(&inputs, &lock, PackView::open_source_put));
         let mut recs = Counting { handed: [None; 2], reads: [0; 2] };
         // Wave 1: needs `mid`.
         match crate::ok(session.step(&mut recs, unheld)) {
@@ -653,10 +756,11 @@ mod session_tests {
 
         // Byte-identical to stateless `run` handed all records up front.
         recs.reads = [0; 2];
-        let stateless_bytes = match crate::ok(run(&inputs, &lock, recs, PackView::open_source_put, unheld, alloc)) {
-            Entry::Made(made) => made.record,
-            Entry::Need(_) | Entry::NotFetched { .. } => panic!("expected stateless Made"),
-        };
+        let stateless_bytes =
+            match crate::ok(run(&inputs, &lock, recs, PackView::open_source_put, unheld)) {
+                Entry::Made(made) => made.record,
+                Entry::Need(_) | Entry::NotFetched { .. } => panic!("expected stateless Made"),
+            };
         assert_eq!(session_bytes.as_slice(), stateless_bytes.as_slice());
     }
 }

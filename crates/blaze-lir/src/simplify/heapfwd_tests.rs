@@ -1,6 +1,6 @@
 //! Read-only clone forwarding must account for every pointer use and every path to a read.
 
-use blaze_own::testing::TestHeap;
+use alloc::alloc::Global;
 
 use super::{HeapFwdCallRole, dce::constant_of, forward_readonly_heap_clones};
 use crate::tests::{must_ok, must_some};
@@ -42,8 +42,8 @@ enum Case {
     EarlyRead,
 }
 
-fn program(case: Case) -> Func<TestHeap> {
-    let mut b = Builder::<TestHeap>::new_in(64, TestHeap);
+fn program(case: Case) -> Func<alloc::alloc::Global> {
+    let mut b = Builder::<alloc::alloc::Global>::new_in(64, alloc::alloc::Global);
     let result = if case == Case::EscapeReturn { PTR } else { INT };
     let mut source = PTR;
     source.facts.deref = if case == Case::ShortSource { 7 } else { 8 };
@@ -60,13 +60,29 @@ fn program(case: Case) -> Func<TestHeap> {
     // The straight-line load reads four bytes. The compare-only paths
     // also exercise zero-length copies and bypasses.
     let min = match case {
-        Case::EmptyJoin | Case::NullableEmptyJoin | Case::NullableCompare | Case::NullJoin
-        | Case::NonemptyBypass | Case::NonemptyCompare => 0,
+        Case::EmptyJoin
+        | Case::NullableEmptyJoin
+        | Case::NullableCompare
+        | Case::NullJoin
+        | Case::NonemptyBypass
+        | Case::NonemptyCompare => 0,
         Case::ShortCopy => 3,
-        Case::Plain | Case::ShortSource | Case::UnstableSource | Case::DisjointStore | Case::SourceStore
-        | Case::PossibleAlias | Case::BranchStore | Case::OpaqueCall | Case::DestinationStore
-        | Case::EscapeCall | Case::EscapeStore | Case::EscapeReturn | Case::DifferentLength
-        | Case::VolatileLoad | Case::VolatileCopy | Case::EarlyRead => 4,
+        Case::Plain
+        | Case::ShortSource
+        | Case::UnstableSource
+        | Case::DisjointStore
+        | Case::SourceStore
+        | Case::PossibleAlias
+        | Case::BranchStore
+        | Case::OpaqueCall
+        | Case::DestinationStore
+        | Case::EscapeCall
+        | Case::EscapeStore
+        | Case::EscapeReturn
+        | Case::DifferentLength
+        | Case::VolatileLoad
+        | Case::VolatileCopy
+        | Case::EarlyRead => 4,
     };
     length.facts.range = Some((min, 8));
     let sig = b.sig(Conv::C, Variadic::No, &[source, PTR, length], &[result]);
@@ -91,9 +107,14 @@ fn program(case: Case) -> Func<TestHeap> {
     let zero = b.iconst(Ty::I64, 0);
     let bypass_len = if case == Case::NonemptyBypass { align } else { zero };
     let bypass = b.icmp(IntCond::Eq, len, bypass_len);
-    let join = if matches!(case, Case::EmptyJoin | Case::NullableEmptyJoin | Case::NullJoin
-        | Case::NonemptyBypass | Case::NonemptyCompare)
-    {
+    let join = if matches!(
+        case,
+        Case::EmptyJoin
+            | Case::NullableEmptyJoin
+            | Case::NullJoin
+            | Case::NonemptyBypass
+            | Case::NonemptyCompare
+    ) {
         let copy = b.create_block(BlockKind::Normal);
         let join = b.create_block(BlockKind::Normal);
         let alternate = if case == Case::NullJoin {
@@ -167,11 +188,23 @@ fn program(case: Case) -> Func<TestHeap> {
         Case::OpaqueCall => {
             b.call(Flags::NONE, opaque, opaque_sig, &[src]);
         }
-        Case::Plain | Case::ShortSource | Case::UnstableSource | Case::ShortCopy
-        | Case::EmptyJoin | Case::NullableEmptyJoin | Case::NullableCompare
-        | Case::NullJoin | Case::NonemptyBypass | Case::NonemptyCompare
-        | Case::EscapeCall | Case::EscapeStore
-        | Case::EscapeReturn | Case::DifferentLength | Case::VolatileLoad | Case::VolatileCopy | Case::EarlyRead => {}
+        Case::Plain
+        | Case::ShortSource
+        | Case::UnstableSource
+        | Case::ShortCopy
+        | Case::EmptyJoin
+        | Case::NullableEmptyJoin
+        | Case::NullableCompare
+        | Case::NullJoin
+        | Case::NonemptyBypass
+        | Case::NonemptyCompare
+        | Case::EscapeCall
+        | Case::EscapeStore
+        | Case::EscapeReturn
+        | Case::DifferentLength
+        | Case::VolatileLoad
+        | Case::VolatileCopy
+        | Case::EarlyRead => {}
     }
 
     let flags = if case == Case::VolatileLoad { Flags::VOLATILE } else { Flags::INBOUNDS };
@@ -194,7 +227,7 @@ fn program(case: Case) -> Func<TestHeap> {
     must_ok(b.finish_checked())
 }
 
-fn rewrite(case: Case, expected: u32) -> Func<TestHeap> {
+fn rewrite(case: Case, expected: u32) -> Func<alloc::alloc::Global> {
     let input = program(case);
     let view = input.view();
     let classify = |id, argc| match (view.reference(RefId(id)).place, argc) {
@@ -205,8 +238,8 @@ fn rewrite(case: Case, expected: u32) -> Func<TestHeap> {
         (4, 1) => HeapFwdCallRole::ClobberingCall,
         unexpected => panic!("unexpected test call {unexpected:?}"),
     };
-    let out = must_ok(forward_readonly_heap_clones(view, classify, TestHeap));
-    must_ok(verify_in(out.func.view(), TestHeap));
+    let out = must_ok(forward_readonly_heap_clones(view, classify, alloc::alloc::Global));
+    must_ok(verify_in(out.func.view(), alloc::alloc::Global));
     assert_eq!(out.stats.clones_forwarded, expected, "{case:?}");
     if expected == 0 {
         assert_eq!(out.func.view(), view, "{case:?}");
@@ -277,7 +310,13 @@ fn refuses_clobbers_on_any_path_to_a_read() {
 
 #[test]
 fn refuses_mutation_escape_or_a_nullable_join() {
-    for case in [Case::DestinationStore, Case::EscapeCall, Case::EscapeStore, Case::EscapeReturn, Case::NullJoin] {
+    for case in [
+        Case::DestinationStore,
+        Case::EscapeCall,
+        Case::EscapeStore,
+        Case::EscapeReturn,
+        Case::NullJoin,
+    ] {
         rewrite(case, 0);
     }
 }

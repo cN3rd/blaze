@@ -24,14 +24,9 @@
 //! declaration order. A map's order never reaches an answer: the key index is a
 //! lookup only. The memo lives for one call; the scratch holds no answer between calls.
 
-use crate::column::wide;
-
 use blaze_id::ItemKey;
-use blaze_own::Alloc;
-use blaze_own::Int;
-use alloc::vec::Vec;
 
-use crate::scratch::{ScratchMap, ScratchVec, scratch_map};
+use alloc::vec::Vec;
 
 use crate::kind::{AmbiguityKind, Def, Visibility};
 use crate::through::{Asker, MAX_REACHED, Node, Passed, SeenFrom, Sources, Through, merge};
@@ -57,52 +52,45 @@ struct Reached<'w> {
 /// at the start of every call, its capacity kept, so a pass that looks up many names through
 /// globs allocates only while its largest walk grows. Holds nothing between calls that an
 /// answer depends on, and no borrow of any world: its node list is lent to one walk at a time.
-pub struct ThroughScratch<'a> {
-    /// The allocator every buffer is in: the caller's, handed to [`ThroughScratch::new_in`].
-    alloc: Alloc<'a>,
+pub struct ThroughScratch {
     /// Slot -> the source's key, in the order the walk reached them (slot 0: the asked source).
-    keys: ScratchVec<'a, ItemKey>,
+    keys: Vec<ItemKey>,
     /// Key -> slot, filled only once more than [`LINEAR`] sources are reached; a lookup only.
-    index: ScratchMap<'a, ItemKey, u32>,
+    index: hashbrown::HashMap<ItemKey, u32, foldhash::fast::FixedState>,
     /// Slot -> the node the world handed: EMPTY between walks. Its block is lent to each walk
     /// as the node list of that walk's world ([`Walk`]) and given back empty, so the lifetime
     /// here is never a world's (`'static` names no borrow: the vector holds no value).
-    reached: ScratchVec<'a, Reached<'static>>,
+    reached: Vec<Reached<'static>>,
     /// The slot of each walked edge's source, node after node, resolved once when its node is
     /// walked (node `i`'s edges from `reached[i].first_edge`).
-    edge_slots: ScratchVec<'a, u32>,
+    edge_slots: Vec<u32>,
     /// Target -> importers, one importer slot per forward edge.
-    rev_edges: ScratchVec<'a, u32>,
+    rev_edges: Vec<u32>,
     #[cfg(test)]
     pops: usize,
     /// Slot -> its value so far in the fixpoint.
-    vals: ScratchVec<'a, Option<Passed>>,
+    vals: Vec<Option<Passed>>,
     /// How many times a key was looked up among the reached sources, over the scratch's life:
     /// once per edge walked, never in the fixpoint (the counter test reads it).
     finds: u64,
     /// How many walks used this scratch (lookups answered before any walk do not count).
     walks: u64,
-    /// PLANTED BUG ([`ThroughScratch::plant_stale_values`]): the values are not cleared between
-    /// walks.
-    stale_values: bool,
 }
 
-impl<'a> ThroughScratch<'a> {
-    /// An empty scratch in `alloc`. It allocates nothing until its first walk.
-    pub fn new_in(alloc: Alloc<'a>) -> ThroughScratch<'a> {
+impl ThroughScratch {
+    /// An empty scratch. It allocates nothing until its first walk.
+    pub fn new() -> ThroughScratch {
         ThroughScratch {
-            alloc,
-            keys: ScratchVec::new_in(alloc),
-            index: scratch_map(alloc),
-            reached: ScratchVec::new_in(alloc),
-            edge_slots: ScratchVec::new_in(alloc),
-            rev_edges: ScratchVec::new_in(alloc),
+            keys: Vec::new(),
+            index: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            reached: Vec::new(),
+            edge_slots: Vec::new(),
+            rev_edges: Vec::new(),
             #[cfg(test)]
             pops: 0,
-            vals: ScratchVec::new_in(alloc),
+            vals: Vec::new(),
             finds: 0,
             walks: 0,
-            stale_values: false,
         }
     }
 
@@ -118,35 +106,24 @@ impl<'a> ThroughScratch<'a> {
         self.walks
     }
 
-    /// PLANTED BUG, for the tests of a held scratch only: from now on the fixpoint's values are
-    /// not cleared between walks, so a walk reads, at a slot, the value an earlier walk left
-    /// there. A scratch kept across lookups must then give answers a fresh scratch per lookup
-    /// does not: the control that the clear is what keeps a held scratch's answers equal.
-    #[doc(hidden)]
-    pub fn plant_stale_values(&mut self) {
-        self.stale_values = true;
-    }
-
     fn clear(&mut self) {
         self.keys.clear();
-        self.index.0.clear();
+        self.index.clear();
         self.edge_slots.clear();
         self.rev_edges.clear();
         #[cfg(test)]
         {
             self.pops = 0;
         }
-        if !self.stale_values {
-            self.vals.clear();
-        }
+        self.vals.clear();
     }
 
     /// The node list lent to one walk of a world `'w`, the rest cleared: the walk borrows the
     /// world's edges and chains through it, and gives the block back, empty, when it ends.
-    fn walk<'s, 'w>(&'s mut self) -> Walk<'s, 'a, 'w> {
+    fn walk<'s, 'w>(&'s mut self) -> Walk<'s, 'w> {
         self.clear();
         self.walks = self.walks.saturating_add(1);
-        let mut walk = Walk { reached: ScratchVec::new_in(self.alloc), edges: 0, scratch: self };
+        let mut walk = Walk { reached: Vec::new(), edges: 0, scratch: self };
         walk.swap_empty_nodes();
         walk
     }
@@ -155,7 +132,7 @@ impl<'a> ThroughScratch<'a> {
     pub fn capacities(&self) -> [usize; 5] {
         [
             self.keys.capacity(),
-            self.index.0.capacity(),
+            self.index.capacity(),
             self.reached.capacity(),
             self.edge_slots.capacity() + self.rev_edges.capacity(),
             self.vals.capacity(),
@@ -166,32 +143,32 @@ impl<'a> ThroughScratch<'a> {
 /// One walk's view of a [`ThroughScratch`]: the scratch's buffers, and its node list as the
 /// nodes of the world `'w`, borrowed for this walk alone. Dropped (at the walk's end, or on an
 /// early return), it gives the node list back to the scratch, empty.
-struct Walk<'s, 'a, 'w> {
-    scratch: &'s mut ThroughScratch<'a>,
-    reached: ScratchVec<'a, Reached<'w>>,
+struct Walk<'s, 'w> {
+    scratch: &'s mut ThroughScratch,
+    reached: Vec<Reached<'w>>,
     /// The edges of the nodes reached so far: where the next node's edge slots begin.
     edges: u32,
 }
 
-impl Drop for Walk<'_, '_, '_> {
+impl Drop for Walk<'_, '_> {
     fn drop(&mut self) {
         self.swap_empty_nodes();
     }
 }
 
-impl<'w> Walk<'_, '_, 'w> {
+impl<'w> Walk<'_, 'w> {
     /// Lend or return only the empty backing block. Each guard keeps its typed cleanup.
     fn swap_empty_nodes(&mut self) {
         self.reached.clear();
         debug_assert!(self.scratch.reached.is_empty());
-        let stored: *mut Vec<Reached<'static>> = &mut *self.scratch.reached;
+        let stored: *mut Vec<Reached<'static>> = &mut self.scratch.reached;
         let stored = stored as *mut () as *mut Vec<Reached<'w>>;
         // SAFETY: the cast preserves the exclusive borrow of the disjoint stored
-        // vector and changes only a lifetime. Both vectors use scratch.alloc.
+        // vector and changes only a lifetime.
         // Storage starts empty and only receives empty vectors here. Even on
         // unwind, clear removes all Reached values (Copy, no destructors) before
-        // the non-panicking swap_linear, so no world borrow becomes 'static.
-        unsafe { core::mem::swap(&mut *stored, &mut *self.reached) };
+        // the non-panicking swap, so no world borrow becomes 'static.
+        unsafe { core::mem::swap(&mut *stored, &mut self.reached) };
     }
 
     /// The slot of `key`, if the walk has reached it.
@@ -203,23 +180,23 @@ impl<'w> Walk<'_, '_, 'w> {
             // Below MAX_REACHED, so it fits.
             return u32::try_from(at).ok();
         }
-        scratch.index.0.get(&key).copied()
+        scratch.index.get(&key).copied()
     }
 
     /// Numbers `key` as the next slot and keeps its node as the world handed it (nothing of it
     /// copied); `None` past u32 (never reached: the walk stops at MAX_REACHED first).
-    fn add(&mut self, key: ItemKey, node: Node<'w>, alloc: Alloc<'_>) -> Option<u32> {
+    fn add(&mut self, key: ItemKey, node: Node<'w>) -> Option<u32> {
         let scratch = &mut *self.scratch;
         let slot = u32::try_from(scratch.keys.len()).ok()?;
         scratch.keys.push(key);
         if scratch.keys.len() == LINEAR + 1 {
             // Past the linear scan's reach: index every key reached so far, once.
-            scratch.index.0.reserve(scratch.keys.len());
+            scratch.index.reserve(scratch.keys.len());
             for (i, k) in scratch.keys.iter().enumerate() {
-                scratch.index.0.insert(*k, u32::try_from(i).ok()?);
+                scratch.index.insert(*k, u32::try_from(i).ok()?);
             }
         } else if scratch.keys.len() > LINEAR + 1 {
-            scratch.index.0.insert(key, slot);
+            scratch.index.insert(key, slot);
         }
         let first_edge = self.edges;
         match node {
@@ -229,7 +206,13 @@ impl<'w> Walk<'_, '_, 'w> {
                 scratch.vals.push(None);
             }
         }
-        self.reached.push(Reached { node, first_edge, first_importer: 0, queued: false, queue_slot: 0 });
+        self.reached.push(Reached {
+            node,
+            first_edge,
+            first_importer: 0,
+            queued: false,
+            queue_slot: 0,
+        });
         Some(slot)
     }
 }
@@ -240,18 +223,15 @@ impl<'w> Walk<'_, '_, 'w> {
 pub fn through_in<'w, W: Sources<'w>>(
     sources: &mut W,
     source: Def,
-    scratch: &mut ThroughScratch<'_>,
+    scratch: &mut ThroughScratch,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
-    { let alloc = scratch.alloc;
-        walk_sources(sources, source, scratch, alloc)
-    }
+    walk_sources(sources, source, scratch)
 }
 
 fn walk_sources<'w, W: Sources<'w>>(
     sources: &mut W,
     source: Def,
-    scratch: &mut ThroughScratch<'_>,
-    alloc: Alloc<'_>,
+    scratch: &mut ThroughScratch,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
     let first = sources.node(source).map_err(Through::Stop)?;
     if let Node::Value(v) = first {
@@ -263,8 +243,8 @@ fn walk_sources<'w, W: Sources<'w>>(
     if matches!(first, Node::Edges { edges, .. } if edges.is_empty()) {
         return Ok(None);
     }
-    let mut walk: Walk<'_, '_, 'w> = scratch.walk();
-    walk.add(source.key, first, alloc).ok_or(Through::Unbounded)?;
+    let mut walk: Walk<'_, 'w> = scratch.walk();
+    walk.add(source.key, first).ok_or(Through::Unbounded)?;
     // The first source that could not be read, when open nodes are allowed.
     let mut open: Option<W::Stop> = None;
     // Breadth first, as the old walk: node `at`'s edges are resolved to slots in order, a
@@ -290,7 +270,7 @@ fn walk_sources<'w, W: Sources<'w>>(
                     }
                     Err(stop) => return Err(Through::Stop(stop)),
                 };
-                let slot = walk.add(e.source.key, node, alloc).ok_or(Through::Unbounded)?;
+                let slot = walk.add(e.source.key, node).ok_or(Through::Unbounded)?;
                 walk.scratch.edge_slots.push(slot);
             }
         }
@@ -298,7 +278,7 @@ fn walk_sources<'w, W: Sources<'w>>(
     }
     // Every edge was walked once, in the order the nodes and their edges were reached:
     // `edge_slots[reached[i].first_edge + j]` is node i's edge j's.
-    debug_assert_eq!(walk.scratch.edge_slots.len(), wide(walk.edges));
+    debug_assert_eq!(walk.scratch.edge_slots.len(), walk.edges as usize);
     let reached = &mut walk.reached;
     let scratch = &mut *walk.scratch;
     let ThroughScratch { edge_slots, rev_edges, vals, .. } = scratch;
@@ -308,7 +288,7 @@ fn walk_sources<'w, W: Sources<'w>>(
     // at row starts, without a second array of offsets. The total fits walk.edges.
     rev_edges.resize(edge_slots.len(), 0);
     for &target in edge_slots.iter() {
-        reached[wide(target)].first_importer += 1;
+        reached[(target as usize)].first_importer += 1;
     }
     let bound = 4 * n + 2;
     let mut end = 0;
@@ -326,22 +306,22 @@ fn walk_sources<'w, W: Sources<'w>>(
             Node::Value(None) => {}
             Node::Edges { chain, .. } => {
                 // A slot is popped at most once per wave, even for a longer chain.
-                updates += (chain.len().min(bound) + 2 + AmbiguityKind::ALL.len()).widen_to::<u64>();
+                updates += (chain.len().min(bound) + 2 + AmbiguityKind::ALL.len()) as u64;
             }
         }
     }
-    updates += terminals * n.widen_to::<u64>();
+    updates += terminals * (n as u64);
     let mut head = 0;
     let mut pending = 0;
     for i in 0..n {
         let importer = u32::try_from(i).map_err(|_| Through::Unbounded)?;
-        let start = wide(reached[i].first_edge);
-        let stop = wide(reached.get(i + 1).map_or(walk.edges, |r| r.first_edge));
+        let start = (reached[i].first_edge as usize);
+        let stop = (reached.get(i + 1).map_or(walk.edges, |r| r.first_edge) as usize);
         let mut seeded = false;
         for &target in &edge_slots[start..stop] {
-            let row = &mut reached[wide(target)];
+            let row = &mut reached[(target as usize)];
             row.first_importer -= 1;
-            rev_edges[wide(row.first_importer)] = importer;
+            rev_edges[(row.first_importer as usize)] = importer;
             seeded |= matches!(row.node, Node::Value(Some(_)));
         }
         if seeded {
@@ -361,7 +341,7 @@ fn walk_sources<'w, W: Sources<'w>>(
             };
         }
         for _ in 0..pending {
-            let i = wide(reached[head].queue_slot);
+            let i = (reached[head].queue_slot as usize);
             head = (head + 1) % n;
             pending -= 1;
             // Clear before recomputing so even a self-loop can requeue.
@@ -377,7 +357,9 @@ fn walk_sources<'w, W: Sources<'w>>(
             let asker = Asker { krate, chain };
             let mut acc = None;
             for (j, e) in edges.iter().enumerate() {
-                let Some(p) = vals[wide(edge_slots[wide(row.first_edge) + j])] else { continue };
+                let Some(p) = vals[(edge_slots[(row.first_edge as usize) + j] as usize)] else {
+                    continue;
+                };
                 // A re-export must be visible to its own importer. Keeping both
                 // scopes on the importer's ancestor chain (or crate or Public)
                 // makes narrowing and joining monotone on a module tree, so
@@ -390,10 +372,10 @@ fn walk_sources<'w, W: Sources<'w>>(
             if acc != vals[i] {
                 updates = updates.checked_sub(1).ok_or(Through::Unbounded)?;
                 vals[i] = acc;
-                let stop = wide(reached.get(i + 1).map_or(walk.edges, |r| r.first_importer));
-                for &importer in &rev_edges[wide(row.first_importer)..stop] {
-                    if !reached[wide(importer)].queued {
-                        reached[wide(importer)].queued = true;
+                let stop = (reached.get(i + 1).map_or(walk.edges, |r| r.first_importer) as usize);
+                for &importer in &rev_edges[(row.first_importer as usize)..stop] {
+                    if !reached[(importer as usize)].queued {
+                        reached[(importer as usize)].queued = true;
                         reached[(head + pending) % n].queue_slot = importer;
                         pending += 1;
                     }
@@ -405,6 +387,6 @@ fn walk_sources<'w, W: Sources<'w>>(
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod borrow_tests;
+#[cfg(test)]
+mod tests;

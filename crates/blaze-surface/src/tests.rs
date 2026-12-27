@@ -2,17 +2,17 @@
 //! write equal bytes whatever order they are given rows in, a scope answers by name what it
 //! lists, and the two traits stop by type (`NoItem`, `NotBuilt`, `WrongCrate`, `NoLocal`).
 
+use alloc::vec::Vec;
 use blaze_format::Aligned;
 use blaze_id::{ContentId, CrateItemKey, ItemKey, NoItem};
 use blaze_sim::{Broke, Config, Tape};
 
-use crate::scratch::ScratchVec;
 use crate::testing::{Fact, MemSurface};
 use crate::{
-    AnyItem, Binding, BindingState, BuildError, Def, DefKind, Edition, FileItems, HasText, ItemIndex,
-    ItemKind, Items, KeyEntry, KeyIndex, KeyIndexView, LocalTable, MacroDef, MacroDefHead,
-    MacroDefView, MacroKind, ModuleFile, ModuleFileView, Namespace, NotBuilt, Origin, Place,
-    ScopeEntry, Source, SurfaceError, TextualEntry, TextualEntryView, Visibility,
+    AnyItem, Binding, BindingState, BuildError, Def, DefKind, Edition, FileItems, HasText,
+    ItemIndex, ItemKind, Items, KeyEntry, KeyIndex, KeyIndexView, LocalTable, MacroDef,
+    MacroDefHead, MacroDefView, MacroKind, ModuleFile, ModuleFileView, Namespace, NotBuilt, Origin,
+    Place, ScopeEntry, Source, SurfaceError, TextualEntry, TextualEntryView, Visibility,
 };
 use crate::{BuiltinDerive, DefSite, ProcKind, Transparency};
 
@@ -54,7 +54,7 @@ mod file_items;
 /// drawn scopes the trait tests below read through.
 mod scope_records;
 
-use scope_records::{Plant, bindings, write_scope};
+use scope_records::{bindings, write_scope};
 
 /// The tool namespaces and the `blaze::` table: sorted and unique (`classify` searches it), every
 /// name of the ledger known, and an unknown name answered with its nearest within distance 2.
@@ -69,19 +69,40 @@ mod tool_attrs {
         assert!(
             KNOWN.iter().all(|k| {
                 k.state == State::Unchecked
-                    || (k.name == "args" && k.state == State::Checked(crate::tool_attrs::Stage::Syntax))
-                    || (matches!(k.name, "auto_pub_struct" | "coherent" | "no_auto" | "scoped_impl")
-                        && k.state == State::Checked(crate::tool_attrs::Stage::Traits))
-                    || (matches!(k.name, "capability" | "coarse_key" | "consumes" | "drop_with" | "handle"
-                        | "holds" | "immovable" | "linear" | "must_handle" | "provide")
-                        && k.state == State::Checked(crate::tool_attrs::Stage::Ownership))
+                    || (k.name == "args"
+                        && k.state == State::Checked(crate::tool_attrs::Stage::Syntax))
+                    || (matches!(
+                        k.name,
+                        "auto_pub_struct" | "coherent" | "no_auto" | "scoped_impl"
+                    ) && k.state == State::Checked(crate::tool_attrs::Stage::Traits))
+                    || (matches!(
+                        k.name,
+                        "capability"
+                            | "coarse_key"
+                            | "consumes"
+                            | "drop_with"
+                            | "handle"
+                            | "holds"
+                            | "immovable"
+                            | "linear"
+                            | "must_handle"
+                            | "provide"
+                    ) && k.state == State::Checked(crate::tool_attrs::Stage::Ownership))
                     || (matches!(k.name, "cost" | "pod" | "zeroable")
                         && k.state == State::Checked(crate::tool_attrs::Stage::Proofs))
                     || (matches!(k.name, "hot_state" | "reflect" | "soa")
                         && k.state == State::Checked(crate::tool_attrs::Stage::Comptime))
-                    || (matches!(k.name, "expect" | "item_query" | "max_state_bytes" | "noalloc"
-                        | "nonblocking" | "nopanic" | "pure" | "syscalls")
-                        && k.state == State::Checked(crate::tool_attrs::Stage::Effects))
+                    || (matches!(
+                        k.name,
+                        "expect"
+                            | "item_query"
+                            | "max_state_bytes"
+                            | "noalloc"
+                            | "nonblocking"
+                            | "nopanic"
+                            | "pure"
+                            | "syscalls"
+                    ) && k.state == State::Checked(crate::tool_attrs::Stage::Effects))
             }),
             "a blaze attribute reports an unexpected checking stage"
         );
@@ -116,9 +137,10 @@ mod tool_attrs {
 #[test]
 fn a_key_index_answers_each_key_in_one_probe() {
     blaze_sim::check(Config::cases(300), |tape| {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut entries = ScratchVec::new_in(alloc);
-        let Ok(count) = u8::try_from(tape.below(24, "keys")) else { panic!("key count exceeds u8") };
+        let mut entries = Vec::new();
+        let Ok(count) = u8::try_from(tape.below(24, "keys")) else {
+            panic!("key count exceeds u8")
+        };
         for n in 0..count {
             let index = ItemIndex(small(tape, 50, "index"));
             let place = match tape.coin("expanded") {
@@ -130,7 +152,7 @@ fn a_key_index_answers_each_key_in_one_probe() {
         }
         let turn = tape.index(25, "turn").min(entries.len());
         let write = |rows: &[KeyEntry]| {
-            let mut out = KeyIndex::new_in(key(255), blaze_own::testing::heap().alloc());
+            let mut out = KeyIndex::new(key(255));
             rows.iter().for_each(|row| out.entry(*row));
             out.finish().map_err(|error| Broke::Oracle(error.to_string()))
         };
@@ -150,8 +172,8 @@ fn a_key_index_answers_each_key_in_one_probe() {
 }
 
 /// One module, `key(200)`, of one file, `file(0)`: `fn a() {}` and a struct a macro made.
-fn surface(rows: &[ScopeEntry<&str>]) -> MemSurface<'static> {
-    let mut surface = MemSurface::new_in(KRATE, blaze_own::testing::heap().alloc());
+fn surface(rows: &[ScopeEntry<&str>]) -> MemSurface {
+    let mut surface = MemSurface::new(KRATE);
     let items = FileItems {
         file: file(0),
         text: "fn a() {}",
@@ -162,10 +184,10 @@ fn surface(rows: &[ScopeEntry<&str>]) -> MemSurface<'static> {
         messages: &[],
         file_flags: crate::file_items::ItemFlags::NONE,
     };
-    let Ok(bytes) = items.write(blaze_own::testing::heap().alloc()) else { panic!("writing file items failed") };
+    let Ok(bytes) = items.write() else { panic!("writing file items failed") };
     assert_eq!(surface.insert(Fact::FileItems, &bytes), Ok(()));
     surface.insert_text(file(0), "fn a() {}");
-    let mut page = KeyIndex::new_in(key(200), blaze_own::testing::heap().alloc());
+    let mut page = KeyIndex::new(key(200));
     page.entry(KeyEntry {
         key: key(1),
         place: Place::File { file: file(0), index: ItemIndex(0) },
@@ -178,7 +200,7 @@ fn surface(rows: &[ScopeEntry<&str>]) -> MemSurface<'static> {
     });
     let Ok(bytes) = page.finish() else { panic!("writing distinct keys failed") };
     assert_eq!(surface.insert(Fact::KeyIndex, &bytes), Ok(()));
-    assert_eq!(surface.insert(Fact::ModuleScope, &write_scope(rows, Plant::None)), Ok(()));
+    assert_eq!(surface.insert(Fact::ModuleScope, &write_scope(rows)), Ok(()));
     surface
 }
 
@@ -200,7 +222,9 @@ fn lookup_finds_what_scope_lists() {
             for name in NAMES {
                 let listed = scope.get(ns, name);
                 if surface.lookup(module, ns, name) != Ok(listed) {
-                    return Err(Broke::Oracle(format!("lookup of {name} in {ns} is not what scope lists")));
+                    return Err(Broke::Oracle(format!(
+                        "lookup of {name} in {ns} is not what scope lists"
+                    )));
                 }
             }
         }
@@ -242,8 +266,11 @@ fn source_reads_an_items_text_only_with_its_crates_proof() {
     assert_eq!(surface.signature_text(proof, key(1)), Ok("fn a()"));
     assert_eq!(surface.body_text(proof, key(1)), Ok("{}"));
     let other = CrateItemKey(ContentId([5; 32]));
-    let other_surface = MemSurface::new_in(other, blaze_own::testing::heap().alloc());
-    assert_eq!(other_surface.text(proof, file(0)), Err(SurfaceError::WrongCrate { proof: KRATE, krate: other }));
+    let other_surface = MemSurface::new(other);
+    assert_eq!(
+        other_surface.text(proof, file(0)),
+        Err(SurfaceError::WrongCrate { proof: KRATE, krate: other })
+    );
 }
 
 #[test]
@@ -257,7 +284,7 @@ fn a_local_is_its_key_within_one_task() -> Result<(), SurfaceError> {
     };
     let rows = [ScopeEntry { ns: Namespace::Values, name: "a", binding }];
     let surface = surface(&rows);
-    let mut locals: LocalTable<'static, AnyItem> = LocalTable::new_in(blaze_own::testing::heap().alloc());
+    let mut locals: LocalTable<AnyItem> = LocalTable::new();
     let module = locals.intern(key(200))?;
     assert_eq!(locals.intern(key(200)), Ok(module));
     let found = surface.local_lookup(&mut locals, module, Namespace::Values, "a")?;
@@ -266,12 +293,12 @@ fn a_local_is_its_key_within_one_task() -> Result<(), SurfaceError> {
     assert_eq!(locals.key(item), Ok(key(1)));
     assert_eq!(surface.local_kind(&locals, item), Ok(ItemKind::Function));
     assert_eq!(surface.local_parent(&mut locals, item), Ok(Some(module)));
-    let mut other: LocalTable<'static, AnyItem> = LocalTable::new_in(blaze_own::testing::heap().alloc());
+    let mut other: LocalTable<AnyItem> = LocalTable::new();
     other.intern(key(1))?;
     let foreign = other.intern(key(2))?;
     assert_eq!(locals.len(), 2);
     assert_eq!(surface.local_kind(&locals, foreign), Ok(ItemKind::Function));
-    let mut third: LocalTable<'static, AnyItem> = LocalTable::new_in(blaze_own::testing::heap().alloc());
+    let mut third: LocalTable<AnyItem> = LocalTable::new();
     for n in 10..14 {
         third.intern(key(n))?;
     }
@@ -282,7 +309,7 @@ fn a_local_is_its_key_within_one_task() -> Result<(), SurfaceError> {
 
 #[test]
 fn a_textual_entry_answers_the_last_definition_of_a_name() -> Result<(), BuildError> {
-    let mut out = TextualEntry::new_in(key(200), blaze_own::testing::heap().alloc());
+    let mut out = TextualEntry::new(key(200));
     out.push("m", key(1))?;
     out.push("n", key(2))?;
     out.push("m", key(3))?;
@@ -295,13 +322,16 @@ fn a_textual_entry_answers_the_last_definition_of_a_name() -> Result<(), BuildEr
 
 #[test]
 fn a_module_file_reads_back_with_its_absent_paths_sorted() -> Result<(), BuildError> {
-    let mut out = ModuleFile::new_in(key(200), file(1), "src/a.rs", None, blaze_own::testing::heap().alloc())?;
+    let mut out = ModuleFile::new(key(200), file(1), "src/a.rs", None)?;
     out.absent("src/a/mod.rs")?;
     out.absent("src/a.rs.in")?;
     out.absent("src/a/mod.rs")?;
     let buffer = Aligned::copy_from(&out.finish()?);
     let Ok(view) = ModuleFileView::read(&buffer) else { panic!("invalid module file") };
-    assert_eq!((view.module(), view.file(), view.path(), view.inline()), (key(200), file(1), "src/a.rs", None));
+    assert_eq!(
+        (view.module(), view.file(), view.path(), view.inline()),
+        (key(200), file(1), "src/a.rs", None)
+    );
     assert!(view.absent().eq(["src/a.rs.in", "src/a/mod.rs"]));
     Ok(())
 }
@@ -325,27 +355,23 @@ fn a_macro_def_reads_back_with_its_helpers_in_order() -> Result<(), BuildError> 
         body: None,
         params: None,
     };
-    let mut out = MacroDef::new_in(head, blaze_own::testing::heap().alloc());
+    let mut out = MacroDef::new(head);
     out.helper("serde")?;
     out.helper("allow")?;
     let buffer = Aligned::copy_from(&out.finish()?);
     let Ok(view) = MacroDefView::read(&buffer) else { panic!("invalid macro definition") };
     assert_eq!(view.head(), head);
     assert!(view.helpers().eq(["serde", "allow"]));
-    let builtin = MacroDefHead {
-        place: None,
-        kind: MacroKind::BuiltinDerive(BuiltinDerive::Clone),
-        ..head
-    };
-    let buffer = Aligned::copy_from(&MacroDef::new_in(builtin, blaze_own::testing::heap().alloc()).finish()?);
+    let builtin =
+        MacroDefHead { place: None, kind: MacroKind::BuiltinDerive(BuiltinDerive::Clone), ..head };
+    let buffer = Aligned::copy_from(&MacroDef::new(builtin).finish()?);
     assert_eq!(MacroDefView::read(&buffer).map(|view| view.head()), Ok(builtin));
     let foreign = MacroDefHead {
         kind: MacroKind::Rules,
         dollar_crate: Some(CrateItemKey(ContentId([11; 32]))),
         ..head
     };
-    let buffer = Aligned::copy_from(&MacroDef::new_in(foreign, blaze_own::testing::heap().alloc()).finish()?);
+    let buffer = Aligned::copy_from(&MacroDef::new(foreign).finish()?);
     assert_eq!(MacroDefView::read(&buffer).map(|view| view.head()), Ok(foreign));
     Ok(())
 }
-

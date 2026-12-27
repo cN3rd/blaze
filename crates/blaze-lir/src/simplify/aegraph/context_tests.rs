@@ -1,4 +1,4 @@
-use blaze_own::Alloc;
+use alloc::alloc::Global;
 
 use super::{AegraphOpts, AegraphOutput, aegraph_optimize};
 use crate::tests::{must_ok, must_ok_msg};
@@ -10,15 +10,19 @@ use crate::{
     verify::verify_in,
 };
 
-fn builder<'a>(alloc: Alloc<'a>, params: &[Param]) -> Builder<Alloc<'a>, Full> {
+fn builder<'a>(
+    alloc: alloc::alloc::Global,
+    params: &[Param],
+) -> Builder<alloc::alloc::Global, Full> {
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(Conv::C, Variadic::No, params, &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     b
 }
 
-fn optimize<'a>(view: View<'_>, alloc: Alloc<'a>) -> AegraphOutput<'a> {
-    let out = must_ok_msg(aegraph_optimize(view, AegraphOpts::new(true), alloc), "aegraph optimizes");
+fn optimize(view: View<'_>, alloc: alloc::alloc::Global) -> AegraphOutput {
+    let out =
+        must_ok_msg(aegraph_optimize(view, AegraphOpts::new(true), alloc), "aegraph optimizes");
     must_ok_msg(verify_in(out.func.view(), alloc), "optimized LIR verifies");
     out
 }
@@ -27,7 +31,7 @@ fn count(view: View<'_>, op: Op) -> usize {
     (0..view.len()).filter(|&i| view.op(i) == op).count()
 }
 
-fn equivalent(before: View<'_>, after: View<'_>, args: &[Val], alloc: Alloc<'_>) {
+fn equivalent(before: View<'_>, after: View<'_>, args: &[Val], alloc: alloc::alloc::Global) {
     let a = must_ok_msg(eval::run_in(before, args, 10_000, alloc), "evaluate input");
     let b = must_ok_msg(eval::run_in(after, args, 10_000, alloc), "evaluate output");
     assert_eq!(a, b, "input {args:?}");
@@ -35,8 +39,8 @@ fn equivalent(before: View<'_>, after: View<'_>, args: &[Val], alloc: Alloc<'_>)
 
 #[test]
 fn frozen_read_does_not_acquire_a_conditional_initialization_requirement() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     for bits in [0, MemAttrsRec::NOUNDEF] {
         let mut b = builder(alloc, &[Param::of(Ty::PTR), Param::of(Ty::I1)]);
         let entry = b.create_block(BlockKind::Normal);
@@ -64,8 +68,8 @@ fn frozen_read_does_not_acquire_a_conditional_initialization_requirement() {
 
 #[test]
 fn constants_and_redundant_equality_stay_in_their_color() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let mut b = builder(alloc, &[Param::of(Ty::I64)]);
     let entry = b.create_block(BlockKind::Normal);
     let equal = b.create_block(BlockKind::Normal);
@@ -125,8 +129,8 @@ fn constants_and_redundant_equality_stay_in_their_color() {
 
 #[test]
 fn contextual_congruence_reuses_a_dominating_expression() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let mut b = builder(alloc, &[Param::of(Ty::I64), Param::of(Ty::I64)]);
     let entry = b.create_block(BlockKind::Normal);
     let equal = b.create_block(BlockKind::Normal);
@@ -171,8 +175,8 @@ fn contextual_congruence_reuses_a_dominating_expression() {
 
 #[test]
 fn non_null_edge_removes_only_the_guarded_pointer_check() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let mut b = builder(alloc, &[Param::of(Ty::I1), Param::of(Ty::PTR)]);
     let entry = b.create_block(BlockKind::Normal);
     let guard = b.create_block(BlockKind::Normal);
@@ -194,11 +198,9 @@ fn non_null_edge_removes_only_the_guarded_pointer_check() {
     let non_null = b.icmp(IntCond::Ne, ptr, null);
     b.br(Flags::NONE, non_null, (guarded, &[]), (merge, &[]));
 
-    for (check, trap, safe) in [
-        (guarded, guarded_trap, merge),
-        (sibling, sibling_trap, merge),
-        (merge, merge_trap, ok),
-    ] {
+    for (check, trap, safe) in
+        [(guarded, guarded_trap, merge), (sibling, sibling_trap, merge), (merge, merge_trap, ok)]
+    {
         b.begin(check);
         let is_null = b.icmp(IntCond::Eq, null, ptr);
         b.br(Flags::NONE, is_null, (trap, &[]), (safe, &[]));
@@ -228,8 +230,8 @@ fn non_null_edge_removes_only_the_guarded_pointer_check() {
 
 #[test]
 fn bounds_checks_respect_edge_dominance_and_same_targets() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let mut b = builder(alloc, &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I1)]);
     let entry = b.create_block(BlockKind::Normal);
     let guard = b.create_block(BlockKind::Normal);
@@ -288,8 +290,8 @@ fn bounds_checks_respect_edge_dominance_and_same_targets() {
 
 #[test]
 fn loop_guard_eliminates_the_body_check() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let mut b = builder(alloc, &[Param::of(Ty::I64), Param::of(Ty::I64)]);
     let entry = b.create_block(BlockKind::Normal);
     let header = b.create_block(BlockKind::Normal);
@@ -344,8 +346,8 @@ fn loop_guard_eliminates_the_body_check() {
 
 #[test]
 fn signed_guard_implies_a_weaker_constant_bound() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let mut b = builder(alloc, &[Param::of(Ty::I64)]);
     let entry = b.create_block(BlockKind::Normal);
     let lower_bounded = b.create_block(BlockKind::Normal);
@@ -378,14 +380,19 @@ fn signed_guard_implies_a_weaker_constant_bound() {
     assert_eq!(out.stats.contextual_checks_eliminated, 1);
     assert_eq!(count(v, Op::Trap), 0);
     for x in [i64::MIN, -6, -5, -4, -3, 0, i64::MAX] {
-        equivalent(input.view(), v, &[Val::Int(u128::from(u64::from_ne_bytes(x.to_ne_bytes())))], alloc);
+        equivalent(
+            input.view(),
+            v,
+            &[Val::Int(u128::from(u64::from_ne_bytes(x.to_ne_bytes())))],
+            alloc,
+        );
     }
 }
 
 #[test]
 fn nested_sibling_colors_share_the_base_classes() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let mut b = builder(alloc, &[Param::of(Ty::I1); 3]);
     let blocks: [Block; 15] = core::array::from_fn(|_| b.create_block(BlockKind::Normal));
     b.begin(blocks[0]);
