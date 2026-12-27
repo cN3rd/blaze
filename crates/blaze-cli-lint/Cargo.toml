@@ -21,11 +21,9 @@ blaze-drive.workspace = true
 blaze-ids.workspace = true
 blaze-lint.workspace = true
 blaze-surface.workspace = true
+rustc_lexer.workspace = true
 toml_edit.workspace = true
-blaze-tool-rt.workspace = true
 blaze-zir.workspace = true
-
-[dev-dependencies]
 
 [lints]
 workspace = true

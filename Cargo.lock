@@ -297,8 +297,8 @@ dependencies = [
  "blaze-ids",
  "blaze-lint",
  "blaze-surface",
- "blaze-tool-rt",
  "blaze-zir",
+ "rustc_lexer",
  "toml_edit",
 ]
 

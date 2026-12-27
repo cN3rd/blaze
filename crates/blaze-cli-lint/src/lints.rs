@@ -37,10 +37,6 @@
 use blaze_drive::{Kind, Locate, Name, Part, Why};
 use blaze_ids::{ContentId, Hasher};
 use blaze_lint::{Findings, Geometry, Level, OwnHeads, OwnUnit, RootMarks, Rule, RuleSet, Scope, Span, Step, TestBits, UnitPlan, Units, Variants, VariantsView, is_fmt_impl_path, statics_of_path};
-use blaze_own::Alloc;
-use std::vec::Vec;
-use blaze_tool_rt::guarded::{Scratch, dedup_sorted};
-use core::alloc::Allocator;
 
 /// The first finding number of a lint: a finding numbered `LINT_BASE + rule.id()` is the lint
 /// `rule`'s. Far from every other number the cli and the drive use (1..=0x40, 0xC0F6..).
@@ -140,7 +136,7 @@ pub fn marks_of(crate_root_text: &str, text: &str) -> RootMarks {
 
 /// Why the root manifest's lints could not be read: each names the key (rule 19).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StepError<S> {
+pub enum StepError {
     /// The root `Cargo.toml` is not TOML: the layout's finding names where.
     Manifest,
     /// `lints` is not a string; at its line and column.
@@ -152,13 +148,13 @@ pub enum StepError<S> {
     /// An entry of `lints-add` is not a string; at its line and column.
     AddNotAString { line: usize, column: usize },
     /// An entry of `lints-add` names no rule: the word, at its line and column.
-    NoSuchRule { line: usize, column: usize, word: S },
+    NoSuchRule { line: usize, column: usize, word: String },
     /// An entry of `lints-add` names a typed rule (`args-inline`), which the step turns on, never
     /// a name (blaze-lint `Rule::typed`); at its line and column.
     TypedRule { line: usize, column: usize, rule: Rule },
 }
 
-impl<S: core::fmt::Display> core::fmt::Display for StepError<S> {
+impl core::fmt::Display for StepError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             StepError::Manifest => f.write_str("the root `Cargo.toml` is not TOML, so its `[workspace.metadata.blaze] lints` could not be read"),
@@ -211,8 +207,8 @@ fn table_item<'a>(table: &'a toml_edit::Item, key: &str) -> Option<&'a toml_edit
 /// What the root manifest's text names under `[workspace.metadata.blaze]`: the step (`lints`;
 /// none named is [`Step::Rust`]) and the rules `lints-add` adds to it (absent: none). A bad value
 /// or an unknown name is refused by name, never read as the default or skipped (rule 3).
-pub fn lints_of<A: Allocator + Copy>(manifest: &str, alloc: A) -> Result<Lints, StepError<blaze_own::String<A>>> {
-    let doc = toml_edit::Document::parse(manifest).map_err(|_| StepError::<blaze_own::String<A>>::Manifest)?;
+pub fn lints_of(manifest: &str) -> Result<Lints, StepError> {
+    let doc = toml_edit::Document::parse(manifest).map_err(|_| StepError::Manifest)?;
     let line_col = |span: Option<core::ops::Range<usize>>| {
         let before = manifest.get(..span.map_or(0, |span| span.start)).unwrap_or("");
         let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
@@ -237,7 +233,7 @@ pub fn lints_of<A: Allocator + Copy>(manifest: &str, alloc: A) -> Result<Lints, 
         for entry in array.iter() {
                 let (line, column) = line_col(entry.span());
                 let word = entry.as_str().ok_or(StepError::AddNotAString { line, column })?;
-                let rule = Rule::from_name(word).ok_or_else(|| StepError::NoSuchRule { line, column, word: blaze_own::String::from_str_in(word, alloc) })?;
+                let rule = Rule::from_name(word).ok_or_else(|| StepError::NoSuchRule { line, column, word: word.to_owned() })?;
                 if rule.typed() {
                     return Err(StepError::TypedRule { line, column, rule });
                 }
@@ -454,15 +450,14 @@ impl From<ContentId> for LintFile {
 /// Each unit of `text` as a `Lint` part, pushed on `parts`, keyed by [`Keyed`] ([`parts_with`]),
 /// then the file's own `Lint` part over them ([`file_part`]): the file's one task.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; its one caller is the outline job")]
-pub fn parts_in<A: Allocator + Copy>(
+pub fn parts_in(
     outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: impl Into<LintFile>,
     marks: RootMarks,
     rules: &RuleSet,
-    alloc: Alloc<'_>,
-    parts: &mut Vec<Part, A>,
+    parts: &mut Vec<Part>,
     item_chain: impl Fn(&blaze_zir::file_items::Outline, &blaze_surface::Item, &str) -> u64,
 ) -> Result<(), &'static str> {
     let file = file.into();
@@ -470,7 +465,7 @@ pub fn parts_in<A: Allocator + Copy>(
         LintFile::Verified { subject, .. } | LintFile::FromText(subject) => subject,
     };
     let from = parts.len();
-    parts_with::<Keyed, A>(outline, text, path, file, marks, rules, alloc, parts, item_chain)?;
+    parts_with::<Keyed>(outline, text, path, file, marks, rules, parts, item_chain)?;
     let whole = file_part(subject, &parts[from..]).ok_or("too many lint units in one file")?;
     parts.push(whole);
     Ok(())
@@ -539,20 +534,19 @@ fn scope_with_module_bindings(
 /// pass completely), from the file's scope as `marks` make it (in a core or not); each unit's
 /// place its start in the file. `variant-count`'s whole-file fact (a lex of the file) gathered
 /// only when `rules` with what `marks` add run it and [`file_may_have_variant_count`] holds
-/// (rule 77). Scratch in `alloc`.
+/// (rule 77).
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
-pub fn parts_with<K: UnitKey, A: Allocator + Copy>(
+pub fn parts_with<K: UnitKey>(
     outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: impl Into<LintFile>,
     marks: RootMarks,
     rules: &RuleSet,
-    alloc: Alloc<'_>,
-    parts: &mut Vec<Part, A>,
+    parts: &mut Vec<Part>,
     item_chain: impl Fn(&blaze_zir::file_items::Outline, &blaze_surface::Item, &str) -> u64,
 ) -> Result<(), &'static str> {
-    parts_with_bindings::<K>(outline, text, path, file, marks, rules, blaze_lint::ModuleBindings::default(), alloc, |part| parts.push(part), item_chain)
+    parts_with_bindings::<K>(outline, text, path, file, marks, rules, blaze_lint::ModuleBindings::default(), |part| parts.push(part), item_chain)
 }
 
 /// [`parts_with`] with an explicit initial `base_bindings` (used by incremental `resplit`
@@ -567,7 +561,6 @@ pub fn parts_with_bindings<K: UnitKey>(
     marks: RootMarks,
     rules: &RuleSet,
     base_bindings: blaze_lint::ModuleBindings,
-    alloc: Alloc<'_>,
     mut push: impl FnMut(Part),
     item_chain: impl Fn(&blaze_zir::file_items::Outline, &blaze_surface::Item, &str) -> u64,
 ) -> Result<(), &'static str> {
@@ -586,7 +579,7 @@ pub fn parts_with_bindings<K: UnitKey>(
         root_scope = root_scope.with_module_bindings(base_bindings, false);
     }
     let mut scopes = {
-        let mut scopes = Scratch::with_capacity(count, alloc);
+        let mut scopes = Vec::with_capacity(count);
         scopes.resize(count, root_scope);
         scopes
     };
@@ -714,9 +707,6 @@ pub type Splitting = Batched;
 /// of microseconds), far above a task's cost, and small enough that a file of 10,000 items is
 /// 157 tasks for the pool's workers.
 const UNITS_A_BATCH: usize = 64;
-
-/// A batch's frame: its units' own texts and findings (each unit's at most its file's bytes).
-const BATCH_FRAME: usize = 1 << 26;
 
 /// One asked unit as a batch lints it: plain values a worker can take.
 #[derive(Clone, Copy)]
@@ -849,55 +839,42 @@ fn segment_may_have_variant_count_site(
     toks.clear();
     let mut pos = 0u32;
     let mut has_int = false;
-    for token in blaze_lex::tokenize(seg, blaze_lex::FrontmatterAllowed::No, blaze_lex::Cpu::BASELINE) {
+    use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
+    for token in tokenize(seg, FrontmatterAllowed::No) {
         let start = pos;
         let end = pos.saturating_add(token.len);
         pos = end;
         let g = match token.kind {
-            blaze_lex::TokenKind::Whitespace
-            | blaze_lex::TokenKind::LineComment { .. }
-            | blaze_lex::TokenKind::BlockComment { .. } => continue,
-            blaze_lex::TokenKind::Eof => break,
-            blaze_lex::TokenKind::Ident => SiteG::Ident,
-            blaze_lex::TokenKind::Literal { kind: blaze_lex::LiteralKind::Int { .. }, .. } => {
+            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. } => continue,
+            TokenKind::Ident => SiteG::Ident,
+            TokenKind::Literal { kind: LiteralKind::Int { .. }, .. } => {
                 has_int = true;
                 SiteG::Int
             }
-            blaze_lex::TokenKind::Semi => SiteG::P(b';'),
-            blaze_lex::TokenKind::Comma => SiteG::P(b','),
-            blaze_lex::TokenKind::Dot => SiteG::P(b'.'),
-            blaze_lex::TokenKind::OpenParen => SiteG::P(b'('),
-            blaze_lex::TokenKind::CloseParen => SiteG::P(b')'),
-            blaze_lex::TokenKind::OpenBrace => SiteG::P(b'{'),
-            blaze_lex::TokenKind::CloseBrace => SiteG::P(b'}'),
-            blaze_lex::TokenKind::OpenBracket => SiteG::P(b'['),
-            blaze_lex::TokenKind::CloseBracket => SiteG::P(b']'),
-            blaze_lex::TokenKind::Pound => SiteG::P(b'#'),
-            blaze_lex::TokenKind::Colon => SiteG::P(b':'),
-            blaze_lex::TokenKind::Eq => SiteG::P(b'='),
-            blaze_lex::TokenKind::Bang => SiteG::P(b'!'),
-            blaze_lex::TokenKind::Lt => SiteG::P(b'<'),
-            blaze_lex::TokenKind::Gt => SiteG::P(b'>'),
-            blaze_lex::TokenKind::Minus => SiteG::P(b'-'),
-            blaze_lex::TokenKind::And => SiteG::P(b'&'),
-            blaze_lex::TokenKind::Or => SiteG::P(b'|'),
-            blaze_lex::TokenKind::Plus => SiteG::P(b'+'),
-            blaze_lex::TokenKind::Star => SiteG::P(b'*'),
-            blaze_lex::TokenKind::Slash => SiteG::P(b'/'),
-            blaze_lex::TokenKind::Caret => SiteG::P(b'^'),
-            blaze_lex::TokenKind::Percent => SiteG::P(b'%'),
-            blaze_lex::TokenKind::Frontmatter { .. } | blaze_lex::TokenKind::InvalidIdent
-            | blaze_lex::TokenKind::RawIdent | blaze_lex::TokenKind::ForcedKeywordIdent
-            | blaze_lex::TokenKind::UnknownPrefix | blaze_lex::TokenKind::UnknownPrefixLifetime
-            | blaze_lex::TokenKind::RawLifetime | blaze_lex::TokenKind::GuardedStrPrefix
-            | blaze_lex::TokenKind::Literal { kind: blaze_lex::LiteralKind::Float { .. }
-                | blaze_lex::LiteralKind::Char { .. } | blaze_lex::LiteralKind::Byte { .. }
-                | blaze_lex::LiteralKind::Str { .. } | blaze_lex::LiteralKind::ByteStr { .. }
-                | blaze_lex::LiteralKind::CStr { .. } | blaze_lex::LiteralKind::RawStr { .. }
-                | blaze_lex::LiteralKind::RawByteStr { .. } | blaze_lex::LiteralKind::RawCStr { .. }, .. }
-            | blaze_lex::TokenKind::Lifetime { .. } | blaze_lex::TokenKind::At
-            | blaze_lex::TokenKind::Tilde | blaze_lex::TokenKind::Question
-            | blaze_lex::TokenKind::Dollar | blaze_lex::TokenKind::Unknown => SiteG::Other,
+            TokenKind::Semi => SiteG::P(b';'),
+            TokenKind::Comma => SiteG::P(b','),
+            TokenKind::Dot => SiteG::P(b'.'),
+            TokenKind::OpenParen => SiteG::P(b'('),
+            TokenKind::CloseParen => SiteG::P(b')'),
+            TokenKind::OpenBrace => SiteG::P(b'{'),
+            TokenKind::CloseBrace => SiteG::P(b'}'),
+            TokenKind::OpenBracket => SiteG::P(b'['),
+            TokenKind::CloseBracket => SiteG::P(b']'),
+            TokenKind::Pound => SiteG::P(b'#'),
+            TokenKind::Colon => SiteG::P(b':'),
+            TokenKind::Eq => SiteG::P(b'='),
+            TokenKind::Bang => SiteG::P(b'!'),
+            TokenKind::Lt => SiteG::P(b'<'),
+            TokenKind::Gt => SiteG::P(b'>'),
+            TokenKind::Minus => SiteG::P(b'-'),
+            TokenKind::And => SiteG::P(b'&'),
+            TokenKind::Or => SiteG::P(b'|'),
+            TokenKind::Plus => SiteG::P(b'+'),
+            TokenKind::Star => SiteG::P(b'*'),
+            TokenKind::Slash => SiteG::P(b'/'),
+            TokenKind::Caret => SiteG::P(b'^'),
+            TokenKind::Percent => SiteG::P(b'%'),
+            _ => SiteG::Other,
         };
         toks.push(SiteTok { start, end, g });
     }
@@ -1030,30 +1007,15 @@ fn may_have_variant_count_site(
     segment_may_have_variant_count_site(rest, base + from, end, text.len(), toks)
 }
 
-/// Dense planning hands over the existing blaze-lint buffer without copying it.
-enum UnitHoles {
-    Sparse(Scratch<Span>),
-    Dense(std::vec::Vec<Span>),
-}
-
-impl UnitHoles {
-    fn as_slice(&self) -> &[Span] {
-        match self {
-            Self::Sparse(holes) => holes.as_slice(),
-            Self::Dense(holes) => holes.as_slice(),
-        }
-    }
-}
-
 /// Prepared unit plans, ancestor-derived scopes, holes, and optional `variant-count` facts shared
 /// by [`lint_units_in`] and [`lint_units_sparse`].
 struct PreparedUnits {
-    jobs: Scratch<(usize, usize)>,
-    lone: Scratch<(usize, Lone)>,
-    holes: UnitHoles,
+    jobs: Vec<(usize, usize)>,
+    lone: Vec<(usize, Lone)>,
+    holes: Vec<Span>,
     variants: Option<Variants>,
-    imports: Scratch<ImportRow>,
-    import_bytes: Scratch<u8>,
+    imports: Vec<ImportRow>,
+    import_bytes: Vec<u8>,
 }
 
 impl PreparedUnits {
@@ -1069,7 +1031,7 @@ impl PreparedUnits {
 }
 
 #[expect(clippy::too_many_arguments, reason = "shared unit planning & scoping core for lint_units_in and lint_units_sparse")]
-fn prepare_units<'a>(
+fn prepare_units(
     items: &[blaze_surface::Item],
     chain_of: &dyn Fn(usize) -> u64,
     text: &str,
@@ -1079,10 +1041,9 @@ fn prepare_units<'a>(
     rules: &RuleSet,
     marks: RootMarks,
     counts: &mut LintCounts,
-    alloc: Alloc<'a>,
 ) -> Result<PreparedUnits, SparseLintError> {
     let text_len = u32::try_from(text.len()).map_err(|_| SparseLintError::Unplanned)?;
-    let mut jobs = Scratch::with_capacity(asked.len(), alloc);
+    let mut jobs = Vec::with_capacity(asked.len());
     for (task, (name, place)) in asked.iter().enumerate() {
         if let Some(unit) = unit_at(items, chain_of, file, *name, *place) {
             jobs.push((unit, task));
@@ -1097,12 +1058,12 @@ fn prepare_units<'a>(
     let none = RuleSet::only(&[]);
     let sparse_plan = jobs.len().saturating_mul(8) < items.len().saturating_add(1);
     let (mut lone, holes) = if jobs.is_empty() {
-        (Scratch::new(alloc), UnitHoles::Sparse(Scratch::new(alloc)))
+        (Vec::new(), Vec::new())
     } else if sparse_plan {
         // Sparse path: plan and scope ONLY the asked units and their ancestor chain — avoiding
         // O(items.len()) planning and scope/walked table allocations on large files.
-        let mut ancestors = Scratch::new(alloc);
-        let mut needed = Scratch::with_capacity(jobs.len().saturating_add(4), alloc);
+        let mut ancestors = Vec::new();
+        let mut needed = Vec::with_capacity(jobs.len().saturating_add(4));
         for &(unit, _) in jobs.iter() {
             needed.push(unit);
             let mut up = Units::parent_of(items, unit);
@@ -1118,18 +1079,18 @@ fn prepare_units<'a>(
             }
         }
         ancestors.sort_unstable();
-        dedup_sorted(&mut ancestors);
+        ancestors.dedup();
         needed.sort_unstable();
-        dedup_sorted(&mut needed);
-        let mut scopes = Scratch::with_capacity(needed.len(), alloc);
+        needed.dedup();
+        let mut scopes = Vec::with_capacity(needed.len());
         scopes.resize(needed.len(), None);
         if needed.first() == Some(&0) {
             scopes[0] = Some(root_scope);
         }
         let mut findings = Findings::new();
         let mut scratch = blaze_lint::Scratch::new();
-        let mut parent_holes = Scratch::new(alloc);
-        let mut parent_children = Scratch::new(alloc);
+        let mut parent_holes = Vec::new();
+        let mut parent_children = Vec::new();
         for &parent in ancestors.iter() {
             let slot = needed.binary_search(&parent).map_err(|_| SparseLintError::Unscoped)?;
             let scope = scope_with_module_bindings(
@@ -1172,8 +1133,8 @@ fn prepare_units<'a>(
             counts.units_walked += 1;
             counts.bytes_lexed += u64::try_from(own.text.len()).unwrap_or(u64::MAX);
         }
-        let mut holes = Scratch::new(alloc);
-        let mut lone = Scratch::with_capacity(jobs.len(), alloc);
+        let mut holes = Vec::new();
+        let mut lone = Vec::with_capacity(jobs.len());
         for &(unit, task) in jobs.iter() {
             let name = asked.get(task).ok_or(SparseLintError::Unplanned)?.0;
             let (base, end) = unit_bounds(items, unit, text_len)?;
@@ -1197,20 +1158,20 @@ fn prepare_units<'a>(
             );
             lone.push((unit, Lone { name, plan, scope, imports: blaze_lint::Run::default() }));
         }
-        (lone, UnitHoles::Sparse(holes))
+        (lone, holes)
     } else {
         // Dense path (cold / whole-file lint): plan all units once into flat arrays.
         let units = Units::plan(items, text.len()).map_err(|_| SparseLintError::Unplanned)?;
         let count = units.list.len();
-        let mut scopes = Scratch::with_capacity(count, alloc);
+        let mut scopes = Vec::with_capacity(count);
         scopes.resize(count, None);
         if let Some(slot) = scopes.first_mut() {
             *slot = Some(root_scope);
         }
-        let mut walked = Scratch::with_capacity(count, alloc);
+        let mut walked = Vec::with_capacity(count);
         walked.resize(count, false);
         let mut findings = Findings::new();
-        let mut stack = Scratch::new(alloc);
+        let mut stack = Vec::new();
         let mut scratch = blaze_lint::Scratch::new();
         for &(unit, _) in jobs.iter() {
             stack.clear();
@@ -1244,7 +1205,7 @@ fn prepare_units<'a>(
                 counts.bytes_lexed += u64::try_from(own.text.len()).unwrap_or(u64::MAX);
             }
         }
-        let mut lone = Scratch::with_capacity(jobs.len(), alloc);
+        let mut lone = Vec::with_capacity(jobs.len());
         for &(unit, task) in jobs.iter() {
             let name = asked.get(task).ok_or(SparseLintError::Unplanned)?.0;
             let plan = *units.list.get(unit).ok_or(SparseLintError::Unplanned)?;
@@ -1257,7 +1218,7 @@ fn prepare_units<'a>(
             );
             lone.push((unit, Lone { name, plan, scope, imports: blaze_lint::Run::default() }));
         }
-        (lone, UnitHoles::Dense(units.holes))
+        (lone, units.holes)
     };
     let variants = if rules.runs(Rule::VariantCount) {
         let need_gather = if lone.is_empty() {
@@ -1268,7 +1229,7 @@ fn prepare_units<'a>(
                 .map(|&(_, one)| usize::try_from(one.plan.end.saturating_sub(one.plan.base)).unwrap_or(usize::MAX))
                 .fold(0usize, usize::saturating_add);
             if asked_bytes < text.len() / 2 {
-                let mut tok_buf = { Scratch::new(alloc) };
+                let mut tok_buf = { Vec::new() };
                 lone.iter().any(|&(_, one)| {
                     let unit_holes = blaze_lint::holes_in(one.plan, holes.as_slice());
                     may_have_variant_count_site(text, one.plan, unit_holes, &mut tok_buf)
@@ -1286,8 +1247,8 @@ fn prepare_units<'a>(
     } else {
         None
     };
-    let mut imports = Scratch::new(alloc);
-    let mut import_bytes = Scratch::new(alloc);
+    let mut imports = Vec::new();
+    let mut import_bytes = Vec::new();
     if rules.runs(Rule::UnusedImport) && lone.iter().any(|(unit, _)| is_top_level_use_unit(items, *unit)) {
         let mut found = Findings::new();
         blaze_lint::lint_file_imports(text, root_scope, &mut found).map_err(|_| SparseLintError::Unlinted)?;
@@ -1334,10 +1295,10 @@ fn prepare_units<'a>(
 
 /// A driver-owned lint record. The lint pass writes findings first, then encodes
 /// the payload and hashes its findings and messages before appending costs.
-pub trait RecordSink<A: Allocator>: Send {
-    fn new(name: Name, alloc: A) -> Self;
+pub trait RecordSink: Send {
+    fn new(name: Name) -> Self;
     fn finding(&mut self, rule: u16, range: (u32, u32), words: &str);
-    fn fields(&mut self) -> (&mut Vec<u8, A>, &[u8], &mut ContentId);
+    fn fields(&mut self) -> (&mut Vec<u8>, &[u8], &mut ContentId);
 }
 
 /// The asked units of one file, linted by `rules` and what `marks` add to them (each rule whose
@@ -1352,7 +1313,7 @@ pub trait RecordSink<A: Allocator>: Send {
 /// handed over, never outlined again); `chain_of` entry `i`'s chain (work.rs `item_chain`), by
 /// which an asked unit is checked by its name.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; a struct would be built at its one caller")]
-pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<A>>(
+pub fn lint_units_in<S: Split, R: RecordSink>(
     items: &[blaze_surface::Item],
     chain_of: &dyn Fn(usize) -> u64,
     text: &str,
@@ -1361,31 +1322,24 @@ pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<
     asked: &[AskedUnit],
     rules: &RuleSet,
     marks: RootMarks,
-    alloc: Alloc<'_>,
-    out_alloc: A,
     counts: &mut LintCounts,
-    did: &mut Vec<Result<(usize, R), Why>, A>,
+    did: &mut Vec<Result<(usize, R), Why>>,
 ) -> Result<(), &'static str> {
     let marked = effective_rules(marks, *rules, path);
     let rules = &marked;
-    let prepared = {
-        prepare_units(items, chain_of, text, path, file, asked, rules, marks, counts, alloc)
-    }.map_err(SparseLintError::as_str)?;
+    let prepared = prepare_units(items, chain_of, text, path, file, asked, rules, marks, counts)
+        .map_err(SparseLintError::as_str)?;
     let shared = prepared.shared(text, rules);
     // 4. The asked units linted, merged in unit order.
-    let mut made: Vec<R, A> = Vec::with_capacity_in(prepared.lone.len(), out_alloc);
+    let mut made: Vec<R> = Vec::with_capacity(prepared.lone.len());
     match S::BATCH {
         Some(0) => return Err("zero lint batch size"),
         Some(batch) if prepared.lone.len() > batch => {
             let chunks = prepared.lone.chunks(batch);
             std::thread::scope(|scope| -> Result<(), &'static str> {
-                let mut running = Vec::with_capacity_in(chunks.len(), out_alloc);
+                let mut running = Vec::with_capacity(chunks.len());
                 for chunk in chunks {
-                    running.push(scope.spawn(move || {
-                        let frame = blaze_mem::Frame::with_reserve(BATCH_FRAME, blaze_mem::Tag::Other).map_err(|_| UNPOOLED)?;
-                        let erased = blaze_own::Erased::new(&frame);
-                        lint_batch::<A, R>(shared, chunk, erased.handle(), out_alloc)
-                    }));
+                    running.push(scope.spawn(move || lint_batch::<R>(shared, chunk)));
                 }
                 counts.batches += u64::try_from(running.len()).unwrap_or(u64::MAX);
                 for handle in running {
@@ -1397,7 +1351,7 @@ pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<
             })?;
         }
         Some(_) | None => {
-            let (records, bytes) = lint_batch::<A, R>(shared, &prepared.lone, alloc, out_alloc)?;
+            let (records, bytes) = lint_batch::<R>(shared, &prepared.lone)?;
             made.extend(records);
             counts.bytes_lexed += bytes;
         }
@@ -1405,7 +1359,7 @@ pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<
     counts.units_linted += u64::try_from(made.len()).unwrap_or(u64::MAX);
     // 5. Each answer in the order asked.
     let mut answers = {
-        let mut answers = Scratch::with_capacity(asked.len(), alloc);
+        let mut answers = Vec::with_capacity(asked.len());
         for _ in asked {
             answers.push(None);
         }
@@ -1463,21 +1417,21 @@ impl core::fmt::Display for SparseLintError {
 }
 
 /// Findings, messages, and serialized fixes for a single non-clean lint unit.
-pub struct SparseFound<A: Allocator> {
-    pub findings: Vec<(u16, u32, u32, usize, usize), A>,
-    pub words: Vec<u8, A>,
-    pub fixes: Vec<u8, A>,
+pub struct SparseFound {
+    pub findings: Vec<(u16, u32, u32, usize, usize)>,
+    pub words: Vec<u8>,
+    pub fixes: Vec<u8>,
 }
 
 /// Sparse result of linting one asked unit (used by `engine_lints.rs`): carries the unit's index,
 /// name, token/rule cost, and (ONLY when non-empty) its findings, message bytes, and serialized
 /// fixes. Clean units perform zero output heap allocations and zero wasted per-unit hashing.
-pub struct SparseUnit<A: Allocator> {
+pub struct SparseUnit {
     pub unit: usize,
     pub name: Name,
     pub tokens: u32,
     pub cost: blaze_lint::Cost,
-    pub found: Option<SparseFound<A>>,
+    pub found: Option<SparseFound>,
 }
 
 /// Sparse twin of [`lint_units_in`] for `engine_lints.rs`: runs the exact same scope walk,
@@ -1485,7 +1439,7 @@ pub struct SparseUnit<A: Allocator> {
 /// and `UNIT_OUT_DOMAIN` hashing for clean units and moves findings/words/fixes directly into
 /// `did` with zero intermediate copies.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; matches lint_units_in")]
-pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
+pub fn lint_units_sparse<S: Split>(
     items: &[blaze_surface::Item],
     chain_of: &dyn Fn(usize) -> u64,
     text: &str,
@@ -1494,19 +1448,15 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
     asked: &[AskedUnit],
     rules: &RuleSet,
     marks: RootMarks,
-    alloc: Alloc<'_>,
-    out_alloc: A,
     counts: &mut LintCounts,
-    did: &mut std::vec::Vec<Result<SparseUnit<A>, Why>>,
+    did: &mut Vec<Result<SparseUnit, Why>>,
 ) -> Result<(), SparseLintError> {
     let marked = effective_rules(marks, *rules, path);
     let rules = &marked;
-    let prepared = {
-        prepare_units(items, chain_of, text, path, file, asked, rules, marks, counts, alloc)
-    }?;
+    let prepared = prepare_units(items, chain_of, text, path, file, asked, rules, marks, counts)?;
     let shared = prepared.shared(text, rules);
     let mut answers = {
-        let mut answers = Scratch::with_capacity(asked.len(), alloc);
+        let mut answers = Vec::with_capacity(asked.len());
         for _ in asked {
             answers.push(None);
         }
@@ -1515,7 +1465,7 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
     // Batches are joined in submission order, so each result goes straight to its task.
     let mut jobs = prepared.jobs.iter();
     let mut linted = 0usize;
-    let mut accept = |units: Vec<SparseUnit<A>, A>| -> Result<(), SparseLintError> {
+    let mut accept = |units: Vec<SparseUnit>| -> Result<(), SparseLintError> {
         linted += units.len();
         for (unit, &(_, task)) in units.into_iter().zip(jobs.by_ref()) {
             *answers.get_mut(task).ok_or(SparseLintError::Unplanned)? = Some(unit);
@@ -1527,14 +1477,9 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
         Some(batch) if prepared.lone.len() > batch => {
             let chunks = prepared.lone.chunks(batch);
             std::thread::scope(|scope| -> Result<(), SparseLintError> {
-                let mut running = Vec::with_capacity_in(chunks.len(), out_alloc);
+                let mut running = Vec::with_capacity(chunks.len());
                 for chunk in chunks {
-                    running.push(scope.spawn(move || {
-                        let frame = blaze_mem::Frame::with_reserve(BATCH_FRAME, blaze_mem::Tag::Other)
-                            .map_err(|_| SparseLintError::Unpooled)?;
-                        let erased = blaze_own::Erased::new(&frame);
-                        lint_batch_sparse(shared, chunk, erased.handle(), out_alloc)
-                    }));
+                    running.push(scope.spawn(move || lint_batch_sparse(shared, chunk)));
                 }
                 counts.batches += u64::try_from(running.len()).unwrap_or(u64::MAX);
                 for handle in running {
@@ -1546,7 +1491,7 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
             })?;
         }
         Some(_) | None => {
-            let (units_out, bytes) = lint_batch_sparse(shared, &prepared.lone, alloc, out_alloc)?;
+            let (units_out, bytes) = lint_batch_sparse(shared, &prepared.lone)?;
             accept(units_out)?;
             counts.bytes_lexed += bytes;
         }
@@ -1558,18 +1503,15 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
     Ok(())
 }
 
-fn lint_batch_sparse<A: Allocator + Copy>(
+fn lint_batch_sparse(
     shared: Shared<'_>,
     lone: &[(usize, Lone)],
-    alloc: Alloc<'_>,
-    out_alloc: A,
-) -> Result<(Vec<SparseUnit<A>, A>, u64), SparseLintError> {
-    let mut out = Vec::with_capacity_in(lone.len(), out_alloc);
+) -> Result<(Vec<SparseUnit>, u64), SparseLintError> {
+    let mut out = Vec::with_capacity(lone.len());
     let mut bytes = 0u64;
     let mut findings = Findings::new();
     let mut scratch = blaze_lint::Scratch::new();
     let mut msg = String::new();
-    let mut fix_tmp = { Scratch::new(alloc) };
     for &(unit, one) in lone {
         let holes = blaze_lint::holes_in(one.plan, shared.holes);
         let own = blaze_lint::own_text(one.plan, holes, shared.text).map_err(|_| SparseLintError::Unlinted)?;
@@ -1587,8 +1529,8 @@ fn lint_batch_sparse<A: Allocator + Copy>(
             continue;
         }
         let capacity = list.len().checked_add(imports.rows.len()).ok_or(SparseLintError::Unlinted)?;
-        let mut unit_findings = Vec::with_capacity_in(capacity, out_alloc);
-        let mut words = Vec::new_in(out_alloc);
+        let mut unit_findings = Vec::with_capacity(capacity);
+        let mut words = Vec::new();
         for finding in list {
             msg.clear();
             blaze_lint::show_message(shared.rules, own.text.as_str(), &findings, finding, &mut msg)
@@ -1602,12 +1544,10 @@ fn lint_batch_sparse<A: Allocator + Copy>(
             words.extend_from_slice(imports.bytes.get(row.words.clone()).ok_or(SparseLintError::Unlinted)?);
             unit_findings.push((number_of(Rule::UnusedImport), row.range.start, row.range.end, first, words.len()));
         }
-        fix_tmp.clear();
+        let mut fixes = Vec::new();
         payload(&findings, list, imports, |bytes| {
-            fix_tmp.extend_from_slice(bytes);
+            fixes.extend_from_slice(bytes);
         }).map_err(SparseLintError::Payload)?;
-        let mut fixes = Vec::with_capacity_in(fix_tmp.len(), out_alloc);
-        fixes.extend_from_slice(&fix_tmp);
         out.push(SparseUnit {
             unit,
             name: one.name,
@@ -1619,16 +1559,14 @@ fn lint_batch_sparse<A: Allocator + Copy>(
     Ok((out, bytes))
 }
 
-/// The units `lone` linted by `shared.rules` in `alloc`: each one's record, in order, and the
+/// The units `lone` linted by `shared.rules`: each one's record, in order, and the
 /// own bytes lexed. A function of its inputs alone, so a batch on a worker answers what the
 /// file's own task would ([`Split`]).
-fn lint_batch<A: Allocator + Copy, R: RecordSink<A>>(
+fn lint_batch<R: RecordSink>(
     shared: Shared<'_>,
     lone: &[(usize, Lone)],
-    alloc: Alloc<'_>,
-    out_alloc: A,
-) -> Result<(Vec<R, A>, u64), &'static str> {
-    let mut records = Vec::with_capacity_in(lone.len(), out_alloc);
+) -> Result<(Vec<R>, u64), &'static str> {
+    let mut records = Vec::with_capacity(lone.len());
     let mut bytes = 0u64;
     let mut findings = Findings::new();
     let mut scratch = blaze_lint::Scratch::new();
@@ -1640,7 +1578,7 @@ fn lint_batch<A: Allocator + Copy, R: RecordSink<A>>(
         let linted = blaze_lint::lint_own_with(shared.rules, &own, one.scope, at, shared.variants, &mut scratch, &mut findings).map_err(|_| UNLINTED)?;
         let imports = shared.imports.unit(one.imports)?;
         bytes += u64::try_from(own.text.len()).unwrap_or(u64::MAX);
-        records.push(record(one.name, shared.rules, own.text.as_str(), &findings, &linted, imports, out_alloc)?);
+        records.push(record(one.name, shared.rules, own.text.as_str(), &findings, &linted, imports)?);
     }
     Ok((records, bytes))
 }
@@ -1673,16 +1611,15 @@ pub fn own_to_item(outline: &blaze_zir::file_items::Outline, start: Option<u32>,
 /// and then the pass's cost ([`COST_BYTES`]); the out a digest of the findings and words alone,
 /// so a reader moves only when what it prints moves (a comment that adds a token moves the cost,
 /// never the out).
-fn record<A: Allocator + Copy, R: RecordSink<A>>(
+fn record<R: RecordSink>(
     name: Name,
     rules: &RuleSet,
     item: &str,
     findings: &Findings,
     linted: &blaze_lint::Linted,
     imports: Imports<'_>,
-    alloc: A,
 ) -> Result<R, &'static str> {
-    let mut made = R::new(name, alloc);
+    let mut made = R::new(name);
     let run = linted.findings;
     let from = usize::try_from(run.from).map_err(|_| UNLINTED)?;
     let to = usize::try_from(run.to).map_err(|_| UNLINTED)?;
@@ -1792,12 +1729,11 @@ fn encode_finding(
 
 #[cfg(test)]
 mod tests {
-    use std::alloc::Global;
     use super::{
-        Alloc, AskedUnit, ContentId, FileIn, Findings, Hasher, LINT_BASE, Level,
+        AskedUnit, Batched, ContentId, FileIn, Findings, Hasher, LINT_BASE, Level,
         LintCounts, Lints, Locate, Name, OwnHeads, Part, RootMarks, Rule, RuleSet, Scope,
-        Scratch, Serial, SparseUnit, Step, StepError, Structural, TestBits, UNIT_SOURCE_DOMAIN,
-        UnitKey, Units, Variants, Vec, Why, effective_rules, file_lints_name,
+        Serial, SparseUnit, Step, StepError, Structural, TestBits, UNIT_SOURCE_DOMAIN,
+        UnitKey, Units, Variants, Why, effective_rules, file_lints_name,
         file_may_have_variant_count, file_part, file_scope, file_scope_in, geometry,
         is_top_level_use_unit, level_in, lint_units_sparse, lints_of, marks_in, marks_of,
         number_of, parts_in, reads_own_heads, rule_of, scope_with_module_bindings, unit_name,
@@ -1814,7 +1750,6 @@ mod tests {
     /// Expected: "test lints::tests::the_step_is_read_and_a_bad_one_is_refused_by_name ... ok".
     #[test]
     fn the_step_is_read_and_a_bad_one_is_refused_by_name() {
-        let lints_of = |manifest: &str| lints_of(manifest, Global);
         let step_of = |manifest: &str| lints_of(manifest).map(|lints| lints.step);
         assert_eq!(step_of("[workspace]\nmembers = []\n"), Ok(Step::Rust));
         assert_eq!(lints_of("[workspace]\nmembers = []\n"), Ok(Lints::NONE));
@@ -1884,12 +1819,11 @@ mod tests {
         let module = "use std::fs;\npub fn f() {}\n";
         let path = "crates/c/src/m.rs";
         let file = ContentId::of("lints root levels key test", path.as_bytes());
-        let alloc = blaze_own::testing::heap().alloc();
-        let outline = blaze_zir::file_items::outline(module, blaze_surface::Edition::E2024, alloc);
+        let outline = blaze_zir::file_items::outline(module, blaze_surface::Edition::E2024);
         let rules = Step::Strict.rules();
         let keys = |root: &str| {
             let mut parts = Vec::new();
-            parts_in(&outline, module, path, file, marks_of(root, module), &rules, alloc, &mut parts, item_chain).unwrap_or_else(|error| panic!("lint parts: {error:?}"));
+            parts_in(&outline, module, path, file, marks_of(root, module), &rules, &mut parts, item_chain).unwrap_or_else(|error| panic!("lint parts: {error:?}"));
             parts.iter().map(|part| part.locate).collect::<std::vec::Vec<_>>()
         };
         let denied = "#![no_std]\n#![deny(blaze::std_use)]\n\nmod m;\n";
@@ -1932,10 +1866,10 @@ mod tests {
             Name,
             u32,
             blaze_lint::Cost,
-            Option<(Vec<(u16, u32, u32, usize, usize), Global>, Vec<u8, Global>, Vec<u8, Global>)>,
+            Option<(Vec<(u16, u32, u32, usize, usize)>, Vec<u8>, Vec<u8>)>,
         );
 
-        let snap = |res: Result<SparseUnit<Global>, Why>| -> SparseSnap {
+        let snap = |res: Result<SparseUnit, Why>| -> SparseSnap {
             let u = res.unwrap_or_else(|error| panic!("unit linted: {error:?}"));
             let found = u.found.map(|f| (f.findings, f.words, f.fixes));
             (u.unit, u.name, u.tokens, u.cost, found)
@@ -1972,26 +1906,36 @@ mod tests {
         }
         text.push_str("}\n");
 
-        let alloc = blaze_own::testing::heap().alloc();
         let path = "app/src/big.rs";
         let file = ContentId::of("lints sparse multi enum test", path.as_bytes());
-        let outline = blaze_zir::file_items::outline(&text, blaze_surface::Edition::E2024, alloc);
+        let outline = blaze_zir::file_items::outline(&text, blaze_surface::Edition::E2024);
         let items = outline.items();
         let chain_of = |at: usize| item_chain(&outline, &items[at], &text);
         let marks = marks_of(&text, &text);
         let rules = Step::Strict.rules().with(Rule::UnusedImport);
 
         let mut parts = Vec::new();
-        parts_in(&outline, &text, path, file, marks, &rules, alloc, &mut parts, item_chain).unwrap_or_else(|error| panic!("lint parts: {error:?}"));
+        parts_in(&outline, &text, path, file, marks, &rules, &mut parts, item_chain).unwrap_or_else(|error| panic!("lint parts: {error:?}"));
         let whole = file_lints_name(file);
         let all_asked: std::vec::Vec<AskedUnit> = parts.iter().filter(|p| p.name != whole).map(|p| (p.name, p.place)).collect();
 
         let mut full_counts = LintCounts::default();
-        let mut full_did = { Scratch::with_capacity(all_asked.len(), alloc) };
-        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &all_asked, &rules, marks, alloc, Global, &mut full_counts, &mut full_did)
+        let mut full_did = { Vec::with_capacity(all_asked.len()) };
+        lint_units_sparse::<Serial>(items, &chain_of, &text, path, file, &all_asked, &rules, marks, &mut full_counts, &mut full_did)
             .unwrap_or_else(|error| panic!("full lint: {error:?}"));
         let full_snaps: std::vec::Vec<SparseSnap> = full_did.into_iter().map(snap).collect();
         assert_eq!(full_counts.variants_gathered, 1, "full-file lint gathers variants once");
+
+        let reverse: Vec<_> = all_asked.iter().rev().copied().collect();
+        let mut batch_counts = LintCounts::default();
+        let mut batch_did = Vec::new();
+        lint_units_sparse::<Batched>(items, &chain_of, &text, path, file, &reverse, &rules, marks, &mut batch_counts, &mut batch_did)
+            .unwrap_or_else(|error| panic!("batched lint: {error:?}"));
+        assert!(batch_counts.batches > 1);
+        assert_eq!(batch_did.len(), full_snaps.len());
+        for (got, want) in batch_did.into_iter().map(snap).zip(full_snaps.iter().rev()) {
+            assert_eq!(&got, want);
+        }
 
         let find_asked = |needle: &str| -> (AskedUnit, &SparseSnap) {
             let start = u32::try_from(text.find(needle).unwrap_or_else(|| panic!("needle present"))).unwrap_or_else(|error| panic!("u32 offset: {error:?}"));
@@ -2007,8 +1951,8 @@ mod tests {
         //    byte-identical to full-file lint AND skips whole-file `Variants::gather`.
         let (asked_plain, full_plain) = find_asked("pub fn refuse_user");
         let mut counts = LintCounts::default();
-        let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_plain], &rules, marks, alloc, Global, &mut counts, &mut did)
+        let mut did = { Vec::with_capacity(1) };
+        lint_units_sparse::<Serial>(items, &chain_of, &text, path, file, &[asked_plain], &rules, marks, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse plain lint: {error:?}"));
         let got_plain = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_plain, full_plain, "sparse plain unit must match full-file lint byte-for-byte");
@@ -2018,8 +1962,8 @@ mod tests {
         // 2. Method with array counting site `[0u8; 5]`: gathers variants and matches full-file lint.
         let (asked_array, full_array) = find_asked("pub fn site_array");
         let mut counts = LintCounts::default();
-        let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_array], &rules, marks, alloc, Global, &mut counts, &mut did)
+        let mut did = { Vec::with_capacity(1) };
+        lint_units_sparse::<Serial>(items, &chain_of, &text, path, file, &[asked_array], &rules, marks, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse array site lint: {error:?}"));
         let got_array = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_array, full_array, "sparse array-site unit must match full-file lint byte-for-byte");
@@ -2032,8 +1976,8 @@ mod tests {
         // 3. Method with range counting site `0..7`: gathers variants and matches full-file lint.
         let (asked_range, full_range) = find_asked("pub fn site_range");
         let mut counts = LintCounts::default();
-        let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_range], &rules, marks, alloc, Global, &mut counts, &mut did)
+        let mut did = { Vec::with_capacity(1) };
+        lint_units_sparse::<Serial>(items, &chain_of, &text, path, file, &[asked_range], &rules, marks, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse range site lint: {error:?}"));
         let got_range = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_range, full_range, "sparse range-site unit must match full-file lint byte-for-byte");
@@ -2046,8 +1990,8 @@ mod tests {
         // 4. Top-level `const` counting site `const SITE_CONST: usize = 3;`: matches full-file lint.
         let (asked_const, full_const) = find_asked("pub const SITE_CONST");
         let mut counts = LintCounts::default();
-        let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_const], &rules, marks, alloc, Global, &mut counts, &mut did)
+        let mut did = { Vec::with_capacity(1) };
+        lint_units_sparse::<Serial>(items, &chain_of, &text, path, file, &[asked_const], &rules, marks, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse const site lint: {error:?}"));
         let got_const = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_const, full_const, "sparse const-site unit must match full-file lint byte-for-byte");
@@ -2060,8 +2004,8 @@ mod tests {
         // 5. Top-level unused `use` item: matches full-file lint and skips Variants::gather.
         let (asked_use, full_use) = find_asked("use core::fmt::Debug;");
         let mut counts = LintCounts::default();
-        let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_use], &rules, marks, alloc, Global, &mut counts, &mut did)
+        let mut did = { Vec::with_capacity(1) };
+        lint_units_sparse::<Serial>(items, &chain_of, &text, path, file, &[asked_use], &rules, marks, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse use lint: {error:?}"));
         let got_use = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_use, full_use, "sparse top-level use unit must match full-file lint byte-for-byte");
@@ -2092,27 +2036,26 @@ mod tests {
     /// and `lint_own_with` on every unit.
     #[test]
     fn parts_with_fast_path_matches_full_lex_byte_for_byte() {
-        fn full_reference<'a>(
+        fn full_reference(
             outline: &blaze_zir::file_items::Outline,
             text: &str,
             path: &str,
             file: ContentId,
             marks: RootMarks,
             rules: &RuleSet,
-            alloc: Alloc<'a>,
-        ) -> Scratch<Part> {
+        ) -> Vec<Part> {
             let units = Units::plan(outline.items(), text.len()).unwrap_or_else(|error| panic!("plan: {error:?}"));
             let marked = effective_rules(marks, *rules, path);
             let digest = marked.runs(Rule::UnusedImport).then(|| ContentId::of(blaze_zir::FILE_ITEMS_DOMAIN, text.as_bytes()));
             let reads_bindings = marked.reads_module_bindings();
             let none = RuleSet::only(&[]);
             let count = units.list.len();
-            let mut scopes = Scratch::with_capacity(count, alloc);
+            let mut scopes = Vec::with_capacity(count);
             scopes.resize(count, file_scope_in(marks, path, text));
             let variants = marked.runs(Rule::VariantCount).then(|| Variants::gather(text).unwrap_or_else(|error| panic!("gather: {error:?}")));
             let mut findings = Findings::new();
             let mut scratch = blaze_lint::Scratch::new();
-            let mut out = Scratch::with_capacity(count + 1, alloc);
+            let mut out = Vec::with_capacity(count + 1);
             for at in 0..count {
                 let own = units.own(at, text).unwrap_or_else(|error| panic!("own: {error:?}"));
                 let scope = scope_with_module_bindings(scopes[at], outline.items(), at, text, reads_bindings);
@@ -2135,7 +2078,6 @@ mod tests {
             out
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
         let rules = Step::Strict.rules().with(Rule::UnusedImport).with(Rule::VariantCount);
         let cases: [(&str, &str, bool); 4] = [
             (
@@ -2182,18 +2124,18 @@ mod tests {
         for (path, text, expect_variants_prescreen) in cases {
             assert_eq!(file_may_have_variant_count(text), expect_variants_prescreen, "pre-screen mismatch for {path}");
             let file = ContentId::of("parts_with fast path test", path.as_bytes());
-            let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
+            let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
             let marks = marks_of(text, text);
             let mut got = Vec::new();
-            parts_in(&outline, text, path, file, marks, &rules, alloc, &mut got, item_chain).unwrap_or_else(|error| panic!("parts_in: {error:?}"));
-            let want = { full_reference(&outline, text, path, file, marks, &rules, alloc) };
+            parts_in(&outline, text, path, file, marks, &rules, &mut got, item_chain).unwrap_or_else(|error| panic!("parts_in: {error:?}"));
+            let want = { full_reference(&outline, text, path, file, marks, &rules) };
             assert_eq!(got.as_slice(), want.as_slice(), "parts_with mismatch for {path}");
             got.clear();
             let verified = super::LintFile::Verified {
                 subject: file,
                 digest: ContentId::of(blaze_zir::FILE_ITEMS_DOMAIN, text.as_bytes()),
             };
-            assert_eq!(parts_in(&outline, text, path, verified, marks, &rules, alloc, &mut got, item_chain), Ok(()));
+            assert_eq!(parts_in(&outline, text, path, verified, marks, &rules, &mut got, item_chain), Ok(()));
             assert_eq!(got.as_slice(), want.as_slice(), "verified digest mismatch for {path}");
         }
     }
@@ -2204,7 +2146,6 @@ mod tests {
     /// changes (rule 21).
     #[test]
     fn item_grain_prefer_bstd_battery_respects_file_imports_and_keys() {
-        let alloc = blaze_own::testing::heap().alloc();
         let path = "app/src/fetch.rs";
         let file = ContentId::of("lints battery bound test", path.as_bytes());
         let with_use = "use bstd::base32;\n\nfn f() {\n    let _ = base32::encode(b\"value\");\n}\n";
@@ -2212,12 +2153,12 @@ mod tests {
 
         let run = |src: &str, rule: Rule| -> (Locate, usize) {
             let rules = if rule == Rule::AmbientHeap { RuleSet::only(&[rule]) } else { Step::Suggest.rules() };
-            let outline = blaze_zir::file_items::outline(src, blaze_surface::Edition::E2024, alloc);
+            let outline = blaze_zir::file_items::outline(src, blaze_surface::Edition::E2024);
             let items = outline.items();
             let chain_of = |at: usize| item_chain(&outline, &items[at], src);
             let marks = marks_of(src, src);
             let mut parts = Vec::new();
-            parts_in(&outline, src, path, file, marks, &rules, alloc, &mut parts, item_chain).unwrap_or_else(|error| panic!("parts_in: {error:?}"));
+            parts_in(&outline, src, path, file, marks, &rules, &mut parts, item_chain).unwrap_or_else(|error| panic!("parts_in: {error:?}"));
             let fn_start = u32::try_from(src.find("fn f()").unwrap_or_else(|| panic!("fn f"))).unwrap_or_else(|error| panic!("u32: {error:?}"));
             let file_unit_name = unit_name_of(file, None);
             let fn_part = parts
@@ -2226,8 +2167,8 @@ mod tests {
                 .copied()
                 .unwrap_or_else(|| panic!("fn f part"));
             let mut counts = LintCounts::default();
-            let mut did = { Scratch::with_capacity(1, alloc) };
-            lint_units_sparse::<Serial, Global>(
+            let mut did = { Vec::with_capacity(1) };
+            lint_units_sparse::<Serial>(
                 items,
                 &chain_of,
                 src,
@@ -2236,8 +2177,6 @@ mod tests {
                 &[(fn_part.name, fn_part.place)],
                 &rules,
                 marks,
-                alloc,
-                Global,
                 &mut counts,
                 &mut did,
             )
